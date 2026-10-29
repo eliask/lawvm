@@ -22,10 +22,13 @@ disposition as ``retained_classification``. That string is not an
 consume the atom, and does not make ``PRODUCED`` reachable.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from collections.abc import Callable
+import hashlib
+import json
 from enum import StrEnum
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, cast
 
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import MetaClauseKind
@@ -60,6 +63,7 @@ from lawvm.substrate.roots import leaf_hash
 if TYPE_CHECKING:
     from lawvm.finland.original_enactment_source_completeness import (
         InlinePreservedParagraphContribution,
+        ExclusionListContribution,
         OriginalEnactmentSourceCompletenessAccount,
     )
     from lawvm.finland.regulated_action_validity.types import CheckResult, TextSpan
@@ -103,6 +107,12 @@ FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY = (
 # profile conjunct.
 FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION = (
     "fi_fragment_programme_claim_population_v1/span_disposition_v1"
+)
+FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_EVIDENCE = (
+    "fi_fragment_programme_claim_population_v1/span_table_evidence_v1"
+)
+FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_PAYMENT_LIST_EVIDENCE = (
+    "fi_fragment_programme_claim_population_v1/span_payment_list_evidence_v1"
 )
 FI_FRAGMENT_COMMENCEMENT_SURFACE_OBSERVATION_V1 = (
     "fi_fragment_commencement_surface_observation_v1"
@@ -294,6 +304,14 @@ class FpcpCheckViolation(StrEnum):
     FORGED_DATE = "fpcp_forged_date"
     PLANE_CROSSING = "fpcp_plane_crossing"
     IRRELEVANCE_LEMMA = "fpcp_irrelevance_lemma"
+    PAYMENT_LIST_EVIDENCE_MALFORMED = "fpcp_payment_list_evidence_malformed"
+    PAYMENT_LIST_SEMANTIC_MISMATCH = "fpcp_payment_list_semantic_mismatch"
+    PAYMENT_LIST_RELATION_MISMATCH = "fpcp_payment_list_relation_mismatch"
+    PAYMENT_LIST_FAVORABLE_WITHOUT_PROOF = "fpcp_payment_list_favorable_without_proof"
+    TABLE_EVIDENCE_MALFORMED = "fpcp_table_evidence_malformed"
+    TABLE_SEMANTIC_MISMATCH = "fpcp_table_semantic_mismatch"
+    TABLE_RELATION_MISMATCH = "fpcp_table_relation_mismatch"
+    TABLE_FAVORABLE_WITHOUT_PROOF = "fpcp_table_favorable_without_proof"
 
 
 class FpcpLeafPremiseResult(StrEnum):
@@ -323,22 +341,10 @@ def bind_inline_source_spans(
     check constructions, supersede residuals, or authorize an atom row.
     The local imports avoid a genesis/writer package initialization cycle.
     """
-    from lawvm.finland.original_enactment_source_completeness import (
-        SourceSpanRole,
-    )
-    from lawvm.finland.original_enactment_source_completeness.content_families import (
-        inline_contribution_is_checked,
-    )
     from lawvm.finland.original_enactment_source_completeness.pins import (
         ORIGINAL_ENACTMENT_DIGEST,
         ORIGINAL_ENACTMENT_REVISION_ID,
     )
-    from lawvm.finland.regulated_action_validity import NATIVE_ELEMENT_TEXT
-    from lawvm.finland.regulated_action_validity.grammar import (
-        layout_covers,
-        layout_tail,
-    )
-
     if (
         account.semantic_digest != ORIGINAL_ENACTMENT_DIGEST
         or account.selected_revision_id != ORIGINAL_ENACTMENT_REVISION_ID
@@ -349,7 +355,18 @@ def bind_inline_source_spans(
     )
     if len(candidates) != 1:
         return None
-    contribution = candidates[0]
+    return _inline_source_span_shape(candidates[0])
+
+
+def _inline_source_span_shape(
+    contribution: "InlinePreservedParagraphContribution",
+) -> InlineSourceSpanBinding | None:
+    """J4 channel/layout shape only; byte rebind remains a separate obligation."""
+    from lawvm.finland.original_enactment_source_completeness import SourceSpanRole
+    from lawvm.finland.original_enactment_source_completeness.content_families import inline_contribution_is_checked
+    from lawvm.finland.regulated_action_validity import NATIVE_ELEMENT_TEXT
+    from lawvm.finland.regulated_action_validity.grammar import layout_covers, layout_tail
+
     if not inline_contribution_is_checked(contribution):
         return None
     spans = contribution.spans
@@ -659,10 +676,12 @@ class FragmentProgrammeClaimAccount:
     coverage_account_root: str
     account_root: str
     outcome: FragmentProgrammeClaimOutcome
-    # Span-profile-only domain. Empty on /first, F9, J2, conjunction, and J3.
+    # Span and construction evidence. Empty on /first, F9, J2, conjunction, and J3.
     # Must not enter those profiles' account-root payload.
     span_disposition_records: tuple[SpanRelationDispositionRecord, ...] = ()
     span_supersession: SpanSupersessionRecord | None = None
+    table_extensions: tuple["GridEvidenceExtensionV1", ...] = ()
+    payment_list_extensions: tuple["ListEvidenceExtensionV1", ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -914,7 +933,13 @@ def fragment_programme_claim_account_root_for(
     outcome: FragmentProgrammeClaimOutcome,
     span_disposition_records: tuple[SpanRelationDispositionRecord, ...] = (),
     span_supersession: SpanSupersessionRecord | None = None,
+    table_extensions: tuple["GridEvidenceExtensionV1", ...] = (),
+    payment_list_extensions: tuple["ListEvidenceExtensionV1", ...] = (),
 ) -> str:
+    if payment_list_extensions and profile_id != FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_PAYMENT_LIST_EVIDENCE:
+        raise ValueError("fpcp_payment_list_evidence_malformed: incompatible profile")
+    if table_extensions and profile_id != FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_EVIDENCE:
+        raise ValueError("fpcp_table_evidence_malformed: extension on historical profile")
     payload: dict[str, object] = {
         "profile_id": profile_id,
         "work_id": work_id,
@@ -940,6 +965,22 @@ def fragment_programme_claim_account_root_for(
             span_disposition_records
         )
         payload["span_supersession_root"] = _span_supersession_root(span_supersession)
+    if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_EVIDENCE:
+        payload["span_disposition_records_root"] = leaf_hash(
+            "fi.fpcp.span_disposition_records.v2",
+            {"records": [_grid_span_projection(row) for row in span_disposition_records]},
+        )
+        payload["span_supersession_root"] = _span_supersession_root(span_supersession)
+        payload["table_extension_roots"] = [row.extension_root for row in table_extensions]
+        return leaf_hash("fi.fpcp.account.table_evidence.v1", payload)
+    if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_PAYMENT_LIST_EVIDENCE:
+        payload["span_disposition_records_root"] = leaf_hash(
+            "fi.fpcp.span_disposition_records.payment_list.v1",
+            {"records": [_grid_span_projection(row) for row in span_disposition_records]},
+        )
+        payload["span_supersession_root"] = _span_supersession_root(span_supersession)
+        payload["payment_list_extension_roots"] = [e.extension_root for e in payment_list_extensions]
+        return leaf_hash("fi.fpcp.account.payment_list_evidence.v1", payload)
     return leaf_hash("fi.fpcp.account", payload)
 
 
@@ -2492,8 +2533,6 @@ def _recompute_sentence3_supersession(
     ravc_result: "CheckResult",
 ) -> SpanSupersessionRecord | None:
     from lawvm.finland.regulated_action_validity import (
-        NATIVE_ATOM_ID,
-        RETAINED_REGULATED_ACTION_CONDITION,
         SENTENCE_3,
         CalendarBounds,
         CheckStatus,
@@ -2536,6 +2575,13 @@ def _recompute_sentence3_supersession(
     # Source bytes must rebind; forged wide/stored supersession is ignored.
     if rebind_inline_source_condition(binding, source_bytes) is None:
         return None
+    return _sentence3_supersession_record()
+
+
+def _sentence3_supersession_record() -> SpanSupersessionRecord:
+    """Canonical retained preimage; construction alone does not prove RAVC."""
+    from lawvm.finland.regulated_action_validity import NATIVE_ATOM_ID, RETAINED_REGULATED_ACTION_CONDITION, TerminalId
+
     return SpanSupersessionRecord(
         superseded_residual_id=RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1,
         relation_id=TEMPORAL_APPLICABILITY_POPULATION,
@@ -2701,6 +2747,28 @@ def _finish_span_dispositions(
         span_records=tuple(span_records),
         supersession=supersession,
     )
+
+
+def _inline_span_record_traversal(
+    records: list[SpanRelationDispositionRecord],
+) -> list[SpanRelationDispositionRecord]:
+    """The inline owner's serialization, before the shared finisher's rows.
+
+    Definition host, term, continuation, plan and RAVC precede layout spans;
+    each construction/span emits temporal then grouping. This orders proposed
+    owner records only. Receivers compare with it; they never replace submitted
+    records or infer byte/J4/RAVC validity from their placement.
+    """
+    roles = {
+        role: index for index, role in enumerate((
+            "inline_definition_host", "inline_defined_term", "definition_continuation",
+            "plan_membership_antecedent", "regulated_action_condition", "layout_whitespace",
+        ))
+    }
+    # Stable sorts retain every input, including invalid roles/relations that
+    # the receiving envelope separately rejects.
+    by_relation = sorted(records, key=lambda r: r.relation_id != TEMPORAL_APPLICABILITY_POPULATION)
+    return sorted(by_relation, key=lambda r: (roles.get(r.role, len(roles)), r.start))
 
 
 def _apply_span_disposition_v1(
@@ -3093,7 +3161,7 @@ def _apply_span_disposition_v1(
     return _finish_span_dispositions(
         atoms,
         dispositions,
-        span_records,
+        _inline_span_record_traversal(span_records),
         supersession=supersession,
     )
 
@@ -3138,12 +3206,25 @@ def produce_fragment_programme_claims(
     ``profile_id`` defaults to ``/first``. ``a2_f9_premises_v1``,
     ``a2_j2_grouping_section_label_v1``,
     ``a2_f9_j2_profile_conjunction_v1``,
-    ``j3_checked_account_ready_v1``, and ``span_disposition_v1`` are
+    ``j3_checked_account_ready_v1``, ``span_disposition_v1``, and
+    ``span_table_evidence_v1`` and ``span_payment_list_evidence_v1`` are
     explicit opt-in profiles. Any other id is stored as ``/first``. The
     conjunction, J3, and span profiles call F9 then J2. The span profile
     then applies span dispositions and the commencement lemma. None of
     those is the ``else`` branch.
     """
+    if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_EVIDENCE:
+        return _produce_table_evidence_account(
+            request, genesis, cut2_account_root=cut2_account_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+            completeness_account=completeness_account, source_bytes=source_bytes,
+        )
+    if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_PAYMENT_LIST_EVIDENCE:
+        return _produce_payment_list_evidence_account(
+            request, genesis, cut2_account_root=cut2_account_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+            completeness_account=completeness_account, source_bytes=source_bytes,
+        )
     atoms = reconstruct_coverage_atoms(request)
     occurrences: list[TemporalApplicabilityClaimOccurrence] = []
     dispositions: list[AtomDispositionRow] = []
@@ -3242,6 +3323,32 @@ def produce_fragment_programme_claims(
     else:
         active_profile = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
 
+    return _assemble_fpcp_account(
+        request, genesis, cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+        active_profile=active_profile, atoms=atoms, occurrences=occurrences,
+        dispositions=dispositions, residuals=residuals,
+        span_records=span_records, span_supersession=span_supersession,
+    )
+
+
+def _assemble_fpcp_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+    active_profile: str,
+    atoms: tuple[CoverageAtom, ...],
+    occurrences: list[TemporalApplicabilityClaimOccurrence],
+    dispositions: list[AtomDispositionRow],
+    residuals: list[NamedResidualRow],
+    span_records: tuple[SpanRelationDispositionRecord, ...],
+    span_supersession: SpanSupersessionRecord | None,
+    table_extensions: tuple["GridEvidenceExtensionV1", ...] = (),
+    payment_list_extensions: tuple["ListEvidenceExtensionV1", ...] = (),
+) -> FragmentProgrammeClaimAccount:
+    """Shared canonical rollup; supplies no table meaning or relation decision."""
     # Supersede only the checked atom/relation occurrence, before family-id
     # deduplication. Another atom's obligation must keep that family present.
     residual_by_id: dict[str, NamedResidualRow] = {}
@@ -3453,6 +3560,8 @@ def produce_fragment_programme_claims(
         outcome=outcome,
         span_disposition_records=span_records,
         span_supersession=span_supersession,
+        table_extensions=table_extensions,
+        payment_list_extensions=payment_list_extensions,
     )
     return FragmentProgrammeClaimAccount(
         profile_id=active_profile,
@@ -3475,6 +3584,8 @@ def produce_fragment_programme_claims(
         outcome=outcome,
         span_disposition_records=span_records,
         span_supersession=span_supersession,
+        table_extensions=table_extensions,
+        payment_list_extensions=payment_list_extensions,
     )
 
 
@@ -3494,7 +3605,23 @@ def check_fragment_programme_claims(
     source_bytes: bytes | None = None,
 ) -> tuple[FpcpCheckViolation, ...]:
     """Re-derive horizon/atoms/payloads/bindings/certs; refuse forgeries."""
+    if account.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_PAYMENT_LIST_EVIDENCE:
+        return _check_payment_list_evidence_account(
+            request, genesis, account, cut2_account_root=cut2_account_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+            completeness_account=completeness_account, source_bytes=source_bytes,
+        )
+    if account.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_EVIDENCE:
+        return _check_table_evidence_account(
+            request, genesis, account, cut2_account_root=cut2_account_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+            completeness_account=completeness_account, source_bytes=source_bytes,
+        )
     violations: list[FpcpCheckViolation] = []
+    if account.payment_list_extensions:
+        violations.append(FpcpCheckViolation.PAYMENT_LIST_EVIDENCE_MALFORMED)
+    if account.table_extensions:
+        violations.append(FpcpCheckViolation.TABLE_EVIDENCE_MALFORMED)
 
     if account.profile_id not in (
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
@@ -4212,6 +4339,10 @@ def _grouping_empty_coverage_law(account: FragmentProgrammeClaimAccount) -> bool
 
 
 def _recomputed_account_root(account: FragmentProgrammeClaimAccount) -> str:
+    if account.payment_list_extensions and account.profile_id != FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_PAYMENT_LIST_EVIDENCE:
+        return ""
+    if account.table_extensions and account.profile_id != FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_EVIDENCE:
+        return ""  # Invalid profile/input; cannot equal a canonical account root.
     return fragment_programme_claim_account_root_for(
         profile_id=account.profile_id,
         work_id=account.work_id,
@@ -4243,6 +4374,8 @@ def _recomputed_account_root(account: FragmentProgrammeClaimAccount) -> str:
         outcome=account.outcome,
         span_disposition_records=account.span_disposition_records,
         span_supersession=account.span_supersession,
+        table_extensions=account.table_extensions,
+        payment_list_extensions=account.payment_list_extensions,
     )
 
 
@@ -4376,10 +4509,14 @@ def compute_fragment_programme_claims(
                 outcome=outcome,
                 span_disposition_records=account.span_disposition_records,
                 span_supersession=account.span_supersession,
+                table_extensions=account.table_extensions,
+        payment_list_extensions=account.payment_list_extensions,
             ),
             outcome=outcome,
             span_disposition_records=account.span_disposition_records,
             span_supersession=account.span_supersession,
+            table_extensions=account.table_extensions,
+        payment_list_extensions=account.payment_list_extensions,
         )
     elif violations and outcome is FragmentProgrammeClaimOutcome.WITHHELD:
         # Keep inspectable WITHHOLD account; surface violations on computation.
@@ -4403,3 +4540,4025 @@ def compute_fragment_programme_claims(
         check_result_root=result_root,
         check_violations=violations,
     )
+
+
+# ---------------------------------------------------------------------------
+# Closed original grant-parameter grids: retained evidence, never a permit.
+# JSON mappings below are local, explicit codec preimages, not semantic carriers.
+# ---------------------------------------------------------------------------
+
+_GRANT_GRID_GRAMMAR = "fi.original_grant_parameter_grid.v1"
+_GRID_CHECKER_VERSION = "fi.fpcp.table_independent_checker.v1"
+_GRID_EXTENSION_VERSION = "fi.fpcp.table_evidence_extension.v1"
+_GRID_SOURCE_SHA256 = "7e63b4f72a67c55813208b51cb6af4e232a79d90d6e41188aa5f692957163c39"
+_GRID_REVISION = "rev:farchive:2023/127:7e63b4f72a67c558"
+_GRID_TEMPORAL_RULE = "fpcp_table_grant_parameters_no_text_window_v1"
+_GRID_GROUPING_RULE = "fpcp_table_grant_parameters_no_member_edge_v1"
+
+
+class GridDiagnosticV1(StrEnum):
+    DEPENDENCY_UNAVAILABLE = "grid_dependency_unavailable"
+    EVIDENCE_MALFORMED = "grid_evidence_malformed"
+    SOURCE_BINDING_MISMATCH = "grid_source_binding_mismatch"
+    SEMANTIC_MISMATCH = "grid_semantic_mismatch"
+    RELATION_MISMATCH = "grid_relation_mismatch"
+    FAVORABLE_WITHOUT_PROOF = "grid_favorable_without_proof"
+
+
+@dataclass(frozen=True, slots=True)
+class GridSubjectV1:
+    work_id: str
+    revision_id: str
+    source_sha256: str
+    selected_read_root: str
+    selected_use_roots: tuple[str, ...]
+    base_source_set_root: str
+    exact_topology_root: str
+    scoped_topology_check_root: str
+    request_root: str
+    cut2_account_root: str
+    int_p_bank_root: str
+    ordered_contribution_keys: tuple[str, ...]
+    baseline_coverage_root: str
+    baseline_account_root: str
+    baseline_profile_id: str
+    j4_completeness_account_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class ChannelBindingV1:
+    atom_id: str
+    atom_root: str
+    revision_id: str
+    unit_id: str
+    channel: str
+    section_eid: str
+    section_occurrence_id: str
+    table_occurrence_id: str | None
+    row_occurrence_id: str | None
+    cell_occurrence_id: str | None
+    paragraph_occurrence_id: str
+    row_index: int | None
+    cell_index: int | None
+    text: str
+    text_digest: str
+    text_length: int
+    start: int
+    end: int
+    empty_kind: Literal["nonempty", "actual_empty"]
+
+
+@dataclass(frozen=True, slots=True)
+class AttributeV1:
+    expanded_name: str
+    exact_value: str
+
+
+@dataclass(frozen=True, slots=True)
+class SourceLedgerEntryV1:
+    occurrence_id: str
+    parent_occurrence_id: str | None
+    ordinal: int
+    node_kind: FrozenSyntaxUnitKind
+    expanded_name: str | None
+    attributes: tuple[AttributeV1, ...]
+    text: str | None
+    tail: str | None
+    disposition: Literal["bound_channel", "accepted_structural_boundary", "other_owner", "blocking_residual"]
+    atom_id: str | None
+    owner_or_residual_id: str | None
+
+
+GridRoleV1 = Literal[
+    "lead_in", "unit", "financing_label", "area_label", "amount",
+    "eligible_area_header", "share_header", "area_band", "share",
+]
+_GRID_ROLE_KINDS: tuple[GridRoleV1, ...] = (
+    "lead_in", "unit", "financing_label", "area_label", "amount",
+    "eligible_area_header", "share_header", "area_band", "share",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class BoundRoleV1:
+    role_id: str
+    binding_atom_id: str
+    start: int
+    end: int
+    source_text: str
+    role: GridRoleV1
+
+
+@dataclass(frozen=True, slots=True)
+class AmountIntersectionV1:
+    area_role_id: str
+    financing_role_id: str
+    amount_role_id: str
+    unit_role_id: str
+    lead_in_role_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class BandShareV1:
+    area_band_role_id: str
+    share_role_id: str
+    eligible_area_header_role_id: str
+    share_header_role_id: str
+    lead_in_role_id: str
+
+
+GridAssociationV1 = AmountIntersectionV1 | BandShareV1
+
+
+@dataclass(frozen=True, slots=True)
+class GrantGridMeaningV1:
+    variant: Literal["area_financing_amount", "area_share"]
+    grant_modality: Literal["may_grant"]
+    subject: Literal["natural_constraint_compensation"]
+    roles: tuple[BoundRoleV1, ...]
+    associations: tuple[GridAssociationV1, ...]
+    interpretation_version: str
+
+
+@dataclass(frozen=True, slots=True)
+class GridDecisionV1:
+    relation_id: str
+    rule_id: str
+    rule_version: int
+    records: tuple[SpanRelationDispositionRecord, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class GridCandidateV1:
+    subject: GridSubjectV1
+    section_eid: str
+    section_occurrence_id: str
+    table_occurrence_id: str
+    grammar_id: str
+    bindings: tuple[ChannelBindingV1, ...]
+    ledger: tuple[SourceLedgerEntryV1, ...]
+    meaning: GrantGridMeaningV1
+    decisions: tuple[GridDecisionV1, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class GridRelationResultV1:
+    relation_id: str
+    rule_id: str
+    rule_version: int
+    result: Literal["verified", "unsupported", "violation"]
+    diagnostics: tuple[GridDiagnosticV1, ...]
+    expected_records_root: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class GridCheckReceiptV1:
+    checker_subject_root: str
+    checker_version: str
+    relation_results: tuple[GridRelationResultV1, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class GridEvidenceExtensionV1:
+    version: str
+    candidate: GridCandidateV1
+    source_binding_root: str
+    meaning_root: str
+    decision_roots: tuple[str, ...]
+    producer_root: str
+    checker_subject_root: str
+    checker_receipt: GridCheckReceiptV1
+    checker_root: str
+    extension_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class CrosswalkRowV1:
+    revision_id: str
+    atom_id: str
+    unit_id: str
+    channel: str
+    relation_id: str
+    baseline_profile_id: str
+    successor_profile_id: str
+    baseline_disposition: AtomDispositionRow
+    successor_disposition: AtomDispositionRow
+    baseline_witness_root: str
+    successor_witness_root: str
+    baseline_span_records: tuple[SpanRelationDispositionRecord, ...]
+    successor_span_records: tuple[SpanRelationDispositionRecord, ...]
+    source_binding_root: str | None
+    meaning_root: str | None
+    producer_decision_root: str | None
+    checker_root: str | None
+    transition: Literal["unchanged", "checked_grid_successor"]
+
+
+@dataclass(frozen=True, slots=True)
+class CrosswalkV1:
+    version: str
+    baseline_coverage_root: str
+    baseline_account_root: str
+    successor_coverage_root: str
+    successor_account_root: str
+    selected_read_root: str
+    exact_topology_root: str
+    source_sha256: str
+    rows: tuple[CrosswalkRowV1, ...]
+
+
+def _grid_span_projection(row: SpanRelationDispositionRecord) -> dict[str, object]:
+    _grid_require(type(row) is SpanRelationDispositionRecord)
+    return {
+        "atom_id": row.atom_id, "relation_id": row.relation_id,
+        "start": row.start, "end": row.end, "role": row.role,
+        "grammar_id": row.grammar_id, "terminal": str(row.terminal),
+        "conclusion": row.conclusion,
+        "retained_classification": row.retained_classification,
+        "blocks_relation": row.blocks_relation,
+    }
+
+
+def _grid_row_projection(row: AtomDispositionRow) -> dict[str, object]:
+    _grid_require(type(row) is AtomDispositionRow)
+    return {
+        "atom_id": row.atom_id, "relation_id": row.relation_id,
+        "disposition": str(row.disposition), "irrelevance_rule_id": row.irrelevance_rule_id,
+        "residual_id": row.residual_id, "consumed_span_start": row.consumed_span_start,
+        "consumed_span_end": row.consumed_span_end, "witness_root": row.witness_root,
+        "retained_classification": row.retained_classification,
+    }
+
+
+def _grid_subject_projection(row: GridSubjectV1) -> dict[str, object]:
+    _grid_require(type(row) is GridSubjectV1)
+    _grid_require(type(row.selected_use_roots) is tuple)
+    _grid_require(type(row.ordered_contribution_keys) is tuple)
+    return {
+        "work_id": row.work_id, "revision_id": row.revision_id,
+        "source_sha256": row.source_sha256, "selected_read_root": row.selected_read_root,
+        "selected_use_roots": list(row.selected_use_roots),
+        "base_source_set_root": row.base_source_set_root,
+        "exact_topology_root": row.exact_topology_root,
+        "scoped_topology_check_root": row.scoped_topology_check_root,
+        "request_root": row.request_root, "cut2_account_root": row.cut2_account_root,
+        "int_p_bank_root": row.int_p_bank_root,
+        "ordered_contribution_keys": list(row.ordered_contribution_keys),
+        "baseline_coverage_root": row.baseline_coverage_root,
+        "baseline_account_root": row.baseline_account_root,
+        "baseline_profile_id": row.baseline_profile_id,
+        "j4_completeness_account_root": row.j4_completeness_account_root,
+    }
+
+
+def _grid_binding_projection(row: ChannelBindingV1) -> dict[str, object]:
+    _grid_require(type(row) is ChannelBindingV1)
+    return {
+        "atom_id": row.atom_id, "atom_root": row.atom_root, "revision_id": row.revision_id,
+        "unit_id": row.unit_id, "channel": row.channel, "section_eid": row.section_eid,
+        "section_occurrence_id": row.section_occurrence_id,
+        "table_occurrence_id": row.table_occurrence_id, "row_occurrence_id": row.row_occurrence_id,
+        "cell_occurrence_id": row.cell_occurrence_id,
+        "paragraph_occurrence_id": row.paragraph_occurrence_id,
+        "row_index": row.row_index, "cell_index": row.cell_index, "text": row.text,
+        "text_digest": row.text_digest, "text_length": row.text_length,
+        "start": row.start, "end": row.end, "empty_kind": row.empty_kind,
+    }
+
+
+def _grid_attribute_projection(row: AttributeV1) -> dict[str, object]:
+    _grid_require(type(row) is AttributeV1)
+    return {"expanded_name": row.expanded_name, "exact_value": row.exact_value}
+
+
+def _grid_ledger_projection(row: SourceLedgerEntryV1) -> dict[str, object]:
+    _grid_require(type(row) is SourceLedgerEntryV1)
+    _grid_require(type(row.attributes) is tuple)
+    return {
+        "occurrence_id": row.occurrence_id, "parent_occurrence_id": row.parent_occurrence_id,
+        "ordinal": row.ordinal, "node_kind": str(row.node_kind), "expanded_name": row.expanded_name,
+        "attributes": [_grid_attribute_projection(a) for a in row.attributes],
+        "text": row.text, "tail": row.tail, "disposition": row.disposition,
+        "atom_id": row.atom_id, "owner_or_residual_id": row.owner_or_residual_id,
+    }
+
+
+def _grid_role_projection(row: BoundRoleV1) -> dict[str, object]:
+    _grid_require(type(row) is BoundRoleV1)
+    return {
+        "role_id": row.role_id, "binding_atom_id": row.binding_atom_id,
+        "start": row.start, "end": row.end, "source_text": row.source_text, "role": row.role,
+    }
+
+
+def _grid_association_projection(row: GridAssociationV1) -> dict[str, object]:
+    if isinstance(row, AmountIntersectionV1):
+        return {
+            "kind": "amount_intersection", "area_role_id": row.area_role_id,
+            "financing_role_id": row.financing_role_id, "amount_role_id": row.amount_role_id,
+            "unit_role_id": row.unit_role_id, "lead_in_role_id": row.lead_in_role_id,
+        }
+    _grid_require(type(row) is BandShareV1)
+    return {
+        "kind": "band_share", "area_band_role_id": row.area_band_role_id,
+        "share_role_id": row.share_role_id, "eligible_area_header_role_id": row.eligible_area_header_role_id,
+        "share_header_role_id": row.share_header_role_id, "lead_in_role_id": row.lead_in_role_id,
+    }
+
+
+def _grid_meaning_projection(row: GrantGridMeaningV1) -> dict[str, object]:
+    _grid_require(type(row) is GrantGridMeaningV1)
+    _grid_require(type(row.roles) is tuple)
+    _grid_require(type(row.associations) is tuple)
+    return {
+        "variant": row.variant, "grant_modality": row.grant_modality, "subject": row.subject,
+        "roles": [_grid_role_projection(r) for r in row.roles],
+        "associations": [_grid_association_projection(a) for a in row.associations],
+        "interpretation_version": row.interpretation_version,
+    }
+
+
+def _grid_decision_projection(row: GridDecisionV1) -> dict[str, object]:
+    _grid_require(type(row) is GridDecisionV1)
+    _grid_require(type(row.records) is tuple)
+    return {
+        "relation_id": row.relation_id, "rule_id": row.rule_id, "rule_version": row.rule_version,
+        "records": [_grid_span_projection(r) for r in row.records],
+    }
+
+
+def _grid_candidate_projection(row: GridCandidateV1) -> dict[str, object]:
+    _grid_require(type(row) is GridCandidateV1)
+    _grid_require(type(row.bindings) is tuple)
+    _grid_require(type(row.ledger) is tuple)
+    _grid_require(type(row.decisions) is tuple)
+    return {
+        "subject": _grid_subject_projection(row.subject), "section_eid": row.section_eid,
+        "section_occurrence_id": row.section_occurrence_id, "table_occurrence_id": row.table_occurrence_id,
+        "grammar_id": row.grammar_id, "bindings": [_grid_binding_projection(b) for b in row.bindings],
+        "ledger": [_grid_ledger_projection(e) for e in row.ledger],
+        "meaning": _grid_meaning_projection(row.meaning),
+        "decisions": [_grid_decision_projection(d) for d in row.decisions],
+    }
+
+
+def _grid_result_projection(row: GridRelationResultV1) -> dict[str, object]:
+    _grid_require(type(row) is GridRelationResultV1 and type(row.diagnostics) is tuple)
+    return {
+        "relation_id": row.relation_id, "rule_id": row.rule_id, "rule_version": row.rule_version,
+        "result": row.result, "diagnostics": [str(d) for d in row.diagnostics],
+        "expected_records_root": row.expected_records_root,
+    }
+
+
+def _grid_receipt_projection(row: GridCheckReceiptV1) -> dict[str, object]:
+    _grid_require(type(row) is GridCheckReceiptV1)
+    _grid_require(type(row.relation_results) is tuple)
+    return {
+        "checker_subject_root": row.checker_subject_root, "checker_version": row.checker_version,
+        "relation_results": [_grid_result_projection(r) for r in row.relation_results],
+    }
+
+
+def grid_evidence_extension_projection(row: GridEvidenceExtensionV1) -> dict[str, object]:
+    """Exact closed hash/wire projection; no reflection or normalization."""
+    _grid_require(type(row) is GridEvidenceExtensionV1)
+    _grid_require(type(row.decision_roots) is tuple)
+    return {
+        "version": row.version, "candidate": _grid_candidate_projection(row.candidate),
+        "source_binding_root": row.source_binding_root, "meaning_root": row.meaning_root,
+        "decision_roots": list(row.decision_roots), "producer_root": row.producer_root,
+        "checker_subject_root": row.checker_subject_root,
+        "checker_receipt": _grid_receipt_projection(row.checker_receipt),
+        "checker_root": row.checker_root, "extension_root": row.extension_root,
+    }
+
+
+class GridSourceUnavailableError(ValueError):
+    """INCOMPLETE: actual source bytes are unavailable; no baseline is invented."""
+
+    diagnostic = GridDiagnosticV1.DEPENDENCY_UNAVAILABLE
+    status = "INCOMPLETE"
+
+
+class GridEvidenceDecodeError(ValueError):
+    """Typed-boundary failure: no receipt or receipt root can be constructed."""
+
+
+@dataclass(frozen=True, slots=True)
+class GridEvidenceDecodingV1:
+    evidence: GridEvidenceExtensionV1 | None
+    violations: tuple[FpcpCheckViolation, ...]
+
+
+def _grid_require(condition: bool) -> None:
+    if not condition:
+        raise GridEvidenceDecodeError("fpcp_table_evidence_malformed")
+
+
+def _grid_object(value: object, keys: str) -> dict[str, object]:
+    # Local decoding workspace only; never returned as a semantic value.
+    _grid_require(type(value) is dict)
+    if not isinstance(value, dict):
+        raise GridEvidenceDecodeError("object_required")
+    _grid_require(set(value) == set(keys.split()))
+    return cast(dict[str, object], value)  # Exact mapping checked at codec boundary.
+
+
+def _grid_string(value: object) -> str:
+    _grid_require(type(value) is str)
+    if not isinstance(value, str):
+        raise GridEvidenceDecodeError("string_required")
+    _grid_require(len(value) <= 100_000 and not any(0xD800 <= ord(c) <= 0xDFFF for c in value))
+    return value
+
+
+def _grid_nullable_string(value: object) -> str | None:
+    return None if value is None else _grid_string(value)
+
+
+def _grid_integer(value: object) -> int:
+    _grid_require(type(value) is int)
+    if not isinstance(value, int):
+        raise GridEvidenceDecodeError("integer_required")
+    _grid_require(0 <= value <= 1_000_000)
+    return value
+
+
+def _grid_nullable_integer(value: object) -> int | None:
+    return None if value is None else _grid_integer(value)
+
+
+def _grid_boolean(value: object) -> bool:
+    _grid_require(type(value) is bool)
+    if not isinstance(value, bool):
+        raise GridEvidenceDecodeError("boolean_required")
+    return value
+
+
+def _grid_array(value: object) -> list[object]:
+    _grid_require(type(value) is list)
+    if not isinstance(value, list):
+        raise GridEvidenceDecodeError("array_required")
+    _grid_require(len(value) <= 5_000)
+    return cast(list[object], value)  # Exact array checked at codec boundary.
+
+
+def _grid_choice[T: str](value: object, choices: tuple[T, ...]) -> T:
+    _grid_require(type(value) is str)
+    for choice in choices:
+        if value == choice:
+            return choice
+    raise GridEvidenceDecodeError("unknown_discriminator")
+
+
+def _grid_root(value: object) -> str:
+    root = _grid_string(value)
+    _grid_require(len(root) == 71 and root.startswith("sha256:") and all(c in "0123456789abcdef" for c in root[7:]))
+    return root
+
+
+def _grid_decode_subject(value: object) -> GridSubjectV1:
+    d = _grid_object(value, "work_id revision_id source_sha256 selected_read_root selected_use_roots base_source_set_root exact_topology_root scoped_topology_check_root request_root cut2_account_root int_p_bank_root ordered_contribution_keys baseline_coverage_root baseline_account_root baseline_profile_id j4_completeness_account_root")
+    sha = _grid_string(d["source_sha256"])
+    _grid_require(len(sha) == 64 and all(c in "0123456789abcdef" for c in sha))
+    return GridSubjectV1(
+        work_id=_grid_string(d["work_id"]), revision_id=_grid_string(d["revision_id"]), source_sha256=sha,
+        selected_read_root=_grid_root(d["selected_read_root"]),
+        selected_use_roots=tuple(_grid_root(r) for r in _grid_array(d["selected_use_roots"])),
+        base_source_set_root=_grid_root(d["base_source_set_root"]), exact_topology_root=_grid_root(d["exact_topology_root"]),
+        scoped_topology_check_root=_grid_root(d["scoped_topology_check_root"]),
+        request_root=_grid_root(d["request_root"]), cut2_account_root=_grid_root(d["cut2_account_root"]),
+        int_p_bank_root=_grid_root(d["int_p_bank_root"]),
+        ordered_contribution_keys=tuple(_grid_string(k) for k in _grid_array(d["ordered_contribution_keys"])),
+        baseline_coverage_root=_grid_root(d["baseline_coverage_root"]), baseline_account_root=_grid_root(d["baseline_account_root"]),
+        baseline_profile_id=_grid_string(d["baseline_profile_id"]), j4_completeness_account_root=_grid_root(d["j4_completeness_account_root"]),
+    )
+
+
+def _grid_decode_binding(value: object) -> ChannelBindingV1:
+    d = _grid_object(value, "atom_id atom_root revision_id unit_id channel section_eid section_occurrence_id table_occurrence_id row_occurrence_id cell_occurrence_id paragraph_occurrence_id row_index cell_index text text_digest text_length start end empty_kind")
+    binding = ChannelBindingV1(
+        atom_id=_grid_string(d["atom_id"]), atom_root=_grid_root(d["atom_root"]), revision_id=_grid_string(d["revision_id"]),
+        unit_id=_grid_string(d["unit_id"]), channel=_grid_choice(d["channel"], ("element_text",)),
+        section_eid=_grid_string(d["section_eid"]), section_occurrence_id=_grid_string(d["section_occurrence_id"]),
+        table_occurrence_id=_grid_nullable_string(d["table_occurrence_id"]), row_occurrence_id=_grid_nullable_string(d["row_occurrence_id"]),
+        cell_occurrence_id=_grid_nullable_string(d["cell_occurrence_id"]), paragraph_occurrence_id=_grid_string(d["paragraph_occurrence_id"]),
+        row_index=_grid_nullable_integer(d["row_index"]), cell_index=_grid_nullable_integer(d["cell_index"]),
+        text=_grid_string(d["text"]), text_digest=_grid_string(d["text_digest"]), text_length=_grid_integer(d["text_length"]),
+        start=_grid_integer(d["start"]), end=_grid_integer(d["end"]), empty_kind=_grid_choice(d["empty_kind"], ("nonempty", "actual_empty")),
+    )
+    # Retained full-channel intervals are decidable without selected bytes.
+    # Actual source correspondence remains a separate stage-3 obligation.
+    _grid_require(binding.start == 0 and binding.end == binding.text_length == len(binding.text))
+    _grid_require(binding.empty_kind == ("nonempty" if binding.text else "actual_empty"))
+    return binding
+
+
+def _grid_decode_attribute(value: object) -> AttributeV1:
+    d = _grid_object(value, "expanded_name exact_value")
+    return AttributeV1(_grid_string(d["expanded_name"]), _grid_string(d["exact_value"]))
+
+
+def _grid_decode_ledger(value: object) -> SourceLedgerEntryV1:
+    d = _grid_object(value, "occurrence_id parent_occurrence_id ordinal node_kind expanded_name attributes text tail disposition atom_id owner_or_residual_id")
+    attributes = tuple(_grid_decode_attribute(a) for a in _grid_array(d["attributes"]))
+    _grid_require(len({a.expanded_name for a in attributes}) == len(attributes))
+    return SourceLedgerEntryV1(
+        occurrence_id=_grid_string(d["occurrence_id"]), parent_occurrence_id=_grid_nullable_string(d["parent_occurrence_id"]),
+        ordinal=_grid_integer(d["ordinal"]), node_kind=FrozenSyntaxUnitKind(_grid_choice(d["node_kind"], tuple(str(k) for k in FrozenSyntaxUnitKind))),
+        expanded_name=_grid_nullable_string(d["expanded_name"]), attributes=attributes,
+        text=_grid_nullable_string(d["text"]), tail=_grid_nullable_string(d["tail"]),
+        disposition=_grid_choice(d["disposition"], ("bound_channel", "accepted_structural_boundary", "other_owner", "blocking_residual")),
+        atom_id=_grid_nullable_string(d["atom_id"]), owner_or_residual_id=_grid_nullable_string(d["owner_or_residual_id"]),
+    )
+
+
+def _grid_decode_role(value: object) -> BoundRoleV1:
+    d = _grid_object(value, "role_id binding_atom_id start end source_text role")
+    return BoundRoleV1(
+        role_id=_grid_string(d["role_id"]), binding_atom_id=_grid_string(d["binding_atom_id"]),
+        start=_grid_integer(d["start"]), end=_grid_integer(d["end"]), source_text=_grid_string(d["source_text"]),
+        role=_grid_choice(d["role"], _GRID_ROLE_KINDS),
+    )
+
+
+def _grid_decode_association(value: object) -> GridAssociationV1:
+    _grid_require(type(value) is dict)
+    mapping = cast(dict[str, object], value)
+    if mapping.get("kind") == "amount_intersection":
+        d = _grid_object(value, "kind area_role_id financing_role_id amount_role_id unit_role_id lead_in_role_id")
+        return AmountIntersectionV1(
+            area_role_id=_grid_string(d["area_role_id"]), financing_role_id=_grid_string(d["financing_role_id"]),
+            amount_role_id=_grid_string(d["amount_role_id"]), unit_role_id=_grid_string(d["unit_role_id"]), lead_in_role_id=_grid_string(d["lead_in_role_id"]),
+        )
+    d = _grid_object(value, "kind area_band_role_id share_role_id eligible_area_header_role_id share_header_role_id lead_in_role_id")
+    _grid_choice(d["kind"], ("band_share",))
+    return BandShareV1(
+        area_band_role_id=_grid_string(d["area_band_role_id"]), share_role_id=_grid_string(d["share_role_id"]),
+        eligible_area_header_role_id=_grid_string(d["eligible_area_header_role_id"]), share_header_role_id=_grid_string(d["share_header_role_id"]),
+        lead_in_role_id=_grid_string(d["lead_in_role_id"]),
+    )
+
+
+def _grid_decode_meaning(value: object) -> GrantGridMeaningV1:
+    d = _grid_object(value, "variant grant_modality subject roles associations interpretation_version")
+    roles = tuple(_grid_decode_role(r) for r in _grid_array(d["roles"]))
+    _grid_require(len({role.role_id for role in roles}) == len(roles))
+    return GrantGridMeaningV1(
+        variant=_grid_choice(d["variant"], ("area_financing_amount", "area_share")),
+        grant_modality=_grid_choice(d["grant_modality"], ("may_grant",)),
+        subject=_grid_choice(d["subject"], ("natural_constraint_compensation",)),
+        roles=roles,
+        associations=tuple(_grid_decode_association(a) for a in _grid_array(d["associations"])),
+        interpretation_version=_grid_choice(d["interpretation_version"], (_GRANT_GRID_GRAMMAR,)),
+    )
+
+
+def _grid_decode_span(value: object) -> SpanRelationDispositionRecord:
+    d = _grid_object(value, "atom_id relation_id start end role grammar_id terminal conclusion retained_classification blocks_relation")
+    return SpanRelationDispositionRecord(
+        atom_id=_grid_string(d["atom_id"]), relation_id=_grid_string(d["relation_id"]), start=_grid_integer(d["start"]), end=_grid_integer(d["end"]),
+        role=_grid_string(d["role"]), grammar_id=_grid_string(d["grammar_id"]),
+        terminal=SpanDispositionTerminal(_grid_choice(d["terminal"], tuple(str(t) for t in SpanDispositionTerminal))),
+        conclusion=_grid_string(d["conclusion"]), retained_classification=_grid_nullable_string(d["retained_classification"]),
+        blocks_relation=_grid_boolean(d["blocks_relation"]),
+    )
+
+
+def _grid_decode_decision(value: object) -> GridDecisionV1:
+    d = _grid_object(value, "relation_id rule_id rule_version records")
+    _grid_require(_grid_integer(d["rule_version"]) == 1)
+    return GridDecisionV1(
+        relation_id=_grid_choice(d["relation_id"], (TEMPORAL_APPLICABILITY_POPULATION, GENESIS_GROUPING_DEPENDENCY_POPULATION)),
+        rule_id=_grid_string(d["rule_id"]), rule_version=1,
+        records=tuple(_grid_decode_span(r) for r in _grid_array(d["records"])),
+    )
+
+
+def _grid_retained_source_valid(candidate: GridCandidateV1) -> bool:
+    """Internal binding/ledger coherence, without asserting source completeness.
+
+    The ledger is a declared scoped preorder, not an independent source read.
+    Its links, names, ordinals and bound channels must nevertheless agree with
+    each other. Actual correspondence stays with the stage-3 source owners.
+    """
+    bindings, ledger = candidate.bindings, candidate.ledger
+    if not bindings or not ledger:
+        return False
+    if (
+        ledger[0].occurrence_id != candidate.section_occurrence_id
+        or ledger[0].parent_occurrence_id is not None or ledger[0].ordinal != 0
+        or ledger[0].node_kind is not FrozenSyntaxUnitKind.ELEMENT
+    ):
+        return False
+    entries = {entry.occurrence_id: entry for entry in ledger}
+    if len(entries) != len(ledger) or candidate.table_occurrence_id not in entries:
+        return False
+    ancestors: list[str] = []
+    child_counts: dict[str, int] = {}
+    for index, entry in enumerate(ledger):
+        if (
+            not entry.occurrence_id.startswith(candidate.subject.revision_id + ":")
+            or not entry.owner_or_residual_id
+            or (entry.node_kind is FrozenSyntaxUnitKind.ELEMENT) != (entry.expanded_name is not None)
+            or entry.expanded_name == ""
+            or any(not attribute.expanded_name for attribute in entry.attributes)
+            or (entry.node_kind is not FrozenSyntaxUnitKind.ELEMENT and entry.attributes)
+            or (entry.disposition == "bound_channel") != (entry.atom_id is not None)
+        ):
+            return False
+        if index:
+            while ancestors and ancestors[-1] != entry.parent_occurrence_id:
+                ancestors.pop()
+            if not ancestors or entries[ancestors[-1]].node_kind is not FrozenSyntaxUnitKind.ELEMENT:
+                return False
+            parent = ancestors[-1]
+            if entry.ordinal != child_counts.get(parent, 0):
+                return False
+            child_counts[parent] = entry.ordinal + 1
+        ancestors.append(entry.occurrence_id)
+
+    bound_entries = tuple(e for e in ledger if e.disposition == "bound_channel")
+    if tuple(e.atom_id for e in bound_entries) != tuple(b.atom_id for b in bindings):
+        return False
+    table = entries[candidate.table_occurrence_id]
+    lead = entries.get(bindings[0].paragraph_occurrence_id)
+    if (
+        lead is None or table.node_kind is not FrozenSyntaxUnitKind.ELEMENT
+        or table.parent_occurrence_id != lead.parent_occurrence_id
+        or table.ordinal != lead.ordinal + 1
+    ):
+        return False
+    for index, (binding, entry) in enumerate(zip(bindings, bound_entries, strict=True)):
+        if (
+            binding.revision_id != candidate.subject.revision_id
+            or binding.section_eid != candidate.section_eid
+            or binding.section_occurrence_id != candidate.section_occurrence_id
+            or binding.paragraph_occurrence_id != entry.occurrence_id
+            # Existing topology compute.walk and FPCP atomization own these
+            # encodings. This checks their retained links; it mints no IDs.
+            or binding.paragraph_occurrence_id != f"{binding.revision_id}:{binding.unit_id}"
+            or binding.atom_id != f"{binding.revision_id}|{binding.unit_id}|{binding.channel}"
+            or binding.text_digest != _text_digest(binding.text)
+            or binding.atom_root != coverage_atom_root_for(
+                atom_id=binding.atom_id, revision_id=binding.revision_id,
+                unit_id=binding.unit_id, channel=CoverageChannel.ELEMENT_TEXT,
+                section_eid=binding.section_eid, text_digest=binding.text_digest,
+                text_length=binding.text_length,
+            )
+            or entry.node_kind is not FrozenSyntaxUnitKind.ELEMENT
+            or (entry.text if entry.text is not None else "") != binding.text
+            or child_counts.get(entry.occurrence_id, 0) != 0
+            or entry.owner_or_residual_id != candidate.grammar_id
+        ):
+            return False
+        if index == 0:
+            if any(value is not None for value in (
+                binding.table_occurrence_id, binding.row_occurrence_id,
+                binding.cell_occurrence_id, binding.row_index, binding.cell_index,
+            )):
+                return False
+            continue
+        row = entries.get(binding.row_occurrence_id or "")
+        cell = entries.get(binding.cell_occurrence_id or "")
+        if (
+            binding.table_occurrence_id != candidate.table_occurrence_id
+            or row is None or cell is None
+            or row.node_kind is not FrozenSyntaxUnitKind.ELEMENT
+            or cell.node_kind is not FrozenSyntaxUnitKind.ELEMENT
+            or row.parent_occurrence_id != table.occurrence_id
+            or cell.parent_occurrence_id != row.occurrence_id
+            or entry.parent_occurrence_id != cell.occurrence_id
+            or binding.row_index != row.ordinal + 1
+            or binding.cell_index != cell.ordinal + 1
+        ):
+            return False
+    return True
+
+
+def _grid_retained_meaning_valid(candidate: GridCandidateV1) -> bool:
+    """Validate the declared union and references, not its Finnish reading."""
+    meaning = candidate.meaning
+    nonempty = tuple(b for b in candidate.bindings if b.text_length)
+    if (
+        tuple(r.binding_atom_id for r in meaning.roles) != tuple(b.atom_id for b in nonempty)
+        or len({r.role_id for r in meaning.roles}) != len(meaning.roles)
+        or len({r.binding_atom_id for r in meaning.roles}) != len(meaning.roles)
+    ):
+        return False
+    for role, binding in zip(meaning.roles, nonempty, strict=True):
+        if (
+            not role.role_id or role.start != binding.start or role.end != binding.end
+            or role.source_text != binding.text
+            or (role.role == "lead_in") != (binding.table_occurrence_id is None)
+        ):
+            return False
+    roles = {r.role_id: r for r in meaning.roles}
+    bindings = {b.atom_id: b for b in nonempty}
+    by_kind = {kind: tuple(r.role_id for r in meaning.roles if r.role == kind) for kind in _GRID_ROLE_KINDS}
+    counts = (
+        {"lead_in": 1, "unit": 1, "financing_label": 2, "area_label": 2, "amount": 4}
+        if meaning.variant == "area_financing_amount" else
+        {"lead_in": 1, "eligible_area_header": 1, "share_header": 1, "area_band": 3, "share": 3}
+    )
+    if any(len(ids) != counts.get(kind, 0) for kind, ids in by_kind.items()):
+        return False
+    if len(set(meaning.associations)) != len(meaning.associations):
+        return False
+    if meaning.variant == "area_financing_amount":
+        if len(meaning.associations) != 4 or not all(type(a) is AmountIntersectionV1 for a in meaning.associations):
+            return False
+        intersections = tuple(a for a in meaning.associations if type(a) is AmountIntersectionV1)
+        if tuple((a.area_role_id, a.financing_role_id) for a in intersections) != tuple(
+            (area, financing) for area in by_kind["area_label"] for financing in by_kind["financing_label"]
+        ):
+            return False
+        if tuple(a.amount_role_id for a in intersections) != by_kind["amount"]:
+            return False
+        for association in intersections:
+            if association.unit_role_id != by_kind["unit"][0] or association.lead_in_role_id != by_kind["lead_in"][0]:
+                return False
+            area = bindings[roles[association.area_role_id].binding_atom_id]
+            financing = bindings[roles[association.financing_role_id].binding_atom_id]
+            amount = bindings[roles[association.amount_role_id].binding_atom_id]
+            if area.row_occurrence_id != amount.row_occurrence_id or financing.cell_index != amount.cell_index:
+                return False
+    else:
+        if len(meaning.associations) != 3 or not all(type(a) is BandShareV1 for a in meaning.associations):
+            return False
+        pairs = tuple(a for a in meaning.associations if type(a) is BandShareV1)
+        if (
+            tuple(a.area_band_role_id for a in pairs) != by_kind["area_band"]
+            or tuple(a.share_role_id for a in pairs) != by_kind["share"]
+        ):
+            return False
+        for pair in pairs:
+            if (
+                pair.eligible_area_header_role_id != by_kind["eligible_area_header"][0]
+                or pair.share_header_role_id != by_kind["share_header"][0]
+                or pair.lead_in_role_id != by_kind["lead_in"][0]
+            ):
+                return False
+            band = bindings[roles[pair.area_band_role_id].binding_atom_id]
+            share = bindings[roles[pair.share_role_id].binding_atom_id]
+            if band.row_occurrence_id != share.row_occurrence_id:
+                return False
+    return True
+
+
+def _grid_candidate_integrity_diagnostics(candidate: GridCandidateV1) -> tuple[GridDiagnosticV1, ...]:
+    """One retained construction-graph law, shared by all availability paths
+    and wire ingress after closed shape decoding. No source proof is inferred.
+    Relation-local decision correspondence is checked by its envelope owner.
+    """
+    diagnostics: list[GridDiagnosticV1] = []
+    if (
+        candidate.subject.baseline_profile_id != FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION
+        or not _grid_retained_source_valid(candidate)
+    ):
+        diagnostics.append(GridDiagnosticV1.EVIDENCE_MALFORMED)
+    if not _grid_retained_meaning_valid(candidate):
+        diagnostics.append(GridDiagnosticV1.SEMANTIC_MISMATCH)
+    return tuple(diagnostics)
+
+
+def _grid_decision_envelope_valid(candidate: GridCandidateV1, index: int) -> bool:
+    """Source-independent law shared by wire ingress and checker stage 5.
+
+    Bindings supply retained occurrence order and lengths, not proof that they
+    match the actual read. Each relation must cover each nonempty binding once,
+    in that order, with full intervals and one coherent all-or-nothing outcome.
+    """
+    relation, rule = (
+        (TEMPORAL_APPLICABILITY_POPULATION, _GRID_TEMPORAL_RULE)
+        if index == 0 else (GENESIS_GROUPING_DEPENDENCY_POPULATION, _GRID_GROUPING_RULE)
+    )
+    decision = candidate.decisions[index]
+    nonempty = tuple(b for b in candidate.bindings if b.text_length)
+    bound_roles = {role.binding_atom_id: role for role in candidate.meaning.roles}
+    if (
+        decision.relation_id != relation or decision.rule_id != rule or decision.rule_version != 1
+        or tuple(r.atom_id for r in decision.records) != tuple(b.atom_id for b in nonempty)
+    ):
+        return False
+    if len({r.blocks_relation for r in decision.records}) > 1:
+        return False
+    for record, binding in zip(decision.records, nonempty, strict=True):
+        if (
+            record.relation_id != relation or record.start != 0
+            or record.end != binding.text_length or record.end <= record.start
+            or record.retained_classification is not None or record.role not in _GRID_ROLE_KINDS
+        ):
+            return False
+        bound_role = bound_roles.get(record.atom_id)
+        if bound_role is not None and record.role != bound_role.role:
+            return False
+        if record.blocks_relation:
+            if (
+                record.terminal is not SpanDispositionTerminal.REMAINING_RESIDUAL
+                or record.grammar_id != "" or record.conclusion != "remaining_residual"
+            ):
+                return False
+        elif (
+            record.terminal is not SpanDispositionTerminal.CONSTRUCTION_ACCOUNTED
+            or record.grammar_id != _GRANT_GRID_GRAMMAR
+            or record.conclusion != ("no_temporal_occurrence" if index == 0 else "no_fragment_member_edge")
+        ):
+            return False
+    return True
+
+
+def _grid_decode_candidate(value: object, *, check_integrity: bool = True) -> GridCandidateV1:
+    d = _grid_object(value, "subject section_eid section_occurrence_id table_occurrence_id grammar_id bindings ledger meaning decisions")
+    decisions = tuple(_grid_decode_decision(r) for r in _grid_array(d["decisions"]))
+    _grid_require(len(decisions) == 2)
+    bindings = tuple(_grid_decode_binding(b) for b in _grid_array(d["bindings"]))
+    ledger = tuple(_grid_decode_ledger(e) for e in _grid_array(d["ledger"]))
+    _grid_require(len({b.atom_id for b in bindings}) == len(bindings))
+    _grid_require(len({(b.unit_id, b.channel) for b in bindings}) == len(bindings))
+    _grid_require(len({b.paragraph_occurrence_id for b in bindings}) == len(bindings))
+    _grid_require(len({e.occurrence_id for e in ledger}) == len(ledger))
+    candidate = GridCandidateV1(
+        subject=_grid_decode_subject(d["subject"]), section_eid=_grid_string(d["section_eid"]),
+        section_occurrence_id=_grid_string(d["section_occurrence_id"]), table_occurrence_id=_grid_string(d["table_occurrence_id"]),
+        grammar_id=_grid_choice(d["grammar_id"], (_GRANT_GRID_GRAMMAR,)),
+        bindings=bindings, ledger=ledger,
+        meaning=_grid_decode_meaning(d["meaning"]), decisions=decisions,
+    )
+    if check_integrity:
+        _grid_require(not _grid_candidate_integrity_diagnostics(candidate))
+        _grid_require(all(_grid_decision_envelope_valid(candidate, index) for index in range(2)))
+    return candidate
+
+
+def _grid_decode_result(value: object) -> GridRelationResultV1:
+    d = _grid_object(value, "relation_id rule_id rule_version result diagnostics expected_records_root")
+    _grid_require(_grid_integer(d["rule_version"]) == 1)
+    diagnostics = tuple(GridDiagnosticV1(_grid_choice(v, tuple(str(t) for t in GridDiagnosticV1))) for v in _grid_array(d["diagnostics"]))
+    _grid_require(len(set(diagnostics)) == len(diagnostics))
+    result = _grid_choice(d["result"], ("verified", "unsupported", "violation"))
+    expected_result = "violation" if any(c is not GridDiagnosticV1.DEPENDENCY_UNAVAILABLE for c in diagnostics) else "unsupported" if diagnostics else "verified"
+    _grid_require(result == expected_result)
+    _grid_require((d["expected_records_root"] is not None) == (result == "verified"))
+    return GridRelationResultV1(
+        relation_id=_grid_string(d["relation_id"]), rule_id=_grid_string(d["rule_id"]), rule_version=1,
+        result=result, diagnostics=diagnostics,
+        expected_records_root=None if d["expected_records_root"] is None else _grid_root(d["expected_records_root"]),
+    )
+
+
+def _grid_decode_receipt(value: object) -> GridCheckReceiptV1:
+    d = _grid_object(value, "checker_subject_root checker_version relation_results")
+    results = tuple(_grid_decode_result(r) for r in _grid_array(d["relation_results"]))
+    _grid_require(len(results) == 2)
+    return GridCheckReceiptV1(
+        checker_subject_root=_grid_root(d["checker_subject_root"]), checker_version=_grid_choice(d["checker_version"], (_GRID_CHECKER_VERSION,)),
+        relation_results=results,
+    )
+
+
+def _grid_decode_extension(value: object, *, check_integrity: bool = True) -> GridEvidenceExtensionV1:
+    d = _grid_object(value, "version candidate source_binding_root meaning_root decision_roots producer_root checker_subject_root checker_receipt checker_root extension_root")
+    roots = tuple(_grid_root(r) for r in _grid_array(d["decision_roots"]))
+    _grid_require(len(roots) == 2)
+    return GridEvidenceExtensionV1(
+        version=_grid_choice(d["version"], (_GRID_EXTENSION_VERSION,)), candidate=_grid_decode_candidate(d["candidate"], check_integrity=check_integrity),
+        source_binding_root=_grid_root(d["source_binding_root"]), meaning_root=_grid_root(d["meaning_root"]),
+        decision_roots=roots, producer_root=_grid_root(d["producer_root"]), checker_subject_root=_grid_root(d["checker_subject_root"]),
+        checker_receipt=_grid_decode_receipt(d["checker_receipt"]), checker_root=_grid_root(d["checker_root"]), extension_root=_grid_root(d["extension_root"]),
+    )
+
+
+def _grid_unique_json_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    d: dict[str, object] = {}
+    for key, value in pairs:
+        _grid_require(key not in d)
+        d[key] = value
+    return d
+
+
+def _grid_bad_json_constant(value: str) -> None:
+    raise GridEvidenceDecodeError("nonfinite_json_number")
+
+
+def _grid_json_integer(token: str) -> int:
+    # The owned range is 0..1,000,000. Bound conversion itself before Python's
+    # ambient digit limit can raise an untyped ValueError.
+    _grid_require(len(token) <= 8)
+    return int(token)
+
+
+def _grid_json_depth(value: object, depth: int = 0) -> None:
+    _grid_require(depth <= 32)
+    if isinstance(value, dict):
+        for child in value.values():
+            _grid_json_depth(child, depth + 1)
+    elif isinstance(value, list):
+        for child in value:
+            _grid_json_depth(child, depth + 1)
+    else:
+        _grid_require(type(value) in (str, int, bool, type(None)))
+
+
+def decode_grid_evidence_extension_v1(payload: bytes) -> GridEvidenceDecodingV1:
+    """Closed, bounded ingress. Malformed evidence never acquires a receipt root."""
+    try:
+        _grid_require(type(payload) is bytes and len(payload) <= 2_000_000)
+        value = json.loads(payload, object_pairs_hook=_grid_unique_json_pairs, parse_constant=_grid_bad_json_constant, parse_int=_grid_json_integer)
+        _grid_json_depth(value)
+        evidence = _grid_decode_extension(value)
+    except (GridEvidenceDecodeError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
+        return GridEvidenceDecodingV1(None, (FpcpCheckViolation.TABLE_EVIDENCE_MALFORMED,))
+    return GridEvidenceDecodingV1(evidence, ())
+
+
+@dataclass(frozen=True, slots=True)
+class _GridCellManifestV1:
+    row: int
+    column: int
+    text: str
+    role: GridRoleV1 | None
+
+
+@dataclass(frozen=True, slots=True)
+class _GridManifestV1:
+    section_eid: str
+    lead_in: str
+    cells: tuple[_GridCellManifestV1, ...]
+
+
+# Shared normative manifest, not independent source corroboration. Empty means
+# an actual paragraph element with absent/empty text, never a missing paragraph.
+_GRID_MANIFESTS = (
+    _GridManifestV1("sec_6", "Luonnonhaittakorvausta voidaan myöntää tukialueittain seuraava euromäärä hehtaarilta:", (
+        _GridCellManifestV1(1, 1, "", None), _GridCellManifestV1(1, 2, "euroa ha", "unit"), _GridCellManifestV1(1, 3, "", None),
+        _GridCellManifestV1(2, 1, "", None),
+        _GridCellManifestV1(2, 2, "EU-osarahoitteinen luonnonhaittakorvaus", "financing_label"),
+        _GridCellManifestV1(2, 3, "kokonaan kansallisesti rahoitettava luonnonhaittakorvaus", "financing_label"),
+        _GridCellManifestV1(3, 1, "tukialue AB", "area_label"), _GridCellManifestV1(3, 2, "68", "amount"), _GridCellManifestV1(3, 3, "149", "amount"),
+        _GridCellManifestV1(4, 1, "tukialue C", "area_label"), _GridCellManifestV1(4, 2, "93", "amount"), _GridCellManifestV1(4, 3, "149", "amount"),
+    )),
+    _GridManifestV1("sec_7", "Luonnonhaittakorvausta voidaan myöntää maatilan koon mukaan seuraavasti:", (
+        _GridCellManifestV1(1, 1, "tilan luonnonhaittakorvauksessa korvauskelpoinen ala", "eligible_area_header"),
+        _GridCellManifestV1(1, 2, "myönnettävän korvauksen osuus täydestä korvauksesta", "share_header"),
+        _GridCellManifestV1(2, 1, "150 hehtaariin asti", "area_band"), _GridCellManifestV1(2, 2, "100\u00a0%", "share"),
+        _GridCellManifestV1(3, 1, "150 ha ylittävästä maatalousmaasta 300 hehtaariin asti", "area_band"), _GridCellManifestV1(3, 2, "90\u00a0%", "share"),
+        _GridCellManifestV1(4, 1, "300 ha ylittävästä maatalousmaasta", "area_band"), _GridCellManifestV1(4, 2, "80\u00a0%", "share"),
+    )),
+)
+
+
+@dataclass(frozen=True, slots=True)
+class _GridSourceViewV1:
+    section_eid: str
+    section_occurrence_id: str
+    table_occurrence_id: str
+    bindings: tuple[ChannelBindingV1, ...]
+    ledger: tuple[SourceLedgerEntryV1, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _GridDependenciesV1:
+    source_bytes: bytes | None
+    j4: "OriginalEnactmentSourceCompletenessAccount | None"
+    diagnostics: tuple[GridDiagnosticV1, ...]
+
+
+def _grid_dependencies(
+    request: FinlandEnactmentGenesisRequest,
+    source_bytes: bytes | None,
+    supplied_j4: "OriginalEnactmentSourceCompletenessAccount | None",
+) -> _GridDependenciesV1:
+    """Fresh canonical J4 computation; supplied roots/checked flags never suffice."""
+    from lawvm.finland.exact_source_topology.check import check_finland_exact_source_topology
+    from lawvm.finland.exact_source_topology.syntax import admit_finland_frozen_source_syntax
+    from lawvm.finland.original_enactment_source_completeness import (
+        OriginalEnactmentCompletenessRequest, OriginalEnactmentReadAttempt,
+        compute_original_enactment_source_completeness,
+    )
+    from lawvm.finland.original_enactment_source_completeness.check import check_original_enactment_source_completeness
+    from lawvm.finland.original_enactment_source_completeness.pins import ORIGINAL_ENACTMENT_LOCATOR
+
+    raw = source_bytes if source_bytes is not None else _source_bytes_from_request(request)
+    if raw is None:
+        return _GridDependenciesV1(None, None, (GridDiagnosticV1.DEPENDENCY_UNAVAILABLE,))
+    if hashlib.sha256(raw).hexdigest() != _GRID_SOURCE_SHA256 or request.work_id != "2023/127":
+        return _GridDependenciesV1(raw, None, (GridDiagnosticV1.DEPENDENCY_UNAVAILABLE,))
+    fresh = admit_finland_frozen_source_syntax(raw)
+    bindings = tuple(b for b in request.revision_syntax_bindings if b.revision_id == _GRID_REVISION)
+    if (
+        fresh.syntax is None or len(bindings) != 1 or bindings[0].syntax != fresh.syntax
+        or check_finland_exact_source_topology(request.exact_source_topology.request, request.exact_source_topology)
+        or request.bound_topology_root != request.exact_source_topology.topology_root
+    ):
+        return _GridDependenciesV1(raw, None, (GridDiagnosticV1.SOURCE_BINDING_MISMATCH,))
+    computation = compute_original_enactment_source_completeness(
+        OriginalEnactmentCompletenessRequest(attempts=(OriginalEnactmentReadAttempt(
+            replica_id=ORIGINAL_ENACTMENT_LOCATOR, work_id="2023/127", owned_bytes=raw,
+        ),)),
+    )
+    j4 = computation.account
+    if j4 is None or check_original_enactment_source_completeness(computation):
+        return _GridDependenciesV1(raw, None, (GridDiagnosticV1.DEPENDENCY_UNAVAILABLE,))
+    diagnostics = () if supplied_j4 is None or supplied_j4 == j4 else (GridDiagnosticV1.SOURCE_BINDING_MISMATCH,)
+    return _GridDependenciesV1(raw, j4, diagnostics)
+
+
+def _grid_subject(
+    request: FinlandEnactmentGenesisRequest,
+    baseline: FragmentProgrammeClaimAccount,
+    j4: "OriginalEnactmentSourceCompletenessAccount",
+) -> GridSubjectV1 | None:
+    if (
+        j4.semantic_digest != _GRID_SOURCE_SHA256 or j4.selected_read_root is None
+        or j4.base_source_set_root is None or j4.exact_topology_root is None
+        or j4.scoped_topology_check_root is None or j4.revision_join_refused
+    ):
+        return None
+    return GridSubjectV1(
+        work_id=request.work_id, revision_id=_GRID_REVISION, source_sha256=_GRID_SOURCE_SHA256,
+        selected_read_root=j4.selected_read_root, selected_use_roots=j4.selected_use_roots,
+        base_source_set_root=j4.base_source_set_root, exact_topology_root=j4.exact_topology_root,
+        scoped_topology_check_root=j4.scoped_topology_check_root, request_root=request.request_root,
+        cut2_account_root=baseline.cut2_account_root, int_p_bank_root=baseline.int_p_bank_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        baseline_coverage_root=baseline.coverage_account_root, baseline_account_root=baseline.account_root,
+        baseline_profile_id=baseline.profile_id, j4_completeness_account_root=j4.account_root,
+    )
+
+
+def _grid_source_view(
+    request: FinlandEnactmentGenesisRequest,
+    atoms: tuple[CoverageAtom, ...],
+    j4: "OriginalEnactmentSourceCompletenessAccount",
+    section_eid: str,
+) -> _GridSourceViewV1 | None:
+    """Decode/crosswalk canonical J4 occurrences; never recognize another table.
+
+    J4's selected revision and the genesis revision have distinct owner IDs.
+    Resolve the J4 unit suffix to an *existing* genesis topology occurrence;
+    retain those actual occurrences, never mint a third identity scheme.
+    This source adapter/ledger is a disclosed common-mode dependency.
+    """
+    from lawvm.finland.exact_source_topology.syntax import expanded_name
+    from lawvm.finland.original_enactment_source_completeness.content_families import table_contribution_is_checked
+
+    tables = tuple(t for t in j4.operative_table_contributions if t.section_eid == section_eid)
+    syntax_bindings = tuple(b for b in request.revision_syntax_bindings if b.revision_id == _GRID_REVISION)
+    attempts = tuple(a for a in request.exact_source_topology.account.attempts if a.revision_id == _GRID_REVISION)
+    if len(tables) != 1 or len(syntax_bindings) != 1 or len(attempts) != 1 or j4.selected_revision_id is None:
+        return None
+    table = tables[0]
+    selected_revision_id = j4.selected_revision_id
+    syntax = syntax_bindings[0].syntax
+    if syntax is None or not table_contribution_is_checked(table):
+        return None
+    units = index_syntax_units(syntax)
+    occurrences = {o.syntax_unit_id: o for o in attempts[0].occurrences}
+    if len(occurrences) != len(attempts[0].occurrences):
+        return None
+    by_occurrence = {o.occurrence_id: o for o in attempts[0].occurrences}
+    atoms_by_unit = {a.unit_id: a for a in atoms if a.revision_id == _GRID_REVISION and a.channel is CoverageChannel.ELEMENT_TEXT}
+
+    def resolve(j4_id: str) -> str | None:
+        prefix = selected_revision_id + ":"
+        if not j4_id.startswith(prefix):
+            return None
+        unit_id = j4_id[len(prefix):]
+        return unit_id if unit_id in occurrences and unit_id in units else None
+
+    section_id = resolve(table.section_occurrence_id)
+    table_id = resolve(table.table_occurrence_id)
+    if section_id is None or table_id is None or occurrences[section_id].source_eid != section_eid:
+        return None
+    section_occ = occurrences[section_id]
+    table_occ = occurrences[table_id]
+    bound: list[ChannelBindingV1] = []
+    if len(table.prose_siblings) != 1 or table.prose_siblings[0].order != 0:
+        return None
+    lead = table.prose_siblings[0]
+    lead_id = resolve(lead.occurrence_id)
+    if lead_id is None or occurrences[lead_id].parent_occurrence_id != table_occ.parent_occurrence_id:
+        return None
+    parent = by_occurrence.get(table_occ.parent_occurrence_id or "")
+    if parent is None or parent.ordered_child_ids != (occurrences[lead_id].occurrence_id, table_occ.occurrence_id):
+        return None
+
+    def bind(unit_id: str, *, row_id: str | None, cell_id: str | None, row_index: int | None, cell_index: int | None) -> ChannelBindingV1 | None:
+        atom = atoms_by_unit.get(unit_id)
+        unit = units[unit_id]
+        text = unit.text if unit.text is not None else ""
+        if atom is None or unit.kind is not FrozenSyntaxUnitKind.ELEMENT or unit.local_name != "p" or unit.children or _atom_text(request, atom) != text:
+            return None
+        return ChannelBindingV1(
+            atom_id=atom.atom_id, atom_root=atom.atom_root, revision_id=atom.revision_id, unit_id=unit_id,
+            channel=str(atom.channel), section_eid=section_eid, section_occurrence_id=section_occ.occurrence_id,
+            table_occurrence_id=None if cell_id is None else table_occ.occurrence_id,
+            row_occurrence_id=row_id, cell_occurrence_id=cell_id,
+            paragraph_occurrence_id=occurrences[unit_id].occurrence_id, row_index=row_index, cell_index=cell_index,
+            text=text, text_digest=atom.text_digest, text_length=atom.text_length, start=0, end=atom.text_length,
+            empty_kind="actual_empty" if text == "" else "nonempty",
+        )
+
+    lead_binding = bind(lead_id, row_id=None, cell_id=None, row_index=None, cell_index=None)
+    if lead_binding is None or lead_binding.text != lead.raw_text:
+        return None
+    bound.append(lead_binding)
+    for cell in table.cells:
+        if cell.content_occurrence_id is None:
+            return None
+        paragraph_id = resolve(cell.content_occurrence_id)
+        row_id = resolve(cell.row_occurrence_id)
+        cell_id = resolve(cell.cell_occurrence_id)
+        if paragraph_id is None or row_id is None or cell_id is None:
+            return None
+        row_occ, cell_occ, paragraph_occ = occurrences[row_id], occurrences[cell_id], occurrences[paragraph_id]
+        if (
+            row_occ.parent_occurrence_id != table_occ.occurrence_id
+            or cell_occ.parent_occurrence_id != row_occ.occurrence_id
+            or paragraph_occ.parent_occurrence_id != cell_occ.occurrence_id
+            or cell_occ.ordered_child_ids != (paragraph_occ.occurrence_id,)
+            or table_occ.ordered_child_ids[cell.row_index:cell.row_index + 1] != (row_occ.occurrence_id,)
+            or row_occ.ordered_child_ids[cell.col_index:cell.col_index + 1] != (cell_occ.occurrence_id,)
+            or cell.raw_text != (units[cell_id].text or "") + (units[paragraph_id].text or "") + (units[paragraph_id].tail or "")
+        ):
+            return None
+        binding = bind(paragraph_id, row_id=row_occ.occurrence_id, cell_id=cell_occ.occurrence_id, row_index=cell.row_index + 1, cell_index=cell.col_index + 1)
+        if binding is None:
+            return None
+        bound.append(binding)
+    if len({b.atom_id for b in bound}) != len(bound):
+        return None
+    bound_by_unit = {b.unit_id: b for b in bound}
+    ledger: list[SourceLedgerEntryV1] = []
+
+    def walk(unit: FinlandFrozenSyntaxUnit, parent_id: str | None, ordinal: int) -> None:
+        occurrence = occurrences.get(unit.unit_id)
+        if occurrence is None:
+            return
+        binding = bound_by_unit.get(unit.unit_id)
+        # Section labels/headings remain their actual FPCP rows. This ledger
+        # does not discharge them. Structural whitespace is already owned by
+        # the checked J4 contribution and existing empty-channel rule.
+        disposition: Literal["bound_channel", "accepted_structural_boundary", "other_owner", "blocking_residual"]
+        if binding is not None:
+            disposition, owner = "bound_channel", _GRANT_GRID_GRAMMAR
+        elif unit.local_name in ("num", "heading"):
+            disposition, owner = "other_owner", FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION
+        elif not (unit.text or "").strip() and not (unit.tail or "").strip():
+            disposition, owner = "accepted_structural_boundary", "fi_content_operative_table_v0"
+        else:
+            disposition, owner = "blocking_residual", "remaining_residual"
+        ledger.append(SourceLedgerEntryV1(
+            occurrence_id=occurrence.occurrence_id, parent_occurrence_id=parent_id, ordinal=ordinal,
+            node_kind=unit.kind, expanded_name=expanded_name(unit.namespace_uri, unit.local_name) if unit.kind is FrozenSyntaxUnitKind.ELEMENT else None,
+            attributes=tuple(AttributeV1(k, v) for k, v in unit.attributes), text=unit.text, tail=unit.tail,
+            disposition=disposition, atom_id=None if binding is None else binding.atom_id, owner_or_residual_id=owner,
+        ))
+        for index, child in enumerate(unit.children):
+            walk(child, occurrence.occurrence_id, index)
+
+    walk(units[section_id], None, 0)
+    # Exhaustive subtree traversal, including unsupported descendants. Missing
+    # topology does not silently omit a source node from a purported proof.
+    subtree = _dfs_units(units[section_id], section_eid=section_eid)
+    if len(ledger) != len(subtree) or any(e.disposition == "blocking_residual" for e in ledger):
+        return None
+    return _GridSourceViewV1(section_eid, section_occ.occurrence_id, table_occ.occurrence_id, tuple(bound), tuple(ledger))
+
+
+def _grid_matches_manifest(view: _GridSourceViewV1, manifest: _GridManifestV1) -> bool:
+    if view.section_eid != manifest.section_eid or len(view.bindings) != len(manifest.cells) + 1:
+        return False
+    lead, *cells = view.bindings
+    return (
+        lead.text == manifest.lead_in and lead.row_index is None and lead.cell_index is None
+        and all(b.row_index == c.row and b.cell_index == c.column and b.text == c.text and b.empty_kind == ("actual_empty" if c.role is None else "nonempty") for b, c in zip(cells, manifest.cells, strict=True))
+    )
+
+
+def _producer_grid_meaning(view: _GridSourceViewV1, manifest: _GridManifestV1) -> GrantGridMeaningV1:
+    roles: list[BoundRoleV1] = []
+    positions: dict[tuple[int | None, int | None], str] = {}
+    for index, binding in enumerate(view.bindings):
+        role: GridRoleV1 | None = "lead_in" if index == 0 else manifest.cells[index - 1].role
+        if role is None:
+            continue
+        role_id = f"role:{binding.atom_id}"
+        roles.append(BoundRoleV1(role_id, binding.atom_id, 0, binding.text_length, binding.text, role))
+        positions[(binding.row_index, binding.cell_index)] = role_id
+    lead = positions[(None, None)]
+    associations: list[GridAssociationV1] = []
+    if view.section_eid == "sec_6":
+        for row in (3, 4):
+            for column in (2, 3):
+                associations.append(AmountIntersectionV1(
+                    area_role_id=positions[(row, 1)], financing_role_id=positions[(2, column)],
+                    amount_role_id=positions[(row, column)], unit_role_id=positions[(1, 2)], lead_in_role_id=lead,
+                ))
+        variant: Literal["area_financing_amount", "area_share"] = "area_financing_amount"
+    else:
+        for row in (2, 3, 4):
+            associations.append(BandShareV1(
+                area_band_role_id=positions[(row, 1)], share_role_id=positions[(row, 2)],
+                eligible_area_header_role_id=positions[(1, 1)], share_header_role_id=positions[(1, 2)], lead_in_role_id=lead,
+            ))
+        variant = "area_share"
+    return GrantGridMeaningV1(variant, "may_grant", "natural_constraint_compensation", tuple(roles), tuple(associations), _GRANT_GRID_GRAMMAR)
+
+
+def _producer_grid_decisions(meaning: GrantGridMeaningV1) -> tuple[GridDecisionV1, ...]:
+    # The closed whole-grid construction retains grant permission, financing,
+    # quantities, unit and share conditions. Neither decision calculates awards.
+    temporal = GridDecisionV1(TEMPORAL_APPLICABILITY_POPULATION, _GRID_TEMPORAL_RULE, 1, tuple(
+        _span_record(atom_id=role.binding_atom_id, relation_id=TEMPORAL_APPLICABILITY_POPULATION,
+                     start=role.start, end=role.end, role=role.role, grammar_id=_GRANT_GRID_GRAMMAR,
+                     terminal=SpanDispositionTerminal.CONSTRUCTION_ACCOUNTED, conclusion="no_temporal_occurrence")
+        for role in meaning.roles
+    ))
+    grouping = GridDecisionV1(GENESIS_GROUPING_DEPENDENCY_POPULATION, _GRID_GROUPING_RULE, 1, tuple(
+        _span_record(atom_id=role.binding_atom_id, relation_id=GENESIS_GROUPING_DEPENDENCY_POPULATION,
+                     start=role.start, end=role.end, role=role.role, grammar_id=_GRANT_GRID_GRAMMAR,
+                     terminal=SpanDispositionTerminal.CONSTRUCTION_ACCOUNTED, conclusion="no_fragment_member_edge")
+        for role in meaning.roles
+    ))
+    return temporal, grouping
+
+
+@dataclass(frozen=True, slots=True)
+class _GridCommitmentsV1:
+    source_binding_root: str
+    meaning_root: str
+    decision_roots: tuple[str, ...]
+    producer_root: str
+    checker_subject_root: str
+
+
+def _grid_commitments(candidate: GridCandidateV1) -> _GridCommitmentsV1:
+    source = leaf_hash("fi.fpcp.table_source_binding.v1", {
+        "subject": _grid_subject_projection(candidate.subject), "section_eid": candidate.section_eid,
+        "section_occurrence_id": candidate.section_occurrence_id, "table_occurrence_id": candidate.table_occurrence_id,
+        "bindings": [_grid_binding_projection(b) for b in candidate.bindings],
+        "ledger": [_grid_ledger_projection(e) for e in candidate.ledger],
+    })
+    meaning = leaf_hash("fi.fpcp.table_meaning.v1", {
+        "source_binding_root": source, "grammar_id": candidate.grammar_id, "meaning": _grid_meaning_projection(candidate.meaning),
+    })
+    decisions = tuple(leaf_hash("fi.fpcp.table_producer_decision.v1", {
+        "source_binding_root": source, "meaning_root": meaning, **_grid_decision_projection(d),
+    }) for d in candidate.decisions)
+    producer = leaf_hash("fi.fpcp.table_producer.v1", {"source_binding_root": source, "meaning_root": meaning, "decision_roots": list(decisions)})
+    subject = leaf_hash("fi.fpcp.table_checker_subject.v1", {
+        "producer_root": producer, "request_root": candidate.subject.request_root,
+        "baseline_account_root": candidate.subject.baseline_account_root, "source_sha256": candidate.subject.source_sha256,
+        "checker_version": _GRID_CHECKER_VERSION,
+    })
+    return _GridCommitmentsV1(source, meaning, decisions, producer, subject)
+
+
+def _grid_expected_records_root(decision: GridDecisionV1) -> str:
+    return leaf_hash("fi.fpcp.table_checker_expected_records.v1", _grid_decision_projection(decision))
+
+
+def seal_grid_evidence_extension(candidate: GridCandidateV1, receipt: GridCheckReceiptV1) -> GridEvidenceExtensionV1:
+    """Commit claims and retained receipt only. Resealing confers no proof."""
+    roots = _grid_commitments(candidate)
+    checker = leaf_hash("fi.fpcp.table_checker_result.v1", _grid_receipt_projection(receipt))
+    return GridEvidenceExtensionV1(
+        _GRID_EXTENSION_VERSION, candidate, roots.source_binding_root, roots.meaning_root, roots.decision_roots,
+        roots.producer_root, roots.checker_subject_root, receipt, checker,
+        leaf_hash("fi.fpcp.table_extension.v1", {"producer_root": roots.producer_root, "checker_root": checker}),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _AmountIncidenceV1:
+    area_row: int
+    financing_column: int
+    amount_row: int
+    amount_column: int
+
+
+# The independent checker uses this explicit incidence population, not the
+# producer's row/column construction loop or its role/decision functions.
+_CHECKER_AMOUNT_INCIDENCE = (
+    _AmountIncidenceV1(3, 2, 3, 2), _AmountIncidenceV1(3, 3, 3, 3),
+    _AmountIncidenceV1(4, 2, 4, 2), _AmountIncidenceV1(4, 3, 4, 3),
+)
+
+
+def _checker_meaning_matches(candidate: GridCandidateV1, view: _GridSourceViewV1, manifest: _GridManifestV1) -> bool:
+    meaning = candidate.meaning
+    if (
+        meaning.interpretation_version != _GRANT_GRID_GRAMMAR or meaning.grant_modality != "may_grant"
+        or meaning.subject != "natural_constraint_compensation"
+        or len(meaning.roles) != sum(b.empty_kind == "nonempty" for b in view.bindings)
+        or len({r.role_id for r in meaning.roles}) != len(meaning.roles)
+        or len({r.binding_atom_id for r in meaning.roles}) != len(meaning.roles)
+    ):
+        return False
+    role_by_position: dict[tuple[int | None, int | None], BoundRoleV1] = {}
+    nonempty = tuple(b for b in view.bindings if b.empty_kind == "nonempty")
+    for binding, role in zip(nonempty, meaning.roles, strict=True):
+        expected_role: GridRoleV1 | None = "lead_in"
+        if binding.row_index is not None:
+            entries = tuple(c for c in manifest.cells if (c.row, c.column) == (binding.row_index, binding.cell_index))
+            if len(entries) != 1:
+                return False
+            expected_role = entries[0].role
+        if (
+            role.role != expected_role or role.binding_atom_id != binding.atom_id
+            or role.role_id != f"role:{binding.atom_id}" or role.start != 0
+            or role.end != binding.text_length or role.source_text != binding.text
+        ):
+            return False
+        role_by_position[(binding.row_index, binding.cell_index)] = role
+    lead = role_by_position[(None, None)].role_id
+    expected: list[GridAssociationV1] = []
+    if manifest.section_eid == "sec_6":
+        if meaning.variant != "area_financing_amount":
+            return False
+        for incidence in _CHECKER_AMOUNT_INCIDENCE:
+            expected.append(AmountIntersectionV1(
+                area_role_id=role_by_position[(incidence.area_row, 1)].role_id,
+                financing_role_id=role_by_position[(2, incidence.financing_column)].role_id,
+                amount_role_id=role_by_position[(incidence.amount_row, incidence.amount_column)].role_id,
+                unit_role_id=role_by_position[(1, 2)].role_id, lead_in_role_id=lead,
+            ))
+    else:
+        if meaning.variant != "area_share":
+            return False
+        # Eligible-area/share incidence: all three source rows, exactly once.
+        for band_row, share_row in ((2, 2), (3, 3), (4, 4)):
+            expected.append(BandShareV1(
+                area_band_role_id=role_by_position[(band_row, 1)].role_id,
+                share_role_id=role_by_position[(share_row, 2)].role_id,
+                eligible_area_header_role_id=role_by_position[(1, 1)].role_id,
+                share_header_role_id=role_by_position[(1, 2)].role_id, lead_in_role_id=lead,
+            ))
+    return meaning.associations == tuple(expected)
+
+
+def _checker_temporal_grid_decision(view: _GridSourceViewV1, manifest: _GridManifestV1) -> GridDecisionV1:
+    # Checked Finnish composition: 'hehtaarilta' supplies the quantity unit;
+    # 'korvauskelpoinen ala' supplies the hectare-band axis; 'osuus täydestä
+    # korvauksesta' supplies the share dimension. 'asti' is bound to hectares,
+    # not a date/window on legislative text. This closed role vocabulary has
+    # no text-lifecycle operand. Any modifier/alternative is outside the grid.
+    records: list[SpanRelationDispositionRecord] = []
+    for index, binding in enumerate(view.bindings):
+        role = "lead_in" if index == 0 else manifest.cells[index - 1].role
+        if role is not None:
+            records.append(SpanRelationDispositionRecord(
+                atom_id=binding.atom_id, relation_id=TEMPORAL_APPLICABILITY_POPULATION,
+                start=0, end=binding.text_length, role=role, grammar_id=_GRANT_GRID_GRAMMAR,
+                terminal=SpanDispositionTerminal.CONSTRUCTION_ACCOUNTED, conclusion="no_temporal_occurrence",
+                retained_classification=None, blocks_relation=False,
+            ))
+    return GridDecisionV1(TEMPORAL_APPLICABILITY_POPULATION, _GRID_TEMPORAL_RULE, 1, tuple(records))
+
+
+def _checker_grouping_grid_decision(view: _GridSourceViewV1, manifest: _GridManifestV1) -> GridDecisionV1:
+    # Separately: source areas, financing categories and eligible-area bands
+    # designate grant parameters, not statutory fragment identities. Their
+    # checked incidence expresses no member selection/coactivation relation.
+    # This does not create an arm-level empty certificate or encode an edge.
+    records: list[SpanRelationDispositionRecord] = []
+    nonempty = tuple(b for b in view.bindings if b.text_length > 0)
+    role_kinds = ("lead_in",) + tuple(c.role for c in manifest.cells if c.role is not None)
+    for binding, role in zip(nonempty, role_kinds, strict=True):
+        records.append(SpanRelationDispositionRecord(
+            atom_id=binding.atom_id, relation_id=GENESIS_GROUPING_DEPENDENCY_POPULATION,
+            start=0, end=len(binding.text), role=role, grammar_id=_GRANT_GRID_GRAMMAR,
+            terminal=SpanDispositionTerminal.CONSTRUCTION_ACCOUNTED, conclusion="no_fragment_member_edge",
+            retained_classification=None, blocks_relation=False,
+        ))
+    return GridDecisionV1(GENESIS_GROUPING_DEPENDENCY_POPULATION, _GRID_GROUPING_RULE, 1, tuple(records))
+
+
+@dataclass(frozen=True, slots=True)
+class GridCheckComputationV1:
+    receipt: GridCheckReceiptV1 | None
+    relation_results: tuple[GridRelationResultV1, ...]
+    expected_decisions: tuple[GridDecisionV1, ...]
+    violations: tuple[FpcpCheckViolation, ...]
+
+
+def _grid_relation_result(decision: GridDecisionV1, diagnostics: list[GridDiagnosticV1]) -> GridRelationResultV1:
+    codes = tuple(dict.fromkeys(diagnostics))
+    result: Literal["verified", "unsupported", "violation"] = "verified"
+    if any(c is not GridDiagnosticV1.DEPENDENCY_UNAVAILABLE for c in codes):
+        result = "violation"
+    elif codes:
+        result = "unsupported"
+    return GridRelationResultV1(decision.relation_id, decision.rule_id, 1, result, codes,
+                               _grid_expected_records_root(decision) if result == "verified" else None)
+
+
+def _grid_outer_violations(results: tuple[GridRelationResultV1, ...]) -> tuple[FpcpCheckViolation, ...]:
+    mapping = {
+        GridDiagnosticV1.EVIDENCE_MALFORMED: FpcpCheckViolation.TABLE_EVIDENCE_MALFORMED,
+        GridDiagnosticV1.SOURCE_BINDING_MISMATCH: FpcpCheckViolation.SUBJECT_MISMATCH,
+        GridDiagnosticV1.SEMANTIC_MISMATCH: FpcpCheckViolation.TABLE_SEMANTIC_MISMATCH,
+        GridDiagnosticV1.RELATION_MISMATCH: FpcpCheckViolation.TABLE_RELATION_MISMATCH,
+        GridDiagnosticV1.FAVORABLE_WITHOUT_PROOF: FpcpCheckViolation.TABLE_FAVORABLE_WITHOUT_PROOF,
+    }
+    return tuple(dict.fromkeys(mapping[c] for r in results for c in r.diagnostics if c in mapping))
+
+
+def _grid_favorable(decision: GridDecisionV1) -> bool:
+    return any(type(r) is SpanRelationDispositionRecord and (not r.blocks_relation or r.terminal is SpanDispositionTerminal.CONSTRUCTION_ACCOUNTED) for r in decision.records)
+
+
+def _grid_subject_matches_inputs(
+    subject: GridSubjectV1,
+    request: FinlandEnactmentGenesisRequest,
+    baseline: FragmentProgrammeClaimAccount | None,
+    *,
+    cut2_account_root: str | None,
+    int_p_bank_root: str | None,
+    ordered_contribution_keys: tuple[str, ...] | None,
+) -> bool:
+    """Agreement with available inputs, independently of byte/J4 proof.
+
+    Revision/digest come from the request's canonical syntax binding. The
+    read/use/BSS/topology references in this subject belong to the actual J4
+    computation, not the differently scoped genesis request roots. They and
+    baseline roots need their actual owners; common declarations alone cannot
+    prove them. A baseline here is only the checker's reconstructed baseline.
+    """
+    bindings = tuple(b for b in request.revision_syntax_bindings if b.revision_id == subject.revision_id)
+    if (
+        subject.work_id != request.work_id or subject.request_root != request.request_root
+        or len(bindings) != 1 or subject.source_sha256 != bindings[0].owned_bytes_digest
+        or (cut2_account_root is not None and subject.cut2_account_root != cut2_account_root)
+        or (int_p_bank_root is not None and subject.int_p_bank_root != int_p_bank_root)
+        or (ordered_contribution_keys is not None and subject.ordered_contribution_keys != ordered_contribution_keys)
+    ):
+        return False
+    return baseline is None or (
+        subject.cut2_account_root == baseline.cut2_account_root
+        and subject.int_p_bank_root == baseline.int_p_bank_root
+        and subject.ordered_contribution_keys == baseline.ordered_contribution_keys
+        and subject.baseline_profile_id == baseline.profile_id
+        and subject.baseline_coverage_root == baseline.coverage_account_root
+        and subject.baseline_account_root == baseline.account_root
+    )
+
+
+def _check_grid_candidate(
+    request: FinlandEnactmentGenesisRequest,
+    baseline: FragmentProgrammeClaimAccount | None,
+    candidate: GridCandidateV1,
+    dependencies: _GridDependenciesV1,
+    extension: GridEvidenceExtensionV1 | None = None,
+    *,
+    cut2_account_root: str | None = None,
+    int_p_bank_root: str | None = None,
+    ordered_contribution_keys: tuple[str, ...] | None = None,
+) -> GridCheckComputationV1:
+    """Six ordered stages; never calls producer meaning or decision routines."""
+    diagnostics: list[list[GridDiagnosticV1]] = [[], []]
+    # 1. Availability. A later unsupported reading is appended at stage 4.
+    for codes in diagnostics:
+        if GridDiagnosticV1.DEPENDENCY_UNAVAILABLE in dependencies.diagnostics:
+            codes.append(GridDiagnosticV1.DEPENDENCY_UNAVAILABLE)
+    # 2. Closed decoding. Hash syntax is not proof. A failed decoding cannot
+    # fabricate a typed receipt; readable favorable records still get stage 6.
+    malformed = False
+    integrity_diagnostics: tuple[GridDiagnosticV1, ...] = ()
+    try:
+        # Shape failure cannot supply a typed receipt. An internally
+        # inconsistent but decodable graph can retain a fresh failure receipt;
+        # it still rejects on wire ingress and at this receiving boundary.
+        _grid_decode_candidate(_grid_candidate_projection(candidate), check_integrity=False)
+        if extension is not None:
+            _grid_decode_extension(grid_evidence_extension_projection(extension), check_integrity=False)
+        integrity_diagnostics = _grid_candidate_integrity_diagnostics(candidate)
+    except GridEvidenceDecodeError:
+        malformed = True
+        for codes in diagnostics:
+            codes.append(GridDiagnosticV1.EVIDENCE_MALFORMED)
+    if GridDiagnosticV1.EVIDENCE_MALFORMED in integrity_diagnostics:
+        for codes in diagnostics:
+            codes.append(GridDiagnosticV1.EVIDENCE_MALFORMED)
+    # 3. Independently reconstruct actual subject/source bindings, including
+    # the fresh mandatory J4 account. Do not stop other decidable checks merely
+    # because a candidate root/subject mismatched.
+    j4 = dependencies.j4
+    expected_subject = None if j4 is None or baseline is None else _grid_subject(request, baseline, j4)
+    view = None if j4 is None or baseline is None else _grid_source_view(request, baseline.coverage_atoms, j4, candidate.section_eid)
+    source_mismatch = GridDiagnosticV1.SOURCE_BINDING_MISMATCH in dependencies.diagnostics
+    decoded_subject = None
+    try:
+        decoded_subject = _grid_decode_subject(_grid_subject_projection(candidate.subject))
+    except GridEvidenceDecodeError:
+        pass  # Already reported at stage 2; no invented source comparison.
+    if decoded_subject is not None:
+        if not _grid_subject_matches_inputs(
+            decoded_subject, request, baseline, cut2_account_root=cut2_account_root,
+            int_p_bank_root=int_p_bank_root, ordered_contribution_keys=ordered_contribution_keys,
+        ):
+            source_mismatch = True
+        if dependencies.source_bytes is not None and hashlib.sha256(dependencies.source_bytes).hexdigest() != decoded_subject.source_sha256:
+            source_mismatch = True
+        if expected_subject is not None and decoded_subject != expected_subject:
+            source_mismatch = True
+    if view is not None and (
+        candidate.section_occurrence_id != view.section_occurrence_id or candidate.table_occurrence_id != view.table_occurrence_id
+        or candidate.bindings != view.bindings or candidate.ledger != view.ledger
+    ):
+        source_mismatch = True
+    if source_mismatch:
+        for codes in diagnostics:
+            codes.append(GridDiagnosticV1.SOURCE_BINDING_MISMATCH)
+    # 4. Declarative matrix and supported Finnish reading. Exact bytes alone
+    # are only a domain boundary; typed roles/incidence retain its conditions.
+    if GridDiagnosticV1.SEMANTIC_MISMATCH in integrity_diagnostics:
+        for codes in diagnostics:
+            codes.append(GridDiagnosticV1.SEMANTIC_MISMATCH)
+    manifests = tuple(m for m in _GRID_MANIFESTS if m.section_eid == candidate.section_eid)
+    supported = view is not None and len(manifests) == 1 and _grid_matches_manifest(view, manifests[0])
+    expected: tuple[GridDecisionV1, ...] = ()
+    if supported and view is not None:
+        manifest = manifests[0]
+        meaning_decodable = True
+        try:
+            _grid_decode_meaning(_grid_meaning_projection(candidate.meaning))
+        except GridEvidenceDecodeError:
+            meaning_decodable = False
+        if meaning_decodable and not _checker_meaning_matches(candidate, view, manifest):
+            for codes in diagnostics:
+                codes.append(GridDiagnosticV1.SEMANTIC_MISMATCH)
+        # Meaning validation and each relation's source-derived records are
+        # distinct computations. No cross-relation proof copying.
+        expected = (_checker_temporal_grid_decision(view, manifest), _checker_grouping_grid_decision(view, manifest))
+    elif not malformed:
+        for codes in diagnostics:
+            if GridDiagnosticV1.DEPENDENCY_UNAVAILABLE not in codes:
+                codes.append(GridDiagnosticV1.DEPENDENCY_UNAVAILABLE)
+    # 5. Source-derived relation records and retained commitments are separately
+    # decidable; unrelated diagnostics do not suppress their comparisons.
+    roots = None if malformed else _grid_commitments(candidate)
+    global_commitment_mismatch = False
+    if extension is not None and roots is not None:
+        checker_root = leaf_hash("fi.fpcp.table_checker_result.v1", _grid_receipt_projection(extension.checker_receipt))
+        global_commitment_mismatch = (
+            extension.version != _GRID_EXTENSION_VERSION or extension.candidate != candidate
+            or extension.source_binding_root != roots.source_binding_root or extension.meaning_root != roots.meaning_root
+            or extension.producer_root != roots.producer_root or extension.checker_subject_root != roots.checker_subject_root
+            or extension.checker_receipt.checker_subject_root != roots.checker_subject_root
+            or extension.checker_receipt.checker_version != _GRID_CHECKER_VERSION
+            or extension.checker_root != checker_root
+            or extension.extension_root != leaf_hash("fi.fpcp.table_extension.v1", {"producer_root": roots.producer_root, "checker_root": checker_root})
+        )
+    expected_or_empty = expected or (
+        GridDecisionV1(TEMPORAL_APPLICABILITY_POPULATION, _GRID_TEMPORAL_RULE, 1, ()),
+        GridDecisionV1(GENESIS_GROUPING_DEPENDENCY_POPULATION, _GRID_GROUPING_RULE, 1, ()),
+    )
+    for index, (decision, codes) in enumerate(zip(expected_or_empty, diagnostics, strict=True)):
+        if not malformed and not _grid_decision_envelope_valid(candidate, index):
+            codes.append(GridDiagnosticV1.RELATION_MISMATCH)
+        if expected and type(candidate.decisions) is tuple and index < len(candidate.decisions):
+            try:
+                supplied_decision = _grid_decode_decision(_grid_decision_projection(candidate.decisions[index]))
+            except GridEvidenceDecodeError:
+                pass  # Only the unavailable decision comparison is skipped.
+            else:
+                if supplied_decision != decision:
+                    codes.append(GridDiagnosticV1.RELATION_MISMATCH)
+        if global_commitment_mismatch or (extension is not None and roots is not None and extension.decision_roots[index] != roots.decision_roots[index]):
+            codes.append(GridDiagnosticV1.RELATION_MISMATCH)
+        # 6. Always inspect syntactically readable claims, even without source.
+        readable_decisions = candidate.decisions if type(candidate.decisions) is tuple else ()
+        proposed = tuple(d for d in readable_decisions if type(d) is GridDecisionV1 and type(d.records) is tuple and d.relation_id == decision.relation_id)
+        claimed_verified_receipt = (
+            extension is not None and type(extension.checker_receipt) is GridCheckReceiptV1
+            and type(extension.checker_receipt.relation_results) is tuple
+            and index < len(extension.checker_receipt.relation_results)
+            and type(extension.checker_receipt.relation_results[index]) is GridRelationResultV1
+            and extension.checker_receipt.relation_results[index].result == "verified"
+        )
+        if extension is not None and roots is not None:
+            # A fresh failure result is as decidable as success. Include the
+            # candidate's stage-6 failure without trusting the retained receipt.
+            fresh_codes = list(codes)
+            if fresh_codes and any(_grid_favorable(d) for d in proposed):
+                fresh_codes.append(GridDiagnosticV1.FAVORABLE_WITHOUT_PROOF)
+            if extension.checker_receipt.relation_results[index] != _grid_relation_result(decision, fresh_codes):
+                codes.append(GridDiagnosticV1.RELATION_MISMATCH)
+        if codes and (any(_grid_favorable(d) for d in proposed) or claimed_verified_receipt):
+            codes.append(GridDiagnosticV1.FAVORABLE_WITHOUT_PROOF)
+    results = tuple(_grid_relation_result(d, codes) for d, codes in zip(expected_or_empty, diagnostics, strict=True))
+    receipt = None if roots is None else GridCheckReceiptV1(roots.checker_subject_root, _GRID_CHECKER_VERSION, results)
+    verified = tuple(d for d, result in zip(expected_or_empty, results, strict=True) if result.result == "verified")
+    return GridCheckComputationV1(receipt, results, verified, _grid_outer_violations(results))
+
+
+def check_grant_grid_candidate(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    baseline: FragmentProgrammeClaimAccount,
+    candidate: GridCandidateV1,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+    source_bytes: bytes | None = None,
+    completeness_account: "OriginalEnactmentSourceCompletenessAccount | None" = None,
+) -> GridCheckComputationV1:
+    """Independent evidence check with a freshly reconstructed baseline."""
+    dependencies = _grid_dependencies(request, source_bytes, completeness_account)
+    if dependencies.source_bytes is None:
+        return _check_grid_candidate(
+            request, None, candidate, dependencies, cut2_account_root=cut2_account_root,
+            int_p_bank_root=genesis.bounded_plain_section_content_bank.bank_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+        )
+    actual = _span_table_baseline(request, genesis, cut2_account_root=cut2_account_root,
+                                  ordered_contribution_keys=ordered_contribution_keys, dependencies=dependencies)
+    if baseline != actual or check_fragment_programme_claims(
+        request, genesis, actual, cut2_account_root=actual.cut2_account_root,
+        ordered_contribution_keys=actual.ordered_contribution_keys,
+        completeness_account=dependencies.j4, source_bytes=dependencies.source_bytes,
+    ):
+        dependencies = replace(dependencies, diagnostics=dependencies.diagnostics + (GridDiagnosticV1.SOURCE_BINDING_MISMATCH,))
+    return _check_grid_candidate(
+        request, actual, candidate, dependencies, cut2_account_root=cut2_account_root,
+        int_p_bank_root=genesis.bounded_plain_section_content_bank.bank_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+    )
+
+
+def _span_table_baseline(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+    dependencies: _GridDependenciesV1,
+) -> FragmentProgrammeClaimAccount:
+    """Canonical pre-extension span account, without producer re-entry.
+
+    Shares the existing baseline recognizers/rollup, not any grid meaning or
+    relation logic. This direction (baseline → evidence → successor) is acyclic.
+    """
+    if dependencies.source_bytes is None:
+        raise GridSourceUnavailableError("grid_dependency_unavailable: INCOMPLETE; no baseline")
+    atoms = reconstruct_coverage_atoms(request)
+    occurrences: list[TemporalApplicabilityClaimOccurrence] = []
+    rows: list[AtomDispositionRow] = []
+    residuals: list[NamedResidualRow] = []
+    for atom in atoms:
+        text = _atom_text(request, atom)
+        admitted: list[TemporalApplicabilityClaimOccurrence] = []
+        for clause in _observe_meta_clauses(text):
+            occurrence = _admit_fixed_date_commencement(clause, atom=atom, text=text)
+            if occurrence is not None:
+                admitted.append(occurrence)
+                occurrences.append(occurrence)
+        atom_rows, named = _dispose_atom_relations(atom=atom, text=text, admitted_for_atom=tuple(admitted))
+        rows.extend(atom_rows)
+        residuals.extend(named)
+    overlaid = _apply_f9_then_j2_profile_conjunction(request, atoms, rows, tuple(occurrences))
+    span = _apply_span_disposition_v1(request, atoms, overlaid, tuple(occurrences), completeness_account=dependencies.j4, source_bytes=dependencies.source_bytes)
+    return _assemble_fpcp_account(
+        request, genesis, cut2_account_root=cut2_account_root, ordered_contribution_keys=ordered_contribution_keys,
+        active_profile=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION,
+        atoms=atoms, occurrences=occurrences, dispositions=span.dispositions, residuals=residuals,
+        span_records=span.span_records, span_supersession=span.supersession,
+    )
+
+
+def _table_successor_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    baseline: FragmentProgrammeClaimAccount,
+    extensions: tuple[GridEvidenceExtensionV1, ...],
+    decisions: tuple[GridDecisionV1, ...],
+) -> FragmentProgrammeClaimAccount:
+    accepted = {(r.atom_id, r.relation_id): r for d in decisions for r in d.records}
+    rows: list[AtomDispositionRow] = []
+    for row in baseline.atom_dispositions:
+        if (row.atom_id, row.relation_id) in accepted:
+            row = _rewrite_disposition_row(
+                row, disposition=AtomDispositionKind.RELATION_SPAN_ACCOUNTED,
+                irrelevance_rule_id=None, residual_id=None, consumed_span_start=None,
+                consumed_span_end=None, retained_classification=None,
+            )
+        rows.append(row)
+    # Replace only verified full-span grid records, in the baseline's canonical
+    # record order. Every unrelated record, including multi-span atoms, survives.
+    records = tuple(accepted.get((r.atom_id, r.relation_id), r) for r in baseline.span_disposition_records)
+    return _assemble_fpcp_account(
+        request, genesis, cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        active_profile=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_EVIDENCE,
+        atoms=baseline.coverage_atoms, occurrences=list(baseline.temporal_occurrences),
+        dispositions=rows, residuals=list(baseline.named_residuals),
+        span_records=records, span_supersession=baseline.span_supersession, table_extensions=extensions,
+    )
+
+
+def _produce_table_evidence_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+    completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
+    source_bytes: bytes | None,
+) -> FragmentProgrammeClaimAccount:
+    dependencies = _grid_dependencies(request, source_bytes, completeness_account)
+    if dependencies.source_bytes is None:
+        raise GridSourceUnavailableError("grid_dependency_unavailable: INCOMPLETE; source bytes required")
+    baseline = _span_table_baseline(request, genesis, cut2_account_root=cut2_account_root,
+                                    ordered_contribution_keys=ordered_contribution_keys, dependencies=dependencies)
+    j4 = dependencies.j4
+    subject = None if j4 is None else _grid_subject(request, baseline, j4)
+    extensions: list[GridEvidenceExtensionV1] = []
+    accepted: list[GridDecisionV1] = []
+    if subject is not None and j4 is not None and not dependencies.diagnostics:
+        for manifest in _GRID_MANIFESTS:
+            view = _grid_source_view(request, baseline.coverage_atoms, j4, manifest.section_eid)
+            if view is None or not _grid_matches_manifest(view, manifest):
+                continue  # Actual baseline rows/records remain; no invented atom.
+            meaning = _producer_grid_meaning(view, manifest)
+            candidate = GridCandidateV1(subject, view.section_eid, view.section_occurrence_id, view.table_occurrence_id,
+                                         _GRANT_GRID_GRAMMAR, view.bindings, view.ledger, meaning, _producer_grid_decisions(meaning))
+            checked = _check_grid_candidate(request, baseline, candidate, dependencies)
+            if checked.receipt is not None:
+                extensions.append(seal_grid_evidence_extension(candidate, checked.receipt))
+                accepted.extend(checked.expected_decisions)
+    return _table_successor_account(request, genesis, baseline, tuple(extensions), tuple(accepted))
+
+
+def _grid_extension_population_violations(
+    extensions: tuple[GridEvidenceExtensionV1, ...],
+) -> tuple[FpcpCheckViolation, ...]:
+    """Envelope law precedes source availability and individual proof results."""
+    if type(extensions) is not tuple or any(
+        type(e) is not GridEvidenceExtensionV1
+        or type(e.candidate) is not GridCandidateV1
+        or type(e.candidate.subject) is not GridSubjectV1
+        for e in extensions
+    ):
+        return (FpcpCheckViolation.TABLE_EVIDENCE_MALFORMED,)
+    sections = tuple(e.candidate.section_eid for e in extensions)
+    occurrences = tuple(e.candidate.section_occurrence_id for e in extensions)
+    if (
+        len(set(sections)) != len(sections)
+        or len(set(occurrences)) != len(occurrences)
+        or sections != tuple(m.section_eid for m in _GRID_MANIFESTS if m.section_eid in sections)
+    ):
+        return (FpcpCheckViolation.TABLE_EVIDENCE_MALFORMED,)
+    # Every grid in this successor declares the same pre-extension account and
+    # J4 source subject. Equality checks consistency, never the truth of roots
+    # whose owners are unavailable. No first-extension value becomes authority.
+    if extensions and any(e.candidate.subject != extensions[0].candidate.subject for e in extensions[1:]):
+        return (FpcpCheckViolation.SUBJECT_MISMATCH,)
+    return ()
+
+
+def _check_table_evidence_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    account: FragmentProgrammeClaimAccount,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+    completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
+    source_bytes: bytes | None,
+) -> tuple[FpcpCheckViolation, ...]:
+    if account.payment_list_extensions:
+        return (FpcpCheckViolation.PAYMENT_LIST_EVIDENCE_MALFORMED,)
+    dependencies = _grid_dependencies(request, source_bytes, completeness_account)
+    if dependencies.source_bytes is None:
+        return _check_unavailable_grid_account(
+            request, genesis, account, dependencies, cut2_account_root=cut2_account_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+        )
+    baseline = _span_table_baseline(request, genesis, cut2_account_root=cut2_account_root,
+                                    ordered_contribution_keys=ordered_contribution_keys, dependencies=dependencies)
+    # The actual receiving baseline must pass its own owning checker. It is
+    # rebuilt from source and the old span law, never obtained from a favorable
+    # candidate account or a recursive call to the producer.
+    inherited = check_fragment_programme_claims(
+        request, genesis, baseline, cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+        completeness_account=dependencies.j4, source_bytes=dependencies.source_bytes,
+    )
+    violations: list[FpcpCheckViolation] = []
+    accepted: list[GridDecisionV1] = []
+    results: list[GridRelationResultV1] = []
+    extensions = account.table_extensions
+    if type(extensions) is not tuple or any(type(e) is not GridEvidenceExtensionV1 or type(e.candidate) is not GridCandidateV1 or type(e.candidate.subject) is not GridSubjectV1 for e in extensions):
+        violations.append(FpcpCheckViolation.TABLE_EVIDENCE_MALFORMED)
+        extensions = ()
+    population_violations = _grid_extension_population_violations(extensions)
+    violations.extend(population_violations)
+    for extension in extensions:
+        checked = _check_grid_candidate(
+            request, baseline, extension.candidate, dependencies, extension,
+            cut2_account_root=cut2_account_root,
+            int_p_bank_root=genesis.bounded_plain_section_content_bank.bank_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+        )
+        results.extend(checked.relation_results)
+        if not population_violations and not inherited:
+            accepted.extend(checked.expected_decisions)
+    # Map ordered diagnostics first; preserve other canonical violations after.
+    violations = list(_grid_outer_violations(tuple(results))) + violations + list(inherited)
+    if GridDiagnosticV1.SOURCE_BINDING_MISMATCH in dependencies.diagnostics:
+        violations.append(FpcpCheckViolation.SUBJECT_MISMATCH)
+    hashable_extensions = tuple(e for e in extensions if type(e.extension_root) is str)
+    expected = _table_successor_account(request, genesis, baseline, hashable_extensions, tuple(accepted))
+    if account.coverage_atoms != expected.coverage_atoms:
+        violations.append(FpcpCheckViolation.HORIZON_MISMATCH)
+    if account.atom_dispositions != expected.atom_dispositions or account.span_disposition_records != expected.span_disposition_records:
+        violations.append(FpcpCheckViolation.ATOM_TOTALITY)
+        # A readable favorable grid claim in final rows also requires proof,
+        # even when the extension/decision was omitted or unreadable.
+        actual_rows = {(r.atom_id, r.relation_id): r for r in expected.atom_dispositions}
+        favorable_row_without_proof = any(
+            r.disposition not in _BLOCKING_ATOM_DISPOSITIONS
+            and ((actual := actual_rows.get((r.atom_id, r.relation_id))) is None
+                 or actual.disposition in _BLOCKING_ATOM_DISPOSITIONS)
+            for r in account.atom_dispositions
+        )
+        expected_spans = set(expected.span_disposition_records)
+        favorable_span_without_proof = any(
+            not r.blocks_relation and r not in expected_spans
+            for r in account.span_disposition_records
+        )
+        if favorable_row_without_proof or favorable_span_without_proof:
+            violations.append(FpcpCheckViolation.TABLE_FAVORABLE_WITHOUT_PROOF)
+    if any(r not in account.named_residuals for r in baseline.named_residuals):
+        violations.append(FpcpCheckViolation.RESIDUAL_DROPPED)
+    if (account.work_id, account.bound_bss_claim_root, account.bound_bss_source_set_root,
+        account.int_p_bank_root, account.cut2_account_root, account.ordered_contribution_keys) != (
+        expected.work_id, expected.bound_bss_claim_root, expected.bound_bss_source_set_root,
+        expected.int_p_bank_root, expected.cut2_account_root, expected.ordered_contribution_keys):
+        violations.append(FpcpCheckViolation.SUBJECT_MISMATCH)
+    if account.grouping != expected.grouping or account.empty_coverages != expected.empty_coverages:
+        violations.append(FpcpCheckViolation.EMPTY_COVERAGE_FORGED)
+    if account.outcome != expected.outcome:
+        violations.append(FpcpCheckViolation.OUTCOME_INCONSISTENT)
+    # Full retained-object comparison includes every inherited field, witness,
+    # span, supersession, record order, receipt preimage and final commitment.
+    # Same counts or a resealed account root cannot hide any such difference.
+    if account != expected:
+        violations.append(FpcpCheckViolation.ACCOUNT_ROOT)
+    return tuple(dict.fromkeys(violations))
+
+
+def table_evidence_crosswalk(
+    request: FinlandEnactmentGenesisRequest,
+    baseline: FragmentProgrammeClaimAccount,
+    successor: FragmentProgrammeClaimAccount,
+    *,
+    source_bytes: bytes | None = None,
+) -> CrosswalkV1:
+    """Full qualification projection; callers must check both accounts first."""
+    from lawvm.finland.exact_source_topology.check import check_finland_exact_source_topology
+
+    _grid_require(baseline.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION)
+    _grid_require(successor.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_EVIDENCE)
+    _grid_require(baseline.coverage_atoms == successor.coverage_atoms)
+    before = {(r.atom_id, r.relation_id): r for r in baseline.atom_dispositions}
+    after = {(r.atom_id, r.relation_id): r for r in successor.atom_dispositions}
+    keys = tuple((a.atom_id, relation) for a in baseline.coverage_atoms for relation in (TEMPORAL_APPLICABILITY_POPULATION, GENESIS_GROUPING_DEPENDENCY_POPULATION))
+    _grid_require(len(before) == len(baseline.atom_dispositions) == len(keys) == len(after) == len(successor.atom_dispositions))
+    _grid_require(set(before) == set(after) == set(keys))
+    provenance: dict[tuple[str, str], tuple[GridEvidenceExtensionV1, str]] = {}
+    for extension in successor.table_extensions:
+        for decision, decision_root in zip(extension.candidate.decisions, extension.decision_roots, strict=True):
+            for record in decision.records:
+                key = (record.atom_id, record.relation_id)
+                _grid_require(key not in provenance)
+                provenance[key] = (extension, decision_root)
+    rows: list[CrosswalkRowV1] = []
+    for atom in baseline.coverage_atoms:
+        for relation in (TEMPORAL_APPLICABILITY_POPULATION, GENESIS_GROUPING_DEPENDENCY_POPULATION):
+            key = (atom.atom_id, relation)
+            old_spans = tuple(r for r in baseline.span_disposition_records if (r.atom_id, r.relation_id) == key)
+            new_spans = tuple(r for r in successor.span_disposition_records if (r.atom_id, r.relation_id) == key)
+            changed = before[key] != after[key] or old_spans != new_spans
+            evidence = provenance.get(key)
+            _grid_require(not changed or evidence is not None)
+            roots = None if not changed else evidence
+            rows.append(CrosswalkRowV1(
+                atom.revision_id, atom.atom_id, atom.unit_id, str(atom.channel), relation,
+                baseline.profile_id, successor.profile_id, before[key], after[key], before[key].witness_root,
+                after[key].witness_root, old_spans, new_spans,
+                None if roots is None else roots[0].source_binding_root,
+                None if roots is None else roots[0].meaning_root,
+                None if roots is None else roots[1], None if roots is None else roots[0].checker_root,
+                "checked_grid_successor" if changed else "unchanged",
+            ))
+    # Source context belongs to the actual read/topology owners, including a
+    # fresh contradicted J4 read for an unsupported changed source. An extension
+    # is optional evidence and cannot supply the enclosing source authority.
+    revisions = {a.revision_id for a in baseline.coverage_atoms}
+    byte_rows = tuple(r for r in request.exact_source_topology.request.owned_byte_rows if r.revision_id in revisions)
+    _grid_require(len(byte_rows) == 1)
+    raw = byte_rows[0].owned_bytes if source_bytes is None else source_bytes
+    _grid_require(raw == byte_rows[0].owned_bytes)
+    _grid_require(not check_finland_exact_source_topology(request.exact_source_topology.request, request.exact_source_topology))
+    _grid_require(request.bound_topology_root == request.exact_source_topology.topology_root)
+    j4 = _completeness_account_for_span_inputs(raw)
+    _grid_require(j4 is not None and j4.selected_read_root is not None)
+    if j4 is None or j4.selected_read_root is None:
+        raise GridEvidenceDecodeError("source_read_required")
+    topology_root = j4.exact_topology_root if j4.exact_topology_root is not None else request.bound_topology_root
+    _grid_require(topology_root is not None)
+    if topology_root is None:
+        raise GridEvidenceDecodeError("source_topology_required")
+    return CrosswalkV1("fi.fpcp.table_crosswalk.v1", baseline.coverage_account_root, baseline.account_root,
+                        successor.coverage_account_root, successor.account_root, j4.selected_read_root,
+                        topology_root, hashlib.sha256(raw).hexdigest(), tuple(rows))
+
+
+def table_evidence_crosswalk_projection(row: CrosswalkV1) -> dict[str, object]:
+    return {
+        "version": row.version, "baseline_coverage_root": row.baseline_coverage_root,
+        "baseline_account_root": row.baseline_account_root, "successor_coverage_root": row.successor_coverage_root,
+        "successor_account_root": row.successor_account_root, "selected_read_root": row.selected_read_root,
+        "exact_topology_root": row.exact_topology_root, "source_sha256": row.source_sha256,
+        "rows": [{
+            "revision_id": r.revision_id, "atom_id": r.atom_id, "unit_id": r.unit_id, "channel": r.channel,
+            "relation_id": r.relation_id, "baseline_profile_id": r.baseline_profile_id,
+            "successor_profile_id": r.successor_profile_id,
+            "baseline_disposition": _grid_row_projection(r.baseline_disposition),
+            "successor_disposition": _grid_row_projection(r.successor_disposition),
+            "baseline_witness_root": r.baseline_witness_root, "successor_witness_root": r.successor_witness_root,
+            "baseline_span_records": [_grid_span_projection(s) for s in r.baseline_span_records],
+            "successor_span_records": [_grid_span_projection(s) for s in r.successor_span_records],
+            "source_binding_root": r.source_binding_root, "meaning_root": r.meaning_root,
+            "producer_decision_root": r.producer_decision_root, "checker_root": r.checker_root, "transition": r.transition,
+        } for r in row.rows],
+    }
+
+
+def check_table_evidence_crosswalk(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    baseline: FragmentProgrammeClaimAccount,
+    successor: FragmentProgrammeClaimAccount,
+    crosswalk: CrosswalkV1,
+    *,
+    source_bytes: bytes | None = None,
+) -> tuple[FpcpCheckViolation, ...]:
+    """Verify both owning accounts and the entire ordered review projection."""
+    violations = list(check_fragment_programme_claims(
+        request, genesis, baseline, cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys, source_bytes=source_bytes,
+    ))
+    violations.extend(check_fragment_programme_claims(
+        request, genesis, successor, cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys, source_bytes=source_bytes,
+    ))
+    if violations:
+        return tuple(dict.fromkeys(violations))
+    try:
+        expected = table_evidence_crosswalk(request, baseline, successor, source_bytes=source_bytes)
+    except GridEvidenceDecodeError:
+        return (FpcpCheckViolation.TABLE_EVIDENCE_MALFORMED,)
+    if crosswalk != expected:
+        return (FpcpCheckViolation.TABLE_EVIDENCE_MALFORMED,)
+    return ()
+
+
+def _unavailable_inline_span_binding(
+    request: FinlandEnactmentGenesisRequest,
+) -> InlineSourceSpanBinding | None:
+    """Locate only the existing J4/RAVC byte-dependent scope from retained syntax.
+
+    This observation neither rebinds bytes nor supplies a J4 account/baseline.
+    Submitted record grammars and favorable dispositions are not premises.
+    """
+    from lawvm.finland.original_enactment_source_completeness.content_families import project_unsupported_section
+    from lawvm.finland.regulated_action_validity import NATIVE_ATOM_ID, NATIVE_REVISION_ID
+
+    bindings: list[InlineSourceSpanBinding] = []
+    for attempt in request.exact_source_topology.account.attempts:
+        if attempt.revision_id != NATIVE_REVISION_ID:
+            continue
+        units = _revision_unit_index(request, attempt.revision_id, {})
+        if units is None:
+            continue
+        by_id = {o.occurrence_id: o for o in attempt.occurrences}
+        for occurrence in attempt.occurrences:
+            unit = units.get(occurrence.syntax_unit_id)
+            if unit is None or unit.local_name != "section" or occurrence.source_eid is None:
+                continue
+            projection = project_unsupported_section(
+                section_eid=occurrence.source_eid, section=occurrence,
+                by_id=by_id, units=units, blocked=False,
+            )
+            if projection.inline is None:
+                continue
+            binding = _inline_source_span_shape(projection.inline)
+            if binding is not None and (
+                f"{attempt.revision_id}|{binding.contribution.spans[2].syntax_unit_id}|element_tail"
+                == NATIVE_ATOM_ID
+            ):
+                bindings.append(binding)
+    return bindings[0] if len(bindings) == 1 else None
+
+
+def _retained_inline_span_envelope_violations(
+    binding: InlineSourceSpanBinding,
+    atom: CoverageAtom,
+    record: SpanRelationDispositionRecord,
+) -> tuple[FpcpCheckViolation, ...]:
+    """Check the existing owner's record envelope, never its byte-derived proof."""
+    from lawvm.finland.original_enactment_source_completeness import SourceSpanRole
+    from lawvm.finland.regulated_action_validity import RETAINED_REGULATED_ACTION_CONDITION
+
+    # A complete honest unsupported channel is permitted without a construction.
+    if record == _span_record(
+        atom_id=atom.atom_id, relation_id=record.relation_id, start=0, end=atom.text_length,
+        role="remaining_residual", grammar_id="", terminal=SpanDispositionTerminal.REMAINING_RESIDUAL,
+        conclusion="remaining_residual",
+    ):
+        return ()
+    host, term, tail = binding.contribution.spans
+    role: str | None = None
+    grammar = ""
+    conclusion = ""
+    retention: str | None = None
+    temporal = record.relation_id == TEMPORAL_APPLICABILITY_POPULATION
+    if atom.channel is CoverageChannel.ELEMENT_TEXT and (record.start, record.end) == (0, atom.text_length):
+        if atom.unit_id == host.syntax_unit_id:
+            role = "inline_definition_host"
+        elif atom.unit_id == term.syntax_unit_id:
+            role = "inline_defined_term"
+        grammar = _INLINE_DEFINITION_JOIN_GRAMMAR_ID
+        conclusion = "no_temporal_occurrence" if temporal else "no_grouping_edge"
+    elif atom.unit_id == tail.syntax_unit_id and atom.channel is CoverageChannel.ELEMENT_TAIL and tail.role is SourceSpanRole.TAIL:
+        for span in binding.tail_layout:
+            if (record.start, record.end) != (span.start, span.end):
+                continue
+            if span.role == "unconsumed_sentence_1":
+                role, grammar = "definition_continuation", _INLINE_DEFINITION_JOIN_GRAMMAR_ID
+                conclusion = "no_temporal_occurrence" if temporal else "no_grouping_edge"
+            elif span.role == "unconsumed_sentence_2":
+                role, grammar = "plan_membership_antecedent", _PLAN_MEMBERSHIP_ANTECEDENT_GRAMMAR_ID
+                conclusion = "no_calendar_bound_source_described_membership" if temporal else "no_intra_act_grouping_edge"
+            elif span.role == "consumed_sentence_3":
+                role, grammar = "regulated_action_condition", _RAVC_GRAMMAR_ID
+                conclusion = "retained_regulated_action_condition" if temporal else "no_fragment_member_edge"
+                retention = RETAINED_REGULATED_ACTION_CONDITION if temporal else None
+            elif span.role == "unconsumed_whitespace":
+                role = "layout_whitespace"
+                conclusion = "layout_only"
+    if record.blocks_relation:
+        grammar, conclusion, retention = "", "remaining_residual", None
+    elif record.terminal is not (
+        SpanDispositionTerminal.LAYOUT_ONLY if role == "layout_whitespace"
+        else SpanDispositionTerminal.CONSTRUCTION_ACCOUNTED
+    ):
+        return (FpcpCheckViolation.ATOM_TOTALITY,)
+    if role is None or record != _span_record(
+        atom_id=atom.atom_id, relation_id=record.relation_id,
+        start=record.start, end=record.end, role=role, grammar_id=grammar,
+        terminal=record.terminal, conclusion=conclusion, retained_classification=retention,
+    ):
+        return (FpcpCheckViolation.ATOM_TOTALITY,)
+    return ()
+
+
+def _check_unavailable_grid_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    account: FragmentProgrammeClaimAccount,
+    dependencies: _GridDependenciesV1,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+) -> tuple[FpcpCheckViolation, ...]:
+    """INCOMPLETE byte check; validate retained syntax/claims without a baseline."""
+    violations: list[FpcpCheckViolation] = []
+    extensions = account.table_extensions
+    violations.extend(_grid_extension_population_violations(extensions))
+    if type(extensions) is not tuple:
+        extensions = ()
+        violations.append(FpcpCheckViolation.TABLE_EVIDENCE_MALFORMED)
+    results: list[GridRelationResultV1] = []
+    for extension in extensions:
+        if type(extension) is not GridEvidenceExtensionV1 or type(extension.candidate) is not GridCandidateV1 or type(extension.candidate.subject) is not GridSubjectV1:
+            violations.append(FpcpCheckViolation.TABLE_EVIDENCE_MALFORMED)
+            continue
+        checked = _check_grid_candidate(
+            request, None, extension.candidate, dependencies, extension,
+            cut2_account_root=cut2_account_root,
+            int_p_bank_root=genesis.bounded_plain_section_content_bank.bank_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+        )
+        results.extend(checked.relation_results)
+    # Frozen syntax still owns a decidable population even though byte/read/J4
+    # proof is unavailable. These checks do not reconstruct a span baseline.
+    atoms = reconstruct_coverage_atoms(request)
+    if account.coverage_atoms != atoms:
+        violations.append(FpcpCheckViolation.HORIZON_MISMATCH)
+    keys = {(a.atom_id, relation) for a in atoms for relation in (TEMPORAL_APPLICABILITY_POPULATION, GENESIS_GROUPING_DEPENDENCY_POPULATION)}
+    if len(account.atom_dispositions) != len(keys) or {(r.atom_id, r.relation_id) for r in account.atom_dispositions} != keys:
+        violations.append(FpcpCheckViolation.ATOM_TOTALITY)
+    # Re-admit through the canonical syntax owner across the entire horizon.
+    # This is syntax evidence, not a byte-derived span baseline.
+    occurrences: list[TemporalApplicabilityClaimOccurrence] = []
+    syntax_rows: list[AtomDispositionRow] = []
+    syntax_residuals: list[NamedResidualRow] = []
+    for atom in atoms:
+        text = _atom_text(request, atom)
+        admitted = tuple(
+            occ for clause in _observe_meta_clauses(text)
+            if (occ := _admit_fixed_date_commencement(clause, atom=atom, text=text)) is not None
+        )
+        occurrences.extend(admitted)
+        rows, named = _dispose_atom_relations(atom=atom, text=text, admitted_for_atom=admitted)
+        syntax_rows.extend(rows)
+        syntax_residuals.extend(named)
+    syntax_rows = _apply_f9_then_j2_profile_conjunction(request, atoms, syntax_rows, tuple(occurrences))
+    syntax_rows = _apply_commencement_grouping_lemma(request, atoms, syntax_rows, tuple(occurrences))
+    if account.temporal_occurrences != tuple(occurrences):
+        violations.append(FpcpCheckViolation.OCCURRENCE_PAYLOAD)
+    # Check every retained occurrence preimage, including producer-only claims.
+    for occurrence in account.temporal_occurrences:
+        if occurrence.occurrence_evidence_root != occurrence_evidence_root_for(
+            construction_family_id=occurrence.construction_family_id,
+            expression_kind=occurrence.expression_kind,
+            calendar_date=occurrence.payload.calendar_date,
+            temporal_qualifier=occurrence.payload.temporal_qualifier,
+            binding_kind=occurrence.target_binding.kind,
+            provision_ref=occurrence.target_binding.provision_ref,
+            syntax_witness=occurrence.syntax_witness, disposition=occurrence.disposition,
+        ):
+            violations.extend((FpcpCheckViolation.OCCURRENCE_ROOT, FpcpCheckViolation.ACCOUNT_ROOT))
+
+    binding = _unavailable_inline_span_binding(request)
+    deferred_atoms: set[str] = set()
+    if binding is not None:
+        from lawvm.finland.original_enactment_source_completeness import SourceSpanRole
+        from lawvm.finland.regulated_action_validity import NATIVE_REVISION_ID
+
+        deferred_atoms = {
+            f"{NATIVE_REVISION_ID}|{span.syntax_unit_id}|{CoverageChannel.ELEMENT_TAIL if span.role is SourceSpanRole.TAIL else CoverageChannel.ELEMENT_TEXT}"
+            for span in binding.contribution.spans
+        }
+    supersession = account.span_supersession
+    if supersession is not None and (
+        binding is None or supersession != _sentence3_supersession_record()
+    ):
+        violations.append(FpcpCheckViolation.RESIDUAL_DROPPED)
+        supersession = None
+    if supersession is not None and _span_record(
+        atom_id=supersession.atom_id, relation_id=supersession.relation_id,
+        start=supersession.start, end=supersession.end, role="regulated_action_condition",
+        grammar_id=supersession.grammar_id,
+        terminal=SpanDispositionTerminal.CONSTRUCTION_ACCOUNTED,
+        conclusion="retained_regulated_action_condition",
+        retained_classification=supersession.retained_classification,
+    ) not in account.span_disposition_records:
+        violations.append(FpcpCheckViolation.RESIDUAL_DROPPED)
+        supersession = None
+    # Only the existing inline owner's byte-derived semantics remain deferred.
+    # Retained spans must still obey channel bounds, complete disjoint coverage,
+    # terminal/blocking coherence, and the canonical row rollup.
+    atoms_by_id = {a.atom_id: a for a in atoms}
+    deferred_records = [r for r in account.span_disposition_records if r.atom_id in deferred_atoms]
+    for atom_id in deferred_atoms:
+        for relation in (TEMPORAL_APPLICABILITY_POPULATION, GENESIS_GROUPING_DEPENDENCY_POPULATION):
+            records = sorted((r for r in deferred_records if r.atom_id == atom_id and r.relation_id == relation), key=lambda r: r.start)
+            cursor = 0
+            for record in records:
+                if binding is not None:
+                    violations.extend(_retained_inline_span_envelope_violations(binding, atoms_by_id[atom_id], record))
+                if (
+                    record.start != cursor or record.end <= record.start
+                    or record.end > atoms_by_id[atom_id].text_length
+                    or record.blocks_relation != (record.terminal in (SpanDispositionTerminal.REMAINING_RESIDUAL, SpanDispositionTerminal.REFUSED))
+                ):
+                    violations.append(FpcpCheckViolation.ATOM_TOTALITY)
+                # A layout claim has an independently observable whitespace
+                # premise even when its surrounding construction needs bytes.
+                if record.terminal is SpanDispositionTerminal.LAYOUT_ONLY and (
+                    not _atom_text(request, atoms_by_id[atom_id])[record.start:record.end].isspace()
+                    or record != _span_record(
+                        atom_id=atom_id, relation_id=relation, start=record.start, end=record.end,
+                        role="layout_whitespace", grammar_id="",
+                        terminal=SpanDispositionTerminal.LAYOUT_ONLY, conclusion="layout_only",
+                    )
+                ):
+                    violations.append(FpcpCheckViolation.ATOM_TOTALITY)
+                cursor = record.end
+            if cursor != atoms_by_id[atom_id].text_length:
+                violations.append(FpcpCheckViolation.ATOM_TOTALITY)
+    if any((r.atom_id, r.relation_id) not in keys for r in account.span_disposition_records):
+        violations.append(FpcpCheckViolation.ATOM_TOTALITY)
+    if supersession is not None:
+        from lawvm.finland.regulated_action_validity import RETAINED_REGULATED_ACTION_CONDITION
+
+        syntax_rows = [
+            _rewrite_disposition_row(
+                r, disposition=AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE,
+                irrelevance_rule_id=r.irrelevance_rule_id, residual_id=None,
+                consumed_span_start=r.consumed_span_start, consumed_span_end=r.consumed_span_end,
+                retained_classification=RETAINED_REGULATED_ACTION_CONDITION,
+            ) if (r.atom_id, r.relation_id) == (supersession.atom_id, supersession.relation_id) else r
+            for r in syntax_rows
+        ]
+    # Full-channel fallback residuals belong to the finisher's row traversal,
+    # not the inline prefix. Reuse that traversal and the inline owner's order
+    # to check the complete submitted array, including relative placement across
+    # other retained records. Only the submitted preimages are reused here;
+    # no actual byte-derived baseline or positive proof is constructed.
+    inline_records = [r for r in deferred_records if r.role != "remaining_residual"]
+    syntax_overlay = _finish_span_dispositions(
+        atoms, syntax_rows, _inline_span_record_traversal(inline_records), supersession=supersession)
+    if account.span_disposition_records != syntax_overlay.span_records:
+        violations.append(FpcpCheckViolation.ATOM_TOTALITY)
+    syntax_by_key = {(r.atom_id, r.relation_id): r for r in syntax_overlay.dispositions}
+    if tuple((r.atom_id, r.relation_id) for r in account.atom_dispositions) != tuple(syntax_by_key):
+        violations.append(FpcpCheckViolation.ATOM_TOTALITY)
+    for row in account.atom_dispositions:
+        if row != syntax_by_key.get((row.atom_id, row.relation_id)):
+            violations.append(FpcpCheckViolation.ATOM_TOTALITY)
+            if row.disposition not in _BLOCKING_ATOM_DISPOSITIONS:
+                violations.append(FpcpCheckViolation.TABLE_FAVORABLE_WITHOUT_PROOF)
+    expected_noninline = tuple(r for r in syntax_overlay.span_records if r.atom_id not in deferred_atoms)
+    actual_noninline = tuple(r for r in account.span_disposition_records if r.atom_id not in deferred_atoms)
+    if actual_noninline != expected_noninline:
+        violations.append(FpcpCheckViolation.ATOM_TOTALITY)
+        if any(not r.blocks_relation and r not in expected_noninline for r in actual_noninline):
+            violations.append(FpcpCheckViolation.TABLE_FAVORABLE_WITHOUT_PROOF)
+    for row in account.atom_dispositions:
+        witness = atom_disposition_witness_root_for(
+            atom_id=row.atom_id, relation_id=row.relation_id, disposition=row.disposition,
+            irrelevance_rule_id=row.irrelevance_rule_id, residual_id=row.residual_id,
+            consumed_span_start=row.consumed_span_start, consumed_span_end=row.consumed_span_end,
+        )
+        if row.witness_root != witness:
+            violations.append(FpcpCheckViolation.ATOM_TOTALITY)
+    for row in account.named_residuals:
+        if row.residual_root != named_residual_root_for(
+            residual_id=row.residual_id, relation_id=row.relation_id,
+            locus_section_eid=row.locus_section_eid, atom_id=row.atom_id,
+            disposition_class=row.disposition_class,
+        ):
+            violations.append(FpcpCheckViolation.RESIDUAL_DROPPED)
+    if (account.work_id, account.bound_bss_claim_root, account.bound_bss_source_set_root,
+        account.int_p_bank_root, account.cut2_account_root, account.ordered_contribution_keys) != (
+        request.work_id, request.bound_bss_claim_root, request.bound_bss_source_set_root,
+        genesis.bounded_plain_section_content_bank.bank_root, cut2_account_root, ordered_contribution_keys):
+        violations.append(FpcpCheckViolation.SUBJECT_MISMATCH)
+    # Recompute retained-input rollup/commitments only. This is not an actual
+    # source baseline and cannot prove the unavailable span decisions.
+    hashable_extensions = tuple(e for e in extensions if type(e) is GridEvidenceExtensionV1 and type(e.extension_root) is str)
+    retained = _assemble_fpcp_account(
+        request, genesis, cut2_account_root=cut2_account_root, ordered_contribution_keys=ordered_contribution_keys,
+        active_profile=account.profile_id, atoms=account.coverage_atoms,
+        occurrences=occurrences, dispositions=list(account.atom_dispositions),
+        residuals=syntax_residuals, span_records=account.span_disposition_records,
+        span_supersession=supersession, table_extensions=hashable_extensions,
+    )
+    if account.named_residuals != retained.named_residuals:
+        violations.append(FpcpCheckViolation.RESIDUAL_DROPPED)
+    if account.member_bundles != retained.member_bundles:
+        violations.append(FpcpCheckViolation.MEMBER_COMPOSITION)
+    if account.grouping != retained.grouping or account.empty_coverages != retained.empty_coverages:
+        violations.append(FpcpCheckViolation.EMPTY_COVERAGE_FORGED)
+    if account.act_level_attachment != retained.act_level_attachment:
+        violations.append(FpcpCheckViolation.ATTACHMENT_MISMATCH)
+    if account.coverage_account_root != retained.coverage_account_root or account.account_root != retained.account_root:
+        violations.append(FpcpCheckViolation.ACCOUNT_ROOT)
+    if account.outcome != retained.outcome:
+        violations.append(FpcpCheckViolation.OUTCOME_INCONSISTENT)
+    if account.outcome is FragmentProgrammeClaimOutcome.PRODUCED:
+        violations.extend((FpcpCheckViolation.TABLE_FAVORABLE_WITHOUT_PROOF, FpcpCheckViolation.OUTCOME_INCONSISTENT))
+    return tuple(dict.fromkeys((*_grid_outer_violations(tuple(results)), *violations)))
+
+
+# Closed original payment-exclusion evidence. This is a sibling profile;
+# neither its receipt nor the table sibling supplies mutation/readiness authority.
+_PAYMENT_LIST_GRAMMAR = "fi.original_payment_exclusion_list.v1"
+_LIST_CHECKER_VERSION = "fi.fpcp.payment_list_independent_checker.v1"
+_LIST_EXTENSION_VERSION = "fi.fpcp.payment_list_evidence_extension.v1"
+_LIST_TEMPORAL_RULE = "fpcp_payment_exclusion_no_text_window_v1"
+_LIST_GROUPING_RULE = "fpcp_payment_exclusion_no_member_edge_v1"
+
+
+class ListDiagnosticV1(StrEnum):
+    DEPENDENCY_UNAVAILABLE = "payment_list_dependency_unavailable"
+    EVIDENCE_MALFORMED = "payment_list_evidence_malformed"
+    SOURCE_BINDING_MISMATCH = "payment_list_source_binding_mismatch"
+    SEMANTIC_MISMATCH = "payment_list_semantic_mismatch"
+    RELATION_MISMATCH = "payment_list_relation_mismatch"
+    FAVORABLE_WITHOUT_PROOF = "payment_list_favorable_without_proof"
+
+
+# Same existing source-context owner/projection; no second source identity.
+ListSubjectV1 = GridSubjectV1
+
+
+@dataclass(frozen=True, slots=True)
+class ListChannelV1:
+    atom_id: str
+    atom_root: str
+    revision_id: str
+    unit_id: str
+    channel: str
+    section_eid: str
+    section_occurrence_id: str
+    subsection_occurrence_id: str
+    paragraph_occurrence_id: str
+    label_occurrence_id: str | None
+    item_occurrence_id: str | None
+    order: int | None
+    kind: Literal["intro", "label", "item"]
+    text: str
+    text_digest: str
+    text_length: int
+    start: int
+    end: int
+
+
+ListRoleKindV1 = Literal[
+    "intro_nonpayment", "item_label", "kitchen_garden", "woody_energy_crop_area",
+    "other_hemp_area", "ornamental_willow_area", "agreement_non_agricultural_area",
+    "agreement_area", "uncultivated_area",
+]
+_LIST_ROLES: tuple[ListRoleKindV1, ...] = (
+    "intro_nonpayment", "item_label", "kitchen_garden", "woody_energy_crop_area",
+    "other_hemp_area", "ornamental_willow_area", "agreement_non_agricultural_area",
+    "agreement_area", "uncultivated_area",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class BoundListRoleV1:
+    role_id: str
+    atom_id: str
+    start: int
+    end: int
+    source_text: str
+    role: ListRoleKindV1
+    item_order: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class ListSpanV1:
+    atom_id: str
+    start: int
+    end: int
+    source_text: str
+
+
+@dataclass(frozen=True, slots=True)
+class ListGovernsV1:
+    intro_role_id: str
+    item_role_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class ListLabelItemV1:
+    label_role_id: str
+    item_role_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class ListHempComparisonV1:
+    item_role_id: str
+    excluded_span: ListSpanV1
+    comparator_span: ListSpanV1
+
+
+@dataclass(frozen=True, slots=True)
+class ListLocalNegativeV1:
+    item_role_id: str
+    subject_span: ListSpanV1
+    negative_span: ListSpanV1
+
+
+@dataclass(frozen=True, slots=True)
+class ListActReferenceV1:
+    item_role_id: str
+    name_span: ListSpanV1
+    number_span: ListSpanV1 | None
+    subdivision_span: ListSpanV1
+    act_id: str
+    section: int
+    moment: int
+    point: int
+
+
+ListAssociationV1 = ListGovernsV1 | ListLabelItemV1 | ListHempComparisonV1 | ListLocalNegativeV1 | ListActReferenceV1
+
+
+@dataclass(frozen=True, slots=True)
+class ListMeaningV1:
+    interpretation_version: str
+    payment_predicate: Literal["nonpayment"]
+    roles: tuple[BoundListRoleV1, ...]
+    associations: tuple[ListAssociationV1, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ListDecisionV1:
+    relation_id: str
+    rule_id: str
+    rule_version: int
+    records: tuple[SpanRelationDispositionRecord, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ListCandidateV1:
+    subject: ListSubjectV1
+    j4_contribution: "ExclusionListContribution"
+    bindings: tuple[ListChannelV1, ...]
+    ledger: tuple[SourceLedgerEntryV1, ...]
+    grammar_id: str
+    meaning: ListMeaningV1
+    decisions: tuple[ListDecisionV1, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ListRelationResultV1:
+    relation_id: str
+    rule_id: str
+    rule_version: int
+    result: Literal["verified", "unsupported", "violation"]
+    diagnostics: tuple[ListDiagnosticV1, ...]
+    expected_records_root: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ListCheckReceiptV1:
+    checker_subject_root: str
+    checker_version: str
+    relation_results: tuple[ListRelationResultV1, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ListEvidenceExtensionV1:
+    version: str
+    candidate: ListCandidateV1
+    binding_root: str
+    meaning_root: str
+    decision_roots: tuple[str, ...]
+    producer_root: str
+    checker_subject_root: str
+    checker_receipt: ListCheckReceiptV1
+    checker_root: str
+    extension_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class ListEvidenceDecodingV1:
+    evidence: ListEvidenceExtensionV1 | None
+    violations: tuple[FpcpCheckViolation, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ListCheckComputationV1:
+    receipt: ListCheckReceiptV1 | None
+    relation_results: tuple[ListRelationResultV1, ...]
+    expected_decisions: tuple[ListDecisionV1, ...]
+    violations: tuple[FpcpCheckViolation, ...]
+
+
+def _list_channel_projection(b: ListChannelV1) -> dict[str, object]:
+    _grid_require(type(b) is ListChannelV1)
+    return {
+        "atom_id": b.atom_id, "atom_root": b.atom_root, "revision_id": b.revision_id,
+        "unit_id": b.unit_id, "channel": b.channel, "section_eid": b.section_eid,
+        "section_occurrence_id": b.section_occurrence_id, "subsection_occurrence_id": b.subsection_occurrence_id,
+        "paragraph_occurrence_id": b.paragraph_occurrence_id, "label_occurrence_id": b.label_occurrence_id,
+        "item_occurrence_id": b.item_occurrence_id, "order": b.order, "kind": b.kind,
+        "text": b.text, "text_digest": b.text_digest, "text_length": b.text_length, "start": b.start, "end": b.end,
+    }
+
+
+def _list_j4_projection(c: "ExclusionListContribution") -> dict[str, object]:
+    from lawvm.finland.original_enactment_source_completeness.content_families import ExclusionListContribution, ExclusionListItem
+    _grid_require(type(c) is ExclusionListContribution)
+    _grid_require(type(c.items) is tuple and all(type(i) is ExclusionListItem for i in c.items))
+    return {
+        "family_id": c.family_id, "section_eid": c.section_eid, "section_occurrence_id": c.section_occurrence_id,
+        "subsection_occurrence_id": c.subsection_occurrence_id, "intro_occurrence_id": c.intro_occurrence_id,
+        "intro_paragraph_occurrence_id": c.intro_paragraph_occurrence_id, "intro_text": c.intro_text,
+        "items": [{"order": i.order, "paragraph_occurrence_id": i.paragraph_occurrence_id,
+                   "paragraph_eid": i.paragraph_eid, "label_occurrence_id": i.label_occurrence_id,
+                   "label_text": i.label_text, "item_occurrence_id": i.item_occurrence_id, "item_text": i.item_text} for i in c.items],
+        "checked": c.checked,
+    }
+
+
+def _list_role_projection(r: BoundListRoleV1) -> dict[str, object]:
+    _grid_require(type(r) is BoundListRoleV1)
+    return {"role_id": r.role_id, "atom_id": r.atom_id, "start": r.start, "end": r.end,
+            "source_text": r.source_text, "role": r.role, "item_order": r.item_order}
+
+
+def _list_span_projection(s: ListSpanV1) -> dict[str, object]:
+    _grid_require(type(s) is ListSpanV1)
+    return {"atom_id": s.atom_id, "start": s.start, "end": s.end, "source_text": s.source_text}
+
+
+def _list_association_projection(a: ListAssociationV1) -> dict[str, object]:
+    if type(a) is ListGovernsV1:
+        return {"kind": "governs", "intro_role_id": a.intro_role_id, "item_role_id": a.item_role_id}
+    if type(a) is ListLabelItemV1:
+        return {"kind": "label_item", "label_role_id": a.label_role_id, "item_role_id": a.item_role_id}
+    if type(a) is ListHempComparisonV1:
+        return {"kind": "hemp_comparison", "item_role_id": a.item_role_id,
+                "excluded_span": _list_span_projection(a.excluded_span), "comparator_span": _list_span_projection(a.comparator_span)}
+    if type(a) is ListLocalNegativeV1:
+        return {"kind": "local_negative", "item_role_id": a.item_role_id,
+                "subject_span": _list_span_projection(a.subject_span), "negative_span": _list_span_projection(a.negative_span)}
+    _grid_require(type(a) is ListActReferenceV1)
+    a = cast(ListActReferenceV1, a)
+    return {"kind": "act_reference", "item_role_id": a.item_role_id, "name_span": _list_span_projection(a.name_span),
+            "number_span": None if a.number_span is None else _list_span_projection(a.number_span),
+            "subdivision_span": _list_span_projection(a.subdivision_span), "act_id": a.act_id,
+            "section": a.section, "moment": a.moment, "point": a.point}
+
+
+def _list_meaning_projection(m: ListMeaningV1) -> dict[str, object]:
+    _grid_require(type(m) is ListMeaningV1)
+    _grid_require(type(m.roles) is tuple and type(m.associations) is tuple)
+    return {"interpretation_version": m.interpretation_version, "payment_predicate": m.payment_predicate,
+            "roles": [_list_role_projection(r) for r in m.roles],
+            "associations": [_list_association_projection(a) for a in m.associations]}
+
+
+def _list_decision_projection(d: ListDecisionV1) -> dict[str, object]:
+    _grid_require(type(d) is ListDecisionV1)
+    _grid_require(type(d.records) is tuple)
+    return {"relation_id": d.relation_id, "rule_id": d.rule_id, "rule_version": d.rule_version,
+            "records": [_grid_span_projection(r) for r in d.records]}
+
+
+def _list_candidate_projection(c: ListCandidateV1) -> dict[str, object]:
+    _grid_require(type(c) is ListCandidateV1)
+    _grid_require(type(c.bindings) is tuple and type(c.ledger) is tuple and type(c.decisions) is tuple)
+    return {"subject": _grid_subject_projection(c.subject), "j4_contribution": _list_j4_projection(c.j4_contribution),
+            "bindings": [_list_channel_projection(b) for b in c.bindings], "ledger": [_grid_ledger_projection(e) for e in c.ledger],
+            "grammar_id": c.grammar_id, "meaning": _list_meaning_projection(c.meaning),
+            "decisions": [_list_decision_projection(d) for d in c.decisions]}
+
+
+def _list_result_projection(r: ListRelationResultV1) -> dict[str, object]:
+    _grid_require(type(r) is ListRelationResultV1 and type(r.diagnostics) is tuple)
+    return {"relation_id": r.relation_id, "rule_id": r.rule_id, "rule_version": r.rule_version,
+            "result": r.result, "diagnostics": [str(d) for d in r.diagnostics], "expected_records_root": r.expected_records_root}
+
+
+def _list_receipt_projection(r: ListCheckReceiptV1) -> dict[str, object]:
+    _grid_require(type(r) is ListCheckReceiptV1)
+    _grid_require(type(r.relation_results) is tuple)
+    return {"checker_subject_root": r.checker_subject_root, "checker_version": r.checker_version,
+            "relation_results": [_list_result_projection(v) for v in r.relation_results]}
+
+
+def payment_list_evidence_extension_projection(e: ListEvidenceExtensionV1) -> dict[str, object]:
+    _grid_require(type(e) is ListEvidenceExtensionV1)
+    _grid_require(type(e.decision_roots) is tuple)
+    return {"version": e.version, "candidate": _list_candidate_projection(e.candidate), "binding_root": e.binding_root,
+            "meaning_root": e.meaning_root, "decision_roots": list(e.decision_roots), "producer_root": e.producer_root,
+            "checker_subject_root": e.checker_subject_root, "checker_receipt": _list_receipt_projection(e.checker_receipt),
+            "checker_root": e.checker_root, "extension_root": e.extension_root}
+
+
+def _list_decode_channel(value: object) -> ListChannelV1:
+    d = _grid_object(value, "atom_id atom_root revision_id unit_id channel section_eid section_occurrence_id subsection_occurrence_id paragraph_occurrence_id label_occurrence_id item_occurrence_id order kind text text_digest text_length start end")
+    b = ListChannelV1(
+        _grid_string(d["atom_id"]), _grid_root(d["atom_root"]), _grid_string(d["revision_id"]), _grid_string(d["unit_id"]),
+        _grid_choice(d["channel"], ("element_text",)), _grid_string(d["section_eid"]), _grid_string(d["section_occurrence_id"]),
+        _grid_string(d["subsection_occurrence_id"]), _grid_string(d["paragraph_occurrence_id"]),
+        _grid_nullable_string(d["label_occurrence_id"]), _grid_nullable_string(d["item_occurrence_id"]),
+        _grid_nullable_integer(d["order"]), _grid_choice(d["kind"], ("intro", "label", "item")),
+        _grid_string(d["text"]), _grid_string(d["text_digest"]), _grid_integer(d["text_length"]),
+        _grid_integer(d["start"]), _grid_integer(d["end"]),
+    )
+    _grid_require(b.start == 0 < b.end == b.text_length == len(b.text) and b.text_digest == _text_digest(b.text))
+    _grid_require((b.order is None and b.label_occurrence_id is None and b.item_occurrence_id is None) if b.kind == "intro"
+                  else (b.order in range(1, 8) and b.label_occurrence_id is not None and b.item_occurrence_id is not None))
+    _grid_require(b.atom_id == f"{b.revision_id}|{b.unit_id}|{b.channel}")
+    _grid_require(b.atom_root == coverage_atom_root_for(
+        atom_id=b.atom_id, revision_id=b.revision_id, unit_id=b.unit_id,
+        channel=CoverageChannel.ELEMENT_TEXT, section_eid=b.section_eid,
+        text_digest=b.text_digest, text_length=b.text_length))
+    return b
+
+
+def _list_decode_j4(value: object) -> "ExclusionListContribution":
+    from lawvm.finland.original_enactment_source_completeness.content_families import ExclusionListContribution, ExclusionListItem
+    d = _grid_object(value, "family_id section_eid section_occurrence_id subsection_occurrence_id intro_occurrence_id intro_paragraph_occurrence_id intro_text items checked")
+    items: list[ExclusionListItem] = []
+    for raw in _grid_array(d["items"]):
+        i = _grid_object(raw, "order paragraph_occurrence_id paragraph_eid label_occurrence_id label_text item_occurrence_id item_text")
+        items.append(ExclusionListItem(_grid_integer(i["order"]), _grid_string(i["paragraph_occurrence_id"]), _grid_string(i["paragraph_eid"]),
+                                       _grid_string(i["label_occurrence_id"]), _grid_string(i["label_text"]),
+                                       _grid_string(i["item_occurrence_id"]), _grid_string(i["item_text"])))
+    return ExclusionListContribution(_grid_string(d["family_id"]), _grid_string(d["section_eid"]), _grid_string(d["section_occurrence_id"]),
+        _grid_string(d["subsection_occurrence_id"]), _grid_string(d["intro_occurrence_id"]), _grid_string(d["intro_paragraph_occurrence_id"]),
+        _grid_string(d["intro_text"]), tuple(items), _grid_boolean(d["checked"]))
+
+
+def _list_decode_span(value: object) -> ListSpanV1:
+    d = _grid_object(value, "atom_id start end source_text")
+    s = ListSpanV1(_grid_string(d["atom_id"]), _grid_integer(d["start"]), _grid_integer(d["end"]), _grid_string(d["source_text"]))
+    _grid_require(s.start < s.end and s.end - s.start == len(s.source_text))
+    return s
+
+
+def _list_decode_association(value: object) -> ListAssociationV1:
+    _grid_require(type(value) is dict)
+    obj = cast(dict[str, object], value)
+    kind = obj.get("kind")
+    if kind == "governs":
+        d = _grid_object(value, "kind intro_role_id item_role_id")
+        return ListGovernsV1(_grid_string(d["intro_role_id"]), _grid_string(d["item_role_id"]))
+    if kind == "label_item":
+        d = _grid_object(value, "kind label_role_id item_role_id")
+        return ListLabelItemV1(_grid_string(d["label_role_id"]), _grid_string(d["item_role_id"]))
+    if kind == "hemp_comparison":
+        d = _grid_object(value, "kind item_role_id excluded_span comparator_span")
+        return ListHempComparisonV1(_grid_string(d["item_role_id"]), _list_decode_span(d["excluded_span"]), _list_decode_span(d["comparator_span"]))
+    if kind == "local_negative":
+        d = _grid_object(value, "kind item_role_id subject_span negative_span")
+        return ListLocalNegativeV1(_grid_string(d["item_role_id"]), _list_decode_span(d["subject_span"]), _list_decode_span(d["negative_span"]))
+    _grid_require(kind == "act_reference")
+    d = _grid_object(value, "kind item_role_id name_span number_span subdivision_span act_id section moment point")
+    return ListActReferenceV1(_grid_string(d["item_role_id"]), _list_decode_span(d["name_span"]),
+        None if d["number_span"] is None else _list_decode_span(d["number_span"]), _list_decode_span(d["subdivision_span"]),
+        _grid_string(d["act_id"]), _grid_integer(d["section"]), _grid_integer(d["moment"]), _grid_integer(d["point"]))
+
+
+def _list_decode_role(value: object) -> BoundListRoleV1:
+    r = _grid_object(value, "role_id atom_id start end source_text role item_order")
+    return BoundListRoleV1(_grid_string(r["role_id"]), _grid_string(r["atom_id"]), _grid_integer(r["start"]),
+        _grid_integer(r["end"]), _grid_string(r["source_text"]), _grid_choice(r["role"], _LIST_ROLES), _grid_nullable_integer(r["item_order"]))
+
+
+def _list_decode_meaning(value: object) -> ListMeaningV1:
+    d = _grid_object(value, "interpretation_version payment_predicate roles associations")
+    return ListMeaningV1(_grid_choice(d["interpretation_version"], (_PAYMENT_LIST_GRAMMAR,)),
+        _grid_choice(d["payment_predicate"], ("nonpayment",)), tuple(_list_decode_role(r) for r in _grid_array(d["roles"])),
+        tuple(_list_decode_association(a) for a in _grid_array(d["associations"])))
+
+
+def _list_decode_decision(value: object) -> ListDecisionV1:
+    d = _grid_object(value, "relation_id rule_id rule_version records")
+    return ListDecisionV1(_grid_string(d["relation_id"]), _grid_string(d["rule_id"]), _grid_integer(d["rule_version"]),
+                          tuple(_grid_decode_span(r) for r in _grid_array(d["records"])))
+
+
+def _list_decode_candidate(value: object) -> ListCandidateV1:
+    d = _grid_object(value, "subject j4_contribution bindings ledger grammar_id meaning decisions")
+    subject = _grid_decode_subject(d["subject"])
+    _grid_require(subject.baseline_profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION)
+    c = ListCandidateV1(subject, _list_decode_j4(d["j4_contribution"]),
+        tuple(_list_decode_channel(b) for b in _grid_array(d["bindings"])),
+        tuple(_grid_decode_ledger(e) for e in _grid_array(d["ledger"])),
+        _grid_choice(d["grammar_id"], (_PAYMENT_LIST_GRAMMAR,)), _list_decode_meaning(d["meaning"]),
+        tuple(_list_decode_decision(v) for v in _grid_array(d["decisions"])))
+    _grid_require(len(c.decisions) == 2 and len(c.bindings) == 15)
+    return c
+
+
+def _list_decode_result(value: object) -> ListRelationResultV1:
+    d = _grid_object(value, "relation_id rule_id rule_version result diagnostics expected_records_root")
+    codes = tuple(ListDiagnosticV1(_grid_choice(x, tuple(str(v) for v in ListDiagnosticV1))) for x in _grid_array(d["diagnostics"]))
+    result = _grid_choice(d["result"], ("verified", "unsupported", "violation"))
+    root = None if d["expected_records_root"] is None else _grid_root(d["expected_records_root"])
+    _grid_require(codes == tuple(v for v in ListDiagnosticV1 if v in codes))
+    _grid_require((result == "verified" and not codes and root is not None)
+                  or (root is None and bool(codes) and result == ("violation" if any(v is not ListDiagnosticV1.DEPENDENCY_UNAVAILABLE for v in codes) else "unsupported")))
+    return ListRelationResultV1(_grid_string(d["relation_id"]), _grid_string(d["rule_id"]), _grid_integer(d["rule_version"]), result, codes, root)
+
+
+def _list_decode_receipt(value: object) -> ListCheckReceiptV1:
+    d = _grid_object(value, "checker_subject_root checker_version relation_results")
+    results = tuple(_list_decode_result(r) for r in _grid_array(d["relation_results"]))
+    _grid_require(len(results) == 2)
+    _grid_require(tuple((r.relation_id, r.rule_id, r.rule_version) for r in results) == (
+        (TEMPORAL_APPLICABILITY_POPULATION, _LIST_TEMPORAL_RULE, 1),
+        (GENESIS_GROUPING_DEPENDENCY_POPULATION, _LIST_GROUPING_RULE, 1)))
+    return ListCheckReceiptV1(_grid_root(d["checker_subject_root"]),
+        _grid_choice(d["checker_version"], (_LIST_CHECKER_VERSION,)), results)
+
+
+def _list_decode_extension(value: object) -> ListEvidenceExtensionV1:
+    d = _grid_object(value, "version candidate binding_root meaning_root decision_roots producer_root checker_subject_root checker_receipt checker_root extension_root")
+    roots = tuple(_grid_root(r) for r in _grid_array(d["decision_roots"]))
+    _grid_require(len(roots) == 2)
+    return ListEvidenceExtensionV1(_grid_choice(d["version"], (_LIST_EXTENSION_VERSION,)), _list_decode_candidate(d["candidate"]),
+        _grid_root(d["binding_root"]), _grid_root(d["meaning_root"]), roots, _grid_root(d["producer_root"]),
+        _grid_root(d["checker_subject_root"]), _list_decode_receipt(d["checker_receipt"]),
+        _grid_root(d["checker_root"]), _grid_root(d["extension_root"]))
+
+
+def decode_payment_list_evidence_extension_v1(payload: bytes) -> ListEvidenceDecodingV1:
+    """Bounded closed wire ingress. Structural contradictions reject here too."""
+    try:
+        _grid_require(type(payload) is bytes and len(payload) <= 2_000_000)
+        obj = json.loads(payload, object_pairs_hook=_grid_unique_json_pairs, parse_constant=_grid_bad_json_constant, parse_int=_grid_json_integer)
+        _grid_json_depth(obj)
+        evidence = _list_decode_extension(obj)
+        _grid_require(not _list_retained_diagnostics(evidence.candidate))
+        _grid_require(all(_list_decision_envelope_valid(evidence.candidate, i) for i in range(2)))
+        _grid_require(_list_extension_commitments_match(evidence))
+    except (GridEvidenceDecodeError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
+        return ListEvidenceDecodingV1(None, (FpcpCheckViolation.PAYMENT_LIST_EVIDENCE_MALFORMED,))
+    return ListEvidenceDecodingV1(evidence, ())
+
+
+@dataclass(frozen=True, slots=True)
+class _ListSourceViewV1:
+    contribution: "ExclusionListContribution"
+    bindings: tuple[ListChannelV1, ...]
+    ledger: tuple[SourceLedgerEntryV1, ...]
+
+
+_LIST_INTRO = "Luonnonhaittakorvausta ei makseta:"
+_LIST_ITEMS = (
+    "kasvimaasta; ",
+    "puuvartisten energiakasvien alasta;",
+    "muun hampun kuin Euroopan unionin kokonaan rahoittamaan perustulotukeen oikeuttavan hampun alasta;",
+    "punontaan käytettävän koristepajun alasta;",
+    "eräistä maaseudun kehittämisen korvauksista annetun lain (1333/2022) 5 §:n 1 momentin 1 kohdassa tarkoitettuihin ympäristösopimuksiin sisältyvästä alasta, joka ei ole maatalousmaata;",
+    "eräistä maaseudun kehittämisen korvauksista annetun lain 5 §:n 1 momentin 2 kohdassa tarkoitettuihin ympäristösopimuksiin sisältyvästä alasta;",
+    "viljelemättömänä ilmoitetusta alasta.",
+)
+
+
+def _list_source_view(
+    request: FinlandEnactmentGenesisRequest,
+    atoms: tuple[CoverageAtom, ...],
+    j4: "OriginalEnactmentSourceCompletenessAccount",
+) -> _ListSourceViewV1 | None:
+    """Adapt J4's single construction; no second list recognizer.
+
+    Contribution/ledger IDs stay J4-owned. Resolve their unit suffixes to the
+    existing genesis atoms, explicitly crosswalking the two owner contexts.
+    """
+    from lawvm.finland.exact_source_topology.syntax import expanded_name
+    from lawvm.finland.original_enactment_source_completeness.content_families import exclusion_contribution_is_checked
+
+    contributions = tuple(c for c in j4.exclusion_contributions if c.section_eid == "sec_5")
+    syntaxes = tuple(b for b in request.revision_syntax_bindings if b.revision_id == _GRID_REVISION)
+    attempts = tuple(a for a in request.exact_source_topology.account.attempts if a.revision_id == _GRID_REVISION)
+    if len(contributions) != 1 or len(syntaxes) != 1 or len(attempts) != 1 or j4.selected_revision_id is None:
+        return None
+    c = contributions[0]
+    syntax = syntaxes[0].syntax
+    if syntax is None or not exclusion_contribution_is_checked(c):
+        return None
+    units = index_syntax_units(syntax)
+    occurrences = {o.syntax_unit_id: o for o in attempts[0].occurrences}
+    by_atom_unit = {a.unit_id: a for a in atoms if a.revision_id == _GRID_REVISION and a.channel is CoverageChannel.ELEMENT_TEXT}
+    prefix = j4.selected_revision_id + ":"
+
+    def resolve(identifier: str) -> FinlandFrozenSyntaxUnit | None:
+        if not identifier.startswith(prefix):
+            return None
+        key = identifier[len(prefix):]
+        return units.get(key) if key in occurrences else None
+
+    section = resolve(c.section_occurrence_id)
+    sub = resolve(c.subsection_occurrence_id)
+    intro = resolve(c.intro_occurrence_id)
+    intro_p = resolve(c.intro_paragraph_occurrence_id)
+    if section is None or sub is None or intro is None or intro_p is None:
+        return None
+    if len(c.items) != 7 or sub.children != (intro,) + tuple(u for i in c.items if (u := resolve(i.paragraph_occurrence_id)) is not None):
+        return None
+    if sub not in section.children or intro.children != (intro_p,):
+        return None
+    bound: list[ListChannelV1] = []
+
+    def bind(unit: FinlandFrozenSyntaxUnit, *, kind: Literal["intro", "label", "item"], order: int | None,
+             paragraph: str, label: str | None, item: str | None, text: str) -> bool:
+        atom = by_atom_unit.get(unit.unit_id)
+        if atom is None or unit.children or unit.kind is not FrozenSyntaxUnitKind.ELEMENT or unit.text != text or _atom_text(request, atom) != text:
+            return False
+        bound.append(ListChannelV1(atom.atom_id, atom.atom_root, atom.revision_id, atom.unit_id, str(atom.channel),
+            c.section_eid, c.section_occurrence_id, c.subsection_occurrence_id, paragraph, label, item, order, kind,
+            text, atom.text_digest, atom.text_length, 0, len(text)))
+        return True
+
+    if intro.local_name != "intro" or intro_p.local_name != "p" or not bind(intro_p, kind="intro", order=None,
+            paragraph=c.intro_paragraph_occurrence_id, label=None, item=None, text=c.intro_text):
+        return None
+    for i in c.items:
+        para, label, item = resolve(i.paragraph_occurrence_id), resolve(i.label_occurrence_id), resolve(i.item_occurrence_id)
+        if para is None or label is None or item is None or len(para.children) != 2:
+            return None
+        content = para.children[1]
+        if para.local_name != "paragraph" or label.local_name != "num" or item.local_name != "p" or content.local_name != "content" or para.children[0] != label or content.children != (item,):
+            return None
+        if not bind(label, kind="label", order=i.order, paragraph=i.paragraph_occurrence_id,
+                    label=i.label_occurrence_id, item=i.item_occurrence_id, text=i.label_text):
+            return None
+        if not bind(item, kind="item", order=i.order, paragraph=i.paragraph_occurrence_id,
+                    label=i.label_occurrence_id, item=i.item_occurrence_id, text=i.item_text):
+            return None
+    if len({b.atom_id for b in bound}) != 15:
+        return None
+    bound_by_unit = {b.unit_id: b for b in bound}
+    ledger: list[SourceLedgerEntryV1] = []
+
+    def walk(unit: FinlandFrozenSyntaxUnit, parent: FinlandFrozenSyntaxUnit | None, ordinal: int) -> bool:
+        occurrence = occurrences.get(unit.unit_id)
+        if occurrence is None or (parent is not None and occurrence.parent_occurrence_id != occurrences[parent.unit_id].occurrence_id):
+            return False
+        if occurrence.ordered_child_ids != tuple(occurrences[ch.unit_id].occurrence_id for ch in unit.children if ch.unit_id in occurrences):
+            return False
+        binding = bound_by_unit.get(unit.unit_id)
+        disposition: Literal["bound_channel", "accepted_structural_boundary", "other_owner", "blocking_residual"]
+        if binding is not None:
+            disposition, owner = "bound_channel", None
+        elif unit.local_name in ("num", "heading"):
+            disposition, owner = "other_owner", FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION
+        elif not (unit.text or "").strip() and not (unit.tail or "").strip():
+            disposition, owner = "accepted_structural_boundary", c.family_id
+        else:
+            disposition, owner = "blocking_residual", "remaining_residual"
+        ledger.append(SourceLedgerEntryV1(prefix + unit.unit_id, None if parent is None else prefix + parent.unit_id,
+            ordinal, unit.kind, expanded_name(unit.namespace_uri, unit.local_name) if unit.kind is FrozenSyntaxUnitKind.ELEMENT else None,
+            tuple(AttributeV1(k, v) for k, v in unit.attributes), unit.text, unit.tail, disposition,
+            None if binding is None else binding.atom_id, owner))
+        return all(walk(ch, unit, index) for index, ch in enumerate(unit.children))
+
+    if not walk(section, None, 0) or any(e.disposition == "blocking_residual" for e in ledger):
+        return None
+    return _ListSourceViewV1(c, tuple(bound), tuple(ledger))
+
+
+def _list_exact_manifest(view: _ListSourceViewV1) -> bool:
+    c = view.contribution
+    return (c.section_eid == "sec_5" and c.intro_text == _LIST_INTRO and len(c.items) == 7
+            and tuple(i.order for i in c.items) == tuple(range(1, 8))
+            and tuple(i.item_text for i in c.items) == _LIST_ITEMS
+            and tuple(i.label_text for i in c.items) == tuple(f"{i})\u2002" for i in range(1, 8))
+            and len(view.bindings) == 15)
+
+
+def _producer_list_meaning(view: _ListSourceViewV1) -> ListMeaningV1:
+    roles: list[BoundListRoleV1] = []
+    for index, binding in enumerate(view.bindings):
+        role = "intro_nonpayment" if binding.kind == "intro" else "item_label" if binding.kind == "label" else _LIST_ROLES[cast(int, binding.order) + 1]
+        roles.append(BoundListRoleV1(f"list-role:{index}", binding.atom_id, 0, binding.text_length, binding.text, role, binding.order))
+    associations: list[ListAssociationV1] = []
+    for order in range(1, 8):
+        label, item = roles[2 * order - 1], roles[2 * order]
+        associations.extend((ListGovernsV1(roles[0].role_id, item.role_id), ListLabelItemV1(label.role_id, item.role_id)))
+        def span(start: int, end: int, item: BoundListRoleV1 = item) -> ListSpanV1:
+            return ListSpanV1(item.atom_id, start, end, item.source_text[start:end])
+        if order == 3:
+            associations.append(ListHempComparisonV1(item.role_id, span(0, 11), span(17, 90)))
+        if order == 5:
+            associations.append(ListLocalNegativeV1(item.role_id, span(113, 153), span(160, 181)))
+            associations.append(ListActReferenceV1(item.role_id, span(0, 56), span(58, 67), span(69, 96), "1333/2022", 5, 1, 1))
+        if order == 6:
+            associations.append(ListActReferenceV1(item.role_id, span(0, 56), None, span(57, 84), "1333/2022", 5, 1, 2))
+    return ListMeaningV1(_PAYMENT_LIST_GRAMMAR, "nonpayment", tuple(roles), tuple(associations))
+
+
+def _producer_list_decisions(meaning: ListMeaningV1) -> tuple[ListDecisionV1, ...]:
+    # The closed typed graph classifies seven land/agreement complements of
+    # nonpayment. Comparison/local negative restrict categories; descriptive
+    # references do not import an external timeline or select genesis members.
+    temporal = ListDecisionV1(TEMPORAL_APPLICABILITY_POPULATION, _LIST_TEMPORAL_RULE, 1, tuple(
+        _span_record(atom_id=r.atom_id, relation_id=TEMPORAL_APPLICABILITY_POPULATION, start=r.start, end=r.end,
+            role=r.role, grammar_id=_PAYMENT_LIST_GRAMMAR, terminal=SpanDispositionTerminal.CONSTRUCTION_ACCOUNTED,
+            conclusion="no_temporal_occurrence") for r in meaning.roles))
+    grouping = ListDecisionV1(GENESIS_GROUPING_DEPENDENCY_POPULATION, _LIST_GROUPING_RULE, 1, tuple(
+        _span_record(atom_id=r.atom_id, relation_id=GENESIS_GROUPING_DEPENDENCY_POPULATION, start=r.start, end=r.end,
+            role=r.role, grammar_id=_PAYMENT_LIST_GRAMMAR, terminal=SpanDispositionTerminal.CONSTRUCTION_ACCOUNTED,
+            conclusion="no_fragment_member_edge") for r in meaning.roles))
+    return temporal, grouping
+
+
+@dataclass(frozen=True, slots=True)
+class _ListCommitmentsV1:
+    binding_root: str
+    meaning_root: str
+    decision_roots: tuple[str, ...]
+    producer_root: str
+    checker_subject_root: str
+
+
+def _list_commitments(c: ListCandidateV1) -> _ListCommitmentsV1:
+    binding = leaf_hash("fi.fpcp.payment_list_binding.v1", {"subject": _grid_subject_projection(c.subject),
+        "j4_contribution": _list_j4_projection(c.j4_contribution), "bindings": [_list_channel_projection(b) for b in c.bindings],
+        "ledger": [_grid_ledger_projection(e) for e in c.ledger]})
+    meaning = leaf_hash("fi.fpcp.payment_list_meaning.v1", {"binding_root": binding, "grammar_id": c.grammar_id,
+        "meaning": _list_meaning_projection(c.meaning)})
+    decisions = tuple(leaf_hash("fi.fpcp.payment_list_producer_decision.v1", {
+        "binding_root": binding, "meaning_root": meaning, **_list_decision_projection(d)}) for d in c.decisions)
+    producer = leaf_hash("fi.fpcp.payment_list_producer.v1", {"binding_root": binding, "meaning_root": meaning, "decision_roots": list(decisions)})
+    subject = leaf_hash("fi.fpcp.payment_list_checker_subject.v1", {"producer_root": producer,
+        "request_root": c.subject.request_root, "baseline_account_root": c.subject.baseline_account_root,
+        "source_sha256": c.subject.source_sha256, "checker_version": _LIST_CHECKER_VERSION})
+    return _ListCommitmentsV1(binding, meaning, decisions, producer, subject)
+
+
+def seal_payment_list_evidence_extension(candidate: ListCandidateV1, receipt: ListCheckReceiptV1) -> ListEvidenceExtensionV1:
+    """Integrity constructor only. The receiving checker reruns all proof stages."""
+    r = _list_commitments(candidate)
+    checker = leaf_hash("fi.fpcp.payment_list_checker_result.v1", _list_receipt_projection(receipt))
+    root = leaf_hash("fi.fpcp.payment_list_extension.v1", {"producer_root": r.producer_root, "checker_root": checker})
+    return ListEvidenceExtensionV1(_LIST_EXTENSION_VERSION, candidate, r.binding_root, r.meaning_root, r.decision_roots,
+        r.producer_root, r.checker_subject_root, receipt, checker, root)
+
+
+def _list_extension_commitments_match(e: ListEvidenceExtensionV1) -> bool:
+    r = _list_commitments(e.candidate)
+    return (e == seal_payment_list_evidence_extension(e.candidate, e.checker_receipt)
+            and e.checker_receipt.checker_subject_root == r.checker_subject_root)
+
+
+def _list_readable_scalar_matches(value: object, expected: object, decode: Callable[[object], object]) -> bool:
+    """Diagnostic equality needs only this scalar's canonical codec.
+
+    Unreadable is not equal, false, absent, or a contradiction. Stage 2 owns
+    that failure; this observer never constructs or admits partial evidence.
+    """
+    try:
+        decoded = decode(value)
+        required = decode(expected)
+    except GridEvidenceDecodeError:
+        return True
+    return decoded == required
+
+
+def _list_readable_terminal(value: object) -> SpanDispositionTerminal | None:
+    """Use the span codec's enum law for nominal and registered wire values."""
+    if type(value) is SpanDispositionTerminal:
+        return value
+    try:
+        return SpanDispositionTerminal(_grid_choice(value, tuple(str(t) for t in SpanDispositionTerminal)))
+    except GridEvidenceDecodeError:
+        return None
+
+
+def _list_readable_span_matches(value: ListSpanV1 | None, *, atom_id: str | None,
+    start: int, end: int, source_text: str, nullable: bool = False) -> bool:
+    if value is None:
+        return not nullable  # Only an optional span has a readable absence.
+    if type(value) is not ListSpanV1:
+        return True
+    return ((atom_id is None or _list_readable_scalar_matches(value.atom_id, atom_id, _grid_string))
+        and _list_readable_scalar_matches(value.source_text, source_text, _grid_string)
+        and all(_list_readable_scalar_matches(v, e, _grid_integer) for v, e in (
+            (value.start, start), (value.end, end))))
+
+
+def _list_readable_association_matches(value: ListAssociationV1, *,
+    expected_kind: type[ListGovernsV1] | type[ListLabelItemV1] | type[ListHempComparisonV1] | type[ListLocalNegativeV1] | type[ListActReferenceV1],
+    item_order: int, item_id: str | None, peer_id: str | None, atom_id: str | None) -> bool:
+    """Closed incidence obligations, each with only its own identity operands.
+
+    Optional IDs mean an unavailable comparison premise, never a synthesized
+    role or span. Fixed tags, reference loci and span coordinates do not need
+    those IDs. No partial semantic carrier is constructed here.
+    """
+    kinds = (ListGovernsV1, ListLabelItemV1, ListHempComparisonV1, ListLocalNegativeV1, ListActReferenceV1)
+    if type(value) not in kinds:
+        return True
+    if type(value) is not expected_kind:
+        return False
+    if item_id is not None and not _list_readable_scalar_matches(value.item_role_id, item_id, _grid_string):
+        return False
+    if isinstance(value, ListGovernsV1):
+        return peer_id is None or _list_readable_scalar_matches(value.intro_role_id, peer_id, _grid_string)
+    if isinstance(value, ListLabelItemV1):
+        return peer_id is None or _list_readable_scalar_matches(value.label_role_id, peer_id, _grid_string)
+    # Fixed source-bound boundaries and Finnish operands are simultaneous
+    # obligations, never searched, shifted, normalized or used as a parser.
+    if isinstance(value, ListHempComparisonV1):
+        return (_list_readable_span_matches(value.excluded_span, atom_id=atom_id, start=0, end=11, source_text="muun hampun")
+            and _list_readable_span_matches(value.comparator_span, atom_id=atom_id, start=17, end=90,
+                source_text="Euroopan unionin kokonaan rahoittamaan perustulotukeen oikeuttavan hampun"))
+    if isinstance(value, ListLocalNegativeV1):
+        return (_list_readable_span_matches(value.subject_span, atom_id=atom_id, start=113, end=153,
+                    source_text="ympäristösopimuksiin sisältyvästä alasta")
+            and _list_readable_span_matches(value.negative_span, atom_id=atom_id, start=160, end=181,
+                    source_text="ei ole maatalousmaata"))
+    if isinstance(value, ListActReferenceV1):
+        point = 1 if item_order == 5 else 2
+        number_matches = (value.number_span is None or type(value.number_span) is not ListSpanV1) if item_order == 6 else (
+            _list_readable_span_matches(value.number_span, atom_id=atom_id, start=58, end=67, source_text="1333/2022", nullable=True))
+        return (_list_readable_scalar_matches(value.act_id, "1333/2022", _grid_string)
+            and all(_list_readable_scalar_matches(v, e, _grid_integer) for v, e in (
+                (value.section, 5), (value.moment, 1), (value.point, point)))
+            and _list_readable_span_matches(value.name_span, atom_id=atom_id, start=0, end=56,
+                source_text="eräistä maaseudun kehittämisen korvauksista annetun lain")
+            and _list_readable_span_matches(value.subdivision_span, atom_id=atom_id,
+                start=69 if item_order == 5 else 57, end=96 if item_order == 5 else 84,
+                source_text=f"5 §:n 1 momentin {point} kohdassa")
+            and number_matches)
+    return True
+
+
+def _list_readable_decision_matches(value: ListDecisionV1, expected: ListDecisionV1) -> bool:
+    """Actual expected records are available only after source proof.
+
+    Their ordered fields and peers do not depend on a complete submitted
+    decision decode. Intrinsic envelope checks remain a separate obligation.
+    """
+    try:
+        decoded = _list_decode_decision(_list_decision_projection(value))
+    except GridEvidenceDecodeError:
+        pass  # Partial observations below add to, never weaken, the codec law.
+    else:
+        return decoded == expected
+    if not (all(_list_readable_scalar_matches(v, e, _grid_string) for v, e in (
+        (value.relation_id, expected.relation_id), (value.rule_id, expected.rule_id)))
+        and _list_readable_scalar_matches(value.rule_version, expected.rule_version, _grid_integer)):
+        return False
+    if type(value.records) is not tuple:
+        return True
+    if len(value.records) != len(expected.records):
+        return False
+    for record, required in zip(value.records, expected.records, strict=True):
+        if type(record) is not SpanRelationDispositionRecord:
+            continue
+        if not (all(_list_readable_scalar_matches(v, e, _grid_string) for v, e in (
+            (record.atom_id, required.atom_id), (record.relation_id, required.relation_id),
+            (record.role, required.role), (record.grammar_id, required.grammar_id), (record.conclusion, required.conclusion)))
+            and all(_list_readable_scalar_matches(v, e, _grid_integer) for v, e in (
+                (record.start, required.start), (record.end, required.end)))
+            and _list_readable_scalar_matches(record.retained_classification, required.retained_classification, _grid_nullable_string)
+            and _list_readable_scalar_matches(record.blocks_relation, required.blocks_relation, _grid_boolean)):
+            return False
+        terminal = _list_readable_terminal(record.terminal)
+        if terminal is not None and terminal is not required.terminal:
+            return False
+    return True
+
+
+def _checker_list_incidence_matches(c: ListCandidateV1, bindings: tuple[ListChannelV1, ...] | None) -> bool:
+    """Independent declarative incidence law, including all committed boundaries.
+
+    The governing nonpayment and the local non-agricultural negative occupy
+    distinct nodes. The comparator defines other hemp, never a grant. The two
+    references name the same Act and different agreement categories, without
+    resolving any external provision or importing its applicability.
+    """
+    m = c.meaning
+    if (type(m) is not ListMeaningV1 or type(m.interpretation_version) is not str
+        or m.interpretation_version != _PAYMENT_LIST_GRAMMAR):
+        return True  # No interpretation law for an unreadable/unknown version.
+    roles = m.roles if type(m.roles) is tuple else ()
+    if (not _list_readable_scalar_matches(m.payment_predicate, "nonpayment", _grid_string)
+        or (bindings is not None and len(bindings) != 15)
+        or (type(m.roles) is tuple and len(roles) != 15)):
+        return False
+    # Role identity, role/channel agreement and individual associations have
+    # separate prerequisites. A malformed association cannot hide another
+    # readable edge, nor does it prevent inspecting role/channel agreement.
+    ids = tuple(r.role_id if type(r) is BoundListRoleV1 and type(r.role_id) is str else None for r in roles) if roles else (None,) * 15
+    readable_ids = tuple(role_id for role_id in ids if role_id is not None)
+    if len(set(readable_ids)) != len(readable_ids):
+        return False
+    expected_kinds: tuple[ListRoleKindV1, ...] = (
+        "intro_nonpayment", "item_label", "kitchen_garden", "item_label", "woody_energy_crop_area",
+        "item_label", "other_hemp_area", "item_label", "ornamental_willow_area", "item_label",
+        "agreement_non_agricultural_area", "item_label", "agreement_area", "item_label", "uncultivated_area",
+    )
+    for index, r in enumerate(roles):
+        if type(r) is not BoundListRoleV1:
+            continue
+        if not (_list_readable_scalar_matches(r.role, expected_kinds[index], _grid_string)
+            and _list_readable_scalar_matches(r.start, 0, _grid_integer)
+            and _list_readable_scalar_matches(r.item_order, None if index == 0 else (index + 1) // 2, _grid_nullable_integer)):
+            return False
+        b = None if bindings is None else bindings[index]
+        if type(b) is ListChannelV1:
+            if type(b.atom_id) is str and not _list_readable_scalar_matches(r.atom_id, b.atom_id, _grid_string):
+                return False
+            if type(b.text) is str and not (_list_readable_scalar_matches(r.source_text, b.text, _grid_string)
+                and _list_readable_scalar_matches(r.end, len(b.text), _grid_integer)):
+                return False
+    if type(m.associations) is not tuple:
+        return True  # Role checks above do not depend on the edge array.
+    if len(m.associations) != 18:
+        return False
+    offset = 0
+    for n in range(1, 8):
+        intro_id, label_id, item_id = ids[0], ids[2 * n - 1], ids[2 * n]
+        kinds: tuple[type[ListGovernsV1] | type[ListLabelItemV1] | type[ListHempComparisonV1] | type[ListLocalNegativeV1] | type[ListActReferenceV1], ...] = (ListGovernsV1, ListLabelItemV1)
+        if n == 3:
+            kinds += (ListHempComparisonV1,)
+        elif n == 5:
+            kinds += (ListLocalNegativeV1, ListActReferenceV1)
+        elif n == 6:
+            kinds += (ListActReferenceV1,)
+        b = None if bindings is None else bindings[2 * n]
+        atom_id = b.atom_id if type(b) is ListChannelV1 and type(b.atom_id) is str else None
+        for kind in kinds:
+            if not _list_readable_association_matches(m.associations[offset], expected_kind=kind,
+                item_order=n, item_id=item_id, peer_id=intro_id if kind is ListGovernsV1 else label_id, atom_id=atom_id):
+                return False
+            offset += 1
+    # Equality with the declarative matrix does not excuse a contradictory
+    # retained substring (also decidable when actual bytes are unavailable).
+    by_atom = {b.atom_id: b for b in bindings or () if type(b) is ListChannelV1 and type(b.atom_id) is str}
+    unknown_atom = bindings is None or any(type(b) is not ListChannelV1 or type(b.atom_id) is not str for b in bindings)
+    for association in m.associations:
+        spans: tuple[ListSpanV1, ...] = ()
+        if type(association) is ListHempComparisonV1:
+            spans = (association.excluded_span, association.comparator_span)
+        elif type(association) is ListLocalNegativeV1:
+            spans = (association.subject_span, association.negative_span)
+        elif type(association) is ListActReferenceV1:
+            spans = (association.name_span, association.subdivision_span) + (() if association.number_span is None else (association.number_span,))
+        for span in spans:
+            try:
+                span = _list_decode_span(_list_span_projection(span))
+            except GridEvidenceDecodeError:
+                continue  # This substring check needs only its own complete span.
+            host = by_atom.get(span.atom_id)
+            if host is None:
+                if not unknown_atom:
+                    return False
+                continue  # An unreadable channel ID cannot prove absence.
+            if type(host.text) is not str:
+                continue
+            if not 0 <= span.start < span.end <= len(host.text) or host.text[span.start:span.end] != span.source_text:
+                return False
+    return True
+
+
+def _list_retained_source_valid(c: ListCandidateV1) -> bool:
+    b, j = c.bindings, c.j4_contribution
+    if len(b) != 15 or len(j.items) != 7 or len({v.atom_id for v in b}) != 15 or len({v.unit_id for v in b}) != 15:
+        return False
+    if tuple(i.order for i in j.items) != tuple(range(1, 8)):
+        return False
+    if b[0].kind != "intro" or b[0].paragraph_occurrence_id != j.intro_paragraph_occurrence_id or b[0].text != j.intro_text:
+        return False
+    if any(v.section_eid != j.section_eid or v.section_occurrence_id != j.section_occurrence_id
+           or v.subsection_occurrence_id != j.subsection_occurrence_id or v.revision_id != c.subject.revision_id for v in b):
+        return False
+    for index, item in enumerate(j.items, 1):
+        label, content = b[2 * index - 1:2 * index + 1]
+        if (label.kind, content.kind, label.order, content.order, label.text, content.text) != (
+                "label", "item", index, index, item.label_text, item.item_text):
+            return False
+        if any((v.paragraph_occurrence_id, v.label_occurrence_id, v.item_occurrence_id) != (
+                item.paragraph_occurrence_id, item.label_occurrence_id, item.item_occurrence_id) for v in (label, content)):
+            return False
+    entries = c.ledger
+    if not entries or entries[0].occurrence_id != j.section_occurrence_id or entries[0].parent_occurrence_id is not None or entries[0].ordinal != 0:
+        return False
+    seen: set[str] = set()
+    stack: list[str] = []
+    children: dict[str, int] = {}
+    bound_ids: list[str] = []
+    binding_by_atom = {v.atom_id: v for v in b}
+    for e in entries:
+        if ((e.node_kind is FrozenSyntaxUnitKind.ELEMENT) != (e.expanded_name is not None)
+            or e.expanded_name == "" or any(not a.expanded_name for a in e.attributes)
+            or (e.node_kind is not FrozenSyntaxUnitKind.ELEMENT and e.attributes)):
+            return False
+        if e.occurrence_id in seen or (e.parent_occurrence_id is None and seen):
+            return False
+        if e.parent_occurrence_id is not None:
+            while stack and stack[-1] != e.parent_occurrence_id:
+                stack.pop()
+            if not stack or e.ordinal != children.get(e.parent_occurrence_id, 0):
+                return False
+            children[e.parent_occurrence_id] = e.ordinal + 1
+        seen.add(e.occurrence_id)
+        stack.append(e.occurrence_id)
+        if e.disposition == "bound_channel":
+            host = binding_by_atom.get(e.atom_id or "")
+            if host is None or e.owner_or_residual_id is not None or e.text != host.text:
+                return False
+            occurrence = host.paragraph_occurrence_id if host.kind == "intro" else host.label_occurrence_id if host.kind == "label" else host.item_occurrence_id
+            if e.occurrence_id != occurrence:
+                return False
+            bound_ids.append(host.atom_id)
+        elif e.atom_id is not None or e.owner_or_residual_id is None:
+            return False
+    if bound_ids != [v.atom_id for v in b]:
+        return False
+    by_id = {e.occurrence_id: e for e in entries}
+    child_ids: dict[str, list[str]] = {}
+    for e in entries:
+        if e.parent_occurrence_id is not None:
+            parent = by_id[e.parent_occurrence_id]
+            if parent.node_kind is not FrozenSyntaxUnitKind.ELEMENT:
+                return False
+            child_ids.setdefault(parent.occurrence_id, []).append(e.occurrence_id)
+    section = by_id[j.section_occurrence_id]
+    subsection = by_id.get(j.subsection_occurrence_id)
+    intro = by_id.get(j.intro_occurrence_id)
+    intro_p = by_id.get(j.intro_paragraph_occurrence_id)
+    if (section.expanded_name != f"{{{AKN_NS}}}section"
+        or AttributeV1("eId", j.section_eid) not in section.attributes or subsection is None
+        or subsection.expanded_name != f"{{{AKN_NS}}}subsection"
+        or subsection.parent_occurrence_id != section.occurrence_id
+        or intro is None or intro.expanded_name != f"{{{AKN_NS}}}intro"
+        or intro.parent_occurrence_id != subsection.occurrence_id
+        or intro_p is None or intro_p.expanded_name != f"{{{AKN_NS}}}p"
+        or child_ids.get(intro.occurrence_id, []) != [intro_p.occurrence_id]
+        or child_ids.get(subsection.occurrence_id, []) != [intro.occurrence_id] + [i.paragraph_occurrence_id for i in j.items]):
+        return False
+    for item in j.items:
+        paragraph = by_id.get(item.paragraph_occurrence_id)
+        label = by_id.get(item.label_occurrence_id)
+        content_p = by_id.get(item.item_occurrence_id)
+        if (paragraph is None or paragraph.expanded_name != f"{{{AKN_NS}}}paragraph"
+            or paragraph.parent_occurrence_id != subsection.occurrence_id
+            or AttributeV1("eId", item.paragraph_eid) not in paragraph.attributes
+            or label is None or label.expanded_name != f"{{{AKN_NS}}}num"
+            or content_p is None or content_p.expanded_name != f"{{{AKN_NS}}}p"):
+            return False
+        item_children = child_ids.get(paragraph.occurrence_id, [])
+        if len(item_children) != 2 or item_children[0] != label.occurrence_id:
+            return False
+        content = by_id[item_children[1]]
+        if content.expanded_name != f"{{{AKN_NS}}}content" or child_ids.get(content.occurrence_id, []) != [content_p.occurrence_id]:
+            return False
+    for binding in b:
+        occurrence_id = (binding.paragraph_occurrence_id if binding.kind == "intro" else
+                         binding.label_occurrence_id if binding.kind == "label" else binding.item_occurrence_id)
+        if occurrence_id is None or child_ids.get(occurrence_id) or not occurrence_id.endswith(":" + binding.unit_id):
+            return False
+    return True
+
+
+def _list_readable_decision_header_matches(d: ListDecisionV1, index: int) -> bool:
+    """Header disagreement needs each scalar's codec, not a full header.
+
+    Unreadable operands are stage-2 failures. Readable wrong versions, rules
+    and relations remain contradictions independently of their peers.
+    """
+    relation = TEMPORAL_APPLICABILITY_POPULATION if index == 0 else GENESIS_GROUPING_DEPENDENCY_POPULATION
+    rule = _LIST_TEMPORAL_RULE if index == 0 else _LIST_GROUPING_RULE
+    return (_list_readable_scalar_matches(d.relation_id, relation, _grid_string)
+        and _list_readable_scalar_matches(d.rule_id, rule, _grid_string)
+        and _list_readable_scalar_matches(d.rule_version, 1, _grid_integer))
+
+
+def _list_decision_envelope_valid(c: ListCandidateV1, index: int) -> bool:
+    d = c.decisions[index]
+    relation = TEMPORAL_APPLICABILITY_POPULATION if index == 0 else GENESIS_GROUPING_DEPENDENCY_POPULATION
+    if not _list_readable_decision_header_matches(d, index):
+        return False
+    if type(d.records) is not tuple:
+        return True  # Stage 2 owns the unreadable array.
+    if len(d.records) != 15:
+        return False
+    if type(c.bindings) is tuple and len(c.bindings) != 15:
+        return False
+    if type(c.meaning) is ListMeaningV1 and type(c.meaning.roles) is tuple and len(c.meaning.roles) != 15:
+        return False
+    terminals: set[SpanDispositionTerminal] = set()
+    for offset, record in enumerate(d.records):
+        if type(record) is not SpanRelationDispositionRecord:
+            continue  # An unreadable record does not hide its readable peers.
+        terminal = _list_readable_terminal(record.terminal)
+        if terminal is not None:
+            terminals.add(terminal)
+        if not _list_readable_scalar_matches(record.relation_id, relation, _grid_string):
+            return False
+        if terminal is SpanDispositionTerminal.CONSTRUCTION_ACCOUNTED:
+            if not (_list_readable_scalar_matches(record.grammar_id, _PAYMENT_LIST_GRAMMAR, _grid_string)
+                and _list_readable_scalar_matches(record.conclusion, "no_temporal_occurrence" if index == 0 else "no_fragment_member_edge", _grid_string)
+                and _list_readable_scalar_matches(record.blocks_relation, False, _grid_boolean)
+                and _list_readable_scalar_matches(record.retained_classification, None, _grid_nullable_string)):
+                return False
+        elif terminal is not None and record.blocks_relation is False:
+            return False
+        if not _list_readable_scalar_matches(record.start, 0, _grid_integer):
+            return False
+        if type(c.bindings) is tuple and offset < len(c.bindings):
+            binding = c.bindings[offset]
+            if type(binding) is ListChannelV1:
+                if not _list_readable_scalar_matches(record.atom_id, binding.atom_id, _grid_string):
+                    return False
+                if not _list_readable_scalar_matches(record.end, binding.text_length, _grid_integer):
+                    return False
+        if (terminal is SpanDispositionTerminal.CONSTRUCTION_ACCOUNTED
+            and type(c.meaning) is ListMeaningV1 and type(c.meaning.roles) is tuple and offset < len(c.meaning.roles)):
+            role = c.meaning.roles[offset]
+            if type(role) is BoundListRoleV1:
+                if not _list_readable_scalar_matches(record.role, role.role, _grid_string):
+                    return False
+    return len(terminals) <= 1
+
+
+def _list_retained_diagnostics(c: ListCandidateV1) -> tuple[ListDiagnosticV1, ...]:
+    codes: list[ListDiagnosticV1] = []
+    try:
+        _grid_require(type(c.bindings) is tuple and type(c.ledger) is tuple and type(c.subject) is GridSubjectV1)
+        _grid_string(c.subject.revision_id)
+        _list_decode_j4(_list_j4_projection(c.j4_contribution))
+        for binding in c.bindings:
+            _list_decode_channel(_list_channel_projection(binding))
+        for entry in c.ledger:
+            _grid_decode_ledger(_grid_ledger_projection(entry))
+    except GridEvidenceDecodeError:
+        pass  # Stage 2 owns shape; graph law needs these source components.
+    else:
+        if not _list_retained_source_valid(c):
+            codes.append(ListDiagnosticV1.EVIDENCE_MALFORMED)
+    # Incidence has no subject-root, ledger, J4 or decision prerequisite.
+    # Its own local comparisons skip only unreadable operands.
+    if not _checker_list_incidence_matches(c, c.bindings if type(c.bindings) is tuple else None):
+        codes.append(ListDiagnosticV1.SEMANTIC_MISMATCH)
+    # Per-relation decision contradictions are checked separately, so one
+    # relation's failure cannot poison the other's independently proved result.
+    return tuple(codes)
+
+
+def _checker_list_temporal_decision(view: _ListSourceViewV1) -> ListDecisionV1:
+    """Seven category complements of nonpayment; no text-activation predicate.
+
+    Land/crop, eligible-hemp comparison, locally non-agricultural agreement
+    area, descriptive Act subdivisions and an uncultivated declaration are
+    category restrictions. Neither numeric locus is a commencement date.
+    This does not compute eligibility or external agreement validity.
+    """
+    roles: tuple[ListRoleKindV1, ...] = ("kitchen_garden", "woody_energy_crop_area", "other_hemp_area",
+        "ornamental_willow_area", "agreement_non_agricultural_area", "agreement_area", "uncultivated_area")
+    records: list[SpanRelationDispositionRecord] = []
+    for index, b in enumerate(view.bindings):
+        role: ListRoleKindV1 = "intro_nonpayment" if index == 0 else "item_label" if index % 2 else roles[index // 2 - 1]
+        records.append(_span_record(atom_id=b.atom_id, relation_id=TEMPORAL_APPLICABILITY_POPULATION,
+            start=0, end=b.text_length, role=role, grammar_id=_PAYMENT_LIST_GRAMMAR,
+            terminal=SpanDispositionTerminal.CONSTRUCTION_ACCOUNTED, conclusion="no_temporal_occurrence"))
+    return ListDecisionV1(TEMPORAL_APPLICABILITY_POPULATION, _LIST_TEMPORAL_RULE, 1, tuple(records))
+
+
+def _checker_list_grouping_decision(view: _ListSourceViewV1) -> ListDecisionV1:
+    """List membership enumerates excluded areas, not statutory fragments.
+
+    The locally descriptive agreement references retain point 1 versus point
+    2 and the named Act. They do not select members or prescribe coactivation.
+    Any actual cue HIT remains a separate blocking observation at rollup.
+    """
+    item_roles: dict[int, ListRoleKindV1] = {1: "kitchen_garden", 2: "woody_energy_crop_area", 3: "other_hemp_area",
+        4: "ornamental_willow_area", 5: "agreement_non_agricultural_area", 6: "agreement_area", 7: "uncultivated_area"}
+    records: list[SpanRelationDispositionRecord] = []
+    for b in view.bindings:
+        role: ListRoleKindV1 = "intro_nonpayment" if b.kind == "intro" else "item_label" if b.kind == "label" else item_roles[cast(int, b.order)]
+        records.append(_span_record(atom_id=b.atom_id, relation_id=GENESIS_GROUPING_DEPENDENCY_POPULATION,
+            start=0, end=len(b.text), role=role, grammar_id=_PAYMENT_LIST_GRAMMAR,
+            terminal=SpanDispositionTerminal.CONSTRUCTION_ACCOUNTED, conclusion="no_fragment_member_edge"))
+    return ListDecisionV1(GENESIS_GROUPING_DEPENDENCY_POPULATION, _LIST_GROUPING_RULE, 1, tuple(records))
+
+
+def _list_expected_records_root(d: ListDecisionV1) -> str:
+    return leaf_hash("fi.fpcp.payment_list_checker_expected_records.v1", _list_decision_projection(d))
+
+
+def _list_relation_result(d: ListDecisionV1, codes: list[ListDiagnosticV1]) -> ListRelationResultV1:
+    ordered = tuple(code for code in ListDiagnosticV1 if code in codes)
+    result: Literal["verified", "unsupported", "violation"] = "violation" if any(c is not ListDiagnosticV1.DEPENDENCY_UNAVAILABLE for c in ordered) else "unsupported" if ordered else "verified"
+    return ListRelationResultV1(d.relation_id, d.rule_id, 1, result, ordered, _list_expected_records_root(d) if result == "verified" else None)
+
+
+def _list_outer_violations(results: tuple[ListRelationResultV1, ...]) -> tuple[FpcpCheckViolation, ...]:
+    mapping = {ListDiagnosticV1.EVIDENCE_MALFORMED: FpcpCheckViolation.PAYMENT_LIST_EVIDENCE_MALFORMED,
+        ListDiagnosticV1.SOURCE_BINDING_MISMATCH: FpcpCheckViolation.SUBJECT_MISMATCH,
+        ListDiagnosticV1.SEMANTIC_MISMATCH: FpcpCheckViolation.PAYMENT_LIST_SEMANTIC_MISMATCH,
+        ListDiagnosticV1.RELATION_MISMATCH: FpcpCheckViolation.PAYMENT_LIST_RELATION_MISMATCH,
+        ListDiagnosticV1.FAVORABLE_WITHOUT_PROOF: FpcpCheckViolation.PAYMENT_LIST_FAVORABLE_WITHOUT_PROOF}
+    return tuple(dict.fromkeys(mapping[d] for r in results for d in r.diagnostics if d in mapping))
+
+
+def _list_record_favorable(r: SpanRelationDispositionRecord) -> bool:
+    """One claim law for candidate records and enclosing account records.
+
+    Each readable positive operand suffices independently; an unreadable
+    blocking flag never supplies False. Shape rejection remains separate.
+    """
+    return (r.blocks_relation is False or _list_readable_terminal(r.terminal) is SpanDispositionTerminal.CONSTRUCTION_ACCOUNTED
+        or (type(r.conclusion) is str and r.conclusion in ("no_temporal_occurrence", "no_fragment_member_edge")))
+
+
+def _list_favorable(d: ListDecisionV1, relation_id: str) -> bool:
+    # A record's readable scoped relation survives a malformed containing
+    # header. Other relations' records cannot supply this relation's claim.
+    return type(d.records) is tuple and any(type(r) is SpanRelationDispositionRecord
+        and type(r.relation_id) is str and r.relation_id == relation_id
+        and _list_record_favorable(r)
+        for r in d.records)
+
+
+def _list_subject_context_matches(
+    submitted: GridSubjectV1,
+    request: FinlandEnactmentGenesisRequest,
+    actual: GridSubjectV1 | None,
+    baseline: FragmentProgrammeClaimAccount | None,
+    *,
+    cut2_account_root: str,
+    int_p_bank_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+) -> bool:
+    """Compare readable subject fields only against their available owners.
+
+    Local scalar decoding uses the canonical codec laws. A missing root
+    neither proves source truth nor erases an unrelated work/request mismatch.
+    ``baseline`` and ``actual`` here are checker-reconstructed, never caller
+    declarations standing in for unavailable source/J4 proof.
+    """
+    string_pairs = ((submitted.work_id, request.work_id),)
+    root_pairs = ((submitted.request_root, request.request_root),
+        (submitted.cut2_account_root, cut2_account_root), (submitted.int_p_bank_root, int_p_bank_root))
+    string_array_pairs = ((submitted.ordered_contribution_keys, ordered_contribution_keys),)
+    root_array_pairs: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = ()
+    if baseline is not None:
+        string_pairs += ((submitted.baseline_profile_id, baseline.profile_id),)
+        root_pairs += ((submitted.baseline_account_root, baseline.account_root),
+            (submitted.baseline_coverage_root, baseline.coverage_account_root))
+    if actual is not None:
+        string_pairs += ((submitted.revision_id, actual.revision_id),)
+        root_pairs += ((submitted.selected_read_root, actual.selected_read_root),
+            (submitted.base_source_set_root, actual.base_source_set_root),
+            (submitted.exact_topology_root, actual.exact_topology_root),
+            (submitted.scoped_topology_check_root, actual.scoped_topology_check_root),
+            (submitted.j4_completeness_account_root, actual.j4_completeness_account_root))
+        root_array_pairs = ((submitted.selected_use_roots, actual.selected_use_roots),)
+    for value, expected in string_pairs:
+        try:
+            decoded = _grid_string(value)
+        except GridEvidenceDecodeError:
+            continue
+        if decoded != expected:
+            return False
+    for value, expected in root_pairs:
+        try:
+            decoded = _grid_root(value)
+        except GridEvidenceDecodeError:
+            continue
+        if decoded != expected:
+            return False
+    for values, expected_values in string_array_pairs:
+        if type(values) is tuple:
+            if len(values) != len(expected_values):
+                return False
+            for value, expected in zip(values, expected_values, strict=True):
+                try:
+                    decoded = _grid_string(value)
+                except GridEvidenceDecodeError:
+                    continue
+                if decoded != expected:
+                    return False
+    for values, expected_values in root_array_pairs:
+        if type(values) is tuple:
+            if len(values) != len(expected_values):
+                return False
+            for value, expected in zip(values, expected_values, strict=True):
+                try:
+                    decoded = _grid_root(value)
+                except GridEvidenceDecodeError:
+                    continue
+                if decoded != expected:
+                    return False
+    if type(submitted.revision_id) is str:
+        bindings = tuple(b for b in request.revision_syntax_bindings if b.revision_id == submitted.revision_id)
+        if len(bindings) != 1:
+            return False
+        sha = submitted.source_sha256
+        if type(sha) is str and len(sha) == 64 and all(c in "0123456789abcdef" for c in sha):
+            if sha != bindings[0].owned_bytes_digest:
+                return False
+    return True
+
+
+def _list_readable_commitments_match(e: ListEvidenceExtensionV1) -> bool:
+    """Observe each retained v1 DAG edge from its own canonical preimage.
+
+    Parent-root declarations are readable integrity operands even when their
+    underlying components are unavailable. This observes self-consistency,
+    not the truth of those declarations. Complete candidate decoding still
+    owns receipt issuance and full reconstruction owns semantic acceptance.
+    No diagnostic hash becomes a receipt or a partial accepted candidate.
+    """
+    if type(e.version) is not str or e.version != _LIST_EXTENSION_VERSION:
+        return True  # No v1 interpretation of an unknown extension version.
+    c = e.candidate
+    pairs: list[tuple[object, str]] = []
+    try:
+        _grid_decode_subject(_grid_subject_projection(c.subject))
+        _list_decode_j4(_list_j4_projection(c.j4_contribution))
+        _grid_require(type(c.bindings) is tuple and len(c.bindings) == 15 and type(c.ledger) is tuple)
+        for b in c.bindings:
+            _list_decode_channel(_list_channel_projection(b))
+        for entry in c.ledger:
+            _grid_decode_ledger(_grid_ledger_projection(entry))
+    except GridEvidenceDecodeError:
+        pass  # No canonical binding preimage; receipt branch remains available.
+    else:
+        binding = leaf_hash("fi.fpcp.payment_list_binding.v1", {"subject": _grid_subject_projection(c.subject),
+            "j4_contribution": _list_j4_projection(c.j4_contribution), "bindings": [_list_channel_projection(b) for b in c.bindings],
+            "ledger": [_grid_ledger_projection(entry) for entry in c.ledger]})
+        pairs.append((e.binding_root, binding))
+    try:
+        _grid_root(e.binding_root)
+        _grid_choice(c.grammar_id, (_PAYMENT_LIST_GRAMMAR,))
+        _list_decode_meaning(_list_meaning_projection(c.meaning))
+    except GridEvidenceDecodeError:
+        pass
+    else:
+        meaning = leaf_hash("fi.fpcp.payment_list_meaning.v1", {"binding_root": e.binding_root,
+            "grammar_id": c.grammar_id, "meaning": _list_meaning_projection(c.meaning)})
+        pairs.append((e.meaning_root, meaning))
+    if type(c.decisions) is tuple:
+        for index, decision in enumerate(c.decisions):
+            try:
+                _grid_root(e.binding_root)
+                _grid_root(e.meaning_root)
+                _list_decode_decision(_list_decision_projection(decision))
+            except GridEvidenceDecodeError:
+                continue
+            else:
+                root = leaf_hash("fi.fpcp.payment_list_producer_decision.v1", {
+                    "binding_root": e.binding_root, "meaning_root": e.meaning_root, **_list_decision_projection(decision)})
+                if type(e.decision_roots) is tuple and index < len(e.decision_roots):
+                    pairs.append((e.decision_roots[index], root))
+    try:
+        _grid_root(e.binding_root)
+        _grid_root(e.meaning_root)
+        _grid_require(type(e.decision_roots) is tuple and len(e.decision_roots) == 2)
+        for root in e.decision_roots:
+            _grid_root(root)
+    except GridEvidenceDecodeError:
+        pass
+    else:
+        producer = leaf_hash("fi.fpcp.payment_list_producer.v1", {
+            "binding_root": e.binding_root, "meaning_root": e.meaning_root, "decision_roots": list(e.decision_roots)})
+        pairs.append((e.producer_root, producer))
+    try:
+        _grid_root(e.producer_root)
+        _grid_require(type(c.subject) is GridSubjectV1)
+        _grid_root(c.subject.request_root)
+        _grid_root(c.subject.baseline_account_root)
+        sha = _grid_string(c.subject.source_sha256)
+        _grid_require(len(sha) == 64 and all(char in "0123456789abcdef" for char in sha))
+    except GridEvidenceDecodeError:
+        pass
+    else:
+        subject = leaf_hash("fi.fpcp.payment_list_checker_subject.v1", {"producer_root": e.producer_root,
+            "request_root": c.subject.request_root, "baseline_account_root": c.subject.baseline_account_root,
+            "source_sha256": c.subject.source_sha256, "checker_version": _LIST_CHECKER_VERSION})
+        pairs.append((e.checker_subject_root, subject))
+    try:
+        receipt = _list_decode_receipt(_list_receipt_projection(e.checker_receipt))
+    except GridEvidenceDecodeError:
+        pass  # Producer/binding/meaning comparisons do not need a receipt.
+    else:
+        checker = leaf_hash("fi.fpcp.payment_list_checker_result.v1", _list_receipt_projection(receipt))
+        pairs.append((e.checker_root, checker))
+    if type(e.checker_receipt) is ListCheckReceiptV1 and not _list_readable_scalar_matches(
+        e.checker_receipt.checker_subject_root, e.checker_subject_root, _grid_root):
+        return False  # The subject cross-link does not need receipt results.
+    try:
+        _grid_root(e.producer_root)
+        _grid_root(e.checker_root)
+    except GridEvidenceDecodeError:
+        pass
+    else:
+        root = leaf_hash("fi.fpcp.payment_list_extension.v1", {"producer_root": e.producer_root, "checker_root": e.checker_root})
+        pairs.append((e.extension_root, root))
+    for submitted, expected in pairs:
+        try:
+            decoded = _grid_root(submitted)
+        except GridEvidenceDecodeError:
+            continue  # Malformed syntax is stage 2, not an invented mismatch.
+        if decoded != expected:
+            return False
+    return True
+
+
+def _check_list_candidate(
+    request: FinlandEnactmentGenesisRequest,
+    baseline: FragmentProgrammeClaimAccount | None,
+    candidate: ListCandidateV1,
+    dependencies: _GridDependenciesV1,
+    extension: ListEvidenceExtensionV1 | None = None,
+    *,
+    cut2_account_root: str,
+    int_p_bank_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+) -> ListCheckComputationV1:
+    """Six dependency-aware stages; no producer semantic/decision re-entry."""
+    diagnostics: list[list[ListDiagnosticV1]] = [[], []]
+    if GridDiagnosticV1.DEPENDENCY_UNAVAILABLE in dependencies.diagnostics:
+        for codes in diagnostics:
+            codes.append(ListDiagnosticV1.DEPENDENCY_UNAVAILABLE)
+    malformed = False
+    candidate_malformed = False
+    try:
+        _list_decode_candidate(_list_candidate_projection(candidate))
+    except GridEvidenceDecodeError:
+        candidate_malformed = True
+        malformed = True
+    if extension is not None:
+        try:
+            _list_decode_extension(payment_list_evidence_extension_projection(extension))
+        except GridEvidenceDecodeError:
+            malformed = True
+    if malformed:
+        for codes in diagnostics:
+            codes.append(ListDiagnosticV1.EVIDENCE_MALFORMED)
+    retained = _list_retained_diagnostics(candidate)
+    for codes in diagnostics:
+        codes.extend(retained)
+    j4 = dependencies.j4
+    view = None if j4 is None or baseline is None else _list_source_view(request, baseline.coverage_atoms, j4)
+    subject = None if j4 is None or baseline is None else _grid_subject(request, baseline, j4)
+    mismatch = GridDiagnosticV1.SOURCE_BINDING_MISMATCH in dependencies.diagnostics
+    if type(candidate.subject) is GridSubjectV1:
+        mismatch |= not _list_subject_context_matches(candidate.subject, request, subject, baseline,
+            cut2_account_root=cut2_account_root, int_p_bank_root=int_p_bank_root, ordered_contribution_keys=ordered_contribution_keys)
+    if view is not None:
+        mismatch |= (candidate.j4_contribution != view.contribution or candidate.bindings != view.bindings or candidate.ledger != view.ledger)
+    if mismatch:
+        for codes in diagnostics:
+            codes.append(ListDiagnosticV1.SOURCE_BINDING_MISMATCH)
+    supported = view is not None and _list_exact_manifest(view)
+    expected: tuple[ListDecisionV1, ...] = ()
+    if supported and view is not None:
+        if not _checker_list_incidence_matches(candidate, view.bindings):
+            for codes in diagnostics:
+                codes.append(ListDiagnosticV1.SEMANTIC_MISMATCH)
+        expected = (_checker_list_temporal_decision(view), _checker_list_grouping_decision(view))
+    else:
+        for codes in diagnostics:
+            codes.append(ListDiagnosticV1.DEPENDENCY_UNAVAILABLE)
+    expected_or_empty = expected or (ListDecisionV1(TEMPORAL_APPLICABILITY_POPULATION, _LIST_TEMPORAL_RULE, 1, ()),
+                                   ListDecisionV1(GENESIS_GROUPING_DEPENDENCY_POPULATION, _LIST_GROUPING_RULE, 1, ()))
+    roots = None if candidate_malformed else _list_commitments(candidate)
+    commitments_match = extension is None or _list_readable_commitments_match(extension)
+    for index, (d, codes) in enumerate(zip(expected_or_empty, diagnostics, strict=True)):
+        # A malformed unrelated field does not erase a decidable relation
+        # contradiction. Decode and compare each available decision separately.
+        readable = candidate.decisions if type(candidate.decisions) is tuple else ()
+        if index < len(readable):
+            if type(readable[index]) is ListDecisionV1 and not _list_decision_envelope_valid(candidate, index):
+                codes.append(ListDiagnosticV1.RELATION_MISMATCH)
+            if type(readable[index]) is ListDecisionV1 and expected and not _list_readable_decision_matches(readable[index], d):
+                codes.append(ListDiagnosticV1.RELATION_MISMATCH)
+        if not commitments_match:
+            codes.append(ListDiagnosticV1.RELATION_MISMATCH)
+        readable = candidate.decisions if type(candidate.decisions) is tuple else ()
+        favorable = any(_list_favorable(v, d.relation_id) for v in readable if type(v) is ListDecisionV1)
+        # Receipt freshness needs this candidate's typed subject and this
+        # readable result, not successful decoding of unrelated envelope roots
+        # or the other relation's result. Never bind a shape-invalid subject.
+        if (extension is not None and roots is not None and type(extension.checker_receipt) is ListCheckReceiptV1
+            and extension.checker_receipt.checker_version == _LIST_CHECKER_VERSION
+            and type(extension.checker_receipt.relation_results) is tuple and index < len(extension.checker_receipt.relation_results)):
+            try:
+                retained_result = _list_decode_result(_list_result_projection(extension.checker_receipt.relation_results[index]))
+            except GridEvidenceDecodeError:
+                pass
+            else:
+                fresh = list(codes)
+                if fresh and favorable:
+                    fresh.append(ListDiagnosticV1.FAVORABLE_WITHOUT_PROOF)
+                if retained_result != _list_relation_result(d, fresh):
+                    codes.append(ListDiagnosticV1.RELATION_MISMATCH)
+                favorable |= retained_result.result == "verified"
+        if codes and favorable:
+            codes.append(ListDiagnosticV1.FAVORABLE_WITHOUT_PROOF)
+    results = tuple(_list_relation_result(d, codes) for d, codes in zip(expected_or_empty, diagnostics, strict=True))
+    receipt = None if roots is None else ListCheckReceiptV1(roots.checker_subject_root, _LIST_CHECKER_VERSION, results)
+    accepted = tuple(d for d, r in zip(expected_or_empty, results, strict=True) if r.result == "verified")
+    return ListCheckComputationV1(receipt, results, accepted, _list_outer_violations(results))
+
+
+def check_payment_list_candidate(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    baseline: FragmentProgrammeClaimAccount,
+    candidate: ListCandidateV1,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+    source_bytes: bytes | None = None,
+    completeness_account: "OriginalEnactmentSourceCompletenessAccount | None" = None,
+) -> ListCheckComputationV1:
+    dependencies = _grid_dependencies(request, source_bytes, completeness_account)
+    actual = None
+    if dependencies.source_bytes is not None:
+        actual = _span_table_baseline(request, genesis, cut2_account_root=cut2_account_root,
+            ordered_contribution_keys=ordered_contribution_keys, dependencies=dependencies)
+        if actual != baseline or check_fragment_programme_claims(request, genesis, actual,
+            cut2_account_root=cut2_account_root, ordered_contribution_keys=ordered_contribution_keys,
+            completeness_account=dependencies.j4, source_bytes=dependencies.source_bytes):
+            dependencies = replace(dependencies, diagnostics=dependencies.diagnostics + (GridDiagnosticV1.SOURCE_BINDING_MISMATCH,))
+    return _check_list_candidate(request, actual, candidate, dependencies, cut2_account_root=cut2_account_root,
+        int_p_bank_root=genesis.bounded_plain_section_content_bank.bank_root, ordered_contribution_keys=ordered_contribution_keys)
+
+
+class PaymentListSourceUnavailableError(ValueError):
+    """Actual source is required to reconstruct a receiving baseline: INCOMPLETE."""
+
+
+def _payment_list_successor_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    baseline: FragmentProgrammeClaimAccount,
+    extensions: tuple[ListEvidenceExtensionV1, ...],
+    decisions: tuple[ListDecisionV1, ...],
+) -> FragmentProgrammeClaimAccount:
+    accepted = {(r.atom_id, r.relation_id): r for d in decisions for r in d.records}
+    rows = [_rewrite_disposition_row(row, disposition=AtomDispositionKind.RELATION_SPAN_ACCOUNTED,
+        irrelevance_rule_id=None, residual_id=None, consumed_span_start=None, consumed_span_end=None,
+        retained_classification=None) if (row.atom_id, row.relation_id) in accepted else row for row in baseline.atom_dispositions]
+    records = tuple(accepted.get((r.atom_id, r.relation_id), r) for r in baseline.span_disposition_records)
+    return _assemble_fpcp_account(request, genesis, cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        active_profile=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_PAYMENT_LIST_EVIDENCE,
+        atoms=baseline.coverage_atoms, occurrences=list(baseline.temporal_occurrences), dispositions=rows,
+        residuals=list(baseline.named_residuals), span_records=records, span_supersession=baseline.span_supersession,
+        payment_list_extensions=extensions)
+
+
+def _produce_payment_list_evidence_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+    completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
+    source_bytes: bytes | None,
+) -> FragmentProgrammeClaimAccount:
+    dependencies = _grid_dependencies(request, source_bytes, completeness_account)
+    if dependencies.source_bytes is None:
+        raise PaymentListSourceUnavailableError("payment_list_dependency_unavailable: INCOMPLETE; no actual baseline")
+    baseline = _span_table_baseline(request, genesis, cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys, dependencies=dependencies)
+    j4 = dependencies.j4
+    subject = None if j4 is None else _grid_subject(request, baseline, j4)
+    view = None if j4 is None else _list_source_view(request, baseline.coverage_atoms, j4)
+    extensions: tuple[ListEvidenceExtensionV1, ...] = ()
+    accepted: tuple[ListDecisionV1, ...] = ()
+    if subject is not None and view is not None and _list_exact_manifest(view) and not dependencies.diagnostics:
+        meaning = _producer_list_meaning(view)
+        candidate = ListCandidateV1(subject, view.contribution, view.bindings, view.ledger,
+            _PAYMENT_LIST_GRAMMAR, meaning, _producer_list_decisions(meaning))
+        checked = _check_list_candidate(request, baseline, candidate, dependencies, cut2_account_root=cut2_account_root,
+            int_p_bank_root=genesis.bounded_plain_section_content_bank.bank_root, ordered_contribution_keys=ordered_contribution_keys)
+        if checked.receipt is not None:
+            extensions = (seal_payment_list_evidence_extension(candidate, checked.receipt),)
+            accepted = checked.expected_decisions
+    return _payment_list_successor_account(request, genesis, baseline, extensions, accepted)
+
+
+def _check_payment_list_evidence_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    account: FragmentProgrammeClaimAccount,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+    completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
+    source_bytes: bytes | None,
+) -> tuple[FpcpCheckViolation, ...]:
+    dependencies = _grid_dependencies(request, source_bytes, completeness_account)
+    baseline = None if dependencies.source_bytes is None else _span_table_baseline(
+        request, genesis, cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys, dependencies=dependencies)
+    inherited = () if baseline is None else check_fragment_programme_claims(request, genesis, baseline,
+        cut2_account_root=cut2_account_root, ordered_contribution_keys=ordered_contribution_keys,
+        completeness_account=dependencies.j4, source_bytes=dependencies.source_bytes)
+    violations: list[FpcpCheckViolation] = []
+    results: list[ListRelationResultV1] = []
+    accepted: list[ListDecisionV1] = []
+    extensions = account.payment_list_extensions
+    malformed = type(extensions) is not tuple or any(type(e) is not ListEvidenceExtensionV1 or type(e.candidate) is not ListCandidateV1 for e in extensions)
+    if malformed:
+        extensions = ()
+    # The closed witness has exactly one possible section occurrence. Empty
+    # is permitted for unsupported actual input, never duplicate admissions.
+    if len(extensions) > 1:
+        malformed = True
+    if malformed:
+        violations.append(FpcpCheckViolation.PAYMENT_LIST_EVIDENCE_MALFORMED)
+    if account.table_extensions:
+        violations.append(FpcpCheckViolation.TABLE_EVIDENCE_MALFORMED)
+    for extension in extensions:
+        checked = _check_list_candidate(request, baseline, extension.candidate, dependencies, extension,
+            cut2_account_root=cut2_account_root, int_p_bank_root=genesis.bounded_plain_section_content_bank.bank_root,
+            ordered_contribution_keys=ordered_contribution_keys)
+        results.extend(checked.relation_results)
+        if not malformed and not inherited:
+            accepted.extend(checked.expected_decisions)
+    violations = list(_list_outer_violations(tuple(results))) + violations + list(inherited)
+    # The enclosing population is a separate submitted record surface. Use
+    # the canonical span codec for shape, independently of source availability
+    # or an extension's successful decoding. A bad peer cannot hide a readable
+    # claim, and malformed scalars cannot supply favorable values.
+    readable_records = account.span_disposition_records if type(account.span_disposition_records) is tuple else ()
+    try:
+        _grid_require(type(account.span_disposition_records) is tuple)
+        for record in readable_records:
+            _grid_decode_span(_grid_span_projection(record))
+    except GridEvidenceDecodeError:
+        violations.insert(0, FpcpCheckViolation.PAYMENT_LIST_EVIDENCE_MALFORMED)
+    if GridDiagnosticV1.SOURCE_BINDING_MISMATCH in dependencies.diagnostics:
+        violations.append(FpcpCheckViolation.SUBJECT_MISMATCH)
+    if baseline is None:
+        # Readable list-positive records still require actual proof when an
+        # extension was omitted. Inline predecessor records use their own
+        # grammars and are not mislabeled as list claims.
+        if any(type(r) is SpanRelationDispositionRecord and type(r.grammar_id) is str
+               and r.grammar_id == _PAYMENT_LIST_GRAMMAR and _list_record_favorable(r)
+               for r in readable_records):
+            violations.append(FpcpCheckViolation.PAYMENT_LIST_FAVORABLE_WITHOUT_PROOF)
+        # Candidate contradictions remain decidable. No fabricated baseline,
+        # rows or receipt root is returned as proof of actual account coverage.
+        if violations:
+            return tuple(dict.fromkeys(violations))
+        raise PaymentListSourceUnavailableError("payment_list_dependency_unavailable: INCOMPLETE; actual baseline unavailable")
+    hashable = tuple(e for e in extensions if type(e.extension_root) is str)
+    expected = _payment_list_successor_account(request, genesis, baseline, hashable, tuple(accepted))
+    if account.coverage_atoms != expected.coverage_atoms:
+        violations.append(FpcpCheckViolation.HORIZON_MISMATCH)
+    if account.atom_dispositions != expected.atom_dispositions or account.span_disposition_records != expected.span_disposition_records:
+        violations.append(FpcpCheckViolation.ATOM_TOTALITY)
+        expected_rows = {(r.atom_id, r.relation_id): r for r in expected.atom_dispositions}
+        if (any(r.disposition not in _BLOCKING_ATOM_DISPOSITIONS and
+                ((actual := expected_rows.get((r.atom_id, r.relation_id))) is None or actual.disposition in _BLOCKING_ATOM_DISPOSITIONS)
+                for r in account.atom_dispositions)
+            or any(type(r) is SpanRelationDispositionRecord and _list_record_favorable(r)
+                   and r not in expected.span_disposition_records for r in readable_records)):
+            violations.append(FpcpCheckViolation.PAYMENT_LIST_FAVORABLE_WITHOUT_PROOF)
+    if any(r not in account.named_residuals for r in baseline.named_residuals):
+        violations.append(FpcpCheckViolation.RESIDUAL_DROPPED)
+    if (account.work_id, account.bound_bss_claim_root, account.bound_bss_source_set_root, account.int_p_bank_root,
+        account.cut2_account_root, account.ordered_contribution_keys) != (expected.work_id, expected.bound_bss_claim_root,
+        expected.bound_bss_source_set_root, expected.int_p_bank_root, expected.cut2_account_root, expected.ordered_contribution_keys):
+        violations.append(FpcpCheckViolation.SUBJECT_MISMATCH)
+    if account.grouping != expected.grouping or account.empty_coverages != expected.empty_coverages:
+        violations.append(FpcpCheckViolation.EMPTY_COVERAGE_FORGED)
+    if account.outcome != expected.outcome:
+        violations.append(FpcpCheckViolation.OUTCOME_INCONSISTENT)
+    if account != expected:
+        violations.append(FpcpCheckViolation.ACCOUNT_ROOT)
+    return tuple(dict.fromkeys(violations))
+
+
+@dataclass(frozen=True, slots=True)
+class ListCrosswalkRowV1:
+    revision_id: str
+    atom_id: str
+    unit_id: str
+    channel: str
+    relation_id: str
+    baseline_profile_id: str
+    successor_profile_id: str
+    baseline_disposition: AtomDispositionRow
+    successor_disposition: AtomDispositionRow
+    baseline_witness_root: str
+    successor_witness_root: str
+    baseline_span_records: tuple[SpanRelationDispositionRecord, ...]
+    successor_span_records: tuple[SpanRelationDispositionRecord, ...]
+    binding_root: str | None
+    meaning_root: str | None
+    producer_decision_root: str | None
+    checker_root: str | None
+    transition: Literal["unchanged", "checked_list_successor"]
+
+
+@dataclass(frozen=True, slots=True)
+class ListCrosswalkV1:
+    version: str
+    baseline_coverage_root: str
+    baseline_account_root: str
+    successor_coverage_root: str
+    successor_account_root: str
+    selected_read_root: str
+    exact_topology_root: str
+    source_sha256: str
+    rows: tuple[ListCrosswalkRowV1, ...]
+
+
+def payment_list_evidence_crosswalk(
+    request: FinlandEnactmentGenesisRequest,
+    baseline: FragmentProgrammeClaimAccount,
+    successor: FragmentProgrammeClaimAccount,
+    *,
+    source_bytes: bytes | None = None,
+) -> ListCrosswalkV1:
+    """Full qualification projection; callers must check both accounts first."""
+    from lawvm.finland.exact_source_topology.check import check_finland_exact_source_topology
+
+    _grid_require(baseline.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION)
+    _grid_require(successor.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_PAYMENT_LIST_EVIDENCE)
+    _grid_require(baseline.coverage_atoms == successor.coverage_atoms)
+    before = {(r.atom_id, r.relation_id): r for r in baseline.atom_dispositions}
+    after = {(r.atom_id, r.relation_id): r for r in successor.atom_dispositions}
+    keys = tuple((a.atom_id, relation) for a in baseline.coverage_atoms for relation in (TEMPORAL_APPLICABILITY_POPULATION, GENESIS_GROUPING_DEPENDENCY_POPULATION))
+    _grid_require(len(before) == len(baseline.atom_dispositions) == len(keys) == len(after) == len(successor.atom_dispositions))
+    _grid_require(set(before) == set(after) == set(keys))
+    provenance: dict[tuple[str, str], tuple[ListEvidenceExtensionV1, str]] = {}
+    for extension in successor.payment_list_extensions:
+        for decision, decision_root in zip(extension.candidate.decisions, extension.decision_roots, strict=True):
+            for record in decision.records:
+                key = (record.atom_id, record.relation_id)
+                _grid_require(key not in provenance)
+                provenance[key] = (extension, decision_root)
+    rows: list[ListCrosswalkRowV1] = []
+    for atom in baseline.coverage_atoms:
+        for relation in (TEMPORAL_APPLICABILITY_POPULATION, GENESIS_GROUPING_DEPENDENCY_POPULATION):
+            key = (atom.atom_id, relation)
+            old_spans = tuple(r for r in baseline.span_disposition_records if (r.atom_id, r.relation_id) == key)
+            new_spans = tuple(r for r in successor.span_disposition_records if (r.atom_id, r.relation_id) == key)
+            changed = before[key] != after[key] or old_spans != new_spans
+            evidence = provenance.get(key)
+            _grid_require(not changed or evidence is not None)
+            roots = None if not changed else evidence
+            rows.append(ListCrosswalkRowV1(
+                atom.revision_id, atom.atom_id, atom.unit_id, str(atom.channel), relation,
+                baseline.profile_id, successor.profile_id, before[key], after[key], before[key].witness_root,
+                after[key].witness_root, old_spans, new_spans,
+                None if roots is None else roots[0].binding_root,
+                None if roots is None else roots[0].meaning_root,
+                None if roots is None else roots[1], None if roots is None else roots[0].checker_root,
+                "checked_list_successor" if changed else "unchanged",
+            ))
+    # Source context belongs to the actual read/topology owners, including a
+    # fresh contradicted J4 read for an unsupported changed source. An extension
+    # is optional evidence and cannot supply the enclosing source authority.
+    revisions = {a.revision_id for a in baseline.coverage_atoms}
+    byte_rows = tuple(r for r in request.exact_source_topology.request.owned_byte_rows if r.revision_id in revisions)
+    _grid_require(len(byte_rows) == 1)
+    raw = byte_rows[0].owned_bytes if source_bytes is None else source_bytes
+    _grid_require(raw == byte_rows[0].owned_bytes)
+    _grid_require(not check_finland_exact_source_topology(request.exact_source_topology.request, request.exact_source_topology))
+    _grid_require(request.bound_topology_root == request.exact_source_topology.topology_root)
+    j4 = _completeness_account_for_span_inputs(raw)
+    _grid_require(j4 is not None and j4.selected_read_root is not None)
+    if j4 is None or j4.selected_read_root is None:
+        raise GridEvidenceDecodeError("source_read_required")
+    topology_root = j4.exact_topology_root if j4.exact_topology_root is not None else request.bound_topology_root
+    _grid_require(topology_root is not None)
+    if topology_root is None:
+        raise GridEvidenceDecodeError("source_topology_required")
+    return ListCrosswalkV1("fi.fpcp.payment_list_crosswalk.v1", baseline.coverage_account_root, baseline.account_root,
+                        successor.coverage_account_root, successor.account_root, j4.selected_read_root,
+                        topology_root, hashlib.sha256(raw).hexdigest(), tuple(rows))
+
+
+def payment_list_evidence_crosswalk_projection(row: ListCrosswalkV1) -> dict[str, object]:
+    return {
+        "version": row.version, "baseline_coverage_root": row.baseline_coverage_root,
+        "baseline_account_root": row.baseline_account_root, "successor_coverage_root": row.successor_coverage_root,
+        "successor_account_root": row.successor_account_root, "selected_read_root": row.selected_read_root,
+        "exact_topology_root": row.exact_topology_root, "source_sha256": row.source_sha256,
+        "rows": [{
+            "revision_id": r.revision_id, "atom_id": r.atom_id, "unit_id": r.unit_id, "channel": r.channel,
+            "relation_id": r.relation_id, "baseline_profile_id": r.baseline_profile_id,
+            "successor_profile_id": r.successor_profile_id,
+            "baseline_disposition": _grid_row_projection(r.baseline_disposition),
+            "successor_disposition": _grid_row_projection(r.successor_disposition),
+            "baseline_witness_root": r.baseline_witness_root, "successor_witness_root": r.successor_witness_root,
+            "baseline_span_records": [_grid_span_projection(s) for s in r.baseline_span_records],
+            "successor_span_records": [_grid_span_projection(s) for s in r.successor_span_records],
+            "binding_root": r.binding_root, "meaning_root": r.meaning_root,
+            "producer_decision_root": r.producer_decision_root, "checker_root": r.checker_root, "transition": r.transition,
+        } for r in row.rows],
+    }
+
+
+def check_payment_list_evidence_crosswalk(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    baseline: FragmentProgrammeClaimAccount,
+    successor: FragmentProgrammeClaimAccount,
+    crosswalk: ListCrosswalkV1,
+    *,
+    source_bytes: bytes | None = None,
+) -> tuple[FpcpCheckViolation, ...]:
+    """Verify both owning accounts and the entire ordered review projection."""
+    violations = list(check_fragment_programme_claims(
+        request, genesis, baseline, cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys, source_bytes=source_bytes,
+    ))
+    violations.extend(check_fragment_programme_claims(
+        request, genesis, successor, cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys, source_bytes=source_bytes,
+    ))
+    if violations:
+        return tuple(dict.fromkeys(violations))
+    try:
+        expected = payment_list_evidence_crosswalk(request, baseline, successor, source_bytes=source_bytes)
+    except GridEvidenceDecodeError:
+        return (FpcpCheckViolation.PAYMENT_LIST_EVIDENCE_MALFORMED,)
+    if crosswalk != expected:
+        return (FpcpCheckViolation.PAYMENT_LIST_EVIDENCE_MALFORMED,)
+    return ()
