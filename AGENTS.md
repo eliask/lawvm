@@ -13,7 +13,7 @@ account — they do not invent legal state.
 
 This file is the **single root contract**: semantic floor, working/review
 rules, verification entrypoints, and navigation. Client invocation details
-are on-demand in `docs/AGENT_CLIENTS.md`. Current frontier and model routing
+are on-demand in `docs/AGENT_CLIENTS.md`. The scheduling frontier is
 
 Before editing or reviewing a subtree, read the applicable `AGENTS.md` files
 from repository root to that subtree, plus the named semantic owners and
@@ -424,9 +424,9 @@ decision, a resource limit, or a real conflict. When the mandate already
 requires the result, the absence of a helper, carrier, or implementation is
 construction inside the mandate.
 
-**Active summary.** The latest integrator pulse names the continuing
-objective, the current frozen candidate, the next real dependency, and the
-next permitted work. Older pulses remain history.
+current dependency view. Refresh it in the same commit as other master work.
+`scripts/critical_path_frontier.py` fails when master has moved on. Pulses
+are history. One worker stays on runnable J5 or W2D work.
 
 **Cutover.** The default entry reaches the new owner. A test shows that the
 real consumer observes a rejection the new owner emits, and that supported

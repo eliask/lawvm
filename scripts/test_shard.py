@@ -3162,6 +3162,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_ci_shards.py",
         "test_agent_run.py",
         "test_agent_context.py",
+        "test_critical_path_frontier.py",
         "test_review_delta.py",
         "test_fi_failures.py",
         "test_finding_registry.py",
@@ -3422,6 +3423,7 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # Process-local optional workflow tools and their focused tests belong to
     # the tooling/release shard; they do not import LawVM semantics.
     "scripts/agent_run.py": ("tools_audit_release",),
+    "scripts/critical_path_frontier.py": ("tools_audit_release",),
     "scripts/measure_legal_address_notation.py": ("tools_audit_release",),
     "src/lawvm/core/address_label_residue.py": ("tools_audit_release",),
     "src/lawvm/tools/corpus_frontend_sweep.py": ("tools_audit_release",),
