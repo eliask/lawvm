@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Unpack
 from typing import override
 
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 from lawvm.corpus_store import ArchiveLike, CorpusStore, OraclePathIndexKwargs
@@ -156,6 +157,31 @@ def akn_path_to_url(akn_path: str) -> str | None:
 akn_to_finlex_url = akn_path_to_url
 
 
+def read_highest_versioned_member(
+    archive: ArchiveLike,
+    locators: list[str],
+    version_key: Callable[[str], int | None],
+) -> bytes | None:
+    """Return the bytes of the highest locator version, read once.
+
+    Version ids come from the locators. A missing higher member is skipped.
+    An older member that loses is not decompressed.
+    """
+
+    ranked: list[tuple[int, int, str]] = []
+    for index, locator in enumerate(locators):
+        version = version_key(locator)
+        if version is None:
+            continue
+        ranked.append((version, index, locator))
+    ranked.sort(key=lambda item: (-item[0], item[1]))
+    for _version, _index, locator in ranked:
+        data = archive.get(locator)
+        if data is not None:
+            return data
+    return None
+
+
 def corrigendum_media_url(sid: str, filename: str, lang: str = "fin", version: str = "") -> str:
     """Canonical URL for consolidated corrigendum PDF media."""
     if not version:
@@ -243,23 +269,13 @@ class ArchiveCorpusStore(CorpusStore):
         pattern = build_versioned_consolidated_main_glob(sid=sid)
         versioned = self._archive.locators(pattern)
 
-        best_data: bytes | None = None
-        best_pit: int = -2  # sentinel below "no PIT" (-1)
-
-        for url in versioned:
+        def version_key(url: str) -> int | None:
             parts = parse_versioned_consolidated_main_locator(url)
             if parts is None:
-                continue
-            pit_key = int(parts.version)
-            if pit_key > best_pit:
-                data = self._archive.get(url)
-                if data is not None:
-                    best_pit = pit_key
-                    best_data = data
+                return None
+            return int(parts.version)
 
-        if best_data is not None:
-            return best_data
-        return None
+        return read_highest_versioned_member(self._archive, versioned, version_key)
 
     @override
     def read_media(self, sid: str, filename: str) -> bytes | None:
@@ -273,37 +289,28 @@ class ArchiveCorpusStore(CorpusStore):
             filename=filename,
         )
         urls = self._archive.locators(pattern)
-        best_data: bytes | None = None
-        best_pit = -2
-        for url in urls:
+
+        def version_key(url: str) -> int | None:
             parts = parse_consolidated_corrigendum_locator(url, filename=filename)
             if parts is None:
-                continue
-            pit_key = int(parts.version)
-            if pit_key > best_pit:
-                data = self._archive.get(url)
-                if data is not None:
-                    best_pit = pit_key
-                    best_data = data
-        return best_data
+                return None
+            return int(parts.version)
+
+        return read_highest_versioned_member(self._archive, urls, version_key)
 
     @override
     def read_attachment_media(self, sid: str, filename: str) -> bytes | None:
         """Read attachment PDF — tries sd-cons (versioned) then sd/ (original)."""
         pattern = f"finlex://sd-cons/{sid}/fin@%/media/{filename}"
         urls = self._archive.locators(pattern)
-        best_data: bytes | None = None
-        best_pit = -2
-        for url in urls:
-            m = re.search(r"/fin@(\d+)/", url)
-            if not m:
-                continue
-            pit_key = int(m.group(1))
-            if pit_key > best_pit:
-                data = self._archive.get(url)
-                if data is not None:
-                    best_pit = pit_key
-                    best_data = data
+
+        def version_key(url: str) -> int | None:
+            matched = re.search(r"/fin@(\d+)/", url)
+            if matched is None:
+                return None
+            return int(matched.group(1))
+
+        best_data = read_highest_versioned_member(self._archive, urls, version_key)
         if best_data is not None:
             return best_data
         url = f"finlex://sd/{sid}/fin/media/{filename}"

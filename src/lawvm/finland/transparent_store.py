@@ -84,7 +84,11 @@ from lawvm.core.stage_result import (
 from lawvm.core.expression_account import LegalExpressionRef
 from lawvm.finland.language import expression_ref_to_finlex_locator_key
 from lawvm.finland.source_model import content_digest_witness
+from lawvm.finland.archive_store import read_highest_versioned_member
 from lawvm.finland.corpus import (
+    _archive_fingerprint_token,
+    _clear_consolidated_selection_memos,
+    _consolidated_memo_identity,
     list_cached_consolidated_locators,
     list_cached_consolidated_pit_locators,
     list_cached_corrigendum_locators,
@@ -540,6 +544,36 @@ class FreshnessReport:
 # ---------------------------------------------------------------------------
 
 
+def _fin_at_locator_version(url: str) -> int:
+    """Numeric ``fin@`` version already present on a locator, else -1."""
+    matched = re.search(r"/fin@(\d+)/", url)
+    if matched is None:
+        return -1
+    return int(matched.group(1))
+
+
+def _pit_locator_for_selected_version(
+    archive: object,
+    sid: str,
+    selected_locator: str,
+) -> str:
+    """Pick the pit locator with the selected version id. Do not read members."""
+    parts = parse_versioned_consolidated_main_locator(selected_locator)
+    selected_version = parts.version if parts is not None else ""
+    if not selected_version:
+        return selected_locator
+    chosen = ""
+    for url in list_cached_consolidated_pit_locators(cast(Any, archive), sid):
+        candidate = parse_versioned_consolidated_main_locator(url)
+        if candidate is None or candidate.version != selected_version:
+            continue
+        if url == selected_locator:
+            return url
+        if not chosen:
+            chosen = url
+    return chosen or selected_locator
+
+
 @runtime_checkable
 class _ClosableArchive(Protocol):
     """The optional lifecycle seam accepted by test/archive adapters."""
@@ -593,8 +627,9 @@ class TransparentCorpusStore(CorpusStore):
         self._verbose = verbose
         self._last_api_call: float = 0.0
         self._oracle_index_cache: dict[str, str] | None = None
+        self._oracle_index_fingerprint: tuple[str, str, str] | None = None
         self._selected_pit_cache: dict[
-            tuple[str, ConsolidatedArtifactSelector | None, str],
+            tuple[str, str, tuple[str, str, str, str, tuple[str, str, str]]],
             tuple[str, str] | None,
         ] = {}
         # Registry validation runs before every corpus-wide source scan. Keep
@@ -704,8 +739,8 @@ class TransparentCorpusStore(CorpusStore):
         num: str,
         selector: ConsolidatedArtifactSelector | None = None,
         lang: str = "fin",
-    ) -> tuple[bytes, str] | None:
-        """Return (xml_bytes, embedded_version_tag) for the selected cached PIT.
+    ) -> tuple[bytes, str, str] | None:
+        """Return (xml_bytes, embedded_version_tag, locator) for the selected PIT.
 
         The cache stores only the selected archive locator and version tag.
         Keeping the XML bytes here made a long-lived benchmark worker retain
@@ -714,7 +749,7 @@ class TransparentCorpusStore(CorpusStore):
         source payloads across replay/scoring boundaries.
         """
         sid = f"{year}/{num}"
-        cache_key = (sid, selector, lang)
+        cache_key = (sid, lang, _consolidated_memo_identity(selector, self))
         if cache_key in self._selected_pit_cache:
             cached = self._selected_pit_cache[cache_key]
             if cached is None:
@@ -722,7 +757,7 @@ class TransparentCorpusStore(CorpusStore):
             locator, version_tag = cached
             xml = self._archive.get(locator)
             if xml is not None:
-                return xml, version_tag
+                return xml, version_tag, locator
             # The archive changed underneath the process; discard the stale
             # locator and reselect so a missing read cannot become a silent
             # oracle absence.
@@ -738,7 +773,14 @@ class TransparentCorpusStore(CorpusStore):
             return None
         selected = (artifact.locator, artifact.version_tag)
         self._selected_pit_cache[cache_key] = selected
-        return artifact.xml, artifact.version_tag
+        return artifact.xml, artifact.version_tag, artifact.locator
+
+    def _invalidate_consolidated_selection_caches(self) -> None:
+        """Drop locators chosen before a source refresh or a new archive fingerprint."""
+        self._selected_pit_cache.clear()
+        self._oracle_index_cache = None
+        self._oracle_index_fingerprint = None
+        _clear_consolidated_selection_memos(self)
 
     def _refresh_oracle(self, sid: str) -> bytes | None:
         """Run the refresh cascade for one statute.
@@ -747,6 +789,7 @@ class TransparentCorpusStore(CorpusStore):
         Side effects: stores fetched XML in the archive.
         """
         year, num = sid.split("/", 1)
+        self._invalidate_consolidated_selection_caches()
 
         # Step 1: Select the best comparable PIT from the API collection.
         xml, best_pit = fetch_latest_consolidated(year, num)
@@ -771,8 +814,7 @@ class TransparentCorpusStore(CorpusStore):
                 requested_locator=locator,
                 storage_class="xml",
             )
-            self._oracle_index_cache = None
-            self._selected_pit_cache.clear()
+            self._invalidate_consolidated_selection_caches()
             if self._verbose:
                 print(
                     f"[TransparentStore] {sid}: stored PIT {best_pit} "
@@ -1319,33 +1361,22 @@ class TransparentCorpusStore(CorpusStore):
     def read_corrigendum_media(self, sid: str, filename: str) -> bytes | None:
         """Read consolidated corrigendum PDF from the corpus store."""
         urls = list_cached_corrigendum_locators(self._archive, sid, filename)
-        best_data: bytes | None = None
-        best_pit = -2
-        for url in urls:
-            m = re.search(r'/fin@(\d+)/', url)
-            pit_key = int(m.group(1)) if m else -1
-            if pit_key > best_pit:
-                data = self._archive.get(url)
-                if data is not None:
-                    best_pit = pit_key
-                    best_data = data
-        return best_data
+        return read_highest_versioned_member(
+            self._archive,
+            urls,
+            _fin_at_locator_version,
+        )
 
     @override
     def read_attachment_media(self, sid: str, filename: str) -> bytes | None:
         """Read attachment PDF — tries sd-cons (versioned) then sd/ (original)."""
         pattern = f"finlex://sd-cons/{sid}/fin@%/media/{filename}"
         urls = self._archive.locators(pattern)
-        best_data: bytes | None = None
-        best_pit = -2
-        for url in urls:
-            m = re.search(r"/fin@(\d+)/", url)
-            pit_key = int(m.group(1)) if m else -1
-            if pit_key > best_pit:
-                data = self._archive.get(url)
-                if data is not None:
-                    best_pit = pit_key
-                    best_data = data
+        best_data = read_highest_versioned_member(
+            self._archive,
+            urls,
+            _fin_at_locator_version,
+        )
         if best_data is not None:
             return best_data
         return self._archive.get(f"finlex://sd/{sid}/fin/media/{filename}")
@@ -1390,10 +1421,15 @@ class TransparentCorpusStore(CorpusStore):
             selector is None
             or selector == ConsolidatedArtifactSelector.latest_cached_editorial()
         ):
-            if self._oracle_index_cache is not None:
+            token = _archive_fingerprint_token(self)
+            if (
+                self._oracle_index_cache is not None
+                and self._oracle_index_fingerprint == token
+            ):
                 return self._oracle_index_cache
             result = best_cached_consolidated_path_index(self._archive)
             self._oracle_index_cache = dict(result)
+            self._oracle_index_fingerprint = token
             return self._oracle_index_cache
 
         return select_cached_consolidated_path_index(
@@ -1440,6 +1476,7 @@ class TransparentCorpusStore(CorpusStore):
         from lawvm.finland.metadata import clear_separate_commencement_witness_cache
 
         clear_separate_commencement_witness_cache(self)
+        self._invalidate_consolidated_selection_caches()
         return result
 
     # ------------------------------------------------------------------
@@ -1539,11 +1576,12 @@ class TransparentCorpusStore(CorpusStore):
             best_pit_str = ""
             best_pit_data: bytes | None = None
             if best_record is not None:
-                best_pit_data, best_pit_str = best_record
-                for url in list_cached_consolidated_pit_locators(self._archive, sid):
-                    if self._archive.get(url) == best_pit_data:
-                        best_pit_url = url
-                        break
+                best_pit_data, best_pit_str, best_pit_url = best_record
+                best_pit_url = _pit_locator_for_selected_version(
+                    self._archive,
+                    sid,
+                    best_pit_url,
+                )
 
             # Get last_seen timestamp
             last_seen = ""

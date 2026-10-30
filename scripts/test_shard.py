@@ -1558,6 +1558,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_statute_name_registry.py",
         "test_fi_statute_id_ordering.py",
         "test_fi_transparent_store.py",
+        "test_fi_consolidated_selection_retention.py",
         # D1 expression-aware store surface (QA3 §10 Tranche 3): the new test
         # drives TransparentCorpusStore expression reads through the production
         # path, so it rides the finland_sources shard with its store sibling.

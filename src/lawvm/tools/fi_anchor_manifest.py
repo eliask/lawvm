@@ -196,9 +196,14 @@ def build_statute_manifest(sid: str, *, corpus: Any = None) -> StatuteManifest:
 
     raw_by_version: dict[str, bytes] = {}
     for art in list_cached_consolidated_artifacts(cast(Any, archive), sid):
-        raw_by_version[art.version_tag] = (
-            art.xml if isinstance(art.xml, bytes) else str(art.xml).encode("utf-8")
-        )
+        # Listing keeps locator metadata only. Read the published member when
+        # this manifest actually content-addresses it.
+        read_member = getattr(archive, "get", None)
+        raw = art.xml if art.xml else (read_member(art.locator) if read_member else None)
+        if isinstance(raw, str):
+            raw = raw.encode("utf-8")
+        if isinstance(raw, bytes):
+            raw_by_version[art.version_tag] = raw
 
     anchors: list[Anchor] = []
     for plan in plan_snapshots(archive, sid):

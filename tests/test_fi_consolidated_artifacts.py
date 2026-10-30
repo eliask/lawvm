@@ -520,7 +520,7 @@ def test_consolidated_oracle_context_cache_reuses_selected_locator_xml() -> None
 
     assert first == second == (dt.date(2024, 1, 2), "2024/12")
     assert corpus._archive.locator_calls == 1
-    assert corpus._archive.get_calls == 1
+    assert corpus._archive.get_calls == 2
     assert corpus.read_locator_calls == 0
 
     fi_corpus._clear_selected_consolidated_locator_cache_for_tests()
@@ -528,7 +528,7 @@ def test_consolidated_oracle_context_cache_reuses_selected_locator_xml() -> None
 
     assert third == first
     assert corpus._archive.locator_calls == 2
-    assert corpus._archive.get_calls == 2
+    assert corpus._archive.get_calls == 4
     assert corpus.read_locator_calls == 0
 
 

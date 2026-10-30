@@ -48,14 +48,48 @@ from lawvm.finland.metadata import (
     _statute_id_sort_key,
 )
 
-_SELECTED_CONSOLIDATED_LOCATOR_CACHE: "weakref.WeakKeyDictionary[CorpusStore, dict[tuple[str, str, str, str, str], tuple[str, SelectionProvenance]]]" = weakref.WeakKeyDictionary()
-_CONSOLIDATED_ORACLE_CONTEXT_CACHE: "weakref.WeakKeyDictionary[CorpusStore, dict[tuple[str, str, str, str, str, str], ConsolidatedOracleContext]]" = weakref.WeakKeyDictionary()
-_SELECTED_CONSOLIDATED_PATH_INDEX_CACHE: "weakref.WeakKeyDictionary[CorpusStore, dict[tuple[str, str, str, str], dict[str, str]]]" = weakref.WeakKeyDictionary()
+_FingerprintToken = tuple[str, str, str]
+_SelectorMemoIdentity = tuple[str, str, str, str, _FingerprintToken]
+_SELECTED_CONSOLIDATED_LOCATOR_CACHE: "weakref.WeakKeyDictionary[CorpusStore, dict[tuple[str, str, str, str, str, _FingerprintToken], tuple[str, SelectionProvenance]]]" = weakref.WeakKeyDictionary()
+_CONSOLIDATED_ORACLE_CONTEXT_CACHE: "weakref.WeakKeyDictionary[CorpusStore, dict[tuple[str, str, str, str, str, str, _FingerprintToken], ConsolidatedOracleContext]]" = weakref.WeakKeyDictionary()
+_SELECTED_CONSOLIDATED_PATH_INDEX_CACHE: "weakref.WeakKeyDictionary[CorpusStore, dict[_SelectorMemoIdentity, dict[str, str]]]" = weakref.WeakKeyDictionary()
 
 def _clear_selected_consolidated_locator_cache_for_tests() -> None:
-    _SELECTED_CONSOLIDATED_LOCATOR_CACHE.clear()
-    _CONSOLIDATED_ORACLE_CONTEXT_CACHE.clear()
-    _SELECTED_CONSOLIDATED_PATH_INDEX_CACHE.clear()
+    _clear_consolidated_selection_memos(None)
+
+
+def _clear_consolidated_selection_memos(corpus: object | None) -> None:
+    """Drop locator, context, and path-index memos for one store, or all stores."""
+    if corpus is None:
+        _SELECTED_CONSOLIDATED_LOCATOR_CACHE.clear()
+        _CONSOLIDATED_ORACLE_CONTEXT_CACHE.clear()
+        _SELECTED_CONSOLIDATED_PATH_INDEX_CACHE.clear()
+        return
+    _SELECTED_CONSOLIDATED_LOCATOR_CACHE.pop(cast(CorpusStore, corpus), None)
+    _CONSOLIDATED_ORACLE_CONTEXT_CACHE.pop(cast(CorpusStore, corpus), None)
+    _SELECTED_CONSOLIDATED_PATH_INDEX_CACHE.pop(cast(CorpusStore, corpus), None)
+
+
+def _archive_fingerprint_token(source: object) -> _FingerprintToken:
+    """Return the farchive path, size, and mtime used by the amendment index."""
+    from lawvm.finland.amendment_index import _corpus_source_fingerprint
+
+    fingerprint = _corpus_source_fingerprint(cast(CorpusStore, source))
+    if not fingerprint:
+        return ("", "", "")
+    return (
+        str(fingerprint.get("path", "")),
+        str(fingerprint.get("size", "")),
+        str(fingerprint.get("mtime_ns", "")),
+    )
+
+
+def _consolidated_memo_identity(
+    selector: ConsolidatedArtifactSelector | None,
+    source: object,
+) -> _SelectorMemoIdentity:
+    mode, version_tag, date_value, as_of_value = _consolidated_selector_cache_key(selector)
+    return mode, version_tag, date_value, as_of_value, _archive_fingerprint_token(source)
 
 
 def _consolidated_selector_cache_key(
@@ -267,8 +301,7 @@ def _selected_consolidated_path_by_statute(
     if _is_default_latest_selector(selector):
         if not hasattr(corpus, "oracle_path_index"):
             return {}
-        mode, version_tag, date_value, as_of_value = _consolidated_selector_cache_key(selector)
-        cache_key = (mode, version_tag, date_value, as_of_value)
+        cache_key = _consolidated_memo_identity(selector, corpus)
         corpus_cache = _SELECTED_CONSOLIDATED_PATH_INDEX_CACHE.setdefault(corpus, {})
         cached = corpus_cache.get(cache_key)
         if cached is not None:
@@ -295,8 +328,7 @@ def _selected_consolidated_locator_and_provenance_for_statute(
         corpus = _get_corpus_store()
     archive = getattr(corpus, "_archive", None)
     if archive is not None and hasattr(archive, "locators"):
-        mode, version_tag, date_value, as_of_value = _consolidated_selector_cache_key(selector)
-        cache_key = (statute_id, mode, version_tag, date_value, as_of_value)
+        cache_key = (statute_id, *_consolidated_memo_identity(selector, corpus))
         corpus_cache = _SELECTED_CONSOLIDATED_LOCATOR_CACHE.setdefault(corpus, {})
         cached = corpus_cache.get(cache_key)
         if cached is not None:
@@ -434,8 +466,7 @@ def get_consolidated_oracle_context(
     """Return the selected language-specific consolidated-oracle context."""
     if corpus is None:
         corpus = _get_corpus_store()
-    mode, version_tag, date_value, as_of_value = _consolidated_selector_cache_key(selector)
-    cache_key = (statute_id, lang, mode, version_tag, date_value, as_of_value)
+    cache_key = (statute_id, lang, *_consolidated_memo_identity(selector, corpus))
     corpus_cache = _CONSOLIDATED_ORACLE_CONTEXT_CACHE.setdefault(corpus, {})
     cached = corpus_cache.get(cache_key)
     if cached is not None:

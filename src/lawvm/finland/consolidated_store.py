@@ -2,7 +2,7 @@
 
 import hashlib
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import datetime as dt
 import logging
 from typing import Protocol
@@ -401,13 +401,16 @@ def list_cached_consolidated_artifacts(
         version_tag = record.embedded_version_tag
         if not version_tag:
             continue
-        canonical_locator = canonical_consolidated_locator(locator, version_tag=version_tag)
+        # Metadata selection does not need the member bytes after the record exists.
         artifacts.append(
             CachedConsolidatedArtifact(
                 sid=record.sid or sid,
                 locator=locator,
-                canonical_locator=canonical_locator,
-                xml=xml,
+                canonical_locator=canonical_consolidated_locator(
+                    locator,
+                    version_tag=version_tag,
+                ),
+                xml=b"",
                 version_tag=version_tag,
                 date_consolidated=record.date_consolidated,
             )
@@ -454,9 +457,15 @@ def select_cached_consolidated_artifact_with_info(
         mode_str = eff_selector.mode.value
         return None, SelectionProvenance(selector_mode=mode_str)
     eff_selector = selector or ConsolidatedArtifactSelector.latest_cached_editorial()
-    return _select_from_cached_artifacts_with_info(
+    selected, provenance = _select_from_cached_artifacts_with_info(
         records, selector=eff_selector, lang=lang, archive=archive, as_of=as_of
     )
+    if selected is None or selected.xml:
+        return selected, provenance
+    payload = archive.get(selected.locator)
+    if payload is None:
+        return selected, provenance
+    return replace(selected, xml=payload), provenance
 
 
 def best_cached_consolidated_artifact(
@@ -495,7 +504,7 @@ def select_cached_consolidated_path_index(
                 locator,
                 version_tag=record.embedded_version_tag,
             ),
-            xml=xml,
+            xml=b"",
             version_tag=record.embedded_version_tag,
             date_consolidated=record.date_consolidated,
         )

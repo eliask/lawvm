@@ -335,7 +335,8 @@ def test_bench_comparable_memos_include_pinned_as_of(
         assert second == "loc-2"
         assert len(calls) == 2
         keys = set(_SELECTED_CONSOLIDATED_LOCATOR_CACHE[corpus])  # type: ignore[index]
-        assert {key[-1] for key in keys} == {"2020-01-01", "2024-06-01"}
+        assert {key[4] for key in keys} == {"2020-01-01", "2024-06-01"}
+        assert all(isinstance(key[5], tuple) and len(key[5]) == 3 for key in keys)
         ctx = get_consolidated_oracle_context(
             "statute",
             corpus,  # type: ignore[arg-type]
@@ -365,7 +366,8 @@ def test_latest_path_index_memo_keeps_an_empty_as_of_token() -> None:
         assert first == second == {"statute": "path"}
         assert corpus.calls == 1
         stored = _SELECTED_CONSOLIDATED_PATH_INDEX_CACHE[corpus]  # type: ignore[index]
-        assert {key[-1] for key in stored} == {""}
+        assert {key[3] for key in stored} == {""}
+        assert all(isinstance(key[4], tuple) and len(key[4]) == 3 for key in stored)
     finally:
         _clear_selected_consolidated_locator_cache_for_tests()
 
