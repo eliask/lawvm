@@ -653,6 +653,9 @@ def _fire_drills_target_registered_codes() -> Dict[str, str]:
         # === Self-authored drills in this test file ===
         "ee_replay_unsupported_action": "test_ee_fire_drill_replay_unsupported_action_blocks",
         "ee_replay_target_not_found": "test_ee_fire_drill_replay_target_not_found_blocks",
+        "ee_replay_flat_path_target_ambiguous": (
+            "test_ee_flat_path_ambiguous_label_rejects_and_leaves_first_node"
+        ),
         "ee_replay_statute_title_noop": "test_ee_fire_drill_replay_statute_title_noop_blocks",
         "ee_replay_unsupported_statute_title_action": "test_ee_fire_drill_replay_unsupported_statute_title_action_blocks",
         "ee_oracle_parse_failed": "test_ee_fire_drill_oracle_parse_failed_blocks",

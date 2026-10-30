@@ -800,6 +800,8 @@ _UK_RULE_SPECS: dict[str, str] = {
         "A UK legacy payload mapping is converted only when its typed kind/label/text/attrs/children shape is valid; malformed mappings fail with the named payload-shape rule instead of being silently coerced.",
     "uk_replay_target_ambiguous_recursive_descent":
         "A recursive-descent target resolution that finds multiple candidates is reported ambiguous, not chosen.",
+    "uk_replay_target_ambiguous_direct_sibling":
+        "A direct-sibling target step with several kind/label matches and no ordinal is refused; replay does not apply the first sibling.",
     "uk_replay_descendant_renumber_provision":
         "A renumber of a provision cascades to renumber its descendant labels accordingly.",
     "uk_replay_renumber_root_mismatch":

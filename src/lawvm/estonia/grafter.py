@@ -4267,6 +4267,7 @@ _EE_TEXT_REPLACE_NUMBERED_SUBSECTION_BY_OLD_TEXT_RULE = (
 _EE_FLAT_TARGET_STORAGE_BOUNDARY_RESOLUTION_RULE = (
     "ee_flat_target_storage_boundary_resolution"
 )
+_EE_REPLAY_FLAT_PATH_TARGET_AMBIGUOUS_RULE = "ee_replay_flat_path_target_ambiguous"
 _EE_LOCAL_KOHTKUTE_SOURCE_SURFACE_DELETE_RULE = "ee_lokaal_kohtkute_source_surface_delete_variant"
 _EE_NORMITEHNILINE_MARKUS_INSERT_AFTER_RULE = "ee_normitehniline_markus_insert_after_anchor"
 _EE_NORMITEHNILINE_MARKUS_OPTIONAL_EU_MARKER_RULE = "ee_normitehniline_markus_optional_eu_marker_anchor"
@@ -6348,7 +6349,12 @@ def _adjust_insert_subsection_label_for_repealed_ranges(parent: IRNode, label: s
     return label
 
 
-def _ee_resolve_full_path(body: IRNode, path: tree_ops.Path) -> tree_ops.Path | None:
+def _ee_resolve_full_path(
+    body: IRNode,
+    path: tree_ops.Path,
+    *,
+    ambiguous_out: list[tree_ops.AmbiguousLookupError] | None = None,
+) -> tree_ops.Path | None:
     """Resolve a (possibly flat) op path to a full path in the body tree.
 
     Estonian PEG ops emit flat paths like [('section', '29')] even when the
@@ -6357,11 +6363,15 @@ def _ee_resolve_full_path(body: IRNode, path: tree_ops.Path) -> tree_ops.Path | 
 
     Strategy:
       1. Try exact resolve (works when path is already fully qualified).
-      2. If that fails and the path has >= 1 element, use tree_ops.find() on
-         the leaf (kind, label) to discover the full path, then append any
-         tail elements below the leaf (subsection, item, …).
+      2. If that fails and the path has >= 1 element, use tree_ops.find_unique()
+         on the leaf (kind, label) to discover the full path, then append any
+         tail elements below the leaf (subsection, item, …). Several matches
+         are an AmbiguousLookupError: this returns None and, when
+         ``ambiguous_out`` is set, records the exception instead of keeping
+         the first hit.
 
-    Returns the resolved full path, or None if the node cannot be found.
+    Returns the resolved full path, or None if the node cannot be found or
+    the flat-path fallback is ambiguous.
     """
     if tree_ops.resolve(body, path) is not None:
         return path  # exact match
@@ -6369,8 +6379,13 @@ def _ee_resolve_full_path(body: IRNode, path: tree_ops.Path) -> tree_ops.Path | 
     if not path:
         return None
 
+    nested_ambiguous: list[tree_ops.AmbiguousLookupError] = []
     if len(path) > 1:
-        parent_full = _ee_resolve_full_path(body, path[:-1])
+        parent_full = _ee_resolve_full_path(
+            body,
+            path[:-1],
+            ambiguous_out=nested_ambiguous,
+        )
         if parent_full is not None:
             candidate = parent_full + (path[-1],)
             if tree_ops.resolve(body, candidate) is not None:
@@ -6402,21 +6417,35 @@ def _ee_resolve_full_path(body: IRNode, path: tree_ops.Path) -> tree_ops.Path | 
                     return subsection_candidate
             return None
 
-    # Try to locate the first element via deep find, then resolve the rest
-    # relative to that found node.
+    # Locate a unique deep match, then resolve the rest relative to it.
+    # Several matches are not a license to keep the first DFS hit.
+    saw_ambiguous: list[tree_ops.AmbiguousLookupError] = []
     for split in range(1, len(path) + 1):
         prefix = path[:split]
         leaf_kind, leaf_label = prefix[-1]
         # Build scope from the part of the path we already know (before split)
         scope_kind = prefix[-2][0] if split > 1 else None
         scope_label = prefix[-2][1] if split > 1 else None
-        found_path = tree_ops.find(
-            body,
-            leaf_kind,
-            leaf_label,
-            scope_kind=scope_kind,
-            scope_label=scope_label,
-        )
+        if not leaf_kind or not leaf_label:
+            found_path = tree_ops.find(
+                body,
+                leaf_kind,
+                leaf_label,
+                scope_kind=scope_kind,
+                scope_label=scope_label,
+            )
+        else:
+            try:
+                found_path = tree_ops.find_unique(
+                    body,
+                    leaf_kind,
+                    leaf_label,
+                    scope_kind=scope_kind,
+                    scope_label=scope_label,
+                )
+            except tree_ops.AmbiguousLookupError as exc:
+                saw_ambiguous.append(exc)
+                continue
         if found_path is not None:
             # Append any remaining tail elements
             tail = path[split:]
@@ -6439,6 +6468,9 @@ def _ee_resolve_full_path(body: IRNode, path: tree_ops.Path) -> tree_ops.Path | 
             if not tail:
                 return found_path
 
+    if ambiguous_out is not None:
+        ambiguous_out.extend(nested_ambiguous)
+        ambiguous_out.extend(saw_ambiguous)
     return None
 
 
@@ -7008,8 +7040,9 @@ def _ee_apply_op(
     plus chapter heading rename. Unresolvable or unsupported ops return body unchanged.
 
     Path resolution: Estonian PEG ops emit flat paths (e.g. section:29) even
-    when the statute has chapters.  _ee_resolve_full_path() uses tree_ops.find()
-    to locate nodes at any depth, making ops work on chapter-nested statutes.
+    when the statute has chapters.  _ee_resolve_full_path() uses
+    tree_ops.find_unique() to locate one node at any depth. Several matches
+    refuse the op instead of keeping the first hit.
 
     ``declared_recovery_paths_out``: when a recovery lane INTENTIONALLY retargets
     the write to a deeper/different tree path than the op's nominal target (e.g.
@@ -10790,6 +10823,7 @@ def apply_ee_ops(
             )
 
         target_resolved: bool = True
+        flat_path_ambiguity: list[tree_ops.AmbiguousLookupError] = []
         if op.target.path:
             if action == "insert":
                 target_resolved = _ee_resolve_parent_path(pre_op_body, tuple(op.target.path)) is not None
@@ -10798,16 +10832,32 @@ def apply_ee_ops(
                 destination_resolved = False
                 if destination_path:
                     destination_resolved = (
-                        _ee_resolve_full_path(pre_op_body, destination_path) is not None
+                        _ee_resolve_full_path(
+                            pre_op_body,
+                            destination_path,
+                            ambiguous_out=flat_path_ambiguity,
+                        )
+                        is not None
                         or _ee_resolve_parent_path(pre_op_body, destination_path) is not None
                     )
                 target_resolved = (
-                    _ee_resolve_full_path(pre_op_body, tuple(op.target.path)) is not None and destination_resolved
+                    _ee_resolve_full_path(
+                        pre_op_body,
+                        tuple(op.target.path),
+                        ambiguous_out=flat_path_ambiguity,
+                    )
+                    is not None
+                    and destination_resolved
                 )
             else:
                 target_path = tuple(op.target.path)
                 target_resolved = (
-                    _ee_resolve_full_path(pre_op_body, target_path) is not None
+                    _ee_resolve_full_path(
+                        pre_op_body,
+                        target_path,
+                        ambiguous_out=flat_path_ambiguity,
+                    )
+                    is not None
                     or (
                         action == "replace"
                         and _ee_resolve_inline_item_singleton_subsection_path(pre_op_body, target_path)
@@ -10841,6 +10891,23 @@ def apply_ee_ops(
                         )
                     )
                 )
+        if flat_path_ambiguity and not target_resolved:
+            _append_ee_replay_adjudication(
+                adjudications_out,
+                kind=_EE_REPLAY_FLAT_PATH_TARGET_AMBIGUOUS_RULE,
+                message=(
+                    "EE replay refused a flat-path target: multiple nodes share "
+                    "the addressed kind and label, so the first match was not applied."
+                ),
+                op=op,
+                detail={
+                    "action": action,
+                    "target": str(op.target),
+                    "ambiguity_count": len(flat_path_ambiguity),
+                    "match_witnesses": [str(exc)[:400] for exc in flat_path_ambiguity],
+                },
+            )
+            continue
         if not target_resolved:
             # θ: (·, target_absent) — the op's target address does not resolve.
             # EE's code is uniform across the resolving actions, so the canonical
@@ -11085,6 +11152,7 @@ _EE_SKIP_ADJUDICATION_KINDS = frozenset(
         "ee_replay_statute_title_noop",
         "ee_replay_unsupported_action",
         "ee_replay_target_not_found",
+        "ee_replay_flat_path_target_ambiguous",
         "ee_replay_noop",
         "ee_replay_apply_seam_block_violation",
         "ee_same_moment_cross_act_incompatible_payload_withheld",

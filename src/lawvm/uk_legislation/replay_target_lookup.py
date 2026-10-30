@@ -74,6 +74,9 @@ UK_REPLAY_TARGET_PHYSICAL_PATH_BOUND_RULE_ID = (
 UK_REPLAY_TARGET_AMBIGUOUS_RECURSIVE_DESCENT_RULE_ID = (
     "uk_replay_target_ambiguous_recursive_descent"
 )
+UK_REPLAY_TARGET_AMBIGUOUS_DIRECT_SIBLING_RULE_ID = (
+    "uk_replay_target_ambiguous_direct_sibling"
+)
 UK_REPLAY_MALFORMED_STATUTE_METADATA_RULE_ID = (
     "uk_replay_malformed_statute_metadata"
 )
@@ -203,6 +206,31 @@ def _uk_replay_recursive_descent_resolved_target_resolution_coverage(
         blocking=False,
         strict_disposition="block",
         quirks_disposition=QuirksDisposition.APPLY,
+        detail=_uk_replay_target_resolution_recovery_action_detail(op),
+    )
+
+
+def _uk_replay_ambiguous_direct_sibling_target_resolution_coverage(
+    *,
+    target: LegalAddress,
+    op: LegalOperation,
+    candidate_count: int,
+    candidates: tuple[TargetResolutionCandidate, ...],
+) -> TargetResolutionCoverage:
+    """Build ambiguous direct-sibling coverage as a typed carrier."""
+
+    return TargetResolutionCoverage(
+        rule_id=UK_REPLAY_TARGET_AMBIGUOUS_DIRECT_SIBLING_RULE_ID,
+        phase="replay",
+        reason="multiple_direct_siblings_matched_target_step",
+        resolution_status=TARGET_AMBIGUOUS,
+        source_target=legal_address_identity_token(target),
+        candidate_count=candidate_count,
+        candidates=candidates,
+        scope_confidence=SCOPE_CONFIDENCE_FALLBACK,
+        blocking=True,
+        strict_disposition="block",
+        quirks_disposition=QuirksDisposition.RECORD,
         detail=_uk_replay_target_resolution_recovery_action_detail(op),
     )
 
@@ -1269,6 +1297,86 @@ class UKReplayTargetLookupMixin:
             match_kind_label=uk_match_kind_label,
         )
 
+    def _refuse_ambiguous_direct_siblings(
+        self: _TargetLookupSelf,
+        *,
+        target: LegalAddress,
+        op: LegalOperation | None,
+        matches: list[UKCanonicalNodeMatch],
+        step_kind: str,
+        step_label: str,
+    ) -> None:
+        """Record a direct-sibling collision and leave the target unresolved.
+
+        Same refusal as recursive descent: several matches and no ordinal do
+        not authorize ``matches[0]``.
+        """
+        if op is None:
+            return
+        candidate_paths = tuple(
+            f"{str(match[0].kind)}:{str(match[0].label or '')}" if match[0] is not None else "?"
+            for match in matches
+        )
+        target_resolution_candidates = tuple(
+            TargetResolutionCandidate(
+                target=(
+                    _target_resolution_address_for_node(
+                        self.statute,
+                        match[0],
+                        path_resolver=self._tree_path_for_mutable_node,
+                        root_selector=target.root,
+                        source_address=target,
+                    )
+                    or (
+                        f"{str(match[0].kind)}:{str(match[0].label or '')}"
+                        if match[0] is not None
+                        else "?"
+                    )
+                    if match[0] is not None
+                    else "?"
+                ),
+                reason="direct_sibling_kind_label_match",
+                detail={
+                    "recovered_kind": (
+                        str(match[0].kind) if match[0] is not None else ""
+                    ),
+                    "recovered_label": (
+                        str(match[0].label or "")
+                        if match[0] is not None
+                        else ""
+                    ),
+                },
+            )
+            for match in matches
+        )
+        _append_uk_replay_adjudication(
+            self.adjudications_out,
+            kind=UK_REPLAY_TARGET_AMBIGUOUS_DIRECT_SIBLING_RULE_ID,
+            message=(
+                "UK replay refused a direct-sibling target: multiple children "
+                "matched the expected kind/label and no ordinal selected one — "
+                "ambiguous, not applied."
+            ),
+            op=op,
+            detail=uk_replay_action_target_detail(
+                op,
+                target,
+                blocking=True,
+                family="target_resolution_recovery",
+                original_target_path=legal_address_identity_token(target),
+                recovered_path_step_kind=str(step_kind),
+                recovered_path_step_label=str(step_label),
+                candidate_count=len(matches),
+                candidate_paths=candidate_paths,
+                target_resolution=_uk_replay_ambiguous_direct_sibling_target_resolution_coverage(
+                    target=target,
+                    op=op,
+                    candidate_count=len(matches),
+                    candidates=target_resolution_candidates,
+                ).to_diagnostic_detail(),
+            ),
+        )
+
     def _find_node_by_target(
         self: _TargetLookupSelf,
         target: LegalAddress,
@@ -1373,6 +1481,7 @@ class UKReplayTargetLookupMixin:
             for path_step, (p_kind, p_label) in enumerate(path):
                 legal_ordinal = address.ordinal_at(path_index_offset + path_step)
                 next_cands: list[UKCanonicalNodeMatch] = []
+                ambiguous_direct: list[UKCanonicalNodeMatch] = []
                 for curr_node, _, _ in curr_cands:
                     if curr_node is None:
                         continue
@@ -1388,7 +1497,9 @@ class UKReplayTargetLookupMixin:
                         if uk_match_kind_label(child, p_kind, p_label):
                             direct_matches.append(UKCanonicalNodeMatch(child, curr_node, i))
                     if direct_matches:
-                        if legal_ordinal is None:
+                        if legal_ordinal is None and len(direct_matches) > 1:
+                            ambiguous_direct.extend(direct_matches)
+                        elif legal_ordinal is None:
                             next_cands.extend(direct_matches)
                         elif legal_ordinal <= len(direct_matches):
                             next_cands.append(direct_matches[legal_ordinal - 1])
@@ -1396,6 +1507,15 @@ class UKReplayTargetLookupMixin:
                         compound = self._find_compound_subsection_candidate(curr_node, p_label)
                         if compound[0] is not None and legal_ordinal in (None, 1):
                             next_cands.append(compound)
+                if ambiguous_direct:
+                    self._refuse_ambiguous_direct_siblings(
+                        target=target,
+                        op=target_resolution_op,
+                        matches=ambiguous_direct,
+                        step_kind=str(p_kind),
+                        step_label=str(p_label),
+                    )
+                    return NodeLookupResult(node=None, parent=None, index=None)
                 if not next_cands:
                     if container == "schedule":
                         if str(p_kind).lower() == "schedule_entry":

@@ -107,6 +107,7 @@ EE_BLOCKING_RULE_IDS: Final[frozenset[str]] = frozenset(
         # individual drills land.
         "ee_replay_unsupported_action",
         "ee_replay_target_not_found",
+        "ee_replay_flat_path_target_ambiguous",
         "ee_replay_unsupported_heading_target",
         "ee_replay_unsupported_statute_title_action",
         "ee_replay_noop",
@@ -164,6 +165,11 @@ EE_FIRE_DRILL_COVERAGE: Final[frozenset[str]] = frozenset(
         # section through apply_ee_ops. See
         # ``test_ee_fire_drill_replay_target_not_found_blocks``.
         "ee_replay_target_not_found",
+        # ``ee_replay_flat_path_target_ambiguous`` — drives a flat section
+        # text replace against two same-label sections through ``apply_ee_ops``.
+        # See ``test_ee_flat_path_ambiguous_label_rejects_and_leaves_first_node``
+        # in ``tests/test_interaction_2026_10_30_unique_target.py``.
+        "ee_replay_flat_path_target_ambiguous",
         # ``ee_replay_statute_title_noop`` — drives a REPLACE op targeting the
         # statute-title address whose payload text equals the current title.
         # See ``test_ee_fire_drill_replay_statute_title_noop_blocks``.

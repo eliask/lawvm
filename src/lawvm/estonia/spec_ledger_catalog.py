@@ -247,6 +247,7 @@ _EE_RULE_SPECS: dict[str, str] = {
     "ee_replay_noop": "An operation whose live target already matches the payload is recorded as a no-op rather than a spurious mutation.",
     "ee_replay_statute_title_noop": "A statute-title op already satisfied by the live title is recorded as a no-op.",
     "ee_replay_target_not_found": "An operation whose target is absent from the live tree is recorded as target-not-found, never rerouted to a coincidental candidate.",
+    "ee_replay_flat_path_target_ambiguous": "A flat op path whose leaf kind and label match more than one live node is refused; replay does not apply the first deep match.",
     "ee_replay_unsupported_action": "An operative body action the replay kernel cannot execute is recorded as unsupported rather than approximated.",
     "ee_replay_unsupported_heading_target": "A heading-target action the replay kernel cannot execute is recorded as unsupported.",
     "ee_replay_unsupported_statute_title_action": "A statute-title action the replay kernel cannot execute is recorded as unsupported.",
@@ -317,6 +318,8 @@ _EE_RULE_SPECS: dict[str, str] = {
     # --- Pair / oracle classification + feed-fetch lanes ------------------------------
     "ee_oracle_fetch_failed": "A failure to fetch the oracle consolidation is recorded as a visible failure, not a silent pass.",
     "ee_spec_ledger_fetch_rt_xml": "A spec-ledger RT XML fetch failure while resolving an oracle as-of date is emitted as a named source-lane finding rather than swallowed to an empty date silently.",
+    "ee_spec_ledger_as_of_failed": "A named finding from Estonia as-of resolution is carried into the spec ledger as an as-of diagnostic instead of being dropped.",
+    "ee_spec_ledger_as_of_unresolved": "When as-of resolution produces no finding and no date, the spec ledger records that the oracle effective date stayed unresolved.",
     "ee_oracle_ref_extraction_failed": "An unexpected crash while extracting amendment references from the oracle fails loud (EEOracleRefExtractionCrash, embedding oracle id + source snippet) rather than degrading to an empty oracle.",
     "ee_oracle_parse_failed": "A failure to parse the RT oracle consolidation is recorded as a visible blocking adjudication (oracle id + exception + source snippet) so a replay left uncompared is never read as agreement.",
     "ee_consistency_check_failed": "A crash in the replay/oracle consistency check is recorded as a visible blocking adjudication so an uncompared result (no divergences computed) is never read as agreement.",
