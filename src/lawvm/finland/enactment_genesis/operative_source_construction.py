@@ -1,4 +1,25 @@
-"""Operative source constructions for original Finlex 2023/127 §§2–4 and §8.
+"""Temporary exact-source qualification for original Finlex 2023/127 §§2–4 and §8.
+
+This module binds that revision, those atoms, and their frozen paragraph
+text to dispositions decided for this source. Downstream accounting can be
+exercised on a completely qualified example. The positive result is evidence
+about this source and that path. It is not a reusable construction, and it
+is not evidence that Finnish legal language compiles in general.
+
+The recognizer is qualified on this revision's frozen paragraph text, unit
+paths, and ids. It is not a general Finnish-language grammar. A different
+statute, including one with similar compensation wording, is not admitted.
+Admission of this source does not establish that a semantically equivalent
+paraphrase would be understood. A generality claim needs a materially
+different real positive witness.
+
+Do not copy this module for another statute.
+
+Replacement criterion: replace these hardcoded paragraph classifications
+with reusable source-construction rules for the same family, or with
+reviewed adjudication evidence bound to this revision and these atoms.
+Keep the exact-source tests, including the refusal of 2024/716, as
+regressions.
 
 T, as the FPCP producer admits it, is a fixed-date commencement of the
 instrument. On this revision that commencement is §9 on 2023-01-31. These
@@ -10,6 +31,9 @@ anchor is not the paragraph. The account admits these witnesses as further
 records on the source-construction profile. This module does not mint a
 temporal occurrence, resolve an external decree or Commission decision, or
 decide whether any farmer is paid.
+
+Once the paragraph is required to equal its frozen text, a second length
+check or a lexical scan of that same text adds no further meaning.
 """
 
 from dataclasses import dataclass
@@ -22,12 +46,8 @@ from lawvm.finland.references.ref_mention_extractor import (
 ORIGINAL_WORK_ID = "2023/127"
 ORIGINAL_REVISION_ID = "rev:farchive:2023/127:7e63b4f72a67c558"
 
-FPCP_DOMAIN_CONDITION_NO_TEXT_STATE_COMMENCEMENT_V1 = (
-    "fpcp_domain_condition_no_text_state_commencement_v1"
-)
-FPCP_OPERATIVE_NO_GENESIS_MEMBER_EDGE_V1 = (
-    "fpcp_operative_no_genesis_member_edge_v1"
-)
+FPCP_DOMAIN_CONDITION_NO_TEXT_STATE_COMMENCEMENT_V1 = "fpcp_domain_condition_no_text_state_commencement_v1"
+FPCP_OPERATIVE_NO_GENESIS_MEMBER_EDGE_V1 = "fpcp_operative_no_genesis_member_edge_v1"
 OPERATIVE_FAMILY_ID = "fi.fpcp.operative_domain_condition.v1"
 
 SEC2_UNIT = "u://0/3/0/1/2/0/0"
@@ -39,9 +59,7 @@ SEC2_TEXT = (
     "Luonnonhaittakorvausta myönnetään eräiden maaseudun kehittämisen "
     "korvauksien, suorien viljelijätukien ja maa- ja puutarhatalouden "
     "kansallisten tukien korvaus- ja tukialueista ja niiden saaristoksi "
-    "luettavista osa-alueista annetun valtioneuvoston "
-    + SEC2_CITE
-    + SEC2_TAIL
+    "luettavista osa-alueista annetun valtioneuvoston " + SEC2_CITE + SEC2_TAIL
 )
 SEC2_TEMPORAL_RETAINED = "domain_condition_support_areas_ab_c_v1"
 SEC2_GROUPING_RETAINED = "no_genesis_member_edge_support_areas_v1"
@@ -53,9 +71,7 @@ SEC3_STATUTE_ID = "2023/77"
 SEC3_FIRST = (
     "Luonnonhaittakorvausta voidaan myöntää eräiden maatalouden "
     "pinta-alaperusteisten tukien myöntämisen yleisistä edellytyksistä "
-    "annetun valtioneuvoston "
-    + SEC3_CITE
-    + " 14 §:ssä tarkoitetusta korvauskelpoisesta alasta."
+    "annetun valtioneuvoston " + SEC3_CITE + " 14 §:ssä tarkoitetusta korvauskelpoisesta alasta."
 )
 SEC3_POSSESSION = "aktiiviviljelijän hallinnassa"
 SEC3_GRANT_YEAR = "tuen myöntämistä koskevana vuonna"
@@ -80,10 +96,7 @@ SEC4_UNIT = "u://0/3/0/3/2/0/0"
 SEC4_EID = "sec_4"
 SEC4_CITE = "asetuksen (1384/2022)"
 SEC4_STATUTE_ID = "2022/1384"
-SEC4_PAYMENT = (
-    "Luonnonhaittakorvausta voidaan maksaa luonnonhaittakorvaukseen "
-    "oikeuttavasta maatalousmaasta."
-)
+SEC4_PAYMENT = "Luonnonhaittakorvausta voidaan maksaa luonnonhaittakorvaukseen oikeuttavasta maatalousmaasta."
 SEC4_LIMIT = (
     "Kesannon ja luonnonhoitonurmien osuus maatilan korvauskelpoisesta "
     "maankäyttölajltaan peltoa olevasta alasta voi olla enintään 25 prosenttia."
@@ -91,25 +104,14 @@ SEC4_LIMIT = (
 SEC4_EXCLUSION = (
     "Edellä mainitussa osuudessa ei oteta huomioon Euroopan unionin ja "
     "kansallisten viljelijätukien hyvän maatalouden ja ympäristön "
-    "vaatimuksista annetun valtioneuvoston "
-    + SEC4_CITE
-    + " 11 §:ssä tarkoitettuja tuottamattomia aloja."
+    "vaatimuksista annetun valtioneuvoston " + SEC4_CITE + " 11 §:ssä tarkoitettuja tuottamattomia aloja."
 )
 SEC4_CALCULATION = (
     "Jos osuus on tätä suurempi, kesannosta ja luonnonhoitonurmista voidaan "
     "kuitenkin maksaa korvausta siitä alasta, joka saadaan jakamalla maatilan "
     "muiden korvaukseen oikeuttavien peltoalojen summa kolmella."
 )
-SEC4_TEXT = (
-    SEC4_PAYMENT
-    + " "
-    + SEC4_LIMIT
-    + " "
-    + SEC4_EXCLUSION
-    + " "
-    + SEC4_CALCULATION
-    + " "
-)
+SEC4_TEXT = SEC4_PAYMENT + " " + SEC4_LIMIT + " " + SEC4_EXCLUSION + " " + SEC4_CALCULATION + " "
 SEC4_TEMPORAL_RETAINED = "domain_condition_payment_share_calculation_v1"
 SEC4_GROUPING_RETAINED = "no_genesis_member_edge_payment_calculation_v1"
 
@@ -138,18 +140,6 @@ OPERATIVE_RULE_IDS = frozenset(
         FPCP_DOMAIN_CONDITION_NO_TEXT_STATE_COMMENCEMENT_V1,
         FPCP_OPERATIVE_NO_GENESIS_MEMBER_EDGE_V1,
     }
-)
-
-_MEMBER_EDGE_CUES = (
-    "yhdessä",
-    "riippuu",
-    "edellyttäen",
-    "sen jälkeen kun",
-)
-_TEXT_STATE_CUES = (
-    "tulee voimaan",
-    "strategiasuunnitelm",
-    "2021/2115",
 )
 
 
@@ -207,10 +197,7 @@ def _under_original_statute_provisions(
     original = False
     while current is not None and current.unit_id not in seen:
         seen.add(current.unit_id)
-        if (
-            current.local_name == "hcontainer"
-            and _attribute(current, "name") == "statuteProvisionsWrapper"
-        ):
+        if current.local_name == "hcontainer" and _attribute(current, "name") == "statuteProvisionsWrapper":
             wrapper = True
         if current.local_name == "act" and _attribute(current, "contains") == "originalVersion":
             original = True
@@ -225,10 +212,6 @@ def _unique(text: str, part: str) -> int | None:
     return start
 
 
-def _hostile(text: str) -> bool:
-    return any(cue in text for cue in _MEMBER_EDGE_CUES + _TEXT_STATE_CUES)
-
-
 def _citation(
     text: str,
     *,
@@ -240,9 +223,7 @@ def _citation(
     matched = [
         hit
         for hit in hits
-        if hit.surface_text == surface
-        and hit.statute_id == statute_id
-        and hit.section_label == section_label
+        if hit.surface_text == surface and hit.statute_id == statute_id and hit.section_label == section_label
     ]
     if len(hits) != 1 or len(matched) != 1:
         return None
@@ -255,11 +236,9 @@ def _citation(
 def sec2_partition(text: str) -> bool:
     """Whole §2 grant, including the trailing space and the annex tail."""
 
-    if text != SEC2_TEXT or _hostile(text) or len(text) != 318:
+    if text != SEC2_TEXT:
         return False
-    slot = _citation(
-        text, surface=SEC2_CITE, statute_id=SEC2_STATUTE_ID, section_label=""
-    )
+    slot = _citation(text, surface=SEC2_CITE, statute_id=SEC2_STATUTE_ID, section_label="")
     if slot is None:
         return False
     start, end = slot
@@ -274,11 +253,9 @@ def sec2_partition(text: str) -> bool:
 def sec3_partition(text: str) -> bool:
     """Whole §3 eligibility sentence. The grant year stays inside possession."""
 
-    if text != SEC3_TEXT or _hostile(text) or len(text) != 606:
+    if text != SEC3_TEXT:
         return False
-    slot = _citation(
-        text, surface=SEC3_CITE, statute_id=SEC3_STATUTE_ID, section_label="14"
-    )
+    slot = _citation(text, surface=SEC3_CITE, statute_id=SEC3_STATUTE_ID, section_label="14")
     if slot is None or not text.startswith(SEC3_FIRST + " "):
         return False
     _start, end = slot
@@ -289,21 +266,15 @@ def sec3_partition(text: str) -> bool:
     deadline = _unique(text, SEC3_DEADLINE)
     if possession is None or year is None or deadline is None:
         return False
-    return (
-        year == possession + len(SEC3_POSSESSION) + 1
-        and deadline == year + len(SEC3_GRANT_YEAR) + 1
-        and year > end
-    )
+    return year == possession + len(SEC3_POSSESSION) + 1 and deadline == year + len(SEC3_GRANT_YEAR) + 1 and year > end
 
 
 def sec4_partition(text: str) -> bool:
     """Whole §4 payment condition, including limit, exclusion, and one-third."""
 
-    if text != SEC4_TEXT or _hostile(text) or len(text) != 671:
+    if text != SEC4_TEXT:
         return False
-    slot = _citation(
-        text, surface=SEC4_CITE, statute_id=SEC4_STATUTE_ID, section_label="11"
-    )
+    slot = _citation(text, surface=SEC4_CITE, statute_id=SEC4_STATUTE_ID, section_label="11")
     if slot is None:
         return False
     start, end = slot
@@ -324,7 +295,7 @@ def sec4_partition(text: str) -> bool:
 def sec8_partition(text: str) -> bool:
     """Whole §8 proviso. The Commission decision stays unidentified."""
 
-    if text != SEC8_TEXT or _hostile(text) or len(text) != 116:
+    if text != SEC8_TEXT:
         return False
     if PlainTextStatuteCitationRecognizer().scan_text(text):
         return False
@@ -381,8 +352,9 @@ def operative_relations_in_units(
 ) -> OperativeRelations | None:
     """Both relation witnesses for one operative leaf, or None.
 
-    The two retained ids differ. A miss does not classify the paragraph as
-    having no legal content.
+    The gate is the original 2023/127 work and revision. Another work is
+    refused before any paragraph constant is consulted. The two retained ids
+    differ. A miss does not classify the paragraph as having no legal content.
     """
 
     if revision_id != ORIGINAL_REVISION_ID or work_id != ORIGINAL_WORK_ID:

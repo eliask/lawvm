@@ -1,5 +1,8 @@
 """Operative §§2–4 and §8 constructions. Not an FPCP account discharge."""
 
+import re
+from pathlib import Path
+
 from lawvm.finland.enactment_genesis.operative_source_construction import (
     ORIGINAL_REVISION_ID,
     ORIGINAL_WORK_ID,
@@ -175,19 +178,25 @@ def test_sec8_proviso_keeps_the_decision_unresolved():
     assert relation is not None
     assert relation.temporal_retained_id == SEC8_TEMPORAL_RETAINED
     assert relation.grouping_retained_id == SEC8_GROUPING_RETAINED
-    assert _relations(
-        _tree(SEC8_UNIT, SEC8_TEXT, SEC8_EID),
-        SEC8_TEXT,
-        SEC8_UNIT,
-        "sec_1",
-    ) is None
-    assert _relations(
-        _tree(SEC8_UNIT, SEC8_TEXT, SEC8_EID),
-        SEC8_TEXT,
-        SEC8_UNIT,
-        SEC8_EID,
-        work_id="2024/1",
-    ) is None
+    assert (
+        _relations(
+            _tree(SEC8_UNIT, SEC8_TEXT, SEC8_EID),
+            SEC8_TEXT,
+            SEC8_UNIT,
+            "sec_1",
+        )
+        is None
+    )
+    assert (
+        _relations(
+            _tree(SEC8_UNIT, SEC8_TEXT, SEC8_EID),
+            SEC8_TEXT,
+            SEC8_UNIT,
+            SEC8_EID,
+            work_id="2024/1",
+        )
+        is None
+    )
 
 
 def test_native_operative_paragraphs_match_the_constructions():
@@ -202,9 +211,7 @@ def test_native_operative_paragraphs_match_the_constructions():
     _bss, _payload, revision_id = _bss_and_bytes_for_work("2023/127")
     request, _genesis = _genesis_for_produced_bss(_bss, _payload, revision_id)
     binding = next(
-        item
-        for item in request.revision_syntax_bindings
-        if item.revision_id == revision_id and item.syntax is not None
+        item for item in request.revision_syntax_bindings if item.revision_id == revision_id and item.syntax is not None
     )
     units = index_syntax_units(binding.syntax)
     expected = (
@@ -227,3 +234,82 @@ def test_native_operative_paragraphs_match_the_constructions():
         assert relation is not None
         assert relation.temporal_retained_id == temporal_id
         assert relation.grouping_retained_id == grouping_id
+
+
+def test_exact_source_qualification_does_not_admit_2024_716():
+    """2024/716 is a different real statute and is not admitted.
+
+    The frozen paragraph strings are absent from that statute. Every
+    paragraph call uses this work and revision, so the refusal is the work
+    gate. The graft presents the frozen §3 text under that work and is still
+    refused. The loop is not a partition sweep of 2024/716 wording.
+    """
+    from lawvm.finland.enactment_genesis.plain_section_content_syntax import (
+        index_syntax_units,
+    )
+    from tests.test_fi_enactment_genesis_witnesses import (
+        _bss_and_bytes_for_work,
+        _genesis_for_produced_bss,
+    )
+
+    _bss, payload, revision_id = _bss_and_bytes_for_work("2024/716")
+    request, _genesis = _genesis_for_produced_bss(_bss, payload, revision_id)
+    assert request.work_id == "2024/716"
+    assert revision_id != ORIGINAL_REVISION_ID
+    binding = next(
+        item for item in request.revision_syntax_bindings if item.revision_id == revision_id and item.syntax is not None
+    )
+    units = index_syntax_units(binding.syntax)
+    texts = [unit.text for unit in units.values() if unit.text]
+    assert SEC2_TEXT not in texts
+    assert SEC3_TEXT not in texts
+    assert SEC4_TEXT not in texts
+    assert SEC8_TEXT not in texts
+    examined = 0
+    for unit in units.values():
+        if unit.local_name != "p" or not unit.text:
+            continue
+        examined += 1
+        assert (
+            operative_relations_in_units(
+                units,
+                unit_id=unit.unit_id,
+                section_eid="sec_2",
+                channel="element_text",
+                text=unit.text,
+                work_id=request.work_id,
+                revision_id=revision_id,
+            )
+            is None
+        )
+    assert examined > 0
+    assert (
+        operative_relations_in_units(
+            _tree(SEC3_UNIT, SEC3_TEXT, SEC3_EID),
+            unit_id=SEC3_UNIT,
+            section_eid=SEC3_EID,
+            channel="element_text",
+            text=SEC3_TEXT,
+            work_id="2024/716",
+            revision_id=revision_id,
+        )
+        is None
+    )
+
+
+def test_exact_source_scaffolds_are_labeled_and_not_copied() -> None:
+    root = Path("src/lawvm/finland")
+    found = sorted(
+        path.relative_to(root).as_posix()
+        for path in root.rglob("*.py")
+        if re.search(r"^ORIGINAL_WORK_ID\s*=", path.read_text(encoding="utf-8"), re.M)
+    )
+    assert found == [
+        "enactment_genesis/furniture_source_construction.py",
+        "enactment_genesis/operative_source_construction.py",
+    ]
+    for relative in found:
+        text = (root / relative).read_text(encoding="utf-8")
+        docstring = text.split('"""', 2)[1]
+        assert "Temporary exact-source qualification" in docstring
+        assert "Replacement criterion:" in docstring

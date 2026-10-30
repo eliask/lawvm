@@ -9,10 +9,14 @@ genesis programme observation, and independently check it.
 Also hosts the connected body-fragment composition candidate
 (``fi_plain_section_body_fragment_origin_composition_v1``) joining cut-2
 fragment elaboration, cut-3 contribution construction, and cut-4 programme
-closure on the Int-P plain-section subject. Emission remains BANK; no
-``CheckedFinlandBaseOrigin`` mint, no checked fragment reference mint, no
-serving ``initial_state`` cutover, no chapter-seed / replay / timeline / PIT /
-oracle wiring. Observation ``Produced`` alone is not composition CLEAR.
+closure on the Int-P plain-section subject. Emission remains BANK. The
+composition account does not mint ``CheckedFinlandBaseOrigin``, a checked
+fragment reference, ``LegalStateValue``, or ``BaseHistoryOrigin``.
+``fragment_programme_checked_reference`` cites a produced plain-section
+fragment programme from outside that account, withholds full-work origin, and
+authorizes no mutation. No serving ``initial_state`` cutover, no chapter-seed /
+replay / timeline / PIT / oracle wiring. Observation ``Produced`` alone is not
+composition CLEAR.
 
 FPCP (``fi_fragment_programme_claim_population_v1/first``) is the
 WITHHOLD-honest producer/checker for commencement / applicability / grouping
@@ -98,6 +102,15 @@ from lawvm.finland.enactment_genesis.compute import compute_finland_enactment_ge
 from lawvm.finland.enactment_genesis.elaboration import (
     compute_finland_base_elaboration,
 )
+from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import (
+    FragmentProgrammeCheckedReference,
+    FragmentProgrammeCitationBlocker,
+    FragmentProgrammeCitationOutcome,
+    FragmentProgrammeReferenceCheckViolation,
+    FragmentProgrammeTemporalProjection,
+    check_fragment_programme_checked_reference,
+    cite_fragment_programme_checked_reference,
+)
 from lawvm.finland.enactment_genesis.fragment_programme_claims import (
     FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1,
     FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
@@ -162,6 +175,11 @@ __all__ = (
     "ActLevelAttachment",
     "FinlandBaseBodyFragmentComputation",
     "FragmentCompositionCheckViolation",
+    "FragmentProgrammeCheckedReference",
+    "FragmentProgrammeCitationBlocker",
+    "FragmentProgrammeCitationOutcome",
+    "FragmentProgrammeReferenceCheckViolation",
+    "FragmentProgrammeTemporalProjection",
     "FragmentCompositionOutcome",
     "FragmentElaborationComputation",
     "FragmentElaborationOutcome",
@@ -220,6 +238,8 @@ __all__ = (
     "TransparentCarrierProposalRow",
     "check_finland_base_elaboration",
     "check_finland_body_fragment_composition",
+    "check_fragment_programme_checked_reference",
+    "cite_fragment_programme_checked_reference",
     "check_finland_enactment_genesis",
     "check_bounded_plain_section_content_bank",
     "check_fragment_programme_claims",

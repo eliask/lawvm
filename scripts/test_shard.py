@@ -1378,6 +1378,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_source_construction_j3_fail_closed.py",
         # Composition checker on the 2023/127 readiness opt-in. No origin mint.
         "test_fi_j3_composition_check.py",
+        # External citation of that fragment programme. Full-work origin stays unset.
+        "test_fi_fragment_programme_checked_reference.py",
         # J4 original-enactment source-completeness join. Observation account
         # stays OPEN; no checked origin and no selected-legal-state mint.
         # J1 regulated-action validity condition. Checker plus FPCP retention.
@@ -1962,6 +1964,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # is a measurement/projection contract, not replay authority; keep its
         # deterministic fixture tests beside the other architecture ratchets.
         "test_inventory_complexity.py",
+        # Diff-relative advisory report. Findings do not fail the build.
+        "test_complexity_diff_report.py",
         # Python 3.14 language-feature census and module-role/firewall join;
         # observation-only audit surface, not replay authority.
         "test_inventory_python_language_features.py",
@@ -3392,6 +3396,7 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
         "core_discipline_gates",
         "core_ir_contracts",
     ),
+    "scripts/complexity_diff_report.py": ("core_discipline_gates",),
     "scripts/inventory_python_language_features.py": (
         "core_discipline_gates",
         "core_ir_contracts",

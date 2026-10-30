@@ -249,6 +249,12 @@ uv run ruff check "${STATIC_CHECK_PATHS[@]}" --no-fix 2>&1 || {
 echo "PASS: ruff"
 
 echo ""
+echo "=== [1b/6] advisory complexity report ==="
+# Diff-relative signals only. Growth can be necessary. Exit 0 always.
+uv run python scripts/complexity_diff_report.py || true
+echo "ADVISORY: complexity report is non-gating"
+
+echo ""
 echo "=== [4c/6] fail-fast AST ratchets ==="
 mapfile -t FAIL_FAST_AST_FILES < <(./scripts/test_shard.sh fail-fast-files ast)
 uv run pytest -n 0 --tb=line "${FAIL_FAST_AST_FILES[@]}" -q || {

@@ -1,4 +1,17 @@
-"""Furniture source constructions for original Finlex 2023/127.
+"""Temporary exact-source qualification for original Finlex 2023/127 furniture.
+
+The work and revision gate limits these constructions to that source. The
+date lexer, enacting-opening parser, statute-citation recognizer, and
+authority-basis extractor remain the reusable slot owners. Applying them
+only inside this module does not make the qualification reusable. Do not
+copy this module for another statute.
+
+Replacement criterion: admit the same constructions on a materially
+different real enactment with no new statute-specific module, or replace
+the gate with reviewed adjudication evidence bound to this revision.
+Keep the exact-source tests as regressions.
+
+Furniture source constructions for original Finlex 2023/127.
 
 One parser for three documentary constructions that the preliminary-citation
 account still leaves blocking:

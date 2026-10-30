@@ -97,6 +97,11 @@
         "reason": "Added after the pinned full replay artifact as the operative-paragraph grammar consumed by the fragment-programme claim account. The package import reaches it; replay-all does not execute that account, and the grammar grants no replay or apply authority.",
         "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
         "added_on": "2026-10-30"
+      },
+      "lawvm.finland.enactment_genesis.fragment_programme_checked_reference": {
+        "reason": "Added after the pinned full replay artifact as the external citation of a produced plain-section fragment programme. The package import reaches it. It withholds full-work origin and grants no replay, apply, or mutation authority.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-10-30"
       }
     },
     "post_snapshot_targeted_additions": {

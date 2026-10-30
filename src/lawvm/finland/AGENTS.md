@@ -36,7 +36,7 @@ Safe parallelism is disjoint dirs, projection-only work, or specs/fixtures — n
 
 ## Scaffolding and compatibility
 
-Compatibility layers, shadows, and scaffolds obey root `AGENTS.md` §2.6a: name the seam they exercise, buy evidence or a falsifier, **no second compiler**, delete or replace when the real owner exists. Operational usefulness does not grant replay authority.
+Compatibility layers, shadows, and scaffolds obey root `AGENTS.md` §2.6a: name the seam they exercise, buy evidence or a falsifier, **no second compiler**, delete or replace when the real owner exists. Operational usefulness does not grant replay authority. Exact-source qualification obeys root §2.6c: label it, give it a replacement criterion, and do not add another statute-specific recognizer.
 
 ## Verification
 

@@ -1,4 +1,4 @@
-> **Status (2026-10-26):** Current. Client-neutral operating contract for all
+> **Status (2026-10-30):** Current. Client-neutral operating contract for all
 > agents. Normative section numbers §0–§5. Invariants §1.0–§1.12 are stable
 > citation targets (there is NO §1.13 — regex/recognizer doctrine is §1.11 +
 > §1.12, expanded in §2.4/§2.5). Docs citing “AGENTS.md §1.13” are stale.
@@ -115,7 +115,9 @@ At semantic/phase boundaries: no `dict[str, object]`/`Any`/dynamic getattr,
 positional semantic tuples, or implicit default `LegalAddress` levels unless
 local, named, and witnessed — and not leaked across phase boundaries. Semantic
 tuples with >2 fields or order-bearing legal meaning become named frozen
-dataclasses. Address levels are explicit.
+dataclasses. A projection that is hashed, stored on an account, or passed
+across a function is a semantic carrier, including inside one module. Address
+levels are explicit.
 `notes/LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md`.
 
 ### 1.10 No broad exception swallowing; fail loud
@@ -170,6 +172,73 @@ Discovery sediment is allowed; the third same fix shape demands abstraction.
 Name the primary seam; buy near-term evidence; state stop/bank/parity/deletion
 triggers. Scaffolds do not invent authority, timeline, identity, migration,
 persistence, or publication truth, nor a second unratified compiler.
+
+### 2.6b Necessary complexity
+Minimize total necessary complexity. The size of one diff is not the measure.
+Before a new owner, profile, root domain, or cross-module interface, name the
+existing mechanism and the smallest extension or replacement. A new semantic
+abstraction carries a distinct invariant or capability.
+
+After a correct candidate, and before review, delete duplication, speculative
+generality, redundant guards, unnecessary derived state, and superseded
+scaffolding. Preserve required evidence, compatibility, reviewed roots, and
+behavior. A commitment-root change is a versioned successor.
+
+Accepted semantic claims stay. The incidental structure that established them
+may be replaced by a smaller implementation that establishes the same
+propositions. When several accepted mechanisms express one concept, qualify
+one canonical mechanism against their combined contracts, move consumers, and
+retire the redundant implementations. Apply that where duplication imposes a
+real cost. Do not open it as a campaign that delays a named vertical, and do
+not delete a historical profile only to shorten the live tree.
+
+Exact-source admission is §2.6c. A generality claim needs a materially
+different real positive witness.
+
+An independent review assesses correctness and implementation necessity. A
+complexity REWORK names a concrete redundant mechanism, a credible simpler
+alternative that preserves the contract, or a violation of an existing
+abstraction boundary. A style preference without that finding stays advisory.
+
+When a recurring defect has a general cause, change the originating task, the
+canonical abstraction, the review check, or a narrowly scoped automated check.
+Add a standing rule only when it prevents a recurring costly mistake. Fold a
+rule that no longer prevents one. No simplification weakens semantic coverage,
+proof obligations, explicit uncertainty, or independently checked authority.
+
+### 2.6c Exact-source qualification
+LawVM derives legal state from source through reusable constructions. A
+manual interpretation copied into a recognizer does not become that
+derivation. An oracle or a golden set can differ from a compiler result.
+Agreement with either one does not authorize storing the manual outcome as
+the implementation.
+
+Keep these three records separate:
+
+- A reusable construction accepts an explicit family of inputs. Admission
+  uses the construction. It does not use the identity and full wording of
+  one enactment.
+- Exact-source qualification binds one source revision, one atom, and one
+  frozen text to a disposition decided for that source, so a downstream
+  path can be exercised on a completely qualified example. The positive
+  result is evidence about that source and that path. Report it as
+  exact-source qualification. It does not establish general parser
+  coverage, and it does not establish that language compilation is solved.
+- A source-specific decision that a reusable construction does not yet
+  derive is adjudication evidence bound to the source: revision, atom,
+  relation, disposition, justification, and the adjudication reference.
+  The record states provenance. It is not authority. A later generic
+  checker can test binding, completeness, and authorization without a
+  Python recognizer for each statute. This paragraph does not create that
+  evidence owner.
+
+An exact-source module may stand while a named vertical is exercised. The
+module states that purpose and a replacement criterion: reusable
+constructions for the same family, or reviewed source-bound adjudication
+evidence, with the existing exact-source tests kept as regressions. Do not
+add another statute-specific recognizer. The evidence that a construction
+is reusable is a materially different real enactment admitted with no new
+statute-specific code.
 
 ### 2.7 Performance
 Profile single-statute paths before hypothesizing. Index hot lookups; evict
@@ -364,6 +433,16 @@ implementer self-review never substitutes.
    provenance with the existing queue/log tooling. An in-progress stream or
    preliminary REWORK expectation is not a terminal verdict. If no independent
    task remains, checkpoint the current status rather than invent leaves.
+8. **Implementation necessity.** The same review asks whether the complexity
+   is necessary to establish the claimed proposition (§2.6b). A complexity
+   REWORK names a concrete redundant mechanism, a credible simpler alternative
+   that preserves the contract, or a violation of an existing abstraction
+   boundary. A style preference without that finding is advisory. A
+   caller-supplied empty violation tuple is not a checker result. A promotion
+   predicate recomputes the owning checker. The same review classifies each
+   positive legal classification as a reusable construction, exact-source
+   qualification, or source-bound adjudication evidence (§2.6c). Exact-source
+   qualification does not discharge a general-coverage claim.
 
 After integrating a wave: independent reliance + cross-lane conflict review on
 the landed range. Re-adjudicate forward priorities only when premises change —

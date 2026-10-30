@@ -3580,8 +3580,9 @@ def test_a2_f9_j2_h10_reverse_order_has_no_witness() -> None:
 
 # ---------------------------------------------------------------------------
 # J3 shared checked-account readiness. Opt-in. Production default stays false.
-# A synthetic account is not native PRODUCED and not cut-4 PRODUCED for
-# 2023/127 or 2024/716.
+# A synthetic account is not native PRODUCED and not cut-4 PRODUCED.
+# An empty violation tuple does not make it ready: the predicate recomputes
+# the checker. The true case is the 2023/127 readiness opt-in.
 # ---------------------------------------------------------------------------
 
 _J3_PROFILE = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
@@ -3640,7 +3641,11 @@ def _helpers_on(request, genesis, composition, checked_account=None):
 
 
 def _synthetic_ready_computation(request, genesis, composition):
-    """Self-consistent successor account. Not a statute the producer sealed."""
+    """Hand-built successor shape. The checker does not seal it.
+
+    Callers that pass an empty violation tuple still get a false readiness
+    predicate, because the predicate recomputes the checker.
+    """
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         ActLevelAttachment,
         BindingKind,
@@ -3933,16 +3938,21 @@ def test_h_j3_r1_omitted_opt_in_stays_false() -> None:
 
 
 def test_h_j3_r12_r16_helpers_share_one_predicate() -> None:
-    """H-J3-R12 / H-J3-R16 — no unconditional True; both helpers agree."""
+    """H-J3-R12 / H-J3-R16 — no unconditional True; both helpers agree.
+
+    A hand-built account with an empty violation tuple is not ready. Both
+    helpers on that account are false. This test does not build the native
+    opt-in.
+    """
     import inspect
 
     request, genesis, composition = _lab_composition()
     synthetic = _synthetic_ready_computation(request, genesis, composition)
-    assert _j3_ready(synthetic.account, (), request, genesis, composition) is True
+    assert _j3_ready(synthetic.account, (), request, genesis, composition) is False
     omitted = _helpers_on(request, genesis, composition, None)
     paired = _helpers_on(request, genesis, composition, synthetic)
     assert omitted == (False, False)
-    assert paired == (True, True)
+    assert paired == (False, False)
     assert paired[0] is paired[1]
     for fn in (
         _source_owned_temporal_claim_available,
@@ -3958,10 +3968,15 @@ def test_h_j3_r12_r16_helpers_share_one_predicate() -> None:
     _no_retained_rows(composition)
 
 
-def test_h_j3_synthetic_projection_checker_accepts_summary_roots() -> None:
-    """§7 projection on a synthetic account. Not a native or lab PRODUCED claim."""
+def test_h_j3_synthetic_projection_stays_missing_semantics() -> None:
+    """A hand-built account does not project source-fixed-date claims.
+
+    The withheld commitment uses missing semantics and null evidence roots.
+    Forcing PRODUCED onto that commitment is rejected.
+    """
     from lawvm.finland.enactment_genesis.body_fragment_composition import (
         _build_expected_cut4_commitment,
+        check_programme_closure,
     )
 
     request, genesis, composition = _lab_composition()
@@ -3973,29 +3988,36 @@ def test_h_j3_synthetic_projection_checker_accepts_summary_roots() -> None:
         composition.cut3,
         checked_account=synthetic,
     )
-    assert outcome is ProgrammeClosureOutcome.PRODUCED
+    assert outcome is ProgrammeClosureOutcome.WITHHELD
     assert commitment is not None
     assert all(
-        row.claim_kind is FragmentTemporalClaimKind.SOURCE_FIXED_DATE_RETAINED
-        and row.evidence_root == bundle.summary_evidence_root
-        and row.evidence_root is not None
-        for row, bundle in zip(
-            commitment.temporal_claims,
-            synthetic.account.member_bundles,
-            strict=True,
-        )
+        row.claim_kind is FragmentTemporalClaimKind.MISSING_SEMANTICS
+        and row.evidence_root is None
+        for row in commitment.temporal_claims
+    )
+    assert commitment.grouping_dependency_evidence_root is None
+    withheld = replace(
+        composition.cut4,
+        outcome=ProgrammeClosureOutcome.WITHHELD,
+        commitment=commitment,
+        check_violations=(),
+        check_result_root="",
+        closure_root=None,
     )
     assert (
-        commitment.grouping_dependency_disposition == "evidenced_empty_na"
-    )
-    assert commitment.grouping_dependency_evidence_root == (
-        synthetic.account.grouping.grouping_evidence_root
-    )
-    assert (
-        _check_projected(
-            request, genesis, composition, commitment, synthetic
+        check_programme_closure(
+            request,
+            genesis,
+            composition.cut2,
+            composition.cut3,
+            withheld,
+            checked_account=synthetic,
         )
         == ()
+    )
+    assert (
+        _check_projected(request, genesis, composition, commitment, synthetic)
+        != ()
     )
     assert composition.cut4.outcome is not ProgrammeClosureOutcome.PRODUCED
     assert composition.outcome is not ProgrammeClosureOutcome.PRODUCED
@@ -4126,7 +4148,7 @@ def test_h_j3_r4_r5_r6_r21_blocking_shapes_are_false_for_both() -> None:
     )
     assert synthetic.account.act_level_attachment is not None
     assert _j3_ready(attached, (), request, genesis, composition) is False
-    assert _helpers_on(request, genesis, composition, synthetic) == (True, True)
+    assert _helpers_on(request, genesis, composition, synthetic) == (False, False)
     withheld = replace(
         synthetic,
         account=replace(
@@ -4312,7 +4334,7 @@ def test_h_j3_r9_r10_r11_r19_r20_forbidden_rows() -> None:
     )
 
 
-def test_h_j3_r13_r14_r22_natives_stay_false() -> None:
+def test_h_j3_r13_r14_r22_opt_in_is_ready_and_716_stays_false() -> None:
     """2023/127 opt-in receives the source-construction graph. 2024/716 stays false."""
     request_127, genesis_127, composition_127 = _native_bundle("2023/127")
     opted_127 = _opted(request_127, genesis_127, _J3_PROFILE)
