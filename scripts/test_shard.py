@@ -901,6 +901,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_api_service.py",
         "test_api_http.py",
         "test_api_regime_artifacts.py",
+        # Service/HTTP interaction file; the name does not match test_api_*.py.
+        "test_interaction_2026_10_30_api.py",
     ),
     # Distributable-substrate tests (tests/substrate/).
     # These live under the tests/substrate/ subdirectory; their shard patterns
@@ -917,6 +919,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_xml_manual_frontier_claims.py",
         "test_fi_validate_claims_cli.py",
         "test_fi_propose_claims_cli.py",
+        # Repo-root substrate interaction file. The substrate/ prefix glob does
+        # not match it, and it is not a tests/substrate/ unit test.
+        "test_interaction_2026_10_30_substrate.py",
+        "test_audit_2026_10_30_checker_roots.py",
     ),
     "estonia_sources": (
         "test_clause_ast_ee_validation.py",
@@ -1044,12 +1050,16 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # IAE-03 two-waist false-locality transfer witness for the Japan XML
         # amendment observation profile.
         "test_iae_two_waist_discovery.py",
+        # Phrase-replacement interaction file; the name does not match test_japan_*.py.
+        "test_interaction_2026_10_30_japan_phrase.py",
     ),
     "norway": (
         "test_no_*.py",
         "test_norway_*.py",
         # Lane N observation-only cross-frontend falsifier hostiles (tests-local checker).
         "test_lane_n_norway_cross_frontend_pure_hostiles.py",
+        # Norway text-replace interaction file; the name does not match test_norway_*.py.
+        "test_interaction_2026_10_30_norway.py",
     ),
     "new_zealand_sources": (
         "test_new_zealand_acquisition.py",
@@ -1176,6 +1186,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # and fires on the unauthorized residue (observe-only, byte-identical).
         # AM-01 is intentionally NOT wired (SE has no Parsed-vs-Recovered signal).
         "test_se_proof_carrier.py",
+        # Sweden replay interaction file (grafter targets plus official-chain
+        # conservation). The name matches neither sweden_fetch nor test_sweden_*.py.
+        "test_interaction_2026_10_30_sweden.py",
     ),
     "uk": (
         "test_uk_*.py",
@@ -1188,11 +1201,23 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # by the ``test_uk_*`` glob (name is ``test_label_algebra_uk``), so pinned
         # explicitly. Parallel-first: grafter insert-path routing deferred.
         "test_label_algebra_uk.py",
+        # UK interaction file; the name does not match test_uk_*.py.
+        "test_interaction_2026_10_30_uk.py",
+        # Cross-frontend text-occurrence and unique-target interaction files.
+        # They sit with the UK replay text/target tests (test_uk_text_selectors.py,
+        # test_uk_replay_target_lookup_typed.py). A second pin would double-own
+        # any file the test_uk_* glob already matches, so these exact names only.
+        "test_interaction_2026_10_30_occurrence.py",
+        "test_interaction_2026_10_30_unique_target.py",
+        "test_audit_2026_10_30_occurrence_selection.py",
     ),
     "eu": (
         "test_eu_*.py",
         # Tests nested under tests/eu/ subdirectory.
         "eu/test_eu_*.py",
+        # EU replay interaction file; the name does not match test_eu_*.py.
+        "test_interaction_2026_10_30_eu_replay.py",
+        "test_audit_2026_10_30_eu_replay.py",
     ),
     "starter": (
         # Generic scaffold/starter frontend tests. The U.S. federal jurisdiction
@@ -1701,6 +1726,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_uncovered_target_resolve.py",
         "test_fi_apply_intent_facade.py",
         "test_fi_apply_resolved_op.py",
+        # Typed Finland apply interaction file. It drives apply_resolved_op,
+        # so it stays on this shard rather than core_tree_apply's test_fi_apply.py.
+        "test_interaction_2026_10_30_fi_apply.py",
+        "test_audit_2026_10_30_fi_successor.py",
         "test_fi_dotted_subprovision.py",
         "test_fi_renumber_destination_payload_recovery.py",
         "test_fi_promotion_occupancy.py",
@@ -1966,6 +1995,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_inventory_complexity.py",
         # Diff-relative advisory report. Findings do not fail the build.
         "test_complexity_diff_report.py",
+        "test_audit_2026_10_30_complexity_base.py",
         # Python 3.14 language-feature census and module-role/firewall join;
         # observation-only audit surface, not replay authority.
         "test_inventory_python_language_features.py",
@@ -2205,6 +2235,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # the NodeMetadata ↔ attrs closed-vocab codec, and the new additive
         # MATH_REGION / VERBATIM_REGION freeform node kinds.
         "test_ingest_carriers.py",
+        # Ingest interaction file at tests/ root. test_ingest_* lives on this
+        # shard; the ingest name is a shard group, not a leaf owner.
+        "test_interaction_2026_10_30_ingest.py",
         # Track-B Level-1 (faithful per-page simulacra): freeform MATH/VERBATIM
         # wire parse+lowering, per-line geometry + metadata capture, the
         # patch-to-convergence gate + termination (empty_patch/fixpoint/
@@ -2388,6 +2421,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_regex_perf_gate.py",
         "test_regex_prefilter.py",
         "test_regex_ratchet.py",
+        # Cache and classifier-regex interaction file. Regex gate tests on this
+        # shard are the nearest owner; the name matches no test_regex_* glob.
+        "test_interaction_2026_10_30_cache_regex.py",
         "test_roman.py",
         "test_stage_result.py",
         "test_universe_accounting.py",
@@ -2451,6 +2487,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_indexed_tree_snapshot.py",
         "test_fi_migration_ledger.py",
         "test_mutation_boundary.py",
+        # Conservation and tree-ops interaction files. They exercise the same
+        # apply/mutation waist as test_mutation_boundary.py and test_tree_ops_*.py.
+        "test_interaction_2026_10_30_conservation.py",
+        "test_interaction_2026_10_30_tree_ops.py",
         "test_tree_ops_move_witnessed.py",
         "test_core_mutation_boundary_audit.py",
         "test_mutation_events.py",
@@ -2511,6 +2551,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # observations lane (its STAGED strict twin APPLY.RECEIPT_TOTALITY_REQUIRED
         # registered but unrouted). Synthetic-profile mechanism coverage.
         "test_receipt_totality.py",
+        "test_audit_2026_10_30_receipt_identity.py",
         "test_write_receipt_hash_contract.py",
         # XP-06 cross-jurisdiction invariant-parity audit: the read-mostly
         # analysis that builds the invariant x frontend parity matrix from the
@@ -2663,7 +2704,11 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_know_invariants.py",
         "test_timeline_invariants.py",
         "test_timeline_lineage_contracts.py",
+        "test_audit_2026_10_30_lineage_occupancy.py",
         "test_timeline_materialization_stage.py",
+        # PIT materialization interaction file; same owner as the stage test above.
+        "test_interaction_2026_10_30_timeline.py",
+        "test_audit_2026_10_30_timeline_workspace.py",
         "test_timeline_duplicate_payload_ordinals.py",
         "test_timeline_schedule_root_alias.py",
         "test_timeline_promotion.py",
@@ -2783,6 +2828,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_phase_result_*.py",
         "test_semantic_*.py",
         "test_fi_semantic_*.py",
+        # Semantic-repeal interaction file. test_semantic_*.py does not match
+        # this name, so the pin does not need an owner override.
+        "test_interaction_2026_10_30_semantic_repeal.py",
         "test_solver_slot_assignment.py",
         "test_fi_sched_window_totality.py",
         "test_fi_scope_lattice_totality.py",
@@ -2896,6 +2944,11 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_coverage_totality_report.py",
         "test_replay_cli_contract.py",
         "test_fi_replay_all_cli.py",
+        # CLI and provision read-path interaction files. They stay with the
+        # general tools/CLI owner (test_read_provision.py, replay CLI contract).
+        "test_interaction_2026_10_30_cli.py",
+        "test_interaction_2026_10_30_read_path.py",
+        "test_audit_2026_10_30_as_of_lexical.py",
         "test_verify_facade_execution.py",
         "test_verify_observations.py",
         # General tool guard-liveness tests.  They stay with the existing
