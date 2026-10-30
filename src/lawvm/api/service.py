@@ -68,6 +68,7 @@ from lawvm.api.domain import (
     ProvisionLinksResult,
     ProvisionTextResult,
     QueryValidationError,
+    _is_iso_date,
     RegimeAtDateResult,
     RegimeBoundarySummary,
     RegimeComponentLineageResult,
@@ -550,6 +551,26 @@ def _regime_export_id(regime_id: str) -> str:
 _FAMILY_GRAPH_SCHEMA_V1 = "statute-family-graph.v1"
 _FAMILY_GRAPH_SCHEMA_V2 = "statute-family-graph.v2"
 _FAMILY_GRAPH_SCHEMAS = frozenset({_FAMILY_GRAPH_SCHEMA_V1, _FAMILY_GRAPH_SCHEMA_V2})
+# Actions that open or close presence without a new active_at row of their own.
+# A later identical hash is a new interval only when one of these, or a
+# checkpoint with no row, sits between the two observations.
+_PRESENCE_GAP_ACTIONS = frozenset({"delete_subtree", "tombstone", "restore", "move_subtree"})
+
+
+@dataclass(frozen=True, slots=True)
+class _ObservedInterval:
+    """One temporally continuous content observation.
+
+    ``expires`` is the next population date at which this signature is gone or
+    replaced. Equal hashes do not extend it across a gap.
+    """
+
+    effective: str
+    expires: str | None
+    content_hash: str | None
+    transition_id: str | None
+    hashes: tuple[str, ...]
+    absent: tuple[str, ...]
 
 
 class _TransitionGraphReader:
@@ -737,38 +758,11 @@ class _TransitionGraphReader:
         artifact = self._require_artifact(statute_id)
         conn = self._open(artifact.path)
         try:
-            rows = conn.execute(
-                "SELECT date, content_hash, transition_id FROM active_at WHERE address = ? ORDER BY date ASC",
-                (address,),
-            ).fetchall()
-            fallback = not rows and "/" not in address
-            if fallback:
-                # active_at is leaf-granular; a section/chapter-level query
-                # falls back to the subtree's change-date trail (union).
-                # Caller text is a literal prefix: `%` and `_` are not wildcards.
-                rows = conn.execute(
-                    "SELECT date, content_hash, transition_id FROM active_at "
-                    "WHERE address LIKE ? ESCAPE '\\' ORDER BY date ASC",
-                    (_like_subtree_pattern(address),),
-                ).fetchall()
-            versions: list[TimelineVersion] = []
-            if fallback:
-                versions = self._subtree_timeline(conn, rows)
-            else:
-                group: list[tuple[str, str | None, str | None]] = []
-                last_hash: str | None = None
-                for row in rows:
-                    date = row["date"]
-                    ch = row["content_hash"]
-                    if ch != last_hash:
-                        if group:
-                            versions.append(self._make_version(conn, group, expires=date))
-                        group = [(date, ch, row["transition_id"])]
-                        last_hash = ch
-                    else:
-                        group.append((date, ch, row["transition_id"]))
-                if group:
-                    versions.append(self._make_version(conn, group, expires=None))
+            rows, descendants = self._address_rows(conn, address)
+            versions = [
+                self._timeline_version(conn, interval, subtree=descendants)
+                for interval in self._observed_intervals(conn, rows, address, descendants=descendants)
+            ]
             change_dates = self._change_dates(conn)
             return TimelineResult(
                 statute_id=artifact.statute_id,
@@ -819,64 +813,123 @@ class _TransitionGraphReader:
                 return (row["kind"], row["title"], row["date"])
         return (None, None, None)
 
-    def _subtree_timeline(self, conn: Any, rows: Any) -> list[TimelineVersion]:
-        """Collapse a subtree's leaf changes into a distinct change-date trail."""
-        versions: list[TimelineVersion] = []
-        seen_dates: set[str] = set()
-        for row in rows:
-            date = row["date"]
-            if date in seen_dates:
-                continue
-            seen_dates.add(date)
-            action = source_id = source_ref = None
-            if row["transition_id"]:
-                transition = conn.execute(
-                    "SELECT action, source_id, source_ref FROM transitions WHERE transition_id = ?",
-                    (row["transition_id"],),
-                ).fetchone()
-                if transition is not None:
-                    action = transition["action"]
-                    source_id = transition["source_id"]
-                    source_ref = transition["source_ref"]
-            versions.append(
-                TimelineVersion(
-                    effective=date,
-                    expires=None,
-                    content_hash=None,
-                    content_state="live",
-                    action=action,
-                    source_id=source_id,
-                    source_ref=source_ref,
-                    transition_id=row["transition_id"],
-                )
-            )
-        return versions
+    def _address_rows(self, conn: Any, address: str) -> tuple[list[Any], bool]:
+        """Exact active rows, or every descendant when the address itself is absent.
 
-    def _make_version(
-        self, conn: Any, group: list[tuple[str, str | None, str | None]], *, expires: str | None
-    ) -> TimelineVersion:
-        effective = group[0][0]
-        content_hash = group[0][1]
-        transition_id = next((t for (_, _, t) in group if t), None)
+        Container addresses are leaf-granular in ``active_at``. Descendant
+        lookup is the same escaped prefix history already uses, including
+        nested containers whose address contains ``/``.
+        """
+        rows = conn.execute(
+            "SELECT date, address, content_hash, transition_id FROM active_at "
+            "WHERE address = ? ORDER BY date ASC, rowid ASC",
+            (address,),
+        ).fetchall()
+        if rows:
+            return list(rows), False
+        rows = conn.execute(
+            "SELECT date, address, content_hash, transition_id FROM active_at "
+            "WHERE address LIKE ? ESCAPE '\\' ORDER BY date ASC, rowid ASC",
+            (_like_subtree_pattern(address),),
+        ).fetchall()
+        return list(rows), True
+
+    def _population_dates(self, conn: Any, observed: set[str], address: str, *, descendants: bool) -> list[str]:
+        """Checkpoint dates plus deletion/restoration dates for this address.
+
+        An active row is not the whole population: a later checkpoint or
+        deletion with no row closes the interval, and a restoration of the
+        same hash starts another one.
+        """
+        dates: set[str] = set(observed)
+        dates.update(self._change_dates(conn))
+        for row in conn.execute("SELECT date FROM checkpoints"):
+            value = row["date"]
+            if isinstance(value, str) and value:
+                dates.add(value)
+        prefix = f"{address}/"
+        for row in conn.execute("SELECT effective_date, action, target_address FROM transitions"):
+            if row["action"] not in _PRESENCE_GAP_ACTIONS:
+                continue
+            target = row["target_address"] or ""
+            if target != address and not (descendants and target.startswith(prefix)):
+                continue
+            value = row["effective_date"]
+            if isinstance(value, str) and value:
+                dates.add(value)
+        return sorted(dates)
+
+    def _observed_intervals(
+        self, conn: Any, rows: list[Any], address: str, *, descendants: bool
+    ) -> list[_ObservedInterval]:
+        """Coalesce equal signatures only while every intervening date still matches."""
+        by_date: dict[str, list[Any]] = {}
+        for row in rows:
+            by_date.setdefault(row["date"], []).append(row)
+        intervals: list[_ObservedInterval] = []
+        open_interval: _ObservedInterval | None = None
+        open_key: tuple[Any, ...] | None = None
+        for date in self._population_dates(conn, set(by_date), address, descendants=descendants):
+            group = by_date.get(date)
+            if not group:
+                if open_interval is not None:
+                    intervals.append(replace(open_interval, expires=date))
+                    open_interval = None
+                    open_key = None
+                continue
+            if descendants:
+                hashes = tuple(str(row["content_hash"]) for row in group if row["content_hash"])
+                absent = tuple(
+                    f"{row['address']} content_hash absent" for row in group if not row["content_hash"]
+                )
+                content_hash = None
+                key: tuple[Any, ...] = (hashes, absent)
+            else:
+                content_hash = group[0]["content_hash"]
+                hashes = (str(content_hash),) if content_hash else ()
+                absent = ()
+                key = (content_hash,)
+            transition_id = next((row["transition_id"] for row in reversed(group) if row["transition_id"]), None)
+            if open_interval is not None and key == open_key:
+                if open_interval.transition_id is None and transition_id:
+                    open_interval = replace(open_interval, transition_id=transition_id)
+                continue
+            if open_interval is not None:
+                intervals.append(replace(open_interval, expires=date))
+            open_key = key
+            open_interval = _ObservedInterval(
+                effective=date,
+                expires=None,
+                content_hash=content_hash,
+                transition_id=transition_id,
+                hashes=hashes,
+                absent=absent,
+            )
+        if open_interval is not None:
+            intervals.append(open_interval)
+        return intervals
+
+    def _timeline_version(self, conn: Any, interval: _ObservedInterval, *, subtree: bool) -> TimelineVersion:
+        content_hash = None if subtree else interval.content_hash
         action = source_id = source_ref = None
-        if transition_id:
+        if interval.transition_id:
             row = conn.execute(
                 "SELECT action, source_id, source_ref FROM transitions WHERE transition_id = ?",
-                (transition_id,),
+                (interval.transition_id,),
             ).fetchone()
             if row is not None:
                 action = row["action"]
                 source_id = row["source_id"]
                 source_ref = row["source_ref"]
         return TimelineVersion(
-            effective=effective,
-            expires=expires,
+            effective=interval.effective,
+            expires=interval.expires,
             content_hash=content_hash,
-            content_state="tombstone" if content_hash is None else "live",
+            content_state="live" if subtree or content_hash is not None else "tombstone",
             action=action,
             source_id=source_id,
             source_ref=source_ref,
-            transition_id=transition_id,
+            transition_id=interval.transition_id,
         )
 
     def provision_history(
@@ -884,8 +937,9 @@ class _TransitionGraphReader:
     ) -> tuple[tuple[ProvisionHistoryVersion, ...], tuple[str, ...]]:
         """All PIT versions of one address (leaf or container) with rendered content.
 
-        Leaf addresses coalesce consecutive same-content rows; container
-        addresses fall back to the subtree's distinct content-set trail with
+        Intervals come from the same checkpoint/deletion population as
+        ``provision_timeline``. Equal content coalesces only while that
+        signature stays present on every intervening date. Container text is
         aggregated leaf text in ``active_at`` rowid order. The exporter inserts
         those rows in document order; sorting the unpadded ``kind:label``
         address would put section 10 before section 2. The second tuple names
@@ -895,88 +949,35 @@ class _TransitionGraphReader:
         artifact = self._require_artifact(statute_id)
         conn = self._open(artifact.path)
         try:
-            rows = conn.execute(
-                "SELECT date, content_hash, transition_id FROM active_at WHERE address = ? ORDER BY date ASC",
-                (address,),
-            ).fetchall()
-            subtree = not rows
-            if subtree:
-                rows = conn.execute(
-                    "SELECT date, address, content_hash, transition_id FROM active_at "
-                    "WHERE address LIKE ? ESCAPE '\\' ORDER BY date ASC, rowid ASC",
-                    (_like_subtree_pattern(address),),
-                ).fetchall()
-            if subtree:
-                versions, residuals = self._subtree_history(conn, rows)
-            else:
-                versions, residuals = self._leaf_history(conn, rows), ()
-            return tuple(versions), residuals
+            rows, descendants = self._address_rows(conn, address)
+            versions: list[ProvisionHistoryVersion] = []
+            residuals: list[str] = []
+            for interval in self._observed_intervals(conn, rows, address, descendants=descendants):
+                if descendants:
+                    content, content_available, missing = self._subtree_content(
+                        conn, interval.hashes, interval.absent
+                    )
+                    residuals.extend(missing)
+                    versions.append(
+                        self._history_version(
+                            conn,
+                            [(interval.effective, None, interval.transition_id)],
+                            expires=interval.expires,
+                            content=content,
+                            content_available=content_available,
+                        )
+                    )
+                else:
+                    versions.append(
+                        self._history_version(
+                            conn,
+                            [(interval.effective, interval.content_hash, interval.transition_id)],
+                            expires=interval.expires,
+                        )
+                    )
+            return tuple(versions), tuple(residuals)
         finally:
             conn.close()
-
-    def _leaf_history(self, conn: Any, rows: Any) -> list[ProvisionHistoryVersion]:
-        versions: list[ProvisionHistoryVersion] = []
-        group: list[tuple[str, str | None, str | None]] = []
-        last_hash: str | None = None
-        for row in rows:
-            date = row["date"]
-            ch = row["content_hash"]
-            if ch != last_hash:
-                if group:
-                    versions.append(self._history_version(conn, group, expires=date))
-                group = [(date, ch, row["transition_id"])]
-                last_hash = ch
-            else:
-                group.append((date, ch, row["transition_id"]))
-        if group:
-            versions.append(self._history_version(conn, group, expires=None))
-        return versions
-
-    def _subtree_history(
-        self, conn: Any, rows: Any
-    ) -> tuple[list[ProvisionHistoryVersion], tuple[str, ...]]:
-        by_date: dict[str, list[str]] = {}
-        missing_by_date: dict[str, list[str]] = {}
-        date_order: list[str] = []
-        transitions_by_date: dict[str, str | None] = {}
-        for row in rows:
-            date = row["date"]
-            if date not in by_date:
-                by_date[date] = []
-                missing_by_date[date] = []
-                date_order.append(date)
-            content_hash = row["content_hash"]
-            address = str(row["address"] or "")
-            if content_hash:
-                # Document order is active_at rowid order, not address or hash
-                # order. The same hash at two leaves is two leaves.
-                by_date[date].append(str(content_hash))
-            else:
-                missing_by_date[date].append(f"{address} content_hash absent")
-            if row["transition_id"]:
-                transitions_by_date[date] = row["transition_id"]
-        spans: list[tuple[str, tuple[str, ...], tuple[str, ...], str | None]] = []
-        for date in date_order:
-            key = (tuple(by_date[date]), tuple(missing_by_date[date]))
-            if spans and spans[-1][1] == key[0] and spans[-1][2] == key[1]:
-                continue
-            spans.append((date, key[0], key[1], transitions_by_date.get(date)))
-        versions: list[ProvisionHistoryVersion] = []
-        residuals: list[str] = []
-        for index, (effective, hashes, absent, transition_id) in enumerate(spans):
-            expires = spans[index + 1][0] if index + 1 < len(spans) else None
-            content, content_available, missing = self._subtree_content(conn, hashes, absent)
-            residuals.extend(missing)
-            versions.append(
-                self._history_version(
-                    conn,
-                    [(effective, None, transition_id)],
-                    expires=expires,
-                    content=content,
-                    content_available=content_available,
-                )
-            )
-        return versions, tuple(residuals)
 
     def _history_version(
         self,
@@ -3720,16 +3721,9 @@ class LocalService:
                     "query_type/territory require a PIT as_of date; source documents have no PIT selector"
                 )
             return None, normalized_type, None
-        if not isinstance(as_of, str) or not as_of.strip():
+        if not isinstance(as_of, str) or not _is_iso_date(as_of.strip()):
             raise QueryValidationError("as_of: must be YYYY-MM-DD")
-        value = as_of.strip()
-        try:
-            from datetime import date
-
-            date.fromisoformat(value)
-        except ValueError as exc:
-            raise QueryValidationError("as_of: must be YYYY-MM-DD") from exc
-        return value, normalized_type, normalized_territory
+        return as_of.strip(), normalized_type, normalized_territory
 
     def _pit_materialization(
         self,
@@ -4112,41 +4106,50 @@ class LocalService:
             snapshot_failure = exc.failure
         versions: list[VersionInfo] = []
         commencement: str | None = None
+        graph_present = False
         if self._reader is not None:
-            summary = self._reader.work_summary(canonical)
-            change_dates = summary.change_dates
-            if change_dates:
-                commencement = change_dates[0]
-            source_by_date = dict(self._reader.version_sources(canonical))
-            for index, date in enumerate(change_dates):
-                if index == 0:
-                    versions.append(VersionInfo(effective=date, kind="original", title=title))
-                    continue
-                sources = source_by_date.get(date, ())
-                # One VersionInfo per distinct amendment (a single act produces
-                # many per-subsection transition rows on the same date).
-                distinct: dict[str, str | None] = {}
-                for source_id, source_ref in sources:
-                    distinct.setdefault(source_id, source_ref)
-                if not distinct:
-                    versions.append(VersionInfo(effective=date, kind="amendment", source_id=None))
-                    continue
-                for source_id, source_ref in distinct.items():
-                    _kind, artifact_title, artifact_date = self._reader.artifact_meta(source_id)
-                    versions.append(
-                        VersionInfo(
-                            effective=date,
-                            kind="amendment",
-                            source_id=source_id,
-                            title=artifact_title,
-                            published_on=artifact_date or None,
-                            source_ref=source_ref,
+            try:
+                summary = self._reader.work_summary(canonical)
+            except WorkNotFoundError:
+                # This work has no catalogued graph. An unreadable graph raises
+                # instead, and must not be reported as source inventory.
+                graph_present = False
+            else:
+                graph_present = True
+                change_dates = summary.change_dates
+                if change_dates:
+                    commencement = change_dates[0]
+                source_by_date = dict(self._reader.version_sources(canonical))
+                for index, date in enumerate(change_dates):
+                    if index == 0:
+                        versions.append(VersionInfo(effective=date, kind="original", title=title))
+                        continue
+                    sources = source_by_date.get(date, ())
+                    # One VersionInfo per distinct amendment (a single act produces
+                    # many per-subsection transition rows on the same date).
+                    distinct: dict[str, str | None] = {}
+                    for source_id, source_ref in sources:
+                        distinct.setdefault(source_id, source_ref)
+                    if not distinct:
+                        versions.append(VersionInfo(effective=date, kind="amendment", source_id=None))
+                        continue
+                    for source_id, source_ref in distinct.items():
+                        _kind, artifact_title, artifact_date = self._reader.artifact_meta(source_id)
+                        versions.append(
+                            VersionInfo(
+                                effective=date,
+                                kind="amendment",
+                                source_id=source_id,
+                                title=artifact_title,
+                                published_on=artifact_date or None,
+                                source_ref=source_ref,
+                            )
                         )
-                    )
-        else:
-            if snapshot_failure is None:
-                first_snapshot_date = next((s.date for s in snapshots if s.date), None)
-                commencement = first_snapshot_date or None
+        source_known = bool(languages or snapshots or enactment or published or snapshot_failure is not None)
+        if self._reader is not None and not graph_present and not source_known:
+            raise WorkNotFoundError(canonical, "no transition-graph export or source inventory for this id")
+        # Without a graph, commencement is unknown. A consolidation snapshot
+        # date is not commencement evidence; it stays on the snapshot record.
         if snapshot_failure is not None:
             return WorkVersionsResultWithFailures(
                 work_id=canonical,

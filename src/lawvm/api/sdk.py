@@ -1809,10 +1809,22 @@ class RemoteService:
         assert isinstance(body, dict)
         return self._post("/v1/effect-sets/resolve", body)["data"]
 
-    def search(self, query: Any) -> dict[str, Any]:
+    def search(self, query: Any) -> Mapping[str, Any] | ProjectedDetail:
+        """Return search data, retaining a non-standard detail projection.
+
+        Summary pagination and an ``audit_unavailable`` note live outside a
+        bare data dict. Dropping the envelope would lose both.
+        """
         body = to_jsonable(query)
         assert isinstance(body, dict)
-        return self._post("/v1/search/diachronic", body)["data"]
+        payload = self._post("/v1/search/diachronic", body)
+        provided, note = _envelope_detail(payload)
+        data = payload["data"]
+        if not isinstance(data, Mapping):
+            raise RemoteServiceError(200, "LAWVM_BAD_ENVELOPE", "search data must be an object")
+        if provided != "standard":
+            return ProjectedDetail(kind="search", provided=provided, data=data, note=note)
+        return data
 
     def events(self, query: Any) -> dict[str, Any]:
         body = to_jsonable(query)
