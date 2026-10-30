@@ -255,6 +255,22 @@ def test_diff_ir_paths_descends_through_stably_distinct_duplicate_wrappers() -> 
     assert diff_ir_paths_identity_pruned(before, after) == expected
 
 
+def test_many_distinct_unlabeled_siblings_still_collapse_to_the_parent() -> None:
+    """Unique direct shapes do not invent a path the address cannot name."""
+
+    before_children = tuple(
+        IRNode(kind=IRNodeKind.CONTENT, text=f"row-{index}") for index in range(40)
+    )
+    after_children = (
+        before_children[:17]
+        + (IRNode(kind=IRNodeKind.CONTENT, text="row-17-changed"),)
+        + before_children[18:]
+    )
+    before = IRNode(kind=IRNodeKind.SECTION, label="1", children=before_children)
+    after = IRNode(kind=IRNodeKind.SECTION, label="1", children=after_children)
+    assert diff_ir_paths_identity_pruned(before, after) == ((),)
+
+
 @pytest.mark.parametrize("identity_attr", ("id", "eId"))
 def test_diff_ir_paths_pairs_anonymous_wrappers_by_stable_descendant_identity(
     identity_attr: str,

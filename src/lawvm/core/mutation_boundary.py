@@ -743,18 +743,13 @@ def _duplicate_path_keys_have_stable_unique_shapes(
     )
     if before_direct != after_direct:
         return False
-    if all(
-        identity not in before_direct[:index]
-        for index, identity in enumerate(before_direct)
-    ):
+    if _identities_are_unique(before_direct):
         # Preserve the cheap, pre-existing direct-shape path for ordinary
         # wrappers.  Descendant traversal is needed only for genuinely
         # indistinguishable direct shapes.
         return True
 
-    duplicate_direct = tuple(
-        identity for identity in before_direct if before_direct.count(identity) > 1
-    )
+    duplicate_direct = _repeated_identities(before_direct)
     before_identities = tuple(
         _child_pairing_signature(
             child,
@@ -771,10 +766,26 @@ def _duplicate_path_keys_have_stable_unique_shapes(
     )
     if before_identities != after_identities:
         return False
-    return all(
-        identity not in before_identities[:index]
-        for index, identity in enumerate(before_identities)
-    )
+    return _identities_are_unique(before_identities)
+
+
+def _identities_are_unique(items: tuple[object, ...]) -> bool:
+    """True when every item occurs once. Equality-only if an item is unhashable."""
+
+    try:
+        return len(items) == len(set(items))
+    except TypeError:
+        return all(identity not in items[:index] for index, identity in enumerate(items))
+
+
+def _repeated_identities(items: tuple[object, ...]) -> tuple[object, ...]:
+    """Items whose value occurs more than once, in source order, repeats kept."""
+
+    try:
+        counts = Counter(items)
+    except TypeError:
+        return tuple(identity for identity in items if items.count(identity) > 1)
+    return tuple(identity for identity in items if counts[identity] > 1)
 
 
 def _child_pairing_signature(
