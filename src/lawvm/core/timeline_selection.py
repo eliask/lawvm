@@ -590,16 +590,34 @@ def _latest_candidates(versions: list[ProvisionVersion]) -> list[ProvisionVersio
     ]
 
 
-def _content_hash(version: ProvisionVersion) -> str:
+def _content_hash(
+    version: ProvisionVersion,
+    cache: dict[int, tuple[IRNode, str]] | None = None,
+) -> str:
     if version.content is None:
         return "<absent>"
-    return irnode_content_hash(version.content)
+    node = version.content
+    if cache is not None:
+        cached = cache.get(id(node))
+        if cached is not None and cached[0] is node:
+            return cached[1]
+    digest = irnode_content_hash(node)
+    if cache is not None:
+        cache[id(node)] = (node, digest)
+    return digest
 
 
-def _operation_source_sort_key(source: OperationSource | None) -> str:
+def _operation_source_sort_key(
+    source: OperationSource | None,
+    cache: dict[int, tuple[OperationSource, str]] | None = None,
+) -> str:
     """Return a deterministic total-order key for a complete source witness."""
     if source is None:
         return "null"
+    if cache is not None:
+        cached = cache.get(id(source))
+        if cached is not None and cached[0] is source:
+            return cached[1]
     # Local JSON projection only: the typed OperationSource remains the carrier.
     payload: dict[str, JsonValue] = {
         "statute_id": source.statute_id,
@@ -639,14 +657,20 @@ def _operation_source_sort_key(source: OperationSource | None) -> str:
         "scenario_id": source.scenario_id,
         "expected_apply_count": source.expected_apply_count,
     }
-    return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    if cache is not None:
+        cache[id(source)] = (source, encoded)
+    return encoded
 
 
-def _candidate_state(version: ProvisionVersion) -> VersionSelectionCandidateState:
+def _candidate_state(
+    version: ProvisionVersion,
+    content_hash_cache: dict[int, tuple[IRNode, str]] | None = None,
+) -> VersionSelectionCandidateState:
     return VersionSelectionCandidateState(
         source=version.source,
         operation_sequence=version.operation_sequence,
-        content_hash=_content_hash(version),
+        content_hash=_content_hash(version, content_hash_cache),
         expires=version.expires,
         applicability=tuple(
             sorted(
@@ -729,6 +753,7 @@ class _CandidateStateSortKey(NamedTuple):
 
 def _candidate_state_sort_key(
     state: VersionSelectionCandidateState,
+    source_key_cache: dict[int, tuple[OperationSource, str]] | None = None,
 ) -> _CandidateStateSortKey:
     origin = state.replay_origin
     if type(origin) is CommittedContributionWriteOrigin:
@@ -751,7 +776,7 @@ def _candidate_state_sort_key(
             (predicate.dimension, tuple(sorted(predicate.includes)))
             for predicate in state.applicability
         ),
-        _operation_source_sort_key(state.source),
+        _operation_source_sort_key(state.source, source_key_cache),
         _replay_origin_sort_key(operation_origin),
         contribution_root,
     )
@@ -764,6 +789,21 @@ def _selection_conflicts(
     """Prove that a candidate frontier has at most one semantic owner."""
     if len(candidates) < 2:
         return ()
+
+    # One frontier call can hash the same frozen content node and dump the
+    # same frozen OperationSource more than once (per source group, then
+    # again across groups). Both encodings are pure, so identity reuse does
+    # not change bytes or which candidate wins. "<absent>" stays uncached.
+    content_hash_cache: dict[int, tuple[IRNode, str]] = {}
+    source_key_cache: dict[int, tuple[OperationSource, str]] = {}
+
+    def candidate_state(version: ProvisionVersion) -> VersionSelectionCandidateState:
+        return _candidate_state(version, content_hash_cache)
+
+    def candidate_sort_key(
+        state: VersionSelectionCandidateState,
+    ) -> _CandidateStateSortKey:
+        return _candidate_state_sort_key(state, source_key_cache)
 
     groups_by_source: dict[str, list[ProvisionVersion]] = {}
     source_order: list[str] = []
@@ -779,8 +819,8 @@ def _selection_conflicts(
         source_candidates = groups_by_source[source_statute]
         candidate_states = tuple(
             sorted(
-                (_candidate_state(version) for version in source_candidates),
-                key=_candidate_state_sort_key,
+                (candidate_state(version) for version in source_candidates),
+                key=candidate_sort_key,
             )
         )
         if len(set(candidate_states)) < 2:
@@ -810,8 +850,8 @@ def _selection_conflicts(
                 variant_kind=representative.variant_kind,
                 candidate_states=tuple(
                     sorted(
-                        (_candidate_state(version) for version in candidates),
-                        key=_candidate_state_sort_key,
+                        (candidate_state(version) for version in candidates),
+                        key=candidate_sort_key,
                     )
                 ),
             )

@@ -607,26 +607,37 @@ class IndexedTreeSnapshot:
             subtree_node_counts[address] = descendant_count
             return descendant_count
 
-        visit(root, LegalAddress(path=(), root=root_selector), None, 0, 1)
-        frozen_by_path = {
-            path: tuple(candidates) for path, candidates in by_path.items()
-        }
-        frozen_by_kind_label = {
-            key: tuple(candidates) for key, candidates in by_kind_label.items()
-        }
-        return cls(
-            root=root,
-            root_selector=root_selector,
-            schema=cls.SCHEMA,
-            root_hash=structural_subtree_hash(root),
-            entries=tuple(entries),
-            by_address=by_address,
-            by_path=frozen_by_path,
-            by_kind_label=frozen_by_kind_label,
-            subtree_hashes=subtree_hashes,
-            subtree_node_counts=subtree_node_counts,
-            sibling_facts=sibling_facts,
-        )
+        # Each node is hashed before its children. The existing scope retains
+        # those subtree fragments; it does not install a second cache.
+        node_count = 0
+        pending: list[IRNode] = [root]
+        while pending:
+            current = pending.pop()
+            node_count += 1
+            pending.extend(current.children)
+        with structural_subtree_hash_cache_scope(
+            max_entries=max(8192, node_count)
+        ):
+            visit(root, LegalAddress(path=(), root=root_selector), None, 0, 1)
+            frozen_by_path = {
+                path: tuple(candidates) for path, candidates in by_path.items()
+            }
+            frozen_by_kind_label = {
+                key: tuple(candidates) for key, candidates in by_kind_label.items()
+            }
+            return cls(
+                root=root,
+                root_selector=root_selector,
+                schema=cls.SCHEMA,
+                root_hash=structural_subtree_hash(root),
+                entries=tuple(entries),
+                by_address=by_address,
+                by_path=frozen_by_path,
+                by_kind_label=frozen_by_kind_label,
+                subtree_hashes=subtree_hashes,
+                subtree_node_counts=subtree_node_counts,
+                sibling_facts=sibling_facts,
+            )
 
     def lookup(self, address: LegalAddress) -> SnapshotLookup:
         """Resolve an address without broadening or duplicate collapsing."""
