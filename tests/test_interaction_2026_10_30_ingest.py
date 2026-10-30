@@ -163,6 +163,57 @@ def test_whole_page_raster_is_a_named_finding(monkeypatch: pytest.MonkeyPatch) -
     assert _images and _images[0].element.role == "rasterized_region"
 
 
+def test_two_region_crops_render_the_page_once() -> None:
+    pytest.importorskip("PIL")
+    renders = {"n": 0}
+
+    class _Image:
+        width = 100
+        height = 100
+
+        def crop(self, box: tuple[int, int, int, int]) -> "_Image":
+            del box
+            return self
+
+        def save(self, buf: object, format: str) -> None:  # noqa: A002
+            del format
+            buf.write(b"png-crop")  # type: ignore[attr-defined]
+
+    class _Render:
+        def to_pil(self) -> _Image:
+            return _Image()
+
+    class _Page:
+        def get_objects(self) -> list[object]:
+            return [_ImageObject(10.0), _ImageObject(50.0)]
+
+        def render(self, scale: float) -> _Render:
+            del scale
+            renders["n"] += 1
+            return _Render()
+
+        def get_width(self) -> float:
+            return 100.0
+
+        def get_height(self) -> float:
+            return 100.0
+
+    class _ImageObject:
+        type = 3
+
+        def __init__(self, x0: float) -> None:
+            self._x0 = x0
+
+        def get_bounds(self) -> tuple[float, float, float, float]:
+            return (self._x0, 10.0, self._x0 + 20.0, 40.0)
+
+    images, notes = PageElementProducer(rasterize_dpi=72)._enumerate_images(_Page(), 1)
+    assert renders["n"] == 1
+    assert len(images) == 2
+    assert notes == ()
+    assert all(image.element.role == "rasterized_region" for image in images)
+
+
 def test_empty_region_read_is_not_a_complete_subdivided_page() -> None:
     elements = PageElements(
         page_num=1,

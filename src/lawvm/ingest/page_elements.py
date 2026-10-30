@@ -1014,6 +1014,17 @@ class PageElementProducer:
         self, page: object, page_num: int
     ) -> tuple[tuple[EmbeddedImage, ...], tuple[str, ...]]:
         """Enumerate a page's image XObjects; degrade to () + a note on any failure."""
+        # One render serves every region crop on this page. Drop it before return
+        # so a long-lived producer does not keep the bitmap.
+        self._page_bitmap = None
+        try:
+            return self._enumerate_image_objects(page, page_num)
+        finally:
+            self._page_bitmap = None
+
+    def _enumerate_image_objects(
+        self, page: object, page_num: int
+    ) -> tuple[tuple[EmbeddedImage, ...], tuple[str, ...]]:
         out: list[EmbeddedImage] = []
         notes: list[str] = []
         index = 1
@@ -1171,20 +1182,11 @@ class PageElementProducer:
         # a positionless, byteless object is dropped here (the caller notes the skip).
         if bbox == _ZERO_BBOX:
             return None, None, False
-        try:
-            from PIL import Image  # noqa: F401  (import guard: pillow present)
-        # Pillow is not a base dep → no rasterized crop; the caller notes the skip.
-        except ImportError:
+        rendered = self._rendered_page(page)
+        if rendered is None:
             return None, None, False
+        pil, page_w, page_h = rendered
         scale = self._dpi / 72.0
-        pil = page.render(scale=scale).to_pil()  # ty: ignore[unresolved-attribute]
-        try:
-            page_w = float(page.get_width())  # ty: ignore[unresolved-attribute]
-            page_h = float(page.get_height())  # ty: ignore[unresolved-attribute]
-        # Page dims unavailable → 0.0 sentinels route to the honest whole-page-crop
-        # branch below (no silent geometry guess).
-        except (AttributeError, TypeError, ValueError, _PdfiumError()):
-            page_w, page_h = 0.0, 0.0
         x0, y0, x1, y1 = bbox
         if page_w <= 0 or page_h <= 0 or x1 <= x0 or y1 <= y0:
             # No usable geometry → store the whole rendered page and say so.
@@ -1202,3 +1204,26 @@ class PageElementProducer:
         buf = io.BytesIO()
         crop.save(buf, format="PNG")
         return buf.getvalue(), (int(crop.width), int(crop.height)), False
+
+    def _rendered_page(
+        self, page: object
+    ) -> tuple[object, float, float] | None:
+        """Render ``page`` once per enumeration. Later crops reuse that bitmap."""
+        cached = getattr(self, "_page_bitmap", None)
+        if cached is not None and cached[0] is page:
+            return cached[1], cached[2], cached[3]
+        try:
+            from PIL import Image  # noqa: F401  (import guard: pillow present)
+        except ImportError:
+            return None
+        scale = self._dpi / 72.0
+        pil = page.render(scale=scale).to_pil()  # ty: ignore[unresolved-attribute]
+        try:
+            page_w = float(page.get_width())  # ty: ignore[unresolved-attribute]
+            page_h = float(page.get_height())  # ty: ignore[unresolved-attribute]
+        # Page dims unavailable → 0.0 sentinels route to the honest whole-page-crop
+        # branch (no silent geometry guess).
+        except (AttributeError, TypeError, ValueError, _PdfiumError()):
+            page_w, page_h = 0.0, 0.0
+        self._page_bitmap = (page, pil, page_w, page_h)
+        return pil, page_w, page_h
