@@ -8530,3 +8530,1059 @@ def test_combined_blocking_family_grammar_does_not_attribute_favorable(combined_
         assert _COMBINED_V.ACCOUNT_ROOT in violations
         assert _COMBINED_V.TABLE_FAVORABLE_WITHOUT_PROOF not in violations
         assert _COMBINED_V.PAYMENT_LIST_FAVORABLE_WITHOUT_PROOF not in violations
+
+
+_HEADING_PROFILE = (
+    f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_HEADING_CONSTRUCTION
+)
+_HEADING_GAP = f.FPCP_HEADING_CONTEXTUAL_CONSTRUCTION_GAP_V1
+
+
+def test_heading_construction_pin_is_full_text_not_a_prefix():
+    assert f.heading_construction_pin_matches("sec_1", "Soveltamisala")
+    assert not f.heading_construction_pin_matches("sec_1", "Soveltamisala ja muuta")
+    assert not f.heading_construction_pin_matches("sec_1", "Soveltamis")
+    assert not f.heading_construction_pin_matches("sec_2", "Soveltamisala")
+    assert not f.heading_construction_pin_matches("sec_9", "Voimaantulo")
+    assert not f.heading_construction_pin_matches(None, "Soveltamisala")
+
+
+def test_heading_construction_names_gap_and_keeps_rows_blocking(combined_panel):
+    request, genesis, _composition, baseline, combined, raw = combined_panel
+    again = f.produce_fragment_programme_claims(
+        request,
+        genesis,
+        profile_id=_COMBINED_PROFILE,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    )
+    assert again == combined
+    account = f.produce_fragment_programme_claims(
+        request,
+        genesis,
+        profile_id=_HEADING_PROFILE,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    )
+    assert account.profile_id == _HEADING_PROFILE
+    assert account.outcome is f.FragmentProgrammeClaimOutcome.WITHHELD
+    assert account.table_extensions == combined.table_extensions
+    assert account.payment_list_extensions == combined.payment_list_extensions
+    gaps = [
+        row
+        for row in account.atom_dispositions
+        if row.retained_classification == _HEADING_GAP
+    ]
+    assert len(gaps) == 16
+    assert {row.residual_id for row in gaps} == {_HEADING_GAP}
+    assert {row.disposition for row in gaps} == {
+        f.AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+    }
+    assert all(row.irrelevance_rule_id is None for row in gaps)
+
+    def blocking(rows):
+        return sum(
+            1 for row in rows if row.disposition in f._BLOCKING_ATOM_DISPOSITIONS
+        )
+
+    assert blocking(account.atom_dispositions) == blocking(combined.atom_dispositions)
+    assert f.check_fragment_programme_claims(
+        request,
+        genesis,
+        account,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    ) == ()
+    assert not shared_exact_checked_account_ready(
+        account,
+        (),
+        request,
+        genesis,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+    )
+
+
+def test_heading_construction_forged_discharge_fails(combined_panel):
+    request, genesis, _composition, baseline, _combined, raw = combined_panel
+    account = f.produce_fragment_programme_claims(
+        request,
+        genesis,
+        profile_id=_HEADING_PROFILE,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    )
+    gap = next(row for row in account.atom_dispositions if row.residual_id == _HEADING_GAP)
+    forged_row = f._rewrite_disposition_row(
+        gap,
+        disposition=f.AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        irrelevance_rule_id=f.FPCP_IRREL_TEMPORAL_HEADING_TITLE_TOKEN_V1,
+        residual_id=None,
+        consumed_span_start=0,
+        consumed_span_end=13,
+        retained_classification=None,
+    )
+    rows = tuple(forged_row if row is gap else row for row in account.atom_dispositions)
+    forged = _combined_reseal(account, atom_dispositions=rows)
+    assert f.check_fragment_programme_claims(
+        request,
+        genesis,
+        forged,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    ) == (_COMBINED_V.ACCOUNT_ROOT,)
+
+
+def test_heading_construction_checker_does_not_call_its_producer(combined_panel, monkeypatch):
+    request, genesis, _composition, baseline, _combined, raw = combined_panel
+    account = f.produce_fragment_programme_claims(
+        request,
+        genesis,
+        profile_id=_HEADING_PROFILE,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    )
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("heading checker re-entered heading producer")
+
+    monkeypatch.setattr(f, "_produce_heading_construction_account", forbidden)
+    monkeypatch.setattr(f, "_mark_heading_construction_gap", forbidden)
+    assert f.check_fragment_programme_claims(
+        request,
+        genesis,
+        account,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    ) == ()
+
+
+_TOPIC_PROFILE = (
+    f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_HEADING_TOPIC_RELATION
+)
+_TOPIC_RULE = f.FPCP_HEADING_TOPIC_NO_TG_RELATION_V1
+_SEC3_ELIGIBILITY = "tuen myöntämistä koskevana vuonna"
+_SEC8_PROVISO = (
+    "Tässä asetuksessa tarkoitettu korvaus myönnetään, jollei Euroopan "
+    "komission sitä koskevasta päätöksestä muuta johdu."
+)
+
+
+def _heading_blocking_count(rows) -> int:
+    return sum(1 for row in rows if row.disposition in f._BLOCKING_ATOM_DISPOSITIONS)
+
+
+def _produce_profile(panel, profile_id):
+    request, genesis, _composition, baseline, _combined, raw = panel
+    return f.produce_fragment_programme_claims(
+        request,
+        genesis,
+        profile_id=profile_id,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    )
+
+
+def test_heading_topic_id_is_exact_pin_not_a_suffix():
+    assert f.heading_topic_id("sec_1", "Soveltamisala") == "heading_topic_scope_v1"
+    assert f.heading_topic_id("sec_4", "Luonnonhaittakorvauksen maksamisen yleiset edellytykset") == (
+        "heading_topic_payment_conditions_v1"
+    )
+    assert f.heading_topic_id(
+        "sec_4", "Luonnonhaittakorvauksen maksamisen yleiset edellytykset"
+    ) != "heading_topic_granting_conditions_v1"
+    assert f.heading_topic_id(
+        "sec_7", "Maatilan koon vaikutus luonnonhaittakorvauksen määrään"
+    ) == "heading_topic_farm_size_v1"
+    assert f.heading_topic_id(
+        "sec_8", "Euroopan komission päätöksen huomioon ottaminen"
+    ) == "heading_topic_commission_decision_v1"
+    assert f.heading_topic_id("sec_1", "Soveltamisala tulee voimaan") is None
+    assert f.heading_topic_id("sec_1", "Soveltamisala ja muuta") is None
+    assert f.heading_topic_id("sec_2", "Soveltamisala") is None
+    assert f.heading_topic_id("sec_9", "Voimaantulo") is None
+    assert f.heading_topic_id(None, "Soveltamisala") is None
+
+
+def test_heading_topic_relation_discharges_only_sixteen_heading_rows(combined_panel):
+    request, genesis, composition, baseline, combined, raw = combined_panel
+    assert _produce_profile(combined_panel, _COMBINED_PROFILE) == combined
+    gap = _produce_profile(combined_panel, _HEADING_PROFILE)
+    assert _produce_profile(combined_panel, _HEADING_PROFILE) == gap
+    account = _produce_profile(combined_panel, _TOPIC_PROFILE)
+    assert account.profile_id == _TOPIC_PROFILE
+    assert account.outcome is f.FragmentProgrammeClaimOutcome.WITHHELD
+    assert account.table_extensions == gap.table_extensions == combined.table_extensions
+    assert account.payment_list_extensions == gap.payment_list_extensions
+    assert account.span_disposition_records == gap.span_disposition_records
+    assert account.span_supersession == gap.span_supersession
+    assert account.temporal_occurrences == gap.temporal_occurrences
+    assert account.grouping == gap.grouping
+    assert account.grouping.edges == ()
+    assert account.member_bundles == gap.member_bundles
+    assert account.named_residuals == gap.named_residuals
+    assert all(
+        occurrence.construction_family_id != "heading_topic_commission_decision_v1"
+        for occurrence in account.temporal_occurrences
+    )
+
+    atoms = {atom.atom_id: atom for atom in account.coverage_atoms}
+    gap_rows = {(row.atom_id, row.relation_id): row for row in gap.atom_dispositions}
+    discharged = [
+        row
+        for row in account.atom_dispositions
+        if row.irrelevance_rule_id == _TOPIC_RULE
+    ]
+    assert len(discharged) == 16
+    sections: dict[str, set[str]] = {}
+    for row in discharged:
+        atom = atoms[row.atom_id]
+        text = f._atom_text(request, atom)
+        assert atom.channel is f.CoverageChannel.ELEMENT_TEXT
+        assert row.disposition is f.AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+        assert row.residual_id is None
+        assert row.retained_classification == f.heading_topic_id(atom.section_eid, text)
+        assert row.consumed_span_start == 0
+        assert row.consumed_span_end == len(text) == atom.text_length
+        assert atom.section_eid is not None
+        sections.setdefault(atom.section_eid, set()).add(row.relation_id)
+        assert _SEC3_ELIGIBILITY not in text
+        assert _SEC8_PROVISO not in text
+        assert "Voimaantulo" not in text
+    assert set(sections) == {f"sec_{index}" for index in range(1, 9)}
+    assert all(
+        relations
+        == {
+            f.TEMPORAL_APPLICABILITY_POPULATION,
+            f.GENESIS_GROUPING_DEPENDENCY_POPULATION,
+        }
+        for relations in sections.values()
+    )
+    assert sections["sec_4"] and all(
+        row.retained_classification == "heading_topic_payment_conditions_v1"
+        for row in discharged
+        if atoms[row.atom_id].section_eid == "sec_4"
+    )
+    assert _heading_blocking_count(account.atom_dispositions) == (
+        _heading_blocking_count(gap.atom_dispositions) - 16
+    )
+    for row in account.atom_dispositions:
+        previous = gap_rows[(row.atom_id, row.relation_id)]
+        if row.irrelevance_rule_id == _TOPIC_RULE:
+            assert previous.residual_id == _HEADING_GAP
+            assert previous.disposition is f.AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+            continue
+        assert row == previous
+
+    def rows_with(snippet: str):
+        ids = {
+            atom.atom_id
+            for atom in account.coverage_atoms
+            if snippet in f._atom_text(request, atom)
+        }
+        assert ids
+        return [row for row in account.atom_dispositions if row.atom_id in ids]
+
+    for snippet in (_SEC3_ELIGIBILITY, _SEC8_PROVISO, "Voimaantulo"):
+        matched = rows_with(snippet)
+        assert matched
+        assert all(row.irrelevance_rule_id != _TOPIC_RULE for row in matched)
+        assert all(
+            row == gap_rows[(row.atom_id, row.relation_id)] for row in matched
+        )
+    assert f.check_fragment_programme_claims(
+        request,
+        genesis,
+        account,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    ) == ()
+    assert not shared_exact_checked_account_ready(
+        account,
+        (),
+        request,
+        genesis,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+    )
+    _assert_helpers_literal_false(request, genesis, composition.cut2)
+
+
+def test_heading_topic_forged_discharge_and_wrong_topic_fail(combined_panel):
+    request, genesis, _composition, baseline, _combined, raw = combined_panel
+    account = _produce_profile(combined_panel, _TOPIC_PROFILE)
+    blocking = next(
+        row
+        for row in account.atom_dispositions
+        if row.disposition in f._BLOCKING_ATOM_DISPOSITIONS
+    )
+    extra = f._rewrite_disposition_row(
+        blocking,
+        disposition=f.AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        irrelevance_rule_id=_TOPIC_RULE,
+        residual_id=None,
+        consumed_span_start=0,
+        consumed_span_end=1,
+        retained_classification="heading_topic_scope_v1",
+    )
+    extra_rows = tuple(extra if row is blocking else row for row in account.atom_dispositions)
+    forged_extra = _combined_reseal(account, atom_dispositions=extra_rows)
+    assert f.check_fragment_programme_claims(
+        request,
+        genesis,
+        forged_extra,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    ) == (_COMBINED_V.ACCOUNT_ROOT,)
+
+    atoms = {atom.atom_id: atom for atom in account.coverage_atoms}
+    sec_4 = next(
+        row
+        for row in account.atom_dispositions
+        if row.irrelevance_rule_id == _TOPIC_RULE
+        and atoms[row.atom_id].section_eid == "sec_4"
+    )
+    wrong = replace(sec_4, retained_classification="heading_topic_granting_conditions_v1")
+    wrong_rows = tuple(wrong if row is sec_4 else row for row in account.atom_dispositions)
+    forged_topic = _combined_reseal(account, atom_dispositions=wrong_rows)
+    assert f.check_fragment_programme_claims(
+        request,
+        genesis,
+        forged_topic,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    ) == (_COMBINED_V.ACCOUNT_ROOT,)
+
+
+def test_heading_topic_checker_does_not_call_its_producer(combined_panel, monkeypatch):
+    request, genesis, _composition, baseline, _combined, raw = combined_panel
+    account = _produce_profile(combined_panel, _TOPIC_PROFILE)
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("topic checker re-entered topic producer")
+
+    monkeypatch.setattr(f, "_produce_heading_topic_relation_account", forbidden)
+    monkeypatch.setattr(f, "_mark_heading_topic_relation", forbidden)
+    assert f.check_fragment_programme_claims(
+        request,
+        genesis,
+        account,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    ) == ()
+
+
+_SIGNATORY_PROFILE = (
+    f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SIGNATORY_IDENTITY
+)
+_SIGNATORY_RULE = f.FPCP_SIGNATORY_IDENTITY_NO_TG_RELATION_V1
+_SIGNATORY_PLACE_DATE = "Helsingissä 26.1.2023"
+
+
+def _signatory_unit(unit_id, local_name, text, children=(), attributes=()):
+    return f.FinlandFrozenSyntaxUnit(
+        unit_id=unit_id,
+        kind=f.FrozenSyntaxUnitKind.ELEMENT,
+        namespace_uri="http://docs.oasis-open.org/legaldocml/ns/akn/3.0",
+        local_name=local_name,
+        attributes=attributes,
+        text=text,
+        tail=None,
+        children=children,
+        source_path="",
+        document_order_index=0,
+    )
+
+
+def _signatory_tree(*, person_text="Antti Kurvinen", parent_local="signature", place=True):
+    person = _signatory_unit("u://0/3/1/1/0/1/0/1", "person", person_text)
+    pair = _signatory_unit("u://0/3/1/1/0/1/0", parent_local, None, children=(person,))
+    children = [pair]
+    if place:
+        children.insert(0, _signatory_unit("u://0/3/1/1/0/0", "p", _SIGNATORY_PLACE_DATE))
+    content = _signatory_unit("u://0/3/1/1/0", "content", None, children=tuple(children))
+    container = _signatory_unit(
+        "u://0/3/1/1",
+        "hcontainer",
+        None,
+        children=(content,),
+        attributes=(("name", "signatures"),),
+    )
+    units = {}
+
+    def walk(unit):
+        units[unit.unit_id] = unit
+        for child in unit.children:
+            walk(child)
+
+    walk(container)
+    return units
+
+
+def _signatory_id(units, text, unit_id="u://0/3/1/1/0/1/0/1", section_eid=None):
+    return f.signatory_identity_id_in_units(
+        units,
+        unit_id=unit_id,
+        section_eid=section_eid,
+        channel=f.CoverageChannel.ELEMENT_TEXT,
+        text=text,
+    )
+
+
+def test_signatory_identity_needs_the_signature_leaf_not_a_suffix():
+    units = _signatory_tree()
+    assert _signatory_id(units, "Antti Kurvinen") == "signatory_person_antti_kurvinen_v1"
+    assert _signatory_id(units, "Antti Kurvinen tulee voimaan") is None
+    assert _signatory_id(_signatory_tree(parent_local="p"), "Antti Kurvinen") is None
+    assert _signatory_id(_signatory_tree(place=False), "Antti Kurvinen") is None
+    assert _signatory_id(units, "Antti Kurvinen", section_eid="sec_1") is None
+    assert _signatory_id(
+        units, _SIGNATORY_PLACE_DATE, unit_id="u://0/3/1/1/0/0"
+    ) is None
+    role_leaf = _signatory_unit("u://0/3/1/1/0/1/0/1", "role", "Antti Kurvinen")
+    pair = _signatory_unit("u://0/3/1/1/0/1/0", "signature", None, children=(role_leaf,))
+    place = _signatory_unit("u://0/3/1/1/0/0", "p", _SIGNATORY_PLACE_DATE)
+    content = _signatory_unit("u://0/3/1/1/0", "content", None, children=(place, pair))
+    container = _signatory_unit(
+        "u://0/3/1/1",
+        "hcontainer",
+        None,
+        children=(content,),
+        attributes=(("name", "signatures"),),
+    )
+    renamed = {}
+
+    def walk(unit):
+        renamed[unit.unit_id] = unit
+        for child in unit.children:
+            walk(child)
+
+    walk(container)
+    assert _signatory_id(renamed, "Antti Kurvinen") is None
+
+
+def test_signatory_identity_discharges_only_eight_leaves(combined_panel):
+    request, genesis, composition, baseline, _combined, raw = combined_panel
+    topic = _produce_profile(combined_panel, _TOPIC_PROFILE)
+    assert _produce_profile(combined_panel, _TOPIC_PROFILE) == topic
+    account = _produce_profile(combined_panel, _SIGNATORY_PROFILE)
+    assert account.profile_id == _SIGNATORY_PROFILE
+    assert account.outcome is f.FragmentProgrammeClaimOutcome.WITHHELD
+    assert account.table_extensions == topic.table_extensions
+    assert account.payment_list_extensions == topic.payment_list_extensions
+    assert account.span_disposition_records == topic.span_disposition_records
+    assert account.temporal_occurrences == topic.temporal_occurrences
+    assert account.grouping == topic.grouping
+    assert account.grouping.edges == ()
+    atoms = {atom.atom_id: atom for atom in account.coverage_atoms}
+    topic_rows = {(row.atom_id, row.relation_id): row for row in topic.atom_dispositions}
+    discharged = [
+        row
+        for row in account.atom_dispositions
+        if row.irrelevance_rule_id == _SIGNATORY_RULE
+    ]
+    assert len(discharged) == 8
+    units = {}
+    for row in discharged:
+        atom = atoms[row.atom_id]
+        text = f._atom_text(request, atom)
+        assert atom.section_eid is None
+        assert atom.channel is f.CoverageChannel.ELEMENT_TEXT
+        assert row.disposition is f.AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+        assert row.residual_id is None
+        assert row.retained_classification == f.signatory_identity_id(request, atom)
+        assert row.consumed_span_start == 0
+        assert row.consumed_span_end == len(text) == atom.text_length
+        assert text != _SIGNATORY_PLACE_DATE
+        units.setdefault(atom.unit_id, set()).add(row.relation_id)
+    assert set(units) == {
+        "u://0/3/1/1/0/1/0/0",
+        "u://0/3/1/1/0/1/0/1",
+        "u://0/3/1/1/0/1/1/0",
+        "u://0/3/1/1/0/1/1/1",
+    }
+    assert all(
+        relations
+        == {
+            f.TEMPORAL_APPLICABILITY_POPULATION,
+            f.GENESIS_GROUPING_DEPENDENCY_POPULATION,
+        }
+        for relations in units.values()
+    )
+    assert all(
+        row.retained_classification == "signatory_person_suvi_ruuska_v1"
+        for row in discharged
+        if atoms[row.atom_id].unit_id == "u://0/3/1/1/0/1/1/1"
+    )
+    assert _heading_blocking_count(account.atom_dispositions) == (
+        _heading_blocking_count(topic.atom_dispositions) - 8
+    )
+    for row in account.atom_dispositions:
+        previous = topic_rows[(row.atom_id, row.relation_id)]
+        if row.irrelevance_rule_id == _SIGNATORY_RULE:
+            assert previous.disposition is f.AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+            assert previous.residual_id is None
+            continue
+        assert row == previous
+
+    def rows_with_exact(text: str):
+        ids = {
+            atom.atom_id
+            for atom in account.coverage_atoms
+            if f._atom_text(request, atom) == text
+        }
+        assert ids
+        return [row for row in account.atom_dispositions if row.atom_id in ids]
+
+    for text in (
+        _SIGNATORY_PLACE_DATE,
+        "2023",
+        "127/2023",
+        "Valtioneuvoston asetus luonnonhaittakorvauksesta",
+    ):
+        matched = rows_with_exact(text)
+        assert all(row == topic_rows[(row.atom_id, row.relation_id)] for row in matched)
+        assert all(row.irrelevance_rule_id != _SIGNATORY_RULE for row in matched)
+    for snippet in (_SEC3_ELIGIBILITY, _SEC8_PROVISO, "nojalla:", "2021/2115"):
+        ids = {
+            atom.atom_id
+            for atom in account.coverage_atoms
+            if snippet in f._atom_text(request, atom)
+        }
+        assert ids
+        matched = [row for row in account.atom_dispositions if row.atom_id in ids]
+        assert all(row.irrelevance_rule_id != _SIGNATORY_RULE for row in matched)
+        assert all(row == topic_rows[(row.atom_id, row.relation_id)] for row in matched)
+    assert f.check_fragment_programme_claims(
+        request,
+        genesis,
+        account,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    ) == ()
+    assert not shared_exact_checked_account_ready(
+        account,
+        (),
+        request,
+        genesis,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+    )
+    _assert_helpers_literal_false(request, genesis, composition.cut2)
+
+
+def test_signatory_identity_forged_discharge_and_wrong_id_fail(combined_panel):
+    request, genesis, _composition, baseline, _combined, raw = combined_panel
+    account = _produce_profile(combined_panel, _SIGNATORY_PROFILE)
+    blocking = next(
+        row
+        for row in account.atom_dispositions
+        if row.disposition in f._BLOCKING_ATOM_DISPOSITIONS
+    )
+    extra = f._rewrite_disposition_row(
+        blocking,
+        disposition=f.AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        irrelevance_rule_id=_SIGNATORY_RULE,
+        residual_id=None,
+        consumed_span_start=0,
+        consumed_span_end=1,
+        retained_classification="signatory_person_antti_kurvinen_v1",
+    )
+    extra_rows = tuple(extra if row is blocking else row for row in account.atom_dispositions)
+    forged_extra = _combined_reseal(account, atom_dispositions=extra_rows)
+    assert f.check_fragment_programme_claims(
+        request,
+        genesis,
+        forged_extra,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    ) == (_COMBINED_V.ACCOUNT_ROOT,)
+    atoms = {atom.atom_id: atom for atom in account.coverage_atoms}
+    person = next(
+        row
+        for row in account.atom_dispositions
+        if row.irrelevance_rule_id == _SIGNATORY_RULE
+        and atoms[row.atom_id].unit_id == "u://0/3/1/1/0/1/1/1"
+    )
+    wrong = replace(
+        person, retained_classification="signatory_role_agriculture_minister_v1"
+    )
+    wrong_rows = tuple(wrong if row is person else row for row in account.atom_dispositions)
+    forged_id = _combined_reseal(account, atom_dispositions=wrong_rows)
+    assert f.check_fragment_programme_claims(
+        request,
+        genesis,
+        forged_id,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    ) == (_COMBINED_V.ACCOUNT_ROOT,)
+
+
+def test_signatory_identity_checker_does_not_call_its_producer(combined_panel, monkeypatch):
+    request, genesis, _composition, baseline, _combined, raw = combined_panel
+    account = _produce_profile(combined_panel, _SIGNATORY_PROFILE)
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("signatory checker re-entered signatory producer")
+
+    monkeypatch.setattr(f, "_produce_signatory_identity_account", forbidden)
+    monkeypatch.setattr(f, "_mark_signatory_identity", forbidden)
+    assert f.check_fragment_programme_claims(
+        request,
+        genesis,
+        account,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    ) == ()
+
+
+_WORK_TITLE_PROFILE = f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_WORK_TITLE
+_WORK_TITLE_RULE = f.FPCP_WORK_TITLE_NO_TG_RELATION_V1
+_WORK_TITLE_TEXT = "Valtioneuvoston asetus luonnonhaittakorvauksesta"
+_WORK_TITLE_RETAINED = "work_title_natural_handicap_decree_v1"
+
+
+def _work_title_tree(*, title_text=_WORK_TITLE_TEXT, parent_local="p", number=True, title_local="docTitle"):
+    title = _signatory_unit("u://0/1/0/1", title_local, title_text)
+    children = [title]
+    if number:
+        children.insert(0, _signatory_unit("u://0/1/0/0", "docNumber", "127/2023"))
+    paragraph = _signatory_unit("u://0/1/0", parent_local, None, children=tuple(children))
+    preface = _signatory_unit("u://0/1", "preface", None, children=(paragraph,))
+    units = {}
+
+    def walk(unit):
+        units[unit.unit_id] = unit
+        for child in unit.children:
+            walk(child)
+
+    walk(preface)
+    return units
+
+
+def _work_title_id(units, text, unit_id="u://0/1/0/1", section_eid=None):
+    return f.work_title_id_in_units(
+        units,
+        unit_id=unit_id,
+        section_eid=section_eid,
+        channel=f.CoverageChannel.ELEMENT_TEXT,
+        text=text,
+    )
+
+
+def test_work_title_needs_the_preface_leaf_not_a_suffix():
+    units = _work_title_tree()
+    assert _work_title_id(units, _WORK_TITLE_TEXT) == _WORK_TITLE_RETAINED
+    assert _work_title_id(units, _WORK_TITLE_TEXT + " tulee voimaan") is None
+    assert _work_title_id(_work_title_tree(parent_local="preface"), _WORK_TITLE_TEXT) is None
+    assert _work_title_id(_work_title_tree(number=False), _WORK_TITLE_TEXT) is None
+    assert _work_title_id(units, _WORK_TITLE_TEXT, section_eid="sec_1") is None
+    assert _work_title_id(units, "127/2023", unit_id="u://0/1/0/0") is None
+    numbered = _work_title_tree()
+    numbered["u://0/1/0/0"] = _signatory_unit(
+        "u://0/1/0/0", "docTitle", _WORK_TITLE_TEXT
+    )
+    assert _work_title_id(numbered, _WORK_TITLE_TEXT, unit_id="u://0/1/0/0") is None
+
+
+def test_work_title_discharges_only_the_preface_leaf(combined_panel):
+    request, genesis, composition, baseline, _combined, raw = combined_panel
+    signatory = _produce_profile(combined_panel, _SIGNATORY_PROFILE)
+    assert _produce_profile(combined_panel, _SIGNATORY_PROFILE) == signatory
+    account = _produce_profile(combined_panel, _WORK_TITLE_PROFILE)
+    assert account.profile_id == _WORK_TITLE_PROFILE
+    assert account.outcome is f.FragmentProgrammeClaimOutcome.WITHHELD
+    assert account.span_disposition_records == signatory.span_disposition_records
+    assert account.temporal_occurrences == signatory.temporal_occurrences
+    assert account.grouping == signatory.grouping
+    assert account.grouping.edges == ()
+    assert account.table_extensions == signatory.table_extensions
+    atoms = {atom.atom_id: atom for atom in account.coverage_atoms}
+    previous_rows = {
+        (row.atom_id, row.relation_id): row for row in signatory.atom_dispositions
+    }
+    discharged = [
+        row
+        for row in account.atom_dispositions
+        if row.irrelevance_rule_id == _WORK_TITLE_RULE
+    ]
+    assert len(discharged) == 2
+    assert {atoms[row.atom_id].unit_id for row in discharged} == {"u://0/1/0/1"}
+    assert {row.relation_id for row in discharged} == {
+        f.TEMPORAL_APPLICABILITY_POPULATION,
+        f.GENESIS_GROUPING_DEPENDENCY_POPULATION,
+    }
+    for row in discharged:
+        atom = atoms[row.atom_id]
+        text = f._atom_text(request, atom)
+        assert text == _WORK_TITLE_TEXT
+        assert atom.section_eid is None
+        assert row.disposition is f.AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+        assert row.residual_id is None
+        assert row.retained_classification == _WORK_TITLE_RETAINED
+        assert row.retained_classification == f.work_title_id(request, atom)
+        assert row.consumed_span_start == 0
+        assert row.consumed_span_end == len(text) == 48
+    assert _heading_blocking_count(account.atom_dispositions) == (
+        _heading_blocking_count(signatory.atom_dispositions) - 2
+    )
+    for row in account.atom_dispositions:
+        previous = previous_rows[(row.atom_id, row.relation_id)]
+        if row.irrelevance_rule_id == _WORK_TITLE_RULE:
+            assert previous.disposition is f.AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+            assert previous.residual_id is None
+            continue
+        assert row == previous
+    for text in ("2023", "127/2023", _SIGNATORY_PLACE_DATE):
+        ids = {
+            atom.atom_id
+            for atom in account.coverage_atoms
+            if f._atom_text(request, atom) == text
+        }
+        assert ids
+        matched = [row for row in account.atom_dispositions if row.atom_id in ids]
+        assert all(row.irrelevance_rule_id != _WORK_TITLE_RULE for row in matched)
+        assert all(row == previous_rows[(row.atom_id, row.relation_id)] for row in matched)
+    for snippet in (_SEC3_ELIGIBILITY, _SEC8_PROVISO, "nojalla:", "2021/2115"):
+        ids = {
+            atom.atom_id
+            for atom in account.coverage_atoms
+            if snippet in f._atom_text(request, atom)
+        }
+        assert ids
+        matched = [row for row in account.atom_dispositions if row.atom_id in ids]
+        assert all(row.irrelevance_rule_id != _WORK_TITLE_RULE for row in matched)
+    assert f.check_fragment_programme_claims(
+        request,
+        genesis,
+        account,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    ) == ()
+    assert not shared_exact_checked_account_ready(
+        account,
+        (),
+        request,
+        genesis,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+    )
+    _assert_helpers_literal_false(request, genesis, composition.cut2)
+
+
+def test_work_title_forged_discharge_and_wrong_id_fail(combined_panel):
+    request, genesis, _composition, baseline, _combined, raw = combined_panel
+    account = _produce_profile(combined_panel, _WORK_TITLE_PROFILE)
+    blocking = next(
+        row
+        for row in account.atom_dispositions
+        if row.disposition in f._BLOCKING_ATOM_DISPOSITIONS
+    )
+    extra = f._rewrite_disposition_row(
+        blocking,
+        disposition=f.AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        irrelevance_rule_id=_WORK_TITLE_RULE,
+        residual_id=None,
+        consumed_span_start=0,
+        consumed_span_end=1,
+        retained_classification=_WORK_TITLE_RETAINED,
+    )
+    extra_rows = tuple(extra if row is blocking else row for row in account.atom_dispositions)
+    forged_extra = _combined_reseal(account, atom_dispositions=extra_rows)
+    assert f.check_fragment_programme_claims(
+        request,
+        genesis,
+        forged_extra,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    ) == (_COMBINED_V.ACCOUNT_ROOT,)
+    title = next(
+        row for row in account.atom_dispositions if row.irrelevance_rule_id == _WORK_TITLE_RULE
+    )
+    wrong = replace(title, retained_classification="work_title_other_v1")
+    wrong_rows = tuple(wrong if row is title else row for row in account.atom_dispositions)
+    forged_id = _combined_reseal(account, atom_dispositions=wrong_rows)
+    assert f.check_fragment_programme_claims(
+        request,
+        genesis,
+        forged_id,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    ) == (_COMBINED_V.ACCOUNT_ROOT,)
+
+
+def test_work_title_checker_does_not_call_its_producer(combined_panel, monkeypatch):
+    request, genesis, _composition, baseline, _combined, raw = combined_panel
+    account = _produce_profile(combined_panel, _WORK_TITLE_PROFILE)
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("work-title checker re-entered its producer")
+
+    monkeypatch.setattr(f, "_produce_work_title_account", forbidden)
+    monkeypatch.setattr(f, "_mark_work_title", forbidden)
+    assert f.check_fragment_programme_claims(
+        request,
+        genesis,
+        account,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    ) == ()
+
+
+_CITATION_PROFILE = (
+    f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_PRELIMINARY_CITATION
+)
+_CITATION_RULE = f.FPCP_PRELIMINARY_CITATION_NO_TG_RELATION_V1
+_CITATION_TEXT = (
+    "Euroopan parlamentin ja neuvoston asetus (EU) 2021/2115 "
+    "(32021R2115) EUVL L 435, 6.12.2021, s. 1"
+)
+_CITATION_RETAINED = "preliminary_work_citation_eu_2021_2115_v1"
+_CITATION_UNIT = "u://0/3/1/0/0/0"
+
+
+def _citation_tree(
+    *,
+    text=_CITATION_TEXT,
+    parent_local="content",
+    extra_child=False,
+    container_name="preliminaryWork",
+    conclusions_name="conclusions",
+):
+    leaf = _signatory_unit(_CITATION_UNIT, "p", text)
+    children = [leaf]
+    if extra_child:
+        children.append(_signatory_unit("u://0/3/1/0/0/1", "p", "x"))
+    content = _signatory_unit(
+        "u://0/3/1/0/0", parent_local, None, children=tuple(children)
+    )
+    preliminary = _signatory_unit(
+        "u://0/3/1/0",
+        "hcontainer",
+        None,
+        children=(content,),
+        attributes=(("name", container_name),),
+    )
+    conclusions = _signatory_unit(
+        "u://0/3/1",
+        "hcontainer",
+        None,
+        children=(preliminary,),
+        attributes=(("name", conclusions_name),),
+    )
+    units = {}
+
+    def walk(unit):
+        units[unit.unit_id] = unit
+        for child in unit.children:
+            walk(child)
+
+    walk(conclusions)
+    return units
+
+
+def _citation_id(units, text, unit_id=_CITATION_UNIT, section_eid=None):
+    return f.preliminary_citation_id_in_units(
+        units,
+        unit_id=unit_id,
+        section_eid=section_eid,
+        channel=f.CoverageChannel.ELEMENT_TEXT,
+        text=text,
+    )
+
+
+def test_preliminary_citation_needs_the_closed_partition():
+    units = _citation_tree()
+    assert len(_CITATION_TEXT) == 96
+    assert _citation_id(units, _CITATION_TEXT) == _CITATION_RETAINED
+    assert _citation_id(units, _CITATION_TEXT + " tulee voimaan") is None
+    assert _citation_id(_citation_tree(parent_local="p"), _CITATION_TEXT) is None
+    assert _citation_id(_citation_tree(extra_child=True), _CITATION_TEXT) is None
+    assert _citation_id(_citation_tree(container_name="signatures"), _CITATION_TEXT) is None
+    assert _citation_id(_citation_tree(conclusions_name="body"), _CITATION_TEXT) is None
+    assert _citation_id(units, _CITATION_TEXT, section_eid="sec_1") is None
+    assert _citation_id(units, "Helsingissä 26.1.2023", unit_id="u://0/3/1/1/0/0") is None
+
+
+def test_preliminary_citation_discharges_only_that_leaf(combined_panel):
+    request, genesis, composition, baseline, _combined, raw = combined_panel
+    work_title = _produce_profile(combined_panel, _WORK_TITLE_PROFILE)
+    assert _produce_profile(combined_panel, _WORK_TITLE_PROFILE) == work_title
+    account = _produce_profile(combined_panel, _CITATION_PROFILE)
+    assert account.profile_id == _CITATION_PROFILE
+    assert account.outcome is f.FragmentProgrammeClaimOutcome.WITHHELD
+    assert account.span_disposition_records == work_title.span_disposition_records
+    assert account.temporal_occurrences == work_title.temporal_occurrences
+    assert account.grouping == work_title.grouping
+    assert account.grouping.edges == ()
+    assert account.table_extensions == work_title.table_extensions
+    atoms = {atom.atom_id: atom for atom in account.coverage_atoms}
+    previous_rows = {
+        (row.atom_id, row.relation_id): row for row in work_title.atom_dispositions
+    }
+    discharged = [
+        row
+        for row in account.atom_dispositions
+        if row.irrelevance_rule_id == _CITATION_RULE
+    ]
+    assert len(discharged) == 2
+    assert {atoms[row.atom_id].unit_id for row in discharged} == {_CITATION_UNIT}
+    assert {row.relation_id for row in discharged} == {
+        f.TEMPORAL_APPLICABILITY_POPULATION,
+        f.GENESIS_GROUPING_DEPENDENCY_POPULATION,
+    }
+    for row in discharged:
+        atom = atoms[row.atom_id]
+        text = f._atom_text(request, atom)
+        assert text == _CITATION_TEXT
+        assert atom.section_eid is None
+        assert row.disposition is f.AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+        assert row.residual_id is None
+        assert row.retained_classification == _CITATION_RETAINED
+        assert row.retained_classification == f.preliminary_citation_id(request, atom)
+        assert row.consumed_span_start == 0
+        assert row.consumed_span_end == len(text) == 96
+    assert _heading_blocking_count(account.atom_dispositions) == (
+        _heading_blocking_count(work_title.atom_dispositions) - 2
+    )
+    for row in account.atom_dispositions:
+        previous = previous_rows[(row.atom_id, row.relation_id)]
+        if row.irrelevance_rule_id == _CITATION_RULE:
+            assert previous.disposition is f.AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+            assert previous.residual_id is None
+            continue
+        assert row == previous
+    for text in ("2023", "127/2023", _SIGNATORY_PLACE_DATE):
+        ids = {
+            atom.atom_id
+            for atom in account.coverage_atoms
+            if f._atom_text(request, atom) == text
+        }
+        assert ids
+        matched = [row for row in account.atom_dispositions if row.atom_id in ids]
+        assert all(row.irrelevance_rule_id != _CITATION_RULE for row in matched)
+        assert all(row == previous_rows[(row.atom_id, row.relation_id)] for row in matched)
+    for snippet in (_SEC3_ELIGIBILITY, _SEC8_PROVISO, "nojalla:"):
+        ids = {
+            atom.atom_id
+            for atom in account.coverage_atoms
+            if snippet in f._atom_text(request, atom)
+        }
+        assert ids
+        matched = [row for row in account.atom_dispositions if row.atom_id in ids]
+        assert all(row.irrelevance_rule_id != _CITATION_RULE for row in matched)
+    sec1 = [
+        row
+        for row in account.atom_dispositions
+        if atoms[row.atom_id].unit_id == "u://0/3/0/0/2/0/0"
+    ]
+    assert sec1
+    assert all(row == previous_rows[(row.atom_id, row.relation_id)] for row in sec1)
+    assert f.check_fragment_programme_claims(
+        request,
+        genesis,
+        account,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    ) == ()
+    assert not shared_exact_checked_account_ready(
+        account,
+        (),
+        request,
+        genesis,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+    )
+    _assert_helpers_literal_false(request, genesis, composition.cut2)
+
+
+def test_preliminary_citation_forged_discharge_and_wrong_id_fail(combined_panel):
+    request, genesis, _composition, baseline, _combined, raw = combined_panel
+    account = _produce_profile(combined_panel, _CITATION_PROFILE)
+    blocking = next(
+        row
+        for row in account.atom_dispositions
+        if row.disposition in f._BLOCKING_ATOM_DISPOSITIONS
+    )
+    extra = f._rewrite_disposition_row(
+        blocking,
+        disposition=f.AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        irrelevance_rule_id=_CITATION_RULE,
+        residual_id=None,
+        consumed_span_start=0,
+        consumed_span_end=1,
+        retained_classification=_CITATION_RETAINED,
+    )
+    extra_rows = tuple(
+        extra if row is blocking else row for row in account.atom_dispositions
+    )
+    forged_extra = _combined_reseal(account, atom_dispositions=extra_rows)
+    assert f.check_fragment_programme_claims(
+        request,
+        genesis,
+        forged_extra,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    ) == (_COMBINED_V.ACCOUNT_ROOT,)
+    citation = next(
+        row
+        for row in account.atom_dispositions
+        if row.irrelevance_rule_id == _CITATION_RULE
+    )
+    wrong = replace(citation, retained_classification="preliminary_citation_other_v1")
+    wrong_rows = tuple(
+        wrong if row is citation else row for row in account.atom_dispositions
+    )
+    forged_id = _combined_reseal(account, atom_dispositions=wrong_rows)
+    assert f.check_fragment_programme_claims(
+        request,
+        genesis,
+        forged_id,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    ) == (_COMBINED_V.ACCOUNT_ROOT,)
+
+
+def test_preliminary_citation_checker_does_not_call_its_producer(
+    combined_panel, monkeypatch
+):
+    request, genesis, _composition, baseline, _combined, raw = combined_panel
+    account = _produce_profile(combined_panel, _CITATION_PROFILE)
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("citation checker re-entered its producer")
+
+    monkeypatch.setattr(f, "_produce_preliminary_citation_account", forbidden)
+    monkeypatch.setattr(f, "_mark_preliminary_citation", forbidden)
+    assert f.check_fragment_programme_claims(
+        request,
+        genesis,
+        account,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    ) == ()
+

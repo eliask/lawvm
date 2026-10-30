@@ -24,6 +24,7 @@ consume the atom, and does not make ``PRODUCED`` reachable.
 
 from dataclasses import dataclass, replace
 from collections.abc import Callable
+from datetime import date
 import hashlib
 import json
 from enum import StrEnum
@@ -49,6 +50,17 @@ from lawvm.finland.exact_source_topology.syntax import (
 from lawvm.finland.johtolause.meta_parse import (
     extract_meta_surface_clauses,
     recognize_commencement_cue,
+)
+from lawvm.finland.references.eu_reference import (
+    DIALECT_CROSS_REF,
+    DIALECT_PREPARATORY,
+    recognize_celex,
+    recognize_eu_acts,
+    recognize_oj_refs,
+)
+from lawvm.finland.references.preparatory_reference_extractor import (
+    PreparatoryRefRecognizer,
+    PreparatoryReferenceKind,
 )
 from lawvm.finland.johtolause.surface_model import (
     MetaClauseScope,
@@ -122,6 +134,106 @@ FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_PAYMENT_LIST_EVIDENCE = (
 FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_EVIDENCE = (
     "fi_fragment_programme_claim_population_v1/span_table_list_evidence_v1"
 )
+# Construction-gap successor of the combined profile. Not a J3 readiness id.
+# Full-string equality is the only authorizing comparison. Carries the same
+# extension tuples as combined. Does not discharge heading rows.
+FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_HEADING_CONSTRUCTION = (
+    "fi_fragment_programme_claim_population_v1/span_table_list_heading_construction_v1"
+)
+FPCP_HEADING_CONTEXTUAL_CONSTRUCTION_GAP_V1 = (
+    "fpcp_heading_contextual_construction_gap_v1"
+)
+# Population binding for original 2023/127 sec_1–sec_8 headings. Exact text
+# is required. A prefix, a suffix, or the same text on another section does
+# not match and is not an irrelevance proof.
+_HEADING_CONSTRUCTION_PINS: tuple[tuple[str, str], ...] = (
+    ("sec_1", "Soveltamisala"),
+    ("sec_2", "Korvausalueet"),
+    ("sec_3", "Luonnonhaittakorvauksen myöntämisen yleiset edellytykset"),
+    ("sec_4", "Luonnonhaittakorvauksen maksamisen yleiset edellytykset"),
+    ("sec_5", "Luonnonhaittakorvauksen maksamisen rajoitukset"),
+    ("sec_6", "Luonnonhaittakorvauksen määrä"),
+    ("sec_7", "Maatilan koon vaikutus luonnonhaittakorvauksen määrään"),
+    ("sec_8", "Euroopan komission päätöksen huomioon ottaminen"),
+)
+# Topic-relation successor of the gap profile. Not a J3 readiness id.
+# Discharges only an exact pin row the gap profile already marked.
+FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_HEADING_TOPIC_RELATION = (
+    "fi_fragment_programme_claim_population_v1/span_table_list_heading_topic_relation_v1"
+)
+FPCP_HEADING_TOPIC_NO_TG_RELATION_V1 = "fpcp_heading_topic_no_tg_relation_v1"
+_HEADING_TOPIC_IDS: dict[str, str] = {
+    "sec_1": "heading_topic_scope_v1",
+    "sec_2": "heading_topic_areas_v1",
+    "sec_3": "heading_topic_granting_conditions_v1",
+    "sec_4": "heading_topic_payment_conditions_v1",
+    "sec_5": "heading_topic_payment_restrictions_v1",
+    "sec_6": "heading_topic_amount_v1",
+    "sec_7": "heading_topic_farm_size_v1",
+    "sec_8": "heading_topic_commission_decision_v1",
+}
+# Signatory-identity successor of the topic profile. Not a J3 readiness id.
+# Discharges only an exact role/person leaf the topic profile left blocking.
+FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SIGNATORY_IDENTITY = (
+    "fi_fragment_programme_claim_population_v1/span_table_list_signatory_identity_v1"
+)
+FPCP_SIGNATORY_IDENTITY_NO_TG_RELATION_V1 = "fpcp_signatory_identity_no_tg_relation_v1"
+_SIGNATORY_PLACE_DATE_UNIT = "u://0/3/1/1/0/0"
+_SIGNATORY_PLACE_DATE_TEXT = "Helsingissä 26.1.2023"
+# unit id, local name, full leaf text, retained identity id
+_SIGNATORY_IDENTITY_PINS: tuple[tuple[str, str, str, str], ...] = (
+    (
+        "u://0/3/1/1/0/1/0/0",
+        "role",
+        "Maa- ja metsätalousministeri",
+        "signatory_role_agriculture_minister_v1",
+    ),
+    (
+        "u://0/3/1/1/0/1/0/1",
+        "person",
+        "Antti Kurvinen",
+        "signatory_person_antti_kurvinen_v1",
+    ),
+    (
+        "u://0/3/1/1/0/1/1/0",
+        "role",
+        "Neuvotteleva virkamies",
+        "signatory_role_negotiating_official_v1",
+    ),
+    (
+        "u://0/3/1/1/0/1/1/1",
+        "person",
+        "Suvi Ruuska",
+        "signatory_person_suvi_ruuska_v1",
+    ),
+)
+# Work-title successor of the signatory profile. Not a J3 readiness id.
+# Discharges only the one preface docTitle the signatory profile left blocking.
+FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_WORK_TITLE = (
+    "fi_fragment_programme_claim_population_v1/span_table_list_work_title_v1"
+)
+FPCP_WORK_TITLE_NO_TG_RELATION_V1 = "fpcp_work_title_no_tg_relation_v1"
+_WORK_TITLE_UNIT = "u://0/1/0/1"
+_WORK_TITLE_TEXT = "Valtioneuvoston asetus luonnonhaittakorvauksesta"
+_WORK_TITLE_RETAINED = "work_title_natural_handicap_decree_v1"
+_WORK_TITLE_NUMBER_UNIT = "u://0/1/0/0"
+_WORK_TITLE_NUMBER_TEXT = "127/2023"
+_WORK_TITLE_PREFACE_UNIT = "u://0/1"
+# Preliminary-citation successor of the work-title profile. Not a J3 readiness id.
+# Discharges only the one preliminaryWork citation the work-title profile left blocking.
+FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_PRELIMINARY_CITATION = (
+    "fi_fragment_programme_claim_population_v1/span_table_list_preliminary_citation_v1"
+)
+FPCP_PRELIMINARY_CITATION_NO_TG_RELATION_V1 = (
+    "fpcp_preliminary_citation_no_tg_relation_v1"
+)
+_PRELIMINARY_CITATION_UNIT = "u://0/3/1/0/0/0"
+_PRELIMINARY_CITATION_TEXT = (
+    "Euroopan parlamentin ja neuvoston asetus (EU) 2021/2115 "
+    "(32021R2115) EUVL L 435, 6.12.2021, s. 1"
+)
+_PRELIMINARY_CITATION_RETAINED = "preliminary_work_citation_eu_2021_2115_v1"
+_PRELIMINARY_CITATION_HEAD = "Euroopan parlamentin ja neuvoston asetus "
 FI_FRAGMENT_COMMENCEMENT_SURFACE_OBSERVATION_V1 = (
     "fi_fragment_commencement_surface_observation_v1"
 )
@@ -945,21 +1057,32 @@ def fragment_programme_claim_account_root_for(
     span_supersession: SpanSupersessionRecord | None = None,
     table_extensions: tuple["GridEvidenceExtensionV1", ...] = (),
     payment_list_extensions: tuple["ListEvidenceExtensionV1", ...] = (),
+    heading_construction_rows: tuple[
+        tuple[str, str, str, str | None, str | None, str], ...
+    ] = (),
 ) -> str:
     _list_profile = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_PAYMENT_LIST_EVIDENCE
     _table_profile = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_EVIDENCE
     _combined_profile = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_EVIDENCE
-    # One-family profiles still reject the other family. Only the combined
-    # profile may carry both tuples nonempty. Historical profiles reject
-    # either family's extensions.
-    if payment_list_extensions and profile_id not in (_list_profile, _combined_profile):
+    # One-family profiles still reject the other family. Combined and its
+    # heading-construction successor may carry both tuples nonempty.
+    # Historical profiles reject either family's extensions.
+    _both_profiles = (
+        _combined_profile,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_HEADING_CONSTRUCTION,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_HEADING_TOPIC_RELATION,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SIGNATORY_IDENTITY,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_WORK_TITLE,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_PRELIMINARY_CITATION,
+    )
+    if payment_list_extensions and profile_id not in (_list_profile, *_both_profiles):
         raise ValueError("fpcp_payment_list_evidence_malformed: incompatible profile")
-    if table_extensions and profile_id not in (_table_profile, _combined_profile):
+    if table_extensions and profile_id not in (_table_profile, *_both_profiles):
         raise ValueError("fpcp_table_evidence_malformed: extension on historical profile")
     if (
         table_extensions
         and payment_list_extensions
-        and profile_id != _combined_profile
+        and profile_id not in _both_profiles
     ):
         raise ValueError("fpcp_combined_evidence_malformed: both families off combined profile")
     payload: dict[str, object] = {
@@ -1003,7 +1126,14 @@ def fragment_programme_claim_account_root_for(
         payload["span_supersession_root"] = _span_supersession_root(span_supersession)
         payload["payment_list_extension_roots"] = [e.extension_root for e in payment_list_extensions]
         return leaf_hash("fi.fpcp.account.payment_list_evidence.v1", payload)
-    if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_EVIDENCE:
+    if profile_id in (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_EVIDENCE,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_HEADING_CONSTRUCTION,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_HEADING_TOPIC_RELATION,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SIGNATORY_IDENTITY,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_WORK_TITLE,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_PRELIMINARY_CITATION,
+    ):
         payload["span_disposition_records_root"] = leaf_hash(
             "fi.fpcp.span_disposition_records.table_list.v1",
             {"records": [_grid_span_projection(row) for row in span_disposition_records]},
@@ -1013,6 +1143,146 @@ def fragment_programme_claim_account_root_for(
         payload["payment_list_extension_roots"] = [
             row.extension_root for row in payment_list_extensions
         ]
+        if (
+            profile_id
+            == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_HEADING_CONSTRUCTION
+        ):
+            payload["heading_construction_root"] = leaf_hash(
+                "fi.fpcp.heading_construction.v1",
+                {
+                    "rows": [
+                        {
+                            "atom_id": atom_id,
+                            "relation_id": relation_id,
+                            "disposition": disposition,
+                            "residual_id": residual_id,
+                            "retained_classification": retained_classification,
+                            "witness_root": witness_root,
+                        }
+                        for (
+                            atom_id,
+                            relation_id,
+                            disposition,
+                            residual_id,
+                            retained_classification,
+                            witness_root,
+                        ) in heading_construction_rows
+                    ]
+                },
+            )
+            return leaf_hash("fi.fpcp.account.heading_construction.v1", payload)
+        if (
+            profile_id
+            == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_HEADING_TOPIC_RELATION
+        ):
+            payload["heading_topic_relation_root"] = leaf_hash(
+                "fi.fpcp.heading_topic_relation.v1",
+                {
+                    "rows": [
+                        {
+                            "atom_id": atom_id,
+                            "relation_id": relation_id,
+                            "disposition": disposition,
+                            "residual_id": residual_id,
+                            "retained_classification": retained_classification,
+                            "witness_root": witness_root,
+                        }
+                        for (
+                            atom_id,
+                            relation_id,
+                            disposition,
+                            residual_id,
+                            retained_classification,
+                            witness_root,
+                        ) in heading_construction_rows
+                    ]
+                },
+            )
+            return leaf_hash("fi.fpcp.account.heading_topic_relation.v1", payload)
+        if (
+            profile_id
+            == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SIGNATORY_IDENTITY
+        ):
+            payload["signatory_identity_root"] = leaf_hash(
+                "fi.fpcp.signatory_identity.v1",
+                {
+                    "rows": [
+                        {
+                            "atom_id": atom_id,
+                            "relation_id": relation_id,
+                            "disposition": disposition,
+                            "residual_id": residual_id,
+                            "retained_classification": retained_classification,
+                            "witness_root": witness_root,
+                        }
+                        for (
+                            atom_id,
+                            relation_id,
+                            disposition,
+                            residual_id,
+                            retained_classification,
+                            witness_root,
+                        ) in heading_construction_rows
+                    ]
+                },
+            )
+            return leaf_hash("fi.fpcp.account.signatory_identity.v1", payload)
+        if (
+            profile_id
+            == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_WORK_TITLE
+        ):
+            payload["work_title_root"] = leaf_hash(
+                "fi.fpcp.work_title.v1",
+                {
+                    "rows": [
+                        {
+                            "atom_id": atom_id,
+                            "relation_id": relation_id,
+                            "disposition": disposition,
+                            "residual_id": residual_id,
+                            "retained_classification": retained_classification,
+                            "witness_root": witness_root,
+                        }
+                        for (
+                            atom_id,
+                            relation_id,
+                            disposition,
+                            residual_id,
+                            retained_classification,
+                            witness_root,
+                        ) in heading_construction_rows
+                    ]
+                },
+            )
+            return leaf_hash("fi.fpcp.account.work_title.v1", payload)
+        if (
+            profile_id
+            == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_PRELIMINARY_CITATION
+        ):
+            payload["preliminary_citation_root"] = leaf_hash(
+                "fi.fpcp.preliminary_citation.v1",
+                {
+                    "rows": [
+                        {
+                            "atom_id": atom_id,
+                            "relation_id": relation_id,
+                            "disposition": disposition,
+                            "residual_id": residual_id,
+                            "retained_classification": retained_classification,
+                            "witness_root": witness_root,
+                        }
+                        for (
+                            atom_id,
+                            relation_id,
+                            disposition,
+                            residual_id,
+                            retained_classification,
+                            witness_root,
+                        ) in heading_construction_rows
+                    ]
+                },
+            )
+            return leaf_hash("fi.fpcp.account.preliminary_citation.v1", payload)
         return leaf_hash("fi.fpcp.account.table_list_evidence.v1", payload)
     return leaf_hash("fi.fpcp.account", payload)
 
@@ -3240,9 +3510,15 @@ def produce_fragment_programme_claims(
     ``a2_j2_grouping_section_label_v1``,
     ``a2_f9_j2_profile_conjunction_v1``,
     ``j3_checked_account_ready_v1``, ``span_disposition_v1``, and
-    ``span_table_evidence_v1``, ``span_payment_list_evidence_v1``, and
-    ``span_table_list_evidence_v1`` are explicit opt-in profiles. Any other
-    id is stored as ``/first``. The conjunction, J3, and span profiles call
+    ``span_table_evidence_v1``, ``span_payment_list_evidence_v1``,
+    ``span_table_list_evidence_v1``,
+    ``span_table_list_heading_construction_v1``,
+    ``span_table_list_heading_topic_relation_v1``, and
+    ``span_table_list_signatory_identity_v1``,
+    ``span_table_list_work_title_v1``, and
+    ``span_table_list_preliminary_citation_v1`` are explicit opt-in profiles.
+    Any other id is stored as ``/first``. The conjunction, J3, and span
+    profiles call
     F9 then J2. The span profile then applies span dispositions and the
     commencement lemma. None of those is the ``else`` branch.
     """
@@ -3260,6 +3536,51 @@ def produce_fragment_programme_claims(
         )
     if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_EVIDENCE:
         return _produce_table_list_evidence_account(
+            request, genesis, cut2_account_root=cut2_account_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+            completeness_account=completeness_account, source_bytes=source_bytes,
+        )
+    if (
+        profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_HEADING_CONSTRUCTION
+    ):
+        return _produce_heading_construction_account(
+            request, genesis, cut2_account_root=cut2_account_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+            completeness_account=completeness_account, source_bytes=source_bytes,
+        )
+    if (
+        profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_HEADING_TOPIC_RELATION
+    ):
+        return _produce_heading_topic_relation_account(
+            request, genesis, cut2_account_root=cut2_account_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+            completeness_account=completeness_account, source_bytes=source_bytes,
+        )
+    if (
+        profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SIGNATORY_IDENTITY
+    ):
+        return _produce_signatory_identity_account(
+            request, genesis, cut2_account_root=cut2_account_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+            completeness_account=completeness_account, source_bytes=source_bytes,
+        )
+    if (
+        profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_WORK_TITLE
+    ):
+        return _produce_work_title_account(
+            request, genesis, cut2_account_root=cut2_account_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+            completeness_account=completeness_account, source_bytes=source_bytes,
+        )
+    if (
+        profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_PRELIMINARY_CITATION
+    ):
+        return _produce_preliminary_citation_account(
             request, genesis, cut2_account_root=cut2_account_root,
             ordered_contribution_keys=ordered_contribution_keys,
             completeness_account=completeness_account, source_bytes=source_bytes,
@@ -3658,6 +3979,51 @@ def check_fragment_programme_claims(
         )
     if account.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_EVIDENCE:
         return _check_table_list_evidence_account(
+            request, genesis, account, cut2_account_root=cut2_account_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+            completeness_account=completeness_account, source_bytes=source_bytes,
+        )
+    if (
+        account.profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_HEADING_CONSTRUCTION
+    ):
+        return _check_heading_construction_account(
+            request, genesis, account, cut2_account_root=cut2_account_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+            completeness_account=completeness_account, source_bytes=source_bytes,
+        )
+    if (
+        account.profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_HEADING_TOPIC_RELATION
+    ):
+        return _check_heading_topic_relation_account(
+            request, genesis, account, cut2_account_root=cut2_account_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+            completeness_account=completeness_account, source_bytes=source_bytes,
+        )
+    if (
+        account.profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SIGNATORY_IDENTITY
+    ):
+        return _check_signatory_identity_account(
+            request, genesis, account, cut2_account_root=cut2_account_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+            completeness_account=completeness_account, source_bytes=source_bytes,
+        )
+    if (
+        account.profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_WORK_TITLE
+    ):
+        return _check_work_title_account(
+            request, genesis, account, cut2_account_root=cut2_account_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+            completeness_account=completeness_account, source_bytes=source_bytes,
+        )
+    if (
+        account.profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_PRELIMINARY_CITATION
+    ):
+        return _check_preliminary_citation_account(
             request, genesis, account, cut2_account_root=cut2_account_root,
             ordered_contribution_keys=ordered_contribution_keys,
             completeness_account=completeness_account, source_bytes=source_bytes,
@@ -4387,14 +4753,37 @@ def _recomputed_account_root(account: FragmentProgrammeClaimAccount) -> str:
     _list = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_PAYMENT_LIST_EVIDENCE
     _table = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_EVIDENCE
     _combined = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_EVIDENCE
-    if account.payment_list_extensions and account.profile_id not in (_list, _combined):
+    _heading = (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_HEADING_CONSTRUCTION
+    )
+    _topic = (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_HEADING_TOPIC_RELATION
+    )
+    _signatory = (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SIGNATORY_IDENTITY
+    )
+    _work_title = (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_WORK_TITLE
+    )
+    _preliminary_citation = (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_PRELIMINARY_CITATION
+    )
+    _both = (
+        _combined,
+        _heading,
+        _topic,
+        _signatory,
+        _work_title,
+        _preliminary_citation,
+    )
+    if account.payment_list_extensions and account.profile_id not in (_list, *_both):
         return ""
-    if account.table_extensions and account.profile_id not in (_table, _combined):
+    if account.table_extensions and account.profile_id not in (_table, *_both):
         return ""  # Invalid profile/input; cannot equal a canonical account root.
     if (
         account.table_extensions
         and account.payment_list_extensions
-        and account.profile_id != _combined
+        and account.profile_id not in _both
     ):
         return ""
     return fragment_programme_claim_account_root_for(
@@ -4430,6 +4819,9 @@ def _recomputed_account_root(account: FragmentProgrammeClaimAccount) -> str:
         span_supersession=account.span_supersession,
         table_extensions=account.table_extensions,
         payment_list_extensions=account.payment_list_extensions,
+        heading_construction_rows=_heading_construction_projection(
+            account.atom_dispositions
+        ),
     )
 
 
@@ -8619,6 +9011,1060 @@ def _produce_table_list_evidence_account(
         tuple(table_accepted),
         list_accepted,
     )
+
+
+def _heading_construction_projection(
+    rows: tuple[AtomDispositionRow, ...],
+) -> tuple[tuple[str, str, str, str | None, str | None, str], ...]:
+    return tuple(
+        (
+            row.atom_id,
+            row.relation_id,
+            str(row.disposition),
+            row.residual_id,
+            row.retained_classification,
+            row.witness_root,
+        )
+        for row in rows
+    )
+
+
+def heading_construction_pin_matches(section_eid: str | None, text: str) -> bool:
+    """Exact section and full heading text. Not a prefix and not a discharge."""
+    if section_eid is None:
+        return False
+    return (section_eid, text) in _HEADING_CONSTRUCTION_PINS
+
+
+def _mark_heading_construction_gap(
+    request: FinlandEnactmentGenesisRequest,
+    atoms: dict[str, CoverageAtom],
+    row: AtomDispositionRow,
+) -> AtomDispositionRow:
+    if row.disposition is not AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE:
+        return row
+    atom = atoms.get(row.atom_id)
+    if atom is None or atom.channel is not CoverageChannel.ELEMENT_TEXT:
+        return row
+    if not heading_construction_pin_matches(atom.section_eid, _atom_text(request, atom)):
+        return row
+    return _rewrite_disposition_row(
+        row,
+        disposition=AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE,
+        irrelevance_rule_id=None,
+        residual_id=FPCP_HEADING_CONTEXTUAL_CONSTRUCTION_GAP_V1,
+        consumed_span_start=row.consumed_span_start,
+        consumed_span_end=row.consumed_span_end,
+        retained_classification=FPCP_HEADING_CONTEXTUAL_CONSTRUCTION_GAP_V1,
+    )
+
+
+def _produce_heading_construction_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+    completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
+    source_bytes: bytes | None,
+) -> FragmentProgrammeClaimAccount:
+    """Combined evidence plus an explicit construction gap on the pinned headings.
+
+    Does not prove irrelevance and does not change table or list decisions.
+    """
+    combined = _produce_table_list_evidence_account(
+        request,
+        genesis,
+        cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+        completeness_account=completeness_account,
+        source_bytes=source_bytes,
+    )
+    atoms = {atom.atom_id: atom for atom in combined.coverage_atoms}
+    dispositions = tuple(
+        _mark_heading_construction_gap(request, atoms, row)
+        for row in combined.atom_dispositions
+    )
+    coverage = coverage_account_root_for(
+        atom_roots=tuple(atom.atom_root for atom in combined.coverage_atoms),
+        disposition_witness_roots=tuple(row.witness_root for row in dispositions),
+    )
+    draft = replace(
+        combined,
+        profile_id=(
+            FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_HEADING_CONSTRUCTION
+        ),
+        atom_dispositions=dispositions,
+        coverage_account_root=coverage,
+        account_root="",
+    )
+    return replace(draft, account_root=_recomputed_account_root(draft))
+
+
+def _check_heading_construction_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    account: FragmentProgrammeClaimAccount,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+    completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
+    source_bytes: bytes | None,
+) -> tuple[FpcpCheckViolation, ...]:
+    """Rebuild the gap from the combined account and source text.
+
+    Does not call ``_produce_heading_construction_account`` or
+    ``_mark_heading_construction_gap``. A discharge, a gap on a non-pin,
+    or a missing gap fails closed.
+    """
+    combined = _produce_table_list_evidence_account(
+        request,
+        genesis,
+        cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+        completeness_account=completeness_account,
+        source_bytes=source_bytes,
+    )
+    atoms = {atom.atom_id: atom for atom in combined.coverage_atoms}
+    dispositions: list[AtomDispositionRow] = []
+    for row in combined.atom_dispositions:
+        atom = atoms.get(row.atom_id)
+        text = "" if atom is None else _atom_text(request, atom)
+        gap = (
+            row.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+            and atom is not None
+            and atom.channel is CoverageChannel.ELEMENT_TEXT
+            and heading_construction_pin_matches(atom.section_eid, text)
+        )
+        if not gap:
+            dispositions.append(row)
+            continue
+        dispositions.append(
+            _rewrite_disposition_row(
+                row,
+                disposition=AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE,
+                irrelevance_rule_id=None,
+                residual_id=FPCP_HEADING_CONTEXTUAL_CONSTRUCTION_GAP_V1,
+                consumed_span_start=row.consumed_span_start,
+                consumed_span_end=row.consumed_span_end,
+                retained_classification=FPCP_HEADING_CONTEXTUAL_CONSTRUCTION_GAP_V1,
+            )
+        )
+    disposition_tuple = tuple(dispositions)
+    coverage = coverage_account_root_for(
+        atom_roots=tuple(atom.atom_root for atom in combined.coverage_atoms),
+        disposition_witness_roots=tuple(
+            row.witness_root for row in disposition_tuple
+        ),
+    )
+    expected = replace(
+        combined,
+        profile_id=(
+            FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_HEADING_CONSTRUCTION
+        ),
+        atom_dispositions=disposition_tuple,
+        coverage_account_root=coverage,
+        account_root="",
+    )
+    expected = replace(expected, account_root=_recomputed_account_root(expected))
+    if account != expected:
+        return (FpcpCheckViolation.ACCOUNT_ROOT,)
+    return ()
+
+
+def heading_topic_id(section_eid: str | None, text: str) -> str | None:
+    """Topic id for one exact pin. A miss is not a discharge."""
+    if section_eid is None or not heading_construction_pin_matches(section_eid, text):
+        return None
+    return _HEADING_TOPIC_IDS[section_eid]
+
+
+def _mark_heading_topic_relation(
+    request: FinlandEnactmentGenesisRequest,
+    atoms: dict[str, CoverageAtom],
+    row: AtomDispositionRow,
+) -> AtomDispositionRow:
+    if (
+        row.disposition is not AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+        or row.residual_id != FPCP_HEADING_CONTEXTUAL_CONSTRUCTION_GAP_V1
+        or row.retained_classification != FPCP_HEADING_CONTEXTUAL_CONSTRUCTION_GAP_V1
+    ):
+        return row
+    atom = atoms.get(row.atom_id)
+    if atom is None or atom.channel is not CoverageChannel.ELEMENT_TEXT:
+        return row
+    text = _atom_text(request, atom)
+    topic = heading_topic_id(atom.section_eid, text)
+    if topic is None:
+        return row
+    return _rewrite_disposition_row(
+        row,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        irrelevance_rule_id=FPCP_HEADING_TOPIC_NO_TG_RELATION_V1,
+        residual_id=None,
+        consumed_span_start=0,
+        consumed_span_end=len(text),
+        retained_classification=topic,
+    )
+
+
+def _produce_heading_topic_relation_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+    completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
+    source_bytes: bytes | None,
+) -> FragmentProgrammeClaimAccount:
+    """Gap account plus the topic relation on each pinned heading row.
+
+    Each relation is rewritten from its own gap row. Span terminals, table
+    decisions, list decisions, and non-pin rows stay on the gap account.
+    """
+    gap = _produce_heading_construction_account(
+        request,
+        genesis,
+        cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+        completeness_account=completeness_account,
+        source_bytes=source_bytes,
+    )
+    atoms = {atom.atom_id: atom for atom in gap.coverage_atoms}
+    dispositions = tuple(
+        _mark_heading_topic_relation(request, atoms, row)
+        for row in gap.atom_dispositions
+    )
+    coverage = coverage_account_root_for(
+        atom_roots=tuple(atom.atom_root for atom in gap.coverage_atoms),
+        disposition_witness_roots=tuple(row.witness_root for row in dispositions),
+    )
+    draft = replace(
+        gap,
+        profile_id=(
+            FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_HEADING_TOPIC_RELATION
+        ),
+        atom_dispositions=dispositions,
+        coverage_account_root=coverage,
+        account_root="",
+    )
+    return replace(draft, account_root=_recomputed_account_root(draft))
+
+
+def _check_heading_topic_relation_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    account: FragmentProgrammeClaimAccount,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+    completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
+    source_bytes: bytes | None,
+) -> tuple[FpcpCheckViolation, ...]:
+    """Rebuild the topic relation from the gap account and source text.
+
+    Does not call ``_produce_heading_topic_relation_account`` or
+    ``_mark_heading_topic_relation``. One relation's row is not copied
+    onto the other. An extra discharge or a wrong topic id fails closed.
+    """
+    gap = _produce_heading_construction_account(
+        request,
+        genesis,
+        cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+        completeness_account=completeness_account,
+        source_bytes=source_bytes,
+    )
+    atoms = {atom.atom_id: atom for atom in gap.coverage_atoms}
+    dispositions: list[AtomDispositionRow] = []
+    for row in gap.atom_dispositions:
+        atom = atoms.get(row.atom_id)
+        text = "" if atom is None else _atom_text(request, atom)
+        topic = (
+            None
+            if atom is None or atom.channel is not CoverageChannel.ELEMENT_TEXT
+            else heading_topic_id(atom.section_eid, text)
+        )
+        qualifies = (
+            row.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+            and row.residual_id == FPCP_HEADING_CONTEXTUAL_CONSTRUCTION_GAP_V1
+            and row.retained_classification
+            == FPCP_HEADING_CONTEXTUAL_CONSTRUCTION_GAP_V1
+            and topic is not None
+        )
+        if not qualifies:
+            dispositions.append(row)
+            continue
+        dispositions.append(
+            _rewrite_disposition_row(
+                row,
+                disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+                irrelevance_rule_id=FPCP_HEADING_TOPIC_NO_TG_RELATION_V1,
+                residual_id=None,
+                consumed_span_start=0,
+                consumed_span_end=len(text),
+                retained_classification=topic,
+            )
+        )
+    disposition_tuple = tuple(dispositions)
+    coverage = coverage_account_root_for(
+        atom_roots=tuple(atom.atom_root for atom in gap.coverage_atoms),
+        disposition_witness_roots=tuple(
+            row.witness_root for row in disposition_tuple
+        ),
+    )
+    expected = replace(
+        gap,
+        profile_id=(
+            FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_HEADING_TOPIC_RELATION
+        ),
+        atom_dispositions=disposition_tuple,
+        coverage_account_root=coverage,
+        account_root="",
+    )
+    expected = replace(expected, account_root=_recomputed_account_root(expected))
+    if account != expected:
+        return (FpcpCheckViolation.ACCOUNT_ROOT,)
+    return ()
+
+
+def _syntax_parents(
+    units: dict[str, FinlandFrozenSyntaxUnit],
+) -> dict[str, FinlandFrozenSyntaxUnit]:
+    parents: dict[str, FinlandFrozenSyntaxUnit] = {}
+    for unit in units.values():
+        for child in unit.children:
+            parents[child.unit_id] = unit
+    return parents
+
+
+def _under_signatures_container(
+    parents: dict[str, FinlandFrozenSyntaxUnit],
+    unit_id: str,
+) -> bool:
+    seen: set[str] = set()
+    current = parents.get(unit_id)
+    while current is not None and current.unit_id not in seen:
+        seen.add(current.unit_id)
+        if current.local_name == "hcontainer" and any(
+            key == "name" and value == "signatures"
+            for key, value in current.attributes
+        ):
+            return True
+        current = parents.get(current.unit_id)
+    return False
+
+
+def signatory_identity_id_in_units(
+    units: dict[str, FinlandFrozenSyntaxUnit],
+    *,
+    unit_id: str,
+    section_eid: str | None,
+    channel: CoverageChannel,
+    text: str,
+) -> str | None:
+    """Identity id for one signatory leaf. A miss is not a discharge.
+
+    The local name and the signatures container are construction witnesses.
+    They are not the temporal or grouping conclusion. The place-date sibling
+    is context and is not itself a qualifying leaf.
+    """
+    if section_eid is not None or channel is not CoverageChannel.ELEMENT_TEXT:
+        return None
+    identity: str | None = None
+    expected_local: str | None = None
+    for pin_unit, local_name, pin_text, pin_id in _SIGNATORY_IDENTITY_PINS:
+        if pin_unit == unit_id and pin_text == text:
+            identity = pin_id
+            expected_local = local_name
+            break
+    if identity is None or expected_local is None:
+        return None
+    unit = units.get(unit_id)
+    if (
+        unit is None
+        or unit.local_name != expected_local
+        or unit.text != text
+        or unit.children
+    ):
+        return None
+    parents = _syntax_parents(units)
+    parent = parents.get(unit_id)
+    if parent is None or parent.local_name != "signature":
+        return None
+    if not _under_signatures_container(parents, unit_id):
+        return None
+    place = units.get(_SIGNATORY_PLACE_DATE_UNIT)
+    if place is None or place.text != _SIGNATORY_PLACE_DATE_TEXT:
+        return None
+    return identity
+
+
+def signatory_identity_id(
+    request: FinlandEnactmentGenesisRequest,
+    atom: CoverageAtom,
+) -> str | None:
+    """Identity id for one coverage atom, read from its frozen syntax."""
+    for binding in request.revision_syntax_bindings:
+        if binding.revision_id != atom.revision_id or binding.syntax is None:
+            continue
+        return signatory_identity_id_in_units(
+            index_syntax_units(binding.syntax),
+            unit_id=atom.unit_id,
+            section_eid=atom.section_eid,
+            channel=atom.channel,
+            text=_atom_text(request, atom),
+        )
+    return None
+
+
+def _mark_signatory_identity(
+    request: FinlandEnactmentGenesisRequest,
+    atoms: dict[str, CoverageAtom],
+    row: AtomDispositionRow,
+) -> AtomDispositionRow:
+    if (
+        row.disposition is not AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+        or row.residual_id is not None
+        or row.retained_classification is not None
+    ):
+        return row
+    atom = atoms.get(row.atom_id)
+    if atom is None:
+        return row
+    identity = signatory_identity_id(request, atom)
+    if identity is None:
+        return row
+    text = _atom_text(request, atom)
+    return _rewrite_disposition_row(
+        row,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        irrelevance_rule_id=FPCP_SIGNATORY_IDENTITY_NO_TG_RELATION_V1,
+        residual_id=None,
+        consumed_span_start=0,
+        consumed_span_end=len(text),
+        retained_classification=identity,
+    )
+
+
+def _produce_signatory_identity_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+    completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
+    source_bytes: bytes | None,
+) -> FragmentProgrammeClaimAccount:
+    """Topic account plus the signatory relation on each pinned identity leaf.
+
+    Each relation is rewritten from its own topic row. The place-date atom
+    and every non-pin row stay on the topic account.
+    """
+    topic = _produce_heading_topic_relation_account(
+        request,
+        genesis,
+        cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+        completeness_account=completeness_account,
+        source_bytes=source_bytes,
+    )
+    atoms = {atom.atom_id: atom for atom in topic.coverage_atoms}
+    dispositions = tuple(
+        _mark_signatory_identity(request, atoms, row)
+        for row in topic.atom_dispositions
+    )
+    coverage = coverage_account_root_for(
+        atom_roots=tuple(atom.atom_root for atom in topic.coverage_atoms),
+        disposition_witness_roots=tuple(row.witness_root for row in dispositions),
+    )
+    draft = replace(
+        topic,
+        profile_id=(
+            FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SIGNATORY_IDENTITY
+        ),
+        atom_dispositions=dispositions,
+        coverage_account_root=coverage,
+        account_root="",
+    )
+    return replace(draft, account_root=_recomputed_account_root(draft))
+
+
+def _check_signatory_identity_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    account: FragmentProgrammeClaimAccount,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+    completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
+    source_bytes: bytes | None,
+) -> tuple[FpcpCheckViolation, ...]:
+    """Rebuild the signatory relation from the topic account and source text.
+
+    Does not call ``_produce_signatory_identity_account`` or
+    ``_mark_signatory_identity``. One relation's row is not copied onto
+    the other. An extra discharge or a wrong identity id fails closed.
+    """
+    topic = _produce_heading_topic_relation_account(
+        request,
+        genesis,
+        cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+        completeness_account=completeness_account,
+        source_bytes=source_bytes,
+    )
+    atoms = {atom.atom_id: atom for atom in topic.coverage_atoms}
+    dispositions: list[AtomDispositionRow] = []
+    for row in topic.atom_dispositions:
+        atom = atoms.get(row.atom_id)
+        text = "" if atom is None else _atom_text(request, atom)
+        identity = None if atom is None else signatory_identity_id(request, atom)
+        qualifies = (
+            row.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+            and row.residual_id is None
+            and row.retained_classification is None
+            and identity is not None
+        )
+        if not qualifies:
+            dispositions.append(row)
+            continue
+        dispositions.append(
+            _rewrite_disposition_row(
+                row,
+                disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+                irrelevance_rule_id=FPCP_SIGNATORY_IDENTITY_NO_TG_RELATION_V1,
+                residual_id=None,
+                consumed_span_start=0,
+                consumed_span_end=len(text),
+                retained_classification=identity,
+            )
+        )
+    disposition_tuple = tuple(dispositions)
+    coverage = coverage_account_root_for(
+        atom_roots=tuple(atom.atom_root for atom in topic.coverage_atoms),
+        disposition_witness_roots=tuple(
+            row.witness_root for row in disposition_tuple
+        ),
+    )
+    expected = replace(
+        topic,
+        profile_id=(
+            FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SIGNATORY_IDENTITY
+        ),
+        atom_dispositions=disposition_tuple,
+        coverage_account_root=coverage,
+        account_root="",
+    )
+    expected = replace(expected, account_root=_recomputed_account_root(expected))
+    if account != expected:
+        return (FpcpCheckViolation.ACCOUNT_ROOT,)
+    return ()
+
+
+def _under_preface(
+    parents: dict[str, FinlandFrozenSyntaxUnit],
+    unit_id: str,
+) -> bool:
+    seen: set[str] = set()
+    current = parents.get(unit_id)
+    while current is not None and current.unit_id not in seen:
+        seen.add(current.unit_id)
+        if (
+            current.unit_id == _WORK_TITLE_PREFACE_UNIT
+            and current.local_name == "preface"
+        ):
+            return True
+        current = parents.get(current.unit_id)
+    return False
+
+
+def work_title_id_in_units(
+    units: dict[str, FinlandFrozenSyntaxUnit],
+    *,
+    unit_id: str,
+    section_eid: str | None,
+    channel: CoverageChannel,
+    text: str,
+) -> str | None:
+    """Retained id for the preface title leaf. A miss is not a discharge.
+
+    The local name is a construction witness, not the relation conclusion.
+    The document-number sibling is context and is not itself a qualifying leaf.
+    """
+    if section_eid is not None or channel is not CoverageChannel.ELEMENT_TEXT:
+        return None
+    if unit_id != _WORK_TITLE_UNIT or text != _WORK_TITLE_TEXT:
+        return None
+    unit = units.get(unit_id)
+    if (
+        unit is None
+        or unit.local_name != "docTitle"
+        or unit.text != text
+        or unit.children
+    ):
+        return None
+    parents = _syntax_parents(units)
+    parent = parents.get(unit_id)
+    if parent is None or parent.local_name != "p":
+        return None
+    if not _under_preface(parents, unit_id):
+        return None
+    number = units.get(_WORK_TITLE_NUMBER_UNIT)
+    if number is None or number.text != _WORK_TITLE_NUMBER_TEXT:
+        return None
+    return _WORK_TITLE_RETAINED
+
+
+def work_title_id(
+    request: FinlandEnactmentGenesisRequest,
+    atom: CoverageAtom,
+) -> str | None:
+    """Title id for one coverage atom, read from its frozen syntax."""
+    for binding in request.revision_syntax_bindings:
+        if binding.revision_id != atom.revision_id or binding.syntax is None:
+            continue
+        return work_title_id_in_units(
+            index_syntax_units(binding.syntax),
+            unit_id=atom.unit_id,
+            section_eid=atom.section_eid,
+            channel=atom.channel,
+            text=_atom_text(request, atom),
+        )
+    return None
+
+
+def _mark_work_title(
+    request: FinlandEnactmentGenesisRequest,
+    atoms: dict[str, CoverageAtom],
+    row: AtomDispositionRow,
+) -> AtomDispositionRow:
+    if (
+        row.disposition is not AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+        or row.residual_id is not None
+        or row.retained_classification is not None
+    ):
+        return row
+    atom = atoms.get(row.atom_id)
+    if atom is None:
+        return row
+    title = work_title_id(request, atom)
+    if title is None:
+        return row
+    text = _atom_text(request, atom)
+    return _rewrite_disposition_row(
+        row,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        irrelevance_rule_id=FPCP_WORK_TITLE_NO_TG_RELATION_V1,
+        residual_id=None,
+        consumed_span_start=0,
+        consumed_span_end=len(text),
+        retained_classification=title,
+    )
+
+
+def _produce_work_title_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+    completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
+    source_bytes: bytes | None,
+) -> FragmentProgrammeClaimAccount:
+    """Signatory account plus the work-title relation on the preface title.
+
+    Each relation is rewritten from its own signatory row. The document
+    number, the publication year, and every other row stay on that account.
+    """
+    signatory = _produce_signatory_identity_account(
+        request,
+        genesis,
+        cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+        completeness_account=completeness_account,
+        source_bytes=source_bytes,
+    )
+    atoms = {atom.atom_id: atom for atom in signatory.coverage_atoms}
+    dispositions = tuple(
+        _mark_work_title(request, atoms, row) for row in signatory.atom_dispositions
+    )
+    coverage = coverage_account_root_for(
+        atom_roots=tuple(atom.atom_root for atom in signatory.coverage_atoms),
+        disposition_witness_roots=tuple(row.witness_root for row in dispositions),
+    )
+    draft = replace(
+        signatory,
+        profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_WORK_TITLE,
+        atom_dispositions=dispositions,
+        coverage_account_root=coverage,
+        account_root="",
+    )
+    return replace(draft, account_root=_recomputed_account_root(draft))
+
+
+def _check_work_title_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    account: FragmentProgrammeClaimAccount,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+    completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
+    source_bytes: bytes | None,
+) -> tuple[FpcpCheckViolation, ...]:
+    """Rebuild the title relation from the signatory account and source text.
+
+    Does not call ``_produce_work_title_account`` or ``_mark_work_title``.
+    One relation's row is not copied onto the other.
+    """
+    signatory = _produce_signatory_identity_account(
+        request,
+        genesis,
+        cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+        completeness_account=completeness_account,
+        source_bytes=source_bytes,
+    )
+    atoms = {atom.atom_id: atom for atom in signatory.coverage_atoms}
+    dispositions: list[AtomDispositionRow] = []
+    for row in signatory.atom_dispositions:
+        atom = atoms.get(row.atom_id)
+        text = "" if atom is None else _atom_text(request, atom)
+        title = None if atom is None else work_title_id(request, atom)
+        qualifies = (
+            row.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+            and row.residual_id is None
+            and row.retained_classification is None
+            and title is not None
+        )
+        if not qualifies:
+            dispositions.append(row)
+            continue
+        dispositions.append(
+            _rewrite_disposition_row(
+                row,
+                disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+                irrelevance_rule_id=FPCP_WORK_TITLE_NO_TG_RELATION_V1,
+                residual_id=None,
+                consumed_span_start=0,
+                consumed_span_end=len(text),
+                retained_classification=title,
+            )
+        )
+    disposition_tuple = tuple(dispositions)
+    coverage = coverage_account_root_for(
+        atom_roots=tuple(atom.atom_root for atom in signatory.coverage_atoms),
+        disposition_witness_roots=tuple(
+            row.witness_root for row in disposition_tuple
+        ),
+    )
+    expected = replace(
+        signatory,
+        profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_WORK_TITLE,
+        atom_dispositions=disposition_tuple,
+        coverage_account_root=coverage,
+        account_root="",
+    )
+    expected = replace(expected, account_root=_recomputed_account_root(expected))
+    if account != expected:
+        return (FpcpCheckViolation.ACCOUNT_ROOT,)
+    return ()
+
+
+def _hcontainer_named(
+    parents: dict[str, FinlandFrozenSyntaxUnit],
+    unit_id: str,
+    name: str,
+) -> FinlandFrozenSyntaxUnit | None:
+    seen: set[str] = set()
+    current = parents.get(unit_id)
+    while current is not None and current.unit_id not in seen:
+        seen.add(current.unit_id)
+        if current.local_name == "hcontainer" and any(
+            key == "name" and value == name for key, value in current.attributes
+        ):
+            return current
+        current = parents.get(current.unit_id)
+    return None
+
+
+def _preliminary_citation_partition(text: str) -> bool:
+    """True when the existing citation owners cover this exact leaf.
+
+    A preparatory EXACT record is one conjunct. It is not the relation.
+    """
+    if text != _PRELIMINARY_CITATION_TEXT or len(text) != 96:
+        return False
+    if (
+        text[0:41] != _PRELIMINARY_CITATION_HEAD
+        or text[55:57] != " ("
+        or text[67:69] != ") "
+    ):
+        return False
+    preparatory_acts = recognize_eu_acts(text, dialect=DIALECT_PREPARATORY)
+    cross_acts = recognize_eu_acts(text, dialect=DIALECT_CROSS_REF)
+    preparatory_celex = recognize_celex(text, dialect=DIALECT_PREPARATORY)
+    cross_celex = recognize_celex(text, dialect=DIALECT_CROSS_REF)
+    journals = recognize_oj_refs(text)
+    if (
+        len(preparatory_acts) != 1
+        or len(cross_acts) != 1
+        or len(preparatory_celex) != 1
+        or len(cross_celex) != 1
+        or len(journals) != 1
+    ):
+        return False
+    act = preparatory_acts[0]
+    other = cross_acts[0]
+    if (
+        act.start != 41
+        or act.end != 55
+        or act.raw != "(EU) 2021/2115"
+        or act.form != "EU"
+        or act.number != "2115"
+        or act.year != "2021"
+        or act.role != "primary"
+        or other.start != act.start
+        or other.end != act.end
+        or other.raw != act.raw
+        or other.number != act.number
+        or other.year != act.year
+    ):
+        return False
+    celex = preparatory_celex[0]
+    other_celex = cross_celex[0]
+    if (
+        celex.start != 57
+        or celex.end != 67
+        or celex.celex != "32021R2115"
+        or celex.celex_type != "R"
+        or other_celex.start != celex.start
+        or other_celex.end != celex.end
+        or other_celex.celex != celex.celex
+        or other_celex.celex_type != celex.celex_type
+    ):
+        return False
+    journal = journals[0]
+    if (
+        journal.start != 69
+        or journal.end != len(text)
+        or journal.series != "L"
+        or journal.number != "435"
+        or journal.date != "6.12.2021"
+        or journal.page != "1"
+    ):
+        return False
+    refs, _observations = PreparatoryRefRecognizer().recognize(
+        text, "2023/127", (None, None)
+    )
+    if len(refs) != 1:
+        return False
+    ref = refs[0]
+    return (
+        ref.kind is PreparatoryReferenceKind.EU_REGULATION
+        and ref.canonical_id == "eu.celex.32021R2115"
+        and ref.raw_text == "(EU) 2021/2115"
+        and ref.oj_date == date(2021, 12, 6)
+    )
+
+
+def preliminary_citation_id_in_units(
+    units: dict[str, FinlandFrozenSyntaxUnit],
+    *,
+    unit_id: str,
+    section_eid: str | None,
+    channel: CoverageChannel,
+    text: str,
+) -> str | None:
+    """Retained id for the preliminary-work citation leaf. A miss is not a discharge.
+
+    The container names are construction witnesses, not the relation conclusion.
+    """
+    if section_eid is not None or channel is not CoverageChannel.ELEMENT_TEXT:
+        return None
+    if unit_id != _PRELIMINARY_CITATION_UNIT or not _preliminary_citation_partition(text):
+        return None
+    unit = units.get(unit_id)
+    if unit is None or unit.local_name != "p" or unit.text != text or unit.children:
+        return None
+    parents = _syntax_parents(units)
+    parent = parents.get(unit_id)
+    if (
+        parent is None
+        or parent.local_name != "content"
+        or len(parent.children) != 1
+        or parent.children[0].unit_id != unit_id
+    ):
+        return None
+    preliminary = _hcontainer_named(parents, unit_id, "preliminaryWork")
+    if preliminary is None:
+        return None
+    if _hcontainer_named(parents, preliminary.unit_id, "conclusions") is None:
+        return None
+    return _PRELIMINARY_CITATION_RETAINED
+
+
+def preliminary_citation_id(
+    request: FinlandEnactmentGenesisRequest,
+    atom: CoverageAtom,
+) -> str | None:
+    """Citation id for one coverage atom, read from its frozen syntax."""
+    for binding in request.revision_syntax_bindings:
+        if binding.revision_id != atom.revision_id or binding.syntax is None:
+            continue
+        return preliminary_citation_id_in_units(
+            index_syntax_units(binding.syntax),
+            unit_id=atom.unit_id,
+            section_eid=atom.section_eid,
+            channel=atom.channel,
+            text=_atom_text(request, atom),
+        )
+    return None
+
+
+def _mark_preliminary_citation(
+    request: FinlandEnactmentGenesisRequest,
+    atoms: dict[str, CoverageAtom],
+    row: AtomDispositionRow,
+) -> AtomDispositionRow:
+    if (
+        row.disposition is not AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+        or row.residual_id is not None
+        or row.retained_classification is not None
+    ):
+        return row
+    atom = atoms.get(row.atom_id)
+    if atom is None:
+        return row
+    citation = preliminary_citation_id(request, atom)
+    if citation is None:
+        return row
+    text = _atom_text(request, atom)
+    return _rewrite_disposition_row(
+        row,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        irrelevance_rule_id=FPCP_PRELIMINARY_CITATION_NO_TG_RELATION_V1,
+        residual_id=None,
+        consumed_span_start=0,
+        consumed_span_end=len(text),
+        retained_classification=citation,
+    )
+
+
+def _produce_preliminary_citation_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+    completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
+    source_bytes: bytes | None,
+) -> FragmentProgrammeClaimAccount:
+    """Work-title account plus the citation relation on one preliminary-work leaf.
+
+    Each relation is rewritten from its own work-title row. The year, the
+    document number, the enacting formula, and every other row stay there.
+    """
+    work_title = _produce_work_title_account(
+        request,
+        genesis,
+        cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+        completeness_account=completeness_account,
+        source_bytes=source_bytes,
+    )
+    atoms = {atom.atom_id: atom for atom in work_title.coverage_atoms}
+    dispositions = tuple(
+        _mark_preliminary_citation(request, atoms, row)
+        for row in work_title.atom_dispositions
+    )
+    coverage = coverage_account_root_for(
+        atom_roots=tuple(atom.atom_root for atom in work_title.coverage_atoms),
+        disposition_witness_roots=tuple(row.witness_root for row in dispositions),
+    )
+    draft = replace(
+        work_title,
+        profile_id=(
+            FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_PRELIMINARY_CITATION
+        ),
+        atom_dispositions=dispositions,
+        coverage_account_root=coverage,
+        account_root="",
+    )
+    return replace(draft, account_root=_recomputed_account_root(draft))
+
+
+def _check_preliminary_citation_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    account: FragmentProgrammeClaimAccount,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+    completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
+    source_bytes: bytes | None,
+) -> tuple[FpcpCheckViolation, ...]:
+    """Rebuild the citation relation from the work-title account and source text.
+
+    Does not call ``_produce_preliminary_citation_account`` or
+    ``_mark_preliminary_citation``. One relation's row is not copied onto
+    the other.
+    """
+    work_title = _produce_work_title_account(
+        request,
+        genesis,
+        cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+        completeness_account=completeness_account,
+        source_bytes=source_bytes,
+    )
+    atoms = {atom.atom_id: atom for atom in work_title.coverage_atoms}
+    dispositions: list[AtomDispositionRow] = []
+    for row in work_title.atom_dispositions:
+        atom = atoms.get(row.atom_id)
+        text = "" if atom is None else _atom_text(request, atom)
+        citation = None if atom is None else preliminary_citation_id(request, atom)
+        qualifies = (
+            row.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+            and row.residual_id is None
+            and row.retained_classification is None
+            and citation is not None
+        )
+        if not qualifies:
+            dispositions.append(row)
+            continue
+        dispositions.append(
+            _rewrite_disposition_row(
+                row,
+                disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+                irrelevance_rule_id=FPCP_PRELIMINARY_CITATION_NO_TG_RELATION_V1,
+                residual_id=None,
+                consumed_span_start=0,
+                consumed_span_end=len(text),
+                retained_classification=citation,
+            )
+        )
+    disposition_tuple = tuple(dispositions)
+    coverage = coverage_account_root_for(
+        atom_roots=tuple(atom.atom_root for atom in work_title.coverage_atoms),
+        disposition_witness_roots=tuple(
+            row.witness_root for row in disposition_tuple
+        ),
+    )
+    expected = replace(
+        work_title,
+        profile_id=(
+            FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_PRELIMINARY_CITATION
+        ),
+        atom_dispositions=disposition_tuple,
+        coverage_account_root=coverage,
+        account_root="",
+    )
+    expected = replace(expected, account_root=_recomputed_account_root(expected))
+    if account != expected:
+        return (FpcpCheckViolation.ACCOUNT_ROOT,)
+    return ()
 
 
 def _check_table_list_evidence_account(
