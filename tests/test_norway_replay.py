@@ -5,7 +5,12 @@ import tarfile
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.evidence_contracts import validate_corpus_finding_evidence_row
 from lawvm.norway.index import NOAmendmentIndex, NOAmendmentIndexEntry, build_no_amendment_index, save_no_amendment_index
-from lawvm.norway.replay import _effective_date_from_amendment, _no_ref_kind_and_date, replay_no_to_pit
+from lawvm.norway.replay import (
+    NO_REPLAY_HEADING_GROUP_MIGRATION_CARRIER_MISSING,
+    _effective_date_from_amendment,
+    _no_ref_kind_and_date,
+    replay_no_to_pit,
+)
 from lawvm.tools.replay_payloads import build_no_replay_payload
 
 _BASE_XML = """<?xml version="1.0" encoding="utf-8"?>
@@ -130,6 +135,109 @@ def _chapter_sections(result):
     assert result.replayed is not None
     chapter = result.replayed.body.children[0]
     return chapter, [child for child in chapter.children if child.kind is IRNodeKind.SECTION]
+
+
+_HEADING_BASE_XML = """<?xml version="1.0" encoding="utf-8"?>
+<html lang="nb">
+  <head>
+    <title>Testlov om deloverskrift</title>
+  </head>
+  <body>
+    <main class="documentBody" data-lovdata-URL="LTI/lov/2025-01-01-1">
+      <section class="section" data-name="kap2" data-lovdata-URL="LTI/lov/2025-01-01-1/KAPITTEL_2">
+        <h2>Kapittel 2</h2>
+        <article class="legalArticle" data-name="§2-1" data-lovdata-URL="LTI/lov/2025-01-01-1/§2-1">
+          <h3 class="legalArticleHeader">§ 2-1. One</h3>
+          <article class="legalP" id="ledd1">Original one.</article>
+        </article>
+        <article class="legalArticle" data-name="§2-2" data-lovdata-URL="LTI/lov/2025-01-01-1/§2-2">
+          <h3 class="legalArticleHeader">§ 2-2. Two</h3>
+          <article class="legalP" id="ledd1">Original two.</article>
+        </article>
+      </section>
+    </main>
+  </body>
+</html>
+""".encode()
+
+
+def _heading_amendment_xml(date_in_force: str, body: str, title: str) -> bytes:
+    return f"""<?xml version="1.0" encoding="utf-8"?>
+<html lang="nb">
+  <body>
+    <dd class="dateInForce">{date_in_force}</dd>
+    <article class="document-change" data-document="lov/2025-01-01-1">
+      <article class="change" data-change-part="lov/2025-01-01-1/§2-1">
+        <article class="defaultP">§ 2-1 skal lyde:</article>
+        <article class="legalP">{body}</article>
+      </article>
+      <article class="defaultP">Ny deloverskrift til §§ 2-1 til 2-2 skal lyde:</article>
+      <span class="futuretitle">{title}</span>
+    </article>
+  </body>
+</html>
+""".encode()
+
+
+def _heading_texts(node) -> list[str]:
+    texts = [node.text] if node.kind is IRNodeKind.HEADING and node.text else []
+    for child in node.children:
+        texts.extend(_heading_texts(child))
+    return texts
+
+
+def test_replay_no_to_pit_refuses_shared_heading_identity_after_receipts(tmp_path) -> None:
+    archive_path = tmp_path / "lovtidend-avd1-2001-2025.tar.bz2"
+    _write_archive(
+        archive_path,
+        [
+            ("lti/2025/nl-20250101-001.xml", _HEADING_BASE_XML),
+            (
+                "lti/2025/nl-20250202-005.xml",
+                _heading_amendment_xml("2025-02-10", "First amendment body.", "Første deloverskrift"),
+            ),
+            (
+                "lti/2025/nl-20250303-006.xml",
+                _heading_amendment_xml("2025-03-10", "Second amendment body.", "Andre deloverskrift"),
+            ),
+        ],
+    )
+
+    result = replay_no_to_pit(
+        "no/lov/2025-01-01-1",
+        as_of="2025-04-01",
+        data_dir=tmp_path,
+    )
+
+    assert result.error is None
+    assert result.replayed is not None
+    assert result.write_receipts
+    assert result.amendments_applied == [
+        "no/lovtid/2025-02-02-5",
+        "no/lovtid/2025-03-03-6",
+    ]
+    chapter = result.replayed.body.children[0]
+    assert chapter.kind is IRNodeKind.CHAPTER
+    assert chapter.label == "2"
+    sections = [child for child in chapter.children if child.kind is IRNodeKind.SECTION]
+    assert [section.label for section in sections] == ["2-1", "2-2"]
+    assert all(child.kind is not IRNodeKind.CHAPTER for child in chapter.children)
+    assert "Første deloverskrift" not in _heading_texts(result.replayed.body)
+    assert "Andre deloverskrift" not in _heading_texts(result.replayed.body)
+    assert sections[0].text == "Second amendment body."
+    assert any("Original two." in (child.text or "") for child in sections[1].children)
+    refused = [
+        item
+        for item in result.adjudications
+        if item.kind == NO_REPLAY_HEADING_GROUP_MIGRATION_CARRIER_MISSING
+    ]
+    assert [(item.source_statute, item.detail["document_sequence"], item.detail["members"], item.detail["checked_outcome"]) for item in refused] == [
+        ("no/lovtid/2025-02-02-5", 1, ("2-1", "2-2"), "refused_tree_unchanged"),
+        ("no/lovtid/2025-03-03-6", 1, ("2-1", "2-2"), "refused_tree_unchanged"),
+    ]
+    assert all(item.detail["title"] in {"Første deloverskrift", "Andre deloverskrift"} for item in refused)
+    assert all("migration carrier is the missing premise" in item.message for item in refused)
+    assert {item.detail["effective_date"] for item in refused} == {"2025-02-10", "2025-03-10"}
 
 
 def test_replay_no_to_pit_applies_effective_amendments(tmp_path) -> None:

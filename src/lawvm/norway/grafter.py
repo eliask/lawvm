@@ -1334,7 +1334,11 @@ def _fallback_payload(
 
 
 def parse_no_heading_groups(html_bytes: bytes, base_id: str) -> list[NOHeadingGroup]:
-    """Parse Norway section-range heading groups such as 'Ny deloverskrift til §§ 2-1 til 2-5'."""
+    """Parse Norway section-range heading evidence such as 'Ny deloverskrift til §§ 2-1 til 2-5'.
+
+    ``sequence`` restarts at 1 in each amendment document. It is parse evidence
+    only. It is not a chapter identity and does not authorize a tree write.
+    """
     root = _parse_document(html_bytes)
     raw_base = base_id.removeprefix("no/")
     groups: list[NOHeadingGroup] = []
@@ -3134,37 +3138,6 @@ def _roman_to_int(label: str) -> int | None:
     return _shared_roman_to_int(_normalize_label(label))
 
 
-def _numeric_chapter_label(label: str) -> str:
-    roman = _roman_to_int(label)
-    if roman is not None:
-        return str(roman)
-    return _normalize_label(label)
-
-
-def _label_in_range(label: str, start_label: str, end_label: str) -> bool:
-    key = _no_sort_key(label)
-    return _no_sort_key(start_label) <= key <= _no_sort_key(end_label)
-
-
-def _replace_node_at_path(tree: IRNode, path: tree_ops.Path, replacement: IRNode) -> IRNode:
-    if not path:
-        return replacement
-    head_kind, head_label = path[0]
-    new_children: list[IRNode] = []
-    for child in tree.children:
-        if _no_kind_value(child.kind) == head_kind and (child.label or "") == head_label:
-            new_children.append(_replace_node_at_path(child, path[1:], replacement))
-        else:
-            new_children.append(child)
-    return IRNode(
-        kind=tree.kind,
-        label=tree.label,
-        text=tree.text,
-        attrs=dict(tree.attrs),
-        children=tuple(new_children),
-    )
-
-
 def _with_no_node_label(node: IRNode, label: str | None) -> IRNode:
     return IRNode(
         kind=node.kind,
@@ -3343,71 +3316,6 @@ def _replace_no_each_text_match(node: IRNode, match: str, replacement: str) -> I
         text=node.text.replace(match, replacement) if node.text else node.text,
         attrs=dict(node.attrs),
         children=tuple(_replace_no_each_text_match(child, match, replacement) for child in node.children),
-    )
-
-
-def _apply_heading_group(body: IRNode, group: NOHeadingGroup) -> IRNode:
-    start_path = tree_ops.find(body, "section", group.start_label)
-    if start_path is None or not start_path:
-        return body
-    parent_path = start_path[:-1]
-    parent_node = tree_ops.resolve(body, parent_path)
-    if parent_node is None:
-        return body
-
-    matched_sections = [
-        child
-        for child in parent_node.children
-        if _no_kind_value(child.kind) == "section" and child.label and _label_in_range(child.label, group.start_label, group.end_label)
-    ]
-    if not matched_sections:
-        return body
-
-    chapter_labels = [_numeric_chapter_label(label) for kind, label in parent_path if kind == "chapter" and label]
-    if not chapter_labels:
-        return body
-    group_label = "-".join(chapter_labels + [str(group.sequence)])
-
-    if any(_no_kind_value(child.kind) == "chapter" and child.label == group_label for child in parent_node.children):
-        return body
-
-    section_labels = {child.label for child in matched_sections}
-    grouped_children = (IRNode(kind=IRNodeKind.HEADING, text=group.title), *matched_sections)
-    grouped_node = IRNode(kind=IRNodeKind.CHAPTER, label=group_label, children=grouped_children)
-
-    new_children: list[IRNode] = []
-    inserted = False
-    for child in parent_node.children:
-        if _no_kind_value(child.kind) == "section" and child.label in section_labels:
-            if not inserted:
-                new_children.append(grouped_node)
-                inserted = True
-            continue
-        new_children.append(child)
-    if not inserted:
-        new_children.append(grouped_node)
-
-    replacement = IRNode(
-        kind=parent_node.kind,
-        label=parent_node.label,
-        text=parent_node.text,
-        attrs=dict(parent_node.attrs),
-        children=tuple(new_children),
-    )
-    return _replace_node_at_path(body, parent_path, replacement)
-
-
-def apply_no_heading_groups(statute: IRStatute, heading_groups: Sequence[NOHeadingGroup]) -> IRStatute:
-    """Regroup flat Norway section ranges under synthetic subchapter containers."""
-    body = statute.body
-    for group in heading_groups:
-        body = _apply_heading_group(body, group)
-    return IRStatute(
-        statute_id=statute.statute_id,
-        title=statute.title,
-        body=body,
-        supplements=statute.supplements,
-        metadata=dict(statute.metadata),
     )
 
 

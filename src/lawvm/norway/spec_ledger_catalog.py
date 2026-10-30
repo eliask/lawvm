@@ -234,6 +234,11 @@ _NO_RULE_SPECS: dict[str, str] = {
         "{contingent, dated, immediate, override}; the unknown status is "
         "recorded as blocking, never silently guessed."
     ),
+    "no_replay_heading_group_migration_carrier_missing": (
+        "A Norway deloverskrift that would regroup named sections under a new "
+        "heading is refused: the source-bound migration carrier is the missing "
+        "premise, so the post-replay write leaves the tree unchanged."
+    ),
     # --- Apply-fold orchestration failure (replay.py production caller) ---------------
     # iter4 W1 (silent-failure review HIGH #2): when ``apply_no_ops_conserved``
     # raises mid-fold, the production caller ``replay_no_to_pit`` catches broadly

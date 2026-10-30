@@ -25,7 +25,6 @@ from lawvm.norway.grafter import (
     _fallback_payload,
     _no_unstructured_lead_looks_operative,
     _split_no_sentences,
-    apply_no_heading_groups,
     apply_no_ops,
     iter_no_document_change_ops,
     lovdata_amendment_filename_to_id,
@@ -1436,32 +1435,7 @@ def test_iter_no_document_change_ops_finds_nested_change_blocks() -> None:
     assert ops[0].payload.text == "Oppdatert første ledd."
 
 
-def test_parse_and_apply_no_heading_groups_regroups_section_ranges_under_subchapter() -> None:
-    statute = IRStatute(
-        statute_id="no/lov/2024-01-12-1",
-        title="Test",
-        body=IRNode(
-            kind=IRNodeKind.BODY,
-            children=(IRNode(
-                    kind=IRNodeKind.CHAPTER,
-                    label="I",
-                    children=(IRNode(kind=IRNodeKind.HEADING, text="Del I"),
-                        IRNode(
-                            kind=IRNodeKind.CHAPTER,
-                            label="2",
-                            children=(IRNode(kind=IRNodeKind.HEADING, text="Kapittel 2"),
-                                IRNode(kind=IRNodeKind.SECTION, label="2-1", text="a"),
-                                IRNode(kind=IRNodeKind.SECTION, label="2-2", text="b"),
-                                IRNode(kind=IRNodeKind.SECTION, label="2-3", text="c"),
-                                IRNode(kind=IRNodeKind.SECTION, label="2-4", text="d"),
-                                IRNode(kind=IRNodeKind.SECTION, label="2-5", text="e"),
-                                IRNode(kind=IRNodeKind.SECTION, label="2-10", text="f"),
-                                IRNode(kind=IRNodeKind.SECTION, label="2-11", text="g"),
-                                IRNode(kind=IRNodeKind.SECTION, label="2-20", text="h"),),
-                        ),),
-                ),),
-        ),
-    )
+def test_parse_no_heading_groups_restarts_sequence_in_each_amendment_document() -> None:
     amendment_xml = """<?xml version="1.0" encoding="utf-8"?>
 <html lang="nb">
   <body>
@@ -1476,29 +1450,29 @@ def test_parse_and_apply_no_heading_groups_regroups_section_ranges_under_subchap
   </body>
 </html>
 """.encode()
+    later_xml = """<?xml version="1.0" encoding="utf-8"?>
+<html lang="nb">
+  <body>
+    <article class="document-change" data-document="lov/2024-01-12-1">
+      <article class="defaultP">Ny deloverskrift til §§ 2-1 til 2-5 skal lyde:</article>
+      <span class="futuretitle">Annen deloverskrift</span>
+    </article>
+  </body>
+</html>
+""".encode()
 
     groups = parse_no_heading_groups(amendment_xml, "no/lov/2024-01-12-1")
-    assert [(group.start_label, group.end_label, group.title) for group in groups] == [
-        ("2-1", "2-5", "Skatteinkluderingsregelen"),
-        ("2-10", "2-14", "Skattefordelingsregelen"),
-        ("2-20", "2-20", "Nasjonal suppleringsskatt"),
+    assert [(group.start_label, group.end_label, group.title, group.sequence) for group in groups] == [
+        ("2-1", "2-5", "Skatteinkluderingsregelen", 1),
+        ("2-10", "2-14", "Skattefordelingsregelen", 2),
+        ("2-20", "2-20", "Nasjonal suppleringsskatt", 3),
     ]
-
-    updated = apply_no_heading_groups(statute, groups)
-    part = updated.body.children[0]
-    chapter_2 = next(child for child in part.children if child.kind is IRNodeKind.CHAPTER and child.label == "2")
-    assert [(child.kind, child.label) for child in chapter_2.children] == [
-        (IRNodeKind.HEADING, None),
-        (IRNodeKind.CHAPTER, "1-2-1"),
-        (IRNodeKind.CHAPTER, "1-2-2"),
-        (IRNodeKind.CHAPTER, "1-2-3"),
+    later = parse_no_heading_groups(later_xml, "no/lov/2024-01-12-1")
+    assert [(group.start_label, group.end_label, group.title, group.sequence) for group in later] == [
+        ("2-1", "2-5", "Annen deloverskrift", 1),
     ]
-    group_121 = chapter_2.children[1]
-    assert [child.label for child in group_121.children if child.kind is IRNodeKind.SECTION] == ["2-1", "2-2", "2-3", "2-4", "2-5"]
-    group_122 = chapter_2.children[2]
-    assert [child.label for child in group_122.children if child.kind is IRNodeKind.SECTION] == ["2-10", "2-11"]
-    group_123 = chapter_2.children[3]
-    assert [child.label for child in group_123.children if child.kind is IRNodeKind.SECTION] == ["2-20"]
+    assert groups[0].sequence == later[0].sequence == 1
+    assert groups[0].start_label == later[0].start_label
 
 
 def test_parse_no_amendment_ops_splits_multi_target_legalp_block_into_subsections() -> None:
@@ -3779,6 +3753,53 @@ def test_apply_no_ops_strict_action_family_rejects_recovery() -> None:
     assert [(item.kind, item.detail["rule_id"]) for item in adjudications] == [
         ("no_replay_insert_occupied_target_replaced", "no_insert_occupied_target_replace")
     ]
+
+
+def test_apply_no_ops_ambiguous_structural_target_does_not_take_the_first_match() -> None:
+    statute = IRStatute(
+        statute_id="no/lov/2025-01-01-1",
+        title="Ambiguous structural target",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="A",
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="first"),),
+                ),
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="B",
+                    children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="second"),),
+                ),
+            ),
+        ),
+    )
+    source = OperationSource(
+        statute_id="no/lovtid/2025-06-20-90",
+        enacted="2025-06-20",
+        effective="2025-06-20",
+    )
+    adjudications: list[CompileAdjudication] = []
+    op = LegalOperation(
+        op_id="ambiguous-section-replace",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=(("section", "1"),)),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="written"),
+        source=source,
+    )
+
+    updated = apply_no_ops(statute, [op], adjudications_out=adjudications)
+
+    assert [chapter.children[0].text for chapter in updated.body.children] == ["first", "second"]
+    assert len(adjudications) == 1
+    assert adjudications[0].kind == "replay_unresolved_target"
+    assert adjudications[0].message == (
+        "Norway replay rejected structural operation: target is not unique."
+    )
+    assert adjudications[0].detail["reason"] == "ambiguous structural target is not the first match"
+    assert adjudications[0].detail["target"] == "section:1"
 
 
 def test_apply_no_ops_collects_missing_target_adjudication() -> None:

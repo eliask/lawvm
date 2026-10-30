@@ -40,8 +40,8 @@ from lawvm.norway.commencement import (
     load_no_commencement_overrides,
 )
 from lawvm.norway.grafter import (
+    NOHeadingGroup,
     NO_PARSE_REPLACE_PROMOTED_TO_INSERT_FOR_RENUMBER,
-    apply_no_heading_groups,
     apply_no_ops_conserved,
     iter_no_document_change_ops,
     parse_no_heading_groups,
@@ -62,6 +62,9 @@ NO_REPLAY_CONTINGENT_COMMENCEMENT_SKIPPED = "no_replay_contingent_commencement_s
 NO_REPLAY_UNKNOWN_EFFECTIVE_SKIPPED = "no_replay_unknown_effective_skipped"
 NO_REPLAY_FUTURE_EFFECTIVE_SKIPPED = "no_replay_future_effective_skipped"
 NO_REPLAY_NO_MATCHING_CHANGE_GROUP = "no_replay_no_matching_change_group"
+NO_REPLAY_HEADING_GROUP_MIGRATION_CARRIER_MISSING = (
+    "no_replay_heading_group_migration_carrier_missing"
+)
 
 # Back-compat for tests and call sites that imported the helper from replay.py.
 _effective_date_from_amendment = effective_date_from_amendment
@@ -330,6 +333,57 @@ def _no_ref_kind_and_date(norm_base_id: str) -> tuple[str, str, str]:
     return parts[0], parts[1], parts[2]
 
 
+def _no_heading_group_members(group: NOHeadingGroup) -> tuple[str, ...]:
+    """Source-named endpoints. A range is not expanded into tree members."""
+    if group.start_label == group.end_label:
+        return (group.start_label,)
+    return (group.start_label, group.end_label)
+
+
+def _no_replay_heading_group_refused_adjudication(
+    *,
+    source_id: str,
+    effective_date: str,
+    group: NOHeadingGroup,
+) -> CompileAdjudication:
+    """Refuse a heading regroup the source-bound path cannot carry.
+
+    Norway apply admits replace, repeal, insert, renumber, and text replace.
+    A deloverskrift moves an explicit member set under a new container. That
+    needs a migration carrier. ``NOHeadingGroup.sequence`` restarts in each
+    amendment document and is not that carrier. The tree is left unchanged.
+    """
+    message = (
+        "Norway replay refused an unbound post-replay heading write; "
+        "the migration carrier is the missing premise. The tree is unchanged."
+    )
+    members = _no_heading_group_members(group)
+    return CompileAdjudication(
+        kind=NO_REPLAY_HEADING_GROUP_MIGRATION_CARRIER_MISSING,
+        message=message,
+        source_statute=source_id,
+        blocking=True,
+        phase="replay",
+        detail=diagnostic_detail(
+            rule_id=NO_REPLAY_HEADING_GROUP_MIGRATION_CARRIER_MISSING,
+            phase="replay",
+            blocking=True,
+            family="migration_or_lineage",
+            reason="the migration carrier is the missing premise",
+            message=message,
+            source_id=source_id,
+            effective_date=effective_date,
+            start_label=group.start_label,
+            end_label=group.end_label,
+            title=group.title,
+            document_sequence=group.sequence,
+            members=members,
+            checked_outcome="refused_tree_unchanged",
+            missing_premise="migration carrier",
+        ),
+    )
+
+
 def _source_date_from_id(source_id: str) -> str:
     try:
         _no, _kind, date_part = source_id.split("/", 2)
@@ -406,7 +460,6 @@ def replay_no_to_pit(
     _log(f"Base loaded for {norm_base_id}: {base_statute.title}")
 
     ops: list[LegalOperation] = []
-    heading_groups = []
     candidates = [
         entry
         for entry in index.entries_for_base(norm_base_id)
@@ -500,7 +553,14 @@ def replay_no_to_pit(
                 )
             )
             continue
-        heading_groups.extend(parse_no_heading_groups(html_bytes, norm_base_id))
+        for group in parse_no_heading_groups(html_bytes, norm_base_id):
+            result.adjudications.append(
+                _no_replay_heading_group_refused_adjudication(
+                    source_id=source_id,
+                    effective_date=effective_date,
+                    group=group,
+                )
+            )
         parser_adjudications: list[CompileAdjudication] = []
         parsed_groups = iter_no_document_change_ops(
             html_bytes,
@@ -600,8 +660,6 @@ def replay_no_to_pit(
         result.replayed = apply_result.statute
         result.apply_filter_result = apply_result.filter_result
         result.write_receipts = apply_result.write_receipts
-        if heading_groups:
-            result.replayed = apply_no_heading_groups(result.replayed, heading_groups)
     # lawvm-failloud (AGENTS.md §1.10): NOT a silent swallow. An apply-stage
     # failure is recorded as a distinct, self-evidencing
     # ``result.error = f"Failed to apply ops: {exc}"`` (exception embedded) —
