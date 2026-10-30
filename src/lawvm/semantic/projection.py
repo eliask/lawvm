@@ -28,6 +28,13 @@ from lawvm.semantic.model import (
 _KUMOTTU_EDITORIAL_TEXT_RE = re.compile(r"\bon\s+kumottu\b", re.IGNORECASE)
 _KUMOTTU_EDITORIAL_LAW_REF_RE = re.compile(r"\b[LAP]:ll[äa]\b", re.IGNORECASE)
 
+# Witness that a projection omitted wording carried by a kind outside
+# SEMANTIC_STRUCTURE_KINDS.  The text is not copied into the wording facet.
+# Num-only repeal placeholders do not carry this token: a ``num`` child is a
+# label, not dropped wording.
+PROJECTION_DROPPED_UNRECOGNIZED_STRUCTURE = "PROJECTION_DROPPED_UNRECOGNIZED_STRUCTURE"
+_RETAINED_NONSTRUCTURAL_KINDS = frozenset({"num", "content", "p", "block", "table"})
+
 # ---------------------------------------------------------------------------
 # Jurisdiction dispatch: inline repeal stub detectors
 #
@@ -418,6 +425,46 @@ def _ir_trailing_wrapup_child(node: Any, index: int, siblings: list[Any]) -> boo
     ):
         return False
     return True
+
+
+def _ir_dropped_unrecognized_wording(node: Any) -> bool:
+    """True when a direct child with text is neither structural nor a wording carrier.
+
+    ``content`` / ``p`` / ``block`` / ``table`` stay in the wording facet.
+    ``num`` is a label.  Recognized structure is projected as a child.  Any
+    other child that still has text was dropped.  This records that fact and
+    does not fold the descendant into the wording facet.
+    """
+    from lawvm.core.ir import IRNode
+    from lawvm.core.ir_helpers import irnode_to_text
+
+    if not isinstance(node, IRNode):
+        return False
+    for child in node.children:
+        kind = _ir_child_kind(child)
+        if kind in _RETAINED_NONSTRUCTURAL_KINDS:
+            continue
+        if canonical_structure_kind(kind) in SEMANTIC_STRUCTURE_KINDS:
+            continue
+        if _normalize_text(irnode_to_text(child)):
+            return True
+    return False
+
+
+def _oracle_dropped_unrecognized_wording(node: Any) -> bool:
+    """Oracle twin of :func:`_ir_dropped_unrecognized_wording`."""
+    for child in list(node):
+        # Comments and processing instructions are not structural elements.
+        if not isinstance(getattr(child, "tag", None), str):
+            continue
+        tag = _oracle_child_tag(child)
+        if tag in _RETAINED_NONSTRUCTURAL_KINDS:
+            continue
+        if canonical_structure_kind(tag) in SEMANTIC_STRUCTURE_KINDS:
+            continue
+        if _normalize_text("".join(child.itertext())):
+            return True
+    return False
 
 
 def _ir_child_kind(node: Any) -> str:
@@ -1014,6 +1061,7 @@ def semantic_structure_from_ir(node: Any) -> SemanticStructureNode | None:
                     text=child.text,
                     facets=child.facets,
                     children=child.children,
+                    defects=child.defects,
                 )
         labeled_children.append(child)
     children = tuple(labeled_children)
@@ -1052,7 +1100,14 @@ def semantic_structure_from_ir(node: Any) -> SemanticStructureNode | None:
 
     node_label = normalize_semantic_label(kind, str(node.label or ""))
     ordering_defects = _check_child_ordering(kind, node_label, children, "ir")
-    projection_defects = tuple(ir_averted_collision_defects) + ordering_defects
+    dropped_defects = (
+        (PROJECTION_DROPPED_UNRECOGNIZED_STRUCTURE,)
+        if _ir_dropped_unrecognized_wording(node)
+        else ()
+    )
+    projection_defects = (
+        tuple(ir_averted_collision_defects) + ordering_defects + dropped_defects
+    )
     return SemanticStructureNode(
         kind=kind,
         label=node_label,
@@ -1209,6 +1264,7 @@ def semantic_structure_from_oracle(
                         text=child.text,
                         facets=child.facets,
                         children=child.children,
+                        defects=child.defects,
                     )
                     raw_children.append(child)
                     continue
@@ -1242,6 +1298,7 @@ def semantic_structure_from_oracle(
                     text=child.text,
                     facets=child.facets,
                     children=child.children,
+                    defects=child.defects,
                 )
         raw_children.append(child)
     text = _serialize_oracle_semantic_text(node, kind)
@@ -1262,7 +1319,14 @@ def semantic_structure_from_oracle(
     raw_num = _oracle_child_num(node)
     oracle_label = normalize_semantic_label(kind, raw_num)
     ordering_defects = _check_child_ordering(kind, oracle_label, children, "oracle")
-    projection_defects = tuple(averted_collision_defects) + ordering_defects
+    dropped_defects = (
+        (PROJECTION_DROPPED_UNRECOGNIZED_STRUCTURE,)
+        if _oracle_dropped_unrecognized_wording(node)
+        else ()
+    )
+    projection_defects = (
+        tuple(averted_collision_defects) + ordering_defects + dropped_defects
+    )
     return SemanticStructureNode(
         kind=kind,
         label=oracle_label,

@@ -12,6 +12,11 @@ from lawvm.semantic.model import (
     _node_wording_facet,
     is_semantic_facet_kind,
 )
+from lawvm.semantic.projection import PROJECTION_DROPPED_UNRECOGNIZED_STRUCTURE
+
+# Non-repeal residual.  One side looked empty only because projection dropped
+# unrecognized structure, so an editorial_repeal_notice agreement is false.
+DROPPED_UNRECOGNIZED_STRUCTURE_RESIDUAL = "projection_dropped_unrecognized_structure"
 
 _HEADING_ATTRIBUTION_RE = re.compile(r"\s*\(\d{1,2}\.\d{1,2}\.\d{4}/\d+\)\s*$")
 _DASH_VARIANTS_RE = re.compile(r"[\u2010-\u2015\u2212\uFE58\uFE63\uFF0D\u00AD]")
@@ -191,6 +196,58 @@ def _is_repeal_indicator(node: SemanticStructureNode) -> bool:
     return node.label_basis in _REPEAL_LABEL_BASES
 
 
+def _has_retained_wording(node: SemanticStructureNode) -> bool:
+    if (node.text or "").strip():
+        return True
+    return any((facet.text or "").strip() for facet in node.facets)
+
+
+def _empty_because_projection_dropped_structure(
+    node: SemanticStructureNode | None,
+) -> bool:
+    """True when this node has no retained wording because projection dropped some.
+
+    A num-only repeal placeholder has no wording and no drop token, so it stays
+    a repeal witness.  Retained wording (including a real kumottu notice) is
+    not this case, even if a sibling was dropped.
+    """
+    if node is None or _has_retained_wording(node):
+        return False
+    if PROJECTION_DROPPED_UNRECOGNIZED_STRUCTURE in node.defects:
+        return True
+    return any(
+        _empty_because_projection_dropped_structure(child) for child in node.children
+    )
+
+
+def _confirmed_repeal_agreement(
+    left: SemanticStructureNode, right: SemanticStructureNode
+) -> bool:
+    if _is_repeal_indicator(left) and (
+        _is_repeal_indicator(right) or _is_editorial_or_empty_shell(right)
+    ):
+        return True
+    return _is_repeal_indicator(right) and (
+        _is_repeal_indicator(left) or _is_editorial_or_empty_shell(left)
+    )
+
+
+def _false_repeal_from_dropped_structure(
+    left: SemanticStructureNode | None,
+    right: SemanticStructureNode | None,
+) -> bool:
+    if left is not None and right is not None and _confirmed_repeal_agreement(left, right):
+        return _empty_because_projection_dropped_structure(
+            left
+        ) or _empty_because_projection_dropped_structure(right)
+    present = left if left is not None else right
+    return (
+        present is not None
+        and present.label_basis == "editorial_repeal_notice"
+        and _empty_because_projection_dropped_structure(present)
+    )
+
+
 def _is_editorial_or_empty_shell(node: SemanticStructureNode) -> bool:
     """True when a node is editorial noise or an empty shell (expired temp law).
 
@@ -274,7 +331,10 @@ def semantic_diff_stats(
                 else:
                     text += 1
             elif present is not None and _is_repeal_indicator(present):
-                editorial += 1
+                if _false_repeal_from_dropped_structure(lhs, rhs):
+                    structural += 1
+                else:
+                    editorial += 1
                 return
             elif present is not None and _is_editorial_or_empty_shell(present):
                 editorial += 1
@@ -285,16 +345,15 @@ def semantic_diff_stats(
             else:
                 structural += 1
             return
-        # Both sides present: if both confirm repeal, skip entirely
+        # Both sides present: if both confirm repeal, skip entirely.
+        # An empty side caused by dropped unrecognized structure is not a
+        # repeal witness; count that as structure, not editorial repeal.
         if _is_repeal_indicator(lhs) or _is_repeal_indicator(rhs):
-            # At least one side says "repealed". If the other side also says
-            # repealed or is an empty shell, this is a confirmed repeal —
-            # presentation differs but semantic state agrees.
-            if _is_repeal_indicator(lhs) and (_is_repeal_indicator(rhs) or _is_editorial_or_empty_shell(rhs)):
-                editorial += 1
-                return
-            if _is_repeal_indicator(rhs) and (_is_repeal_indicator(lhs) or _is_editorial_or_empty_shell(lhs)):
-                editorial += 1
+            if _confirmed_repeal_agreement(lhs, rhs):
+                if _false_repeal_from_dropped_structure(lhs, rhs):
+                    structural += 1
+                else:
+                    editorial += 1
                 return
             # One side repealed, other has real content — genuine disagreement
         if lhs.kind != rhs.kind:
@@ -412,7 +471,9 @@ def semantic_diff_events(
         node_path = path.append(unit_kind, unit_label)
 
         if node.left is None and node.right is not None:
-            if node.right.label_basis == "editorial_repeal_notice":
+            if _false_repeal_from_dropped_structure(node.left, node.right):
+                event_kind = DROPPED_UNRECOGNIZED_STRUCTURE_RESIDUAL
+            elif node.right.label_basis == "editorial_repeal_notice":
                 event_kind = "editorial_repeal_notice"
             elif _is_editorial_or_empty_shell(node.right):
                 event_kind = "empty_oracle_shell"
@@ -431,11 +492,14 @@ def semantic_diff_events(
             )
             return
         if node.right is None and node.left is not None:
-            event_kind = (
-                "editorial_repeal_notice"
-                if node.left.label_basis == "editorial_repeal_notice"
-                else missing_event_kind(unit_kind, "right")
-            )
+            if _false_repeal_from_dropped_structure(node.left, node.right):
+                event_kind = DROPPED_UNRECOGNIZED_STRUCTURE_RESIDUAL
+            else:
+                event_kind = (
+                    "editorial_repeal_notice"
+                    if node.left.label_basis == "editorial_repeal_notice"
+                    else missing_event_kind(unit_kind, "right")
+                )
             events.append(
                 SemanticDiffEvent(
                     kind=event_kind,
@@ -452,28 +516,16 @@ def semantic_diff_events(
         assert node.left is not None and node.right is not None
         # Both sides confirm repeal → editorial convention, not a real diff.
         # Covers: replay repeal_placeholder vs oracle editorial_repeal_notice,
-        # and both-side editorial repeals.
-        if _is_repeal_indicator(node.left) and (
-            _is_repeal_indicator(node.right) or _is_editorial_or_empty_shell(node.right)
-        ):
+        # and both-side editorial repeals.  A side that is empty only because
+        # projection dropped unrecognized structure is not that agreement.
+        if _confirmed_repeal_agreement(node.left, node.right):
             events.append(
                 SemanticDiffEvent(
-                    kind="editorial_repeal_notice",
-                    semantic_path=node_path,
-                    match_basis=node.match_basis,
-                    unit_kind=unit_kind,
-                    unit_label=unit_label,
-                    left_text=node.left.text,
-                    right_text=node.right.text,
-                    left_badge=badge,
-                    right_badge=badge,
-                )
-            )
-            return
-        if _is_repeal_indicator(node.right) and _is_editorial_or_empty_shell(node.left):
-            events.append(
-                SemanticDiffEvent(
-                    kind="editorial_repeal_notice",
+                    kind=(
+                        DROPPED_UNRECOGNIZED_STRUCTURE_RESIDUAL
+                        if _false_repeal_from_dropped_structure(node.left, node.right)
+                        else "editorial_repeal_notice"
+                    ),
                     semantic_path=node_path,
                     match_basis=node.match_basis,
                     unit_kind=unit_kind,
