@@ -29,12 +29,17 @@ _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
 
 # Affecting-provision references inside an affecting_provisions string.
 #
-# Sections are still indexed at section level because legislation.gov.uk often
-# carries the start date on subsection descendants even when the feed cites the
-# section. Schedules are not flattened that way: a schedule root, Part, and
-# paragraph may carry different start dates, so schedule descendants get separate
-# keys and a "Sch. N" reference does not inherit dates from "Sch. N para. M".
+# A bare section cite stays at section level. A parenthetical such as
+# ``s. 17(2)(b)`` is the subsection ``17/2`` and does not also cite section 17:
+# the parent section's start date must not admit the subsection. Schedules are
+# not flattened either: a schedule root, Part, and paragraph may carry different
+# start dates, so a "Sch. N" reference does not inherit dates from "Sch. N para. M".
 _SECTION_REF_RE = re.compile(r"\bs{1,2}\.?\s*(\d+[A-Za-z]*)", re.I)
+_SECTION_SUBSECTION_REF_RE = re.compile(
+    r"\bs{1,2}\.?\s{0,3}(?P<section>\d{1,6}[A-Za-z]{0,4})"
+    r"\s{0,3}\(\s{0,3}(?P<subsection>[^)\s]{1,40})\s{0,3}\)",
+    re.I,
+)
 _SCHEDULE_REF_RE = re.compile(r"\bSch(?:s|ed|edule)?s?\.?\s*(\d+[A-Za-z]*)", re.I)
 _SCHEDULE_PART_REF_RE = re.compile(
     r"\b(?:Pt|Part)\.?\s*([IVXLCDM]+|\d+[A-Za-z]*)",
@@ -71,6 +76,17 @@ _INHERITABLE_START_DATE_TAGS = frozenset(
         "ScheduleBody",
     }
 )
+# A subsection date on a section wrapper (``P1group``, ``Part``, ``Pblock``,
+# ``Schedule``) is the section's date. Only a nested group can witness the
+# subsection when the leaf itself has no ``RestrictStartDate``.
+_SUBSECTION_INHERITABLE_START_DATE_TAGS = frozenset(
+    {
+        "P2group",
+        "P3group",
+        "P4group",
+        "P5group",
+    }
+)
 
 START_DATE_PROVENANCE_EXACT = "exact_restrict_start_date"
 START_DATE_PROVENANCE_INHERITED = "inherited_container_restrict_start_date"
@@ -83,10 +99,17 @@ START_DATE_PROVENANCE_INHERITED = "inherited_container_restrict_start_date"
 # a replay operation.  Prefiltering is disabled because these short, fixed URI
 # probes are faster as direct compiled-pattern searches in this hot loop.
 # ``(?![\w/])`` does not consume the next character. ``\b`` matches before
-# ``/``, so ``/section/17/1`` used to classify as section 17.
+# ``/``, so ``/section/17/1`` used to classify as section 17. The section
+# recognizer stays that shape. A two-component path is a subsection; a
+# further component such as ``/section/17/2/b`` is neither.
 _SECTION_ID_RE = compile_classifier_regex(
     r"/section/(\w+)(?![\w/])",
     classifier_id="uk.affecting_act_commencement.section_id",
+    enable_prefilter=False,
+)
+_SUBSECTION_ID_RE = compile_classifier_regex(
+    r"/section/(\w+)/(\w+)(?![\w/])",
+    classifier_id="uk.affecting_act_commencement.subsection_id",
     enable_prefilter=False,
 )
 _UNRESOLVED_SECTION_RANGE_RE = compile_classifier_regex(
@@ -151,7 +174,18 @@ def _normalize_schedule_paragraph_label(label: str) -> str:
 def parse_affecting_provision_refs(affecting_provisions: str) -> dict[str, set[str]]:
     """Return provision refs cited in an effect's affecting-provisions string."""
     text = str(affecting_provisions or "")
-    sections = {m.group(1).lower() for m in _SECTION_REF_RE.finditer(text)}
+    subsections: set[str] = set()
+    subsection_section_spans: set[tuple[int, int]] = set()
+    for match in _SECTION_SUBSECTION_REF_RE.finditer(text):
+        subsections.add(
+            f"{match.group('section').lower()}/{match.group('subsection').lower()}"
+        )
+        subsection_section_spans.add((match.start("section"), match.end("section")))
+    sections = {
+        match.group(1).lower()
+        for match in _SECTION_REF_RE.finditer(text)
+        if (match.start(1), match.end(1)) not in subsection_section_spans
+    }
     schedules: set[str] = set()
     schedule_parts: set[str] = set()
     schedule_paragraphs: set[str] = set()
@@ -182,6 +216,7 @@ def parse_affecting_provision_refs(affecting_provisions: str) -> dict[str, set[s
         schedules.add(schedule_label)
     return {
         "section": sections,
+        "subsection": subsections,
         "schedule": schedules,
         "schedule_part": schedule_parts,
         "schedule_paragraph": schedule_paragraphs,
@@ -190,6 +225,9 @@ def parse_affecting_provision_refs(affecting_provisions: str) -> dict[str, set[s
 
 def _provision_kind_for_id(id_uri: str) -> tuple[str, str] | None:
     """Map a provision IdURI tail to ``(kind, label)`` for supported provisions."""
+    m = _SUBSECTION_ID_RE.search(id_uri)
+    if m:
+        return "subsection", f"{m.group(1).lower()}/{m.group(2).lower()}"
     m = _SECTION_ID_RE.search(id_uri)
     if m:
         return "section", m.group(1).lower()
@@ -290,7 +328,12 @@ def _build_start_date_witness_index(
             parent_date = " ".join(
                 str(parent.get("RestrictStartDate") or "").split()
             )
-            if parent_date and parent_tag in _INHERITABLE_START_DATE_TAGS:
+            allowed_tags = (
+                _SUBSECTION_INHERITABLE_START_DATE_TAGS
+                if kind == "subsection"
+                else _INHERITABLE_START_DATE_TAGS
+            )
+            if parent_date and parent_tag in allowed_tags:
                 candidates.setdefault(kind_label, []).append(
                     AffectingProvisionStartDateWitness(
                         kind=kind,
@@ -394,6 +437,19 @@ def affecting_provision_in_force(
     # become in force because the first cited section has a start date.
     if _UNRESOLVED_SECTION_RANGE_RE.search(str(affecting_provisions or "")):
         return None
+    # A cited subsection with no witness is unresolved even when another cite
+    # in the same string has a start date. The parent section date is not that
+    # witness.
+    cited = parse_affecting_provision_refs(affecting_provisions)
+    subsection_labels = cited.get("subsection", set())
+    if subsection_labels:
+        index = (
+            _start_date_witness_index(affecting_act_xml)
+            if affecting_act_xml
+            else {}
+        )
+        if any(("subsection", label) not in index for label in subsection_labels):
+            return None
     dates = affecting_provision_start_dates(affecting_provisions, affecting_act_xml)
     if not dates:
         return None
