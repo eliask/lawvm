@@ -1144,10 +1144,23 @@ def _scanned_region_read(
         )
         if nodes and complete:
             return nodes, regions_read, complete, tiled_findings
+        tiled_partial = (nodes, regions_read, tiled_findings)
+    else:
+        tiled_partial = ((), 0, ())
     nodes, regions_read, complete, cold_findings = _subdivide_page_read(
         vision, manifestation, page_num, page_elements
     )
-    return nodes, regions_read, complete, tiled_findings + cold_findings
+    if nodes:
+        return nodes, regions_read, complete, tiled_partial[2] + cold_findings
+    if tiled_partial[0]:
+        # The per-region backstop read nothing. Keep the tiled regions that did.
+        return (
+            tiled_partial[0],
+            tiled_partial[1],
+            False,
+            tiled_partial[2] + cold_findings,
+        )
+    return nodes, regions_read, complete, tiled_partial[2] + cold_findings
 
 
 def _synthetic_subdivide_build(
@@ -1285,6 +1298,27 @@ def converge_page(
             build = _synthetic_subdivide_build(nodes, findings=scanned_findings)
             reconstructed = "\n".join(_struct_text_of(n) for n in nodes)
             read_attempts = regions_read
+        elif sub_nodes:
+            # One empty or UNREADABLE crop must not discard the regions already
+            # read. The whole-page ladder is the fallback only when nothing was read.
+            return ConvergedPage(
+                nodes=sub_nodes,
+                convergence=ConvergenceInfo(
+                    rounds=1,
+                    round_hashes=(_resolved_tree_hash(sub_nodes),),
+                    termination="truncated",
+                    gate_reasons=("truncated",)
+                    + tuple(region_findings)
+                    + (("subdivided",) if regions_read else ()),
+                    patches_total=0,
+                    rereads=0,
+                    read_attempts=regions_read,
+                    regions_read=regions_read,
+                ),
+                freeform=_freeform_index(sub_nodes),
+                assurance=AssuranceTier.UNADJUDICATED_PROPOSAL,
+                raw_wire_digests=tuple(raw_digests),
+            )
 
     ladder = () if subdivided else _cold_read_ladder(appraisal, leaf_mode)
     for attempt_leaf_mode in ladder:

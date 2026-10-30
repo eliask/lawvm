@@ -23,7 +23,7 @@ from lawvm.ingest.llm_backends.docling_producer import (
     _docling_item_page,
     docling_document_to_nodes,
 )
-from lawvm.ingest.llm_backends.vision_producer import VisionProducerTruncated
+from lawvm.ingest.llm_backends.vision_producer import PageAppraisal, VisionProducerTruncated
 from lawvm.ingest.page_elements import PageElementProducer, PageElements, PageLine
 from lawvm.ingest.page_level import (
     PAGE_LINE_RANK_SHIFT_RULE_ID,
@@ -471,4 +471,49 @@ def test_rank_shift_is_rejected_in_strict_mode_and_a_correction_is_not() -> None
     assert beta.text == "Beta CORRECTED"
     assert bound.anchor.bbox == BBox(72, 780, 500, 792)
     assert not any(PAGE_LINE_RANK_SHIFT_RULE_ID in reason for reason in kept.convergence.gate_reasons)
+
+def test_scanned_empty_crop_keeps_the_regions_already_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    import lawvm.ingest.visual as visual
+
+    regions = (
+        (BBox(72, 400, 500, 440), 1),
+        (BBox(72, 200, 500, 240), 1),
+    )
+    monkeypatch.setattr(visual, "segment_page_regions", lambda *args, **kwargs: regions)
+
+    class _Vision:
+        def __init__(self) -> None:
+            self.calls = 0
+            self.whole_page = 0
+
+        def appraise_page(self, man: object, page_num: int, page_elements: object) -> PageAppraisal:
+            del man, page_num, page_elements
+            return PageAppraisal(has_content=True, kind="prose", lines="absent", raw="")
+
+        def read_region_cold(
+            self,
+            man: object,
+            page_num: int,
+            bbox: object,
+            *,
+            dpi: int = 300,
+            expected_lines: int = 0,
+        ) -> str:
+            del man, page_num, bbox, dpi, expected_lines
+            self.calls += 1
+            if self.calls == 1:
+                return "kept region"
+            return ""
+
+        def propose_page_struct(self, *args: object, **kwargs: object) -> object:
+            del args, kwargs
+            self.whole_page += 1
+            raise AssertionError("whole-page ladder replaced a partial scanned read")
+
+    vision = _Vision()
+    elements = PageElements(page_num=1, lines=(), page_lines=())
+    converged = converge_page(vision, _manifestation(), 1, elements, reading_order_text="x")
+    assert vision.whole_page == 0
+    assert [node.text for node in converged.nodes] == ["kept region"]
+    assert any(reason.startswith("region_unreadable ") for reason in converged.convergence.gate_reasons)
 
