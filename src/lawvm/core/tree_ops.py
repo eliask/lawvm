@@ -1119,20 +1119,29 @@ def replace_at_required(tree: IRNode, path: Sequence[PathStep], content: IRNode)
     return replace_at(tree, normalized_path, content)
 
 
+class _SiblingResolution(NamedTuple):
+    """One same-parent lookup: absent, one child, or several normalized matches."""
+
+    status: Literal["missing", "unique", "ambiguous"]
+    index: int | None
+
+
 def relabel_range_atomic(
     tree: IRNode,
     spec: RangeMigrationSpec,
 ) -> RangeMigrationApplyResult:
     """Apply a validated same-parent relabel set in one copy-on-write step.
 
-    Every source is resolved against the original tree, every destination is
-    checked before any write, and only then is the common parent rebuilt.  A
-    destination may overlap another source (the usual ``8..10 → 9..11``
-    shift).  Overlap is the destination's normalized child index, so a
-    punctuation spelling of a source (``8`` → ``8.``) is that source and not
-    a foreign occupant.  Any other resolved destination index must be vacant.
-    Any missing/duplicate/occupied coordinate returns a typed blocked result
-    and the input tree is returned untouched.
+    Every source is resolved against the original tree before any write.
+    ``_match_label`` yields missing, one child, or several children; those
+    are not the same result. Sources must be distinct children. A destination
+    may overlap a source this batch moves (the usual ``8..10 → 9..11``
+    shift). Overlap is that source's normalized child, so a punctuation
+    spelling (``8`` → ``8.``) is the source and not a foreign occupant. A
+    missing destination is vacant only when its final normalized identity is
+    one child. An ambiguous destination is not vacant. A missing source,
+    ambiguous source, shared source child, foreign occupant, or final
+    identity collision is a typed blocked result and does not write.
     """
 
     if type(tree) is not IRNode:
@@ -1188,81 +1197,134 @@ def relabel_range_atomic(
         )
     parent = parent_values[0]
 
-    def child_index(address: LegalAddress) -> int | None:
-        if not address.path:
-            return None
+    def blocked(reason_code: str, detail: str) -> RangeMigrationApplyResult:
+        return RangeMigrationApplyResult(
+            status="blocked",
+            reason_code=reason_code,
+            detail=detail,
+        )
+
+    def matching_indexes(address: LegalAddress) -> list[int]:
         kind, label = address.path[-1]
-        matches = [
+        return [
             index
             for index, child in enumerate(parent.children)
             if _kind_matches(child.kind, kind) and _match_label(child.label, label)
         ]
+
+    def resolve_child(address: LegalAddress) -> _SiblingResolution:
+        # ``_match_label``: missing, one child, and several stay distinct.
+        if not address.path:
+            return _SiblingResolution("missing", None)
+        matches = matching_indexes(address)
         ordinal = address.ordinal_at(len(address.path) - 1)
         if ordinal is None:
+            if not matches:
+                return _SiblingResolution("missing", None)
             if len(matches) != 1:
-                return None
-            (only_index,) = matches
-            return only_index
+                return _SiblingResolution("ambiguous", None)
+            return _SiblingResolution("unique", matches[0])
         if ordinal > len(matches):
-            return None
-        return matches[ordinal - 1]
+            return _SiblingResolution("missing", None)
+        return _SiblingResolution("unique", matches[ordinal - 1])
+
+    def normalized_identity(
+        kind: IRNodeKind | str,
+        label: str | None,
+    ) -> tuple[str, str]:
+        return (_kind_str(kind), _norm(label or ""))
 
     source_nodes: dict[LegalAddress, IRNode] = {}
     source_indexes: dict[LegalAddress, int] = {}
-    source_addresses = frozenset(step.source for step in spec.steps)
+    claimed_source_indexes: set[int] = set()
     for step in spec.steps:
-        index = child_index(step.source)
-        if index is None:
-            return RangeMigrationApplyResult(
-                status="blocked",
-                reason_code="core_range_migration_source_unresolved",
-                detail=(
-                    "range migration source is missing or duplicated: "
-                    f"{step.source!s}"
-                ),
+        resolved = resolve_child(step.source)
+        index = resolved.index
+        if resolved.status == "missing":
+            return blocked(
+                "core_range_migration_source_unresolved",
+                f"range migration source is missing: {step.source!s}",
             )
+        if resolved.status != "unique" or index is None:
+            return blocked(
+                "core_range_migration_source_ambiguous",
+                f"range migration source is not one child: {step.source!s}",
+            )
+        if index in claimed_source_indexes:
+            return blocked(
+                "core_range_migration_source_not_distinct",
+                "range migration sources resolve to one child: "
+                f"{step.source!s}",
+            )
+        claimed_source_indexes.add(index)
         source_indexes[step.source] = index
         source_nodes[step.source] = parent.children[index]
-    source_index_set = frozenset(source_indexes.values())
 
     for step in spec.steps:
-        destination_index = child_index(step.destination)
-        # ``child_index`` matches with ``_match_label``. A punctuation spelling
-        # of a source (``8.`` for source ``8``) is that source index, not a
-        # foreign occupant. Raw address equality misses that overlap.
-        overlaps_source = step.destination in source_addresses or (
-            destination_index is not None and destination_index in source_index_set
-        )
-        if overlaps_source:
-            if destination_index is None:
-                return RangeMigrationApplyResult(
-                    status="blocked",
-                    reason_code="core_range_migration_destination_source_unresolved",
-                    detail=(
-                        "an overlapping destination is not one unique source: "
-                        f"{step.destination!s}"
-                    ),
+        resolved = resolve_child(step.destination)
+        # Punctuation of a source is that source. Ambiguous with a stayer is
+        # occupied; matches that are all sources in this batch are an overlap.
+        if step.destination in source_indexes and (
+            resolved.status != "unique"
+            or resolved.index != source_indexes[step.destination]
+        ):
+            return blocked(
+                "core_range_migration_destination_source_unresolved",
+                "an overlapping destination is not one unique source: "
+                f"{step.destination!s}",
+            )
+        if resolved.status == "ambiguous":
+            if any(
+                index not in claimed_source_indexes
+                for index in matching_indexes(step.destination)
+            ):
+                return blocked(
+                    "core_range_migration_destination_ambiguous",
+                    "range migration destination is ambiguously occupied: "
+                    f"{step.destination!s}",
                 )
-        elif destination_index is not None:
-            return RangeMigrationApplyResult(
-                status="blocked",
-                reason_code="core_range_migration_destination_occupied",
-                detail=(
-                    "range migration destination is already occupied: "
-                    f"{step.destination!s}"
-                ),
+        elif resolved.status == "unique" and (
+            resolved.index not in claimed_source_indexes
+        ):
+            return blocked(
+                "core_range_migration_destination_occupied",
+                "range migration destination is already occupied: "
+                f"{step.destination!s}",
+            )
+
+    destination_identity_by_index: dict[int, tuple[str, str]] = {}
+    for step in spec.steps:
+        source = source_nodes[step.source]
+        destination_kind, destination_label = step.destination.path[-1]
+        if str(source.kind) != str(destination_kind):
+            return blocked(
+                "core_range_migration_kind_mismatch",
+                "range migration destination kind differs from source kind",
+            )
+        destination_identity_by_index[source_indexes[step.source]] = (
+            normalized_identity(destination_kind, destination_label)
+        )
+
+    final_identities = [
+        destination_identity_by_index[index]
+        if index in destination_identity_by_index
+        else normalized_identity(child.kind, child.label)
+        for index, child in enumerate(parent.children)
+    ]
+    for step in spec.steps:
+        destination_kind, destination_label = step.destination.path[-1]
+        identity = normalized_identity(destination_kind, destination_label)
+        if final_identities.count(identity) != 1:
+            return blocked(
+                "core_range_migration_destination_collision",
+                "range migration destination is not one final child: "
+                f"{step.destination!s}",
             )
 
     replacement_by_index: dict[int, IRNode] = {}
     for step in spec.steps:
         source = source_nodes[step.source]
-        destination_kind, destination_label = step.destination.path[-1]
-        if str(source.kind) != str(destination_kind):
-            return RangeMigrationApplyResult(
-                status="blocked",
-                reason_code="core_range_migration_kind_mismatch",
-                detail="range migration destination kind differs from source kind",
-            )
+        destination_label = step.destination.path[-1][1]
         replacement_by_index[source_indexes[step.source]] = IRNode(
             kind=source.kind,
             label=destination_label,

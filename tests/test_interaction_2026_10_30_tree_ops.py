@@ -526,6 +526,124 @@ def test_relabel_range_shift_applies_and_foreign_sibling_stays_occupied() -> Non
     assert [child.label for child in body.children] == ["8", "9"]
 
 
+def _terminal_relabel(steps: tuple[tuple[str, str], ...]) -> RangeMigrationSpec:
+    return RangeMigrationSpec(
+        steps=tuple(
+            RangeMigrationStep(
+                source=LegalAddress(path=(("section", source),)),
+                destination=LegalAddress(path=(("section", destination),)),
+            )
+            for source, destination in steps
+        )
+    )
+
+
+def test_relabel_range_ambiguous_destination_is_not_vacant() -> None:
+    body = _body(_section("8", "eight"), _section("9", "nine"), _section("9.", "dotted"))
+
+    result = relabel_range_atomic(body, _terminal_relabel((("8", "9"),)))
+
+    assert result.status == "blocked"
+    assert result.reason_code == "core_range_migration_destination_ambiguous"
+    assert result.node is None
+    assert [(child.label, child.text) for child in body.children] == [
+        ("8", "eight"),
+        ("9", "nine"),
+        ("9.", "dotted"),
+    ]
+
+
+def test_relabel_range_normalized_sources_must_be_distinct_children() -> None:
+    only = _section("8", "eight")
+    body = _body(only)
+
+    result = relabel_range_atomic(body, _terminal_relabel((("8", "9"), ("8.", "10"))))
+
+    assert result.status == "blocked"
+    assert result.reason_code == "core_range_migration_source_not_distinct"
+    assert result.node is None
+    assert body.children[0] is only
+    assert only.label == "8"
+
+
+def test_relabel_range_normalized_destinations_must_not_collide() -> None:
+    body = _body(_section("8", "eight"), _section("9", "nine"))
+
+    absent = relabel_range_atomic(body, _terminal_relabel((("8", "10"), ("9", "10."))))
+    overlap = relabel_range_atomic(body, _terminal_relabel((("8", "9"), ("9", "9."))))
+
+    assert absent.status == "blocked"
+    assert absent.reason_code == "core_range_migration_destination_collision"
+    assert absent.node is None
+    assert overlap.status == "blocked"
+    assert overlap.reason_code == "core_range_migration_destination_collision"
+    assert overlap.node is None
+    assert [(child.label, child.text) for child in body.children] == [
+        ("8", "eight"),
+        ("9", "nine"),
+    ]
+
+
+def test_relabel_range_missing_source_stays_unresolved() -> None:
+    body = _body(_section("8", "eight"))
+
+    result = relabel_range_atomic(body, _terminal_relabel((("7", "9"),)))
+
+    assert result.status == "blocked"
+    assert result.reason_code == "core_range_migration_source_unresolved"
+    assert result.node is None
+    assert [child.label for child in body.children] == ["8"]
+
+
+def test_relabel_range_punctuation_overlap_still_writes() -> None:
+    body = _body(_section("8", "eight"), _section("9", "nine"), _section("10", "ten"))
+
+    result = relabel_range_atomic(
+        body,
+        _terminal_relabel((("8", "9."), ("9", "10"), ("10", "11"))),
+    )
+
+    assert result.status == "applied"
+    assert result.node is not None
+    assert [(child.label, child.text) for child in result.node.children] == [
+        ("9.", "eight"),
+        ("10", "nine"),
+        ("11", "ten"),
+    ]
+    assert [child.label for child in body.children] == ["8", "9", "10"]
+
+
+def test_relabel_range_ordinal_shift_off_duplicate_spellings_still_writes() -> None:
+    body = _body(_section("9", "nine"), _section("9.", "dotted"), _section("8", "eight"))
+    spec = RangeMigrationSpec(
+        steps=(
+            RangeMigrationStep(
+                source=LegalAddress(path=(("section", "9"),), ordinals=((0, 1),)),
+                destination=LegalAddress(path=(("section", "1"),)),
+            ),
+            RangeMigrationStep(
+                source=LegalAddress(path=(("section", "9."),), ordinals=((0, 2),)),
+                destination=LegalAddress(path=(("section", "2"),)),
+            ),
+            RangeMigrationStep(
+                source=LegalAddress(path=(("section", "8"),)),
+                destination=LegalAddress(path=(("section", "9"),)),
+            ),
+        )
+    )
+
+    result = relabel_range_atomic(body, spec)
+
+    assert result.status == "applied"
+    assert result.node is not None
+    assert [(child.label, child.text) for child in result.node.children] == [
+        ("1", "nine"),
+        ("2", "dotted"),
+        ("9", "eight"),
+    ]
+    assert [child.label for child in body.children] == ["9", "9.", "8"]
+
+
 def test_hoist_trailing_nested_string_kinds_use_kind_name() -> None:
     chapter = IRNode(
         kind=cast(Any, "chapter"),
