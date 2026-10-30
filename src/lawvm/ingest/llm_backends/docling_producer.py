@@ -568,6 +568,22 @@ class DoclingStructuralProducer:
         return nodes
 
 
+def _record_docling_view_findings(
+    producer: DoclingStructuralProducer, views: DoclingDocumentViews | dict[int, DoclingPageView]
+) -> None:
+    """Copy unplaced and per-page findings onto ``producer.residuals``.
+
+    An absent page number in ``1..max(views)`` is its own finding. Recording
+    happens before a ``DoclingPageUnread`` raise so the gap does not drop the
+    findings already attached to the conversion.
+    """
+    for text in getattr(views, "unplaced_findings", ()):
+        producer._remember_residual(text)
+    for page in views.values():
+        for text in page.findings:
+            producer._remember_residual(text)
+
+
 def structural_pages(
     producer: DoclingStructuralProducer,
     manifestation: SourceManifestation,
@@ -581,19 +597,36 @@ def structural_pages(
     ``lawvm.core.source_document.composition.compose_pages`` — the multi-page
     table / footnote composition then runs producer-neutrally over Docling's
     output exactly as over any other producer's.
+
+    Page findings and a gap in the page numbers are recorded on
+    ``producer.residuals`` before an absent page raises. The nodes of the pages
+    that were present are unchanged.
     """
     views = producer._page_views(manifestation)
+    _record_docling_view_findings(producer, views)
     highest = max(views) if views else 0
+    limit = min(highest, max_pages)
+    for page_num in range(1, limit + 1):
+        if views.get(page_num) is None:
+            producer._remember_residual(
+                f"docling page absent page={page_num} rule_id=lawvm_docling_page_absent"
+            )
     pages: list[tuple[SourceDocumentNode, ...]] = []
-    for page_num in range(1, min(highest, max_pages) + 1):
+    for page_num in range(1, limit + 1):
         page = views.get(page_num)
         if page is None:
             raise DoclingPageUnread(page_num, reason="page_absent")
+        dropped: list[str] = []
         pages.append(
             docling_document_to_nodes(
-                page, artifact_digest=manifestation.artifact_digest, page_num=page_num
+                page,
+                artifact_digest=manifestation.artifact_digest,
+                page_num=page_num,
+                findings=dropped,
             )
         )
+        for text in dropped:
+            producer._remember_residual(text)
     return pages
 
 

@@ -3365,11 +3365,38 @@ def structure_statute_pdf(
     doc = _docling_document(pdf_bytes, name=f"{artifact_digest[:16]}.pdf")
     page_views = _docling_document_to_page_views(doc)
 
+    for text in getattr(page_views, "unplaced_findings", ()):
+        _record_appendix_failure(
+            failure_sink,
+            stage="docling_page",
+            detail=str(text),
+            rule_id="lawvm_docling_unplaced_finding",
+        )
+    if page_views:
+        highest = max(page_views)
+        for missing in range(1, highest + 1):
+            if missing not in page_views:
+                _record_appendix_failure(
+                    failure_sink,
+                    stage="docling_page",
+                    detail=f"docling page {missing} absent",
+                    rule_id="lawvm_docling_page_absent",
+                    page_num=missing,
+                )
     tables: list[StructuredTable] = []
     block_nodes: list[SourceDocumentNode] = []
     for page_num in sorted(page_views):
+        page = page_views[page_num]
+        for text in getattr(page, "findings", ()):
+            _record_appendix_failure(
+                failure_sink,
+                stage="docling_page",
+                detail=str(text),
+                rule_id="lawvm_docling_page_finding",
+                page_num=page_num,
+            )
         nodes = docling_document_to_nodes(
-            page_views[page_num], artifact_digest=artifact_digest, page_num=page_num
+            page, artifact_digest=artifact_digest, page_num=page_num
         )
         for node in nodes:
             if node.kind is SourceDocumentNodeKind.TABLE:

@@ -15,6 +15,7 @@ from lawvm.core.source_document.anchors import BBox
 from lawvm.core.source_document.extraction import SourceManifestation
 from lawvm.ingest.llm_backends.docling_producer import (
     DoclingBlockView,
+    DoclingDocumentViews,
     DoclingItemDropped,
     DoclingPageUnread,
     DoclingPageView,
@@ -22,6 +23,7 @@ from lawvm.ingest.llm_backends.docling_producer import (
     _docling_document_to_page_views,
     _docling_item_page,
     docling_document_to_nodes,
+    structural_pages,
 )
 from lawvm.ingest.llm_backends.vision_producer import PageAppraisal, VisionProducerTruncated
 from lawvm.ingest.page_elements import PageElementProducer, PageElements, PageLine
@@ -551,3 +553,53 @@ def test_struct_ingest_reuses_notes_from_the_first_page_walk(monkeypatch: pytest
     assert result.page_element_residual_lines == (
         "page_elements.note: page 1: image 1 unreadable, skipped",
     )
+def test_structural_pages_keeps_findings_when_a_page_is_absent() -> None:
+    producer = DoclingStructuralProducer()
+    views = DoclingDocumentViews(
+        unplaced_findings=("docling item dropped (missing provenance; label='orphan')",)
+    )
+    views[1] = DoclingPageView(
+        elements=(DoclingBlockView(label="text", text="Alpha"),),
+        findings=("docling empty-text item dropped (page=1 label='text')",),
+    )
+    views[3] = DoclingPageView(
+        elements=(DoclingBlockView(label="text", text="Gamma"),),
+        findings=("later page finding",),
+    )
+    producer._converted_cache[_DIGEST] = views
+    with pytest.raises(DoclingPageUnread) as raised:
+        structural_pages(producer, _manifestation(), max_pages=10)
+    assert raised.value.page_num == 2
+    residuals = producer.residuals
+    assert any("missing provenance" in line for line in residuals)
+    assert any("empty-text" in line for line in residuals)
+    assert any("later page finding" in line for line in residuals)
+    assert any("lawvm_docling_page_absent" in line and "page=2" in line for line in residuals)
+
+
+def test_structure_statute_pdf_records_absent_docling_pages(monkeypatch: pytest.MonkeyPatch) -> None:
+    import lawvm.ingest.llm_backends.docling_producer as docling_producer
+    import lawvm.tools.fi_appendix_structure as appendix
+
+    views = DoclingDocumentViews(unplaced_findings=("unplaced item",))
+    views[1] = DoclingPageView(
+        elements=(DoclingBlockView(label="text", text="Alpha"),),
+        findings=("page one finding",),
+    )
+    views[3] = DoclingPageView(elements=(DoclingBlockView(label="text", text="Gamma"),))
+    monkeypatch.setattr(appendix, "_docling_document", lambda *_args, **_kwargs: object())
+    monkeypatch.setattr(docling_producer, "_docling_document_to_page_views", lambda _doc: views)
+    monkeypatch.setattr(appendix, "_page_texts", lambda _pdf: ["", "", ""])
+    monkeypatch.setattr(
+        appendix, "_verify_tables_against_pdfium", lambda *_args, **_kwargs: ()
+    )
+    diagnostics: list[appendix.AppendixFailure] = []
+    report = appendix.structure_statute_pdf("loc", b"%PDF", _DIGEST, diagnostics=diagnostics)
+    assert report.tables == ()
+    rule_ids = {item.rule_id for item in diagnostics}
+    assert "lawvm_docling_page_absent" in rule_ids
+    assert "lawvm_docling_page_finding" in rule_ids
+    assert "lawvm_docling_unplaced_finding" in rule_ids
+    absent = next(item for item in diagnostics if item.rule_id == "lawvm_docling_page_absent")
+    assert absent.page_num == 2
+
