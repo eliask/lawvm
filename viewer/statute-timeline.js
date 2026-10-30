@@ -2069,7 +2069,11 @@ async function fetchJsonChecked(url, headers, options) {
   return { response, body: await response.json() };
 }
 
-function apiArtifactEntry(artifact, apiBase, releaseId, defaults) {
+function apiReleaseDevelopment(release) {
+  return Boolean(release && release.immutable === false);
+}
+
+function apiArtifactEntry(artifact, apiBase, releaseId, defaults, release) {
   const isTransition = artifact && artifact.kind === 'transition_graph'
     && isTransitionGraphSchema(artifact.schema);
   const isFamily = artifact && artifact.kind === 'statute_family_graph'
@@ -2097,9 +2101,13 @@ function apiArtifactEntry(artifact, apiBase, releaseId, defaults) {
       ? artifact.expression_group : `${jurisdiction}:work:${artifact.work_id}`,
     api_base: apiBase,
     api_release_id: releaseId || null,
+    // ReleaseIdentity.immutable === false is the existing dev identity.
+    // Any other release is a pin: a digest mismatch must not install.
+    api_release_development: apiReleaseDevelopment(release),
     export_id: artifact.export_id || null,
     artifact_sha256: expectedHash,
     artifact_size_bytes: Number.isFinite(size) && size >= 0 ? size : null,
+    availability: 'available',
   };
   if (isFamily) {
     entry.schema = artifact.schema;
@@ -2110,6 +2118,46 @@ function apiArtifactEntry(artifact, apiBase, releaseId, defaults) {
   return entry;
 }
 
+function apiUnavailableCatalogEntry(raw, context) {
+  const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const workId = typeof source.work_id === 'string' ? source.work_id.trim() : '';
+  const exportId = typeof source.export_id === 'string' ? source.export_id.trim() : '';
+  const defaults = context.defaults || {};
+  const language = typeof source.language === 'string' && source.language.trim()
+    ? source.language.trim().toLowerCase()
+    : (defaults.lang || 'fi');
+  const jurisdiction = typeof source.jurisdiction === 'string' && source.jurisdiction.trim()
+    ? source.jurisdiction.trim().toLowerCase()
+    : (defaults.jurisdiction || 'fi');
+  const detail = typeof source.detail === 'string' && source.detail.trim()
+    ? source.detail.trim()
+    : (typeof source.rule_id === 'string' && source.rule_id.trim()
+      ? source.rule_id.trim()
+      : context.reason);
+  const statuteId = context.claimId(workId || exportId || context.fallbackId);
+  return {
+    statute_id: statuteId,
+    title: typeof source.title === 'string' && source.title.trim()
+      ? source.title.trim()
+      : statuteId,
+    availability: 'unavailable',
+    unavailable_reason: detail,
+    catalog_row: context.bucket,
+    db: null,
+    change_count: null,
+    lang: language,
+    jurisdiction,
+    expression_group: `${jurisdiction}:work:${workId || statuteId}`,
+    api_base: context.apiBase,
+    api_release_id: context.releaseId || null,
+    api_release_development: context.development === true,
+    export_id: exportId || null,
+    artifact_sha256: null,
+    artifact_size_bytes: null,
+    picker_visible: true,
+  };
+}
+
 async function manifestFromApi(rawApiBase, defaults) {
   const apiBase = normalizeApiBase(rawApiBase);
   const { response, body } = await fetchJsonChecked(apiEndpoint(apiBase, '/v1/exports'));
@@ -2117,14 +2165,69 @@ async function manifestFromApi(rawApiBase, defaults) {
       || !Array.isArray(body.data.artifacts)) {
     throw new Error(tr('apiCatalogInvalid'));
   }
-  const releaseId = (body.release && body.release.release_id)
+  if (body.data.residuals != null && !Array.isArray(body.data.residuals)) {
+    throw new Error(tr('apiCatalogInvalid'));
+  }
+  const release = body.release || null;
+  const releaseId = (release && release.release_id)
     || response.headers.get('X-LawVM-Release-Id') || null;
-  const artifacts = body.data.artifacts;
-  const entries = artifacts
-    .map(a => apiArtifactEntry(a, apiBase, releaseId, defaults || {}))
-    .filter(Boolean);
+  const development = apiReleaseDevelopment(release);
+  const presentation = defaults || {};
+  const seenIds = new Set();
+  const claimId = preferred => {
+    let id = String(preferred || '').trim() || 'unavailable';
+    if (!seenIds.has(id)) {
+      seenIds.add(id);
+      return id;
+    }
+    let n = 2;
+    while (seenIds.has(`${id}#${n}`)) n += 1;
+    const unique = `${id}#${n}`;
+    seenIds.add(unique);
+    return unique;
+  };
+  const staged = [];
+  body.data.artifacts.forEach((artifact, index) => {
+    const entry = apiArtifactEntry(artifact, apiBase, releaseId, presentation, release);
+    if (entry) staged.push({ available: true, entry });
+    else staged.push({
+      available: false, raw: artifact, index, bucket: 'artifact', reason: 'invalid_descriptor',
+    });
+  });
+  const residuals = Array.isArray(body.data.residuals) ? body.data.residuals : [];
+  residuals.forEach((residual, index) => {
+    staged.push({
+      available: false, raw: residual, index, bucket: 'residual', reason: 'catalog_residual',
+    });
+  });
+  // Reserve readable work ids first. An earlier unreadable row must not take
+  // the selector of a descriptor that can actually be opened.
+  for (const item of staged) {
+    if (!item.available) continue;
+    item.entry.statute_id = claimId(item.entry.statute_id);
+  }
+  const entries = [];
+  for (const item of staged) {
+    if (item.available) {
+      entries.push(item.entry);
+      continue;
+    }
+    entries.push(apiUnavailableCatalogEntry(item.raw, {
+      apiBase,
+      releaseId,
+      defaults: presentation,
+      development,
+      bucket: item.bucket,
+      reason: item.reason,
+      fallbackId: `unavailable:${item.bucket}:${item.index}`,
+      claimId,
+    }));
+  }
   if (!entries.length) throw new Error(tr('apiCatalogEmpty'));
-  const familyEntries = entries.filter(entry => isFamilyGraphSchema(entry.schema));
+  // Only a readable family descriptor needs regime segment ids. An
+  // unavailable catalog row stays in the population and is not fetched.
+  const familyEntries = entries.filter(entry =>
+    entry.availability !== 'unavailable' && isFamilyGraphSchema(entry.schema));
   if (familyEntries.length) {
     // The export catalog intentionally stays compact.  Fetch the typed regime
     // summaries once to obtain the physical segment IDs needed to validate a
@@ -2167,9 +2270,10 @@ async function resolveManifestApiEntry(entry) {
   if (!body || body.schema !== 'lawvm.export.v1' || !body.data) {
     throw new Error(tr('apiCatalogInvalid'));
   }
-  const releaseId = (body.release && body.release.release_id)
+  const release = body.release || null;
+  const releaseId = (release && release.release_id)
     || response.headers.get('X-LawVM-Release-Id') || null;
-  const resolved = apiArtifactEntry(body.data, apiBase, releaseId, entry);
+  const resolved = apiArtifactEntry(body.data, apiBase, releaseId, entry, release);
   if (!resolved) throw new Error(tr('apiCatalogInvalid'));
   // Presentation overrides are allowed; artifact identity and bytes remain
   // owned by the API descriptor.
@@ -2241,7 +2345,8 @@ function pickerEntryLabel(entry) {
   const count = Number.isInteger(entry.change_count)
     ? ` (${tr('changeDays', entry.change_count)})` : '';
   const display = pickerExpressionEntry(entry);
-  return `${entry.statute_id} — ${expressionDisplayTitle(display, entry.title)}${count}`;
+  const unavailable = entry.availability === 'unavailable' ? ' [unavailable]' : '';
+  return `${entry.statute_id} — ${expressionDisplayTitle(display, entry.title)}${count}${unavailable}`;
 }
 
 function pickerEntryId(entry) {
@@ -2390,7 +2495,9 @@ function renderPickerResults(allMatches) {
     pickerMatches.forEach((entry, index) => {
       const option = document.createElement('button');
       option.type = 'button';
-      option.className = 'statute-picker-option';
+      option.className = entry.availability === 'unavailable'
+        ? 'statute-picker-option unavailable'
+        : 'statute-picker-option';
       option.id = `statute-picker-option-${index}`;
       option.setAttribute('role', 'option');
       option.dataset.statuteId = pickerEntryId(entry);
@@ -3729,6 +3836,44 @@ async function sha256ArrayBuffer(buffer, options) {
   return sha256ArrayBufferFallback(buffer);
 }
 
+// A pinned digest is the advertised artifact. Mismatched bytes are not that
+// artifact. The only existing development identity is a release that declares
+// itself non-immutable; that open must not keep the advertised release or hash.
+async function pinnedArtifactVerdict(buffer, entry) {
+  const expected = typeof entry.artifact_sha256 === 'string' ? entry.artifact_sha256 : '';
+  if (!expected) return { digest: null, unverified: false };
+  const actual = await sha256ArrayBuffer(buffer);
+  if (actual === expected) return { digest: actual, unverified: false };
+  if (entry && entry.api_release_development === true) {
+    console.warn(tr('dbHashMismatch', expected.slice(0, 12), actual.slice(0, 12)));
+    return { digest: actual, unverified: true };
+  }
+  throw new Error(tr('dbHashMismatch', expected.slice(0, 12), actual.slice(0, 12)));
+}
+
+function originForOpenedArtifact(entry, verdict) {
+  if (!entry || !entry.api_base) {
+    return { kind: 'manifest', manifestUrl: MANIFEST_URL };
+  }
+  if (verdict && verdict.unverified) {
+    return {
+      kind: 'api-unverified',
+      apiBase: entry.api_base,
+      releaseId: null,
+      exportId: null,
+      artifactSha256: verdict.digest,
+      unverified: true,
+    };
+  }
+  return {
+    kind: 'api',
+    apiBase: entry.api_base,
+    releaseId: entry.api_release_id || null,
+    exportId: entry.export_id || null,
+    artifactSha256: (verdict && verdict.digest) || entry.artifact_sha256 || null,
+  };
+}
+
 function expressionMetaValue(rows, key) {
   const row = rows.find(item => String(item.key || '') === key);
   if (!row || row.value == null) return null;
@@ -3998,6 +4143,9 @@ function closeExpressionCompare() {
 
 async function ensureExpressionCompare(entry) {
   if (!entry) throw manifestDiagnostic('expression_compare_pair_missing');
+  if (entry.availability === 'unavailable') {
+    throw new Error(entry.unavailable_reason || 'unavailable');
+  }
   if (expressionCompareState && expressionCompareState.entry.statute_id === entry.statute_id) {
     return expressionCompareState;
   }
@@ -4017,15 +4165,8 @@ async function ensureExpressionCompare(entry) {
     { headers, expectedSize: entry.artifact_size_bytes, signal: controller.signal },
   );
   if (generation !== expressionCompareGeneration) return null;
-  if (entry.artifact_sha256) {
-    const actual = await sha256ArrayBuffer(buffer);
-    if (generation !== expressionCompareGeneration) return null;
-    if (actual !== entry.artifact_sha256) {
-      // Dev-tolerant: keep loading when local/API bytes drift from the
-      // pinned manifest hash; integrity is advisory until rematerialized.
-      console.warn(tr('dbHashMismatch', entry.artifact_sha256.slice(0, 12), actual.slice(0, 12)));
-    }
-  }
+  const verdict = await pinnedArtifactVerdict(buffer, entry);
+  if (generation !== expressionCompareGeneration) return null;
   const pairDb = new SQL.Database(new Uint8Array(buffer));
   if (generation !== expressionCompareGeneration) { pairDb.close(); return null; }
   try {
@@ -4033,6 +4174,8 @@ async function ensureExpressionCompare(entry) {
     data.db = pairDb;
     expressionCompareState = {
       entry, db: pairDb, data, ownsDb: true,
+      artifactDigest: verdict.digest,
+      artifactUnverified: verdict.unverified,
       pairVerification: 'pending',
       pairingStatus: 'pending',
       pairing: null,
@@ -4162,6 +4305,12 @@ async function loadStatute(statuteId, permalink) {
   const requestedStatuteId = String(statuteId || '').trim();
   const entry = manifestEntryForId(requestedStatuteId);
   if (!entry) { app.innerHTML = `<p class="error-box">${escHtml(tr('notInManifest'))}</p>`; return; }
+  if (entry.availability === 'unavailable') {
+    currentStatuteId = entry.statute_id;
+    setStatutePickerValue(entry.statute_id);
+    app.innerHTML = `<p class="error-box">${escHtml(tr('loadFail'))}: ${escHtml(entry.unavailable_reason || 'unavailable')}</p>`;
+    return;
+  }
   const canonicalId = entry.statute_id;
   currentStatuteId = canonicalId;
   setStatutePickerValue(entry.statute_id);
@@ -4170,13 +4319,6 @@ async function loadStatute(statuteId, permalink) {
   // the expression just selected (for example Swedish Finlex docTitles).
   rebuildStatuteOptions();
   currentFamily = familyForStatute(canonicalId);
-  dataOriginInfo = entry.api_base ? {
-    kind: 'api',
-    apiBase: entry.api_base,
-    releaseId: entry.api_release_id || null,
-    exportId: entry.export_id || null,
-    artifactSha256: entry.artifact_sha256 || null,
-  } : { kind: 'manifest', manifestUrl: MANIFEST_URL };
 
   try {
     const artifactKey = entry.family_artifact_key || `statute:${canonicalId}`;
@@ -4212,16 +4354,10 @@ async function loadStatute(statuteId, permalink) {
     if (!isCurrentLoadRequest(generation)) return;
     if (entry.artifact_sha256) {
       setLoadProgress(76, tr('checkingDbHash'), entry.artifact_sha256.slice(0, 12) + '…', true);
-      const downloadedHash = await sha256ArrayBuffer(buf);
-      if (!isCurrentLoadRequest(generation)) return;
-      if (downloadedHash !== entry.artifact_sha256) {
-        // Dev-tolerant: keep loading when local/API bytes drift from the
-        // pinned manifest hash; integrity is advisory until rematerialized.
-        console.warn(tr(
-          'dbHashMismatch', entry.artifact_sha256.slice(0, 12), downloadedHash.slice(0, 12)
-        ));
-      }
     }
+    const verdict = await pinnedArtifactVerdict(buf, entry);
+    if (!isCurrentLoadRequest(generation)) return;
+    dataOriginInfo = originForOpenedArtifact(entry, verdict);
     setLoadProgress(78, tr('openingDb'), formatLoadBytes(buf.byteLength), false);
     const nextDb = new SQL.Database(new Uint8Array(buf));
     if (!isCurrentLoadRequest(generation)) { nextDb.close(); return; }
@@ -4374,6 +4510,13 @@ function renderShell() {
 }
 
 function dataOriginHtml() {
+  if (dataOriginInfo.kind === 'api-unverified') {
+    const hash = String(dataOriginInfo.artifactSha256 || '');
+    const tip = hash ? `SHA-256 ${hash}` : '';
+    const label = hash ? hash.slice(0, 12) : 'unverified';
+    return `<span class="data-origin data-origin-api data-origin-unverified" title="${escAttr(tip)}">`
+      + `${escHtml(label)}</span>`;
+  }
   if (dataOriginInfo.kind !== 'api') return '';
   const release = dataOriginInfo.releaseId || tr('apiReleaseUnknown');
   const hash = dataOriginInfo.artifactSha256 || '';
