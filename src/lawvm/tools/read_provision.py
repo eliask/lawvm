@@ -127,26 +127,27 @@ def _provision_state_exits_2(payload: dict[str, Any]) -> bool:
 def _require_explicit_as_of(args: Any) -> str:
     """Return the caller-supplied PIT date. Never substitute the wall clock."""
 
-    import datetime
+    from lawvm.tools.reconcile import canonical_calendar_as_of
 
-    as_of = str(getattr(args, "as_of", "") or "").strip()
-    if not as_of:
-        print(
-            "ERROR: LAWVM_AS_OF_REQUIRED: read requires --as-of; "
-            "the wall-clock date is not a legal point in time.",
-            file=sys.stderr,
-        )
-        raise SystemExit(2)
+    raw = getattr(args, "as_of", None)
     try:
-        datetime.date.fromisoformat(as_of)
-    except ValueError:
-        print(
-            f"ERROR: LAWVM_AS_OF_INVALID: read --as-of {as_of!r} "
-            "is not a calendar date; the wall-clock date is not a substitute.",
-            file=sys.stderr,
-        )
+        return canonical_calendar_as_of(raw, owner="read")
+    except ValueError as exc:
+        message = str(exc)
+        if message.startswith("LAWVM_AS_OF_REQUIRED"):
+            print(
+                "ERROR: LAWVM_AS_OF_REQUIRED: read requires --as-of; "
+                "the wall-clock date is not a legal point in time.",
+                file=sys.stderr,
+            )
+        else:
+            shown = raw if isinstance(raw, str) else str(raw or "")
+            print(
+                f"ERROR: LAWVM_AS_OF_INVALID: read --as-of {shown!r} "
+                "is not a calendar date; the wall-clock date is not a substitute.",
+                file=sys.stderr,
+            )
         raise SystemExit(2) from None
-    return as_of
 
 
 def _reject_non_finland_read(args: Any) -> None:

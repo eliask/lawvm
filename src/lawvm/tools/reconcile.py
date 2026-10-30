@@ -34,6 +34,7 @@ from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Any
 
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.selector import (
     has_subprovision,
     section_scope_locator,
@@ -49,6 +50,10 @@ _AGREE_RATIO = 0.995
 # do not carry. Stripped before the agree comparison so a heading-only delta is
 # never miscounted as a divergence.
 _SECTION_NUM_MARKER_RE = re.compile(r"^\s*\d+\s*(?:[a-zäöå])?\s*§\s*")
+_CANONICAL_CALENDAR_AS_OF_RE = compile_classifier_regex(
+    r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+    classifier_id="tools.legal_as_of.canonical_calendar",
+)
 
 def _strip_section_heading(replay_text: str, oracle_body: str) -> str:
     """Drop the leading 'N § <heading>' that replay renders but oracle-L1 omits.
@@ -104,22 +109,47 @@ def _parse_date(s: str) -> datetime.date | None:
         return None
 
 
-def _calendar_as_of(as_of: str) -> str:
-    """Return a calendar date, or refuse. Never substitute the wall clock."""
+def _as_of_text(as_of: object) -> str:
+    return as_of if isinstance(as_of, str) else str(as_of or "")
 
-    text = str(as_of or "").strip()
-    if not text:
+
+def canonical_calendar_as_of(as_of: object, *, owner: str) -> str:
+    """Return ``as_of`` only when it is exactly a real ``YYYY-MM-DD`` date.
+
+    Basic dates, week dates, impossible dates, and surrounding whitespace are
+    ``LAWVM_AS_OF_INVALID``. A missing value is ``LAWVM_AS_OF_REQUIRED``.
+    The wall clock is never substituted, and a non-canonical spelling is never
+    rewritten into the calendar form.
+    """
+
+    text = _as_of_text(as_of)
+    if text == "":
         raise ValueError(
-            "LAWVM_AS_OF_REQUIRED: reconcile requires as_of; "
+            f"LAWVM_AS_OF_REQUIRED: {owner} requires as_of; "
             "the wall-clock date is not a legal point in time"
         )
-    parsed = _parse_date(text)
-    if parsed is None:
-        raise ValueError(
-            f"LAWVM_AS_OF_INVALID: as_of {text!r} is not a calendar date; "
-            "the wall-clock date is not a substitute"
-        )
-    return parsed.isoformat()
+    if _CANONICAL_CALENDAR_AS_OF_RE.fullmatch(text) is None:
+        raise ValueError(_invalid_calendar_as_of(text))
+    try:
+        parsed = datetime.date.fromisoformat(text)
+    except ValueError as exc:
+        raise ValueError(_invalid_calendar_as_of(text)) from exc
+    if parsed.isoformat() != text:
+        raise ValueError(_invalid_calendar_as_of(text))
+    return text
+
+
+def _invalid_calendar_as_of(text: str) -> str:
+    return (
+        f"LAWVM_AS_OF_INVALID: as_of {text!r} is not a calendar date; "
+        "the wall-clock date is not a substitute"
+    )
+
+
+def _calendar_as_of(as_of: str) -> str:
+    """Return a canonical YYYY-MM-DD as-of, or refuse. Never substitute today."""
+
+    return canonical_calendar_as_of(as_of, owner="reconcile")
 
 
 def build_oracle_l1(

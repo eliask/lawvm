@@ -72,21 +72,11 @@ _SCHEMA = "lawvm.provenance.v1"
 _DEFAULT_DATA_DIR = "data/fi/v1"
 
 def _calendar_as_of(as_of: str) -> str:
-    """Return a calendar date, or refuse. Never substitute the wall clock."""
+    """Return a canonical YYYY-MM-DD as-of, or refuse. Never substitute today."""
 
-    text = str(as_of or "").strip()
-    if not text:
-        raise ValueError(
-            "LAWVM_AS_OF_REQUIRED: provenance requires as_of; "
-            "the wall-clock date is not a legal point in time"
-        )
-    try:
-        return datetime.date.fromisoformat(text).isoformat()
-    except ValueError as exc:
-        raise ValueError(
-            f"LAWVM_AS_OF_INVALID: as_of {text!r} is not a calendar date; "
-            "the wall-clock date is not a substitute"
-        ) from exc
+    from lawvm.tools.reconcile import canonical_calendar_as_of
+
+    return canonical_calendar_as_of(as_of, owner="provenance")
 
 
 def _dateish(value: Any) -> str:
