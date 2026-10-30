@@ -25,16 +25,16 @@ classification disposition* stay in the frontend (per
 ``notes/CORE_PIPELINE_UNIFICATION_DESIGN.md`` §3.3/§3.5 — "the totality assertion
 hoists; unit extraction stays in the frontend"). The new piece here is the
 totality assertion itself, plus the universal claim→unit covered-set algebra
-(direct ``covered_unit_ids`` match + chapter-free label-only match) lifted out of
-FI's ``analyze_coverage`` so every frontend's covered-set computation is shared.
+(exact ``covered_unit_ids`` match, plus the claim target's admitted
+occurrence) so every frontend's covered-set computation is shared.
 
 THE PARTITION (what "owned" means). For each source unit, in priority order:
 
-  1. **covered** — a claim's ``covered_unit_ids`` references the unit directly,
-     or a *chapter-free* claim covers it by label alone (the op had no chapter
-     context, so it covers any chapter's section of that label — mirrors FI's
-     ``label_only`` rule which deliberately does NOT let a chapter-qualified
-     claim absorb sections in other chapters).
+  1. **covered** — a claim's ``covered_unit_ids`` names the unit's exact id,
+     or the claim's retained ``target`` admits that same occurrence (full
+     path, compartment, and ordinal). A leaf label does not cover another
+     chapter's unit. A broad claim covers several occurrences only when its
+     ``covered_unit_ids`` lists that complete population.
   2. **classified** — ``classify(unit)`` returns a typed
      :class:`~lawvm.core.coverage.CoverageDisposition`; the unit becomes a typed
      :class:`~lawvm.core.coverage.CoverageGap` (owned residue, no finding).
@@ -48,16 +48,16 @@ Rejected claims (ops coverage collection intentionally skipped) are carried
 through verbatim — they are an explicit owner lane, not a silent drop.
 
 TARGET SYMMETRY. ``target_units`` are the base-IR units the ops could land on.
-Each is either *touched* (some claim references it, by id or chapter-free label)
-or *asserted untouched* (no claim references it — a legitimate no-op, NOT a
+Each is either *touched* (some claim names that exact occurrence)
+or *asserted untouched* (no claim names it — a legitimate no-op, NOT a
 finding). The audit records the touched/untouched split in the report's
 diagnostics but emits no finding for an untouched target: a base unit no op
 addresses is the normal case, not a gap.
 
 CLAIM-REFERENCE TOTALITY. ``covered_unit_ids`` is a semantic ledger, not an
 unbounded bag of strings. For each claim, every referenced id must match either
-an observed source unit or a target unit under the same direct-id / chapter-free
-label algebra used by the partition. A claim with no references, or with a
+an observed source unit or a target unit by exact unit id. A reference is
+not reinterpreted by splitting underscores into a chapter-free label. A claim with no references, or with a
 reference that matches neither universe, emits one
 ``COVERAGE.CLAIM_UNMATCHED`` observation per unaccounted claim/reference. The
 claim remains in ``CoverageReport.claims`` so the original evidence is retained;
@@ -152,76 +152,88 @@ def default_gap_classifier(unit: CoverageUnit) -> CoverageDisposition | None:
     return "supplemental_candidate"
 
 
-def _covered_sets(
-    claims: Sequence[CoverageClaim],
-) -> tuple[frozenset[str], frozenset[str]]:
-    """Compute ``(directly_covered, label_only_covered)`` from claims.
-
-    Lifted verbatim (in behaviour) from FI's ``analyze_coverage`` so the
-    covered-set algebra is shared, not re-derived per frontend:
-
-    * ``directly_covered`` — every ``covered_unit_ids`` value across all claims.
-    * ``label_only_covered`` — the 2-part (``kind_label``) ids among the directly
-      covered set, i.e. claims with NO chapter context. These cover a unit by
-      label alone regardless of chapter. A 3-part chapter-qualified id
-      (``kind_parent_label``) is deliberately NOT promoted to label-only: a
-      chapter-scoped claim must not absorb sections of the same label in OTHER
-      chapters (that would silently suppress recovery for new sub-chapters).
-    """
-    directly_covered: set[str] = set()
-    for claim in claims:
-        directly_covered.update(claim.covered_unit_ids)
-    label_only_covered = {uid for uid in directly_covered if len(uid.split("_")) == 2}
-    return frozenset(directly_covered), frozenset(label_only_covered)
-
-
-def _unit_is_covered(
-    unit: CoverageUnit,
-    directly_covered: frozenset[str],
-    label_only_covered: frozenset[str],
-) -> bool:
-    """True iff some claim covers ``unit`` (direct id or chapter-free label).
-
-    Mirrors FI's matching: a direct ``unit_id`` match, or a chapter-free
-    ``<kind>_<label>`` match against either the directly-covered set (a 2-part
-    claim id) or the label-only set.
-    """
-    if unit.unit_id in directly_covered:
-        return True
-    label_only_id = f"{unit.kind}_{unit.observed_label}"
-    return label_only_id in directly_covered or label_only_id in label_only_covered
-
-
-def _claim_reference_keys(
-    units: Sequence[CoverageUnit],
-) -> tuple[frozenset[str], frozenset[str]]:
-    """Return direct and chapter-free reference keys for an observed universe.
-
-    The covered-set matcher deliberately permits a chapter-free claim such as
-    ``section_17`` to cover ``section_2_17``.  Keep the residual audit on that
-    exact algebra instead of treating a bare string as an independently
-    authoritative address.  Unlabelled units do not contribute a synthetic
-    ``kind_None`` key.
-    """
-    direct = frozenset(unit.unit_id for unit in units)
-    label_only = frozenset(
-        f"{unit.kind}_{unit.observed_label}"
-        for unit in units
-        if unit.observed_label is not None
+def _occurrence_atom(text: str) -> str:
+    """Escape an address atom so the occurrence id is equality-only."""
+    return (
+        text.replace("%", "%25")
+        .replace("|", "%7C")
+        .replace("/", "%2F")
+        .replace(":", "%3A")
+        .replace("=", "%3D")
+        .replace(",", "%2C")
     )
-    return direct, label_only
+
+
+def admitted_coverage_occurrence_id(address: LegalAddress) -> str:
+    """Exact occurrence id for one admitted address.
+
+    A single-step body address with no ordinal and no facet is ``kind_label``:
+    that string is the whole occurrence, not a chapter-free wildcard. Any
+    compartment, ordinal, facet, or ancestor step is inside the id. Callers
+    compare the id whole. Splitting on ``_`` does not recover scope.
+    """
+    if (
+        address.root is None
+        and not address.ordinals
+        and address.special is None
+        and len(address.path) == 1
+    ):
+        kind, label = address.path[0]
+        return f"{kind}_{label}"
+    root = "body" if address.root is None else address.root
+    ordinals = ",".join(
+        f"{index}:{ordinal}" for index, ordinal in address.ordinals
+    )
+    path = "/".join(
+        f"{_occurrence_atom(kind)}:{_occurrence_atom(label)}"
+        for kind, label in address.path
+    )
+    special = "" if address.special is None else _occurrence_atom(str(address.special))
+    return (
+        f"root={_occurrence_atom(root)}|ordinals={ordinals}"
+        f"|special={special}|path={path}"
+    )
+
+
+def _claim_occurrence_ids(claim: CoverageClaim) -> frozenset[str]:
+    """Ids this claim actually admits.
+
+    ``covered_unit_ids`` is the explicit population. A broad claim therefore
+    covers several units only by listing them. The retained ``target``, when
+    it is a ``LegalAddress``, adds that one occurrence and no other label.
+    """
+    covered = set(claim.covered_unit_ids)
+    target = claim.target
+    if isinstance(target, LegalAddress):
+        covered.add(admitted_coverage_occurrence_id(target))
+    return frozenset(covered)
+
+
+def _covered_ids(claims: Sequence[CoverageClaim]) -> frozenset[str]:
+    """Every exact occurrence id admitted by the claim ledger."""
+    covered: set[str] = set()
+    for claim in claims:
+        covered.update(_claim_occurrence_ids(claim))
+    return frozenset(covered)
+
+
+def _unit_is_covered(unit: CoverageUnit, covered_ids: frozenset[str]) -> bool:
+    """True iff some claim names this unit's exact occurrence id."""
+    return unit.unit_id in covered_ids
+
+
+def _claim_reference_keys(units: Sequence[CoverageUnit]) -> frozenset[str]:
+    """Exact unit ids in one observed universe."""
+    return frozenset(unit.unit_id for unit in units)
 
 
 def _claim_reference_is_accounted(
     unit_id: str,
     *,
     direct_keys: frozenset[str],
-    label_only_keys: frozenset[str],
 ) -> bool:
-    """Whether one claim reference resolves in an observed unit universe."""
-    if unit_id in direct_keys:
-        return True
-    return len(unit_id.split("_")) == 2 and unit_id in label_only_keys
+    """Whether one claim reference is an observed unit id."""
+    return unit_id in direct_keys
 
 
 def _format_address(target) -> str:
@@ -366,15 +378,15 @@ def assert_coverage_totality(
     triad did not account for it — it is reported, not absorbed. The audit never
     invents a claim or a disposition to make the gap disappear.
     """
-    directly_covered, label_only_covered = _covered_sets(ledger)
+    covered_ids = _covered_ids(ledger)
 
     # A claim is not accounted merely because its string was added to the
-    # covered set. Prove each reference against the source/target universes,
-    # retaining the claim in the report while surfacing any unowned reference.
-    source_direct, source_labels = _claim_reference_keys(source_units)
-    target_direct, target_labels = _claim_reference_keys(target_units)
-    direct_reference_keys = source_direct | target_direct
-    label_reference_keys = source_labels | target_labels
+    # covered set. Prove each explicit reference against the source/target
+    # universes by exact unit id. The retained target occurrence is not a
+    # second reconstructed label.
+    direct_reference_keys = _claim_reference_keys(source_units) | _claim_reference_keys(
+        target_units
+    )
     claim_observations: list[Observation] = []
     for claim in ledger:
         if not claim.covered_unit_ids:
@@ -390,7 +402,6 @@ def assert_coverage_totality(
             if not _claim_reference_is_accounted(
                 unit_id,
                 direct_keys=direct_reference_keys,
-                label_only_keys=label_reference_keys,
             ):
                 claim_observations.append(
                     _build_claim_observation(
@@ -403,7 +414,7 @@ def assert_coverage_totality(
     observations: list[Observation] = claim_observations
     gaps: list[CoverageGap] = []
     for unit in source_units:
-        if _unit_is_covered(unit, directly_covered, label_only_covered):
+        if _unit_is_covered(unit, covered_ids):
             # Owned: claimed by an op.
             continue
         disposition = classify(unit)
@@ -446,18 +457,18 @@ def target_touch_partition(
     """Split base-IR ``target_units`` into ``(touched, asserted_untouched)``.
 
     The symmetric half of the totality claim: every base unit the ops could land
-    on is either *touched* (some claim references it, by id or chapter-free
-    label) or *asserted untouched* (no claim references it). An untouched target
+    on is either *touched* (some claim names that exact occurrence)
+    or *asserted untouched* (no claim names it). An untouched target
     is a legitimate no-op — this returns it explicitly so it is asserted-untouched
     rather than silently dropped, but it is NOT a finding (a base unit no op
     addresses is the normal case). Deterministic: preserves input order within
     each bucket.
     """
-    directly_covered, label_only_covered = _covered_sets(ledger)
+    covered_ids = _covered_ids(ledger)
     touched: list[CoverageUnit] = []
     untouched: list[CoverageUnit] = []
     for unit in target_units:
-        if _unit_is_covered(unit, directly_covered, label_only_covered):
+        if _unit_is_covered(unit, covered_ids):
             touched.append(unit)
         else:
             untouched.append(unit)
@@ -468,6 +479,7 @@ __all__ = [
     "COVERAGE_CLAIM_UNMATCHED",
     "COVERAGE_UNIT_UNCLASSIFIED",
     "GapClassifier",
+    "admitted_coverage_occurrence_id",
     "assert_coverage_totality",
     "default_gap_classifier",
     "target_touch_partition",

@@ -139,7 +139,9 @@ def test_receipt_totality_rejects_a_footprint_that_is_not_the_observed_diff() ->
         receipts_expected=True,
         mode="block",
     )
-    assert mismatched.is_total is False
+    assert mismatched.is_total is True
+    assert mismatched.footprint_verified is False
+    assert mismatched.account_violated is True
     assert mismatched.footprint_mismatch_op_ids == ("insert-2",)
     assert mismatched.findings[0].detail["arm"] == "footprint_mismatch"
 
@@ -156,6 +158,7 @@ def test_receipt_totality_rejects_a_footprint_that_is_not_the_observed_diff() ->
         mode="block",
     )
     assert matched.is_total is True
+    assert matched.footprint_verified is True
     assert matched.footprint_mismatch_op_ids == ()
 
 

@@ -1437,33 +1437,35 @@ class WriteOutcome:
 _WriteAction = Literal["create", "replace", "remove", ""]
 
 
-def _resolve_unique_diff_path(tree: IRNode, path: TreePath) -> IRNode:
-    """Resolve a diff path by raw step equality, or fail a normalized collision.
+def resolve_unique_raw_occurrence(tree: IRNode, path: TreePath) -> IRNode:
+    """Resolve one diff path by the raw identity that produced it.
 
-    Identity-pruned diffs name the changed node with raw ``(kind, label)``
-    steps. ``resolve`` returns the first sibling whose label normalizes to
-    that key, so a preceding ``1`` would be hashed in place of ``1.``. A step
-    that is not unique under the normalized key is a unique-lookup failure.
+    Identity-pruned diffs name a changed node with raw ``(kind, label)``
+    steps, not a normalized label. A sibling whose label only normalizes to
+    the same key is a different occurrence: ``1.`` must not hash ``1``.
+    Zero raw hits are :class:`MissingPathError`. Two or more raw hits have
+    no ordinal on ``TreePath``, so the path is :class:`AmbiguousLookupError`
+    rather than a substitute node. This is the receipt lookup only;
+    :func:`find` stays the first-match helper.
     """
 
     node = tree
     for step_kind, step_label in path:
         kind_key = _kind_str(step_kind)
         raw_label = step_label or ""
-        label_key = _norm(raw_label)
-        raw_hits: list[IRNode] = []
-        norm_hits: list[IRNode] = []
-        for child in node.children:
-            if _kind_str(child.kind) != kind_key:
-                continue
-            child_label = child.label or ""
-            if child_label == raw_label:
-                raw_hits.append(child)
-            if _norm(child_label) == label_key:
-                norm_hits.append(child)
-        if len(raw_hits) != 1 or len(norm_hits) != 1 or raw_hits[0] is not norm_hits[0]:
+        raw_hits = [
+            child
+            for child in node.children
+            if _kind_str(child.kind) == kind_key and (child.label or "") == raw_label
+        ]
+        if not raw_hits:
+            raise MissingPathError(
+                "receipt diff path is absent: "
+                f"{(kind_key, raw_label)!r}"
+            )
+        if len(raw_hits) != 1:
             raise AmbiguousLookupError(
-                "receipt diff path is not a unique normalized node: "
+                "receipt diff path is not a unique raw occurrence: "
                 f"{(kind_key, raw_label)!r}"
             )
         node = raw_hits[0]
@@ -1528,8 +1530,12 @@ def receipt_from_diff(
     if compute_hashes:
         for path in observed:
             addr = receipt_address_string(path)
-            pre_hashes[addr] = structural_subtree_hash(_resolve_unique_diff_path(before, path))
-            post_hashes[addr] = structural_subtree_hash(_resolve_unique_diff_path(after, path))
+            pre_hashes[addr] = structural_subtree_hash(
+                resolve_unique_raw_occurrence(before, path)
+            )
+            post_hashes[addr] = structural_subtree_hash(
+                resolve_unique_raw_occurrence(after, path)
+            )
     landed = landed_primary_path
     if landed is None:
         if observed:

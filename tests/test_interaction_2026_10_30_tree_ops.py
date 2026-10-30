@@ -7,11 +7,11 @@ frontend replay path.
 import pytest
 
 from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.mutation_boundary import diff_ir_paths_identity_pruned
 from lawvm.core.range_migration import RangeMigrationSpec, RangeMigrationStep
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.tree_ops import (
-    AmbiguousLookupError,
     MissingPathError,
     hoist_trailing_into_container,
     insert_after,
@@ -27,7 +27,7 @@ from lawvm.core.tree_ops import (
     resolve,
     structural_stage_result,
 )
-from lawvm.core.write_receipt import WriteReceipt
+from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 
 
 def _section(label: str, text: str, *children: IRNode) -> IRNode:
@@ -85,7 +85,7 @@ def test_empty_diff_receipt_does_not_land_an_absent_bound_path() -> None:
     assert receipt.bound_target_path == (("section", "9"),)
 
 
-def test_receipt_hash_fails_unique_on_normalized_label_collision() -> None:
+def test_receipt_hash_uses_raw_unique_label_when_normalization_collides() -> None:
     keep = _section("1", "KEEP")
     before_changed = _section("1.", "OLD")
     after_changed = _section("1.", "NEW")
@@ -97,15 +97,18 @@ def test_receipt_hash_fails_unique_on_normalized_label_collision() -> None:
     assert resolve(before, diff_path) is keep
     assert resolve(after, diff_path) is keep
 
-    with pytest.raises(AmbiguousLookupError, match="not a unique normalized node"):
-        receipt_from_diff(
-            before,
-            after,
-            op_id="collide",
-            helper="test",
-            action="replace",
-            bound_target_path=diff_path,
-        )
+    receipt = receipt_from_diff(
+        before,
+        after,
+        op_id="collide",
+        helper="test",
+        action="replace",
+        bound_target_path=diff_path,
+    )
+    address = receipt_address_string(diff_path)
+    assert receipt.pre_hashes[address] == structural_subtree_hash(before_changed)
+    assert receipt.post_hashes[address] == structural_subtree_hash(after_changed)
+    assert receipt.pre_hashes[address] != structural_subtree_hash(keep)
 
 
 def test_move_rejects_destination_inside_source_under_a_different_spelling() -> None:

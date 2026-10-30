@@ -79,6 +79,8 @@ ReceiptTotalityFindingArm = Literal[
     "missing_receipt",
     "spurious_receipt",
     "footprint_mismatch",
+    "unbound_receipt",
+    "reused_receipt",
 ]
 
 
@@ -102,10 +104,15 @@ class ReceiptLedgerEntry:
     op_id: str
     landed: bool
     receipt: WriteReceipt | None = None
-    # ``None`` leaves the path arm unasserted so a presence-only ledger stays
-    # valid. The apply seam sets this to the observed diff whenever a receipt
-    # exists; a present tuple must equal ``receipt.declared_footprint``.
+    # ``None`` leaves the path arm unasserted. That is not footprint
+    # verification: ``ReceiptTotalityReport.footprint_verified`` stays false
+    # for a landed receipt whose observation was omitted. A present tuple
+    # must equal ``receipt.declared_footprint``.
     observed_changed_paths: TreePaths | None = None
+    # Optional attempt/occurrence identity. Legacy ledgers omit it and are
+    # not required to have globally unique ``op_id`` strings. When the caller
+    # supplies a key, that attempt is the binding slot for its receipt.
+    attempt_key: str | None = None
 
     def __post_init__(self) -> None:
         """Reject malformed per-op accounting records at the typed waist.
@@ -142,6 +149,11 @@ class ReceiptLedgerEntry:
             )
             if issues:
                 raise ValueError("; ".join(issues))
+        if self.attempt_key is not None:
+            if type(self.attempt_key) is not str or not self.attempt_key:
+                raise ValueError(
+                    "ReceiptLedgerEntry.attempt_key must be a non-empty string or None"
+                )
 
 
 @dataclass(frozen=True, slots=True, match_args=False)
@@ -165,15 +177,31 @@ class ReceiptTotalityReport:
     spurious_receipt_op_ids: tuple[str, ...]
     findings: tuple[Finding, ...]
     footprint_mismatch_op_ids: tuple[str, ...] = ()
+    unbound_receipt_op_ids: tuple[str, ...] = ()
+    reused_receipt_keys: tuple[str, ...] = ()
+    footprint_unobserved_op_ids: tuple[str, ...] = ()
+    footprint_verified: bool = False
 
     @property
     def is_total(self) -> bool:
-        """True when each landed write has one receipt whose footprint is the diff."""
+        """Presence and attempt-binding bijection.
+
+        This is not footprint verification. A landed receipt with no
+        ``observed_changed_paths`` can still be presence-total.
+        ``footprint_verified`` is the stronger claim, and it is false when
+        that observation was omitted.
+        """
         return (
             not self.missing_receipt_op_ids
             and not self.spurious_receipt_op_ids
-            and not self.footprint_mismatch_op_ids
+            and not self.unbound_receipt_op_ids
+            and not self.reused_receipt_keys
         )
+
+    @property
+    def account_violated(self) -> bool:
+        """True when presence/binding failed or the footprint was not verified."""
+        return not self.is_total or not self.footprint_verified
 
 
 @final
@@ -222,10 +250,13 @@ class ReceiptTotalityFindingDetail:
             "missing_receipt",
             "spurious_receipt",
             "footprint_mismatch",
+            "unbound_receipt",
+            "reused_receipt",
         }:
             raise ValueError(
                 "ReceiptTotalityFindingDetail.arm must be missing_receipt, "
-                "spurious_receipt, or footprint_mismatch"
+                "spurious_receipt, footprint_mismatch, unbound_receipt, "
+                "or reused_receipt"
             )
         if self.owner != "apply_seam_receipt_totality":
             raise ValueError(
@@ -264,8 +295,19 @@ def _totality_finding(
         message = (
             "A WriteReceipt was synthesized for a landed write but its declared "
             "footprint is not the observed changed-path tuple: a receipt object "
-            "whose paths omit the diff is not a bijection and cannot leave the "
-            "apply seam as proved totality."
+            "whose paths omit the diff is not footprint correspondence and "
+            "cannot leave the apply seam as a verified footprint."
+        )
+    elif arm == "unbound_receipt":
+        message = (
+            "A WriteReceipt was listed on a ledger attempt whose op id is not "
+            "the receipt's op id: the receipt is not bound to that attempt."
+        )
+    elif arm == "reused_receipt":
+        message = (
+            "One WriteReceipt object or attempt key was reused for another "
+            "ledger attempt: landed attempts and receipt objects are not a "
+            "bijection. Legacy op_id strings are not required to be unique."
         )
     else:  # spurious_receipt
         message = (
@@ -322,9 +364,15 @@ def check_receipt_totality(
       LANDED write (write_receipt §4); one with no landed write is a lie the audit
       must see, so it is a violation under ANY ``receipts_expected`` setting.
     * **footprint mismatch** — a receipt whose ``declared_footprint`` is not the
-      entry's observed changed-path tuple. A receipt object with the wrong paths
-      is not totality. ``observed_changed_paths is None`` leaves this arm
-      unasserted.
+      entry's observed changed-path tuple. This is footprint correspondence,
+      not presence totality. ``observed_changed_paths is None`` does not count
+      as verified.
+    * **unbound receipt** — ``receipt.op_id`` is not the entry's ``op_id``.
+      The receipt for op A listed on attempt B is not total. This does not
+      require legacy ``op_id`` strings to be unique across entries.
+    * **reused receipt** — one receipt object, or one supplied ``attempt_key``,
+      is used for more than one entry. Distinct receipt objects may share an
+      ``op_id``.
 
     Returns a :class:`ReceiptTotalityReport` carrying the per-arm op-id witnesses
     and one finding per broken arm. ``mode="observe"`` emits the nonblocking
@@ -355,20 +403,48 @@ def check_receipt_totality(
     missing_receipt_op_ids: list[str] = []
     spurious_receipt_op_ids: list[str] = []
     footprint_mismatch_op_ids: list[str] = []
+    footprint_unobserved_op_ids: list[str] = []
+    unbound_receipt_op_ids: list[str] = []
+    reused_receipt_keys: list[str] = []
+    seen_attempt_keys: set[str] = set()
+    seen_receipt_objects: dict[int, str] = {}
     for entry in entries:
         has_receipt = entry.receipt is not None
+        if entry.attempt_key is not None:
+            if entry.attempt_key in seen_attempt_keys:
+                reused_receipt_keys.append(entry.attempt_key)
+            else:
+                seen_attempt_keys.add(entry.attempt_key)
         if entry.landed and not has_receipt and receipts_expected:
             missing_receipt_op_ids.append(entry.op_id)
         elif has_receipt and not entry.landed:
             spurious_receipt_op_ids.append(entry.op_id)
-        elif (
-            has_receipt
-            and entry.receipt is not None
-            and entry.observed_changed_paths is not None
-            and tuple(dict.fromkeys(entry.receipt.declared_footprint))
-            != tuple(dict.fromkeys(entry.observed_changed_paths))
-        ):
-            footprint_mismatch_op_ids.append(entry.op_id)
+        if has_receipt and entry.receipt is not None:
+            if entry.receipt.op_id != entry.op_id:
+                unbound_receipt_op_ids.append(entry.op_id)
+            receipt_token = id(entry.receipt)
+            prior_key = seen_receipt_objects.get(receipt_token)
+            binding_key = entry.attempt_key or entry.op_id
+            if prior_key is not None:
+                reused_receipt_keys.append(binding_key)
+            else:
+                seen_receipt_objects[receipt_token] = binding_key
+            if entry.landed and entry.observed_changed_paths is None:
+                footprint_unobserved_op_ids.append(entry.op_id)
+            elif (
+                entry.landed
+                and entry.observed_changed_paths is not None
+                and tuple(dict.fromkeys(entry.receipt.declared_footprint))
+                != tuple(dict.fromkeys(entry.observed_changed_paths))
+            ):
+                footprint_mismatch_op_ids.append(entry.op_id)
+
+    landed_receipts = tuple(
+        entry for entry in entries if entry.landed and entry.receipt is not None
+    )
+    footprint_verified = not landed_receipts or (
+        not footprint_unobserved_op_ids and not footprint_mismatch_op_ids
+    )
 
     findings: list[Finding] = []
     for op_id in missing_receipt_op_ids:
@@ -401,6 +477,26 @@ def check_receipt_totality(
                 mode=mode,
             )
         )
+    for op_id in unbound_receipt_op_ids:
+        findings.append(
+            _totality_finding(
+                arm="unbound_receipt",
+                op_id=op_id,
+                source_statute=source_statute,
+                jurisdiction=jurisdiction,
+                mode=mode,
+            )
+        )
+    for key in reused_receipt_keys:
+        findings.append(
+            _totality_finding(
+                arm="reused_receipt",
+                op_id=key,
+                source_statute=source_statute,
+                jurisdiction=jurisdiction,
+                mode=mode,
+            )
+        )
 
     return ReceiptTotalityReport(
         landed_writes=landed_writes,
@@ -409,4 +505,8 @@ def check_receipt_totality(
         spurious_receipt_op_ids=tuple(spurious_receipt_op_ids),
         findings=tuple(findings),
         footprint_mismatch_op_ids=tuple(footprint_mismatch_op_ids),
+        unbound_receipt_op_ids=tuple(unbound_receipt_op_ids),
+        reused_receipt_keys=tuple(reused_receipt_keys),
+        footprint_unobserved_op_ids=tuple(footprint_unobserved_op_ids),
+        footprint_verified=footprint_verified,
     )

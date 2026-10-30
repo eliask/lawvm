@@ -294,13 +294,19 @@ def test_fully_covered_unit_set_emits_no_finding() -> None:
     assert report.claims == (claim,)
 
 
-def test_chapter_free_claim_covers_unit_by_label_alone() -> None:
-    # A 2-part claim id (kind_label, no chapter context) covers any chapter's
-    # section of that label — mirrors FI's label-only rule.
+def test_leaf_id_does_not_cover_a_different_occurrence() -> None:
+    # A 2-part id is one exact unit id. It does not cover another chapter's
+    # section merely because the leaf label matches.
     unit = _unit("section_2_17", kind="section", label="17")
-    claim = _claim("section_17")  # chapter-free
-    observations, _ = assert_coverage_totality([unit], [], [], [claim])
-    assert observations == ()
+    claim = _claim("section_17")
+    observations, report = assert_coverage_totality(
+        [unit], [], [], [claim], classify=_reject_none
+    )
+    assert [item.kind for item in observations] == [
+        "COVERAGE.CLAIM_UNMATCHED",
+        "COVERAGE.UNIT_UNCLASSIFIED",
+    ]
+    assert report.gaps[0].unit is unit
 
 
 def test_unmatched_claim_reference_is_a_typed_residual() -> None:

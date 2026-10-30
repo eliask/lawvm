@@ -61,6 +61,7 @@ from lawvm.core.char_span_metric import (
     char_span_boundary_holds,
 )
 from lawvm.core.coverage import CoverageClaim
+from lawvm.core.coverage_totality import admitted_coverage_occurrence_id
 from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.ir_helpers import structural_subtree_hash
@@ -1382,7 +1383,7 @@ class ApplyInvariantAccount:
         if self.candidate_write and self.mutation_boundary_status == "not_applicable":
             raise ValueError("a candidate write cannot skip mutation-boundary accounting")
 
-        report_violated = not self.receipt_totality_report.is_total
+        report_violated = self.receipt_totality_report.account_violated
         expected_receipt_status: ReceiptTotalityAccountStatus
         if report_violated:
             expected_receipt_status = "violated"
@@ -1843,7 +1844,7 @@ def _empty_invariant_account(
         receipts_expected=profile.emit_receipts,
         receipt_totality_status=(
             "violated"
-            if not receipt_report.is_total
+            if receipt_report.account_violated
             else "proved"
             if profile.emit_receipts
             else "not_asserted"
@@ -2708,7 +2709,7 @@ def apply_op(
         observations = (*observations, *receipt_report.findings)
     receipt_totality_status: ReceiptTotalityAccountStatus = (
         "violated"
-        if not receipt_report.is_total
+        if receipt_report.account_violated
         else "proved"
         if profile.emit_receipts
         else "not_asserted"
@@ -2716,7 +2717,7 @@ def apply_op(
     if (
         candidate_write
         and profile.receipt_totality_mode == "block"
-        and not receipt_report.is_total
+        and receipt_report.account_violated
     ):
         invariant_rejection_codes.append("receipt_totality_violation")
         landed = False
@@ -3321,25 +3322,20 @@ def _legal_path_to_tree_path(addr: LegalAddress) -> TreePath:
     return tuple((str(kind), str(label or "")) for kind, label in path)
 
 
-def _resolve_or_find(body: IRNode, path: TreePath) -> IRNode | None:
-    """Resolve ``path`` against ``body``; fall back to a depth-search by label.
+def _resolve_receipt_hash_node(body: IRNode, path: TreePath) -> IRNode | None:
+    """Hash the exact raw diff occurrence, or record an absent node.
 
-    Mirrors the NO/SE receipt hash resolution: a single-segment landed path
-    sourced from the op's declared address may not resolve directly against a
-    body where the section lives nested under a chapter; the recursive
-    label-find recovers it (the production-lane case). Local re-expression of the
-    frontend helper so the seam does not reach into ``norway/grafter``.
+    Normalized lookup and depth-first label search are not evidence. A
+    missing path is the absent-subtree hash. Two raw hits raise
+    :class:`~lawvm.core.tree_ops.AmbiguousLookupError` instead of hashing a
+    substitute sibling.
     """
-    from lawvm.core import tree_ops
+    from lawvm.core.tree_ops import MissingPathError, resolve_unique_raw_occurrence
 
-    node = tree_ops.resolve(body, list(path))
-    if node is None and len(path) == 1:
-        kind, label = path[0]
-        if label:
-            find_path = tree_ops.find(body, str(kind), str(label))
-            if find_path is not None:
-                node = tree_ops.resolve(body, list(find_path))
-    return node
+    try:
+        return resolve_unique_raw_occurrence(body, path)
+    except MissingPathError:
+        return None
 
 
 def _synthesize_receipt(
@@ -3554,8 +3550,8 @@ def _synthesize_receipt(
         else:
             if node_before is None or node_after is None:
                 raise TypeError("tree receipt states were not narrowed")
-            before_node = _resolve_or_find(node_before, hash_path)
-            after_node = _resolve_or_find(node_after, hash_path)
+            before_node = _resolve_receipt_hash_node(node_before, hash_path)
+            after_node = _resolve_receipt_hash_node(node_after, hash_path)
         pre_hashes[key] = (
             structural_subtree_hash(before_node) if before_node is not None else ""
         )
@@ -3591,23 +3587,21 @@ def _coverage_delta_for_op(
     """One ``explicit`` coverage claim on the unit an applied op landed on.
 
     The additive op-level coverage NO lacks today (design §4.1 / §3.3): an
-    applied op explicitly covers the unit named by its (destination for a
-    RENUMBER, else target) leaf. The claim's ``covered_unit_ids`` uses the
-    ``<kind>_<label>`` chapter-free id so it matches
-    ``coverage_totality._unit_is_covered`` (which keys on ``<kind>_<label>``).
-    Empty when the op carries no labelled leaf to claim (the kernel never
-    fabricates a claim on an unidentifiable unit — §0).
+    applied op explicitly covers the occurrence named by its address
+    (destination for a RENUMBER, else target). The id carries the full path,
+    compartment, and ordinal. A leaf label is not a chapter-free wildcard.
+    ``target`` stays the op target. Empty when the op carries no labelled
+    leaf to claim (the kernel never fabricates a claim on an unidentifiable
+    unit — §0).
     """
     addr = (
         op.destination
         if (op.action and op.action.value == "renumber" and op.destination is not None)
         else op.target
     )
-    leaf_kind = addr.leaf_kind()
-    leaf_label = addr.leaf_label()
-    if not leaf_kind or not leaf_label:
+    if not addr.leaf_kind() or not addr.leaf_label():
         return CoverageDelta()
-    unit_id = f"{leaf_kind}_{leaf_label}"
+    unit_id = admitted_coverage_occurrence_id(addr)
     claim = CoverageClaim(
         claim_kind="explicit",
         target=op.target,
