@@ -2254,8 +2254,9 @@ def _check_parent_population_and_initial_state(
     # source-formula request. Request presence remains non-authorizing custody.
 
     if (
-        candidate.pre_process_state.to_ir_node()
-        != expected_population.initial_state.to_ir_node()
+        not candidate.pre_process_state.same_canonical_tree(
+            expected_population.initial_state
+        )
         or candidate.pre_process_revision != expected_population.initial_revision
     ):
         _append_parent_receiving_finding(findings,
@@ -2312,7 +2313,7 @@ def _finland_parent_influence_only_source_negative_is_proven(
     if terminal.returned_state is None or terminal.returned_revision is None:
         return False
     if (
-        terminal.returned_state.to_ir_node() != terminal.input_state.to_ir_node()
+        not terminal.returned_state.same_canonical_tree(terminal.input_state)
         or terminal.returned_revision != terminal.input_revision
     ):
         return False
@@ -2380,7 +2381,7 @@ def _check_parent_source_input_chain(
             f"{path}.source_formula_request_present",
             "process request presence differs from the frozen exact source request",
         )
-    if terminal.input_state.to_ir_node() != previous_state.to_ir_node() or (
+    if not terminal.input_state.same_canonical_tree(previous_state) or (
         terminal.input_revision != previous_revision
     ):
         _append_parent_receiving_finding(findings,
@@ -2422,9 +2423,8 @@ def _check_parent_source_return_and_process_body(
             "selected source has no actual returned parent state",
         )
     else:
-        unchanged_body = (
-            terminal.returned_state.to_ir_node()
-            == terminal.input_state.to_ir_node()
+        unchanged_body = terminal.returned_state.same_canonical_tree(
+            terminal.input_state
         )
         unchanged_revision = terminal.returned_revision == terminal.input_revision
         has_observed_output = any(
@@ -2454,10 +2454,12 @@ def _check_parent_source_return_and_process_body(
             )
         process_evidence = terminal.process_evidence
         if process_evidence is not None and (
-            process_evidence.initial_state.to_ir_node()
-            != terminal.input_state.to_ir_node()
-            or process_evidence.returned_state.to_ir_node()
-            != terminal.returned_state.to_ir_node()
+            not process_evidence.initial_state.same_canonical_tree(
+                terminal.input_state
+            )
+            or not process_evidence.returned_state.same_canonical_tree(
+                terminal.returned_state
+            )
             or process_evidence.returned_revision != terminal.returned_revision
         ):
             _append_parent_receiving_finding(findings,
@@ -2647,7 +2649,7 @@ def _check_parent_compiler_input_relation(
                     "migration preparation changed, dropped, or reordered an input occurrence",
                 )
 
-        if relation.base_state.to_ir_node() != expected_population.initial_state.to_ir_node():
+        if not relation.base_state.same_canonical_tree(expected_population.initial_state):
             _append_parent_receiving_finding(findings,
                 FinlandParentReceivingFindingCode.COMPILER_CONTEXT,
                 "prepared_input_relation.base_state",
@@ -2689,8 +2691,7 @@ def _check_parent_finalization(
     expected_finalizer_input = previous_state
     expected_finalizer_revision = previous_revision
     if (
-        finalization.before_state.to_ir_node()
-        != expected_finalizer_input.to_ir_node()
+        not finalization.before_state.same_canonical_tree(expected_finalizer_input)
         or finalization.before_revision != expected_finalizer_revision
     ):
         _append_parent_receiving_finding(findings,
@@ -2698,17 +2699,17 @@ def _check_parent_finalization(
             "finalization.before_state",
             "actual finalizer input does not join the last parent process return",
         )
-    if finalization.returned_state.to_ir_node() != finalization.before_state.to_ir_node():
+    if not finalization.returned_state.same_canonical_tree(finalization.before_state):
         _append_parent_receiving_finding(findings,
             FinlandParentReceivingFindingCode.FINALIZATION_BODY_LOSS,
             "finalization.returned_state",
             "actual finalizer changed the complete canonical parent body",
         )
     if (
-        finalization.installed_state.to_ir_node()
-        != finalization.returned_state.to_ir_node()
-        or finalization.raw_parent_return.to_ir_node()
-        != finalization.installed_state.to_ir_node()
+        not finalization.installed_state.same_canonical_tree(finalization.returned_state)
+        or not finalization.raw_parent_return.same_canonical_tree(
+            finalization.installed_state
+        )
         or finalization.installed_revision != finalization.before_revision + 1
         or finalization.returned_revision != finalization.installed_revision
         or finalization.raw_parent_return_revision != finalization.installed_revision
@@ -4824,8 +4825,9 @@ def adapt_finland_parent_receiving_to_core_input(
                 and not terminal.mutation_events
                 and not terminal.temporal_events
                 and not terminal.migration_events
-                and process_evidence.initial_state.to_ir_node()
-                == terminal.input_state.to_ir_node()
+                and process_evidence.initial_state.same_canonical_tree(
+                    terminal.input_state
+                )
                 and checked_wave.process_pre_state_root
                 == terminal.input_state.snapshot_root
                 and checked_wave.process_pre_revision == terminal.input_revision
@@ -4833,18 +4835,21 @@ def adapt_finland_parent_receiving_to_core_input(
                 == process_evidence.before_apply_state.snapshot_root
                 and checked_wave.process_post_revision
                 == process_evidence.before_apply_revision
-                and process_evidence.attempted_state.to_ir_node()
-                == process_evidence.before_apply_state.to_ir_node()
-                and process_evidence.returned_state.to_ir_node()
-                == process_evidence.attempted_state.to_ir_node()
+                and process_evidence.attempted_state.same_canonical_tree(
+                    process_evidence.before_apply_state
+                )
+                and process_evidence.returned_state.same_canonical_tree(
+                    process_evidence.attempted_state
+                )
                 and process_evidence.attempted_revision
                 == process_evidence.before_apply_revision
                 and process_evidence.returned_revision
                 == process_evidence.attempted_revision
                 and terminal.returned_state is not None
                 and terminal.returned_revision is not None
-                and terminal.returned_state.to_ir_node()
-                == process_evidence.returned_state.to_ir_node()
+                and terminal.returned_state.same_canonical_tree(
+                    process_evidence.returned_state
+                )
                 and terminal.returned_revision
                 == process_evidence.returned_revision
                 and checked_wave.process_post_state_root
@@ -4916,28 +4921,34 @@ def adapt_finland_parent_receiving_to_core_input(
                     and not terminal.mutation_events
                     and not terminal.temporal_events
                     and not terminal.migration_events
-                    and process_evidence.initial_state.to_ir_node()
-                    == terminal.input_state.to_ir_node()
-                    and process_evidence.before_apply_state.to_ir_node()
-                    == terminal.input_state.to_ir_node()
+                    and process_evidence.initial_state.same_canonical_tree(
+                        terminal.input_state
+                    )
+                    and process_evidence.before_apply_state.same_canonical_tree(
+                        terminal.input_state
+                    )
                     and process_evidence.before_apply_revision
                     == terminal.input_revision
-                    and process_evidence.attempted_state.to_ir_node()
-                    == process_evidence.before_apply_state.to_ir_node()
-                    and process_evidence.returned_state.to_ir_node()
-                    == process_evidence.attempted_state.to_ir_node()
+                    and process_evidence.attempted_state.same_canonical_tree(
+                        process_evidence.before_apply_state
+                    )
+                    and process_evidence.returned_state.same_canonical_tree(
+                        process_evidence.attempted_state
+                    )
                     and process_evidence.attempted_revision
                     == process_evidence.before_apply_revision
                     and process_evidence.returned_revision
                     == process_evidence.attempted_revision
                     and terminal.returned_state is not None
                     and terminal.returned_revision is not None
-                    and terminal.returned_state.to_ir_node()
-                    == process_evidence.returned_state.to_ir_node()
+                    and terminal.returned_state.same_canonical_tree(
+                        process_evidence.returned_state
+                    )
                     and terminal.returned_revision
                     == process_evidence.returned_revision
-                    and terminal.returned_state.to_ir_node()
-                    == terminal.input_state.to_ir_node()
+                    and terminal.returned_state.same_canonical_tree(
+                        terminal.input_state
+                    )
                     and terminal.returned_revision == terminal.input_revision
                 )
                 if (
@@ -5847,8 +5858,9 @@ def check_finland_parent_neutral_original_copy(
                     and not neutral_terminal.attempted_mutation_events
                     and not neutral_terminal.attempted_temporal_events
                     and not neutral_terminal.attempted_migration_events
-                    and process_evidence.initial_state.to_ir_node()
-                    == original_terminal.input_state.to_ir_node()
+                    and process_evidence.initial_state.same_canonical_tree(
+                        original_terminal.input_state
+                    )
                     and checked_wave.process_pre_state_root
                     == original_terminal.input_state.snapshot_root
                     and checked_wave.process_pre_revision
@@ -5857,18 +5869,21 @@ def check_finland_parent_neutral_original_copy(
                     == process_evidence.before_apply_state.snapshot_root
                     and checked_wave.process_post_revision
                     == process_evidence.before_apply_revision
-                    and process_evidence.attempted_state.to_ir_node()
-                    == process_evidence.before_apply_state.to_ir_node()
-                    and process_evidence.returned_state.to_ir_node()
-                    == process_evidence.attempted_state.to_ir_node()
+                    and process_evidence.attempted_state.same_canonical_tree(
+                        process_evidence.before_apply_state
+                    )
+                    and process_evidence.returned_state.same_canonical_tree(
+                        process_evidence.attempted_state
+                    )
                     and process_evidence.attempted_revision
                     == process_evidence.before_apply_revision
                     and process_evidence.returned_revision
                     == process_evidence.attempted_revision
                     and original_terminal.returned_state is not None
                     and original_terminal.returned_revision is not None
-                    and original_terminal.returned_state.to_ir_node()
-                    == process_evidence.returned_state.to_ir_node()
+                    and original_terminal.returned_state.same_canonical_tree(
+                        process_evidence.returned_state
+                    )
                     and original_terminal.returned_revision
                     == process_evidence.returned_revision
                     and checked_wave.process_post_state_root

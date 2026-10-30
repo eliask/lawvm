@@ -39,6 +39,25 @@ def test_untouched_snapshot_rereads_do_not_rebuild_the_tree(monkeypatch) -> None
     assert rebuilt.children[0].text == "child"
 
 
+def test_snapshot_tree_equality_does_not_rebuild_either_tree(monkeypatch) -> None:
+    left = ImmutableIRStateSnapshot(exclusively_owned_root=_node())
+    right = ImmutableIRStateSnapshot(exclusively_owned_root=_node())
+    different = ImmutableIRStateSnapshot(
+        exclusively_owned_root=IRNode(kind=IRNodeKind.SECTION, label="1", text="other")
+    )
+    calls = {"n": 0}
+    real = snapshot_mod.irnode_from_dict
+
+    def _count(data):
+        calls["n"] += 1
+        return real(data)
+
+    monkeypatch.setattr(snapshot_mod, "irnode_from_dict", _count)
+    assert left.same_canonical_tree(right)
+    assert not left.same_canonical_tree(different)
+    assert calls["n"] == 0
+
+
 def test_changed_snapshot_root_still_fails_closed() -> None:
     snapshot = ImmutableIRStateSnapshot(exclusively_owned_root=_node())
     object.__setattr__(
@@ -52,3 +71,10 @@ def test_changed_snapshot_root_still_fails_closed() -> None:
         assert "snapshot_root" in str(error)
     else:
         raise AssertionError("a replaced snapshot root was accepted")
+    peer = ImmutableIRStateSnapshot(exclusively_owned_root=_node())
+    try:
+        snapshot.same_canonical_tree(peer)
+    except IRStateSnapshotError as error:
+        assert "snapshot_root" in str(error)
+    else:
+        raise AssertionError("a replaced snapshot root was treated as equal")

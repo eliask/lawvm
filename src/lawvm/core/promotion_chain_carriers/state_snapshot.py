@@ -597,6 +597,23 @@ class ImmutableIRStateSnapshot:
 
         return self._validated_snapshot().snapshot_root
 
+    def same_canonical_tree(self, other: "ImmutableIRStateSnapshot") -> bool:
+        """Structural tree equality without rebuilding either ``IRNode``.
+
+        The stored text is the closed grammar of kind, label, text, attrs, and
+        ordered children. A changed field misses the validation marker and
+        runs the full closed-grammar check before the texts are compared.
+        """
+
+        if type(other) is not ImmutableIRStateSnapshot:
+            raise TypeError(
+                "same_canonical_tree requires an exact ImmutableIRStateSnapshot"
+            )
+        return (
+            self._validated_snapshot()._canonical_json
+            == other._validated_snapshot()._canonical_json
+        )
+
 
 __all__ = [
     "SCHEMA_IR_STATE_SNAPSHOT",

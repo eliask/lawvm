@@ -2580,7 +2580,7 @@ def execute_replay_plan(
             and checked_wave is None
             and returned_snapshot is not None
             and returned_state is not None
-            and returned_snapshot.to_ir_node() == input_state.to_ir_node()
+            and returned_snapshot.same_canonical_tree(input_state)
             and returned_state.revision == input_revision
             and not terminal_operations
             and not terminal_mutations
@@ -3054,6 +3054,9 @@ def execute_replay_plan(
             returned_snapshot = ImmutableIRStateSnapshot(
                 exclusively_owned_root=state.ir
             )
+            returned_body_matches_input = returned_snapshot.same_canonical_tree(
+                parent_input_state
+            )
             new_checked_wave_count = (
                 len(signals.checked_transition_history_evidence)
                 - parent_process_offsets.checked_wave_start
@@ -3097,7 +3100,7 @@ def execute_replay_plan(
             ):
                 terminal_kind = FinlandParentSourceTerminalKind.REJECTED
             elif (
-                returned_snapshot.to_ir_node() == parent_input_state.to_ir_node()
+                returned_body_matches_input
                 and state.revision == parent_input_revision
                 and (
                     lo_ops_out is None
@@ -3143,7 +3146,7 @@ def execute_replay_plan(
                 # nonempty forwards land on the amendment lo_ops slice by
                 # kind-selection time.
                 empty_forward_terminal = (
-                    returned_snapshot.to_ir_node() == parent_input_state.to_ir_node()
+                    returned_body_matches_input
                     and state.revision == parent_input_revision
                     and len(source_partition_rows) == 1
                     and type(source_partition_rows[0])

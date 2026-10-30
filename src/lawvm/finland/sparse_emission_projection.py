@@ -507,7 +507,7 @@ def check_finland_emission_projection(
         refuse(FiSparseProjectionReason.STATE_REGION_MISMATCH, "state_regions.revisions", "projection changed or detached process revisions")
     if not wrappers and all(pair.candidate_operation is pair.emitted_operation for pair in pairs):
         # Direct identity evidence retains the incumbent whole-state equality.
-        if process.attempted_state.to_ir_node() != process.returned_state.to_ir_node():
+        if not process.attempted_state.same_canonical_tree(process.returned_state):
             refuse(FiSparseProjectionReason.STATE_REGION_MISMATCH, "state_regions.returned_body", "identity pairs cannot explain a changed returned state")
         return tuple(residuals)
     before_tree = process.before_apply_state.to_ir_node()
