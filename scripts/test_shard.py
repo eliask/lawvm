@@ -2714,6 +2714,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_timeline_materialization_stage.py",
         # Base-less overlay still grafts a selected grandchild.
         "test_timeline_baseless_grandchild_overlay.py",
+        # Exact-scope payload paths indexed once per operation list.
+        "test_timeline_requested_payload_paths.py",
         # PIT materialization interaction file; same owner as the stage test above.
         "test_interaction_2026_10_30_timeline.py",
         "test_audit_2026_10_30_timeline_workspace.py",
@@ -2955,6 +2957,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # CLI and provision read-path interaction files. They stay with the
         # general tools/CLI owner (test_read_provision.py, replay CLI contract).
         "test_interaction_2026_10_30_cli.py",
+        # Dropped CLI flags and unsupported jurisdictions exit 2.
+        "test_cli_dropped_flag_failures.py",
         "test_interaction_2026_10_30_read_path.py",
         "test_audit_2026_10_30_as_of_lexical.py",
         "test_verify_facade_execution.py",
