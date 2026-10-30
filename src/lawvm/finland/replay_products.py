@@ -76,6 +76,7 @@ from lawvm.core.timeline_lineage import (
     choose_materialization_lineage_decision,
     prefix_migration_event_signatures,
     replace_address_prefix,
+    MigrationRekeySkip,
     RekeyedTimelines,
     rekey_timelines_with_migration_events as _core_rekey_timelines_with_migration_events,
 )
@@ -3878,6 +3879,10 @@ def _build_parent_checked_history_composition(
     return composition, expected_population
 
 
+FINLAND_SUFFIX_WAVE_REKEY_CONTENTLESS_SHADOWED = "finland_suffix_wave_rekey_contentless_shadowed"
+FINLAND_SUFFIX_WAVE_REKEY_DUPLICATE_CONTENT_HASH = "finland_suffix_wave_rekey_duplicate_content_hash"
+
+
 def _rekey_with_retained_rejections(
     mapping: dict["LegalAddress", ProvisionTimeline],
     retained: tuple[RejectedItem, ...],
@@ -3967,6 +3972,7 @@ def _rekey_timelines_with_migration_events(
         events: tuple[MigrationEvent, ...],
         *,
         operation_sequence: int,
+        omitted: list[RejectedItem[MigrationRekeySkip]],
     ) -> dict[LegalAddress, ProvisionTimeline]:
         """Compose one witnessed ordered-list suffix wave.
 
@@ -4003,6 +4009,28 @@ def _rekey_timelines_with_migration_events(
                 return version.operation_sequence < operation_sequence
             return version.operation_sequence < operation_sequence
 
+        def _reject_omitted_suffix_version(
+            version: ProvisionVersion,
+            *,
+            source_address: LegalAddress,
+            migrated_address: LegalAddress,
+            timeline: ProvisionTimeline,
+            reason_code: str,
+            reason: str,
+        ) -> None:
+            omitted.append(
+                RejectedItem(
+                    item=MigrationRekeySkip(
+                        source_address=source_address,
+                        migrated_address=migrated_address,
+                        timeline=timeline,
+                        version=version,
+                    ),
+                    reason=reason,
+                    reason_code=reason_code,
+                )
+            )
+
         def _prefer_suffix_wave_content(
             timeline: ProvisionTimeline,
         ) -> ProvisionTimeline:
@@ -4015,7 +4043,8 @@ def _rekey_timelines_with_migration_events(
             tombstone win would erase it merely because of list order.  Keep
             a tombstone when no same-rank substantive snapshot exists (the
             destination is genuinely empty), and otherwise drop only the
-            migration tombstone at that exact rank.
+            migration tombstone at that exact rank.  Each omitted tombstone
+            is receipted before it stays out of the projected timeline.
             """
             substantive_ranks = {
                 (
@@ -4045,6 +4074,22 @@ def _rekey_timelines_with_migration_events(
             )
             if len(filtered) == len(timeline.versions):
                 return timeline
+            kept_ids = {id(version) for version in filtered}
+            for version in timeline.versions:
+                if id(version) in kept_ids:
+                    continue
+                _reject_omitted_suffix_version(
+                    version,
+                    source_address=timeline.address,
+                    migrated_address=timeline.address,
+                    timeline=timeline,
+                    reason_code=FINLAND_SUFFIX_WAVE_REKEY_CONTENTLESS_SHADOWED,
+                    reason=(
+                        "suffix-wave rekey omitted a content-less version shadowed "
+                        "by a substantive version at the same effective, enacted, "
+                        "expiry, operation sequence, and source"
+                    ),
+                )
             return ProvisionTimeline(address=timeline.address, versions=filtered)
 
         for event in sorted(
@@ -4119,6 +4164,19 @@ def _rekey_timelines_with_migration_events(
                         if key not in existing_keys:
                             merged.append(version)
                             existing_keys.add(key)
+                        else:
+                            _reject_omitted_suffix_version(
+                                version,
+                                source_address=source,
+                                migrated_address=destination,
+                                timeline=timeline,
+                                reason_code=FINLAND_SUFFIX_WAVE_REKEY_DUPLICATE_CONTENT_HASH,
+                                reason=(
+                                    "suffix-wave rekey omitted a moved version whose "
+                                    "effective date, enacted date, expiry, and content "
+                                    "hash were already present at the destination"
+                                ),
+                            )
                     projected[destination] = _prefer_suffix_wave_content(
                         ProvisionTimeline(address=destination, versions=tuple(merged))
                     )
@@ -4172,6 +4230,19 @@ def _rekey_timelines_with_migration_events(
                     if key not in existing_keys:
                         merged.append(version)
                         existing_keys.add(key)
+                    else:
+                        _reject_omitted_suffix_version(
+                            version,
+                            source_address=owner_address,
+                            migrated_address=owner_address,
+                            timeline=raw_owner,
+                            reason_code=FINLAND_SUFFIX_WAVE_REKEY_DUPLICATE_CONTENT_HASH,
+                            reason=(
+                                "suffix-wave rekey omitted an owner version whose "
+                                "effective date, enacted date, expiry, and content "
+                                "hash were already present at the owner address"
+                            ),
+                        )
                 projected[owner_address] = _prefer_suffix_wave_content(
                     ProvisionTimeline(address=owner_address, versions=tuple(merged))
                 )
@@ -4277,7 +4348,7 @@ def _rekey_timelines_with_migration_events(
             )
         )
         if valid_family and same_effective_sequence_ordered:
-            retained_rejections: list[RejectedItem] = []
+            retained_rejections: list[RejectedItem[MigrationRekeySkip]] = []
             # Start with the pre-first-wave frame for addresses touched by the
             # witnessed suffix family.  Later same-date waves must not see
             # post-wave snapshots as if they were pre-act occupants; doing so
@@ -4346,6 +4417,7 @@ def _rekey_timelines_with_migration_events(
                         timelines,
                         group,
                         operation_sequence=sequence,
+                        omitted=retained_rejections,
                     )
                     continue
                 # A source slot with no pre-wave snapshot is an incomplete raw
