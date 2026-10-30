@@ -2470,6 +2470,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_indexed_tree_snapshot.py",
         # Structural-hash scope on snapshot build, plus the frontier identity memo.
         "test_hash_walk_reuse.py",
+        # Frontier update keeps the after-root structural-hash scope.
+        "test_indexed_tree_frontier_hash_reuse.py",
         # Totality predicate + per-site guard-liveness for
         # lawvm.core.named_swallow (§1.10 no-silent-default +
         # §2.6 rule-of-three crystallisation).

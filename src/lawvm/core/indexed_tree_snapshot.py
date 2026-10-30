@@ -723,203 +723,208 @@ class IndexedTreeSnapshot:
             raise ValueError(
                 "snapshot frontier is bound to a different before-state root"
             )
+        # The after-root hash encodes every subtree fragment. Per-node digests
+        # and the constructor check reuse this scope instead of walking again.
         with structural_subtree_hash_cache_scope(
-            max_entries=max(8192, len(self.entries))
+            max_entries=max(
+                8192,
+                len(self.entries) + len(frontier.added_addresses),
+            )
         ):
             after_root_hash = structural_subtree_hash(root)
-        if frontier.after_root_hash != after_root_hash:
-            raise ValueError(
-                "snapshot frontier is bound to a different after-state root"
-            )
-        if root is self.root:
-            if frontier.changed_addresses or frontier.added_addresses or frontier.removed_addresses:
+            if frontier.after_root_hash != after_root_hash:
                 raise ValueError(
-                    "an identical root cannot carry changed/added/removed addresses"
+                    "snapshot frontier is bound to a different after-state root"
                 )
-            return self
+            if root is self.root:
+                if frontier.changed_addresses or frontier.added_addresses or frontier.removed_addresses:
+                    raise ValueError(
+                        "an identical root cannot carry changed/added/removed addresses"
+                    )
+                return self
 
-        reused_addresses = set(frontier.reused_subtree_roots)
-        changed_addresses = set(frontier.changed_addresses)
-        if reused_addresses & changed_addresses:
-            raise ValueError(
-                "snapshot frontier marks an address as both reused and changed"
-            )
-        old_positions = {
-            entry.address: position
-            for position, entry in enumerate(self.entries)
-        }
-        entries: list[SnapshotEntry] = []
-        by_address: dict[LegalAddress, SnapshotEntry] = {}
-        by_path: dict[SnapshotPath, list[SnapshotEntry]] = {}
-        by_kind_label: dict[SnapshotLabelKey, list[SnapshotEntry]] = {}
-        subtree_hashes: dict[LegalAddress, str] = {}
-        subtree_node_counts: dict[LegalAddress, int] = {}
-        sibling_facts: dict[LegalAddress, SiblingFacts] = {}
-
-        def append_entry(entry: SnapshotEntry) -> None:
-            if entry.address in by_address:
+            reused_addresses = set(frontier.reused_subtree_roots)
+            changed_addresses = set(frontier.changed_addresses)
+            if reused_addresses & changed_addresses:
                 raise ValueError(
-                    "snapshot frontier updater produced a duplicate address"
+                    "snapshot frontier marks an address as both reused and changed"
                 )
-            entries.append(entry)
-            by_address[entry.address] = entry
-            by_path.setdefault(entry.address.path, []).append(entry)
-            by_kind_label.setdefault(
-                (_kind_str(entry.node.kind), normalized_label_key(entry.node.label)),
-                [],
-            ).append(entry)
-            sibling_facts[entry.address] = self.sibling_facts[entry.address]
-            subtree_hashes[entry.address] = self.subtree_hashes[entry.address]
-            subtree_node_counts[entry.address] = self.subtree_node_counts[entry.address]
+            old_positions = {
+                entry.address: position
+                for position, entry in enumerate(self.entries)
+            }
+            entries: list[SnapshotEntry] = []
+            by_address: dict[LegalAddress, SnapshotEntry] = {}
+            by_path: dict[SnapshotPath, list[SnapshotEntry]] = {}
+            by_kind_label: dict[SnapshotLabelKey, list[SnapshotEntry]] = {}
+            subtree_hashes: dict[LegalAddress, str] = {}
+            subtree_node_counts: dict[LegalAddress, int] = {}
+            sibling_facts: dict[LegalAddress, SiblingFacts] = {}
 
-        def append_reused_subtree(
-            address: LegalAddress,
-            node: IRNode,
-            parent: LegalAddress | None,
-            sibling_index: int,
-            label_ordinal: int,
-        ) -> int:
-            old_entry = self.by_address.get(address)
-            if old_entry is None:
-                raise ValueError("snapshot frontier reuses an unknown address")
-            if (
-                old_entry.node is not node
-                or old_entry.parent != parent
-                or old_entry.sibling_index != sibling_index
-                or old_entry.label_ordinal != label_ordinal
-            ):
-                raise ValueError(
-                    "snapshot frontier reused subtree edge facts are stale"
-                )
-            start = old_positions.get(address)
-            subtree_count = self.subtree_node_counts.get(address)
-            if start is None or subtree_count is None or subtree_count <= 0:
-                raise ValueError(
-                    "snapshot frontier cannot locate a reused subtree range"
-                )
-            end = start + subtree_count
-            if end > len(self.entries):
-                raise ValueError(
-                    "snapshot frontier reused subtree range exceeds entries"
-                )
-            for old_subentry in self.entries[start:end]:
-                append_entry(old_subentry)
-            return subtree_count
+            def append_entry(entry: SnapshotEntry) -> None:
+                if entry.address in by_address:
+                    raise ValueError(
+                        "snapshot frontier updater produced a duplicate address"
+                    )
+                entries.append(entry)
+                by_address[entry.address] = entry
+                by_path.setdefault(entry.address.path, []).append(entry)
+                by_kind_label.setdefault(
+                    (_kind_str(entry.node.kind), normalized_label_key(entry.node.label)),
+                    [],
+                ).append(entry)
+                sibling_facts[entry.address] = self.sibling_facts[entry.address]
+                subtree_hashes[entry.address] = self.subtree_hashes[entry.address]
+                subtree_node_counts[entry.address] = self.subtree_node_counts[entry.address]
 
-        def visit(
-            node: IRNode,
-            address: LegalAddress,
-            parent: LegalAddress | None,
-            sibling_index: int,
-            label_ordinal: int,
-        ) -> int:
-            if address in reused_addresses:
-                return append_reused_subtree(
-                    address,
-                    node,
-                    parent,
-                    sibling_index,
-                    label_ordinal,
-                )
+            def append_reused_subtree(
+                address: LegalAddress,
+                node: IRNode,
+                parent: LegalAddress | None,
+                sibling_index: int,
+                label_ordinal: int,
+            ) -> int:
+                old_entry = self.by_address.get(address)
+                if old_entry is None:
+                    raise ValueError("snapshot frontier reuses an unknown address")
+                if (
+                    old_entry.node is not node
+                    or old_entry.parent != parent
+                    or old_entry.sibling_index != sibling_index
+                    or old_entry.label_ordinal != label_ordinal
+                ):
+                    raise ValueError(
+                        "snapshot frontier reused subtree edge facts are stale"
+                    )
+                start = old_positions.get(address)
+                subtree_count = self.subtree_node_counts.get(address)
+                if start is None or subtree_count is None or subtree_count <= 0:
+                    raise ValueError(
+                        "snapshot frontier cannot locate a reused subtree range"
+                    )
+                end = start + subtree_count
+                if end > len(self.entries):
+                    raise ValueError(
+                        "snapshot frontier reused subtree range exceeds entries"
+                    )
+                for old_subentry in self.entries[start:end]:
+                    append_entry(old_subentry)
+                return subtree_count
 
-            entry = SnapshotEntry(
-                address=address,
-                node=node,
-                parent=parent,
-                sibling_index=sibling_index,
-                label_ordinal=label_ordinal,
-            )
-            append_entry_new(entry)
-            child_keys = tuple(
-                (_kind_str(child.kind), normalized_label_key(child.label))
-                for child in node.children
-            )
-            counts: dict[SnapshotLabelKey, int] = {}
-            for key in child_keys:
-                counts[key] = (counts[key] if key in counts else 0) + 1
-            seen_keys: dict[SnapshotLabelKey, int] = {}
-            descendant_count = 1
-            for index, child in enumerate(node.children):
-                key = child_keys[index]
-                ordinal = (seen_keys[key] if key in seen_keys else 0) + 1
-                seen_keys[key] = ordinal
-                child_address = LegalAddress(
-                    path=address.path + ((_kind_str(child.kind), child.label or ""),),
-                    ordinals=(
-                        address.ordinals + ((len(address.path), ordinal),)
-                        if counts[key] > 1
-                        else address.ordinals
+            def visit(
+                node: IRNode,
+                address: LegalAddress,
+                parent: LegalAddress | None,
+                sibling_index: int,
+                label_ordinal: int,
+            ) -> int:
+                if address in reused_addresses:
+                    return append_reused_subtree(
+                        address,
+                        node,
+                        parent,
+                        sibling_index,
+                        label_ordinal,
+                    )
+
+                entry = SnapshotEntry(
+                    address=address,
+                    node=node,
+                    parent=parent,
+                    sibling_index=sibling_index,
+                    label_ordinal=label_ordinal,
+                )
+                append_entry_new(entry)
+                child_keys = tuple(
+                    (_kind_str(child.kind), normalized_label_key(child.label))
+                    for child in node.children
+                )
+                counts: dict[SnapshotLabelKey, int] = {}
+                for key in child_keys:
+                    counts[key] = (counts[key] if key in counts else 0) + 1
+                seen_keys: dict[SnapshotLabelKey, int] = {}
+                descendant_count = 1
+                for index, child in enumerate(node.children):
+                    key = child_keys[index]
+                    ordinal = (seen_keys[key] if key in seen_keys else 0) + 1
+                    seen_keys[key] = ordinal
+                    child_address = LegalAddress(
+                        path=address.path + ((_kind_str(child.kind), child.label or ""),),
+                        ordinals=(
+                            address.ordinals + ((len(address.path), ordinal),)
+                            if counts[key] > 1
+                            else address.ordinals
+                        ),
+                        root=self.root_selector,
+                    )
+                    descendant_count += visit(
+                        child,
+                        child_address,
+                        address,
+                        index,
+                        ordinal,
+                    )
+                subtree_hashes[address] = structural_subtree_hash(node)
+                subtree_node_counts[address] = descendant_count
+                sibling_facts[address] = SiblingFacts(
+                    child_count=len(node.children),
+                    normalized_labels=tuple(
+                        normalized_label_key(child.label) for child in node.children
                     ),
-                    root=self.root_selector,
+                    duplicate_keys=tuple(
+                        sorted(key for key, count in counts.items() if count > 1)
+                    ),
                 )
-                descendant_count += visit(
-                    child,
-                    child_address,
-                    address,
-                    index,
-                    ordinal,
-                )
-            subtree_hashes[address] = structural_subtree_hash(node)
-            subtree_node_counts[address] = descendant_count
-            sibling_facts[address] = SiblingFacts(
-                child_count=len(node.children),
-                normalized_labels=tuple(
-                    normalized_label_key(child.label) for child in node.children
-                ),
-                duplicate_keys=tuple(
-                    sorted(key for key, count in counts.items() if count > 1)
-                ),
-            )
-            return descendant_count
+                return descendant_count
 
-        def append_entry_new(entry: SnapshotEntry) -> None:
-            if entry.address in by_address:
+            def append_entry_new(entry: SnapshotEntry) -> None:
+                if entry.address in by_address:
+                    raise ValueError(
+                        "snapshot frontier updater produced a duplicate address"
+                    )
+                entries.append(entry)
+                by_address[entry.address] = entry
+                by_path.setdefault(entry.address.path, []).append(entry)
+                by_kind_label.setdefault(
+                    (_kind_str(entry.node.kind), normalized_label_key(entry.node.label)),
+                    [],
+                ).append(entry)
+
+            visit(
+                root,
+                LegalAddress(path=(), root=self.root_selector),
+                None,
+                0,
+                1,
+            )
+            old_addresses = set(self.by_address)
+            new_addresses = set(by_address)
+            expected_addresses = (
+                old_addresses - set(frontier.removed_addresses)
+            ) | set(frontier.added_addresses)
+            if new_addresses != expected_addresses:
                 raise ValueError(
-                    "snapshot frontier updater produced a duplicate address"
+                    "snapshot frontier updater does not conserve the address population"
                 )
-            entries.append(entry)
-            by_address[entry.address] = entry
-            by_path.setdefault(entry.address.path, []).append(entry)
-            by_kind_label.setdefault(
-                (_kind_str(entry.node.kind), normalized_label_key(entry.node.label)),
-                [],
-            ).append(entry)
-
-        visit(
-            root,
-            LegalAddress(path=(), root=self.root_selector),
-            None,
-            0,
-            1,
-        )
-        old_addresses = set(self.by_address)
-        new_addresses = set(by_address)
-        expected_addresses = (
-            old_addresses - set(frontier.removed_addresses)
-        ) | set(frontier.added_addresses)
-        if new_addresses != expected_addresses:
-            raise ValueError(
-                "snapshot frontier updater does not conserve the address population"
+            if not set(frontier.changed_addresses) <= new_addresses:
+                raise ValueError(
+                    "snapshot frontier updater lost a changed address"
+                )
+            return type(self)(
+                root=root,
+                root_selector=self.root_selector,
+                schema=self.SCHEMA,
+                root_hash=after_root_hash,
+                entries=tuple(entries),
+                by_address=by_address,
+                by_path={path: tuple(values) for path, values in by_path.items()},
+                by_kind_label={
+                    key: tuple(values) for key, values in by_kind_label.items()
+                },
+                subtree_hashes=subtree_hashes,
+                subtree_node_counts=subtree_node_counts,
+                sibling_facts=sibling_facts,
             )
-        if not set(frontier.changed_addresses) <= new_addresses:
-            raise ValueError(
-                "snapshot frontier updater lost a changed address"
-            )
-        return type(self)(
-            root=root,
-            root_selector=self.root_selector,
-            schema=self.SCHEMA,
-            root_hash=after_root_hash,
-            entries=tuple(entries),
-            by_address=by_address,
-            by_path={path: tuple(values) for path, values in by_path.items()},
-            by_kind_label={
-                key: tuple(values) for key, values in by_kind_label.items()
-            },
-            subtree_hashes=subtree_hashes,
-            subtree_node_counts=subtree_node_counts,
-            sibling_facts=sibling_facts,
-        )
 
     def change_frontier(self, root: IRNode) -> SnapshotChangeFrontier:
         """Derive a conservative identity/edge frontier for a candidate update.
