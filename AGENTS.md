@@ -115,9 +115,10 @@ At semantic/phase boundaries: no `dict[str, object]`/`Any`/dynamic getattr,
 positional semantic tuples, or implicit default `LegalAddress` levels unless
 local, named, and witnessed — and not leaked across phase boundaries. Semantic
 tuples with >2 fields or order-bearing legal meaning become named frozen
-dataclasses. A projection that is hashed, stored on an account, or passed
-across a function is a semantic carrier, including inside one module. Address
-levels are explicit.
+dataclasses. A projection is a semantic carrier when it crosses a semantic
+or trust boundary, or when it is a retained or commitment-bearing assertion.
+A purely local implementation value does not acquire that status merely by
+crossing a function call. Address levels are explicit.
 `notes/LAWVM_PYTHON_LANGUAGE_AND_EXECUTION_STANDARD.md`.
 
 ### 1.10 No broad exception swallowing; fail loud

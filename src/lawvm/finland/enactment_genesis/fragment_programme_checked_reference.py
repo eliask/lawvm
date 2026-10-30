@@ -12,7 +12,10 @@ reference. The existing completeness families
 ``fi_content_inline_preserved_paragraph_v0``,
 ``fi_content_multi_paragraph_subsection_v0``, and
 ``fi_content_operative_table_v0`` already cover those shapes. This
-reference does not consume them.
+reference does not consume them. The checker recomputes this projection
+from the request through the same construction as the citer. That is
+reproducibility, not an independent reading of the statute. No downstream
+consumer reads this reference yet, so it is not the checked-origin boundary.
 """
 
 from dataclasses import dataclass
@@ -295,7 +298,11 @@ def check_fragment_programme_checked_reference(
     request: FinlandEnactmentGenesisRequest,
     reference: FragmentProgrammeCheckedReference,
 ) -> tuple[FragmentProgrammeReferenceCheckViolation, ...]:
-    """Rebuild the reference from upstream owners. Does not call the citer."""
+    """Recompute the projection from the request. Does not call the citer.
+
+    This uses the same construction as the citer. It checks reproducibility.
+    It does not independently interpret the statute.
+    """
     violations: list[FragmentProgrammeReferenceCheckViolation] = []
     if reference.authorizes_mutation:
         violations.append(FragmentProgrammeReferenceCheckViolation.MUTATION_AUTHORIZED)

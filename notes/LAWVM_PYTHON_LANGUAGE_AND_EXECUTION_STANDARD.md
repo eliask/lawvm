@@ -342,11 +342,13 @@ Forbidden in semantic-profile code:
 - `NamedTuple` as a semantic carrier;
 - generic `Result`, `Thing`, context, dossier, event, or metadata bags.
 
-A tuple that enters a commitment root, an account, or a cross-function
-semantic argument is a semantic carrier. Project it through a named frozen
-dataclass and one explicit codec. Meaning does not live in field position.
-A temporary set used only to test membership is allowed. Do not iterate a
-set to build a canonical serialized sequence.
+A tuple is a semantic carrier when it crosses a semantic or trust boundary,
+or when it is a retained or commitment-bearing assertion. Project that tuple
+through a named frozen dataclass and one explicit codec. Meaning does not
+live in field position. A purely local implementation value does not acquire
+that status merely by crossing a function call. A temporary set used only to
+test membership is allowed. Do not iterate a set to build a canonical
+serialized sequence.
 
 A `Protocol` may describe replaceable mechanics behind a nominal boundary. It
 does not establish source authenticity, semantic validity, authority,

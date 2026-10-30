@@ -1,8 +1,9 @@
 """Advisory diff-relative complexity report.
 
-Compares the working tree with HEAD and prints signals. The process exits 0.
-Growth can be necessary. This report does not authorize a result and does not
-fail ``scripts/ci.sh``.
+Compares a base revision with HEAD and prints signals. ``--working-tree``
+compares the working tree with HEAD instead. The process exits 0. Growth can
+be necessary. This report does not authorize a result and does not fail
+``scripts/ci.sh``.
 """
 
 import ast
@@ -111,20 +112,49 @@ def wide_tuple_annotations(source: str) -> set[str]:
 
 
 def _module_string_constants(source: str, *, minimum: int) -> set[str]:
+    """Module-level strings of at least ``minimum`` characters.
+
+    A value counts when it is a literal or a ``+`` composition of literals
+    and earlier module-level names in this source. Calls and other
+    expressions do not count.
+    """
+
     tree = _parse(source)
     if tree is None:
         return set()
+    env: dict[str, str] = {}
     found: set[str] = set()
+
+    def static(node: ast.expr | None) -> str | None:
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return node.value
+        if isinstance(node, ast.Name):
+            return env.get(node.id)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            left = static(node.left)
+            right = static(node.right)
+            if left is None or right is None:
+                return None
+            return left + right
+        return None
+
     for node in tree.body:
-        value: ast.expr | None
         if isinstance(node, ast.Assign):
-            value = node.value
+            targets = node.targets
+            value: ast.expr | None = node.value
         elif isinstance(node, ast.AnnAssign):
+            targets = [node.target]
             value = node.value
         else:
             continue
-        if isinstance(value, ast.Constant) and isinstance(value.value, str) and len(value.value) >= minimum:
-            found.add(value.value)
+        text = static(value)
+        if text is None:
+            continue
+        if len(text) >= minimum:
+            found.add(text)
+        for target in targets:
+            if isinstance(target, ast.Name):
+                env[target.id] = text
     return found
 
 
@@ -289,7 +319,7 @@ def _head_text(repo: Path, path: str) -> str:
     return completed.stdout.decode("utf-8", errors="replace")
 
 
-def report_repository(repo: Path) -> str:
+def _report_working_tree(repo: Path) -> str:
     signals: list[ComplexitySignal] = []
     for status, path, old_path in _porcelain(repo):
         if not path.endswith(".py") or not _repo_relative(path):
@@ -309,10 +339,97 @@ def report_repository(repo: Path) -> str:
     return format_report(tuple(signals))
 
 
-def main() -> int:
+def parse_name_status_z(raw: str) -> list[tuple[str, str, str | None]]:
+    """``git diff -z --name-status`` records.
+
+    An ordinary record is a status, NUL, and the path. A rename or copy is
+    a status starting with ``R`` or ``C``, NUL, the old path, NUL, and the
+    new path. The returned tuple is ``(status, new_path, old_path)``.
+    """
+
+    parts = raw.split("\0")
+    if parts and parts[-1] == "":
+        parts.pop()
+    rows: list[tuple[str, str, str | None]] = []
+    index = 0
+    while index + 1 < len(parts):
+        status = parts[index]
+        index += 1
+        if status[:1] in {"R", "C"}:
+            if index + 1 >= len(parts):
+                break
+            old_path = parts[index]
+            new_path = parts[index + 1]
+            index += 2
+            rows.append((status, new_path, old_path))
+            continue
+        path = parts[index]
+        index += 1
+        rows.append((status, path, None))
+    return rows
+
+
+def _blob_text(repo: Path, revision: str, path: str) -> str:
+    completed = subprocess.run(
+        ["git", "show", f"{revision}:{path}"],
+        cwd=repo,
+        check=False,
+        capture_output=True,
+    )
+    if completed.returncode != 0:
+        return ""
+    return completed.stdout.decode("utf-8", errors="replace")
+
+
+def _base_from_args(args: list[str]) -> str | None:
+    if "--base" not in args:
+        return "HEAD^"
+    index = args.index("--base")
+    if index + 1 >= len(args) or args[index + 1].startswith("--"):
+        return None
+    return args[index + 1]
+
+
+def report_committed(repo: Path, base: str, head: str = "HEAD") -> str:
+    """Signals in ``base..head`` blob text. Does not read the working tree."""
+
+    completed = subprocess.run(
+        ["git", "diff", "-z", "--name-status", base, head],
+        cwd=repo,
+        check=False,
+        capture_output=True,
+    )
+    if completed.returncode != 0:
+        return "Advisory complexity report: base unavailable. Exit 0.\n"
+    signals: list[ComplexitySignal] = []
+    for status, path, old_path in parse_name_status_z(completed.stdout.decode("utf-8", errors="replace")):
+        if not path.endswith(".py") or not _repo_relative(path):
+            continue
+        if old_path is not None and not _repo_relative(old_path):
+            continue
+        new = "" if status.startswith("D") else _blob_text(repo, head, path)
+        old = "" if old_path is None and status.startswith("A") else _blob_text(repo, base, old_path or path)
+        signals.extend(signals_between(old, new, path=path))
+    return format_report(tuple(signals))
+
+
+def report_repository(repo: Path, args: list[str] | None = None) -> str:
+    """Committed ``HEAD^..HEAD`` unless ``--working-tree`` or ``--base`` is set."""
+
+    selected = [] if args is None else args
+    if "--working-tree" in selected:
+        return _report_working_tree(repo)
+    base = _base_from_args(selected)
+    if base is None or base == "":
+        return "Advisory complexity report: base unavailable. Exit 0.\n"
+    return report_committed(repo, base)
+
+
+def main(argv: list[str] | None = None) -> int:
     # Process boundary for an advisory CI step. A failure must not fail the build.
+    args = sys.argv[1:] if argv is None else argv
     try:
-        text = report_repository(Path.cwd())
+        text = report_repository(Path.cwd(), args)
     except Exception as exc:
         text = f"Advisory complexity report failed: {type(exc).__name__}. Exit 0.\n"
     try:

@@ -4578,7 +4578,8 @@ def shared_exact_checked_account_ready(
     tuple still requires this function to recompute
     ``check_fragment_programme_claims`` for the same request, genesis, and
     account, with source bytes taken from the request, and to find that
-    result empty.
+    result empty. This recompute is not a cache and not the later
+    checked-computation boundary. This function does not store a verdict.
     """
     if account is None or violations:
         return False

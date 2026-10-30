@@ -149,6 +149,7 @@ def test_native_2023_127_fragment_is_cited_and_full_work_origin_stays_unset() ->
     assert opted.account.checked_fragment_reference is None
     assert opted.account.legal_state_value is None
     assert opted.account.base_history_origin is None
+    assert opted.fpcp is not None
     assert reference.fpcp_account_root == opted.fpcp.account.account_root
     assert plain.outcome is FragmentCompositionOutcome.WITHHELD
     assert plain.account.checked_finland_base_origin is None

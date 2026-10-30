@@ -37,16 +37,20 @@ token-by-token refusal wall.
 
 `AGENTS.md` §2.6b is the working rule. `scripts/complexity_diff_report.py`
 prints a diff-relative report from `scripts/ci_sharded.sh` and exits 0, including
-when the report cannot be written. Growth is visible beside the correctness
+when the report cannot be written. The CI comparison is `HEAD^` against `HEAD`,
+so a clean checkout still reports that commit. `--working-tree` compares the
+uncommitted tree with `HEAD`. Growth is visible beside the correctness
 gates. The report does not authorize a result, and it does not fail the build.
 One signal is a new annotation with more than two unnamed fields: `tuple`
 or `Tuple`, a quoted annotation of that form, or a bare annotation tuple.
-A subscript that contains an ellipsis is not that signal. A rename record
-is the new path and the old path, each NUL-terminated. A domain or
-annotation is printed only when it is one line of at most 120 characters.
-PY-110 remains the prohibition. Exact-source qualification versus a reusable
-construction is `AGENTS.md` §2.6c. It is a review classification, not a gate
-this report enforces.
+A subscript that contains an ellipsis is not that signal. Another signal is a
+new module-level string of at least 240 characters, including a string
+assembled with `+` from literals and earlier names in that module. A call is
+not that signal. A rename record is the new path and the old path, each
+NUL-terminated. A domain or annotation is printed only when it is one line of
+at most 120 characters. PY-110 remains the prohibition. Exact-source
+qualification versus a reusable construction is `AGENTS.md` §2.6c. It is a
+review classification, not a gate this report enforces.
 
 ## The two conservation laws
 

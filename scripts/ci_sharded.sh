@@ -250,8 +250,9 @@ echo "PASS: ruff"
 
 echo ""
 echo "=== [1b/6] advisory complexity report ==="
-# Diff-relative signals only. Growth can be necessary. Exit 0 always.
-uv run python scripts/complexity_diff_report.py || true
+# Committed range HEAD^..HEAD, including a clean checkout. Growth can be
+# necessary. --working-tree is the uncommitted mode. Exit 0 always.
+uv run python scripts/complexity_diff_report.py --base HEAD^ || true
 echo "ADVISORY: complexity report is non-gating"
 
 echo ""
