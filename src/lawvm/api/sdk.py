@@ -1608,7 +1608,9 @@ class RemoteService:
         data = payload["data"]
         if not isinstance(data, Mapping):
             raise RemoteServiceError(200, "LAWVM_BAD_ENVELOPE", "timeline data must be an object")
-        if provided == DETAIL_SUMMARY:
+        if provided != "standard":
+            # summary omits fields; audit_unavailable keeps the standard body
+            # and the note. Reconstructing TimelineResult would drop the note.
             return ProjectedDetail(kind="timeline", provided=provided, data=data, note=note)
         from lawvm.api.domain import TimelineVersion
 
@@ -1746,7 +1748,15 @@ class RemoteService:
                     raise ValueError(
                         "a successful batch item must carry an object payload"
                     )
-                if submitted_ops[key] == "state":
+                item_detail = item.get("detail")
+                provided = "standard"
+                if isinstance(item_detail, Mapping):
+                    raw_provided = item_detail.get("provided")
+                    if isinstance(raw_provided, str):
+                        provided = raw_provided
+                # A summary is not the seam payload. audit_unavailable is a
+                # note on a derived projection, not a state account.
+                if submitted_ops[key] == "state" and provided in {"standard", "audit"}:
                     check_state_payload_materialization_invariant(
                         cast("Mapping[str, object]", item_data)
                     )
@@ -1772,12 +1782,11 @@ class RemoteService:
         payload = self._post("/v1/compare", body)
         provided, note = _envelope_detail(payload)
         data = payload["data"]
-        if provided == DETAIL_SUMMARY:
+        if provided != "standard":
             if not isinstance(data, Mapping):
-                raise RemoteServiceError(200, "LAWVM_BAD_ENVELOPE", "compare summary data must be an object")
-            # Do not run the full compare invariant: a summary replaces
-            # change_atoms with atom_count and must not look like the atoms
-            # were present and empty.
+                raise RemoteServiceError(200, "LAWVM_BAD_ENVELOPE", "compare data must be an object")
+            # Summary replaces change_atoms with atom_count. audit_unavailable
+            # keeps the standard body; the note must stay on this object.
             return ProjectedDetail(kind="compare", provided=provided, data=data, note=note)
         # Raw-dict boundary (typed reconstruction deferred): the same
         # status/diff/sides/account invariants as CompareResult construction.

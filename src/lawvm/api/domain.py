@@ -1924,8 +1924,8 @@ class WorkSummary:
 @dataclass(frozen=True, slots=True)
 class BatchItem:
     key: str
-    op: str  # resolve | state | timeline
-    query: ResolveQuery | StateQuery | TimelineQuery
+    op: str  # resolve | state | timeline | compare
+    query: "ResolveQuery | StateQuery | TimelineQuery | CompareQuery"
 
 
 @dataclass(frozen=True, slots=True)
@@ -1935,6 +1935,10 @@ class BatchResultItem:
     ok: bool
     data: JsonValue | None = None
     error: str | None = None
+    # Same requested/provided/note account the single-call envelope uses.
+    # Absent on a transport that did not project; never a silent standard
+    # reconstruction of an audit_unavailable result.
+    detail: JsonValue | None = None
 
 
 @dataclass(frozen=True, slots=True)

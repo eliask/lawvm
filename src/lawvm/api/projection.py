@@ -144,7 +144,7 @@ def _summarize(kind: str, result: Any) -> dict[str, JsonValue]:
                 summary[key] = value.get(key)
         return summary
     if kind == "search":
-        return {
+        summary: dict[str, JsonValue] = {
             "q": value.get("q"),
             "hit_count": len(value.get("hits", [])),
             "works": value.get("works", []),
@@ -153,6 +153,12 @@ def _summarize(kind: str, result: Any) -> dict[str, JsonValue]:
             "scan_complete": value.get("scan_complete"),
             "has_more": value.get("has_more"),
         }
+        # A summary may omit hit bodies, but has_more without next_cursor
+        # cannot be resumed. The cursor lives in the data object because
+        # RemoteService.search returns payload["data"] only.
+        if value.get("has_more") is True:
+            summary["next_cursor"] = value.get("next_cursor")
+        return summary
     return value
 
 

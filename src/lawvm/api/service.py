@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any, Literal, Protocol, cast, runtime_checkable
 
 from lawvm.api import domain
+from lawvm.api.projection import project_detail
 from lawvm.api.document_projection import (
     DOCUMENT_NON_COORDINATE_KINDS,
     document_address,
@@ -3378,10 +3379,14 @@ class LocalService:
         )
         return StateResult(query=query, release=self._release, payload=dict(payload))
 
-    def timeline(self, query: TimelineQuery) -> TimelineResult:
+    def timeline(self, query: TimelineQuery) -> TimelineResult | Any:
         if self._reader is None:
             raise WorkNotFoundError(query.statute_id, "transition_dir not configured")
-        return self._reader.provision_timeline(query.statute_id, query.provision)
+        result = self._reader.provision_timeline(query.statute_id, query.provision)
+        if query.detail == domain.DETAIL_STANDARD:
+            return result
+        data, provided, note = project_detail("timeline", result, query.detail)
+        return _projected_detail("timeline", data, provided, note)
 
     def work(self, statute_id: str, jurisdiction: str) -> WorkSummary | None:
         if self._reader is None:
@@ -4159,7 +4164,7 @@ class LocalService:
             )
         raise StructureDateNotCheckpoint(projected.statute_id, query.as_of)
 
-    def compare(self, query: CompareQuery) -> CompareResult:
+    def compare(self, query: CompareQuery) -> CompareResult | Any:
         if query.left.statute_id != query.right.statute_id:
             raise QueryValidationError("compare: left/right must reference the same statute")
         if query.left.provision != query.right.provision:
@@ -4199,7 +4204,7 @@ class LocalService:
             from_date = min(query.left.as_of, query.right.as_of)
             to_date = max(query.left.as_of, query.right.as_of)
             atoms = self._reader.change_atoms_between(query.left.statute_id, query.left.provision, from_date, to_date)
-        return CompareResult(
+        result = CompareResult(
             statute_id=domain_statute_canonical(query.left.statute_id),
             provision=query.left.provision,
             left_status=left_status,
@@ -4212,6 +4217,10 @@ class LocalService:
             right_materialization_integrity=right_account,
             derived=True,
         )
+        if query.detail == domain.DETAIL_STANDARD:
+            return result
+        data, provided, note = project_detail("compare", result, query.detail)
+        return _projected_detail("compare", data, provided, note)
 
     def documents(self, reference: str | None = None) -> DocumentsResult:
         if self._reader is None:
@@ -4435,20 +4444,33 @@ class LocalService:
             try:
                 if item.op == "resolve":
                     assert isinstance(item.query, ResolveQuery)
-                    data = to_jsonable(self.resolve(item.query))
+                    data, provided, note = to_jsonable(self.resolve(item.query)), domain.DETAIL_STANDARD, ""
                 elif item.op == "state":
                     assert isinstance(item.query, StateQuery)
                     result = self.state(item.query)
-                    data = to_jsonable(dict(result.payload))
+                    data, provided, note = project_detail("state", dict(result.payload), item.query.detail)
                 elif item.op == "timeline":
                     assert isinstance(item.query, TimelineQuery)
-                    data = to_jsonable(self.timeline(item.query))
+                    result = self.timeline(item.query)
+                    data, provided, note = _projection_parts("timeline", result, item.query.detail)
+                elif item.op == "compare":
+                    assert isinstance(item.query, CompareQuery)
+                    result = self.compare(item.query)
+                    data, provided, note = _projection_parts("compare", result, item.query.detail)
                 else:
                     raise QueryValidationError(f"batch: unknown op {item.op!r}")
             except (WorkNotFoundError, QueryValidationError) as exc:
                 result_items.append(BatchResultItem(key=item.key, op=item.op, ok=False, error=str(exc)))
             else:
-                result_items.append(BatchResultItem(key=item.key, op=item.op, ok=True, data=data))
+                result_items.append(
+                    BatchResultItem(
+                        key=item.key,
+                        op=item.op,
+                        ok=True,
+                        data=to_jsonable(data),
+                        detail=_batch_detail(getattr(item.query, "detail", domain.DETAIL_STANDARD), provided, note),
+                    )
+                )
         return BatchResult(release=self._release, items=tuple(result_items))
 
     def _corpus_has(self, engine_id: str) -> bool:
@@ -4566,6 +4588,32 @@ class LocalService:
 # ---------------------------------------------------------------------------
 # Shared wire helpers (used by the HTTP adapter)
 # ---------------------------------------------------------------------------
+
+
+def _projected_detail(kind: str, data: Any, provided: str, note: str) -> Any:
+    from lawvm.api.sdk import ProjectedDetail
+
+    body = data if isinstance(data, Mapping) else {}
+    return ProjectedDetail(kind=kind, provided=provided, data=body, note=note)
+
+
+def _projection_parts(kind: str, result: Any, requested: object) -> tuple[Any, str, str]:
+    """Return the client-visible body, provided level, and note.
+
+    A result that is already a detail projection is not projected again.
+    """
+    from lawvm.api.sdk import ProjectedDetail
+
+    if isinstance(result, ProjectedDetail):
+        return result.data, result.provided, result.note
+    return project_detail(kind, result, requested)
+
+
+def _batch_detail(requested: str, provided: str, note: str) -> dict[str, str]:
+    detail = {"requested": str(requested), "provided": provided}
+    if note:
+        detail["note"] = note
+    return detail
 
 
 def _rendered_text(payload: Mapping[str, object]) -> str:

@@ -452,3 +452,133 @@ def test_history_and_structure_follow_rowid_not_address_text(tmp_path: Path) -> 
         bare.structure(StructureQuery(statute_id="9/2023", as_of="2024-06-01"))
 
 
+
+def test_summary_search_keeps_cursor_and_audit_note_survives_batch(tmp_path: Path) -> None:
+    from lawvm.api.domain import DETAIL_SUMMARY, BatchItem
+    from lawvm.api.projection import project_detail
+
+    service = LocalService(
+        LocalServiceConfig(transition_dir=make_transition_dir(tmp_path)),
+        state_resolver=_fake_resolver,
+        corpus_present=lambda _engine: True,
+    )
+    found = service.search(SearchQuery(q="metsätuhojen", max_hits=1))
+    summary, provided, _note = project_detail("search", found, DETAIL_SUMMARY)
+    assert isinstance(summary, dict)
+    assert provided == DETAIL_SUMMARY
+    assert summary["has_more"] is True
+    assert summary["next_cursor"] == found.next_cursor
+    assert "hits" not in summary
+
+    app = create_app(service)
+    with TestClient(app) as client:
+        response = client.post(
+            "/v1/search/diachronic",
+            json={"q": "metsätuhojen", "max_hits": 1, "detail": "summary"},
+        )
+        body = response.json()
+        assert body["data"]["has_more"] is True
+        assert body["data"]["next_cursor"]
+        batch = client.post(
+            "/v1/batch",
+            json={
+                "items": [
+                    {
+                        "key": "timeline",
+                        "op": "timeline",
+                        "query": {
+                            "statute_id": "9/2023",
+                            "provision": "section:1",
+                            "detail": "audit",
+                        },
+                    },
+                    {
+                        "key": "compare",
+                        "op": "compare",
+                        "query": {
+                            "left": {
+                                "statute_id": "9/2023",
+                                "provision": "section:1",
+                                "as_of": "2023-06-01",
+                            },
+                            "right": {
+                                "statute_id": "9/2023",
+                                "provision": "section:1",
+                                "as_of": "2024-01-01",
+                            },
+                            "detail": "audit",
+                        },
+                    },
+                    {
+                        "key": "state",
+                        "op": "state",
+                        "query": {
+                            "statute_id": "9/2023",
+                            "provision": "section:1",
+                            "as_of": "2024-01-01",
+                            "detail": "summary",
+                        },
+                    },
+                ]
+            },
+        )
+    assert response.status_code == 200
+    assert batch.status_code == 200
+    items = {item["key"]: item for item in batch.json()["data"]["items"]}
+    assert items["timeline"]["detail"]["provided"] == "audit_unavailable"
+    assert items["timeline"]["detail"]["note"]
+    assert items["timeline"]["data"]["versions"]
+    assert items["compare"]["detail"]["provided"] == "audit_unavailable"
+    assert items["compare"]["detail"]["note"]
+    assert "diff" in items["compare"]["data"]
+    assert items["state"]["detail"]["provided"] == "summary"
+    assert items["state"]["data"]["provision_status"] == "selected"
+    assert "source_locator" not in items["state"]["data"]
+    local_timeline = service.timeline(
+        TimelineQuery(statute_id="9/2023", provision="section:1", detail="audit")
+    )
+    assert isinstance(local_timeline, ProjectedDetail)
+    assert local_timeline.provided == "audit_unavailable"
+    assert local_timeline.note
+    assert local_timeline.data["statute_id"] == "9/2023"
+
+    from tests.api_support import serve_app
+
+    with serve_app(app) as base_url:
+        remote = RemoteService(base_url)
+        audited = remote.timeline(TimelineQuery(statute_id="9/2023", provision="section:1", detail="audit"))
+        assert isinstance(audited, ProjectedDetail)
+        assert audited.provided == "audit_unavailable"
+        assert audited.note
+        assert audited.data["versions"]
+        compared = remote.compare(
+            CompareQuery(
+                left=StateSelector(statute_id="9/2023", provision="section:1", as_of="2023-06-01"),
+                right=StateSelector(statute_id="9/2023", provision="section:1", as_of="2024-01-01"),
+                detail="audit",
+            )
+        )
+        assert isinstance(compared, ProjectedDetail)
+        assert compared.provided == "audit_unavailable"
+        assert compared.note
+        assert "change_atoms" in compared.data
+        resumed = remote.search(SearchQuery(q="metsätuhojen", max_hits=1, detail="summary"))
+        assert resumed["has_more"] is True
+        assert resumed["next_cursor"]
+        page = remote.batch(
+            (
+                BatchItem(
+                    key="state",
+                    op="state",
+                    query=StateQuery(
+                        statute_id="9/2023",
+                        provision="section:1",
+                        as_of="2024-01-01",
+                        detail="summary",
+                    ),
+                ),
+            )
+        )
+    assert page["items"][0]["detail"]["provided"] == "summary"
+
+

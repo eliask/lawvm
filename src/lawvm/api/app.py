@@ -42,6 +42,7 @@ from lawvm.api.service import (
     MAX_BATCH_ITEMS,
     StructureDateNotCheckpoint,
     WorkNotFoundError,
+    _projection_parts,
     envelope_data,
     envelope_etag,
     statute_id_from_path,
@@ -92,7 +93,7 @@ def _decode_json(raw: bytes) -> dict[str, Any]:
 
 def _batch_item_from_dict(item: dict[str, Any]) -> BatchItem:
     op = item.get("op")
-    if not isinstance(op, str) or op not in {"resolve", "state", "timeline"}:
+    if not isinstance(op, str) or op not in {"resolve", "state", "timeline", "compare"}:
         raise QueryValidationError(f"batch: unknown or missing op {op!r}")
     key = item.get("key")
     if not isinstance(key, str) or not key:
@@ -104,6 +105,8 @@ def _batch_item_from_dict(item: dict[str, Any]) -> BatchItem:
         query: Any = ResolveQuery.from_dict(raw_query)
     elif op == "state":
         query = StateQuery.from_dict(raw_query)
+    elif op == "compare":
+        query = CompareQuery.from_dict(raw_query)
     else:
         query = TimelineQuery.from_dict(raw_query)
     return BatchItem(key=key, op=op, query=query)
@@ -416,7 +419,7 @@ def create_app(
         body = await _read_object(request)
         query = TimelineQuery.from_dict(body)
         result = await run_in_threadpool(svc.timeline, query)
-        data, provided, note = project_detail("timeline", result, query.detail)
+        data, provided, note = _projection_parts("timeline", result, query.detail)
         return _respond(
             "lawvm.timeline.v1",
             data,
@@ -659,7 +662,7 @@ def create_app(
         body = await _read_object(request)
         query = CompareQuery.from_dict(body)
         result = await run_in_threadpool(svc.compare, query)
-        data, provided, note = project_detail("compare", result, query.detail)
+        data, provided, note = _projection_parts("compare", result, query.detail)
         # v2: diff became str|null behind a comparison_status control signal —
         # a wire-type change, so the envelope version bumps rather than
         # silently mutating v1.
