@@ -220,6 +220,9 @@ class StructIngestResult:
     images: tuple["object", ...]
     struct_findings: tuple[str, ...]
     terminator_stats: tuple[int, int]  # (terminated_command_lines, total_command_lines)
+    # Notes and typography failures from the page-element walk above. The manifest
+    # copies these strings; it does not walk the PDF again to recover them.
+    page_element_residual_lines: tuple[str, ...] = ()
 
 
 def struct_document_ingest(
@@ -250,7 +253,12 @@ def struct_document_ingest(
     pages: list[tuple[SourceDocumentNode, ...]] = []
     images_by_digest: dict = {}
     findings: list[str] = []
+    page_notes: list[str] = []
     terminated = total = 0
+    typography_before = 0
+    existing_failures = getattr(page_element_producer, "typography_failures", None)
+    if existing_failures is not None:
+        typography_before = len(existing_failures)
 
     for idx, ro_text in enumerate(ro_pages):
         page_num = idx + 1
@@ -262,6 +270,7 @@ def struct_document_ingest(
         page_elements = page_element_producer.page_elements(  # ty: ignore[unresolved-attribute]
             manifestation.source_bytes, page_num
         )
+        page_notes.extend(getattr(page_elements, "notes", ()))
         result = vision.propose_page_struct(  # ty: ignore[unresolved-attribute]
             manifestation, page_num, page_elements, leaf_mode=leaf_mode
         )
@@ -283,9 +292,18 @@ def struct_document_ingest(
 
     root_anchor = SourceAnchor(artifact_digest=manifestation.artifact_digest, locator="manifestation")
     document = compose_pages(pages, root_anchor)
+    from lawvm.ingest.parsed_store import _producer_residual_lines
+
+    failures_after = getattr(page_element_producer, "typography_failures", None)
+    new_failures: tuple[object, ...] = ()
+    if failures_after is not None:
+        new_failures = tuple(failures_after[typography_before:])
     return StructIngestResult(
         document=document,
         images=tuple(images_by_digest.values()),
         struct_findings=tuple(findings),
         terminator_stats=(terminated, total),
+        page_element_residual_lines=tuple(
+            _producer_residual_lines(page_notes, new_failures)
+        ),
     )

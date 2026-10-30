@@ -224,15 +224,7 @@ def test_parsed_at_omitted_unless_the_caller_passed_one() -> None:
 
 
 def test_page_element_notes_are_residual_lines() -> None:
-    class _Elements:
-        notes = ("page 1: image 1 unreadable, skipped",)
-
-    class _Producer:
-        def page_elements(self, pdf_bytes: bytes, page_num: int) -> _Elements:
-            del pdf_bytes, page_num
-            return _Elements()
-
-    lines = _producer_residual_lines(_Producer(), _manifestation(), 1)
+    lines = _producer_residual_lines(("page 1: image 1 unreadable, skipped",))
     assert lines == ["page_elements.note: page 1: image 1 unreadable, skipped"]
 
 
@@ -517,3 +509,45 @@ def test_scanned_empty_crop_keeps_the_regions_already_read(monkeypatch: pytest.M
     assert [node.text for node in converged.nodes] == ["kept region"]
     assert any(reason.startswith("region_unreadable ") for reason in converged.convergence.gate_reasons)
 
+def test_struct_ingest_reuses_notes_from_the_first_page_walk(monkeypatch: pytest.MonkeyPatch) -> None:
+    from lawvm.ingest.adjudicated_ingest import struct_document_ingest
+    from lawvm.ingest.llm_backends.vision_producer import StructPageResult
+    from lawvm.ingest.struct_wire import StructBuildResult
+
+    calls = {"n": 0}
+
+    class _Producer:
+        def page_elements(self, pdf_bytes: bytes, page_num: int) -> PageElements:
+            del pdf_bytes
+            calls["n"] += 1
+            return PageElements(
+                page_num=page_num,
+                lines=("alpha",),
+                notes=("page 1: image 1 unreadable, skipped",),
+            )
+
+    class _Vision:
+        def propose_page_struct(
+            self,
+            manifestation: object,
+            page_num: int,
+            page_elements: object,
+            *,
+            leaf_mode: str = "span",
+        ) -> StructPageResult:
+            del manifestation, page_num, page_elements, leaf_mode
+            return StructPageResult(build=StructBuildResult(roots=()), raw_content="", images=())
+
+    monkeypatch.setattr(
+        "lawvm.ingest.adjudicated_ingest.reading_order_pages_from_pdf",
+        lambda *_args, **_kwargs: ["alpha"],
+    )
+    result = struct_document_ingest(
+        _manifestation(),
+        vision=_Vision(),
+        page_element_producer=_Producer(),
+    )
+    assert calls["n"] == 1
+    assert result.page_element_residual_lines == (
+        "page_elements.note: page 1: image 1 unreadable, skipped",
+    )

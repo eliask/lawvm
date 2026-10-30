@@ -32,7 +32,7 @@ the old (versioned, auditable). Payload is JSON: the canonical LawVM ``IRNode``
 assurance-tier histogram, source provenance).
 """
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -42,8 +42,6 @@ from lawvm.core.source_document.ir import SourceDocumentNode
 from lawvm.corpus_store import resolve_farchive_path
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
     from lawvm.core.source_document.adjudication import Adjudication
     from lawvm.core.source_document.anchors import SourceAnchor
     from lawvm.core.source_document.extraction import ExtractionAssertion
@@ -176,33 +174,23 @@ def _optional_parsed_at(parsed_at: datetime | None) -> dict[str, str]:
     return {"parsed_at": parsed_at.isoformat()}
 
 
-def _producer_residual_lines(producer: object, manifestation: SourceManifestation, page_count: int) -> list[str]:
-    """Copy ``PageElements.notes`` and new typography failures into audit lines.
+def _producer_residual_lines(
+    notes: Sequence[str],
+    typography_failures: Sequence[object] = (),
+) -> list[str]:
+    """Format notes and typography failures the first page walk already collected.
 
-    ``StructIngestResult`` has no notes field. These lines ride the manifest's
-    existing ``struct_findings`` list (or ``producer_residuals`` on the
-    de-facsimile manifest) so the geometry/image residuals are not dropped.
+    Does not call ``page_elements`` and does not open a PDF. A second walk only
+    to copy strings the first walk dropped is not how these lines are recovered.
     """
-    if producer is None or not hasattr(producer, "page_elements") or page_count <= 0:
-        return []
-    prior = 0
-    failures = getattr(producer, "typography_failures", None)
-    if failures is not None:
-        prior = len(failures)
-    lines: list[str] = []
-    for page_num in range(1, page_count + 1):
-        page_elements = producer.page_elements(manifestation.source_bytes, page_num)  # ty: ignore[unresolved-attribute]
-        for note in getattr(page_elements, "notes", ()):
-            lines.append(f"page_elements.note: {note}")
-    failures_after = getattr(producer, "typography_failures", None)
-    if failures_after is not None:
-        for failure in failures_after[prior:]:
-            to_dict = getattr(failure, "to_dict", None)
-            detail = to_dict() if callable(to_dict) else str(failure)
-            lines.append(
-                "typography_failure: "
-                + json.dumps(detail, ensure_ascii=False, sort_keys=True)
-            )
+    lines = [f"page_elements.note: {note}" for note in notes]
+    for failure in typography_failures:
+        to_dict = getattr(failure, "to_dict", None)
+        detail = to_dict() if callable(to_dict) else str(failure)
+        lines.append(
+            "typography_failure: "
+            + json.dumps(detail, ensure_ascii=False, sort_keys=True)
+        )
     return lines
 
 
@@ -827,9 +815,7 @@ def parse_struct_pdf_to_ir(
         "assurance_summary": _assurance_summary(stitched),
         "composition_findings": list(result.document.composition_findings),
         "struct_findings": list(result.struct_findings)
-        + _producer_residual_lines(
-            spec.page_element_producer, manifestation, result.document.page_count
-        ),
+        + list(result.page_element_residual_lines),
         "image_manifest": image_manifest,
         "terminator_compliance": {
             "terminated": terminated,
