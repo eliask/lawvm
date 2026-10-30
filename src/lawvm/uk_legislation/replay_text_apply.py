@@ -735,6 +735,40 @@ def _compile_definition_entry_range_pattern(
     )
 
 
+@lru_cache(maxsize=256)
+def _compile_insert_after_definition_start_pattern(
+    term: str,
+    allow_punctuation_spacing: bool,
+    allow_word_punctuation_elision: bool,
+) -> re.Pattern[str]:
+    """Cache the insert-after definition grammar per term and flag tuple.
+
+    The pattern is the grammar ``_insert_after_definition_text`` already
+    compiled once per variant. It is not passed through
+    ``compile_classifier_regex`` because the existing ``*?`` groups are
+    unbounded; bounding them would drop a longer definition entry.
+    """
+
+    term_pattern = _definition_term_pattern(
+        term,
+        allow_punctuation_spacing=allow_punctuation_spacing,
+        allow_word_punctuation_elision=allow_word_punctuation_elision,
+    )
+    return re.compile(
+        rf"""
+        (?P<prefix>(?:^|[;\.,\u2014\u2013-]\s*|(?:\band\b|\bor\b)\s+))
+        [“"'\u2018]?\s*{term_pattern}\s*[”"'\u2019]?
+        (?P<parenthetical_translation>(?:\s*\([^;]*?\))*)
+        (?P<qualifier>\s*,\s*[^;]{{1,240}}?\s*,)?
+        (?:\s*,\s*[“"'\u2018][^”"'\u2019;]{{1,160}}[”"'\u2019])*
+        (?:\s+(?:and|or)\s+[^;]{{1,180}}?)*
+        \s+
+        (?:{_UK_DEFINITION_PREDICATE_PATTERN})\b
+        """,
+        flags=re.I | re.S | re.X,
+    )
+
+
 def _flat_definition_child_bounds(
     text: str,
     *,
@@ -827,23 +861,10 @@ def _insert_after_definition_text(
     recovered_qualifier_phrase = False
     recovered_conjoined_term = False
     for candidate_term in (term, *_uk_definition_term_lexical_variants(term)):
-        term_pattern = _definition_term_pattern(
+        definition_start_pattern = _compile_insert_after_definition_start_pattern(
             candidate_term,
             allow_punctuation_spacing=allow_punctuation_spacing,
             allow_word_punctuation_elision=allow_word_punctuation_elision,
-        )
-        definition_start_pattern = re.compile(
-            rf"""
-            (?P<prefix>(?:^|[;\.,\u2014\u2013-]\s*|(?:\band\b|\bor\b)\s+))
-            [“"'\u2018]?\s*{term_pattern}\s*[”"'\u2019]?
-            (?P<parenthetical_translation>(?:\s*\([^;]*?\))*)
-            (?P<qualifier>\s*,\s*[^;]{{1,240}}?\s*,)?
-            (?:\s*,\s*[“"'\u2018][^”"'\u2019;]{{1,160}}[”"'\u2019])*
-            (?:\s+(?:and|or)\s+[^;]{{1,180}}?)*
-            \s+
-            (?:{_UK_DEFINITION_PREDICATE_PATTERN})\b
-            """,
-            flags=re.I | re.S | re.X,
         )
         definition_starts = list(definition_start_pattern.finditer(text))
         if len(definition_starts) != 1:

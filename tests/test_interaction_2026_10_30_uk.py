@@ -27,6 +27,11 @@ from lawvm.uk_legislation.replay_executor import UKReplayExecutor
 from lawvm.uk_legislation.replay_text_apply import (
     _compile_definition_entry_range_pattern,
     _compile_definition_entry_start_pattern,
+    _compile_insert_after_definition_start_pattern,
+)
+from lawvm.uk_legislation.table_sources import (
+    _UK_CARRIED_PARAGRAPH_DESCENDANT_TOKEN_RE,
+    _compile_explicit_section_descendant_ref,
 )
 from lawvm.uk_legislation.source_adjudication import _normalize_uk_source_container_eid
 from lawvm.uk_legislation.uk_amendment_replay import UKReplayPipeline
@@ -359,3 +364,22 @@ def test_definition_entry_patterns_are_cached() -> None:
     assert _compile_definition_entry_range_pattern.cache_info().hits == 1
     assert start_a.search("filing date means the day.")
     assert range_a.search("filing date means the day;")
+    _compile_insert_after_definition_start_pattern.cache_clear()
+    insert_a = _compile_insert_after_definition_start_pattern(
+        "filing date",
+        False,
+        False,
+    )
+    insert_b = _compile_insert_after_definition_start_pattern(
+        "filing date",
+        False,
+        False,
+    )
+    assert insert_a is insert_b
+    assert _compile_insert_after_definition_start_pattern.cache_info().hits == 1
+    assert insert_a.search('"filing date" means the day.')
+    explicit_a = _compile_explicit_section_descendant_ref(r"17")
+    explicit_b = _compile_explicit_section_descendant_ref(r"17")
+    assert explicit_a is explicit_b
+    assert explicit_a.search("see 17(2)(b) below")
+    assert _UK_CARRIED_PARAGRAPH_DESCENDANT_TOKEN_RE.search("4(a)")

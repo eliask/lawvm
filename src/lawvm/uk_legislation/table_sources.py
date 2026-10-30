@@ -314,6 +314,24 @@ def _uk_schedule_label_re(schedule_label: str) -> re.Pattern[str]:
 
 
 _UK_ORDINAL_SUFFIX_RE = re.compile(r"\b(?P<ordinal>[a-z]+(?:-[a-z]+)?)\s+$")
+# Fixed token scan. Nested repeats make ``compile_classifier_regex`` reject
+# the historical pattern; the match text stays, compiled once.
+_UK_CARRIED_PARAGRAPH_DESCENDANT_TOKEN_RE = re.compile(
+    r"(?P<bare>\b[0-9]+[a-z]?\b)(?P<bare_parens>(?:\s*\(\s*[0-9a-zivxlcdm]+\s*\))*)"
+    r"|(?P<paren_only>(?:\(\s*[0-9a-zivxlcdm]+\s*\))+)",
+    flags=re.I,
+)
+
+
+@functools.lru_cache(maxsize=4096)
+def _compile_explicit_section_descendant_ref(section_pat: str) -> re.Pattern[str]:
+    """Cache the explicit ``section(descendant)`` scan per escaped section.
+
+    ``[^)]*`` stays unbounded. Bounding it would drop a longer parenthetical,
+    and the nested repeat is the reason this is not a classifier regex.
+    """
+
+    return re.compile(rf"\b{section_pat}\s*((?:\([^)]*\)\s*)+)", re.I)
 
 
 def _uk_quoted_capture(name: str) -> str:
@@ -3162,12 +3180,7 @@ def _uk_carried_paragraph_descendant_body_mentions_target(
 ) -> bool:
     current_paragraph = ""
     current_subparagraph = ""
-    token_re = re.compile(
-        r"(?P<bare>\b[0-9]+[a-z]?\b)(?P<bare_parens>(?:\s*\(\s*[0-9a-zivxlcdm]+\s*\))*)"
-        r"|(?P<paren_only>(?:\(\s*[0-9a-zivxlcdm]+\s*\))+)",
-        flags=re.I,
-    )
-    for token_match in token_re.finditer(body or ""):
+    for token_match in _UK_CARRIED_PARAGRAPH_DESCENDANT_TOKEN_RE.finditer(body or ""):
         bare = token_match.group("bare")
         parens_text = token_match.group("bare_parens") or token_match.group("paren_only") or ""
         parens = tuple(
@@ -4005,7 +4018,7 @@ def _uk_cell_has_section_descendant_scope(
     ):
         return True
 
-    explicit_ref_re = re.compile(rf"\b{section_pat}\s*((?:\([^)]*\)\s*)+)", re.I)
+    explicit_ref_re = _compile_explicit_section_descendant_ref(section_pat)
     for match in explicit_ref_re.finditer(scope_text):
         if _uk_parenthetical_labels_contain_sequence(
             _uk_parenthetical_labels(match.group(1)),
