@@ -81,6 +81,7 @@ from lawvm.core.ir import (
     ParameterUpdateSpec,
     ScopePredicate,
     TargetVersionDependency,
+    TextOccurrenceSelection,
     TextSelector,
 )
 from lawvm.core.range_migration import RangeMigrationSpec
@@ -356,6 +357,35 @@ def closed_source_anchor_projection(
     }
 
 
+def _closed_text_selector_projection(selector: TextSelector) -> dict[str, JsonValue]:
+    """Project one selector into the closed executable-operation identity.
+
+    ``selection is None`` follows
+    ``core.operation_identity.selector_legacy_selection_absent.v1`` and omits
+    the key, so a selector with no explicit selection keeps its previous
+    bytes. The legacy integer is not mapped onto a selection.
+    """
+
+    if type(selector) is not TextSelector:
+        raise TypeError("text selector must be exactly TextSelector")
+    selection = selector.selection
+    if selection is not None and type(selection) is not TextOccurrenceSelection:
+        raise TypeError(
+            "TextSelector.selection must be exactly TextOccurrenceSelection or None"
+        )
+    projected: dict[str, JsonValue] = {
+        "match_text": selector.match_text,
+        "occurrence": selector.occurrence,
+        "end_occurrence": selector.end_occurrence,
+        "end_match_text": selector.end_match_text,
+        "occurrence_mode": selector.occurrence_mode,
+    }
+    if selection is None:
+        return projected
+    projected["selection"] = selection.value
+    return projected
+
+
 def closed_legal_operation_projection(
     operation: LegalOperation,
     _operation_type: type[LegalOperation] = LegalOperation,
@@ -487,16 +517,9 @@ def closed_legal_operation_projection(
 
     text_patch: JsonValue = None
     if operation.text_patch is not None:
-        selector = operation.text_patch.selector
         text_patch = {
             "kind": operation.text_patch.kind.value,
-            "selector": {
-                "match_text": selector.match_text,
-                "occurrence": selector.occurrence,
-                "end_occurrence": selector.end_occurrence,
-                "end_match_text": selector.end_match_text,
-                "occurrence_mode": selector.occurrence_mode,
-            },
+            "selector": _closed_text_selector_projection(operation.text_patch.selector),
             "replacement": operation.text_patch.replacement,
         }
 
@@ -537,26 +560,15 @@ def closed_legal_operation_projection(
     if operation.text_split is not None:
         split = operation.text_split
 
-        def _selector_projection(selector: TextSelector) -> dict[str, JsonValue]:
-            # ``LegalOperation`` has already validated this carrier at the
-            # semantic waist; keep the projection explicit and closed here.
-            return {
-                "match_text": selector.match_text,
-                "occurrence": selector.occurrence,
-                "end_occurrence": selector.end_occurrence,
-                "end_match_text": selector.end_match_text,
-                "occurrence_mode": selector.occurrence_mode,
-            }
-
         text_split = {
             "source_rule_id": split.source_rule_id,
-            "prefix_selector": _selector_projection(split.prefix_selector),
+            "prefix_selector": _closed_text_selector_projection(split.prefix_selector),
             "children": [
                 {
                     "kind": child.kind.value,
                     "label": child.label,
                     "end_selector": (
-                        _selector_projection(child.end_selector)
+                        _closed_text_selector_projection(child.end_selector)
                         if child.end_selector is not None
                         else None
                     ),

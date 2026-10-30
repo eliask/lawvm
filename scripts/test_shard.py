@@ -2596,6 +2596,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_operation_account_checker.py",
         "test_operation_calculus_completion.py",
         "test_operation_calculus_apply_seam.py",
+        # Explicit text-selector selection is part of effect and producer
+        # identity. Legacy selectors with no selection keep their bytes.
+        "test_operation_selector_selection_identity.py",
         # CO7 production family qualification matrix: real apply-owned
         # observations remain total while unsupported families stay typed
         # blockers.  This is evidence-plane coverage, not replay authority.

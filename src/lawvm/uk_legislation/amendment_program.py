@@ -23,6 +23,7 @@ from lawvm.core.ir import (
     LegalOperation,
     ParameterUpdateSpec,
     ScopePredicate,
+    TextOccurrenceSelection,
     TextPatchSpec,
     TextSelector,
     TextSplitSpec,
@@ -86,17 +87,31 @@ def _address_payload(address: LegalAddress | None) -> dict[str, object] | None:
 
 
 def _selector_payload(selector: TextSelector | None) -> dict[str, object] | None:
-    """Project a typed text selector without falling back to ``repr``."""
+    """Project a typed text selector into the program operation identity.
+
+    ``selection is None`` follows
+    ``core.operation_identity.selector_legacy_selection_absent.v1`` and omits
+    the key. The legacy integer is not mapped onto a selection.
+    """
 
     if selector is None:
         return None
-    return {
+    selection = selector.selection
+    if selection is not None and type(selection) is not TextOccurrenceSelection:
+        raise TypeError(
+            "TextSelector.selection must be exactly TextOccurrenceSelection or None"
+        )
+    payload: dict[str, object] = {
         "match_text": selector.match_text,
         "occurrence": selector.occurrence,
         "end_occurrence": selector.end_occurrence,
         "end_match_text": selector.end_match_text,
         "occurrence_mode": selector.occurrence_mode,
     }
+    if selection is None:
+        return payload
+    payload["selection"] = selection.value
+    return payload
 
 
 def _text_patch_payload(patch: TextPatchSpec | None) -> dict[str, object] | None:

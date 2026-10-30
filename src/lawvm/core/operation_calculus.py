@@ -36,6 +36,7 @@ from lawvm.core.ir import (
     OperationOccurrenceDerivation,
     ScopePredicate,
     TargetVersionDependency,
+    TextOccurrenceSelection,
     TextPatchSpec,
     TextSelector,
     TextSplitChildSpec,
@@ -61,6 +62,12 @@ OPERATION_PRODUCER_OCCURRENCE_SCHEMA = (
 )
 OPERATION_IDENTITY_PROJECTED_SCALAR_RULE_ID = (
     "core.operation_identity.projected_scalar_shape.v1"
+)
+# A selector with ``selection is None`` keeps the historical field set.
+# Emitting null, or deriving a kind from ``occurrence``, would move every
+# existing identity. Core does not map that integer onto a selection.
+SELECTOR_LEGACY_SELECTION_ABSENT_RULE_ID = (
+    "core.operation_identity.selector_legacy_selection_absent.v1"
 )
 
 _MAX_STATE_HEAD_NODE_CACHE_BYTES = 64 * 1024 * 1024
@@ -457,13 +464,28 @@ def _selector_projection(
         raise OperationIdentityProjectionError(
             "TextSelector.occurrence_mode must be an exact str"
         )
-    return {
+    selection = selector.selection
+    if (
+        selection is not None
+        and type(selection) is not TextOccurrenceSelection
+    ):
+        raise OperationIdentityProjectionError(
+            f"{SELECTOR_LEGACY_SELECTION_ABSENT_RULE_ID} does not apply: "
+            "TextSelector.selection must be exactly TextOccurrenceSelection or None"
+        )
+    projected: dict[str, JsonValue] = {
         "match_text": selector.match_text,
         "occurrence": selector.occurrence,
         "end_occurrence": selector.end_occurrence,
         "end_match_text": selector.end_match_text,
         "occurrence_mode": selector.occurrence_mode,
     }
+    # SELECTOR_LEGACY_SELECTION_ABSENT_RULE_ID: omit the key. The legacy
+    # integer stays ``occurrence`` and is not rewritten into a selection.
+    if selection is None:
+        return projected
+    projected["selection"] = selection.value
+    return projected
 
 
 def _text_patch_projection(

@@ -10,7 +10,7 @@ import hashlib
 import json
 from dataclasses import replace as dc_replace
 
-from lawvm.core.ir import LegalAddress, LegalOperation
+from lawvm.core.ir import LegalAddress, LegalOperation, TextOccurrenceSelection
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.finland.ops import AmendmentOp
 
@@ -42,6 +42,26 @@ def intrinsic_operation_id_v1(
         return ""
     resolution = witness.resolution
     text_patch = lo.text_patch
+    text_patch_identity: dict[str, object] | None = None
+    if text_patch is not None:
+        # Same compatibility rule as operation identity: omit selection when
+        # it is absent, and do not map the legacy integer onto a kind.
+        selection = text_patch.selector.selection
+        if selection is not None and type(selection) is not TextOccurrenceSelection:
+            raise TypeError(
+                "TextSelector.selection must be exactly TextOccurrenceSelection or None"
+            )
+        text_patch_identity = {
+            "kind": text_patch.kind.value,
+            "match_text": text_patch.selector.match_text,
+            "occurrence": text_patch.selector.occurrence,
+            "end_occurrence": text_patch.selector.end_occurrence,
+            "end_match_text": text_patch.selector.end_match_text,
+            "occurrence_mode": text_patch.selector.occurrence_mode,
+            "replacement": text_patch.replacement,
+        }
+        if selection is not None:
+            text_patch_identity["selection"] = selection.value
     identity_payload = {
         "schema": FI_INTRINSIC_OPERATION_ID_SCHEMA_V1,
         "source_statute": source_statute,
@@ -68,17 +88,7 @@ def intrinsic_operation_id_v1(
         "payload": (
             lo.payload.to_jsonable_dict() if lo.payload is not None else None
         ),
-        "text_patch": None
-        if text_patch is None
-        else {
-            "kind": text_patch.kind.value,
-            "match_text": text_patch.selector.match_text,
-            "occurrence": text_patch.selector.occurrence,
-            "end_occurrence": text_patch.selector.end_occurrence,
-            "end_match_text": text_patch.selector.end_match_text,
-            "occurrence_mode": text_patch.selector.occurrence_mode,
-            "replacement": text_patch.replacement,
-        },
+        "text_patch": text_patch_identity,
         "applicability": tuple(
             {
                 "dimension": predicate.dimension,
