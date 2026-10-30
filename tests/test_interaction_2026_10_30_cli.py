@@ -461,6 +461,59 @@ def test_pit_diff_year_prefix_reaches_parquet_lookup(
     assert "ops.parquet" in err
 
 
+def test_pit_diff_refs_keep_dates_in_the_named_end_year(
+    tmp_path: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    duckdb = pytest.importorskip("duckdb")
+    con = duckdb.connect()
+    con.execute(
+        """
+        CREATE TABLE ops AS
+        SELECT * FROM (VALUES
+            ('1992/734', '2020/1', 'amend', 'section', '7', '', '')
+        ) t(
+            statute_id, amendment_id, op_type, target_kind,
+            target_section, target_chapter, target_paragraph
+        )
+        """
+    )
+    con.execute(
+        """
+        CREATE TABLE refs AS
+        SELECT * FROM (VALUES
+            ('1992/734', '1992/734/7', 'BEFORE', 'internal', 'exact', '2019-12-31', NULL),
+            ('1992/734', '1992/734/7', 'START', 'internal', 'exact', '2020-01-01', NULL),
+            ('1992/734', '1992/734/7', 'END', 'internal', 'exact', NULL, '2024-03-01'),
+            ('1992/734', '1992/734/7', 'ENDSTART', 'internal', 'exact', '2024-12-31', NULL),
+            ('1992/734', '1992/734/7', 'AFTER', 'internal', 'exact', '2025-01-01', NULL)
+        ) t(
+            source_statute_id, source_provision_ref_str, target_provision_ref_str,
+            cite_kind, cite_confidence, valid_at_start, valid_at_end
+        )
+        """
+    )
+    ops_path = str(tmp_path / "ops.parquet")
+    refs_path = str(tmp_path / "fi_refs.parquet")
+    con.execute(f"COPY ops TO '{ops_path}' (FORMAT PARQUET)")
+    con.execute(f"COPY refs TO '{refs_path}' (FORMAT PARQUET)")
+    con.close()
+
+    cmd_pit_diff.run_pit_diff(
+        provision="1992/734",
+        t1="2020",
+        t2="2024",
+        include_refs=True,
+        data_dir=str(tmp_path),
+        output_format="json",
+    )
+    out = capsys.readouterr().out
+    assert '"target_provision_ref_str": "START"' in out
+    assert '"target_provision_ref_str": "END"' in out
+    assert '"target_provision_ref_str": "ENDSTART"' in out
+    assert "BEFORE" not in out
+    assert "AFTER" not in out
+
+
 def test_pit_diff_non_finland_exits_before_date_precision() -> None:
     with pytest.raises(SystemExit) as exc:
         cmd_pit_diff.run_pit_diff(

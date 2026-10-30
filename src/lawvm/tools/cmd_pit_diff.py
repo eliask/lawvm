@@ -153,8 +153,10 @@ def _build_refs_diff_query(
 ) -> str:
     """Build DuckDB SQL for refs that changed validity between t1 and t2.
 
-    Shows refs that started or ended in the [t1, t2] window (i.e., newly
-    established or newly broken/ended refs during the diff window).
+    Shows refs that started or ended in the inclusive year window. Validity
+    values are ISO dates or a bare year. The comparison uses that calendar
+    year, the same bounds as the ops query. A full date in the named end
+    year stays inside the window.
     """
     safe_ref = provision_ref.replace("'", "''")
     parts = safe_ref.split("/")
@@ -164,11 +166,20 @@ def _build_refs_diff_query(
     else:
         src_cond = f"source_statute_id = '{safe_ref}'"
 
+    t1_year = t1.strip()
+    t2_year = t2.strip()
+    if _YEAR_ONLY.fullmatch(t1_year) is None or _YEAR_ONLY.fullmatch(t2_year) is None:
+        raise RuntimeError("pit-diff year bounds must be validated before SQL")
+
+    def _year_in_window(column: str) -> str:
+        return (
+            f"({column} IS NOT NULL AND "
+            f"CAST(SPLIT_PART({column}, '-', 1) AS INTEGER) "
+            f"BETWEEN {t1_year} AND {t2_year})"
+        )
+
     window_cond = (
-        f"("
-        f"(valid_at_start IS NOT NULL AND valid_at_start BETWEEN '{t1}' AND '{t2}') OR "
-        f"(valid_at_end IS NOT NULL AND valid_at_end BETWEEN '{t1}' AND '{t2}')"
-        f")"
+        f"({_year_in_window('valid_at_start')} OR {_year_in_window('valid_at_end')})"
     )
     where = f"{src_cond} AND {window_cond}"
     limit_clause = f" LIMIT {limit}" if limit else ""
