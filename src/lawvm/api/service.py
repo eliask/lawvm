@@ -2904,30 +2904,36 @@ def _flatten_text(node: Any) -> str:
     return " ".join(parts)
 
 
-def _node_text_map(node: IRNode, prefix: str = "") -> dict[str, str]:
-    """Map canonical addresses and selected-expression eIds to text.
+def _text_at_selector(node: IRNode, target: str) -> str | None:
+    """Flatten the one node selected by a canonical address or expression eId.
 
-    Canonical addresses are the cross-language lookup waist.  An eId is kept
-    only as a convenience selector within this one expression tree because
-    source eIds are occurrence evidence, not multilingual identity.
+    The walk only chooses the node. An address outranks an eId that uses the
+    same string; the first eId is kept when no address matches. A later
+    address still replaces an earlier eId. Sibling text is not rebuilt.
     """
-    out: dict[str, str] = {}
     seen: dict[tuple[str, str, str], int] = {}
+    chosen: IRNode | None = None
+    chosen_is_address = False
 
     def visit(current: IRNode, current_prefix: str) -> None:
+        nonlocal chosen, chosen_is_address
         ordinal = document_occurrence_ordinal(current, current_prefix, seen)
         address = document_address(current, current_prefix, ordinal=ordinal)
-        if address:
-            out[address] = _flatten_text(current)
-        eid = current.attrs.get("eId")
-        if eid:
-            out.setdefault(str(eid), _flatten_text(current))
+        if address == target:
+            chosen = current
+            chosen_is_address = True
+        elif not chosen_is_address and chosen is None:
+            eid = current.attrs.get("eId")
+            if eid is not None and str(eid) == target:
+                chosen = current
         child_prefix = address if address is not None else current_prefix
         for child in current.children:
             visit(child, child_prefix)
 
-    visit(node, prefix)
-    return out
+    visit(node, "")
+    if chosen is None:
+        return None
+    return _flatten_text(chosen)
 
 
 def _creation_dates(xml: bytes) -> tuple[str | None, str | None]:
@@ -4076,7 +4082,7 @@ class LocalService:
             source_uri = "official_source"
         if tree is None:
             raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
-        text = _node_text_map(tree).get(address)
+        text = _text_at_selector(tree, address)
         return ProvisionTextResult(
             work_id=canonical,
             jurisdiction=jurisdiction,

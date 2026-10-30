@@ -631,6 +631,88 @@ def _collect_eids(node: Mapping[Any, Any], acc: set[str] | None = None) -> set[s
     return acc
 
 
+def test_provision_text_flattens_the_selected_node_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A single address read must not rebuild every other subtree's text."""
+    from lawvm.api import service as api_service
+
+    tail = IRNode(kind=IRNodeKind.CONTENT, text="tail")
+    subsection = IRNode(
+        kind=IRNodeKind.SUBSECTION,
+        label="1",
+        text="inner",
+        attrs={"eId": "sub_1"},
+        children=(tail,),
+    )
+    section_one = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        text="alpha",
+        attrs={"eId": "sec_1"},
+        children=(subsection,),
+    )
+    decoy = IRNode(
+        kind=IRNodeKind.CONTENT,
+        text="NOT-SECTION",
+        attrs={"eId": "section:2"},
+    )
+    section_two = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="2",
+        text="beta",
+        attrs={"eId": "sec_2"},
+    )
+    later = IRNode(
+        kind=IRNodeKind.CONTENT,
+        text="LATER",
+        attrs={"eId": "section:1"},
+    )
+    tree = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(section_one, decoy, section_two, later),
+    )
+    service = LocalService()
+    reader = service._source_for("fi")
+    monkeypatch.setattr(reader, "tree", lambda *_args, **_kwargs: tree)
+    flattened: list[IRNode] = []
+    real_flatten = api_service._flatten_text
+
+    def counting(node: IRNode) -> str:
+        flattened.append(node)
+        return real_flatten(node)
+
+    monkeypatch.setattr(api_service, "_flatten_text", counting)
+
+    def read(address: str) -> Any:
+        flattened.clear()
+        return service.provision_text("9/2023", jurisdiction="fi", language="fi", address=address)
+
+    nested = read("section:1/subsection:1")
+    assert nested.available is True
+    assert nested.text == "inner tail"
+    assert flattened.count(subsection) == 1
+    assert section_one not in flattened
+    assert section_two not in flattened
+    assert decoy not in flattened
+
+    by_address = read("section:2")
+    assert by_address.text == "beta"
+    assert flattened == [section_two]
+
+    by_eid = read("sec_1")
+    assert by_eid.text == "alpha inner tail"
+    assert flattened.count(section_one) == 1
+    assert section_two not in flattened
+
+    kept = read("section:1")
+    assert kept.text == "alpha inner tail"
+    assert "LATER" not in kept.text
+    assert flattened.count(section_one) == 1
+
+    missing = read("section:999")
+    assert missing.available is False
+    assert flattened == []
+
+
 def test_provision_text_by_address_and_eid(tmp_path: Path) -> None:
     service = _bilingual_service(tmp_path)
     by_address = service.provision_text("9/2023", jurisdiction="fi", language="fi", address="chapter:1/section:1/subsection:1")
