@@ -293,6 +293,10 @@ let curTreeHash = '';
 let curVerificationStatus = 'pending';
 let allFoldsMemo = null;        // date -> {live, tombstoned} for all change dates
 let changeIdxCache = null;      // addr -> sorted date indices where its content changed
+// Set only when a later change date throws. Not a fold memo: allFolds() stays
+// uncached and the next call refolds. Badges keep events from dates that folded.
+let laterFoldFailure = null;
+let changeIdxPartial = null;
 let pendingSearchQuery = null;
 // Phrase to highlight in the main document pane when a diachronic-search (or a
 // q-bearing permalink) lands on a provision. {addr, phrase}. Reapplied after
@@ -1978,10 +1982,13 @@ function foldAt(date) {
 }
 
 function allFolds() {
-  if (!allFoldsMemo) {
-    allFoldsMemo = {};
-    for (const d of changeDates) allFoldsMemo[d] = foldAt(d);
-  }
+  if (allFoldsMemo) return allFoldsMemo;
+  // Assign only after every change date folds. A throw (empty post_hash on a
+  // later non-removal) must not publish a partial map: the next call refolds,
+  // and a missing date must not be read as an unchanged statute.
+  const built = {};
+  for (const d of changeDates) built[d] = foldAt(d);
+  allFoldsMemo = built;
   return allFoldsMemo;
 }
 
@@ -4054,7 +4061,8 @@ async function hydrateLoadedStatute(entry, permalink, generation) {
   blobCache = {}; selectedAddress = null; selectedSourceId = null;
   curVerificationStatus = 'pending';
   clearInternalJumpStack();
-  allFoldsMemo = null; changeIdxCache = null; blobTextByHash = {};
+  allFoldsMemo = null; changeIdxCache = null; changeIdxPartial = null;
+  laterFoldFailure = null; blobTextByHash = {};
   prevMapCache.clear();
   ghostsByParent = null; ghostsDateIdx = -1;
   entirelyAbsentCache = null; entirelyAbsentDateIdx = -1;
@@ -5891,7 +5899,11 @@ function renderDoc() {
   const parts = [];
   for (const entry of sortedEntries(tree)) parts.push(renderTreeEntry(entry, 0, focusAddrs));
   const html = parts.join('');
-  docEl.innerHTML = html || `<p class="muted-empty">${escHtml(focusChangesOnly ? tr('noChangedProvisions') : tr('noProvisions'))}</p>`;
+  const body = html || `<p class="muted-empty">${escHtml(focusChangesOnly ? tr('noChangedProvisions') : tr('noProvisions'))}</p>`;
+  const foldNote = laterFoldFailure
+    ? `<p class="error-box">${escHtml(laterFoldFailure.message)}</p>`
+    : '';
+  docEl.innerHTML = foldNote + body;
   invalidateRenderedAddrIndex();
   wireDoc(docEl);
   refreshInternalRefLinkAffordances(docEl);
@@ -6099,20 +6111,18 @@ function childrenWithGhostsHtml(addr, children, depth, prevMap, focusAddrs) {
     return addressVisibleInFocus(c.childAddr, focusAddrs);
   });
   if (visible.some(c => !c.childAddr)) {
-    let html = '';
+    const parts = [];
     for (const c of visible) {
-      html += renderNode(c.child, c.childAddr, depth + 1, prevMap, focusAddrs);
+      parts.push(renderNode(c.child, c.childAddr, depth + 1, prevMap, focusAddrs));
     }
-    for (const g of ghosts) html += ghostHtml(g);
-    return html;
+    for (const g of ghosts) parts.push(ghostHtml(g));
+    return parts.join('');
   }
   const items = [
     ...visible.map(c => ({ sort: c.childAddr, render: () => renderNode(c.child, c.childAddr, depth + 1, prevMap, focusAddrs) })),
     ...ghosts.map(g => ({ sort: g.addr, render: () => ghostHtml(g) })),
   ].sort((a, b) => addrCompare(a.sort, b.sort));
-  let html = '';
-  for (const it of items) html += it.render();
-  return html;
+  return items.map(it => it.render()).join('');
 }
 
 // Body of an outline node in TRUE DOCUMENT ORDER: inline text (väliotsikko
@@ -6138,12 +6148,12 @@ function orderedBodyHtml(addr, node, depth, prevMap, focusAddrs) {
     .filter(g => !focusAddrs || focusAddrs.has(g.addr))
     .sort((a, b) => addrCompare(a.addr, b.addr));
   let gi = 0;
-  let html = '';
+  const parts = [];
   let textSegmentIndex = 0;
   const flushGhostsBefore = (childAddr) => {
     if (!childAddr) return;
     while (gi < ghosts.length && addrCompare(ghosts[gi].addr, childAddr) < 0) {
-      html += ghostHtml(ghosts[gi++]);
+      parts.push(ghostHtml(ghosts[gi++]));
     }
   };
   for (const it of items) {
@@ -6152,15 +6162,15 @@ function orderedBodyHtml(addr, node, depth, prevMap, focusAddrs) {
       const cls = it.kind === 'crossHeading' ? 'crossheading'
         : it.kind === 'intro' ? 'intro'
         : it.kind === 'wrapUp' ? 'wrapup' : 'content';
-      html += `<p class="prov-text ${cls}">${renderTextWithInterlinks(addr, textSegmentIndex++, it.text)}</p>`;
+      parts.push(`<p class="prov-text ${cls}">${renderTextWithInterlinks(addr, textSegmentIndex++, it.text)}</p>`);
     } else {
       if (it.childAddr && focusAddrs && !addressVisibleInFocus(it.childAddr, focusAddrs)) continue;
       flushGhostsBefore(it.childAddr);
-      html += renderNode(it.child, it.childAddr, depth + 1, prevMap, focusAddrs);
+      parts.push(renderNode(it.child, it.childAddr, depth + 1, prevMap, focusAddrs));
     }
   }
-  while (gi < ghosts.length) html += ghostHtml(ghosts[gi++]);
-  return html;
+  while (gi < ghosts.length) parts.push(ghostHtml(ghosts[gi++]));
+  return parts.join('');
 }
 
 function tombstoneHtml(addr, info) {
@@ -6869,13 +6879,46 @@ function versionTrail(addr) {
 // the per-provision lifecycle strips, and the derived ghost tombstones.
 function changeIndex() {
   if (changeIdxCache) return changeIdxCache;
-  changeIdxCache = new Map();
-  if (!changeDates.length || !changeDates[0]) return changeIdxCache;
-  const folds = allFolds();
-  if (!folds[changeDates[0]]) return changeIdxCache;
+  if (changeIdxPartial) return changeIdxPartial;
+  const built = new Map();
+  if (!changeDates.length || !changeDates[0]) {
+    changeIdxCache = built;
+    return changeIdxCache;
+  }
+  let folds;
+  let foldedCount = changeDates.length;
+  try {
+    folds = allFolds();
+    laterFoldFailure = null;
+  } catch (err) {
+    // The all-dates memo was not published. Keep badge events for dates that
+    // fold, and remember the later failure so the law pane does not omit them
+    // with no trace. Do not cache this index as a complete timeline.
+    laterFoldFailure = err;
+    folds = {};
+    foldedCount = 0;
+    for (const d of changeDates) {
+      try {
+        folds[d] = foldAt(d);
+        foldedCount += 1;
+      } catch (e) {
+        laterFoldFailure = e;
+        break;
+      }
+    }
+    if (!foldedCount) throw laterFoldFailure;
+  }
+  const liveAt = (i) => {
+    const fold = folds[changeDates[i]];
+    if (!fold || !fold.live) {
+      throw new Error(
+        `incomplete fold memo at ${changeDates[i]} — refusing to drop change badges`);
+    }
+    return fold.live;
+  };
   const push = (addr, idx, kind) => {
-    let l = changeIdxCache.get(addr);
-    if (!l) { l = []; changeIdxCache.set(addr, l); }
+    let l = built.get(addr);
+    if (!l) { l = []; built.set(addr, l); }
     const last = l[l.length - 1];
     if (last && last.idx === idx) {
       if (kind !== 'changed') last.kind = kind; // added/removed dominate
@@ -6919,7 +6962,7 @@ function changeIndex() {
   // one is available. Only the changed subtrees receive idx-0 events; unchanged
   // original provisions remain genuinely baseline. Legacy DBs without the
   // baseline retain their old "first checkpoint is baseline" interpretation.
-  const live0 = folds[changeDates[0]].live;
+  const live0 = liveAt(0);
   if (initialStateAvailable) {
     const base = initialLive;
     for (const key of new Set([...base.keys(), ...live0.keys()])) {
@@ -6937,9 +6980,9 @@ function changeIndex() {
       if (n) markAllAddressable(n, key, 0, 'added');
     }
   }
-  for (let i = 1; i < changeDates.length; i++) {
-    const a = folds[changeDates[i - 1]].live;
-    const b = folds[changeDates[i]].live;
+  for (let i = 1; i < foldedCount; i++) {
+    const a = liveAt(i - 1);
+    const b = liveAt(i);
     for (const key of new Set([...a.keys(), ...b.keys()])) {
       if (a.get(key) === b.get(key)) continue;
       compare(key,
@@ -6947,6 +6990,11 @@ function changeIndex() {
         b.has(key) ? getBlob(b.get(key)) : null, i);
     }
   }
+  if (laterFoldFailure) {
+    changeIdxPartial = built;
+    return changeIdxPartial;
+  }
+  changeIdxCache = built;
   return changeIdxCache;
 }
 
@@ -7037,8 +7085,7 @@ let ghostsByParent = null;
 let ghostsDateIdx = -1;
 function ghostMap() {
   if (ghostsByParent && ghostsDateIdx === curDateIdx) return ghostsByParent;
-  ghostsByParent = new Map();
-  ghostsDateIdx = curDateIdx;
+  const built = new Map();
   for (const [addr, events] of changeIndex()) {
     let last = null;
     for (const e of events) { if (e.idx <= curDateIdx) last = e; else break; }
@@ -7046,10 +7093,12 @@ function ghostMap() {
     const cut = addr.lastIndexOf('/');
     if (cut < 0) continue; // top-level covering tombstones are tracked by the fold
     const parent = addr.slice(0, cut);
-    let l = ghostsByParent.get(parent);
-    if (!l) { l = []; ghostsByParent.set(parent, l); }
+    let l = built.get(parent);
+    if (!l) { l = []; built.set(parent, l); }
     l.push({ addr, removedIdx: last.idx });
   }
+  ghostsByParent = built;
+  ghostsDateIdx = curDateIdx;
   return ghostsByParent;
 }
 

@@ -391,7 +391,7 @@ const KIND_LABEL = {
 
 function renderTree(node, pack, edgesByAddr, depth) {
   const asOf = STATE.asOf; // null = present law
-  let html = "";
+  const parts = [];
   const kids = Array.from(node.children.values());
   for (const child of kids) {
     const hasKids = child.children.size > 0;
@@ -417,16 +417,16 @@ function renderTree(node, pack, edgesByAddr, depth) {
 
     if (isGhost) {
       // Tombstone line: shown at its original place, still navigable.
-      html += `<div class="node kind-${escAttr(child.kind)} tombstone" data-depth="${depth}" data-addr="${escAttr(child.addr)}" data-ghost="1">`;
-      html += `<div class="node-row clk spyable" data-addr="${escAttr(child.addr)}">`;
-      html += `<span class="node-toggle leaf"></span>`;
-      html += `<span class="node-label">${escHtml(kindLabel)} ${escHtml(child.label)}</span>`;
-      html += `<span class="changed-tag changed-tag-removed">kumottu ${escHtml(life.repealedAt)}</span>`;
-      html += changeBadge + histBtn;
-      html += `</div>`;
-      html += `<div class="node-body"><div class="pblock ghost-line"><em>Pykälä kumottu/rauennut ${escHtml(
-        life.repealedAt
-      )}.</em></div></div></div>`;
+      parts.push(
+        `<div class="node kind-${escAttr(child.kind)} tombstone" data-depth="${depth}" data-addr="${escAttr(child.addr)}" data-ghost="1">`
+        + `<div class="node-row clk spyable" data-addr="${escAttr(child.addr)}">`
+        + `<span class="node-toggle leaf"></span>`
+        + `<span class="node-label">${escHtml(kindLabel)} ${escHtml(child.label)}</span>`
+        + `<span class="changed-tag changed-tag-removed">kumottu ${escHtml(life.repealedAt)}</span>`
+        + changeBadge + histBtn
+        + `</div>`
+        + `<div class="node-body"><div class="pblock ghost-line"><em>Pykälä kumottu/rauennut ${escHtml(life.repealedAt)}.</em></div></div></div>`,
+      );
       continue;
     }
 
@@ -435,24 +435,22 @@ function renderTree(node, pack, edgesByAddr, depth) {
       asOf && life.transitions.some((t) => t.effective_date === asOf);
     const cls = "node kind-" + child.kind + (changedNow ? " changed" : "");
 
-    html += `<div class="${escAttr(cls)}" data-depth="${depth}" data-addr="${escAttr(child.addr)}">`;
-    html += `<div class="node-row clk spyable" data-addr="${escAttr(child.addr)}">`;
-    html += `<span class="node-toggle leaf"></span>`;
-    html += `<span class="node-label">${escHtml(kindLabel)} ${escHtml(child.label)}</span>`;
-    if (changedNow) html += `<span class="changed-tag">muuttunut</span>`;
-    html += changeBadge + histBtn;
-    html += `</div>`;
-    html += `<div class="node-body">`;
-    if (text) {
-      html += `<div class="prose" data-addr="${escAttr(child.addr)}">${escHtml(text)}</div>`;
-    }
-    if (edges.length) {
-      html += `<div class="anchors">${edges.map(renderEdgeAnchor).join("")}</div>`;
-    }
-    if (hasKids) html += renderTree(child, pack, edgesByAddr, depth + 1);
-    html += `</div></div>`;
+    parts.push(
+      `<div class="${escAttr(cls)}" data-depth="${depth}" data-addr="${escAttr(child.addr)}">`
+      + `<div class="node-row clk spyable" data-addr="${escAttr(child.addr)}">`
+      + `<span class="node-toggle leaf"></span>`
+      + `<span class="node-label">${escHtml(kindLabel)} ${escHtml(child.label)}</span>`
+      + (changedNow ? `<span class="changed-tag">muuttunut</span>` : "")
+      + changeBadge + histBtn
+      + `</div>`
+      + `<div class="node-body">`
+      + (text ? `<div class="prose" data-addr="${escAttr(child.addr)}">${escHtml(text)}</div>` : "")
+      + (edges.length ? `<div class="anchors">${edges.map(renderEdgeAnchor).join("")}</div>` : "")
+      + (hasKids ? renderTree(child, pack, edgesByAddr, depth + 1) : "")
+      + `</div></div>`,
+    );
   }
-  return html;
+  return parts.join("");
 }
 
 // The per-section change badge "N/M" + a micro lifecycle strip (in-force /
