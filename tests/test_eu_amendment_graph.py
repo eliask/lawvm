@@ -36,7 +36,8 @@ def _row(relkind: str, celex: str, eif_min: str = "", eif_max: str = "") -> dict
 
 # Mirrors the real 32016R0044 amenders sample (dates from the live endpoint),
 # INCLUDING the same-moment pair 32017R0488 / 32017R0489 (both eif 2017-03-23)
-# and a single-date act (eif_min == eif_max) and a two-date act (eif != dap).
+# and a single-date act (one entry-into-force value) and a two-date act
+# (two entry-into-force values; neither is a date of application).
 SPARQL_RESULTS = json.dumps(
     {
         "head": {"vars": ["relkind", "celex", "eif_min", "eif_max"]},
@@ -44,9 +45,9 @@ SPARQL_RESULTS = json.dumps(
             "bindings": [
                 _row("amends", "32016R0466", "2016-04-01", "2016-04-01"),
                 _row("amends", "32016R0819", "2016-05-25", "2016-05-25"),
-                # two-date act: entry-into-force earlier, date-of-application later
+                # two entry-into-force dates; the later extremum is not application
                 _row("amends", "32017R1325", "2017-07-19", "2018-01-01"),
-                # same-moment pair (both apply 2017-03-23)
+                # same-moment pair (both entry into force 2017-03-23)
                 _row("amends", "32017R0488", "2017-03-23", "2017-03-23"),
                 _row("amends", "32017R0489", "2017-03-23", "2017-03-23"),
                 # a corrigendum (correcting relation, no machine-readable date)
@@ -86,7 +87,9 @@ def test_dated_edges_typed_and_directed() -> None:
     assert amend.relation_kind == "amends"
     assert amend.base_celex == BASE
     assert amend.entry_into_force == "2016-04-01"
-    assert amend.date_of_application == "2016-04-01"
+    assert amend.entry_into_force_dates == ("2016-04-01",)
+    # One entry-into-force value is not a typed date of application.
+    assert amend.date_of_application == ""
     # corrigendum survives even though its CELEX is not a well-formed act id
     assert "32016R0044R(01)" in by_celex
     assert by_celex["32016R0044R(01)"].relation_kind == "corrects"
@@ -97,13 +100,38 @@ def test_self_loop_dropped() -> None:
     assert all(e.amending_celex != BASE for e in edges)
 
 
-def test_two_date_act_orders_by_date_of_application() -> None:
+def test_entry_into_force_extremum_is_not_date_of_application() -> None:
     edges = parse_amendment_edges(SPARQL_RESULTS, BASE)
-    e = next(e for e in edges if e.amending_celex == "32017R1325")
-    assert e.entry_into_force == "2017-07-19"
-    assert e.date_of_application == "2018-01-01"
-    # ordering_date is the date-of-application (the later one)
-    assert e.ordering_date == "2018-01-01"
+    edge = next(edge for edge in edges if edge.amending_celex == "32017R1325")
+    assert edge.entry_into_force == "2017-07-19"
+    assert edge.entry_into_force_dates == ("2017-07-19", "2018-01-01")
+    assert edge.date_of_application == ""
+    # The later extremum must not become the ordering application date.
+    assert edge.ordering_date == "2017-07-19"
+    assert "2018-01-01" != edge.date_of_application
+
+
+def test_typed_application_date_is_kept_when_it_names_the_entry_into_force() -> None:
+    row = _row("amends", "32016R0466", "2016-04-01", "2016-04-01")
+    row["date_of_application"] = {"type": "literal", "value": "2016-04-01"}
+    payload = json.dumps(
+        {"head": {"vars": []}, "results": {"bindings": [row]}}
+    ).encode("utf-8")
+    edge = parse_amendment_edges(payload, BASE)[0]
+    assert edge.entry_into_force == "2016-04-01"
+    assert edge.date_of_application == "2016-04-01"
+
+
+def test_typed_application_date_stays_distinct_from_entry_into_force() -> None:
+    row = _row("amends", "32017R1325", "2017-07-19", "2017-07-19")
+    row["date_of_application"] = {"type": "literal", "value": "2018-01-01"}
+    payload = json.dumps(
+        {"head": {"vars": []}, "results": {"bindings": [row]}}
+    ).encode("utf-8")
+    edge = parse_amendment_edges(payload, BASE)[0]
+    assert edge.entry_into_force == "2017-07-19"
+    assert edge.date_of_application == "2018-01-01"
+    assert edge.entry_into_force_dates == ("2017-07-19",)
 
 
 def test_same_moment_pair_shares_ordering_date() -> None:

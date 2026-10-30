@@ -1,18 +1,18 @@
-"""eu_acquire_closure.py — DAG-recursion acquisition into the persistent farchive.
+"""eu_acquire_closure.py — immediate-amender acquisition into the farchive.
 
 ``eu_acquire.acquire_celex`` acquires ONE CELEX's notice + manifestation. This
-module walks the dated amendment DAG (``eu_amendment_graph``) and acquires the
-base act PLUS the transitive ``amended_by`` closure (each amending act's own
-FMX4 bytes — the SOURCE of its ops), populating the persistent
-``eu_cellar.farchive``. This is design §3.3's "eu_acquire recursion: walk the
-DAG, acquire each amending act's FMX4".
+module asks ``eu_amendment_graph`` for the acts that directly amend or correct
+that base and fetches those immediate amenders' FMX4 bytes. It does not walk
+a further hop. C correcting B, where B amends A, is not acquired by fetching
+B, and that fetch is not a closed amendment chain.
 
-It is honest about the two-lane reality observed live in Increment 0: the Cellar
-SPARQL endpoint (the DAG source) is UP, but the REST content-negotiation lane
-(the FMX4 byte source) intermittently returns HTTP 500
-(``Unable to acquire JDBC Connection``). Each acquisition's typed
-``CelexIngestRun`` records failures as first-class witnesses — never a silent
-skip — so a partial closure is a recorded gap, not a fabricated success.
+When the graph has no edge into an immediate amender, that amender's further
+dependencies are recorded as unresolved. Missing edges are not proof that no
+further act exists, and this module does not query for them.
+
+The Cellar SPARQL endpoint is the graph source. The REST manifestation lane
+intermittently returns HTTP 500 (``Unable to acquire JDBC Connection``). Each
+acquisition's typed ``CelexIngestRun`` records failures — never a silent skip.
 """
 
 from dataclasses import dataclass, field
@@ -30,7 +30,7 @@ from lawvm.eu_lex.celex import is_well_formed_celex
 
 @dataclass
 class ClosureAcquisitionRun:
-    """Provenance for one DAG-closure acquisition (base + amenders)."""
+    """Provenance for one immediate-amender fetch (not a transitive chain)."""
 
     base_celex: str
     fetched_at: datetime
@@ -41,6 +41,9 @@ class ClosureAcquisitionRun:
     acquired_celexes: list[str] = field(default_factory=list)
     skipped_non_act_amenders: list[str] = field(default_factory=list)
     failed_celexes: list[str] = field(default_factory=list)
+    immediate_amenders: list[str] = field(default_factory=list)
+    unresolved_further_dependencies: list[str] = field(default_factory=list)
+    bounded_out_immediate_amenders: list[str] = field(default_factory=list)
 
     @property
     def total_added(self) -> int:
@@ -51,6 +54,31 @@ class ClosureAcquisitionRun:
     def total_failed(self) -> int:
         runs = ([self.base_run] if self.base_run else []) + self.amender_runs
         return sum(r.failed for r in runs)
+
+    @property
+    def fully_acquired(self) -> bool:
+        """True only when the graph's amendment chain was acquired.
+
+        False when an immediate amender was fetched but its further
+        dependencies are not in the graph, when a further act that is in
+        the graph was not fetched, or when the fetch failed or was bounded.
+        An immediate-only fetch of B is not the chain C correcting B.
+        """
+        if self.graph is None or self.graph_error:
+            return False
+        if self.failed_celexes or self.bounded_out_immediate_amenders:
+            return False
+        if self.unresolved_further_dependencies:
+            return False
+        if self.base_celex not in self.acquired_celexes:
+            return False
+        acquired = set(self.acquired_celexes)
+        for edge in self.graph.edges:
+            if edge.base_celex == self.base_celex:
+                continue
+            if edge.amending_celex not in acquired:
+                return False
+        return True
 
 
 def acquire_amendment_closure(
@@ -65,7 +93,7 @@ def acquire_amendment_closure(
     _build_graph: Callable[[str], AmendmentGraph] | None = None,
     _acquire_celex: Callable[..., eu_acquire.CelexIngestRun] | None = None,
 ) -> ClosureAcquisitionRun:
-    """Acquire the base act + its ``amended_by`` closure into the farchive.
+    """Acquire the base act and its immediate amenders into the farchive.
 
     Parameters
     ----------
@@ -75,8 +103,10 @@ def acquire_amendment_closure(
         Expression + manifestation slug. Default EN/fmx4 (the replay base — the
         amendment grammar is least ambiguous in EN, per design §2.4).
     max_amenders:
-        Optional bound on how many amending acts to acquire (a sampled closure,
-        recorded honestly rather than silently truncated). None = full closure.
+        Optional bound on how many immediate act amenders to fetch. Acts past
+        the bound are recorded on ``bounded_out_immediate_amenders`` and the
+        run is not fully acquired. None fetches every immediate act amender.
+        Neither value walks a further hop.
     _build_graph / _acquire_celex:
         Test seams. ``_build_graph(base_celex) -> AmendmentGraph`` and
         ``_acquire_celex(celex, **kw) -> CelexIngestRun``. When None, the live
@@ -113,18 +143,24 @@ def acquire_amendment_closure(
         run.graph_error = f"{type(exc).__name__}: {exc}"
         return run  # base acquired; closure recorded as a gap, not fabricated
 
-    # --- 3. Acquire each amending act's own FMX4 bytes ---------------------
-    # Partition FIRST, then bound: ``max_amenders`` caps the ACT amenders we
-    # fetch, so a closure dominated by corrigenda (...R(NN), not acquirable
-    # through the strict act gate) does not silently consume the whole budget.
+    # --- 3. Fetch immediate act amenders only ------------------------------
+    # Not the transitive chain. An edge into an amender (C correcting B) is
+    # left unfetched. ``max_amenders`` caps immediate ACT amenders after the
+    # non-act partition, so corrigenda do not consume the bound. Acts past
+    # the bound stay on ``bounded_out_immediate_amenders``.
+    run.immediate_amenders = list(run.graph.immediate_amenders())
+    run.unresolved_further_dependencies = list(
+        run.graph.unresolved_further_dependencies()
+    )
     act_amenders: list[str] = []
-    for celex in run.graph.amenders():
+    for celex in run.immediate_amenders:
         if is_well_formed_celex(celex):
             act_amenders.append(celex)
         else:
             # Corrigenda are not well-formed ACT CELEXes; record honestly.
             run.skipped_non_act_amenders.append(celex)
     if max_amenders is not None:
+        run.bounded_out_immediate_amenders = act_amenders[max_amenders:]
         act_amenders = act_amenders[:max_amenders]
     for celex in act_amenders:
         amender_run = _do_acquire(celex)

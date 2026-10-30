@@ -22,14 +22,14 @@ high-degree base (``32016R0044``, degree 55):
   as object so direction is unambiguous.
 * ``cdm:resource_legal_corrects_resource_legal`` — the CORRECTS edge
   (corrigenda; GDPR has 3 — ``...R(01)/(02)/(03)``).
-* Dates live on the AMENDING act as
-  ``cdm:resource_legal_date_entry-into-force`` (often TWO triples per act: the
-  legal entry-into-force AND the date-of-application; GDPR carries both
-  ``2016-05-24`` and ``2018-05-25``). There is no consistently-populated distinct
-  ``date_application`` predicate, so this module records ALL entry-into-force
-  dates per act and exposes ``date_of_application`` as the MAX (the later of the
-  two — the date the amending act's provisions actually apply) with the EARLIER
-  retained as ``entry_into_force``. When only one date exists they coincide.
+* Dates read here are the amending act's
+  ``cdm:resource_legal_date_entry-into-force`` triples (GDPR carries both
+  ``2016-05-24`` and ``2018-05-25``). Both are entry-into-force values. This
+  module does not relabel an extremum of that predicate as
+  ``date_of_application``. The application date stays unknown unless the
+  result row already has a typed ``date_of_application`` binding. That
+  binding may name the same fact as the entry-into-force value; equality of
+  the entry-into-force minimum and maximum does not.
 
 This is honest about the open question: the predicate forms above are the ones
 that returned non-empty rows live; ``corrects`` did NOT appear as an outgoing
@@ -81,11 +81,13 @@ class AmendmentEdge:
     ``relation_kind`` is ``"amends"`` (substantive amendment) or ``"corrects"``
     (corrigendum). Direction is always amending_celex → base_celex.
 
-    ``entry_into_force`` is the EARLIEST entry-into-force date on the amending
-    act; ``date_of_application`` is the LATEST entry-into-force date (the legal
-    instant its provisions apply, used as the ordering key). When the act exposes
-    a single date the two coincide. Empty strings mean the act exposed no
-    machine-readable date (honest gap — never a fabricated zero date).
+    ``entry_into_force`` keeps an entry-into-force value. When the act exposes
+    one distinct value, that value is this field. When it exposes several,
+    this field keeps the earliest and ``entry_into_force_dates`` keeps every
+    distinct value. ``date_of_application`` is unknown (``""``) unless a typed
+    ``date_of_application`` binding stated it. An entry-into-force extremum is
+    not copied into that field. Empty strings are a gap, never a fabricated
+    zero date.
     """
 
     amending_celex: str
@@ -93,6 +95,7 @@ class AmendmentEdge:
     relation_kind: str
     entry_into_force: str = ""
     date_of_application: str = ""
+    entry_into_force_dates: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.relation_kind not in ("amends", "corrects"):
@@ -113,6 +116,7 @@ class AmendmentEdge:
             "relation_kind": self.relation_kind,
             "entry_into_force": self.entry_into_force,
             "date_of_application": self.date_of_application,
+            "entry_into_force_dates": list(self.entry_into_force_dates),
         }
 
 
@@ -124,8 +128,42 @@ class AmendmentGraph:
     edges: tuple[AmendmentEdge, ...] = ()
 
     def amenders(self) -> tuple[str, ...]:
-        """Sorted distinct amending/correcting CELEXes (the closure to acquire)."""
+        """Sorted distinct amending/correcting CELEXes present on these edges.
+
+        Not a transitive closure. Edges whose ``base_celex`` is not this
+        graph's base are included here and are not immediate amenders.
+        """
         return tuple(sorted({e.amending_celex for e in self.edges}))
+
+    def immediate_amenders(self) -> tuple[str, ...]:
+        """Sorted CELEXes with an edge directly into ``base_celex``.
+
+        One hop. This does not walk an amender's own amenders or correctors.
+        """
+        return tuple(
+            sorted(
+                {
+                    edge.amending_celex
+                    for edge in self.edges
+                    if edge.base_celex == self.base_celex
+                }
+            )
+        )
+
+    def unresolved_further_dependencies(self) -> tuple[str, ...]:
+        """Immediate amenders whose own edges are not in this graph.
+
+        Absence is not proof that no further act exists. This does not query
+        for the missing hop (C correcting B, where B amends the base).
+        """
+        covered = {edge.base_celex for edge in self.edges}
+        return tuple(
+            sorted(
+                celex
+                for celex in self.immediate_amenders()
+                if celex not in covered
+            )
+        )
 
     def ordered_edges(self) -> tuple[AmendmentEdge, ...]:
         """Edges in legal-chronological order (ordering_date, then CELEX)."""
@@ -149,9 +187,9 @@ def amendment_graph_query(base_celex: str) -> str:
     """SPARQL selecting the dated amends+corrects closure of ``base_celex``.
 
     Binds the base as the OBJECT of both relations (direction = amending → base),
-    so a row's ``?celex`` is the AMENDING act and the dates are the amending
-    act's own entry-into-force triples. ``GROUP BY`` with ``MIN``/``MAX`` folds
-    the (often two) entry-into-force values into earliest/latest per act.
+    so a row's ``?celex`` is the directly amending or correcting act. This is
+    not a transitive chain. ``MIN``/``MAX`` fold that act's entry-into-force
+    triples; neither aggregate is a date of application.
     """
     return f"""PREFIX cdm: <{CDM}>
 SELECT ?relkind ?celex (MIN(?eif) AS ?eif_min) (MAX(?eif) AS ?eif_max) WHERE {{
@@ -232,6 +270,9 @@ def parse_amendment_edges(data: bytes, base_celex: str) -> tuple[AmendmentEdge, 
             continue
         eif_min = _cell(row, "eif_min")
         eif_max = _cell(row, "eif_max")
+        entry_into_force, date_of_application, eif_dates = _project_edge_dates(
+            row, eif_min=eif_min, eif_max=eif_max
+        )
         # Reject a self-loop or the consolidated-form base; corrigenda ...R(NN)
         # are legitimate correcting acts and are NOT gated on act-CELEX
         # well-formedness (mirrors extract_corrigendum_celexes).
@@ -242,8 +283,9 @@ def parse_amendment_edges(data: bytes, base_celex: str) -> tuple[AmendmentEdge, 
                 amending_celex=celex,
                 base_celex=base_celex,
                 relation_kind=relkind,
-                entry_into_force=eif_min,
-                date_of_application=eif_max,
+                entry_into_force=entry_into_force,
+                date_of_application=date_of_application,
+                entry_into_force_dates=eif_dates,
             )
         )
     # Deterministic: sort by (ordering_date, celex, relation_kind).
@@ -258,6 +300,42 @@ def parse_amendment_edges(data: bytes, base_celex: str) -> tuple[AmendmentEdge, 
         seen.add(key)
         unique.append(e)
     return tuple(unique)
+
+
+def _distinct_dates(*values: str) -> tuple[str, ...]:
+    found: list[str] = []
+    for value in values:
+        if value and value not in found:
+            found.append(value)
+    found.sort()
+    return tuple(found)
+
+
+def _project_edge_dates(
+    row: dict[str, Any],
+    *,
+    eif_min: str,
+    eif_max: str,
+) -> tuple[str, str, tuple[str, ...]]:
+    """Split entry-into-force evidence from a typed application date.
+
+    The minimum and maximum are extrema of one entry-into-force predicate.
+    Neither is stored as ``date_of_application``. A typed
+    ``date_of_application`` binding is stored as that fact, including when it
+    names the same value as entry into force. When that binding is absent,
+    the application date stays unknown.
+    """
+    eif_dates = _distinct_dates(eif_min, eif_max)
+    if eif_min:
+        entry_into_force = eif_min
+    elif eif_dates:
+        entry_into_force = eif_dates[0]
+    else:
+        entry_into_force = ""
+    typed_application = _cell(row, "date_of_application")
+    if not typed_application:
+        return entry_into_force, "", eif_dates
+    return entry_into_force, typed_application, eif_dates
 
 
 def _cell(row: dict[str, Any], var: str) -> str:

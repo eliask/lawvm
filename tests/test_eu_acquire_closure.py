@@ -1,9 +1,9 @@
-"""Tests for DAG-recursion acquisition (eu_acquire_closure).
+"""Tests for immediate-amender acquisition (eu_acquire_closure).
 
-Offline core: seams stand in for the SPARQL DAG build and the per-CELEX Cellar
-acquire, so the closure walk (base + amenders, corrigendum skip, failure
-recording) is hermetic. One networked smoke test exercises the real SPARQL DAG
-build and tolerates the transient CELLAR 500 honestly.
+Offline core: seams stand in for the SPARQL graph and the per-CELEX Cellar
+acquire. The fetch is the base plus immediate amenders, not a transitive
+chain. One networked smoke test exercises the real SPARQL graph build and
+tolerates the transient CELLAR 500 honestly.
 """
 
 import os
@@ -110,6 +110,94 @@ def test_max_amenders_bound_is_a_sample_not_truncation_lie() -> None:
     )
     # Only the first (sorted) act amender acquired; corrigendum not in the bound.
     assert len(run.amender_runs) == 1
+    assert run.bounded_out_immediate_amenders == ["32017R0488"]
+    assert run.fully_acquired is False
+
+
+def test_two_step_chain_is_not_fully_acquired_from_the_immediate_amender() -> None:
+    """C correcting B is unresolved when the graph only contains B amending A."""
+    amending = "32017R0001"
+    correcting = "32018R0002"
+    graph = AmendmentGraph(
+        base_celex=BASE,
+        edges=(AmendmentEdge(amending, BASE, "amends", "2017-03-23", ""),),
+    )
+    seen: list[str] = []
+
+    def _fake(celex: str, **_kw: object) -> eu_acquire.CelexIngestRun:
+        seen.append(celex)
+        run = eu_acquire.CelexIngestRun(
+            celex=celex,
+            consolidation_date="enacted",
+            expression_language="eng",
+            fetched_at=FETCHED_AT,
+            farchive_path="(test)",
+        )
+        run.added = 2
+        return run
+
+    run = acquire_amendment_closure(
+        BASE,
+        fetched_at=FETCHED_AT,
+        _build_graph=lambda _c: graph,
+        _acquire_celex=_fake,
+    )
+    assert seen == [BASE, amending]
+    assert correcting not in run.acquired_celexes
+    assert run.immediate_amenders == [amending]
+    assert run.unresolved_further_dependencies == [amending]
+    assert run.fully_acquired is False
+
+
+def test_further_amender_present_in_the_graph_is_not_fetched() -> None:
+    """A known C→B edge is not a crawl, and fetching B does not close the chain."""
+    amending = "32017R0001"
+    correcting = "32018R0002"
+    graph = AmendmentGraph(
+        base_celex=BASE,
+        edges=(
+            AmendmentEdge(amending, BASE, "amends", "2017-03-23", ""),
+            AmendmentEdge(correcting, amending, "corrects", "2018-01-01", ""),
+        ),
+    )
+    seen: list[str] = []
+
+    def _fake(celex: str, **_kw: object) -> eu_acquire.CelexIngestRun:
+        seen.append(celex)
+        run = eu_acquire.CelexIngestRun(
+            celex=celex,
+            consolidation_date="enacted",
+            expression_language="eng",
+            fetched_at=FETCHED_AT,
+            farchive_path="(test)",
+        )
+        run.added = 2
+        return run
+
+    run = acquire_amendment_closure(
+        BASE,
+        fetched_at=FETCHED_AT,
+        _build_graph=lambda _c: graph,
+        _acquire_celex=_fake,
+    )
+    assert correcting not in seen
+    assert run.acquired_celexes == [BASE, amending]
+    assert amending not in run.unresolved_further_dependencies
+    assert run.fully_acquired is False
+
+
+def test_base_with_no_immediate_amenders_has_no_open_chain() -> None:
+    fake = _fake_acquire_factory(added_for={BASE}, fail_for=set())
+    run = acquire_amendment_closure(
+        BASE,
+        fetched_at=FETCHED_AT,
+        _build_graph=lambda _c: AmendmentGraph(base_celex=BASE, edges=()),
+        _acquire_celex=fake,
+    )
+    assert run.immediate_amenders == []
+    assert run.unresolved_further_dependencies == []
+    assert run.acquired_celexes == [BASE]
+    assert run.fully_acquired is True
 
 
 # --------------------------------------------------------------------------- #
