@@ -33,7 +33,14 @@ from lawvm.core.execution_authorization import (
     ExecutionAuthorization,
 )
 from lawvm.core.quirks_disposition import QuirksDisposition
-from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
+from lawvm.core.ir import (
+    IRNode,
+    IRStatute,
+    LegalAddress,
+    LegalOperation,
+    TextOccurrenceSelection,
+    TextSelector,
+)
 from lawvm.core.operation_calculus import OperationOutcome
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.mutation_boundary import TreePath, diff_ir_paths_identity_pruned
@@ -1138,7 +1145,14 @@ def _apply_bounded_text_patch_to_subtree(
     ]
     if not start_hits:
         return None
-    if selector.occurrence_mode == "Last":
+    if selector.selection is not None:
+        chosen = _us_explicit_hit_index(selector, len(start_hits))
+        if chosen is None:
+            raise ValueError(
+                f"{STRUCTURED_TEXT_SELECTOR_RULE_ID}: Each is not a bounded start"
+            )
+        start_index, start_offset = start_hits[chosen]
+    elif selector.occurrence_mode == "Last":
         start_index, start_offset = start_hits[-1]
     else:
         if selector.occurrence < 0 or selector.occurrence >= len(start_hits):
@@ -1471,6 +1485,59 @@ def _structured_parent_composition_allowance_valid(
     return candidate_section.text == expected_text
 
 
+def us_occurrence_selection(
+    occurrence: int,
+    occurrence_mode: str = "Auto",
+) -> TextOccurrenceSelection:
+    """US legacy integer: -1 is every hit, 0 is the first hit only.
+
+    ``occurrence_mode == "Last"`` is the rightmost hit once, including when the
+    integer is -1. This is not the UK reading of those integers.
+    """
+
+    if occurrence_mode == "Last":
+        return TextOccurrenceSelection.LAST
+    if occurrence == -1:
+        return TextOccurrenceSelection.EACH
+    if occurrence == 0 or occurrence_mode == "First":
+        return TextOccurrenceSelection.FIRST
+    if occurrence > 0:
+        return TextOccurrenceSelection.NTH
+    raise ValueError(f"US occurrence {occurrence} is not a legacy selector")
+
+
+def _us_explicit_hit_index(selector: TextSelector, hit_count: int) -> int | None:
+    """Index of one explicit hit, or None when the selection replaces every hit.
+
+    The legacy integer is not read here. ``NTH`` is 1-based.
+    """
+
+    choice = selector.selection
+    if choice is None:
+        raise ValueError("US explicit hit index requires a selection")
+    if choice is TextOccurrenceSelection.EACH:
+        return None
+    if hit_count <= 0:
+        raise ValueError(
+            f"{STRUCTURED_TEXT_SELECTOR_RULE_ID}: match text is absent from target node"
+        )
+    if choice is TextOccurrenceSelection.LAST:
+        return hit_count - 1
+    if choice is TextOccurrenceSelection.FIRST:
+        return 0
+    if choice is TextOccurrenceSelection.NTH:
+        index = selector.occurrence - 1
+        if index < 0 or index >= hit_count:
+            raise ValueError(
+                f"{STRUCTURED_TEXT_SELECTOR_RULE_ID}: occurrence {selector.occurrence} "
+                f"is absent from {hit_count} matches"
+            )
+        return index
+    raise ValueError(
+        f"{STRUCTURED_TEXT_SELECTOR_RULE_ID}: US text apply cannot apply {choice!r}"
+    )
+
+
 def _apply_text_patch(node: IRNode, operation: LegalOperation) -> IRNode:
     patch = operation.text_patch
     if patch is None:
@@ -1487,7 +1554,9 @@ def _apply_text_patch(node: IRNode, operation: LegalOperation) -> IRNode:
             raise ValueError(
                 f"{STRUCTURED_TEXT_SELECTOR_RULE_ID}: bounded end selector is empty"
             )
-        if selector.occurrence < 0 or selector.occurrence >= text.count(selector.match_text):
+        if selector.selection is None and (
+            selector.occurrence < 0 or selector.occurrence >= text.count(selector.match_text)
+        ):
             raise ValueError(
                 f"{STRUCTURED_TEXT_SELECTOR_RULE_ID}: bounded start occurrence "
                 f"{selector.occurrence} is absent from target node"
@@ -1500,11 +1569,19 @@ def _apply_text_patch(node: IRNode, operation: LegalOperation) -> IRNode:
                 break
             start_positions.append(found)
             start = found + len(selector.match_text)
-        selected_start = (
-            start_positions[-1]
-            if selector.occurrence_mode == "Last"
-            else start_positions[selector.occurrence]
-        )
+        if selector.selection is not None:
+            chosen = _us_explicit_hit_index(selector, len(start_positions))
+            if chosen is None:
+                raise ValueError(
+                    f"{STRUCTURED_TEXT_SELECTOR_RULE_ID}: Each is not a bounded start"
+                )
+            selected_start = start_positions[chosen]
+        else:
+            selected_start = (
+                start_positions[-1]
+                if selector.occurrence_mode == "Last"
+                else start_positions[selector.occurrence]
+            )
         end_start = text.find(end_match_text, selected_start + len(selector.match_text))
         if end_start < 0:
             raise ValueError(
@@ -1533,6 +1610,15 @@ def _apply_text_patch(node: IRNode, operation: LegalOperation) -> IRNode:
     if not positions:
         raise ValueError(
             f"{STRUCTURED_TEXT_SELECTOR_RULE_ID}: match text is absent from target node"
+        )
+    if selector.selection is not None:
+        chosen = _us_explicit_hit_index(selector, len(positions))
+        if chosen is None:
+            return _replace_text(node, text.replace(selector.match_text, replacement))
+        selected = positions[chosen]
+        return _replace_text(
+            node,
+            text[:selected] + replacement + text[selected + len(selector.match_text) :],
         )
     if selector.occurrence_mode == "Last":
         selected = positions[-1]

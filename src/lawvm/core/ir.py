@@ -3,6 +3,7 @@
 import datetime as dt
 import re
 from dataclasses import dataclass, field
+from enum import Enum
 from typing import ClassVar, Literal, final, override
 from collections.abc import Callable, Mapping, Sequence
 
@@ -335,19 +336,30 @@ class ScopePredicate:
         )
 
 
+class TextOccurrenceSelection(Enum):
+    """Explicit match selection. Not a map of the legacy ``occurrence`` integer.
+
+    Frontends do not share one Auto conversion. ``TextSelector.selection is
+    None`` leaves the integer to that frontend's own interpreter. ``NTH`` reads
+    ``occurrence`` as a 1-based ordinal. ``EACH``, ``FIRST``, and ``LAST`` do
+    not consult the integer.
+    """
+
+    EACH = "each"
+    FIRST = "first"
+    LAST = "last"
+    NTH = "nth"
+
+
 @dataclass(frozen=True, slots=True, match_args=False)
 class TextSelector:
     """Typed selector for text-level operations.
 
-    ``occurrence_mode`` disambiguates the *kind* of occurrence the op targets,
-    resolving the silent conflation between EACH_PLACE (replace every match,
-    str.replace(count=-1) semantics), FIRST, and LAST/terminal (replace
-    rightmost match ONCE — the terminal-punct edits ``RULE_INSERT_END_PUNCT`` /
-    ``RULE_STRIKE_INSERT_END_PUNCT`` that name a single "the period at the end"
-    anchor). Carried distinct from ``occurrence`` to preserve the legacy
-    ``occurrence=-1`` each-place encoding: when ``occurrence_mode`` is the
-    default ``"Auto"``, the materializer maps ``occurrence=-1`` to ALL; when it
-    is ``"First"`` or ``"Last"``, it selects that single occurrence explicitly.
+    ``occurrence`` is a legacy integer. UK, US, NZ, and Korea do not agree on
+    what ``0`` and ``-1`` mean, so core does not convert it. ``selection`` is
+    the explicit choice; when it is set, apply uses that and not a shared Auto
+    map. ``occurrence_mode`` remains the older Auto/First/Last carrier and is
+    not a substitute for ``selection``.
     """
 
     match_text: str
@@ -362,11 +374,12 @@ class TextSelector:
     # (``occurrence``) apply unchanged, so this field is purely additive for
     # frontends that do not need it.
     end_match_text: str | None = None
-    # When provided, overrides the legacy ``occurrence=-1`` ALL interpretation
-    # in the materializer. ``"Last"`` forces treating the op as terminal-anchor:
-    # replace the W-rightmost occurrence once (the period at the end of the
-    # target node, not every period in the section).
+    # Older Auto/First/Last carrier. It is not a shared map of ``occurrence``.
+    # A frontend that already reads ``"Last"`` keeps that terminal-anchor
+    # reading. ``selection`` is the explicit Each/First/Last/Nth choice.
     occurrence_mode: Literal["Auto", "First", "Last"] = "Auto"
+    # Explicit selection. None means the frontend's legacy integer interpreter.
+    selection: TextOccurrenceSelection | None = None
 
     def __post_init__(self) -> None:
         if not self.match_text:
@@ -379,6 +392,13 @@ class TextSelector:
             raise ValueError(
                 f"TextSelector.occurrence_mode must be 'Auto', 'Last', or 'First', got {self.occurrence_mode!r}"
             )
+        if self.selection is not None and type(self.selection) is not TextOccurrenceSelection:
+            raise TypeError(
+                "TextSelector.selection must be TextOccurrenceSelection or None, "
+                f"got {type(self.selection).__name__}"
+            )
+        if self.selection is TextOccurrenceSelection.NTH and self.occurrence < 1:
+            raise ValueError("TextSelector Nth selection requires occurrence >= 1")
 
 
 @dataclass(frozen=True, slots=True, match_args=False)

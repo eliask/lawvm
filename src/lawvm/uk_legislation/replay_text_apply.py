@@ -7,7 +7,7 @@ from collections.abc import Callable
 from lawvm.uk_legislation.definition_anchors import _uk_definition_term_lexical_variants
 from lawvm.uk_legislation.definition_grammar import predicate_alternation
 from lawvm.core.semantic_types import IRNodeKind
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, TextOccurrenceSelection
 from lawvm.uk_legislation.nlp_parser import US
 from lawvm.uk_legislation.replay_text import _append_definition_child_suffix_text, _range_anchor_matches
 from lawvm.uk_legislation.text_matching import (
@@ -89,6 +89,42 @@ class ExceptPhraseTextRewrite(NamedTuple):
 class DirectChildTextRewriteMatch(NamedTuple):
     index: int
     child: IRNode
+
+
+def uk_occurrence_selection(occurrence: int) -> TextOccurrenceSelection:
+    """UK legacy integer: -1 is the rightmost hit once, 0 is every hit, N>0 is 1-based."""
+
+    if occurrence == -1:
+        return TextOccurrenceSelection.LAST
+    if occurrence == 0:
+        return TextOccurrenceSelection.EACH
+    if occurrence > 0:
+        return TextOccurrenceSelection.NTH
+    raise ValueError(f"UK occurrence {occurrence} is not a legacy selector")
+
+
+def _uk_apply_occurrence(
+    occurrence: int,
+    selection: TextOccurrenceSelection | None,
+) -> int:
+    """Map an explicit selection onto the integer this module already applies.
+
+    A missing selection uses :func:`uk_occurrence_selection` and keeps that
+    integer. UK 0 stays each-place; it is not the US first-hit reading.
+    """
+
+    chosen = selection if selection is not None else uk_occurrence_selection(occurrence)
+    if chosen is TextOccurrenceSelection.EACH:
+        return 0
+    if chosen is TextOccurrenceSelection.LAST:
+        return -1
+    if chosen is TextOccurrenceSelection.FIRST:
+        return 1
+    if chosen is TextOccurrenceSelection.NTH:
+        if occurrence < 1:
+            raise ValueError("UK Nth selection requires a 1-based occurrence")
+        return occurrence
+    raise ValueError(f"UK text apply cannot apply selection {chosen!r}")
 
 
 def _literal_regex_replacement(replacement: str) -> Callable[[re.Match[str]], str]:
@@ -2256,8 +2292,10 @@ class UKReplayTextApplyMixin:
         allow_punctuation_spacing: bool = False,
         allow_word_punctuation_elision: bool = False,
         recovery_rule_ids_out: list[str] | None = None,
+        selection: TextOccurrenceSelection | None = None,
     ) -> tuple[IRNode, bool]:
         """Apply a text patch only to one node's text, never to descendants."""
+        occurrence = _uk_apply_occurrence(occurrence, selection)
         text = node.text or ""
         if not text:
             return node, False
@@ -2965,8 +3003,12 @@ class UKReplayTextApplyMixin:
         allow_word_punctuation_elision: bool = False,
         allow_flat_definition_entry_parent: bool = False,
         recovery_rule_ids_out: list[str] | None = None,
+        selection: TextOccurrenceSelection | None = None,
     ) -> tuple[IRNode, bool]:
         """Walk the subtree rooted at *node*, find *match* in text fields, and substitute.
+
+        ``selection`` overrides the legacy integer. When it is omitted, the
+        integer keeps the UK reading (0 each, -1 last once, N 1-based).
 
         Args:
             node:        Root of the IR subtree to search.
@@ -2980,6 +3022,7 @@ class UKReplayTextApplyMixin:
         Returns:
             True if at least one substitution was made; False otherwise.
         """
+        occurrence = _uk_apply_occurrence(occurrence, selection)
         text_nodes = _text_nodes_in_document_order(node)
         selector = selector_from_legacy_original(match)
 

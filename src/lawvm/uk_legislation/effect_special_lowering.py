@@ -9,6 +9,7 @@ from lawvm.core.ir import (
     LegalAddress,
     LegalOperation,
     OperationSource,
+    TextOccurrenceSelection,
     TextPatchSpec,
     TextSelector,
 )
@@ -607,7 +608,11 @@ def lower_uk_after_paragraph_insert_labelled_series(
     if anchor_patch_kind == "replace_final_full_stop":
         semicolon_patch = TextPatchSpec(
             kind=TextPatchKindEnum.REPLACE,
-            selector=TextSelector(match_text=".", occurrence=-1),
+            selector=TextSelector(
+                match_text=".",
+                occurrence=-1,
+                selection=TextOccurrenceSelection.LAST,
+            ),
             replacement=";",
         )
         op_text_match = "."
@@ -615,7 +620,11 @@ def lower_uk_after_paragraph_insert_labelled_series(
     else:
         semicolon_patch = TextPatchSpec(
             kind=TextPatchKindEnum.APPEND,
-            selector=TextSelector(match_text="TEXT_END", occurrence=0),
+            selector=TextSelector(
+                match_text="TEXT_END",
+                occurrence=0,
+                selection=TextOccurrenceSelection.EACH,
+            ),
             replacement=";",
         )
         op_text_match = "TEXT_END"
@@ -957,7 +966,11 @@ def lower_uk_definition_child_structural_sibling_insert(
         )
         connector_patch = TextPatchSpec(
             kind=TextPatchKindEnum.REPLACE,
-            selector=TextSelector(match_text=connector_selector, occurrence=0),
+            selector=TextSelector(
+                match_text=connector_selector,
+                occurrence=0,
+                selection=TextOccurrenceSelection.EACH,
+            ),
             replacement="",
         )
         connector_rewrite = _uk_text_rewrite_spec(
@@ -1543,7 +1556,11 @@ def lower_uk_after_paragraph_insert_connector_sibling(
     anchor_patch_text = after_paragraph_connector["anchor_patch"]
     anchor_patch = TextPatchSpec(
         kind=TextPatchKindEnum.APPEND,
-        selector=TextSelector(match_text="TEXT_END", occurrence=0),
+        selector=TextSelector(
+            match_text="TEXT_END",
+            occurrence=0,
+            selection=TextOccurrenceSelection.EACH,
+        ),
         replacement=anchor_patch_text,
     )
     anchor_rewrite = _uk_text_rewrite_spec(
@@ -1935,7 +1952,11 @@ def lower_uk_definition_child_range_substitution(
     for index, fragment in enumerate(fragments):
         text_patch = TextPatchSpec(
             kind=TextPatchKindEnum.REPLACE,
-            selector=TextSelector(match_text=str(fragment["original"]), occurrence=0),
+            selector=TextSelector(
+                match_text=str(fragment["original"]),
+                occurrence=0,
+                selection=TextOccurrenceSelection.EACH,
+            ),
             replacement=str(fragment["replacement"]),
         )
         rewrite = _uk_text_rewrite_spec(
@@ -2894,7 +2915,11 @@ def lower_uk_source_carried_parent_quoted_child_substitution(
     match_text = parent_child_substitution["source_anchor"]
     text_patch = TextPatchSpec(
         kind=TextPatchKindEnum.REPLACE,
-        selector=TextSelector(match_text=match_text, occurrence=0),
+        selector=TextSelector(
+            match_text=match_text,
+            occurrence=0,
+            selection=TextOccurrenceSelection.EACH,
+        ),
         replacement=replacement,
     )
     text_rewrite = _uk_text_rewrite_spec(

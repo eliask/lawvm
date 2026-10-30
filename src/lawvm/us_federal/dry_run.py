@@ -63,13 +63,14 @@ from lawvm.core.comparison_normalization import (
     normalize_inline_comparison_text,
 )
 from lawvm.core.branch_authority import PENDING_CONDITION_STATUS
-from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, TextOccurrenceSelection, TextSelector
 from lawvm.core.mutation_boundary import TreePath, tree_path_from_legal_address
 from lawvm.core.mutation_boundary_proof import MutationBoundaryProof
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.core.tree_ops import normalized_label_key as _normalized_label_key
 from lawvm.replay_adjudication import CompileAdjudication
+from lawvm.us_federal.structured_state import us_occurrence_selection
 from lawvm.us_federal.amendatory import (
     DEFERRED_AMEND_TO_READ_FINDING_RULE_ID,
     DEFINITION_BODY_ANCHOR_OCCURRENCE_PROVENANCE,
@@ -4251,13 +4252,18 @@ def _container_scope_fanout(
     if operation.action is not StructuralAction.TEXT_PATCH:
         return None
     patch = operation.text_patch
-    if patch is None or patch.selector.occurrence != -1:
+    if patch is None:
         return None
-    if patch.selector.occurrence_mode != "Auto":
+    if patch.selector.selection is TextOccurrenceSelection.LAST:
+        return None
+    if patch.selector.selection is not TextOccurrenceSelection.EACH and (
+        patch.selector.occurrence != -1 or patch.selector.occurrence_mode != "Auto"
+    ):
         # occurrence=-1 with mode "Last" is the terminal-punct family ("striking
         # the period at the end"), never an each-place container strike — fanning
         # it would strike a period in EVERY section of the container (a real
         # mis-resolved chapter-target op did exactly that in PL 113-291 §901(h)).
+        # An explicit Each selection is the each-place witness; Last is not.
         return None
     source_text = (operation.source.raw_text if operation.source else "").lower()
     if "each place" not in source_text and "both places" not in source_text:
@@ -8119,6 +8125,11 @@ def _idempotent_text_insert_observation(
     if patch is None:
         return None
     selector = patch.selector
+    if selector.selection in {
+        TextOccurrenceSelection.EACH,
+        TextOccurrenceSelection.LAST,
+    }:
+        return None
     if selector.occurrence == -1 or selector.occurrence_mode == "Last":
         return None
     anchor = selector.match_text
@@ -8215,6 +8226,35 @@ def _apostrophe_variant_match_anchor(
         and _token_count_in_text(node_text, candidate) == 1
     )
     return present[0] if len(present) == 1 else None
+
+
+def _us_dry_run_replace_count(
+    selector: TextSelector,
+) -> tuple[int, bool, int | None]:
+    """Return ``(count, last_once, zero_based_nth)`` for one US selector.
+
+    An explicit selection wins. Otherwise :func:`us_occurrence_selection`
+    reads the legacy integer. A legacy positive integer stays first-only in
+    this materializer; the structured apply path owns that 0-based index.
+    """
+
+    if selector.selection is None:
+        choice = us_occurrence_selection(selector.occurrence, selector.occurrence_mode)
+        if choice is TextOccurrenceSelection.NTH:
+            return (1, False, None)
+    else:
+        choice = selector.selection
+    if choice is TextOccurrenceSelection.EACH:
+        return (-1, False, None)
+    if choice is TextOccurrenceSelection.LAST:
+        return (1, True, None)
+    if choice is TextOccurrenceSelection.FIRST:
+        return (1, False, None)
+    if choice is TextOccurrenceSelection.NTH:
+        if selector.occurrence < 1:
+            raise ValueError("US Nth selection requires occurrence >= 1")
+        return (1, False, selector.occurrence - 1)
+    raise ValueError(f"US text apply cannot apply {choice!r}")
 
 
 def _replace_token_in_text(
@@ -8518,10 +8558,19 @@ def _apply_text_patch_with_tail_dispatch(
                 replacement=replacement or "",
                 occurrence=selector.occurrence,
             )
-    last_occurrence = (
-        operation.text_patch is not None
-        and operation.text_patch.selector.occurrence_mode == "Last"
-    )
+    selector = operation.text_patch.selector if operation.text_patch is not None else None
+    nth_index: int | None = None
+    if selector is not None and selector.selection is not None:
+        count, last_occurrence, nth_index = _us_dry_run_replace_count(selector)
+        if nth_index is not None:
+            return _replace_nth_token_in_text(
+                text,
+                match_text=match_text,
+                replacement=replacement or "",
+                occurrence=nth_index,
+            )
+    else:
+        last_occurrence = selector is not None and selector.occurrence_mode == "Last"
     return _replace_token_in_text(
         text, match_text, replacement, count, last_occurrence=last_occurrence
     )
@@ -9103,6 +9152,88 @@ def _materialize_structural_end_tail_replace(
     return (materialized, "", "")
 
 
+def _resolved_equal_node_span_start(
+    before_text: str,
+    before_section: UscSection | None,
+    address: LegalAddress,
+    node_text: str,
+) -> int | None:
+    """Start of the resolved node's own text, counting equal strings in order.
+
+    ``str.replace(..., 1)`` would retarget the first identical subsection.
+    This walks the split nodes and returns the matching occurrence, or None
+    when that span is not proved.
+    """
+
+    if before_section is None or not node_text:
+        return None
+    resolved = _locate_subsection_text_resolved(before_section, address)
+    if resolved is None:
+        return None
+    target_segments = resolved.resolved_segments
+    nodes, _findings = split_statutory_subsections(before_section)
+    ordinal = 0
+    matched = False
+    for node in nodes:
+        if node.text != node_text:
+            continue
+        if _subsection_segments(node.address) == target_segments:
+            matched = True
+            break
+        ordinal += 1
+    if not matched:
+        return None
+    start = -1
+    cursor = 0
+    for _index in range(ordinal + 1):
+        start = before_text.find(node_text, cursor)
+        if start < 0:
+            return None
+        cursor = start + len(node_text)
+    return start
+
+
+def _splice_resolved_subsection(
+    before_text: str,
+    before_section: UscSection | None,
+    address: LegalAddress,
+    node_text: str,
+    new_node_text: str,
+) -> str | None:
+    """Splice ``node_text`` at its resolved span.
+
+    A unique string may still use the single literal hit. A repeated string
+    with no proved span is refused so a different identical subsection is
+    not the target.
+    """
+
+    if not node_text:
+        return None
+    start = _resolved_equal_node_span_start(
+        before_text, before_section, address, node_text
+    )
+    if start is None and before_text.count(node_text) == 1:
+        start = before_text.find(node_text)
+    if start is None or start < 0:
+        return None
+    end = start + len(node_text)
+    if before_text[start:end] != node_text:
+        return None
+    return before_text[:start] + new_node_text + before_text[end:]
+
+
+def _refuse_unproved_subsection_splice(operation: LegalOperation) -> USDryRunRefusal:
+    return USDryRunRefusal(
+        op_id=operation.op_id,
+        rule_id=US_DRY_RUN_REFUSED_TEXT_TARGET_NODE_ABSENT_RULE_ID,
+        message=(
+            "resolved subsection span is not proved in the running section "
+            "text; refusing rather than splicing a different identical subsection"
+        ),
+        target_address=str(operation.target),
+    )
+
+
 def _materialize_one(
     operation: LegalOperation,
     before_text: str,
@@ -9233,7 +9364,15 @@ def _materialize_one(
                         absent_text=str(operation.target),
                     )
                 new_node_text = f"{node_text}{append_text}"
-                materialized = before_text.replace(node_text, new_node_text, 1)
+                materialized = _splice_resolved_subsection(
+                    before_text,
+                    before_section,
+                    operation.target,
+                    node_text,
+                    new_node_text,
+                )
+                if materialized is None:
+                    return _refuse_unproved_subsection_splice(operation)
                 if node_overrides is not None:
                     _refresh_subsection_text_patch_index(
                         node_overrides,
@@ -9253,9 +9392,13 @@ def _materialize_one(
             return (materialized, "", "")
         match_text = patch.selector.match_text
         replacement = patch.replacement if patch.kind is TextPatchKindEnum.REPLACE else ""
-        # occurrence: -1 (each place) -> replace all; 0 or 1 -> first occurrence.
-        count = -1 if patch.selector.occurrence == -1 else 1
-        last_occurrence = patch.selector.occurrence_mode == "Last"
+        # Legacy: -1 replaces every hit and 0 replaces the first hit only.
+        # An explicit selection uses that choice instead of the integer.
+        if patch.selector.selection is None:
+            count = -1 if patch.selector.occurrence == -1 else 1
+            last_occurrence = patch.selector.occurrence_mode == "Last"
+        else:
+            count, last_occurrence, _nth_index = _us_dry_run_replace_count(patch.selector)
 
         if (
             UNDESIGNATED_PARAGRAPH_OCCURRENCE_PROVENANCE
@@ -9363,7 +9506,10 @@ def _materialize_one(
                         # descendants do (e.g. "in paragraph (4)" but ``120`` only appears
                         # in subparagraph (A)/(B) clauses).  Apply the patch inside the
                         # target subtree without widening beyond it.
-                        if node_overrides is not None:
+                        if (
+                            node_overrides is not None
+                            and patch.selector.selection is not TextOccurrenceSelection.NTH
+                        ):
                             subtree_materialized = _apply_text_patch_to_target_subtree(
                                 before_text,
                                 target_segments=_subsection_segments(operation.target),
@@ -9636,9 +9782,17 @@ def _materialize_one(
                         absent_kind="through end anchor",
                         absent_text=end_match,
                     )
-                # Substitute the patched node text back into the running section text
-                # (first occurrence — the node text is unique enough to anchor on).
-                materialized = before_text.replace(node_text, new_node_text, 1)
+                # Splice at the resolved node span. The first equal string is a
+                # different subsection when the same text occurs twice.
+                materialized = _splice_resolved_subsection(
+                    before_text,
+                    before_section,
+                    operation.target,
+                    node_text,
+                    new_node_text,
+                )
+                if materialized is None:
+                    return _refuse_unproved_subsection_splice(operation)
                 if node_overrides is not None:
                     # The target and its descendants are already typed source
                     # nodes. A normal phrase patch must not re-scan the flattened
@@ -10091,7 +10245,16 @@ def _materialize_one(
                 ),
                 target_address=str(operation.target),
             )
-        materialized = before_text.replace(node_text, "", 1)
+        # Delete the resolved span. The first equal string is a different subsection.
+        materialized = _splice_resolved_subsection(
+            before_text,
+            before_section,
+            operation.target,
+            node_text,
+            "",
+        )
+        if materialized is None:
+            return _refuse_unproved_subsection_splice(operation)
         # Collapse the double space the removed span may leave between neighbours.
         materialized = re.sub(r"\s{2,}", " ", materialized).strip()
         if node_overrides is not None:
@@ -10290,7 +10453,15 @@ def _materialize_one(
                         )
             else:  # INSERT after a sub-section node -> append the payload to the node.
                 new_node_text = f"{node_text} {payload_text}".strip()
-            materialized = before_text.replace(node_text, new_node_text, 1)
+            materialized = _splice_resolved_subsection(
+                before_text,
+                before_section,
+                operation.target,
+                node_text,
+                new_node_text,
+            )
+            if materialized is None:
+                return _refuse_unproved_subsection_splice(operation)
             if node_overrides is not None:
                 # Index the substituted/appended node and any descendants it carries
                 # (e.g. a replaced paragraph with subparagraphs) so follow-on ops
@@ -10785,7 +10956,15 @@ def _materialize_one(
             full_run_projection = False
         else:
             new_node_text, full_run_projection = projected
-        materialized = before_text.replace(node_text, new_node_text, 1)
+        materialized = _splice_resolved_subsection(
+            before_text,
+            before_section,
+            operation.target,
+            node_text,
+            new_node_text,
+        )
+        if materialized is None:
+            return _refuse_unproved_subsection_splice(operation)
         destination_occupied = False
         if node_overrides is not None:
             # Keep the live source-tree index in step with the relabelled text.

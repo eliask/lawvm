@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from lawvm.core.ir import IRNode, LegalAddress, LegalOperation
+from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, TextOccurrenceSelection
 from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import StructuralAction, TextPatchKindEnum
@@ -361,6 +361,27 @@ def _renumbered_marker_text(
     return new_marker + text[len(old_marker) :]
 
 
+def korea_occurrence_selection(occurrence: int) -> TextOccurrenceSelection | None:
+    """Korea legacy integer: -1 replaces every hit.
+
+    Any other integer keeps the unique-cardinality refusal. It is not an
+    each-place reading of 0, and it is not a first-of-many reading.
+    """
+
+    if occurrence == -1:
+        return TextOccurrenceSelection.EACH
+    return None
+
+
+def _korea_replace_last_literal(text: str, needle: str, replacement: str) -> str | None:
+    if not needle:
+        return None
+    start = text.rfind(needle)
+    if start < 0:
+        return None
+    return text[:start] + replacement + text[start + len(needle) :]
+
+
 def _apply_korean_batch_operation(
     current: IRNode,
     operation: LegalOperation,
@@ -514,13 +535,21 @@ def _apply_korean_batch_operation(
             )
         match_text = patch.selector.match_text
         occurrence = patch.selector.occurrence
+        selection = patch.selector.selection
+        replace_each = selection is TextOccurrenceSelection.EACH or (
+            selection is None
+            and korea_occurrence_selection(occurrence) is TextOccurrenceSelection.EACH
+        )
         count = (
             target.text.count(match_text)
-            if occurrence == -1
+            if replace_each or selection is TextOccurrenceSelection.LAST
             else _surface_occurrence_count(target.text, match_text)
         )
         boundary_resolved = (
-            occurrence != -1
+            not replace_each
+            and selection is not TextOccurrenceSelection.LAST
+            and selection is not TextOccurrenceSelection.NTH
+            and selection is not TextOccurrenceSelection.FIRST
             and target.text.count(match_text) != count
         )
         if operation.witness_rule_id == "kr.replay.heading_replacement.v1":
@@ -704,7 +733,7 @@ def _apply_korean_batch_operation(
                     patch.replacement,
                     replace_all=False,
                 )
-        elif occurrence == -1:
+        elif replace_each:
             if count < 1:
                 dot_variant = (
                     _replace_dot_variant_operation_text(
@@ -738,6 +767,31 @@ def _apply_korean_batch_operation(
                     replacement,
                     replace_all=True,
                 )
+        elif selection is TextOccurrenceSelection.NTH:
+            return current, _finding(
+                "kr.replay.batch_apply.selection_unapplied",
+                "Korea text apply cannot apply an Nth selection",
+                snippet=match_text,
+            )
+        elif selection is TextOccurrenceSelection.FIRST and count != 1:
+            return current, _finding(
+                "kr.replay.batch_apply.selection_unapplied",
+                f"Korea text apply cannot apply first-of-many; anchor occurs {count} times",
+                snippet=match_text,
+            )
+        elif selection is TextOccurrenceSelection.LAST:
+            replaced_last = _korea_replace_last_literal(
+                target.text,
+                match_text,
+                patch.replacement or "",
+            )
+            if replaced_last is None:
+                return current, _finding(
+                    "kr.replay.batch_apply.old_text_cardinality",
+                    "batch last-occurrence text operation found no anchor",
+                    snippet=match_text,
+                )
+            new_text = replaced_last
         elif count != 1:
             dot_variant = (
                 _replace_dot_variant_operation_text(

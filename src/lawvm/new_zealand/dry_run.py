@@ -38,7 +38,7 @@ from lawvm.core.comparison_normalization import (
     normalized_inline_contains,
     normalized_inline_occurrence_count,
 )
-from lawvm.core.ir import LegalOperation
+from lawvm.core.ir import LegalOperation, TextOccurrenceSelection, TextSelector
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.new_zealand.acquisition import open_farchive
@@ -1275,32 +1275,95 @@ def _replayable_repeal_rows(
     return tuple(rows)
 
 
-def _is_eligible_text_replace_operation(operation: LegalOperation) -> bool:
-    """A text substitution the kernel can apply: single-occurrence OR each-place.
+class NZTextSelectionError(ValueError):
+    """The NZ text kernel cannot apply this selector."""
 
-    Single-occurrence selects exactly occurrence 1; each-place selects
-    occurrence 0 and substitutes at every matching occurrence in the target
-    node. Any other selector (a specific occurrence >= 2, or a -1 last-place
-    selector) is out of scope for this kernel and refuses, typed.
+
+def nz_occurrence_selection(occurrence: int) -> TextOccurrenceSelection | None:
+    """NZ legacy integer: 0 is each place, 1 is exactly one hit.
+
+    Any other integer, including -1, is refused. This is not the UK or US
+    reading of those integers.
+    """
+
+    if occurrence == 0:
+        return TextOccurrenceSelection.EACH
+    if occurrence == 1:
+        return TextOccurrenceSelection.FIRST
+    return None
+
+
+def _nz_text_selection(selector: TextSelector) -> TextOccurrenceSelection | None:
+    if selector.selection is not None:
+        return selector.selection
+    return nz_occurrence_selection(selector.occurrence)
+
+
+def apply_nz_text_occurrence(
+    text: str,
+    selector: TextSelector,
+    replacement: str,
+) -> str:
+    """Apply one NZ selector to literal text, without an archive.
+
+    ``FIRST`` keeps the historical exactly-one precondition. ``LAST`` replaces
+    the rightmost literal hit. ``NTH`` and a legacy integer other than 0 or 1
+    fail loud.
+    """
+
+    choice = _nz_text_selection(selector)
+    if choice is None or choice is TextOccurrenceSelection.NTH:
+        raise NZTextSelectionError(
+            f"NZ text apply cannot apply selection {choice!r} "
+            f"for occurrence {selector.occurrence}"
+        )
+    needle = selector.match_text
+    count = text.count(needle) if needle else 0
+    if choice is TextOccurrenceSelection.EACH:
+        if count < 1:
+            raise NZTextSelectionError("NZ each-place selector found no match")
+        return text.replace(needle, replacement)
+    if choice is TextOccurrenceSelection.FIRST:
+        if count != 1:
+            raise NZTextSelectionError(
+                f"NZ first selector requires exactly one match, found {count}"
+            )
+        return text.replace(needle, replacement, 1)
+    if choice is TextOccurrenceSelection.LAST:
+        if count < 1:
+            raise NZTextSelectionError("NZ last selector found no match")
+        start = text.rfind(needle)
+        return text[:start] + replacement + text[start + len(needle) :]
+    raise NZTextSelectionError(f"NZ text apply cannot apply selection {choice!r}")
+
+
+def _is_eligible_text_replace_operation(operation: LegalOperation) -> bool:
+    """A text substitution the kernel can apply.
+
+    Legacy 0 is each-place and legacy 1 is exactly one hit. An explicit
+    ``LAST`` is also in scope. A legacy -1, and an explicit ``NTH``, stay out
+    and refuse if forced through the kernel.
     """
 
     patch = operation.text_patch
     if patch is None or patch.replacement is None:
         return False
-    return patch.selector.occurrence in (0, 1)
+    return _nz_text_selection(patch.selector) in {
+        TextOccurrenceSelection.EACH,
+        TextOccurrenceSelection.FIRST,
+        TextOccurrenceSelection.LAST,
+    }
 
 
 def _replayable_text_replace_rows(
     preflight: NZEffectCandidatePreflightReport,
 ) -> tuple[NZCanonicalEffectCandidateRow, ...]:
-    """The emitted, exact-target, single-occurrence and each-place candidates.
+    """The emitted, exact-target text candidates the kernel can apply.
 
     Mirrors :func:`_replayable_repeal_rows`: it consumes only what preflight
-    emitted and never broadens the set. Both single-occurrence (occurrence 1)
-    and each-place (occurrence 0) substitutions are in scope. Any other selector
-    (a specific occurrence >= 2 or a last-place selector) is NOT in scope
-    (handled as typed not-in-scope in the census and as a typed refusal if
-    forced through the kernel).
+    emitted and never broadens the set. Legacy 0, legacy 1, and an explicit
+    last selection are in scope. A legacy -1 and an explicit Nth stay out
+    (typed not-in-scope, and a typed refusal if forced through the kernel).
     """
 
     rows: list[NZCanonicalEffectCandidateRow] = []
@@ -1610,24 +1673,33 @@ def _dry_run_one_text_replace(
             target_address=target_address,
             amendment_date_iso=amendment_date_iso,
         )
-    # The kernel applies two selector shapes: single-occurrence (occurrence 1)
-    # and each-place (occurrence 0, "in each place it occurs"). Any other
-    # selector — a specific occurrence >= 2 or a last-place selector — is not
-    # supported and refuses, typed. ``each_place`` drives the apply count and the
+    # Legacy 0 is each-place and legacy 1 is exactly one hit. Explicit LAST is
+    # the rightmost hit. A legacy -1 and an explicit Nth stay refused, typed,
+    # before any archive read. ``each_place`` and ``last_place`` drive the
     # before-occurrence precondition below.
-    if patch.selector.occurrence not in (0, 1):
+    text_choice = _nz_text_selection(patch.selector)
+    if text_choice not in {
+        TextOccurrenceSelection.EACH,
+        TextOccurrenceSelection.FIRST,
+        TextOccurrenceSelection.LAST,
+    }:
         return NZDryRunRefusal(
             op_id=op_id,
             rule_id=NZ_DRY_RUN_REFUSED_TEXT_SCOPE_NOT_SINGLE_OCCURRENCE_RULE_ID,
             message=(
-                "dry-run text-replace refused because the selector is neither single-occurrence "
-                f"nor each-place (selector.occurrence={patch.selector.occurrence}); not supported"
+                "dry-run text-replace refused because the selector is neither exactly-one, "
+                f"each-place, nor explicit last (selector.occurrence={patch.selector.occurrence}, "
+                f"selection={text_choice}); not supported"
             ),
             target_address=target_address,
             amendment_date_iso=amendment_date_iso,
-            detail={"selector_occurrence": patch.selector.occurrence},
+            detail={
+                "selector_occurrence": patch.selector.occurrence,
+                "selection": None if text_choice is None else text_choice.value,
+            },
         )
-    each_place = patch.selector.occurrence == 0
+    each_place = text_choice is TextOccurrenceSelection.EACH
+    last_place = text_choice is TextOccurrenceSelection.LAST
 
     # Defence in depth: refuse any non-exact target locally (mirror repeal).
     if row.latest_oracle_target_resolution_status and row.latest_oracle_target_resolution_status != "exact_source_path":
@@ -1728,10 +1800,10 @@ def _dry_run_one_text_replace(
     # occurrence is substituted); only zero occurrences is a refusal. The kernel
     # never guesses: a well-defined match is required either way.
     old_occ_before = normalized_inline_occurrence_count(before_target.text, old_text)
-    if each_place:
+    if each_place or last_place:
         precondition_ok = old_occ_before >= 1
         precondition_msg = (
-            "dry-run text-replace refused because the each-place old_text does not occur "
+            "dry-run text-replace refused because the old_text does not occur "
             f"at least once in the before target node (normalized occurrences={old_occ_before})"
         )
     else:
@@ -1759,7 +1831,11 @@ def _dry_run_one_text_replace(
     # every literal occurrence is substituted; for single-occurrence only the
     # first.
     after_target = _substitute_node_text(
-        before_target, old_text, new_text, count=-1 if each_place else 1
+        before_target,
+        old_text,
+        new_text,
+        count=-1 if each_place else 1,
+        last=last_place,
     )
     if after_target.text == before_target.text:
         # The normalized count said the old_text occurs but the literal text did
@@ -2021,7 +2097,12 @@ def _oracle_partition_text(
 
 
 def _substitute_node_text(
-    node: NZSourceNode, old_text: str, new_text: str, *, count: int = 1
+    node: NZSourceNode,
+    old_text: str,
+    new_text: str,
+    *,
+    count: int = 1,
+    last: bool = False,
 ) -> NZSourceNode:
     # Boring kernel: replace literal occurrences of old_text with new_text in the
     # node text, keeping the node otherwise identical (same
@@ -2029,6 +2110,16 @@ def _substitute_node_text(
     # ``count`` bounds how many occurrences are substituted: 1 for the single
     # leading occurrence, -1 for every occurrence (each-place). The count is
     # passed straight to ``str.replace``, whose -1 sentinel replaces all.
+    # ``last`` replaces only the rightmost literal hit.
+    if last and old_text:
+        start = node.text.rfind(old_text)
+        replaced = (
+            node.text
+            if start < 0
+            else node.text[:start] + new_text + node.text[start + len(old_text) :]
+        )
+    else:
+        replaced = node.text.replace(old_text, new_text, count)
     return NZSourceNode(
         kind=node.kind,
         path=node.path,
@@ -2038,7 +2129,7 @@ def _substitute_node_text(
         label=node.label,
         heading=node.heading,
         deletion_status=node.deletion_status,
-        text=node.text.replace(old_text, new_text, count),
+        text=replaced,
         history=node.history,
     )
 
