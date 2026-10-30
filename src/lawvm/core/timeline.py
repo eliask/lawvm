@@ -19,7 +19,7 @@ Executable temporal authority is carried by explicit temporal events.
 
 from dataclasses import dataclass, replace as dc_replace
 from typing import Literal, NamedTuple, Never, final
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 
 from lawvm.core.ir import (
     IRNode,
@@ -1212,6 +1212,160 @@ def flattened_payload_descendants(
     from lawvm.core.timeline_addresses import iter_flattened_addressed_descendants
 
     return iter_flattened_addressed_descendants(payload, root_address)
+
+
+class _RequestedPayloadPaths(NamedTuple):
+    requested: frozenset[LegalAddress]
+    scoped_roots: frozenset[LegalAddress]
+    blocked: frozenset[LegalAddress]
+
+
+class _ExactScopePathNode:
+    """One path step in the once-built exact-scope index."""
+
+    __slots__ = ("by_group", "children")
+
+    def __init__(self) -> None:
+        self.by_group: dict[str | None, list[LegalAddress]] = {}
+        self.children: dict[tuple[str, str], _ExactScopePathNode] = {}
+
+
+class _ExactTemporalScopeIndex:
+    """Normalized exact temporal scopes, keyed by compartment and path.
+
+    Built with one walk of the operation list's temporal events. Later
+    payload lookups follow ancestor or descendant steps; they do not walk
+    the events again.
+    """
+
+    __slots__ = ("compartments",)
+
+    def __init__(self) -> None:
+        self.compartments: dict[str | None, _ExactScopePathNode] = {}
+
+
+def _index_exact_temporal_scopes(
+    temporal_events: Iterable[TemporalEvent],
+    normalize: Callable[[LegalAddress], LegalAddress],
+) -> _ExactTemporalScopeIndex:
+    """Index each non-empty exact scope address once."""
+
+    index = _ExactTemporalScopeIndex()
+    for event in temporal_events:
+        for address in event.scope.exact_addresses:
+            if not address.path:
+                continue
+            normalized = normalize(address)
+            node = index.compartments.get(normalized.root)
+            if node is None:
+                node = _ExactScopePathNode()
+                index.compartments[normalized.root] = node
+            for step in normalized.path:
+                child = node.children.get(step)
+                if child is None:
+                    child = _ExactScopePathNode()
+                    node.children[step] = child
+                node = child
+            node.by_group.setdefault(event.group_id, []).append(normalized)
+    return index
+
+
+def _payload_request_candidate_paths(
+    operations: Sequence[LegalOperation],
+    normalize: Callable[[LegalAddress], LegalAddress],
+) -> tuple[LegalAddress, ...]:
+    """Normalize operation targets, destinations, and text-split children once."""
+
+    candidates: list[LegalAddress] = []
+    for candidate in operations:
+        for path in (candidate.target, candidate.destination):
+            if path is not None and path.path:
+                candidates.append(normalize(path))
+        if candidate.text_split is not None and candidate.destination is not None:
+            destination = candidate.destination
+            for child in candidate.text_split.children:
+                child_address = LegalAddress(
+                    path=destination.path + ((child.kind.value, child.label),),
+                    root=destination.root,
+                )
+                if child_address.path:
+                    candidates.append(normalize(child_address))
+    return tuple(candidates)
+
+
+def _scoped_exact_roots(
+    index: _ExactTemporalScopeIndex,
+    group_id: str | None,
+    root_address: LegalAddress,
+) -> tuple[LegalAddress, ...]:
+    """Exact scopes in ``group_id`` that are prefixes of ``root_address``."""
+
+    node = index.compartments.get(root_address.root)
+    if node is None:
+        return ()
+    found: list[LegalAddress] = []
+    for step in root_address.path:
+        child = node.children.get(step)
+        if child is None:
+            break
+        node = child
+        addresses = node.by_group.get(group_id)
+        if addresses is None:
+            continue
+        for address in addresses:
+            if root_address.has_prefix(address):
+                found.append(address)
+    return tuple(found)
+
+
+def _blocked_exact_scopes(
+    index: _ExactTemporalScopeIndex,
+    group_id: str | None,
+    root_address: LegalAddress,
+) -> tuple[LegalAddress, ...]:
+    """Exact scopes outside ``group_id`` that name ``root_address`` or a descendant."""
+
+    node = index.compartments.get(root_address.root)
+    if node is None:
+        return ()
+    for step in root_address.path:
+        child = node.children.get(step)
+        if child is None:
+            return ()
+        node = child
+    found: list[LegalAddress] = []
+    stack = [node]
+    while stack:
+        current = stack.pop()
+        for event_group, addresses in current.by_group.items():
+            if event_group == group_id:
+                continue
+            for address in addresses:
+                if address.has_prefix(root_address):
+                    found.append(address)
+        stack.extend(current.children.values())
+    return tuple(found)
+
+
+def _select_requested_payload_paths(
+    *,
+    group_id: str | None,
+    root_address: LegalAddress,
+    candidates: Callable[[], Sequence[LegalAddress]],
+    scope_index: _ExactTemporalScopeIndex,
+) -> _RequestedPayloadPaths:
+    """Resolve one payload root from the once-built scope index."""
+
+    scoped_roots = frozenset(_scoped_exact_roots(scope_index, group_id, root_address))
+    if not scoped_roots:
+        return _RequestedPayloadPaths(frozenset(), frozenset(), frozenset())
+    requested = frozenset(
+        path
+        for path in candidates()
+        if path != root_address and path.has_prefix(root_address)
+    )
+    blocked = frozenset(_blocked_exact_scopes(scope_index, group_id, root_address))
+    return _RequestedPayloadPaths(requested, scoped_roots, blocked)
 
 
 def compile_timelines(
@@ -2437,36 +2591,30 @@ def compile_timelines(
                         output_role=TimelineProducedVersionOutputRole.PAYLOAD_DESCENDANT,
                     )
 
-    class _RequestedPayloadPaths(NamedTuple):
-        requested: frozenset[LegalAddress]
-        scoped_roots: frozenset[LegalAddress]
-        blocked: frozenset[LegalAddress]
-
-    # Targets, destinations, and text-split children do not depend on the
-    # renumber or seed row. The first row that has an exact root scope
-    # normalizes them once; later rows only filter.
+    # Targets, destinations, and text-split children are normalized once, on
+    # the first row whose group has an exact root scope. Exact temporal
+    # scopes are indexed on the first payload-path lookup; later rows only
+    # follow that index.
     payload_request_candidates: tuple[LegalAddress, ...] | None = None
+    exact_scope_index: _ExactTemporalScopeIndex | None = None
 
     def _payload_request_candidates() -> tuple[LegalAddress, ...]:
         nonlocal payload_request_candidates
-        if payload_request_candidates is not None:
-            return payload_request_candidates
-        candidates: list[LegalAddress] = []
-        for candidate in ops:
-            for path in (candidate.target, candidate.destination):
-                if path is not None and path.path:
-                    candidates.append(_norm_addr(path))
-            if candidate.text_split is not None and candidate.destination is not None:
-                destination = candidate.destination
-                for child in candidate.text_split.children:
-                    child_address = LegalAddress(
-                        path=destination.path + ((child.kind.value, child.label),),
-                        root=destination.root,
-                    )
-                    if child_address.path:
-                        candidates.append(_norm_addr(child_address))
-        payload_request_candidates = tuple(candidates)
+        if payload_request_candidates is None:
+            payload_request_candidates = _payload_request_candidate_paths(
+                ops,
+                _norm_addr,
+            )
         return payload_request_candidates
+
+    def _exact_scope_index() -> _ExactTemporalScopeIndex:
+        nonlocal exact_scope_index
+        if exact_scope_index is None:
+            exact_scope_index = _index_exact_temporal_scopes(
+                temporal_events,
+                _norm_addr,
+            )
+        return exact_scope_index
 
     def _requested_payload_paths(
         operation: LegalOperation,
@@ -2480,28 +2628,12 @@ def compile_timelines(
         ordinary operation targets alone remain ancestor-owned and therefore
         still exercise the normal parent-snapshot resolver.
         """
-        scoped_roots = frozenset(
-            _norm_addr(address)
-            for event in temporal_events
-            if event.group_id == operation.group_id
-            for address in event.scope.exact_addresses
-            if address.path and root_address.has_prefix(_norm_addr(address))
+        return _select_requested_payload_paths(
+            group_id=operation.group_id,
+            root_address=root_address,
+            candidates=_payload_request_candidates,
+            scope_index=_exact_scope_index(),
         )
-        if not scoped_roots:
-            return _RequestedPayloadPaths(frozenset(), frozenset(), frozenset())
-        requested = frozenset(
-            path
-            for path in _payload_request_candidates()
-            if path != root_address and path.has_prefix(root_address)
-        )
-        blocked = frozenset(
-            _norm_addr(address)
-            for event in temporal_events
-            if event.group_id != operation.group_id
-            for address in event.scope.exact_addresses
-            if address.path and _norm_addr(address).has_prefix(root_address)
-        )
-        return _RequestedPayloadPaths(requested, scoped_roots, blocked)
 
     def _active_ancestor_contains_target(
         target: LegalAddress,
