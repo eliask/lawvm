@@ -31,6 +31,7 @@ recomputes and checks it (L0 integrity).
 
 import hashlib
 import json
+import re
 import unicodedata
 from typing import Any, cast
 from collections.abc import Mapping, Sequence
@@ -49,28 +50,54 @@ class CanonicalJsonError(ValueError):
     """A value cannot be encoded under ``lawvm.canonical_json.v1`` (§1.4)."""
 
 
+# One fixed class. Surrogate admission is a scalar-value check, not a
+# legal-text classifier. The class is bounded and has no quantifiers.
+_SURROGATE_CODE_POINT = re.compile(r"[\uD800-\uDFFF]")
+_BMP_NON_ASCII_TRANSLATION: Mapping[int, str | int | None] | None = None
+
+
+def _bmp_non_ascii_translation() -> Mapping[int, str | int | None]:
+    """Historical lowercase ``\\uXXXX`` table for every non-ASCII BMP scalar.
+
+    Astral scalars are absent, so :meth:`str.translate` leaves them as literal
+    characters. The table is pure spelling data and is built once per process.
+    """
+
+    global _BMP_NON_ASCII_TRANSLATION
+    table = _BMP_NON_ASCII_TRANSLATION
+    if table is None:
+        table = str.maketrans(
+            {code_point: f"\\u{code_point:04x}" for code_point in range(0x80, 0x10000)}
+        )
+        _BMP_NON_ASCII_TRANSLATION = table
+    return table
+
+
 def _require_scalar_string(value: str, *, path: str) -> None:
     """Reject Python strings containing a Unicode surrogate code point."""
 
-    for index, character in enumerate(value):
-        code_point = ord(character)
-        if 0xD800 <= code_point <= 0xDFFF:
-            raise CanonicalJsonError(
-                "Unicode surrogate code point "
-                f"U+{code_point:04X} is forbidden at {path}[{index}]; "
-                "canonical JSON admits Unicode scalar values only"
-            )
+    # ASCII strings cannot contain U+D800..U+DFFF. ``str.isascii`` reads the
+    # compact-string kind and does not walk the characters.
+    if value.isascii():
+        return
+    match = _SURROGATE_CODE_POINT.search(value)
+    if match is None:
+        return
+    index = match.start()
+    code_point = ord(value[index])
+    raise CanonicalJsonError(
+        "Unicode surrogate code point "
+        f"U+{code_point:04X} is forbidden at {path}[{index}]; "
+        "canonical JSON admits Unicode scalar values only"
+    )
 
 
 def _escape_non_ascii_bmp(value: str) -> str:
     """Retain historical BMP escapes while leaving astral scalars literal."""
 
-    return "".join(
-        f"\\u{ord(character):04x}"
-        if 0x80 <= ord(character) <= 0xFFFF
-        else character
-        for character in value
-    )
+    if value.isascii():
+        return value
+    return value.translate(_bmp_non_ascii_translation())
 
 
 def nfc(s: str) -> str:
@@ -83,8 +110,13 @@ def nfc(s: str) -> str:
     return unicodedata.normalize("NFC", s)
 
 
-def _reject_non_canonical(obj: object, path: str = "<root>") -> None:
+def _reject_non_canonical(obj: object, path: str = "<root>") -> bool:
     """Fail loudly on any value §1.4 forbids in a hashed object.
+
+    Return True when the encoder must receive a copied tree. ``json.dumps``
+    accepts exact ``dict``, ``list``, and ``tuple`` containers, and it rejects
+    read-only mappings such as ``FrozenDict``. The copy is required only when
+    such a mapping occurs. Validation still walks the whole value either way.
 
     ``bool`` is checked before ``int`` because ``isinstance(True, int)`` is
     True in Python; both are allowed, but the order keeps the float guard
@@ -97,17 +129,18 @@ def _reject_non_canonical(obj: object, path: str = "<root>") -> None:
     obj_type = type(obj)
     if obj_type is str:
         _require_scalar_string(cast(str, obj), path=path)
-        return
+        return False
     if obj is None or obj_type is bool:
-        return
+        return False
     if obj_type is float:
         raise CanonicalJsonError(
             f"float is forbidden in a hashed object at {path} "
             f"(value {obj!r}); §1.4 — dates are ISO strings, no floats"
         )
     if obj_type is int:
-        return
+        return False
     if obj_type is dict:
+        needs_copy = False
         for key, value in cast(dict[object, object], obj).items():
             if not isinstance(key, str):
                 # Render the key's TYPE, never its value: an untrusted oversized `int` key would
@@ -118,27 +151,28 @@ def _reject_non_canonical(obj: object, path: str = "<root>") -> None:
                     "§1.4 requires string keys"
                 )
             _require_scalar_string(key, path=f"{path}.<key>")
-            _reject_non_canonical(value, f"{path}.{key}")
-        return
+            needs_copy = _reject_non_canonical(value, f"{path}.{key}") or needs_copy
+        return needs_copy
     if obj_type is list or obj_type is tuple:
+        needs_copy = False
         for index, value in enumerate(cast(Sequence[object], obj)):
-            _reject_non_canonical(value, f"{path}[{index}]")
-        return
+            needs_copy = _reject_non_canonical(value, f"{path}[{index}]") or needs_copy
+        return needs_copy
     # Preserve the original broad acceptance surface for subclasses and
     # Mapping implementations.  These branches are cold on canonical IR
     # projections but remain necessary for the typed substrate contract.
     if isinstance(obj, str):
         _require_scalar_string(obj, path=path)
-        return
+        return False
     if isinstance(obj, bool):
-        return
+        return False
     if isinstance(obj, float):
         raise CanonicalJsonError(
             f"float is forbidden in a hashed object at {path} "
             f"(value {obj!r}); §1.4 — dates are ISO strings, no floats"
         )
     if type(obj) is int:
-        return
+        return False
     if isinstance(obj, Mapping):
         for key, value in obj.items():
             if not isinstance(key, str):
@@ -151,11 +185,12 @@ def _reject_non_canonical(obj: object, path: str = "<root>") -> None:
                 )
             _require_scalar_string(key, path=f"{path}.<key>")
             _reject_non_canonical(value, f"{path}.{key}")
-        return
+        return True
     if isinstance(obj, (list, tuple)):
+        needs_copy = False
         for index, value in enumerate(obj):
-            _reject_non_canonical(value, f"{path}[{index}]")
-        return
+            needs_copy = _reject_non_canonical(value, f"{path}[{index}]") or needs_copy
+        return needs_copy
     # set / frozenset / bytes / datetime / Decimal / arbitrary objects.
     raise CanonicalJsonError(
         f"value of type {type(obj).__name__} is not canonical-JSON at {path}; §1.4"
@@ -170,7 +205,8 @@ def canonical_json_bytes(obj: JsonValue) -> bytes:
     silently reaches ``json.dumps`` (which would either accept a float or raise
     a generic ``TypeError`` without a substrate-named diagnostic).
     """
-    _reject_non_canonical(obj)
+    needs_copy = _reject_non_canonical(obj)
+
     def _json_encoder_value(value: JsonValue) -> JsonValue:
         """Materialize accepted Mapping carriers for the stdlib encoder.
 
@@ -178,23 +214,31 @@ def canonical_json_bytes(obj: JsonValue) -> bytes:
         not read-only ``Mapping`` carriers such as core ``FrozenDict``.  The
         validation above already owns the recursive grammar; this projection
         only converts that validated shape to the encoder's concrete JSON
-        containers and does not infer or discard semantic values.
+        containers and does not infer or discard semantic values. Exact
+        ``dict`` and ``list`` values take the type fast path so the common
+        projection does not pay an abstract mapping check.
         """
 
+        value_type = type(value)
+        if value_type is dict:
+            return {
+                key: _json_encoder_value(inner)
+                for key, inner in cast(dict[object, object], value).items()
+            }
+        if value_type is list or value_type is tuple:
+            return [_json_encoder_value(inner) for inner in cast(Sequence[object], value)]
+        if value_type is str or value is None or value_type is bool or value_type is int:
+            return value
         if isinstance(value, Mapping):
             return {
                 key: _json_encoder_value(inner)
                 for key, inner in value.items()
             }
-        if type(value) is list:
-            return [_json_encoder_value(inner) for inner in value]
-        if type(value) is tuple:
-            return [_json_encoder_value(inner) for inner in value]
         return value
 
     try:
         encoded = json.dumps(
-            _json_encoder_value(obj),
+            _json_encoder_value(obj) if needs_copy else obj,
             ensure_ascii=False,
             sort_keys=True,
             separators=(",", ":"),

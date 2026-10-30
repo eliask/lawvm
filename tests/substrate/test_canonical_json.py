@@ -49,6 +49,42 @@ def test_astral_scalars_are_literal_utf8_and_round_trip() -> None:
     assert canonical_json_bytes(json.loads(raw)) == raw
 
 
+def _historical_bmp_escape(value: str) -> str:
+    """The pre-table spelling. Pins the translation table, not production code."""
+
+    return "".join(
+        f"\\u{ord(character):04x}" if 0x80 <= ord(character) <= 0xFFFF else character
+        for character in value
+    )
+
+
+def test_bmp_escape_matches_historical_spelling_including_astral() -> None:
+    scalars = "".join(
+        chr(code_point)
+        for code_point in range(0x80, 0x10000)
+        if not 0xD800 <= code_point <= 0xDFFF
+    )
+    text = scalars + "😀" + "\u007f"
+    payload: JsonValue = {"t": ("keep", text), "n": 1}
+    expected = _historical_bmp_escape(
+        json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    ).encode("utf-8")
+    assert canonical_json_bytes(payload) == expected
+
+
+def test_surrogate_refusal_names_the_code_point_index() -> None:
+    with pytest.raises(
+        CanonicalJsonError,
+        match=r"U\+D800 is forbidden at <root>\.k\[1\]",
+    ):
+        canonical_json_bytes({"k": "ä\ud800"})
+    with pytest.raises(
+        CanonicalJsonError,
+        match=r"U\+DFFF is forbidden at <root>\.<key>\[0\]",
+    ):
+        canonical_json_bytes({"\udfff": "mapping key"})
+
+
 @pytest.mark.parametrize(
     "value",
     [
@@ -169,6 +205,7 @@ def test_equality_with_cert_bundle_canonical_json_bytes() -> None:
         True,
         None,
         {"astral": "😀"},
+        {"tuple": ("ä", None)},
     ]
     for case in cases:
         assert canonical_json_bytes(case) == cert_cjson(case), case
