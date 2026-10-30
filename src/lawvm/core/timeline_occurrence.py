@@ -10802,15 +10802,18 @@ class _TimelineMapWorkspaceState:
         self.transformation_receipts = transformation_receipts
 
     def detached(self) -> _TimelineMapWorkspaceState:
-        """Return a collection-detached candidate owned by the same workspace."""
+        """Return a successor owned by the same workspace.
+
+        Untouched slot lists are shared. A caller replaces one address list
+        before mutating it, and publication is one assignment, so a fault
+        before publication leaves this state unchanged. Finish callbacks use
+        :meth:`detached_for_finish`, which copies every slot list.
+        """
 
         return _TimelineMapWorkspaceState(
             owner=self.owner,
             timelines=dict(self.timelines),
-            slots={
-                address: list(address_slots)
-                for address, address_slots in self.slots.items()
-            },
+            slots=dict(self.slots),
             row_drafts=list(self.row_drafts),
             production_joins=list(self.production_joins),
             enrichment_joins=list(self.enrichment_joins),
@@ -10837,6 +10840,10 @@ class _TimelineMapWorkspaceState:
         """Detach every writable object reachable by a finish-stage callback."""
 
         candidate = self.detached()
+        candidate.slots = {
+            address: list(address_slots)
+            for address, address_slots in self.slots.items()
+        }
         detached_drafts = [draft.detached() for draft in self.row_drafts]
         detached_draft_index = {draft.output_key.key_root: draft for draft in detached_drafts}
         if len(detached_draft_index) != len(detached_drafts):
@@ -13307,6 +13314,10 @@ class TimelineMapWorkspace:
             ),
         )
         reconciliation_state = candidate.detached()
+        reconciliation_state.slots = {
+            address: list(address_slots)
+            for address, address_slots in candidate.slots.items()
+        }
         reconciliation = _reconcile(reconciliation_state.slots, population)
         production_joins = tuple(
             sorted(candidate.production_joins, key=lambda join: join.join_root)
