@@ -167,18 +167,32 @@ async def _main(args: Any) -> None:
     )
     _emit_cli_diagnostic(payload, stream=sys.stderr)
     print(json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2))
-    if payload.get("provision_status") in {"invalid_address", "invalid_query"}:
+    if payload.get("provision_status") in {
+        "invalid_address",
+        "invalid_query",
+        "unsupported_jurisdiction",
+    }:
         raise SystemExit(2)
 
 
 def _emit_cli_diagnostic(payload: Mapping[str, Any], *, stream: Any) -> None:
     """Render human-facing diagnostics while preserving the JSON seam payload."""
 
+    status = str(payload.get("provision_status") or "")
+    if status == "unsupported_jurisdiction":
+        jurisdiction = str(payload.get("jurisdiction") or "")
+        print(
+            "ERROR: LAWVM_PROVISION_STATE_JURISDICTION_UNSUPPORTED: "
+            "lawvm provision-state replays Finland only; "
+            f"refusing jurisdiction {jurisdiction!r}.",
+            file=stream,
+        )
+        return
+
     diagnostic = payload.get("diagnostic")
     if not isinstance(diagnostic, Mapping):
         return
 
-    status = str(payload.get("provision_status") or "")
     query = payload.get("query")
     provision = ""
     if isinstance(query, Mapping):
@@ -2444,6 +2458,9 @@ def _materialized_payload_version(
         return MaterializedPayloadProjection(version, None, None)
     if not any(candidate.has_prefix(address) and candidate != address for candidate in timelines):
         return MaterializedPayloadProjection(version, None, None)
+    # Keep the full map. materialize_pit_ex rebuilds this composite from
+    # ancestor timelines as well as the descendant overlays that triggered
+    # the call; a descendant-only map would drop those ancestors.
     materialized_result = materialize_pit_ex(
         dict(timelines),
         as_of=as_of,

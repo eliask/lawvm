@@ -11,8 +11,8 @@ amendment history and sections.parquet for current text state.
 Usage:
     lawvm pit-timeline --provision 2002/738
     lawvm pit-timeline --provision 2002/738/7
-    lawvm pit-timeline --provision 2002/738 --since 2015-01-01
-    lawvm pit-timeline --provision 2002/738 --until 2023-12-31
+    lawvm pit-timeline --provision 2002/738 --since 2015
+    lawvm pit-timeline --provision 2002/738 --until 2023
     lawvm pit-timeline --provision 2002/738 -o json
 
 Backed by:
@@ -26,6 +26,7 @@ Per JURISDICTION_CLI_TOOLING_CONTRACT.md §4: common flags
   --limit N
   --data-dir PATH
 """
+import re
 import sys
 from typing import Any
 
@@ -37,6 +38,7 @@ from lawvm.tools._cli_duckdb import (
 from lawvm.tools._cli_output import emit_rows
 
 _DEFAULT_DATA_DIR = "data/fi/v1"
+_YEAR_ONLY = re.compile(r"\d{4}")
 
 _TIMELINE_COLUMNS = [
     "amendment_id",
@@ -87,17 +89,17 @@ def _build_timeline_query(
             f"target_section LIKE '%{safe_ref}%')"
         )
 
-    # Date filters applied to amendment_id if it is in YYYY/NNN form;
-    # since/until are best-effort filters on amendment year prefix.
+    # Callers must already have rejected a month or day. The comparison is
+    # the amendment-id year, and the bound is the whole YYYY text.
     if since:
-        since_year = since[:4]
         conditions.append(
-            f"CAST(SPLIT_PART(amendment_id, '/', 1) AS INTEGER) >= {since_year}"
+            "CAST(SPLIT_PART(amendment_id, '/', 1) AS INTEGER) >= "
+            f"{_require_amendment_year(since, '--since')}"
         )
     if until:
-        until_year = until[:4]
         conditions.append(
-            f"CAST(SPLIT_PART(amendment_id, '/', 1) AS INTEGER) <= {until_year}"
+            "CAST(SPLIT_PART(amendment_id, '/', 1) AS INTEGER) <= "
+            f"{_require_amendment_year(until, '--until')}"
         )
 
     where = " AND ".join(conditions)
@@ -111,6 +113,42 @@ def _build_timeline_query(
         f"ORDER BY amendment_id "
         f"{limit_clause}"
     )
+
+
+def _require_amendment_year(value: str, flag: str) -> str:
+    """Return a YYYY amendment-id year. A month or day is not applied."""
+
+    text = value.strip()
+    if _YEAR_ONLY.fullmatch(text):
+        return text
+    print(
+        "ERROR: LAWVM_PIT_TIMELINE_DATE_PRECISION_IGNORED: "
+        f"{flag} {text} is not an amendment-id year prefix (YYYY). "
+        "Ops rows have no month or day; that extra precision was not applied.",
+        file=sys.stderr,
+    )
+    raise SystemExit(2)
+
+
+def _reject_ignored_date_precision(since: str | None, until: str | None) -> None:
+    """Exit 2 before any projection is opened when a bound is not YYYY."""
+
+    errors: list[str] = []
+    for flag, value in (("--since", since), ("--until", until)):
+        if value is None:
+            continue
+        text = value.strip()
+        if _YEAR_ONLY.fullmatch(text):
+            continue
+        errors.append(
+            "ERROR: LAWVM_PIT_TIMELINE_DATE_PRECISION_IGNORED: "
+            f"{flag} {text} is not an amendment-id year prefix (YYYY). "
+            "Ops rows have no month or day; that extra precision was not applied."
+        )
+    if errors:
+        for error in errors:
+            print(error, file=sys.stderr)
+        raise SystemExit(2)
 
 
 def run_pit_timeline(
@@ -140,6 +178,8 @@ def run_pit_timeline(
             file=sys.stderr,
         )
         sys.exit(2)
+
+    _reject_ignored_date_precision(since, until)
 
     print(f"Using projections from {data_dir}/ (override with --data-dir)", file=sys.stderr)
 

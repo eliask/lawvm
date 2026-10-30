@@ -4502,7 +4502,8 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         description=(
             "Show which specific sections diverge between the replayed statute and "
             "the consolidated oracle. Gives a per-provision map of where problems are. "
-            "-j uk is the UK structural review: --address and --all are honored; "
+            "-j uk is the UK structural review: --address is one exact rendered "
+            "address (zero or several matches exit 2) and --all is honored; "
             "--threshold, --mode, --text, --strict, and --compile-summary exit 2."
         ),
     )
@@ -14944,7 +14945,8 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         help="provision amendment history (index-backed; see 'timeline' for live PIT replay)",
         description=(
             "Show amendment operations affecting a provision, backed by ops.parquet. "
-            "Filters by statute ID and optionally by section and date range. "
+            "Ops rows have an amendment-id year, not a month or day. "
+            "--since/--until are YYYY; a value that includes a month or day exits 2. "
             "For live PIT replay, use 'lawvm timeline <statute_id>'."
         ),
         parents=_P,
@@ -14957,13 +14959,19 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     )
     pt_p.add_argument(
         "--since",
-        metavar="DATE",
-        help="only show amendments from this year onwards (YYYY-MM-DD)",
+        metavar="YEAR",
+        help=(
+            "only show amendments whose amendment-id year is this year or later "
+            "(YYYY). A month or day exits 2; it is not applied"
+        ),
     )
     pt_p.add_argument(
         "--until",
-        metavar="DATE",
-        help="only show amendments up to this year (YYYY-MM-DD)",
+        metavar="YEAR",
+        help=(
+            "only show amendments whose amendment-id year is this year or earlier "
+            "(YYYY). A month or day exits 2; it is not applied"
+        ),
     )
     pt_p.add_argument(
         "--include-amendments",
@@ -16306,6 +16314,9 @@ _US_BENCH_FORWARDED_FLAGS = frozenset({
     "--json",
     "--output-json",
 })
+# -j is short, so it never appears in the long-option scan. --jurisdiction
+# selects this dispatcher and is not a US bench filter.
+_US_BENCH_DISPATCH_FLAGS = frozenset({"--jurisdiction"})
 
 
 def _explicit_long_options(argv: list[str], *, command: str) -> tuple[str, ...]:
@@ -16352,7 +16363,9 @@ def _reject_unforwarded_us_bench_flags(argv: list[str]) -> None:
 
     present: list[str] = []
     for flag in _explicit_long_options(argv, command="bench"):
-        if flag not in _US_BENCH_FORWARDED_FLAGS and flag not in present:
+        if flag in _US_BENCH_DISPATCH_FLAGS or flag in _US_BENCH_FORWARDED_FLAGS:
+            continue
+        if flag not in present:
             present.append(flag)
     if not present:
         return
@@ -16390,6 +16403,27 @@ def _require_explicit_legal_as_of(args: argparse.Namespace, *, command: str) -> 
                 file=sys.stderr,
             )
         raise SystemExit(2) from None
+
+
+def _reject_norway_replay_files(args: argparse.Namespace, *, jurisdiction: str) -> None:
+    """Exit 2 when a Norway index or commencement file is not read."""
+
+    present: list[str] = []
+    index = getattr(args, "index", None)
+    if isinstance(index, str) and index.strip():
+        present.append("--index")
+    commencement = getattr(args, "commencement", None)
+    if isinstance(commencement, str) and commencement.strip():
+        present.append("--commencement")
+    if not present:
+        return
+    print(
+        "ERROR: LAWVM_REPLAY_NORWAY_FLAG_UNSUPPORTED: "
+        f"{', '.join(present)} is a Norway file and is not read by "
+        f"replay -j {jurisdiction}.",
+        file=sys.stderr,
+    )
+    raise SystemExit(2)
 
 
 def _reject_uk_replay_regime_flags_for_non_uk(args: argparse.Namespace, *, command: str) -> None:
@@ -16671,6 +16705,7 @@ def _main_impl() -> None:
             requested_section_address = None
         _reject_uk_replay_regime_flags_for_non_uk(args, command="replay")
         if j == "ee":
+            _reject_norway_replay_files(args, jurisdiction=j)
             from lawvm.tools.ee_replay import main as ee_replay_main
 
             ee_replay_main(args)
@@ -16687,6 +16722,7 @@ def _main_impl() -> None:
                     "LAWVM_REPLAY_UK_SHOW_TEXT_UNSUPPORTED",
                     "--show-text is not read by UK replay",
                 )
+            _reject_norway_replay_files(args, jurisdiction=j)
             # Map replay args to uk-replay convention:
             # replay uses base_id + --as-of; uk-replay uses statute_id + --pit-date
             args.statute_id = args.base_id

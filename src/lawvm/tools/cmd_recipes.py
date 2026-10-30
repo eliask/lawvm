@@ -57,17 +57,17 @@ RECIPES: list[dict[str, Any]] = [
         "task": "Trace a provision's amendment history",
         "commands": ["pit-timeline", "pit-diff", "bisect"],
         "examples": [
-            "lawvm pit-timeline --provision 1992/734/7 --since 2018-01-01 --until 2022-12-31",
+            "lawvm pit-timeline --provision 1992/734/7 --since 2018 --until 2022",
             "lawvm pit-diff --provision 1992/734/7 --t1 2018 --t2 2022",
             "lawvm bisect 1992/734                              # find the amendment that hurt replay score",
         ],
     },
     {
         "task": "Search Finnish government proposals (HE corpus)",
-        "commands": ["fi-proposals"],
+        "commands": ["fi-proposals", "fi-proposal-history"],
         "examples": [
-            "lawvm fi-proposals --query eläke                   # search HE titles/body for keyword",
-            "lawvm fi-proposals --statute 2009/738              # show all HEs that touch a statute",
+            "lawvm fi-proposals --year 2024 --lifecycle open    # filter the HE corpus projection",
+            "lawvm fi-proposal-history --statute 2009/738       # HEs that touch a statute",
         ],
     },
     {

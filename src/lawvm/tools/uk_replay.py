@@ -738,7 +738,34 @@ def _emit_witness_attribution_json(statute_id: str, *, db_path: Path) -> None:
     print(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True))
 
 
+def _reject_norway_replay_files(args: "argparse.Namespace") -> bool:
+    """Return whether the UK commencement-score lane was requested.
+
+    Unified ``replay --commencement`` is a Norway file path. A non-empty
+    string must not be read as the UK ``store_true``. ``--index`` is the
+    same Norway file and is not read here.
+    """
+
+    present: list[str] = []
+    index = getattr(args, "index", None)
+    if isinstance(index, str) and index.strip():
+        present.append("--index")
+    raw = getattr(args, "commencement", False)
+    if isinstance(raw, str) and raw.strip():
+        present.append("--commencement")
+    if present:
+        print(
+            "ERROR: LAWVM_REPLAY_NORWAY_FLAG_UNSUPPORTED: "
+            f"{', '.join(present)} is a Norway file and is not the UK "
+            "commencement-score switch.",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
+    return raw is True
+
+
 def main(args: "argparse.Namespace") -> None:
+    score_commencement = _reject_norway_replay_files(args)
     from farchive import Farchive
     from lawvm.uk_legislation.source_adjudication import (
         classify_uk_bench_comparison,
@@ -781,7 +808,6 @@ def main(args: "argparse.Namespace") -> None:
     witness_attribution_json: bool = getattr(args, "witness_attribution_json", False)
     db_arg: str | None = getattr(args, "db", None)
     use_timeline: bool = getattr(args, "timeline", False)
-    score_commencement: bool = getattr(args, "commencement", False)
     _out = (lambda *a, **k: None) if as_json else print
 
     # ── 0. Pre-fetch missing affecting act XMLs (optional) ─────────────────

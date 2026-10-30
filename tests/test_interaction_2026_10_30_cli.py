@@ -754,8 +754,10 @@ def test_recipes_use_live_pit_flags() -> None:
     history = next(row for row in cmd_recipes.RECIPES if "pit-timeline" in row["commands"])
     text = "\n".join(history["examples"])
     assert "--provision 1992/734/7" in text
-    assert "--since 2018-01-01" in text
-    assert "--until 2022-12-31" in text
+    assert "--since 2018" in text
+    assert "--until 2022" in text
+    assert "--since 2018-01-01" not in text
+    assert "--until 2022-12-31" not in text
     assert "--t1 2018" in text
     assert "--t2 2022" in text
     assert "--address" not in text

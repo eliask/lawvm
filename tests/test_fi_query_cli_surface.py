@@ -1086,3 +1086,43 @@ class TestRecipesCommandCI:
             "Either the command was renamed/removed (update the recipe) "
             "or the recipe has a typo.  Missing:\n" + "\n".join(missing)
         )
+
+    def test_recipe_examples_parse_against_live_parser(self, cli_parser):
+        """Every runnable recipe example must parse, not only its command name."""
+        from lawvm.tools.cmd_recipes import RECIPES
+
+        failures: list[str] = []
+        parsed = 0
+        for recipe in RECIPES:
+            for example in recipe["examples"]:
+                argv = _recipe_example_argv(example)
+                if argv is None:
+                    continue
+                parsed += 1
+                try:
+                    cli_parser.parse_args(argv)
+                except SystemExit as exc:
+                    failures.append(
+                        f"  {example!r} -> argv {argv!r} exited {exc.code}"
+                    )
+        assert parsed > 0
+        assert not failures, (
+            "Recipe examples do not parse against the live argparse surface:\n"
+            + "\n".join(failures)
+        )
+
+
+def _recipe_example_argv(example: str) -> list[str] | None:
+    """Return the lawvm argv for one recipe line, or None for a comment."""
+    import shlex
+
+    line = example.strip()
+    if not line or line.startswith("#"):
+        return None
+    code = line.partition(" # ")[0].strip()
+    if not code or code.startswith("#"):
+        return None
+    argv = shlex.split(code)
+    if not argv or argv[0] != "lawvm":
+        raise AssertionError(f"recipe example is not a lawvm command: {example!r}")
+    return argv[1:]

@@ -48,7 +48,7 @@ _YEAR_WITH_MONTH_OR_DAY = re.compile(r"\d{4}-\d{2}(?:-\d{2})?")
 
 
 def _reject_ignored_date_precision(t1: str, t2: str) -> None:
-    """Exit 2 when a bound carries a month or day the ops rows cannot apply."""
+    """Exit 2 unless each bound is exactly an amendment-id year prefix."""
 
     errors: list[str] = []
     for flag, value in (("--t1", t1), ("--t2", t2)):
@@ -58,11 +58,19 @@ def _reject_ignored_date_precision(t1: str, t2: str) -> None:
         if _YEAR_WITH_MONTH_OR_DAY.fullmatch(text) or (
             len(text) > 4 and text[:4].isdigit() and text[4] in "-/"
         ):
-            errors.append(
-                "ERROR: LAWVM_PIT_DIFF_DATE_PRECISION_IGNORED: "
-                f"{flag} {text} includes a month or day, but ops rows only have "
+            detail = (
+                "includes a month or day, but ops rows only have "
                 "an amendment-id year prefix. That month/day was not applied."
             )
+        else:
+            detail = (
+                "is not an amendment-id year prefix (YYYY). "
+                "Extra characters were not applied."
+            )
+        errors.append(
+            "ERROR: LAWVM_PIT_DIFF_DATE_PRECISION_IGNORED: "
+            f"{flag} {text} {detail}"
+        )
     if errors:
         for error in errors:
             print(error, file=sys.stderr)
@@ -111,8 +119,10 @@ def _build_ops_diff_query(
     else:
         conditions.append(f"statute_id = '{safe_ref}'")
 
-    t1_year = t1[:4]
-    t2_year = t2[:4]
+    t1_year = t1.strip()
+    t2_year = t2.strip()
+    if _YEAR_ONLY.fullmatch(t1_year) is None or _YEAR_ONLY.fullmatch(t2_year) is None:
+        raise RuntimeError("pit-diff year bounds must be validated before SQL")
     conditions.append(
         f"CAST(SPLIT_PART(amendment_id, '/', 1) AS INTEGER) >= {t1_year}"
     )

@@ -150,13 +150,34 @@ def _require_explicit_as_of(args: Any) -> str:
         raise SystemExit(2) from None
 
 
+def _read_jurisdiction(args: Any) -> str:
+    return str(getattr(args, "jurisdiction", "fi") or "fi")
+
+
 def _reject_non_finland_read(args: Any) -> None:
-    jurisdiction = str(getattr(args, "jurisdiction", "fi") or "fi")
+    jurisdiction = _read_jurisdiction(args)
     if jurisdiction == "fi":
         return
     print(
         "ERROR: LAWVM_READ_JURISDICTION_UNSUPPORTED: "
         f"lawvm read replays Finland only; refusing -j {jurisdiction} before replay.",
+        file=sys.stderr,
+    )
+    raise SystemExit(2)
+
+
+# source_dump.main implements Finland and the UK archive. Every other
+# jurisdiction falls through to the Finland corpus; refuse those first.
+_READ_XML_SOURCE_DUMP_JURISDICTIONS = frozenset({"fi", "uk"})
+
+
+def _reject_unimplemented_read_xml(args: Any) -> None:
+    jurisdiction = _read_jurisdiction(args)
+    if jurisdiction in _READ_XML_SOURCE_DUMP_JURISDICTIONS:
+        return
+    print(
+        "ERROR: LAWVM_READ_XML_JURISDICTION_UNSUPPORTED: "
+        f"lawvm read --xml has no source dump for -j {jurisdiction}.",
         file=sys.stderr,
     )
     raise SystemExit(2)
@@ -350,10 +371,14 @@ def main(args: Any) -> None:
     selector = getattr(args, "selector", "") or ""
 
     # Drill-down modes route the SAME selector into L0 engines.
+    # Reject a jurisdiction the engine does not implement before it can
+    # open the Finland corpus or the Finland oracle bundle.
     if getattr(args, "xml", False):
+        _reject_unimplemented_read_xml(args)
         _run_xml(args, selector)
         return
     if getattr(args, "raw", False):
+        _reject_non_finland_read(args)
         _warn_raw_as_of_unsupported(args)
         _run_raw(args, selector)
         return

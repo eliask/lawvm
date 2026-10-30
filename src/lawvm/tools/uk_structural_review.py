@@ -421,16 +421,30 @@ def _render_v2_diff(
     compact: bool,
     section_filter: str | None,
 ) -> list[str]:
-    """Render the rooted comparison without collapsing component differences."""
+    """Render the rooted comparison without collapsing component differences.
+
+    ``section_filter`` is one exact rendered address. Case is ignored, but
+    ``section:9`` does not match ``section:9a``. Zero or several matches are
+    an error, not an empty review.
+    """
 
     selected = rows
     if section_filter:
-        needle = section_filter.lower()
+        needle = section_filter.casefold()
         selected = tuple(
             row
             for row in rows
-            if needle in comparison_address_text(row.key.address).lower()
+            if comparison_address_text(row.key.address).casefold() == needle
         )
+        if len(selected) != 1:
+            return [
+                "=== UK structural review ERROR ===",
+                (
+                    "LAWVM_UK_DIFF_ADDRESS_MATCH: "
+                    f"--address {section_filter!r} matched {len(selected)} addresses; "
+                    "expected one exact rendered address."
+                ),
+            ]
     counts = comparison_counts(selected)
     lines = [
         "Comparison: v2 rooted/collision-total exact source-first",
@@ -855,7 +869,8 @@ def dump_uk_statute(
     Args:
         statute_id:     e.g. "ukpga/1978/30"
         compact:        if True, omit identical nodes (only show divergences)
-        section_filter: optional substring filter on EIDs (case-insensitive)
+        section_filter: optional exact rendered-address match (case-insensitive).
+            Zero or several v2 matches are returned as an error, not a clean review.
         db_path:        path to uk_legislation.farchive; defaults to the repo default
         divergence_account_out: optional evidence sink for the typed causal
             account.  The account is projection-only and does not alter the
@@ -1354,9 +1369,12 @@ def dump_uk_statute(
                 ]
             )
         else:
-            lines.extend(
-                _render_v2_diff(rows, compact=compact, section_filter=section_filter)
+            rendered = _render_v2_diff(
+                rows, compact=compact, section_filter=section_filter
             )
+            if rendered[:1] == ["=== UK structural review ERROR ==="]:
+                return "\n".join(rendered) + "\n"
+            lines.extend(rendered)
         return "\n".join(lines) + "\n"
 
     # 5. Collect replay EID texts (raw EID -> raw text) + tree-leaf EIDs
