@@ -4,6 +4,8 @@ Synthetic direct calls. They pin the copy-on-write primitives, not a
 frontend replay path.
 """
 
+from typing import Any, cast
+
 import pytest
 
 from lawvm.core.ir import IRNode, LegalAddress
@@ -12,7 +14,9 @@ from lawvm.core.mutation_boundary import diff_ir_paths_identity_pruned
 from lawvm.core.range_migration import RangeMigrationSpec, RangeMigrationStep
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.tree_ops import (
+    AmbiguousLookupError,
     MissingPathError,
+    find,
     hoist_trailing_into_container,
     insert_after,
     insert_after_nth,
@@ -117,12 +121,7 @@ def test_move_rejects_destination_inside_source_under_a_different_spelling() -> 
         "SRC",
         IRNode(kind=IRNodeKind.SUBSECTION, label="a", text="inner"),
     )
-    other = _section(
-        "1.",
-        "OTHER",
-        IRNode(kind=IRNodeKind.SUBSECTION, label="a", text="other"),
-    )
-    tree = _body(source, other)
+    tree = _body(source, _section("2", "OTHER"))
 
     with pytest.raises(ValueError, match="cannot be inside the source subtree"):
         move_at_witnessed(
@@ -132,10 +131,8 @@ def test_move_rejects_destination_inside_source_under_a_different_spelling() -> 
             destination_label="moved",
         )
 
-    assert [child.label for child in tree.children] == ["1", "1."]
-    assert tree.children[0].text == "SRC"
-    assert tree.children[1].children[0].label == "a"
-    assert len(tree.children[1].children) == 1
+    assert [child.text for child in tree.children] == ["SRC", "OTHER"]
+    assert tree.children[0].children[0].label == "a"
 
 
 def test_move_still_rejects_raw_prefix_destination_inside_source() -> None:
@@ -403,6 +400,167 @@ def test_unexplained_divergence_counts_one_violation_outside_the_footprint() -> 
     assert staged.coverage.total == 2
     assert staged.coverage.is_partition()
     assert staged.coverage.is_clean is False
+
+
+def test_witnessed_colliding_raw_label_is_ambiguous_before_write() -> None:
+    keep = _section("1", "KEEP")
+    old = _section("1.", "OLD")
+    tree = _body(keep, old)
+
+    with pytest.raises(AmbiguousLookupError, match="unique normalized match"):
+        remove_at_witnessed(tree, [("section", "1.")])
+    with pytest.raises(AmbiguousLookupError, match="unique normalized match"):
+        replace_at_witnessed(tree, [("section", "1.")], _section("1", "NEW"))
+    with pytest.raises(AmbiguousLookupError, match="unique normalized match"):
+        replace_at_witnessed(tree, [("section", "1")], _section("1", "NEW"))
+    with pytest.raises(AmbiguousLookupError, match="unique normalized match"):
+        move_at_witnessed(tree, [("section", "1.")], [], destination_label="9")
+
+    assert [child.text for child in tree.children] == ["KEEP", "OLD"]
+    assert tree.children[0] is keep
+    assert tree.children[1] is old
+    assert find(tree, "section", "1.") == (("section", "1"),)
+
+
+def test_witnessed_unique_raw_label_still_edits_that_node() -> None:
+    only = _section("1.", "ONLY")
+    removed = remove_at_witnessed(_body(only, _section("2", "TWO")), [("section", "1.")])
+    assert [child.label for child in removed.tree.children] == ["2"]
+    assert removed.audit.audit_status == "clean"
+    assert only.text == "ONLY"
+
+    replaced = replace_at_witnessed(
+        _body(_section("1.", "OLD"), _section("2", "TWO")),
+        [("section", "1.")],
+        _section("1.", "NEW"),
+    )
+    assert [(child.label, child.text) for child in replaced.tree.children] == [
+        ("1.", "NEW"),
+        ("2", "TWO"),
+    ]
+    assert replaced.audit.audit_status == "clean"
+
+    moved = move_at_witnessed(
+        _body(_section("1.", "SRC"), _section("2", "OTHER")),
+        [("section", "1.")],
+        [],
+        destination_label="9",
+    )
+    assert [(child.label, child.text) for child in moved.tree.children] == [
+        ("2", "OTHER"),
+        ("9", "SRC"),
+    ]
+    assert moved.audit.audit_status == "clean"
+
+
+def test_witnessed_exact_duplicate_labels_stay_first_match() -> None:
+    tree = _body(_section("6", "FIRST"), _section("6", "SECOND"))
+
+    outcome = remove_at_witnessed(tree, [("section", "6")])
+
+    assert [child.text for child in outcome.tree.children] == ["SECOND"]
+    assert outcome.audit.audit_status == "clean"
+    assert [child.text for child in tree.children] == ["FIRST", "SECOND"]
+    assert find(tree, "section", "6") == (("section", "6"),)
+
+
+def test_relabel_range_punctuation_spelling_of_source_is_not_occupied() -> None:
+    section = _section("8", "eight")
+    body = _body(section)
+    spec = RangeMigrationSpec(
+        steps=(
+            RangeMigrationStep(
+                source=LegalAddress(path=(("section", "8"),)),
+                destination=LegalAddress(path=(("section", "8."),)),
+            ),
+        )
+    )
+
+    result = relabel_range_atomic(body, spec)
+
+    assert result.status == "applied"
+    assert result.node is not None
+    assert result.reason_code == ""
+    assert [(child.label, child.text) for child in result.node.children] == [("8.", "eight")]
+    assert section.label == "8"
+
+
+def test_relabel_range_shift_applies_and_foreign_sibling_stays_occupied() -> None:
+    body = _body(_section("8", "eight"), _section("9", "nine"))
+    shift = RangeMigrationSpec(
+        steps=(
+            RangeMigrationStep(
+                source=LegalAddress(path=(("section", "8"),)),
+                destination=LegalAddress(path=(("section", "9"),)),
+            ),
+            RangeMigrationStep(
+                source=LegalAddress(path=(("section", "9"),)),
+                destination=LegalAddress(path=(("section", "10"),)),
+            ),
+        )
+    )
+
+    applied = relabel_range_atomic(body, shift)
+
+    assert applied.status == "applied"
+    assert applied.node is not None
+    assert [(child.label, child.text) for child in applied.node.children] == [
+        ("9", "eight"),
+        ("10", "nine"),
+    ]
+
+    occupied = relabel_range_atomic(
+        body,
+        RangeMigrationSpec(
+            steps=(
+                RangeMigrationStep(
+                    source=LegalAddress(path=(("section", "8"),)),
+                    destination=LegalAddress(path=(("section", "9"),)),
+                ),
+            )
+        ),
+    )
+    assert occupied.status == "blocked"
+    assert occupied.reason_code == "core_range_migration_destination_occupied"
+    assert occupied.node is None
+    assert [child.label for child in body.children] == ["8", "9"]
+
+
+def test_hoist_trailing_nested_string_kinds_use_kind_name() -> None:
+    chapter = IRNode(
+        kind=cast(Any, "chapter"),
+        label="1",
+        children=(IRNode(kind=cast(Any, "section"), label="1", text="first"),),
+    )
+    trailing = IRNode(kind=cast(Any, "section"), label="2", text="second")
+    body = IRNode(kind=cast(Any, "body"), children=(chapter, trailing))
+    act = IRNode(kind=cast(Any, "hcontainer"), children=(body,))
+
+    hoisted = hoist_trailing_into_container(act, "chapter", "section")
+
+    nested = hoisted.children[0]
+    assert [child.label for child in nested.children] == ["1"]
+    assert [child.label for child in nested.children[0].children] == ["1", "2"]
+    assert [child.label for child in body.children] == ["1", "2"]
+
+    direct = hoist_trailing_into_container(body, "chapter", "section")
+    assert [child.label for child in direct.children] == ["1"]
+    assert [child.label for child in direct.children[0].children] == ["1", "2"]
+
+    later_chapter = IRNode(
+        kind=cast(Any, "chapter"),
+        label="1",
+        children=(IRNode(kind=cast(Any, "section"), label="2", text="later"),),
+    )
+    earlier = IRNode(kind=cast(Any, "section"), label="1", text="earlier")
+    wrapper = IRNode(kind=cast(Any, "hcontainer"), children=(later_chapter, earlier))
+    kept = hoist_trailing_into_container(
+        IRNode(kind=cast(Any, "body"), children=(wrapper,)),
+        "chapter",
+        "section",
+    )
+    assert [child.label for child in kept.children[0].children] == ["1", "1"]
+    assert [child.label for child in kept.children[0].children[0].children] == ["2"]
 
 
 def test_explained_divergence_coverage_stays_fully_owned() -> None:

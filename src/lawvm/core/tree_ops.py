@@ -408,6 +408,13 @@ def hoist_trailing_into_container(
             return _with_children(node, new_children)
         return node
 
+    def _hoist_wrapper(kind: IRNodeKind | str) -> bool:
+        # ``IRNode.kind`` is not coerced. String ``hcontainer`` / ``body`` are
+        # the same wrappers as the enums; identity would skip the nested hoist.
+        return _kind_matches(kind, IRNodeKind.HCONTAINER) or _kind_matches(
+            kind, IRNodeKind.BODY
+        )
+
     def _rebuild(node: IRNode) -> IRNode:
         # Nested body/hcontainer hoists must land. ``_process`` itself does not
         # recurse, so rebuild descendants first, then hoist at this wrapper.
@@ -419,14 +426,14 @@ def hoist_trailing_into_container(
             if updated is not child:
                 changed = True
         base = _with_children(node, rebuilt_children) if changed else node
-        if base.kind in (IRNodeKind.HCONTAINER, IRNodeKind.BODY):
+        if _hoist_wrapper(base.kind):
             return _process(base)
         return base
 
     # Apply to nested body and hcontainer wrappers, and to the root when the
     # root itself is not one of those wrappers (``_rebuild`` already hoists those).
     result = _rebuild(tree)
-    if tree.kind not in (IRNodeKind.HCONTAINER, IRNodeKind.BODY):
+    if not _hoist_wrapper(tree.kind):
         return _process(result)
     return result
 
@@ -1121,9 +1128,11 @@ def relabel_range_atomic(
     Every source is resolved against the original tree, every destination is
     checked before any write, and only then is the common parent rebuilt.  A
     destination may overlap another source (the usual ``8..10 → 9..11``
-    shift), but a destination outside the source set must be vacant.  Any
-    missing/duplicate/occupied coordinate returns a typed blocked result and
-    the input tree is returned untouched.
+    shift).  Overlap is the destination's normalized child index, so a
+    punctuation spelling of a source (``8`` → ``8.``) is that source and not
+    a foreign occupant.  Any other resolved destination index must be vacant.
+    Any missing/duplicate/occupied coordinate returns a typed blocked result
+    and the input tree is returned untouched.
     """
 
     if type(tree) is not IRNode:
@@ -1214,10 +1223,17 @@ def relabel_range_atomic(
             )
         source_indexes[step.source] = index
         source_nodes[step.source] = parent.children[index]
+    source_index_set = frozenset(source_indexes.values())
 
     for step in spec.steps:
         destination_index = child_index(step.destination)
-        if step.destination in source_addresses:
+        # ``child_index`` matches with ``_match_label``. A punctuation spelling
+        # of a source (``8.`` for source ``8``) is that source index, not a
+        # foreign occupant. Raw address equality misses that overlap.
+        overlaps_source = step.destination in source_addresses or (
+            destination_index is not None and destination_index in source_index_set
+        )
+        if overlaps_source:
             if destination_index is None:
                 return RangeMigrationApplyResult(
                     status="blocked",
@@ -1562,6 +1578,35 @@ def receipt_from_diff(
     )
 
 
+def _reject_colliding_bound_raw_labels(tree: IRNode, path: Sequence[PathStep]) -> None:
+    """Reject a bound step that is not one unique normalized raw label.
+
+    Exact duplicate labels (every normalized match spells the same raw label)
+    stay on first-match, as ``find`` does. Distinct spellings that normalize
+    together (``1`` and ``1.``) are :class:`AmbiguousLookupError` before any
+    write. A removal diffs as the parent, and a clean audit of that parent is
+    not a landing of the bound raw path. A missing step is left to the caller.
+    """
+
+    node = tree
+    for step_kind, step_label in path:
+        matches = [
+            child
+            for child in node.children
+            if _kind_matches(child.kind, step_kind) and _match_label(child.label, step_label)
+        ]
+        if not matches:
+            return
+        raw_labels = {(child.label or "") for child in matches}
+        if len(raw_labels) != 1:
+            raise AmbiguousLookupError(
+                "Ambiguous lookup for "
+                f"({_kind_str(step_kind)!r}, {step_label!r}): "
+                "raw label is not the unique normalized match"
+            )
+        node = matches[0]
+
+
 def _witnessed_outcome(
     before: IRNode,
     after: IRNode,
@@ -1597,9 +1642,11 @@ def replace_at_witnessed(
 
     The bound path must resolve before the receipt is built. A missing path
     is ``MissingPathError``, not an empty-diff receipt whose landed path is
-    the absent address.
+    the absent address. A step whose normalized matches use more than one raw
+    label is ``AmbiguousLookupError`` before the write.
     """
     target_path = _as_path(path)
+    _reject_colliding_bound_raw_labels(tree, target_path)
     after = replace_at_required(tree, target_path, content)
     return _witnessed_outcome(
         tree,
@@ -1623,9 +1670,11 @@ def remove_at_witnessed(
 
     The bound path must resolve before the receipt is built. A missing path
     is ``MissingPathError``, not an empty-diff receipt whose landed path is
-    the absent address.
+    the absent address. A step whose normalized matches use more than one raw
+    label is ``AmbiguousLookupError`` before the write.
     """
     target_path = _as_path(path)
+    _reject_colliding_bound_raw_labels(tree, target_path)
     after = remove_at_required(tree, target_path)
     return _witnessed_outcome(
         tree,
@@ -1758,7 +1807,9 @@ def move_at_witnessed(
     The source is removed and the same intrinsic node (optionally relabelled)
     is inserted through the shared copy-on-write primitives.  Occupancy and
     descendant-destination checks are explicit; callers must resolve those
-    conditions before this helper is invoked.  The returned receipt is computed
+    conditions before this helper is invoked.  A source or destination-parent
+    step whose normalized matches use more than one raw label is
+    ``AmbiguousLookupError`` before the write.  The returned receipt is computed
     from the complete before/after diff, so both the source removal and landed
     destination remain in one conservation account.
     """
@@ -1767,6 +1818,8 @@ def move_at_witnessed(
     destination_parent = _as_path(destination_parent_path)
     if not source:
         raise ValueError("move source path must be non-empty")
+    _reject_colliding_bound_raw_labels(tree, source)
+    _reject_colliding_bound_raw_labels(tree, destination_parent)
     source_node = resolve_required(tree, source)
     destination_node = resolve_required(tree, destination_parent)
     # Resolution is normalized first-match. Raw prefix equality misses a
