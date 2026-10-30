@@ -15,12 +15,13 @@ and names each indexed version's snapshot ownership.  Authorizing
 mutation remains forbidden.
 """
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+import bisect
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace as dc_replace
 from enum import Enum, StrEnum
 import json
 from types import FunctionType, MappingProxyType
-from typing import TYPE_CHECKING, Literal, NamedTuple, Never, TypeVar, final
+from typing import TYPE_CHECKING, Literal, NamedTuple, Never, TypeVar, cast, final
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_results import TimelineCompleteHistoryInputAccount
@@ -4179,6 +4180,27 @@ def _frozen_version_replay_origin_projection(
     )
 
 
+def _recorded_content_digest(
+    version: ProvisionVersion,
+    _content_hash: Callable[[IRNode | None], str] = irnode_content_hash,
+) -> str:
+    """Use a recorded 64-hex content digest instead of hashing the text again.
+
+    Honest versions store ``irnode_content_hash(content)``. Validation still
+    rejects a mismatch before publication, so the recorded digest and the
+    recomputed digest are the same root. A carrier that never recorded a
+    digest still hashes its content and keeps that historical root.
+    """
+
+    stored = version.content_hash
+    if (
+        type(stored) is str
+        and (len(stored) == 64 or (version.content is None and stored == ""))
+    ):
+        return stored
+    return _content_hash(version.content)
+
+
 def _intrinsic_final_version_projection(
     version: ProvisionVersion,
     _version_type: type[ProvisionVersion] = ProvisionVersion,
@@ -4233,7 +4255,10 @@ def _intrinsic_final_version_projection(
                 version.applicability
             )
         ],
-        "content_root": _content_hash(version.content),
+        "content_root": _recorded_content_digest(
+            version,
+            _content_hash=_content_hash,
+        ),
         "content": content,
         "source": _project_source(source) if source is not None else None,
         "snapshot_ownership": version.snapshot_ownership,
@@ -4842,10 +4867,20 @@ def _production_join_root(
 ) -> str:
     if len(produced_row_identities) != len(produced_row_roots):
         raise ValueError("production join row identities and roots must align")
-    produced_rows = sorted(
-        zip(produced_row_identities, produced_row_roots, strict=True),
-        key=lambda pair: pair[0],
+    produced_rows = list(
+        zip(produced_row_identities, produced_row_roots, strict=True)
     )
+    if any(
+        produced_rows[index][0] > produced_rows[index + 1][0]
+        for index in range(len(produced_rows) - 1)
+    ):
+        produced_rows.sort(key=lambda pair: pair[0])
+    ordered_enrichment_roots = enrichment_join_roots
+    if any(
+        ordered_enrichment_roots[index] > ordered_enrichment_roots[index + 1]
+        for index in range(len(ordered_enrichment_roots) - 1)
+    ):
+        ordered_enrichment_roots = tuple(sorted(enrichment_join_roots))
     return _identity_hash(
         {
             "schema": _schema,
@@ -4854,7 +4889,7 @@ def _production_join_root(
             "terminal_receipt_root": terminal_receipt_root,
             "produced_row_identities": [identity for identity, _root in produced_rows],
             "produced_row_roots": [root for _identity, root in produced_rows],
-            "enrichment_join_roots": sorted(enrichment_join_roots),
+            "enrichment_join_roots": list(ordered_enrichment_roots),
         }
     )
 
@@ -5383,7 +5418,10 @@ def _full_provision_version_projection(
                 version.applicability
             )
         ],
-        "content_hash": _content_hash(version.content),
+        "content_hash": _recorded_content_digest(
+            version,
+            _content_hash=_content_hash,
+        ),
         "source": (
             _project_source(source) if source is not None else None
         ),
@@ -10269,21 +10307,18 @@ def _production_join_with_output_row(
     row_root: str,
     _join_root: Callable[..., str] = _production_join_root,
 ) -> TimelineVersionProductionJoin:
-    produced_pairs = tuple(
-        sorted(
-            (
-                *zip(
-                    last.produced_row_identities,
-                    last.produced_row_roots,
-                    strict=True,
-                ),
-                (row_identity, row_root),
-            ),
-            key=lambda pair: pair[0],
-        )
+    # The retained join is already in canonical identity order.
+    identity_index = bisect.bisect_right(last.produced_row_identities, row_identity)
+    produced_identities = (
+        *last.produced_row_identities[:identity_index],
+        row_identity,
+        *last.produced_row_identities[identity_index:],
     )
-    produced_identities = tuple(identity for identity, _root in produced_pairs)
-    produced_roots = tuple(root for _identity, root in produced_pairs)
+    produced_roots = (
+        *last.produced_row_roots[:identity_index],
+        row_root,
+        *last.produced_row_roots[identity_index:],
+    )
     return TimelineVersionProductionJoin(
         producer=last.producer,
         input_occurrence_root=last.input_occurrence_root,
@@ -10325,11 +10360,13 @@ def _production_join_replacing_output_row(
         raise ValueError(
             "production join must contain the enriched row exactly once"
         )
-    produced_pairs[produced_pairs.index(old_pair)] = (
+    del produced_pairs[produced_pairs.index(old_pair)]
+    identity_index = bisect.bisect_right(
+        produced_pairs,
         new_row_identity,
-        new_row_root,
+        key=lambda pair: pair[0],
     )
-    produced_pairs.sort(key=lambda pair: pair[0])
+    produced_pairs.insert(identity_index, (new_row_identity, new_row_root))
     produced_identities = tuple(identity for identity, _root in produced_pairs)
     produced_roots = tuple(root for _identity, root in produced_pairs)
     return TimelineVersionProductionJoin(
@@ -10362,8 +10399,14 @@ def _production_join_with_enrichment(
         raise ValueError(
             "enrichment can only charge a temporal-event production join"
         )
-    enrichment_roots = tuple(
-        sorted((*last.enrichment_join_roots, enrichment_join_root))
+    enrichment_index = bisect.bisect_right(
+        last.enrichment_join_roots,
+        enrichment_join_root,
+    )
+    enrichment_roots = (
+        *last.enrichment_join_roots[:enrichment_index],
+        enrichment_join_root,
+        *last.enrichment_join_roots[enrichment_index:],
     )
     return TimelineVersionProductionJoin(
         producer=last.producer,
@@ -10715,6 +10758,268 @@ def _require_workspace_production_join_totality(
             )
 
 
+_MAP_WIDTH = 32
+_MAP_MASK = 31
+_MK = TypeVar("_MK")
+_MV = TypeVar("_MV")
+
+
+@final
+class _PVec:
+    """Persistent vector. Append path-copies one spine and shares the rest."""
+
+    __slots__ = ("count", "shift", "root", "tail")
+
+    def __init__(
+        self,
+        count: int = 0,
+        shift: int = 5,
+        root: object = (),
+        tail: tuple[object, ...] = (),
+    ) -> None:
+        self.count = count
+        self.shift = shift
+        self.root = root
+        self.tail = tail
+
+    def _tail_offset(self) -> int:
+        if self.count < _MAP_WIDTH:
+            return 0
+        return ((self.count - 1) >> 5) << 5
+
+    def append(self, value: object) -> _PVec:
+        if self.count - self._tail_offset() < _MAP_WIDTH:
+            return _PVec(
+                self.count + 1,
+                self.shift,
+                self.root,
+                self.tail + (value,),
+            )
+        new_root, new_shift = _pvec_push_tail(self)
+        return _PVec(self.count + 1, new_shift, new_root, (value,))
+
+    def __getitem__(self, index: int) -> object:
+        if index < 0 or index >= self.count:
+            raise IndexError(index)
+        if index >= self._tail_offset():
+            return self.tail[index & _MAP_MASK]
+        node = self.root
+        level = self.shift
+        while level > 0:
+            if type(node) is not tuple:
+                raise TypeError("timeline order node is not a branch")
+            node = node[(index >> level) & _MAP_MASK]
+            level -= 5
+        if type(node) is not tuple:
+            raise TypeError("timeline order node is not a branch")
+        return node[index & _MAP_MASK]
+
+
+def _pvec_new_path(level: int, node: object) -> object:
+    if level == 0:
+        return node
+    return (_pvec_new_path(level - 5, node),)
+
+
+def _pvec_push_tail(vector: _PVec) -> tuple[object, int]:
+    if (vector.count >> 5) > (1 << vector.shift):
+        return (
+            (vector.root, _pvec_new_path(vector.shift, vector.tail)),
+            vector.shift + 5,
+        )
+    return (
+        _pvec_push_tail_node(vector.count, vector.root, vector.shift, vector.tail),
+        vector.shift,
+    )
+
+
+def _pvec_push_tail_node(
+    count: int,
+    node: object,
+    shift: int,
+    tail: tuple[object, ...],
+) -> tuple[object, ...]:
+    if type(node) is not tuple:
+        raise TypeError("timeline order node is not a branch")
+    index = ((count - 1) >> shift) & _MAP_MASK
+    if shift == 5:
+        child: object = tail
+    elif index < len(node):
+        child = _pvec_push_tail_node(count, node[index], shift - 5, tail)
+    else:
+        child = _pvec_new_path(shift - 5, tail)
+    if index < len(node):
+        return (*node[:index], child, *node[index + 1 :])
+    if index != len(node):
+        raise ValueError("timeline order push skipped an empty child")
+    return (*node, child)
+
+
+@final
+class _PMapLeaf:
+    __slots__ = ("key_hash", "key", "value")
+
+    def __init__(self, key_hash: int, key: object, value: object) -> None:
+        self.key_hash = key_hash
+        self.key = key
+        self.value = value
+
+
+@final
+class _PMapCollision:
+    __slots__ = ("key_hash", "pairs")
+
+    def __init__(
+        self,
+        key_hash: int,
+        pairs: tuple[tuple[object, object], ...],
+    ) -> None:
+        self.key_hash = key_hash
+        self.pairs = pairs
+
+
+def _pmap_split(
+    existing: _PMapLeaf,
+    key_hash: int,
+    key: object,
+    value: object,
+    shift: int,
+) -> object:
+    if existing.key_hash == key_hash or shift > 60:
+        return _PMapCollision(
+            existing.key_hash,
+            ((existing.key, existing.value), (key, value)),
+        )
+    first_index = (existing.key_hash >> shift) & _MAP_MASK
+    second_index = (key_hash >> shift) & _MAP_MASK
+    children: list[object] = [None] * _MAP_WIDTH
+    if first_index != second_index:
+        children[first_index] = existing
+        children[second_index] = _PMapLeaf(key_hash, key, value)
+        return tuple(children)
+    children[first_index] = _pmap_split(existing, key_hash, key, value, shift + 5)
+    return tuple(children)
+
+
+def _pmap_assoc(
+    node: object,
+    key_hash: int,
+    key: object,
+    value: object,
+    shift: int,
+) -> tuple[object, bool]:
+    if node is None:
+        return _PMapLeaf(key_hash, key, value), True
+    if type(node) is _PMapLeaf:
+        if node.key == key:
+            if node.value is value:
+                return node, False
+            return _PMapLeaf(key_hash, key, value), False
+        return _pmap_split(node, key_hash, key, value, shift), True
+    if type(node) is _PMapCollision:
+        pairs: list[tuple[object, object]] = []
+        replaced = False
+        for existing_key, existing_value in node.pairs:
+            if existing_key == key:
+                pairs.append((key, value))
+                replaced = True
+            else:
+                pairs.append((existing_key, existing_value))
+        if not replaced:
+            pairs.append((key, value))
+        return _PMapCollision(node.key_hash, tuple(pairs)), not replaced
+    if type(node) is not tuple:
+        raise TypeError("timeline map node is not a branch")
+    index = (key_hash >> shift) & _MAP_MASK
+    child = node[index]
+    new_child, added = _pmap_assoc(child, key_hash, key, value, shift + 5)
+    if new_child is child:
+        return node, False
+    return (*node[:index], new_child, *node[index + 1 :]), added
+
+
+def _pmap_get(node: object, key_hash: int, key: object, shift: int) -> object:
+    while True:
+        if node is None:
+            raise KeyError(key)
+        if type(node) is _PMapLeaf:
+            if node.key == key:
+                return node.value
+            raise KeyError(key)
+        if type(node) is _PMapCollision:
+            for existing_key, existing_value in node.pairs:
+                if existing_key == key:
+                    return existing_value
+            raise KeyError(key)
+        if type(node) is not tuple:
+            raise TypeError("timeline map node is not a branch")
+        node = node[(key_hash >> shift) & _MAP_MASK]
+        shift += 5
+
+
+def _pmap_value_node(node: object, key_hash: int, key: object, shift: int) -> object:
+    while True:
+        if type(node) is _PMapLeaf or type(node) is _PMapCollision:
+            return node
+        if type(node) is not tuple:
+            raise KeyError(key)
+        node = node[(key_hash >> shift) & _MAP_MASK]
+        shift += 5
+
+
+class _SharedOrderMap(Mapping[_MK, _MV]):
+    """Insertion-ordered map that shares untouched spines across detach.
+
+    A landing writes one address. Detach keeps the previous wrapper, and the
+    write path-copies only the hash spine and the order spine for that key.
+    Slot lists stay shared until the caller stores a replacement list.
+    """
+
+    __slots__ = ("_root", "_order", "_len")
+
+    def __init__(self) -> None:
+        self._root: object = None
+        self._order = _PVec()
+        self._len = 0
+
+    def detached(self) -> _SharedOrderMap[_MK, _MV]:
+        clone = _SharedOrderMap.__new__(_SharedOrderMap)
+        clone._root = self._root
+        clone._order = self._order
+        clone._len = self._len
+        return clone
+
+    def __len__(self) -> int:
+        return self._len
+
+    def __iter__(self) -> Iterator[_MK]:
+        order = self._order
+        for index in range(self._len):
+            yield cast(_MK, order[index])
+
+    def __getitem__(self, key: _MK) -> _MV:
+        return cast(_MV, _pmap_get(self._root, hash(key), key, 0))
+
+    def __setitem__(self, key: _MK, value: _MV) -> None:
+        new_root, added = _pmap_assoc(self._root, hash(key), key, value, 0)
+        if new_root is self._root and not added:
+            return
+        self._root = new_root
+        if added:
+            self._order = self._order.append(key)
+            self._len += 1
+
+    def clear(self) -> None:
+        """Drop this wrapper's entries without mutating a detached parent."""
+
+        self._root = None
+        self._order = _PVec()
+        self._len = 0
+
+    def _value_node(self, key: _MK) -> object:
+        return _pmap_value_node(self._root, hash(key), key, 0)
+
+
 @final
 class _TimelineMapWorkspaceOwnership:
     """Unique identity proving which workspace may publish one private state."""
@@ -10739,6 +11044,7 @@ class _TimelineMapWorkspaceState:
         "timelines",
         "slots",
         "row_drafts",
+        "row_draft_index_by_identity",
         "production_joins",
         "enrichment_joins",
         "draft_by_output_key_root",
@@ -10758,9 +11064,10 @@ class _TimelineMapWorkspaceState:
         self,
         *,
         owner: _TimelineMapWorkspaceOwnership,
-        timelines: dict[LegalAddress, ProvisionTimeline],
-        slots: dict[LegalAddress, list[_MapVersionSlot]],
+        timelines: _SharedOrderMap[LegalAddress, ProvisionTimeline],
+        slots: _SharedOrderMap[LegalAddress, list[_MapVersionSlot]],
         row_drafts: list[_TimelineProducedRowDraft],
+        row_draft_index_by_identity: dict[int, int],
         production_joins: list[TimelineVersionProductionJoin],
         enrichment_joins: list[TimelineVersionEnrichmentJoin],
         draft_by_output_key_root: dict[str, _TimelineProducedRowDraft],
@@ -10785,6 +11092,7 @@ class _TimelineMapWorkspaceState:
         self.timelines = timelines
         self.slots = slots
         self.row_drafts = row_drafts
+        self.row_draft_index_by_identity = row_draft_index_by_identity
         self.production_joins = production_joins
         self.enrichment_joins = enrichment_joins
         self.draft_by_output_key_root = draft_by_output_key_root
@@ -10801,20 +11109,50 @@ class _TimelineMapWorkspaceState:
         self.standalone_event_applications = standalone_event_applications
         self.transformation_receipts = transformation_receipts
 
+    def _append_row_draft(self, draft: _TimelineProducedRowDraft) -> None:
+        index = len(self.row_drafts)
+        self.row_drafts.append(draft)
+        self.row_draft_index_by_identity[id(draft)] = index
+
+    def _replace_row_draft(
+        self,
+        old: _TimelineProducedRowDraft,
+        new: _TimelineProducedRowDraft,
+    ) -> None:
+        index = self.row_draft_index_by_identity.get(id(old))
+        if (
+            type(index) is not int
+            or index < 0
+            or index >= len(self.row_drafts)
+            or self.row_drafts[index] is not old
+        ):
+            raise ValueError(
+                "timeline row draft identity index missed its draft"
+            )
+        del self.row_draft_index_by_identity[id(old)]
+        self.row_drafts[index] = new
+        self.row_draft_index_by_identity[id(new)] = index
+
     def detached(self) -> _TimelineMapWorkspaceState:
         """Return a successor owned by the same workspace.
 
-        Untouched slot lists are shared. A caller replaces one address list
-        before mutating it, and publication is one assignment, so a fault
-        before publication leaves this state unchanged. Finish callbacks use
-        :meth:`detached_for_finish`, which copies every slot list.
+        Untouched slot lists and untouched map spines are shared. A caller
+        replaces one address list before mutating it, and publication is one
+        assignment, so a fault before publication leaves this state unchanged.
+        Finish callbacks use :meth:`detached_for_finish`, which copies every
+        slot list.
         """
 
+        if type(self.timelines) is not _SharedOrderMap:
+            raise TypeError("timeline map is not the shared order map")
+        if type(self.slots) is not _SharedOrderMap:
+            raise TypeError("timeline slot map is not the shared order map")
         return _TimelineMapWorkspaceState(
             owner=self.owner,
-            timelines=dict(self.timelines),
-            slots=dict(self.slots),
+            timelines=self.timelines.detached(),
+            slots=self.slots.detached(),
             row_drafts=list(self.row_drafts),
+            row_draft_index_by_identity=dict(self.row_draft_index_by_identity),
             production_joins=list(self.production_joins),
             enrichment_joins=list(self.enrichment_joins),
             draft_by_output_key_root=dict(self.draft_by_output_key_root),
@@ -10840,10 +11178,8 @@ class _TimelineMapWorkspaceState:
         """Detach every writable object reachable by a finish-stage callback."""
 
         candidate = self.detached()
-        candidate.slots = {
-            address: list(address_slots)
-            for address, address_slots in self.slots.items()
-        }
+        for address, address_slots in self.slots.items():
+            candidate.slots[address] = list(address_slots)
         detached_drafts = [draft.detached() for draft in self.row_drafts]
         detached_draft_index = {draft.output_key.key_root: draft for draft in detached_drafts}
         if len(detached_draft_index) != len(detached_drafts):
@@ -10852,6 +11188,9 @@ class _TimelineMapWorkspaceState:
             if indexed_draft.output_key.key_root != key_root or key_root not in detached_draft_index:
                 raise ValueError("finish detachment requires every draft index entry to join its intrinsic output key")
         candidate.row_drafts = detached_drafts
+        candidate.row_draft_index_by_identity = {
+            id(draft): index for index, draft in enumerate(detached_drafts)
+        }
         candidate.draft_by_output_key_root = detached_draft_index
         return candidate
 
@@ -10888,9 +11227,10 @@ class TimelineMapWorkspace:
         self._owner = _TimelineMapWorkspaceOwnership()
         self._state = _TimelineMapWorkspaceState(
             owner=self._owner,
-            timelines={},
-            slots={},
+            timelines=_SharedOrderMap(),
+            slots=_SharedOrderMap(),
             row_drafts=[],
+            row_draft_index_by_identity={},
             production_joins=[],
             enrichment_joins=[],
             draft_by_output_key_root={},
@@ -11728,16 +12068,7 @@ class TimelineMapWorkspace:
                     observed=_version_root(matched_slot.version),
                 )
 
-        staged_slots = {
-            address: list(slots) for address, slots in state.slots.items()
-        }
-        staged_timelines = dict(state.timelines)
-        staged_row_drafts = list(state.row_drafts)
-        staged_production_joins = list(state.production_joins)
-        staged_enrichment_joins = list(state.enrichment_joins)
-        staged_drafts_by_key = dict(state.draft_by_output_key_root)
-        staged_next_handle = state.next_handle
-        staged_handle_by_version_id = dict(state.handle_by_version_id)
+        candidate = state.detached()
         staged_receipts: list[TimelineTransformationWriterReceipt] = []
         snapshot_by_address = {
             snapshot.address: snapshot for snapshot in request.timeline_snapshots
@@ -11757,9 +12088,9 @@ class TimelineMapWorkspace:
                     address=write.address,
                     initial_version=write.successor_version,
                     final_version=write.successor_version,
-                    occurrence_handle=staged_next_handle,
+                    occurrence_handle=candidate.next_handle,
                 )
-                if draft.output_key.key_root in staged_drafts_by_key:
+                if draft.output_key.key_root in candidate.draft_by_output_key_root:
                     raise TimelineOutputKeyCollisionError(
                         output_key_root=draft.output_key.key_root
                     )
@@ -11774,21 +12105,21 @@ class TimelineMapWorkspace:
                     final_version=draft.final_version,
                     enrichment_chain_root=None,
                 )
-                if write.address in staged_slots:
-                    prior_slots = tuple(staged_slots[write.address])
+                if write.address in candidate.slots:
+                    prior_slots = tuple(candidate.slots[write.address])
                 else:
                     prior_slots = ()
                 prepared = _prepare_landing(
                     address=write.address,
                     version=write.successor_version,
                     output_key=draft.output_key,
-                    handle=staged_next_handle,
+                    handle=candidate.next_handle,
                     prior_slots=prior_slots,
                     replace_prior_slots=False,
                 )
-                staged_production_joins[join_index] = (
+                candidate.production_joins[join_index] = (
                     _add_output_row(
-                        staged_production_joins[join_index],
+                        candidate.production_joins[join_index],
                         row_identity=draft.row_identity,
                         row_root=row_root,
                     )
@@ -11817,30 +12148,33 @@ class TimelineMapWorkspace:
                         coordinate_receipts=(coordinate,),
                     )
                 )
-                staged_slots[write.address] = list(prepared.slots)
-                staged_timelines[write.address] = prepared.timeline
-                staged_drafts_by_key[draft.output_key.key_root] = draft
-                staged_row_drafts.append(draft)
+                candidate.slots[write.address] = list(prepared.slots)
+                candidate.timelines[write.address] = prepared.timeline
+                candidate.draft_by_output_key_root[draft.output_key.key_root] = draft
+                candidate._append_row_draft(draft)
                 successor_version_id = id(write.successor_version)
                 successor_handles = (
-                    staged_handle_by_version_id[successor_version_id]
-                    if successor_version_id in staged_handle_by_version_id
+                    candidate.handle_by_version_id[successor_version_id]
+                    if successor_version_id in candidate.handle_by_version_id
                     else ()
                 )
                 if draft.occurrence_handle in successor_handles:
                     raise ValueError(
                         "standalone-event append reused an occurrence handle"
                     )
-                staged_handle_by_version_id[successor_version_id] = tuple(
+                candidate.handle_by_version_id[successor_version_id] = tuple(
                     sorted((*successor_handles, draft.occurrence_handle))
                 )
-                staged_next_handle += 1
+                candidate.next_handle += 1
                 continue
 
             if type(write) is not StandaloneEventReplaceVersion:
                 raise TypeError("preflight admitted an unsupported write variant")
 
-            slots = staged_slots[write.address]
+            slots = candidate.slots[write.address]
+            if slots is state.slots.get(write.address):
+                slots = list(slots)
+                candidate.slots[write.address] = slots
             matching_coordinates = tuple(
                 coordinate
                 for coordinate, slot in enumerate(slots)
@@ -11853,7 +12187,7 @@ class TimelineMapWorkspace:
                 )
             (coordinate,) = matching_coordinates
             predecessor_slot = slots[coordinate]
-            predecessor_draft = staged_drafts_by_key[
+            predecessor_draft = candidate.draft_by_output_key_root[
                 predecessor_slot.output_key.key_root
             ]
             changed_fields = _derive_changed_fields(
@@ -11908,7 +12242,7 @@ class TimelineMapWorkspace:
                 occurrence_handle=predecessor_slot.handle,
                 enrichment_chain_root=enrichment.enrichment_join_root,
             )
-            existing_collision = staged_drafts_by_key.get(
+            existing_collision = candidate.draft_by_output_key_root.get(
                 updated_draft.output_key.key_root
             )
             if (
@@ -11944,7 +12278,7 @@ class TimelineMapWorkspace:
                 predecessor_draft.producer.producer_root
             ]
             updated_creator_join = _replace_output_row(
-                staged_production_joins[creator_join_index],
+                candidate.production_joins[creator_join_index],
                 old_row_identity=predecessor_draft.row_identity,
                 old_row_root=old_row_root,
                 new_row_identity=updated_draft.row_identity,
@@ -11953,22 +12287,21 @@ class TimelineMapWorkspace:
             temporal_join = (
                 updated_creator_join
                 if creator_join_index == join_index
-                else staged_production_joins[join_index]
+                else candidate.production_joins[join_index]
             )
             updated_temporal_join = _add_enrichment(
                 temporal_join,
                 enrichment_join_root=enrichment.enrichment_join_root,
             )
-            staged_production_joins[creator_join_index] = updated_creator_join
-            staged_production_joins[join_index] = updated_temporal_join
-            draft_index = staged_row_drafts.index(predecessor_draft)
-            staged_row_drafts[draft_index] = updated_draft
-            del staged_drafts_by_key[predecessor_draft.output_key.key_root]
-            staged_drafts_by_key[updated_draft.output_key.key_root] = updated_draft
+            candidate.production_joins[creator_join_index] = updated_creator_join
+            candidate.production_joins[join_index] = updated_temporal_join
+            candidate._replace_row_draft(predecessor_draft, updated_draft)
+            del candidate.draft_by_output_key_root[predecessor_draft.output_key.key_root]
+            candidate.draft_by_output_key_root[updated_draft.output_key.key_root] = updated_draft
             predecessor_version_id = id(predecessor_slot.version)
             predecessor_handles = (
-                staged_handle_by_version_id[predecessor_version_id]
-                if predecessor_version_id in staged_handle_by_version_id
+                candidate.handle_by_version_id[predecessor_version_id]
+                if predecessor_version_id in candidate.handle_by_version_id
                 else ()
             )
             if predecessor_handles.count(predecessor_slot.handle) != 1:
@@ -11982,21 +12315,21 @@ class TimelineMapWorkspace:
                 if handle != predecessor_slot.handle
             )
             if remaining_predecessor_handles:
-                staged_handle_by_version_id[predecessor_version_id] = (
+                candidate.handle_by_version_id[predecessor_version_id] = (
                     remaining_predecessor_handles
                 )
             else:
-                del staged_handle_by_version_id[predecessor_version_id]
+                del candidate.handle_by_version_id[predecessor_version_id]
             successor_handles = (
-                staged_handle_by_version_id[successor_version_id]
-                if successor_version_id in staged_handle_by_version_id
+                candidate.handle_by_version_id[successor_version_id]
+                if successor_version_id in candidate.handle_by_version_id
                 else ()
             )
             if predecessor_slot.handle in successor_handles:
                 raise ValueError(
                     "standalone-event replacement reused an occurrence handle"
                 )
-            staged_handle_by_version_id[successor_version_id] = tuple(
+            candidate.handle_by_version_id[successor_version_id] = tuple(
                 sorted((*successor_handles, predecessor_slot.handle))
             )
             slots[coordinate] = _MapVersionSlot(
@@ -12004,11 +12337,11 @@ class TimelineMapWorkspace:
                 output_key=updated_draft.output_key,
                 version=write.successor_version,
             )
-            staged_timelines[write.address] = ProvisionTimeline(
+            candidate.timelines[write.address] = ProvisionTimeline(
                 address=write.address,
                 versions=tuple(slot.version for slot in slots),
             )
-            staged_enrichment_joins.append(enrichment)
+            candidate.enrichment_joins.append(enrichment)
             transformation = TimelineSuccessorEnrichmentTransformation(
                 writer_subject=subject,
                 address=write.address,
@@ -12052,33 +12385,6 @@ class TimelineMapWorkspace:
         applied = StandaloneEventPlanApplied(
             planning_outcome=outcome,
             transformation_receipts=tuple(staged_receipts),
-        )
-        candidate = _TimelineMapWorkspaceState(
-            owner=state.owner,
-            timelines=staged_timelines,
-            slots=staged_slots,
-            row_drafts=staged_row_drafts,
-            production_joins=staged_production_joins,
-            enrichment_joins=staged_enrichment_joins,
-            draft_by_output_key_root=staged_drafts_by_key,
-            next_handle=staged_next_handle,
-            handle_by_version_id=staged_handle_by_version_id,
-            declared_producers=state.declared_producers,
-            contribution_history_input_accounts=(
-                state.contribution_history_input_accounts
-            ),
-            history_composition_projection=state.history_composition_projection,
-            history_composition_expectation=state.history_composition_expectation,
-            standalone_event_input_binding=(
-                state.standalone_event_input_binding
-            ),
-            join_index_by_producer_root=dict(
-                state.join_index_by_producer_root
-            ),
-            standalone_event_applications=list(
-                state.standalone_event_applications
-            ),
-            transformation_receipts=list(state.transformation_receipts),
         )
         self._publish_standalone_event_workspace(
             expected_state=state,
@@ -12252,7 +12558,7 @@ class TimelineMapWorkspace:
         )
         candidate.timelines[address] = prepared.timeline
         candidate.draft_by_output_key_root[output_key_root] = draft
-        candidate.row_drafts.append(draft)
+        candidate._append_row_draft(draft)
         candidate.production_joins[join_index] = updated_join
         self._publish_candidate(expected_state=state, candidate=candidate)
 
@@ -12408,7 +12714,7 @@ class TimelineMapWorkspace:
         )
         candidate.timelines[address] = prepared.timeline
         candidate.draft_by_output_key_root[output_key_root] = draft
-        candidate.row_drafts.append(draft)
+        candidate._append_row_draft(draft)
         candidate.production_joins[join_index] = updated_join
         self._publish_candidate(expected_state=state, candidate=candidate)
 
@@ -12713,7 +13019,7 @@ class TimelineMapWorkspace:
         )
         candidate.timelines[address] = prepared.timeline
         candidate.draft_by_output_key_root[output_key_root] = draft
-        candidate.row_drafts.append(draft)
+        candidate._append_row_draft(draft)
         candidate.production_joins[join_index] = updated_join
         self._publish_candidate(expected_state=state, candidate=candidate)
 
@@ -12807,7 +13113,7 @@ class TimelineMapWorkspace:
         )
         candidate.timelines[address] = prepared.timeline
         candidate.draft_by_output_key_root[output_key_root] = draft
-        candidate.row_drafts.append(draft)
+        candidate._append_row_draft(draft)
         candidate.production_joins[join_index] = updated_join
         self._publish_candidate(expected_state=state, candidate=candidate)
 
@@ -13044,7 +13350,6 @@ class TimelineMapWorkspace:
                 ),
             ),
         )
-        draft_index = state.row_drafts.index(draft)
         replacement_slot = _MapVersionSlot(
             handle=occurrence_handle,
             output_key=updated.output_key,
@@ -13083,7 +13388,7 @@ class TimelineMapWorkspace:
         candidate.enrichment_joins.append(enrichment)
         del candidate.draft_by_output_key_root[draft.output_key.key_root]
         candidate.draft_by_output_key_root[updated_key_root] = updated
-        candidate.row_drafts[draft_index] = updated
+        candidate._replace_row_draft(draft, updated)
         candidate.production_joins[creator_join_index] = updated_creator_join
         candidate.production_joins[join_index] = updated_temporal_join
         candidate.transformation_receipts.append(transformation_receipt)
@@ -13313,12 +13618,11 @@ class TimelineMapWorkspace:
                 }
             ),
         )
-        reconciliation_state = candidate.detached()
-        reconciliation_state.slots = {
+        reconciliation_slots = {
             address: list(address_slots)
             for address, address_slots in candidate.slots.items()
         }
-        reconciliation = _reconcile(reconciliation_state.slots, population)
+        reconciliation = _reconcile(reconciliation_slots, population)
         production_joins = tuple(
             sorted(candidate.production_joins, key=lambda join: join.join_root)
         )

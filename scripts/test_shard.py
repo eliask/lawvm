@@ -2720,6 +2720,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # PIT materialization interaction file; same owner as the stage test above.
         "test_interaction_2026_10_30_timeline.py",
         "test_audit_2026_10_30_timeline_workspace.py",
+        "test_timeline_landing_copy_budget.py",
         "test_timeline_duplicate_payload_ordinals.py",
         "test_timeline_schedule_root_alias.py",
         "test_timeline_promotion.py",
