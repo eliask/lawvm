@@ -566,10 +566,14 @@ class ImmutableIRStateSnapshot:
         return rebuilt
 
     def canonical_projection(self) -> dict[str, JsonValue]:
-        """Return a fresh mutable projection, never the stored representation."""
+        """Return a fresh mutable projection, never the stored representation.
 
-        _root, rebuilt = self._validated_owned_state()
-        decoded = json.loads(rebuilt._canonical_json)
+        An untouched snapshot already holds the canonical text. Parsing that
+        text does not require rebuilding the ``IRNode`` tree.
+        """
+
+        snapshot = self._validated_snapshot()
+        decoded = json.loads(snapshot._canonical_json)
         if type(decoded) is not dict:
             raise IRStateSnapshotError(
                 "owned canonical IR state projection is not an object"
@@ -583,10 +587,15 @@ class ImmutableIRStateSnapshot:
         return root
 
     def recompute_root(self) -> str:
-        """Recompute the portable root from the owned canonical projection."""
+        """Return the portable root of the validated owned snapshot.
 
-        _root, rebuilt = self._validated_owned_state()
-        return rebuilt.snapshot_root
+        The constructor stores that root only after the canonical projection
+        hashes to it. An untouched carrier keeps the same text, node count,
+        and root object, so the stored root is the recomputed root. A changed
+        field misses the marker and runs the full closed-grammar validator.
+        """
+
+        return self._validated_snapshot().snapshot_root
 
 
 __all__ = [
