@@ -940,7 +940,9 @@ class VisionPageProducer:
         transcription with NO prior text, so a whole-region / whole-page crop yields a
         full transcription instead of one collapsed line. Used by the calibration
         sweep's reader hook. Raises ``VisionProducerTruncated`` / ``VisionProducerFailure``
-        — never a silent empty (empty / UNREADABLE means the model read nothing)."""
+        on truncation, transport, or render failure. Empty model text and the token
+        ``UNREADABLE`` return ``""``; that decline is not a successful read, and this
+        method does not raise for it."""
         from lawvm.ingest.visual import RegionRenderFailure, render_region_crop
 
         try:
