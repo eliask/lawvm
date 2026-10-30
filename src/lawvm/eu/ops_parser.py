@@ -48,6 +48,11 @@ UNKNOWN_OPERATIVE_ACTION_VERBS = frozenset(
     }
 )
 
+# Verb-regex hits are residuals, not apply authority. ``apply_eu_ops`` refuses
+# any op carrying this tag or witness. ``lower_amending_act`` is the typed
+# lowerer and is not fed by this parser.
+EU_OPS_PARSER_REGEX_RESIDUAL = "eu_ops_parser_regex_residual"
+
 KIND_MAPPING = {
     "article": "article",
     "paragraph": "paragraph",
@@ -195,13 +200,12 @@ class EUOpsParser:
                 # and stays body-rooted, byte-identical to before).
                 addr_root = "supplements" if path[0][0] == "annex" else None
                 ops.append(
-                    LegalOperation(
+                    self._regex_residual_op(
                         op_id=f"eu-compat-{len(ops) + 1}-{index}",
                         sequence=len(ops) + 1,
                         action=action_kind,
-                        target=LegalAddress(path=path, root=addr_root),
-                        source=OperationSource(statute_id="unknown"),
-                        provenance_tags=(f"ir_apply_class={self._apply_class(action_kind, path)}",),
+                        path=path,
+                        root=addr_root,
                     )
                 )
                 segment_op_count += 1
@@ -247,17 +251,39 @@ class EUOpsParser:
             path = ((kind, num),)
 
             ops.append(
-                LegalOperation(
+                self._regex_residual_op(
                     op_id=f"corrigenda-{len(ops) + 1}",
                     sequence=len(ops) + 1,
                     action=StructuralAction.REPLACE,
-                    target=LegalAddress(path=path),
-                    source=OperationSource(statute_id="unknown"),
-                    provenance_tags=(f"ir_apply_class={self._apply_class(StructuralAction.REPLACE, path)}",),
+                    path=path,
+                    root=None,
                 )
             )
 
         return ops
+
+    def _regex_residual_op(
+        self,
+        *,
+        op_id: str,
+        sequence: int,
+        action: StructuralAction,
+        path: tuple[tuple[str, str], ...],
+        root: str | None,
+    ) -> LegalOperation:
+        """Mint a non-executable residual. Apply must not treat the verb hit as authority."""
+        return LegalOperation(
+            op_id=op_id,
+            sequence=sequence,
+            action=action,
+            target=LegalAddress(path=path, root=root),
+            source=OperationSource(statute_id="unknown"),
+            provenance_tags=(
+                f"ir_apply_class={self._apply_class(action, path)}",
+                EU_OPS_PARSER_REGEX_RESIDUAL,
+            ),
+            witness_rule_id=EU_OPS_PARSER_REGEX_RESIDUAL,
+        )
 
     def _record_diagnostic(
         self,

@@ -33,8 +33,8 @@ from lawvm.core.filter_result import (
 )
 from lawvm.core.invariant_profiles import CORE_REPLAY_DELTA_MINIMAL_FAMILIES
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource, StructuralAction
-from lawvm.core.semantic_types import legacy_text_action_value
-from lawvm.core.ir_helpers import structural_subtree_hash
+from lawvm.core.semantic_types import IRNodeKind, legacy_text_action_value
+from lawvm.core.ir_helpers import kind_str, structural_subtree_hash
 from lawvm.core.mutation_boundary import TreePath, TreePaths, diff_ir_paths_identity_pruned
 from lawvm.core.temporal import TemporalEvent
 from lawvm.core.timeline import (
@@ -71,7 +71,11 @@ from lawvm.core.replay_lints import build_text_duplication_findings
 from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 from lawvm.eu.eu_ordering import order_eu_ops
 from lawvm.eu.grafter import parse_eu_regulation_ir
-from lawvm.eu.ops_parser import EUOpsParser, EUOpsParserDiagnostic
+from lawvm.eu.ops_parser import (
+    EU_OPS_PARSER_REGEX_RESIDUAL,
+    EUOpsParser,
+    EUOpsParserDiagnostic,
+)
 from lawvm.eu.cellar import NoticeRequest, _request_notice
 from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.core.quirks_disposition import QuirksDisposition, coerce_quirks_disposition
@@ -83,7 +87,8 @@ from lawvm.core.frozen_values import FrozenDiagnosticValue, freeze_mapping
 # ---------------------------------------------------------------------------
 # The ops parser (stanza NLP) emits EU-native kinds like "article".
 # The grafter maps FMX4 tags to LawVM IR kinds: ARTICLE → "section", etc.
-# This map bridges the two so tree_ops.find() can locate targets.
+# This map bridges the two so a full-path bind can locate targets.
+# Replace/repeal do not call ``tree_ops.find`` (first scope step + leaf).
 
 _EU_OPS_KIND_TO_IR: dict[str, str] = {
     "article": "section",  # FMX4 ARTICLE → IR "section"
@@ -141,8 +146,65 @@ EU_REPLAY_UNSUPPORTED_ACTION = "eu_replay_unsupported_action"
 EU_REPLAY_UNKNOWN_ACTION = "eu_replay_unknown_action"
 EU_REPLAY_TEXT_PAYLOAD_MISSING = "eu_replay_text_payload_missing"
 EU_REPLAY_TARGET_NOT_FOUND = "eu_replay_target_not_found"
+EU_REPLAY_TARGET_PATH_AMBIGUOUS = "eu_replay_target_path_ambiguous"
 EU_REPLAY_PARENT_NOT_FOUND = "eu_replay_parent_not_found"
 EU_REPLAY_INSERT_PARENT_SCOPE_UNRESOLVED = "eu_replay_insert_parent_scope_unresolved"
+EU_REPLAY_REGEX_RESIDUAL_NON_EXECUTABLE = "eu_replay_regex_residual_non_executable"
+
+# Discovery/fetch failures. An empty list or empty text with one of these
+# rules is not "no affecting acts" and is not a successful replay.
+EU_ACQUISITION_FAILURE_RULES = frozenset(
+    {
+        "eu_affecting_discovery_failed",
+        "eu_amendment_text_fetch_failed",
+        "eu_amendment_text_empty",
+    }
+)
+
+_EU_LABEL_NOISE = re.compile(r"[^0-9A-Za-z]+")
+
+
+def _eu_label_key(label: str) -> str:
+    """Label identity used only to compare an already-found path with an address."""
+    return _EU_LABEL_NOISE.sub("", label).casefold()
+
+
+def _eu_op_is_regex_residual(op: LegalOperation) -> bool:
+    """True when the op was minted by the verb-regex residual parser."""
+    if op.witness_rule_id == EU_OPS_PARSER_REGEX_RESIDUAL:
+        return True
+    return EU_OPS_PARSER_REGEX_RESIDUAL in op.provenance_tags
+
+
+def _eu_full_target_matches(
+    container: IRNode,
+    steps: list[tuple[str, str]],
+) -> list[tuple[tuple[str, str], ...]]:
+    """Bind replace/repeal only on the full address.
+
+    A match is a node path whose contiguous suffix is every requested step.
+    Zero matches (a partial address, or a missing node) and more than one
+    match are not a target. This does not call ``tree_ops.find``.
+    """
+    if not steps or not steps[-1][1]:
+        return []
+    last_kind, last_label = steps[-1]
+    candidates = tree_ops.find_all(container, last_kind, last_label)
+    suffix = tuple(steps)
+    matches: list[tuple[tuple[str, str], ...]] = []
+    for candidate in candidates:
+        if len(candidate) < len(suffix):
+            continue
+        tail = candidate[-len(suffix) :]
+        if all(
+            kind_str(found_kind) == kind_str(want_kind)
+            and _eu_label_key(found_label) == _eu_label_key(want_label)
+            for (found_kind, found_label), (want_kind, want_label) in zip(
+                tail, suffix, strict=True
+            )
+        ):
+            matches.append(tuple(candidate))
+    return matches
 
 
 def _append_eu_replay_adjudication(
@@ -158,7 +220,11 @@ def _append_eu_replay_adjudication(
         return
     detail_payload: dict[str, Any] = dict(detail or {})
     family = ""
-    if kind in {
+    if kind == EU_REPLAY_REGEX_RESIDUAL_NON_EXECUTABLE:
+        family = "regex_residual"
+    elif kind == EU_REPLAY_TARGET_PATH_AMBIGUOUS:
+        family = "ambiguous_target_path"
+    elif kind in {
         EU_REPLAY_UNSUPPORTED_ACTION,
         EU_REPLAY_UNKNOWN_ACTION,
         EU_REPLAY_TEXT_PAYLOAD_MISSING,
@@ -353,8 +419,8 @@ def apply_eu_ops(
     """Apply compiled LegalOperations to an EU baseline IRStatute.
 
     For each operation:
-      - replace: find target node via tree_ops.find(), replace with payload
-      - repeal:  find target node, remove it
+      - replace: bind the full target path, or reject it, then replace with payload
+      - repeal:  bind the full target path, or reject it, then remove it
       - insert:  find parent container, insert payload at sorted position
 
     Operations that cannot be resolved (target not found, missing payload,
@@ -487,6 +553,24 @@ def apply_eu_ops(
         path_steps = list(target.path)
         action = legacy_text_action_value(op)
 
+        if _eu_op_is_regex_residual(op):
+            # The compat parser's verb hit is a residual witness, not a repeal
+            # or replace. Refusing here is what keeps ``apply_eu_ops`` from
+            # executing it, including after a CELEX restamp.
+            _append_eu_replay_adjudication(
+                adjudications_out,
+                kind=EU_REPLAY_REGEX_RESIDUAL_NON_EXECUTABLE,
+                message="EU replay refused a verb-regex residual; it is not apply authority.",
+                op=op,
+                detail={
+                    "action": str(action),
+                    "target": str(target),
+                    "reason_code": EU_OPS_PARSER_REGEX_RESIDUAL,
+                },
+            )
+            skipped += 1
+            return MaterializeResult(new_state=body, applied=False)
+
         def _mark_applied() -> None:
             nonlocal applied, _eu_op_applied
             applied += 1
@@ -511,8 +595,8 @@ def apply_eu_ops(
         # ``body`` FIRST — byte-identical to the pre-compartment behaviour, so any
         # body-hosted annex keeps resolving exactly as before — then falls back to
         # ``supplements``. Supplements are wrapped in a synthetic BODY-kind
-        # container so the same ``tree_ops.find``/``replace_at``/``remove_at``
-        # primitives that drive body ops apply byte-identically, then
+        # container so ``replace_at`` / ``remove_at`` on a unique full path
+        # apply byte-identically, then
         # ``.children`` is unwrapped back to the running supplements list.
         # Non-annex (``root=None``) targets take the unchanged ``body``-only path,
         # so the conserved partition and every non-annex byte stay exactly as
@@ -526,28 +610,63 @@ def apply_eu_ops(
             nonlocal supplements
             supplements = list(container.children)
 
-        def _resolve_annex_target() -> tuple[str, TreePath | None]:
-            """Resolve an annex-rooted target, preferring ``body`` then
-            ``supplements``. Returns ``(lane, found_path)`` where ``lane`` is
-            ``"body"``/``"supplements"`` and ``found_path`` is the tree_ops path
-            (or ``None`` if unresolved in either lane)."""
-            in_body = tree_ops.find(
-                body,
-                kind=path_steps[-1][0],
-                label=path_steps[-1][1],
-                scope_kind=path_steps[0][0] if len(path_steps) > 1 else None,
-                scope_label=path_steps[0][1] if len(path_steps) > 1 else None,
+        def _locate_full_target() -> tuple[str, TreePath | None, str]:
+            """Unique full address, or absent/ambiguous. Annex prefers body, then supplements."""
+
+            def _status(
+                matches: list[tuple[tuple[str, str], ...]],
+            ) -> tuple[TreePath | None, str]:
+                if len(matches) == 1:
+                    return matches[0], "unique"
+                if len(matches) > 1:
+                    return None, "ambiguous"
+                return None, "absent"
+
+            body_matches = _eu_full_target_matches(body, path_steps)
+            if not annex_rooted:
+                found_path, status = _status(body_matches)
+                return "body", found_path, status
+            if len(body_matches) == 1:
+                return "body", body_matches[0], "unique"
+            if len(body_matches) > 1:
+                return "body", None, "ambiguous"
+            found_path, status = _status(
+                _eu_full_target_matches(_supplements_container(), path_steps)
             )
-            if in_body is not None:
-                return ("body", in_body)
-            in_supp = tree_ops.find(
-                _supplements_container(),
-                kind=path_steps[-1][0],
-                label=path_steps[-1][1],
-                scope_kind=path_steps[0][0] if len(path_steps) > 1 else None,
-                scope_label=path_steps[0][1] if len(path_steps) > 1 else None,
-            )
-            return ("supplements", in_supp)
+            return "supplements", found_path, status
+
+        def _reject_unbound_target(
+            verb: str,
+            structural: StructuralAction,
+            status: str,
+        ) -> MaterializeResult[IRNode]:
+            nonlocal skipped
+            if status == "ambiguous":
+                _append_eu_replay_adjudication(
+                    adjudications_out,
+                    kind=EU_REPLAY_TARGET_PATH_AMBIGUOUS,
+                    message=f"EU replay skipped {verb}: full target path is not unique.",
+                    op=op,
+                    detail={
+                        "action": verb,
+                        "target": str(target),
+                        "reason_code": "ambiguous_or_partial_path",
+                    },
+                )
+            else:
+                disposition = EU_TOTALIZATION_TABLE.lookup(
+                    structural, FailureClass.TARGET_ABSENT
+                )
+                assert isinstance(disposition, Reject)
+                _append_eu_replay_adjudication(
+                    adjudications_out,
+                    kind=disposition.code,
+                    message=f"EU replay skipped {verb}: target not found.",
+                    op=op,
+                    detail={"action": verb, "target": str(target)},
+                )
+            skipped += 1
+            return MaterializeResult(new_state=body, applied=False)
 
         def _resolve_insert_parent_path(
             parent_path: list[tuple[str, str]],
@@ -635,35 +754,11 @@ def apply_eu_ops(
                 )
                 skipped += 1
                 return MaterializeResult(new_state=body, applied=False)
-            # Find the target node. For an annex-rooted target, resolve across
-            # both lanes (body first, then supplements); else the unchanged
-            # body-only path.
-            if annex_rooted:
-                lane, found = _resolve_annex_target()
-            else:
-                lane = "body"
-                found = tree_ops.find(
-                    body,
-                    kind=path_steps[-1][0],
-                    label=path_steps[-1][1],
-                    scope_kind=path_steps[0][0] if len(path_steps) > 1 else None,
-                    scope_label=path_steps[0][1] if len(path_steps) > 1 else None,
-                )
+            # Full address only. Annex-rooted targets try body, then supplements.
+            # Ambiguous or partial paths are rejected, not a first leaf hit.
+            lane, found, status = _locate_full_target()
             if found is None:
-                # θ: (REPLACE, target_absent) — table-sourced Reject (§2.3).
-                disposition = EU_TOTALIZATION_TABLE.lookup(
-                    StructuralAction.REPLACE, FailureClass.TARGET_ABSENT
-                )
-                assert isinstance(disposition, Reject)
-                _append_eu_replay_adjudication(
-                    adjudications_out,
-                    kind=disposition.code,
-                    message="EU replay skipped replace: target not found.",
-                    op=op,
-                    detail={"action": "replace", "target": str(target)},
-                )
-                skipped += 1
-                return MaterializeResult(new_state=body, applied=False)
+                return _reject_unbound_target("replace", StructuralAction.REPLACE, status)
             if lane == "supplements":
                 _write_supplements(
                     tree_ops.replace_at(_supplements_container(), found, op.payload)
@@ -696,32 +791,9 @@ def apply_eu_ops(
                 )
                 skipped += 1
                 return MaterializeResult(new_state=body, applied=False)
-            if annex_rooted:
-                lane, found = _resolve_annex_target()
-            else:
-                lane = "body"
-                found = tree_ops.find(
-                    body,
-                    kind=path_steps[-1][0],
-                    label=path_steps[-1][1],
-                    scope_kind=path_steps[0][0] if len(path_steps) > 1 else None,
-                    scope_label=path_steps[0][1] if len(path_steps) > 1 else None,
-                )
+            lane, found, status = _locate_full_target()
             if found is None:
-                # θ: (REPEAL, target_absent) — table-sourced Reject (§2.3).
-                disposition = EU_TOTALIZATION_TABLE.lookup(
-                    StructuralAction.REPEAL, FailureClass.TARGET_ABSENT
-                )
-                assert isinstance(disposition, Reject)
-                _append_eu_replay_adjudication(
-                    adjudications_out,
-                    kind=disposition.code,
-                    message="EU replay skipped repeal: target not found.",
-                    op=op,
-                    detail={"action": "repeal", "target": str(target)},
-                )
-                skipped += 1
-                return MaterializeResult(new_state=body, applied=False)
+                return _reject_unbound_target("repeal", StructuralAction.REPEAL, status)
             if lane == "supplements":
                 _write_supplements(tree_ops.remove_at(_supplements_container(), found))
             else:
@@ -1062,10 +1134,12 @@ _EU_SKIP_ADJUDICATION_KINDS = frozenset(
     {
         EU_REPLAY_TEXT_PAYLOAD_MISSING,
         EU_REPLAY_TARGET_NOT_FOUND,
+        EU_REPLAY_TARGET_PATH_AMBIGUOUS,
         EU_REPLAY_PARENT_NOT_FOUND,
         EU_REPLAY_INSERT_PARENT_SCOPE_UNRESOLVED,
         EU_REPLAY_UNSUPPORTED_ACTION,
         EU_REPLAY_UNKNOWN_ACTION,
+        EU_REPLAY_REGEX_RESIDUAL_NON_EXECUTABLE,
     }
 )
 
@@ -1618,16 +1692,23 @@ class EUReplayPipeline:
             return []
 
     def fetch_amendment_text(self, celex: str) -> str:
-        """Fetch the XHTML manifestation of an amending act and extract its amendment text."""
+        """Fetch the XHTML manifestation of an amending act and extract its amendment text.
+
+        On exception this returns ``""`` and records ``eu_amendment_text_fetch_failed``.
+        That empty string is a failure carrier, not an empty amendment. ``replay_statute``
+        must not turn it into a replayed statute.
+        """
         from lawvm.eu.cellar import select_manifestation_option, _request_url
 
-        notice_path = self.cache_dir / f"{celex.replace('/', '_')}_tree.xml"
-        if not notice_path.exists():
-            notice = NoticeRequest(celex=celex, notice_format="xml", notice_type="tree", decode_language="eng")
-            data, _ = _request_notice(notice)
-            notice_path.write_bytes(data)
-
         try:
+            notice_path = self.cache_dir / f"{celex.replace('/', '_')}_tree.xml"
+            if not notice_path.exists():
+                notice = NoticeRequest(
+                    celex=celex, notice_format="xml", notice_type="tree", decode_language="eng"
+                )
+                data, _ = _request_notice(notice)
+                notice_path.write_bytes(data)
+
             amendment_path = self.cache_dir / f"{celex.replace('/', '_')}_amendment.xhtml"
             manifestation_diagnostics: list[dict[str, Any]] = []
             option = select_manifestation_option(
@@ -1683,15 +1764,88 @@ class EUReplayPipeline:
             )
         )
 
+    def _acquisition_failures(self) -> list[EUPipelineDiagnostic]:
+        return [
+            diagnostic
+            for diagnostic in self.diagnostics
+            if diagnostic.rule_id in EU_ACQUISITION_FAILURE_RULES
+        ]
+
+    def _acquired_adjudications(self) -> list[CompileAdjudication]:
+        rows = [
+            _eu_adjudication_from_pipeline_diagnostic(diagnostic)
+            for diagnostic in self.diagnostics
+        ]
+        rows.extend(
+            _eu_adjudication_from_parser_diagnostic(act_celex, diagnostic)
+            for act_celex, diagnostic in self.parser_diagnostics
+        )
+        return rows
+
+    def _blocked_acquisition_result(
+        self,
+        *,
+        celex: str,
+        baseline: IRStatute,
+        ops: list[LegalOperation],
+        cutoff_date: str | None,
+        temporal_events: tuple[TemporalEvent, ...],
+        adjudications: list[CompileAdjudication],
+    ) -> EUReplayResult:
+        rule_ids = ", ".join(diagnostic.rule_id for diagnostic in self._acquisition_failures())
+        return EUReplayResult(
+            celex=celex,
+            baseline=baseline,
+            replayed=None,
+            ops=ops,
+            timelines=None,
+            cutoff_date=cutoff_date,
+            temporal_events=temporal_events,
+            adjudications=adjudications,
+            apply_filter_result=None,
+            error=f"EU replay acquisition failed: {rule_ids}",
+        )
+
     def compile_ops_for_statute(self, celex: str) -> list[LegalOperation]:
-        """Fetch affecting acts and compile their amendment text into LegalOperations."""
-        affecting_acts = self.discover_affecting_acts(celex)
+        """Fetch affecting acts and compile their amendment text into LegalOperations.
+
+        Regex hits stay on the ops as non-executable residuals. This method does
+        not call ``lower_amending_act``: that lowerer needs FMX4 bytes, and this
+        lane only holds tag-stripped text.
+        """
+        try:
+            affecting_acts = self.discover_affecting_acts(celex)
+        except Exception as exc:
+            self._record_diagnostic(
+                rule_id="eu_affecting_discovery_failed",
+                celex=celex,
+                phase="acquisition",
+                reason=(
+                    "EU Cellar affecting-act discovery failed; replay cannot distinguish this "
+                    "from no affecting acts without the diagnostic"
+                ),
+                exc=exc,
+            )
+            affecting_acts = []
         all_ops: list[LegalOperation] = []
         self.parser_diagnostics = []
 
         for act_celex in affecting_acts:
             diagnostics_before_fetch = len(self.diagnostics)
-            text = self.fetch_amendment_text(act_celex)
+            try:
+                text = self.fetch_amendment_text(act_celex)
+            except Exception as exc:
+                self._record_diagnostic(
+                    rule_id="eu_amendment_text_fetch_failed",
+                    celex=act_celex,
+                    phase="acquisition",
+                    reason=(
+                        "EU amendment text fetch failed; replay cannot distinguish this from an "
+                        "empty amendment text without the diagnostic"
+                    ),
+                    exc=exc,
+                )
+                text = ""
             if text:
                 ops = self.parser.extract_ops(text)
                 self.parser_diagnostics.extend(
@@ -1747,30 +1901,77 @@ class EUReplayPipeline:
         Returns an EUReplayResult with:
           - baseline: the parsed base statute (unamended)
           - ops: the ordered LegalOperations from affecting acts
-          - replayed: the statute after applying ops via tree_ops
+          - replayed: the statute after applying typed ops, or None when
+            discovery or fetch failed
           - timelines: compiled ProvisionTimelines for PIT queries
+
+        ``lower_amending_act`` is not called. This lane does not hold FMX4
+        bytes, and inventing an acquisition protocol to obtain them is out of
+        scope. Verb-regex ops are residuals and ``apply_eu_ops`` does not apply them.
         """
         self.diagnostics = []
         self.parser_diagnostics = []
         baseline_path = self.cache_dir / f"{celex.replace('/', '_')}_baseline.xhtml"
         if not baseline_path.exists():
-            baseline_text = self.fetch_amendment_text(celex)
+            try:
+                baseline_text = self.fetch_amendment_text(celex)
+            except Exception as exc:
+                self._record_diagnostic(
+                    rule_id="eu_amendment_text_fetch_failed",
+                    celex=celex,
+                    phase="acquisition",
+                    reason=(
+                        "EU amendment text fetch failed; replay cannot distinguish this from an "
+                        "empty amendment text without the diagnostic"
+                    ),
+                    exc=exc,
+                )
+                baseline_text = ""
+            if self._acquisition_failures() or not baseline_text.strip():
+                if not self._acquisition_failures():
+                    self.diagnostics.append(
+                        EUPipelineDiagnostic(
+                            rule_id="eu_amendment_text_empty",
+                            family="source_pathology",
+                            phase="acquisition",
+                            reason=(
+                                "EU baseline fetch produced empty text; replay cannot treat that "
+                                "as a parsed unamended statute."
+                            ),
+                            celex=celex,
+                            exception_type="not_applicable",
+                        )
+                    )
+                shell = IRStatute(
+                    statute_id=celex,
+                    title="",
+                    body=IRNode(kind=IRNodeKind.BODY),
+                )
+                return self._blocked_acquisition_result(
+                    celex=celex,
+                    baseline=shell,
+                    ops=[],
+                    cutoff_date=cutoff_date,
+                    temporal_events=temporal_events,
+                    adjudications=self._acquired_adjudications(),
+                )
             baseline_path.write_text(baseline_text)
 
         baseline = parse_eu_regulation_ir(baseline_path, celex=celex)
 
         compiled_ops = self.compile_ops_for_statute(celex)
+        adjudications = self._acquired_adjudications()
+        if self._acquisition_failures():
+            return self._blocked_acquisition_result(
+                celex=celex,
+                baseline=baseline,
+                ops=compiled_ops,
+                cutoff_date=cutoff_date,
+                temporal_events=temporal_events,
+                adjudications=adjudications,
+            )
         ordered = order_eu_ops(compiled_ops)
         ops = list(ordered.ops)
-        adjudications: list[CompileAdjudication] = []
-        adjudications.extend(
-            _eu_adjudication_from_pipeline_diagnostic(diagnostic)
-            for diagnostic in self.diagnostics
-        )
-        adjudications.extend(
-            _eu_adjudication_from_parser_diagnostic(act_celex, diagnostic)
-            for act_celex, diagnostic in self.parser_diagnostics
-        )
         adjudications.extend(ordered.findings)
 
         # Apply ops to produce replayed statute.

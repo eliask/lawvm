@@ -86,6 +86,36 @@ def _markdown_text(payload: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+# Same ids as ``lawvm.eu.pipeline.EU_ACQUISITION_FAILURE_RULES``. Kept local so
+# the CLI refusal does not depend on the pipeline module object (tests stub it).
+_ACQUISITION_FAILURE_KINDS = frozenset(
+    {
+        "eu_affecting_discovery_failed",
+        "eu_amendment_text_fetch_failed",
+        "eu_amendment_text_empty",
+    }
+)
+
+
+def _success_refusal(result: object) -> str | None:
+    """Why this result is not a successful replay, or None when it is.
+
+    A non-empty ``replayed`` statute is not success when acquisition failed.
+    Discovery and fetch failures are blocking even if a body object is set.
+    """
+    error = getattr(result, "error", None)
+    if error:
+        return str(error)
+    adjudications = getattr(result, "adjudications", ()) or ()
+    for adjudication in adjudications:
+        kind = str(getattr(adjudication, "kind", ""))
+        if kind in _ACQUISITION_FAILURE_KINDS and bool(getattr(adjudication, "blocking", False)):
+            return f"EU replay acquisition failed: {kind}"
+    if not getattr(result, "replayed", None):
+        return "EU replay produced no replayed statute"
+    return None
+
+
 def main(args: "argparse.Namespace") -> None:
     from lawvm.eu.pipeline import EUReplayPipeline
 
@@ -98,8 +128,9 @@ def main(args: "argparse.Namespace") -> None:
 
     pipeline = EUReplayPipeline(cache_dir=cache_dir)
     result = pipeline.replay_statute(celex, cutoff_date=pit_date)
-    if not result.replayed:
-        raise RuntimeError("EU replay produced no replayed statute")
+    refusal = _success_refusal(result)
+    if refusal:
+        raise RuntimeError(refusal)
 
     adjudication_kinds = dict(sorted(Counter(str(adj.kind) for adj in result.adjudications).items()))
     text_duplication_phases = sorted(

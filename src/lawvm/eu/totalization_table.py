@@ -30,8 +30,9 @@ the six ``_EU_SKIP_ADJUDICATION_KINDS`` emit sites), the off-domain lanes are:
   (pipeline.py ~:492 REPLACE, ~:606 INSERT). Keyed on ``payload_missing`` for
   both the REPLACE and INSERT actions.
 * ``eu_replay_target_not_found`` — a REPLACE / REPEAL target address does not
-  resolve (empty target label OR ``tree_ops.find`` miss; pipeline.py ~:513/~:541
-  REPLACE, ~:564/~:589 REPEAL). Keyed on ``target_absent`` for both actions.
+  resolve (empty target label OR full-path miss). Keyed on ``target_absent``
+  for both actions. A non-unique full path is ``eu_replay_target_path_ambiguous``,
+  not a ``tree_ops.find`` first hit.
 * ``eu_replay_insert_parent_scope_unresolved`` — an INSERT whose SCOPED parent
   path did not resolve while unscoped lookalike parent candidates exist
   (pipeline.py ~:624). Keyed on the additive ``parent_scope_unresolved`` class
@@ -74,8 +75,7 @@ def build_eu_totalization_table() -> TotalizationTable:
                 "eu_replay_text_payload_missing"
             ),
             # A REPLACE / REPEAL whose target address does not resolve — empty
-            # target label OR ``tree_ops.find`` miss (pipeline.py ~:513/~:541
-            # REPLACE, ~:564/~:589 REPEAL). §2.3: "EU is reject-skip for
+            # target label OR full-path miss. §2.3: "EU is reject-skip for
             # target_absent" (the EU does NOT recover a missing-leaf REPLACE).
             (StructuralAction.REPLACE, FailureClass.TARGET_ABSENT): Reject(
                 "eu_replay_target_not_found"
