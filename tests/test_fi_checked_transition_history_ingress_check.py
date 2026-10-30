@@ -22280,13 +22280,12 @@ def test_process_requested_formula_route_binds_checked_subject_not_direct_observ
 def test_same_source_selected_occurrence_order_conserved_or_strip_refuses(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Same-source selected occurrence order: live conservation or typed strip refusal.
+    """Same-source selected occurrence order stays conserved into ordinary compile.
 
     Production 2026/87 PartitionAgreement keeps selected members in normalized
-    occurrence order through FI→Core source bindings. The production
-    FI_SELECTED_PARTITION_CUSTODY_LOSS witness is the outside-compatibility
-    selected-ops refusal in the eligibility cone (not a maintained
-    missing-binding terminal).
+    occurrence order through FI→Core source bindings. An unregistered selected
+    Replace reaches ``compile_amendment_ops`` and does not publish a
+    source-compilation checked-transition history account.
     """
 
     from lawvm.finland.parser_operation_partition_check import (
@@ -22326,13 +22325,12 @@ def test_same_source_selected_occurrence_order_conserved_or_strip_refuses(
     assert binding.original_parser_operation_partition_results[0] is retained
     assert binding.neutral_terminal.source_work_id == fi_terminal.source_work_id
 
-    # Production custody-loss guard on retained outside compatibility with
-    # selected operations (eligibility-cone owner).
+    # Unregistered selected Replace stays on ordinary compile (eligibility owner).
     from tests.test_fi_parser_denominator_eligibility import (
-        test_process_refuses_selected_partition_agreement_without_checked_spine_or_history,
+        test_unregistered_whole_section_replace_stays_on_ordinary_compile,
     )
 
-    test_process_refuses_selected_partition_agreement_without_checked_spine_or_history(
+    test_unregistered_whole_section_replace_stays_on_ordinary_compile(
         monkeypatch,
     )
 

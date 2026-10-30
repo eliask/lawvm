@@ -2750,28 +2750,33 @@ def test_selected_partition_ordinary_routing_establishes_custody_first(
     assert routing.strip_selected_from_ordinary is expect_strip
 
 
-def test_process_refuses_selected_partition_agreement_without_checked_spine_or_history(
+def test_unregistered_whole_section_replace_stays_on_ordinary_compile(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Natural PartitionAgreement+selected refuses when history retention is dropped.
+    """Unregistered eligible Replace reaches compile_amendment_ops.
 
     Pair ``2000/1021``→``1995/283`` is outside maintained membership and still
-    yields a live ``ParserOperationPartitionAgreement`` with selected operations
-    (unlike ``2020/326``, which is OutsideFamily with zero selected, or the
-    maintained tip pin, which never reaches partition under Route B fail-closed).
-    Dropping history retention must fire ``FI_SELECTED_PARTITION_CUSTODY_LOSS``
-    on that production path — not a forced OutsideFamily→Agreement rewrite.
+    yields ``ParserOperationPartitionAgreement`` with a selected operation.
+    That operation is an argument of ``compile_amendment_ops``. Process does
+    not publish a source-compilation checked-transition history account and
+    does not call ``adapt_finland_checked_transitions_to_history_input``.
     """
 
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping requested process path")
 
+    import lawvm.finland.checked_transition_history_ingress as ingress
+    from lawvm.core.ir import LegalOperation
+    from lawvm.core.semantic_types import StructuralAction
     from lawvm.finland.compiler_source_selection.construct_process_handoff import (
         construct_selected_compiler_source_process_handoff,
         maintained_selected_family_requirement_set,
     )
     from lawvm.finland.parser_operation_partition_check import (
         ParserOperationPartitionAgreement,
+    )
+    from lawvm.finland.source_compilation_plan.amendment_vertical_unavailable import (
+        OUTSIDE_SELECTED_FAMILY_COMPATIBILITY_FINDING_KIND,
     )
 
     amendment_id = "2000/1021"
@@ -2791,44 +2796,79 @@ def test_process_refuses_selected_partition_agreement_without_checked_spine_or_h
         is None
     )
 
-    real_retain = process_pipeline._retain_source_compilation_history_account
-    real_partition = process_pipeline.check_parser_operation_partition
-    retained_calls = {"count": 0}
-    partition_selected_seen = {"count": 0}
+    real_compile = process_pipeline.compile_amendment_ops
+    real_checked = ingress.adapt_finland_checked_transitions_to_history_input
+    real_source = (
+        ingress.adapt_finland_source_compilation_eligible_pre_occurrence_block_to_history_input
+    )
+    compiled_inputs: list[tuple[Any, ...]] = []
+    compiled_outputs: list[tuple[Any, ...]] = []
+    adapter_calls = {"checked": 0, "source": 0}
 
-    def drop_history_retention(**kwargs: Any) -> None:
-        retained_calls["count"] += 1
-        _ = kwargs
-
-    def observe_partition(*args: Any, **kwargs: Any) -> Any:
-        result = real_partition(*args, **kwargs)
-        if type(result) is ParserOperationPartitionAgreement:
-            assert result.selected_operations
-            partition_selected_seen["count"] += 1
+    def observe_compile(state: Any, ops: list[Any], *args: Any, **kwargs: Any) -> Any:
+        compiled_inputs.append(tuple(ops))
+        result = real_compile(state, ops, *args, **kwargs)
+        compiled_outputs.append(tuple(result.output))
         return result
 
+    def observe_checked(*args: Any, **kwargs: Any) -> Any:
+        adapter_calls["checked"] += 1
+        return real_checked(*args, **kwargs)
+
+    def observe_source(*args: Any, **kwargs: Any) -> Any:
+        adapter_calls["source"] += 1
+        return real_source(*args, **kwargs)
+
+    monkeypatch.setattr(process_pipeline, "compile_amendment_ops", observe_compile)
     monkeypatch.setattr(
-        process_pipeline,
-        "_retain_source_compilation_history_account",
-        drop_history_retention,
+        ingress,
+        "adapt_finland_checked_transitions_to_history_input",
+        observe_checked,
     )
     monkeypatch.setattr(
-        process_pipeline,
-        "check_parser_operation_partition",
-        observe_partition,
+        ingress,
+        "adapt_finland_source_compilation_eligible_pre_occurrence_block_to_history_input",
+        observe_source,
     )
-    with pytest.raises(RuntimeError, match="FI_SELECTED_PARTITION_CUSTODY_LOSS"):
-        _run_process(amendment_id, parent_id, request_present=False)
-    assert retained_calls["count"] >= 1
-    assert partition_selected_seen["count"] >= 1
-    # Control: honest retention still completes on the same pair.
-    monkeypatch.setattr(
-        process_pipeline,
-        "_retain_source_compilation_history_account",
-        real_retain,
+    timeline_ops: list[Any] = []
+    run = _run_process(
+        amendment_id,
+        parent_id,
+        request_present=False,
+        sinks_out={"lo_ops_out": timeline_ops},
     )
-    control = _run_process(amendment_id, parent_id, request_present=False)
-    assert type(control.result) is FinlandProcessPhaseResult
+    assert type(run.result) is FinlandProcessPhaseResult
+    assert run.result.source_compilation_history_accounts == ()
+    assert run.result.checked_transition_history_evidence == ()
+    assert adapter_calls == {"checked": 0, "source": 0}
+    assert len(run.result.source_formula_construction_accounts) == 1
+    assert (
+        run.result.source_formula_construction_accounts[0].disposition
+        is FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
+    )
+    assert any(
+        finding.kind == OUTSIDE_SELECTED_FAMILY_COMPATIBILITY_FINDING_KIND
+        for finding in run.result.findings()
+    )
+    assert len(run.result.parser_operation_partition_results) == 1
+    partition = run.result.parser_operation_partition_results[0]
+    assert type(partition) is ParserOperationPartitionAgreement
+    assert partition.selected_operations
+    assert compiled_inputs
+    assert all(
+        any(selected is compiled for compiled in compiled_inputs[0])
+        for selected in partition.selected_operations
+    )
+    assert compiled_outputs
+    assert all(
+        any(resolved.op.op_id == selected.op_id for resolved in compiled_outputs[0])
+        for selected in partition.selected_operations
+    )
+    assert len(timeline_ops) == 1
+    history_row = timeline_ops[0]
+    assert type(history_row) is LegalOperation
+    assert history_row.action is StructuralAction.REPLACE
+    assert history_row.target.path[-1][0] == "section"
 
 
 def test_process_retains_eligible_real_helper_revision_unavailable_as_unresolved(
