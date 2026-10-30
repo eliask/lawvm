@@ -56,8 +56,9 @@ uv run lawvm report query \
   publication snapshot.
 - `metadata_matched` rows are annotation metadata operations, not body-text
   claims.
-- `lifecycle_unsupported` rows preserve lifecycle actions such as
-  `codify:expire` without mutating legal body state.
+- `lifecycle_tombstoned` rows are the `codify:expire` result: a jurisdiction
+  tombstone / expiry marker, not a deletion of unrelated body nodes.
+  `lifecycle_unsupported` is only a legacy status on older packs.
 - `diverged` rows, if present, are audit cases; they are not automatically
   official errors.
 

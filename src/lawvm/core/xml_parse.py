@@ -70,24 +70,29 @@ class RecoveredCorpusMarkup:
         """Permissive recovery never mints clean semantic input."""
         return False
 
-# Hardened parser config — see module docstring.  Module-scope so the parser
-# state is reused (lxml parser reuse is significantly cheaper than rebuilding).
-_LIMITED_PARSER = etree.XMLParser(
-    resolve_entities=False,
-    no_network=True,
-    huge_tree=False,
-    load_dtd=False,
-    dtd_validation=False,
-)
-_LIMITED_RECOVERING_PARSER = etree.XMLParser(
-    recover=True,
-    resolve_entities=False,
-    no_network=True,
-    huge_tree=False,
-    load_dtd=False,
-    dtd_validation=False,
-)
-_RECOVERING_HTML_PARSER = etree.HTMLParser(recover=True)
+
+def _hardened_xml_parser(*, recover: bool) -> etree.XMLParser:
+    """One hardened parser per call.
+
+    lxml parser objects keep mutable parse state and are not safe to share
+    across overlapping ``LocalService`` requests.  A fresh parser keeps the
+    same flags a single-threaded well-formed document already saw.
+    """
+
+    return etree.XMLParser(
+        recover=recover,
+        resolve_entities=False,
+        no_network=True,
+        huge_tree=False,
+        load_dtd=False,
+        dtd_validation=False,
+    )
+
+
+def _recovering_html_parser() -> etree.HTMLParser:
+    """One recovering HTML parser per Lovdata fallback call."""
+
+    return etree.HTMLParser(recover=True)
 
 
 def parse_corpus_xml(xml_bytes: bytes, *, recover: bool = False) -> etree._Element:
@@ -117,7 +122,7 @@ def parse_corpus_xml(xml_bytes: bytes, *, recover: bool = False) -> etree._Eleme
     """
     return etree.fromstring(
         xml_bytes,
-        parser=_LIMITED_RECOVERING_PARSER if recover else _LIMITED_PARSER,
+        parser=_hardened_xml_parser(recover=recover),
     )
 
 
@@ -151,7 +156,7 @@ def parse_recovering_lovdata_markup(markup_bytes: bytes) -> RecoveredCorpusMarku
     except etree.XMLSyntaxError:
         pass
 
-    root = etree.fromstring(markup_bytes, parser=_RECOVERING_HTML_PARSER)
+    root = etree.fromstring(markup_bytes, parser=_recovering_html_parser())
     if root is None:
         raise ValueError("unable to parse Lovdata document")
     return RecoveredCorpusMarkup(

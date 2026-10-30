@@ -1954,7 +1954,10 @@ function foldAt(date) {
     if (cur !== t.pre_hash) {
       failures.push({ kind: 'pre_hash_mismatch', address: t.target_address, expected: t.pre_hash, actual: cur });
     }
-    if (t.action === 'delete_subtree' || t.action === 'tombstone' || t.post_hash === '') {
+    // An empty post_hash is a repeal only for an explicit removal. set_subtree
+    // with a missing hash is invalid (trace §6.2 requires post_hash ≠ "") and
+    // must stop the fold. It must not be painted as a repeal tombstone.
+    if (t.action === 'delete_subtree' || t.action === 'tombstone') {
       live.delete(t.target_address);
       tombstoned.set(t.target_address, {
         date: t.effective_date,
@@ -1962,6 +1965,10 @@ function foldAt(date) {
         source_ref: transitionSourceRef(t),
         reason: removalReasonForTransition(t),
       });
+    } else if (t.post_hash == null || t.post_hash === '') {
+      throw new Error(
+        `empty post_hash on ${t.action || 'unknown'} — refusing to render a missing hash as a repeal `
+        + `(transition ${t.transition_id || 'unknown'}, address ${t.target_address}).`);
     } else {
       live.set(t.target_address, t.post_hash);
       tombstoned.delete(t.target_address);
@@ -3879,9 +3886,12 @@ function foldExpressionAt(state, date) {
         expected: String(transition.pre_hash || ''), actual: current,
       });
     }
-    if (transition.action === 'delete_subtree' || transition.action === 'tombstone'
-        || String(transition.post_hash || '') === '') {
+    if (transition.action === 'delete_subtree' || transition.action === 'tombstone') {
       live.delete(address);
+    } else if (transition.post_hash == null || transition.post_hash === '') {
+      throw new Error(
+        `empty post_hash on ${transition.action || 'unknown'} — refusing to render a missing hash as a repeal `
+        + `(transition ${transition.transition_id || 'unknown'}, address ${address}).`);
     } else {
       live.set(address, String(transition.post_hash));
     }
@@ -3894,7 +3904,10 @@ function expressionNodeOwnText(node) {
   const parts = [];
   if (node.text && String(node.text).trim()) parts.push(String(node.text).trim());
   for (const child of node.children || []) {
-    if (ADDR_SEG[child.kind] || child.kind === 'num' || child.kind === 'heading') continue;
+    if (child.kind === 'num' || child.kind === 'heading') continue;
+    // A structural child with its own label is a separate row. One with no
+    // label has no address, so its wording stays on this row.
+    if (ADDR_SEG[child.kind] && addrComponent(child)) continue;
     const text = nodeToText(child);
     if (text) parts.push(text);
   }
@@ -3916,7 +3929,9 @@ function collectExpressionRows(state, live, date, blobGetter) {
         text: ownText,
       });
     }
-    for (const child of structChildren(node, address)) visit(child.childAddr, child.child);
+    for (const child of structChildren(node, address)) {
+      if (child.childAddr) visit(child.childAddr, child.child);
+    }
   };
   for (const [address, contentHash] of [...live.entries()].sort((a, b) => addrCompare(a[0], b[0]))) {
     visit(address, blobGetter(contentHash, date));
@@ -5275,20 +5290,19 @@ function nodeHeading(node) {
 }
 
 // REAL address component for a structural node: derive from the node's own
-// label/num — NEVER from positional position among siblings.
-function addrComponent(node, ordinal) {
+// label/num. Never mint section:N (or any other kind:N) from sibling position.
+// An empty label and num is not an address.
+function addrComponent(node) {
   const lbl = node.label != null ? String(node.label).trim() : '';
   const num = nodeNum(node);
   const raw = lbl || num;
-  if (raw) {
-    // Export labels are normally canonical, but a source-shaped marker such
-    // as ``7kap`` can survive in a coarse/fallback blob.  Address identity is
-    // still label-derived; this only removes printed structural vocabulary at
-    // the presentation seam and never changes the engine's address/state.
-    const cleaned = structuralNumberForUi(raw, '').replace(/\s+/g, '');
-    if (cleaned) return cleaned;
-  }
-  return String(ordinal);
+  if (!raw) return null;
+  // Export labels are normally canonical, but a source-shaped marker such
+  // as ``7kap`` can survive in a coarse/fallback blob.  Address identity is
+  // still label-derived; this only removes printed structural vocabulary at
+  // the presentation seam and never changes the engine's address/state.
+  const cleaned = structuralNumberForUi(raw, '').replace(/\s+/g, '');
+  return cleaned || null;
 }
 
 function kindLabel(node, ordinal) {
@@ -5302,8 +5316,10 @@ function structChildren(node, addr) {
     const seg = ADDR_SEG[c.kind];
     if (!seg) continue;
     counts[c.kind] = (counts[c.kind] || 0) + 1;
-    const comp = addrComponent(c, counts[c.kind]);
-    out.push({ child: c, ordinal: counts[c.kind], childAddr: `${addr}/${seg}:${comp}` });
+    const comp = addrComponent(c);
+    // No parent address and no label: do not publish a root-level section:N.
+    const childAddr = addr && comp ? `${addr}/${seg}:${comp}` : null;
+    out.push({ child: c, ordinal: counts[c.kind], childAddr });
   }
   return out;
 }
@@ -5343,6 +5359,7 @@ function nodeToText(node) {
 }
 
 function prettyAddr(addr) {
+  if (!addr) return '';
   return addr.split('/').map(seg => {
     const [k, n] = seg.split(':');
     return J.addrSeg(k, n);
@@ -5692,7 +5709,13 @@ function renderExpressionCompareContent(state) {
     return;
   }
   const pairFold = state.foldCache && state.foldCache.get(pairDate);
-  const fold = pairFold || foldExpressionAt(state.data, pairDate);
+  let fold;
+  try {
+    fold = pairFold || foldExpressionAt(state.data, pairDate);
+  } catch (e) {
+    view.innerHTML = `<p class="error-box">${escHtml(e.message)}</p>`;
+    return;
+  }
   if (!state.foldCache) state.foldCache = new Map();
   state.foldCache.set(pairDate, fold);
   while (state.foldCache.size > 3) state.foldCache.delete(state.foldCache.keys().next().value);
@@ -5940,7 +5963,9 @@ function prevNodeMap(rootAddr) {
   if (node) {
     (function index(n, a) {
       map.set(a, n);
-      for (const { child, childAddr } of structChildren(n, a)) index(child, childAddr);
+      for (const { child, childAddr } of structChildren(n, a)) {
+        if (childAddr) index(child, childAddr);
+      }
     })(node, rootAddr);
   }
   prevMapCache.set(rootAddr, { dateIdx: curDateIdx, map });
@@ -5996,19 +6021,23 @@ function historyBtnHtml(addr, showCount) {
 }
 
 function renderNode(node, addr, depth, prevMap, focusAddrs) {
-  if (focusAddrs && !addressVisibleInFocus(addr, focusAddrs)) return '';
+  if (addr && focusAddrs && !addressVisibleInFocus(addr, focusAddrs)) return '';
   const kind = node.kind;
   const heading = nodeHeading(node);
   const children = structChildren(node, addr);
   const inline = inlineContent(node);
 
-  const prevNode = prevMap.get(addr);
+  const prevNode = addr ? prevMap.get(addr) : null;
   let changed = Boolean(familyOriginPoint);
-  if (curDateIdx > 0 || (curDateIdx === 0 && initialStateAvailable)) {
+  if (!addr) {
+    changed = false;
+  } else if (curDateIdx > 0 || (curDateIdx === 0 && initialStateAvailable)) {
     changed = !prevNode ? true : subtreeFingerprint(node) !== subtreeFingerprint(prevNode);
   }
 
-  const ordinal = parseInt((addr.split('/').pop() || '').split(':')[1] || '0', 10);
+  const ordinal = addr
+    ? parseInt((addr.split('/').pop() || '').split(':')[1] || '0', 10)
+    : '';
   const label = kindLabel(node, ordinal);
 
   if (ROW_KINDS.has(kind)) {
@@ -6051,13 +6080,27 @@ function renderNode(node, addr, depth, prevMap, focusAddrs) {
 
 // Children in document order with derived ghost tombstones interleaved at
 // their original positions (repealed/expired units never silently vanish).
+// Address sort runs only when every structural child has a label-derived
+// address. A missing label is not section:N, so those siblings stay in
+// source order and ghosts are appended rather than sorted among them.
 function childrenWithGhostsHtml(addr, children, depth, prevMap, focusAddrs) {
   const ghosts = (ghostMap().get(addr) || [])
     .filter(g => !focusAddrs || focusAddrs.has(g.addr));
+  const visible = children.filter(c => {
+    if (!focusAddrs) return true;
+    if (!c.childAddr) return true;
+    return addressVisibleInFocus(c.childAddr, focusAddrs);
+  });
+  if (visible.some(c => !c.childAddr)) {
+    let html = '';
+    for (const c of visible) {
+      html += renderNode(c.child, c.childAddr, depth + 1, prevMap, focusAddrs);
+    }
+    for (const g of ghosts) html += ghostHtml(g);
+    return html;
+  }
   const items = [
-    ...children
-      .filter(c => !focusAddrs || addressVisibleInFocus(c.childAddr, focusAddrs))
-      .map(c => ({ sort: c.childAddr, render: () => renderNode(c.child, c.childAddr, depth + 1, prevMap, focusAddrs) })),
+    ...visible.map(c => ({ sort: c.childAddr, render: () => renderNode(c.child, c.childAddr, depth + 1, prevMap, focusAddrs) })),
     ...ghosts.map(g => ({ sort: g.addr, render: () => ghostHtml(g) })),
   ].sort((a, b) => addrCompare(a.sort, b.sort));
   let html = '';
@@ -6070,14 +6113,14 @@ function childrenWithGhostsHtml(addr, children, depth, prevMap, focusAddrs) {
 // they appear in the source — never "all headings first, then all sections".
 // Ghost tombstones slot in by address order within the structural sequence.
 function orderedBodyHtml(addr, node, depth, prevMap, focusAddrs) {
-  const counts = {};
   const items = [];
   if (node.text && node.text.trim()) items.push({ type: 'text', kind: node.kind, text: node.text.trim() });
   for (const c of (node.children || [])) {
     const seg = ADDR_SEG[c.kind];
     if (seg) {
-      counts[c.kind] = (counts[c.kind] || 0) + 1;
-      items.push({ type: 'child', child: c, childAddr: `${addr}/${seg}:${addrComponent(c, counts[c.kind])}` });
+      const comp = addrComponent(c);
+      const childAddr = addr && comp ? `${addr}/${seg}:${comp}` : null;
+      items.push({ type: 'child', child: c, childAddr });
     } else if (c.kind === 'num' || c.kind === 'heading') {
       continue; // rendered in the row label
     } else if ((c.text || '').trim()) {
@@ -6091,7 +6134,8 @@ function orderedBodyHtml(addr, node, depth, prevMap, focusAddrs) {
   let html = '';
   let textSegmentIndex = 0;
   const flushGhostsBefore = (childAddr) => {
-    while (gi < ghosts.length && (childAddr === null || addrCompare(ghosts[gi].addr, childAddr) < 0)) {
+    if (!childAddr) return;
+    while (gi < ghosts.length && addrCompare(ghosts[gi].addr, childAddr) < 0) {
       html += ghostHtml(ghosts[gi++]);
     }
   };
@@ -6103,12 +6147,12 @@ function orderedBodyHtml(addr, node, depth, prevMap, focusAddrs) {
         : it.kind === 'wrapUp' ? 'wrapup' : 'content';
       html += `<p class="prov-text ${cls}">${renderTextWithInterlinks(addr, textSegmentIndex++, it.text)}</p>`;
     } else {
-      if (focusAddrs && !addressVisibleInFocus(it.childAddr, focusAddrs)) continue;
+      if (it.childAddr && focusAddrs && !addressVisibleInFocus(it.childAddr, focusAddrs)) continue;
       flushGhostsBefore(it.childAddr);
       html += renderNode(it.child, it.childAddr, depth + 1, prevMap, focusAddrs);
     }
   }
-  flushGhostsBefore(null);
+  while (gi < ghosts.length) html += ghostHtml(ghosts[gi++]);
   return html;
 }
 
@@ -6153,6 +6197,7 @@ function proseTombstoneHtml(addr, info, opts) {
 }
 
 function addrKind(addr) {
+  if (!addr) return '';
   return (addr.split('/').pop() || '').split(':')[0] || '';
 }
 
@@ -6467,7 +6512,7 @@ function buildToc() {
     const childEntries = new Map([...entry.children.values()].map(childEntry => [childEntry.addr, childEntry]));
     const secs = node
       ? structChildren(node, entry.addr)
-          .filter(s => s.child.kind === 'section')
+          .filter(s => s.child.kind === 'section' && s.childAddr)
           .filter(s => !focusAddrs || addressVisibleInFocus(s.childAddr, focusAddrs))
           .map(s => ({ ...s, entry: childEntries.get(s.childAddr) || null }))
       : sortedEntries(entry.children).map(c => ({ child: null, childAddr: c.addr }))
@@ -6842,7 +6887,7 @@ function changeIndex() {
   const markAllAddressable = (node, addr, idx, kind) => {
     pushWithAncestors(addr, idx, kind);
     for (const { child, childAddr } of structChildren(node, addr)) {
-      markAllAddressable(child, childAddr, idx, kind);
+      if (childAddr) markAllAddressable(child, childAddr, idx, kind);
     }
   };
   const compare = (addr, nA, nB, idx) => {
@@ -6851,8 +6896,14 @@ function changeIndex() {
     if (!nB) { markAllAddressable(nA, addr, idx, 'removed'); return; }
     if (subtreeFingerprint(nA) === subtreeFingerprint(nB)) return;
     pushWithAncestors(addr, idx, 'changed');
-    const kidsA = new Map(structChildren(nA, addr).map(k => [k.childAddr, k.child]));
-    const kidsB = new Map(structChildren(nB, addr).map(k => [k.childAddr, k.child]));
+    const kidsA = new Map();
+    const kidsB = new Map();
+    for (const row of structChildren(nA, addr)) {
+      if (row.childAddr) kidsA.set(row.childAddr, row.child);
+    }
+    for (const row of structChildren(nB, addr)) {
+      if (row.childAddr) kidsB.set(row.childAddr, row.child);
+    }
     for (const ca of new Set([...kidsA.keys(), ...kidsB.keys()])) {
       compare(ca, kidsA.get(ca) || null, kidsB.get(ca) || null, idx);
     }
@@ -7119,10 +7170,11 @@ function nodeProseHtml(node, addr) {
     if (own) html += `<p class="dp-text">${own}</p>`;
   }
   for (const { child, ordinal, childAddr } of kids) {
+    const labelOrdinal = childAddr ? ordinal : '';
     if (ROW_KINDS.has(child.kind)) {
       html += nodeProseHtml(child, childAddr);
     } else {
-      html += `<div class="dp-block"><span class="dp-lbl">${escHtml(kindLabel(child, ordinal))}</span> ${nodeProseHtml(child, childAddr)}</div>`;
+      html += `<div class="dp-block"><span class="dp-lbl">${escHtml(kindLabel(child, labelOrdinal))}</span> ${nodeProseHtml(child, childAddr)}</div>`;
     }
   }
   if (isRow) html += `</div>`;
@@ -7398,8 +7450,10 @@ function labelledNodeText(node, addr, depth) {
   depth = depth || 0;
   const lines = [];
   const inline = inlineContent(node).map(s => s.text).join(' ').replace(/\s+/g, ' ').trim();
-  const ordinal = parseInt((addr.split('/').pop() || '').split(':')[1] || '0', 10);
-  const lbl = depth === 0 ? '' : kindLabel(node, ordinal);
+  const ordinal = addr
+    ? parseInt((addr.split('/').pop() || '').split(':')[1] || '0', 10)
+    : '';
+  const lbl = depth === 0 || !addr ? '' : kindLabel(node, ordinal);
   if (inline) lines.push((lbl ? lbl + ' ' : '') + inline);
   else if (lbl) lines.push(lbl);
   for (const { child, childAddr } of structChildren(node, addr)) {
@@ -7586,10 +7640,10 @@ function deepMatchAddrs(node, addr, phraseLc, out) {
   const kids = structChildren(node, addr);
   let foundDeeper = false;
   for (const { child, childAddr } of kids) {
-    if (nodeToText(child).toLowerCase().includes(phraseLc)) {
-      foundDeeper = true;
-      deepMatchAddrs(child, childAddr, phraseLc, out);
-    }
+    if (!nodeToText(child).toLowerCase().includes(phraseLc)) continue;
+    foundDeeper = true;
+    if (childAddr) deepMatchAddrs(child, childAddr, phraseLc, out);
+    else out.add(addr);
   }
   if (!foundDeeper && nodeToText(node).toLowerCase().includes(phraseLc)) out.add(addr);
 }
@@ -8144,19 +8198,39 @@ function descendCompare(addr, nA, nB, results) {
   if (!nA) { results.push({ addr, kind: 'added', nodeA: null, nodeB: nB }); return; }
   if (!nB) { results.push({ addr, kind: 'removed', nodeA: nA, nodeB: null }); return; }
   if (subtreeFingerprint(nA) === subtreeFingerprint(nB)) return;
-  const kidsA = new Map(structChildren(nA, addr).map(k => [k.childAddr, k.child]));
-  const kidsB = new Map(structChildren(nB, addr).map(k => [k.childAddr, k.child]));
+  const kidsA = new Map();
+  const kidsB = new Map();
+  const unaddressedA = [];
+  const unaddressedB = [];
+  for (const row of structChildren(nA, addr)) {
+    if (row.childAddr) kidsA.set(row.childAddr, row.child);
+    else unaddressedA.push(row.child);
+  }
+  for (const row of structChildren(nB, addr)) {
+    if (row.childAddr) kidsB.set(row.childAddr, row.child);
+    else unaddressedB.push(row.child);
+  }
   const childAddrs = new Set([...kidsA.keys(), ...kidsB.keys()]);
+  const unaddressedChanged = unaddressedA.length !== unaddressedB.length
+    || unaddressedA.some((child, i) => subtreeFingerprint(child) !== subtreeFingerprint(unaddressedB[i]));
   // A node's OWN content = its text + non-addressable children (num, heading,
   // intro, …). When only that changed, diff just it — never the whole subtree
   // (the subtree's addressable children get their own localized entries).
   const ownOnly = (n) => ({ ...n, children: (n.children || []).filter(c => !ADDR_SEG[c.kind]) });
-  if (childAddrs.size === 0) {
+  if (childAddrs.size === 0 && !unaddressedA.length && !unaddressedB.length) {
     results.push({ addr, kind: 'changed', nodeA: nA, nodeB: nB });
     return;
   }
-  if (subtreeFingerprint(ownOnly(nA)) !== subtreeFingerprint(ownOnly(nB))) {
-    results.push({ addr, kind: 'changed', nodeA: ownOnly(nA), nodeB: ownOnly(nB) });
+  if (subtreeFingerprint(ownOnly(nA)) !== subtreeFingerprint(ownOnly(nB)) || unaddressedChanged) {
+    const nodeForDiff = (n, unaddressed) => unaddressedChanged
+      ? { ...n, children: [...(n.children || []).filter(c => !ADDR_SEG[c.kind]), ...unaddressed] }
+      : ownOnly(n);
+    results.push({
+      addr,
+      kind: 'changed',
+      nodeA: nodeForDiff(nA, unaddressedA),
+      nodeB: nodeForDiff(nB, unaddressedB),
+    });
   }
   for (const ca of childAddrs) {
     descendCompare(ca, kidsA.get(ca) || null, kidsB.get(ca) || null, results);

@@ -1884,7 +1884,14 @@ def test_materialize_pit_chapter_repeal_does_not_rehydrate_older_descendants() -
         admission_context=compiled.absence_admission_context,
     )
     assert _find_node_by_label(result.statute.body, IRNodeKind.CHAPTER, "2a") is None
-    assert result.issues == ()
+    filtered = [
+        issue
+        for issue in result.issues
+        if issue.kind == "selected_address_filtered_from_active_set"
+    ]
+    assert [issue.address for issue in filtered] == [section_addr]
+    assert all(issue.blocking is False for issue in filtered)
+    assert not any(issue.blocking for issue in result.issues)
     assert any(
         tomb.address == chapter_addr and tomb.disposition == "repeal"
         for tomb in result.tombstones
@@ -1961,7 +1968,14 @@ def test_materialize_pit_selects_chapter_repeal_on_detached_as_of_coordinate() -
         admission_context=compiled.absence_admission_context,
     )
     assert _find_node_by_label(result.statute.body, IRNodeKind.CHAPTER, "2a") is None
-    assert result.issues == ()
+    filtered = [
+        issue
+        for issue in result.issues
+        if issue.kind == "selected_address_filtered_from_active_set"
+    ]
+    assert [issue.address for issue in filtered] == [section_addr]
+    assert all(issue.blocking is False for issue in filtered)
+    assert not any(issue.blocking for issue in result.issues)
     assert any(
         tomb.address == chapter_addr and tomb.disposition == "repeal"
         for tomb in result.tombstones

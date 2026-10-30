@@ -1,0 +1,423 @@
+"""Regressions for the 2026-10-30 tree-ops interaction review.
+
+Synthetic direct calls. They pin the copy-on-write primitives, not a
+frontend replay path.
+"""
+
+import pytest
+
+from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.mutation_boundary import diff_ir_paths_identity_pruned
+from lawvm.core.range_migration import RangeMigrationSpec, RangeMigrationStep
+from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.tree_ops import (
+    AmbiguousLookupError,
+    MissingPathError,
+    hoist_trailing_into_container,
+    insert_after,
+    insert_after_nth,
+    insert_sorted_witnessed,
+    move_at_witnessed,
+    receipt_from_diff,
+    relabel_range_atomic,
+    remove_at_witnessed,
+    remove_nth,
+    replace_at_witnessed,
+    replace_nth,
+    resolve,
+    structural_stage_result,
+)
+from lawvm.core.write_receipt import WriteReceipt
+
+
+def _section(label: str, text: str, *children: IRNode) -> IRNode:
+    return IRNode(kind=IRNodeKind.SECTION, label=label, text=text, children=children)
+
+
+def _body(*children: IRNode) -> IRNode:
+    return IRNode(kind=IRNodeKind.BODY, children=children)
+
+
+def test_witnessed_missing_path_does_not_claim_a_landing() -> None:
+    tree = _body(_section("1", "one"), _section("3", "three"))
+    replacement = _section("2", "missing")
+
+    with pytest.raises(MissingPathError):
+        replace_at_witnessed(tree, [("section", "2")], replacement)
+    with pytest.raises(MissingPathError):
+        remove_at_witnessed(tree, [("section", "9")])
+    with pytest.raises(MissingPathError):
+        insert_sorted_witnessed(tree, [("chapter", "1")], _section("2", "inserted"))
+
+    assert [child.label for child in tree.children] == ["1", "3"]
+    assert [child.text for child in tree.children] == ["one", "three"]
+
+
+def test_witnessed_resolved_noop_may_report_the_bound_path() -> None:
+    child = IRNode(kind=IRNodeKind.CONTENT, text="same")
+    section = IRNode(kind=IRNodeKind.SECTION, label="1", children=(child,))
+    tree = _body(section)
+    replacement = IRNode(kind=IRNodeKind.SECTION, label="1", children=(child,))
+
+    outcome = replace_at_witnessed(tree, [("section", "1")], replacement)
+
+    assert outcome.receipt.declared_footprint == ()
+    assert outcome.receipt.landed_primary_path == (("section", "1"),)
+    assert outcome.receipt.bound_target_path == (("section", "1"),)
+    assert tree.children[0] is section
+    assert tree.children[0].children[0] is child
+
+
+def test_empty_diff_receipt_does_not_land_an_absent_bound_path() -> None:
+    tree = _body(_section("1", "one"))
+
+    receipt = receipt_from_diff(
+        tree,
+        tree,
+        op_id="absent",
+        helper="test",
+        action="replace",
+        bound_target_path=(("section", "9"),),
+    )
+
+    assert receipt.declared_footprint == ()
+    assert receipt.landed_primary_path is None
+    assert receipt.bound_target_path == (("section", "9"),)
+
+
+def test_receipt_hash_fails_unique_on_normalized_label_collision() -> None:
+    keep = _section("1", "KEEP")
+    before_changed = _section("1.", "OLD")
+    after_changed = _section("1.", "NEW")
+    before = _body(keep, before_changed)
+    after = _body(keep, after_changed)
+    diff_path = (("section", "1."),)
+
+    assert diff_ir_paths_identity_pruned(before, after) == (diff_path,)
+    assert resolve(before, diff_path) is keep
+    assert resolve(after, diff_path) is keep
+
+    with pytest.raises(AmbiguousLookupError, match="not a unique normalized node"):
+        receipt_from_diff(
+            before,
+            after,
+            op_id="collide",
+            helper="test",
+            action="replace",
+            bound_target_path=diff_path,
+        )
+
+
+def test_move_rejects_destination_inside_source_under_a_different_spelling() -> None:
+    source = _section(
+        "1",
+        "SRC",
+        IRNode(kind=IRNodeKind.SUBSECTION, label="a", text="inner"),
+    )
+    other = _section(
+        "1.",
+        "OTHER",
+        IRNode(kind=IRNodeKind.SUBSECTION, label="a", text="other"),
+    )
+    tree = _body(source, other)
+
+    with pytest.raises(ValueError, match="cannot be inside the source subtree"):
+        move_at_witnessed(
+            tree,
+            [("section", "1")],
+            [("section", "1."), ("subsection", "a")],
+            destination_label="moved",
+        )
+
+    assert [child.label for child in tree.children] == ["1", "1."]
+    assert tree.children[0].text == "SRC"
+    assert tree.children[1].children[0].label == "a"
+    assert len(tree.children[1].children) == 1
+
+
+def test_move_still_rejects_raw_prefix_destination_inside_source() -> None:
+    source = _section(
+        "1",
+        "SRC",
+        IRNode(kind=IRNodeKind.SUBSECTION, label="a", text="inner"),
+    )
+    tree = _body(source, _section("2", "OTHER"))
+
+    with pytest.raises(ValueError, match="cannot be inside the source subtree"):
+        move_at_witnessed(
+            tree,
+            [("section", "1")],
+            [("section", "1"), ("subsection", "a")],
+            destination_label="moved",
+        )
+
+    assert [child.text for child in tree.children] == ["SRC", "OTHER"]
+
+
+def test_move_to_ancestor_still_reparents() -> None:
+    source = _section("1", "SRC")
+    tree = _body(
+        IRNode(kind=IRNodeKind.CHAPTER, label="1", children=(source,)),
+        _section("9", "stay"),
+    )
+
+    outcome = move_at_witnessed(
+        tree,
+        [("chapter", "1"), ("section", "1")],
+        [],
+        destination_label="1",
+    )
+
+    assert [child.label for child in outcome.tree.children[0].children] == []
+    assert [(child.kind, child.label) for child in outcome.tree.children] == [
+        (IRNodeKind.CHAPTER, "1"),
+        (IRNodeKind.SECTION, "1"),
+        (IRNodeKind.SECTION, "9"),
+    ]
+    assert outcome.tree.children[1].text == "SRC"
+
+
+def test_relabel_range_backtracks_to_the_unique_parent() -> None:
+    empty_part = IRNode(kind=IRNodeKind.PART, label="1")
+    real_part = IRNode(
+        kind=IRNodeKind.PART,
+        label="1",
+        children=(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="1",
+                children=(_section("8", "eight"),),
+            ),
+        ),
+    )
+    body = _body(empty_part, real_part)
+    spec = RangeMigrationSpec(
+        steps=(
+            RangeMigrationStep(
+                source=LegalAddress(
+                    path=(("part", "1"), ("chapter", "1"), ("section", "8"))
+                ),
+                destination=LegalAddress(
+                    path=(("part", "1"), ("chapter", "1"), ("section", "8a"))
+                ),
+            ),
+        )
+    )
+
+    result = relabel_range_atomic(body, spec)
+
+    assert result.status == "applied"
+    assert result.node is not None
+    assert result.node.children[0] is empty_part
+    assert result.node.children[1].children[0].children[0].label == "8a"
+    assert real_part.children[0].children[0].label == "8"
+
+
+def test_relabel_range_does_not_take_the_first_of_two_parents() -> None:
+    def part_with_section() -> IRNode:
+        return IRNode(
+            kind=IRNodeKind.PART,
+            label="1",
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="1",
+                    children=(_section("8", "eight"),),
+                ),
+            ),
+        )
+
+    first = part_with_section()
+    second = part_with_section()
+    body = _body(first, second)
+    spec = RangeMigrationSpec(
+        steps=(
+            RangeMigrationStep(
+                source=LegalAddress(
+                    path=(("part", "1"), ("chapter", "1"), ("section", "8"))
+                ),
+                destination=LegalAddress(
+                    path=(("part", "1"), ("chapter", "1"), ("section", "8a"))
+                ),
+            ),
+        )
+    )
+
+    result = relabel_range_atomic(body, spec)
+
+    assert result.status == "blocked"
+    assert result.reason_code == "core_range_migration_parent_unresolved"
+    assert result.node is None
+    assert first.children[0].children[0].label == "8"
+    assert second.children[0].children[0].label == "8"
+
+
+def test_relabel_range_ordinal_still_selects_that_parent_only() -> None:
+    empty_part = IRNode(kind=IRNodeKind.PART, label="1")
+    real_part = IRNode(
+        kind=IRNodeKind.PART,
+        label="1",
+        children=(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="1",
+                children=(_section("8", "eight"),),
+            ),
+        ),
+    )
+    body = _body(empty_part, real_part)
+    spec = RangeMigrationSpec(
+        steps=(
+            RangeMigrationStep(
+                source=LegalAddress(
+                    path=(("part", "1"), ("chapter", "1"), ("section", "8")),
+                    ordinals=((0, 2),),
+                ),
+                destination=LegalAddress(
+                    path=(("part", "1"), ("chapter", "1"), ("section", "8a")),
+                    ordinals=((0, 2),),
+                ),
+            ),
+        )
+    )
+
+    result = relabel_range_atomic(body, spec)
+
+    assert result.status == "applied"
+    assert result.node is not None
+    assert result.node.children[0] is empty_part
+    assert result.node.children[1].children[0].children[0].label == "8a"
+
+
+def test_insert_after_lands_once_and_fails_when_ambiguous() -> None:
+    inserted = _section("9", "added")
+    chapter = IRNode(
+        kind=IRNodeKind.CHAPTER,
+        label="1",
+        children=(_section("1", "only"),),
+    )
+    unique = insert_after(_body(chapter), [("chapter", "1")], "1", inserted)
+    assert [child.label for child in unique.children[0].children] == ["1", "9"]
+    assert unique.children[0].children[1] is inserted
+
+    root = insert_after(_body(_section("1", "a"), _section("2", "b")), [], "1", inserted)
+    assert [child.label for child in root.children] == ["1", "9", "2"]
+
+    duplicated = _body(
+        IRNode(kind=IRNodeKind.CHAPTER, label="1", children=(_section("1", "a"),)),
+        IRNode(kind=IRNodeKind.CHAPTER, label="1", children=(_section("1", "b"),)),
+    )
+    with pytest.raises(ValueError, match="exactly one"):
+        insert_after(duplicated, [("chapter", "1")], "1", inserted)
+    assert [len(child.children) for child in duplicated.children] == [1, 1]
+
+    two_anchors = _body(_section("1", "a"), _section("1", "b"))
+    with pytest.raises(ValueError, match="exactly one"):
+        insert_after(two_anchors, [], "1", inserted)
+    assert [child.label for child in two_anchors.children] == ["1", "1"]
+
+
+def test_hoist_trailing_runs_inside_nested_body_and_hcontainer() -> None:
+    chapter = IRNode(
+        kind=IRNodeKind.CHAPTER,
+        label="1",
+        children=(_section("1", "first"),),
+    )
+    trailing = _section("2", "second")
+    nested_body = _body(chapter, trailing)
+    act = IRNode(kind=IRNodeKind.HCONTAINER, label="act", children=(nested_body,))
+
+    hoisted_act = hoist_trailing_into_container(act, "chapter", "section")
+
+    hoisted_body = hoisted_act.children[0]
+    assert [child.kind for child in hoisted_body.children] == [IRNodeKind.CHAPTER]
+    assert [child.label for child in hoisted_body.children[0].children] == ["1", "2"]
+    assert nested_body.children[1] is trailing
+
+    wrapper = IRNode(kind=IRNodeKind.HCONTAINER, label="wrap", children=(chapter, trailing))
+    wrapped = hoist_trailing_into_container(_body(wrapper), "chapter", "section")
+    assert [child.label for child in wrapped.children[0].children] == ["1"]
+    assert [child.label for child in wrapped.children[0].children[0].children] == ["1", "2"]
+
+    direct = hoist_trailing_into_container(_body(chapter, trailing), "chapter", "section")
+    assert [child.label for child in direct.children] == ["1"]
+    assert [child.label for child in direct.children[0].children] == ["1", "2"]
+
+
+def test_hoist_trailing_keeps_a_non_monotonic_sibling() -> None:
+    chapter = IRNode(
+        kind=IRNodeKind.CHAPTER,
+        label="1",
+        children=(_section("2", "later"),),
+    )
+    earlier = _section("1", "earlier")
+    wrapper = IRNode(kind=IRNodeKind.HCONTAINER, label="wrap", children=(chapter, earlier))
+
+    result = hoist_trailing_into_container(_body(wrapper), "chapter", "section")
+
+    assert [child.label for child in result.children[0].children] == ["1", "1"]
+    assert [child.label for child in result.children[0].children[0].children] == ["2"]
+
+
+def test_nth_past_end_raises_and_does_not_return_a_copy() -> None:
+    body = _body(_section("1", "one"), _section("2", "two"))
+    replacement = _section("9", "nine")
+
+    with pytest.raises(ValueError, match="replace_nth index 5 is past the last section child"):
+        replace_nth(body, "section", 5, replacement)
+    with pytest.raises(ValueError, match="remove_nth index 5 is past the last section child"):
+        remove_nth(body, "section", 5)
+    with pytest.raises(ValueError, match="insert_after_nth index 5 is past the last section child"):
+        insert_after_nth(body, "section", 5, replacement)
+
+    assert [child.label for child in body.children] == ["1", "2"]
+    replaced = replace_nth(body, "section", 1, replacement)
+    assert [child.label for child in replaced.children] == ["1", "9"]
+    assert [child.label for child in body.children] == ["1", "2"]
+
+
+def test_unexplained_divergence_counts_one_violation_outside_the_footprint() -> None:
+    bound = (("section", "1"),)
+    landed = (("section", "2"),)
+    receipt = WriteReceipt(
+        op_id="op",
+        helper="test",
+        action="replace",
+        bound_target_path=bound,
+        landed_primary_path=landed,
+        replaced_paths=(landed,),
+    )
+    assert receipt.divergence_explained is False
+    assert bound not in receipt.declared_footprint
+
+    staged = structural_stage_result(_body(_section("1", "one")), receipt)
+
+    assert staged.has_blocking_residual
+    assert len(staged.residuals) == 1
+    assert staged.coverage.violation == 1
+    assert staged.coverage.residual == 0
+    assert staged.coverage.owned == 1
+    assert staged.coverage.total == 2
+    assert staged.coverage.is_partition()
+    assert staged.coverage.is_clean is False
+
+
+def test_explained_divergence_coverage_stays_fully_owned() -> None:
+    receipt = WriteReceipt(
+        op_id="op",
+        helper="test",
+        action="replace",
+        bound_target_path=(("section", "1"),),
+        landed_primary_path=(("section", "2"),),
+        replaced_paths=((("section", "2"),),),
+        recovery_rule_ids=("named_recovery_rule",),
+    )
+
+    staged = structural_stage_result(_body(_section("1", "one")), receipt)
+
+    assert staged.residuals == ()
+    assert staged.coverage.violation == 0
+    assert staged.coverage.residual == 0
+    assert staged.coverage.owned == 1
+    assert staged.coverage.total == 1
+    assert staged.coverage.is_clean

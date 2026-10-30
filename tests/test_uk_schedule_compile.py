@@ -67892,7 +67892,7 @@ def test_oracle_grounding_drops_pending_clear_when_node_gets_oracle_assignment()
     executor = UKReplayExecutor(
         statute,
         eid_map={"body:section-1": "section-1"},
-        text_map={},
+        text_map={"section-1": "1 section 1"},
     )
 
     executor.ground_ids()
@@ -74393,15 +74393,18 @@ def test_pipeline_pit_filter_uses_prospective_affecting_provision_start_date(
     """
     compile_calls: list[str] = []
 
+    class _PitArchive:
+        def get(self, locator: str) -> bytes | None:
+            if locator == (
+                "https://www.legislation.gov.uk/ukpga/2025/18/2026-05-31/data.xml"
+            ):
+                return affecting_xml
+            return None
+
     monkeypatch.setattr(
         uk_replay_mod,
         "load_effects_for_statute_from_archive",
         lambda _sid, _archive: [effect],
-    )
-    monkeypatch.setattr(
-        uk_replay_mod,
-        "get_affecting_act_xml_from_archive",
-        lambda _aid, _archive: affecting_xml,
     )
     monkeypatch.setattr(
         uk_replay_mod,
@@ -74421,7 +74424,7 @@ def test_pipeline_pit_filter_uses_prospective_affecting_provision_start_date(
     assert pipeline.compile_ops_for_statute(
         "ukpga/2000/10",
         pit_date="2026-05-31",
-        archive=object(),
+        archive=_PitArchive(),
         effect_diagnostics_out=diagnostics,
     ) == []
 
@@ -74437,7 +74440,7 @@ def test_pipeline_pit_filter_uses_prospective_affecting_provision_start_date(
     assert row["start_dates"] == ("2099-01-01",)
 
 
-def test_pipeline_pit_filter_includes_resolved_in_force_prospective_effect(
+def test_pipeline_pit_filter_withholds_prospective_effect_from_current_xml(
     monkeypatch,
 ) -> None:
     effect = UKEffectRecord(
@@ -74469,15 +74472,16 @@ def test_pipeline_pit_filter_includes_resolved_in_force_prospective_effect(
     """
     compile_calls: list[str] = []
 
+    class _CurrentOnlyArchive:
+        def get(self, locator: str) -> bytes | None:
+            if locator == "https://www.legislation.gov.uk/ukpga/1996/46/data.xml":
+                return affecting_xml
+            return None
+
     monkeypatch.setattr(
         uk_replay_mod,
         "load_effects_for_statute_from_archive",
         lambda _sid, _archive: [effect],
-    )
-    monkeypatch.setattr(
-        uk_replay_mod,
-        "get_affecting_act_xml_from_archive",
-        lambda _aid, _archive: affecting_xml,
     )
     monkeypatch.setattr(
         uk_replay_mod,
@@ -74497,20 +74501,20 @@ def test_pipeline_pit_filter_includes_resolved_in_force_prospective_effect(
     assert pipeline.compile_ops_for_statute(
         "ukpga/2000/10",
         pit_date="2026-05-31",
-        archive=object(),
+        archive=_CurrentOnlyArchive(),
         effect_diagnostics_out=diagnostics,
     ) == []
 
-    assert compile_calls == ["uk_test_prospective_in_force"]
+    assert compile_calls == []
     row = next(
         row
         for row in diagnostics
-        if row["rule_id"] == "uk_effect_pit_prospective_commencement_in_force"
+        if row["rule_id"] == "uk_effect_pit_prospective_commencement_unresolved"
     )
-    assert row["commencement_status"] == "resolved_in_force"
-    assert row["start_dates"] == ("2009-10-31",)
+    assert row["commencement_status"] == "unresolved"
+    assert row["start_dates"] == ()
     assert not any(
-        row["rule_id"] == "uk_effect_pit_date_filter_rejected"
+        row["rule_id"] == "uk_effect_pit_prospective_commencement_in_force"
         for row in diagnostics
     )
 
@@ -79849,7 +79853,11 @@ def test_ground_ids_schedule_part_strips_source_kind_from_alphanumeric_label() -
             "keep_schedule": "schedule-2",
             "schedule-2:part-9a": "schedule-2-part-9a",
         },
-        text_map={},
+        text_map={
+            "schedule-2-part-9a": (
+                "PART 9A Scottish Executive Finance and Central Services Department"
+            ),
+        },
     )
     executor.ground_ids()
 

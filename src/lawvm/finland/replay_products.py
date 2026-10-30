@@ -76,6 +76,7 @@ from lawvm.core.timeline_lineage import (
     choose_materialization_lineage_decision,
     prefix_migration_event_signatures,
     replace_address_prefix,
+    RekeyedTimelines,
     rekey_timelines_with_migration_events as _core_rekey_timelines_with_migration_events,
 )
 from lawvm.core.filter_result import FilterResult, RejectedItem
@@ -1042,10 +1043,10 @@ def aggregate_canonical_op_stage(
         residual (the compile declines). EMPTY only when no amendment declined a
         candidate op; the strict-rejection declines that exist on some statutes are
         the genuine canonical-op residue and ride through here unchanged.
-      * ``findings``  — stable de-duplicated language-admission receipts whose
-        typed source evidence must survive into the dossier; generic compile
-        observations remain on their existing finding ledger, and blocking
-        decline verdicts still ride the #6 residual/finding single-channel.
+      * ``findings``  — every per-amendment ``stage.findings`` entry, concatenated
+        in producer order. Omitting a finding from this tuple would hash a
+        partial ledger. Blocking decline verdicts still ride the #6 residual
+        channel.
       * ``value``     — ``None`` (the per-amendment resolved-op lists are not a
         single replay-level value; the account carries the partition, not a merged
         op list).
@@ -1072,13 +1073,7 @@ def aggregate_canonical_op_stage(
         owned += stage.coverage.owned
         violation += stage.coverage.violation
         residuals.extend(stage.residuals)
-        for finding in stage.findings:
-            if (
-                finding.kind
-                == "ELAB.TARGET_VERSION_SELECTOR_LANGUAGE_ADMITTED"
-                and finding not in findings
-            ):
-                findings.append(finding)
+        findings.extend(stage.findings)
         for witness in stage.evidence.witnesses:
             if (
                 type(witness) is SourceWitness
@@ -3883,6 +3878,21 @@ def _build_parent_checked_history_composition(
     return composition, expected_population
 
 
+def _rekey_with_retained_rejections(
+    mapping: dict["LegalAddress", ProvisionTimeline],
+    retained: tuple[RejectedItem, ...],
+) -> dict["LegalAddress", ProvisionTimeline]:
+    """Keep core rekey rejections when a Finland wave copies the accepted map."""
+    existing = tuple(getattr(mapping, "rejected_items", ()))
+    extra = tuple(item for item in retained if item not in existing)
+    combined = existing + extra
+    if not extra and isinstance(mapping, RekeyedTimelines):
+        return mapping
+    if not combined and not isinstance(mapping, RekeyedTimelines):
+        return mapping
+    return RekeyedTimelines(mapping, combined)
+
+
 def _rekey_timelines_with_migration_events(
     timelines: dict["LegalAddress", ProvisionTimeline],
     migration_events: tuple[MigrationEvent, ...],
@@ -4267,6 +4277,7 @@ def _rekey_timelines_with_migration_events(
             )
         )
         if valid_family and same_effective_sequence_ordered:
+            retained_rejections: list[RejectedItem] = []
             # Start with the pre-first-wave frame for addresses touched by the
             # witnessed suffix family.  Later same-date waves must not see
             # post-wave snapshots as if they were pre-act occupants; doing so
@@ -4363,7 +4374,8 @@ def _rekey_timelines_with_migration_events(
                         root_num_text_fn=_fi_root_num_text,
                     ),
                 )
-            return current
+                retained_rejections.extend(getattr(current, "rejected_items", ()))
+            return _rekey_with_retained_rejections(current, tuple(retained_rejections))
 
     return _core_rekey_timelines_with_migration_events(
         timelines,

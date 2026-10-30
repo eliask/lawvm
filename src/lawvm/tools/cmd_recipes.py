@@ -57,8 +57,8 @@ RECIPES: list[dict[str, Any]] = [
         "task": "Trace a provision's amendment history",
         "commands": ["pit-timeline", "pit-diff", "bisect"],
         "examples": [
-            "lawvm pit-timeline 1992/734 --address section:7    # amendment history for one section",
-            "lawvm pit-diff 1992/734 --address section:7 --from-amendment 2018/400 --to-amendment 2022/100",
+            "lawvm pit-timeline --provision 1992/734/7 --since 2018-01-01 --until 2022-12-31",
+            "lawvm pit-diff --provision 1992/734/7 --t1 2018 --t2 2022",
             "lawvm bisect 1992/734                              # find the amendment that hurt replay score",
         ],
     },

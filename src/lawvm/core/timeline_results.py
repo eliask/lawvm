@@ -2146,6 +2146,11 @@ TimelineIssueKind = Literal[
     # strict barrier.
     "overlay_unauthorized_promotion",
     "temporary_expiry_presence_account_invalid",
+    # PIT active-set filter receipt. The address was selected, then removed
+    # by parent masking, unique section-label absorption, or temporary-ancestor
+    # masking. Non-blocking: the filter is the decision; the issue is its
+    # rejected lane. Insertion order is not the authority.
+    "selected_address_filtered_from_active_set",
     "selected_absence_missing_replay_origin",
     "selected_absence_unchecked_replay_origin",
     "selected_absence_missing_source_witness",
@@ -2855,6 +2860,7 @@ class TimelineIssue:
             "same_wave_renumber_transit_lineage_selected",
             "same_wave_renumber_vacated_destination_selected",
             "missing_materialization_base_identity",
+            "selected_address_filtered_from_active_set",
         }:
             return False
         return True
@@ -2956,6 +2962,9 @@ def timeline_issue_to_finding(issue: TimelineIssue) -> Finding:
         role = OBSERVATION_ROLE
     elif issue.kind == "same_moment_target_version_dependency_new_insert_independent":
         kind = "TIME.SAME_MOMENT_TARGET_VERSION_DEPENDENCY_NEW_INSERT_INDEPENDENT"
+        role = OBSERVATION_ROLE
+    elif issue.kind == "selected_address_filtered_from_active_set":
+        kind = "TIME.SELECTED_ADDRESS_FILTERED_FROM_ACTIVE_SET"
         role = OBSERVATION_ROLE
     else:
         kind = "TIME.TIMELINE_EXECUTION_ISSUE"

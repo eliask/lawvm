@@ -151,6 +151,7 @@ class CNFResidualCode(StrEnum):
     ACCOUNT_ROOT_MISMATCH = "CNF.ACCOUNT_ROOT_MISMATCH"
     BLOCKED_WITH_ROOT = "CNF.BLOCKED_WITH_ROOT"
     COMPLETE_WITH_RESIDUAL = "CNF.COMPLETE_WITH_RESIDUAL"
+    COMPLETE_WITH_BLOCKED_DISPOSITION = "CNF.COMPLETE_WITH_BLOCKED_DISPOSITION"
     AUTHORITY_NOT_PROJECTION_ONLY = "CNF.AUTHORITY_NOT_PROJECTION_ONLY"
 
 
@@ -2115,6 +2116,15 @@ def check_cnf_projection(
         issues.append(CNFCheckIssue(CNFResidualCode.BLOCKED_WITH_ROOT.value, "blocked projection carries a positive cnf_root"))
     if projection.status == CNFStatus.COMPLETE.value and projection.residuals:
         issues.append(CNFCheckIssue(CNFResidualCode.COMPLETE_WITH_RESIDUAL.value, "complete projection carries residuals"))
+    if projection.status == CNFStatus.COMPLETE.value and any(
+        record.disposition == CNFDisposition.BLOCKED.value for record in projection.dispositions
+    ):
+        issues.append(
+            CNFCheckIssue(
+                CNFResidualCode.COMPLETE_WITH_BLOCKED_DISPOSITION.value,
+                "complete projection contains a blocked disposition",
+            )
+        )
     if projection.account.status != projection.status:
         issues.append(CNFCheckIssue(CNFResidualCode.ACCOUNT_ROOT_MISMATCH.value, "account status differs from projection status"))
 

@@ -13,9 +13,10 @@ the affecting provisions it cites, look up their start dates in the affecting ac
 and report whether they are in force as of a point in time. The resolver
 (apply-gating) is built on top of this.
 """
+import hashlib
 import re
+from collections import OrderedDict
 from dataclasses import dataclass
-from functools import lru_cache
 from typing import Any
 
 from lxml import etree as ET
@@ -55,9 +56,10 @@ _TOP_LEVEL_AFTER_SCHEDULE_RE = re.compile(
 # descendant.  The deliberately closed set excludes the document root and
 # metadata shells, whose dates describe publication/consolidation rather than
 # the cited provision's version.
+# ``Body`` is a document shell. A body-level consolidation date is not the
+# cited leaf's commencement, so it is not an inheritable witness.
 _INHERITABLE_START_DATE_TAGS = frozenset(
     {
-        "Body",
         "Part",
         "Pblock",
         "P1group",
@@ -80,9 +82,16 @@ START_DATE_PROVENANCE_INHERITED = "inherited_container_restrict_start_date"
 # the resulting ``(kind, label)`` remains source evidence and never authorizes
 # a replay operation.  Prefiltering is disabled because these short, fixed URI
 # probes are faster as direct compiled-pattern searches in this hot loop.
+# ``(?![\w/])`` does not consume the next character. ``\b`` matches before
+# ``/``, so ``/section/17/1`` used to classify as section 17.
 _SECTION_ID_RE = compile_classifier_regex(
-    r"/section/(\w+)\b",
+    r"/section/(\w+)(?![\w/])",
     classifier_id="uk.affecting_act_commencement.section_id",
+    enable_prefilter=False,
+)
+_UNRESOLVED_SECTION_RANGE_RE = compile_classifier_regex(
+    r"\bss?\.?\s*\d{1,6}[A-Za-z]{0,4}\s*(?:-|–|—|\bto\b)\s*\d",
+    classifier_id="uk.affecting_act_commencement.unresolved_section_range",
     enable_prefilter=False,
 )
 _SCHEDULE_PARAGRAPH_ID_RE = compile_classifier_regex(
@@ -202,7 +211,24 @@ def _provision_kind_for_id(id_uri: str) -> tuple[str, str] | None:
     return None
 
 
-@lru_cache(maxsize=64)
+_START_DATE_WITNESS_INDEX_MAX = 64
+_start_date_witness_index_by_sha256: OrderedDict[
+    str, dict[tuple[str, str], AffectingProvisionStartDateWitness]
+] = OrderedDict()
+
+
+def clear_start_date_witness_index_cache() -> None:
+    """Drop the process-global start-date witness index.
+
+    The index is keyed by SHA-256, not by the XML bytes, so a hit does not
+    retain the affecting-act document. ``evict_source_root_caches`` lives in
+    ``source_context`` and is not this module's owner; the UK compile loop
+    calls this clearer beside that eviction.
+    """
+
+    _start_date_witness_index_by_sha256.clear()
+
+
 def _start_date_witness_index(
     xml_bytes: bytes,
 ) -> dict[tuple[str, str], AffectingProvisionStartDateWitness]:
@@ -212,7 +238,25 @@ def _start_date_witness_index(
     dated versioned container (usually ``P1group``) is admitted as a distinct
     inherited witness.  The distinction is preserved in the carrier so the
     temporal frontend can report it without granting a guessed replay date.
+    Disagreeing dates for one key are withheld rather than reduced to the
+    earliest. The cache stores that small witness dict under a content hash.
     """
+
+    digest = hashlib.sha256(xml_bytes).hexdigest()
+    cached = _start_date_witness_index_by_sha256.get(digest)
+    if cached is not None:
+        _start_date_witness_index_by_sha256.move_to_end(digest)
+        return cached
+    built = _build_start_date_witness_index(xml_bytes)
+    _start_date_witness_index_by_sha256[digest] = built
+    while len(_start_date_witness_index_by_sha256) > _START_DATE_WITNESS_INDEX_MAX:
+        _start_date_witness_index_by_sha256.popitem(last=False)
+    return built
+
+
+def _build_start_date_witness_index(
+    xml_bytes: bytes,
+) -> dict[tuple[str, str], AffectingProvisionStartDateWitness]:
     candidates: dict[
         tuple[str, str], list[AffectingProvisionStartDateWitness]
     ] = {}
@@ -261,17 +305,41 @@ def _start_date_witness_index(
 
     index: dict[tuple[str, str], AffectingProvisionStartDateWitness] = {}
     for kind_label, witnesses in candidates.items():
-        # Preserve the old "earliest date" behavior, while preferring an exact
-        # source witness when two representations expose the same date.
-        index[kind_label] = min(
-            witnesses,
-            key=lambda item: (
-                item.date,
-                0 if item.provenance == START_DATE_PROVENANCE_EXACT else 1,
-                item.source_tag,
-            ),
-        )
+        chosen = _choose_start_date_witness(witnesses)
+        if chosen is not None:
+            index[kind_label] = chosen
     return index
+
+
+def _choose_start_date_witness(
+    witnesses: list[AffectingProvisionStartDateWitness],
+) -> AffectingProvisionStartDateWitness | None:
+    """Pick one witness, or withhold when exact dates disagree.
+
+    A unique exact date wins over a different inherited wrapper date. Several
+    exact dates, or several inherited dates and no exact date, are not reduced
+    to the earliest.
+    """
+
+    exact = [
+        item for item in witnesses if item.provenance == START_DATE_PROVENANCE_EXACT
+    ]
+    inherited = [
+        item
+        for item in witnesses
+        if item.provenance == START_DATE_PROVENANCE_INHERITED
+    ]
+    exact_dates = {item.date for item in exact}
+    if len(exact_dates) > 1:
+        return None
+    if len(exact_dates) == 1:
+        pool = exact
+    else:
+        inherited_dates = {item.date for item in inherited}
+        if len(inherited_dates) != 1:
+            return None
+        pool = inherited
+    return min(pool, key=lambda item: item.source_tag)
 
 
 def _local_tag(element: ET._Element) -> str:
@@ -322,6 +390,10 @@ def affecting_provision_in_force(
     - ``False`` — at least one resolved affecting provision starts after ``as_of``.
     - ``None``  — no affecting provision could be resolved (unknown; do not guess).
     """
+    # A range tail that this parser does not resolve (``ss. 17-19``) must not
+    # become in force because the first cited section has a start date.
+    if _UNRESOLVED_SECTION_RANGE_RE.search(str(affecting_provisions or "")):
+        return None
     dates = affecting_provision_start_dates(affecting_provisions, affecting_act_xml)
     if not dates:
         return None

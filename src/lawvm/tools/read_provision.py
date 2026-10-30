@@ -19,7 +19,6 @@ The shared ``§a:b.c.d`` selector (``core.selector``) is lowered to the legacy
 locator form before being handed to any engine, so the analyst never has to
 retype a different grammar across the drill-down ladder.
 """
-import datetime
 import json
 import sys
 from typing import Any
@@ -27,9 +26,13 @@ from typing import Any
 from lawvm.core.selector import to_locator_string
 
 READ_RAW_AS_OF_UNSUPPORTED = "LAWVM_READ_RAW_AS_OF_UNSUPPORTED"
-
-def _today_iso() -> str:
-    return datetime.date.today().isoformat()
+READ_XML_AS_OF_UNSUPPORTED = "LAWVM_READ_XML_AS_OF_UNSUPPORTED"
+_READ_EXIT_2_STATUSES = frozenset({
+    "invalid_address",
+    "invalid_query",
+    "unsupported_jurisdiction",
+    "ambiguous_address",
+})
 
 
 def _provenance_footer(payload: dict[str, Any]) -> str:
@@ -60,11 +63,15 @@ def _render_provision_human(payload: dict[str, Any]) -> str:
     title = payload.get("title", "")
 
     header = f"{statute} {provision}".rstrip()
-    # Caption follows the RETURNED payload query context (not argv). Only the
-    # two owned query_type values mint a typed date claim; missing/unknown
-    # context must not be silently relabelled as in-force or governing.
+    # Caption follows the RETURNED payload query context (not argv). An
+    # in-force date claim requires text that was actually selected. A
+    # governing caption still follows the returned query, including a refusal.
+    status = payload.get("provision_status", "")
+    text_payload = payload.get("text") or {}
+    rendered_text = text_payload.get("rendered", "") or ""
+    text_available = bool(text_payload.get("available", False)) and bool(rendered_text)
     qt = query.get("query_type")
-    if as_of and qt == "in_force":
+    if as_of and qt == "in_force" and status == "selected" and text_available:
         header += f"  (in force @ {as_of})"
     elif as_of and qt == "governing":
         header += f"  (governing @ {as_of})"
@@ -72,7 +79,6 @@ def _render_provision_human(payload: dict[str, Any]) -> str:
     if title:
         lines.append(f"  {title}")
 
-    status = payload.get("provision_status", "")
     if status != "selected":
         # Surface non-resolution honestly rather than printing empty text.
         lines.append("")
@@ -84,9 +90,8 @@ def _render_provision_human(payload: dict[str, Any]) -> str:
                 lines.append(f"    - {c.get('text', '')}")
         return "\n".join(lines)
 
-    text = (payload.get("text") or {})
-    rendered = text.get("rendered", "")
-    available = text.get("available", False)
+    rendered = rendered_text
+    available = text_available
     lines.append("")
     if available and rendered:
         lines.append(f"  {rendered}")
@@ -107,7 +112,7 @@ def _resolve_replay_l1(args: Any, locator: str) -> dict[str, Any]:
         statute_id=args.statute_id,
         jurisdiction=getattr(args, "jurisdiction", "fi"),
         provision=locator,
-        as_of=getattr(args, "as_of", "") or _today_iso(),
+        as_of=_require_explicit_as_of(args),
         query_type=getattr(args, "query_type", "in_force"),
         territory=getattr(args, "territory", None),
         include_ir=getattr(args, "include_ir", False),
@@ -115,8 +120,34 @@ def _resolve_replay_l1(args: Any, locator: str) -> dict[str, Any]:
     )
 
 
-def _provision_state_is_invalid(payload: dict[str, Any]) -> bool:
-    return payload.get("provision_status") in {"invalid_address", "invalid_query"}
+def _provision_state_exits_2(payload: dict[str, Any]) -> bool:
+    return payload.get("provision_status") in _READ_EXIT_2_STATUSES
+
+
+def _require_explicit_as_of(args: Any) -> str:
+    """Return the caller-supplied PIT date. Never substitute the wall clock."""
+
+    as_of = str(getattr(args, "as_of", "") or "").strip()
+    if as_of:
+        return as_of
+    print(
+        "ERROR: LAWVM_AS_OF_REQUIRED: read requires --as-of; "
+        "the wall-clock date is not a legal point in time.",
+        file=sys.stderr,
+    )
+    raise SystemExit(2)
+
+
+def _reject_non_finland_read(args: Any) -> None:
+    jurisdiction = str(getattr(args, "jurisdiction", "fi") or "fi")
+    if jurisdiction == "fi":
+        return
+    print(
+        "ERROR: LAWVM_READ_JURISDICTION_UNSUPPORTED: "
+        f"lawvm read replays Finland only; refusing -j {jurisdiction} before replay.",
+        file=sys.stderr,
+    )
+    raise SystemExit(2)
 
 
 def _emit_invalid_provision_state_diagnostic(payload: dict[str, Any]) -> None:
@@ -159,8 +190,24 @@ def _warn_raw_as_of_unsupported(args: Any) -> None:
     )
 
 
+def _warn_xml_as_of_unsupported(args: Any) -> None:
+    """Report that xml source mode has no date-based source selector."""
+
+    as_of = getattr(args, "as_of", None)
+    if not as_of:
+        return
+    print(
+        f"WARNING: {READ_XML_AS_OF_UNSUPPORTED}: --as-of {as_of} is ignored in "
+        "--xml mode and does not select a date-specific source; xml mode displays "
+        "the archived source XML. Remove --xml to query replay point-in-time text, "
+        "or use oracle-text --at-amendment ID to select an explicit raw version.",
+        file=sys.stderr,
+    )
+
+
 def _run_xml(args: Any, selector: str) -> None:
     """Drill down to the raw archived source XML (source-dump) at the same selector."""
+    _warn_xml_as_of_unsupported(args)
     from lawvm.tools.source_dump import main as source_dump_main
 
     # source-dump consumes args.address (a locator) + args.statute_id + args.json.
@@ -176,13 +223,44 @@ def _run_xml(args: Any, selector: str) -> None:
     source_dump_main(shim)
 
 
+def _statute_scope_rows(
+    timelines: Any,
+    *,
+    as_of: str,
+    query_type: str,
+) -> list[tuple[str, str, str | None]]:
+    """Select statute-scope rows. None text is a masked repeal placeholder.
+
+    A version with ``content is None`` is omitted. That absence is not printed
+    as a row. A repeal placeholder is kept, but its ``num`` text is not.
+    """
+
+    from lawvm.core.ir_helpers import irnode_to_text
+    from lawvm.core.timeline_selection import (
+        content_is_repeal_placeholder,
+        select_active_version_ex,
+    )
+
+    rows: list[tuple[str, str, str | None]] = []
+    for addr, timeline in timelines.items():
+        sel = select_active_version_ex(timeline, as_of=as_of, query_type=query_type)
+        ver = sel.version
+        if ver is None or ver.content is None:
+            continue
+        if content_is_repeal_placeholder(ver.content):
+            rows.append((str(addr), ver.effective or "", None))
+            continue
+        rows.append((str(addr), ver.effective or "", irnode_to_text(ver.content)))
+    return rows
+
+
 def _run_statute_scope(args: Any) -> None:
     """No selector → whole-statute replay (== replay --as-of --show-text)."""
     from lawvm.finland.replay_entrypoint import replay_xml
     from lawvm.finland.replay_request import ReplayXmlRequest, call_replay_xml
-    from lawvm.core.ir_helpers import irnode_to_text
 
-    as_of = getattr(args, "as_of", "") or _today_iso()
+    as_of = _require_explicit_as_of(args)
+    query_type = getattr(args, "query_type", "in_force") or "in_force"
     result = call_replay_xml(
         replay_xml,
         request=ReplayXmlRequest(
@@ -192,46 +270,56 @@ def _run_statute_scope(args: Any) -> None:
             quiet=True,
         ),
     )
+    rows = _statute_scope_rows(result.timelines, as_of=as_of, query_type=query_type)
+    live_text = any(text for _addr, _eff, text in rows)
 
     if getattr(args, "json", False):
-        # Reuse the statute-level replay JSON shape the replay command emits.
-        out = {
-            "statute_id": args.statute_id,
-            "title": result.title,
-            "as_of": as_of,
-            "sections": [],
-        }
-        for addr, timeline in result.timelines.items():
-            from lawvm.core.timeline_selection import select_active_version_ex
-
-            sel = select_active_version_ex(timeline, as_of=as_of, query_type="in_force")
-            ver = sel.version
-            if ver is None or ver.content is None:
-                continue
-            out["sections"].append(
-                {
-                    "address": str(addr),
-                    "effective": ver.effective,
-                    "text": irnode_to_text(ver.content),
-                }
-            )
-        print(json.dumps(out, ensure_ascii=False, indent=2, default=str))
+        sections: list[dict[str, Any]] = []
+        for addr, eff, text in rows:
+            if text is None:
+                sections.append(
+                    {
+                        "address": addr,
+                        "effective": eff,
+                        "text": "",
+                        "content_state": "tombstone",
+                    }
+                )
+            else:
+                sections.append(
+                    {
+                        "address": addr,
+                        "effective": eff,
+                        "text": text,
+                    }
+                )
+        print(json.dumps(
+            {
+                "statute_id": args.statute_id,
+                "title": result.title,
+                "as_of": as_of,
+                "query_type": query_type,
+                "sections": sections,
+            },
+            ensure_ascii=False,
+            indent=2,
+            default=str,
+        ))
         return
 
-    print(f"{args.statute_id} — {result.title}  (in force @ {as_of})")
+    header = f"{args.statute_id} — {result.title}"
+    if live_text and query_type == "in_force":
+        header += f"  (in force @ {as_of})"
+    elif live_text and query_type == "governing":
+        header += f"  (governing @ {as_of})"
+    print(header)
     print()
-    from lawvm.core.timeline_selection import select_active_version_ex
-
-    rows = []
-    for addr, timeline in result.timelines.items():
-        sel = select_active_version_ex(timeline, as_of=as_of, query_type="in_force")
-        ver = sel.version
-        if ver is None or ver.content is None:
-            continue
-        rows.append((str(addr), ver.effective, irnode_to_text(ver.content)))
     for addr, eff, text in rows:
         print(f"§ {addr}   (eff {eff or '—'})")
-        print(f"  {text}")
+        if text is None:
+            print("  [tombstone — repeal placeholder; num text withheld]")
+        else:
+            print(f"  {text}")
         print()
 
 
@@ -258,6 +346,8 @@ def main(args: Any) -> None:
         _run_raw(args, selector)
         return
 
+    _reject_non_finland_read(args)
+
     # No selector → whole-statute replay scope.
     if not selector:
         _run_statute_scope(args)
@@ -266,7 +356,7 @@ def main(args: Any) -> None:
     # Provision scope → replay-L1 via provision-state.
     locator = to_locator_string(selector)
     payload = _resolve_replay_l1(args, locator)
-    invalid = _provision_state_is_invalid(payload)
+    invalid = _provision_state_exits_2(payload)
     if invalid:
         _emit_invalid_provision_state_diagnostic(payload)
     if getattr(args, "json", False):

@@ -1429,6 +1429,11 @@ FINDING_REGISTRY: dict[str, FindingSpec] = {f.code: f for f in (
                 "ambiguity", "strict_fail", "timeline",
                 "timeline execution emitted a blocking typed issue; detail.rule_id carries the exact issue code",
                 ("temporal_selection", "strictness"), role="obligation"),
+    FindingSpec("TIME.SELECTED_ADDRESS_FILTERED_FROM_ACTIVE_SET", "timeline",
+                "audit", "warn", "timeline",
+                "a selected PIT address was removed from the active set by a named "
+                "filter; the issue is the rejected-lane receipt and is not a tombstone",
+                ("temporal_selection", "preservation"), role="observation"),
     FindingSpec("COMPILE.VALUE_UNAVAILABLE", "compile_facade",
                 "violation", "hard_fail", "compile_facade",
                 "PhaseResult.output is absent; the public dossier value is unavailable, not an empty successful bundle",

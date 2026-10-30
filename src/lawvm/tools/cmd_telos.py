@@ -6,14 +6,13 @@ purpose_text_snippet.
 
 Usage:
     lawvm telos --statute 711/2022
-    lawvm telos --statute 711/2022 --as-of 2024-01-01
     lawvm telos -o json
 
 Backed by sections.parquet (is_purpose_section=true rows).
 
 Per JURISDICTION_CLI_TOOLING_CONTRACT.md §4: common flags
   -j JURISDICTION   (fi only)
-  --as-of DATE      (note: sections projection is current-state; as-of is best-effort)
+  --as-of DATE      not a filter; exit 2 if set (current projection only)
   -o {table|json|jsonl|csv|parquet}
   --limit N
   --data-dir PATH
@@ -73,6 +72,14 @@ def run_telos(
             file=sys.stderr,
         )
         sys.exit(1)
+
+    if as_of:
+        print(
+            "ERROR: LAWVM_TELOS_AS_OF_UNSUPPORTED: --as-of is not a filter; "
+            "telos reads the current projection and has no temporal column.",
+            file=sys.stderr,
+        )
+        sys.exit(2)
 
     print(f"Using projections from {data_dir}/ (override with --data-dir)", file=sys.stderr)
 

@@ -31,8 +31,6 @@ from lawvm.core.operation_account_checker import (
 )
 from lawvm.core.operation_observation import (
     OperationObservationCapture,
-    RECEIPT_PARENT_CHILD_LIST_RULE_ID,
-    ReceiptObservationRule,
     ReceiptObservationBinding,
     capture_operation_observation,
 )
@@ -238,7 +236,7 @@ def test_real_apply_ir_statute_capture_qualifies_rooted_compartment() -> None:
     )
 
 
-def test_real_apply_seam_owns_insert_parent_child_list_granularity_rule() -> None:
+def test_real_apply_seam_insert_receipt_records_the_observed_parent_path() -> None:
     operation = _operation(
         StructuralAction.INSERT,
         label="2",
@@ -250,15 +248,14 @@ def test_real_apply_seam_owns_insert_parent_child_list_granularity_rule() -> Non
     capture = applied.operation_observation
     assert capture is not None
     assert capture.qualified
-    assert capture.receipt_binding.rule is ReceiptObservationRule.PARENT_CHILD_LIST
-    assert capture.receipt_binding.rule_id == RECEIPT_PARENT_CHILD_LIST_RULE_ID
-    assert capture.receipt_binding.producer_paths == ((("section", "2"),),)
+    assert capture.receipt_binding.rule is None
+    assert capture.receipt_binding.producer_paths == ((),)
     assert capture.receipt_binding.effective_paths == ((),)
     assert capture.snapshot.receipt_paths == capture.receipt_binding.effective_paths
-    # The producer receipt is retained unchanged; the owner carries a separate
-    # observation-side relation instead of teaching the checker to forgive it.
     assert applied.write_receipt is not None
-    assert applied.write_receipt.declared_footprint == capture.receipt_binding.producer_paths
+    assert applied.write_receipt.created_paths == ((),)
+    assert applied.write_receipt.declared_footprint == ((),)
+    assert applied.invariant_account.receipt_totality_status == "proved"
 
 
 def test_real_apply_seam_keeps_concrete_facet_outside_checker_profile() -> None:
@@ -317,15 +314,20 @@ def test_real_apply_seam_keeps_concrete_facet_outside_checker_profile() -> None:
     )
 
 
-def test_real_apply_seam_owns_repeal_parent_child_list_granularity_rule() -> None:
+def test_real_apply_seam_repeal_receipt_records_the_observed_parent_path() -> None:
     operation = _operation(StructuralAction.REPEAL, op_id="capture-repeal")
     applied = apply_op(_before(), operation, provenance=None, profile=_profile())
 
     capture = applied.operation_observation
     assert capture is not None
     assert capture.qualified
-    assert capture.receipt_binding.rule is ReceiptObservationRule.PARENT_CHILD_LIST
+    assert capture.receipt_binding.rule is None
+    assert capture.receipt_binding.producer_paths == ((),)
     assert capture.receipt_binding.effective_paths == ((),)
+    assert applied.write_receipt is not None
+    assert applied.write_receipt.removed_paths == ((),)
+    assert applied.write_receipt.declared_footprint == ((),)
+    assert applied.invariant_account.receipt_totality_status == "proved"
 
 
 def test_real_apply_seam_captures_declared_noop_with_equal_heads() -> None:

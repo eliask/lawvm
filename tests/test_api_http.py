@@ -1699,7 +1699,7 @@ def test_provision_history_route(client) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _fake_state_resolver(engine_id, provision, as_of, jurisdiction, query_type, territory):
+def _fake_state_resolver(engine_id, provision, as_of, jurisdiction, query_type, territory, include_ir=False):
     return {
         "schema": "lawvm.provision_state.v1",
         "spec_version": "0.4",

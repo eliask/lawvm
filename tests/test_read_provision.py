@@ -154,7 +154,7 @@ class TestHumanRender:
             "query_type": "in_force",
         }
         _patch_replay(monkeypatch, payload)
-        rp.main(_Args(statute_id="2011/805", selector="§3:1", as_of=""))
+        rp.main(_Args(statute_id="2011/805", selector="§3:1", as_of="2026-06-09"))
         out = capsys.readouterr().out
         assert "in force @" not in out
         assert "governing @" not in out

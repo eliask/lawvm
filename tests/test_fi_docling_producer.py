@@ -26,6 +26,7 @@ from lawvm.ingest.llm_backends.docling_producer import (
     DoclingPageView,
     DoclingStructuralProducer,
     DoclingTableView,
+    DoclingPageUnread,
     DoclingUnavailable,
     docling_document_to_nodes,
     docling_page_nodes,
@@ -207,12 +208,14 @@ def test_module_imports_without_docling() -> None:
     assert hasattr(mod, "docling_document_to_nodes")
 
 
-def test_propose_page_missing_page_returns_empty() -> None:
-    # With no converted views cached and a fake page map, an out-of-range page is
-    # an honest empty tuple (the ingest accounts it as residual), never a raise.
+def test_propose_page_missing_page_raises() -> None:
+    # A page absent from the converted views is a typed raise, not a silent ().
     producer = DoclingStructuralProducer()
     producer._converted_cache[_DIGEST] = {1: _fake_page()}
-    assert producer.propose_page(_manifestation(), 2) == ()
+    with pytest.raises(DoclingPageUnread) as raised:
+        producer.propose_page(_manifestation(), 2)
+    assert raised.value.page_num == 2
+    assert raised.value.reason == "page_absent"
     nodes = producer.propose_page(_manifestation(), 1)
     assert nodes and nodes[0].kind is SourceDocumentNodeKind.HEADING
 
@@ -249,8 +252,8 @@ def test_docling_page_nodes_routes_requested_page_when_available() -> None:
     producer._converted_cache[_DIGEST] = {1: _fake_page()}
     nodes = docling_page_nodes(_manifestation(), 1, producer=producer)
     assert nodes and nodes[0].kind is SourceDocumentNodeKind.HEADING
-    # a page docling saw nothing on is an honest empty tuple (residual), not a raise
-    assert docling_page_nodes(_manifestation(), 2, producer=producer) == ()
+    with pytest.raises(DoclingPageUnread):
+        docling_page_nodes(_manifestation(), 2, producer=producer)
 
 
 @pytest.mark.skipif(

@@ -51,7 +51,7 @@ omission in `Audiitortegevuse seadus` § 95^2(1).
 ## UK Replay Frontier
 
 The UK benchmark is effect-feed and version-surface oriented. A saved
-`uk-bench` run keeps the main CSV as the compatibility score table while
+`lawvm bench -j uk` run keeps the main CSV as the compatibility score table while
 separate lanes preserve source status, replay regime, effect-feed observations,
 authority and lowering rejections, replay adjudications, text scores, and
 commencement scores. When EID score mismatches exist, a bounded
@@ -86,13 +86,16 @@ UK saved-run compare uses replay-primary row scores when replay columns are
 available, while saved history keeps the original benchmark primary aggregate
 for compatibility. Regression guarding rejects replay-column CSVs that contain
 fallback `score`/`similarity` rows without a replay-primary score, because that
-would silently compare only a replay-scored subset. `uk-bench --compare`
+would silently compare only a replay-scored subset. `lawvm bench -j uk --compare LABEL_A LABEL_B`
 rejects the same intra-run mixed replay/raw shape instead of averaging
 incomparable row score lanes. UK regression guarding also rejects partial
 replay-regime evidence on common scored rows when regime columns are present.
-For candidate triage, `lawvm uk-candidates --json --summary-only --top 0`
-keeps the full saved-run frontier uninspected but still aggregates saved
-benchmark evidence. Add `--summary-count-limit N` when the goal is a compact
+For candidate triage, `lawvm uk-candidates --label LABEL --json --summary-only --top 0`
+requires `--label`. The default data path `data/uk_legislation.farchive` is
+also required before aggregation; pass `--fast` to aggregate an already saved
+frontier without opening that archive. The command keeps the full saved-run
+frontier uninspected but still aggregates saved benchmark evidence. Add
+`--summary-count-limit N` when the goal is a compact
 dashboard of the largest rule/status families rather than a complete histogram.
 Add `--row-count-limit N` when emitted candidate rows also need bounded count
 maps for copy/paste triage.

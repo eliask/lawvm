@@ -1578,7 +1578,7 @@ def _normalize_uk_source_container_eid(eid: str) -> str:
         normalized.append(part)
         next_part = parts[idx + 1] if idx + 1 < len(parts) else ""
         if not next_part:
-            normalized.append("1")
+            # A container token with no label is not schedule/part/chapter 1.
             idx += 1
             continue
         match = re.fullmatch(r"n(?P<label>[0-9]+[a-z]?)", next_part)

@@ -128,7 +128,7 @@ def test_pit_cache_key_unchanged_without_influence() -> None:
         query_type="governing",
         territory=None,
     )
-    assert default == "rel|fi|fi|2023/127|2026-01-26|governing|*"
+    assert default == "rel|fi|fi|2023/127|2026-01-26|governing|\x1fomitted"
     influenced = pit_materialization_cache_key(
         release_id="rel",
         jurisdiction="fi",

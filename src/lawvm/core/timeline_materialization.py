@@ -773,6 +773,27 @@ def _version_rank(version: ProvisionVersion) -> _VersionRank:
     )
 
 
+def _stale_descendant_rank_is_dominated(
+    ancestor_version: ProvisionVersion,
+    descendant_version: ProvisionVersion,
+) -> bool:
+    """Return whether the ancestor outranks the descendant on the mask clock.
+
+    ``operation_sequence`` is source-local. It breaks an equal-date tie only
+    when both versions share a non-empty ``version_source_grouping_key``.
+    Equal dates across sources stay unsuppressed.
+    """
+
+    ancestor_source = version_source_grouping_key(ancestor_version)
+    descendant_source = version_source_grouping_key(descendant_version)
+    if ancestor_source and ancestor_source == descendant_source:
+        return _version_rank(ancestor_version) > _version_rank(descendant_version)
+    return (ancestor_version.effective, ancestor_version.enacted) > (
+        descendant_version.effective,
+        descendant_version.enacted,
+    )
+
+
 def _suppress_descendants_under_ancestor_tombstone(
     active: dict[LegalAddress, IRNode | None],
     active_versions: dict[LegalAddress, ProvisionVersion],
@@ -840,7 +861,7 @@ def _suppress_stale_descendant_overlays(
                 continue
             if not _address_is_complete_snapshot_owner(ancestor):
                 continue
-            if _version_rank(ancestor_version) <= _version_rank(descendant_version):
+            if not _stale_descendant_rank_is_dominated(ancestor_version, descendant_version):
                 continue
             if not _node_has_relative_address(ancestor_content, address.path[depth:]):
                 continue

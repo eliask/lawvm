@@ -499,8 +499,8 @@ class Pack:
     # The source-bundle refs the manifest's ``source_bundle_root`` commits to
     # (``leaf_hash("source_bundle", {"source_refs": [...]})``). Carried so the
     # checker can RE-DERIVE that root rather than trust the manifest's claim.
-    # Empty ⇒ the checker skips the ``source_bundle_root`` recompute (a synthetic
-    # fixture that does not model source lineage), recomputing the other three.
+    # Empty does not skip the root: the checker reads genesis ``source_refs``
+    # from the committed rows, and a missing input is a violation.
     source_refs: tuple[str, ...] = ()
     # When True (a real loaded pack), the checker recomputes the entire
     # ``manifest.roots`` roots-of-roots map from the committed rows and rejects a
@@ -583,6 +583,49 @@ def _intervals_overlap(
 # The roots-of-roots assembly — the ONE algorithm the exporter emits and the
 # checker recomputes (so a forged ``manifest.roots`` map cannot pass).
 # --------------------------------------------------------------------------- #
+
+# Roots the checker requires on ``manifest.roots`` even when this pass did
+# not recompute that key.  ``source_bundle_root`` is checked separately because
+# its inputs can be absent.
+_REQUIRED_MANIFEST_ROOTS: tuple[str, ...] = (
+    "materialization_root",
+    "selection_index_root",
+    "certificate_root",
+)
+
+_GENESIS_SCHEMA = "lawvm.initial_state_event.v1"
+
+
+def _committed_source_bundle_refs(pack: Pack) -> tuple[str, ...] | None:
+    """The source refs ``source_bundle_root`` was hashed from.
+
+    ``pack.source_refs`` wins when the caller supplied any.  An empty tuple is
+    the loader's content-leaf harvest, which is not that population: the
+    exporter hashes the genesis event's ``source_refs``.  ``None`` means those
+    inputs are absent or ambiguous, so the root must not verify.
+    """
+
+    if pack.source_refs:
+        return tuple(pack.source_refs)
+    found: tuple[str, ...] | None = None
+    for layer in pack.layers.values():
+        for row in layer.rows:
+            body = _row_object(row)
+            if body is None or body.get("schema") != _GENESIS_SCHEMA:
+                continue
+            raw = body.get("source_refs")
+            if (
+                not isinstance(raw, list)
+                or not raw
+                or any(not isinstance(item, str) or not item for item in raw)
+            ):
+                return None
+            refs = tuple(raw)
+            if found is not None:
+                return None
+            found = refs
+    return found
+
 
 # Schemas grouped to recompute the legal-state roots-of-roots. Kept in sync with
 # the exporter's accumulator families (it imports this map so there is no drift).
@@ -906,6 +949,26 @@ class Checker:
                     continue
                 schema = body.get("schema")
                 if not isinstance(schema, str):
+                    # A required layer (or a layer that is not optional) cannot
+                    # skip the gate by dropping schema or setting it to null /
+                    # a number.  Unknown *string* schemas stay UNSUPPORTED_SCHEMA
+                    # below; a non-string schema is the same violation, not a skip.
+                    if kind in required or kind not in optional:
+                        violations.append(
+                            TypedViolation(
+                                code=ViolationCode.UNSUPPORTED_SCHEMA,
+                                level="L0",
+                                layer=kind,
+                                subject="<non-string-schema>",
+                                detail=(
+                                    f"required-layer object in layer {kind!r} has "
+                                    f"non-string schema {schema!r} "
+                                    f"({type(schema).__name__}); the schema gate "
+                                    "does not skip a missing or non-string schema"
+                                ),
+                            )
+                        )
+                        record(IntegrityVerdict.UNSUPPORTED_SCHEMA)
                     continue
                 if schema in pack.known_schemas:
                     continue
@@ -1067,11 +1130,36 @@ class Checker:
         mat = body.get("materialization_root")
         sel = body.get("selection_index_root")
         claimed_cert_root = body.get("certificate_root")
-        if not (isinstance(mat, str) and isinstance(sel, str)):
+        cert_strings: dict[str, str] = {}
+        for name, value in (
+            ("materialization_root", mat),
+            ("selection_index_root", sel),
+            ("certificate_root", claimed_cert_root),
+        ):
+            if isinstance(value, str):
+                cert_strings[name] = value
+                continue
+            violations.append(
+                TypedViolation(
+                    code=ViolationCode.INVALID_MANIFEST_ROOT,
+                    level="L0",
+                    layer="cert",
+                    subject=f"certificate.{name}",
+                    detail=(
+                        f"cert/certificate.json {name} is missing or not a string "
+                        f"({type(value).__name__})"
+                    ),
+                )
+            )
+            record(IntegrityVerdict.INVALID_ROOT)
+        if len(cert_strings) != 3:
             return
+        mat = cert_strings["materialization_root"]
+        sel = cert_strings["selection_index_root"]
+        claimed_cert_root = cert_strings["certificate_root"]
         recomputed_cert_root = set_root("certificate", [mat, sel])
         # (a) internal consistency of the cert file itself.
-        if isinstance(claimed_cert_root, str) and claimed_cert_root != recomputed_cert_root:
+        if claimed_cert_root != recomputed_cert_root:
             violations.append(
                 TypedViolation(
                     code=ViolationCode.INVALID_MANIFEST_ROOT,
@@ -1119,9 +1207,11 @@ class Checker:
         Groups the legal-state rows by ``schema`` (the same families the exporter
         accumulates), recomputes the four roots-of-roots via the shared
         :func:`assemble_manifest_roots`, and compares to the manifest's claimed
-        value. ``source_bundle_root`` is only recomputed when the pack carries the
-        ``source_refs`` it commits to (else it is left as carried-but-unverified
-        and reported honestly — never silently accepted as recomputed).
+        value. ``source_bundle_root`` is recomputed from ``pack.source_refs`` or,
+        when that tuple is empty, from the genesis event's committed
+        ``source_refs``. Content-leaf locators are not that population. A missing
+        input, a substituted root, or a missing required manifest root is a
+        violation — absence is not "not claimed, therefore fine."
         """
         grouped: dict[str, list[str]] = {tag: [] for tag in ROOT_GROUP_SCHEMAS}
         schema_to_tag = {schema: tag for tag, schema in ROOT_GROUP_SCHEMAS.items()}
@@ -1140,6 +1230,7 @@ class Checker:
             if trace is not None
             else []
         )
+        source_refs = _committed_source_bundle_refs(pack)
         try:
             recomputed = assemble_manifest_roots(
                 content_leaf_hashes=grouped["content_leaf"],
@@ -1151,7 +1242,7 @@ class Checker:
                 candidate_set_hashes=grouped["candidate_set"],
                 selection_row_hashes=grouped["selection_row"],
                 trace_hashes=trace_hashes,
-                source_refs=pack.source_refs,
+                source_refs=() if source_refs is None else source_refs,
             )
         except RootError as exc:
             violations.append(
@@ -1166,15 +1257,29 @@ class Checker:
             record(IntegrityVerdict.INVALID_ROOT)
             return
         claimed = pack.manifest.roots
-        # ``source_bundle_root`` is only verifiable when source_refs are present.
-        skip = set() if pack.source_refs else {"source_bundle_root"}
-        for name, recomputed_value in recomputed.items():
-            if name in skip:
-                continue
+        # These three are required even when this pass did not recompute the key.
+        # Deleting the key must not leave integrity VALID.
+        for name in _REQUIRED_MANIFEST_ROOTS:
             claimed_value = claimed.get(name)
-            if claimed_value is None:
+            recomputed_value = recomputed.get(name)
+            if not isinstance(claimed_value, str):
+                violations.append(
+                    TypedViolation(
+                        code=ViolationCode.INVALID_MANIFEST_ROOT,
+                        level="L0",
+                        layer="manifest",
+                        subject=name,
+                        expected=recomputed_value if isinstance(recomputed_value, str) else None,
+                        actual=claimed_value if isinstance(claimed_value, str) else None,
+                        detail=(
+                            f"manifest.roots[{name!r}] is missing or not a string; "
+                            "a required root is not optional"
+                        ),
+                    )
+                )
+                record(IntegrityVerdict.INVALID_ROOT)
                 continue
-            if claimed_value != recomputed_value:
+            if isinstance(recomputed_value, str) and claimed_value != recomputed_value:
                 violations.append(
                     TypedViolation(
                         code=ViolationCode.INVALID_MANIFEST_ROOT,
@@ -1186,6 +1291,44 @@ class Checker:
                         detail=(
                             f"manifest.roots[{name!r}] mismatch: claimed {claimed_value}, "
                             f"recomputed {recomputed_value} from the committed rows"
+                        ),
+                    )
+                )
+                record(IntegrityVerdict.INVALID_ROOT)
+        if source_refs is None:
+            violations.append(
+                TypedViolation(
+                    code=ViolationCode.INVALID_MANIFEST_ROOT,
+                    level="L0",
+                    layer="manifest",
+                    subject="source_bundle_root",
+                    actual=claimed.get("source_bundle_root")
+                    if isinstance(claimed.get("source_bundle_root"), str)
+                    else None,
+                    detail=(
+                        "source_bundle_root cannot be recomputed: no committed "
+                        "source_refs. Content-leaf source_locators are not a "
+                        "source bundle, and an unverifiable root is not VALID"
+                    ),
+                )
+            )
+            record(IntegrityVerdict.INVALID_ROOT)
+        else:
+            name = "source_bundle_root"
+            recomputed_value = recomputed[name]
+            claimed_value = claimed.get(name)
+            if not isinstance(claimed_value, str) or claimed_value != recomputed_value:
+                violations.append(
+                    TypedViolation(
+                        code=ViolationCode.INVALID_MANIFEST_ROOT,
+                        level="L0",
+                        layer="manifest",
+                        subject=name,
+                        expected=recomputed_value,
+                        actual=claimed_value if isinstance(claimed_value, str) else None,
+                        detail=(
+                            f"manifest.roots[{name!r}] mismatch: claimed {claimed_value}, "
+                            f"recomputed {recomputed_value} from the committed source_refs"
                         ),
                     )
                 )

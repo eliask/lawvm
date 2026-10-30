@@ -7542,7 +7542,10 @@ def materialize_pit_ex(
             return TimelineSnapshotOwnership.NODE_ONLY
         return fact
 
-    superseded: set[LegalAddress] = set()
+    superseded: dict[LegalAddress, str] = {}
+
+    def _mark_superseded(addr: LegalAddress, reason: str) -> None:
+        superseded.setdefault(addr, reason)
 
     def _parent_content_masks_child(
         content: IRNode,
@@ -7726,7 +7729,7 @@ def materialize_pit_ex(
                         addr,
                     )
                 ):
-                    superseded.add(addr)
+                    _mark_superseded(addr, "parent_snapshot_masks_descendant")
                     break
                 temporary_expiry = (
                     inactive_temporary_expiry_by_projected_address.get(addr) or ""
@@ -7757,7 +7760,7 @@ def materialize_pit_ex(
                         addr,
                     )
                 ):
-                    superseded.add(addr)
+                    _mark_superseded(addr, "parent_snapshot_masks_descendant")
                     break
                 continue
             if not parent_v or not child_v:
@@ -7767,7 +7770,7 @@ def materialize_pit_ex(
                     parent_v.effective,
                     parent_v.enacted,
                 ):
-                    superseded.add(addr)
+                    _mark_superseded(addr, "parent_snapshot_masks_descendant")
                     break
                 continue
             if child_v.content is None:
@@ -7787,7 +7790,7 @@ def materialize_pit_ex(
                     and (parent_v.effective, parent_v.enacted)
                     > (child_v.effective, child_v.enacted)
                 ):
-                    superseded.add(addr)
+                    _mark_superseded(addr, "parent_snapshot_masks_descendant")
                     break
                 continue
             if _content_is_repeal_placeholder(child_v.content):
@@ -7801,7 +7804,7 @@ def materialize_pit_ex(
                     and (parent_v.effective, parent_v.enacted)
                     >= (child_v.effective, child_v.enacted)
                 ):
-                    superseded.add(addr)
+                    _mark_superseded(addr, "parent_snapshot_masks_descendant")
                     break
                 continue
             if (
@@ -7842,45 +7845,63 @@ def materialize_pit_ex(
                     )
                 )
             ):
-                superseded.add(addr)
+                _mark_superseded(addr, "parent_snapshot_masks_descendant")
                 break
-    # Step 1c: Deduplicate body-level vs chapter-qualified entries for the same section.
-    # When a section exists at both body level (section:M) and inside a chapter
-    # (chapter:N/section:M), the body-level entry is always superseded (the section
-    # should appear inside its chapter, not at the body root).
-    # However, if the body-level version is NEWER, its content should be promoted
-    # into the chapter-qualified address (the later amendment provides better content
-    # even though the snapshot was emitted without chapter context).
+    # Step 1c: Body-level vs chapter/part-qualified sections that share a label.
+    # One qualified address may absorb the body row. Two or more withhold:
+    # insertion order is not precedence, and a newer body version is not copied
+    # onto either qualified address. Both qualified sections stay.
     #
     # Key is (kind, label) — not label alone — so that a chapter:M and a section:M
     # with the same numeric label never collide in the dedup lookup.
-    depth2_section_labels: dict[tuple[str, str], LegalAddress] = {}
+    depth2_section_labels: dict[tuple[str, str], list[LegalAddress]] = {}
     for addr in active:
+        if addr in superseded:
+            continue
         if len(addr.path) == 2 and addr.path[0][0] in ("chapter", "part"):
             kind, label = addr.path[1]
             if kind == "section":
-                depth2_section_labels[(kind, label)] = addr
+                depth2_section_labels.setdefault((kind, label), []).append(addr)
     for addr in list(active):
-        if len(addr.path) == 1 and addr.path[0][0] == "section":
-            kind1, label = addr.path[0]
-            if (kind1, label) in depth2_section_labels:
-                d2_addr = depth2_section_labels[(kind1, label)]
-                d2_v = active_versions.get(d2_addr)
-                d1_v = active_versions.get(addr)
-                if active.get(addr) is None:
-                    # A body-level tombstone is not duplicate live content. It
-                    # is the explicit overlay that removes a base/root section,
-                    # and deleting it here lets that base node leak back into
-                    # PIT materialization.
-                    continue
-                if d2_v and d1_v:
-                    if d1_v.effective > d2_v.effective:
-                        # Body-level is newer — promote its content into the
-                        # chapter-qualified address (preserving placement).
-                        active[d2_addr] = active[addr]
-                        active_versions[d2_addr] = d1_v
-                    # Always remove body-level entry (section lives in chapter)
-                    superseded.add(addr)
+        if len(addr.path) != 1 or addr.path[0][0] != "section":
+            continue
+        if active.get(addr) is None:
+            # A body-level tombstone is not duplicate live content. It
+            # is the explicit overlay that removes a base/root section,
+            # and deleting it here lets that base node leak back into
+            # PIT materialization.
+            continue
+        matches = depth2_section_labels.get(addr.path[0], [])
+        if len(matches) > 1:
+            qualified = ", ".join(
+                str(item)
+                for item in sorted(matches, key=legal_address_sort_key)
+            )
+            _record_timeline_issue(
+                issues,
+                kind="ambiguous_suffix",
+                message=(
+                    "materialize_pit_ex: body-level "
+                    f"{addr} shares its section label with {len(matches)} "
+                    "chapter- or part-qualified sections "
+                    f"({qualified}); withholding promotion because insertion "
+                    "order is not precedence"
+                ),
+                address=addr,
+                emit_warnings=False,
+            )
+            continue
+        if len(matches) != 1:
+            continue
+        d2_addr = matches[0]
+        d2_v = active_versions.get(d2_addr)
+        d1_v = active_versions.get(addr)
+        if d2_v and d1_v and d1_v.effective > d2_v.effective:
+            # Unique qualified address — the later body version may move
+            # onto that address. It must not move when the label is not unique.
+            active[d2_addr] = active[addr]
+            active_versions[d2_addr] = d1_v
+        _mark_superseded(addr, "body_level_section_absorbed_by_unique_qualified_section")
 
     # A shallow chapter-scoped section can survive a recodification even after
     # the same provision has been projected into a more specific part/chapter
@@ -7913,11 +7934,30 @@ def materialize_pit_ex(
         deeper_addr = unique_deeper_section_labels.get(addr.path[-1])
         if deeper_addr is None:
             continue
-        superseded.add(addr)
+        _mark_superseded(addr, "shallow_section_absorbed_by_unique_deeper_label")
 
-    for addr in superseded:
-        del active[addr]
+    pre_filter_selected_addresses = set(active_versions)
+
+    def _filter_selected_address(addr: LegalAddress, reason: str) -> None:
+        if addr not in active and addr not in active_versions:
+            return
+        if addr in pre_filter_selected_addresses:
+            _record_timeline_issue(
+                issues,
+                kind="selected_address_filtered_from_active_set",
+                message=(
+                    "materialize_pit_ex: filtered selected address "
+                    f"{addr} from the PIT active set ({reason}); "
+                    "the removal is a filter receipt, not a tombstone"
+                ),
+                address=addr,
+                emit_warnings=False,
+            )
+        active.pop(addr, None)
         active_versions.pop(addr, None)
+
+    for addr in sorted(superseded, key=legal_address_sort_key):
+        _filter_selected_address(addr, superseded[addr])
 
     # Step 1d: Temporary-ancestor subtree masking.
     # If a temporary ancestor is active, background descendants must be hidden —
@@ -7951,9 +7991,11 @@ def materialize_pit_ex(
                     masked.add(addr)
                     break
                 ancestor_addr = ancestor_addr.parent()
-        for addr in masked:
-            del active[addr]
-            del active_versions[addr]
+        for addr in sorted(masked, key=legal_address_sort_key):
+            _filter_selected_address(
+                addr,
+                "temporary_ancestor_masks_permanent_descendant",
+            )
 
     # Step 2-3: Build body by overlaying onto base (preserves unlabeled nodes)
     # or reconstructing from timeline entries when no base is available.

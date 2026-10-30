@@ -9,7 +9,6 @@ from lawvm.core.mutation_boundary import (
     TreePaths,
     dedupe_tree_paths,
     diff_ir_paths_identity_pruned,
-    paths_related,
     project_tree_paths_through_prefix,
     validate_tree_path,
 )
@@ -87,6 +86,11 @@ class ObservedWriteAudit:
                     "ObservedWriteAudit.clean cannot carry matched_rule_ids"
                 )
         elif self.audit_status == "qualified":
+            if observed != declared:
+                raise ValueError(
+                    "ObservedWriteAudit.qualified requires observed and declared "
+                    "paths to match"
+                )
             if not self.matched_rule_ids:
                 raise ValueError("ObservedWriteAudit.qualified requires matched_rule_ids")
             if has_unexplained_paths:
@@ -181,25 +185,28 @@ def build_observed_write_audit(
         *unprojectable_paths,
     )
     declared = receipt.declared_footprint
+    declared_members = set(dedupe_tree_paths(declared))
+    observed_members = set(dedupe_tree_paths(observed))
+    # Unprojectable coordinates stay undeclared even when a declared path spells
+    # the same tuple: the alias was not a clean projection of the diff.
     undeclared = dedupe_tree_paths(
         (
-            *_unrelated_observed_paths(observed, declared),
+            *(path for path in observed if path not in declared_members),
             *unprojectable_paths,
         )
     )
-    unobserved_declared = _unrelated_declared_paths(declared, observed)
-    exact_clean = dedupe_tree_paths(observed) == dedupe_tree_paths(declared)
-    if exact_clean and not unprojectable_paths:
+    unobserved_declared = tuple(
+        path for path in declared if path not in observed_members
+    )
+    exact_clean = (
+        dedupe_tree_paths(observed) == dedupe_tree_paths(declared)
+        and not unprojectable_paths
+    )
+    # A named rule id does not qualify a proper prefix. Exact path equality is
+    # clean; every other footprint is a violation with the extra paths named.
+    if exact_clean:
         audit_status: ObservedWriteAuditStatus = "clean"
         matched_rule_ids: tuple[str, ...] = ()
-    elif (
-        not unprojectable_paths
-        and not undeclared
-        and not unobserved_declared
-        and receipt.named_rule_ids
-    ):
-        audit_status = "qualified"
-        matched_rule_ids = receipt.named_rule_ids
     else:
         audit_status = "violation"
         matched_rule_ids = ()
@@ -212,18 +219,6 @@ def build_observed_write_audit(
         audit_status=audit_status,
         matched_rule_ids=matched_rule_ids,
     )
-
-
-def _unrelated_observed_paths(observed: TreePaths, declared: TreePaths) -> TreePaths:
-    return tuple(path for path in observed if not _path_related_to_any(path, declared))
-
-
-def _unrelated_declared_paths(declared: TreePaths, observed: TreePaths) -> TreePaths:
-    return tuple(path for path in declared if not _path_related_to_any(path, observed))
-
-
-def _path_related_to_any(path: TreePath, candidates: TreePaths) -> bool:
-    return any(paths_related(path, candidate) for candidate in candidates)
 
 
 def _validate_paths(paths: TreePaths, *, field_name: str) -> None:

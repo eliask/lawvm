@@ -110,7 +110,7 @@ LawVM should know exactly which source surface produced a result.
 ## What To Inspect
 
 - `replay` materializes point-in-time text-state from amendment sources.
-- `explain` shows the evidence path and replay decisions for a statute.
+- `explain` diagnoses replay-vs-oracle divergences for a statute; `evidence` builds the statute-level proof bundle.
 - `diff` compares replay output against a witness or oracle surface.
 - `oracle-check` classifies replay-vs-witness disagreement where supported.
 

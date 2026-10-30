@@ -132,6 +132,28 @@ class UKPdfLayout:
     detected: bool = False
 
 
+@dataclass(frozen=True, slots=True)
+class UKPdfPageReadFailure:
+    """One page whose words could not be read.
+
+    A layout is not returned when any page fails. The failure is this residual,
+    not a shorter successful Act.
+    """
+
+    rule_id: str
+    page_index: int
+    exception_type: str
+
+
+_LAST_PDF_PAGE_READ_FAILURES: list[UKPdfPageReadFailure] = []
+
+
+def last_pdf_page_read_failures() -> tuple[UKPdfPageReadFailure, ...]:
+    """Return the page-read residuals from the most recent segmentation call."""
+
+    return tuple(_LAST_PDF_PAGE_READ_FAILURES)
+
+
 # ---------------------------------------------------------------------------
 # Word-level geometry
 # ---------------------------------------------------------------------------
@@ -232,6 +254,7 @@ def segment_uk_pdf_layout(
     *,
     skip_leading_pages: int = 2,
     max_pages: int = 5000,
+    residuals_out: list[UKPdfPageReadFailure] | None = None,
 ) -> UKPdfLayout | None:
     """Segment a C19 UK PDF into marginal-free body lines + positioned side-notes.
 
@@ -242,6 +265,7 @@ def segment_uk_pdf_layout(
     computing the body-font mode and the marginal band (they carry large-face
     titles that would skew the mode). Their body text is still emitted.
     """
+    _LAST_PDF_PAGE_READ_FAILURES.clear()
     try:
         pdfplumber = importlib.import_module("pdfplumber")
     except ModuleNotFoundError:
@@ -254,12 +278,22 @@ def segment_uk_pdf_layout(
 
     all_words: list[dict[str, Any]] = []
     substantive_words: list[dict[str, Any]] = []
+    page_failures: list[UKPdfPageReadFailure] = []
     try:
         page_count = len(pdf.pages)
         for page_idx, page in enumerate(pdf.pages[:max_pages]):
             try:
                 words = page.extract_words()
-            except Exception:  # lawvm-failloud: per-page word extraction may fail on malformed pages
+            except (NameError, TypeError, AttributeError):
+                raise
+            except Exception as exc:
+                page_failures.append(
+                    UKPdfPageReadFailure(
+                        rule_id="uk_pdf_page_word_extraction_failed",
+                        page_index=page_idx,
+                        exception_type=type(exc).__name__,
+                    )
+                )
                 continue
             for w in words:
                 w["_page"] = page_idx
@@ -268,6 +302,12 @@ def segment_uk_pdf_layout(
                     substantive_words.append(w)
     finally:
         pdf.close()
+
+    if page_failures:
+        _LAST_PDF_PAGE_READ_FAILURES.extend(page_failures)
+        if residuals_out is not None:
+            residuals_out.extend(page_failures)
+        return None
 
     if not all_words:
         return None

@@ -66,9 +66,11 @@ from lawvm.uk_legislation.effect_temporal import (
     resolve_uk_prospective_affecting_provision_dates,
     resolve_uk_effective_date_overrides_for_replay,
 )
+from lawvm.uk_legislation.archive_urls import archive_url_for_statute
 from lawvm.uk_legislation.affecting_act_commencement import (
     affecting_provision_in_force,
     affecting_provision_start_dates,
+    clear_start_date_witness_index_cache,
 )
 from lawvm.uk_legislation.addressing import (
     _order_schedule_materialization_ops,
@@ -745,6 +747,71 @@ def mint_uk_source_anchors(
     return anchored
 
 
+def _affecting_act_pit_or_enacted_xml(
+    affecting_act_id: str,
+    archive: Any,
+    pit_date: str,
+) -> bytes | None:
+    """Return a PIT or enacted affecting-act document, never current ``data.xml``."""
+
+    if not affecting_act_id:
+        return None
+    archive_get = getattr(archive, "get", None)
+    if callable(archive_get):
+        pit_url = archive_url_for_statute(
+            affecting_act_id,
+            pit_date=pit_date,
+            enacted=False,
+        )
+        pit_bytes = archive_get(pit_url)
+        if pit_bytes:
+            return pit_bytes
+    enacted = get_affecting_act_enacted_xml_from_archive(affecting_act_id, archive)
+    if enacted:
+        return enacted
+    return None
+
+
+def _emit_unresolved_prospective_pit_withholding(
+    effect_diagnostics_out: list[dict[str, Any]] | None,
+    lowering_rejections_out: list[dict[str, Any]] | None,
+    *,
+    effect: UKEffectRecord,
+    start_dates: list[str],
+    pit_date: str,
+) -> None:
+    """Withhold an unresolved prospective effect and record the rejection.
+
+    ``append_prospective_pit_commencement_observation`` drops the row when its
+    list is omitted. The rejection is written to every supplied effect account.
+    ``UKEffectRecord.effective_date`` is not consulted: a prospective feed date
+    is not a commenced effective date.
+    """
+
+    receipts: list[dict[str, Any]] = []
+    append_prospective_pit_commencement_observation(
+        receipts,
+        effect=effect,
+        commencement_status=UKProspectiveCommencementStatus.UNRESOLVED,
+        start_dates=start_dates,
+        pit_date=pit_date,
+    )
+    reason = (
+        "UK prospective-only structural effect is withheld because commencement "
+        "was not resolved from a point-in-time or enacted affecting-act witness; "
+        "the prospective feed date is not a commenced effective date"
+    )
+    for row in receipts:
+        row["reason"] = reason
+    if effect_diagnostics_out is not None:
+        effect_diagnostics_out.extend(receipts)
+    if (
+        lowering_rejections_out is not None
+        and lowering_rejections_out is not effect_diagnostics_out
+    ):
+        lowering_rejections_out.extend(receipts)
+
+
 class UKReplayPipeline:
     def __init__(self, repo_root: Path):
         self.repo_root = repo_root
@@ -1412,8 +1479,16 @@ class UKReplayPipeline:
                 ):
                     affecting_act_id = e.affecting_act_id
                     if affecting_act_id not in affecting_xml_by_act:
+                        # Current consolidated ``data.xml`` is not a PIT
+                        # commencement witness. Admit only from the PIT
+                        # document, or the enacted document when the PIT
+                        # document is absent. Do not invent a date.
                         affecting_xml_by_act[affecting_act_id] = (
-                            get_affecting_act_xml_from_archive(affecting_act_id, archive)
+                            _affecting_act_pit_or_enacted_xml(
+                                affecting_act_id,
+                                archive,
+                                pit_date,
+                            )
                         )
                     affecting_xml = affecting_xml_by_act[affecting_act_id]
                     start_dates = affecting_provision_start_dates(
@@ -1444,13 +1519,14 @@ class UKReplayPipeline:
                             pit_date=pit_date,
                         )
                         continue
-                    append_prospective_pit_commencement_observation(
+                    _emit_unresolved_prospective_pit_withholding(
                         effect_diagnostics_out,
+                        lowering_rejections_out,
                         effect=e,
-                        commencement_status=UKProspectiveCommencementStatus.UNRESOLVED,
                         start_dates=start_dates,
                         pit_date=pit_date,
                     )
+                    continue
                 effective_date = (
                     effective_date_overrides.get(e.effect_id)
                     or e.effective_date
@@ -1985,6 +2061,10 @@ class UKReplayPipeline:
                         evict_source_root_caches(evicted_ctx.root)
                     if evicted_enacted_ctx is not None:
                         evict_source_root_caches(evicted_enacted_ctx.root)
+                    # The witness index is process-global and is not registered
+                    # inside ``evict_source_root_caches`` (that owner is outside
+                    # this file). Clear it on the same last-use hook.
+                    clear_start_date_witness_index_cache()
 
         ops = _order_schedule_materialization_ops(ops)
         ops = filter_repeal_no_double_entry_ops(

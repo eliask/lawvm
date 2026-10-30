@@ -630,14 +630,20 @@ def _compile_definition_entry_rewrite_pattern(
     )
 
 
+@lru_cache(maxsize=256)
 def _compile_definition_entry_start_pattern(
     term: str,
-    *,
     allow_punctuation_spacing: bool,
     allow_word_punctuation_elision: bool,
     prefix_pattern: str = r"(?:^|[;\.,\u2014\u2013-]\s*)",
     predicate_pattern: str = _UK_DEFINITION_PREDICATE_PATTERN,
 ) -> re.Pattern[str]:
+    """Cache the definition-entry start grammar per term and flag tuple.
+
+    The pattern is the same grammar ``re.compile`` already used. It is not
+    passed through ``compile_classifier_regex`` because the existing ``*?``
+    groups are unbounded; bounding them would drop a longer definition entry.
+    """
     term_pattern = _definition_term_pattern(
         term,
         allow_punctuation_spacing=allow_punctuation_spacing,
@@ -658,14 +664,20 @@ def _compile_definition_entry_start_pattern(
     )
 
 
+@lru_cache(maxsize=256)
 def _compile_definition_entry_range_pattern(
     term: str,
-    *,
     allow_punctuation_spacing: bool,
     allow_word_punctuation_elision: bool,
     prefix_pattern: str = r"(?:^|[;\.]\s*)",
     predicate_pattern: str = _UK_DEFINITION_PREDICATE_PATTERN,
 ) -> re.Pattern[str]:
+    """Cache the definition-entry range grammar per term and flag tuple.
+
+    Match behavior is unchanged, including the trailing ``.*?`` before the
+    terminator. A bound on that quantifier would miss an entry longer than
+    the bound whose terminator is end-of-text.
+    """
     term_pattern = _definition_term_pattern(
         term,
         allow_punctuation_spacing=allow_punctuation_spacing,

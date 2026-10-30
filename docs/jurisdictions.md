@@ -16,7 +16,11 @@ commencement data, and how much replay evidence has been implemented.
 | Norway | Experimental | Structured source work exists, with replay and verification experiments. | Broad source availability is weaker before roughly 2001, so historical replay coverage has a hard source ceiling. |
 | Sweden | Experimental | Source/current/official-act lanes exist for replay experiments. | Broad source availability is weaker before roughly 1999, limiting complete historical replay. |
 | EU | Exploratory | Acquisition and treaty/act modeling experiments exist. | Not part of the v0.1 proof claim. |
-| US federal | Exploratory | Bootstrap tooling exists. | Not part of the v0.1 proof claim. |
+| US federal | Exploratory | USLM Public Law and U.S. Code acquisition, candidate lowering, and dry-run accounts. | Not part of the v0.1 proof claim. |
+| Switzerland | Experimental alignment frontend | German, French, and Italian expression alignment with typed cross-language admission. Not a portable replay permit. | Alignment is not a claim that Swiss replay is complete, and it is outside the v0.1 proof. |
+| Japan | Experimental source and bounded-replay frontend | e-Gov and Diet source histories, observed state, typed lowering, and bounded dossier/replay. | Bounded replay is not national-scale proof and is outside the v0.1 proof. |
+| South Korea | Experimental observed-history frontend | Observed source histories and bounded typed amendment-replay families. | Bounded families are not a claim that Korean replay is complete, and they are outside the v0.1 proof. |
+| Open Law | Experimental codify audit | Audit of an explicit `codify:*` operation language against publication snapshots. `codify:expire` records a lifecycle tombstone, not a body deletion. | Not part of the v0.1 proof claim. |
 
 ## How To Read These Claims
 

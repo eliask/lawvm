@@ -607,7 +607,14 @@ _GROUP_LABEL = re.compile(
 _CHEM_NAMEISH = re.compile(
     r'(?:α|β|γ|[-][a-z]+yl\b|N-\[|fenetyyli|piperidyyli|morfiini|amfetamiini|barbituuri|diatsepiini)', re.I
 )
-_VALUE_ITEM_RE = re.compile(r'[\w\säöåÄÖÅ.,()-]+(?:\d+[\s,]*[€mk]|mk|€|\d+[\s,]*[€mk]|\.{2,}\s*\d)', re.I)
+# One allowed prefix character, then a bounded currency / dot-leader suffix.
+# A quantified ``\w`` (which includes digits) directly before ``\d`` splits a
+# long number run when the suffix is absent.
+_VALUE_ITEM_RE = compile_classifier_regex(
+    r"[\w\säöåÄÖÅ.,()-](?:\d{1,40}[\s,]{0,200}[€mk]|mk|€|\.{2,200}\s{0,40}\d)",
+    re.I,
+    classifier_id="fi.oracle_comparison.value_item",
+)
 _BARE_VALUE_ROW_RE = re.compile(r'[\w\säöåÄÖÅ.,()-]{1,500}\s{1,16}\d{1,6}\s{0,16}$', re.I)
 _CHEM_ITEM_RE = re.compile(r';', re.I)
 _WRAPUP_QUALIFIER_RE = re.compile(r'(?:tässä luettelossa|mainittuja aineita sisältävät|tämän luettelon aineiden suolat|valmisteet lukuun ottama)', re.I)

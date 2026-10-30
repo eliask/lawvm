@@ -71,6 +71,7 @@ class SourceAccountCheckCode(StrEnum):
     EXPECTED_HEAD_MISMATCH = "source_account_checker_expected_head_mismatch"
     AUTHORITY_FLAG = "source_account_checker_authority_flag"
     SOURCE_HISTORY_BLOCKER = "source_account_checker_source_history_blocker"
+    EMPTY_POPULATION = "source_account_checker_empty_population"
 
 
 @dataclass(frozen=True, slots=True, match_args=False)
@@ -1043,12 +1044,39 @@ def check_source_account(
     if expected.expected_head is not None and actual_head != expected.expected_head:
         issues.append(_issue(SourceAccountCheckCode.ROOT_MISMATCH, "account_head", "actual account head differs from externally supplied expected head", actual_head.source_account_root, expected.expected_head.source_account_root))
 
+    # A default-empty account paired with an empty expected universe has no
+    # source record, manifestation, coordinate, or revision to check.  Matching
+    # empty roots are not a verified legal source.  There is no separate
+    # "explicit empty" admission on this carrier; absence stays uncheckable.
+    if (
+        not account.records
+        and not account.manifestations
+        and not account.coordinates
+        and not account.revisions
+        and not expected.source_record_ids
+        and not expected.manifestation_ids
+        and not expected.coordinate_ids
+        and not expected.revision_ids
+    ):
+        issues.append(
+            _issue(
+                SourceAccountCheckCode.EMPTY_POPULATION,
+                "source_population",
+                "no source record, manifestation, coordinate, or revision was supplied",
+            )
+        )
+
     unique = {item.residual_id: item for item in issues}
     ordered = tuple(sorted(unique.values(), key=lambda item: item.residual_id))
     unsupported = any(item.code is SourceAccountCheckCode.UNSUPPORTED_ROW for item in ordered)
+    empty_only = bool(ordered) and all(
+        item.code is SourceAccountCheckCode.EMPTY_POPULATION for item in ordered
+    )
     status = (
         SourceAccountCheckStatus.UNSUPPORTED
         if unsupported
+        else SourceAccountCheckStatus.UNCHECKABLE
+        if empty_only
         else SourceAccountCheckStatus.MISMATCH
         if ordered
         else SourceAccountCheckStatus.VERIFIED

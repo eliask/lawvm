@@ -7,15 +7,17 @@ XMLStatute dependency.
 import calendar
 import copy
 import contextvars
+import hashlib
 import re
 import weakref
+from collections import OrderedDict
 from lawvm.core.regex_safety import compile_classifier_regex
 import datetime as dt
 from contextlib import contextmanager
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import lru_cache, wraps
-from typing import TYPE_CHECKING, Literal, ParamSpec, Protocol, TypeVar, cast, runtime_checkable
+from typing import TYPE_CHECKING, Literal, NamedTuple, ParamSpec, Protocol, TypeVar, cast, runtime_checkable
 from collections.abc import Callable, Iterator, Iterable
 
 import lxml.etree as etree
@@ -827,11 +829,49 @@ def get_operative_body_repeal_candidate_from_tree(tree: "etree._Element") -> str
     return _operative_body_repeal_candidate(tree)
 
 
-@lru_cache(maxsize=512)
-def get_johtolause(xml_bytes: bytes) -> str:
-    """Extract the enacting clause (johtolause) from amendment XML bytes."""
-    tree = parse_corpus_xml(xml_bytes)
-    return get_johtolause_from_tree(tree)
+class _LruCacheInfo(NamedTuple):
+    hits: int
+    misses: int
+    maxsize: int | None
+    currsize: int
+
+
+class _JohtolauseCache:
+    """Bounded johtolause memo keyed by a digest, not the XML bytes object."""
+
+    maxsize = 512
+
+    def __init__(self) -> None:
+        self._values: OrderedDict[bytes, str] = OrderedDict()
+        self._hits = 0
+        self._misses = 0
+
+    def __call__(self, xml_bytes: bytes) -> str:
+        """Extract the enacting clause (johtolause) from amendment XML bytes."""
+
+        digest = hashlib.blake2b(xml_bytes, digest_size=16).digest()
+        cached = self._values.get(digest)
+        if cached is not None:
+            self._hits += 1
+            self._values.move_to_end(digest)
+            return cached
+        self._misses += 1
+        result = get_johtolause_from_tree(parse_corpus_xml(xml_bytes))
+        self._values[digest] = result
+        if len(self._values) > self.maxsize:
+            self._values.popitem(last=False)
+        return result
+
+    def cache_clear(self) -> None:
+        self._values.clear()
+        self._hits = 0
+        self._misses = 0
+
+    def cache_info(self) -> _LruCacheInfo:
+        return _LruCacheInfo(self._hits, self._misses, self.maxsize, len(self._values))
+
+
+get_johtolause = _JohtolauseCache()
 
 
 def get_johtolause_from_tree(tree: "etree._Element") -> str:
@@ -1822,6 +1862,8 @@ def clear_separate_commencement_witness_cache(corpus: object | None = None) -> N
     temporal witness in the next replay.
     """
 
+    _separate_commencement_witness_index.cache_clear()
+    _separate_commencement_witnesses_for_target.cache_clear()
     if corpus is None:
         _clear_separate_commencement_target_cache()
         return
@@ -1847,9 +1889,12 @@ def clear_replay_source_caches() -> None:
 
 
 @lru_cache(maxsize=256)
-def _separate_commencement_witnesses_for_target(
+def _separate_commencement_witnesses_for_target_cached(
     target_statute_id: str,
+    corpus_key: tuple[object, ...],
 ) -> tuple[SeparateCommencementLawWitness, ...]:
+    if not corpus_key:
+        return ()
     normalized_target = _normalize_statute_id_for_separate_commencement_target(
         target_statute_id
     )
@@ -1902,11 +1947,101 @@ def _separate_commencement_witnesses_for_target(
     return tuple(sorted(witnesses, key=lambda row: (row.effective_date, row.commencement_statute_id)))
 
 
-@lru_cache(maxsize=1)
-def _separate_commencement_witness_index() -> dict[str, tuple[SeparateCommencementLawWitness, ...]]:
+def _separate_commencement_witnesses_for_target(
+    target_statute_id: str,
+) -> tuple[SeparateCommencementLawWitness, ...]:
     from lawvm.finland.corpus import get_corpus
 
-    corpus = get_corpus()
+    return _separate_commencement_witnesses_for_target_cached(
+        target_statute_id,
+        _commencement_corpus_cache_key(get_corpus()),
+    )
+
+
+def _clear_separate_commencement_witnesses_for_target_cache() -> None:
+    _separate_commencement_witnesses_for_target_cached.cache_clear()
+
+
+_separate_commencement_witnesses_for_target.cache_clear = (  # type: ignore[attr-defined]
+    _clear_separate_commencement_witnesses_for_target_cache
+)
+
+
+def _commencement_corpus_cache_key(corpus: object) -> tuple[object, ...]:
+    """Fingerprint a path-bearing archive, otherwise the corpus object's id.
+
+    Do not fall through to the default finlex path. A path-less test double
+    would otherwise share the real archive's fingerprint.
+    """
+
+    from lawvm.finland.amendment_index import _corpus_source_fingerprint, _fingerprint_int
+
+    saw_path = False
+    archive = getattr(corpus, "_archive", None)
+    for candidate in (archive, corpus):
+        if candidate is None:
+            continue
+        for attr in ("path", "_path", "db_path", "_db_path", "filename", "_filename"):
+            if getattr(candidate, attr, None) is not None:
+                saw_path = True
+                break
+        if saw_path:
+            break
+    if saw_path:
+        fingerprint = _corpus_source_fingerprint(cast("CorpusStore", corpus))
+        if fingerprint is not None:
+            return (
+                "archive",
+                str(fingerprint["path"]),
+                _fingerprint_int(fingerprint["size"]),
+                _fingerprint_int(fingerprint["mtime_ns"]),
+            )
+    return ("object", id(corpus))
+
+
+class _SeparateCommencementWitnessIndex:
+    """One commencement index per archive fingerprint, not the first corpus."""
+
+    maxsize = 1
+
+    def __init__(self) -> None:
+        self._entries: dict[
+            tuple[object, ...],
+            dict[str, tuple[SeparateCommencementLawWitness, ...]],
+        ] = {}
+        self._hits = 0
+        self._misses = 0
+
+    def __call__(self) -> dict[str, tuple[SeparateCommencementLawWitness, ...]]:
+        from lawvm.finland.corpus import get_corpus
+
+        corpus = get_corpus()
+        key = _commencement_corpus_cache_key(corpus)
+        cached = self._entries.get(key)
+        if cached is not None:
+            self._hits += 1
+            return cached
+        self._misses += 1
+        built = _scan_separate_commencement_witness_index(corpus)
+        self._entries.clear()
+        self._entries[key] = built
+        return built
+
+    def cache_clear(self) -> None:
+        self._entries.clear()
+        self._hits = 0
+        self._misses = 0
+
+    def cache_info(self) -> _LruCacheInfo:
+        return _LruCacheInfo(self._hits, self._misses, self.maxsize, len(self._entries))
+
+
+_separate_commencement_witness_index = _SeparateCommencementWitnessIndex()
+
+
+def _scan_separate_commencement_witness_index(
+    corpus: object,
+) -> dict[str, tuple[SeparateCommencementLawWitness, ...]]:
     index: dict[str, list[SeparateCommencementLawWitness]] = {}
     iter_source_bytes = getattr(corpus, "iter_source_bytes_for_internal_scan", None)
     if callable(iter_source_bytes):
@@ -2616,9 +2751,25 @@ _TEMPORARY_SECTION_CESSATION_RE = re.compile(
     rf"(?:Lain|Asetuksen|Päätöksen|Tämän lain)\s+({_TEMPORARY_CESSATION_SECTION_CHARS})\s*§\s+lakkaa\s+olemasta\s+voimassa\s*,?\s+kun\s+tämä\s+laki\s+tulee\s+muilta\s+osin\s+voimaan",
     re.IGNORECASE,
 )
-_TEMPORARY_TITLE_SCOPED_SECTION_RE = re.compile(
-    r"((?:\d+\s*[a-z]?\s*(?:[,]\s*)?(?:ja\s+|sekä\s+)?)*\d+\s*[a-z]?)\s*§:n\s+väliaikaisesta\s+muuttamisesta",
+# Section numbers are fixed-length alternations. A repeat whose body contains
+# another quantifier (optional spaces, optional ``ja``) is the catastrophic
+# title-list shape, and ``compile_classifier_regex`` rejects that nesting.
+_TITLE_SECTION_TOKEN = (
+    r"(?:"
+    r"\d\d\d\d[ \t\u00a0][a-z](?![a-z])|\d\d\d[ \t\u00a0][a-z](?![a-z])|"
+    r"\d\d[ \t\u00a0][a-z](?![a-z])|\d[ \t\u00a0][a-z](?![a-z])|"
+    r"\d\d\d\d[a-z](?![a-z])|\d\d\d[a-z](?![a-z])|\d\d[a-z](?![a-z])|\d[a-z](?![a-z])|"
+    r"\d\d\d\d|\d\d\d|\d\d|\d"
+    r")"
+)
+_TITLE_SECTION_SEPARATOR = (
+    r"(?:,[ \t\u00a0]|,|[ \t\u00a0]ja[ \t\u00a0]|[ \t\u00a0]sekä[ \t\u00a0]|[ \t\u00a0])"
+)
+_TEMPORARY_TITLE_SCOPED_SECTION_RE = compile_classifier_regex(
+    rf"({_TITLE_SECTION_TOKEN}(?:{_TITLE_SECTION_SEPARATOR}{_TITLE_SECTION_TOKEN}){{0,40}})"
+    rf"\s{{0,4}}§:n\s+väliaikaisesta\s+muuttamisesta",
     re.IGNORECASE,
+    classifier_id="fi.metadata.temporary_title_scoped_section",
 )
 _TEMPORARY_TITLE_SECTION_LABEL_RE = re.compile(r"\d+\s*(?:[a-z](?![a-z]))?")
 _LEADING_CHAPTER_CONTEXT_RE = re.compile(r"^\s*(?:[\d\w]+\s+)*luvun\s+", re.IGNORECASE)

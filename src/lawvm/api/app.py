@@ -35,10 +35,12 @@ from lawvm.api.domain import (
 from lawvm.api.projection import project_detail
 from lawvm.api.profiles import UnsupportedJurisdictionError
 from lawvm.api.service import (
+    ContentBlobUndecodable,
     LocalService,
     LocalServiceConfig,
     LawVMService,
     MAX_BATCH_ITEMS,
+    StructureDateNotCheckpoint,
     WorkNotFoundError,
     envelope_data,
     envelope_etag,
@@ -321,6 +323,26 @@ def create_app(
             status_code=404,
         )
 
+    @app.exception_handler(ContentBlobUndecodable)
+    async def _blob_handler(request: Request, exc: ContentBlobUndecodable) -> JSONResponse:  # noqa: ARG001
+        return JSONResponse(
+            {"code": "LAWVM_CONTENT_BLOB_UNDECODABLE", "rule_id": exc.rule_id, "detail": exc.detail},
+            status_code=422,
+        )
+
+    @app.exception_handler(StructureDateNotCheckpoint)
+    async def _structure_date_handler(request: Request, exc: StructureDateNotCheckpoint) -> JSONResponse:  # noqa: ARG001
+        return JSONResponse(
+            {
+                "code": "LAWVM_STRUCTURE_DATE_NOT_CHANGE_DATE",
+                "rule_id": exc.rule_id,
+                "statute_id": exc.statute_id,
+                "as_of": exc.as_of,
+                "detail": str(exc),
+            },
+            status_code=422,
+        )
+
     @app.exception_handler(MalformedJsonError)
     async def _json_handler(request: Request, exc: MalformedJsonError) -> JSONResponse:  # noqa: ARG001
         return JSONResponse({"code": "LAWVM_INVALID_JSON", "detail": str(exc)}, status_code=400)
@@ -406,6 +428,7 @@ def create_app(
 
     @app.post("/v1/batch")
     async def batch(request: Request) -> JSONResponse:
+        _pin(request)
         body = await _read_object(request)
         pinned = body.get("release")
         if isinstance(pinned, str) and pinned != svc.current_release().release_id:

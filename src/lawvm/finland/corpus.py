@@ -27,7 +27,7 @@ from lawvm.finland.consolidated_artifacts import (
     ConsolidatedArtifactSelector,
     ConsolidatedSelectionMode,
 )
-from lawvm.finland.consolidated_store import SelectionProvenance
+from lawvm.finland.consolidated_store import SelectionProvenance, _resolve_as_of
 from lawvm.finland.consolidated_store import (
     ConsolidatedArchiveLike,
     select_cached_consolidated_path_index,
@@ -48,9 +48,9 @@ from lawvm.finland.metadata import (
     _statute_id_sort_key,
 )
 
-_SELECTED_CONSOLIDATED_LOCATOR_CACHE: "weakref.WeakKeyDictionary[CorpusStore, dict[tuple[str, str, str, str], tuple[str, SelectionProvenance]]]" = weakref.WeakKeyDictionary()
-_CONSOLIDATED_ORACLE_CONTEXT_CACHE: "weakref.WeakKeyDictionary[CorpusStore, dict[tuple[str, str, str, str, str], ConsolidatedOracleContext]]" = weakref.WeakKeyDictionary()
-_SELECTED_CONSOLIDATED_PATH_INDEX_CACHE: "weakref.WeakKeyDictionary[CorpusStore, dict[tuple[str, str, str], dict[str, str]]]" = weakref.WeakKeyDictionary()
+_SELECTED_CONSOLIDATED_LOCATOR_CACHE: "weakref.WeakKeyDictionary[CorpusStore, dict[tuple[str, str, str, str, str], tuple[str, SelectionProvenance]]]" = weakref.WeakKeyDictionary()
+_CONSOLIDATED_ORACLE_CONTEXT_CACHE: "weakref.WeakKeyDictionary[CorpusStore, dict[tuple[str, str, str, str, str, str], ConsolidatedOracleContext]]" = weakref.WeakKeyDictionary()
+_SELECTED_CONSOLIDATED_PATH_INDEX_CACHE: "weakref.WeakKeyDictionary[CorpusStore, dict[tuple[str, str, str, str], dict[str, str]]]" = weakref.WeakKeyDictionary()
 
 def _clear_selected_consolidated_locator_cache_for_tests() -> None:
     _SELECTED_CONSOLIDATED_LOCATOR_CACHE.clear()
@@ -60,12 +60,22 @@ def _clear_selected_consolidated_locator_cache_for_tests() -> None:
 
 def _consolidated_selector_cache_key(
     selector: ConsolidatedArtifactSelector | None,
-) -> tuple[str, str, str]:
+) -> tuple[str, str, str, str]:
+    """Selector identity plus the commencement ``as_of`` bench selection uses.
+
+    ``BENCH_COMPARABLE`` reads the run pin (or today's date when unpinned)
+    inside artifact selection and does not store that date on the selector.
+    Other modes do not consult it, so their token stays empty.
+    """
+
     effective = selector or ConsolidatedArtifactSelector.latest_cached_editorial()
     mode = effective.mode.value if hasattr(effective.mode, "value") else str(effective.mode)
     date_consolidated = getattr(effective, "date_consolidated", None)
     date_value = date_consolidated.isoformat() if date_consolidated is not None else ""
-    return mode, str(getattr(effective, "version_tag", "") or ""), date_value
+    as_of_value = ""
+    if mode == ConsolidatedSelectionMode.BENCH_COMPARABLE.value:
+        as_of_value = _resolve_as_of(None).isoformat()
+    return mode, str(getattr(effective, "version_tag", "") or ""), date_value, as_of_value
 
 
 def _get_amendment_children_map() -> dict[str, list[str]]:
@@ -257,8 +267,8 @@ def _selected_consolidated_path_by_statute(
     if _is_default_latest_selector(selector):
         if not hasattr(corpus, "oracle_path_index"):
             return {}
-        mode, version_tag, date_value = _consolidated_selector_cache_key(selector)
-        cache_key = (mode, version_tag, date_value)
+        mode, version_tag, date_value, as_of_value = _consolidated_selector_cache_key(selector)
+        cache_key = (mode, version_tag, date_value, as_of_value)
         corpus_cache = _SELECTED_CONSOLIDATED_PATH_INDEX_CACHE.setdefault(corpus, {})
         cached = corpus_cache.get(cache_key)
         if cached is not None:
@@ -285,8 +295,8 @@ def _selected_consolidated_locator_and_provenance_for_statute(
         corpus = _get_corpus_store()
     archive = getattr(corpus, "_archive", None)
     if archive is not None and hasattr(archive, "locators"):
-        mode, version_tag, date_value = _consolidated_selector_cache_key(selector)
-        cache_key = (statute_id, mode, version_tag, date_value)
+        mode, version_tag, date_value, as_of_value = _consolidated_selector_cache_key(selector)
+        cache_key = (statute_id, mode, version_tag, date_value, as_of_value)
         corpus_cache = _SELECTED_CONSOLIDATED_LOCATOR_CACHE.setdefault(corpus, {})
         cached = corpus_cache.get(cache_key)
         if cached is not None:
@@ -424,8 +434,8 @@ def get_consolidated_oracle_context(
     """Return the selected language-specific consolidated-oracle context."""
     if corpus is None:
         corpus = _get_corpus_store()
-    mode, version_tag, date_value = _consolidated_selector_cache_key(selector)
-    cache_key = (statute_id, lang, mode, version_tag, date_value)
+    mode, version_tag, date_value, as_of_value = _consolidated_selector_cache_key(selector)
+    cache_key = (statute_id, lang, mode, version_tag, date_value, as_of_value)
     corpus_cache = _CONSOLIDATED_ORACLE_CONTEXT_CACHE.setdefault(corpus, {})
     cached = corpus_cache.get(cache_key)
     if cached is not None:

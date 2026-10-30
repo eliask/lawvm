@@ -1,21 +1,24 @@
-"""lawvm pit-diff — provision text + structural diff between two PIT states.
+"""lawvm pit-diff — ops between two amendment-id year prefixes.
 
-Shows what changed in a provision (or statute) between two point-in-time dates,
-based on the amendment ops that fall within the date window.
+Ops rows store an amendment id (YYYY/NNN), not a month or day. ``--t1`` and
+``--t2`` are year prefixes. A value that includes a month or day exits 2
+because that precision is not applied. ``--include-text`` is the current
+sections projection, matched on ``section_key`` exactly, not text at t1 or t2.
 
 The name 'pit-diff' disambiguates from the existing 'lawvm diff' command
 (which does per-provision replay-vs-oracle similarity scoring).
 
 Usage:
-    lawvm pit-diff --provision 2002/738 --t1 2020-01-01 --t2 2024-01-01
-    lawvm pit-diff --provision 2002/738/7 --t1 2019-01-01 --t2 2023-01-01
-    lawvm pit-diff --provision 2002/738 --t1 2020-01-01 --t2 2024-01-01 --include-text
-    lawvm pit-diff --provision 2002/738 --t1 2020-01-01 --t2 2024-01-01 --include-refs
+    lawvm pit-diff --provision 2002/738 --t1 2020 --t2 2024
+    lawvm pit-diff --provision 2002/738/7 --t1 2019 --t2 2023
+    lawvm pit-diff --provision 2002/738 --t1 2020 --t2 2024 --include-text
+    lawvm pit-diff --provision 2002/738 --t1 2020 --t2 2024 --include-refs
 
 Output:
-    Amendment operations (from ops.parquet) that happened between t1 and t2,
-    optionally with current section text (from sections.parquet) and reference
-    state diff (from fi_refs.parquet valid_at intervals).
+    Amendment operations (from ops.parquet) whose amendment-id year is between
+    t1 and t2, optionally with current projection section text
+    (sections.parquet) and reference state diff (fi_refs.parquet valid_at
+    intervals, which do use the full date).
 
 Backed by:
   - ops.parquet       — amendment operations indexed by statute+provision
@@ -28,6 +31,7 @@ Per JURISDICTION_CLI_TOOLING_CONTRACT.md §4: common flags
   --limit N
   --data-dir PATH
 """
+import re
 import sys
 from typing import Any
 
@@ -39,6 +43,44 @@ from lawvm.tools._cli_duckdb import (
 from lawvm.tools._cli_output import emit_rows
 
 _DEFAULT_DATA_DIR = "data/fi/v1"
+_YEAR_ONLY = re.compile(r"\d{4}")
+_YEAR_WITH_MONTH_OR_DAY = re.compile(r"\d{4}-\d{2}(?:-\d{2})?")
+
+
+def _reject_ignored_date_precision(t1: str, t2: str) -> None:
+    """Exit 2 when a bound carries a month or day the ops rows cannot apply."""
+
+    errors: list[str] = []
+    for flag, value in (("--t1", t1), ("--t2", t2)):
+        text = value.strip()
+        if _YEAR_ONLY.fullmatch(text):
+            continue
+        if _YEAR_WITH_MONTH_OR_DAY.fullmatch(text) or (
+            len(text) > 4 and text[:4].isdigit() and text[4] in "-/"
+        ):
+            errors.append(
+                "ERROR: LAWVM_PIT_DIFF_DATE_PRECISION_IGNORED: "
+                f"{flag} {text} includes a month or day, but ops rows only have "
+                "an amendment-id year prefix. That month/day was not applied."
+            )
+    if errors:
+        for error in errors:
+            print(error, file=sys.stderr)
+        raise SystemExit(2)
+
+
+def _include_text_section_where(provision_ref: str) -> str:
+    """Exact statute and section_key predicate. Do not widen with LIKE."""
+
+    safe_ref = provision_ref.replace("'", "''")
+    parts = safe_ref.split("/")
+    if len(parts) >= 2:
+        statute_id = "/".join(parts[:2])
+        sec_where = f"statute_id = '{statute_id}'"
+        if len(parts) >= 3:
+            sec_where += f" AND section_key = '{parts[2]}'"
+        return sec_where
+    return f"statute_id = '{safe_ref}'"
 
 
 def _build_ops_diff_query(
@@ -53,7 +95,8 @@ def _build_ops_diff_query(
 
     The ops projection has: statute_id, amendment_id, op_type, target_kind,
     target_section, target_chapter, target_paragraph.
-    amendment_id is in YYYY/NNN form; we filter by year prefix between t1 and t2.
+    amendment_id is in YYYY/NNN form. Callers must already have rejected a
+    month or day; the comparison is the year prefix only.
     """
     safe_ref = provision_ref.replace("'", "''")
     conditions: list[str] = []
@@ -152,6 +195,8 @@ def run_pit_diff(
         )
         sys.exit(1)
 
+    _reject_ignored_date_precision(t1, t2)
+
     print(f"Using projections from {data_dir}/ (override with --data-dir)", file=sys.stderr)
 
     ops_path = find_source_file(data_dir, "ops")
@@ -210,24 +255,19 @@ def run_pit_diff(
                 )
             else:
                 sec_expr = source_expr_for_path(sections_path)
-                safe_ref = provision.replace("'", "''")
-                parts = safe_ref.split("/")
-                if len(parts) >= 2:
-                    statute_id = "/".join(parts[:2])
-                    sec_where = f"statute_id = '{statute_id}'"
-                    if len(parts) >= 3:
-                        sec_where += f" AND section_key LIKE '%{parts[2]}%'"
-                else:
-                    sec_where = f"statute_id = '{safe_ref}'"
+                sec_where = _include_text_section_where(provision)
                 sec_query = (
-                    f"SELECT statute_id, section_key, LEFT(replay_text, 400) AS replay_text "
+                    "SELECT 'current_projection' AS text_basis, "
+                    "statute_id, section_key, LEFT(replay_text, 400) AS replay_text "
                     f"FROM {sec_expr} WHERE {sec_where} ORDER BY section_key"
                 )
                 sec_res = con.execute(sec_query)
                 sec_cols = [d[0] for d in sec_res.description]
                 sec_rows = sec_res.fetchall()
                 if sec_rows:
-                    print("\n-- Current section text --")
+                    print(
+                        "\n-- Current projection section text (not the t1/t2 state) --"
+                    )
                     emit_rows(
                         columns=sec_cols,
                         rows=sec_rows,

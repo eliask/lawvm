@@ -571,9 +571,13 @@ def test_snapshot_discovery_failure_is_retained_on_reader(
     monkeypatch.setattr(corpus, "list_cached_consolidated_locators", _raise)
     reader = SourceDocumentReader(adapter_for("fi"))
 
-    assert reader.snapshots("9/2023") == ()
+    from lawvm.api.service import SnapshotDiscoveryError
+
+    with pytest.raises(SnapshotDiscoveryError) as excinfo:
+        reader.snapshots("9/2023")
     assert len(reader.snapshot_failures) == 1
-    failure = reader.snapshot_failures[0]
+    failure = excinfo.value.failure
+    assert failure is reader.snapshot_failures[0]
     assert failure.rule_id == "lawvm_snapshot_discovery_failed"
     assert failure.engine_id == "9/2023"
     assert failure.detail == "OSError: archive unavailable"
@@ -1526,7 +1530,7 @@ def test_remote_sdk_state_rejects_a_forged_wire_account(
 
     remote = RemoteService("http://lawvm.invalid")
     hostile = _canned_state_payload("selected", account=_FORGED_NONBLOCKING_ACCOUNT)
-    monkeypatch.setattr(remote, "_post", lambda _path, _body: {"data": hostile})
+    monkeypatch.setattr(remote, "_post", lambda _path, _body, **_kwargs: {"data": hostile})
     monkeypatch.setattr(remote, "current_release", lambda: default_release())
     with pytest.raises(ValueError, match="never trusted"):
         remote.state(StateQuery(statute_id="9/2023", provision="section:1", as_of="2024-01-01"))
@@ -1618,7 +1622,7 @@ def test_remote_sdk_state_conserves_a_valid_blocking_account(
     payload = _canned_state_payload(
         "materialization_unverified", account=_BLOCKING_ACCOUNT
     )
-    monkeypatch.setattr(remote, "_post", lambda _path, _body: {"data": payload})
+    monkeypatch.setattr(remote, "_post", lambda _path, _body, **_kwargs: {"data": payload})
     monkeypatch.setattr(remote, "current_release", lambda: default_release())
     result = remote.state(
         StateQuery(statute_id="9/2023", provision="section:1", as_of="2024-01-01")
@@ -1646,7 +1650,7 @@ def test_remote_sdk_compare_validates_the_wire_result(
         "right_materialization_integrity": _BLOCKING_ACCOUNT,
         "change_atoms": [],
     }
-    monkeypatch.setattr(remote, "_post", lambda _path, _body: {"data": laundered})
+    monkeypatch.setattr(remote, "_post", lambda _path, _body, **_kwargs: {"data": laundered})
     with pytest.raises(ValueError, match="comparison_status"):
         remote.compare({"left": {}, "right": {}})
 
@@ -1656,7 +1660,7 @@ def test_remote_sdk_compare_validates_the_wire_result(
         "diff": None,
         "blocking_sides": ["right"],
     }
-    monkeypatch.setattr(remote, "_post", lambda _path, _body: {"data": coherent})
+    monkeypatch.setattr(remote, "_post", lambda _path, _body, **_kwargs: {"data": coherent})
     result = remote.compare({"left": {}, "right": {}})
     assert result["comparison_status"] == "unavailable_state"
 
@@ -1668,7 +1672,9 @@ def test_remote_sdk_batch_validates_state_items(
 
     remote = RemoteService("http://lawvm.invalid")
     from lawvm.api.domain import BatchItem, StateQuery
+    from lawvm.api.service import default_release
 
+    monkeypatch.setattr(remote, "current_release", lambda: default_release())
     submitted = (
         BatchItem(
             key="a",
@@ -1691,14 +1697,14 @@ def test_remote_sdk_batch_validates_state_items(
             }
         ],
     }
-    monkeypatch.setattr(remote, "_post", lambda _path, _body: {"data": hostile})
+    monkeypatch.setattr(remote, "_post", lambda _path, _body, **_kwargs: {"data": hostile})
     with pytest.raises(ValueError, match="never trusted"):
         remote.batch(submitted)
     unrequested = {
         "release": "dev",
         "items": [{"key": "ghost", "op": "state", "ok": True, "data": {}}],
     }
-    monkeypatch.setattr(remote, "_post", lambda _path, _body: {"data": unrequested})
+    monkeypatch.setattr(remote, "_post", lambda _path, _body, **_kwargs: {"data": unrequested})
     with pytest.raises(ValueError, match="unrequested"):
         remote.batch(submitted)
 
@@ -1919,6 +1925,9 @@ def test_remote_sdk_batch_is_a_strict_freeze_first_boundary(
     from lawvm.api.sdk import RemoteService
 
     remote = RemoteService("http://lawvm.invalid")
+    from lawvm.api.service import default_release
+
+    monkeypatch.setattr(remote, "current_release", lambda: default_release())
     submitted = (
         BatchItem(
             key="a",
@@ -1933,7 +1942,7 @@ def test_remote_sdk_batch_is_a_strict_freeze_first_boundary(
     )
 
     def respond(payload):
-        monkeypatch.setattr(remote, "_post", lambda _path, _body: {"data": payload})
+        monkeypatch.setattr(remote, "_post", lambda _path, _body, **_kwargs: {"data": payload})
 
     respond("not an object")
     with pytest.raises(ValueError, match="must be an object"):
@@ -1991,11 +2000,11 @@ def test_remote_sdk_compare_returns_the_validated_snapshot(
 
     remote = RemoteService("http://lawvm.invalid")
     two_faced = TwoFaced(coherent)
-    monkeypatch.setattr(remote, "_post", lambda _path, _body: {"data": two_faced})
+    monkeypatch.setattr(remote, "_post", lambda _path, _body, **_kwargs: {"data": two_faced})
     with pytest.raises(ValueError, match="closed JSON carrier grammar"):
         remote.compare({})
     honest = {k: v for k, v in coherent.items()}
-    monkeypatch.setattr(remote, "_post", lambda _path, _body: {"data": honest})
+    monkeypatch.setattr(remote, "_post", lambda _path, _body, **_kwargs: {"data": honest})
     result = remote.compare({})
     assert result is not honest
     assert result["comparison_status"] == "unavailable_state"

@@ -48,6 +48,7 @@ it on the same ``landed`` branch), and the non-emitting profiles set
 from dataclasses import dataclass
 from typing import Literal, final
 
+from lawvm.core.mutation_boundary import TreePaths, validate_tree_path
 from lawvm.core.phase_result import Finding
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.substrate.canonical_json import JsonValue
@@ -74,7 +75,11 @@ RECEIPT_TOTALITY_OBSERVED_FINDING_CODE = "APPLY.RECEIPT_TOTALITY_OBSERVED"
 RECEIPT_TOTALITY_REQUIRED_FINDING_CODE = "APPLY.RECEIPT_TOTALITY_REQUIRED"
 
 ReceiptTotalityMode = Literal["observe", "block"]
-ReceiptTotalityFindingArm = Literal["missing_receipt", "spurious_receipt"]
+ReceiptTotalityFindingArm = Literal[
+    "missing_receipt",
+    "spurious_receipt",
+    "footprint_mismatch",
+]
 
 
 @dataclass(frozen=True, slots=True, match_args=False)
@@ -97,6 +102,10 @@ class ReceiptLedgerEntry:
     op_id: str
     landed: bool
     receipt: WriteReceipt | None = None
+    # ``None`` leaves the path arm unasserted so a presence-only ledger stays
+    # valid. The apply seam sets this to the observed diff whenever a receipt
+    # exists; a present tuple must equal ``receipt.declared_footprint``.
+    observed_changed_paths: TreePaths | None = None
 
     def __post_init__(self) -> None:
         """Reject malformed per-op accounting records at the typed waist.
@@ -118,6 +127,21 @@ class ReceiptLedgerEntry:
             raise TypeError(
                 "ReceiptLedgerEntry.receipt must be a WriteReceipt or None"
             )
+        if self.observed_changed_paths is not None:
+            if type(self.observed_changed_paths) is not tuple:
+                raise TypeError(
+                    "ReceiptLedgerEntry.observed_changed_paths must be a tuple or None"
+                )
+            issues = tuple(
+                issue
+                for path in self.observed_changed_paths
+                for issue in validate_tree_path(
+                    path,
+                    field_name="observed_changed_paths",
+                )
+            )
+            if issues:
+                raise ValueError("; ".join(issues))
 
 
 @dataclass(frozen=True, slots=True, match_args=False)
@@ -140,11 +164,16 @@ class ReceiptTotalityReport:
     missing_receipt_op_ids: tuple[str, ...]
     spurious_receipt_op_ids: tuple[str, ...]
     findings: tuple[Finding, ...]
+    footprint_mismatch_op_ids: tuple[str, ...] = ()
 
     @property
     def is_total(self) -> bool:
-        """True when the landed-writes ↔ receipts bijection holds (no witness)."""
-        return not self.missing_receipt_op_ids and not self.spurious_receipt_op_ids
+        """True when each landed write has one receipt whose footprint is the diff."""
+        return (
+            not self.missing_receipt_op_ids
+            and not self.spurious_receipt_op_ids
+            and not self.footprint_mismatch_op_ids
+        )
 
 
 @final
@@ -189,10 +218,14 @@ class ReceiptTotalityFindingDetail:
             raise ValueError(
                 "ReceiptTotalityFindingDetail.message must be non-empty"
             )
-        if self.arm not in {"missing_receipt", "spurious_receipt"}:
+        if self.arm not in {
+            "missing_receipt",
+            "spurious_receipt",
+            "footprint_mismatch",
+        }:
             raise ValueError(
-                "ReceiptTotalityFindingDetail.arm must be missing_receipt or "
-                "spurious_receipt"
+                "ReceiptTotalityFindingDetail.arm must be missing_receipt, "
+                "spurious_receipt, or footprint_mismatch"
             )
         if self.owner != "apply_seam_receipt_totality":
             raise ValueError(
@@ -226,6 +259,13 @@ def _totality_finding(
             "but produced NO WriteReceipt while the profile emits receipts: a "
             "landed write with no receipt breaks the receipt-totality bijection "
             "(every landed write ⇒ exactly one receipt)."
+        )
+    elif arm == "footprint_mismatch":
+        message = (
+            "A WriteReceipt was synthesized for a landed write but its declared "
+            "footprint is not the observed changed-path tuple: a receipt object "
+            "whose paths omit the diff is not a bijection and cannot leave the "
+            "apply seam as proved totality."
         )
     else:  # spurious_receipt
         message = (
@@ -281,6 +321,10 @@ def check_receipt_totality(
       ``receipt`` whose op did NOT ``land`` a write. A receipt is the record of a
       LANDED write (write_receipt §4); one with no landed write is a lie the audit
       must see, so it is a violation under ANY ``receipts_expected`` setting.
+    * **footprint mismatch** — a receipt whose ``declared_footprint`` is not the
+      entry's observed changed-path tuple. A receipt object with the wrong paths
+      is not totality. ``observed_changed_paths is None`` leaves this arm
+      unasserted.
 
     Returns a :class:`ReceiptTotalityReport` carrying the per-arm op-id witnesses
     and one finding per broken arm. ``mode="observe"`` emits the nonblocking
@@ -310,12 +354,21 @@ def check_receipt_totality(
 
     missing_receipt_op_ids: list[str] = []
     spurious_receipt_op_ids: list[str] = []
+    footprint_mismatch_op_ids: list[str] = []
     for entry in entries:
         has_receipt = entry.receipt is not None
         if entry.landed and not has_receipt and receipts_expected:
             missing_receipt_op_ids.append(entry.op_id)
         elif has_receipt and not entry.landed:
             spurious_receipt_op_ids.append(entry.op_id)
+        elif (
+            has_receipt
+            and entry.receipt is not None
+            and entry.observed_changed_paths is not None
+            and tuple(dict.fromkeys(entry.receipt.declared_footprint))
+            != tuple(dict.fromkeys(entry.observed_changed_paths))
+        ):
+            footprint_mismatch_op_ids.append(entry.op_id)
 
     findings: list[Finding] = []
     for op_id in missing_receipt_op_ids:
@@ -338,6 +391,16 @@ def check_receipt_totality(
                 mode=mode,
             )
         )
+    for op_id in footprint_mismatch_op_ids:
+        findings.append(
+            _totality_finding(
+                arm="footprint_mismatch",
+                op_id=op_id,
+                source_statute=source_statute,
+                jurisdiction=jurisdiction,
+                mode=mode,
+            )
+        )
 
     return ReceiptTotalityReport(
         landed_writes=landed_writes,
@@ -345,4 +408,5 @@ def check_receipt_totality(
         missing_receipt_op_ids=tuple(missing_receipt_op_ids),
         spurious_receipt_op_ids=tuple(spurious_receipt_op_ids),
         findings=tuple(findings),
+        footprint_mismatch_op_ids=tuple(footprint_mismatch_op_ids),
     )

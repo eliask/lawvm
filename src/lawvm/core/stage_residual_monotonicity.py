@@ -25,25 +25,25 @@ append the ``unowned_violation`` :class:`~lawvm.core.stage_result.Residual` (the
 "built-then-severed" class at the stage-account boundary) passes both existing
 checks today. EV-03 is the conservation assertion that closes that gap.
 
-THE HONEST PREDICATE (presence, not strict cardinality)
-=======================================================
-The stages do NOT share a residual-record cardinality. The SEAM-B aggregators
+THE HONEST PREDICATE
+====================
+Stages do not share one residual cardinality. SEAM-B aggregators
 (``replay_products.aggregate_structural_stage`` / ``aggregate_canonical_op_stage``)
-hold ``coverage.violation == #blocking-residual-records`` exactly (one residual
-per declined op / per unexplained write). But the SEAM-A read-offs count TOKENS or
-NODES: the forest stage's ``coverage.violation`` is a token count while its
-residual records are SPAN records (one span can cover several violation tokens),
-so a strict equality would FALSELY fire. What DOES hold uniformly by construction —
-and is the honest conservation law — is **presence**::
+hold one residual per declined op or unexplained write, and their coverage unit
+is ``paths`` or ``candidate_ops``. For those units the sweep requires
+``blocking residual count == coverage.violation``. One blocking row does not
+discharge a larger violation count, and extra blocking rows are
+``recorded_not_counted``.
 
-    coverage.violation > 0  ==>  at least one BLOCKING residual record committed
+SEAM-A read-offs count tokens or nodes: the forest stage's ``coverage.violation``
+is a token count while its residual records are span records. When ``unit`` is
+absent or outside ``{candidate_ops, paths}``, the sweep keeps the presence law
+(``violation > 0`` implies at least one blocking row, and a blocking row implies
+``violation > 0``) so a token/span stage does not false-fire on cardinality.
 
-(you cannot have violation tokens without ≥1 violation span; you cannot have a
-declined op without its decline residual). A stage that counts a signal-bearing
-violation with ZERO blocking residual records is a silent residual loss. The
-symmetric arm — a blocking residual record present while ``coverage.violation``
-is 0 — is the dual silent loss (a recorded residual the coverage account forgot to
-count), and is also reported.
+Separately, ``coverage.residual > 0`` requires at least one committed
+non-blocking residual-class row (``kind`` other than ``unowned_violation``).
+That arm does not require the residual count to equal the row count.
 
 OBSERVATION-ROLE, GREEN-SILENT
 ==============================
@@ -70,6 +70,7 @@ from lawvm.substrate.canonical_json import JsonValue
 
 RESIDUAL_LEDGER_NONMONOTONE = "EVID.RESIDUAL_LEDGER_NONMONOTONE"
 STAGE_RESIDUAL_LEDGER_ROW_SHAPE_RULE_ID = "stage_residual_ledger.row_shape"
+ONE_RESIDUAL_PER_VIOLATION_UNITS = frozenset({"candidate_ops", "paths"})
 
 @dataclass(frozen=True, slots=True, match_args=False)
 class ResidualLedgerMonotonicityFinding:
@@ -82,11 +83,11 @@ class ResidualLedgerMonotonicityFinding:
                              unowned units the account claims).
         blocking_residuals:  The number of BLOCKING residual records committed in
                              that stage's residual ledger.
-        direction:           ``"counted_not_recorded"`` (violation>0, no blocking
-                             residual record — a residual counted then dropped) or
-                             ``"recorded_not_counted"`` (a blocking residual record
-                             present while the coverage account counted 0 — a
-                             recorded residual the count forgot).
+        direction:           ``"counted_not_recorded"`` (violation units without a
+                             matching blocking record), ``"recorded_not_counted"``
+                             (blocking records the coverage count forgot), or
+                             ``"residual_counted_not_recorded"`` (``coverage.residual``
+                             with no residual-class row).
         detail:              SELF-EVIDENCING message naming the stage, the coverage
                              violation count, and the blocking-residual-record count,
                              so the finding is auditable from the record alone.
@@ -219,8 +220,36 @@ def _validated_account_rows(
                     f"StageResidualLedger.account_rows[{index}].residual_rows"
                     f"[{residual_index}].blocking must be a boolean"
                 )
+        if "unit" in coverage:
+            unit = coverage["unit"]
+            if type(unit) is not str:
+                raise TypeError(
+                    f"{STAGE_RESIDUAL_LEDGER_ROW_SHAPE_RULE_ID}: "
+                    f"StageResidualLedger.account_rows[{index}].coverage_row.unit "
+                    "must be a string"
+                )
+        if "residual" in coverage:
+            residual_count = coverage["residual"]
+            if type(residual_count) is not int or residual_count < 0:
+                raise TypeError(
+                    f"{STAGE_RESIDUAL_LEDGER_ROW_SHAPE_RULE_ID}: "
+                    f"StageResidualLedger.account_rows[{index}].coverage_row.residual "
+                    "must be a non-negative integer"
+                )
         validated.append(row)
     return tuple(validated)
+
+
+def _residual_class_count(residual_rows: Sequence[Mapping[str, JsonValue]]) -> int:
+    """Count non-blocking rows that are not ``unowned_violation`` records."""
+    count = 0
+    for row in residual_rows:
+        if row["blocking"]:
+            continue
+        if row.get("kind") == "unowned_violation":
+            continue
+        count += 1
+    return count
 
 
 def sweep_stage_residual_ledger(
@@ -230,12 +259,12 @@ def sweep_stage_residual_ledger(
 
     For each committed ``stage_account_row`` (``coverage_row`` + ``residual_rows``):
 
-    * if ``coverage_row["violation"] > 0`` but the residual ledger commits ZERO
-      blocking residual records, a signal-bearing residual was counted then
-      dropped — ``RESIDUAL_LEDGER_NONMONOTONE`` (``counted_not_recorded``);
-    * if ``coverage_row["violation"] == 0`` but a blocking residual record IS
-      committed, a recorded residual was never counted — the dual silent loss
-      (``recorded_not_counted``).
+    * for ``unit`` in ``{candidate_ops, paths}``, blocking residual count must
+      equal ``coverage.violation``;
+    * otherwise presence: ``violation > 0`` requires a blocking row, and a
+      blocking row requires ``violation > 0``;
+    * ``coverage.residual > 0`` requires at least one non-blocking
+      residual-class row (``residual_counted_not_recorded``).
 
     Args:
         account_rows: The per-stage account rows the dossier folds (each a mapping
@@ -248,44 +277,101 @@ def sweep_stage_residual_ledger(
 
     Discipline (no re-derivation): the sweep NEVER recomputes a stage's partition
     or re-buckets a token. It reads the stage's OWN committed coverage count and its
-    OWN committed residual records and asserts they agree on the *presence* of a
-    signal-bearing residual.
+    OWN committed residual records. Cardinality is required only for the
+    one-residual-per-violation units; other units keep the presence law.
     """
     findings: list[ResidualLedgerMonotonicityFinding] = []
     for row in _validated_account_rows(account_rows):
         stage = row["stage"]
         coverage = row["coverage_row"]
         violation = coverage["violation"]
-        blocking = _blocking_residual_count(row["residual_rows"])
-        if violation > 0 and blocking == 0:
-            findings.append(
-                ResidualLedgerMonotonicityFinding(
-                    code=RESIDUAL_LEDGER_NONMONOTONE,
-                    stage=stage,
-                    coverage_violation=violation,
-                    blocking_residuals=blocking,
-                    direction="counted_not_recorded",
-                    detail=(
-                        f"stage {stage!r} coverage counts {violation} signal-bearing "
-                        f"violation unit(s) but its committed residual ledger holds 0 "
-                        f"blocking residual record(s): a residual counted in coverage "
-                        f"vanished from the ledger with no witness (non-monotone)"
-                    ),
+        residual_rows = row["residual_rows"]
+        blocking = _blocking_residual_count(residual_rows)
+        unit = coverage["unit"] if "unit" in coverage else None
+        if unit in ONE_RESIDUAL_PER_VIOLATION_UNITS and blocking != violation:
+            if violation > blocking:
+                findings.append(
+                    ResidualLedgerMonotonicityFinding(
+                        code=RESIDUAL_LEDGER_NONMONOTONE,
+                        stage=stage,
+                        coverage_violation=violation,
+                        blocking_residuals=blocking,
+                        direction="counted_not_recorded",
+                        detail=(
+                            f"stage {stage!r} coverage counts {violation} signal-bearing "
+                            f"violation unit(s) but its committed residual ledger holds "
+                            f"{blocking} blocking residual record(s): one blocking row "
+                            f"does not discharge every counted violation (non-monotone)"
+                        ),
+                    )
                 )
-            )
-        elif violation == 0 and blocking > 0:
+            else:
+                findings.append(
+                    ResidualLedgerMonotonicityFinding(
+                        code=RESIDUAL_LEDGER_NONMONOTONE,
+                        stage=stage,
+                        coverage_violation=violation,
+                        blocking_residuals=blocking,
+                        direction="recorded_not_counted",
+                        detail=(
+                            f"stage {stage!r} commits {blocking} blocking residual "
+                            f"record(s) but its coverage account counts {violation} "
+                            f"violation unit(s): a recorded residual the coverage "
+                            f"partition forgot to count (non-monotone)"
+                        ),
+                    )
+                )
+        elif unit not in ONE_RESIDUAL_PER_VIOLATION_UNITS:
+            if violation > 0 and blocking == 0:
+                findings.append(
+                    ResidualLedgerMonotonicityFinding(
+                        code=RESIDUAL_LEDGER_NONMONOTONE,
+                        stage=stage,
+                        coverage_violation=violation,
+                        blocking_residuals=blocking,
+                        direction="counted_not_recorded",
+                        detail=(
+                            f"stage {stage!r} coverage counts {violation} signal-bearing "
+                            f"violation unit(s) but its committed residual ledger holds 0 "
+                            f"blocking residual record(s): a residual counted in coverage "
+                            f"vanished from the ledger with no witness (non-monotone)"
+                        ),
+                    )
+                )
+            elif violation == 0 and blocking > 0:
+                findings.append(
+                    ResidualLedgerMonotonicityFinding(
+                        code=RESIDUAL_LEDGER_NONMONOTONE,
+                        stage=stage,
+                        coverage_violation=violation,
+                        blocking_residuals=blocking,
+                        direction="recorded_not_counted",
+                        detail=(
+                            f"stage {stage!r} commits {blocking} blocking residual "
+                            f"record(s) but its coverage account counts 0 violation "
+                            f"unit(s): a recorded residual the coverage partition forgot "
+                            f"to count (non-monotone)"
+                        ),
+                    )
+                )
+        residual_count = coverage["residual"] if "residual" in coverage else None
+        if (
+            type(residual_count) is int
+            and residual_count > 0
+            and _residual_class_count(residual_rows) == 0
+        ):
             findings.append(
                 ResidualLedgerMonotonicityFinding(
                     code=RESIDUAL_LEDGER_NONMONOTONE,
                     stage=stage,
                     coverage_violation=violation,
                     blocking_residuals=blocking,
-                    direction="recorded_not_counted",
+                    direction="residual_counted_not_recorded",
                     detail=(
-                        f"stage {stage!r} commits {blocking} blocking residual "
-                        f"record(s) but its coverage account counts 0 violation "
-                        f"unit(s): a recorded residual the coverage partition forgot "
-                        f"to count (non-monotone)"
+                        f"stage {stage!r} coverage counts {residual_count} residual "
+                        f"unit(s) but its committed residual ledger holds 0 "
+                        f"non-blocking residual-class record(s): a counted residual "
+                        f"vanished from the ledger with no witness (non-monotone)"
                     ),
                 )
             )
@@ -294,6 +380,7 @@ def sweep_stage_residual_ledger(
 
 
 __all__ = [
+    "ONE_RESIDUAL_PER_VIOLATION_UNITS",
     "RESIDUAL_LEDGER_NONMONOTONE",
     "STAGE_RESIDUAL_LEDGER_ROW_SHAPE_RULE_ID",
     "ResidualLedgerMonotonicityFinding",

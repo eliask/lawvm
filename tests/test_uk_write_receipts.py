@@ -324,14 +324,19 @@ def test_uk_renumber_receipt_carries_named_migration_rule() -> None:
     assert receipt.renumbered_paths == ((source_path, destination_path),)
     assert receipt.migration_rule_ids == (UK_SECTION_RENUMBER_RELABEL_RULE_ID,)
     assert receipt.divergence_explained is True
-    # Independent observed-write audit accepts the named-rule divergence.
+    # The identity-pruned statute diff names the body. The receipt names the
+    # section legs. A named migration rule does not turn that prefix into
+    # ``qualified``; the extra paths stay on the audit.
     audit = build_observed_write_audit(
         before.body,
         after.body,
         receipt,
         observed_paths=diff_ir_statute_paths_identity_pruned(before, after),
     )
-    assert audit.audit_status in {"clean", "qualified"}
+    assert audit.audit_status == "violation"
+    assert audit.undeclared_paths == ((("lawvm_root", "body"),),)
+    assert source_path in audit.unobserved_declared_paths
+    assert destination_path in audit.unobserved_declared_paths
 
 
 def test_uk_renumber_rule_registered_in_catalog() -> None:
@@ -401,7 +406,7 @@ def test_uk_schedule_replace_repeal_and_insert_receipts_are_rooted() -> None:
         assert receipt.pre_hashes or receipt.post_hashes
 
 
-def test_uk_insert_receipt_qualifies_related_copy_on_write_parent() -> None:
+def test_uk_insert_receipt_prefix_overlap_is_an_audit_violation() -> None:
     before = _statute(_section("1", "body"))
     op = LegalOperation(
         op_id="copy-on-write-insert",
@@ -422,9 +427,10 @@ def test_uk_insert_receipt_qualifies_related_copy_on_write_parent() -> None:
         after,
         receipt,
     )
-    assert audit.audit_status == "qualified"
-    assert audit.undeclared_paths == ()
-    assert audit.unobserved_declared_paths == ()
+    assert audit.audit_status == "violation"
+    assert audit.matched_rule_ids == ()
+    assert audit.undeclared_paths
+    assert audit.unobserved_declared_paths
 
 
 def test_direct_executor_mutation_events_use_the_forest_root_frame() -> None:

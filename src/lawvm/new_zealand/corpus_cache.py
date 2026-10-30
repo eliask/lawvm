@@ -17,9 +17,11 @@ run. It is purely a performance layer:
   :func:`lawvm.new_zealand.acquisition.open_farchive` and
   :func:`lawvm.new_zealand.source_tree.parse_nz_source_document` consult the
   active cache. The cache keys parsed documents by ``(xml_locator, version_id)``
-  and the archive handle by its resolved filesystem path plus read/write mode. Parsed
-  :class:`NZSourceDocument` values are frozen and built from immutable tuples, so
-  sharing one instance across consumers cannot change any result.
+  plus a digest of ``xml_bytes`` (version locators are date URLs, not content
+  hashes) and the archive handle by its resolved filesystem path plus
+  read/write mode. Parsed :class:`NZSourceDocument` values are frozen and built
+  from immutable tuples, so sharing one instance across consumers cannot change
+  any result.
 
 Determinism: the cache only memoizes pure, input-addressed values. A cache hit
 returns the byte-identical object a cache miss would have computed, so the
@@ -112,15 +114,17 @@ class CorpusRunCache:
     the artifact contract before any parser caller promotes it to authority.
     """
 
-    __slots__ = ("_archives", "_latest_selections", "_parsed", "_source_artifacts")
+    __slots__ = ("_archives", "_latest_selections", "_parsed", "_parsed_digests", "_source_artifacts")
 
     def __init__(self) -> None:
         # (resolved archive path, readonly) -> (real archive, shared wrapper).
         self._archives: dict[tuple[str, bool], tuple[Any, _SharedArchive]] = {}
         # (archive identity, work_id) -> latest archived XML selection.
         self._latest_selections: "dict[tuple[object, str], NZLatestXMLLocatorSelection]" = {}
-        # (xml_locator, version_id) -> parsed document (pure, input-addressed).
+        # (xml_locator, version_id) -> parsed document. The digest map is the
+        # byte identity; a locator/version hit with a different digest misses.
         self._parsed: "dict[tuple[str, str], NZSourceDocument]" = {}
+        self._parsed_digests: dict[tuple[str, str], bytes] = {}
         # (xml_locator, version_id, source_sha256, parser_schema) -> detached
         # artifact.  The source digest prevents a changed byte payload from
         # being hidden behind a reused locator/version pair.
@@ -166,18 +170,19 @@ class CorpusRunCache:
         version_id: str,
         parser: Any,
     ) -> "NZSourceDocument":
-        # Only memoize when the locator identifies the bytes: the archive is
-        # content-addressed by locator, so (xml_locator, version_id) uniquely
-        # determines the parse input. An empty locator is not an identity, so we
-        # never cache it (it would risk collapsing distinct byte payloads).
+        # An empty locator is not an identity. A date-derived version URL is
+        # not a content digest either: reuse the parsed document only when the
+        # supplied bytes hash to the stored digest.
         if not xml_locator:
             return parser(xml_bytes, xml_locator=xml_locator, version_id=version_id)
         key = (xml_locator, version_id)
+        digest = hashlib.sha256(xml_bytes).digest()
         cached = self._parsed.get(key)
-        if cached is not None:
+        if cached is not None and self._parsed_digests.get(key) == digest:
             return cached
         document = parser(xml_bytes, xml_locator=xml_locator, version_id=version_id)
         self._parsed[key] = document
+        self._parsed_digests[key] = digest
         return document
 
     def parse_source_artifact(
@@ -238,6 +243,7 @@ class CorpusRunCache:
         """
 
         self._parsed.clear()
+        self._parsed_digests.clear()
         self._source_artifacts.clear()
         self._latest_selections.clear()
         for _real, shared in self._archives.values():
@@ -249,6 +255,7 @@ class CorpusRunCache:
         self._archives.clear()
         self._latest_selections.clear()
         self._parsed.clear()
+        self._parsed_digests.clear()
         self._source_artifacts.clear()
 
     @staticmethod

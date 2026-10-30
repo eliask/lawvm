@@ -408,14 +408,26 @@ def hoist_trailing_into_container(
             return _with_children(node, new_children)
         return node
 
-    # Apply to body and any hcontainer wrappers
-    new_children = []
-    for child in tree.children:
-        if child.kind in (IRNodeKind.HCONTAINER, IRNodeKind.BODY):
-            new_children.append(_process(child))
-        else:
-            new_children.append(child)
-    result = _process(tree)  # also process at root level
+    def _rebuild(node: IRNode) -> IRNode:
+        # Nested body/hcontainer hoists must land. ``_process`` itself does not
+        # recurse, so rebuild descendants first, then hoist at this wrapper.
+        rebuilt_children: list[IRNode] = []
+        changed = False
+        for child in node.children:
+            updated = _rebuild(child)
+            rebuilt_children.append(updated)
+            if updated is not child:
+                changed = True
+        base = _with_children(node, rebuilt_children) if changed else node
+        if base.kind in (IRNodeKind.HCONTAINER, IRNodeKind.BODY):
+            return _process(base)
+        return base
+
+    # Apply to nested body and hcontainer wrappers, and to the root when the
+    # root itself is not one of those wrappers (``_rebuild`` already hoists those).
+    result = _rebuild(tree)
+    if tree.kind not in (IRNodeKind.HCONTAINER, IRNodeKind.BODY):
+        return _process(result)
     return result
 
 
@@ -1259,13 +1271,33 @@ def relabel_range_atomic(
                 return new_parent
             kind, label = address.path[depth]
             desired = address.ordinal_at(depth)
+            if desired is None:
+                # Same backtracking as ``_resolve_from_path``: a label match
+                # whose suffix misses is not the parent. Exactly one accepting
+                # sibling is the parent ``collect`` already proved unique; zero
+                # or several is ``parent_unresolved``, never the first match.
+                accepted = 0
+                children: list[IRNode] = []
+                for child in node.children:
+                    if _kind_matches(child.kind, kind) and _match_label(child.label, label):
+                        child_replacement = replace_exact(child, address, depth + 1)
+                        if child_replacement is not None:
+                            accepted += 1
+                            if accepted > 1:
+                                return None
+                            children.append(child_replacement)
+                            continue
+                    children.append(child)
+                if accepted == 1:
+                    return with_children(node, children)
+                return None
             seen = 0
             replaced = False
-            children: list[IRNode] = []
+            children = []
             for child in node.children:
                 if _kind_matches(child.kind, kind) and _match_label(child.label, label):
                     seen += 1
-                    if desired is None or seen == desired:
+                    if seen == desired:
                         child_replacement = replace_exact(child, address, depth + 1)
                         if child_replacement is None:
                             return None
@@ -1405,6 +1437,39 @@ class WriteOutcome:
 _WriteAction = Literal["create", "replace", "remove", ""]
 
 
+def _resolve_unique_diff_path(tree: IRNode, path: TreePath) -> IRNode:
+    """Resolve a diff path by raw step equality, or fail a normalized collision.
+
+    Identity-pruned diffs name the changed node with raw ``(kind, label)``
+    steps. ``resolve`` returns the first sibling whose label normalizes to
+    that key, so a preceding ``1`` would be hashed in place of ``1.``. A step
+    that is not unique under the normalized key is a unique-lookup failure.
+    """
+
+    node = tree
+    for step_kind, step_label in path:
+        kind_key = _kind_str(step_kind)
+        raw_label = step_label or ""
+        label_key = _norm(raw_label)
+        raw_hits: list[IRNode] = []
+        norm_hits: list[IRNode] = []
+        for child in node.children:
+            if _kind_str(child.kind) != kind_key:
+                continue
+            child_label = child.label or ""
+            if child_label == raw_label:
+                raw_hits.append(child)
+            if _norm(child_label) == label_key:
+                norm_hits.append(child)
+        if len(raw_hits) != 1 or len(norm_hits) != 1 or raw_hits[0] is not norm_hits[0]:
+            raise AmbiguousLookupError(
+                "receipt diff path is not a unique normalized node: "
+                f"{(kind_key, raw_label)!r}"
+            )
+        node = raw_hits[0]
+    return node
+
+
 def receipt_from_diff(
     before: IRNode,
     after: IRNode,
@@ -1463,11 +1528,16 @@ def receipt_from_diff(
     if compute_hashes:
         for path in observed:
             addr = receipt_address_string(path)
-            pre_hashes[addr] = structural_subtree_hash(resolve(before, path))
-            post_hashes[addr] = structural_subtree_hash(resolve(after, path))
+            pre_hashes[addr] = structural_subtree_hash(_resolve_unique_diff_path(before, path))
+            post_hashes[addr] = structural_subtree_hash(_resolve_unique_diff_path(after, path))
     landed = landed_primary_path
     if landed is None:
-        landed = observed[0] if observed else bound_target_path
+        if observed:
+            landed = observed[0]
+        elif bound_target_path is not None and resolve(before, bound_target_path) is not None:
+            # Empty diff is a real no-op only after the bound path resolves.
+            # An absent path must not be reported as landed.
+            landed = bound_target_path
     return WriteReceipt(
         op_id=op_id,
         helper=helper,
@@ -1517,9 +1587,14 @@ def replace_at_witnessed(
     op_id: str = "",
     helper: str = "tree_ops.replace_at_witnessed",
 ) -> WriteOutcome:
-    """``replace_at`` that yields a receipt + audit by construction."""
+    """``replace_at`` that yields a receipt + audit by construction.
+
+    The bound path must resolve before the receipt is built. A missing path
+    is ``MissingPathError``, not an empty-diff receipt whose landed path is
+    the absent address.
+    """
     target_path = _as_path(path)
-    after = replace_at(tree, target_path, content)
+    after = replace_at_required(tree, target_path, content)
     return _witnessed_outcome(
         tree,
         after,
@@ -1538,9 +1613,14 @@ def remove_at_witnessed(
     op_id: str = "",
     helper: str = "tree_ops.remove_at_witnessed",
 ) -> WriteOutcome:
-    """``remove_at`` that yields a receipt + audit by construction."""
+    """``remove_at`` that yields a receipt + audit by construction.
+
+    The bound path must resolve before the receipt is built. A missing path
+    is ``MissingPathError``, not an empty-diff receipt whose landed path is
+    the absent address.
+    """
     target_path = _as_path(path)
-    after = remove_at(tree, target_path)
+    after = remove_at_required(tree, target_path)
     return _witnessed_outcome(
         tree,
         after,
@@ -1561,9 +1641,14 @@ def insert_sorted_witnessed(
     op_id: str = "",
     helper: str = "tree_ops.insert_sorted_witnessed",
 ) -> WriteOutcome:
-    """``insert_sorted`` that yields a receipt + audit by construction."""
+    """``insert_sorted`` that yields a receipt + audit by construction.
+
+    A non-empty parent path must resolve before the receipt is built. A
+    missing parent is ``MissingPathError``, not an empty-diff receipt whose
+    landed path is the absent child address.
+    """
     parent = _as_path(parent_path)
-    after = insert_sorted(tree, parent, content, sort_key_fn)
+    after = insert_sorted_required(tree, parent, content, sort_key_fn)
     created = parent + ((_kind_str(content.kind), content.label or ""),)
     return _witnessed_outcome(
         tree,
@@ -1640,6 +1725,18 @@ def insert_relative_witnessed(
     )
 
 
+def _node_contains(ancestor: IRNode, node: IRNode) -> bool:
+    """Return whether ``node`` is ``ancestor`` or a descendant, by identity."""
+
+    pending = [ancestor]
+    while pending:
+        current = pending.pop()
+        if current is node:
+            return True
+        pending.extend(current.children)
+    return False
+
+
 def move_at_witnessed(
     tree: IRNode,
     source_path: Sequence[PathStep],
@@ -1664,11 +1761,13 @@ def move_at_witnessed(
     destination_parent = _as_path(destination_parent_path)
     if not source:
         raise ValueError("move source path must be non-empty")
-    resolve_required(tree, source)
-    resolve_required(tree, destination_parent)
-    if destination_parent[: len(source)] == source:
+    source_node = resolve_required(tree, source)
+    destination_node = resolve_required(tree, destination_parent)
+    # Resolution is normalized first-match. Raw prefix equality misses a
+    # destination that resolves inside the source under a different spelling.
+    if _node_contains(source_node, destination_node) or destination_parent[: len(source)] == source:
         raise ValueError("move destination parent cannot be inside the source subtree")
-    moving = resolve_required(tree, source)
+    moving = source_node
     if destination_label is not None and not destination_label.strip():
         raise ValueError("move destination label must be non-empty when supplied")
     landed_label = destination_label if destination_label is not None else moving.label
@@ -1685,6 +1784,20 @@ def move_at_witnessed(
     if resolve(tree, destination) is not None and destination != source:
         raise ValueError(f"move destination is occupied: {destination!r}")
     without = remove_at_required(tree, source)
+    resolved_after = resolve(without, destination_parent)
+    destination_is_ancestor = _node_contains(destination_node, source_node)
+    if destination_is_ancestor:
+        if resolved_after is None:
+            raise ValueError(
+                "move destination parent no longer resolves after source removal"
+            )
+    elif resolved_after is not destination_node:
+        # Removal rebuilt only the source's ancestors. A destination that was
+        # not one of them keeps its object; a different node means the path
+        # now denotes another survivor.
+        raise ValueError(
+            "move destination parent no longer denotes the resolved node after source removal"
+        )
     after = insert_sorted_required(without, destination_parent, content, sort_key_fn)
     return _witnessed_outcome(
         tree,
@@ -1725,9 +1838,11 @@ def structural_stage_result(tree: IRNode, receipt: WriteReceipt) -> StructuralSt
     are derived identically wherever a structural write lands:
 
       * ``value``    = ``tree`` (the mutated IRNode).
-      * ``coverage`` = every declared footprint path is ``owned`` (the write
-        claimed it); ``unit="paths"``, ``residual``/``violation`` 0. The point
-        is making the footprint a RETURNED account.
+      * ``coverage`` = every declared footprint path is ``owned``
+        (``unit="paths"``, coverage ``residual`` 0). An explained write has
+        ``total == owned`` and ``violation == 0``. An unexplained bound→landed
+        divergence adds one violation unit to ``total`` and ``violation``
+        without putting ``bound_target_path`` into ``declared_footprint``.
       * ``residuals`` = if ``receipt.divergence_explained is False`` exactly one
         blocking ``unowned_violation`` residual (the §4-contract "unexplained
         divergence becomes a blocking residual", now type-carried instead of
@@ -1741,15 +1856,9 @@ def structural_stage_result(tree: IRNode, receipt: WriteReceipt) -> StructuralSt
     """
     footprint = receipt.declared_footprint
     declared = len(footprint)
-    coverage = CoverageCertificate(
-        unit="paths",
-        total=declared,
-        owned=declared,
-        residual=0,
-        violation=0,
-    )
-
     residuals: tuple[Residual, ...] = ()
+    violation = 0
+    total = declared
     if not receipt.divergence_explained:
         residuals = (
             Residual(
@@ -1764,6 +1873,17 @@ def structural_stage_result(tree: IRNode, receipt: WriteReceipt) -> StructuralSt
                 blocking=True,
             ),
         )
+        # Local account only: one blocking residual is one violation unit.
+        # The divergent bound path stays out of ``declared_footprint``.
+        violation = 1
+        total = declared + 1
+    coverage = CoverageCertificate(
+        unit="paths",
+        total=total,
+        owned=declared,
+        residual=0,
+        violation=violation,
+    )
 
     evidence = EMPTY_EVIDENCE
     anchor = receipt.source_anchor
@@ -1836,23 +1956,54 @@ def insert_after(
     after_label: str,
     content: IRNode,
 ) -> IRNode:
-    """Return new tree with content inserted after the child with after_label."""
+    """Return new tree with content inserted after one addressed child.
+
+    The parent path and the anchor label must each resolve to exactly one
+    node. An ambiguous normalized match fails. The insert does not repeat
+    after every match and does not walk a prefix that does not resolve the
+    rest of the path.
+    """
     parent_path = _as_path(parent_path)
-    if not parent_path:
-        new_children = []
-        for child in tree.children:
-            new_children.append(child)
-            if _kind_matches(child.kind, content.kind) and _match_label(child.label, after_label):
-                new_children.append(content)
-        return _with_children(tree, new_children)
-    kind, label = parent_path[0]
-    new_children = []
-    for child in tree.children:
-        if _kind_matches(child.kind, kind) and _match_label(child.label, label):
-            new_children.append(insert_after(child, parent_path[1:], after_label, content))
+
+    def descend(node: IRNode, remaining: Path) -> IRNode:
+        if not remaining:
+            children = list(node.children)
+            matches = [
+                index
+                for index, child in enumerate(children)
+                if _kind_matches(child.kind, content.kind)
+                and _match_label(child.label, after_label)
+            ]
+            if len(matches) != 1:
+                raise ValueError("insert_after anchor must resolve to exactly one sibling")
+            (index,) = matches
+            children.insert(index + 1, content)
+            return _with_children(node, children)
+        kind, label = remaining[0]
+        if len(remaining) == 1:
+            candidates = [
+                child
+                for child in node.children
+                if _kind_matches(child.kind, kind) and _match_label(child.label, label)
+            ]
         else:
-            new_children.append(child)
-    return _with_children(tree, new_children)
+            candidates = [
+                child
+                for child in node.children
+                if _kind_matches(child.kind, kind)
+                and _match_label(child.label, label)
+                and resolve(child, remaining[1:]) is not None
+            ]
+        if len(candidates) != 1:
+            raise ValueError("insert_after parent must resolve to exactly one node")
+        (chosen,) = candidates
+        replaced = descend(chosen, remaining[1:])
+        return _with_children(
+            node,
+            tuple(replaced if child is chosen else child for child in node.children),
+        )
+
+    return descend(tree, parent_path)
 
 
 # ---------------------------------------------------------------------------
@@ -1860,10 +2011,17 @@ def insert_after(
 # ---------------------------------------------------------------------------
 
 
+def _require_existing_nth(node: IRNode, kind: str, n: int, op_name: str) -> None:
+    if n < 0:
+        raise ValueError(f"{op_name} requires n >= 0")
+    count = sum(1 for child in node.children if _kind_matches(child.kind, kind))
+    if n >= count:
+        raise ValueError(f"{op_name} index {n} is past the last {kind} child")
+
+
 def replace_nth(node: IRNode, kind: str, n: int, content: IRNode) -> IRNode:
     """Return new node with the nth child of `kind` replaced by content."""
-    if n < 0:
-        raise ValueError("replace_nth requires n >= 0")
+    _require_existing_nth(node, kind, n, "replace_nth")
     count = 0
     new_children = []
     for child in node.children:
@@ -1877,8 +2035,7 @@ def replace_nth(node: IRNode, kind: str, n: int, content: IRNode) -> IRNode:
 
 def remove_nth(node: IRNode, kind: str, n: int) -> IRNode:
     """Return new node with the nth child of `kind` removed."""
-    if n < 0:
-        raise ValueError("remove_nth requires n >= 0")
+    _require_existing_nth(node, kind, n, "remove_nth")
     count = 0
     new_children = []
     for child in node.children:
@@ -1893,8 +2050,7 @@ def remove_nth(node: IRNode, kind: str, n: int) -> IRNode:
 
 def insert_after_nth(node: IRNode, kind: str, n: int, content: IRNode) -> IRNode:
     """Return new node with content inserted after the nth child of `kind`."""
-    if n < 0:
-        raise ValueError("insert_after_nth requires n >= 0")
+    _require_existing_nth(node, kind, n, "insert_after_nth")
     count = 0
     new_children = []
     for child in node.children:

@@ -853,7 +853,12 @@ def test_fi_replay_legacy_json_shape_is_unchanged_and_warns_about_groups_and_cli
         "as_of": "2026-10-08",
         "mode": "legal_pit",
         "title": "Synthetic statute",
-        "sections": [{"label": "I", "text": "X" * 200}],
+        "sections": [{
+            "label": "I",
+            "text": "X" * 200,
+            "text_truncated": True,
+            "text_char_count": 250,
+        }],
     }
     assert payload == expected_payload
     assert captured.out == json.dumps(expected_payload, indent=2, ensure_ascii=False) + "\n"

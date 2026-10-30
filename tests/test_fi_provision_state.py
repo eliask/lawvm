@@ -753,7 +753,7 @@ def test_query_address_resolution_prefers_unique_live_suffix_over_exact_tombston
     assert resolution.mode == "unique_live_suffix_over_exact_tombstone"
 
 
-def test_query_address_resolution_keeps_exact_when_suffix_live_candidate_is_ambiguous() -> None:
+def test_query_address_resolution_reports_ambiguous_when_several_live_suffixes_exist() -> None:
     exact = LegalAddress(path=(("section", "125"),))
     qualified_a = LegalAddress(path=(("part", "6"), ("chapter", "1"), ("section", "125")))
     qualified_b = LegalAddress(path=(("part", "7"), ("chapter", "1"), ("section", "125")))
@@ -780,8 +780,13 @@ def test_query_address_resolution_keeps_exact_when_suffix_live_candidate_is_ambi
         territory=None,
     )
 
-    assert resolution.address == exact
-    assert resolution.mode == "exact"
+    assert resolution.resolution_status == "ambiguous_address"
+    assert resolution.address is None
+    assert resolution.timeline is None
+    assert tuple(str(candidate) for candidate in resolution.candidates) == (
+        "part:6/chapter:1/section:125",
+        "part:7/chapter:1/section:125",
+    )
 
 
 def test_query_address_resolution_projects_unique_materialized_descendant() -> None:
@@ -3494,12 +3499,13 @@ def test_reinserted_value_members_cannot_ride_a_ladder_refusal_carrier(
     StateResult(query=query, release=release, payload=refused)
 
     remote = RemoteService("http://lawvm.invalid")
+    monkeypatch.setattr(remote, "current_release", lambda: release)
     submitted = (BatchItem(key="a", op="state", query=query),)
     hostile = {
         "release": "dev",
         "items": [{"key": "a", "op": "state", "ok": True, "data": forged}],
     }
-    monkeypatch.setattr(remote, "_post", lambda _path, _body: {"data": hostile})
+    monkeypatch.setattr(remote, "_post", lambda _path, _body, **_kwargs: {"data": hostile})
     with pytest.raises(ValueError, match="must not carry a version value"):
         remote.batch(submitted)
 
@@ -3569,6 +3575,7 @@ def test_reinserted_structured_ir_cannot_ride_a_refusal_carrier(
     query = StateQuery(statute_id="2000/1", provision="section:9", as_of="2016-01-01")
     release = default_release()
     remote = RemoteService("http://lawvm.invalid")
+    monkeypatch.setattr(remote, "current_release", lambda: release)
     submitted = (BatchItem(key="a", op="state", query=query),)
     for honest in (refused, blocking):
         forged = json.loads(json.dumps(honest))
@@ -3592,7 +3599,7 @@ def test_reinserted_structured_ir_cannot_ride_a_refusal_carrier(
             "items": [{"key": "a", "op": "state", "ok": True, "data": forged}],
         }
         monkeypatch.setattr(
-            remote, "_post", lambda _path, _body, _h=hostile: {"data": _h}
+            remote, "_post", lambda _path, _body, _h=hostile, **_kwargs: {"data": _h}
         )
         with pytest.raises(
             ValueError, match="must not carry a structured ir value"
@@ -3685,7 +3692,7 @@ def test_reinserted_value_cannot_ride_a_no_account_refusal_carrier(
         ):
             StateResult(query=query, release=release, payload=forged)
         monkeypatch.setattr(
-            remote, "_post", lambda _path, _body, _f=forged: {"data": _f}
+            remote, "_post", lambda _path, _body, _f=forged, **_kwargs: {"data": _f}
         )
         monkeypatch.setattr(remote, "current_release", lambda: release)
         with pytest.raises(
@@ -3697,7 +3704,7 @@ def test_reinserted_value_cannot_ride_a_no_account_refusal_carrier(
             "items": [{"key": "a", "op": "state", "ok": True, "data": forged}],
         }
         monkeypatch.setattr(
-            remote, "_post", lambda _path, _body, _h=hostile: {"data": _h}
+            remote, "_post", lambda _path, _body, _h=hostile, **_kwargs: {"data": _h}
         )
         with pytest.raises(
             ValueError, match="must not carry a structured ir value"

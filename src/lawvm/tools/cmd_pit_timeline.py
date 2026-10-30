@@ -13,7 +13,7 @@ Usage:
     lawvm pit-timeline --provision 2002/738/7
     lawvm pit-timeline --provision 2002/738 --since 2015-01-01
     lawvm pit-timeline --provision 2002/738 --until 2023-12-31
-    lawvm pit-timeline --provision 2002/738 --include-amendments -o json
+    lawvm pit-timeline --provision 2002/738 -o json
 
 Backed by:
   - ops.parquet        — compiled operation events per amendment per provision
@@ -132,6 +132,14 @@ def run_pit_timeline(
             file=sys.stderr,
         )
         sys.exit(1)
+
+    if include_amendments:
+        print(
+            "ERROR: LAWVM_PIT_TIMELINE_INCLUDE_AMENDMENTS_UNSUPPORTED: "
+            "--include-amendments is not implemented; the HE join does not exist.",
+            file=sys.stderr,
+        )
+        sys.exit(2)
 
     print(f"Using projections from {data_dir}/ (override with --data-dir)", file=sys.stderr)
 

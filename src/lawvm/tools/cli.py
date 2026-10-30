@@ -84,7 +84,7 @@ Subcommands:
     topic --topic STRING            Keyword/FTS search across statute sections and HE body atoms.
     follow-refs --start REF         Multi-hop reference traversal from a provision.
     pit-timeline --provision REF    Provision amendment history (index-backed).
-    pit-diff --provision REF        Provision diff between two PIT dates (index-backed).
+    pit-diff --provision REF        Ops between two amendment-id year prefixes (index-backed).
     provision-state <statute_id>    Stable PIT provision-state JSON seam output.
     provenance <statute_id>         Trace in-force wording to amendment, HE, and preparatory refs.
     trace <statute_id>              Alias for provenance.
@@ -2573,7 +2573,8 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         description=(
             "For each diverging provision, shows the last amendment to touch it, "
             "the johtolause text, the divergence snippet, and an auto-diagnosis "
-            "(ORACLE_STALE / REPLAY_EXTRA / REPLAY_MISSING / EDITORIAL_CONVENTION / UNKNOWN)."
+            "(ORACLE_STALE / REPLAY_EXTRA / REPLAY_MISSING / EDITORIAL_CONVENTION / UNKNOWN). "
+            "-j ee reads --oracle-id and --json only; other explain filters exit 2."
         ),
     )
     explain_p.add_argument("statute_id", help="statute ID, e.g. 2006/1299")
@@ -4500,7 +4501,9 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         help="provision-level diff: replay vs oracle",
         description=(
             "Show which specific sections diverge between the replayed statute and "
-            "the consolidated oracle. Gives a per-provision map of where problems are."
+            "the consolidated oracle. Gives a per-provision map of where problems are. "
+            "-j uk is the UK structural review: --address and --all are honored; "
+            "--threshold, --mode, --text, --strict, and --compile-summary exit 2."
         ),
     )
     diff_p.add_argument("statute_id", help="statute ID, e.g. 2006/1299")
@@ -5010,7 +5013,10 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     )
     read_p.add_argument(
         "--as-of", dest="as_of", metavar="DATE",
-        help="PIT date (default: today)",
+        help=(
+            "PIT date (YYYY-MM-DD). Required for a replay read; the wall-clock "
+            "date is not used. --raw and --xml ignore this flag and warn when it is set."
+        ),
     )
     read_p.add_argument(
         "--query-type", dest="query_type", default="in_force",
@@ -5065,7 +5071,8 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         help="provision selector, e.g. '§3:1'; omit to scan the whole statute",
     )
     reconcile_p.add_argument(
-        "--as-of", dest="as_of", metavar="DATE", help="PIT date (default: today)",
+        "--as-of", dest="as_of", metavar="DATE",
+        help="PIT date (YYYY-MM-DD). Required; the wall-clock date is not used.",
     )
     reconcile_p.add_argument(
         "--query-type", dest="query_type", default="in_force",
@@ -5137,7 +5144,8 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
             help="provision selector, e.g. '§3:1'",
         )
         provenance_p.add_argument(
-            "--as-of", dest="as_of", metavar="DATE", help="PIT date (default: today)",
+            "--as-of", dest="as_of", metavar="DATE",
+            help="PIT date (YYYY-MM-DD). Required; the wall-clock date is not used.",
         )
         provenance_p.add_argument(
             "--query-type", dest="query_type", default="in_force",
@@ -14852,8 +14860,13 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         metavar="DB_PATH",
         help="DuckDB .db file for fts mode (default: data/fi/v1/lawvm.db)",
     )
-    topic_p.add_argument("--as-of", dest="as_of", metavar="DATE",
-                         help="filter records valid at DATE (YYYY-MM-DD; best-effort for sections)")
+    topic_p.add_argument(
+        "--as-of", dest="as_of", metavar="DATE",
+        help=(
+            "not a temporal filter; topic reads the current projection "
+            "(exit 2 if set)"
+        ),
+    )
     topic_p.add_argument("--limit", type=int, metavar="N", help="limit output rows")
     topic_p.add_argument(
         "--data-dir", dest="data_dir", default="data/fi/v1",
@@ -14956,7 +14969,10 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "--include-amendments",
         dest="include_amendments",
         action="store_true",
-        help="include HE/source act information (requires fi_he_law_refs)",
+        help=(
+            "rejected: the HE/source-act join is not implemented "
+            "(LAWVM_PIT_TIMELINE_INCLUDE_AMENDMENTS_UNSUPPORTED, exit 2)"
+        ),
     )
     pt_p.add_argument("--limit", type=int, metavar="N", help="limit output rows")
     pt_p.add_argument(
@@ -14972,11 +14988,13 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     # --- pit-diff ---
     pd_p = sub.add_parser(
         "pit-diff",
-        help="provision text + structural diff between two PIT states (index-backed)",
+        help="ops between two amendment-id year prefixes, plus optional current projection text",
         description=(
-            "Show amendment ops affecting a provision between t1 and t2, "
-            "backed by ops.parquet. Optionally includes current section text "
-            "(sections.parquet) and reference state diff (fi_refs.parquet). "
+            "Show amendment ops affecting a provision between two year prefixes, "
+            "backed by ops.parquet. Ops rows have no month or day; a --t1/--t2 "
+            "value that includes one exits 2. --include-text is the current "
+            "sections.parquet projection, not text at t1 or t2, and matches "
+            "section_key exactly. --include-refs uses fi_refs valid_at dates. "
             "For per-provision replay-vs-oracle diff, use 'lawvm diff <statute_id>'."
         ),
         parents=_P,
@@ -14990,20 +15008,29 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     pd_p.add_argument(
         "--t1",
         required=True,
-        metavar="DATE",
-        help="start date (YYYY-MM-DD)",
+        metavar="YEAR",
+        help=(
+            "start year prefix (YYYY). Ops rows have no month or day; "
+            "passing one exits 2"
+        ),
     )
     pd_p.add_argument(
         "--t2",
         required=True,
-        metavar="DATE",
-        help="end date (YYYY-MM-DD)",
+        metavar="YEAR",
+        help=(
+            "end year prefix (YYYY). Ops rows have no month or day; "
+            "passing one exits 2"
+        ),
     )
     pd_p.add_argument(
         "--include-text",
         dest="include_text",
         action="store_true",
-        help="include current section text from sections.parquet",
+        help=(
+            "include current projection section text from sections.parquet "
+            "(not the text at t1 or t2); section_key is matched exactly"
+        ),
     )
     pd_p.add_argument(
         "--include-refs",
@@ -15038,8 +15065,13 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         metavar="STATUTE_ID",
         help="filter to one statute, e.g. '711/2022'",
     )
-    telos_p.add_argument("--as-of", dest="as_of", metavar="DATE",
-                         help="best-effort temporal filter (YYYY-MM-DD)")
+    telos_p.add_argument(
+        "--as-of", dest="as_of", metavar="DATE",
+        help=(
+            "not a temporal filter; telos reads the current projection "
+            "(exit 2 if set)"
+        ),
+    )
     telos_p.add_argument("--limit", type=int, metavar="N", help="limit output rows")
     telos_p.add_argument(
         "--data-dir", dest="data_dir", default="data/fi/v1",
@@ -16231,6 +16263,123 @@ def _has_uk_replay_regime_flags(args: argparse.Namespace) -> bool:
     )
 
 
+_FI_YEAR_NUM_ID_GUARD_EXEMPT_COMMANDS = frozenset({
+    # These handlers normalize both id orders, or their keys are num/year
+    # projection ids rather than year/num engine ids. Do not suggest a swap.
+    "export-transition-graph",
+    "export-statute-family",
+    "export-statute-family-db",
+    "export-regime-history",
+    "export-viewer-corpus",
+    "generate-viewer-finding-catalog",
+    "export-markdown-git",
+    "certificate-bundle",
+    "pack-work",
+    "telos",
+    "pools",
+    "inline-citations",
+    "topic",
+})
+
+_EE_EXPLAIN_UNSUPPORTED_FLAGS = (
+    "--section",
+    "--threshold",
+    "--mode",
+    "--strict",
+    "--compile-summary",
+    "--facade",
+    "--oracle-selector-mode",
+    "--oracle-version-amendment-id",
+)
+
+_UK_DIFF_UNSUPPORTED_FLAGS = (
+    "--threshold",
+    "--mode",
+    "--text",
+    "--strict",
+    "--compile-summary",
+)
+
+_US_BENCH_FORWARDED_FLAGS = frozenset({
+    "--corpus",
+    "--parallel",
+    "--json",
+    "--output-json",
+})
+
+
+def _explicit_long_options(argv: list[str], *, command: str) -> tuple[str, ...]:
+    """Long options that appear after *command* on *argv*."""
+
+    try:
+        start = argv.index(command)
+    except ValueError:
+        start = 0
+    found: list[str] = []
+    for token in argv[start + 1 :]:
+        if token.startswith("--"):
+            found.append(token.split("=", 1)[0])
+    return tuple(found)
+
+
+def _reject_explicit_flags(
+    argv: list[str],
+    *,
+    command: str,
+    unsupported: tuple[str, ...],
+    code: str,
+    what: str,
+) -> None:
+    """Exit 2 when the user passed a flag this command path does not read."""
+
+    unsupported_set = set(unsupported)
+    present: list[str] = []
+    for flag in _explicit_long_options(argv, command=command):
+        if flag in unsupported_set and flag not in present:
+            present.append(flag)
+    if not present:
+        return
+    print(
+        f"ERROR: {code}: {what} does not read {', '.join(present)}; "
+        "the flag was not applied.",
+        file=sys.stderr,
+    )
+    raise SystemExit(2)
+
+
+def _reject_unforwarded_us_bench_flags(argv: list[str]) -> None:
+    """Exit 2 when a US bench flag is not copied into the dry-run argv."""
+
+    present: list[str] = []
+    for flag in _explicit_long_options(argv, command="bench"):
+        if flag not in _US_BENCH_FORWARDED_FLAGS and flag not in present:
+            present.append(flag)
+    if not present:
+        return
+    forwarded = ", ".join(sorted(_US_BENCH_FORWARDED_FLAGS))
+    print(
+        "ERROR: LAWVM_US_BENCH_FLAG_UNSUPPORTED: "
+        f"{', '.join(present)} is not copied into the US dry-run bench argv "
+        f"(forwarded: {forwarded}).",
+        file=sys.stderr,
+    )
+    raise SystemExit(2)
+
+
+def _require_explicit_legal_as_of(args: argparse.Namespace, *, command: str) -> None:
+    """Refuse to invent a wall-clock legal as-of."""
+
+    as_of = str(getattr(args, "as_of", "") or "").strip()
+    if as_of:
+        return
+    print(
+        f"ERROR: LAWVM_AS_OF_REQUIRED: {command} requires --as-of; "
+        "the wall-clock date is not a legal point in time.",
+        file=sys.stderr,
+    )
+    raise SystemExit(2)
+
+
 def _reject_uk_replay_regime_flags_for_non_uk(args: argparse.Namespace, *, command: str) -> None:
     jurisdiction = str(getattr(args, "jurisdiction", "fi") or "fi")
     if jurisdiction == "uk" or not _has_uk_replay_regime_flags(args):
@@ -16245,21 +16394,10 @@ def _reject_uk_replay_regime_flags_for_non_uk(args: argparse.Namespace, *, comma
 def _main_impl() -> None:
     parser = _build_parser()
     args = parser.parse_args()
-    # export-transition-graph and certificate-bundle deliberately take the
-    # canonical säädös id in 'num/year' form (e.g. 301/2004); their handlers
-    # normalize both orderings, so the year/num-only pre-1734 guard must not
-    # reject them.
-    if args.command not in (
-        "export-transition-graph",
-        "export-statute-family",
-        "export-statute-family-db",
-        "export-regime-history",
-        "export-viewer-corpus",
-        "generate-viewer-finding-catalog",
-        "export-markdown-git",
-        "certificate-bundle",
-        "pack-work",
-    ):
+    # Exempt commands either normalize both id orders or store num/year
+    # projection keys. The guard still rejects year/num engine ids and still
+    # suggests a swap only for those engine fields.
+    if args.command not in _FI_YEAR_NUM_ID_GUARD_EXEMPT_COMMANDS:
         _reject_pre_1734_fi_command_line_ids(args)
 
     if args.command == "bisect":
@@ -16366,6 +16504,13 @@ def _main_impl() -> None:
     elif args.command == "explain":
         j = getattr(args, "jurisdiction", "fi")
         if j == "ee":
+            _reject_explicit_flags(
+                sys.argv,
+                command="explain",
+                unsupported=_EE_EXPLAIN_UNSUPPORTED_FLAGS,
+                code="LAWVM_EE_EXPLAIN_FLAG_UNSUPPORTED",
+                what="lawvm explain -j ee",
+            )
             if not getattr(args, "oracle_id", ""):
                 print("ERROR: lawvm explain -j ee requires --oracle-id", file=sys.stderr)
                 raise SystemExit(2)
@@ -16434,12 +16579,10 @@ def _main_impl() -> None:
 
             no_bench_main(args)
         elif j == "us":
-            # The US dry-run bench is fully implemented as a standalone entry
-            # point (``python -m lawvm.us_federal.bench``). Reuse it verbatim by
-            # translating the unified-CLI Namespace into its argv. It honours a
-            # subset of the FI flags — corpus / parallel / json — and uses its
-            # own default corpus (jurisdictions/us/bench/us_bench_corpus.csv) when --corpus is
-            # omitted. FI-only replay flags are not applicable and are ignored.
+            # The US dry-run bench is a standalone entry point. Only the flags
+            # copied into us_argv are honored; any other explicit bench flag
+            # exits 2 instead of running the dry-run under a dropped filter.
+            _reject_unforwarded_us_bench_flags(sys.argv)
             from lawvm.us_federal.bench import main as us_bench_main
 
             us_argv: list[str] = []
@@ -16524,6 +16667,14 @@ def _main_impl() -> None:
 
             no_replay_main(args)
         elif j == "uk":
+            # UK replay does not select section text. --section already exits
+            # above for every non-fi jurisdiction; --show-text would otherwise
+            # be dropped.
+            if getattr(args, "show_text", False):
+                _replay_section_error(
+                    "LAWVM_REPLAY_UK_SHOW_TEXT_UNSUPPORTED",
+                    "--show-text is not read by UK replay",
+                )
             # Map replay args to uk-replay convention:
             # replay uses base_id + --as-of; uk-replay uses statute_id + --pit-date
             args.statute_id = args.base_id
@@ -16558,6 +16709,13 @@ def _main_impl() -> None:
                 from lawvm.core.ir_helpers import irnode_to_text
                 from lawvm.core.semantic_types import IRNodeKind
 
+                if not (result and result.ir):
+                    print(
+                        "ERROR: LAWVM_REPLAY_TREE_UNAVAILABLE: "
+                        f"No result for {args.base_id}",
+                        file=sys.stderr,
+                    )
+                    raise SystemExit(2)
                 meta = {
                     "statute_id": args.base_id,
                     "as_of": as_of,
@@ -16585,11 +16743,14 @@ def _main_impl() -> None:
                         )
                     for child in result.ir.children:
                         child_text = irnode_to_text(child) if show_text else ""
-                        if show_text and len(child_text) > 200:
+                        text_truncated = bool(show_text and len(child_text) > 200)
+                        if text_truncated:
                             clipped_text_count += 1
                         meta["sections"].append({
                             "label": child.label or "",
                             "text": child_text[:200] if show_text else "",
+                            "text_truncated": text_truncated,
+                            "text_char_count": len(child_text),
                         })
                 if clipped_text_count:
                     print(
@@ -16741,7 +16902,12 @@ def _main_impl() -> None:
                             "LAWVM_REPLAY_SECTION_TREE_UNAVAILABLE",
                             "the replay returned no typed tree from which to select a section",
                         )
-                    print(f"No result for {args.base_id}")
+                    print(
+                        "ERROR: LAWVM_REPLAY_TREE_UNAVAILABLE: "
+                        f"No result for {args.base_id}",
+                        file=sys.stderr,
+                    )
+                    raise SystemExit(2)
         else:
             print(f"error: 'replay' not yet implemented for '{j}'", file=sys.stderr)
             sys.exit(1)
@@ -17090,13 +17256,29 @@ def _main_impl() -> None:
     elif args.command == "diff":
         j = getattr(args, "jurisdiction", "fi")
         if j == "uk":
+            _reject_explicit_flags(
+                sys.argv,
+                command="diff",
+                unsupported=_UK_DIFF_UNSUPPORTED_FLAGS,
+                code="LAWVM_UK_DIFF_FLAG_UNSUPPORTED",
+                what="lawvm diff -j uk",
+            )
             from lawvm.tools.uk_structural_review import dump_uk_statute
             from pathlib import Path as _Path
 
             _db_arg = getattr(args, "db", None)
             _db_path = _Path(_db_arg) if _db_arg else None
             _sid = getattr(args, "statute_id", "")
-            print(dump_uk_statute(_sid, compact=True, db_path=_db_path), end="")
+            _address = getattr(args, "address", None) or None
+            _uk_diff_text = dump_uk_statute(
+                _sid,
+                compact=not bool(getattr(args, "all", False)),
+                section_filter=_address,
+                db_path=_db_path,
+            )
+            print(_uk_diff_text, end="")
+            if "UK structural review ERROR" in _uk_diff_text:
+                raise SystemExit(2)
         elif j == "fi":
             from lawvm.tools.diff import main as diff_main
 
@@ -17173,6 +17355,7 @@ def _main_impl() -> None:
         read_main(args)
 
     elif args.command == "reconcile":
+        _require_explicit_legal_as_of(args, command="reconcile")
         if getattr(args, "sweep", False):
             from lawvm.tools.reconcile_sweep import main as reconcile_sweep_main
 
@@ -17189,6 +17372,7 @@ def _main_impl() -> None:
             reconcile_main(args)
 
     elif args.command in ("provenance", "trace"):
+        _require_explicit_legal_as_of(args, command=str(args.command))
         from lawvm.tools.provenance import main as provenance_main
 
         provenance_main(args)

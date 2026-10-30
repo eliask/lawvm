@@ -5,6 +5,7 @@ from functools import lru_cache
 from typing import Protocol
 from collections.abc import Callable, Mapping
 
+from lawvm.core.filter_result import RejectedItem
 from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.provenance import MigrationEvent, migration_event_sort_key
@@ -1479,6 +1480,50 @@ def same_wave_renumber_vacated_destination_selections(
     }
 
 
+@dataclass(frozen=True, slots=True, match_args=False)
+class MigrationRekeySkip:
+    """One timeline or version omitted from a migrated timeline map."""
+
+    source_address: LegalAddress
+    migrated_address: LegalAddress
+    timeline: ProvisionTimeline
+    version: ProvisionVersion | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.source_address) is not LegalAddress:
+            raise TypeError("MigrationRekeySkip.source_address must be LegalAddress")
+        if type(self.migrated_address) is not LegalAddress:
+            raise TypeError("MigrationRekeySkip.migrated_address must be LegalAddress")
+        if type(self.timeline) is not ProvisionTimeline:
+            raise TypeError("MigrationRekeySkip.timeline must be ProvisionTimeline")
+        if self.version is not None and type(self.version) is not ProvisionVersion:
+            raise TypeError("MigrationRekeySkip.version must be ProvisionVersion or None")
+
+
+class RekeyedTimelines(dict[LegalAddress, ProvisionTimeline]):
+    """Accepted migrated map plus the rejected lane for omitted inputs.
+
+    Item equality and ``.get`` stay on the accepted map. ``rejected_items`` is
+    the receipt that must exist before a timeline or version stays out of it.
+    """
+
+    def __init__(
+        self,
+        timelines: Mapping[LegalAddress, ProvisionTimeline] = (),
+        rejected_items: tuple[RejectedItem[MigrationRekeySkip], ...] = (),
+    ) -> None:
+        super().__init__(timelines)
+        if type(rejected_items) is not tuple or any(
+            type(item) is not RejectedItem or type(item.item) is not MigrationRekeySkip
+            for item in rejected_items
+        ):
+            raise TypeError(
+                "RekeyedTimelines.rejected_items must be a tuple of "
+                "RejectedItem[MigrationRekeySkip]"
+            )
+        self.rejected_items = rejected_items
+
+
 def rekey_timelines_with_migration_events(
     timelines: Mapping[LegalAddress, ProvisionTimeline],
     migration_events: tuple[MigrationEvent, ...],
@@ -1494,7 +1539,7 @@ def rekey_timelines_with_migration_events(
     renumber_source_prefix_may_match_fn: Callable[[LegalAddress], bool] | None = None,
     retarget_version_content_fn: _RetargetVersionContentFn = _retarget_version_content,
     merge_bucket_cleanup_fn: _MergeBucketCleanupFn | None = None,
-) -> dict[LegalAddress, ProvisionTimeline]:
+) -> RekeyedTimelines:
     """Project replay-owned timelines onto migrated addresses for PIT planning.
 
     Core owns the generic native-rebirth split, migration projection, and
@@ -1503,7 +1548,10 @@ def rekey_timelines_with_migration_events(
     while the last replay-product residue is being retired.
     """
     if not migration_events:
-        return dict(timelines)
+        prior = getattr(timelines, "rejected_items", ())
+        if type(prior) is not tuple:
+            prior = tuple(prior)
+        return RekeyedTimelines(timelines, prior)
     migration_event_signatures = prefix_migration_event_signatures(migration_events)
     materialized_exact_transition_signatures = frozenset(
         _migration_event_signature(event)
@@ -1946,6 +1994,44 @@ def rekey_timelines_with_migration_events(
         if outer.migrated_address.path in migrated_descendant_prefix_paths
     }
     rekeyed: dict[LegalAddress, ProvisionTimeline] = {}
+    rejected: list[RejectedItem[MigrationRekeySkip]] = []
+
+    def _reject_skipped_timeline() -> None:
+        rejected.append(
+            RejectedItem(
+                item=MigrationRekeySkip(
+                    source_address=address,
+                    migrated_address=migrated_address,
+                    timeline=timeline,
+                    version=None,
+                ),
+                reason=(
+                    "migration rekey omitted a timeline whose migrated address "
+                    "is an existing native lineage with a different leaf label"
+                ),
+                reason_code="migration_rekey_native_leaf_mismatch",
+            )
+        )
+
+    def _reject_skipped_version(
+        version: ProvisionVersion,
+        *,
+        reason_code: str,
+        reason: str,
+    ) -> None:
+        rejected.append(
+            RejectedItem(
+                item=MigrationRekeySkip(
+                    source_address=address,
+                    migrated_address=migrated_address,
+                    timeline=timeline,
+                    version=version,
+                ),
+                reason=reason,
+                reason_code=reason_code,
+            )
+        )
+
     for entry in sorted(
         entries,
         key=lambda item: (
@@ -1978,6 +2064,7 @@ def rekey_timelines_with_migration_events(
                 and not preserve_migrated_history
                 and not exact_expired_destination_handoff
             ):
+                _reject_skipped_timeline()
                 continue
             rekeyed[migrated_address] = ProvisionTimeline(
                 address=migrated_address,
@@ -1991,6 +2078,7 @@ def rekey_timelines_with_migration_events(
             and not preserve_migrated_history
             and not exact_expired_destination_handoff
         ):
+            _reject_skipped_timeline()
             continue
         existing_version_keys = {
             (version.effective, version.enacted, version.expires, version.content_hash)
@@ -2004,9 +2092,25 @@ def rekey_timelines_with_migration_events(
                 and existing_version.enacted == version.enacted
                 for existing_version in bucket.versions
             ):
+                _reject_skipped_version(
+                    version,
+                    reason_code="migration_rekey_contentless_shadowed",
+                    reason=(
+                        "migration rekey omitted a content-less version shadowed "
+                        "by a content version at the same effective and enacted dates"
+                    ),
+                )
                 continue
             version_key = (version.effective, version.enacted, version.expires, version.content_hash)
             if version_key in existing_version_keys:
+                _reject_skipped_version(
+                    version,
+                    reason_code="migration_rekey_duplicate_content_hash",
+                    reason=(
+                        "migration rekey omitted a version whose effective, enacted, "
+                        "expires, and content hash were already in the destination bucket"
+                    ),
+                )
                 continue
             merged_versions.append(version)
             existing_version_keys.add(version_key)
@@ -2021,7 +2125,7 @@ def rekey_timelines_with_migration_events(
             timeline,
             versions=tuple(sorted(timeline.versions, key=lambda v: (v.effective, v.enacted))),
         )
-    return rekeyed
+    return RekeyedTimelines(rekeyed, tuple(rejected))
 
 
 def lineage_segments(

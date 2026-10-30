@@ -243,6 +243,60 @@ def _relabel_source_unit_kind(intent: "Relabel") -> str:
     return _address_leaf_kind(intent.source.address)
 
 
+def _move_relabeled_sibling_to_insert_sorted_index(
+    siblings: list[IRNode],
+    moved: IRNode,
+) -> list[IRNode]:
+    """Place ``moved`` where ``insert_sorted`` would, without sorting the rest.
+
+    ``default_label_sort_key`` chooses the insertion slot only. Every other
+    sibling stays in its previous order. This is not a legal-order sort.
+    """
+
+    retained = [child for child in siblings if child is not moved]
+    target_key = default_label_sort_key(moved.label)
+    insert_at = len(retained)
+    for index, child in enumerate(retained):
+        if child.kind is not moved.kind:
+            continue
+        if default_label_sort_key(child.label) > target_key:
+            insert_at = index
+            break
+    retained.insert(insert_at, moved)
+    return retained
+
+
+def _resolved_container_relabel_prefixes(
+    state: "ReplayState",
+    *,
+    kind: str,
+    target_norm: str,
+    candidates: tuple[Path | None, ...],
+) -> tuple[Path, ...]:
+    """Return each resolvable same-label container prefix, in candidate order.
+
+    This is a census, not a first-match selector. Callers fail when more than
+    one prefix resolves.
+    """
+
+    seen: dict[Path, None] = {}
+    target_key = normalized_label_key(target_norm)
+    for candidate in candidates:
+        if not candidate:
+            continue
+        prefix: Path = ()
+        for step_kind, step_label in candidate:
+            prefix = prefix + ((step_kind, step_label),)
+            if step_kind != kind:
+                continue
+            if normalized_label_key(step_label) != target_key:
+                continue
+            if _tops.resolve(state.ir, prefix) is None:
+                continue
+            seen.setdefault(prefix, None)
+    return tuple(seen)
+
+
 def _required_tree_path(path: Path) -> TreePath:
     tree_path = _path_to_tuple(path)
     if tree_path is None:
@@ -2601,8 +2655,9 @@ def apply_authorized_atomic_subsection_terminal_relabel(
         for child in subsections
         if child is not destination_node
     ]
-    rebuilt_subsections.sort(
-        key=lambda child: default_label_sort_key(child.label)
+    rebuilt_subsections = _move_relabeled_sibling_to_insert_sorted_index(
+        rebuilt_subsections,
+        relabelled,
     )
     rebuilt_section = _rebuild_section_with_subsections_ir(
         section_node,
@@ -2820,37 +2875,55 @@ def _apply_intent_relabel(
     if dest_label and source_unit_kind in {"chapter", "part"}:
         kind = source_unit_kind
         src_path = None
-        scoped_prefix: Path | None = None
+        part_scoped_prefix: Path | None = None
         if source_unit_kind == "chapter":
             part_label = rop.resolved_target_scope_part_label
-            if part_label:
-                scoped_prefix = (("part", part_label),)
-            if rop.target_norm:
-                scoped_prefix = (scoped_prefix or ()) + (("chapter", rop.target_norm),)
+            if part_label and rop.target_norm:
+                part_scoped_prefix = (
+                    ("part", part_label),
+                    ("chapter", rop.target_norm),
+                )
         elif source_unit_kind == "part" and rop.target_norm:
-            scoped_prefix = (("part", rop.target_norm),)
-        if scoped_prefix is not None and _tops.resolve(state.ir, scoped_prefix) is not None:
-            src_path = scoped_prefix
-        for candidate in (
-            rop.resolved_target_address.path if rop.resolved_target_address is not None else None,
-            path_hint,
+            part_scoped_prefix = (("part", rop.target_norm),)
+        if (
+            part_scoped_prefix is not None
+            and _tops.resolve(state.ir, part_scoped_prefix) is not None
         ):
-            if not candidate:
-                continue
-            prefix: Path = ()
-            for step_kind, step_label in candidate:
-                prefix = prefix + ((step_kind, step_label),)
-                if step_kind != kind:
-                    continue
-                if normalized_label_key(step_label) != normalized_label_key(rop.target_norm):
-                    continue
-                if _tops.resolve(state.ir, prefix) is not None:
-                    src_path = prefix
-                    break
-            if src_path is not None:
-                break
-        if src_path is None:
-            src_path = state.find(kind, rop.target_norm)
+            # A resolved part-qualified path is the target. Do not replace it
+            # with a shorter address or path-hint prefix.
+            src_path = part_scoped_prefix
+        elif part_scoped_prefix is not None:
+            src_path = None
+        else:
+            resolved_prefixes = _resolved_container_relabel_prefixes(
+                state,
+                kind=kind,
+                target_norm=rop.target_norm,
+                candidates=(
+                    (("chapter", rop.target_norm),)
+                    if source_unit_kind == "chapter" and rop.target_norm
+                    else None,
+                    rop.resolved_target_address.path
+                    if rop.resolved_target_address is not None
+                    else None,
+                    path_hint,
+                ),
+            )
+            if len(resolved_prefixes) > 1:
+                reason = (
+                    f"source container {source_unit_kind}:{rop.target_norm} has "
+                    f"{len(resolved_prefixes)} physical matches"
+                )
+                _emit_relabel_failure(
+                    reason_code="source_container_ambiguous",
+                    failure_reason=reason,
+                    resolved_target_path=_target_address_path_for_rop_event(
+                        rop,
+                        path_hint,
+                    ),
+                )
+                return state
+            src_path = resolved_prefixes[0] if resolved_prefixes else None
         if src_path is not None:
             node = _tops.resolve(state.ir, src_path)
             if node is not None:
@@ -3236,8 +3309,12 @@ def _apply_intent_relabel(
 
         rebuilt_subsections = list(subsections)
         source_subsection_node = rebuilt_subsections[source_idx]
-        rebuilt_subsections[source_idx] = _relabel_subsection_ir(source_subsection_node, dest_label)
-        rebuilt_subsections.sort(key=lambda child: default_label_sort_key(child.label))
+        relabelled_subsection = _relabel_subsection_ir(source_subsection_node, dest_label)
+        rebuilt_subsections[source_idx] = relabelled_subsection
+        rebuilt_subsections = _move_relabeled_sibling_to_insert_sorted_index(
+            rebuilt_subsections,
+            relabelled_subsection,
+        )
         rebuilt_section = _rebuild_section_with_subsections_ir(section_node, rebuilt_subsections)
 
         source_subsection_path = section_path + (("subsection", source_subsection),)
@@ -3388,8 +3465,12 @@ def _apply_intent_relabel(
 
         rebuilt_items = list(items)
         source_item_node = rebuilt_items[source_item_idx]
-        rebuilt_items[source_item_idx] = _relabel_item_ir(source_item_node, dest_label)
-        rebuilt_items.sort(key=lambda child: default_label_sort_key(child.label))
+        relabelled_item = _relabel_item_ir(source_item_node, dest_label)
+        rebuilt_items[source_item_idx] = relabelled_item
+        rebuilt_items = _move_relabeled_sibling_to_insert_sorted_index(
+            rebuilt_items,
+            relabelled_item,
+        )
         rebuilt_subsection = _rebuild_subsection_with_items_ir(subsection_node, rebuilt_items)
 
         rebuilt_subsections = list(subsections)

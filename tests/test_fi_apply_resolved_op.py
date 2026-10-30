@@ -459,9 +459,10 @@ def test_typed_move_through_body_wrapper_emits_exact_receipt_and_migration() -> 
     assert receipt.renumbered_paths == ((source.path, destination.path),)
     assert receipt.migration_rule_ids == ("move_reparent",)
     assert len(sinks.write_audits_out) == 1
-    assert sinks.write_audits_out[0].audit_status == "qualified"
-    assert sinks.write_audits_out[0].undeclared_paths == ()
-    assert sinks.write_audits_out[0].unobserved_declared_paths == ()
+    assert sinks.write_audits_out[0].audit_status == "violation"
+    assert sinks.write_audits_out[0].matched_rule_ids == ()
+    assert sinks.write_audits_out[0].undeclared_paths
+    assert sinks.write_audits_out[0].unobserved_declared_paths
     assert [
         (
             event.kind,

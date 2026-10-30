@@ -21,7 +21,6 @@ import sys
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from lawvm.core.ir import LegalAddress
     from lawvm.core.timeline_results import TimelineRequiredEffectInfluenceAccount
 
 def main(args) -> None:
@@ -34,6 +33,15 @@ async def _main(args) -> None:
     from lawvm.core.ir_helpers import irnode_to_text as _irnode_to_text
     from lawvm.finland.replay_entrypoint import replay_xml
     from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
+
+    jurisdiction = str(getattr(args, "jurisdiction", "fi") or "fi")
+    if jurisdiction != "fi":
+        print(
+            "ERROR: LAWVM_TIMELINE_JURISDICTION_UNSUPPORTED: "
+            f"lawvm timeline replays Finland only; refusing -j {jurisdiction} before replay.",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
 
     sid = args.statute_id
     print(f"Replaying {sid}...", file=sys.stderr)
@@ -76,34 +84,6 @@ def _addr_str(path: tuple[tuple[str, str], ...]) -> str:
     return "/".join(f"{k}:{v}" for k, v in path)
 
 
-def _parse_addr(addr_str: str) -> "LegalAddress | None":
-    from lawvm.core.ir import LegalAddress
-    pairs: list[tuple[str, str]] = []
-    for part in addr_str.split("/"):
-        if ":" in part:
-            k, v = part.split(":", 1)
-            pairs.append((k.strip(), v.strip()))
-    if not pairs:
-        return None
-    return LegalAddress(path=tuple(pairs))
-
-
-def _find_in_timelines(timelines, addr_str: str):
-    """Find timeline by exact address or suffix match."""
-    target = _parse_addr(addr_str)
-    if target is None:
-        return None, None
-    # Exact match
-    if target in timelines:
-        return target, timelines[target]
-    # Suffix match (handles flat PEG paths vs hierarchical base addresses)
-    suffix = target.path
-    for addr, tl in timelines.items():
-        if addr.path[-len(suffix):] == suffix:
-            return addr, tl
-    return None, None
-
-
 def _cmd_summary(timelines, lo_ops, sid: str, title: str) -> None:
     n_provisions = len(timelines)
     amended = sum(1 for tl in timelines.values() if len(tl.versions) > 1)
@@ -133,11 +113,30 @@ def _cmd_list(timelines) -> None:
 
 
 def _cmd_provision(timelines, addr_str: str) -> None:
-    addr, tl = _find_in_timelines(timelines, addr_str)
-    if tl is None:
-        print(f"Provision not found: {addr_str}", file=sys.stderr)
-        return
+    from lawvm.provision_state_response import resolve_address
 
+    resolution = resolve_address(timelines, addr_str)
+    if (
+        resolution.resolution_status != "resolved"
+        or resolution.address is None
+        or resolution.timeline is None
+    ):
+        print(
+            "ERROR: LAWVM_TIMELINE_PROVISION_UNRESOLVED: "
+            f"{addr_str} ({resolution.resolution_status})",
+            file=sys.stderr,
+        )
+        shown = resolution.candidates or resolution.suggestions
+        if shown:
+            print("candidates:", file=sys.stderr)
+            for candidate in shown:
+                print(f"  - {candidate}", file=sys.stderr)
+        else:
+            print("candidates: (none)", file=sys.stderr)
+        raise SystemExit(2)
+
+    addr = resolution.address
+    tl = resolution.timeline
     full_addr = _addr_str(addr.path)
     print(f"Lineage of {full_addr}  ({len(tl.versions)} version(s))")
     for v in tl.versions:

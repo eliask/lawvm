@@ -31,6 +31,7 @@ from lawvm.finland.apply_ir_ops import _relabel_subsection_ir
 from lawvm.finland.apply_ir_ops import _shift_lettered_item_labels_after_repeal
 from lawvm.finland.apply_payload_ops import _find_amend_paragraph
 from lawvm.finland.helpers import _norm_num_token
+from lawvm.finland.scoped_section_resolver import section_candidate_paths
 from lawvm.finland.labels import leaf_label_identity_key
 from lawvm.finland.scope import (
     SourceDescendantScopeDisposition,
@@ -696,31 +697,33 @@ def _section_node_from_base_ir(
         return section_node
     labels = {kind: label for kind, label in section_path}
     section_label = labels.get("section")
-    chapter_label = labels.get("chapter")
     if not section_label:
         if section_node_cache is not None:
             section_node_cache[normalized_path] = None
         return None
-    resolved = _tops.find(
+    # Exact miss: same part and chapter constraints as find_scoped_section_path.
+    # Return the node only when exactly one candidate remains. Cache that node
+    # under the path that resolved, never under the caller's failed path.
+    candidates = section_candidate_paths(
         base_ir,
-        "section",
-        section_label,
-        scope_kind="chapter" if chapter_label else None,
-        scope_label=chapter_label,
-        label_index=base_provision_index,
+        target_section=section_label,
+        target_chapter=labels.get("chapter"),
+        target_part=labels.get("part"),
+        provision_index=base_provision_index,
     )
-    if resolved is None:
+    if len(candidates) != 1:
         if section_node_cache is not None:
             section_node_cache[normalized_path] = None
         return None
-    section_node = _tops.resolve(base_ir, resolved)
-    if section_node is not None and section_node.kind is IRNodeKind.SECTION:
+    resolved_path = tuple(candidates[0])
+    section_node = _tops.resolve(base_ir, resolved_path)
+    if section_node is None or section_node.kind is not IRNodeKind.SECTION:
         if section_node_cache is not None:
-            section_node_cache[normalized_path] = section_node
-        return section_node
+            section_node_cache[normalized_path] = None
+        return None
     if section_node_cache is not None:
-        section_node_cache[normalized_path] = None
-    return None
+        section_node_cache[resolved_path] = section_node
+    return section_node
 
 
 def _subsection_node_from_base_ir(
@@ -3047,9 +3050,12 @@ def _emit_section_snapshot(
                     changed = True
                     continue
                 child_path = section_path + (("subsection", child.label),)
-                latest_child_snapshot = next(
-                    (lo for lo in reversed(lo_ops_out) if lo.target.special is None and lo.target.path == child_path),
-                    None,
+                # Same selection as the reversed scan: latest op on this path
+                # whose target special is unset. The later non-expiring payload
+                # scan is a different predicate and stays a walk.
+                latest_child_snapshot = _latest_target_op_for_path(
+                    lo_ops_out,
+                    child_path,
                 )
                 latest_child_expires = (
                     latest_child_snapshot.source.expires

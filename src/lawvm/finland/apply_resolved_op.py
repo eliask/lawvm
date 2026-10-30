@@ -2169,11 +2169,48 @@ def _apply_required_resolved_op(
     except (NameError, TypeError, AttributeError):
         raise
     # lawvm-failloud: the typed APPLY_FAILED disposition and error log preserve
-    # the failed operation without landing a mutation.
-    except Exception as e:  # lawvm-failloud: typed APPLY_FAILED disposition
+    # the failed operation without landing a mutation. Explicit FI_ runtime
+    # contracts stay fail-loud; every other soft failure keeps one FailedOp
+    # and one failed mutation event so replay history can see the reason.
+    except Exception as error:  # lawvm-failloud: typed APPLY_FAILED disposition
+        if isinstance(error, RuntimeError) and str(error).startswith("FI_"):
+            raise
         # apply_op raised BEFORE returning a mutated tree: ``state`` is unchanged
         # (still ``prev_state``), so no write landed. Soft APPLY_FAILED.
-        _log_apply_op_error(request, rop, e)
+        reason_code = type(error).__name__
+        reason = f"{reason_code}: {error}"
+        if sinks.failed_ops_out is not None:
+            sinks.failed_ops_out.append(
+                FailedOp.from_scope(
+                    amendment_id=request.amendment_id,
+                    description=rop.description(),
+                    reason=reason,
+                    reason_code=reason_code,
+                    target_section=(
+                        rop.resolved_target_section_label
+                        or rop.resolved_target_label
+                    ),
+                    target_chapter=rop.resolved_target_scope_chapter_label,
+                    target_part=rop.resolved_target_scope_part_label,
+                    target_subsection=rop.resolved_target_subsection_label,
+                    target_item=rop.resolved_target_item_label,
+                    target_unit_kind=rop.target_unit_kind,
+                )
+            )
+        _emit_apply_mutation_event_for_rop(
+            mutation_events,
+            rop=rop,
+            helper="_apply_required_resolved_op",
+            outcome="failed",
+            resolved_target_path=(
+                tuple(rop.resolved_target_address.path)
+                if rop.resolved_target_address is not None
+                else None
+            ),
+            failure_reason=reason,
+            reason_code=reason_code,
+        )
+        _log_apply_op_error(request, rop, error)
         return prev_state, "APPLY_FAILED", None
     section_attempts = sinks.section_attempts_out[section_attempt_cursor:]
     if len(section_attempts) > 1:
@@ -2245,6 +2282,14 @@ def _apply_required_resolved_op(
     # while any other post-write exception conservatively downgrades to APPLY_FAILED
     # with that blocking finding. The narrow Stage-1 try above already separated the
     # legitimate soft apply failure from this defect region.
+    #
+    # The conservation receipt is built from the before/after diff BEFORE the
+    # authority gates. A later gate exception still returns that evidence with
+    # APPLY_FAILED. It does not invent an inverse op. A non-empty projected
+    # diff with no finding sink and no receipt raises instead of returning a
+    # receipt-less mutated state.
+    undeclared_touch: MutationAccountingResult | None = None
+    pre_receipt_error: Exception | None = None
     try:
         if (
             sinks.failed_ops_out is not None
@@ -2259,7 +2304,6 @@ def _apply_required_resolved_op(
                 findings_out=sinks.findings_out,
                 source_statute=request.amendment_id,
             )
-        undeclared_touch: MutationAccountingResult | None = None
         undeclared_touch = cross_check_observed_vs_declared(
             prev_state,
             state,
@@ -2268,6 +2312,23 @@ def _apply_required_resolved_op(
             sinks.observed_touch_results_out,
             observed_paths=observed_paths,
         )
+    except (NameError, TypeError, AttributeError) as error:
+        _emit_landed_non_applied_write_finding(
+            rop=rop,
+            disposition="APPLY_FAILED",
+            prev_state=prev_state,
+            new_state=state,
+            findings_out=sinks.findings_out,
+            source_statute=request.amendment_id,
+            post_write_gate_exception=True,
+            post_write_gate_error=error,
+        )
+        if request.promotion_preapply_occupancy_input is not None:
+            raise _PromotionPostWriteError(error, state, landed_evidence) from error
+        raise
+    except Exception as error:
+        pre_receipt_error = error
+    try:
         # Conservation receipt for this op's landed write, computed by
         # construction from the actual before/after IR diff (landed reality),
         # never from the nominal target. An op that mutated the tree yields
@@ -2311,10 +2372,64 @@ def _apply_required_resolved_op(
             temporal_events=tuple(request.temporal_events),
             temporal_target_statute=request.temporal_target_statute,
         )
+    except (NameError, TypeError, AttributeError) as error:
+        _emit_landed_non_applied_write_finding(
+            rop=rop,
+            disposition="APPLY_FAILED",
+            prev_state=prev_state,
+            new_state=state,
+            findings_out=sinks.findings_out,
+            source_statute=request.amendment_id,
+            post_write_gate_exception=True,
+            post_write_gate_error=error,
+        )
+        if request.promotion_preapply_occupancy_input is not None:
+            raise _PromotionPostWriteError(error, state, landed_evidence) from error
+        raise
+    except WriteReceiptTotalityError as error:
+        _emit_landed_non_applied_write_finding(
+            rop=rop,
+            disposition="APPLY_FAILED",
+            prev_state=prev_state,
+            new_state=state,
+            findings_out=sinks.findings_out,
+            source_statute=request.amendment_id,
+            post_write_gate_exception=True,
+            post_write_gate_error=error,
+        )
+        if request.promotion_preapply_occupancy_input is not None:
+            raise _PromotionPostWriteError(error, state, landed_evidence) from error
+        raise
+    except Exception as error:
+        _emit_landed_non_applied_write_finding(
+            rop=rop,
+            disposition="APPLY_FAILED",
+            prev_state=prev_state,
+            new_state=state,
+            findings_out=sinks.findings_out,
+            source_statute=request.amendment_id,
+            post_write_gate_exception=True,
+            post_write_gate_error=error,
+        )
+        if request.promotion_preapply_occupancy_input is not None:
+            raise _PromotionPostWriteError(
+                error,
+                state,
+                landed_evidence,
+            ) from error
+        if sinks.findings_out is None and observed_paths and landed_evidence is None:
+            raise LandedWriteMissingFindingSinkError(
+                f"op {rop.op_id!r} LANDED a tree mutation but no finding ledger "
+                "(ApplyResolvedOpSinks.findings_out) was wired and no landed-write "
+                "receipt was available; refusing to return a receipt-less mutated state"
+            ) from error
+        disposition = "APPLY_FAILED"
+        return state, disposition, landed_evidence
+    try:
+        if pre_receipt_error is not None:
+            raise pre_receipt_error
         # Per-op apply-authority gates (LS-01 / LS-03 / EV-05+FW-01): run after
-        # the write landed so the changed-path subset, the occupancy transition,
-        # and the execution-authorization closure are all checked PER OP at the
-        # production apply site.
+        # the receipt exists so a gate exception still returns that evidence.
         _enforce_per_op_apply_authority(
             prev_state,
             state,
@@ -2420,6 +2535,12 @@ def _apply_required_resolved_op(
                 error,
                 state,
                 landed_evidence,
+            ) from error
+        if sinks.findings_out is None and observed_paths and landed_evidence is None:
+            raise LandedWriteMissingFindingSinkError(
+                f"op {rop.op_id!r} LANDED a tree mutation but no finding ledger "
+                "(ApplyResolvedOpSinks.findings_out) was wired and no landed-write "
+                "receipt was available; refusing to return a receipt-less mutated state"
             ) from error
         disposition = "APPLY_FAILED"
     return state, disposition, landed_evidence

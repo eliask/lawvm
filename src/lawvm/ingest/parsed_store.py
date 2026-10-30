@@ -34,7 +34,7 @@ assurance-tier histogram, source provenance).
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, UTC
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from lawvm.core.source_document.extraction import SourceManifestation
@@ -162,6 +162,48 @@ def defacsimile_workspace_locator(source_digest: str, pipeline_id: str, version:
     byte-identical journal).
     """
     return f"parsed/{source_digest}/{pipeline_id}@{version}/defacsimile_workspace.json"
+
+
+def _optional_parsed_at(parsed_at: datetime | None) -> dict[str, str]:
+    """Clock field for a parsed-IR manifest.
+
+    The locator is source × pipeline × version and does not include the clock.
+    Omit ``parsed_at`` when the caller did not pass one so two runs of the same
+    source stay byte-identical. Keep an explicit caller timestamp.
+    """
+    if parsed_at is None:
+        return {}
+    return {"parsed_at": parsed_at.isoformat()}
+
+
+def _producer_residual_lines(producer: object, manifestation: SourceManifestation, page_count: int) -> list[str]:
+    """Copy ``PageElements.notes`` and new typography failures into audit lines.
+
+    ``StructIngestResult`` has no notes field. These lines ride the manifest's
+    existing ``struct_findings`` list (or ``producer_residuals`` on the
+    de-facsimile manifest) so the geometry/image residuals are not dropped.
+    """
+    if producer is None or not hasattr(producer, "page_elements") or page_count <= 0:
+        return []
+    prior = 0
+    failures = getattr(producer, "typography_failures", None)
+    if failures is not None:
+        prior = len(failures)
+    lines: list[str] = []
+    for page_num in range(1, page_count + 1):
+        page_elements = producer.page_elements(manifestation.source_bytes, page_num)  # ty: ignore[unresolved-attribute]
+        for note in getattr(page_elements, "notes", ()):
+            lines.append(f"page_elements.note: {note}")
+    failures_after = getattr(producer, "typography_failures", None)
+    if failures_after is not None:
+        for failure in failures_after[prior:]:
+            to_dict = getattr(failure, "to_dict", None)
+            detail = to_dict() if callable(to_dict) else str(failure)
+            lines.append(
+                "typography_failure: "
+                + json.dumps(detail, ensure_ascii=False, sort_keys=True)
+            )
+    return lines
 
 
 def _serialize_parsed_record(ir_dict: dict[str, Any], manifest: dict[str, Any]) -> bytes:
@@ -783,15 +825,18 @@ def parse_struct_pdf_to_ir(
         "producers": ["vision_struct", "reading_order", "page_elements"],
         "page_count": result.document.page_count,
         "assurance_summary": _assurance_summary(stitched),
-        "composition_findings": list(result.document.composition_findings)[:20],
-        "struct_findings": list(result.struct_findings)[:40],
+        "composition_findings": list(result.document.composition_findings),
+        "struct_findings": list(result.struct_findings)
+        + _producer_residual_lines(
+            spec.page_element_producer, manifestation, result.document.page_count
+        ),
         "image_manifest": image_manifest,
         "terminator_compliance": {
             "terminated": terminated,
             "total": total,
             "rate": (terminated / total) if total else None,
         },
-        "parsed_at": (parsed_at or datetime.now(tz=UTC)).isoformat(),
+        **_optional_parsed_at(parsed_at),
     }
     return ParsedRecord(ir=irnode.to_jsonable_dict(), manifest=manifest, cache_hit=False)
 
@@ -861,13 +906,19 @@ def parse_defacsimile_pdf_to_ir(
     # content-address them under the IR's per-record prefix — the same discipline
     # (and keyed by the same ``{N}`` element id) as ``parse_struct_pdf_to_ir``.
     image_manifest: list = []
+    producer_residuals: list[str] = []
     page_count = min(len(ro_pages), max_pages)
     producer = spec.page_element_producer
     seen_index: set = set()
+    prior_typography = 0
+    if producer is not None and hasattr(producer, "typography_failures"):
+        prior_typography = len(producer.typography_failures)
     if producer is not None:
         for idx in range(page_count):
             page_num = idx + 1
             pe = producer.page_elements(manifestation.source_bytes, page_num)
+            for note in pe.notes:
+                producer_residuals.append(f"page_elements.note: {note}")
             for img in pe.images:
                 e = img.element
                 if e.index in seen_index:
@@ -895,6 +946,12 @@ def parse_defacsimile_pdf_to_ir(
                         "bit_exact_source": img.bit_exact_source,
                     }
                 )
+        if hasattr(producer, "typography_failures"):
+            for failure in producer.typography_failures[prior_typography:]:
+                producer_residuals.append(
+                    "typography_failure: "
+                    + json.dumps(failure.to_dict(), ensure_ascii=False, sort_keys=True)
+                )
     stitched = _inject_image_locators(doc.root, digest, spec.pipeline_id, spec.version)
 
     # -- Ledger: persist the full audit blob (verify_ledger already gated it). --
@@ -918,7 +975,8 @@ def parse_defacsimile_pdf_to_ir(
         "assurance_summary": _assurance_summary(stitched),
         "defacsimile_summary": ledger_summary,
         "image_manifest": image_manifest,
-        "parsed_at": (parsed_at or datetime.now(tz=UTC)).isoformat(),
+        "producer_residuals": producer_residuals,
+        **_optional_parsed_at(parsed_at),
     }
     return ParsedRecord(ir=irnode.to_jsonable_dict(), manifest=manifest, cache_hit=False)
 

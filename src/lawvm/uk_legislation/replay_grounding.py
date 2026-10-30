@@ -145,6 +145,32 @@ def _grounding_direct_text(node: IRNode) -> str:
     return body.strip()
 
 
+_FLAT_TEXT_LEN_RATIO_MAX = 3.0
+_FLAT_TEXT_THRESHOLD = 0.50
+
+
+def _flat_oracle_text_matches(node: IRNode, oracle_text: str) -> bool:
+    """Require a text match before a flat oracle id is written onto ``node``.
+
+    Missing oracle text is a refusal. When both texts are longer than 20
+    characters this uses the ordinal pass's length and Levenshtein guard;
+    shorter texts must be equal after the grounding normalizer.
+    """
+
+    if not str(oracle_text or "").strip():
+        return False
+    node_full = _grounding_node_full_text(node)
+    if not node_full:
+        return False
+    if len(node_full) > 20 and len(oracle_text) > 20:
+        max_len = max(len(node_full), len(oracle_text))
+        min_len = min(len(node_full), len(oracle_text))
+        if max_len / min_len > _FLAT_TEXT_LEN_RATIO_MAX:
+            return False
+        return Levenshtein.ratio(node_full, oracle_text) >= _FLAT_TEXT_THRESHOLD
+    return node_full == oracle_text
+
+
 def _grounding_length_window_text_candidates(
     candidates_by_len: dict[int, list[_GroundingTextCandidate]],
     text_len: int,
@@ -613,40 +639,17 @@ class UKReplayGroundingMixin:
                             oracle_id = best_id
                             matched_cand = f"fuzzy:{best_score:.3f}"
 
-            kind_syns: list[str] = [kind_name]
-            if kind_name == "pblock":
-                kind_syns.extend(["chapter", "crossheading", "eusection", "division"])
-            elif kind_name == "chapter":
-                kind_syns.extend(["pblock", "crossheading", "euchapter", "division"])
-            elif kind_name == "crossheading":
-                kind_syns.extend(["pblock", "chapter", "eusection", "division"])
-            elif kind_name == "p1group":
-                kind_syns.extend(["section", "crossheading", "paragraph", "article"])
-            elif kind_name == "schedule":
-                kind_syns.extend(["annex"])
-            elif kind_name in ("section", "p1", "article"):
-                kind_syns = ["section", "p1", "article"]
-            elif kind_name in ("paragraph", "subsection", "p2", "p3", "subparagraph", "item", "point"):
-                kind_syns = ["paragraph", "subsection", "p2", "p3", "subparagraph", "item", "point"]
-                if context.startswith("schedule"):
-                    kind_syns.extend(["section", "article", "p1"])
+            # Flat keys use this node's own kind. There is no typed synonym
+            # table; inline aliases such as p1group/section/paragraph/article
+            # must not assign another kind's official id.
 
             # Pass 1: Local & Flat Matching (High Priority for top-level nodes)
             if not oracle_id:
-                flat_cands = []
-                # Check hierarchical keys with synonyms
-                for k in kind_syns:
-                    parts = str(hierarchical_path_key).split(":")
-                    last = parts[-1]
-                    if "-" in last:
-                        parts[-1] = f"{k}-{last.split('-', 1)[1]}"
-                    else:
-                        parts[-1] = k
-                    flat_cands.append(":".join(parts).lower())
+                flat_cands = [str(hierarchical_path_key).lower()]
 
-                # Check flat/suffix keys
-                # crossheading/pblock are included so that ECHR-article Pblocks in
-                # Schedule 1 can match oracle chapter-N EIDs via the suffix slug key.
+                # Check flat/suffix keys for this kind only.
+                # crossheading/pblock stay eligible so a same-kind suffix slug
+                # can still match. Cross-kind chapter aliases are not generated.
                 #
                 # IMPORTANT: Suppress the short context:kind-label flat candidates for
                 # sub-section-level nodes (paragraph, subsection, subparagraph, item)
@@ -686,18 +689,17 @@ class UKReplayGroundingMixin:
                     "pblock",
                     "division",
                 ):
-                    for k in kind_syns:
-                        if clean_label:
-                            if not _is_inside_section and not _is_inside_schedule_chapter:
-                                flat_cands.append(f"{context}:{k}-{clean_label}")
-                                flat_cands.append(f"{context}:suffix:{k}-{clean_label}")
-                            if not _schedule_structural_flat:
-                                flat_cands.append(f"{k}-{clean_label}")
-                        elif slug:
-                            if not _is_inside_section and not _is_inside_schedule_chapter:
-                                flat_cands.append(f"{context}:suffix:{k}-{slug}")
-                            if not _schedule_structural_flat:
-                                flat_cands.append(f"{k}-{slug}")
+                    if clean_label:
+                        if not _is_inside_section and not _is_inside_schedule_chapter:
+                            flat_cands.append(f"{context}:{kind_name}-{clean_label}")
+                            flat_cands.append(f"{context}:suffix:{kind_name}-{clean_label}")
+                        if not _schedule_structural_flat:
+                            flat_cands.append(f"{kind_name}-{clean_label}")
+                    elif slug:
+                        if not _is_inside_section and not _is_inside_schedule_chapter:
+                            flat_cands.append(f"{context}:suffix:{kind_name}-{slug}")
+                        if not _schedule_structural_flat:
+                            flat_cands.append(f"{kind_name}-{slug}")
 
                 if kind_name == "subsection" and clean_label and parent_eid:
                     parent_match = re.match(
@@ -715,7 +717,10 @@ class UKReplayGroundingMixin:
                 for cand in flat_cands:
                     if cand.lower() in self.eid_map:
                         candidate_id = self.eid_map[cand.lower()]
-                        if candidate_id not in seen_oracle_ids:
+                        if candidate_id not in seen_oracle_ids and _flat_oracle_text_matches(
+                            node,
+                            str(self.text_map.get(candidate_id, "") or ""),
+                        ):
                             oracle_id = candidate_id
                             matched_cand = f"flat:{cand.lower()}"
                             break

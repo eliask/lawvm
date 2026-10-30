@@ -1519,22 +1519,19 @@ def _record_visible_number_eid_alias(
 def _is_zombie(el: ET._Element, force_active: bool = False, pit_date: str | None = None) -> bool:
     if force_active:
         return False
-    status = el.get("Status")
-    if status == "Repealed":
-        return True
-    if status == "Prospective" and not pit_date:
-        return True
-
+    # Latest replay (``pit_date is None``) is not an as-of-today in-force
+    # projection. ``Status`` and ``RestrictEndDate`` must not drop enacted or
+    # prospective text from the parsed base. A supplied PIT date keeps the
+    # historical in-force filter, including ``Status="Repealed"``.
     if pit_date:
+        status = el.get("Status")
+        if status == "Repealed":
+            return True
         start = el.get("RestrictStartDate")
         end = el.get("RestrictEndDate")
         if start and start > pit_date:
             return True
         if end and end <= pit_date:
-            return True
-    elif el.get("RestrictEndDate"):
-        restrict_end = el.get("RestrictEndDate") or ""
-        if restrict_end <= "2026-03-20":
             return True
 
     if _local_content_is_dot_or_space_only(el):

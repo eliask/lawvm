@@ -27,17 +27,35 @@
       "kind": "build_reproducibility",
       "description": "Public source release artifacts are produced by scripts/build_release_archive.sh from a clean git archive of HEAD with checksum sidecars",
       "locator": "scripts/build_release_archive.sh"
-    },
-    {
-      "entry_id": "retained-third-party",
-      "kind": "retained_third_party_artifact",
-      "description": "viewer/vendor and other explicitly vendored paths remain tracked third-party material subject to their upstream licences",
-      "locator": "viewer/vendor/"
     }
   ],
   "privacy_classification": "public",
   "privacy_notes": "The public tree must not contain credentials, private correspondence, inbox exports, or local corpora. Full replay archives stay local and untracked. See docs/security-privacy.md.",
   "external_services": [
+    {
+      "service_id": "estonia-riigi-teataja",
+      "purpose": "lawvm ee-corpus acquire crawls Riigi Teataja publication feeds into a local farchive. Not used by lawvm replay.",
+      "data_leaving_boundary": "HTTP GET of public Riigi Teataja feeds and act XML when an operator runs acquisition",
+      "required_for_deterministic_core": false
+    },
+    {
+      "service_id": "japan-egov",
+      "purpose": "lawvm japan acquire fetches e-Gov catalog, revision history, and XML checkpoints into a local farchive. Not used by lawvm replay.",
+      "data_leaving_boundary": "HTTP to public e-Gov endpoints when an operator runs acquisition",
+      "required_for_deterministic_core": false
+    },
+    {
+      "service_id": "korea-source-acquisition",
+      "purpose": "lawvm kr-corpus archives Law Information Center, Electronic Gazette, data.go.kr, and related public Korean source lanes. lawvm kr-legalize fetches one public Legalize-KR snapshot. Not used by lawvm replay.",
+      "data_leaving_boundary": "HTTP to those public publisher endpoints when an operator runs acquisition",
+      "required_for_deterministic_core": false
+    },
+    {
+      "service_id": "new-zealand-legislation-api",
+      "purpose": "lawvm nz-corpus acquires Legislation API v0 work, version, and XML manifestations. Requires NZ_API_KEY, sent only as an X-Api-Key header. Not used by lawvm replay.",
+      "data_leaving_boundary": "HTTPS to the New Zealand Legislation API when an operator runs acquisition, including the API key header",
+      "required_for_deterministic_core": false
+    },
     {
       "service_id": "optional-llm-backends",
       "purpose": "Optional env-gated LLM / vision / layout backends under lawvm.ingest.llm_backends and finland.llm_backends",
@@ -48,6 +66,18 @@
       "service_id": "public-git-hosts",
       "purpose": "Open Law demo and bootstrap flows may clone public repositories into .tmp/",
       "data_leaving_boundary": "Public clone URLs only; local clone paths must not enter public evidence packs",
+      "required_for_deterministic_core": false
+    },
+    {
+      "service_id": "switzerland-fedlex",
+      "purpose": "lawvm ch-corpus acquire fetches Fedlex SPARQL and file bytes into a local farchive. Not used by lawvm replay.",
+      "data_leaving_boundary": "HTTP to public Fedlex endpoints when an operator runs acquisition",
+      "required_for_deterministic_core": false
+    },
+    {
+      "service_id": "united-kingdom-legislation",
+      "purpose": "lawvm uk-acquire and lawvm uk-corpus acquire download enacted XML, current XML, and effects feeds into a local farchive. Not used by lawvm replay.",
+      "data_leaving_boundary": "HTTP to legislation.gov.uk when an operator runs acquisition",
       "required_for_deterministic_core": false
     }
   ],

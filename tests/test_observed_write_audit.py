@@ -157,7 +157,7 @@ def test_observed_write_audit_does_not_flatten_equal_body_and_supplement_labels(
     assert audit.unobserved_declared_paths == (supplement_path,)
 
 
-def test_observed_write_audit_qualified_for_named_relabel_parent_child_granularity() -> None:
+def test_observed_write_audit_prefix_relabel_is_a_violation() -> None:
     before = _body(_section("1", "same"))
     after = _body(_section("2", "same"))
     receipt = WriteReceipt(
@@ -172,12 +172,15 @@ def test_observed_write_audit_qualified_for_named_relabel_parent_child_granulari
 
     audit = build_observed_write_audit(before, after, receipt)
 
-    assert audit.audit_status == "qualified"
+    assert audit.audit_status == "violation"
     assert audit.observed_changed_paths == ((),)
     assert audit.receipt_declared_paths == ((("section", "1"),), (("section", "2"),))
-    assert audit.undeclared_paths == ()
-    assert audit.unobserved_declared_paths == ()
-    assert audit.matched_rule_ids == ("section_relabel_renumber",)
+    assert audit.undeclared_paths == ((),)
+    assert audit.unobserved_declared_paths == (
+        (("section", "1"),),
+        (("section", "2"),),
+    )
+    assert audit.matched_rule_ids == ()
 
 
 def test_observed_write_audit_flags_declared_write_with_no_observed_change() -> None:

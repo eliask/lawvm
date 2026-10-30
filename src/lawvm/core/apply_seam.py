@@ -2690,6 +2690,11 @@ def apply_op(
                 op_id=typed_op.op_id or "",
                 landed=landed,
                 receipt=write_receipt,
+                observed_changed_paths=(
+                    None
+                    if write_receipt is None
+                    else tuple(dict.fromkeys(observed_paths or ()))
+                ),
             ),
         ),
         receipts_expected=profile.emit_receipts,
@@ -3350,10 +3355,11 @@ def _synthesize_receipt(
     Generalizes ``norway/grafter._no_emit_one_op_receipt`` (which mirrors FI's
     ``apply_resolved_op._collect_op_write_receipt`` and SE's
     ``_se_emit_one_op_receipt``). The footprint is categorized by
-    ``op.action.value`` — REPLACE/text_replace → ``replaced_paths``; INSERT →
-    ``created_paths``; REPEAL → ``removed_paths``; RENUMBER → ``renumbered_paths``
-    (bound→landed (from, to) pair). pre/post structural subtree hashes are taken
-    at the landed primary path's covering region.
+    ``op.action.value``. Each action bucket records the observed changed-path
+    tuple. A renumber records its bound→landed pairs only when those legs are
+    that tuple; otherwise the observed paths are ``replaced_paths`` and the
+    pairs remain the migration/hash witness. pre/post structural subtree hashes
+    are taken at the landed primary path's covering region.
 
     A RENUMBER's bound→landed divergence is the typed named migration for a
     relabel; ``profile.renumber_migration_rule_ids`` (NO's
@@ -3401,6 +3407,7 @@ def _synthesize_receipt(
         raise TypeError(
             "_synthesize_receipt requires a matching IRNode/IRStatute tree metric"
         )
+    changed = tuple(dict.fromkeys(changed))
     if not changed:
         return None
 
@@ -3459,25 +3466,11 @@ def _synthesize_receipt(
     replaced_paths: TreePaths = ()
     removed_paths: TreePaths = ()
     renumbered_paths: tuple[tuple[TreePath, TreePath], ...] = ()
-
-    if action_value in {"replace", "text_replace"}:
-        replaced_paths = changed
-    elif action_value == "insert":
-        created_paths = (
-            changed
-            if projected_landed_path is not None
-            else ((bound_target_path,) if bound_target_path else ())
-        )
-    elif action_value == "repeal":
-        # WHOLE_ACT is represented by a synthetic forest subject in the
-        # address frame, but its landed footprint is the concrete body and
-        # supplements roots.  Recording only the synthetic subject loses the
-        # actual removed units (and cannot be resolved for hashing).
-        if statute_before is not None and str(op.target.special or "") == "whole_act":
-            removed_paths = changed
-        else:
-            removed_paths = (bound_target_path,) if bound_target_path else ()
-    elif action_value == "renumber" and op.destination is not None:
+    # Semantic renumber legs stay available for migration rule ids and hashes
+    # even when they are not the observed diff. The receipt bucket records
+    # ``changed`` unless those legs ARE the diff.
+    semantic_renumbered_paths: tuple[tuple[TreePath, TreePath], ...] = ()
+    if action_value == "renumber" and op.destination is not None:
         destination_path = (
             rooted_tree_path_from_legal_address(op.destination)
             if statute_before is not None
@@ -3485,7 +3478,7 @@ def _synthesize_receipt(
         )
         if op.range_migration is not None:
             if statute_before is not None:
-                renumbered_paths = tuple(
+                semantic_renumbered_paths = tuple(
                     (
                         rooted_tree_path_from_legal_address(step.source),
                         rooted_tree_path_from_legal_address(step.destination),
@@ -3493,7 +3486,7 @@ def _synthesize_receipt(
                     for step in op.range_migration.steps
                 )
             else:
-                renumbered_paths = tuple(
+                semantic_renumbered_paths = tuple(
                     (
                         _legal_path_to_tree_path(step.source),
                         _legal_path_to_tree_path(step.destination),
@@ -3501,7 +3494,28 @@ def _synthesize_receipt(
                     for step in op.range_migration.steps
                 )
         else:
-            renumbered_paths = ((bound_target_path, destination_path),)
+            semantic_renumbered_paths = ((bound_target_path, destination_path),)
+
+    if action_value in {"replace", "text_replace"}:
+        replaced_paths = changed
+    elif action_value == "insert":
+        created_paths = changed
+    elif action_value == "repeal":
+        removed_paths = changed
+    elif semantic_renumbered_paths:
+        leg_footprint = tuple(
+            dict.fromkeys(
+                path
+                for pair in semantic_renumbered_paths
+                for path in pair
+            )
+        )
+        if leg_footprint == changed:
+            renumbered_paths = semantic_renumbered_paths
+        else:
+            replaced_paths = changed
+    else:
+        replaced_paths = changed
 
     migration_rule_ids: tuple[str, ...] = ()
     if action_value == "renumber" and op.destination is not None:
@@ -3522,7 +3536,7 @@ def _synthesize_receipt(
     hash_paths: TreePaths = (landed_primary_path,) if landed_primary_path else ()
     if op.range_migration is not None:
         range_paths: list[TreePath] = []
-        for source_path, destination_path in renumbered_paths:
+        for source_path, destination_path in semantic_renumbered_paths:
             range_paths.extend((source_path, destination_path))
         hash_paths = tuple(dict.fromkeys((*range_paths, *hash_paths)))
     if (

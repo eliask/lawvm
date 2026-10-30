@@ -63,7 +63,7 @@ api = [
 # Optional Docling learned-layout + TableFormer structural witness (D4). Pulls a
 # heavy ML stack (torch/transformers), so it is an EXTRA, never a base dep: the
 # producer's docling import is lazy and `is_available()`-gated, so the pipeline
-# runs offline with this backend absent (determinism firewall, AGENTS.md §1.3).
+# runs offline with this backend absent (determinism firewall, AGENTS.md §2.10).
 #
 # docling is pinned EXACTLY (==) so its transitive ML stack (torch/transformers)
 # cannot silently drift — the exact transformers/torch versions are frozen in
@@ -91,10 +91,16 @@ build-backend = "setuptools.build_meta"
 [tool.uv]
 # Suspended 2026-10-22: exclude-newer = "7 days" rejected certifi 2026.10.19
 # (GHSA-6q48-6c7w-9gw2 / emSign root removal, published 2026-10-20) and plain
-# `uv run` / `uv sync` silently downgraded the lock to 2026.7.22. The certifi
-# publication date is now older than seven days (checked 2026-10-30). The line
-# stays commented until a dedicated lock refresh confirms no other pin would
-# be downgraded. Floor kept via lock pin + direct constraint below.
+# `uv run` / `uv sync` silently downgraded the lock to 2026.7.22. Checked
+# 2026-10-30: every currently locked upload-time is older than seven days (the
+# only October lock upload-times are certifi 2026.10.19's sdist
+# 2026-10-20T02:24:16.604Z and wheel 2026-10-20T02:24:15.072Z), so restoring
+# exclude-newer = "7 days" would not downgrade a pin. uv.lock still carries
+# exclude-newer-span = "P1D" from the user/global cooldown
+# (~/.config/uv/uv.toml exclude-newer = "P1D"), which `uv lock --check` treats
+# as active. The cooldown is not off. Uncommenting "7 days" would change the
+# span from P1D to P7D. Floor remains certifi>=2026.10.19 via the constraint
+# below. The line stays commented.
 # exclude-newer = "7 days"
 constraint-dependencies = [
   "certifi>=2026.10.19",

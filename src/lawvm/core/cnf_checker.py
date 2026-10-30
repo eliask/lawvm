@@ -25,6 +25,7 @@ from collections.abc import Iterable
 from lawvm.core.cnf_foundation import (
     CNF_AUTHORITY,
     CNFAccount,
+    CNFDisposition,
     CNFProjection,
     CNFStatus,
 )
@@ -71,6 +72,9 @@ class CNFIndependentCheckCode(StrEnum):
     CNF_ROOT_MISMATCH = "CNF.INDEPENDENT_CHECK_CNF_ROOT_MISMATCH"
     BLOCKED_WITH_ROOT = "CNF.INDEPENDENT_CHECK_BLOCKED_WITH_ROOT"
     COMPLETE_WITH_RESIDUAL = "CNF.INDEPENDENT_CHECK_COMPLETE_WITH_RESIDUAL"
+    # Same wire code as the in-process checker.  A COMPLETE row that still
+    # carries a BLOCKED disposition is not a clean projection.
+    COMPLETE_WITH_BLOCKED_DISPOSITION = "CNF.COMPLETE_WITH_BLOCKED_DISPOSITION"
     AUTHORITY_FLAG = "CNF.INDEPENDENT_CHECK_AUTHORITY_FLAG"
 
 
@@ -462,14 +466,31 @@ def check_cnf_projection_against_expected(
         issues.append(_issue(CNFIndependentCheckCode.BLOCKED_WITH_ROOT, "cnf_root", "blocked projection carries a positive CNF root", "None", projection.cnf_root))
     if projection.status == CNFStatus.COMPLETE.value and projection.residuals:
         issues.append(_issue(CNFIndependentCheckCode.COMPLETE_WITH_RESIDUAL, "residuals", "complete projection carries residual rows"))
+    blocked_disposition = any(
+        record.disposition == CNFDisposition.BLOCKED.value for record in projection.dispositions
+    )
+    if projection.status == CNFStatus.COMPLETE.value and blocked_disposition:
+        issues.append(
+            _issue(
+                CNFIndependentCheckCode.COMPLETE_WITH_BLOCKED_DISPOSITION,
+                "dispositions",
+                "complete projection contains a blocked disposition; the producer withholds cnf_root",
+            )
+        )
 
     input_population_root = _population_root(_INPUT_POPULATION_DOMAIN, actual_input)
     output_population_root = _population_root(_OUTPUT_POPULATION_DOMAIN, actual_output)
     coverage_root = _population_root(_COVERAGE_DOMAIN, actual_dispositions)
     witness_root = _population_root(_WITNESS_DOMAIN, actual_witnesses)
     residual_root = _population_root(_RESIDUAL_DOMAIN, actual_residuals)
+    # A BLOCKED disposition withholds cnf_root.  Do not mint the positive root
+    # the producer refused, even when the forged status says COMPLETE.
     expected_cnf_root = None
-    if projection.status == CNFStatus.COMPLETE.value and not projection.residuals:
+    if (
+        projection.status == CNFStatus.COMPLETE.value
+        and not projection.residuals
+        and not blocked_disposition
+    ):
         expected_cnf_root = leaf_hash(
             _CNF_DOMAIN,
             {

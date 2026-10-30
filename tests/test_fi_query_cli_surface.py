@@ -693,8 +693,8 @@ class TestPitDiffIntegration:
         from lawvm.tools.cmd_pit_diff import run_pit_diff
         run_pit_diff(
             provision="711/2022",
-            t1="2015-01-01",
-            t2="2025-01-01",
+            t1="2015",
+            t2="2025",
             data_dir=str(tmp_proj_dir),
             output_format="json",
         )
@@ -708,8 +708,8 @@ class TestPitDiffIntegration:
         from lawvm.tools.cmd_pit_diff import run_pit_diff
         run_pit_diff(
             provision="711/2022",
-            t1="2030-01-01",
-            t2="2035-01-01",
+            t1="2030",
+            t2="2035",
             data_dir=str(tmp_proj_dir),
             output_format="table",
         )
@@ -721,8 +721,8 @@ class TestPitDiffIntegration:
         from lawvm.tools.cmd_pit_diff import run_pit_diff
         run_pit_diff(
             provision="711/2022",
-            t1="2015-01-01",
-            t2="2025-01-01",
+            t1="2015",
+            t2="2025",
             include_text=True,
             data_dir=str(tmp_proj_dir),
             output_format="table",
@@ -736,8 +736,8 @@ class TestPitDiffIntegration:
         from lawvm.tools.cmd_pit_diff import run_pit_diff
         run_pit_diff(
             provision="711/2022",
-            t1="2015-01-01",
-            t2="2025-01-01",
+            t1="2015",
+            t2="2025",
             include_refs=True,
             data_dir=str(tmp_proj_dir),
             output_format="table",

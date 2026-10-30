@@ -16,7 +16,7 @@ Raw Docling output is ``SINGLE_WITNESS`` — it is ONE producer. Corroboration
 trusting a producer species (AGENTS.md §0; ``ir.AssuranceTier``). The producer
 does not assign itself a higher tier.
 
-Determinism firewall (AGENTS.md §1.3): the heavy ``docling`` import is LAZY —
+Determinism firewall (AGENTS.md §2.10): the heavy ``docling`` import is LAZY —
 never at module top — so this module imports with the backend absent, and the
 whole pipeline runs offline with every model backend off. The
 ``DoclingDocument -> nodes`` conversion is factored into a PURE module-level
@@ -145,6 +145,7 @@ class DoclingPageView:
     """
 
     elements: tuple[object, ...] = field(default_factory=tuple)
+    findings: tuple[str, ...] = ()
 
 
 class _DoclingDocumentLike(Protocol):
@@ -247,8 +248,16 @@ def _block_node(
     )
 
 
+class DoclingItemDropped(RuntimeError):
+    """An element Docling returned that this producer will not lower silently."""
+
+
 def docling_document_to_nodes(
-    page: DoclingPageView, *, artifact_digest: str, page_num: int
+    page: DoclingPageView,
+    *,
+    artifact_digest: str,
+    page_num: int,
+    findings: list[str] | None = None,
 ) -> tuple[SourceDocumentNode, ...]:
     """Lower one page's Docling elements into typed ``SourceDocumentNode``s.
 
@@ -269,9 +278,15 @@ def docling_document_to_nodes(
             nodes.append(
                 _block_node(element, artifact_digest=artifact_digest, page_num=page_num)
             )
-        # A view element of neither governed kind is accounted by omission here
-        # (the adapter only ever emits the two governed view kinds); an unknown
-        # object is never coerced into a node.
+        else:
+            message = (
+                "docling element dropped "
+                f"(ungoverned view kind {type(element).__name__})"
+            )
+            if findings is not None:
+                findings.append(message)
+            else:
+                raise DoclingItemDropped(message)
     return tuple(nodes)
 
 
@@ -365,7 +380,36 @@ def _row_cells_from_table_item(
     return tuple(rows)
 
 
-def _docling_document_to_page_views(doc: _DoclingDocumentLike) -> dict[int, DoclingPageView]:
+class DoclingDocumentViews(dict[int, DoclingPageView]):
+    """Per-page views plus residuals that have no page (missing provenance)."""
+
+    unplaced_findings: tuple[str, ...]
+
+    def __init__(
+        self,
+        *args: object,
+        unplaced_findings: tuple[str, ...] = (),
+        **kwargs: object,
+    ) -> None:
+        super().__init__(*args, **kwargs)  # ty: ignore[invalid-argument-type]
+        self.unplaced_findings = unplaced_findings
+
+
+def _docling_item_page(item: object) -> int | None:
+    """1-indexed provenance page, or ``None`` when provenance is missing.
+
+    Missing provenance is not page 1. Callers record a residual instead of
+    attaching the item to an unrelated page.
+    """
+    prov = getattr(item, "prov", None)
+    if prov:
+        page_no = getattr(prov[0], "page_no", None)
+        if isinstance(page_no, int) and page_no >= 1:
+            return page_no
+    return None
+
+
+def _docling_document_to_page_views(doc: _DoclingDocumentLike) -> DoclingDocumentViews:
     """Group a real ``DoclingDocument``'s items into per-(1-indexed)-page views.
 
     Reads only the docling item surface (``label``, ``text``, provenance page
@@ -387,17 +431,17 @@ def _docling_document_to_page_views(doc: _DoclingDocumentLike) -> dict[int, Docl
             page_heights[page_no] = float(height)
 
     by_page: dict[int, list[object]] = {}
-
-    def _page_of(item: object) -> int:
-        prov = getattr(item, "prov", None)
-        if prov:
-            page_no = getattr(prov[0], "page_no", None)
-            if isinstance(page_no, int) and page_no >= 1:
-                return page_no
-        return 1
+    page_findings: dict[int, list[str]] = {}
+    unplaced: list[str] = []
 
     for item, _level in doc.iterate_items():
-        page = _page_of(item)
+        page = _docling_item_page(item)
+        label = str(getattr(item, "label", "") or type(item).__name__)
+        if page is None:
+            unplaced.append(
+                f"docling item dropped (missing provenance; label={label!r})"
+            )
+            continue
         bucket = by_page.setdefault(page, [])
         if isinstance(item, table_item_cls):
             # Docling exposes the caption as ``caption_text(doc)`` (a method) on
@@ -412,16 +456,26 @@ def _docling_document_to_page_views(doc: _DoclingDocumentLike) -> dict[int, Docl
                 )
             )
         else:
-            label = str(getattr(item, "label", "") or "")
             text = str(getattr(item, "text", "") or "")
-            if text:
-                bucket.append(
-                    DoclingBlockView(
-                        label=label, text=text, bbox=_prov_bbox_view(item, page_heights)
-                    )
+            if not text.strip():
+                page_findings.setdefault(page, []).append(
+                    f"docling empty-text item dropped (page={page} label={label!r})"
                 )
+                continue
+            bucket.append(
+                DoclingBlockView(
+                    label=label, text=text, bbox=_prov_bbox_view(item, page_heights)
+                )
+            )
 
-    return {page: DoclingPageView(elements=tuple(items)) for page, items in by_page.items()}
+    views = DoclingDocumentViews(unplaced_findings=tuple(unplaced))
+    pages = set(by_page) | set(page_findings)
+    for page in pages:
+        views[page] = DoclingPageView(
+            elements=tuple(by_page.get(page, ())),
+            findings=tuple(page_findings.get(page, ())),
+        )
+    return views
 
 
 class DoclingStructuralProducer:
@@ -438,6 +492,19 @@ class DoclingStructuralProducer:
 
     def __init__(self) -> None:
         self._converted_cache: dict[str, dict[int, DoclingPageView]] = {}
+        self._residuals: list[str] = []
+        self._residual_seen: set[str] = set()
+
+    @property
+    def residuals(self) -> tuple[str, ...]:
+        """Empty-text drops and items with no provenance. Not a silent ``()``."""
+        return tuple(self._residuals)
+
+    def _remember_residual(self, text: str) -> None:
+        if text in self._residual_seen:
+            return
+        self._residual_seen.add(text)
+        self._residuals.append(text)
 
     @property
     def producer_id(self) -> str:
@@ -474,20 +541,31 @@ class DoclingStructuralProducer:
     def propose_page(
         self, manifestation: SourceManifestation, page_num: int
     ) -> tuple[SourceDocumentNode, ...]:
-        """Return 1-indexed ``page_num``'s Docling structural nodes (empty if none).
+        """Return 1-indexed ``page_num``'s Docling structural nodes.
 
         The whole document is converted once (cached per artifact digest); this
-        returns the requested page's slice. A page Docling saw no content on
-        yields ``()`` — the caller (ingest) accounts empty pages as residual,
-        which is honest for a producer whose recall is page-content-dependent.
+        returns the requested page's slice. A page absent from that conversion
+        raises ``DoclingPageUnread`` — never a silent ``()``. Empty-text drops
+        and items with no provenance are recorded on ``residuals``.
         """
         views = self._page_views(manifestation)
+        for text in getattr(views, "unplaced_findings", ()):
+            self._remember_residual(text)
         page = views.get(page_num)
         if page is None:
-            return ()
-        return docling_document_to_nodes(
-            page, artifact_digest=manifestation.artifact_digest, page_num=page_num
+            raise DoclingPageUnread(page_num, reason="page_absent")
+        for text in page.findings:
+            self._remember_residual(text)
+        dropped: list[str] = []
+        nodes = docling_document_to_nodes(
+            page,
+            artifact_digest=manifestation.artifact_digest,
+            page_num=page_num,
+            findings=dropped,
         )
+        for text in dropped:
+            self._remember_residual(text)
+        return nodes
 
 
 def structural_pages(
@@ -510,14 +588,26 @@ def structural_pages(
     for page_num in range(1, min(highest, max_pages) + 1):
         page = views.get(page_num)
         if page is None:
-            pages.append(())
-            continue
+            raise DoclingPageUnread(page_num, reason="page_absent")
         pages.append(
             docling_document_to_nodes(
                 page, artifact_digest=manifestation.artifact_digest, page_num=page_num
             )
         )
     return pages
+
+
+class DoclingPageUnread(RuntimeError):
+    """A page Docling did not return a view for.
+
+    Distinct from ``DoclingUnavailable`` (the extra is missing). A missing page
+    is a typed raise, never a silent empty tuple.
+    """
+
+    def __init__(self, page_num: int, *, reason: str) -> None:
+        self.page_num = page_num
+        self.reason = reason
+        super().__init__(f"docling page {page_num} unread ({reason})")
 
 
 class DoclingUnavailable(RuntimeError):
@@ -544,7 +634,7 @@ def docling_page_nodes(
     only the availability gate + a page slice, so routing stays central (the
     caller wires it into ``converge_page``, not this function).
 
-    Determinism firewall (AGENTS.md §1.3): if the ``docling`` extra is not
+    Determinism firewall (AGENTS.md §2.10): if the ``docling`` extra is not
     importable, this raises ``DoclingUnavailable`` — a typed capability gap, never
     a silent ``()`` that a caller could mistake for "Docling saw a blank page".
     Every returned node is ``SINGLE_WITNESS``; corroboration is adjudication's job.

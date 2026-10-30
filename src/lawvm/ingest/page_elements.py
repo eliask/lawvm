@@ -704,6 +704,10 @@ def _align_lines_to_geom(
     bbox). When the counts are equal AND every position matches by text, this is
     exactly the old positional zip; the alignment only diverges to REPAIR a
     mismatch, so a faithful page is unchanged.
+
+    A low bind rate does NOT silently replace this result with a positional zip.
+    The caller keeps unmatched lines at ``bbox=None`` when the strings disagree,
+    and records a finding if a zip is retained.
     """
     g_norm = [_norm_line_text(t) for t, _ in geom]
     out: list[tuple[str, BBox | None]] = []
@@ -735,22 +739,27 @@ def _align_lines_to_geom(
             # (bbox=None). Do NOT advance the geom cursor: the current row may still
             # match a LATER line (the splitter dropped/merged THIS line, not that row).
             out.append((line, None))
-    # Positional-fallback safety net: if text alignment bound (almost) nothing yet
-    # the rect API DID yield rows (e.g. the rect text systematically diverges from
-    # the splitter text, or a whole page of recurring lines confounded the window),
-    # every line would be left un-croppable — the exact regression this fix exists to
-    # prevent. Fall back to a straight positional bind (line i ↔ row i) for the
-    # overlapping prefix so the page still yields usable per-line geometry. Only
-    # engaged when text alignment essentially failed (bound < 25% of the shorter
-    # length) so a genuinely good alignment is never overwritten by cruder position.
-    bound = sum(1 for _t, b in out if b is not None)
-    overlap = min(len(lines), n_geom)
-    if overlap and bound < max(1, overlap // 4):
-        out = [
-            (line, geom[i][1] if i < n_geom else None)
-            for i, line in enumerate(lines)
-        ]
     return out
+
+
+def _positional_text_disagrees(
+    lines: Sequence[str],
+    geom: Sequence[tuple[str, BBox | None]],
+) -> bool:
+    """True when a same-index zip would bind a line to a different string.
+
+    Empty on one side and text on the other counts as disagreement. Containment
+    (a merged or split rect) counts as agreement, matching the alignment rule.
+    """
+    for i in range(min(len(lines), len(geom))):
+        ln = _norm_line_text(lines[i])
+        gt = _norm_line_text(geom[i][0])
+        if ln == gt:
+            continue
+        if ln and gt and (ln in gt or gt in ln):
+            continue
+        return True
+    return False
 
 
 class PageElementProducer:
@@ -909,18 +918,43 @@ class PageElementProducer:
         # keeps ``bbox=None`` (typed, never a WRONG bbox) but the page still yields
         # usable per-line geometry for every line that DOES align.
         aligned = _align_lines_to_geom(lines, geom)
+        notes: list[str] = []
+        degraded = sum(1 for _text, bbox in geom if bbox is None)
+        if degraded:
+            notes.append(
+                "page geometry degraded rects kept with bbox=None "
+                f"({degraded}); rule_id=lawvm_ingest_geometry_degraded_rect"
+            )
+        bound = sum(1 for _text, bbox in aligned if bbox is not None)
+        overlap = min(len(lines), len(geom))
+        if overlap and bound < max(1, overlap // 4):
+            if _positional_text_disagrees(lines, geom):
+                notes.append(
+                    "page geometry positional zip refused "
+                    f"(text alignment bound {bound}/{overlap}; strings disagree); "
+                    "rule_id=lawvm_ingest_geometry_positional_disagreement"
+                )
+            else:
+                aligned = [
+                    (line, geom[i][1] if i < len(geom) else None)
+                    for i, line in enumerate(lines)
+                ]
+                notes.append(
+                    "page geometry positional zip applied "
+                    f"(text alignment bound {bound}/{overlap}; strings agree); "
+                    "rule_id=lawvm_ingest_geometry_positional_fallback"
+                )
         page_lines: list["PageLine"] = [
             self._page_line(line_text, y_order, bbox, page_h)
             for y_order, (line_text, bbox) in enumerate(aligned)
         ]
-        note = ()
         if len(geom) != len(lines):
-            bound = sum(1 for pl in page_lines if pl.bbox is not None)
-            note = (
+            bound_after = sum(1 for pl in page_lines if pl.bbox is not None)
+            notes.append(
                 f"page geometry line-count mismatch (rects={len(geom)} lines={len(lines)}) "
-                f"— aligned by text overlap ({bound}/{len(lines)} lines bound)",
+                f"— aligned by text overlap ({bound_after}/{len(lines)} lines bound)"
             )
-        return lines, tuple(page_lines), note
+        return lines, tuple(page_lines), tuple(notes)
 
     def _line_rects(
         self, textpage: object, page_h: float
@@ -950,8 +984,9 @@ class PageElementProducer:
                     continue
                 rows.append((cell, BBox(x0=x0, y0=y0, x1=x1, y1=y1)))
             except (AttributeError, TypeError, ValueError, IndexError, _PdfiumError()):
-                # One bad rect degrades to no-bbox but keeps the extraction going.
-                continue
+                # One bad rect degrades to no-bbox but keeps the row, so later
+                # rects do not shift onto this index.
+                rows.append(("", None))
         return rows or None
 
     def _page_line(
@@ -995,10 +1030,17 @@ class PageElementProducer:
                 if obj_type != 3:
                     continue
                 bbox = self._object_bbox(obj)
-                raw, media_type, dims, bit_exact = self._extract_image_bytes(obj, page, bbox)
+                raw, media_type, dims, bit_exact, whole_page = self._extract_image_bytes(
+                    obj, page, bbox
+                )
                 if raw is None or dims is None:
                     notes.append(f"page {page_num}: image {index} unreadable, skipped")
                     continue
+                if whole_page:
+                    notes.append(
+                        f"page {page_num}: image {index} raster is the whole page, "
+                        "not the span (rule_id=lawvm_ingest_whole_page_raster)"
+                    )
                 width, height = dims
                 digest = _sha256(raw)
                 element = ImageElement(
@@ -1045,11 +1087,13 @@ class PageElementProducer:
         obj: object,
         page: object,
         bbox: tuple[float, float, float, float],
-    ) -> tuple[bytes | None, str, tuple[int, int] | None, bool]:
+    ) -> tuple[bytes | None, str, tuple[int, int] | None, bool, bool]:
         """Prefer the bit-exact embedded XObject bytes; fall back to a rasterized crop.
 
-        Returns ``(raw_bytes, media_type, (w,h), bit_exact_source)``. A truly
-        unreadable image yields ``(None, ..., None, ...)`` so the caller notes it.
+        Returns ``(raw_bytes, media_type, (w,h), bit_exact_source, whole_page)``.
+        ``whole_page`` is true when the raster is the rendered page rather than
+        the span. A truly unreadable image yields ``(None, ..., None, ...)`` so
+        the caller notes it.
         """
         # Tier 1: bit-exact embedded XObject (raw stored bytes, losslessly re-derivable).
         try:
@@ -1061,16 +1105,16 @@ class PageElementProducer:
                     raw = bytes(raw)
                     media_type = _media_type_for(raw)
                     dims = self._bitmap_dims(get_bitmap)
-                    return raw, media_type, dims, True
+                    return raw, media_type, dims, True, False
         # Extraction failed (API shape / pdfium error) → fall through to the
         # Tier-2 rasterized crop, an explicit next tier (not a swallow).
         except (AttributeError, TypeError, ValueError, _PdfiumError()):
             pass
         # Tier 2: rasterized region crop at the fixed DPI (bit_exact_source=False).
-        raw, dims = self._rasterize_region(page, bbox)
+        raw, dims, whole_page = self._rasterize_region(page, bbox)
         if raw is not None:
-            return raw, "image/png", dims, False
-        return None, "application/octet-stream", None, False
+            return raw, "image/png", dims, False, whole_page
+        return None, "application/octet-stream", None, False, False
 
     def _read_image_stream(self, extract: object) -> bytes | None:
         """Read the RAW stored image stream, tolerating pypdfium2 kwarg drift.
@@ -1107,8 +1151,11 @@ class PageElementProducer:
 
     def _rasterize_region(
         self, page: object, bbox: tuple[float, float, float, float]
-    ) -> tuple[bytes | None, tuple[int, int] | None]:
+    ) -> tuple[bytes | None, tuple[int, int] | None, bool]:
         """Render the page at the fixed DPI and crop the bbox → a content-addressed PNG.
+
+        The third value is true when the returned bytes are the whole rendered
+        page rather than the requested span.
 
         pypdfium2 renders whole pages; we crop the region in PIL. Coordinates are
         PDF points (72/inch, origin bottom-left); the rendered raster is
@@ -1123,12 +1170,12 @@ class PageElementProducer:
         # already ran (geometry-free), so a real embedded image is still captured; only
         # a positionless, byteless object is dropped here (the caller notes the skip).
         if bbox == _ZERO_BBOX:
-            return None, None
+            return None, None, False
         try:
             from PIL import Image  # noqa: F401  (import guard: pillow present)
         # Pillow is not a base dep → no rasterized crop; the caller notes the skip.
         except ImportError:
-            return None, None
+            return None, None, False
         scale = self._dpi / 72.0
         pil = page.render(scale=scale).to_pil()  # ty: ignore[unresolved-attribute]
         try:
@@ -1140,18 +1187,18 @@ class PageElementProducer:
             page_w, page_h = 0.0, 0.0
         x0, y0, x1, y1 = bbox
         if page_w <= 0 or page_h <= 0 or x1 <= x0 or y1 <= y0:
-            # No usable geometry → store the whole rendered page (honest, over-broad).
+            # No usable geometry → store the whole rendered page and say so.
             buf = io.BytesIO()
             pil.save(buf, format="PNG")
-            return buf.getvalue(), (int(pil.width), int(pil.height))
+            return buf.getvalue(), (int(pil.width), int(pil.height)), True
         px0 = max(0, int(x0 * scale))
         px1 = min(pil.width, int(x1 * scale))
         # Flip y: PDF origin is bottom-left, raster origin is top-left.
         py0 = max(0, int((page_h - y1) * scale))
         py1 = min(pil.height, int((page_h - y0) * scale))
         if px1 <= px0 or py1 <= py0:
-            return None, None
+            return None, None, False
         crop = pil.crop((px0, py0, px1, py1))
         buf = io.BytesIO()
         crop.save(buf, format="PNG")
-        return buf.getvalue(), (int(crop.width), int(crop.height))
+        return buf.getvalue(), (int(crop.width), int(crop.height)), False

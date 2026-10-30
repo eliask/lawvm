@@ -10,8 +10,11 @@ which are exactly what a counts-only meter hides.
 
 Append-only JSONL (one object per call), because a log wants EVERY call including
 repeats (a flaky model returns different completions for the same input) — content
-addressing would dedup away the signal. Thread-safe (a lock around the append; the
-per-page / per-PDF pools all funnel through the one ``_post_chat`` choke point).
+addressing would dedup away the signal. Stored prompt and completion text is capped;
+a truncated field ends with ``[lawvm_model_io_log_truncated]``. The log file and the
+failure list are capped, and a single overflow finding is recorded when a cap is hit.
+Thread-safe (a lock around the append; the per-page / per-PDF pools all funnel
+through the one ``_post_chat`` choke point).
 
 OPT-IN + INERT by default: enabled only when ``LAWVM_MODEL_IO_LOG`` names a path, so
 tests / CI never write. A pure SIDE CHANNEL: every function is fully guarded so no
@@ -30,6 +33,10 @@ from lawvm.ingest.llm_backends.token_meter import current_unit
 
 _LOG_PATH: str | None = os.environ.get("LAWVM_MODEL_IO_LOG") or None
 _LOCK = threading.Lock()
+_MAX_FIELD_CHARS = 8192
+_TRUNCATION_MARKER = "[lawvm_model_io_log_truncated]"
+_MAX_LOG_BYTES = 1_048_576
+_MAX_LOG_FAILURES = 32
 
 @dataclass(frozen=True, slots=True)
 class ModelIOLogFailure:
@@ -66,6 +73,36 @@ def failures() -> tuple[ModelIOLogFailure, ...]:
         return tuple(_FAILURES)
 
 
+def _cap_text(text: str) -> str:
+    """Bound one logged string. The marker names the cut; the prefix is kept."""
+    if len(text) <= _MAX_FIELD_CHARS:
+        return text
+    keep = _MAX_FIELD_CHARS - len(_TRUNCATION_MARKER)
+    if keep <= 0:
+        return _TRUNCATION_MARKER
+    return text[:keep] + _TRUNCATION_MARKER
+
+
+def _remember_failure(failure: ModelIOLogFailure) -> None:
+    """Append one failure. Caller MUST hold ``_LOCK``.
+
+    The list stops at ``_MAX_LOG_FAILURES``. The last slot is one overflow
+    finding; later failures are not stored.
+    """
+    if any(item.rule_id == "lawvm_model_io_log_overflow" for item in _FAILURES):
+        return
+    if len(_FAILURES) >= _MAX_LOG_FAILURES - 1:
+        _FAILURES.append(
+            ModelIOLogFailure(
+                stage="overflow",
+                detail=f"failure list capped at {_MAX_LOG_FAILURES}",
+                rule_id="lawvm_model_io_log_overflow",
+            )
+        )
+        return
+    _FAILURES.append(failure)
+
+
 def _sanitize_content(content: Any) -> Any:
     """One message's ``content`` with any image blob replaced by {sha256,len} meta.
 
@@ -74,7 +111,7 @@ def _sanitize_content(content: Any) -> Any:
     the digest identifies the image (re-derivable from the PDF) without storing pixels.
     """
     if isinstance(content, str):
-        return content
+        return _cap_text(content)
     if not isinstance(content, Sequence):
         return content
     out: list[Any] = []
@@ -97,7 +134,7 @@ def _sanitize_content(content: Any) -> Any:
                 }
             )
         elif part.get("type") == "text":
-            out.append({"text": part.get("text", "")})
+            out.append({"text": _cap_text(str(part.get("text", "")))})
         else:
             out.append(part)
     return out
@@ -145,7 +182,7 @@ def record(payload: Mapping[str, Any], out: Any, wall_ms: float) -> None:
                 "temperature": payload.get("temperature"),
             },
             "messages": _sanitize_messages(payload.get("messages")),
-            "completion": completion,
+            "completion": _cap_text(completion),
             "completion_len": len(completion),
             "finish_reason": finish_reason,
             "input_tokens": input_tokens,
@@ -153,7 +190,18 @@ def record(payload: Mapping[str, Any], out: Any, wall_ms: float) -> None:
             "wall_ms": round(wall_ms, 1),
         }
         line = json.dumps(rec, ensure_ascii=False, sort_keys=True)
+        payload_bytes = (line + "\n").encode("utf-8")
         with _LOCK:
+            size = os.path.getsize(_LOG_PATH) if os.path.exists(_LOG_PATH) else 0
+            if size + len(payload_bytes) > _MAX_LOG_BYTES:
+                _remember_failure(
+                    ModelIOLogFailure(
+                        stage="overflow",
+                        detail=f"log capped at {_MAX_LOG_BYTES} bytes",
+                        rule_id="lawvm_model_io_log_overflow",
+                    )
+                )
+                return
             with open(_LOG_PATH, "a", encoding="utf-8") as fh:
                 fh.write(line + "\n")
     except Exception as exc:
@@ -162,4 +210,4 @@ def record(payload: Mapping[str, Any], out: Any, wall_ms: float) -> None:
             detail=f"{type(exc).__name__}: {exc}",
         )
         with _LOCK:
-            _FAILURES.append(failure)
+            _remember_failure(failure)

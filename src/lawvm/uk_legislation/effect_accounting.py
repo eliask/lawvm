@@ -88,13 +88,15 @@ def build_uk_effect_accounting(
 
     source_effect_ids: list[str] = []
     violations: list[str] = []
-    for effect in effects:
-        effect_id = str(effect.effect_id or "")
+    forced_rejection_ids: set[str] = set()
+    for index, effect in enumerate(effects):
+        effect_id = str(effect.effect_id or "").strip()
         if not effect_id:
+            effect_id = f"uk-effect-missing-id:{index}"
             violations.append(
-                "uk_effect_accounting_missing_effect_id: source effect has no stable id"
+                f"uk_effect_accounting_missing_effect_id:{effect_id}"
             )
-            continue
+            forced_rejection_ids.add(effect_id)
         source_effect_ids.append(effect_id)
 
     source_id_set = set(source_effect_ids)
@@ -121,13 +123,41 @@ def build_uk_effect_accounting(
         )
 
     diagnostics_by_effect: dict[str, list[Mapping[str, Any]]] = {}
+    unmatched_diagnostic_index = 0
     for diagnostic in diagnostics:
-        effect_id = str(diagnostic.get("effect_id") or "")
-        if effect_id:
+        effect_id = str(diagnostic.get("effect_id") or "").strip()
+        if (
+            effect_id
+            and effect_id in source_id_set
+            and effect_id not in forced_rejection_ids
+        ):
             diagnostics_by_effect.setdefault(effect_id, []).append(diagnostic)
+            continue
+        positional_id = f"uk-diagnostic-unmatched:{unmatched_diagnostic_index}"
+        unmatched_diagnostic_index += 1
+        source_effect_ids.append(positional_id)
+        source_id_set.add(positional_id)
+        forced_rejection_ids.add(positional_id)
+        violations.append(
+            f"uk_effect_accounting_unmatched_diagnostic:{positional_id}"
+        )
 
     receipts: list[EffectReceipt] = []
     for effect_id in source_effect_ids:
+        if effect_id in forced_rejection_ids:
+            finding_kind = (
+                "uk_effect_accounting_missing_effect_id"
+                if effect_id.startswith("uk-effect-missing-id:")
+                else "uk_effect_accounting_unmatched_diagnostic"
+            )
+            receipts.append(
+                EffectReceipt(
+                    effect_id=effect_id,
+                    disposition=EffectDisposition.TYPED_REJECTION,
+                    finding_kind=finding_kind,
+                )
+            )
+            continue
         op_count = emitted_counts.get(effect_id, 0)
         if op_count:
             receipts.append(
@@ -187,7 +217,7 @@ def build_uk_effect_accounting(
                 )
     return UKEffectAccounting(
         ledger=ledger,
-        violations=tuple(dict.fromkeys(violations)),
+        violations=tuple(violations),
         operation_bindings=operation_bindings,
     )
 

@@ -20,6 +20,7 @@ from collections.abc import Mapping
 from typing import Any, Literal, cast, final
 
 from lawvm.api.domain import (
+    DETAIL_SUMMARY,
     BatchItem,
     CapabilitiesResult,
     DocumentNodeResult,
@@ -1392,6 +1393,55 @@ def _remote_error(
     return RemoteServiceError(status_code, code, detail, payload=payload)
 
 
+@dataclass(frozen=True, slots=True)
+class ProjectedDetail:
+    """A lossy HTTP detail projection.
+
+    ``data`` is the body the server actually returned. Omitted legal fields are
+    absent here; they are not reconstructed as null or empty text on a full
+    domain object.
+    """
+
+    kind: str
+    provided: str
+    data: Mapping[str, Any]
+    note: str = ""
+
+
+def _optional_wire_str(value: object, key: str) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return value
+    raise RemoteServiceError(200, "LAWVM_DETAIL_OMITTED", f"timeline {key} was not text or null")
+
+
+def _envelope_detail(payload: Mapping[str, Any]) -> tuple[str, str]:
+    detail = payload.get("detail")
+    if not isinstance(detail, Mapping):
+        return "standard", ""
+    provided = detail.get("provided")
+    note = detail.get("note") or ""
+    return (str(provided) if isinstance(provided, str) else "standard", str(note))
+
+
+def _release_from_envelope(payload: Mapping[str, Any]) -> ReleaseIdentity:
+    raw = payload.get("release")
+    if not isinstance(raw, Mapping):
+        raise RemoteServiceError(200, "LAWVM_BAD_ENVELOPE", "response missing release")
+    release_id = raw.get("release_id")
+    if not isinstance(release_id, str) or not release_id:
+        raise RemoteServiceError(200, "LAWVM_BAD_ENVELOPE", "response release has no release_id")
+    return ReleaseIdentity(
+        release_id=release_id,
+        engine=str(raw.get("engine") or ""),
+        engine_version=str(raw.get("engine_version") or ""),
+        data_snapshot=str(raw.get("data_snapshot") or ""),
+        immutable=bool(raw.get("immutable")),
+        note=str(raw.get("note") or ""),
+    )
+
+
 class RemoteService:
     """LawVMService over HTTP (same wire data as LocalService)."""
 
@@ -1427,11 +1477,51 @@ class RemoteService:
         return payload
 
     def healthz(self) -> Readiness:
-        return Readiness(ok=True, checks=(("remote", "ok"),))
+        response = self._http.get("/healthz")
+        if response.status_code >= 400:
+            raise RemoteServiceError(
+                response.status_code,
+                "LAWVM_HEALTHZ",
+                response.text[:400],
+            )
+        text = response.text.strip()
+        return Readiness(ok=text == "ok", checks=(("healthz", text or "empty"),))
 
     def readyz(self) -> Readiness:
-        payload = self._get("/readyz")
-        return Readiness(ok=bool(payload.get("ok")), checks=())
+        response = self._http.get("/readyz")
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise RemoteServiceError(
+                response.status_code, "LAWVM_NON_JSON", "readyz response was not JSON"
+            ) from exc
+        if not isinstance(payload, dict) or "ok" not in payload or "checks" not in payload:
+            raise RemoteServiceError(
+                response.status_code,
+                "LAWVM_BAD_ENVELOPE",
+                "readyz body must be {ok, checks} with no envelope data",
+            )
+        raw_checks = payload.get("checks")
+        if not isinstance(raw_checks, list):
+            raise RemoteServiceError(
+                response.status_code, "LAWVM_BAD_ENVELOPE", "readyz checks must be a list"
+            )
+        checks: list[tuple[str, str]] = []
+        for item in raw_checks:
+            if not isinstance(item, dict) or "name" not in item or "status" not in item:
+                raise RemoteServiceError(
+                    response.status_code,
+                    "LAWVM_BAD_ENVELOPE",
+                    "readyz check must carry name and status",
+                )
+            checks.append((str(item["name"]), str(item["status"])))
+        if response.status_code not in (200, 503):
+            raise RemoteServiceError(
+                response.status_code,
+                "LAWVM_READYZ",
+                "unexpected readyz status",
+            )
+        return Readiness(ok=bool(payload.get("ok")) and response.status_code == 200, checks=tuple(checks))
 
     def capabilities(self) -> CapabilitiesResult:
         payload = self._get("/v1/capabilities")
@@ -1479,7 +1569,7 @@ class RemoteService:
             outcome=outcome,
         )
 
-    def state(self, query: StateQuery) -> StateResult:
+    def state(self, query: StateQuery) -> StateResult | ProjectedDetail:
         payload = self._post(
             "/v1/state/query",
             {
@@ -1490,36 +1580,97 @@ class RemoteService:
                 "query_type": query.query_type,
                 "territory": query.territory,
                 "include_ir": query.include_ir,
+                "detail": query.detail,
             },
         )
-        return StateResult(query=query, release=self.current_release(), payload=payload["data"])
+        provided, note = _envelope_detail(payload)
+        data = payload["data"]
+        if provided == DETAIL_SUMMARY:
+            if not isinstance(data, Mapping):
+                raise RemoteServiceError(200, "LAWVM_BAD_ENVELOPE", "state summary data must be an object")
+            return ProjectedDetail(kind="state", provided=provided, data=data, note=note)
+        # A full state body may carry the release on the envelope. Callers
+        # that already resolved ``current_release`` (and tests that stub it)
+        # keep that identity when the envelope omits the object.
+        raw_release = payload.get("release")
+        release = (
+            _release_from_envelope(payload)
+            if isinstance(raw_release, Mapping)
+            else self.current_release()
+        )
+        return StateResult(query=query, release=release, payload=data)
 
-    def timeline(self, query: TimelineQuery) -> TimelineResult:
+    def timeline(self, query: TimelineQuery) -> TimelineResult | ProjectedDetail:
         body = to_jsonable(query)
         assert isinstance(body, dict)
         payload = self._post("/v1/timeline/query", body)
+        provided, note = _envelope_detail(payload)
         data = payload["data"]
+        if not isinstance(data, Mapping):
+            raise RemoteServiceError(200, "LAWVM_BAD_ENVELOPE", "timeline data must be an object")
+        if provided == DETAIL_SUMMARY:
+            return ProjectedDetail(kind="timeline", provided=provided, data=data, note=note)
         from lawvm.api.domain import TimelineVersion
 
-        versions = tuple(
-            TimelineVersion(
-                effective=str(v.get("effective") or ""),
-                expires=v.get("expires"),
-                content_hash=v.get("content_hash"),
-                content_state=str(v.get("content_state") or ""),
-                action=v.get("action"),
-                source_id=v.get("source_id"),
-                source_ref=v.get("source_ref"),
-                transition_id=v.get("transition_id"),
+        raw_versions = data.get("versions")
+        if not isinstance(raw_versions, list):
+            raise RemoteServiceError(200, "LAWVM_DETAIL_OMITTED", "timeline versions were omitted")
+        versions: list[TimelineVersion] = []
+        for raw in raw_versions:
+            if not isinstance(raw, Mapping):
+                raise RemoteServiceError(200, "LAWVM_BAD_ENVELOPE", "timeline version must be an object")
+            for key in (
+                "effective",
+                "expires",
+                "content_hash",
+                "content_state",
+                "action",
+                "source_id",
+                "source_ref",
+                "transition_id",
+            ):
+                if key not in raw:
+                    raise RemoteServiceError(
+                        200,
+                        "LAWVM_DETAIL_OMITTED",
+                        f"timeline version omitted {key}; refusing to default it",
+                    )
+            effective = raw["effective"]
+            content_state = raw["content_state"]
+            if not isinstance(effective, str) or not isinstance(content_state, str):
+                raise RemoteServiceError(
+                    200, "LAWVM_DETAIL_OMITTED", "timeline effective/content_state must be text"
+                )
+            versions.append(
+                TimelineVersion(
+                    effective=effective,
+                    expires=_optional_wire_str(raw["expires"], "expires"),
+                    content_hash=_optional_wire_str(raw["content_hash"], "content_hash"),
+                    content_state=content_state,
+                    action=_optional_wire_str(raw["action"], "action"),
+                    source_id=_optional_wire_str(raw["source_id"], "source_id"),
+                    source_ref=_optional_wire_str(raw["source_ref"], "source_ref"),
+                    transition_id=_optional_wire_str(raw["transition_id"], "transition_id"),
+                )
             )
-            for v in data.get("versions") or ()
-        )
+        if "derived" not in data or not isinstance(data.get("statute_id"), str) or not isinstance(
+            data.get("provision"), str
+        ):
+            raise RemoteServiceError(
+                200, "LAWVM_DETAIL_OMITTED", "timeline omitted statute_id, provision, or derived"
+            )
+        change_dates = data.get("change_dates")
+        if not isinstance(change_dates, list) or any(not isinstance(item, str) for item in change_dates):
+            raise RemoteServiceError(200, "LAWVM_DETAIL_OMITTED", "timeline change_dates were omitted")
+        derived = data["derived"]
+        if not isinstance(derived, bool):
+            raise RemoteServiceError(200, "LAWVM_DETAIL_OMITTED", "timeline derived must be a boolean")
         return TimelineResult(
-            statute_id=str(data.get("statute_id") or ""),
-            provision=str(data.get("provision") or ""),
-            change_dates=tuple(str(d) for d in data.get("change_dates") or ()),
-            versions=versions,
-            derived=bool(data.get("derived", True)),
+            statute_id=data["statute_id"],
+            provision=data["provision"],
+            change_dates=tuple(change_dates),
+            versions=tuple(versions),
+            derived=derived,
         )
 
     def work(self, statute_id: str, jurisdiction: str) -> WorkSummary | None:
@@ -1538,6 +1689,7 @@ class RemoteService:
             change_dates=tuple(str(d) for d in data.get("change_dates") or ()),
             current_url=str(data.get("current_url") or ""),
             amendment_url=str(data.get("amendment_url") or ""),
+            languages=_str_tuple(data.get("languages")),
         )
 
     def batch(self, items: tuple[BatchItem, ...]) -> Mapping[str, Any]:
@@ -1550,9 +1702,14 @@ class RemoteService:
         submitted_ops = {i.key: i.op for i in items}
         if len(submitted_ops) != len(items):
             raise ValueError("batch keys must be unique for response correlation")
+        release = self.current_release()
         payload = self._post(
             "/v1/batch",
-            {"items": [{"key": i.key, "op": i.op, "query": to_jsonable(i.query)} for i in items]},
+            {
+                "release": release.release_id,
+                "items": [{"key": i.key, "op": i.op, "query": to_jsonable(i.query)} for i in items],
+            },
+            headers={"X-LawVM-Release-Id": release.release_id},
         )
         raw = payload["data"]
         if not isinstance(raw, Mapping):
@@ -1609,10 +1766,19 @@ class RemoteService:
         assert isinstance(body, dict)
         return self._post("/v1/structure/query", body)["data"]
 
-    def compare(self, query: Any) -> Mapping[str, Any]:
+    def compare(self, query: Any) -> Mapping[str, Any] | ProjectedDetail:
         body = to_jsonable(query)
         assert isinstance(body, dict)
-        data = self._post("/v1/compare", body)["data"]
+        payload = self._post("/v1/compare", body)
+        provided, note = _envelope_detail(payload)
+        data = payload["data"]
+        if provided == DETAIL_SUMMARY:
+            if not isinstance(data, Mapping):
+                raise RemoteServiceError(200, "LAWVM_BAD_ENVELOPE", "compare summary data must be an object")
+            # Do not run the full compare invariant: a summary replaces
+            # change_atoms with atom_count and must not look like the atoms
+            # were present and empty.
+            return ProjectedDetail(kind="compare", provided=provided, data=data, note=note)
         # Raw-dict boundary (typed reconstruction deferred): the same
         # status/diff/sides/account invariants as CompareResult construction.
         # Freeze-first: the validator snapshots once and the caller receives

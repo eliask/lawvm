@@ -293,8 +293,13 @@ class ApplicableAmendmentSelection:
     out_of_scope: tuple[RejectedItem[AmendmentSelectionCandidate], ...] = ()
 
 
-@lru_cache(maxsize=1)
 def amendment_children_by_parent() -> dict[str, list[str]]:
+    """Return amendment children for the current farchive fingerprint.
+
+    ``get_amendment_children`` is already keyed by that fingerprint. A
+    zero-argument memo here kept the first map after the archive changed.
+    """
+
     from lawvm.finland.amendment_index import get_amendment_children
 
     return get_amendment_children()

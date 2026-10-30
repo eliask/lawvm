@@ -1140,6 +1140,9 @@ def resolve_address_for_query(
     historical tombstone while the same provision's live timeline exists at its
     fully qualified chapter/part address. In that specific read-only seam case,
     prefer the unique live suffix candidate and report the resolution mode.
+    Several live suffix candidates are ``ambiguous_address``; they are not
+    collapsed onto the exact tombstone and not onto an arbitrary candidate.
+    An empty live-suffix set keeps the exact tombstone.
     """
 
     resolution = resolve_address(timelines, provision)
@@ -1192,8 +1195,14 @@ def resolve_address_for_query(
             territory=territory,
         )
     ]
-    if len(live_candidates) != 1:
+    if not live_candidates:
         return resolution
+    if len(live_candidates) > 1:
+        return AddressResolution(
+            resolution_status="ambiguous_address",
+            requested=provision,
+            candidates=tuple(sorted(live_candidates, key=str)),
+        )
     address = live_candidates[0]
     return AddressResolution(
         resolution_status="resolved",

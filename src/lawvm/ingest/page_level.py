@@ -377,8 +377,8 @@ def _current_numbered_lines(nodes: Sequence[StructBuildNode]) -> list[str]:
 
 def _apply_structural_patches(
     nodes: tuple[StructBuildNode, ...], node_patches: Sequence[NodePatch]
-) -> tuple[tuple[StructBuildNode, ...], int]:
-    """Apply node-addressed structural PATCHes to the forest → (new forest, count).
+) -> tuple[tuple[StructBuildNode, ...], int, tuple[str, ...]]:
+    """Apply node-addressed structural PATCHes → (new forest, count, findings).
 
     Milestone-2 structural PATCH in the converge refine loop (§5 Decision 1): the
     address ``N<id>`` is the 1-based text-leaf LINE index (1:1 with the numbered
@@ -391,16 +391,22 @@ def _apply_structural_patches(
     Deletes are resolved to STABLE node identities (by their pre-op path) before
     any mutation, so multiple ops in one round never trip over each other's
     renumbering; relabels are then applied by path. A line index that doesn't
-    resolve is skipped (dropped) here — its finding was already emitted upstream.
+    resolve is skipped and returned as a finding on THIS path — the refine loop
+    does not otherwise see the upstream struct-wire finding list.
     """
     paths = _text_leaf_paths(nodes)
     delete_paths: set = set()
     relabel_by_path: dict[tuple[int, ...], SourceDocumentNodeKind] = {}
+    dropped: list[str] = []
     applied = 0
     for patch in node_patches:
         idx = patch.node_id - 1  # N<id> is the 1-based text-leaf line index
         if not (0 <= idx < len(paths)):
-            continue  # out-of-range line index → dropped (finding upstream)
+            dropped.append(
+                f"node PATCH N{patch.node_id} dropped "
+                f"(line index out of range; leaves={len(paths)})"
+            )
+            continue
         path = paths[idx]
         if patch.kind is None:
             delete_paths.add(path)
@@ -434,12 +440,12 @@ def _apply_structural_patches(
         kid = _rebuild(n, (i,))
         if kid is not None:
             new_roots.append(kid)
-    return tuple(new_roots), applied
+    return tuple(new_roots), applied, tuple(dropped)
 
 
 def _apply_delta_wire(
     nodes: tuple[StructBuildNode, ...], delta_wire: str
-) -> tuple[tuple[StructBuildNode, ...], int]:
+) -> tuple[tuple[StructBuildNode, ...], int, tuple[str, ...]]:
     """Parse a refine round's PATCH-delta wire and apply it → (new forest, patch count).
 
     The delta wire's PATCH commands address the CURRENT numbered lines (1:1 with
@@ -452,18 +458,24 @@ def _apply_delta_wire(
       addresses stable line indices; the structural delta then renumbers the tree
       for the NEXT round — the resolved-tree hash covers it, Decision 10).
 
-    Count = text patches + structural ops applied (both drive convergence)."""
+    Count = text patches + structural ops applied (both drive convergence).
+    The third value is every struct-wire finding from this delta, including an
+    out-of-range ``N<id>`` dropped here. The caller keeps that tuple; it is not
+    discarded on the refine path."""
     patch_cmds = []
+    findings: list[str] = []
     for unit, _terminated in _struct_units(delta_wire):
         cmd = _parse_command_line(unit)
         if cmd is not None and cmd.kind_token.upper() == "PATCH":
             patch_cmds.append(cmd)
-    node_patches, line_patch_cmds, _findings = collect_node_patches(patch_cmds)
+    node_patches, line_patch_cmds, node_findings = collect_node_patches(patch_cmds)
+    findings.extend(node_findings)
 
     # Text delta first (stable line-index address space).
     paths = _text_leaf_paths(nodes)
     lines = _current_numbered_lines(nodes)
-    patched, _tfindings, text_count = _apply_patches(lines, line_patch_cmds)
+    patched, text_findings, text_count = _apply_patches(lines, line_patch_cmds)
+    findings.extend(text_findings)
     if text_count:
         replacements = {
             paths[i]: patched[i]
@@ -476,8 +488,9 @@ def _apply_delta_wire(
     # since the text delta never changes the tree SHAPE, only leaf text.
     struct_count = 0
     if node_patches:
-        nodes, struct_count = _apply_structural_patches(nodes, node_patches)
-    return nodes, text_count + struct_count
+        nodes, struct_count, struct_findings = _apply_structural_patches(nodes, node_patches)
+        findings.extend(struct_findings)
+    return nodes, text_count + struct_count, tuple(findings)
 
 
 def _freeform_index(nodes: Sequence[StructBuildNode]) -> tuple[FreeformRegion, ...]:
@@ -865,6 +878,20 @@ def _read_regions_for(
     return regions
 
 
+def _region_unreadable_finding(page_num: int, bbox: object) -> str:
+    """Named residual for a region crop that came back empty or UNREADABLE."""
+    if isinstance(bbox, BBox):
+        token = f"{bbox.x0},{bbox.y0},{bbox.x1},{bbox.y1}"
+    elif isinstance(bbox, tuple) and len(bbox) == 4:
+        token = ",".join(str(part) for part in bbox)
+    else:
+        token = "unknown"
+    return (
+        f"region_unreadable page={page_num} bbox={token} "
+        "reason=empty_or_unreadable"
+    )
+
+
 def _subdivide_page_read(
     vision,
     manifestation,
@@ -873,8 +900,10 @@ def _subdivide_page_read(
     *,
     max_regions: int = _MAX_SUBDIVIDE_REGIONS,
     dpi: int = _SUBDIVIDE_DPI,
-) -> tuple[tuple[StructBuildNode, ...], int, bool]:
-    """Read a truncated page region-by-region and stitch the trees → (nodes, regions_read, complete).
+) -> tuple[tuple[StructBuildNode, ...], int, bool, tuple[str, ...]]:
+    """Read a truncated page region-by-region and stitch the trees.
+
+    Returns ``(nodes, regions_read, complete, findings)``.
 
     §9: the whole-page read truncated (dropped the page tail), so read each geometric
     region on its OWN crop via the EXISTING cold region reader
@@ -885,21 +914,24 @@ def _subdivide_page_read(
     geometry (a genuinely SCANNED page), the regions are instead derived from the
     page IMAGE (``visual.segment_page_regions`` — recursive XY-cut), so the scanned
     stratum subdivides too. A minimal/fake vision producer WITHOUT
-    ``read_region_cold`` cannot subdivide → ``((), 0, False)`` (the caller types the
+    ``read_region_cold`` cannot subdivide → ``((), 0, False, ())`` (the caller types the
     page truncated). ``complete`` is False when ANY region itself truncated / failed
-    (that region is still too dense) — the caller then types the page truncated while
-    KEEPING whatever was read (never a silent drop)."""
+    OR came back empty / UNREADABLE (``read_region_cold`` returns ``""`` for that;
+    callers of the reader depend on the empty string, so this path records a finding
+    instead of turning it into a raise). The caller then does not treat the page as
+    a finished subdivided read, while KEEPING whatever was read (never a silent drop)."""
     if not hasattr(vision, "read_region_cold"):
-        return (), 0, False
+        return (), 0, False, ()
     regions = _read_regions_for(manifestation, page_num, page_elements, max_regions)
     if not regions:
-        return (), 0, False
+        return (), 0, False, ()
     from lawvm.ingest.llm_backends.vision_producer import (
         VisionProducerFailure,
         VisionProducerTruncated,
     )
 
     nodes: list[StructBuildNode] = []
+    findings: list[str] = []
     regions_read = 0
     complete = True
     for bbox, expected in regions:  # already in deterministic reading order
@@ -912,7 +944,9 @@ def _subdivide_page_read(
             # fully subdivided. Keep the other regions; the caller types it truncated.
             complete = False
             continue
-        if not text.strip():
+        if not str(text).strip():
+            complete = False
+            findings.append(_region_unreadable_finding(page_num, bbox))
             continue
         regions_read += 1
         for physical_line in text.split("\n"):
@@ -923,7 +957,7 @@ def _subdivide_page_read(
                         kind=SourceDocumentNodeKind.PARAGRAPH, text=s
                     )
                 )
-    return tuple(nodes), regions_read, complete
+    return tuple(nodes), regions_read, complete, tuple(findings)
 
 
 def _stitch_region_texts(
@@ -959,7 +993,7 @@ def _subdivide_page_read_tiled(
     crop_dpi: int = _TILED_CROP_DPI,
     thumbnail_scale: float = _TILED_THUMBNAIL_SCALE,
     max_tiles: int = _TILED_MAX_TILES,
-) -> tuple[tuple[StructBuildNode, ...], int, bool]:
+) -> tuple[tuple[StructBuildNode, ...], int, bool, tuple[str, ...]]:
     """Batched "thumbnail + tiles" region read → (nodes, regions_read, complete).
 
     §9 SOTA path: ONE request per tile-chunk carrying the low-res whole-page
@@ -969,20 +1003,21 @@ def _subdivide_page_read_tiled(
     across several batched requests (each still ONE shared system prompt) so a single
     request never blows the backend's context / pixel budget. A producer WITHOUT
     ``read_page_tiled`` cannot batch → ``((), 0, False)`` (the caller falls back to
-    the per-region reader). ``complete`` is False when ANY chunk truncated / failed —
-    the caller then falls back / types the page truncated while KEEPING what was read
-    (never a silent drop)."""
+    the per-region reader). ``complete`` is False when ANY chunk truncated / failed
+    OR a region transcription is empty — the caller then falls back / types the page
+    truncated while KEEPING what was read (never a silent drop)."""
     if not hasattr(vision, "read_page_tiled"):
-        return (), 0, False
+        return (), 0, False, ()
     regions = _read_regions_for(manifestation, page_num, page_elements, max_regions)
     if not regions:
-        return (), 0, False
+        return (), 0, False, ()
     from lawvm.ingest.llm_backends.vision_producer import (
         VisionProducerFailure,
         VisionProducerTruncated,
     )
 
     nodes: list[StructBuildNode] = []
+    findings: list[str] = []
     regions_read = 0
     complete = True
     for start in range(0, len(regions), max_tiles):
@@ -1000,10 +1035,21 @@ def _subdivide_page_read_tiled(
             # the caller falls back to the per-region reader or types it truncated.
             complete = False
             continue
+        if len(texts) != len(chunk):
+            complete = False
+            findings.append(
+                f"region_unreadable page={page_num} bbox=unknown "
+                f"reason=tiled_reply_length texts={len(texts)} regions={len(chunk)}"
+            )
+        else:
+            for (bbox, _expected), text in zip(chunk, texts, strict=True):
+                if not str(text).strip():
+                    complete = False
+                    findings.append(_region_unreadable_finding(page_num, bbox))
         chunk_nodes, chunk_read = _stitch_region_texts(texts)
         nodes.extend(chunk_nodes)
         regions_read += chunk_read
-    return tuple(nodes), regions_read, complete
+    return tuple(nodes), regions_read, complete, tuple(findings)
 
 
 def _scanned_region_read(
@@ -1011,7 +1057,7 @@ def _scanned_region_read(
     manifestation,
     page_num: int,
     page_elements: PageElements,
-) -> tuple[tuple[StructBuildNode, ...], int, bool]:
+) -> tuple[tuple[StructBuildNode, ...], int, bool, tuple[str, ...]]:
     """Scanned-stratum region read: batched thumbnail+tiles FIRST, per-region fallback.
 
     The batched path (``_subdivide_page_read_tiled``) is the default (§9 SOTA) — ONE
@@ -1021,27 +1067,34 @@ def _scanned_region_read(
     when batching is disabled (``LAWVM_INGEST_TILED_READ=0``), the producer lacks
     ``read_page_tiled``, or a batch came back incomplete/empty — so the correct,
     higher-cost path always backstops the cheap one (never a silent drop)."""
+    tiled_findings: tuple[str, ...] = ()
     if _TILED_READ_ENABLED and hasattr(vision, "read_page_tiled"):
-        nodes, regions_read, complete = _subdivide_page_read_tiled(
+        nodes, regions_read, complete, tiled_findings = _subdivide_page_read_tiled(
             vision, manifestation, page_num, page_elements
         )
         if nodes and complete:
-            return nodes, regions_read, complete
-    return _subdivide_page_read(vision, manifestation, page_num, page_elements)
+            return nodes, regions_read, complete, tiled_findings
+    nodes, regions_read, complete, cold_findings = _subdivide_page_read(
+        vision, manifestation, page_num, page_elements
+    )
+    return nodes, regions_read, complete, tiled_findings + cold_findings
 
 
 def _synthetic_subdivide_build(
-    nodes: tuple[StructBuildNode, ...]
+    nodes: tuple[StructBuildNode, ...],
+    *,
+    findings: tuple[str, ...] = (),
 ) -> StructBuildResult:
     """A stitched-region forest as a ``StructBuildResult`` (no wire — code-assembled).
 
     The region stitch is assembled by code, not parsed from a model wire, so it has
-    no command-line accounting: zero findings, zero patches, and ``total_command_lines
-    = 0`` so the terminator-compliance floor is skipped (``_gate_reasons``). The
-    ``subdivided`` gate reason is added by the caller."""
+    no command-line accounting: zero patches, and ``total_command_lines = 0`` so the
+    terminator-compliance floor is skipped (``_gate_reasons``). Region residuals are
+    passed in ``findings`` (empty on a complete stitch). The ``subdivided`` gate
+    reason is added by the caller."""
     return StructBuildResult(
         roots=nodes,
-        findings=(),
+        findings=findings,
         terminator_used=False,
         total_command_lines=0,
         terminated_command_lines=0,
@@ -1133,6 +1186,8 @@ def converge_page(
     subdivided = False
     regions_read = 0
     truncated_cold = False
+    region_findings: list[str] = []
+    refine_findings: list[str] = []
 
     # §9 SCANNED-page default: a page with no pdfium text geometry is read whole ONLY
     # by the vision model, whose encoder under-samples small text (a 6-8 pt italic
@@ -1149,13 +1204,14 @@ def converge_page(
         and _page_lacks_text_geometry(page_elements)
         and (hasattr(vision, "read_region_cold") or hasattr(vision, "read_page_tiled"))
     ):
-        sub_nodes, regions_read, complete = _scanned_region_read(
+        sub_nodes, regions_read, complete, scanned_findings = _scanned_region_read(
             vision, manifestation, page_num, page_elements
         )
+        region_findings.extend(scanned_findings)
         if sub_nodes and complete:
             subdivided = True
             nodes = sub_nodes
-            build = _synthetic_subdivide_build(nodes)
+            build = _synthetic_subdivide_build(nodes, findings=scanned_findings)
             reconstructed = "\n".join(_struct_text_of(n) for n in nodes)
             read_attempts = regions_read
 
@@ -1188,7 +1244,7 @@ def converge_page(
                     rounds=1,
                     round_hashes=(_resolved_tree_hash(nodes),),
                     termination="unreadable_page",
-                    gate_reasons=("unreadable_page",),
+                    gate_reasons=("unreadable_page",) + tuple(region_findings),
                     patches_total=build.patches_applied if build is not None else 0,
                     rereads=0,
                     read_attempts=read_attempts,
@@ -1205,13 +1261,15 @@ def converge_page(
     # band, y) order. The stitched forest then flows through the SAME gate + refine +
     # §8 re-read pass as any cold read (firewall preserved).
     if truncated_cold:
-        sub_nodes, regions_read, complete = _subdivide_page_read(
+        sub_nodes, regions_read, complete, sub_findings = _subdivide_page_read(
             vision, manifestation, page_num, page_elements
         )
+        region_findings.extend(sub_findings)
         if not (sub_nodes and complete):
-            # Subdivision impossible (no region reader / no usable geometry) OR a
-            # region is STILL too dense → typed truncated (fail-loud), keeping any
-            # regions that WERE read. NEVER a silent drop of the page tail.
+            # Subdivision impossible (no region reader / no usable geometry), a
+            # region is STILL too dense, or a region came back empty/UNREADABLE.
+            # Typed truncated (fail-loud), keeping any regions that WERE read.
+            # NEVER a silent drop of the page tail or a finished subdivided page.
             return ConvergedPage(
                 nodes=sub_nodes,
                 convergence=ConvergenceInfo(
@@ -1219,6 +1277,7 @@ def converge_page(
                     round_hashes=(_resolved_tree_hash(sub_nodes),),
                     termination="truncated",
                     gate_reasons=("truncated",)
+                    + tuple(region_findings)
                     + (("subdivided",) if regions_read else ()),
                     patches_total=0,
                     rereads=0,
@@ -1231,7 +1290,7 @@ def converge_page(
             )
         subdivided = True
         nodes = sub_nodes
-        build = _synthetic_subdivide_build(nodes)
+        build = _synthetic_subdivide_build(nodes, findings=tuple(sub_findings))
         reconstructed = "\n".join(_struct_text_of(n) for n in nodes)
 
     # Past the ladder + subdivide rung, a non-degenerate read always set ``build``
@@ -1245,6 +1304,8 @@ def converge_page(
     # is its OWN gate trigger — the page enters the refine + re-read pass.
     suspects = _detect_suspects(nodes, page_elements)
     gate_reasons = _gate_reasons(build, assurance, freeform, reading_order_text, suspects)
+    if region_findings:
+        gate_reasons = gate_reasons + tuple(region_findings)
     if subdivided:
         # A subdivided page always records the §9 rung (even if no other gate fired),
         # so it enters the normal refine/re-read pass rather than single-passing.
@@ -1284,7 +1345,8 @@ def converge_page(
             termination = "truncated"
             break
         raw_digests.append(hashlib.sha256(delta_wire.encode("utf-8")).hexdigest())
-        new_nodes, count = _apply_delta_wire(nodes, delta_wire)
+        new_nodes, count, delta_findings = _apply_delta_wire(nodes, delta_wire)
+        refine_findings.extend(delta_findings)
         rounds += 1
         patches_total += count
         if count == 0:
@@ -1326,6 +1388,8 @@ def converge_page(
                 round_hashes.append(_resolved_tree_hash(nodes))
 
     freeform = _freeform_index(nodes)
+    if refine_findings:
+        gate_reasons = gate_reasons + tuple(refine_findings)
     return ConvergedPage(
         nodes=nodes,
         convergence=ConvergenceInfo(

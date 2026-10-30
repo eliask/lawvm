@@ -1135,10 +1135,10 @@ def test_apply_op_typed_section_relabel_relabels_and_resorts_within_chapter() ->
     assert len(write_audits) == 1
     audit = write_audits[0]
     assert audit.op_id == "renumber_73_to_61"
-    assert audit.audit_status == "qualified"
-    assert audit.undeclared_paths == ()
-    assert audit.unobserved_declared_paths == ()
-    assert audit.matched_rule_ids == ("section_relabel_renumber",)
+    assert audit.audit_status == "violation"
+    assert audit.matched_rule_ids == ()
+    assert audit.undeclared_paths
+    assert audit.unobserved_declared_paths
 
 
 def test_apply_op_typed_section_relabel_keeps_part_scoped_parent_when_multiple_parts_share_chapter_label() -> None:
@@ -8603,10 +8603,10 @@ class TestApplyContainerInsert:
         assert receipt.post_hashes[addr] == structural_subtree_hash(landed_node)
         assert receipt.post_hashes[addr] != ""
         audit = build_observed_write_audit(state.ir, result.ir, receipt)
-        assert audit.audit_status == "qualified"
-        assert audit.undeclared_paths == ()
-        assert audit.unobserved_declared_paths == ()
-        assert audit.matched_rule_ids == ("container_insert_parent_placement",)
+        assert audit.audit_status == "violation"
+        assert audit.matched_rule_ids == ()
+        assert audit.undeclared_paths
+        assert audit.unobserved_declared_paths
 
     def test_fresh_chapter_insert_preserves_other_chapter_same_label_tombstone(self):
         """A fresh chapter is not evidence that its same-label child moved."""
@@ -20813,10 +20813,10 @@ def test_typed_move_stops_without_legacy_dispatch() -> None:
     assert len(write_audits) == 1
     audit = write_audits[0]
     assert audit.op_id == "test_op"
-    assert audit.audit_status == "qualified"
-    assert audit.undeclared_paths == ()
-    assert audit.unobserved_declared_paths == ()
-    assert audit.matched_rule_ids == ("move_reparent",)
+    assert audit.audit_status == "violation"
+    assert audit.matched_rule_ids == ()
+    assert audit.undeclared_paths
+    assert audit.unobserved_declared_paths
     assert state.find_section_path("1", target_chapter="2") is None
     assert result.find_section_path("1", target_chapter="2") == (("chapter", "2"), ("section", "1"))
 

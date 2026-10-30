@@ -159,9 +159,8 @@ class TransitionGraphCatalogError(RuntimeError):
 class SnapshotDiscoveryFailure:
     """Typed witness for a snapshot-listing boundary failure.
 
-    Snapshot discovery is an optional read surface, so a storage failure keeps
-    the historical empty result for callers while remaining inspectable on the
-    reader instead of disappearing behind a broad catch.
+    A storage failure is not an empty snapshot population. Callers that publish
+    work versions carry this witness on the result; the reader also retains it.
     """
 
     engine_id: str
@@ -174,6 +173,58 @@ class SnapshotDiscoveryFailure:
         object.__setattr__(self, "locator_prefix", self.locator_prefix[:300])
         object.__setattr__(self, "detail", self.detail[:400])
         object.__setattr__(self, "rule_id", self.rule_id[:120])
+
+
+class SnapshotDiscoveryError(RuntimeError):
+    """Snapshot listing failed. The empty tuple is not a successful population."""
+
+    def __init__(self, failure: SnapshotDiscoveryFailure) -> None:
+        self.failure = failure
+        super().__init__(failure.detail)
+
+
+class ContentBlobUndecodable(ValueError):
+    """A content_blobs JSON payload could not be decoded.
+
+    This is not an empty document. Callers must not treat it as a finished
+    negative scan or as ``content_available=False`` for a missing blob.
+    """
+
+    rule_id = "lawvm_content_blob_undecodable"
+
+    def __init__(self, detail: str) -> None:
+        self.detail = detail[:400]
+        super().__init__(self.detail)
+
+
+class StructureDateNotCheckpoint(LookupError):
+    """Governing structure was asked for a date that is not a change date.
+
+    ``display_nodes`` rows exist only on change dates. An empty node list would
+    be indistinguishable from a statute that has no nodes, so the date is a
+    typed residual instead of a successful empty structure.
+    """
+
+    rule_id = "lawvm_structure_date_not_change_date"
+
+    def __init__(self, statute_id: str, as_of: str) -> None:
+        self.statute_id = statute_id
+        self.as_of = as_of
+        super().__init__(
+            f"structure date {as_of} is not a change date for {statute_id}"
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class WorkVersionsResultWithFailures(WorkVersionsResult):
+    """Work-version inventory whose snapshot listing failed.
+
+    ``snapshots`` is empty because listing did not finish, not because the
+    archive has no consolidated snapshots. ``best_effort`` is false so it is
+    not the only signal.
+    """
+
+    snapshot_failures: tuple[SnapshotDiscoveryFailure, ...] = ()
 
 
 MAX_BATCH_ITEMS = 100
@@ -499,7 +550,11 @@ class _TransitionGraphReader:
             raise TransitionGraphCatalogError(f"transition artifact path is not a directory: {directory}")
         # Q8: size/digest computed once per (path, mtime), never read_bytes()
         # on every catalog request. Bounded: cleared when it grows too large.
+        # Mutations take ``_export_meta_lock``; the returned tuple is the value
+        # just stored, never a re-read after another thread clears the dict.
+        self._export_meta_lock = threading.Lock()
         self._export_meta_cache: dict[str, tuple[int, int, str]] = {}
+        self._export_meta_cache_max = 512
         artifacts = self._load_catalog()
         self._artifacts = tuple(sorted(artifacts, key=lambda artifact: artifact.statute_id))
         self._artifact_paths = frozenset(artifact.path for artifact in artifacts)
@@ -668,10 +723,11 @@ class _TransitionGraphReader:
             if fallback:
                 # active_at is leaf-granular; a section/chapter-level query
                 # falls back to the subtree's change-date trail (union).
+                # Caller text is a literal prefix: `%` and `_` are not wildcards.
                 rows = conn.execute(
                     "SELECT date, content_hash, transition_id FROM active_at "
-                    "WHERE address LIKE ? ORDER BY date ASC",
-                    (address + "/%",),
+                    "WHERE address LIKE ? ESCAPE '\\' ORDER BY date ASC",
+                    (_like_subtree_pattern(address),),
                 ).fetchall()
             versions: list[TimelineVersion] = []
             if fallback:
@@ -801,12 +857,16 @@ class _TransitionGraphReader:
             transition_id=transition_id,
         )
 
-    def provision_history(self, statute_id: str, address: str) -> tuple[ProvisionHistoryVersion, ...]:
+    def provision_history(
+        self, statute_id: str, address: str
+    ) -> tuple[tuple[ProvisionHistoryVersion, ...], tuple[str, ...]]:
         """All PIT versions of one address (leaf or container) with rendered content.
 
         Leaf addresses coalesce consecutive same-content rows; container
         addresses fall back to the subtree's distinct content-set trail with
-        aggregated leaf text.
+        aggregated leaf text in ``active_at`` address order. The second tuple
+        names content hashes that were referenced and absent — those leaves are
+        not dropped.
         """
         artifact = self._require_artifact(statute_id)
         conn = self._open(artifact.path)
@@ -819,11 +879,14 @@ class _TransitionGraphReader:
             if subtree:
                 rows = conn.execute(
                     "SELECT date, address, content_hash, transition_id FROM active_at "
-                    "WHERE address LIKE ? ORDER BY date ASC, address ASC",
-                    (address + "/%",),
+                    "WHERE address LIKE ? ESCAPE '\\' ORDER BY date ASC, address ASC",
+                    (_like_subtree_pattern(address),),
                 ).fetchall()
-            versions = self._subtree_history(conn, rows) if subtree else self._leaf_history(conn, rows)
-            return tuple(versions)
+            if subtree:
+                versions, residuals = self._subtree_history(conn, rows)
+            else:
+                versions, residuals = self._leaf_history(conn, rows), ()
+            return tuple(versions), residuals
         finally:
             conn.close()
 
@@ -845,29 +908,41 @@ class _TransitionGraphReader:
             versions.append(self._history_version(conn, group, expires=None))
         return versions
 
-    def _subtree_history(self, conn: Any, rows: Any) -> list[ProvisionHistoryVersion]:
-        by_date: dict[str, set[str]] = {}
+    def _subtree_history(
+        self, conn: Any, rows: Any
+    ) -> tuple[list[ProvisionHistoryVersion], tuple[str, ...]]:
+        by_date: dict[str, list[str]] = {}
+        missing_by_date: dict[str, list[str]] = {}
         date_order: list[str] = []
         transitions_by_date: dict[str, str | None] = {}
         for row in rows:
             date = row["date"]
             if date not in by_date:
-                by_date[date] = set()
+                by_date[date] = []
+                missing_by_date[date] = []
                 date_order.append(date)
-            if row["content_hash"]:
-                by_date[date].add(row["content_hash"])
+            content_hash = row["content_hash"]
+            address = str(row["address"] or "")
+            if content_hash:
+                # Document order is the active_at address order, not hash order.
+                # The same hash at two leaves is two leaves.
+                by_date[date].append(str(content_hash))
+            else:
+                missing_by_date[date].append(f"{address} content_hash absent")
             if row["transition_id"]:
                 transitions_by_date[date] = row["transition_id"]
-        spans: list[tuple[str, set[str], str | None]] = []
+        spans: list[tuple[str, tuple[str, ...], tuple[str, ...], str | None]] = []
         for date in date_order:
-            key = by_date[date]
-            if spans and spans[-1][1] == key:
+            key = (tuple(by_date[date]), tuple(missing_by_date[date]))
+            if spans and spans[-1][1] == key[0] and spans[-1][2] == key[1]:
                 continue
-            spans.append((date, key, transitions_by_date.get(date)))
+            spans.append((date, key[0], key[1], transitions_by_date.get(date)))
         versions: list[ProvisionHistoryVersion] = []
-        for index, (effective, hashes, transition_id) in enumerate(spans):
+        residuals: list[str] = []
+        for index, (effective, hashes, absent, transition_id) in enumerate(spans):
             expires = spans[index + 1][0] if index + 1 < len(spans) else None
-            content, content_available = self._subtree_content(conn, hashes)
+            content, content_available, missing = self._subtree_content(conn, hashes, absent)
+            residuals.extend(missing)
             versions.append(
                 self._history_version(
                     conn,
@@ -877,7 +952,7 @@ class _TransitionGraphReader:
                     content_available=content_available,
                 )
             )
-        return versions
+        return versions, tuple(residuals)
 
     def _history_version(
         self,
@@ -930,17 +1005,26 @@ class _TransitionGraphReader:
         ).fetchone()
         if row is None or row["content_json"] is None:
             return "", False
+        # A present blob stays available even when its text is blank. Decode
+        # failures raise; they are not this missing-blob residual.
         text = _extract_blob_text(row["content_json"])
-        return text, bool(text.strip())
+        return text, True
 
-    def _subtree_content(self, conn: Any, hashes: set[str]) -> tuple[str, bool]:
+    def _subtree_content(
+        self,
+        conn: Any,
+        hashes: tuple[str, ...] | list[str],
+        absent: tuple[str, ...] = (),
+    ) -> tuple[str, bool, tuple[str, ...]]:
         parts: list[str] = []
-        for content_hash in sorted(hashes):
+        missing: list[str] = list(absent)
+        for content_hash in hashes:
             text, ok = self._blob_content(conn, content_hash)
-            if ok:
-                parts.append(text)
-        joined = " ".join(parts)
-        return joined, bool(joined.strip())
+            if not ok:
+                missing.append(content_hash)
+                continue
+            parts.append(text)
+        return " ".join(parts), not missing, tuple(missing)
 
     # -- slice 2/3: cross-work derived projections --------------------------
 
@@ -949,6 +1033,14 @@ class _TransitionGraphReader:
         return tuple(
             artifact for artifact in self._artifacts if not jurisdiction or artifact.jurisdiction == jurisdiction
         )
+
+    def is_change_date(self, statute_id: str, as_of: str) -> bool:
+        """True when ``as_of`` is one of the export's stored change dates."""
+        conn = self._connect(statute_id)
+        try:
+            return as_of in self._change_dates(conn)
+        finally:
+            conn.close()
 
     def structure(self, statute_id: str, as_of: str) -> StructureResult:
         artifact = self._require_artifact(statute_id)
@@ -980,9 +1072,10 @@ class _TransitionGraphReader:
             rows = conn.execute(
                 "SELECT transition_id, effective_date, action, target_address, pre_hash, post_hash, "
                 "source_id, source_ref FROM transitions "
-                "WHERE (target_address = ? OR target_address LIKE ?) AND effective_date > ? AND effective_date <= ? "
+                "WHERE (target_address = ? OR target_address LIKE ? ESCAPE '\\') "
+                "AND effective_date > ? AND effective_date <= ? "
                 "ORDER BY effective_date",
-                (address, address + "/%", from_date, to_date),
+                (address, _like_subtree_pattern(address), from_date, to_date),
             ).fetchall()
             return tuple(
                 ChangeAtom(
@@ -1113,11 +1206,14 @@ class _TransitionGraphReader:
     ) -> tuple[tuple[SearchHit, ...], tuple[str, ...], int, int, bool, bool]:
         """Bounded-memory diachronic search over served works.
 
-        Streams ``content_blobs`` row by row (never materializing the whole
-        table), keeps only matching blobs capped at ``max_hits``, and reports
-        works/bytes inspected plus ``scan_complete`` so zero hits cannot be
-        misread as a full-corpus negative when the hit limit cut the scan short
-        (CONSULT_QUERIES.md Q9). ``skip`` resumes past already-emitted hits.
+        Streams ``content_blobs`` in content-hash order and emits active rows
+        until ``max_hits`` new hits are produced or the tables end. The blob
+        scan is not capped separately from emitted hits: a cursor that skipped
+        the first page continues into later matching blobs. ``scan_complete``
+        is false whenever that scan stopped early, so a short page is not a
+        finished corpus (CONSULT_QUERIES.md Q9). ``skip`` resumes past
+        already-emitted hits. Undecodable ``content_json`` raises
+        :class:`ContentBlobUndecodable` instead of scanning as empty text.
         """
         needle = q.strip().lower()
         hits: list[SearchHit] = []
@@ -1125,49 +1221,52 @@ class _TransitionGraphReader:
         works_inspected = 0
         bytes_inspected = 0
         total_found = 0
-        hit_limit = False
+        scan_stopped = False
         for work in self._served(jurisdiction=jurisdiction):
             works_inspected += 1
             conn = self._open(work.path)
             try:
-                matched: dict[str, str] = {}
-                for row in conn.execute("SELECT content_hash, content_json FROM content_blobs"):
+                blob_rows = conn.execute(
+                    "SELECT content_hash, content_json FROM content_blobs ORDER BY content_hash"
+                )
+                for row in blob_rows:
+                    if len(hits) >= max_hits:
+                        scan_stopped = True
+                        break
                     blob = row["content_json"]
                     if blob is not None:
                         bytes_inspected += len(blob)
                     text = _extract_blob_text(blob) if blob else ""
-                    if needle in text.lower():
-                        matched[row["content_hash"]] = text
-                        if len(matched) >= max_hits:
+                    if needle not in text.lower():
+                        continue
+                    active_rows = conn.execute(
+                        "SELECT date, address FROM active_at WHERE content_hash = ? "
+                        "ORDER BY date, address",
+                        (row["content_hash"],),
+                    )
+                    for ar in active_rows:
+                        if len(hits) >= max_hits:
+                            scan_stopped = True
                             break
-                if matched:
-                    placeholders = ",".join("?" for _ in matched)
-                    for ar in conn.execute(
-                        f"SELECT date, address, content_hash FROM active_at "
-                        f"WHERE content_hash IN ({placeholders}) ORDER BY date",
-                        tuple(matched),
-                    ):
                         total_found += 1
                         if total_found <= skip:
                             continue
-                        if len(hits) >= max_hits:
-                            hit_limit = True
-                            break
                         hits.append(
                             SearchHit(
                                 work_id=work.statute_id,
                                 date=ar["date"],
                                 address=ar["address"],
-                                snippet=_snippet(matched[ar["content_hash"]], needle),
+                                snippet=_snippet(text, needle),
                             )
                         )
                         works_hit.add(work.statute_id)
+                    if scan_stopped:
+                        break
             finally:
                 conn.close()
-            if hit_limit or len(hits) >= max_hits:
-                hit_limit = True
+            if scan_stopped:
                 break
-        scan_complete = not hit_limit
+        scan_complete = not scan_stopped
         has_more = not scan_complete or total_found > skip + len(hits)
         return tuple(hits), tuple(sorted(works_hit)), works_inspected, bytes_inspected, scan_complete, has_more
 
@@ -1273,7 +1372,8 @@ class _TransitionGraphReader:
         except OSError:
             return None
         key = f"{path}|{st.st_mtime_ns}|{st.st_size}"
-        cached = self._export_meta_cache.get(key)
+        with self._export_meta_lock:
+            cached = self._export_meta_cache.get(key)
         if cached is not None:
             return cached
         size = 0
@@ -1288,21 +1388,63 @@ class _TransitionGraphReader:
                     size += len(chunk)
         except OSError:
             return None
-        if len(self._export_meta_cache) >= 512:
-            self._export_meta_cache.clear()
-        self._export_meta_cache[key] = (st.st_mtime_ns, size, digest.hexdigest())
-        return self._export_meta_cache[key]
+        stored = (st.st_mtime_ns, size, digest.hexdigest())
+        with self._export_meta_lock:
+            cached = self._export_meta_cache.get(key)
+            if cached is not None:
+                return cached
+            if len(self._export_meta_cache) >= self._export_meta_cache_max:
+                self._export_meta_cache.clear()
+            self._export_meta_cache[key] = stored
+            return stored
 
 
-def _extract_blob_text(raw: bytes) -> str:
-    """Flatten the content-leaves' text from a content_blobs IR-subtree JSON."""
-    import json as _json
+def _derivation_residual_detail(raw: object) -> str:
+    """Text of one SQLite derivation residual. Never a silent empty string."""
+    if not isinstance(raw, str) or not raw:
+        return f"undecodable residual_json ({type(raw).__name__})"
+    try:
+        payload = json.loads(raw)
+    except (ValueError, TypeError):
+        return f"undecodable residual_json: {raw[:300]}"
+    if isinstance(payload, dict):
+        detail = payload.get("detail")
+        if isinstance(detail, str) and detail:
+            return detail
+        if isinstance(detail, str):
+            return "(no detail)"
+    return raw[:300]
 
+
+def _like_literal(value: str) -> str:
+    """Escape ``\\``, ``%``, and ``_`` so a caller address is a LIKE literal."""
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _like_subtree_pattern(address: str) -> str:
+    """Prefix pattern for descendant addresses. The address itself is literal."""
+    return _like_literal(address) + "/%"
+
+
+def _extract_blob_text(raw: bytes | str) -> str:
+    """Flatten content-leaf text from a content_blobs IR subtree, in stored order.
+
+    Sibling children are visited first-to-last. Undecodable JSON raises
+    :class:`ContentBlobUndecodable` rather than looking like an empty blob.
+    """
     parts: list[str] = []
     try:
-        root = _json.loads(raw)
-    except (ValueError, TypeError):
-        return ""
+        root = json.loads(raw)
+    except (ValueError, TypeError) as exc:
+        if isinstance(raw, bytes):
+            snippet = raw[:300]
+        elif isinstance(raw, str):
+            snippet = raw[:300]
+        else:
+            snippet = type(raw).__name__
+        raise ContentBlobUndecodable(
+            f"{type(exc).__name__}: {exc}; snippet={snippet!r}"
+        ) from exc
     stack: list[Any] = [root] if isinstance(root, dict) else []
     while stack:
         node = stack.pop()
@@ -1313,7 +1455,8 @@ def _extract_blob_text(raw: bytes) -> str:
             parts.append(text)
         children = node.get("children")
         if isinstance(children, list):
-            stack.extend(children)
+            for child in reversed(children):
+                stack.append(child)
     return " ".join(parts)
 
 
@@ -2333,7 +2476,7 @@ class _RegimeGraphReader:
             for work_id in (*effect.source_work_ids, *effect.target_work_ids)
             if work_id not in primary
         })
-        residuals: tuple[str, ...] = ()
+        residuals = self._sqlite_derivation_residuals(artifact)
         return RegimeAtDateResult(
             regime_id=artifact.regime_id,
             as_of=as_of,
@@ -2432,6 +2575,37 @@ class _RegimeGraphReader:
             active_effect_ids=tuple(sorted(active_effect_ids)),
             residuals=tuple(residuals),
         )
+
+    def _sqlite_derivation_residuals(self, artifact: _RegimeGraphArtifact) -> tuple[str, ...]:
+        """Project ``segment_derivation_residuals`` when the catalogued table exists.
+
+        v2 family databases require the table and then must not answer at-date
+        with a hard-coded empty residual list. A missing table (v1) stays an
+        empty projection. Undecodable ``residual_json`` is still a residual,
+        not an empty string.
+        """
+        conn = self._connect_path(artifact.path)
+        conn.row_factory = self._sqlite3.Row
+        try:
+            exists = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'segment_derivation_residuals'"
+            ).fetchone()
+            if exists is None:
+                return ()
+            rows = conn.execute(
+                "SELECT segment_id, residual_id, occurrence_index, kind, residual_json "
+                "FROM segment_derivation_residuals "
+                "ORDER BY segment_id, occurrence_index, residual_id"
+            ).fetchall()
+        finally:
+            conn.close()
+        projected: list[str] = []
+        for row in rows:
+            projected.append(
+                f"{row['segment_id']}#{row['occurrence_index']} {row['kind']}: "
+                f"{_derivation_residual_detail(row['residual_json'])}"
+            )
+        return tuple(projected)
 
     def exports(self) -> tuple[ExportArtifact, ...]:
         artifacts: list[ExportArtifact] = []
@@ -2843,15 +3017,16 @@ class SourceDocumentReader:
 
                 store = get_corpus_store()
                 locators = list_cached_consolidated_locators(store, engine_id)
+            except (NameError, TypeError, AttributeError):
+                raise
             except Exception as exc:
-                self._snapshot_failures.append(
-                    SnapshotDiscoveryFailure(
-                        engine_id=engine_id,
-                        locator_prefix=prefix,
-                        detail=f"{type(exc).__name__}: {exc}",
-                    )
+                failure = SnapshotDiscoveryFailure(
+                    engine_id=engine_id,
+                    locator_prefix=prefix,
+                    detail=f"{type(exc).__name__}: {exc}",
                 )
-                return ()
+                self._snapshot_failures.append(failure)
+                raise SnapshotDiscoveryError(failure) from exc
         snapshots: list[SnapshotInfo] = []
         for locator in sorted(locators):
             parsed = self._adapter.parse_snapshot_locator(locator)
@@ -2972,7 +3147,7 @@ def _he_reference_re():
 # LocalService
 # ---------------------------------------------------------------------------
 
-StateResolver = Callable[[str, str, str, str, str, str | None], Mapping[str, object]]
+StateResolver = Callable[[str, str, str, str, str, str | None, bool], Mapping[str, object]]
 CorpusPresentCheck = Callable[[str], bool]
 
 
@@ -2994,6 +3169,18 @@ def provision_runtime_cache_key(
     if influence_account_root:
         return f"{key}|influence:{influence_account_root}"
     return key
+
+
+# Omitted territory only. A real territory is prefixed so it cannot equal this
+# token, including a caller that passes the token text or ``"*"`` or ``""``.
+_PIT_TERRITORY_OMITTED = "\x1fomitted"
+
+
+def _pit_territory_cache_token(territory: str | None) -> str:
+    if territory is None:
+        return _PIT_TERRITORY_OMITTED
+    escaped = territory.replace("\\", "\\\\").replace("\x1f", "\\x1f")
+    return "territory:" + escaped
 
 
 def pit_materialization_cache_key(
@@ -3022,7 +3209,7 @@ def pit_materialization_cache_key(
             engine,
             as_of,
             query_type,
-            territory or "*",
+            _pit_territory_cache_token(territory),
         )
     )
     if influence_account_root:
@@ -3068,7 +3255,6 @@ class LocalService:
         )
         self._state_resolver = state_resolver or self._default_state_resolver
         self._corpus_present = corpus_present or self._default_corpus_present
-        self._known_missing: set[str] = set()
         # Q11: a global slot serializes cold compiles across different statutes
         # so concurrent cold-replay memory peaks stay bounded.
         import threading
@@ -3158,6 +3344,7 @@ class LocalService:
             query.jurisdiction,
             query.query_type,
             query.territory,
+            query.include_ir,
         )
         return StateResult(query=query, release=self._release, payload=dict(payload))
 
@@ -3385,7 +3572,7 @@ class LocalService:
                 resolved_address=resolved_address,
             )
         try:
-            versions = self._reader.provision_history(canonical, graph_address)
+            versions, content_residuals = self._reader.provision_history(canonical, graph_address)
         except WorkNotFoundError:
             return ProvisionHistoryResult(
                 work_id=canonical,
@@ -3396,6 +3583,9 @@ class LocalService:
                 note="no transition-graph export for this work",
                 resolved_address=resolved_address,
             )
+        note = ""
+        if content_residuals:
+            note = "content blob missing: " + "; ".join(content_residuals)
         return ProvisionHistoryResult(
             work_id=canonical,
             jurisdiction=jurisdiction,
@@ -3403,6 +3593,7 @@ class LocalService:
             address=requested_address,
             available=bool(versions),
             versions=versions,
+            note=note,
             resolved_address=resolved_address or graph_address,
         )
 
@@ -3801,7 +3992,12 @@ class LocalService:
         source = self._source_for(jurisdiction)
         enactment, published = source.enactment_dates(engine)
         languages = source.languages(engine)
-        snapshots = source.snapshots(engine)
+        snapshot_failure: SnapshotDiscoveryFailure | None = None
+        try:
+            snapshots = source.snapshots(engine)
+        except SnapshotDiscoveryError as exc:
+            snapshots = ()
+            snapshot_failure = exc.failure
         versions: list[VersionInfo] = []
         commencement: str | None = None
         if self._reader is not None:
@@ -3836,8 +4032,23 @@ class LocalService:
                         )
                     )
         else:
-            first_snapshot_date = next((s.date for s in snapshots if s.date), None)
-            commencement = first_snapshot_date or None
+            if snapshot_failure is None:
+                first_snapshot_date = next((s.date for s in snapshots if s.date), None)
+                commencement = first_snapshot_date or None
+        if snapshot_failure is not None:
+            return WorkVersionsResultWithFailures(
+                work_id=canonical,
+                jurisdiction=jurisdiction,
+                title=title,
+                enactment_date=enactment,
+                published=published,
+                commencement=commencement,
+                languages=languages,
+                versions=tuple(versions),
+                snapshots=(),
+                best_effort=False,
+                snapshot_failures=(snapshot_failure,),
+            )
         return WorkVersionsResult(
             work_id=canonical,
             jurisdiction=jurisdiction,
@@ -3909,11 +4120,14 @@ class LocalService:
                 query_type=query_type,
                 territory=territory,
             )
-        return replace(
-            self._reader.structure(query.statute_id, query.as_of),
-            query_type=query.query_type,
-            territory=query.territory,
-        )
+        projected = self._reader.structure(query.statute_id, query.as_of)
+        if projected.nodes or self._reader.is_change_date(query.statute_id, query.as_of):
+            return replace(
+                projected,
+                query_type=query.query_type,
+                territory=query.territory,
+            )
+        raise StructureDateNotCheckpoint(projected.statute_id, query.as_of)
 
     def compare(self, query: CompareQuery) -> CompareResult:
         if query.left.statute_id != query.right.statute_id:
@@ -4180,6 +4394,7 @@ class LocalService:
             selector.jurisdiction,
             selector.query_type,
             selector.territory,
+            False,
         )
 
     def batch(self, items: tuple[BatchItem, ...]) -> BatchResult:
@@ -4207,12 +4422,9 @@ class LocalService:
         return BatchResult(release=self._release, items=tuple(result_items))
 
     def _corpus_has(self, engine_id: str) -> bool:
-        if engine_id in self._known_missing:
-            return False
-        if self._corpus_present(engine_id):
-            return True
-        self._known_missing.add(engine_id)
-        return False
+        # Misses are not cached. A process-lifetime negative entry stays a 404
+        # after the statute appears in the archive.
+        return self._corpus_present(engine_id)
 
     def _default_corpus_present(self, engine_id: str) -> bool:
         from lawvm.finland.corpus import _get_corpus_store
@@ -4229,6 +4441,7 @@ class LocalService:
         jurisdiction: str,
         query_type: str,
         territory: str | None,
+        include_ir: bool = False,
     ) -> Mapping[str, object]:
         runtime = self._runtime_for(engine_id)
         return runtime.resolve(
@@ -4237,6 +4450,7 @@ class LocalService:
             jurisdiction=jurisdiction,
             query_type=query_type,
             territory=territory,
+            include_ir=include_ir,
         )
 
     def _runtime_for(self, engine_id: str) -> ProvisionStateRuntime:

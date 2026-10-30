@@ -7,8 +7,10 @@ the canonical ``StageResult[IRNode]`` (Pro §2 stage contract). What is pinned:
 
 1.  Round-trip value identity — ``replace_at_staged(...).value`` etc. equal the
     bare ``replace_at`` output (0-delta: the staged form only wraps the write).
-2.  Coverage — ``coverage.total == len(receipt.declared_footprint)``, ``unit ==
-    "paths"``, every declared path ``owned``, ``residual``/``violation`` 0.
+2.  Coverage — ``unit == "paths"``, every declared path ``owned``, coverage
+    ``residual`` 0. An explained write has ``violation == 0`` and
+    ``total == owned``. An unexplained divergence has ``violation == 1`` and
+    ``total == owned + 1`` (the bound path is not added to the footprint).
 3.  Mutation-boundary residual — an unexplained bound→landed divergence
     (``WriteReceipt.divergence_explained is False``) maps to exactly one blocking
     ``unowned_violation`` residual; an explained / clean write maps to none.
@@ -104,6 +106,23 @@ def test_insert_sorted_staged_value_identity() -> None:
 # ---------------------------------------------------------------------------
 
 
+def _assert_local_coverage(staged: StageResult[IRNode], declared: int) -> None:
+    """Pin the structural account, including the unexplained-divergence unit."""
+    assert declared > 0 or staged.has_blocking_residual
+    assert staged.coverage.unit == "paths"
+    assert staged.coverage.residual == 0
+    assert staged.coverage.owned == declared
+    assert staged.coverage.is_partition()
+    if staged.has_blocking_residual:
+        assert staged.coverage.violation == 1
+        assert staged.coverage.total == declared + 1
+        assert staged.coverage.is_clean is False
+    else:
+        assert staged.coverage.violation == 0
+        assert staged.coverage.total == declared
+        assert staged.coverage.is_clean
+
+
 def test_replace_at_staged_coverage_matches_declared_footprint() -> None:
     tree = _tree()
     staged = replace_at_staged(tree, [("section", "1")], _sec("1", "new one"))
@@ -111,13 +130,7 @@ def test_replace_at_staged_coverage_matches_declared_footprint() -> None:
 
     declared = len(outcome.receipt.declared_footprint)
     assert declared > 0
-    assert staged.coverage.unit == "paths"
-    assert staged.coverage.total == declared
-    assert staged.coverage.owned == declared
-    assert staged.coverage.residual == 0
-    assert staged.coverage.violation == 0
-    assert staged.coverage.is_partition()
-    assert staged.coverage.is_clean
+    _assert_local_coverage(staged, declared)
 
 
 def test_insert_sorted_staged_coverage_matches_declared_footprint() -> None:
@@ -126,8 +139,7 @@ def test_insert_sorted_staged_coverage_matches_declared_footprint() -> None:
     staged = insert_sorted_staged(tree, [], content)
     outcome = _tops.insert_sorted_witnessed(tree, [], content)
 
-    assert staged.coverage.total == len(outcome.receipt.declared_footprint)
-    assert staged.coverage.owned == staged.coverage.total
+    _assert_local_coverage(staged, len(outcome.receipt.declared_footprint))
 
 
 # ---------------------------------------------------------------------------

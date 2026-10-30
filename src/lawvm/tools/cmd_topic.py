@@ -9,7 +9,6 @@ Usage:
     lawvm topic --topic 'ympäristö' --mode keyword
     lawvm topic --topic 'ilmasto' --statute-filter '7*/20*'
     lawvm topic --topic 'ilmasto' --mode fts
-    lawvm topic --topic 'ympäristö' --as-of 2024-01-01 -o json
     lawvm topic --topic kadmium --source-filter statutes
 
 Source filter (--source-filter):
@@ -29,7 +28,7 @@ FTS mode (--mode fts):
 
 Per JURISDICTION_CLI_TOOLING_CONTRACT.md §4: common flags
   -j JURISDICTION   (fi only; 'ee'/'uk' emit a clear error)
-  --as-of DATE      for sections: filter by valid_at (if column exists)
+  --as-of DATE      not a filter; exit 2 if set (current projection only)
   -o {table|json|jsonl|csv|parquet}  output format (default: table)
   --limit N         limit rows
   --data-dir PATH   override default data directory
@@ -106,7 +105,6 @@ def _build_keyword_query(
     atoms_path: Path | None,
     topic: str,
     statute_filter: str | None = None,
-    as_of: str | None = None,
     limit: int | None = None,
     source_filter_kind: str = "both",
 ) -> str:
@@ -267,9 +265,10 @@ def _run_fts_query(
             "fi_he_atoms",
         ))
 
-    # Execute FTS queries, tolerating missing indexes gracefully (§1.8)
+    # A DuckDB/index failure is reported. Total failure exits 2.
+    # There is no keyword fallback on this path.
+    succeeded = 0
     for fts_sql, label in fts_queries:
-        success = False
         try:
             r = con.execute(fts_sql)
             if not columns:
@@ -282,18 +281,21 @@ def _run_fts_query(
                     if _like_match(str(row[1]), sql_pattern)
                 ]
             results.extend(rows)
-            success = True
-        # lawvm-failloud: optional FTS lane emits a warning and falls back to keyword search.
-        except Exception:
-            pass
-        if not success:
+            succeeded += 1
+        except duckdb.Error as exc:
             print(
-                f"  Warning: FTS index for '{label}' not available or query failed. "
-                f"Run 'lawvm build-index-db --fts' or use --mode keyword.",
+                f"ERROR: LAWVM_TOPIC_FTS_LANE_FAILURE: FTS lane {label!r} failed: {exc}",
                 file=sys.stderr,
             )
 
     con.close()
+
+    if fts_queries and succeeded == 0:
+        print(
+            "ERROR: LAWVM_TOPIC_FTS_LANE_FAILURE: every requested FTS lane failed.",
+            file=sys.stderr,
+        )
+        sys.exit(2)
 
     if not columns:
         columns = ["match_kind", "source_id", "section_ref", "matched_text"]
@@ -336,6 +338,14 @@ def run_topic(
             file=sys.stderr,
         )
         sys.exit(1)
+
+    if as_of:
+        print(
+            "ERROR: LAWVM_TOPIC_AS_OF_UNSUPPORTED: --as-of is not a filter; "
+            "topic reads the current projection and has no temporal column.",
+            file=sys.stderr,
+        )
+        sys.exit(2)
 
     print(f"Using projections from {data_dir}/ (override with --data-dir)", file=sys.stderr)
 
@@ -396,7 +406,6 @@ def run_topic(
         atoms_path=atoms_path,
         topic=topic,
         statute_filter=statute_filter,
-        as_of=as_of,
         limit=limit,
         source_filter_kind=source_filter_kind,
     )

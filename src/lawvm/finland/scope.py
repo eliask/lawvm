@@ -1142,6 +1142,17 @@ def _unique_live_chapter_for_base_descendant(
 # Dash-like separators seen in comitative ranges: hyphen-minus, en/em dash,
 # figure/horizontal bar (U+2013…U+2015), the finnish typographic minus.
 _COMITATIVE_RANGE_DASH = r"[-‐-―−]"
+# Fixed shapes. The section base is a captured digit run, not a fresh pattern
+# per label. ``_chapter_chunk_mentions_section_label`` still routes its
+# label-specific clauses through ``_scope_section_pattern``.
+_LETTERED_RANGE_FULL_RE = re.compile(
+    rf"\b(\d+)\s*([a-z])\s*{_COMITATIVE_RANGE_DASH}\s*(\d+)\s*([a-z])(?=[^§]{{0,8}}§)",
+    re.I,
+)
+_LETTERED_RANGE_SHORT_RE = re.compile(
+    rf"\b(\d+)\s*([a-z])\s*{_COMITATIVE_RANGE_DASH}\s*([a-z])(?=[^§]{{0,8}}§)",
+    re.I,
+)
 
 
 def _lettered_range_covers(chunk: str, base: str, suffix: str) -> bool:
@@ -1158,22 +1169,25 @@ def _lettered_range_covers(chunk: str, base: str, suffix: str) -> bool:
     """
     if not suffix or len(suffix) != 1 or not suffix.isalpha():
         return False
-    base_pat = re.escape(base)
-    dash = _COMITATIVE_RANGE_DASH
     # Full form ``145 a―145 f`` and abbreviated ``145 a―f``; the range must be
     # closed by a section sign (optionally the ``§:ineen`` comitative tail)
     # within a small gap so ranges of unrelated tokens are not swept in.
-    patterns = (
-        rf"\b{base_pat}\s*([a-z])\s*{dash}\s*{base_pat}\s*([a-z])(?=[^§]{{0,8}}§)",
-        rf"\b{base_pat}\s*([a-z])\s*{dash}\s*([a-z])(?=[^§]{{0,8}}§)",
-    )
-    for pattern in patterns:
-        for match in re.finditer(pattern, chunk, flags=re.I):
-            start_letter = match.group(1).lower()
-            end_letter = match.group(2).lower()
-            lo_letter, hi_letter = sorted((start_letter, end_letter))
-            if lo_letter <= suffix <= hi_letter:
-                return True
+    for match in _LETTERED_RANGE_FULL_RE.finditer(chunk):
+        if match.group(1) != base or match.group(3) != base:
+            continue
+        start_letter = match.group(2).lower()
+        end_letter = match.group(4).lower()
+        lo_letter, hi_letter = sorted((start_letter, end_letter))
+        if lo_letter <= suffix <= hi_letter:
+            return True
+    for match in _LETTERED_RANGE_SHORT_RE.finditer(chunk):
+        if match.group(1) != base:
+            continue
+        start_letter = match.group(2).lower()
+        end_letter = match.group(3).lower()
+        lo_letter, hi_letter = sorted((start_letter, end_letter))
+        if lo_letter <= suffix <= hi_letter:
+            return True
     return False
 
 
@@ -1205,23 +1219,23 @@ def _chapter_chunk_mentions_section_label(chunk: str, section_label: str) -> boo
     )
     if _scope_section_pattern(direct_label_pat, r"\s*§(?!\s*:n?\b)", re.I).search(chunk):
         return True
-    genitive_pat = (
-        rf"\b{re.escape(base)}\s*{re.escape(suffix)}\s*§:n?\b"
-        if suffix
-        else rf"\b{re.escape(base)}\s*§:n?\b"
-    )
-    for match in re.finditer(genitive_pat, chunk, flags=re.I):
+    if suffix:
+        genitive_label = rf"{re.escape(base)}\s*{re.escape(suffix)}"
+    else:
+        genitive_label = re.escape(base)
+    genitive_re = _scope_section_pattern(genitive_label, r"\s*§:n?\b", re.I)
+    for match in genitive_re.finditer(chunk):
         if _genitive_reference_is_whole_section(match):
             return True
 
     if suffix:
         # Handles chains like "5 a ja 8-10 §" where only the terminal label
         # carries the section sign.
-        if re.search(
-            rf"\b{re.escape(base)}\s*{re.escape(suffix)}\b(?=[^§]{{0,40}}§)",
-            chunk,
-            flags=re.I,
-        ):
+        if _scope_section_pattern(
+            rf"{re.escape(base)}\s*{re.escape(suffix)}",
+            r"\b(?=[^§]{0,40}§)",
+            re.I,
+        ).search(chunk):
             return True
         # Comitative lettered range: ``145 a―145 f §:ineen`` (also ``145 a―f``)
         # covers the whole letter span 145a..145f, of which only the endpoints

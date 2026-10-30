@@ -17,6 +17,7 @@ from enum import StrEnum
 import hashlib
 from pathlib import Path
 import sqlite3
+import threading
 from typing import ClassVar, Protocol, TypeVar
 
 from lawvm.substrate.canonical_json import JsonValue
@@ -410,9 +411,13 @@ class SemanticStreamStore:
         self.path = path
         self._fault_injector = fault_injector
         self._clock = clock
+        # One connection for the store lifetime. ``Path(":memory:")`` is empty
+        # on every new connection, so a per-operation connect drops the schema.
+        self._lock = threading.RLock()
+        self._connection: sqlite3.Connection | None = None
         self._initialize()
 
-    def _connect(self) -> sqlite3.Connection:
+    def _open_new(self) -> sqlite3.Connection:
         connection = sqlite3.connect(
             str(self.path),
             timeout=30.0,
@@ -425,55 +430,68 @@ class SemanticStreamStore:
         connection.execute("PRAGMA synchronous=FULL")
         if str(self.path) != ":memory:":
             connection.execute("PRAGMA journal_mode=WAL")
+        connection.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS semantic_objects (
+                object_id TEXT PRIMARY KEY,
+                schema_id TEXT NOT NULL,
+                payload BLOB NOT NULL,
+                payload_length INTEGER NOT NULL,
+                payload_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS semantic_streams (
+                stream_id TEXT PRIMARY KEY,
+                head_hash TEXT,
+                generation INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS semantic_events (
+                event_hash TEXT PRIMARY KEY,
+                stream_id TEXT NOT NULL,
+                generation INTEGER NOT NULL,
+                previous_head_hash TEXT,
+                schema_id TEXT NOT NULL,
+                object_id TEXT NOT NULL,
+                payload_length INTEGER NOT NULL,
+                idempotency_key TEXT NOT NULL UNIQUE,
+                request_hash TEXT NOT NULL,
+                actor TEXT NOT NULL,
+                committed_at TEXT NOT NULL,
+                FOREIGN KEY(object_id) REFERENCES semantic_objects(object_id),
+                UNIQUE(stream_id, generation)
+            );
+            CREATE TABLE IF NOT EXISTS semantic_requests (
+                idempotency_key TEXT PRIMARY KEY,
+                request_hash TEXT NOT NULL,
+                stream_id TEXT NOT NULL,
+                event_hash TEXT NOT NULL,
+                generation INTEGER NOT NULL,
+                committed_at TEXT NOT NULL,
+                FOREIGN KEY(event_hash) REFERENCES semantic_events(event_hash)
+            );
+            """
+        )
+        connection.commit()
         return connection
 
-    def _initialize(self) -> None:
-        connection = self._connect()
+    def _connect(self) -> sqlite3.Connection:
+        """Return this store's connection. Caller must ``_release_connection``."""
+
+        self._lock.acquire()
         try:
-            connection.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS semantic_objects (
-                    object_id TEXT PRIMARY KEY,
-                    schema_id TEXT NOT NULL,
-                    payload BLOB NOT NULL,
-                    payload_length INTEGER NOT NULL,
-                    payload_hash TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS semantic_streams (
-                    stream_id TEXT PRIMARY KEY,
-                    head_hash TEXT,
-                    generation INTEGER NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS semantic_events (
-                    event_hash TEXT PRIMARY KEY,
-                    stream_id TEXT NOT NULL,
-                    generation INTEGER NOT NULL,
-                    previous_head_hash TEXT,
-                    schema_id TEXT NOT NULL,
-                    object_id TEXT NOT NULL,
-                    payload_length INTEGER NOT NULL,
-                    idempotency_key TEXT NOT NULL UNIQUE,
-                    request_hash TEXT NOT NULL,
-                    actor TEXT NOT NULL,
-                    committed_at TEXT NOT NULL,
-                    FOREIGN KEY(object_id) REFERENCES semantic_objects(object_id),
-                    UNIQUE(stream_id, generation)
-                );
-                CREATE TABLE IF NOT EXISTS semantic_requests (
-                    idempotency_key TEXT PRIMARY KEY,
-                    request_hash TEXT NOT NULL,
-                    stream_id TEXT NOT NULL,
-                    event_hash TEXT NOT NULL,
-                    generation INTEGER NOT NULL,
-                    committed_at TEXT NOT NULL,
-                    FOREIGN KEY(event_hash) REFERENCES semantic_events(event_hash)
-                );
-                """
-            )
-            connection.commit()
-        finally:
-            connection.close()
+            if self._connection is None:
+                self._connection = self._open_new()
+            return self._connection
+        except BaseException:
+            self._lock.release()
+            raise
+
+    def _release_connection(self) -> None:
+        self._lock.release()
+
+    def _initialize(self) -> None:
+        self._connect()
+        self._release_connection()
 
     @staticmethod
     def _validate_stream_id(stream_id: JsonValue) -> str:
@@ -551,7 +569,7 @@ class SemanticStreamStore:
                 f"immutable object publication failed: {error}",
             ) from error
         finally:
-            connection.close()
+            self._release_connection()
         return reference
 
     def read_object(self, *, schema_id: str, object_id: str) -> bytes:
@@ -565,7 +583,7 @@ class SemanticStreamStore:
                 (identity,),
             ).fetchone()
         finally:
-            connection.close()
+            self._release_connection()
         if row is None:
             raise SemanticStoreError(
                 SemanticStoreErrorCode.OBJECT_NOT_FOUND,
@@ -600,7 +618,7 @@ class SemanticStreamStore:
                 (stream,),
             ).fetchone()
         finally:
-            connection.close()
+            self._release_connection()
         if row is None:
             return SemanticStreamHead(stream, None, 0)
         head = row["head_hash"]
@@ -778,7 +796,7 @@ class SemanticStreamStore:
                 f"stream append failed: {error}",
             ) from error
         finally:
-            connection.close()
+            self._release_connection()
 
     def read_stream(
         self,
@@ -847,7 +865,7 @@ class SemanticStreamStore:
                     )
             return tuple(events)
         finally:
-            connection.close()
+            self._release_connection()
 
     def rebuild_projection(
         self,
@@ -863,7 +881,21 @@ class SemanticStreamStore:
         )
 
     def close(self) -> None:
-        """Compatibility no-op: each operation owns and closes its connection."""
+        """Close this store's connection.
+
+        Later operations on the same instance open a new connection. A file
+        keeps its tables. ``Path(":memory:")`` starts empty, and a second
+        store does not share the first store's memory database.
+        """
+
+        self._lock.acquire()
+        try:
+            connection = self._connection
+            self._connection = None
+            if connection is not None:
+                connection.close()
+        finally:
+            self._lock.release()
 
     def _inject(self, phase: SemanticStoreFaultPhase) -> None:
         if self._fault_injector is None:

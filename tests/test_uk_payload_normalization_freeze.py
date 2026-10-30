@@ -273,7 +273,7 @@ class TestReplayGroundingFreezesAtBoundary:
         executor = UKReplayExecutor(
             statute,
             eid_map={"body:section-1": "section-1"},
-            text_map={},
+            text_map={"section-1": "1 section 1 body text"},
         )
         executor.ground_ids()
         # Sub-PR C+D/F: ``executor.statute`` IS the immutable IRStatute
@@ -290,7 +290,7 @@ class TestReplayGroundingFreezesAtBoundary:
         executor = UKReplayExecutor(
             statute,
             eid_map={"body:section-1": "section-1"},
-            text_map={},
+            text_map={"section-1": "1 section 1 body text"},
         )
         executor.ground_ids()
         ir = executor.statute
@@ -308,7 +308,7 @@ class TestReplayGroundingFreezesAtBoundary:
         executor = UKReplayExecutor(
             statute,
             eid_map={"body:section-1": "section-1"},
-            text_map={},
+            text_map={"section-1": "1 section 1 body text"},
         )
         executor.ground_ids()
         # Exactly one matched event for the section — the pending cleared
