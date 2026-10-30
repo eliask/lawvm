@@ -864,9 +864,11 @@ class _TransitionGraphReader:
 
         Leaf addresses coalesce consecutive same-content rows; container
         addresses fall back to the subtree's distinct content-set trail with
-        aggregated leaf text in ``active_at`` address order. The second tuple
-        names content hashes that were referenced and absent — those leaves are
-        not dropped.
+        aggregated leaf text in ``active_at`` rowid order. The exporter inserts
+        those rows in document order; sorting the unpadded ``kind:label``
+        address would put section 10 before section 2. The second tuple names
+        content hashes that were referenced and absent — those leaves are not
+        dropped.
         """
         artifact = self._require_artifact(statute_id)
         conn = self._open(artifact.path)
@@ -879,7 +881,7 @@ class _TransitionGraphReader:
             if subtree:
                 rows = conn.execute(
                     "SELECT date, address, content_hash, transition_id FROM active_at "
-                    "WHERE address LIKE ? ESCAPE '\\' ORDER BY date ASC, address ASC",
+                    "WHERE address LIKE ? ESCAPE '\\' ORDER BY date ASC, rowid ASC",
                     (_like_subtree_pattern(address),),
                 ).fetchall()
             if subtree:
@@ -924,8 +926,8 @@ class _TransitionGraphReader:
             content_hash = row["content_hash"]
             address = str(row["address"] or "")
             if content_hash:
-                # Document order is the active_at address order, not hash order.
-                # The same hash at two leaves is two leaves.
+                # Document order is active_at rowid order, not address or hash
+                # order. The same hash at two leaves is two leaves.
                 by_date[date].append(str(content_hash))
             else:
                 missing_by_date[date].append(f"{address} content_hash absent")
@@ -1047,9 +1049,23 @@ class _TransitionGraphReader:
         conn = self._open(artifact.path)
         try:
             rows = conn.execute(
-                "SELECT address, kind, label, num, heading FROM display_nodes WHERE date = ? ORDER BY address",
+                "SELECT address, kind, label, num, heading FROM display_nodes WHERE date = ? ORDER BY rowid",
                 (as_of,),
             ).fetchall()
+            if not rows and as_of in self._change_dates(conn):
+                # A flat statute can have active leaves and no display scaffold.
+                # An empty node list would be a successful outline while
+                # in-force still sees those leaves. Use the stored rows in
+                # insertion order and do not invent num or heading text.
+                active = conn.execute(
+                    "SELECT address FROM active_at WHERE date = ? ORDER BY rowid",
+                    (as_of,),
+                ).fetchall()
+                nodes = tuple(
+                    _structure_node_from_active_address(str(row["address"] or ""))
+                    for row in active
+                )
+                return StructureResult(statute_id=artifact.statute_id, as_of=as_of, nodes=nodes)
             nodes = tuple(
                 StructureNode(
                     address=row["address"],
@@ -1424,6 +1440,20 @@ def _like_literal(value: str) -> str:
 def _like_subtree_pattern(address: str) -> str:
     """Prefix pattern for descendant addresses. The address itself is literal."""
     return _like_literal(address) + "/%"
+
+
+def _structure_node_from_active_address(address: str) -> StructureNode:
+    """One outline row from a stored active address, with no invented title.
+
+    ``num`` and ``heading`` stay empty: those strings live on the display
+    scaffold, not on ``active_at``. Kind and label are the address's own
+    last ``kind:label`` segment.
+    """
+    segment = address.rsplit("/", 1)[-1]
+    kind, separator, label = segment.partition(":")
+    if separator == "":
+        kind, label = "", segment
+    return StructureNode(address=address, kind=kind, label=label, num="", heading="")
 
 
 def _extract_blob_text(raw: bytes | str) -> str:

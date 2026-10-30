@@ -390,3 +390,65 @@ def test_batch_release_header_and_snapshot_failure_on_result(tmp_path: Path, mon
     assert isinstance(wire, dict)
     assert wire["snapshot_failures"][0]["rule_id"] == "lawvm_snapshot_discovery_failed"
     assert wire["best_effort"] is False
+
+def _blob(text: str) -> bytes:
+    return json.dumps({"text": text, "children": [], "kind": "content", "attrs": {}, "label": None}).encode()
+
+
+def test_history_and_structure_follow_rowid_not_address_text(tmp_path: Path) -> None:
+    """Unpadded kind:label text sorts section 10 before section 2.
+
+    The exporter stores document order as active_at / display_nodes rowid.
+    """
+    directory = tmp_path / "viewer-data"
+    directory.mkdir()
+    path = directory / "9-2023.db"
+    make_synthetic_transition_db(path)
+    con = sqlite3.connect(path)
+    con.execute("DELETE FROM active_at")
+    con.execute("DELETE FROM display_nodes")
+    con.executemany(
+        "INSERT INTO content_blobs VALUES (?, ?)",
+        [("h1", _blob("ONE")), ("h2", _blob("TWO")), ("h10", _blob("TEN"))],
+    )
+    # Insertion order is document order: 1, then 2, then 10.
+    con.executemany(
+        "INSERT INTO active_at VALUES (?, ?, ?, ?)",
+        [
+            ("2024-01-01", "chapter:1/section:1", "h1", None),
+            ("2024-01-01", "chapter:1/section:2", "h2", None),
+            ("2024-01-01", "chapter:1/section:10", "h10", None),
+            ("2024-06-01", "section:9", "h1", None),
+        ],
+    )
+    con.executemany(
+        "INSERT INTO display_nodes VALUES (?, ?, ?, ?, ?, ?)",
+        [
+            ("2024-01-01", "chapter:1/section:1", "section", "1", "1 §", "First"),
+            ("2024-01-01", "chapter:1/section:2", "section", "2", "2 §", "Second"),
+            ("2024-01-01", "chapter:1/section:10", "section", "10", "10 §", "Tenth"),
+        ],
+    )
+    con.commit()
+    con.close()
+    service = LocalService(LocalServiceConfig(transition_dir=directory))
+    service._source_for("fi").tree = lambda *_args, **_kwargs: None  # type: ignore[method-assign]
+    outlined = service.structure(StructureQuery(statute_id="9/2023", as_of="2024-01-01"))
+    assert [node.label for node in outlined.nodes] == ["1", "2", "10"]
+    assert outlined.nodes[2].heading == "Tenth"
+    history = service.provision_history("9/2023", jurisdiction="fi", language="fi", address="chapter:1")
+    assert history.versions[0].content == "ONE TWO TEN"
+
+    con = sqlite3.connect(path)
+    con.execute("DELETE FROM display_nodes")
+    con.commit()
+    con.close()
+    bare = LocalService(LocalServiceConfig(transition_dir=directory))
+    leaves = bare.structure(StructureQuery(statute_id="9/2023", as_of="2024-01-01"))
+    assert [node.label for node in leaves.nodes] == ["1", "2", "10"]
+    assert [node.heading for node in leaves.nodes] == ["", "", ""]
+    assert [node.num for node in leaves.nodes] == ["", "", ""]
+    with pytest.raises(StructureDateNotCheckpoint):
+        bare.structure(StructureQuery(statute_id="9/2023", as_of="2024-06-01"))
+
+
