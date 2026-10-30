@@ -29,15 +29,33 @@ _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
 
 # Affecting-provision references inside an affecting_provisions string.
 #
-# A bare section cite stays at section level. A parenthetical such as
-# ``s. 17(2)(b)`` is the subsection ``17/2`` and does not also cite section 17:
-# the parent section's start date must not admit the subsection. Schedules are
-# not flattened either: a schedule root, Part, and paragraph may carry different
-# start dates, so a "Sch. N" reference does not inherit dates from "Sch. N para. M".
-_SECTION_REF_RE = re.compile(r"\bs{1,2}\.?\s*(\d+[A-Za-z]*)", re.I)
-_SECTION_SUBSECTION_REF_RE = re.compile(
-    r"\bs{1,2}\.?\s{0,3}(?P<section>\d{1,6}[A-Za-z]{0,4})"
-    r"\s{0,3}\(\s{0,3}(?P<subsection>[^)\s]{1,40})\s{0,3}\)",
+# A bare section cite stays at section level. ``s. 17(2)`` is subsection
+# ``17/2`` and does not also cite section 17. ``s. 17(2)(b)`` is paragraph
+# ``17/2/b`` and does not cite the subsection or the section. A plural list
+# (``ss. 1, 2``) keeps every member. A range, a third parenthetical, or any
+# other unparsed tail stays unresolved residue: it must not be dropped so the
+# prefix can count as in force. Schedules are not flattened either: a schedule
+# root, Part, and paragraph may carry different start dates, so a "Sch. N"
+# reference does not inherit dates from "Sch. N para. M".
+_SECTION_CITE_HEAD_RE = re.compile(
+    r"\b(?P<mark>ss|s)\.?(?=\s{0,8}\d)",
+    re.I,
+)
+_SECTION_CITE_LABEL_RE = re.compile(
+    r"\s{0,8}(?P<label>\d{1,6}[A-Za-z]{0,4})",
+    re.I,
+)
+_SECTION_CITE_PAREN_RE = re.compile(
+    r"\s{0,3}\(\s{0,3}(?P<inner>[^()\s]{1,12})\s{0,3}\)",
+)
+_SECTION_CITE_COMMA_RE = re.compile(r"\s{0,3},\s{0,3}")
+_SECTION_CITE_AND_RE = re.compile(r"\s{0,3}(?:and|&)\s{0,3}", re.I)
+_SECTION_RANGE_TAIL_RE = re.compile(
+    r"\s{0,3}(?:-|–|—|\bto\b)\s{0,3}\d{1,6}[A-Za-z]{0,4}",
+    re.I,
+)
+_SECTION_TRAILING_PARA_RE = re.compile(
+    r"\s{0,3}\bpara(?:graph)?\.?\s{0,3}\d",
     re.I,
 )
 _SCHEDULE_REF_RE = re.compile(r"\bSch(?:s|ed|edule)?s?\.?\s*(\d+[A-Za-z]*)", re.I)
@@ -87,6 +105,16 @@ _SUBSECTION_INHERITABLE_START_DATE_TAGS = frozenset(
         "P5group",
     }
 )
+# A paragraph does not inherit the subsection element's own date. That date
+# commences the subsection. Only a group wrapped around the paragraph can
+# witness the paragraph when the leaf itself has no ``RestrictStartDate``.
+_PARAGRAPH_INHERITABLE_START_DATE_TAGS = frozenset(
+    {
+        "P3group",
+        "P4group",
+        "P5group",
+    }
+)
 
 START_DATE_PROVENANCE_EXACT = "exact_restrict_start_date"
 START_DATE_PROVENANCE_INHERITED = "inherited_container_restrict_start_date"
@@ -100,8 +128,9 @@ START_DATE_PROVENANCE_INHERITED = "inherited_container_restrict_start_date"
 # probes are faster as direct compiled-pattern searches in this hot loop.
 # ``(?![\w/])`` does not consume the next character. ``\b`` matches before
 # ``/``, so ``/section/17/1`` used to classify as section 17. The section
-# recognizer stays that shape. A two-component path is a subsection; a
-# further component such as ``/section/17/2/b`` is neither.
+# recognizer stays that shape. A two-component path is a subsection. A
+# three-component path such as ``/section/17/2/b`` is the paragraph. A
+# further component is neither, so a deeper cite cannot use the paragraph.
 _SECTION_ID_RE = compile_classifier_regex(
     r"/section/(\w+)(?![\w/])",
     classifier_id="uk.affecting_act_commencement.section_id",
@@ -110,6 +139,11 @@ _SECTION_ID_RE = compile_classifier_regex(
 _SUBSECTION_ID_RE = compile_classifier_regex(
     r"/section/(\w+)/(\w+)(?![\w/])",
     classifier_id="uk.affecting_act_commencement.subsection_id",
+    enable_prefilter=False,
+)
+_PARAGRAPH_ID_RE = compile_classifier_regex(
+    r"/section/(\w{1,12})/(\w{1,12})/(\w{1,12})(?![\w/])",
+    classifier_id="uk.affecting_act_commencement.paragraph_id",
     enable_prefilter=False,
 )
 _UNRESOLVED_SECTION_RANGE_RE = compile_classifier_regex(
@@ -171,21 +205,99 @@ def _normalize_schedule_paragraph_label(label: str) -> str:
     return text
 
 
+def _section_list_separator_end(text: str, cursor: int) -> int | None:
+    """Return the cursor after a list separator, without consuming the next cite."""
+    comma = _SECTION_CITE_COMMA_RE.match(text, cursor)
+    if comma is not None:
+        following_and = _SECTION_CITE_AND_RE.match(text, comma.end())
+        return following_and.end() if following_and is not None else comma.end()
+    following_and = _SECTION_CITE_AND_RE.match(text, cursor)
+    if following_and is not None:
+        return following_and.end()
+    return None
+
+
+def _consume_section_parens(text: str, cursor: int) -> tuple[tuple[str, ...], int, bool]:
+    """Read parenthetical tails. The bool is true when a tail is not a label."""
+    labels: list[str] = []
+    while True:
+        match = _SECTION_CITE_PAREN_RE.match(text, cursor)
+        if match is None:
+            remainder = text[cursor : cursor + 1]
+            return tuple(labels), cursor, remainder == "("
+        labels.append(match.group("inner").lower())
+        cursor = match.end()
+        if len(labels) > 4:
+            return tuple(labels), cursor, True
+
+
+def _parse_section_cites(
+    text: str,
+) -> tuple[set[str], set[str], set[str], set[str]]:
+    """Return section, subsection, paragraph, and unresolved section residue.
+
+    The deepest supported parenthetical is the cited address. A list keeps
+    every member. Anything this parser cannot name stays in the unresolved set
+    and is not reduced to a shorter address.
+    """
+
+    sections: set[str] = set()
+    subsections: set[str] = set()
+    paragraphs: set[str] = set()
+    unresolved: set[str] = set()
+    cursor = 0
+    while True:
+        head = _SECTION_CITE_HEAD_RE.search(text, cursor)
+        if head is None:
+            break
+        cursor = head.end()
+        while True:
+            label_match = _SECTION_CITE_LABEL_RE.match(text, cursor)
+            if label_match is None:
+                unresolved.add(text[head.start() : head.end()].lower())
+                break
+            cursor = label_match.end()
+            parens, cursor, paren_failed = _consume_section_parens(text, cursor)
+            label = label_match.group("label").lower()
+            range_tail = _SECTION_RANGE_TAIL_RE.match(text, cursor)
+            if range_tail is not None:
+                unresolved.add(text[label_match.start() : range_tail.end()].strip().lower())
+                cursor = range_tail.end()
+                break
+            if paren_failed or len(parens) > 2:
+                unresolved.add(
+                    text[label_match.start() : cursor].strip().lower()
+                )
+                break
+            if len(parens) == 2:
+                paragraphs.add(f"{label}/{parens[0]}/{parens[1]}")
+            elif len(parens) == 1:
+                subsections.add(f"{label}/{parens[0]}")
+            else:
+                sections.add(label)
+            trailing_para = _SECTION_TRAILING_PARA_RE.match(text, cursor)
+            if trailing_para is not None:
+                unresolved.add(text[label_match.start() : trailing_para.end()].strip().lower())
+                cursor = trailing_para.end()
+                break
+            separator_end = _section_list_separator_end(text, cursor)
+            if separator_end is None:
+                break
+            if _SECTION_CITE_HEAD_RE.match(text, separator_end) is not None:
+                break
+            if _SCHEDULE_REF_RE.match(text, separator_end) is not None:
+                break
+            if _SECTION_CITE_LABEL_RE.match(text, separator_end) is None:
+                unresolved.add(text[cursor:].strip().lower())
+                break
+            cursor = separator_end
+    return sections, subsections, paragraphs, unresolved
+
+
 def parse_affecting_provision_refs(affecting_provisions: str) -> dict[str, set[str]]:
     """Return provision refs cited in an effect's affecting-provisions string."""
     text = str(affecting_provisions or "")
-    subsections: set[str] = set()
-    subsection_section_spans: set[tuple[int, int]] = set()
-    for match in _SECTION_SUBSECTION_REF_RE.finditer(text):
-        subsections.add(
-            f"{match.group('section').lower()}/{match.group('subsection').lower()}"
-        )
-        subsection_section_spans.add((match.start("section"), match.end("section")))
-    sections = {
-        match.group(1).lower()
-        for match in _SECTION_REF_RE.finditer(text)
-        if (match.start(1), match.end(1)) not in subsection_section_spans
-    }
+    sections, subsections, paragraphs, unresolved = _parse_section_cites(text)
     schedules: set[str] = set()
     schedule_parts: set[str] = set()
     schedule_paragraphs: set[str] = set()
@@ -217,14 +329,22 @@ def parse_affecting_provision_refs(affecting_provisions: str) -> dict[str, set[s
     return {
         "section": sections,
         "subsection": subsections,
+        "paragraph": paragraphs,
         "schedule": schedules,
         "schedule_part": schedule_parts,
         "schedule_paragraph": schedule_paragraphs,
+        "unresolved": unresolved,
     }
 
 
 def _provision_kind_for_id(id_uri: str) -> tuple[str, str] | None:
     """Map a provision IdURI tail to ``(kind, label)`` for supported provisions."""
+    m = _PARAGRAPH_ID_RE.search(id_uri)
+    if m:
+        return (
+            "paragraph",
+            f"{m.group(1).lower()}/{m.group(2).lower()}/{m.group(3).lower()}",
+        )
     m = _SUBSECTION_ID_RE.search(id_uri)
     if m:
         return "subsection", f"{m.group(1).lower()}/{m.group(2).lower()}"
@@ -328,11 +448,12 @@ def _build_start_date_witness_index(
             parent_date = " ".join(
                 str(parent.get("RestrictStartDate") or "").split()
             )
-            allowed_tags = (
-                _SUBSECTION_INHERITABLE_START_DATE_TAGS
-                if kind == "subsection"
-                else _INHERITABLE_START_DATE_TAGS
-            )
+            if kind == "paragraph":
+                allowed_tags = _PARAGRAPH_INHERITABLE_START_DATE_TAGS
+            elif kind == "subsection":
+                allowed_tags = _SUBSECTION_INHERITABLE_START_DATE_TAGS
+            else:
+                allowed_tags = _INHERITABLE_START_DATE_TAGS
             if parent_date and parent_tag in allowed_tags:
                 candidates.setdefault(kind_label, []).append(
                     AffectingProvisionStartDateWitness(
@@ -401,6 +522,8 @@ def affecting_provision_start_date_witnesses(
     index = _start_date_witness_index(affecting_act_xml)
     witnesses: list[AffectingProvisionStartDateWitness] = []
     for kind, labels in refs.items():
+        if kind == "unresolved":
+            continue
         for label in sorted(labels):
             witness = index.get((kind, label))
             if witness is not None:
@@ -429,31 +552,37 @@ def affecting_provision_in_force(
 ) -> bool | None:
     """Tri-state: are the cited affecting provisions in force as of ``as_of``?
 
-    - ``True``  — every resolved affecting provision has a start date ≤ ``as_of``.
-    - ``False`` — at least one resolved affecting provision starts after ``as_of``.
-    - ``None``  — no affecting provision could be resolved (unknown; do not guess).
+    - ``True``  — every cited member has one start date, and each date is ≤ ``as_of``.
+    - ``False`` — every cited member has one start date, and at least one is later.
+    - ``None``  — a member, list, range, or depth has no applicable witness.
+
+    A dated prefix is not commencement of the whole cite. ``s. 1, s. 2`` stays
+    unknown when section 2 has no witness. ``ss. 17-19`` and a third
+    parenthetical stay unknown. A paragraph uses its own witness, not the
+    subsection date.
     """
     # A range tail that this parser does not resolve (``ss. 17-19``) must not
     # become in force because the first cited section has a start date.
     if _UNRESOLVED_SECTION_RANGE_RE.search(str(affecting_provisions or "")):
         return None
-    # A cited subsection with no witness is unresolved even when another cite
-    # in the same string has a start date. The parent section date is not that
-    # witness.
     cited = parse_affecting_provision_refs(affecting_provisions)
-    subsection_labels = cited.get("subsection", set())
-    if subsection_labels:
-        index = (
-            _start_date_witness_index(affecting_act_xml)
-            if affecting_act_xml
-            else {}
-        )
-        if any(("subsection", label) not in index for label in subsection_labels):
-            return None
-    dates = affecting_provision_start_dates(affecting_provisions, affecting_act_xml)
-    if not dates:
+    members = [
+        (kind, label)
+        for kind, labels in cited.items()
+        for label in labels
+    ]
+    if not members:
         return None
-    return all(date <= as_of for date in dates)
+    if any(kind == "unresolved" for kind, _label in members):
+        return None
+    index = (
+        _start_date_witness_index(affecting_act_xml)
+        if affecting_act_xml
+        else {}
+    )
+    if any((kind, label) not in index for kind, label in members):
+        return None
+    return all(index[member].date <= as_of for member in members)
 
 
 def get_affecting_act_xml(affecting_act_id: str, archive: Any) -> bytes | None:

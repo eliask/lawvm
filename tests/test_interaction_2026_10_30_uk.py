@@ -109,9 +109,12 @@ def test_section_id_does_not_match_a_longer_path_token() -> None:
     )
     assert longer == ("subsection", "17/1")
     assert longer != ("section", "17")
+    assert _provision_kind_for_id(
+        "http://www.legislation.gov.uk/id/ukpga/1996/46/section/17/1/a"
+    ) == ("paragraph", "17/1/a")
     assert (
         _provision_kind_for_id(
-            "http://www.legislation.gov.uk/id/ukpga/1996/46/section/17/1/a"
+            "http://www.legislation.gov.uk/id/ukpga/1996/46/section/17/1/a/i"
         )
         is None
     )
@@ -246,7 +249,7 @@ def test_pit_document_admits_and_current_xml_does_not(monkeypatch) -> None:
 
 
 def test_subsection_cite_is_not_admitted_by_the_parent_section_date(monkeypatch) -> None:
-    effect = replace(_prospective_effect(), affecting_provisions="s. 17(2)(b)")
+    effect = replace(_prospective_effect(), affecting_provisions="s. 17(2)")
     parent_only = b"""
     <Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation">
       <P1group IdURI="http://www.legislation.gov.uk/id/ukpga/1996/46/section/17"
@@ -321,6 +324,95 @@ def test_subsection_cite_is_not_admitted_by_the_parent_section_date(monkeypatch)
     assert any(
         row["rule_id"] == "uk_effect_pit_prospective_commencement_in_force"
         for row in admitted_rows
+    )
+
+
+def test_incomplete_cited_scope_does_not_admit_a_prospective_effect(monkeypatch) -> None:
+    compiled: list[str] = []
+    holder: dict[str, UKEffectRecord] = {}
+
+    class _Archive:
+        def __init__(self, blobs: dict[str, bytes]) -> None:
+            self.blobs = blobs
+
+        def get(self, locator: str) -> bytes | None:
+            return self.blobs.get(locator)
+
+    def _compile(effect: UKEffectRecord, _el, sequence: int = 0, **_kwargs: Any) -> list:
+        del sequence
+        compiled.append(effect.effect_id)
+        return []
+
+    monkeypatch.setattr(
+        "lawvm.uk_legislation.uk_amendment_replay.load_effects_for_statute_from_archive",
+        lambda _sid, _archive: [holder["effect"]],
+    )
+    monkeypatch.setattr(
+        "lawvm.uk_legislation.uk_amendment_replay.extract_provision_element_from_bytes",
+        lambda _xml, _prov, **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        "lawvm.uk_legislation.uk_amendment_replay.compile_effect_to_ir_ops",
+        _compile,
+    )
+    pipeline = UKReplayPipeline(Path("."))
+    pit_locator = "https://www.legislation.gov.uk/ukpga/1996/46/2026-05-31/data.xml"
+
+    def _run(provisions: str, xml: bytes) -> list[dict[str, Any]]:
+        compiled.clear()
+        holder["effect"] = replace(_prospective_effect(), affecting_provisions=provisions)
+        rows: list[dict[str, Any]] = []
+        assert (
+            pipeline.compile_ops_for_statute(
+                "ukpga/2000/10",
+                pit_date="2026-05-31",
+                archive=_Archive({pit_locator: xml}),
+                effect_diagnostics_out=rows,
+            )
+            == []
+        )
+        return rows
+
+    section_only = b"""
+    <Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation">
+      <P1 IdURI="http://www.legislation.gov.uk/id/ukpga/1996/46/section/1"
+          RestrictStartDate="2009-10-31"/>
+    </Legislation>
+    """
+    admitted = _run("s. 1", section_only)
+    assert compiled == ["uk_interaction_prospective"]
+    assert any(
+        row["rule_id"] == "uk_effect_pit_prospective_commencement_in_force"
+        for row in admitted
+    )
+    for provisions in ("s. 1, s. 2", "ss. 1, 2"):
+        withheld = _run(provisions, section_only)
+        assert compiled == []
+        assert any(
+            row["rule_id"] == "uk_effect_pit_prospective_commencement_unresolved"
+            for row in withheld
+        )
+
+    paragraph_later = b"""
+    <Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation">
+      <P2 IdURI="http://www.legislation.gov.uk/id/ukpga/1996/46/section/17/2"
+          RestrictStartDate="2010-01-01">
+        <P3 IdURI="http://www.legislation.gov.uk/id/ukpga/1996/46/section/17/2/b"
+            RestrictStartDate="2030-01-01"/>
+      </P2>
+    </Legislation>
+    """
+    subsection_rows = _run("s. 17(2)", paragraph_later)
+    assert compiled == ["uk_interaction_prospective"]
+    assert any(
+        row["rule_id"] == "uk_effect_pit_prospective_commencement_in_force"
+        for row in subsection_rows
+    )
+    paragraph_rows = _run("s. 17(2)(b)", paragraph_later)
+    assert compiled == []
+    assert any(
+        row["rule_id"] == "uk_effect_pit_prospective_commencement_future_rejected"
+        for row in paragraph_rows
     )
 
 

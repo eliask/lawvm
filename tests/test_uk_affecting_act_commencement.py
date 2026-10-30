@@ -50,9 +50,26 @@ class TestParseRefs:
     def test_section_and_schedule(self) -> None:
         refs = parse_affecting_provision_refs("s. 17(2)(b) Sch. 7 Pt. 3")
         assert refs["section"] == set()
-        assert refs["subsection"] == {"17/2"}
+        assert refs["subsection"] == set()
+        assert refs["paragraph"] == {"17/2/b"}
+        assert refs["unresolved"] == set()
         assert refs["schedule"] == set()
         assert refs["schedule_part"] == {"7/iii"}
+
+    def test_plural_section_list_keeps_every_member(self) -> None:
+        refs = parse_affecting_provision_refs("ss. 1, 2")
+        assert refs["section"] == {"1", "2"}
+        assert refs["unresolved"] == set()
+        repeated = parse_affecting_provision_refs("s. 1, s. 2")
+        assert repeated["section"] == {"1", "2"}
+        assert repeated["unresolved"] == set()
+
+    def test_deeper_than_a_paragraph_is_residue(self) -> None:
+        refs = parse_affecting_provision_refs("s. 17(2)(b)(i)")
+        assert refs["section"] == set()
+        assert refs["subsection"] == set()
+        assert refs["paragraph"] == set()
+        assert refs["unresolved"] == {"17(2)(b)(i)"}
 
     def test_schedule_only(self) -> None:
         refs = parse_affecting_provision_refs("Sch. 5")
@@ -75,7 +92,8 @@ class TestParseRefs:
     def test_id_uri_kind_parser_preserves_supported_shapes(self) -> None:
         assert _provision_kind_for_id("/section/17") == ("section", "17")
         assert _provision_kind_for_id("/section/17/2") == ("subsection", "17/2")
-        assert _provision_kind_for_id("/section/17/2/b") is None
+        assert _provision_kind_for_id("/section/17/2/b") == ("paragraph", "17/2/b")
+        assert _provision_kind_for_id("/section/17/2/b/i") is None
         assert _provision_kind_for_id("/schedule/3/paragraph/p13") == (
             "schedule_paragraph",
             "3/13",
@@ -206,13 +224,11 @@ class TestInForce:
 </Legislation>
 """.encode()
         assert affecting_provision_in_force("s. 17", later, as_of="2012-01-01") is True
-        assert (
-            affecting_provision_in_force("s. 17(2)(b)", later, as_of="2012-01-01")
-            is False
-        )
+        assert affecting_provision_in_force("s. 17(2)", later, as_of="2012-01-01") is False
+        assert affecting_provision_in_force("s. 17(2)", later, as_of="2015-06-01") is True
         assert (
             affecting_provision_in_force("s. 17(2)(b)", later, as_of="2015-06-01")
-            is True
+            is None
         )
         mixed = affecting_provision_in_force(
             "s. 17 and s. 18(1)",
@@ -234,3 +250,50 @@ class TestInForce:
 """.encode()
         assert affecting_provision_start_dates("s. 17(2)", nested) == ["2011-04-01"]
         assert affecting_provision_in_force("s. 17(2)", nested, as_of="2010-01-01") is False
+
+    def test_incomplete_list_is_not_in_force(self) -> None:
+        xml = f"""<?xml version="1.0"?>
+<Legislation xmlns="{_NS}">
+  <P1 IdURI="http://www.legislation.gov.uk/id/ukpga/1996/46/section/1"
+      RestrictStartDate="2009-10-31"/>
+</Legislation>
+""".encode()
+        assert affecting_provision_in_force("s. 1", xml, as_of="2026-05-30") is True
+        assert affecting_provision_in_force("s. 2", xml, as_of="2026-05-30") is None
+        assert affecting_provision_in_force("s. 1, s. 2", xml, as_of="2026-05-30") is None
+        assert affecting_provision_in_force("ss. 1, 2", xml, as_of="2026-05-30") is None
+        both = f"""<?xml version="1.0"?>
+<Legislation xmlns="{_NS}">
+  <P1 IdURI="http://www.legislation.gov.uk/id/ukpga/1996/46/section/1"
+      RestrictStartDate="2009-10-31"/>
+  <P1 IdURI="http://www.legislation.gov.uk/id/ukpga/1996/46/section/2"
+      RestrictStartDate="2011-01-01"/>
+</Legislation>
+""".encode()
+        assert affecting_provision_in_force("ss. 1, 2", both, as_of="2026-05-30") is True
+        assert affecting_provision_in_force("s. 1, s. 2", both, as_of="2010-01-01") is False
+
+    def test_paragraph_uses_its_own_commencement(self) -> None:
+        xml = f"""<?xml version="1.0"?>
+<Legislation xmlns="{_NS}">
+  <P2 IdURI="http://www.legislation.gov.uk/id/ukpga/1996/46/section/17/2"
+      RestrictStartDate="2010-01-01">
+    <P3 IdURI="http://www.legislation.gov.uk/id/ukpga/1996/46/section/17/2/b"
+        RestrictStartDate="2030-01-01"/>
+  </P2>
+</Legislation>
+""".encode()
+        assert affecting_provision_in_force("s. 17(2)", xml, as_of="2026-05-30") is True
+        assert affecting_provision_in_force("s. 17(2)(b)", xml, as_of="2026-05-30") is False
+        assert parse_affecting_provision_refs("s. 17(2)(b)")["section"] == set()
+        witnessed = f"""<?xml version="1.0"?>
+<Legislation xmlns="{_NS}">
+  <P3group RestrictStartDate="2012-04-01">
+    <P3 IdURI="http://www.legislation.gov.uk/id/ukpga/1996/46/section/17/2/b"/>
+  </P3group>
+</Legislation>
+""".encode()
+        assert (
+            affecting_provision_in_force("s. 17(2)(b)", witnessed, as_of="2026-05-30")
+            is True
+        )
