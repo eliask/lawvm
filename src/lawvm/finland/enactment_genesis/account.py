@@ -10,6 +10,12 @@ distinct denominators; roles are not collapsed into provisions.
 
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from lawvm.finland.enactment_genesis.original_content_membership import (
+        OriginalContentMembership,
+    )
 
 from lawvm.core.ir import IRNode
 from lawvm.finland.base_source_set.compartments import BaseCompartmentKind
@@ -672,6 +678,7 @@ class FinlandEnactmentGenesisComputation:
     programme_root: str | None
     claim_root: str
     bounded_plain_section_content_bank: BoundedPlainSectionContentBank
+    original_content_membership: "OriginalContentMembership | None" = None
 
 
 def source_occurrence_row_leaf(row: SourceOccurrenceRow) -> str:
@@ -1635,6 +1642,7 @@ def programme_root_for(
     bss_claim_root: str,
     interpretation_observation_root: str,
     bounded_content_bank_root: str,
+    full_original_content_population_root: str | None,
 ) -> str:
     members_root = set_root(
         "fi.enactment_genesis.programme.members",
@@ -1651,6 +1659,9 @@ def programme_root_for(
             "bss_claim_root": bss_claim_root,
             "interpretation_observation_root": interpretation_observation_root,
             "bounded_content_bank_root": bounded_content_bank_root,
+            "full_original_content_population_root": (
+                full_original_content_population_root
+            ),
             "policy": FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
         },
     )
@@ -1665,6 +1676,7 @@ def genesis_claim_root_for(
     interpretation_observation_root: str,
     bounded_content_bank_root: str,
     full_work_claim: EnactmentGenesisFullWorkClaim,
+    full_original_content_population_root: str | None,
 ) -> str:
     """Outer genesis claim; always binds the returned observation result.
 
@@ -1682,6 +1694,9 @@ def genesis_claim_root_for(
             "interpretation_observation_root": interpretation_observation_root,
             "bounded_content_bank_root": bounded_content_bank_root,
             "full_work_claim": str(full_work_claim),
+            "full_original_content_population_root": (
+                full_original_content_population_root
+            ),
             "policy": FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
         },
     )

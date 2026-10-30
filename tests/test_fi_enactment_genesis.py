@@ -45,6 +45,10 @@ from lawvm.finland.enactment_genesis.account import (
     programme_root_for,
     structural_terminal_root_for,
 )
+from lawvm.finland.enactment_genesis.original_content_membership import (
+    admit_original_content_membership,
+    full_original_content_population_root,
+)
 from lawvm.finland.enactment_genesis.request import (
     revision_syntax_binding_root_for,
 )
@@ -199,6 +203,15 @@ def _rehash_genesis(computation, *, outcome=None, request=None, **account_change
         computation.bounded_plain_section_content_bank.bank_root
     )
     if resolved_outcome is EnactmentGenesisOutcome.PRODUCED:
+        original_content_membership = admit_original_content_membership(
+            resolved_request,
+            computation.elaboration.account.plain_section_content,
+        )
+        population_root = (
+            None
+            if original_content_membership is None
+            else original_content_membership.population_root
+        )
         programme_root = programme_root_for(
             request_root=resolved_request.request_root,
             account_root=account.account_root,
@@ -208,8 +221,11 @@ def _rehash_genesis(computation, *, outcome=None, request=None, **account_change
             bss_claim_root=resolved_request.bound_bss_claim_root,
             interpretation_observation_root=interpretation_observation_root,
             bounded_content_bank_root=bounded_content_bank_root,
+            full_original_content_population_root=population_root,
         )
     else:
+        original_content_membership = None
+        population_root = None
         programme_root = None
     return replace(
         computation,
@@ -225,7 +241,9 @@ def _rehash_genesis(computation, *, outcome=None, request=None, **account_change
             interpretation_observation_root=interpretation_observation_root,
             bounded_content_bank_root=bounded_content_bank_root,
             full_work_claim=account.full_work_claim,
+            full_original_content_population_root=population_root,
         ),
+        original_content_membership=original_content_membership,
     )
 
 
@@ -4427,6 +4445,10 @@ def test_elaboration_and_programme_roots_bind_content_and_bank() -> None:
     kwargs_changed["plain_section_content"] = changed
     assert elaboration_account_root_for(**kwargs_changed) != root
 
+    population_root = full_original_content_population_root(
+        request,
+        account.plain_section_content,
+    )
     programme = programme_root_for(
         request_root=request.request_root,
         account_root=honest.account.account_root,
@@ -4438,6 +4460,7 @@ def test_elaboration_and_programme_roots_bind_content_and_bank() -> None:
             account.interpretation_observation.observation_root
         ),
         bounded_content_bank_root=honest.bounded_plain_section_content_bank.bank_root,
+        full_original_content_population_root=population_root,
     )
     altered_programme = programme_root_for(
         request_root=request.request_root,
@@ -4450,6 +4473,7 @@ def test_elaboration_and_programme_roots_bind_content_and_bank() -> None:
             account.interpretation_observation.observation_root
         ),
         bounded_content_bank_root="f" * 64,
+        full_original_content_population_root=population_root,
     )
     assert altered_programme != programme
 
@@ -6469,3 +6493,151 @@ def test_honest_composition_banks_missing_temporal_grouping_owners() -> None:
         MISSING_GENESIS_GROUPING_DEPENDENCY_RELATION in honest.account.frontier_notes
     )
     assert MISSING_EMPTY_CLAIM_EVIDENCE in honest.account.frontier_notes
+
+
+def _richer_original_sections_payload(*, include_exclusion: bool) -> bytes:
+    """sec_1 inline, sec_6/sec_7 tables, and optional sec_5 exclusion list."""
+    exclusion = ""
+    if include_exclusion:
+        exclusion = (
+            '<section eId="sec_5"><num>5 §</num><heading>Rajaus</heading>'
+            '<subsection eId="sec_5__subsec_1">'
+            "<intro><p>Ei näitä</p></intro>"
+            '<paragraph eId="sec_5__para_1"><num>1)</num>'
+            "<content><p>kohta yksi</p></content></paragraph>"
+            "</subsection></section>"
+        )
+    return _akn_act(
+        '<hcontainer name="statuteProvisionsWrapper">'
+        '<section eId="sec_1"><num>1 §</num><heading>Alku</heading>'
+        '<subsection eId="sec_1__subsec_1"><content>'
+        "<p>ennen <i>termi</i> jälkeen</p>"
+        "</content></subsection></section>"
+        f"{exclusion}"
+        '<section eId="sec_6"><num>6 §</num><heading>Määrä</heading>'
+        '<subsection eId="sec_6__subsec_1"><content>'
+        "<p>johtolause</p><table><tr><td><p>a</p></td><td><p>b</p></td></tr></table>"
+        "</content></subsection></section>"
+        '<section eId="sec_7"><num>7 §</num><heading>Koko</heading>'
+        '<subsection eId="sec_7__subsec_1"><content>'
+        "<p>osuus</p><table><tr><td><p>c</p></td><td><p>d</p></td></tr></table>"
+        "</content></subsection></section>"
+        "</hcontainer>"
+    )
+
+
+def test_full_original_content_population_joins_checked_families_only() -> None:
+    """Plain bank stays leaf sections. Richer shapes join only as a complete set."""
+    from dataclasses import fields
+
+    from lawvm.finland.enactment_genesis.account import GenesisMemberTerminal
+    from lawvm.finland.enactment_genesis.original_content_membership import (
+        OriginalContentSectionMember,
+        _GRANT_GRID_GRAMMAR_ID,
+    )
+    from lawvm.finland.original_enactment_source_completeness.pins import (
+        INLINE_PRESERVED_PARAGRAPH_FAMILY_ID,
+        MULTI_PARAGRAPH_SUBSECTION_FAMILY_ID,
+        OPERATIVE_TABLE_FAMILY_ID,
+    )
+
+    payload = _richer_original_sections_payload(include_exclusion=True)
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    computation = compute_finland_enactment_genesis(request)
+    assert computation.outcome is EnactmentGenesisOutcome.PRODUCED
+    assert computation.elaboration.account.plain_section_content.contribution_count == 0
+    membership = computation.original_content_membership
+    assert membership is not None
+    assert {row.section_eid for row in membership.members} == {
+        "sec_1",
+        "sec_5",
+        "sec_6",
+        "sec_7",
+    }
+    assert {row.family_id for row in membership.members} == {
+        INLINE_PRESERVED_PARAGRAPH_FAMILY_ID,
+        MULTI_PARAGRAPH_SUBSECTION_FAMILY_ID,
+        OPERATIVE_TABLE_FAMILY_ID,
+    }
+    assert "cells" not in {row.name for row in fields(OriginalContentSectionMember)}
+    tables = tuple(
+        row for row in membership.members if row.family_id == OPERATIVE_TABLE_FAMILY_ID
+    )
+    assert {row.section_eid for row in tables} == {"sec_6", "sec_7"}
+    assert {row.cell_binding_grammar for row in tables} == {_GRANT_GRID_GRAMMAR_ID}
+    assert all(row.cell_binding_grammar is None for row in membership.members if row not in tables)
+    population_root = membership.population_root
+    assert computation.programme_root == programme_root_for(
+        request_root=request.request_root,
+        account_root=computation.account.account_root,
+        outcome=computation.outcome,
+        member_roots=tuple(
+            row.member_root
+            for row in computation.account.members
+            if row.terminal is GenesisMemberTerminal.COMPILED_GENESIS_OCCURRENCE
+        ),
+        bss_source_set_root=request.bound_bss_source_set_root,
+        bss_claim_root=request.bound_bss_claim_root,
+        interpretation_observation_root=(
+            computation.elaboration.account.interpretation_observation.observation_root
+        ),
+        bounded_content_bank_root=computation.bounded_plain_section_content_bank.bank_root,
+        full_original_content_population_root=population_root,
+    )
+    assert computation.programme_root != programme_root_for(
+        request_root=request.request_root,
+        account_root=computation.account.account_root,
+        outcome=computation.outcome,
+        member_roots=tuple(
+            row.member_root
+            for row in computation.account.members
+            if row.terminal is GenesisMemberTerminal.COMPILED_GENESIS_OCCURRENCE
+        ),
+        bss_source_set_root=request.bound_bss_source_set_root,
+        bss_claim_root=request.bound_bss_claim_root,
+        interpretation_observation_root=(
+            computation.elaboration.account.interpretation_observation.observation_root
+        ),
+        bounded_content_bank_root=computation.bounded_plain_section_content_bank.bank_root,
+        full_original_content_population_root=None,
+    )
+    assert check_finland_enactment_genesis(request, computation) == ()
+    forged = replace(computation, original_content_membership=None)
+    assert (
+        EnactmentGenesisCheckViolation.ORIGINAL_CONTENT_MEMBERSHIP_MISMATCH
+        in check_finland_enactment_genesis(request, forged)
+    )
+
+
+def test_missing_richer_family_withholds_original_content_population() -> None:
+    payload = _richer_original_sections_payload(include_exclusion=False)
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    computation = compute_finland_enactment_genesis(request)
+    assert computation.outcome is EnactmentGenesisOutcome.PRODUCED
+    assert computation.original_content_membership is None
+    assert computation.programme_root is not None
+    assert check_finland_enactment_genesis(request, computation) == ()
+
+
+def test_later_amendment_digest_does_not_supply_original_content_membership() -> None:
+    payload = _richer_original_sections_payload(include_exclusion=True)
+    digest = content_digest_witness(payload).digest
+    bss, raw, revision_id = _closed_bss(
+        payload=payload,
+        later_amendment_digests=(digest,),
+    )
+    request = _genesis_request(bss, raw, revision_id)
+    computation = compute_finland_enactment_genesis(request)
+    assert computation.outcome is EnactmentGenesisOutcome.CONTRADICTED
+    assert computation.programme_root is None
+    assert computation.original_content_membership is None
+    assert (
+        admit_original_content_membership(
+            request,
+            computation.elaboration.account.plain_section_content,
+        )
+        is None
+    )
+    assert check_finland_enactment_genesis(request, computation) == ()

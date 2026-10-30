@@ -32,6 +32,9 @@ from lawvm.finland.enactment_genesis.elaboration import (
 from lawvm.finland.enactment_genesis.interpretation import (
     receive_bounded_plain_section_content_bank,
 )
+from lawvm.finland.enactment_genesis.original_content_membership import (
+    admit_original_content_membership,
+)
 from lawvm.finland.enactment_genesis.request import FinlandEnactmentGenesisRequest
 
 
@@ -222,6 +225,15 @@ def compute_finland_enactment_genesis(
 
     programme_root: str | None
     if outcome is EnactmentGenesisOutcome.PRODUCED:
+        original_content_membership = admit_original_content_membership(
+            request,
+            elaboration.account.plain_section_content,
+        )
+        population_root = (
+            None
+            if original_content_membership is None
+            else original_content_membership.population_root
+        )
         programme_root = programme_root_for(
             request_root=request.request_root,
             account_root=account.account_root,
@@ -237,8 +249,11 @@ def compute_finland_enactment_genesis(
                 elaboration.account.interpretation_observation.observation_root
             ),
             bounded_content_bank_root=bounded_bank.bank_root,
+            full_original_content_population_root=population_root,
         )
     else:
+        original_content_membership = None
+        population_root = None
         programme_root = None
 
     return FinlandEnactmentGenesisComputation(
@@ -257,6 +272,8 @@ def compute_finland_enactment_genesis(
             ),
             bounded_content_bank_root=bounded_bank.bank_root,
             full_work_claim=full_work_claim,
+            full_original_content_population_root=population_root,
         ),
         bounded_plain_section_content_bank=bounded_bank,
+        original_content_membership=original_content_membership,
     )

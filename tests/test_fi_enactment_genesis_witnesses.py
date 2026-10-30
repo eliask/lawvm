@@ -339,6 +339,22 @@ def test_2023_127_shadow_genesis_observation_produced_not_checked_origin() -> No
         if row.channel is SourcePopulationChannel.IN_POPULATION
     )
     assert check_finland_enactment_genesis(request, computation) == ()
+    membership = computation.original_content_membership
+    assert membership is not None
+    assert tuple(row.section_eid for row in membership.members) == (
+        "sec_1",
+        "sec_5",
+        "sec_6",
+        "sec_7",
+    )
+    assert tuple(
+        row.source_section_eid
+        for row in computation.bounded_plain_section_content_bank.contributions
+    ) == ("sec_2", "sec_3", "sec_4", "sec_8", "sec_9")
+    assert {row.section_eid for row in membership.members if row.cell_binding_grammar is not None} == {
+        "sec_6",
+        "sec_7",
+    }
     # Full-work claim remains observation — never a CHECKED_ORIGIN mint.
     assert computation.account.full_work_claim is not (
         EnactmentGenesisFullWorkClaim.WITHHELD_FRONTIER

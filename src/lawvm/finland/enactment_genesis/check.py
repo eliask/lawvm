@@ -43,6 +43,10 @@ from lawvm.finland.enactment_genesis.account import (
     structural_terminal_root_for,
 )
 from lawvm.finland.enactment_genesis.compare import classify_predecessor_deltas
+from lawvm.finland.enactment_genesis.original_content_membership import (
+    admit_original_content_membership,
+    membership_structure_holds,
+)
 from lawvm.finland.enactment_genesis.interpretation_check import (
     InterpretationObservationCheckViolation,
     PlainSectionContentCheckViolation,
@@ -93,6 +97,7 @@ class EnactmentGenesisCheckViolation(StrEnum):
     PROGRAMME_ROOT_MISMATCH = "programme_root_mismatch"
     PROGRAMME_ROOT_UNEXPECTED = "programme_root_unexpected"
     PROGRAMME_ROOT_ABSENT = "programme_root_absent"
+    ORIGINAL_CONTENT_MEMBERSHIP_MISMATCH = "original_content_membership_mismatch"
     CLAIM_ROOT_MISMATCH = "claim_root_mismatch"
     CROSSWALK_MISMATCH = "crosswalk_mismatch"
     CROSSWALK_DANGLING = "crosswalk_dangling"
@@ -631,6 +636,30 @@ def check_finland_enactment_genesis(
             EnactmentGenesisCheckViolation.GENESIS_ACCOUNT_ROOT_MISMATCH
         )
 
+    plain_content = computation.elaboration.account.plain_section_content
+    if computation.outcome is EnactmentGenesisOutcome.PRODUCED:
+        expected_membership = admit_original_content_membership(
+            request,
+            plain_content,
+        )
+    else:
+        expected_membership = None
+    if (
+        computation.original_content_membership != expected_membership
+        or not membership_structure_holds(
+            request,
+            plain_content,
+            computation.original_content_membership,
+        )
+    ):
+        violations.append(
+            EnactmentGenesisCheckViolation.ORIGINAL_CONTENT_MEMBERSHIP_MISMATCH
+        )
+    population_root = (
+        None
+        if expected_membership is None
+        else expected_membership.population_root
+    )
     if computation.outcome is EnactmentGenesisOutcome.PRODUCED:
         if computation.programme_root is None:
             violations.append(EnactmentGenesisCheckViolation.PROGRAMME_ROOT_ABSENT)
@@ -653,6 +682,7 @@ def check_finland_enactment_genesis(
                 bounded_content_bank_root=(
                     computation.bounded_plain_section_content_bank.bank_root
                 ),
+                full_original_content_population_root=population_root,
             )
             if computation.programme_root != expected:
                 violations.append(
@@ -694,6 +724,7 @@ def check_finland_enactment_genesis(
             computation.bounded_plain_section_content_bank.bank_root
         ),
         full_work_claim=account.full_work_claim,
+        full_original_content_population_root=population_root,
     )
     if computation.claim_root != expected_claim:
         violations.append(EnactmentGenesisCheckViolation.CLAIM_ROOT_MISMATCH)
