@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace as dc_replace
 from enum import StrEnum
 from functools import lru_cache
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Literal, cast
 
 from lawvm.core.canonical_intent import Move
 from lawvm.core.recovery_kind import RecoveryKind
@@ -31,7 +31,10 @@ from lawvm.finland.apply_ir_ops import _relabel_subsection_ir
 from lawvm.finland.apply_ir_ops import _shift_lettered_item_labels_after_repeal
 from lawvm.finland.apply_payload_ops import _find_amend_paragraph
 from lawvm.finland.helpers import _norm_num_token
-from lawvm.finland.scoped_section_resolver import section_candidate_paths
+from lawvm.finland.scoped_section_resolver import (
+    path_matches_part_scope,
+    section_candidate_paths,
+)
 from lawvm.finland.labels import leaf_label_identity_key
 from lawvm.finland.scope import (
     SourceDescendantScopeDisposition,
@@ -65,6 +68,17 @@ from lawvm.finland.source_pathology import (
 FI_CONTAINER_CHILD_SNAPSHOT_OWNED_BY_RENUMBER_RULE_ID = (
     "fi.container_child_snapshot.omission_shell_owned_by_renumber"
 )
+_CONTAINER_SNAPSHOT_AMBIGUOUS_RULE_ID = "container_snapshot_target_ambiguous"
+_CONTAINER_SNAPSHOT_PART_MISMATCH_RULE_ID = "container_snapshot_part_mismatch"
+
+
+@dataclass(frozen=True, slots=True)
+class _ContainerSnapshotBinding:
+    """One chapter or part snapshot target, or a refusal to take the first hit."""
+
+    status: Literal["unique", "ambiguous", "part_mismatch", "missing"]
+    path: Path | None = None
+
 
 if TYPE_CHECKING:
     from lawvm.core.compile_result import SourcePathology
@@ -2455,6 +2469,7 @@ def _emit_section_snapshot(
     payload: IRNode | None = None
     payload_from_muutos_ir = False
     complete_payload_is_live_fold = False
+    container_snapshot_refusal: str | None = None
 
     def _use_root_address_for_pseudo_chapter_section() -> bool:
         if target_unit_kind != "section" or not target_chapter or migration_ledger is not None:
@@ -4520,10 +4535,23 @@ def _emit_section_snapshot(
             and all(rop.is_insert_action for rop in group_rops)
         )
 
-    def _find_normalized_container_path_in_tree(tree: IRNode, kind_name: str) -> Path | None:
-        kind_enum = _container_kind_for_name(kind_name)
+    def _bind_container_path_in_tree(tree: IRNode, kind_name: str) -> _ContainerSnapshotBinding:
+        """Bind one chapter or part, applying ``target_part`` and refusing duplicates.
 
-        def _search(node: IRNode, prefix: Path) -> Path | None:
+        Snapshot labels are not identities: two containers may carry the same
+        label under different parents. ``tree_ops.find`` would keep whichever
+        container is first in DFS order. This census does not.
+        """
+
+        kind_enum = _container_kind_for_name(kind_name)
+        label_keys = {
+            normalized_label_key(label)
+            for label in _candidate_lookup_labels()
+            if label
+        }
+        found: list[Path] = []
+
+        def walk(node: IRNode, prefix: Path) -> None:
             for child in node.children:
                 child_path = prefix + ((_kind_str(child.kind), child.label or ""),)
                 kind_matches = (
@@ -4532,28 +4560,38 @@ def _emit_section_snapshot(
                     or kind_enum is None
                     and _kind_str(child.kind) == kind_name
                 )
-                if kind_matches and child.label and _norm_num_token(child.label) == normalized_target_norm:
-                    return child_path
-                found = _search(child, child_path)
-                if found is not None:
-                    return found
-            return None
+                label = child.label or ""
+                if kind_matches and label and (
+                    normalized_label_key(label) in label_keys
+                    or _norm_num_token(label) == normalized_target_norm
+                ):
+                    # Identical address tuples are still distinct nodes.
+                    # ``resolve`` would return the first of them.
+                    found.append(child_path)
+                walk(child, child_path)
 
-        return _search(tree, ())
+        walk(tree, ())
+        scoped = tuple(found)
+        if target_part:
+            scoped = tuple(
+                path for path in scoped if path_matches_part_scope(path, target_part)
+            )
+        if len(scoped) == 1:
+            return _ContainerSnapshotBinding(status="unique", path=scoped[0])
+        if len(scoped) > 1:
+            return _ContainerSnapshotBinding(status="ambiguous")
+        if target_part and found:
+            return _ContainerSnapshotBinding(status="part_mismatch")
+        return _ContainerSnapshotBinding(status="missing")
 
     def _lookup_container_path_in_tree(tree: IRNode, kind_name: str) -> Path | None:
-        label_index = (
-            base_provision_index
-            if tree is base_ir
-            else state.provision_index
-            if tree is state.ir
-            else None
-        )
-        for label in _candidate_lookup_labels():
-            raw_path = _tops.find(tree, kind_name, label, label_index=label_index)
-            if raw_path:
-                return _tops._as_path(raw_path)
-        return _find_normalized_container_path_in_tree(tree, kind_name)
+        binding = _bind_container_path_in_tree(tree, kind_name)
+        return binding.path if binding.status == "unique" else None
+
+    def _refuse_container_snapshot(status: str) -> None:
+        nonlocal container_snapshot_refusal
+        if status in {"ambiguous", "part_mismatch"}:
+            container_snapshot_refusal = status
 
     base_resolved_path_cache: tuple[bool, Path | None] = (False, None)
 
@@ -4839,7 +4877,9 @@ def _emit_section_snapshot(
                 if payload is not None or raw_path_from_timeline:
                     resolved_path = _timeline_path(emitted_path)
     elif target_unit_kind == "chapter":
-        raw_path = _lookup_container_path_in_tree(state.ir, "chapter")
+        chapter_binding = _bind_container_path_in_tree(state.ir, "chapter")
+        _refuse_container_snapshot(chapter_binding.status)
+        raw_path = chapter_binding.path if chapter_binding.status == "unique" else None
         if raw_path:
             emitted_path = _project_snapshot_path(raw_path) or raw_path
             payload = _tops.resolve(state.ir, emitted_path)
@@ -4848,7 +4888,9 @@ def _emit_section_snapshot(
             if payload is not None:
                 resolved_path = _timeline_path(emitted_path)
     elif target_unit_kind == "part":
-        raw_path = _lookup_container_path_in_tree(state.ir, "part")
+        part_binding = _bind_container_path_in_tree(state.ir, "part")
+        _refuse_container_snapshot(part_binding.status)
+        raw_path = part_binding.path if part_binding.status == "unique" else None
         if raw_path:
             emitted_path = _project_snapshot_path(raw_path) or raw_path
             payload = _tops.resolve(state.ir, emitted_path)
@@ -4944,19 +4986,21 @@ def _emit_section_snapshot(
                         payload = _tops.resolve(base_ir, raw_path)
                     if payload is not None or raw_path_from_timeline:
                         resolved_path = _timeline_path(emitted_path)
+        elif container_snapshot_refusal is not None:
+            pass
         else:
             kind_name = "chapter" if target_unit_kind == "chapter" else "part"
-            for label in _candidate_lookup_labels():
-                raw_path = state.find(kind_name, label)
-                if raw_path:
-                    emitted_path = _project_snapshot_path(raw_path) or raw_path
-                    payload = _tops.resolve(state.ir, emitted_path)
-                    if payload is None:
-                        payload = _tops.resolve(state.ir, raw_path)
-                    if payload is not None:
-                        resolved_path = _timeline_path(emitted_path)
-                        break
-            if resolved_path is None:
+            fallback_binding = _bind_container_path_in_tree(state.ir, kind_name)
+            _refuse_container_snapshot(fallback_binding.status)
+            raw_path = fallback_binding.path if fallback_binding.status == "unique" else None
+            if raw_path:
+                emitted_path = _project_snapshot_path(raw_path) or raw_path
+                payload = _tops.resolve(state.ir, emitted_path)
+                if payload is None:
+                    payload = _tops.resolve(state.ir, raw_path)
+                if payload is not None:
+                    resolved_path = _timeline_path(emitted_path)
+            if resolved_path is None and container_snapshot_refusal is None:
                 resolved_path = _base_resolved_path()
 
     if resolved_path is None:
@@ -5006,6 +5050,59 @@ def _emit_section_snapshot(
             resolved_path = resolved_path + (("part", normalized_target_norm),)
         else:
             return
+
+    if target_unit_kind in {"chapter", "part"}:
+        # A destination path or path hint can already have resolved to the
+        # first DFS container. Re-bind here so that result is not emitted.
+        container_binding = _bind_container_path_in_tree(state.ir, target_unit_kind)
+        if container_binding.status in {"ambiguous", "part_mismatch"}:
+            _refuse_container_snapshot(container_binding.status)
+            resolved_path = None
+            payload = None
+        elif container_binding.status == "unique" and container_binding.path is not None:
+            bound_matches_scope = resolved_path is not None and (
+                not target_part or path_matches_part_scope(resolved_path, target_part)
+            )
+            if not bound_matches_scope:
+                bound_payload = _tops.resolve(state.ir, container_binding.path)
+                if bound_payload is not None:
+                    payload = bound_payload
+                    resolved_path = _timeline_path(container_binding.path)
+
+    if container_snapshot_refusal is not None and target_unit_kind in {"chapter", "part"}:
+        reason_code = (
+            _CONTAINER_SNAPSHOT_AMBIGUOUS_RULE_ID
+            if container_snapshot_refusal == "ambiguous"
+            else _CONTAINER_SNAPSHOT_PART_MISMATCH_RULE_ID
+        )
+        if findings_out is not None:
+            findings_out.append(
+                Finding(
+                    kind="APPLY.OP_SKIPPED_WITNESSED",
+                    role="observation",
+                    stage="apply",
+                    blocking=False,
+                    source_statute=op_source.statute_id,
+                    detail={
+                        "message": (
+                            "Chapter or part snapshot refused an ambiguous or "
+                            "part-mismatched container instead of binding the "
+                            "first same-label container."
+                        ),
+                        "rule_id": reason_code,
+                        "reason_code": reason_code,
+                        "failure_reason": (
+                            f"{target_unit_kind}:{target_norm} snapshot target "
+                            f"refused ({reason_code})"
+                        ),
+                        "target_unit_kind": target_unit_kind,
+                        "target_norm": target_norm,
+                        "target_part": target_part or "",
+                        "op_id": _snapshot_op_id(target_unit_kind, target_norm),
+                    },
+                )
+            )
+        return
 
     if payload is None and _whole_target_repeal():
         if target_unit_kind == "section":

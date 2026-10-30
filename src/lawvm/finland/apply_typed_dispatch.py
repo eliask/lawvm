@@ -8,6 +8,7 @@ typed action routing helpers. Lane selection lives in
 
 import logging
 import re
+from dataclasses import dataclass
 from dataclasses import replace as dc_replace
 from typing import TYPE_CHECKING, cast
 
@@ -47,7 +48,6 @@ from lawvm.finland.apply_policy import (
     same_wave_migration_follow_is_allowed,
 )
 from lawvm.finland.scoped_section_resolver import (
-    find_scoped_section_insert_parent_path as _find_shared_scoped_section_insert_parent_path,
     section_paths_for_label,
     unique_root_or_only_section_path,
     unique_same_part_different_chapter_section_path,
@@ -81,6 +81,7 @@ from lawvm.finland.apply_events import (
 from lawvm.finland._receipt_path_norm import (
     _normalize_receipt_path_for_comparison,
     _qualify_canonical_receipt_storage_path,
+    _reconcile_path_step_kind,
 )
 from lawvm.substrate.canonical_json import nfc
 
@@ -1099,29 +1100,129 @@ def _whole_section_unscoped_duplicate_consumed_paths(
     return tuple(consumed)
 
 
-def _find_scoped_section_insert_parent_path(
+@dataclass(frozen=True, slots=True)
+class _SectionRelabelDestinationParent:
+    """Unique section-relabel parent, or a named refusal to guess one."""
+
+    path: Path | None = None
+    reason_code: str | None = None
+    failure_reason: str | None = None
+
+
+def _concrete_paths(paths: list[Path]) -> tuple[Path, ...]:
+    """Keep one entry per physical match, including identical address tuples.
+
+    Two containers can share a kind and label. Collapsing those tuples would
+    make ``resolve`` bind whichever node is first in DFS order.
+    """
+
+    return tuple(_tops._as_path(path) for path in paths)
+
+
+def _resolve_section_relabel_destination_parent(
     ir: IRNode,
     *,
     chapter_label: str | None,
     part_label: str | None,
-) -> TreePath:
-    """Resolve a section parent path without dropping part scope.
+) -> _SectionRelabelDestinationParent:
+    """Bind a section-relabel parent without first-match chapter lookup.
 
     Bare chapter-label lookup is unsafe when multiple parts contain the same
-    chapter label, as in `2017/320 <- 2019/371`. Prefer the explicitly scoped
-    part/chapter parent when available.
+    chapter label, as in ``2017/320 <- 2019/371``. A declared part that does
+    not match is not dropped, and more than one matching parent is ambiguity.
     """
-    parent_path = _find_shared_scoped_section_insert_parent_path(
-        ir,
-        chapter_label=chapter_label,
-        part_label=part_label,
-        find_part_path=lambda label: _tops.find(ir, "part", label),
-        find_insert_parent_path=lambda chapter: _find_insert_parent_path(ir, chapter),
-        missing_part_policy="fallback",
-        missing_chapter_in_part_policy="part",
-    )
-    assert parent_path is not None
-    return parent_path
+
+    if part_label:
+        part_paths = _concrete_paths(list(_tops.find_all(ir, "part", part_label)))
+        if not part_paths:
+            return _SectionRelabelDestinationParent(
+                reason_code="destination_part_not_found",
+                failure_reason=(
+                    f"declared destination part {part_label} does not match a part"
+                ),
+            )
+        if len(part_paths) > 1:
+            return _SectionRelabelDestinationParent(
+                reason_code="destination_parent_ambiguous",
+                failure_reason=(
+                    f"destination part {part_label} has {len(part_paths)} physical matches"
+                ),
+            )
+        part_path = part_paths[0]
+        if not chapter_label:
+            return _SectionRelabelDestinationParent(path=part_path)
+        part_node = _tops.resolve(ir, part_path)
+        chapter_paths = (
+            _concrete_paths(list(_tops.find_all(part_node, "chapter", chapter_label)))
+            if part_node is not None
+            else ()
+        )
+        if len(chapter_paths) > 1:
+            return _SectionRelabelDestinationParent(
+                reason_code="destination_parent_ambiguous",
+                failure_reason=(
+                    f"destination chapter {chapter_label} under part {part_label} "
+                    f"has {len(chapter_paths)} physical matches"
+                ),
+            )
+        if len(chapter_paths) == 1:
+            return _SectionRelabelDestinationParent(path=part_path + chapter_paths[0])
+        # The part matched and the chapter is absent inside it. Inserting
+        # under that part is the typed-relabel policy; it is not a search of
+        # other chapters with the same label.
+        return _SectionRelabelDestinationParent(path=part_path)
+
+    if chapter_label:
+        chapter_paths = _concrete_paths(list(_tops.find_all(ir, "chapter", chapter_label)))
+        if len(chapter_paths) > 1:
+            return _SectionRelabelDestinationParent(
+                reason_code="destination_parent_ambiguous",
+                failure_reason=(
+                    f"destination chapter {chapter_label} has "
+                    f"{len(chapter_paths)} physical matches"
+                ),
+            )
+        if len(chapter_paths) == 1:
+            return _SectionRelabelDestinationParent(path=chapter_paths[0])
+    parent_path = _tops._as_path(_find_insert_parent_path(ir, chapter_label))
+    return _SectionRelabelDestinationParent(path=parent_path)
+
+
+def _move_address_step_matches(child: IRNode, kind: str, label: str) -> bool:
+    expected_kinds = {kind, _reconcile_path_step_kind(kind)}
+    if child.kind.value not in expected_kinds:
+        return False
+    return normalized_label_key(child.label) == normalized_label_key(label)
+
+
+def _non_section_move_source_paths(
+    ir: IRNode,
+    address_path: tuple[tuple[str, str], ...],
+) -> tuple[Path, ...]:
+    """Bind every storage path that carries the full Move source address.
+
+    Each address step must match in order. Containers the address does not
+    name, including a chapter or part above a section, stay on the storage
+    path but do not consume a step. A parent-leaf lookup is not a substitute:
+    two sections with the same label are two matches.
+    """
+
+    matches: list[Path] = []
+
+    def collect(node: IRNode, remaining: tuple[tuple[str, str], ...], prefix: Path) -> None:
+        if not remaining:
+            matches.append(prefix)
+            return
+        kind, label = remaining[0]
+        for child in node.children:
+            child_prefix = prefix + ((child.kind.value, child.label or ""),)
+            if _move_address_step_matches(child, kind, label):
+                collect(child, remaining[1:], child_prefix)
+            else:
+                collect(child, remaining, child_prefix)
+
+    collect(ir, address_path, ())
+    return _concrete_paths(matches)
 
 
 def _post_apply_section_path(result_state: "ReplayState", rop: ResolvedOp) -> TreePath | None:
@@ -3011,16 +3112,30 @@ def _apply_intent_relabel(
         if src_path is not None:
             node = _tops.resolve(state.ir, src_path)
             if node is not None:
-                without_source = _tops.remove_at(state.ir, src_path)
-                parent_path = (
-                    src_path[:-1]
-                    if dest_chapter == source_target_chapter and dest_part == source_target_part
-                    else _find_scoped_section_insert_parent_path(
-                        without_source,
+                if dest_chapter == source_target_chapter and dest_part == source_target_part:
+                    parent_path: Path = src_path[:-1]
+                else:
+                    destination_parent = _resolve_section_relabel_destination_parent(
+                        state.ir,
                         chapter_label=dest_chapter,
                         part_label=dest_part,
                     )
-                )
+                    if destination_parent.reason_code is not None:
+                        _emit_relabel_failure(
+                            reason_code=destination_parent.reason_code,
+                            failure_reason=(
+                                destination_parent.failure_reason
+                                or "section relabel destination parent refused"
+                            ),
+                            resolved_target_path=cast(
+                                TreePath,
+                                _path_to_tuple(src_path),
+                            ),
+                        )
+                        return state
+                    assert destination_parent.path is not None
+                    parent_path = destination_parent.path
+                without_source = _tops.remove_at(state.ir, src_path)
                 parent_node = _tops.resolve(without_source, parent_path)
                 existing_dest = _tops.find(parent_node, "section", dest_label) if parent_node is not None else None
                 if existing_dest is not None:
@@ -3570,15 +3685,38 @@ def _apply_intent_move(
     if source_leaf_kind == "section":
         src_path = state.find_section_path(source_leaf_label, source_chapter, source_part)
     else:
-        parent = source_addr.parent()
-        scope_kind = parent.leaf_kind() if parent is not None else None
-        scope_label = parent.leaf_label() if parent is not None else None
-        src_path = state.find(
-            source_leaf_kind,
-            source_leaf_label,
-            scope_kind=scope_kind,
-            scope_label=scope_label,
-        )
+        source_paths = _non_section_move_source_paths(state.ir, tuple(source_addr.path))
+        if len(source_paths) > 1:
+            failure_reason = (
+                f"source {source_leaf_kind}:{source_leaf_label} has "
+                f"{len(source_paths)} physical matches for the source address"
+            )
+            if failed_ops_out is not None:
+                failed_ops_out.append(
+                    FailedOp.from_scope(
+                        amendment_id=rop.resolved_source_statute,
+                        description=rop_description,
+                        reason=failure_reason,
+                        reason_code="source_address_ambiguous",
+                        target_section=rop.resolved_target_label,
+                        target_chapter=rop.resolved_target_scope_chapter_label,
+                        target_part=rop.resolved_target_scope_part_label,
+                        target_subsection=rop.resolved_target_subsection_label,
+                        target_item=rop.resolved_target_item_label,
+                        target_unit_kind=rop.target_unit_kind,
+                    )
+                )
+            _emit_apply_mutation_event_for_rop(
+                mutation_events_out,
+                rop=rop,
+                helper="_apply_intent_move",
+                outcome="failed",
+                resolved_target_path=_target_address_path_for_rop_event(rop, path_hint),
+                failure_reason=failure_reason,
+                reason_code="source_address_ambiguous",
+            )
+            return state
+        src_path = source_paths[0] if source_paths else None
 
     if src_path is None:
         _emit_apply_op_skipped_witness(

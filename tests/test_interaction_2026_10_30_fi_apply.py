@@ -1,8 +1,9 @@
-"""Interaction review 2026-10-30, Finland typed apply, issues 1–6.
+"""Interaction review 2026-10-30, Finland typed apply.
 
 Synthetic drivers for the owned apply waist. They are not corpus proof.
 """
 
+import datetime as dt
 from typing import Any, cast
 
 import pytest
@@ -11,10 +12,12 @@ from lawvm.core.canonical_intent import (
     CoverageMode,
     ExecutionContract,
     IntentKind,
+    Move,
     NodeTarget,
     OccupancyPolicy,
     Relabel,
 )
+from lawvm.core.phase_result import Finding
 from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.finland.apply_resolved_op import (
@@ -26,6 +29,7 @@ from lawvm.finland.apply_resolved_op import (
 from lawvm.finland.apply_runtime_support import (
     ExactExpiredSubsectionSlotProof,
     _container_replace_prior_child_paths,
+    _emit_section_snapshot,
     _latest_non_expiring_subsection_payload_for_path,
     _latest_target_op_for_path,
     _section_node_from_base_ir,
@@ -33,6 +37,7 @@ from lawvm.finland.apply_runtime_support import (
 )
 from lawvm.finland.payload_normalize import _build_subsection_slot_assignment
 from lawvm.finland.apply_typed_dispatch import (
+    _apply_intent_move,
     _apply_intent_relabel,
     apply_authorized_atomic_subsection_terminal_relabel,
 )
@@ -884,3 +889,472 @@ def test_container_child_set_matches_direct_history_selection() -> None:
     assert _section_set(captured) == set(expected_sections.items()) | {("5", section_5)}
     captured.append(_container_op("s5-repeal", section_5, StructuralAction.REPEAL))
     assert _section_set(captured) == set(expected_sections.items()) | {("5", section_5)}
+
+
+_SNAPSHOT_DATE = dt.date(2024, 6, 1)
+
+
+def _section(label: str, text: str) -> IRNode:
+    return IRNode(kind=IRNodeKind.SECTION, label=label, text=text)
+
+
+def _chapter(label: str, text: str, *children: IRNode) -> IRNode:
+    return IRNode(kind=IRNodeKind.CHAPTER, label=label, text=text, children=children)
+
+
+def _part(label: str, *children: IRNode) -> IRNode:
+    return IRNode(kind=IRNodeKind.PART, label=label, children=children)
+
+
+def _body(*children: IRNode) -> IRNode:
+    return IRNode(kind=IRNodeKind.BODY, children=children)
+
+
+def _drive_relabel_observed(
+    state: ReplayState,
+    rop: ResolvedOp,
+) -> tuple[ReplayState, list[FailedOp], list[Any], list[Finding]]:
+    intent = rop.intent
+    assert isinstance(intent, Relabel)
+    failed: list[FailedOp] = []
+    events: list[Any] = []
+    findings: list[Finding] = []
+    new_state = _apply_intent_relabel(
+        state,
+        rop,
+        rop.description(),
+        intent,
+        _ctx(state),
+        get_replay_profile("official_consolidation"),
+        "test",
+        failed_ops_out=failed,
+        mutation_events_out=events,
+        findings_out=findings,
+    )
+    return new_state, failed, events, findings
+
+
+def _drive_move(
+    state: ReplayState,
+    source: LegalAddress,
+    destination_parent: LegalAddress,
+) -> tuple[ReplayState, list[FailedOp], list[Any], list[Finding]]:
+    # Relabel rejects a parent-only destination. Build a same-kind envelope,
+    # then replace it with the Move the production branch consumes.
+    leaf_kind = source.leaf_kind() or "subsection"
+    leaf_label = source.leaf_label() or "1"
+    rop = _renumber_rop(
+        op_id="move_child",
+        source=source,
+        destination=LegalAddress(path=source.path[:-1] + ((leaf_kind, "dest-label"),)),
+        target_unit_kind="section",
+        target_norm=leaf_label,
+        target_chapter=None,
+        selector=fi_section_target(leaf_label),
+    )
+    rop.intent = Move(
+        kind=IntentKind.MOVE,
+        source=NodeTarget(source),
+        destination_parent=destination_parent,
+        contract=ExecutionContract(
+            occupancy=OccupancyPolicy.same_slot_replace(),
+            coverage=CoverageMode.EXACT,
+        ),
+    )
+    intent = rop.intent
+    assert isinstance(intent, Move)
+    failed: list[FailedOp] = []
+    events: list[Any] = []
+    findings: list[Finding] = []
+    new_state = _apply_intent_move(
+        state,
+        rop,
+        rop.description(),
+        intent,
+        _ctx(state),
+        get_replay_profile("official_consolidation"),
+        "test",
+        failed_ops_out=failed,
+        mutation_events_out=events,
+        findings_out=findings,
+    )
+    return new_state, failed, events, findings
+
+
+def _container_snapshot(
+    state: ReplayState,
+    *,
+    unit_kind: str,
+    target_norm: str,
+    target_part: str | None,
+) -> tuple[list[LegalOperation], list[Finding]]:
+    rop = ResolvedOp.from_amendment_op(
+        AmendmentOp(
+            op_id=f"replace_{unit_kind}_{target_norm}",
+            op_type=OpType.REPLACE,
+            target_section=target_norm,
+            target_unit_kind=cast(Any, unit_kind),
+            source_statute="12/2015",
+            source_issue_date=_SNAPSHOT_DATE,
+        ),
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind=cast(Any, unit_kind),
+        target_norm=target_norm,
+        target_chapter=None,
+    )
+    lo_ops: list[LegalOperation] = []
+    findings: list[Finding] = []
+    _emit_section_snapshot(
+        state,
+        cast(Any, unit_kind),
+        target_norm,
+        None,
+        target_part,
+        [rop],
+        lo_ops,
+        "12/2015",
+        "Synthetic",
+        _SNAPSHOT_DATE,
+        _SNAPSHOT_DATE,
+        findings_out=findings,
+    )
+    return lo_ops, findings
+
+
+def test_section_relabel_duplicate_chapter_stays_in_declared_part() -> None:
+    earliest = _section("3", "earliest")
+    source = _section("7", "source")
+    state = ReplayState(
+        _body(
+            _part("1", _chapter("1", "earliest-chapter", earliest)),
+            _part(
+                "2",
+                _chapter("2", "source-chapter", source),
+                _chapter("1", "dest-chapter"),
+            ),
+        )
+    )
+    rop = _renumber_rop(
+        op_id="relabel_declared_part",
+        source=LegalAddress(path=(("part", "2"), ("chapter", "2"), ("section", "7"))),
+        destination=LegalAddress(
+            path=(("part", "2"), ("chapter", "1"), ("section", "7a"))
+        ),
+        target_unit_kind="section",
+        target_norm="7",
+        target_chapter="2",
+        selector=fi_section_target("7", chapter="2", part="2"),
+    )
+    new_state, failed, events, findings = _drive_relabel_observed(state, rop)
+
+    assert failed == []
+    assert findings == []
+    assert events[-1].outcome == "applied"
+    assert new_state.resolve((("part", "1"), ("chapter", "1"), ("section", "3"))).text == "earliest"  # type: ignore[union-attr]
+    assert new_state.resolve((("part", "2"), ("chapter", "2"), ("section", "7"))) is None
+    landed = new_state.resolve((("part", "2"), ("chapter", "1"), ("section", "7a")))
+    assert landed is not None
+    assert landed.text == "source"
+
+
+def test_section_relabel_missing_part_does_not_fall_through_to_first_chapter() -> None:
+    state = ReplayState(
+        _body(
+            _part("1", _chapter("1", "earliest-chapter", _section("3", "earliest"))),
+            _part("2", _chapter("2", "source-chapter", _section("7", "source"))),
+        )
+    )
+    rop = _renumber_rop(
+        op_id="relabel_missing_part",
+        source=LegalAddress(path=(("part", "2"), ("chapter", "2"), ("section", "7"))),
+        destination=LegalAddress(
+            path=(("part", "9"), ("chapter", "1"), ("section", "7a"))
+        ),
+        target_unit_kind="section",
+        target_norm="7",
+        target_chapter="2",
+        selector=fi_section_target("7", chapter="2", part="2"),
+    )
+    new_state, failed, events, findings = _drive_relabel_observed(state, rop)
+
+    assert new_state.ir is state.ir
+    assert new_state.resolve((("part", "1"), ("chapter", "1"), ("section", "3"))).text == "earliest"  # type: ignore[union-attr]
+    assert new_state.resolve((("part", "2"), ("chapter", "2"), ("section", "7"))).text == "source"  # type: ignore[union-attr]
+    assert [item.reason_code for item in failed] == ["destination_part_not_found"]
+    assert [(event.outcome, event.reason_code) for event in events] == [
+        ("failed", "destination_part_not_found")
+    ]
+    assert findings == []
+
+
+def test_section_relabel_duplicate_chapter_without_part_is_ambiguous() -> None:
+    state = ReplayState(
+        _body(
+            _chapter("2", "source-chapter", _section("7", "source")),
+            _chapter("1", "earliest-chapter", _section("1", "earliest")),
+            _part("2", _chapter("1", "other-chapter", _section("4", "other"))),
+        )
+    )
+    rop = _renumber_rop(
+        op_id="relabel_ambiguous_chapter",
+        source=LegalAddress(path=(("chapter", "2"), ("section", "7"))),
+        destination=LegalAddress(path=(("chapter", "1"), ("section", "7a"))),
+        target_unit_kind="section",
+        target_norm="7",
+        target_chapter="2",
+        selector=fi_section_target("7", chapter="2"),
+    )
+    new_state, failed, events, findings = _drive_relabel_observed(state, rop)
+
+    assert new_state.ir is state.ir
+    assert new_state.resolve((("chapter", "1"), ("section", "1"))).text == "earliest"  # type: ignore[union-attr]
+    assert new_state.resolve((("part", "2"), ("chapter", "1"), ("section", "4"))).text == "other"  # type: ignore[union-attr]
+    assert new_state.resolve((("chapter", "2"), ("section", "7"))).text == "source"  # type: ignore[union-attr]
+    assert [item.reason_code for item in failed] == ["destination_parent_ambiguous"]
+    assert [(event.outcome, event.reason_code) for event in events] == [
+        ("failed", "destination_parent_ambiguous")
+    ]
+    assert findings == []
+
+
+def test_section_relabel_unique_chapter_still_moves() -> None:
+    state = ReplayState(
+        _body(
+            _chapter("2", "source-chapter", _section("7", "source")),
+            _chapter("1", "dest-chapter", _section("1", "keep")),
+        )
+    )
+    rop = _renumber_rop(
+        op_id="relabel_unique_chapter",
+        source=LegalAddress(path=(("chapter", "2"), ("section", "7"))),
+        destination=LegalAddress(path=(("chapter", "1"), ("section", "7a"))),
+        target_unit_kind="section",
+        target_norm="7",
+        target_chapter="2",
+        selector=fi_section_target("7", chapter="2"),
+    )
+    new_state, failed, _events, findings = _drive_relabel_observed(state, rop)
+
+    assert failed == []
+    assert findings == []
+    assert new_state.resolve((("chapter", "1"), ("section", "1"))).text == "keep"  # type: ignore[union-attr]
+    assert new_state.resolve((("chapter", "2"), ("section", "7"))) is None
+    landed = new_state.resolve((("chapter", "1"), ("section", "7a")))
+    assert landed is not None
+    assert landed.text == "source"
+
+
+def test_move_binds_full_source_address_not_earliest_section() -> None:
+    state = ReplayState(
+        _body(
+            _chapter(
+                "1",
+                "earliest",
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    children=(_subsection("2", "earliest-child"),),
+                ),
+            ),
+            _chapter(
+                "2",
+                "real",
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    children=(_subsection("2", "real-child"),),
+                ),
+            ),
+            _chapter("3", "dest"),
+        )
+    )
+    new_state, failed, events, findings = _drive_move(
+        state,
+        LegalAddress(path=(("chapter", "2"), ("section", "1"), ("subsection", "2"))),
+        LegalAddress(path=(("chapter", "3"),)),
+    )
+
+    assert failed == []
+    assert findings == []
+    assert events[-1].outcome == "applied"
+    assert new_state.resolve(
+        (("chapter", "1"), ("section", "1"), ("subsection", "2"))
+    ).text == "earliest-child"  # type: ignore[union-attr]
+    assert new_state.resolve(
+        (("chapter", "2"), ("section", "1"), ("subsection", "2"))
+    ) is None
+    landed = new_state.resolve((("chapter", "3"), ("subsection", "2")))
+    assert landed is not None
+    assert landed.text == "real-child"
+
+
+def test_move_ambiguous_subsection_does_not_take_earliest_section() -> None:
+    state = ReplayState(
+        _body(
+            _chapter(
+                "1",
+                "earliest",
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    children=(_subsection("2", "earliest-child"),),
+                ),
+            ),
+            _chapter(
+                "2",
+                "real",
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    children=(_subsection("2", "real-child"),),
+                ),
+            ),
+            _chapter("3", "dest"),
+        )
+    )
+    new_state, failed, events, findings = _drive_move(
+        state,
+        LegalAddress(path=(("section", "1"), ("subsection", "2"))),
+        LegalAddress(path=(("chapter", "3"),)),
+    )
+
+    assert new_state.ir is state.ir
+    assert new_state.resolve(
+        (("chapter", "1"), ("section", "1"), ("subsection", "2"))
+    ).text == "earliest-child"  # type: ignore[union-attr]
+    assert new_state.resolve(
+        (("chapter", "2"), ("section", "1"), ("subsection", "2"))
+    ).text == "real-child"  # type: ignore[union-attr]
+    assert new_state.resolve((("chapter", "3"), ("subsection", "2"))) is None
+    assert [item.reason_code for item in failed] == ["source_address_ambiguous"]
+    assert [(event.outcome, event.reason_code) for event in events] == [
+        ("failed", "source_address_ambiguous")
+    ]
+    assert findings == []
+
+
+def test_move_unique_subsection_still_moves() -> None:
+    state = ReplayState(
+        _body(
+            _chapter(
+                "1",
+                "only",
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    children=(_subsection("2", "only-child"),),
+                ),
+            ),
+            _chapter("3", "dest"),
+        )
+    )
+    new_state, failed, events, _findings = _drive_move(
+        state,
+        LegalAddress(path=(("section", "1"), ("subsection", "2"))),
+        LegalAddress(path=(("chapter", "3"),)),
+    )
+
+    assert failed == []
+    assert events[-1].outcome == "applied"
+    assert new_state.resolve(
+        (("chapter", "1"), ("section", "1"), ("subsection", "2"))
+    ) is None
+    landed = new_state.resolve((("chapter", "3"), ("subsection", "2")))
+    assert landed is not None
+    assert landed.text == "only-child"
+
+
+def test_chapter_snapshot_uses_target_part_and_refuses_duplicates() -> None:
+    state = ReplayState(
+        _body(
+            _part(
+                "1",
+                _chapter("1", "earliest", _section("1", "earliest-section")),
+            ),
+            _part(
+                "2",
+                _chapter("1", "wanted", _section("1", "wanted-section")),
+            ),
+        )
+    )
+    scoped, scoped_findings = _container_snapshot(
+        state,
+        unit_kind="chapter",
+        target_norm="1",
+        target_part="2",
+    )
+    assert scoped_findings == []
+    assert (("part", "1"), ("chapter", "1")) not in [op.target.path for op in scoped]
+    parent = next(op for op in scoped if op.target.path == (("part", "2"), ("chapter", "1")))
+    assert parent.payload is not None
+    assert parent.payload.text == "wanted"
+    assert all(
+        op.payload is None or op.payload.text != "earliest"
+        for op in scoped
+    )
+
+    ambiguous, ambiguous_findings = _container_snapshot(
+        state,
+        unit_kind="chapter",
+        target_norm="1",
+        target_part=None,
+    )
+    assert ambiguous == []
+    assert [item.detail["rule_id"] for item in ambiguous_findings] == [
+        "container_snapshot_target_ambiguous"
+    ]
+
+    mismatched, mismatched_findings = _container_snapshot(
+        state,
+        unit_kind="chapter",
+        target_norm="1",
+        target_part="9",
+    )
+    assert mismatched == []
+    assert [item.detail["rule_id"] for item in mismatched_findings] == [
+        "container_snapshot_part_mismatch"
+    ]
+
+
+def test_part_snapshot_refuses_duplicate_labels() -> None:
+    state = ReplayState(
+        _body(
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="1",
+                text="earliest-part",
+                children=(_section("1", "earliest-section"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="1",
+                text="other-part",
+                children=(_section("2", "other-section"),),
+            ),
+        )
+    )
+    ambiguous, findings = _container_snapshot(
+        state,
+        unit_kind="part",
+        target_norm="1",
+        target_part="1",
+    )
+    assert ambiguous == []
+    assert [item.detail["rule_id"] for item in findings] == [
+        "container_snapshot_target_ambiguous"
+    ]
+
+    unique_state = ReplayState(
+        _body(IRNode(kind=IRNodeKind.PART, label="1", text="only-part"))
+    )
+    unique, unique_findings = _container_snapshot(
+        unique_state,
+        unit_kind="part",
+        target_norm="1",
+        target_part="1",
+    )
+    assert unique_findings == []
+    assert [op.target.path for op in unique] == [(("part", "1"),)]
+    assert unique[0].payload is not None
+    assert unique[0].payload.text == "only-part"
