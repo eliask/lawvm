@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from lawvm.api.app import create_app
 from lawvm.api.domain import (
     CompareQuery,
+    EventsQuery,
     SearchQuery,
     StateQuery,
     StateSelector,
@@ -654,3 +655,29 @@ def test_unreadable_export_is_named_and_download_is_not_a_missing_id(tmp_path: P
     assert download.json()["export_id"] == "tg-9-2023"
 
 
+
+def test_events_second_page_slices_the_release_identity_list(tmp_path: Path) -> None:
+    directory = tmp_path / "viewer-data"
+    directory.mkdir()
+    make_synthetic_transition_db(directory / "9-2023.db", statute_id="9/2023")
+    make_synthetic_transition_db(directory / "1-2020.db", statute_id="1/2020")
+    service = LocalService(LocalServiceConfig(transition_dir=directory))
+    full = service.events(EventsQuery(limit=50))
+    assert [event.work_id for event in full.events].count("1/2020") == 3
+    assert [event.work_id for event in full.events].count("9/2023") == 3
+    ordered = [(event.date, event.work_id, event.target_address) for event in full.events]
+    assert ordered == sorted(ordered)
+
+    first = service.events(EventsQuery(limit=2))
+    for path in directory.glob("*.db"):
+        con = sqlite3.connect(path)
+        con.execute("DELETE FROM transitions")
+        con.commit()
+        con.close()
+    reread = LocalService(LocalServiceConfig(transition_dir=directory)).events(EventsQuery(limit=50))
+    assert reread.events == ()
+    second = service.events(EventsQuery(cursor=first.next_cursor, limit=2))
+    third = service.events(EventsQuery(cursor=second.next_cursor, limit=2))
+    paged = first.events + second.events + third.events
+    assert [(event.date, event.work_id, event.target_address) for event in paged] == ordered
+    assert third.has_more is False

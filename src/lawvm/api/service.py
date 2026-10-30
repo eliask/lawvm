@@ -572,6 +572,11 @@ class _TransitionGraphReader:
         self._export_meta_lock = threading.Lock()
         self._export_meta_cache: dict[str, tuple[int, int, str]] = {}
         self._export_meta_cache_max = 512
+        # One release-keyed sorted identity list. A later page slices it
+        # instead of re-reading every transition row.
+        self._events_lock = threading.Lock()
+        self._events_identity: OrderedDict[tuple[str, str, str], tuple[Event, ...]] = OrderedDict()
+        self._events_identity_max = 8
         artifacts = self._load_catalog()
         self._artifacts = tuple(sorted(artifacts, key=lambda artifact: artifact.statute_id))
         self._artifact_paths = frozenset(artifact.path for artifact in artifacts)
@@ -1304,8 +1309,38 @@ class _TransitionGraphReader:
         return tuple(hits), tuple(sorted(works_hit)), works_inspected, bytes_inspected, scan_complete, has_more
 
     def events(
-        self, *, jurisdiction: str, since_date: str | None, index: int, limit: int
+        self,
+        *,
+        jurisdiction: str,
+        since_date: str | None,
+        index: int,
+        limit: int,
+        release_id: str,
     ) -> tuple[tuple[Event, ...], int, bool]:
+        identity = self._events_page(release_id, jurisdiction, since_date)
+        window = identity[index : index + limit]
+        next_index = index + len(window)
+        return tuple(window), next_index, next_index < len(identity)
+
+    def _events_page(self, release_id: str, jurisdiction: str, since_date: str | None) -> tuple[Event, ...]:
+        key = (release_id, jurisdiction, since_date or "")
+        with self._events_lock:
+            cached = self._events_identity.get(key)
+            if cached is not None:
+                self._events_identity.move_to_end(key)
+                return cached
+        loaded = self._load_events(jurisdiction, since_date)
+        with self._events_lock:
+            cached = self._events_identity.get(key)
+            if cached is not None:
+                self._events_identity.move_to_end(key)
+                return cached
+            self._events_identity[key] = loaded
+            while len(self._events_identity) > self._events_identity_max:
+                self._events_identity.popitem(last=False)
+            return loaded
+
+    def _load_events(self, jurisdiction: str, since_date: str | None) -> tuple[Event, ...]:
         events: list[Event] = []
         for work in self._served(jurisdiction=jurisdiction):
             conn = self._open(work.path)
@@ -1336,10 +1371,9 @@ class _TransitionGraphReader:
                         source_id=row["source_id"],
                     )
                 )
+        # Stable: date, then work, then address text. Equal keys keep load order.
         events.sort(key=lambda e: (e.date, e.work_id, e.target_address))
-        window = events[index : index + limit]
-        next_index = index + len(window)
-        return tuple(window), next_index, next_index < len(events)
+        return tuple(events)
 
     def upcoming_effects(self, as_of: str, *, jurisdiction: str) -> UpcomingEffectsResult:
         effects: list[Effect] = []
@@ -4357,6 +4391,7 @@ class LocalService:
             since_date=since_date,
             index=index,
             limit=query.limit,
+            release_id=self._release.release_id,
         )
         next_cursor = (
             _events_cursor(self._release.release_id, query.jurisdiction, since_date or "", next_index)
