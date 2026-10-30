@@ -49,7 +49,14 @@ from lawvm.substrate.canonical_json import (
     semantic_hash,
 )
 from lawvm.substrate.certification_rc import (
+    SCHEMA_DIAGNOSTIC_REGISTRY_RC0,
+    SCHEMA_DISPOSITION_MATRIX_RC0,
+    SCHEMA_POLICY_BINDINGS_RC0,
+    SCHEMA_RESIDUAL_DISPOSITION_RC0,
+    SCHEMA_RESIDUAL_FACT_RC0,
+    SCHEMA_RESIDUAL_HEAD_MAP_RC0,
     CertificationTrustAnchorRC0,
+    PolicyBindingsRC0,
     ResidualVerificationCodeRC0,
     ResidualVerificationStatusRC0,
     verify_residual_dispositions,
@@ -586,11 +593,50 @@ def _intervals_overlap(
 
 # Roots the checker requires on ``manifest.roots`` even when this pass did
 # not recompute that key.  ``source_bundle_root`` is checked separately because
-# its inputs can be absent.
+# its inputs can be absent. Together with ``source_bundle_root`` these are the
+# assembled roots ``assemble_manifest_roots`` returns.
 _REQUIRED_MANIFEST_ROOTS: tuple[str, ...] = (
     "materialization_root",
     "selection_index_root",
     "certificate_root",
+)
+_ASSEMBLED_MANIFEST_ROOTS: frozenset[str] = frozenset(
+    (*_REQUIRED_MANIFEST_ROOTS, "source_bundle_root")
+)
+
+# Versioned optional roots this checker already consumes. They are not required.
+# A declared one is recomputed from the same profile the exporter and the RC0
+# verifiers use. Agreement is integrity only — it does not certify.
+_RC0_FACT_ROOT = "residual_fact_root_rc0"
+_RC0_DISPOSITION_ROOT = "residual_disposition_root_rc0"
+_RC0_HEAD_MAP_ROOT = "residual_current_head_map_root_rc0"
+_RC0_EVALUATION_HEAD_ROOT = "residual_evaluation_head_root_rc0"
+_RC0_EVALUATION_HEAD_DOMAIN = "residual_evaluation_head_rc0"
+_RC0_REGISTRY_ROOT = "diagnostic_registry_root_rc0"
+_RC0_REGISTRY_DOMAIN = "diagnostic_registry_rc0"
+_RC0_MATRIX_ROOT = "disposition_matrix_root_rc0"
+_RC0_MATRIX_DOMAIN = "disposition_matrix_rc0"
+_RC0_BINDINGS_ROOT = "policy_bindings_root_rc0"
+_RC0_PROFILE_MANIFEST_ROOT = "profile_manifest_root_rc0"
+_RC0_SOURCE_POLICY_ROOT = "source_policy_root_rc0"
+_RC0_SELECTION_PROFILE_ROOT = "selection_profile_root_rc0"
+_RC0_BINDING_FIELD_ROOTS: dict[str, str] = {
+    _RC0_PROFILE_MANIFEST_ROOT: "profile_manifest_root",
+    _RC0_SOURCE_POLICY_ROOT: "source_policy_root",
+    _RC0_SELECTION_PROFILE_ROOT: "selection_profile_root",
+}
+_KNOWN_EXTENSION_MANIFEST_ROOTS: frozenset[str] = frozenset(
+    {
+        SELECTION_CANDIDATE_UNIVERSE_ROOT_NAME_RC0,
+        _RC0_FACT_ROOT,
+        _RC0_DISPOSITION_ROOT,
+        _RC0_HEAD_MAP_ROOT,
+        _RC0_EVALUATION_HEAD_ROOT,
+        _RC0_REGISTRY_ROOT,
+        _RC0_MATRIX_ROOT,
+        _RC0_BINDINGS_ROOT,
+        *_RC0_BINDING_FIELD_ROOTS,
+    }
 )
 
 _GENESIS_SCHEMA = "lawvm.initial_state_event.v1"
@@ -625,6 +671,170 @@ def _committed_source_bundle_refs(pack: Pack) -> tuple[str, ...] | None:
                 return None
             found = refs
     return found
+
+
+def _bodies_with_schema(pack: Pack, schema: str) -> list[Mapping[str, JsonValue]]:
+    found: list[Mapping[str, JsonValue]] = []
+    for layer in pack.layers.values():
+        for row in layer.rows:
+            body = _row_object(row)
+            if body is not None and body.get("schema") == schema:
+                found.append(body)
+    return found
+
+
+def _same_selection_cell(
+    fact: Mapping[str, JsonValue], row: Mapping[str, JsonValue]
+) -> bool:
+    effect = _as_interval(fact.get("effect_interval"))
+    account = _as_interval(fact.get("account_interval"))
+    return (
+        effect is not None
+        and account is not None
+        and effect == _as_interval(row.get("effect_interval"))
+        and account == _as_interval(row.get("account_interval"))
+        and fact.get("work_id") == row.get("work_id")
+        and fact.get("branch_id") == row.get("branch_id")
+        and fact.get("address_id") == row.get("address_id")
+        and fact.get("scope_predicate_id") == row.get("scope_query_id")
+    )
+
+
+def _recompute_candidate_universe_root(pack: Pack) -> str | None:
+    """The exporter's RC0 candidate-universe root, or None if rows do not determine it.
+
+    An empty selection-row population is the empty map root, not an omission.
+    A row that cannot be paired with exactly one fact is uncheckable: hashing
+    the pairs that happen to parse would verify a smaller universe than declared.
+    """
+
+    facts = _bodies_with_schema(pack, "lawvm.applicability_fact.v1")
+    candidate_sets: dict[str, Mapping[str, JsonValue]] = {}
+    selection_rows: list[Mapping[str, JsonValue]] = []
+    for layer in pack.layers.values():
+        for row in layer.rows:
+            body = _row_object(row)
+            object_hash = row.get("object_hash")
+            if body is None:
+                continue
+            schema = body.get("schema")
+            if schema == "lawvm.selection_candidate_set.v1" and isinstance(object_hash, str):
+                candidate_sets[object_hash] = body
+            elif schema == "lawvm.selection_row.v1":
+                selection_rows.append(body)
+    members: list[SelectionCandidateUniverseMemberRC0] = []
+    for row in selection_rows:
+        candidate_hash = row.get("candidate_set_hash")
+        if not isinstance(candidate_hash, str):
+            return None
+        candidate_set = candidate_sets.get(candidate_hash)
+        if candidate_set is None:
+            return None
+        matches = [fact for fact in facts if _same_selection_cell(fact, row)]
+        if len(matches) != 1:
+            return None
+        fact = matches[0]
+        effect = _as_interval(fact.get("effect_interval"))
+        cell_id = candidate_set.get("selection_key")
+        node_version_id = fact.get("node_version_id")
+        rail = fact.get("rail")
+        scope_predicate_id = fact.get("scope_predicate_id")
+        if (
+            effect is None
+            or not isinstance(cell_id, str)
+            or not cell_id
+            or not isinstance(node_version_id, str)
+            or not node_version_id
+            or not isinstance(rail, str)
+            or not rail
+            or not isinstance(scope_predicate_id, str)
+            or not scope_predicate_id
+        ):
+            return None
+        try:
+            fact_id = applicability_fact_id_from_canonical_dict(fact)
+        except (CanonicalJsonError, RootError, TypeError, ValueError):
+            return None
+        members.append(
+            SelectionCandidateUniverseMemberRC0(
+                cell_id=cell_id,
+                fact_id=fact_id,
+                node_version_id=node_version_id,
+                rail=rail,
+                effect_interval=effect,
+                scope_predicate_id=scope_predicate_id,
+            )
+        )
+    try:
+        return build_selection_candidate_universe_root_rc0(tuple(members))
+    except (CanonicalJsonError, RootError, TypeError, ValueError):
+        return None
+
+
+def _string_population(pack: Pack, schema: str, field_name: str) -> list[str] | None:
+    values: list[str] = []
+    for body in _bodies_with_schema(pack, schema):
+        value = body.get(field_name)
+        if not isinstance(value, str) or not value:
+            return None
+        values.append(value)
+    return values
+
+
+def _set_population_root(
+    pack: Pack, schema: str, field_name: str, domain: str
+) -> str | None:
+    values = _string_population(pack, schema, field_name)
+    if values is None:
+        return None
+    try:
+        # Same dedupe as the RC0 verifier: the root is over the set of ids.
+        return set_root(domain, sorted(set(values)))
+    except (CanonicalJsonError, RootError, TypeError, ValueError):
+        return None
+
+
+def _singleton_schema_body(pack: Pack, schema: str) -> Mapping[str, JsonValue] | None:
+    bodies = _bodies_with_schema(pack, schema)
+    if len(bodies) != 1:
+        return None
+    return bodies[0]
+
+
+def _read_policy_bindings(pack: Pack) -> PolicyBindingsRC0 | None:
+    body = _singleton_schema_body(pack, SCHEMA_POLICY_BINDINGS_RC0)
+    if body is None:
+        return None
+
+    def _optional(key: str) -> str | None:
+        value = body.get(key)
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError(key)
+        return value
+
+    registry = body.get("diagnostic_registry_root")
+    matrix = body.get("disposition_matrix_root")
+    if not isinstance(registry, str) or not isinstance(matrix, str):
+        return None
+    try:
+        return PolicyBindingsRC0(
+            diagnostic_registry_root=registry,
+            profile_manifest_root=_optional("profile_manifest_root"),
+            disposition_matrix_root=matrix,
+            source_policy_root=_optional("source_policy_root"),
+            selection_profile_root=_optional("selection_profile_root"),
+        )
+    except (CanonicalJsonError, RootError, TypeError, ValueError):
+        return None
+
+
+def _leaf_over_body(domain: str, body: Mapping[str, JsonValue]) -> str | None:
+    try:
+        return leaf_hash(domain, dict(body))
+    except (CanonicalJsonError, RootError, TypeError, ValueError):
+        return None
 
 
 # Schemas grouped to recompute the legal-state roots-of-roots. Kept in sync with
@@ -949,26 +1159,24 @@ class Checker:
                     continue
                 schema = body.get("schema")
                 if not isinstance(schema, str):
-                    # A required layer (or a layer that is not optional) cannot
-                    # skip the gate by dropping schema or setting it to null /
-                    # a number.  Unknown *string* schemas stay UNSUPPORTED_SCHEMA
-                    # below; a non-string schema is the same violation, not a skip.
-                    if kind in required or kind not in optional:
-                        violations.append(
-                            TypedViolation(
-                                code=ViolationCode.UNSUPPORTED_SCHEMA,
-                                level="L0",
-                                layer=kind,
-                                subject="<non-string-schema>",
-                                detail=(
-                                    f"required-layer object in layer {kind!r} has "
-                                    f"non-string schema {schema!r} "
-                                    f"({type(schema).__name__}); the schema gate "
-                                    "does not skip a missing or non-string schema"
-                                ),
-                            )
+                    # Missing, null, or non-string schema is malformed on every
+                    # layer, including an optional one. An unknown *string*
+                    # schema on an optional layer stays the unsupported-layer
+                    # outcome below; it is not this violation.
+                    violations.append(
+                        TypedViolation(
+                            code=ViolationCode.UNSUPPORTED_SCHEMA,
+                            level="L0",
+                            layer=kind,
+                            subject="<non-string-schema>",
+                            detail=(
+                                f"object in layer {kind!r} has non-string schema "
+                                f"{schema!r} ({type(schema).__name__}); the schema "
+                                "gate does not skip a missing or non-string schema"
+                            ),
                         )
-                        record(IntegrityVerdict.UNSUPPORTED_SCHEMA)
+                    )
+                    record(IntegrityVerdict.UNSUPPORTED_SCHEMA)
                     continue
                 if schema in pack.known_schemas:
                     continue
@@ -1212,6 +1420,10 @@ class Checker:
         ``source_refs``. Content-leaf locators are not that population. A missing
         input, a substituted root, or a missing required manifest root is a
         violation — absence is not "not claimed, therefore fine."
+
+        Every other declared key is a known optional extension this checker
+        already recomputes, or an unknown commitment. An unknown key is rejected.
+        Matching an extension root does not certify the pack.
         """
         grouped: dict[str, list[str]] = {tag: [] for tag in ROOT_GROUP_SCHEMAS}
         schema_to_tag = {schema: tag for tag, schema in ROOT_GROUP_SCHEMAS.items()}
@@ -1333,6 +1545,152 @@ class Checker:
                     )
                 )
                 record(IntegrityVerdict.INVALID_ROOT)
+        self._check_declared_extension_roots(pack, claimed, violations, record)
+
+    def _check_declared_extension_roots(
+        self,
+        pack: Pack,
+        claimed: Mapping[str, str],
+        violations: list[TypedViolation],
+        record,
+    ) -> None:
+        """Account for every ``manifest.roots`` key outside the assembled four.
+
+        Known extension roots are recomputed. A value that cannot be recomputed
+        is an integrity failure, not a silent pass. Any other key is an unknown
+        mandatory commitment and is rejected.
+        """
+
+        for name in claimed:
+            if name in _ASSEMBLED_MANIFEST_ROOTS:
+                continue
+            claimed_value = claimed.get(name)
+            actual = claimed_value if isinstance(claimed_value, str) else None
+            if name not in _KNOWN_EXTENSION_MANIFEST_ROOTS:
+                violations.append(
+                    TypedViolation(
+                        code=ViolationCode.INVALID_MANIFEST_ROOT,
+                        level="L0",
+                        layer="manifest",
+                        subject=name,
+                        actual=actual,
+                        detail=(
+                            f"manifest.roots[{name!r}] is not a required root or a "
+                            "known optional extension; an unknown commitment is not "
+                            "treated as verified"
+                        ),
+                    )
+                )
+                record(IntegrityVerdict.INVALID_ROOT)
+                continue
+            if actual is None:
+                violations.append(
+                    TypedViolation(
+                        code=ViolationCode.INVALID_MANIFEST_ROOT,
+                        level="L0",
+                        layer="manifest",
+                        subject=name,
+                        detail=(
+                            f"manifest.roots[{name!r}] is missing or not a string; "
+                            "a declared extension root is not unchecked"
+                        ),
+                    )
+                )
+                record(IntegrityVerdict.INVALID_ROOT)
+                continue
+            recomputed = self._recompute_extension_root(pack, name)
+            if recomputed is None:
+                violations.append(
+                    TypedViolation(
+                        code=ViolationCode.INVALID_MANIFEST_ROOT,
+                        level="L0",
+                        layer="manifest",
+                        subject=name,
+                        actual=actual,
+                        detail=(
+                            f"manifest.roots[{name!r}] is declared but cannot be "
+                            "recomputed from the committed rows; an unchecked root "
+                            "is not integrity-valid"
+                        ),
+                    )
+                )
+                record(IntegrityVerdict.INVALID_ROOT)
+                continue
+            if actual != recomputed:
+                violations.append(
+                    TypedViolation(
+                        code=ViolationCode.INVALID_MANIFEST_ROOT,
+                        level="L0",
+                        layer="manifest",
+                        subject=name,
+                        expected=recomputed,
+                        actual=actual,
+                        detail=(
+                            f"manifest.roots[{name!r}] mismatch: claimed {actual}, "
+                            f"recomputed {recomputed} from the committed rows"
+                        ),
+                    )
+                )
+                record(IntegrityVerdict.INVALID_ROOT)
+
+    def _recompute_extension_root(self, pack: Pack, name: str) -> str | None:
+        if name == SELECTION_CANDIDATE_UNIVERSE_ROOT_NAME_RC0:
+            return _recompute_candidate_universe_root(pack)
+        if name == _RC0_FACT_ROOT:
+            return _set_population_root(pack, SCHEMA_RESIDUAL_FACT_RC0, "residual_id", name)
+        if name == _RC0_DISPOSITION_ROOT:
+            return _set_population_root(
+                pack, SCHEMA_RESIDUAL_DISPOSITION_RC0, "disposition_id", name
+            )
+        if name == _RC0_EVALUATION_HEAD_ROOT:
+            return _set_population_root(
+                pack,
+                SCHEMA_RESIDUAL_DISPOSITION_RC0,
+                "evaluation_head",
+                _RC0_EVALUATION_HEAD_DOMAIN,
+            )
+        if name == _RC0_HEAD_MAP_ROOT:
+            body = _singleton_schema_body(pack, SCHEMA_RESIDUAL_HEAD_MAP_RC0)
+            if body is None:
+                return None
+            heads = body.get("current_heads")
+            if not isinstance(heads, Mapping):
+                return None
+            decoded: dict[str, str] = {}
+            for key, value in heads.items():
+                if not isinstance(key, str) or not isinstance(value, str):
+                    return None
+                decoded[key] = value
+            try:
+                return map_root(name, decoded)
+            except (CanonicalJsonError, RootError, TypeError, ValueError):
+                return None
+        if name == _RC0_REGISTRY_ROOT:
+            body = _singleton_schema_body(pack, SCHEMA_DIAGNOSTIC_REGISTRY_RC0)
+            if body is None:
+                return None
+            return _leaf_over_body(_RC0_REGISTRY_DOMAIN, body)
+        if name == _RC0_MATRIX_ROOT:
+            body = _singleton_schema_body(pack, SCHEMA_DISPOSITION_MATRIX_RC0)
+            if body is None:
+                return None
+            return _leaf_over_body(_RC0_MATRIX_DOMAIN, body)
+        if name == _RC0_BINDINGS_ROOT:
+            bindings = _read_policy_bindings(pack)
+            if bindings is None:
+                return None
+            try:
+                return bindings.policy_bindings_root
+            except (CanonicalJsonError, RootError, TypeError, ValueError):
+                return None
+        field_name = _RC0_BINDING_FIELD_ROOTS.get(name)
+        if field_name is None:
+            return None
+        bindings = _read_policy_bindings(pack)
+        if bindings is None:
+            return None
+        value = getattr(bindings, field_name)
+        return value if isinstance(value, str) else None
 
     def _check_referential_closure(
         self,
