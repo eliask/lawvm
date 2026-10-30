@@ -24,6 +24,7 @@ from lawvm.uk_legislation.pdf_layout_uk import (
     segment_uk_pdf_layout,
 )
 from lawvm.uk_legislation.replay_executor import UKReplayExecutor
+from lawvm.uk_legislation.replay_grounding import _grounding_node_full_text
 from lawvm.uk_legislation.replay_text_apply import (
     _compile_definition_entry_range_pattern,
     _compile_definition_entry_start_pattern,
@@ -281,6 +282,39 @@ def test_flat_grounding_requires_text_and_same_kind() -> None:
     )
     group_executor.ground_ids()
     assert group_executor.statute.body.children[0].attrs.get("eId") != "section-1"
+
+
+def test_ordinal_grounding_requires_the_flat_text_check() -> None:
+    statute = _demo_statute(IRNodeKind.SECTION, "1", "Short text.")
+    refused = UKReplayExecutor(
+        statute,
+        eid_map={"body:section[1]": "official-1"},
+        text_map={},
+    )
+    refused.ground_ids()
+    assert refused.statute.body.children[0].attrs.get("eId") != "official-1"
+
+    mismatched = UKReplayExecutor(
+        statute,
+        eid_map={"body:section[1]": "official-1"},
+        text_map={"official-1": "no"},
+    )
+    mismatched.ground_ids()
+    assert mismatched.statute.body.children[0].attrs.get("eId") != "official-1"
+
+    oracle_text = _grounding_node_full_text(statute.body.children[0])
+    accepted = UKReplayExecutor(
+        statute,
+        eid_map={"body:section[1]": "official-1"},
+        text_map={"official-1": oracle_text},
+    )
+    accepted.ground_ids()
+    section = accepted.statute.body.children[0]
+    assert section.attrs.get("eId") == "official-1"
+    assert any(
+        event.get("match_method") == "ordinal" and event.get("after_eid") == "official-1"
+        for event in accepted.oracle_alignment_events
+    )
 
 
 def test_bare_schedule_does_not_normalize_to_schedule_1() -> None:

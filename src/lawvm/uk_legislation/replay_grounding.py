@@ -725,47 +725,19 @@ class UKReplayGroundingMixin:
                             matched_cand = f"flat:{cand.lower()}"
                             break
 
-            # Pass 3: Ordinal Matching (Fallback for non-semantic IDs)
-            # Guard: before accepting an ordinal match, verify text similarity when the
-            # oracle text_map has content for the candidate.  This prevents a case where
-            # enacted section[1] inside part-1 matches oracle section[1]-inside-part-1
-            # (which is section-21, a definitions section) purely by position even though
-            # the content is completely different — e.g. enacted Part 1 had sections 1-20
-            # but after amendments only section-21 (definitions) remains in oracle Part 1.
-            #
-            # Two-factor rejection:
-            #   (a) length ratio: if max/min > 3.0, texts are too different in size.
-            #   (b) Levenshtein ratio < 0.50: text content does not match well enough.
-            # Either condition alone rejects the candidate.  Both must pass to accept.
-            # Threshold 0.50 is intentionally strict because legitimate ordinal matches
-            # (same provision at same structural position) will score 0.80+ while wrong
-            # ordinal matches (different section at same ordinal slot after amendments)
-            # typically score 0.30-0.55 even for similar legal vocabulary.
-            _ORDINAL_LEN_RATIO_MAX = 3.0
-            _ORDINAL_TEXT_THRESHOLD = 0.50
+            # Pass 3: Ordinal Matching (Fallback for non-semantic IDs).
+            # The same text check as the flat pass applies, including empty and
+            # short oracle text. Position alone does not write an official eId.
             if not oracle_id:
                 ord_key = f"{parent_path_key}:{kind_name}[{ordinal}]".lower()
                 if ord_key in self.eid_map:
                     candidate_id = self.eid_map[ord_key]
-                    if candidate_id not in seen_oracle_ids:
-                        # Text guard: if oracle has text for the candidate, require
-                        # the node full text to be sufficiently similar to oracle text.
-                        oracle_text = self.text_map.get(candidate_id, "")
-                        accept = True
-                        if oracle_text:
-                            node_full = _grounding_node_full_text(node)
-                            if node_full and len(node_full) > 20 and len(oracle_text) > 20:
-                                max_len = max(len(node_full), len(oracle_text))
-                                min_len = min(len(node_full), len(oracle_text))
-                                if max_len / min_len > _ORDINAL_LEN_RATIO_MAX:
-                                    accept = False
-                                else:
-                                    ratio = Levenshtein.ratio(node_full, oracle_text)
-                                    if ratio < _ORDINAL_TEXT_THRESHOLD:
-                                        accept = False
-                        if accept:
-                            oracle_id = candidate_id
-                            matched_cand = f"ordinal:{ord_key}"
+                    if candidate_id not in seen_oracle_ids and _flat_oracle_text_matches(
+                        node,
+                        str(self.text_map.get(candidate_id, "") or ""),
+                    ):
+                        oracle_id = candidate_id
+                        matched_cand = f"ordinal:{ord_key}"
 
             if oracle_id:
                 before_eid = _uk_eid_value(node.attrs.get("eId") or node.attrs.get("id"))
