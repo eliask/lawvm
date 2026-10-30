@@ -3332,6 +3332,7 @@ def structure_statute_pdf(
     derived_store: DerivedTableStore | None = None,
     vision_model: str = "",
     diagnostics: list[AppendixFailure] | None = None,
+    max_pages: int | None = None,
 ) -> StatuteTableReport:
     """Docling-structure ONE appendix PDF into tables + fidelity metrics.
 
@@ -3351,8 +3352,12 @@ def structure_statute_pdf(
     ``gestalt_region_reader`` is supplied the self-verified cells are recall-screened.
     """
     from lawvm.ingest.llm_backends.docling_producer import (
+        DOCLING_PAGE_ABSENT_RULE_ID,
+        DOCLING_PAGE_BLANK_RULE_ID,
+        DOCLING_PAGE_NO_ITEMS_RULE_ID,
         _docling_document_to_page_views,
         docling_document_to_nodes,
+        docling_page_status,
     )
 
     failure_sink = diagnostics if diagnostics is not None else []
@@ -3372,21 +3377,43 @@ def structure_statute_pdf(
             detail=str(text),
             rule_id="lawvm_docling_unplaced_finding",
         )
-    if page_views:
-        highest = max(page_views)
-        for missing in range(1, highest + 1):
-            if missing not in page_views:
-                _record_appendix_failure(
-                    failure_sink,
-                    stage="docling_page",
-                    detail=f"docling page {missing} absent",
-                    rule_id="lawvm_docling_page_absent",
-                    page_num=missing,
-                )
+    if max_pages is not None and max_pages < 0:
+        raise ValueError("max_pages must be >= 0")
+    population = n_pages if max_pages is None else min(n_pages, max_pages)
+    for page_num in range(1, population + 1):
+        page = page_views.get(page_num)
+        status = docling_page_status(page)
+        if status == "unread":
+            absent = page is None
+            _record_appendix_failure(
+                failure_sink,
+                stage="docling_page",
+                detail=(
+                    f"docling page {page_num} absent"
+                    if absent
+                    else f"docling page {page_num} no items"
+                ),
+                rule_id=(
+                    DOCLING_PAGE_ABSENT_RULE_ID
+                    if absent
+                    else DOCLING_PAGE_NO_ITEMS_RULE_ID
+                ),
+                page_num=page_num,
+            )
+        elif status == "blank":
+            _record_appendix_failure(
+                failure_sink,
+                stage="docling_page",
+                detail=f"docling page {page_num} blank",
+                rule_id=DOCLING_PAGE_BLANK_RULE_ID,
+                page_num=page_num,
+            )
     tables: list[StructuredTable] = []
     block_nodes: list[SourceDocumentNode] = []
-    for page_num in sorted(page_views):
-        page = page_views[page_num]
+    for page_num in range(1, population + 1):
+        page = page_views.get(page_num)
+        if page is None or docling_page_status(page) != "represented":
+            continue
         for text in getattr(page, "findings", ()):
             _record_appendix_failure(
                 failure_sink,

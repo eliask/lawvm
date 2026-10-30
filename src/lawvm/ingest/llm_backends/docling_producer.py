@@ -146,6 +146,7 @@ class DoclingPageView:
 
     elements: tuple[object, ...] = field(default_factory=tuple)
     findings: tuple[str, ...] = ()
+    established_blank: bool = False
 
 
 class _DoclingDocumentLike(Protocol):
@@ -391,7 +392,7 @@ class DoclingDocumentViews(dict[int, DoclingPageView]):
         unplaced_findings: tuple[str, ...] = (),
         **kwargs: object,
     ) -> None:
-        super().__init__(*args, **kwargs)  # ty: ignore[invalid-argument-type]
+        super().__init__(*args, **kwargs)
         self.unplaced_findings = unplaced_findings
 
 
@@ -568,14 +569,77 @@ class DoclingStructuralProducer:
         return nodes
 
 
+DOCLING_PAGE_ABSENT_RULE_ID = "lawvm_docling_page_absent"
+DOCLING_PAGE_NO_ITEMS_RULE_ID = "lawvm_docling_page_no_items"
+DOCLING_PAGE_BLANK_RULE_ID = "lawvm_docling_page_blank"
+DOCLING_PAGE_POPULATION_RULE_ID = "lawvm_docling_expected_page_population"
+
+
+def docling_page_status(page: object) -> str:
+    """``represented``, ``blank``, or ``unread`` for one expected page.
+
+    A view that is not a ``DoclingPageView`` is already a represented page (a
+    caller-supplied sentinel). An empty element tuple is unread unless the view
+    says the page was independently established blank. Emptiness is not that
+    witness.
+    """
+    if page is None:
+        return "unread"
+    if not isinstance(page, DoclingPageView):
+        return "represented"
+    if page.elements:
+        return "represented"
+    if page.established_blank:
+        return "blank"
+    return "unread"
+
+
+class DoclingPagePopulationUnread(RuntimeError):
+    """The input PDF's page count could not be read. Not a view-derived guess."""
+
+    rule_id = DOCLING_PAGE_POPULATION_RULE_ID
+
+    def __init__(self, detail: str) -> None:
+        self.detail = detail
+        super().__init__(f"{self.rule_id}: {detail}")
+
+
+def pdf_page_count(pdf_bytes: bytes) -> int:
+    """Page count of ``pdf_bytes``. A read failure stays typed."""
+    import importlib
+
+    from lawvm.ingest.visual import PDFIUM_LOCK
+
+    pdfium = importlib.import_module("pypdfium2")
+    try:
+        with PDFIUM_LOCK:
+            doc = pdfium.PdfDocument(pdf_bytes)
+            try:
+                return len(doc)
+            finally:
+                doc.close()
+    except Exception as exc:
+        raise DoclingPagePopulationUnread(str(exc)) from exc
+
+
+def _docling_population_limit(
+    expected_page_count: int, max_pages: int
+) -> int:
+    if expected_page_count < 0:
+        raise ValueError("expected_page_count must be >= 0")
+    if max_pages < 0:
+        raise ValueError("max_pages must be >= 0")
+    return min(expected_page_count, max_pages)
+
+
 def _record_docling_view_findings(
     producer: DoclingStructuralProducer, views: DoclingDocumentViews | dict[int, DoclingPageView]
 ) -> None:
     """Copy unplaced and per-page findings onto ``producer.residuals``.
 
-    An absent page number in ``1..max(views)`` is its own finding. Recording
-    happens before a ``DoclingPageUnread`` raise so the gap does not drop the
-    findings already attached to the conversion.
+    Recording happens before a ``DoclingPageUnread`` raise so a gap does not
+    drop the findings already attached to the conversion. The expected-page
+    population is recorded by ``structural_pages``, not by ``max(views)``.
     """
     for text in getattr(views, "unplaced_findings", ()):
         producer._remember_residual(text)
@@ -589,8 +653,9 @@ def structural_pages(
     manifestation: SourceManifestation,
     *,
     max_pages: int = 200,
+    expected_page_count: int | None = None,
 ) -> Sequence[tuple[SourceDocumentNode, ...]]:
-    """Convenience: every page's Docling nodes, ready for ``compose_pages``.
+    """Convenience: every expected page's Docling nodes, ready for ``compose_pages``.
 
     A caller that wants a whole-document Docling read (instead of one page)
     passes these page sequences straight into
@@ -598,24 +663,51 @@ def structural_pages(
     table / footnote composition then runs producer-neutrally over Docling's
     output exactly as over any other producer's.
 
-    Page findings and a gap in the page numbers are recorded on
-    ``producer.residuals`` before an absent page raises. The nodes of the pages
-    that were present are unchanged.
+    The population is ``1..min(expected_page_count, max_pages)``.
+    ``expected_page_count`` is the input's page count; when omitted it is read
+    from the PDF bytes. ``max_pages`` is an explicit sampling limit: pages past
+    it are outside the population. Every page in the population is represented,
+    an independently established blank (an aligned empty tuple), or unread.
+    Unread pages are recorded, then the first one raises ``DoclingPageUnread``.
+    A view with no converted items is unread, not blank.
     """
     views = producer._page_views(manifestation)
     _record_docling_view_findings(producer, views)
-    highest = max(views) if views else 0
-    limit = min(highest, max_pages)
-    for page_num in range(1, limit + 1):
-        if views.get(page_num) is None:
-            producer._remember_residual(
-                f"docling page absent page={page_num} rule_id=lawvm_docling_page_absent"
-            )
-    pages: list[tuple[SourceDocumentNode, ...]] = []
+    if expected_page_count is None:
+        expected_page_count = pdf_page_count(manifestation.source_bytes)
+    limit = _docling_population_limit(expected_page_count, max_pages)
+    unread: list[tuple[int, str]] = []
     for page_num in range(1, limit + 1):
         page = views.get(page_num)
-        if page is None:
+        status = docling_page_status(page)
+        if status == "blank":
+            producer._remember_residual(
+                f"docling page blank page={page_num} rule_id={DOCLING_PAGE_BLANK_RULE_ID}"
+            )
+        elif status == "unread":
+            if page is None:
+                rule_id = DOCLING_PAGE_ABSENT_RULE_ID
+                reason = "page_absent"
+                detail = "absent"
+            else:
+                rule_id = DOCLING_PAGE_NO_ITEMS_RULE_ID
+                reason = "no_items"
+                detail = "no items"
+            producer._remember_residual(
+                f"docling page {detail} page={page_num} rule_id={rule_id}"
+            )
+            unread.append((page_num, reason))
+    pages: list[tuple[SourceDocumentNode, ...]] = []
+    unread_at = {page_num: reason for page_num, reason in unread}
+    for page_num in range(1, limit + 1):
+        if page_num in unread_at:
+            raise DoclingPageUnread(page_num, reason=unread_at[page_num])
+        page = views.get(page_num)
+        if not isinstance(page, DoclingPageView):
             raise DoclingPageUnread(page_num, reason="page_absent")
+        if docling_page_status(page) == "blank":
+            pages.append(())
+            continue
         dropped: list[str] = []
         pages.append(
             docling_document_to_nodes(

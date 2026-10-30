@@ -33,8 +33,10 @@ from lawvm.ingest.llm_backends.vision_producer import (
 from lawvm.ingest.page_elements import PageElementProducer, PageElements, PageLine
 from lawvm.ingest.page_level import (
     PAGE_LINE_RANK_SHIFT_RULE_ID,
-    PageLineRankShift,
+    PAGE_LINE_UNBOUND_RULE_ID,
     _apply_delta_wire,
+    _merge_region_readings,
+    _select_region_text,
     build_page_simulacrum,
     converge_page,
 )
@@ -172,7 +174,7 @@ def test_two_region_crops_render_the_page_once() -> None:
         height = 100
 
         def crop(self, box: tuple[int, int, int, int]) -> "_Image":
-            del box
+            renders.setdefault("boxes", []).append(box)
             return self
 
         def save(self, buf: object, format: str) -> None:  # noqa: A002
@@ -209,6 +211,7 @@ def test_two_region_crops_render_the_page_once() -> None:
 
     images, notes = PageElementProducer(rasterize_dpi=72)._enumerate_images(_Page(), 1)
     assert renders["n"] == 1
+    assert renders["boxes"] == [(10, 60, 30, 90), (50, 60, 70, 90)]
     assert len(images) == 2
     assert notes == ()
     assert all(image.element.role == "rasterized_region" for image in images)
@@ -458,68 +461,136 @@ def _rank_wire() -> tuple[str, str]:
     return cold, delete_beta
 
 
-def test_structural_delete_does_not_attach_the_next_lines_bbox() -> None:
-    cold, delete_beta = _rank_wire()
-    elements = _rank_page()
-    vision = _RankVision(cold, (delete_beta,))
-    converged = converge_page(
-        vision, _manifestation(), 1, elements, reading_order_text="Alpha\nBeta\nGamma"
-    )
+def _rank_boxes(converged, elements: PageElements) -> list[BBox | None]:
     simulacrum = build_page_simulacrum(
         converged, _manifestation(), 1, elements, reading_order_text="Alpha\nBeta\nGamma"
     )
-    by_text = {node.text: node for node in simulacrum.nodes}
-    assert set(by_text) == {"Alpha", "Gamma"}
-    assert by_text["Alpha"].anchor.bbox == BBox(72, 800, 500, 812)
-    assert by_text["Gamma"].anchor.bbox is None
-    assert any(PAGE_LINE_RANK_SHIFT_RULE_ID in reason for reason in converged.convergence.gate_reasons)
-    assert "Beta" not in by_text
+    return [node.anchor.bbox for node in simulacrum.nodes]
 
 
-def test_structural_delete_reread_cannot_replace_the_survivor_with_the_deleted_line() -> None:
+def test_structural_delete_keeps_the_survivors_source_line() -> None:
     cold, delete_beta = _rank_wire()
     elements = _rank_page()
-    vision = _RereadRankVision(cold, (delete_beta,), "Beta")
     converged = converge_page(
-        vision, _manifestation(), 1, elements, reading_order_text="Alpha\nBeta\nGamma"
-    )
-    assert [node.text for node in converged.nodes] == ["Alpha", "Gamma"]
-    assert all(box.y0 != 780 for box in vision.reread_boxes)
-    assert any(PAGE_LINE_RANK_SHIFT_RULE_ID in reason for reason in converged.convergence.gate_reasons)
-
-
-def test_rank_shift_is_rejected_in_strict_mode_and_a_correction_is_not() -> None:
-    cold, delete_beta = _rank_wire()
-    elements = _rank_page()
-    with pytest.raises(PageLineRankShift) as raised:
-        converge_page(
-            _RankVision(cold, (delete_beta,)),
-            _manifestation(),
-            1,
-            elements,
-            reading_order_text="Alpha\nBeta\nGamma",
-            strict=True,
-        )
-    assert raised.value.rule_id == PAGE_LINE_RANK_SHIFT_RULE_ID
-    assert raised.value.findings
-
-    corrected = f"1 PATCH 0 L2: Beta CORRECTED{US}"
-    kept = converge_page(
-        _RankVision(f"1 PARA 0 L1{US}2 PARA 0 L2{US}3 PARA 0 L3{US}", (corrected,)),
+        _RankVision(cold, (delete_beta,)),
         _manifestation(),
         1,
         elements,
         reading_order_text="Alpha\nBeta\nGamma",
         strict=True,
     )
-    beta = next(node for node in kept.nodes if node.text == "Beta CORRECTED")
-    simulacrum = build_page_simulacrum(
-        kept, _manifestation(), 1, elements, reading_order_text="Alpha\nBeta\nGamma"
+    assert [node.text for node in converged.nodes] == ["Alpha", "Gamma"]
+    assert converged.source_line_bindings == (0, 2)
+    assert _rank_boxes(converged, elements) == [
+        BBox(72, 800, 500, 812),
+        BBox(72, 760, 500, 772),
+    ]
+    assert not any(
+        PAGE_LINE_RANK_SHIFT_RULE_ID in reason
+        for reason in converged.convergence.gate_reasons
     )
-    bound = next(node for node in simulacrum.nodes if node.text == "Beta CORRECTED")
-    assert beta.text == "Beta CORRECTED"
-    assert bound.anchor.bbox == BBox(72, 780, 500, 792)
-    assert not any(PAGE_LINE_RANK_SHIFT_RULE_ID in reason for reason in kept.convergence.gate_reasons)
+
+
+def test_delete_and_correction_keep_the_survivors_source_line() -> None:
+    elements = _rank_page()
+    cold = f"1 PARA 0 L1{US}2 PARA 0 L2{US}3 PARA 0 L3{US}"
+    delta = f"1 PATCH 0 L3: Gamma CORRECTED{US}2 PATCH 0 N2:{US}"
+    converged = converge_page(
+        _RankVision(cold, (delta,)),
+        _manifestation(),
+        1,
+        elements,
+        reading_order_text="Alpha\nBeta\nGamma",
+        strict=True,
+    )
+    assert [node.text for node in converged.nodes] == ["Alpha", "Gamma CORRECTED"]
+    assert converged.source_line_bindings == (0, 2)
+    assert _rank_boxes(converged, elements) == [
+        BBox(72, 800, 500, 812),
+        BBox(72, 760, 500, 772),
+    ]
+    assert not any(
+        PAGE_LINE_RANK_SHIFT_RULE_ID in reason
+        or PAGE_LINE_UNBOUND_RULE_ID in reason
+        for reason in converged.convergence.gate_reasons
+    )
+
+
+def test_repeated_identical_lines_keep_their_own_occurrence_through_edits() -> None:
+    texts = ("Same", "Same", "Same")
+    boxes = (
+        BBox(72, 800, 500, 812),
+        BBox(72, 780, 500, 792),
+        BBox(72, 760, 500, 772),
+    )
+    elements = PageElements(
+        page_num=1,
+        lines=texts,
+        page_lines=tuple(
+            PageLine(text=text, y_order=index, bbox=box, band="body")
+            for index, (text, box) in enumerate(zip(texts, boxes, strict=True))
+        ),
+        page_width=595.0,
+        page_height=842.0,
+    )
+    cold = f"1 PARA 0 L1{US}2 PARA 0 L2{US}3 PARA 0 L3{US}"
+    delta = f"1 PATCH 0 L3: Same CORRECTED{US}2 PATCH 0 N2:{US}"
+    converged = converge_page(
+        _RankVision(cold, (delta,)),
+        _manifestation(),
+        1,
+        elements,
+        reading_order_text="Same\nSame\nSame",
+        strict=True,
+    )
+    simulacrum = build_page_simulacrum(
+        converged, _manifestation(), 1, elements, reading_order_text="Same\nSame\nSame"
+    )
+    assert [node.text for node in simulacrum.nodes] == ["Same", "Same CORRECTED"]
+    assert [node.anchor.bbox for node in simulacrum.nodes] == [boxes[0], boxes[2]]
+    assert converged.source_line_bindings == (0, 2)
+
+
+def test_insertion_before_the_survivor_stays_unbound() -> None:
+    elements = _rank_page()
+    cold = f"1 PARA 0 L1{US}2 PARA 0 T: Alpha{US}3 PARA 0 L2{US}4 PARA 0 L3{US}"
+    delta = f"1 PATCH 0 L4: Gamma CORRECTED{US}2 PATCH 0 N3:{US}"
+    converged = converge_page(
+        _RankVision(cold, (delta,)),
+        _manifestation(),
+        1,
+        elements,
+        reading_order_text="Alpha\nBeta\nGamma",
+        strict=True,
+    )
+    assert [node.text for node in converged.nodes] == ["Alpha", "Alpha", "Gamma CORRECTED"]
+    assert converged.source_line_bindings == (0, None, 2)
+    assert _rank_boxes(converged, elements) == [
+        BBox(72, 800, 500, 812),
+        None,
+        BBox(72, 760, 500, 772),
+    ]
+    assert any(
+        PAGE_LINE_UNBOUND_RULE_ID in reason for reason in converged.convergence.gate_reasons
+    )
+    assert not any(
+        PAGE_LINE_RANK_SHIFT_RULE_ID in reason
+        for reason in converged.convergence.gate_reasons
+    )
+
+
+def test_structural_delete_reread_crops_the_survivors_line() -> None:
+    elements = _rank_page()
+    cold = f"1 PARA 0 L1{US}2 PARA 0 L2{US}3 PARA 0 L3{US}"
+    delta = f"1 PATCH 0 L3: Gamma CORRECTED{US}2 PATCH 0 N2:{US}"
+    vision = _RereadRankVision(cold, (delta,), "Beta")
+    converged = converge_page(
+        vision, _manifestation(), 1, elements, reading_order_text="Alpha\nBeta\nGamma"
+    )
+    assert [node.text for node in converged.nodes] == ["Alpha", "Gamma CORRECTED"]
+    assert vision.reread_boxes
+    assert all(box.y0 == 760 for box in vision.reread_boxes)
+    assert _rank_boxes(converged, elements)[1] == BBox(72, 760, 500, 772)
 
 def test_scanned_empty_crop_keeps_the_regions_already_read(monkeypatch: pytest.MonkeyPatch) -> None:
     import lawvm.ingest.visual as visual
@@ -623,7 +694,9 @@ def test_structural_pages_keeps_findings_when_a_page_is_absent() -> None:
     )
     producer._converted_cache[_DIGEST] = views
     with pytest.raises(DoclingPageUnread) as raised:
-        structural_pages(producer, _manifestation(), max_pages=10)
+        structural_pages(
+            producer, _manifestation(), max_pages=10, expected_page_count=3
+        )
     assert raised.value.page_num == 2
     residuals = producer.residuals
     assert any("missing provenance" in line for line in residuals)
@@ -750,3 +823,221 @@ def test_region_crops_reuse_one_page_bitmap(monkeypatch: pytest.MonkeyPatch) -> 
     )
     assert texts == ("Alpha", "Beta")
     assert opens["n"] == 1
+
+
+def test_tiled_and_cold_readings_stay_with_their_regions(monkeypatch, tmp_path) -> None:
+    import lawvm.ingest.visual as visual
+    from lawvm.ingest.parsed_store import ParsedIrStore, page_simulacrum_locator
+
+    regions = (
+        (BBox(72, 400, 500, 440), 1),
+        (BBox(72, 200, 500, 240), 1),
+    )
+    monkeypatch.setattr(visual, "segment_page_regions", lambda *args, **kwargs: regions)
+
+    class _Vision:
+        def __init__(self) -> None:
+            self.cold_boxes: list[BBox] = []
+
+        def appraise_page(self, man: object, page_num: int, page_elements: object) -> PageAppraisal:
+            del man, page_num, page_elements
+            return PageAppraisal(has_content=True, kind="prose", lines="absent", raw="")
+
+        def read_page_tiled(self, man: object, page_num: int, chunk: object, **kwargs: object) -> tuple[str, ...]:
+            del man, page_num, chunk, kwargs
+            return ("region-one", "")
+
+        def read_region_cold(
+            self,
+            man: object,
+            page_num: int,
+            bbox: BBox,
+            *,
+            dpi: int = 300,
+            expected_lines: int = 0,
+        ) -> str:
+            del man, page_num, dpi, expected_lines
+            self.cold_boxes.append(bbox)
+            if bbox == regions[0][0]:
+                return ""
+            return "region-two"
+
+        def propose_page_patch_delta(self, man: object, page_num: int, numbered_lines: str) -> str:
+            del man, page_num, numbered_lines
+            return ""
+
+    vision = _Vision()
+    elements = PageElements(page_num=1, lines=(), page_lines=())
+    converged = converge_page(vision, _manifestation(), 1, elements, reading_order_text="x")
+    assert vision.cold_boxes == [regions[1][0]]
+    assert [node.text for node in converged.nodes] == ["region-one", "region-two"]
+    reasons = converged.convergence.gate_reasons
+    assert any("region=1" in reason and "status=read" in reason and "source=tiled" in reason for reason in reasons)
+    assert any("region=2" in reason and "status=read" in reason and "source=cold" in reason for reason in reasons)
+    simulacrum = build_page_simulacrum(
+        converged, _manifestation(), 1, elements, reading_order_text="x"
+    )
+    locator = page_simulacrum_locator(_DIGEST, "ingest", "v1", 1)
+    store = ParsedIrStore(str(tmp_path / "sim.farchive"))
+    try:
+        store.put_page_simulacrum(locator, simulacrum, source_digest=_DIGEST)
+        restored = store.get_page_simulacrum(locator)
+    finally:
+        store.close()
+    assert restored is not None
+    assert [node.text for node in restored.nodes] == ["region-one", "region-two"]
+    restored_reasons = restored.convergence.gate_reasons
+    assert any("region=1" in reason and "status=read" in reason and "source=tiled" in reason for reason in restored_reasons)
+    assert any("region=2" in reason and "status=read" in reason and "source=cold" in reason for reason in restored_reasons)
+
+
+def test_conflicting_region_readings_stay_unresolved() -> None:
+    regions = ((BBox(72, 400, 500, 440), 1), (BBox(72, 200, 500, 240), 1))
+    assert _select_region_text("Region  One", "Region One")[0] == "Region  One"
+    nodes, regions_read, complete, findings = _merge_region_readings(
+        1,
+        regions,
+        ("alpha", "tiled-two"),
+        (None, "cold-two"),
+    )
+    assert complete is False
+    assert regions_read == 1
+    assert [node.text for node in nodes] == ["alpha"]
+    assert any(reason.startswith("region_conflict ") and "region=2" in reason for reason in findings)
+    assert any("status=conflict" in reason and "region=2" in reason for reason in findings)
+    assert not any("tiled-two" == node.text or "cold-two" == node.text for node in nodes)
+
+
+def test_structural_pages_checks_the_expected_page_population() -> None:
+    cases = {
+        "first": {2, 3},
+        "middle": {1, 3},
+        "final": {1, 2},
+        "all": set(),
+    }
+    for name, present in cases.items():
+        producer = DoclingStructuralProducer()
+        views = DoclingDocumentViews()
+        for page_num in present:
+            views[page_num] = DoclingPageView(
+                elements=(DoclingBlockView(label="text", text=f"p{page_num}"),)
+            )
+        producer._converted_cache[_DIGEST] = views
+        with pytest.raises(DoclingPageUnread) as raised:
+            structural_pages(
+                producer, _manifestation(), max_pages=10, expected_page_count=3
+            )
+        missing = min(set(range(1, 4)) - present)
+        assert raised.value.page_num == missing, name
+        assert raised.value.reason == "page_absent"
+        for page_num in range(1, 4):
+            if page_num in present:
+                continue
+            assert any(
+                f"page={page_num}" in line and "lawvm_docling_page_absent" in line
+                for line in producer.residuals
+            ), name
+
+
+def test_structural_pages_sampling_limit_excludes_the_tail() -> None:
+    producer = DoclingStructuralProducer()
+    views = DoclingDocumentViews()
+    views[1] = DoclingPageView(elements=(DoclingBlockView(label="text", text="one"),))
+    views[3] = DoclingPageView(elements=(DoclingBlockView(label="text", text="three"),))
+    views[4] = DoclingPageView(elements=(DoclingBlockView(label="text", text="four"),))
+    producer._converted_cache[_DIGEST] = views
+    with pytest.raises(DoclingPageUnread) as raised:
+        structural_pages(producer, _manifestation(), max_pages=2, expected_page_count=4)
+    assert raised.value.page_num == 2
+    assert any("page=2" in line and "lawvm_docling_page_absent" in line for line in producer.residuals)
+    assert not any("page=3" in line or "page=4" in line for line in producer.residuals)
+
+
+def test_docling_page_with_no_items_is_unread_and_a_blank_is_kept() -> None:
+    empty = DoclingStructuralProducer()
+    views = DoclingDocumentViews()
+    views[1] = DoclingPageView(elements=())
+    empty._converted_cache[_DIGEST] = views
+    with pytest.raises(DoclingPageUnread) as raised:
+        structural_pages(empty, _manifestation(), expected_page_count=1)
+    assert raised.value.reason == "no_items"
+    assert any("lawvm_docling_page_no_items" in line for line in empty.residuals)
+    assert not any("lawvm_docling_page_blank" in line for line in empty.residuals)
+
+    blank = DoclingStructuralProducer()
+    kept = DoclingDocumentViews()
+    kept[1] = DoclingPageView(elements=(), established_blank=True)
+    kept[2] = DoclingPageView(elements=(DoclingBlockView(label="text", text="two"),))
+    blank._converted_cache[_DIGEST] = kept
+    pages = structural_pages(blank, _manifestation(), expected_page_count=2)
+    assert pages[0] == ()
+    assert pages[1][0].text == "two"
+    assert any("lawvm_docling_page_blank" in line and "page=1" in line for line in blank.residuals)
+
+
+def _appendix_views(monkeypatch: pytest.MonkeyPatch, page_texts: list[str], views: DoclingDocumentViews):
+    import lawvm.ingest.llm_backends.docling_producer as docling_producer
+    import lawvm.tools.fi_appendix_structure as appendix
+
+    monkeypatch.setattr(appendix, "_docling_document", lambda *_args, **_kwargs: object())
+    monkeypatch.setattr(docling_producer, "_docling_document_to_page_views", lambda _doc: views)
+    monkeypatch.setattr(appendix, "_page_texts", lambda _pdf: page_texts)
+    monkeypatch.setattr(appendix, "_verify_tables_against_pdfium", lambda *_args, **_kwargs: ())
+    return appendix
+
+
+def test_structure_statute_pdf_checks_missing_first_middle_final_and_all(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    populations = {
+        "first": {2, 3},
+        "middle": {1, 3},
+        "final": {1, 2},
+        "all": set(),
+    }
+    for name, present in populations.items():
+        views = DoclingDocumentViews()
+        for page_num in present:
+            views[page_num] = DoclingPageView(
+                elements=(DoclingBlockView(label="text", text=f"p{page_num}"),)
+            )
+        appendix = _appendix_views(monkeypatch, ["", "", ""], views)
+        diagnostics: list[appendix.AppendixFailure] = []
+        appendix.structure_statute_pdf("loc", b"%PDF", _DIGEST, diagnostics=diagnostics)
+        absent_pages = {
+            item.page_num
+            for item in diagnostics
+            if item.rule_id == "lawvm_docling_page_absent"
+        }
+        assert absent_pages == set(range(1, 4)) - present, name
+
+
+def test_structure_statute_pdf_sampling_limit_excludes_the_tail(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    views = DoclingDocumentViews()
+    views[1] = DoclingPageView(elements=(DoclingBlockView(label="text", text="one"),))
+    views[4] = DoclingPageView(elements=(DoclingBlockView(label="text", text="tail"),))
+    appendix = _appendix_views(monkeypatch, ["", "", "", ""], views)
+    diagnostics: list[appendix.AppendixFailure] = []
+    appendix.structure_statute_pdf(
+        "loc", b"%PDF", _DIGEST, diagnostics=diagnostics, max_pages=2
+    )
+    absent_pages = {
+        item.page_num for item in diagnostics if item.rule_id == "lawvm_docling_page_absent"
+    }
+    assert absent_pages == {2}
+    assert all(item.page_num not in {3, 4} for item in diagnostics)
+
+
+def test_structure_statute_pdf_no_items_is_not_blank(monkeypatch: pytest.MonkeyPatch) -> None:
+    views = DoclingDocumentViews()
+    views[1] = DoclingPageView(elements=())
+    views[2] = DoclingPageView(elements=(), established_blank=True)
+    appendix = _appendix_views(monkeypatch, ["", ""], views)
+    diagnostics: list[appendix.AppendixFailure] = []
+    appendix.structure_statute_pdf("loc", b"%PDF", _DIGEST, diagnostics=diagnostics)
+    rule_ids = {item.rule_id for item in diagnostics}
+    assert "lawvm_docling_page_no_items" in rule_ids
+    assert "lawvm_docling_page_blank" in rule_ids
+    assert "lawvm_docling_page_absent" not in rule_ids

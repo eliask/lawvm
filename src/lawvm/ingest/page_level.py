@@ -67,11 +67,18 @@ from lawvm.ingest.suspect_region import (
     lexical_implausibility,
 )
 from lawvm.ingest.struct_wire import (
+    ImageElement,
     NodePatch,
     StructBuildNode,
     StructBuildResult,
+    _FREEFORM_KINDS,
+    _STRUCT_KINDS,
     _apply_patches,
+    _parse_char_ref,
     _parse_command_line,
+    _parse_line_ref,
+    _resolve_freeform,
+    _resolve_src_text,
     _struct_units,
     collect_node_patches,
 )
@@ -187,10 +194,12 @@ def _normalized_leading_line(text: str) -> str:
     return " ".join(first_line.split())
 
 
-# A structural delete renumbers surviving leaves. Positional rank then names the
-# next source line. Attaching that line's bbox and text is a silent shift, not
-# rank binding. Text equality corroborates the rank; it does not replace it.
+# A structural delete renumbers surviving leaves. Post-edit rank is not source
+# identity, and text equality does not recognize a survivor. The binding is the
+# source-line occurrence captured when the leaf was read.
 PAGE_LINE_RANK_SHIFT_RULE_ID = "lawvm_ingest_page_line_rank_shift"
+PAGE_LINE_UNBOUND_RULE_ID = "lawvm_ingest_page_line_unbound"
+_SOURCE_INDEX_UNSET: object = object()
 
 
 class PageLineRankShift(RuntimeError):
@@ -207,10 +216,11 @@ class PageLineRankShift(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class _PageLineResolution:
-    """A rank binding, or a shift that must not attach the rank line."""
+    """A source-line binding, an explicit unbind, or a shift that attaches nothing."""
 
     line: PageLine | None
     finding: str | None = None
+    unbound: bool = False
 
 
 def _rank_shift_finding(rank: int, leaf: str, rank_line: str) -> str:
@@ -220,35 +230,52 @@ def _rank_shift_finding(rank: int, leaf: str, rank_line: str) -> str:
     )
 
 
+def _unbound_line_finding(rank: int, leaf: str) -> str:
+    return (
+        f"rule_id={PAGE_LINE_UNBOUND_RULE_ID} "
+        f"rank={rank} leaf={leaf[:120]!r} source_line=unbound"
+    )
+
+
 def _resolve_page_line(
     text: str,
     rank: int,
     page_lines: Sequence[PageLine],
     line_index: Mapping[str, PageLine],
+    source_index: int | None | object = _SOURCE_INDEX_UNSET,
 ) -> _PageLineResolution:
-    """Bridge a text leaf to its ``PageLine`` by SOURCE-LINE INDEX first (Decision 8).
+    """Bridge a text leaf to the source line it was bound to, not to its post-edit rank.
 
-    The cold read enumerates the page's reading-order lines; the Nth text-bearing
-    leaf corresponds to the Nth reading-order ``PageLine`` (``page_lines`` is in that
-    same order). Binding by that RANK is robust where binding by exact text is NOT:
+    The cold read records a source-line occurrence per text leaf (the ``L`` ref, or
+    the 1:1 occurrence when the wire cannot be aligned). A later text correction
+    keeps that binding. A structural delete removes the deleted leaf's binding and
+    does not renumber the survivors onto the next source line. An insertion whose
+    wire token is not a source line stays unbound: post-edit rank is not identity,
+    and text equality does not claim a neighbor's line.
 
-      * a leaf the converge loop or a §8 re-read CORRECTED no longer matches any
-        line by string, yet its rank still locates its geometry (so it stays
-        re-readable and keeps its bbox exactly where the page is hardest); and
-      * recurring identical lines each bind to their OWN occurrence instead of all
-        collapsing onto the first (the exact-text-first-wins bug).
-
-    Text match is CORROBORATION, not a different policy. When the rank is in range
-    and its text still equals the leaf's leading line, the rank line is the leaf's
-    line. When the rank is in range but the leaf's leading line is a DIFFERENT
-    source line, the rank has shifted (a structural delete renumbered the survivors).
-    That rank line's bbox and text are not attached, and the resolution carries
-    ``PAGE_LINE_RANK_SHIFT_RULE_ID``. A corrected leaf whose text matches no source
-    line keeps the rank: nothing else on the page claims it. When the rank is out
-    of range, the text index is the fallback. It is not used to retarget an
-    in-range rank onto a different line.
+    ``source_index is _SOURCE_INDEX_UNSET`` is the direct-helper path that has not
+    established bindings yet (suspect checks on a freshly parsed tree). It still
+    refuses to retarget an in-range rank onto a different line by text equality.
+    When the text matches no source line, that path keeps the rank line: a
+    garbled cold leaf has no other occurrence to name. An established binding
+    does not use this path, so a correction cannot inherit a neighbor's line.
     """
     leading = _normalized_leading_line(text)
+    if source_index is not _SOURCE_INDEX_UNSET:
+        if isinstance(source_index, int) and 0 <= source_index < len(page_lines):
+            return _PageLineResolution(page_lines[source_index])
+        if source_index is None:
+            return _PageLineResolution(
+                None, _unbound_line_finding(rank, leading), unbound=True
+            )
+        # A source index with no page-line geometry attaches nothing and is not a
+        # shift: the lines exist, the boxes do not.
+        if isinstance(source_index, int) and not page_lines:
+            return _PageLineResolution(None)
+        rank_key = ""
+        if 0 <= rank < len(page_lines):
+            rank_key = " ".join(page_lines[rank].text.split())
+        return _PageLineResolution(None, _rank_shift_finding(rank, leading, rank_key))
     if 0 <= rank < len(page_lines):
         rank_line = page_lines[rank]
         rank_key = " ".join(rank_line.text.split())
@@ -260,9 +287,206 @@ def _resolve_page_line(
                 None, _rank_shift_finding(rank, leading, rank_key)
             )
         return _PageLineResolution(rank_line)
-    # No source line at this rank (more text leaves than cold lines) → best-effort
-    # text bridge, else no geometry (typed absence, never a guessed bbox).
     return _PageLineResolution(line_index.get(leading) if leading else None)
+
+
+def _source_index_for_token(src_token: str, line_count: int) -> int | None:
+    """0-based source line for an ``L`` ref, or ``None`` when the token is not one."""
+    char_ref = _parse_char_ref(src_token)
+    if char_ref is not None:
+        line_no = char_ref[0]
+        if 1 <= line_no <= line_count:
+            return line_no - 1
+        return None
+    line_ref = _parse_line_ref(src_token)
+    if line_ref is not None:
+        start, end = line_ref
+        if 1 <= start and end <= line_count:
+            return start - 1
+    return None
+
+
+def _text_leaf_source_indexes(
+    content: str,
+    lines: Sequence[str],
+    images: Sequence[ImageElement] = (),
+) -> tuple[int | None, ...] | None:
+    """Source-line occurrence per text leaf, in the assembled tree's pre-order.
+
+    ``None`` for the whole result means the wire could not be aligned (the caller
+    falls back). ``None`` for one leaf means that leaf has no source line — an
+    inline insertion — and must stay unbound. Line patches change text before
+    span-copy; the ``L`` ref is still the occurrence.
+    """
+    image_by_index = {img.index: img for img in images}
+    commands = []
+    for unit, _terminated in _struct_units(content):
+        cmd = _parse_command_line(unit)
+        if cmd is not None:
+            commands.append(cmd)
+    patch_cmds = [cmd for cmd in commands if cmd.kind_token == "PATCH"]
+    node_patches, line_patch_cmds, _patch_findings = collect_node_patches(patch_cmds)
+    patched_lines, _line_findings, _patch_count = _apply_patches(list(lines), line_patch_cmds)
+
+    bindings_by_id: dict[int, int | None] = {}
+    parent_of: dict[int, int] = {}
+    emission: list[int] = []
+    payloads: set[int] = set()
+    for cmd in commands:
+        if cmd.kind_token == "PATCH":
+            continue
+        kind = _STRUCT_KINDS.get(cmd.kind_token)
+        if kind is None or cmd.node_id in payloads:
+            continue
+        if kind in _FREEFORM_KINDS:
+            _spec, literal, finding = _resolve_freeform(
+                cmd.src_token, cmd.reason_token, cmd.inline_text
+            )
+            if finding is not None:
+                continue
+            payloads.add(cmd.node_id)
+            parent_of[cmd.node_id] = cmd.parent_id
+            emission.append(cmd.node_id)
+            if literal.strip():
+                bindings_by_id[cmd.node_id] = None
+            continue
+        if cmd.reason_token:
+            continue
+        text, _image, finding = _resolve_src_text(
+            cmd.src_token, cmd.inline_text, patched_lines, image_by_index
+        )
+        if finding is not None:
+            continue
+        payloads.add(cmd.node_id)
+        parent_of[cmd.node_id] = cmd.parent_id
+        emission.append(cmd.node_id)
+        if text.strip():
+            if cmd.src_token == "T" or cmd.src_token.startswith("V"):
+                bindings_by_id[cmd.node_id] = None
+            elif _parse_line_ref(cmd.src_token) is not None or _parse_char_ref(cmd.src_token) is not None:
+                bindings_by_id[cmd.node_id] = _source_index_for_token(
+                    cmd.src_token, len(lines)
+                )
+            else:
+                bindings_by_id[cmd.node_id] = None
+
+    kids_of: dict[int, list[int]] = {}
+    for nid, pid in parent_of.items():
+        kids_of.setdefault(pid, []).append(nid)
+    dead: set[int] = set()
+    for patch in node_patches:
+        if patch.kind is not None or patch.node_id not in payloads:
+            continue
+        stack = [patch.node_id]
+        while stack:
+            nid = stack.pop()
+            if nid in dead:
+                continue
+            dead.add(nid)
+            stack.extend(kids_of.get(nid, ()))
+    if dead:
+        emission = [nid for nid in emission if nid not in dead]
+        for nid in dead:
+            parent_of.pop(nid, None)
+            bindings_by_id.pop(nid, None)
+
+    alive = set(emission)
+    child_ids: dict[int, list[int]] = {}
+    root_ids: list[int] = []
+    for nid in emission:
+        parent_id = parent_of.get(nid, 0)
+        if parent_id == 0 or parent_id == nid or parent_id not in alive:
+            root_ids.append(nid)
+        else:
+            child_ids.setdefault(parent_id, []).append(nid)
+
+    ordered: list[int | None] = []
+    seen: set[int] = set()
+
+    def _walk(nid: int) -> bool:
+        if nid in seen:
+            return False
+        seen.add(nid)
+        if nid in bindings_by_id:
+            ordered.append(bindings_by_id[nid])
+        for child in child_ids.get(nid, ()):
+            if not _walk(child):
+                return False
+        return True
+
+    for root in root_ids:
+        if not _walk(root):
+            return None
+    if len(seen) != len(emission):
+        return None
+    return tuple(ordered)
+
+
+def _establish_source_line_bindings(
+    nodes: Sequence[StructBuildNode], page_lines: Sequence[PageLine]
+) -> tuple[int | None, ...]:
+    """Fallback occurrence alignment when the cold wire cannot be read.
+
+    Exact text consumes the next unused source line in order, so repeated
+    identical lines stay distinct. A 1:1 tree whose text no longer matches
+    (a garbled cold leaf) keeps that occurrence. A different leaf count does
+    not rank-fill: an extra leaf is an unbound insertion.
+    """
+    leaves = _text_leaves_in_order(nodes)
+    keys = [" ".join(line.text.split()) for line in page_lines]
+    bindings: list[int | None] = []
+    cursor = 0
+    for _path, node in leaves:
+        leading = _normalized_leading_line(node.text or "")
+        found = None
+        if leading:
+            for index in range(cursor, len(keys)):
+                if keys[index] == leading:
+                    found = index
+                    break
+        if found is None:
+            bindings.append(None)
+        else:
+            bindings.append(found)
+            cursor = found + 1
+    if len(leaves) == len(page_lines) and all(
+        binding is None or binding == index for index, binding in enumerate(bindings)
+    ):
+        bindings = [
+            index if binding is None else binding
+            for index, binding in enumerate(bindings)
+        ]
+    return tuple(bindings)
+
+
+def _image_elements(page_elements: PageElements) -> tuple[ImageElement, ...]:
+    images = getattr(page_elements, "images", ())
+    out: list[ImageElement] = []
+    for image in images:
+        element = getattr(image, "element", image)
+        if isinstance(element, ImageElement):
+            out.append(element)
+    return tuple(out)
+
+
+def _bindings_for_cold_read(
+    nodes: Sequence[StructBuildNode],
+    page_elements: PageElements,
+    cold_wire: str,
+) -> list[int | None]:
+    wired = _text_leaf_source_indexes(
+        cold_wire, page_elements.lines, _image_elements(page_elements)
+    )
+    leaf_count = len(_text_leaves_in_order(nodes))
+    # An ``L`` ref is an established occurrence. A wire with none (every leaf is
+    # inline text) has not declared insertions; the occurrence fallback applies.
+    if (
+        wired is not None
+        and len(wired) == leaf_count
+        and any(index is not None for index in wired)
+    ):
+        return list(wired)
+    return list(_establish_source_line_bindings(nodes, page_elements.page_lines))
 
 
 # --------------------------------------------------------------------------- #
@@ -341,6 +565,10 @@ class ConvergedPage:
     freeform: tuple[FreeformRegion, ...]
     assurance: AssuranceTier
     raw_wire_digests: tuple[str, ...]
+    # One source-line occurrence per text leaf. ``None`` at an entry is an
+    # explicit unbind. ``None`` for the whole field means this tree has no
+    # source-line identity (a stitched region read).
+    source_line_bindings: tuple[int | None, ...] | None = None
 
 
 def _resolved_tree_hash(nodes: Sequence[StructBuildNode]) -> str:
@@ -494,8 +722,33 @@ def _apply_structural_patches(
     return tuple(new_roots), applied, tuple(dropped)
 
 
+def _retain_source_bindings(
+    nodes: Sequence[StructBuildNode],
+    bindings: list[int | None],
+    node_patches: Sequence[NodePatch],
+) -> None:
+    """Drop bindings for text leaves a structural delete removes. Text edits keep them."""
+    paths = _text_leaf_paths(nodes)
+    if len(paths) != len(bindings):
+        return
+    delete_paths: set[tuple[int, ...]] = set()
+    for patch in node_patches:
+        index = patch.node_id - 1
+        if patch.kind is None and 0 <= index < len(paths):
+            delete_paths.add(paths[index])
+
+    def _removed(path: tuple[int, ...]) -> bool:
+        return any(path[:depth] in delete_paths for depth in range(1, len(path) + 1))
+
+    bindings[:] = [
+        binding for path, binding in zip(paths, bindings, strict=True) if not _removed(path)
+    ]
+
+
 def _apply_delta_wire(
-    nodes: tuple[StructBuildNode, ...], delta_wire: str
+    nodes: tuple[StructBuildNode, ...],
+    delta_wire: str,
+    bindings: list[int | None] | None = None,
 ) -> tuple[tuple[StructBuildNode, ...], int, tuple[str, ...]]:
     """Parse a refine round's PATCH-delta wire and apply it → (new forest, patch count).
 
@@ -537,8 +790,12 @@ def _apply_delta_wire(
 
     # Structural delta second — addresses the SAME (pre-structural) line indices,
     # since the text delta never changes the tree SHAPE, only leaf text.
+    # Bindings are dropped for deleted leaves before the tree is rebuilt; a text
+    # correction does not reassign them.
     struct_count = 0
     if node_patches:
+        if bindings is not None:
+            _retain_source_bindings(nodes, bindings, node_patches)
         nodes, struct_count, struct_findings = _apply_structural_patches(nodes, node_patches)
         findings.extend(struct_findings)
     return nodes, text_count + struct_count, tuple(findings)
@@ -640,7 +897,9 @@ def _text_leaves_in_order(
 
 
 def _detect_suspects(
-    nodes: Sequence[StructBuildNode], page_elements: PageElements
+    nodes: Sequence[StructBuildNode],
+    page_elements: PageElements,
+    bindings: Sequence[int | None] | None = None,
 ) -> tuple[SuspectRegion, ...]:
     """Surface deterministic re-read candidates over the resolved text leaves (§8).
 
@@ -670,14 +929,15 @@ def _detect_suspects(
         text = n.text or ""
         if not text.strip() or is_special:
             continue
-        # Bridge to a PageLine by SOURCE-LINE INDEX (Decision 8): the Nth text leaf
-        # (pre-order, ``_text_leaves_in_order``) ↔ the Nth reading-order line. This is
-        # exactly what a garbled leaf needs — its text matches no line by string, but
-        # its RANK still locates both its bbox (for the crop) and the independent
-        # pdfium read of that region (for cross-reader disagreement). The SAME rank
-        # definition binds geometry in ``_lower_with_metadata`` (``leaf_counter``), so
-        # detection and lowering agree on which line a leaf owns.
-        page_line = _resolve_page_line(text, rank, page_lines, line_index).line
+        # Established source-line occurrence when the converge loop has one.
+        # Post-edit rank is not that identity: a delete must not point this leaf
+        # at the removed line's box.
+        source_index: int | None | object = _SOURCE_INDEX_UNSET
+        if bindings is not None and rank < len(bindings):
+            source_index = bindings[rank]
+        page_line = _resolve_page_line(
+            text, rank, page_lines, line_index, source_index
+        ).line
         bbox = page_line.bbox if page_line is not None else None
         # Independent read of the region: the pdfium line at this rank/region.
         # A shifted rank contributes neither bbox nor text (that would re-read
@@ -702,21 +962,38 @@ def _detect_suspects(
     return tuple(out)
 
 
-def _rank_shift_findings(
-    nodes: Sequence[StructBuildNode], page_elements: PageElements, page_num: int
-) -> tuple[str, ...]:
-    """Named findings for leaves whose positional rank now names another source line."""
+def _line_binding_findings(
+    nodes: Sequence[StructBuildNode],
+    page_elements: PageElements,
+    page_num: int,
+    bindings: Sequence[int | None] | None,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """``(rank-shift findings, explicit-unbound findings)`` for the final leaves.
+
+    A correction that still carries its source line is neither. An insertion
+    with no source line is unbound and does not take the rank line. Rank-shift
+    is only an identity that does not name a source line.
+    """
     line_index = _line_index_by_text(page_elements.page_lines)
     page_lines = page_elements.page_lines
-    findings: list[str] = []
+    shifts: list[str] = []
+    unbound: list[str] = []
     for rank, (_path, node) in enumerate(_text_leaves_in_order(nodes)):
         text = node.text or ""
         if not text.strip():
             continue
-        resolution = _resolve_page_line(text, rank, page_lines, line_index)
-        if resolution.finding is not None:
-            findings.append(f"page={page_num} {resolution.finding}")
-    return tuple(findings)
+        source_index: int | None | object = _SOURCE_INDEX_UNSET
+        if bindings is not None and rank < len(bindings):
+            source_index = bindings[rank]
+        resolution = _resolve_page_line(text, rank, page_lines, line_index, source_index)
+        if resolution.finding is None:
+            continue
+        prefixed = f"page={page_num} {resolution.finding}"
+        if resolution.unbound:
+            unbound.append(prefixed)
+        else:
+            shifts.append(prefixed)
+    return tuple(shifts), tuple(unbound)
 
 
 def _apply_rereads(
@@ -1035,66 +1312,157 @@ def _subdivide_page_read(
     return tuple(nodes), regions_read, complete, tuple(findings)
 
 
-def _stitch_region_texts(
-    texts: Sequence[str],
-) -> tuple[tuple[StructBuildNode, ...], int]:
-    """Flatten per-region transcriptions → a flat PARAGRAPH forest + non-empty count.
+def _region_bbox_token(bbox: object) -> str:
+    if isinstance(bbox, BBox):
+        return f"{bbox.x0},{bbox.y0},{bbox.x1},{bbox.y1}"
+    if isinstance(bbox, tuple) and len(bbox) == 4:
+        return ",".join(str(part) for part in bbox)
+    return "unknown"
 
-    Shared by the batched reader: one PARAGRAPH node per non-blank physical line, in
-    the regions' reading order (the tiled reply is parsed back into region order by
-    ``I{N}`` label), NEVER completion order (determinism firewall)."""
+
+def _nonempty_region_text(text: str | None) -> str | None:
+    if text is None or not str(text).strip():
+        return None
+    return str(text)
+
+
+def _select_region_text(
+    tiled: str | None, cold: str | None
+) -> tuple[str | None, str, str]:
+    """One region's text from the two lanes, or an explicit conflict / unread.
+
+    A nonempty reading is kept. Whitespace-normalized equality of two successes
+    is one copy. Two different successes are a conflict: neither text is chosen.
+    An empty or missing lane does not erase the other lane's success.
+    """
+    tiled_text = _nonempty_region_text(tiled)
+    cold_text = _nonempty_region_text(cold)
+    if tiled_text is not None and cold_text is not None:
+        if " ".join(tiled_text.split()) == " ".join(cold_text.split()):
+            return tiled_text, "read", "tiled"
+        return None, "conflict", "tiled+cold"
+    if tiled_text is not None:
+        return tiled_text, "read", "tiled"
+    if cold_text is not None:
+        return cold_text, "read", "cold"
+    if tiled is not None and cold is not None:
+        source = "tiled+cold"
+    elif tiled is not None:
+        source = "tiled"
+    elif cold is not None:
+        source = "cold"
+    else:
+        source = "none"
+    return None, "unread", source
+
+
+def _region_coverage_finding(
+    page_num: int, region_index: int, bbox: object, status: str, source: str
+) -> str:
+    return (
+        f"region_coverage page={page_num} region={region_index} "
+        f"bbox={_region_bbox_token(bbox)} status={status} source={source}"
+    )
+
+
+def _region_conflict_finding(
+    page_num: int, region_index: int, bbox: object, tiled: str, cold: str
+) -> str:
+    return (
+        f"region_conflict page={page_num} region={region_index} "
+        f"bbox={_region_bbox_token(bbox)} tiled={tiled[:80]!r} cold={cold[:80]!r}"
+    )
+
+
+def _paragraphs_for_region_text(text: str) -> list[StructBuildNode]:
     nodes: list[StructBuildNode] = []
+    for physical_line in text.split("\n"):
+        stripped = physical_line.strip()
+        if stripped:
+            nodes.append(
+                StructBuildNode(kind=SourceDocumentNodeKind.PARAGRAPH, text=stripped)
+            )
+    return nodes
+
+
+def _merge_region_readings(
+    page_num: int,
+    regions: Sequence[tuple[BBox, int]],
+    tiled_slots: Sequence[str | None],
+    cold_slots: Sequence[str | None],
+) -> tuple[tuple[StructBuildNode, ...], int, bool, tuple[str, ...]]:
+    """Keep each declared region's own reading. Do not concatenate the two lanes.
+
+    Slot ``i`` is region ``i`` in declared order. A length mismatch is unread:
+    positions are not reassigned. A conflict or an unread region leaves the page
+    incomplete and contributes no paragraph.
+    """
+    if len(tiled_slots) != len(regions) or len(cold_slots) != len(regions):
+        return (
+            (),
+            0,
+            False,
+            (
+                f"region_unreadable page={page_num} bbox=unknown "
+                "reason=region_slot_mismatch",
+            ),
+        )
+    nodes: list[StructBuildNode] = []
+    findings: list[str] = []
     regions_read = 0
-    for text in texts:
-        if not text.strip():
+    complete = True
+    for index, ((bbox, _expected), tiled, cold) in enumerate(
+        zip(regions, tiled_slots, cold_slots, strict=True)
+    ):
+        region_index = index + 1
+        chosen, status, source = _select_region_text(tiled, cold)
+        if status == "conflict":
+            complete = False
+            findings.append(
+                _region_conflict_finding(
+                    page_num, region_index, bbox, str(tiled), str(cold)
+                )
+            )
+            findings.append(
+                _region_coverage_finding(
+                    page_num, region_index, bbox, "conflict", source
+                )
+            )
+            continue
+        findings.append(
+            _region_coverage_finding(page_num, region_index, bbox, status, source)
+        )
+        if status != "read" or chosen is None:
+            complete = False
             continue
         regions_read += 1
-        for physical_line in text.split("\n"):
-            s = physical_line.strip()
-            if s:
-                nodes.append(
-                    StructBuildNode(kind=SourceDocumentNodeKind.PARAGRAPH, text=s)
-                )
-    return tuple(nodes), regions_read
+        nodes.extend(_paragraphs_for_region_text(chosen))
+    return tuple(nodes), regions_read, complete, tuple(findings)
 
 
-def _subdivide_page_read_tiled(
+def _tiled_region_slots(
     vision,
     manifestation,
     page_num: int,
-    page_elements: PageElements,
+    regions: Sequence[tuple[BBox, int]],
     *,
-    max_regions: int = _MAX_SUBDIVIDE_REGIONS,
     crop_dpi: int = _TILED_CROP_DPI,
     thumbnail_scale: float = _TILED_THUMBNAIL_SCALE,
     max_tiles: int = _TILED_MAX_TILES,
-) -> tuple[tuple[StructBuildNode, ...], int, bool, tuple[str, ...]]:
-    """Batched "thumbnail + tiles" region read → (nodes, regions_read, complete).
+) -> tuple[list[str | None], list[str]]:
+    """One tiled slot per declared region. ``None`` means that region was not read.
 
-    §9 SOTA path: ONE request per tile-chunk carrying the low-res whole-page
-    thumbnail + the chunk's high-res region crops (``vision.read_page_tiled``), whose
-    per-region transcriptions are parsed back by ``I{N}`` label and stitched flat in
-    reading order. When the region count exceeds ``max_tiles`` the crops are split
-    across several batched requests (each still ONE shared system prompt) so a single
-    request never blows the backend's context / pixel budget. A producer WITHOUT
-    ``read_page_tiled`` cannot batch → ``((), 0, False)`` (the caller falls back to
-    the per-region reader). ``complete`` is False when ANY chunk truncated / failed
-    OR a region transcription is empty — the caller then falls back / types the page
-    truncated while KEEPING what was read (never a silent drop)."""
-    if not hasattr(vision, "read_page_tiled"):
-        return (), 0, False, ()
-    regions = _read_regions_for(manifestation, page_num, page_elements, max_regions)
-    if not regions:
-        return (), 0, False, ()
+    A reply whose length differs from the chunk is not assigned by position.
+    """
     from lawvm.ingest.llm_backends.vision_producer import (
         VisionProducerFailure,
         VisionProducerTruncated,
     )
 
-    nodes: list[StructBuildNode] = []
+    slots: list[str | None] = [None] * len(regions)
     findings: list[str] = []
-    regions_read = 0
-    complete = True
+    if not hasattr(vision, "read_page_tiled"):
+        return slots, findings
     for start in range(0, len(regions), max_tiles):
         chunk = regions[start : start + max_tiles]
         try:
@@ -1106,25 +1474,59 @@ def _subdivide_page_read_tiled(
                 crop_dpi=crop_dpi,
             )
         except (VisionProducerTruncated, VisionProducerFailure):
-            # A truncated / malformed chunk → not fully read. Keep the other chunks;
-            # the caller falls back to the per-region reader or types it truncated.
-            complete = False
             continue
         if len(texts) != len(chunk):
-            complete = False
             findings.append(
                 f"region_unreadable page={page_num} bbox=unknown "
                 f"reason=tiled_reply_length texts={len(texts)} regions={len(chunk)}"
             )
-        else:
-            for (bbox, _expected), text in zip(chunk, texts, strict=True):
-                if not str(text).strip():
-                    complete = False
-                    findings.append(_region_unreadable_finding(page_num, bbox))
-        chunk_nodes, chunk_read = _stitch_region_texts(texts)
-        nodes.extend(chunk_nodes)
-        regions_read += chunk_read
-    return tuple(nodes), regions_read, complete, tuple(findings)
+            continue
+        for offset, ((bbox, _expected), text) in enumerate(
+            zip(chunk, texts, strict=True)
+        ):
+            slots[start + offset] = str(text)
+            if not str(text).strip():
+                findings.append(_region_unreadable_finding(page_num, bbox))
+    return slots, findings
+
+
+def _cold_region_slots(
+    vision,
+    manifestation,
+    page_num: int,
+    regions: Sequence[tuple[BBox, int]],
+    failed: Sequence[int],
+    *,
+    dpi: int = _SUBDIVIDE_DPI,
+) -> tuple[list[str | None], list[str]]:
+    """Cold-read only the declared indexes that the tiled lane did not read."""
+    from lawvm.ingest.llm_backends.vision_producer import (
+        VisionProducerFailure,
+        VisionProducerTruncated,
+    )
+    from lawvm.ingest.visual import reuse_page_bitmap
+
+    slots: list[str | None] = [None] * len(regions)
+    findings: list[str] = []
+    if not hasattr(vision, "read_region_cold"):
+        return slots, findings
+    with reuse_page_bitmap():
+        for index in failed:
+            bbox, expected = regions[index]
+            try:
+                text = vision.read_region_cold(
+                    manifestation,
+                    page_num,
+                    bbox,
+                    dpi=dpi,
+                    expected_lines=expected,
+                )
+            except (VisionProducerTruncated, VisionProducerFailure):
+                continue
+            slots[index] = str(text)
+            if not str(text).strip():
+                findings.append(_region_unreadable_finding(page_num, bbox))
+    return slots, findings
 
 
 def _scanned_region_read(
@@ -1133,39 +1535,43 @@ def _scanned_region_read(
     page_num: int,
     page_elements: PageElements,
 ) -> tuple[tuple[StructBuildNode, ...], int, bool, tuple[str, ...]]:
-    """Scanned-stratum region read: batched thumbnail+tiles FIRST, per-region fallback.
+    """Scanned-stratum region read, keyed by the declared region, not by lane.
 
-    The batched path (``_subdivide_page_read_tiled``) is the default (§9 SOTA) — ONE
-    shared prompt + one round-trip per tile-chunk instead of N separate region reads.
-    It applies ONLY here (the scanned / no-text-geometry residual); born-digital pages
-    never reach this. Falls back to the per-region reader (``_subdivide_page_read``)
-    when batching is disabled (``LAWVM_INGEST_TILED_READ=0``), the producer lacks
-    ``read_page_tiled``, or a batch came back incomplete/empty — so the correct,
-    higher-cost path always backstops the cheap one (never a silent drop)."""
-    tiled_findings: tuple[str, ...] = ()
-    if _TILED_READ_ENABLED and hasattr(vision, "read_page_tiled"):
-        nodes, regions_read, complete, tiled_findings = _subdivide_page_read_tiled(
-            vision, manifestation, page_num, page_elements
-        )
-        if nodes and complete:
-            return nodes, regions_read, complete, tiled_findings
-        tiled_partial = (nodes, regions_read, tiled_findings)
-    else:
-        tiled_partial = ((), 0, ())
-    nodes, regions_read, complete, cold_findings = _subdivide_page_read(
-        vision, manifestation, page_num, page_elements
+    The batched thumbnail+tiles path is the default. A region it already read
+    stays. Only a failed region is retried on the per-region reader. Two
+    successful readings of one region are kept when they agree and left unread,
+    with a conflict finding, when they do not. A nonempty cold page does not
+    replace the tiled regions. The page is incomplete while any region is unread.
+    """
+    regions = _read_regions_for(
+        manifestation, page_num, page_elements, _MAX_SUBDIVIDE_REGIONS
     )
-    if nodes:
-        return nodes, regions_read, complete, tiled_partial[2] + cold_findings
-    if tiled_partial[0]:
-        # The per-region backstop read nothing. Keep the tiled regions that did.
-        return (
-            tiled_partial[0],
-            tiled_partial[1],
-            False,
-            tiled_partial[2] + cold_findings,
+    if not regions:
+        return (), 0, False, ()
+    findings: list[str] = []
+    if _TILED_READ_ENABLED and hasattr(vision, "read_page_tiled"):
+        tiled_slots, tiled_findings = _tiled_region_slots(
+            vision, manifestation, page_num, regions
         )
-    return nodes, regions_read, complete, tiled_partial[2] + cold_findings
+        findings.extend(tiled_findings)
+    else:
+        tiled_slots = [None] * len(regions)
+    failed = [
+        index
+        for index, text in enumerate(tiled_slots)
+        if _nonempty_region_text(text) is None
+    ]
+    if failed:
+        cold_slots, cold_findings = _cold_region_slots(
+            vision, manifestation, page_num, regions, failed
+        )
+        findings.extend(cold_findings)
+    else:
+        cold_slots = [None] * len(regions)
+    nodes, regions_read, complete, merge_findings = _merge_region_readings(
+        page_num, regions, tiled_slots, cold_slots
+    )
+    return nodes, regions_read, complete, tuple(findings) + merge_findings
 
 
 def _synthetic_subdivide_build(
@@ -1277,6 +1683,8 @@ def converge_page(
     truncated_cold = False
     region_findings: list[str] = []
     refine_findings: list[str] = []
+    cold_wire = ""
+    binding_list: list[int | None] | None = None
 
     # §9 SCANNED-page default: a page with no pdfium text geometry is read whole ONLY
     # by the vision model, whose encoder under-samples small text (a 6-8 pt italic
@@ -1340,6 +1748,7 @@ def converge_page(
         read_attempts += 1
         build = result.build
         nodes = build.roots
+        cold_wire = result.raw_content
         raw_digests.append(hashlib.sha256(result.raw_content.encode("utf-8")).hexdigest())
         reconstructed = "\n".join(_struct_text_of(n) for n in nodes)
         if not _is_degenerate_read(appraisal, reconstructed):
@@ -1406,13 +1815,15 @@ def converge_page(
     # Past the ladder + subdivide rung, a non-degenerate read always set ``build``
     # (a truncated / degenerate ladder returned early above).
     assert build is not None
+    if not subdivided and cold_wire:
+        binding_list = _bindings_for_cold_read(nodes, page_elements, cold_wire)
     freeform = _freeform_index(nodes)
     assurance = _page_assurance(reconstructed, reading_order_text, adjudicator, region)
 
     # §8: surface deterministic re-read candidates on the cold read. A confidently
     # garbled leaf fires NONE of the other gate signals (looks clean), so a suspect
     # is its OWN gate trigger — the page enters the refine + re-read pass.
-    suspects = _detect_suspects(nodes, page_elements)
+    suspects = _detect_suspects(nodes, page_elements, binding_list)
     gate_reasons = _gate_reasons(build, assurance, freeform, reading_order_text, suspects)
     if region_findings:
         gate_reasons = gate_reasons + tuple(region_findings)
@@ -1425,13 +1836,18 @@ def converge_page(
     rereads = 0
 
     if not gate_reasons:
+        shift_findings, unbound_findings = _line_binding_findings(
+            nodes, page_elements, page_num, binding_list
+        )
+        if shift_findings and strict:
+            raise PageLineRankShift(shift_findings)
         return ConvergedPage(
             nodes=nodes,
             convergence=ConvergenceInfo(
                 rounds=1,
                 round_hashes=tuple(round_hashes),
                 termination="gated_single_pass",
-                gate_reasons=(),
+                gate_reasons=shift_findings + unbound_findings,
                 patches_total=patches_total,
                 rereads=0,
                 read_attempts=read_attempts,
@@ -1440,6 +1856,9 @@ def converge_page(
             freeform=freeform,
             assurance=assurance,
             raw_wire_digests=tuple(raw_digests),
+            source_line_bindings=(
+                tuple(binding_list) if binding_list is not None else None
+            ),
         )
 
     termination = "max_iters"
@@ -1455,7 +1874,9 @@ def converge_page(
             termination = "truncated"
             break
         raw_digests.append(hashlib.sha256(delta_wire.encode("utf-8")).hexdigest())
-        new_nodes, count, delta_findings = _apply_delta_wire(nodes, delta_wire)
+        new_nodes, count, delta_findings = _apply_delta_wire(
+            nodes, delta_wire, binding_list
+        )
         refine_findings.extend(delta_findings)
         rounds += 1
         patches_total += count
@@ -1486,7 +1907,7 @@ def converge_page(
     # loop uses (firewall: never authority). A re-read that lands mutates the
     # resolved tree, so its hash is appended (the fixpoint key stays honest).
     if hasattr(vision, "reread_region"):
-        final_suspects = _detect_suspects(nodes, page_elements)
+        final_suspects = _detect_suspects(nodes, page_elements, binding_list)
         if final_suspects:
             reread_nodes, applied = _apply_rereads(
                 vision, manifestation, page_num, nodes, final_suspects
@@ -1500,11 +1921,15 @@ def converge_page(
     freeform = _freeform_index(nodes)
     if refine_findings:
         gate_reasons = gate_reasons + tuple(refine_findings)
-    shift_findings = _rank_shift_findings(nodes, page_elements, page_num)
+    shift_findings, unbound_findings = _line_binding_findings(
+        nodes, page_elements, page_num, binding_list
+    )
     if shift_findings:
         gate_reasons = gate_reasons + shift_findings
         if strict:
             raise PageLineRankShift(shift_findings)
+    if unbound_findings:
+        gate_reasons = gate_reasons + unbound_findings
     return ConvergedPage(
         nodes=nodes,
         convergence=ConvergenceInfo(
@@ -1520,6 +1945,9 @@ def converge_page(
         freeform=freeform,
         assurance=assurance,
         raw_wire_digests=tuple(raw_digests),
+        source_line_bindings=(
+            tuple(binding_list) if binding_list is not None else None
+        ),
     )
 
 
@@ -1565,6 +1993,7 @@ def _lower_with_metadata(
     converged: bool,
     y_counter: list[int],
     leaf_counter: list[int],
+    bindings: Sequence[int | None] | None = None,
 ) -> SourceDocumentNode:
     """Lower one ``StructBuildNode`` subtree → a metadata-annotated ``SourceDocumentNode``.
 
@@ -1583,18 +2012,20 @@ def _lower_with_metadata(
     y_order = y_counter[0]
     y_counter[0] += 1
 
-    # Bind the node's geometry to its ``PageLine`` by SOURCE-LINE INDEX (Decision 8):
-    # the Nth text-bearing leaf (pre-order) ↔ the Nth reading-order ``page_line``.
-    # Rank-primary binding survives a converge/re-read text correction (the leaf no
-    # longer matches any line by string but its rank still locates its bbox) and
-    # gives recurring identical lines their OWN geometry instead of all collapsing
-    # onto the first occurrence. Only text-bearing leaves consume a rank (matching
-    # ``page_lines`` reading order); pure containers / images do not.
+    # Geometry follows the source-line occurrence captured with the cold leaf.
+    # A text correction keeps that binding. An explicit ``None`` binding is an
+    # insertion with no source line and does not inherit the post-edit rank.
+    # With no binding list, rank remains the direct-helper fallback.
     has_text = bool(node.text and node.text.strip())
     if has_text:
         rank = leaf_counter[0]
         leaf_counter[0] += 1
-        page_line = _resolve_page_line(node.text, rank, page_lines, line_index).line
+        source_index: int | None | object = _SOURCE_INDEX_UNSET
+        if bindings is not None:
+            source_index = bindings[rank] if rank < len(bindings) else None
+        page_line = _resolve_page_line(
+            node.text, rank, page_lines, line_index, source_index
+        ).line
     else:
         page_line = None
     band_count = None
@@ -1686,6 +2117,7 @@ def _lower_with_metadata(
             converged=converged,
             y_counter=y_counter,
             leaf_counter=leaf_counter,
+            bindings=bindings,
         )
         for c in node.children
     )
@@ -1746,6 +2178,7 @@ def build_page_simulacrum(
             converged=converged_flag,
             y_counter=y_counter,
             leaf_counter=leaf_counter,
+            bindings=converged.source_line_bindings,
         )
         for n in converged.nodes
     )
