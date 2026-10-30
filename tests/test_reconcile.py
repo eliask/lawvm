@@ -2,6 +2,7 @@
 
 from typing import Any
 
+import pytest
 from lxml import etree
 
 from lawvm.tools import reconcile as rec
@@ -306,20 +307,37 @@ class TestRenderAndJson:
         assert "no provision in force at this selector" in out
 
     def test_no_date_omits_typed_caption(self, monkeypatch):
-        _patch_oracle(monkeypatch)
-        TestReconcileClassification()._patch_replay(
-            monkeypatch,
-            rendered="AMENDED MOM1 IN FORCE ADDED MOM2 IN FORCE",
+        def boom(*_a: Any, **_k: Any) -> None:
+            raise AssertionError("an empty as-of must not reach replay")
+
+        monkeypatch.setattr("lawvm.provision_state.resolve_provision_state", boom)
+        with pytest.raises(ValueError, match="LAWVM_AS_OF_REQUIRED"):
+            rec.reconcile_provision(
+                statute_id="2011/805",
+                selector="§3:1",
+                as_of="",
+                query_type="in_force",
+            )
+        rendered = rec._render_human(
+            rec.ReconcileResult(
+                selector="§3:1",
+                locator="chapter:3/section:1",
+                statute_id="2011/805",
+                as_of="",
+                query_type="in_force",
+                verdict="AGREE",
+                divergence_class=None,
+                agree_ratio=1.0,
+                replay_text="body",
+                replay_available=True,
+                replay_version=None,
+                replay_source=None,
+                replay_status="selected",
+                oracle=rec.OracleL1(text="body", available=True, basis="structural"),
+            )
         )
-        r = rec.reconcile_provision(
-            statute_id="2011/805",
-            selector="§3:1",
-            as_of="",
-            query_type="in_force",
-        )
-        out = rec._render_human(r)
-        assert "in force @" not in out
-        assert "governing @" not in out
+        assert "in force @" not in rendered
+        assert "governing @" not in rendered
 
     def test_unknown_query_type_is_not_false_in_force_claim(self, monkeypatch):
         _patch_oracle(monkeypatch)

@@ -334,6 +334,46 @@ def test_reconcile_provenance_and_trace_require_as_of(
     assert err.count("LAWVM_AS_OF_REQUIRED") == 3
 
 
+def test_invalid_as_of_does_not_become_today(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from lawvm.tools import provenance, reconcile
+
+    with pytest.raises(SystemExit) as exc:
+        reconcile.main(SimpleNamespace(
+            statute_id="2011/805",
+            selector="",
+            as_of="",
+            jurisdiction="fi",
+            query_type="in_force",
+            json=False,
+        ))
+    assert exc.value.code == 2
+    assert "LAWVM_AS_OF_REQUIRED" in capsys.readouterr().err
+
+    with pytest.raises(ValueError, match="LAWVM_AS_OF_INVALID"):
+        reconcile.build_oracle_l1("2011/805", "section:1", "not-a-date")
+    with pytest.raises(ValueError, match="LAWVM_AS_OF_REQUIRED"):
+        provenance.build_provenance("2011/805", "§3:1", "")
+
+    def boom(*_a: Any, **_k: Any) -> None:
+        raise AssertionError("a bad date must not reach the engine")
+
+    monkeypatch.setattr("lawvm.tools.reconcile.main", boom)
+    monkeypatch.setattr("lawvm.tools.provenance.main", boom)
+    monkeypatch.setattr("lawvm.provision_state.resolve_provision_state", boom)
+    for argv in (
+        ["lawvm", "reconcile", "2011/805", "--as-of", "not-a-date"],
+        ["lawvm", "provenance", "2011/805", "§3:1", "--as-of", "2020-13-40"],
+        ["lawvm", "read", "2011/805", "§3:1", "--as-of", "yesterday"],
+    ):
+        code = _run_cli(monkeypatch, argv)
+        assert code == 2
+    err = capsys.readouterr().err
+    assert err.count("LAWVM_AS_OF_INVALID") == 3
+    assert "not-a-date" in err
+
+
 def test_timeline_rejects_non_finland_before_replay(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

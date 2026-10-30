@@ -71,8 +71,22 @@ from lawvm.tools.hyperlinks import (
 _SCHEMA = "lawvm.provenance.v1"
 _DEFAULT_DATA_DIR = "data/fi/v1"
 
-def _today_iso() -> str:
-    return datetime.date.today().isoformat()
+def _calendar_as_of(as_of: str) -> str:
+    """Return a calendar date, or refuse. Never substitute the wall clock."""
+
+    text = str(as_of or "").strip()
+    if not text:
+        raise ValueError(
+            "LAWVM_AS_OF_REQUIRED: provenance requires as_of; "
+            "the wall-clock date is not a legal point in time"
+        )
+    try:
+        return datetime.date.fromisoformat(text).isoformat()
+    except ValueError as exc:
+        raise ValueError(
+            f"LAWVM_AS_OF_INVALID: as_of {text!r} is not a calendar date; "
+            "the wall-clock date is not a substitute"
+        ) from exc
 
 
 def _dateish(value: Any) -> str:
@@ -177,7 +191,7 @@ def build_provenance(
     if jurisdiction != "fi":
         raise ValueError(f"lawvm provenance currently supports only jurisdiction='fi' (got {jurisdiction!r})")
 
-    as_of_value = as_of or _today_iso()
+    as_of_value = _calendar_as_of(as_of)
     locator = to_locator_string(selector)
     payload = resolve_provision_state(
         statute_id=statute_id,
@@ -344,7 +358,7 @@ def build_statute_provenance(
             f"lawvm provenance currently supports only jurisdiction='fi' (got {jurisdiction!r})"
         )
 
-    as_of_value = as_of or _today_iso()
+    as_of_value = _calendar_as_of(as_of)
     notes: list[str] = []
 
     # 1. Enacted amendments of this statute (the amendment-index graph).
@@ -594,11 +608,16 @@ def main(args: Any) -> None:
     link = should_hyperlink(hyperlinks_mode, sys.stdout, is_json=emit_json)
 
     selector = getattr(args, "selector", "") or ""
+    try:
+        as_of = _calendar_as_of(str(getattr(args, "as_of", "") or ""))
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        raise SystemExit(2) from None
     if not selector:
         # Statute-level: HE -> [enacted amendments] inversion (no section).
         record = build_statute_provenance(
             statute_id=args.statute_id,
-            as_of=getattr(args, "as_of", "") or _today_iso(),
+            as_of=as_of,
             jurisdiction=jurisdiction,
             data_dir=getattr(args, "data_dir", _DEFAULT_DATA_DIR),
         )
@@ -611,7 +630,7 @@ def main(args: Any) -> None:
     record = build_provenance(
         statute_id=args.statute_id,
         selector=selector,
-        as_of=getattr(args, "as_of", "") or _today_iso(),
+        as_of=as_of,
         query_type=getattr(args, "query_type", "in_force"),
         jurisdiction=jurisdiction,
         data_dir=getattr(args, "data_dir", _DEFAULT_DATA_DIR),

@@ -176,6 +176,9 @@ def reconcile_statute(
     no-out-param call shape resolve_provision_state uses, which is safe to
     cache; it is cleared per statute to bound memory.
     """
+    from lawvm.tools.reconcile import _calendar_as_of
+
+    as_of = _calendar_as_of(as_of)
     res = StatuteSweepResult(
         statute_id=statute_id, amendment_count=amendment_count, as_of=as_of
     )
@@ -536,7 +539,13 @@ def write_reports(
 
 
 def main(args: Any) -> None:
-    as_of = getattr(args, "as_of", "") or datetime.date.today().isoformat()
+    from lawvm.tools.reconcile import _calendar_as_of
+
+    try:
+        as_of = _calendar_as_of(str(getattr(args, "as_of", "") or ""))
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        raise SystemExit(2) from None
     query_type = getattr(args, "query_type", "in_force") or "in_force"
     sample_raw = getattr(args, "sample", None)
     sample: int | None = int(sample_raw) if sample_raw else None

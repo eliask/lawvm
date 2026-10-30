@@ -104,6 +104,24 @@ def _parse_date(s: str) -> datetime.date | None:
         return None
 
 
+def _calendar_as_of(as_of: str) -> str:
+    """Return a calendar date, or refuse. Never substitute the wall clock."""
+
+    text = str(as_of or "").strip()
+    if not text:
+        raise ValueError(
+            "LAWVM_AS_OF_REQUIRED: reconcile requires as_of; "
+            "the wall-clock date is not a legal point in time"
+        )
+    parsed = _parse_date(text)
+    if parsed is None:
+        raise ValueError(
+            f"LAWVM_AS_OF_INVALID: as_of {text!r} is not a calendar date; "
+            "the wall-clock date is not a substitute"
+        )
+    return parsed.isoformat()
+
+
 def build_oracle_l1(
     statute_id: str,
     section_filter: str,
@@ -113,7 +131,7 @@ def build_oracle_l1(
     """Compute oracle-L1 (in-force-at-D, cruft stripped) from structural spans."""
     from lawvm.tools.oracle_text import build_temporal_spans, load_oracle_section
 
-    as_of_date = _parse_date(as_of) or datetime.date.today()
+    as_of_date = datetime.date.fromisoformat(_calendar_as_of(as_of))
     loaded = load_oracle_section(statute_id, section_filter, at_amendment=at_amendment)
     if not loaded.get("found"):
         return OracleL1(
@@ -257,6 +275,8 @@ def reconcile_provision(
 ) -> ReconcileResult:
     """Compute the replay-L1 vs oracle-L1 reconciliation for one provision."""
     from lawvm.provision_state import resolve_provision_state
+
+    as_of = _calendar_as_of(as_of)
 
     # The oracle consolidated resolver segments whole <section> elements, not
     # momentit. So reconcile compares at SECTION granularity on both sides. When
@@ -444,7 +464,11 @@ def _render_human(r: ReconcileResult) -> str:
 
 def main(args: Any) -> None:
     selector = getattr(args, "selector", "") or ""
-    as_of = getattr(args, "as_of", "") or datetime.date.today().isoformat()
+    try:
+        as_of = _calendar_as_of(str(getattr(args, "as_of", "") or ""))
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        raise SystemExit(2) from None
     query_type = getattr(args, "query_type", "in_force") or "in_force"
     jurisdiction = getattr(args, "jurisdiction", "fi")
 

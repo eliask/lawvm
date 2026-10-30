@@ -16369,15 +16369,25 @@ def _reject_unforwarded_us_bench_flags(argv: list[str]) -> None:
 def _require_explicit_legal_as_of(args: argparse.Namespace, *, command: str) -> None:
     """Refuse to invent a wall-clock legal as-of."""
 
+    import datetime
+
     as_of = str(getattr(args, "as_of", "") or "").strip()
-    if as_of:
-        return
-    print(
-        f"ERROR: LAWVM_AS_OF_REQUIRED: {command} requires --as-of; "
-        "the wall-clock date is not a legal point in time.",
-        file=sys.stderr,
-    )
-    raise SystemExit(2)
+    if not as_of:
+        print(
+            f"ERROR: LAWVM_AS_OF_REQUIRED: {command} requires --as-of; "
+            "the wall-clock date is not a legal point in time.",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
+    try:
+        datetime.date.fromisoformat(as_of)
+    except ValueError:
+        print(
+            f"ERROR: LAWVM_AS_OF_INVALID: {command} --as-of {as_of!r} "
+            "is not a calendar date; the wall-clock date is not a substitute.",
+            file=sys.stderr,
+        )
+        raise SystemExit(2) from None
 
 
 def _reject_uk_replay_regime_flags_for_non_uk(args: argparse.Namespace, *, command: str) -> None:
