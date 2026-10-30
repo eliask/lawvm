@@ -1532,7 +1532,10 @@ def _apply_ops_to_tree_typed(
                         ).to_observation()
                     )
                 )
-        if _disposition != "NO_APPLY_PASS":
+        # Refresh only from a tree this operation actually committed. An
+        # APPLY_FAILED attempt that restored the prestate must not retarget
+        # the group from its destination or from events withdrawn with it.
+        if _disposition != "NO_APPLY_PASS" and state.ir is not _state_before_ir:
             rop_group = rop.resolved_group_key_view
             grp.set_path_hint(
                 _refresh_group_path_hint(

@@ -19,10 +19,10 @@ from lawvm.finland.apply_ops_executor import _apply_ops_to_tree_typed
 from lawvm.finland.apply_resolved_op import (
     ApplyResolvedOpRequest,
     ApplyResolvedOpSinks,
-    LandedWriteMissingFindingSinkError,
     WriteReceiptTotalityError,
     apply_resolved_op_with_audit,
 )
+from lawvm.finland.migration_ledger import MigrationLedger
 from lawvm.finland.ops import AmendmentOp, OpType, ResolvedOp
 from lawvm.finland.source_model import AmendmentSourceModel
 from lawvm.finland.statute import ReplayState, StatuteContext
@@ -419,8 +419,340 @@ def test_post_write_fail_loud_families_still_raise() -> None:
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(apply_mod, "_apply_op_with_attempt_recorder", _land)
         patch.setattr(apply_mod, "_collect_op_write_receipt", _receiptless)
-        with pytest.raises(LandedWriteMissingFindingSinkError):
-            apply_resolved_op_with_audit(
-                request,
-                ApplyResolvedOpSinks(mutation_events_out=[]),
+        rejected = apply_resolved_op_with_audit(
+            request,
+            ApplyResolvedOpSinks(mutation_events_out=[]),
+        )
+    assert rejected.disposition == "APPLY_FAILED"
+    assert rejected.state is state
+    assert rejected.state.ir is not landed
+    assert rejected.rejected_landed_write is not None
+    assert rejected.rejected_landed_write.failed_candidate.ir is landed
+    assert rejected.rejected_landed_write.exception_diagnostic == "receipt exploded"
+
+
+def _chapter_body() -> IRNode:
+    return IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="1",
+                children=(
+                    IRNode(kind=IRNodeKind.SECTION, label="1", text="one"),
+                    IRNode(kind=IRNodeKind.SECTION, label="9", text="nine"),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="2",
+                children=(
+                    IRNode(kind=IRNodeKind.SECTION, label="1", text="two"),
+                ),
+            ),
+        ),
+    )
+
+
+def _section_text_at(tree: IRNode, chapter: str, label: str) -> str:
+    for child in tree.children:
+        if child.kind is not IRNodeKind.CHAPTER or child.label != chapter:
+            continue
+        for section in child.children:
+            if section.kind is IRNodeKind.SECTION and section.label == label:
+                return section.text or ""
+    raise AssertionError(f"missing chapter {chapter} section {label}")
+
+
+def _retitle(tree: IRNode, chapter: str, label: str, text: str) -> IRNode:
+    chapters: list[IRNode] = []
+    for child in tree.children:
+        if child.kind is not IRNodeKind.CHAPTER or child.label != chapter:
+            chapters.append(child)
+            continue
+        sections: list[IRNode] = []
+        for section in child.children:
+            if section.kind is IRNodeKind.SECTION and section.label == label:
+                sections.append(
+                    IRNode(kind=IRNodeKind.SECTION, label=label, text=text)
+                )
+            else:
+                sections.append(section)
+        chapters.append(
+            IRNode(kind=IRNodeKind.CHAPTER, label=chapter, children=tuple(sections))
+        )
+    return IRNode(kind=IRNodeKind.BODY, children=tuple(chapters))
+
+
+def _chapter_rop(op_id: str) -> ResolvedOp:
+    source = LegalAddress(path=(("chapter", "1"), ("section", "1")))
+    lo = LegalOperation(
+        op_id=op_id,
+        sequence=1,
+        action=StructuralAction.TEXT_PATCH,
+        target=source,
+        source=OperationSource(statute_id="12/2015", effective="2024-06-01"),
+    )
+    op = AmendmentOp(
+        op_id=op_id,
+        op_type=OpType.REPLACE,
+        source_statute="12/2015",
+        lo=lo,
+        **fi_section_target("1"),
+    )
+    return ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=IRNode(kind=IRNodeKind.SECTION, label="1", text=op_id),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="1",
+        target_chapter="1",
+        target_address=source,
+        op_source=lo.source,
+    )
+
+
+def _executor_request(
+    state: ReplayState,
+    resolved: list[ResolvedOp],
+) -> ApplyOpsRequest:
+    return ApplyOpsRequest(
+        state=state,
+        ctx=_ctx(state),
+        resolved=resolved,
+        ops=[rop.op for rop in resolved],
+        source_model=AmendmentSourceModel.from_tree(etree.fromstring(b"<body/>")),
+        johto="",
+        amendment_id="12/2015",
+        source_title="Synthetic",
+        amendment_issue_date=dt.date(2024, 6, 1),
+        amendment_effective_date=dt.date(2024, 6, 1),
+        amendment_expiry_date=None,
+        replay_mode="official_consolidation",
+        strict_profile=None,
+        vts_ops_enrich_done=True,
+    )
+
+
+def test_receipt_account_failure_hides_candidate_with_and_without_findings() -> None:
+    """A real receipt-account failure must not feed the next operation.
+
+    ``receipt_from_diff`` raises inside the production receipt constructor.
+    The following replace writes a suffix of the text it actually sees, so the
+    original tree and the rejected candidate disagree.
+    """
+
+    import lawvm.finland.apply_ops_executor as executor_mod
+    import lawvm.finland.apply_resolved_op as apply_mod
+
+    real_receipt = apply_mod.receipt_from_diff
+    real_apply = executor_mod.apply_resolved_op_with_audit
+
+    def _receipt(*args: Any, **kwargs: Any) -> Any:
+        if kwargs.get("op_id") == "replace_failed":
+            raise RuntimeError("FI_WRITE_RECEIPT_ACCOUNT_FAILED")
+        return real_receipt(*args, **kwargs)
+
+    def _land(current: ReplayState, *_args: Any, **kwargs: Any) -> ReplayState:
+        op_id = kwargs["rop"].op_id
+        if op_id == "replace_failed":
+            return current.with_ir(_body("failed-candidate"))
+        seen = current.ir.children[0].text or ""
+        return current.with_ir(_body(seen + "-seen"))
+
+    def _run(findings: list[Any] | None) -> tuple[Any, list[Any], list[IRNode]]:
+        initial = _body("old")
+        state = ReplayState(initial)
+        resolved = [
+            _replace_rop("replace_failed", "failed-candidate"),
+            _replace_rop("replace_next", "unused"),
+        ]
+        seen_trees: list[IRNode] = []
+        results: list[Any] = []
+
+        def _spy(request: ApplyResolvedOpRequest, sinks: ApplyResolvedOpSinks) -> Any:
+            seen_trees.append(request.state.ir)
+            result = real_apply(request, sinks)
+            results.append(result)
+            return result
+
+        sinks = ApplyOpsSinks(
+            lo_ops_out=[],
+            failed_ops_out=[],
+            source_pathologies_out=[],
+            mutation_events_out=[],
+            findings_out=findings,
+            group_member_evidence_out=[],
+        )
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(executor_mod, "apply_resolved_op_with_audit", _spy)
+            patch.setattr(apply_mod, "_apply_op_with_attempt_recorder", _land)
+            patch.setattr(apply_mod, "receipt_from_diff", _receipt)
+            final = _apply_ops_to_tree_typed(_executor_request(state, resolved), sinks)
+        return final, results, seen_trees
+
+    for findings in ([], None):
+        final, results, seen_trees = _run(findings)
+        failed = results[0]
+        assert failed.disposition == "APPLY_FAILED"
+        assert _section_text(failed.state.ir) == "old"
+        assert failed.rejected_landed_write is not None
+        assert _section_text(failed.rejected_landed_write.failed_candidate.ir) == (
+            "failed-candidate"
+        )
+        assert (
+            failed.rejected_landed_write.exception_diagnostic
+            == "FI_WRITE_RECEIPT_ACCOUNT_FAILED"
+        )
+        assert [ _section_text(tree) for tree in seen_trees ] == ["old", "old"]
+        assert _section_text(final.ir) == "old-seen"
+        assert "failed-candidate" not in _section_text(final.ir)
+        # History rejects a non-APPLIED member. The failed attempt is not an
+        # applied migration or payload.
+        evidence = results  # apply results; group evidence checked below
+        assert evidence[0].migration_events == ()
+        assert evidence[1].disposition == "APPLIED"
+
+
+def test_soft_failure_keeps_write_when_receipt_and_authority_succeed() -> None:
+    import lawvm.finland.apply_resolved_op as apply_mod
+
+    before = _body("old")
+    state = ReplayState(before)
+    kept = _body("kept")
+    ledger = MigrationLedger()
+    rop = _replace_rop("replace_soft", "kept")
+
+    def _land(current: ReplayState, *_args: Any, **kwargs: Any) -> ReplayState:
+        kwargs["failed_ops_out"].append(object())
+        kwargs["migration_ledger"].record_move(
+            LegalAddress(path=(("section", "1"),)),
+            LegalAddress(path=(("chapter", "2"), ("section", "1"))),
+            source_statute="12/2015",
+        )
+        return current.with_ir(kept)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(apply_mod, "_apply_op_with_attempt_recorder", _land)
+        patch.setattr(apply_mod, "_enforce_per_op_apply_authority", lambda *_a, **_k: None)
+        result = apply_resolved_op_with_audit(
+            ApplyResolvedOpRequest(
+                state=state,
+                ctx=_ctx(state),
+                rop=rop,
+                amendment_id="12/2015",
+                replay_mode="official_consolidation",
+                migration_ledger=ledger,
+            ),
+            ApplyResolvedOpSinks(
+                findings_out=[],
+                mutation_events_out=[],
+                failed_ops_out=[],
+            ),
+        )
+
+    assert result.disposition == "APPLY_FAILED"
+    assert result.state.ir is kept
+    assert result.rejected_landed_write is None
+    assert result.migration_events == ledger.events
+    assert len(ledger.events) == 1
+    assert ledger.events[0].kind == "move"
+    assert ledger.failed_attempt_events == ()
+
+
+def test_rejected_move_does_not_feed_the_next_address() -> None:
+    import lawvm.finland.apply_ops_executor as executor_mod
+    import lawvm.finland.apply_resolved_op as apply_mod
+
+    initial = _chapter_body()
+    state = ReplayState(initial)
+    resolved = [
+        _chapter_rop("accepted_move"),
+        _chapter_rop("rejected_move"),
+        _chapter_rop("address_sensitive"),
+    ]
+    ledger = MigrationLedger()
+    hints: list[Any] = []
+    results: list[Any] = []
+    observed: dict[str, Any] = {}
+    real_apply = executor_mod.apply_resolved_op_with_audit
+    section_one = LegalAddress(path=(("chapter", "1"), ("section", "1")))
+    section_nine = LegalAddress(path=(("chapter", "1"), ("section", "9")))
+
+    def _spy(request: ApplyResolvedOpRequest, sinks: ApplyResolvedOpSinks) -> Any:
+        if request.rop.op_id == "address_sensitive":
+            hints.append(request.path_hint)
+            assert request.migration_ledger is ledger
+        result = real_apply(request, sinks)
+        results.append(result)
+        return result
+
+    def _land(current: ReplayState, *_args: Any, **kwargs: Any) -> ReplayState:
+        op_id = kwargs["rop"].op_id
+        current_ledger = kwargs["migration_ledger"]
+        assert current_ledger is ledger
+        if op_id == "accepted_move":
+            current_ledger.record_move(
+                section_nine,
+                LegalAddress(path=(("chapter", "2"), ("section", "9"))),
+                source_statute="12/2015",
+                effective="2024-06-01",
             )
+            return current.with_ir(_retitle(current.ir, "1", "1", "after-accepted"))
+        if op_id == "rejected_move":
+            current_ledger.record_move(
+                section_one,
+                LegalAddress(path=(("chapter", "2"), ("section", "1"))),
+                source_statute="12/2015",
+                effective="2024-06-01",
+            )
+            return current.with_ir(_retitle(current.ir, "1", "1", "rejected-move"))
+        observed["one"] = current_ledger.current_address(section_one).path
+        observed["nine"] = current_ledger.current_address(section_nine).path
+        observed["text"] = _section_text_at(current.ir, "1", "1")
+        return current
+
+    def _refuse(*_args: Any, **kwargs: Any) -> None:
+        if kwargs["rop"].op_id == "rejected_move":
+            raise RuntimeError("authority refused after move")
+
+    members: list[Any] = []
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(executor_mod, "apply_resolved_op_with_audit", _spy)
+        patch.setattr(apply_mod, "_apply_op_with_attempt_recorder", _land)
+        patch.setattr(apply_mod, "_enforce_per_op_apply_authority", _refuse)
+        final = _apply_ops_to_tree_typed(
+            _executor_request(state, resolved),
+            ApplyOpsSinks(
+                lo_ops_out=[],
+                failed_ops_out=[],
+                source_pathologies_out=[],
+                mutation_events_out=[],
+                findings_out=[],
+                migration_ledger=ledger,
+                group_member_evidence_out=members,
+            ),
+        )
+
+    assert [result.disposition for result in results] == [
+        "APPLIED",
+        "APPLY_FAILED",
+        "NO_APPLY_PASS",
+    ]
+    rejected = results[1]
+    assert rejected.migration_events == ()
+    assert rejected.rejected_landed_write is not None
+    assert rejected.rejected_landed_write.migration_events == ledger.failed_attempt_events
+    assert len(ledger.failed_attempt_events) == 1
+    assert ledger.failed_attempt_events[0].kind == "move"
+    assert ledger.failed_attempt_events[0].from_address.path == section_one.path
+    assert [event.from_address.path for event in ledger.events] == [section_nine.path]
+    assert observed["one"] == (("chapter", "1"), ("section", "1"))
+    assert observed["nine"] == (("chapter", "2"), ("section", "9"))
+    assert observed["text"] == "after-accepted"
+    assert hints == [(("chapter", "1"), ("section", "1"))]
+    rejected_member = members[1]
+    assert rejected_member.disposition == "APPLY_FAILED"
+    assert rejected_member.migration_events == ()
+    assert _section_text_at(final.ir, "1", "1") == "after-accepted"
+    assert "rejected-move" not in _section_text_at(final.ir, "1", "1")

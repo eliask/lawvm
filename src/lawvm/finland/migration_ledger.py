@@ -227,6 +227,7 @@ class MigrationLedger:
 
     __slots__ = (
         "_events",
+        "_failed_attempt_events",
         "_prefix_cache",
         "_prefix_signature_cache",
         "_prefix_source_paths_cache",
@@ -234,6 +235,7 @@ class MigrationLedger:
 
     def __init__(self, events: Iterable[MigrationEvent] = ()) -> None:
         self._events: list[MigrationEvent] = list(events)
+        self._failed_attempt_events: list[MigrationEvent] = []
         self._prefix_cache: dict[tuple[LegalAddress, str, str], LegalAddress] = {}
         self._prefix_signature_cache: tuple[PrefixMigrationEventSignature, ...] | None = None
         self._prefix_source_paths_cache: frozenset[TreePath] | None = None
@@ -400,13 +402,17 @@ class MigrationLedger:
         """Remove and return events from a failed amendment transaction.
 
         The returned typed events remain available to the caller's rollback
-        finding; only their legal-state/lineage authority is withdrawn.
+        finding and on ``failed_attempt_events``. Only their legal-state and
+        lineage authority is withdrawn: ``events`` and address resolution do
+        not see them.
         """
 
         if event_count < 0 or event_count > len(self._events):
             raise ValueError("migration rollback event_count is out of bounds")
         rolled_back = tuple(self._events[event_count:])
         del self._events[event_count:]
+        if rolled_back:
+            self._failed_attempt_events.extend(rolled_back)
         self._prefix_cache.clear()
         self._prefix_signature_cache = None
         self._prefix_source_paths_cache = None
@@ -495,8 +501,14 @@ class MigrationLedger:
     # ------------------------------------------------------------------
 
     @property
+    def failed_attempt_events(self) -> tuple[MigrationEvent, ...]:
+        """Events withdrawn from live lineage and kept as failed attempts."""
+
+        return tuple(self._failed_attempt_events)
+
+    @property
     def events(self) -> tuple[MigrationEvent, ...]:
-        """Snapshot of accumulated events as an immutable tuple."""
+        """Snapshot of accumulated live events as an immutable tuple."""
         return tuple(self._events)
 
     def __len__(self) -> int:

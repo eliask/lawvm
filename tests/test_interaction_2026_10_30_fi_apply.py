@@ -23,7 +23,6 @@ from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.finland.apply_resolved_op import (
     ApplyResolvedOpRequest,
     ApplyResolvedOpSinks,
-    LandedWriteMissingFindingSinkError,
     apply_resolved_op_with_audit,
 )
 from lawvm.finland.apply_runtime_support import (
@@ -616,11 +615,19 @@ def test_post_write_failure_returns_receipt_or_refuses_receiptless_state() -> No
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(apply_mod, "_apply_op_with_attempt_recorder", _land)
         patch.setattr(apply_mod, "_collect_op_write_receipt", _receipt_boom)
-        with pytest.raises(LandedWriteMissingFindingSinkError):
-            apply_resolved_op_with_audit(
-                request,
-                ApplyResolvedOpSinks(mutation_events_out=[]),
-            )
+        receipt_failed = apply_resolved_op_with_audit(
+            request,
+            ApplyResolvedOpSinks(mutation_events_out=[]),
+        )
+    assert receipt_failed.disposition == "APPLY_FAILED"
+    assert receipt_failed.state is state
+    assert receipt_failed.state.ir is not landed
+    assert receipt_failed.rejected_landed_write is not None
+    assert receipt_failed.rejected_landed_write.failed_candidate.ir is landed
+    assert (
+        receipt_failed.rejected_landed_write.exception_diagnostic
+        == "receipt exploded"
+    )
 
 
 def _history_op(
@@ -696,10 +703,12 @@ def test_latest_target_op_index_selects_the_same_op_as_the_reverse_scan() -> Non
 
 
 def test_payload_absent_subsection_insert_keeps_lettered_sibling_after_one() -> None:
-    """A payload-backed insert lands in the sorted slot and does not reorder siblings.
+    """A payload-backed insert places ``2`` after ``b`` on the rejected candidate.
 
     ``default_label_sort_key`` puts a non-numeric label before ``1``. Sorting the
-    whole sibling list would move ``b`` in front of ``1``.
+    whole sibling list would move ``b`` in front of ``1``. The receipt account
+    for this relabel shape fails, so that candidate is evidence and the
+    successor stays the original tree.
     """
 
     section = IRNode(
@@ -766,13 +775,21 @@ def test_payload_absent_subsection_insert_keeps_lettered_sibling_after_one() -> 
             findings_out=[],
         ),
     )
-    landed = result.state.resolve((("section", "1"),))
-    assert landed is not None
-    assert landed.children[0].kind is IRNodeKind.HEADING
-    assert _labels(landed, IRNodeKind.SUBSECTION) == ["1", "b", "2", "3"]
+    assert result.disposition == "APPLY_FAILED"
+    assert result.state.ir is state.ir
+    successor = result.state.resolve((("section", "1"),))
+    assert successor is not None
+    assert _labels(successor, IRNodeKind.SUBSECTION) == ["1", "b", "3"]
+    rejected = result.rejected_landed_write
+    assert rejected is not None
+    assert rejected.exception_diagnostic == "FI_RELABEL_RECEIPT_EVENT_ACCOUNT_INVALID"
+    candidate = rejected.failed_candidate.resolve((("section", "1"),))
+    assert candidate is not None
+    assert candidate.children[0].kind is IRNodeKind.HEADING
+    assert _labels(candidate, IRNodeKind.SUBSECTION) == ["1", "b", "2", "3"]
     inserted = next(
         child
-        for child in landed.children
+        for child in candidate.children
         if child.kind is IRNodeKind.SUBSECTION and child.label == "2"
     )
     assert inserted.text == "inserted"

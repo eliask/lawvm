@@ -579,6 +579,7 @@ class FiRejectedLandedWrite:
     exception_diagnostic: str
     failed_candidate: ReplayState
     receipt: WriteReceipt | None
+    migration_events: tuple[MigrationEvent, ...] = ()
 
     def __post_init__(self) -> None:
         if type(self.exception_type) is not str or not self.exception_type:
@@ -589,6 +590,12 @@ class FiRejectedLandedWrite:
             raise TypeError("rejected landed write candidate must be ReplayState")
         if self.receipt is not None and type(self.receipt) is not WriteReceipt:
             raise TypeError("rejected landed write receipt must be WriteReceipt")
+        if type(self.migration_events) is not tuple or any(
+            type(event) is not MigrationEvent for event in self.migration_events
+        ):
+            raise TypeError(
+                "rejected landed write migration events must be MigrationEvent values"
+            )
 
 
 @final
@@ -1396,6 +1403,21 @@ def apply_resolved_op_with_audit(
         _APPLY_PATH_RESOLUTION_SCOPE.reset(token)
 
 
+def _withdraw_uncommitted_migration_events(
+    request: ApplyResolvedOpRequest,
+    event_count: int,
+) -> tuple[MigrationEvent, ...]:
+    """Withdraw this attempt's events from the live ledger.
+
+    Earlier events stay. The returned events are failed-attempt evidence only.
+    """
+
+    ledger = request.migration_ledger
+    if ledger is None or len(ledger.events) <= event_count:
+        return ()
+    return ledger.rollback_since(event_count)
+
+
 def _apply_resolved_op_with_audit(
     request: ApplyResolvedOpRequest,
     sinks: ApplyResolvedOpSinks,
@@ -1541,6 +1563,7 @@ def _apply_resolved_op_with_audit(
             error=transport.original,
             exception_phase=FiPromotionApplyExceptionPhase.POST_WRITE_AUDIT,
         )
+        _withdraw_uncommitted_migration_events(request, result_migration_cursor)
         raise transport.original from transport
     except Exception as error:
         if promotion_input is not None:
@@ -1563,7 +1586,26 @@ def _apply_resolved_op_with_audit(
                 error=error,
                 exception_phase=FiPromotionApplyExceptionPhase.PRE_RETURN,
             )
+        _withdraw_uncommitted_migration_events(request, result_migration_cursor)
         raise
+    # The eligible tree and the eligible migration events commit together.
+    # A rejected candidate, or an APPLY_FAILED attempt that did not install a
+    # new tree, withdraws the events recorded for this operation. Earlier
+    # accepted events stay live. The withdrawn events remain failed-attempt
+    # evidence on the ledger and, when a write was rejected, on that carrier.
+    uncommitted_attempt = rejected_landed_write is not None or (
+        disposition == "APPLY_FAILED" and state.ir is request.state.ir
+    )
+    if uncommitted_attempt:
+        withdrawn_migration_events = _withdraw_uncommitted_migration_events(
+            request,
+            result_migration_cursor,
+        )
+        if rejected_landed_write is not None:
+            rejected_landed_write = dc_replace(
+                rejected_landed_write,
+                migration_events=withdrawn_migration_events,
+            )
     audit = _audit_for_rop(request, disposition)
     result = ApplyResolvedOpResult(
         state=state,
@@ -2342,14 +2384,16 @@ def _apply_required_resolved_op(
     #
     # The conservation receipt is built from the before/after diff BEFORE the
     # authority gates. A later gate exception still returns that evidence with
-    # APPLY_FAILED. Only that post-write rejection withholds the landed tree:
-    # the receipt, the exception, and the failed candidate stay evidence and
-    # do not become the next statute. A soft FailedOp recorded beside a
-    # successful structural write keeps that write. This does not invent an
-    # inverse op. A non-empty projected diff with no finding sink and no
-    # receipt raises instead of returning a receipt-less mutated state.
+    # APPLY_FAILED. Every mandatory post-write failure withholds the landed
+    # tree through the rejected-candidate outcome: the attempted state, the
+    # receipt when one exists, and the diagnostic stay evidence and do not
+    # become the next statute. Successor eligibility does not depend on the
+    # findings sink. A soft FailedOp recorded beside a successful receipt and
+    # authority check keeps that write. This does not invent an inverse op.
+    # History keeps rejecting APPLY_FAILED.
     undeclared_touch: MutationAccountingResult | None = None
     pre_receipt_error: Exception | None = None
+    receipt_account_error: Exception | None = None
     rejected_landed_write: FiRejectedLandedWrite | None = None
 
     def _remember_post_write_rejection(error: Exception) -> None:
@@ -2490,9 +2534,11 @@ def _apply_required_resolved_op(
             raise _PromotionPostWriteError(error, state, landed_evidence) from error
         raise
     except Exception as error:
-        # A receipt-account defect is the historical soft downgrade: the
-        # structural write stays the successor. Authority-gate failures below
-        # are the ones that withhold the candidate.
+        # A receipt-account failure after a landed write is a mandatory
+        # post-write rejection. The candidate is evidence, not the successor,
+        # whether or not a findings sink was wired. Returning here is allowed
+        # only because the candidate is rejected; a no-write failure has no
+        # candidate and still does not publish a changed tree.
         _emit_landed_non_applied_write_finding(
             rop=rop,
             disposition="APPLY_FAILED",
@@ -2509,14 +2555,13 @@ def _apply_required_resolved_op(
                 state,
                 landed_evidence,
             ) from error
-        if sinks.findings_out is None and observed_paths and landed_evidence is None:
-            raise LandedWriteMissingFindingSinkError(
-                f"op {rop.op_id!r} LANDED a tree mutation but no finding ledger "
-                "(ApplyResolvedOpSinks.findings_out) was wired and no landed-write "
-                "receipt was available; refusing to return a receipt-less mutated state"
-            ) from error
-        disposition = "APPLY_FAILED"
-        return _terminal()
+        if observed_paths:
+            disposition = "APPLY_FAILED"
+            _remember_post_write_rejection(error)
+            return _terminal()
+        # No landed candidate, so this failure must not return before the
+        # authority check. The check below still runs.
+        receipt_account_error = error
     try:
         if pre_receipt_error is not None:
             raise pre_receipt_error
@@ -2628,14 +2673,10 @@ def _apply_required_resolved_op(
                 state,
                 landed_evidence,
             ) from error
-        if sinks.findings_out is None and observed_paths and landed_evidence is None:
-            raise LandedWriteMissingFindingSinkError(
-                f"op {rop.op_id!r} LANDED a tree mutation but no finding ledger "
-                "(ApplyResolvedOpSinks.findings_out) was wired and no landed-write "
-                "receipt was available; refusing to return a receipt-less mutated state"
-            ) from error
         disposition = "APPLY_FAILED"
         _remember_post_write_rejection(error)
+    if receipt_account_error is not None:
+        disposition = "APPLY_FAILED"
     return _terminal()
 
 
