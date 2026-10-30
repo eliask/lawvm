@@ -53,12 +53,14 @@ def _text_op(
     op_id: str,
     match_text: str = "cat",
     replacement: str = "dog",
+    witness_rule_id: str | None = None,
 ) -> LegalOperation:
     return LegalOperation(
         op_id=op_id,
         sequence=1,
         action=StructuralAction.TEXT_PATCH,
         target=target,
+        witness_rule_id=witness_rule_id,
         text_patch=TextPatchSpec(
             kind=TextPatchKindEnum.REPLACE,
             selector=_selector(occurrence, selection, match_text=match_text),
@@ -286,3 +288,78 @@ def test_korea_each_and_last_selectors() -> None:
     assert nth_finding is not None
     assert nth_finding.blocking is True
     assert nth_finding.code == "kr.replay.batch_apply.selection_unapplied"
+
+
+def _korea_quoted(
+    text: str,
+    occurrence: int,
+    selection: TextOccurrenceSelection | None,
+) -> tuple[str, object]:
+    root = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(IRNode(kind=IRNodeKind.SECTION, label="1", text=text),),
+    )
+    operation = _text_op(
+        occurrence,
+        selection,
+        target=LegalAddress(path=(("section", "1"),)),
+        op_id="kr-quoted",
+        match_text="only-hit",
+        replacement="later",
+        witness_rule_id="kr.replay.quoted_replacement.v1",
+    )
+    tree, finding = _apply_korean_batch_operation(root, operation)
+    return tree.children[0].text, finding
+
+
+def test_korea_nth_does_not_apply_the_only_earlier_hit() -> None:
+    one = "only-hit"
+    two = "only-hit and only-hit"
+
+    refused_text, refused = _korea_quoted(one, 2, TextOccurrenceSelection.NTH)
+    assert refused_text == one
+    assert refused is not None
+    assert refused.blocking is True
+    assert refused.code == "kr.replay.batch_apply.selection_unapplied"
+    assert refused.message == "Korea text apply cannot apply an Nth selection"
+
+    later_text, later = _korea_quoted(one, 3, TextOccurrenceSelection.NTH)
+    assert later_text == one
+    assert later is not None
+    assert later.code == "kr.replay.batch_apply.selection_unapplied"
+
+    first_text, first_finding = _korea_quoted(one, 1, TextOccurrenceSelection.NTH)
+    assert first_text == "later"
+    assert first_finding is None
+
+    many_text, many = _korea_quoted(two, 1, TextOccurrenceSelection.NTH)
+    assert many_text == two
+    assert many is not None
+    assert many.code == "kr.replay.batch_apply.selection_unapplied"
+
+    multi_text, multi = _korea_quoted(two, 2, TextOccurrenceSelection.NTH)
+    assert multi_text == two
+    assert multi is not None
+    assert multi.code == "kr.replay.batch_apply.selection_unapplied"
+
+    integer_text, integer_finding = _korea_quoted(one, 0, None)
+    assert integer_text == "later"
+    assert integer_finding is None
+
+    later_integer, later_integer_finding = _korea_quoted(one, 2, None)
+    assert later_integer == "later"
+    assert later_integer_finding is None
+
+    ambiguous_text, ambiguous = _korea_quoted(two, 0, None)
+    assert ambiguous_text == two
+    assert ambiguous is not None
+    assert ambiguous.blocking is True
+    assert ambiguous.code == "kr.replay.batch_apply.old_text_cardinality"
+
+    each_text, each_finding = _korea_quoted(two, 0, TextOccurrenceSelection.EACH)
+    assert each_text == "later and later"
+    assert each_finding is None
+
+    legacy_each, legacy_finding = _korea_quoted(two, -1, None)
+    assert legacy_each == "later and later"
+    assert legacy_finding is None

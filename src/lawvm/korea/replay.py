@@ -699,8 +699,11 @@ def _apply_korean_batch_operation(
                     replace_all=False,
                 )
         elif (
+            # Nth occurrence >= 2 asks for a later hit than this one match.
+            # Occurrence 1 is that hit. Selection None keeps the integer path.
             occurrence != -1
             and count == 1
+            and not (selection is TextOccurrenceSelection.NTH and occurrence >= 2)
             and operation.witness_rule_id is not None
             and operation.witness_rule_id.startswith("kr.replay.quoted_replacement.")
             and patch.kind is TextPatchKindEnum.REPLACE
