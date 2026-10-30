@@ -113,13 +113,14 @@ def _prefix_migration_wave_plan_from_signature(
     as_of_date: str,
     not_before: str,
 ) -> _PrefixMigrationWavePlan:
-    waves: dict[tuple[str, str], list[_PrefixMigrationEvent]] = {}
+    waves: dict[str, list[_PrefixMigrationEvent]] = {}
     for event_signature in events_signature:
         if as_of_date and event_signature.effective and event_signature.effective > as_of_date:
             continue
         if not_before and event_signature.effective and event_signature.effective < not_before:
             continue
-        waves.setdefault((event_signature.effective, event_signature.source_statute), []).append(
+        # One effective date is one wave. Source statute is not an order.
+        waves.setdefault(event_signature.effective, []).append(
             _PrefixMigrationEvent(
                 from_address=LegalAddress(
                     path=event_signature.from_path,
@@ -139,7 +140,8 @@ def _prefix_migration_wave_plan_from_signature(
         )
 
     wave_items: list[_PrefixMigrationWave] = []
-    for _, wave_events in sorted(waves.items(), key=lambda item: item[0]):
+    for _effective in sorted(waves):
+        wave_events = waves[_effective]
         sorted_events = tuple(
             sorted(
                 wave_events,
@@ -331,15 +333,13 @@ LINEAGE_CYCLE_FINDING_CODE = "LINEAGE.CYCLE"
 
 
 class LineageCycleError(ValueError):
-    """A migration/lineage segment graph contains a cycle.
+    """A migration walk can repeat under the occupancy relation.
 
-    A cycle means an eId migrates (directly or transitively) back into its own
-    ancestry. Address resolution (``current_address_from_migration_events`` /
-    the prefix-wave resolvers) only terminates because of a ``visited`` guard
-    that silently truncates the walk at the first revisit; the underlying
-    relation is non-terminating. Materializing a PIT under such a ledger yields
-    order-dependent, repeated-PIT hash drift, so this must fail loud at ledger
-    build, not be silently swallowed by the resolver.
+    A later return to an address already left, and a same-time swap, are
+    finite wave steps. They are not cycles. A cycle is a closed walk whose
+    effective instants do not rule the repetition out: a missing date may
+    coincide with any edge. Known dates are one wave each and do not follow
+    one another inside that instant.
     """
 
     def __init__(self, cycle: tuple[LegalAddress, ...]) -> None:
@@ -394,14 +394,15 @@ def _migration_time_can_follow(preceding: str, following: str) -> bool:
     """Return whether one migration edge may follow another in time.
 
     A missing effective date is an unknown instant and may coincide with any
-    edge. Two known instants compose only when the following edge is not
-    earlier, so a later return does not make the earlier edge available again.
-    Same-time edges may still follow one another: a simultaneous swap can loop.
+    edge, so it can still close a cycle. Two known instants compose only when
+    the following edge is later. The same known instant is one occupancy wave:
+    a shift or swap does not continue inside that wave, and a later return
+    does not make the earlier edge available again.
     """
 
     if not preceding or not following:
         return True
-    return following >= preceding
+    return following > preceding
 
 
 def check_lineage_acyclic(
@@ -410,10 +411,10 @@ def check_lineage_acyclic(
     """Return a typed acyclicity verdict over time-respecting migration edges.
 
     A cycle is a closed walk that can be repeated: each edge leaves the
-    address the previous edge entered, and its effective instant is not
-    earlier than the edge it follows. A later return to an address is not a
-    cycle, because the earlier departure is no longer available. Self-edges
-    are identity no-ops and are not edges. The witness is deterministic.
+    address the previous edge entered, and its effective instant does not
+    rule that step out. A later return is not a cycle. A known same-time
+    edge does not follow another edge at that instant. Self-edges are
+    identity no-ops and are not edges. The witness is deterministic.
     """
 
     indexed = tuple(
@@ -685,13 +686,101 @@ MERGE_BUCKET_CLEANUP_CONTRADICTORY_REASON_CODE = (
 )
 
 
+_ApplicabilityIdentity = tuple[tuple[str, tuple[str, ...]], ...]
+_OperationOriginIdentity = tuple[
+    str,
+    str,
+    str,
+    LegalAddress,
+    LegalAddress,
+    LegalAddress | None,
+    str,
+]
+_OtherOriginIdentity = tuple[str, str]
+_ReplayOriginIdentity = _OperationOriginIdentity | _OtherOriginIdentity
+_SourceSelectionIdentity = tuple[str, str, str, str, str]
+_ProvisionVersionMergeIdentity = tuple[
+    str,
+    str,
+    str,
+    str,
+    str,
+    str,
+    int,
+    str,
+    _ApplicabilityIdentity,
+    _ReplayOriginIdentity | None,
+    _SourceSelectionIdentity,
+]
+
+
+def _applicability_identity(
+    version: ProvisionVersion,
+) -> _ApplicabilityIdentity:
+    """Stable applicability identity. Predicate order is not legal rank."""
+
+    return tuple(
+        sorted(
+            (predicate.dimension, tuple(sorted(predicate.includes)))
+            for predicate in version.applicability
+        )
+    )
+
+
+def _replay_origin_identity(
+    version: ProvisionVersion,
+) -> _ReplayOriginIdentity | None:
+    """Identity of the version's write origin, or none when it has none."""
+
+    from lawvm.core.ir import CommittedContributionWriteOrigin, ProvisionWriteOrigin
+
+    origin = version.replay_origin
+    if origin is None:
+        return None
+    if type(origin) is ProvisionWriteOrigin:
+        action = origin.action.value
+        if type(action) is not str:
+            action = str(action)
+        return (
+            "operation",
+            origin.op_id,
+            action,
+            origin.original_target,
+            origin.landed_target,
+            origin.declared_destination,
+            origin.resolved_effective,
+        )
+    if type(origin) is CommittedContributionWriteOrigin:
+        return ("contribution", origin.origin_root)
+    return ("unproved", type(origin).__name__)
+
+
+def _source_selection_identity(
+    version: ProvisionVersion,
+) -> _SourceSelectionIdentity:
+    """Branch and commencement facts that the work id does not carry."""
+
+    source = version.source
+    if source is None:
+        return ("", "", "", "", "")
+    return (
+        source.authority_layer,
+        source.legal_status,
+        source.branch_id,
+        source.scenario_id,
+        source.commencement_source,
+    )
+
+
 def _provision_version_merge_identity(
     version: ProvisionVersion,
-) -> tuple[str, str, str, str, str]:
+) -> _ProvisionVersionMergeIdentity:
     """Identity of one bucket row for duplicate suppression.
 
-    Content hash is only one component. Equal text with a different source
-    identity or expiry is a different row.
+    Dates, source-work identity, and content hash are not enough. Territory
+    and any other applicability predicate, operation sequence, write origin,
+    snapshot ownership, temporary or permanent status, and branch or
+    commencement selection stay distinct until those facts match too.
     """
 
     return (
@@ -700,6 +789,12 @@ def _provision_version_merge_identity(
         version.expires,
         version_source_grouping_key(version),
         version.content_hash,
+        version.variant_kind,
+        version.operation_sequence,
+        version.snapshot_ownership,
+        _applicability_identity(version),
+        _replay_origin_identity(version),
+        _source_selection_identity(version),
     )
 
 
@@ -1056,61 +1151,22 @@ def current_address_from_migration_events(
     as_of_date: str = "",
     address_prefix_matches: Callable[[LegalAddress, LegalAddress], bool],
 ) -> LegalAddress:
-    current = original_address
-    visited: set[LegalAddress] = {current}
-    address_chain: list[LegalAddress] = [current]
-    ordered_events = sorted(
-        (
-            event
-            for event in migration_events
-            if not as_of_date or not event.effective or event.effective <= as_of_date
-        ),
-        key=migration_event_sort_key,
-    )
+    """Return the address occupied after the same wave relation as lineage.
 
-    changed = True
-    while changed:
-        changed = False
-        matching_successors: dict[LegalAddress, set[LegalAddress]] = {}
-        matching_events: list[tuple[MigrationEvent, LegalAddress]] = []
-        for event in ordered_events:
-            if (
-                not address_prefix_matches(current, event.from_address)
-                or not _address_identity_prefix_matches(current, event.from_address)
-            ):
-                continue
-            successor = replace_address_prefix(
-                current,
-                event.from_address,
-                event.to_address,
-            )
-            matching_events.append((event, successor))
-            if successor != current:
-                matching_successors.setdefault(event.from_address, set()).add(successor)
-        for source_prefix, successors in matching_successors.items():
-            if len(successors) > 1:
-                rendered = ", ".join(sorted(str(address) for address in successors))
-                raise LineageBranchAmbiguityError(
-                    f"{LineageBranchAmbiguityError.diagnostic_id}: migration "
-                    f"source {source_prefix} has multiple successors for "
-                    f"{current}: {rendered}"
-                )
+    Each effective date is one wave matched against the address held before
+    that wave. A same-date chain is not a sequence: ``A → B`` and ``B → C``
+    on one date leave the original occupant at ``B``. No event field states
+    an order inside that date, so the walk does not pick ``C``. A later
+    return and a same-date swap stay on that relation instead of raising a
+    cycle from an all-time visited set.
+    """
 
-        for _event, next_addr in matching_events:
-            if next_addr == current:
-                # A reflexive migration is an explicit identity no-op, not a
-                # cycle (the acyclicity contract has the same exception).
-                continue
-            if next_addr in visited:
-                cycle_start = address_chain.index(next_addr)
-                cycle = tuple(address_chain[cycle_start:]) + (next_addr,)
-                raise LineageCycleError(cycle)
-            visited.add(next_addr)
-            address_chain.append(next_addr)
-            current = next_addr
-            changed = True
-
-    return current
+    return lineage_address_chain(
+        original_address,
+        migration_events,
+        as_of_date=as_of_date,
+        address_prefix_matches=address_prefix_matches,
+    )[-1]
 
 
 def current_address_with_prefix_migrations_from_events(
@@ -1210,6 +1266,10 @@ def current_address_with_prefix_migrations_from_event_signatures(
 
     for wave in wave_plan.waves:
         wave_start = normalize(current)
+        # A later wave may return to an address this walk already left.
+        # The visited set is the open wave, not the whole history.
+        visited = {wave_start}
+        address_chain = [wave_start]
         if not _path_may_match_any_prefix(wave_start.path, wave.source_paths):
             continue
         applicable_wave_events: list[tuple[_PrefixMigrationEvent, LegalAddress]] = []
@@ -2342,8 +2402,10 @@ def rekey_timelines_with_migration_events(
                     reason_code="migration_rekey_duplicate_content_hash",
                     reason=(
                         "migration rekey omitted a version whose effective date, "
-                        "enacted date, expiry, source identity, and content hash "
-                        "were already in the destination bucket"
+                        "enacted date, expiry, source identity, content hash, "
+                        "applicability, sequence, origin, ownership, and "
+                        "temporary or permanent status were already in the "
+                        "destination bucket"
                     ),
                 )
                 continue

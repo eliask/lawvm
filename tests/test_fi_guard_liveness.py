@@ -3585,12 +3585,14 @@ def drill_lineage_cycle_replay_products_build() -> None:
         return LegalAddress(path=(("section", label),))
 
     def _renumber(from_label: str, to_label: str) -> MigrationEvent:
+        # A missing instant may coincide with the opposite edge. A known
+        # same-date swap is one wave and is not this cycle.
         return MigrationEvent(
             event_id=f"mig:2024/1:{from_label}->{to_label}",
             kind="renumber",
             from_address=_section(from_label),
             to_address=_section(to_label),
-            effective="2024-01-01",
+            effective="",
             source_statute="2024/1",
         )
 

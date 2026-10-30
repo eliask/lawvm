@@ -26,7 +26,7 @@ from lawvm.core.canonical_intent import (
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
-from lawvm.core.timeline_lineage import LineageBranchAmbiguityError, LineageCycleError
+from lawvm.core.timeline_lineage import LineageBranchAmbiguityError
 from lawvm.finland.apply import apply_op
 from lawvm.finland.apply_events import ApplyMutationEvent
 from lawvm.finland.migration_ledger import MigrationLedger
@@ -222,11 +222,10 @@ class TestMigrationLedgerUnit:
             source_statute="2021/1",
         )
 
-        with pytest.raises(LineageCycleError, match="LINEAGE.CYCLE"):
-            ledger.current_address_with_prefix_migrations(
-                _addr(("section", "1")),
-                as_of_date="2022-01-01",
-            )
+        assert ledger.current_address_with_prefix_migrations(
+            _addr(("section", "1")),
+            as_of_date="2022-01-01",
+        ) == _addr(("section", "1"))
 
     def test_item_letter_i_is_not_roman_normalized(self) -> None:
         ledger = MigrationLedger()

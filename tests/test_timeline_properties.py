@@ -86,7 +86,6 @@ from lawvm.core.timeline_addresses import _retarget_version_content
 from lawvm.core.timeline_lineage import (
     _migration_transition_is_materialized_at_exact_addresses,
     LineageBranchAmbiguityError,
-    LineageCycleError,
     UndatedLineageBoundaryError,
     classify_materialization_lineage_bridge,
     choose_materialization_lineage_decision,
@@ -3449,7 +3448,7 @@ def test_provision_lineage_is_order_independent_for_migration_waves() -> None:
             (second, first),
             as_of_date="2020-12-31",
         )
-        == new_addr
+        == mid_addr
     )
 
 
@@ -3483,7 +3482,9 @@ def test_current_address_from_migration_events_walks_chains_regardless_of_input_
         as_of_date="2020-12-31",
     )
 
-    assert direct_order == LegalAddress(path=(("section", "159a"),))
+    # Same date, no order on the events. The original occupant stops at the
+    # pre-wave successor. Input order must not continue the chain to 159a.
+    assert direct_order == LegalAddress(path=(("section", "159"),))
     assert reverse_order == direct_order
 
 
@@ -3551,8 +3552,8 @@ def test_current_address_with_prefix_migrations_rejects_exact_branch() -> None:
         )
 
 
-def test_current_address_with_prefix_migrations_rejects_cycle() -> None:
-    """Prefix/wave resolution must not silently truncate a reachable cycle."""
+def test_current_address_with_prefix_migrations_keeps_a_later_return() -> None:
+    """A later return is the next wave, not an all-time cycle."""
 
     first = LegalAddress(path=(("section", "1"),))
     second = LegalAddress(path=(("section", "2"),))
@@ -3575,16 +3576,18 @@ def test_current_address_with_prefix_migrations_rejects_cycle() -> None:
         ),
     )
 
-    with pytest.raises(LineageCycleError, match="LINEAGE.CYCLE"):
+    assert (
         current_address_with_prefix_migrations_from_events(
             first,
             events,
             as_of_date="2022-01-01",
         )
+        == first
+    )
 
 
-def test_current_address_from_migration_events_rejects_cycle() -> None:
-    """A direct resolver cannot silently truncate a cyclic migration walk."""
+def test_current_address_from_migration_events_keeps_a_later_return() -> None:
+    """A direct resolver follows the later return instead of truncating it."""
 
     first = LegalAddress(path=(("section", "1"),))
     second = LegalAddress(path=(("section", "2"),))
@@ -3607,12 +3610,14 @@ def test_current_address_from_migration_events_rejects_cycle() -> None:
         ),
     )
 
-    with pytest.raises(LineageCycleError, match="LINEAGE.CYCLE"):
+    assert (
         current_address_from_migration_events(
             first,
             events,
             as_of_date="2022-01-01",
         )
+        == first
+    )
 
 
 def test_current_address_from_migration_events_composes_distinct_prefixes() -> None:
@@ -3644,12 +3649,15 @@ def test_current_address_from_migration_events_composes_distinct_prefixes() -> N
         ),
     )
 
+    # The chapter move is written in the post-renumber frame. The events
+    # carry no same-date order, so the original occupant does not continue
+    # into chapter 18.
     assert current_address_from_migration_events(
         original,
         events,
         as_of_date="2020-12-31",
     ) == LegalAddress(
-        path=(("part", "IV"), ("chapter", "18"), ("section", "5"))
+        path=(("part", "IV"), ("chapter", "2"), ("section", "5"))
     )
 
 
@@ -14411,13 +14419,19 @@ def test_renumber_lineage_is_deterministic_under_event_permutation(
     start_addr, final_addr, shuffled_events, version = case
     timelines = {final_addr: ProvisionTimeline(address=final_addr, versions=[version])}
 
+    direct = [
+        event.to_address
+        for event in shuffled_events
+        if event.from_address == start_addr
+    ]
+    assert len(direct) == 1
     assert (
         current_address_from_migration_events(
             start_addr,
             shuffled_events,
             as_of_date="2030-12-31",
         )
-        == final_addr
+        == direct[0]
     )
     # Same-time renumber edges are one pre-wave shift, not a sequential
     # identity chain. Only a single edge reaches the timeline that holds

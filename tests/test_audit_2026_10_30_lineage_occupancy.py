@@ -4,9 +4,16 @@ from __future__ import annotations
 
 import pytest
 
-from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
+from lawvm.core.ir import (
+    IRNode,
+    LegalAddress,
+    ProvisionTimeline,
+    ProvisionVersion,
+    ProvisionWriteOrigin,
+    ScopePredicate,
+)
 from lawvm.core.provenance import MigrationEvent, OperationSource
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.timeline import provision_lineage
 from lawvm.core.timeline_addresses import _address_prefix_matches
 from lawvm.core.timeline_lineage import (
@@ -19,6 +26,7 @@ from lawvm.core.timeline_lineage import (
     NonMonotoneLineageChainError,
     check_lineage_acyclic,
     current_address_from_migration_events,
+    current_address_with_prefix_migrations_from_events,
     lineage_address_chain,
     lineage_segments,
     provision_lineage as core_provision_lineage,
@@ -59,14 +67,25 @@ def _version(
     statute_id: str,
     expires: str = "",
     content_hash: str = "",
+    applicability: tuple[ScopePredicate, ...] = (),
+    operation_sequence: int = 0,
+    variant_kind: str = "permanent",
+    snapshot_ownership: str = "unresolved",
+    replay_origin: ProvisionWriteOrigin | None = None,
+    branch_id: str = "",
 ) -> ProvisionVersion:
     return ProvisionVersion(
         effective=effective,
         enacted=effective,
         expires=expires,
+        variant_kind=variant_kind,
         content=IRNode(kind=IRNodeKind.SECTION, label="5", text=text),
-        source=OperationSource(statute_id=statute_id),
+        source=OperationSource(statute_id=statute_id, branch_id=branch_id),
+        operation_sequence=operation_sequence,
+        applicability=applicability,
         content_hash=content_hash,
+        replay_origin=replay_origin,
+        snapshot_ownership=snapshot_ownership,
     )
 
 
@@ -138,6 +157,23 @@ def test_dated_return_is_kept_and_is_not_a_cycle() -> None:
     assert _chain(origin, events) == (origin, other, origin)
     assert _segments(origin, events) == (origin, other, origin)
     assert check_lineage_acyclic(events).acyclic is True
+    assert (
+        current_address_from_migration_events(
+            origin,
+            events,
+            as_of_date="2022-01-01",
+            address_prefix_matches=_address_prefix_matches,
+        )
+        == origin
+    )
+    assert (
+        current_address_with_prefix_migrations_from_events(
+            origin,
+            events,
+            as_of_date="2022-01-01",
+        )
+        == origin
+    )
     lineage = provision_lineage(timelines, origin, migration_events=events)
     assert lineage == [before, away, after]
 
@@ -160,6 +196,19 @@ def test_same_wave_shift_and_swap_keep_pre_wave_identity() -> None:
     assert _chain(first, shift) == (first, second)
     assert _chain(second, shift) == (second, third)
     assert _segments(first, shift) == (first, second)
+    assert check_lineage_acyclic(shift).acyclic is True
+    assert (
+        current_address_from_migration_events(
+            first,
+            shift,
+            address_prefix_matches=_address_prefix_matches,
+        )
+        == second
+    )
+    assert (
+        current_address_with_prefix_migrations_from_events(first, shift)
+        == second
+    )
 
     swap = (
         _event("mig:swap-b", second, first, "2020-01-01", source_statute="2020/1"),
@@ -167,6 +216,16 @@ def test_same_wave_shift_and_swap_keep_pre_wave_identity() -> None:
     )
     assert _chain(first, swap) == (first, second)
     assert _chain(second, swap) == (second, first)
+    assert check_lineage_acyclic(swap).acyclic is True
+    assert (
+        current_address_from_migration_events(
+            first,
+            swap,
+            address_prefix_matches=_address_prefix_matches,
+        )
+        == second
+    )
+    assert current_address_with_prefix_migrations_from_events(first, swap) == second
     assert provision_lineage({}, first, migration_events=swap) == []
 
     later = _event("mig:later", first, second, "2021-01-01")
@@ -241,8 +300,8 @@ def test_later_events_follow_time_not_event_id() -> None:
     assert _chain(origin, (early, late)) == (origin, middle, final)
 
 
-def test_prefix_resolver_same_wave_chain_stays_sequential() -> None:
-    """The prefix resolver's same-wave result is unchanged and pinned here."""
+def test_same_date_chain_is_not_ordered_by_source_statute() -> None:
+    """No statute id orders a same-date chain. Both resolvers stop at the first hop."""
 
     origin = _section("1")
     middle = _section("1a")
@@ -258,8 +317,17 @@ def test_prefix_resolver_same_wave_chain_stays_sequential() -> None:
             as_of_date="2020-12-31",
             address_prefix_matches=_address_prefix_matches,
         )
-        == final
+        == middle
     )
+    assert (
+        current_address_with_prefix_migrations_from_events(
+            origin,
+            events,
+            as_of_date="2020-12-31",
+        )
+        == middle
+    )
+    assert _chain(origin, events) == (origin, middle)
 
 
 def _rekey_pair(
@@ -329,6 +397,102 @@ def test_cleanup_omission_without_equivalence_does_not_shrink() -> None:
     ]
     assert len(omitted) == 1
     assert omitted[0].item.version in retained
+
+
+def test_equal_text_keeps_unproved_selection_distinctions() -> None:
+    shared_hash = "sha256:" + ("ab" * 32)
+    territory = _version(
+        "2010-01-01",
+        "same words",
+        statute_id="2010/1",
+        content_hash=shared_hash,
+        applicability=(ScopePredicate(dimension="territory", includes=frozenset({"FI"})),),
+    )
+    other_territory = _version(
+        "2010-01-01",
+        "same words",
+        statute_id="2010/1",
+        content_hash=shared_hash,
+        applicability=(ScopePredicate(dimension="territory", includes=frozenset({"AX"})),),
+    )
+    retained = _rekey_pair(territory, other_territory, cleanup=None)[
+        _chapter_section("2", "5")
+    ].versions
+    assert len(retained) == 2
+    assert all(
+        item.reason_code != "migration_rekey_duplicate_content_hash"
+        for item in _rekey_pair(territory, other_territory, cleanup=None).rejected_items
+    )
+
+    sequenced = _version(
+        "2010-01-01",
+        "same words",
+        statute_id="2010/1",
+        content_hash=shared_hash,
+        operation_sequence=2,
+    )
+    originated = _version(
+        "2010-01-01",
+        "same words",
+        statute_id="2010/1",
+        content_hash=shared_hash,
+        replay_origin=ProvisionWriteOrigin(
+            op_id="op-1",
+            action=StructuralAction.REPLACE,
+            original_target=_chapter_section("1", "5"),
+            landed_target=_chapter_section("1", "5"),
+        ),
+    )
+    owned = _version(
+        "2010-01-01",
+        "same words",
+        statute_id="2010/1",
+        content_hash=shared_hash,
+        snapshot_ownership="node_only",
+    )
+    temporary = _version(
+        "2010-01-01",
+        "same words",
+        statute_id="2010/1",
+        expires="2012-01-01",
+        content_hash=shared_hash,
+        variant_kind="temporary",
+    )
+    branched = _version(
+        "2010-01-01",
+        "same words",
+        statute_id="2010/1",
+        content_hash=shared_hash,
+        branch_id="proposal-1",
+    )
+    base = _version(
+        "2010-01-01",
+        "same words",
+        statute_id="2010/1",
+        content_hash=shared_hash,
+    )
+    for other in (sequenced, originated, owned, temporary, branched):
+        pair = _rekey_pair(base, other, cleanup=None)
+        assert len(pair[_chapter_section("2", "5")].versions) == 2
+    # Temporary carries an expiry the base does not, which was already part
+    # of the old key. The variant itself must also survive when the expiry
+    # matches and only temporary/permanent status differs.
+    same_expiry = _version(
+        "2010-01-01",
+        "same words",
+        statute_id="2010/1",
+        expires="2012-01-01",
+        content_hash=shared_hash,
+        variant_kind="permanent",
+    )
+    pair = _rekey_pair(same_expiry, temporary, cleanup=None)
+    assert len(pair[_chapter_section("2", "5")].versions) == 2
+    duplicate = _rekey_pair(base, base, cleanup=None)
+    assert len(duplicate[_chapter_section("2", "5")].versions) == 1
+    assert any(
+        item.reason_code == "migration_rekey_duplicate_content_hash"
+        for item in duplicate.rejected_items
+    )
 
 
 def test_equal_text_with_different_source_stays_distinct_without_a_rule() -> None:

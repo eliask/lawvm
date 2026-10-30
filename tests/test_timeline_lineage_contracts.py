@@ -439,10 +439,11 @@ def test_rekey_timelines_uses_frontend_renumber_source_prefilter_for_native_spli
 
 
 class TestLineageDagAcyclicity:
-    """Lineage DAG acyclicity — cyclic migration events break materialization
-    convergence. Validation must fire on any back-edge in the directed graph of
-    `from_address -> to_address` events; reflexive edges are ignored (renumber
-    to self is a benign no-op)."""
+    """Undated migration loops can repeat and fail closed.
+
+    A known later return and a same-time swap are finite waves. Reflexive
+    edges are ignored: a renumber to self is a benign no-op.
+    """
 
     def test_assert_acyclic_fires_on_two_node_cycle(self) -> None:
         from lawvm.core.timeline_results import LineageCycleError, assert_acyclic
@@ -452,14 +453,14 @@ class TestLineageDagAcyclicity:
             kind="renumber",
             from_address=_address("1"),
             to_address=_address("2"),
-            effective="2024-01-01",
+            effective="",
         )
         e2 = MigrationEvent(
             event_id="m2",
             kind="renumber",
             from_address=_address("2"),
             to_address=_address("1"),
-            effective="2024-01-02",
+            effective="",
         )
         with pytest.raises(LineageCycleError) as exc_info:
             assert_acyclic((e1, e2))
@@ -558,17 +559,17 @@ class TestLineageDagAcyclicity:
         e1 = MigrationEvent(
             event_id="m1", kind="renumber",
             from_address=_address("1"), to_address=_address("2"),
-            effective="2024-01-01",
+            effective="",
         )
         e2 = MigrationEvent(
             event_id="m2", kind="renumber",
             from_address=_address("2"), to_address=_address("3"),
-            effective="2024-01-02",
+            effective="",
         )
         e3 = MigrationEvent(
             event_id="m3", kind="renumber",
             from_address=_address("3"), to_address=_address("1"),
-            effective="2024-01-03",
+            effective="",
         )
         with pytest.raises(LineageCycleError):
             assert_acyclic((e1, e2, e3))
@@ -583,12 +584,12 @@ class TestLineageDagAcyclicity:
         e1 = MigrationEvent(
             event_id="m1", kind="renumber",
             from_address=_address("1"), to_address=_address("2"),
-            effective="2024-01-01",
+            effective="",
         )
         e2 = MigrationEvent(
             event_id="m2", kind="renumber",
             from_address=_address("2"), to_address=_address("1"),
-            effective="2024-01-02",
+            effective="",
         )
         with pytest.raises(ValueError, match="(?i)cycle|cyclic"):
             MaterializationLineagePlan(
@@ -655,12 +656,22 @@ def test_check_lineage_acyclic_self_edge_is_not_a_cycle() -> None:
     assert check_lineage_acyclic((_renumber_event("1", "1"),)).acyclic is True
 
 
-def test_check_lineage_acyclic_detects_two_node_cycle() -> None:
+def test_check_lineage_acyclic_same_date_swap_is_one_wave() -> None:
     from lawvm.core.timeline_lineage import check_lineage_acyclic
 
     events = (
         _renumber_event("1", "2"),
         _renumber_event("2", "1"),
+    )
+    assert check_lineage_acyclic(events).acyclic is True
+
+
+def test_check_lineage_acyclic_detects_two_node_cycle() -> None:
+    from lawvm.core.timeline_lineage import check_lineage_acyclic
+
+    events = (
+        dataclasses.replace(_renumber_event("1", "2"), effective=""),
+        dataclasses.replace(_renumber_event("2", "1"), effective=""),
     )
     result = check_lineage_acyclic(events)
     assert result.acyclic is False
@@ -673,9 +684,9 @@ def test_check_lineage_acyclic_detects_three_node_cycle() -> None:
     from lawvm.core.timeline_lineage import check_lineage_acyclic
 
     events = (
-        _renumber_event("1", "2"),
-        _renumber_event("2", "3"),
-        _renumber_event("3", "1"),
+        dataclasses.replace(_renumber_event("1", "2"), effective=""),
+        dataclasses.replace(_renumber_event("2", "3"), effective=""),
+        dataclasses.replace(_renumber_event("3", "1"), effective=""),
     )
     result = check_lineage_acyclic(events)
     assert result.acyclic is False
@@ -686,8 +697,8 @@ def test_check_lineage_acyclic_is_deterministic() -> None:
     from lawvm.core.timeline_lineage import check_lineage_acyclic
 
     events = (
-        _renumber_event("2", "1"),
-        _renumber_event("1", "2"),
+        dataclasses.replace(_renumber_event("2", "1"), effective=""),
+        dataclasses.replace(_renumber_event("1", "2"), effective=""),
     )
     first = check_lineage_acyclic(events)
     second = check_lineage_acyclic(events)
@@ -704,8 +715,8 @@ def test_assert_acyclic_raises_lineage_cycle_error_on_cycle() -> None:
     from lawvm.core.timeline_lineage import LineageCycleError, assert_acyclic
 
     events = (
-        _renumber_event("1", "2"),
-        _renumber_event("2", "1"),
+        dataclasses.replace(_renumber_event("1", "2"), effective=""),
+        dataclasses.replace(_renumber_event("2", "1"), effective=""),
     )
     with pytest.raises(LineageCycleError, match="LINEAGE.CYCLE"):
         assert_acyclic(events)

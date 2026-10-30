@@ -1922,12 +1922,10 @@ class MaterializationLineagePlan:
             raise TypeError(
                 "MaterializationLineagePlan.migration_events must contain MigrationEvent"
             )
-        # Lineage DAG acyclicity (§1.6 unstated migration / §2.8 lineage
-        # identity): a cycle in the migration graph breaks materialization
-        # convergence (`lineage_segments` would silently traverse it forever, only
-        # masked by a visited-set). Reject at typed-carrier construction so the
-        # production path (`materialize_pit_ex` builds the plan) surfaces the
-        # invariant before quiet non-termination.
+        # Occupancy acyclicity. A known-date return or same-time swap is a
+        # finite wave step. An undated loop can still repeat, because a
+        # missing instant may coincide with any edge. Reject that at
+        # construction so materialization does not inherit it.
         try:
             assert_acyclic(self.migration_events)
         except LineageCycleError as exc:
@@ -1939,13 +1937,10 @@ class MaterializationLineagePlan:
 
 
 class LineageCycleError(Exception):
-    """Raised when migration events form a directed cycle in the lineage graph.
+    """Raised when occupancy can repeat an undated migration walk.
 
-    A back-edge in ``from_address -> to_address`` edges means
-    :func:`lineage_segments` resolution would not terminate. Validation
-    distinguishes a true cycle (a directed back-edge through the resolved
-    graph) from reflexive ``from == to`` events, which are benign identity
-    no-ops.
+    A later return and a same-time swap are finite wave steps, not cycles.
+    Reflexive ``from == to`` events are benign identity no-ops.
     """
 
     cycle_events: tuple[MigrationEvent, ...]
@@ -1965,70 +1960,38 @@ class LineageCycleError(Exception):
 
 
 def assert_acyclic(migration_events: tuple[MigrationEvent, ...]) -> None:
-    """Raise :class:`LineageCycleError` if the migration-event graph has a cycle.
+    """Raise :class:`LineageCycleError` when occupancy can repeat.
 
-    Nodes are canonical :class:`LegalAddress` values keyed by the typed address
-    itself; edges are non-degenerate ``MigrationEvent`` instances where
-    ``from_address != to_address``.  Reflexive events (``from == to``) are
-    ignored: a renumber-to-self is a benign identity no-op, not a cycle.
-
-    Implements §1.6 (no unstated migration) and §2.8 (lineage/identity).  A
-    cycle in the migration graph would make :func:`lineage_segments` resolution
-    non-terminating without this guard; the typed carrier
-    :class:`MaterializationLineagePlan` calls this in ``__post_init__`` so any
-    production caller that builds a lineage plan fails loud at construction.
+    The decision is ``timeline_lineage.check_lineage_acyclic``. A later
+    return and a same-time swap are finite wave steps. A missing effective
+    date may coincide with any edge, so an undated loop still fails.
+    Reflexive events are identity no-ops and are not edges.
     """
-    adjacency: dict[LegalAddress, list[MigrationEvent]] = {}
-    for event in migration_events:
-        if event.from_address == event.to_address:
-            continue  # reflexive: benign identity no-op
-        adjacency.setdefault(event.from_address, []).append(event)
 
-    WHITE, GRAY, BLACK = 0, 1, 2
-    color: dict[LegalAddress, int] = {}
-    parent_edge: dict[LegalAddress, MigrationEvent] = {}
+    from lawvm.core.provenance import migration_event_sort_key
+    from lawvm.core.timeline_lineage import check_lineage_acyclic
 
-    def _visit(root: LegalAddress) -> tuple[MigrationEvent, ...] | None:
-        # Iterative DFS; returns cycle events in chronological order if found.
-        stack: list[tuple[LegalAddress, int]] = [(root, 0)]
-        color[root] = GRAY
-        while stack:
-            node, idx = stack[-1]
-            edges = adjacency[node] if node in adjacency else []
-            if idx < len(edges):
-                stack[-1] = (node, idx + 1)
-                edge = edges[idx]
-                target = edge.to_address
-                target_color = color.get(target, WHITE)
-                if target_color == GRAY:
-                    # Back-edge: cycle.  Walk parent_edge back from `node` to
-                    # `target`, collecting the cycle edges in chronological
-                    # order: [target->...->node, node->target].
-                    cycle: list[MigrationEvent] = []
-                    walker = node
-                    while walker != target:
-                        p_edge = parent_edge.get(walker)
-                        if p_edge is None:
-                            break  # safety: should not happen, but don't hang
-                        cycle.append(p_edge)
-                        walker = p_edge.from_address
-                    cycle.append(edge)  # closing back-edge
-                    return tuple(cycle)
-                if target_color == WHITE and target in adjacency:
-                    color[target] = GRAY
-                    parent_edge[target] = edge
-                    stack.append((target, 0))
-            else:
-                color[node] = BLACK
-                stack.pop()
-        return None
-
-    for root in adjacency:
-        if color.get(root, WHITE) != WHITE:
-            continue
-        cycle = _visit(root)
-        if cycle is not None:
-            raise LineageCycleError(cycle)
+    result = check_lineage_acyclic(migration_events)
+    if result.acyclic:
+        return
+    unused = [
+        event
+        for event in migration_events
+        if event.from_address != event.to_address
+    ]
+    cycle_events: list[MigrationEvent] = []
+    for source, destination in pairwise(result.cycle):
+        candidates = [
+            event
+            for event in unused
+            if event.from_address == source and event.to_address == destination
+        ]
+        if not candidates:
+            raise LineageCycleError(tuple(cycle_events) or tuple(unused[:1]))
+        chosen = min(candidates, key=migration_event_sort_key)
+        unused.remove(chosen)
+        cycle_events.append(chosen)
+    raise LineageCycleError(tuple(cycle_events))
 
 
 @final
