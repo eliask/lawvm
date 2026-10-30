@@ -2045,34 +2045,119 @@ def _append_container_item(container: _SEMutableNode, label: str, text: str) -> 
     subsection.children.append(_SEMutableNode(kind="item", label=label, text=text))
 
 
-def _replace_se_text_in_node(node: IRNode, old_text: str, new_text: str) -> tuple[IRNode, bool]:
-    """Replace one word/phrase inside a Sweden subtree, preserving structure."""
-    changed = False
-    new_node_text = node.text
-    if node.text:
-        replaced_text = re.sub(
-            rf"(?<!\w){re.escape(old_text)}(?!\w)",
-            new_text,
-            node.text,
+def _lookup_se_section(body: IRNode, label: str) -> tuple[tree_ops.Path | None, bool]:
+    """Resolve one section label to a unique path.
+
+    Returns ``(path, ambiguous)``. A missing label is ``(None, False)``.
+    Duplicate labels are ``(None, True)`` — never the first DFS hit.
+    """
+    try:
+        return tree_ops.find_unique(body, "section", label), False
+    except tree_ops.AmbiguousLookupError:
+        return None, True
+
+
+def _reject_se_ambiguous_section(
+    adjudications_out: list[CompileAdjudication] | None,
+    op: LegalOperation,
+    *,
+    label: str,
+    message: str,
+) -> None:
+    _append_se_replay_adjudication(
+        adjudications_out,
+        kind="se_replay_target_ambiguous",
+        message=message,
+        op=op,
+        detail={"action": op.action, "target": label},
+    )
+
+
+def _se_admitted_match_indexes(
+    match_count: int,
+    selector: TextSelector,
+) -> tuple[str, tuple[int, ...]]:
+    """Return ``(status, 0-based indexes)`` for one text selector.
+
+    ``occurrence_mode`` First/Last admits exactly one occurrence.
+    ``occurrence=-1`` admits every match. ``occurrence=0`` (the unqualified
+    default) admits the match only when it is unique — a different live count
+    is not that selection. A positive ``occurrence`` is 1-based and admits
+    that one hit, or the inclusive range through ``end_occurrence`` when set.
+    """
+    if match_count <= 0:
+        return "no_match", ()
+    if selector.occurrence_mode == "First":
+        return "ok", (0,)
+    if selector.occurrence_mode == "Last":
+        return "ok", (match_count - 1,)
+    occurrence = selector.occurrence
+    if occurrence == -1:
+        return "ok", tuple(range(match_count))
+    if occurrence == 0:
+        if match_count != 1:
+            return "selection_mismatch", ()
+        return "ok", (0,)
+    end = selector.end_occurrence or occurrence
+    if end < occurrence or occurrence > match_count or end > match_count:
+        return "selection_mismatch", ()
+    return "ok", tuple(range(occurrence - 1, end))
+
+
+def _replace_se_text_in_node(
+    node: IRNode,
+    old_text: str,
+    new_text: str,
+    *,
+    selector: TextSelector,
+) -> tuple[IRNode, str]:
+    """Rewrite only the selector's admitted occurrences inside ``node``.
+
+    The walk stops at this node. Sibling and ancestor text is not visible.
+    Status is ``replaced``, ``no_match``, or ``selection_mismatch``.
+    """
+    pattern = re.compile(rf"(?<!\w){re.escape(old_text)}(?!\w)")
+    hits: list[tuple[tuple[int, ...], int, int]] = []
+
+    def _collect(current: IRNode, prefix: tuple[int, ...]) -> None:
+        if current.text:
+            for match in pattern.finditer(current.text):
+                hits.append((prefix, match.start(), match.end()))
+        for index, child in enumerate(current.children):
+            _collect(child, prefix + (index,))
+
+    _collect(node, ())
+    status, indexes = _se_admitted_match_indexes(len(hits), selector)
+    if status != "ok":
+        return node, status
+    selected = [hits[index] for index in indexes]
+    spans_at: dict[tuple[int, ...], list[tuple[int, int]]] = {}
+    for prefix, start, end in selected:
+        spans_at.setdefault(prefix, []).append((start, end))
+
+    def _splice(text: str, spans: list[tuple[int, int]]) -> str:
+        updated = text
+        for start, end in sorted(spans, reverse=True):
+            updated = updated[:start] + new_text + updated[end:]
+        return updated
+
+    def _rewrite(current: IRNode, prefix: tuple[int, ...]) -> IRNode:
+        spans = spans_at.get(prefix)
+        text = _splice(current.text, spans) if spans and current.text else current.text
+        children = tuple(
+            _rewrite(child, prefix + (index,)) for index, child in enumerate(current.children)
         )
-        if replaced_text != node.text:
-            new_node_text = replaced_text
-            changed = True
-    new_children: list[IRNode] = []
-    for child in node.children:
-        replaced_child, child_changed = _replace_se_text_in_node(child, old_text, new_text)
-        if child_changed:
-            changed = True
-        new_children.append(replaced_child)
-    if not changed:
-        return node, False
-    return IRNode(
-        kind=node.kind,
-        label=node.label,
-        text=new_node_text,
-        attrs=dict(node.attrs),
-        children=tuple(new_children),
-    ), True
+        if text == current.text and children == current.children:
+            return current
+        return IRNode(
+            kind=current.kind,
+            label=current.label,
+            text=text,
+            attrs=dict(current.attrs),
+            children=children,
+        )
+
+    return _rewrite(node, ()), "replaced"
 
 
 def _looks_like_heading(block: str, next_block: str) -> bool:
@@ -4662,7 +4747,15 @@ def apply_se_ops(
                             detail={"action": op.action, "target": section_label},
                         )
                         return
-                    section_path = tree_ops.find(body, "section", section_label)
+                    section_path, source_ambiguous = _lookup_se_section(body, section_label)
+                    if source_ambiguous:
+                        _reject_se_ambiguous_section(
+                            adjudications_out,
+                            op,
+                            label=section_label,
+                            message="Sweden renumber replay skipped: source section label is ambiguous.",
+                        )
+                        return
                     if section_path is None:
                         # θ: (RENUMBER, target_absent) — table-sourced Reject.
                         disposition = SE_TOTALIZATION_TABLE.lookup(
@@ -4677,7 +4770,16 @@ def apply_se_ops(
                             detail={"action": op.action, "target": section_label},
                         )
                         return
-                    if tree_ops.find(body, "section", destination_label) is not None:
+                    destination_path, destination_ambiguous = _lookup_se_section(body, destination_label)
+                    if destination_ambiguous:
+                        _reject_se_ambiguous_section(
+                            adjudications_out,
+                            op,
+                            label=destination_label,
+                            message="Sweden renumber replay skipped: destination section label is ambiguous.",
+                        )
+                        return
+                    if destination_path is not None:
                         # θ: (RENUMBER, dest_occupied) — table-sourced Reject (SE
                         # is the strict counterpoint to NO's remove-occupant
                         # recovery for this cell).
@@ -4717,7 +4819,15 @@ def apply_se_ops(
                     return
                 if op.action is StructuralAction.REPEAL:
                     section_label = op.target.leaf_label()
-                    section_path = tree_ops.find(body, "section", section_label)
+                    section_path, section_ambiguous = _lookup_se_section(body, section_label)
+                    if section_ambiguous:
+                        _reject_se_ambiguous_section(
+                            adjudications_out,
+                            op,
+                            label=section_label,
+                            message="Sweden section repeal skipped: target label is ambiguous.",
+                        )
+                        return
                     if section_path is None:
                         # θ: (REPEAL, target_absent) — table-sourced Reject.
                         disposition = SE_TOTALIZATION_TABLE.lookup(
@@ -4737,7 +4847,15 @@ def apply_se_ops(
                     return
                 if is_text_patch_replace(op):
                     section_label = op.target.leaf_label()
-                    section_path = tree_ops.find(body, "section", section_label)
+                    section_path, section_ambiguous = _lookup_se_section(body, section_label)
+                    if section_ambiguous:
+                        _reject_se_ambiguous_section(
+                            adjudications_out,
+                            op,
+                            label=section_label,
+                            message="Sweden section text replacement skipped: target label is ambiguous.",
+                        )
+                        return
                     if section_path is None:
                         # θ: (TEXT_REPLACE, target_absent) — table-sourced Reject.
                         disposition = SE_TOTALIZATION_TABLE.lookup(
@@ -4804,8 +4922,36 @@ def apply_se_ops(
                             detail={"action": op.action, "target": section_label},
                         )
                         return
-                    replaced_section, changed = _replace_se_text_in_node(section_node, old_text, new_text)
-                    if not changed:
+                    # The resolved section node is the whole write. Admitted
+                    # occurrences are selected inside that node only; a sibling
+                    # copy of the phrase is outside the target and is not read.
+                    replaced_section, replace_status = _replace_se_text_in_node(
+                        section_node,
+                        old_text,
+                        new_text,
+                        selector=patch.selector,
+                    )
+                    if replace_status == "selection_mismatch":
+                        _append_se_replay_adjudication(
+                            adjudications_out,
+                            kind="se_replay_text_replace_selection_mismatch",
+                            message=(
+                                "Sweden section text replacement skipped: live match "
+                                "count is not the admitted occurrence selection."
+                            ),
+                            op=op,
+                            detail={
+                                "action": op.action.value,
+                                "target": section_label,
+                                "old_text": old_text,
+                                "new_text": new_text,
+                                "occurrence": patch.selector.occurrence,
+                                "end_occurrence": patch.selector.end_occurrence,
+                                "occurrence_mode": patch.selector.occurrence_mode,
+                            },
+                        )
+                        return
+                    if replace_status != "replaced":
                         # θ: (TEXT_REPLACE, selector_no_match) — the selector
                         # found no match; table-sourced Reject.
                         disposition = SE_TOTALIZATION_TABLE.lookup(
@@ -4847,7 +4993,15 @@ def apply_se_ops(
                     )
                     return
                 section_label = op.target.leaf_label()
-                section_path = tree_ops.find(body, "section", section_label)
+                section_path, section_ambiguous = _lookup_se_section(body, section_label)
+                if section_ambiguous:
+                    _reject_se_ambiguous_section(
+                        adjudications_out,
+                        op,
+                        label=section_label,
+                        message="Sweden section replay skipped: target label is ambiguous.",
+                    )
+                    return
                 if op.action is StructuralAction.REPLACE:
                     if section_path is None:
                         # θ: (REPLACE, target_absent) — SE rejects strictly (the
@@ -4964,6 +5118,12 @@ def apply_se_ops(
     # observation into the env-gated
     # ``se_replay_mutation_boundary_per_op_violation_observed`` adjudication, so
     # the env-flag-ON output is byte-identical to the pre-cutover fold.
+    # Text patches stay on this same profile. ``block`` would move the witness
+    # off ``AppliedOp.observations`` (the drain's only input) onto production
+    # findings and roll the write back, which the content-identical branch
+    # below would then misread as ``se_replay_noop``. The text write itself is
+    # confined to the resolved section and the admitted occurrence selection,
+    # so an out-of-target string is not produced for a second gate to catch.
     # ``emit_receipts``/``emit_coverage`` are False on the bare fold: the
     # additive per-op receipt + coverage lanes are produced by the dedicated
     # ``se_replay_write_receipts`` / ``apply_se_ops_conserved(emit_receipts=True)``
@@ -5190,6 +5350,8 @@ _SE_SKIP_ADJUDICATION_KINDS = frozenset(
         "se_replay_target_not_found",
         "se_replay_renumber_collision",
         "se_replay_text_replace_no_match",
+        "se_replay_text_replace_selection_mismatch",
+        "se_replay_target_ambiguous",
         "se_replay_unsupported_target_kind",
         # I1-strong conservation (#186): a REPLACE / section apply whose payload
         # is content-equal to the live node lands no write. The seam loop emits

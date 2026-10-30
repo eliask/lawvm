@@ -6975,8 +6975,11 @@ def test_rebuild_se_older_base_from_official_chain_applies_compiled_prior_ops() 
 
     rebuilt = rebuild_se_older_base_from_official_chain(archive, "2018:1381")
 
-    assert se_section_text_map(rebuilt)["1"] == "Kedjetext."
-    assert rebuilt.metadata["historical_rebuild_for"] == "2018:1381"
+    assert rebuilt.complete is True
+    assert rebuilt.rejected == ()
+    assert rebuilt.unpartitioned == ()
+    assert se_section_text_map(rebuilt.statute)["1"] == "Kedjetext."
+    assert rebuilt.statute.metadata["historical_rebuild_for"] == "2018:1381"
 
 
 def test_check_se_official_replay_filters_preexisting_base_invariant_noise() -> None:

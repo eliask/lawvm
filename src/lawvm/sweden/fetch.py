@@ -5,6 +5,7 @@ The primary archived source artifact is the official PDF plus a derived
 plain-text extraction produced by `pdftotext`.
 """
 
+from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from enum import StrEnum
@@ -21,6 +22,7 @@ from urllib.parse import urlencode, urljoin
 
 from lawvm.core.comparison_normalization import ComparisonNormalizationRule, normalize_comparison_text
 from lawvm.core.diagnostic_records import diagnostic_detail
+from lawvm.core.filter_result import RejectedItem
 from lawvm.core.ir import IRNode, IRStatute, LegalOperation
 from lawvm.core.ir_helpers import ir_statute_from_dict
 from lawvm.core.phase_result import Finding
@@ -2238,6 +2240,11 @@ def _clone_irnode_with_label(node: IRNode, label: str) -> IRNode:
     )
 
 
+def _unique_se_section_path(body: IRNode, label: str) -> tree_ops.Path | None:
+    """Unique section path. ``None`` if absent. Raises if the label is duplicated."""
+    return tree_ops.find_unique(body, "section", label)
+
+
 def _reverse_patch_se_self_contamination(
     pre_statute: IRStatute,
     ops: list[LegalOperation],
@@ -2245,6 +2252,7 @@ def _reverse_patch_se_self_contamination(
 ) -> IRStatute:
     body = pre_statute.body
     supplements = list(pre_statute.supplements)
+    ambiguous_labels: list[str] = []
     for item in contamination:
         if str(item.get("reverse_patch_candidate") or "") != "yes":
             continue
@@ -2253,7 +2261,11 @@ def _reverse_patch_se_self_contamination(
         issue = str(item.get("issue") or "")
         action = str(item.get("action") or "")
         if target_kind == "section" and issue == "preexisting_insert_target" and action == "insert":
-            path = tree_ops.find(body, "section", label)
+            try:
+                path = _unique_se_section_path(body, label)
+            except tree_ops.AmbiguousLookupError:
+                ambiguous_labels.append(label)
+                continue
             if path is not None:
                 body = tree_ops.remove_at(body, path)
             continue
@@ -2268,7 +2280,11 @@ def _reverse_patch_se_self_contamination(
             )
             if matching is None:
                 continue
-            path = tree_ops.find(body, "section", label)
+            try:
+                path = _unique_se_section_path(body, label)
+            except tree_ops.AmbiguousLookupError:
+                ambiguous_labels.append(label)
+                continue
             if path is None:
                 continue
             node = tree_ops.resolve(body, path)
@@ -2284,6 +2300,16 @@ def _reverse_patch_se_self_contamination(
             ]
     metadata = dict(pre_statute.metadata)
     metadata["self_reverse_patch_applied"] = True
+    if ambiguous_labels:
+        metadata["self_reverse_blocking_residuals"] = [
+            {
+                "kind": "se_replay_target_ambiguous",
+                "blocking": True,
+                "label": ambiguous_label,
+                "message": "Sweden self-reverse skipped an ambiguous section label instead of editing the first hit.",
+            }
+            for ambiguous_label in ambiguous_labels
+        ]
     return IRStatute(
         statute_id=pre_statute.statute_id,
         title=pre_statute.title,
@@ -2346,6 +2372,43 @@ def _invert_se_reversible_ops(ops: list[LegalOperation], *, source_sfs_id: str) 
     return inverse_ops
 
 
+_SE_LATER_CHAIN_BLOCKING_RESIDUAL_KINDS = frozenset(
+    {
+        "se_later_chain_reverse_act_missing",
+        "se_later_chain_reverse_ops_missing",
+        "se_replay_target_ambiguous",
+    }
+)
+
+
+def _append_se_later_chain_gap(
+    reverse_adjudications: list[CompileAdjudication],
+    *,
+    kind: str,
+    source: str,
+    message: str,
+    op_id: str = "",
+) -> None:
+    """Record one blocking later-chain gap. The walk keeps going."""
+    reverse_adjudications.append(
+        CompileAdjudication(
+            kind=kind,
+            message=message,
+            source_statute=f"se/{source}",
+            op_id=op_id,
+            blocking=True,
+            phase="replay",
+            detail=diagnostic_detail(
+                rule_id=kind,
+                phase="replay",
+                family="source_pathology",
+                blocking=True,
+                reverse_source_sfs_id=source,
+            ),
+        )
+    )
+
+
 def _reverse_patch_se_available_later_chain(
     archive: _ArchiveLike,
     pre_statute: IRStatute,
@@ -2369,6 +2432,15 @@ def _reverse_patch_se_available_later_chain(
         if ops_json is None:
             loaded_act = load_se_official_act_from_archive(archive, source)
             if loaded_act is None:
+                _append_se_later_chain_gap(
+                    reverse_adjudications,
+                    kind="se_later_chain_reverse_act_missing",
+                    source=source,
+                    message=(
+                        "Sweden later-chain reverse could not load the later act "
+                        "and did not skip it silently."
+                    ),
+                )
                 continue
             try:
                 # Persist typed waists/ops only when the archive accepts writes;
@@ -2386,6 +2458,15 @@ def _reverse_patch_se_available_later_chain(
             except (FileNotFoundError, NotImplementedError, ValueError):
                 ops_json = None
         if not ops_json:
+            _append_se_later_chain_gap(
+                reverse_adjudications,
+                kind="se_later_chain_reverse_ops_missing",
+                source=source,
+                message=(
+                    "Sweden later-chain reverse found no ops payload for the later act "
+                    "and did not skip it silently."
+                ),
+            )
             continue
         later_ops = [se_legal_operation_from_dict(op) for op in ops_json]
         inverse_ops = _invert_se_reversible_ops(later_ops, source_sfs_id=source)
@@ -2397,7 +2478,20 @@ def _reverse_patch_se_available_later_chain(
                 existing_text = se_section_text_map(statute).get(destination_label, "")
                 placeholder_match = _SE_RENUMBER_PLACEHOLDER_SFS_RE.search(" ".join(existing_text.split()))
                 if placeholder_match and placeholder_match.group(1) == source:
-                    placeholder_path = tree_ops.find(statute.body, "section", destination_label)
+                    try:
+                        placeholder_path = _unique_se_section_path(statute.body, destination_label)
+                    except tree_ops.AmbiguousLookupError:
+                        _append_se_later_chain_gap(
+                            reverse_adjudications,
+                            kind="se_replay_target_ambiguous",
+                            source=source,
+                            op_id=inverse_op.op_id,
+                            message=(
+                                "Sweden later-chain reverse skipped an ambiguous section "
+                                "label instead of removing the first placeholder hit."
+                            ),
+                        )
+                        continue
                     if placeholder_path is not None:
                         body = tree_ops.remove_at(statute.body, placeholder_path)
                         statute = IRStatute(
@@ -2448,6 +2542,23 @@ def _reverse_patch_se_available_later_chain(
                 continue
     metadata = dict(statute.metadata)
     metadata["later_chain_reverse_applied"] = True
+    blocking_residuals = [
+        adjudication
+        for adjudication in reverse_adjudications
+        if adjudication.kind in _SE_LATER_CHAIN_BLOCKING_RESIDUAL_KINDS
+    ]
+    if blocking_residuals:
+        metadata["later_chain_reverse_blocked"] = True
+        metadata["later_chain_reverse_blocking_residuals"] = [
+            {
+                "kind": adjudication.kind,
+                "message": adjudication.message,
+                "source_statute": adjudication.source_statute,
+                "op_id": adjudication.op_id,
+                "blocking": True,
+            }
+            for adjudication in blocking_residuals
+        ]
     if reverse_adjudications:
         metadata["later_chain_reverse_adjudications"] = [
             {
@@ -2455,6 +2566,7 @@ def _reverse_patch_se_available_later_chain(
                 "message": adjudication.message,
                 "source_statute": adjudication.source_statute,
                 "op_id": adjudication.op_id,
+                "blocking": adjudication.blocking,
                 "detail": adjudication.detail,
             }
             for adjudication in reverse_adjudications
@@ -2955,6 +3067,82 @@ def plan_se_older_base_rebuild(
     }
 
 
+@dataclass(frozen=True, slots=True)
+class SEOlderBaseRebuild:
+    """One older-base fold, including the ops the statute alone would drop.
+
+    ``complete`` is true only when every chain op was accepted. A conserved
+    rejection, an op that is neither accepted nor a :class:`RejectedItem`, or
+    an empty result after id-disposition all leave the statute unpublished.
+    ``skipped`` is the same tuple as ``rejected``.
+    """
+
+    statute: IRStatute
+    rejected: tuple[RejectedItem[LegalOperation], ...]
+    accepted: tuple[LegalOperation, ...]
+    adjudications: tuple[CompileAdjudication, ...]
+    unpartitioned: tuple[LegalOperation, ...]
+    complete: bool
+
+    @property
+    def skipped(self) -> tuple[RejectedItem[LegalOperation], ...]:
+        return self.rejected
+
+
+def _se_chain_ops_with_explicit_id_disposition(
+    ops: list[LegalOperation],
+    *,
+    source_sfs_id: str,
+) -> tuple[list[LegalOperation], list[RejectedItem[LegalOperation]], list[CompileAdjudication]]:
+    """Split archived ops before the conserved wrapper sees them.
+
+    Empty and duplicate ``op_id`` values are rejected here. The conserved
+    wrapper raises ``ValueError`` on those shapes, and this path must not
+    turn that raise into an uncaught crash or drop the op.
+    """
+    counts = Counter(op.op_id for op in ops)
+    usable: list[LegalOperation] = []
+    rejected: list[RejectedItem[LegalOperation]] = []
+    adjudications: list[CompileAdjudication] = []
+    for index, op in enumerate(ops):
+        if not op.op_id:
+            kind = "se_older_base_chain_op_id_missing"
+            message = "Sweden older-base chain op has an empty op_id and was not applied."
+        elif counts[op.op_id] > 1:
+            kind = "se_older_base_chain_op_id_duplicate"
+            message = "Sweden older-base chain op shares an op_id and was not applied."
+        else:
+            usable.append(op)
+            continue
+        rejected.append(
+            RejectedItem(
+                item=op,
+                reason=message,
+                reason_code=kind,
+                blocking=True,
+            )
+        )
+        adjudications.append(
+            CompileAdjudication(
+                kind=kind,
+                message=message,
+                source_statute=f"se/{source_sfs_id}",
+                op_id=op.op_id,
+                blocking=True,
+                phase="replay",
+                detail=diagnostic_detail(
+                    rule_id=kind,
+                    phase="replay",
+                    family="replay_conservation",
+                    blocking=True,
+                    op_index=index,
+                    source_sfs_id=source_sfs_id,
+                ),
+            )
+        )
+    return usable, rejected, adjudications
+
+
 def rebuild_se_older_base_from_official_chain(
     archive: _ArchiveLike,
     amending_sfs_id: str,
@@ -2962,7 +3150,7 @@ def rebuild_se_older_base_from_official_chain(
     base_sfs_id: str | None = None,
     as_of: str | None = None,
     plan: dict[str, Any] | None = None,
-) -> IRStatute:
+) -> SEOlderBaseRebuild:
     if plan is None:
         plan = plan_se_older_base_rebuild(
             archive,
@@ -3001,6 +3189,10 @@ def rebuild_se_older_base_from_official_chain(
     if base_ir_json is None:
         raise FileNotFoundError(f"no archived official base IR for {resolved_base_sfs_id}")
     statute = ir_statute_from_dict(base_ir_json)
+    rejected: list[RejectedItem[LegalOperation]] = []
+    accepted: list[LegalOperation] = []
+    adjudications: list[CompileAdjudication] = []
+    unpartitioned: list[LegalOperation] = []
 
     chain_rows = cast(list[Any], plan.get("chain") or [])
     for item in chain_rows:
@@ -3040,20 +3232,48 @@ def rebuild_se_older_base_from_official_chain(
                     se_legal_operation_to_dict(op)
                     for op in compile_se_official_act_ops(act_payload, source_id=sfs_id)
                 ]
-        statute = apply_se_ops(
-            statute,
-            [se_legal_operation_from_dict(op) for op in ops_json],
+        step_ops = [se_legal_operation_from_dict(op) for op in ops_json]
+        usable, id_rejected, id_adjudications = _se_chain_ops_with_explicit_id_disposition(
+            step_ops,
+            source_sfs_id=sfs_id,
         )
+        rejected.extend(id_rejected)
+        adjudications.extend(id_adjudications)
+        if not usable:
+            continue
+        step_adjudications: list[CompileAdjudication] = []
+        step_result = apply_se_ops_conserved(
+            statute,
+            usable,
+            adjudications_out=step_adjudications,
+        )
+        statute = step_result.statute
+        accepted_ids = {op.op_id for op in step_result.applied_ops}
+        rejected_ids = {item.item.op_id for item in step_result.skipped_items}
+        for op in usable:
+            if op.op_id not in accepted_ids and op.op_id not in rejected_ids:
+                unpartitioned.append(op)
+        accepted.extend(step_result.applied_ops)
+        rejected.extend(step_result.skipped_items)
+        adjudications.extend(step_adjudications)
 
     metadata = dict(statute.metadata)
     metadata["historical_rebuild_for"] = amending_sfs_id
     metadata["historical_rebuild_pre_date"] = str(plan.get("pre_date") or "")
-    return IRStatute(
+    rebuilt = IRStatute(
         statute_id=statute.statute_id,
         title=statute.title,
         body=statute.body,
         supplements=list(statute.supplements),
         metadata=metadata,
+    )
+    return SEOlderBaseRebuild(
+        statute=rebuilt,
+        rejected=tuple(rejected),
+        accepted=tuple(accepted),
+        adjudications=tuple(adjudications),
+        unpartitioned=tuple(unpartitioned),
+        complete=not rejected and not unpartitioned,
     )
 
 
@@ -3539,13 +3759,49 @@ def check_se_official_replay(
             as_of=effective_date,
         )
         if bool(older_base_plan.get("rebuild_ready")):
-            rebuilt_pre_statute = rebuild_se_older_base_from_official_chain(
+            rebuild = rebuild_se_older_base_from_official_chain(
                 archive,
                 amending_sfs_id,
                 base_sfs_id=resolved_base_sfs_id,
                 as_of=effective_date,
                 plan=older_base_plan,
             )
+            if not rebuild.complete:
+                # A rejected chain op is conserved evidence. It is not a
+                # finished base, and an op that is neither accepted nor a
+                # RejectedItem is not publishable either.
+                unresolved = _se_replay_unresolved_outcome(
+                    amending_sfs_id=amending_sfs_id,
+                    base_sfs_id=resolved_base_sfs_id,
+                    effective_date=effective_date,
+                    pre_date=pre_date,
+                    recovery_mode="older_base_rebuild",
+                    outcome=SE_REPLAY_OUTCOME_PRECONDITION_ISSUES_BLOCKING,
+                    reason_code="se_older_base_rebuild_not_publishable",
+                    message=(
+                        f"older-base rebuild for {resolved_base_sfs_id} before {amending_sfs_id} "
+                        "is not a complete reconstruction and is not published as pre_statute"
+                    ),
+                    outcome_detail={
+                        "rejected_reason_codes": [item.reason_code for item in rebuild.rejected],
+                        "unpartitioned_op_ids": [op.op_id for op in rebuild.unpartitioned],
+                        "adjudication_kinds": [item.kind for item in rebuild.adjudications],
+                    },
+                )
+                unresolved["adjudications"] = [
+                    {
+                        "kind": item.kind,
+                        "message": item.message,
+                        "source_statute": item.source_statute,
+                        "op_id": item.op_id,
+                        "blocking": item.blocking,
+                        "phase": item.phase,
+                        "detail": dict(item.detail),
+                    }
+                    for item in rebuild.adjudications
+                ]
+                return unresolved
+            rebuilt_pre_statute = rebuild.statute
             pre_statute = rebuilt_pre_statute
             precondition_issues = _detect_se_replay_precondition_issues(pre_statute, ops)
             contamination = []
@@ -3654,6 +3910,29 @@ def check_se_official_replay(
                     "later_chain_reverse_feasible": bool(analysis.get("later_chain_reverse_feasible")),
                 },
             )
+    blocked_residuals = list(replay_base_statute.metadata.get("later_chain_reverse_blocking_residuals") or [])
+    if not blocked_residuals:
+        blocked_residuals = list(
+            comparison_post_statute.metadata.get("later_chain_reverse_blocking_residuals") or []
+        )
+    if replay_base_statute.metadata.get("later_chain_reverse_blocked") or comparison_post_statute.metadata.get(
+        "later_chain_reverse_blocked"
+    ):
+        blocked_kind = str(blocked_residuals[0].get("kind") or "") if blocked_residuals else ""
+        return _se_replay_unresolved_outcome(
+            amending_sfs_id=amending_sfs_id,
+            base_sfs_id=resolved_base_sfs_id,
+            effective_date=effective_date,
+            pre_date=pre_date,
+            recovery_mode=recovery_mode,
+            outcome=SE_REPLAY_OUTCOME_PRECONDITION_ISSUES_BLOCKING,
+            reason_code=blocked_kind or "se_later_chain_reverse_act_missing",
+            message=(
+                f"later-chain reverse for {amending_sfs_id} recorded a blocking residual "
+                "and is not published as the replay base"
+            ),
+            outcome_detail={"later_chain_reverse_blocking_residuals": blocked_residuals},
+        )
     baseline_invariants = set(se_statute_invariant_violations(replay_base_statute))
     baseline_typed_invariant_messages = {
         violation.message for violation in se_statute_invariant_violation_records(replay_base_statute)
