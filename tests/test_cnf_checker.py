@@ -14,11 +14,14 @@ from lawvm.core.cnf_checker import (
     check_cnf_projection_against_expected,
 )
 from lawvm.core.cnf_foundation import (
+    CNFDisposition,
     CNFIntrinsicIdentity,
     CNFProfile,
     CNFSelectedState,
     CNFSelectedStateContext,
     CNFStateUnit,
+    CNFStatus,
+    check_cnf_projection,
     project_selected_state,
 )
 from lawvm.core.public_claim_evaluation import (
@@ -37,7 +40,7 @@ def _root(domain: str, value: str = "x") -> str:
     return leaf_hash(domain, value)
 
 
-def _projection():
+def _bundle(units: tuple[CNFStateUnit, ...] | None = None):
     profile = CNFProfile.conservative()
     context = CNFSelectedStateContext(
         "zz",
@@ -58,7 +61,9 @@ def _projection():
         profile.profile_id,
         profile.profile_root,
         _root("legal-state"),
-        (
+        units
+        if units is not None
+        else (
             CNFStateUnit.build(
                 identity=CNFIntrinsicIdentity("entity:one", "inc:one"),
                 kind="section",
@@ -68,7 +73,12 @@ def _projection():
             ),
         ),
     )
-    return project_selected_state(selected, profile), profile
+    return project_selected_state(selected, profile), selected, profile
+
+
+def _projection():
+    projection, _selected, profile = _bundle()
+    return projection, profile
 
 
 def _expected(projection):
@@ -221,3 +231,72 @@ def test_public_cnf_adapter_enforces_exact_context_and_evaluator_waists() -> Non
             ),
             check,
         )
+
+
+def test_forged_blocked_status_without_blocking_population_is_not_valid() -> None:
+    """Status blocked, null cnf_root, retained dispositions, and no residuals.
+
+    That shape is not a producer blocked account. The in-process checker
+    already rejects it. The independent checker must not report it valid.
+    """
+
+    projection, selected, profile = _bundle()
+    assert projection.status == CNFStatus.COMPLETE.value
+    assert projection.cnf_root is not None
+    assert projection.residuals == ()
+    assert all(
+        record.disposition != CNFDisposition.BLOCKED.value
+        for record in projection.dispositions
+    )
+    forged_account = replace(
+        projection.account,
+        status=CNFStatus.BLOCKED.value,
+        cnf_root=None,
+    )
+    forged = replace(
+        projection,
+        status=CNFStatus.BLOCKED.value,
+        account=forged_account,
+    )
+    in_process = check_cnf_projection(forged, selected, profile)
+    independent = check_cnf_projection_against_expected(forged, _expected(forged))
+    assert in_process.valid is False
+    assert "CNF.ACCOUNT_ROOT_MISMATCH" in {item.code for item in in_process.issues}
+    assert independent.valid is False
+    assert independent.status is CNFIndependentCheckStatus.MISMATCH
+    assert independent.has_code(CNFIndependentCheckCode.ACCOUNT_ROOT_MISMATCH)
+    assert independent.has_code(CNFIndependentCheckCode.CNF_ROOT_MISMATCH)
+
+    clean = check_cnf_projection(projection, selected, profile)
+    agreed = check_cnf_projection_against_expected(projection, _expected(projection))
+    assert clean.valid is True
+    assert clean.blocked is False
+    assert agreed.status is CNFIndependentCheckStatus.VERIFIED
+    assert agreed.valid is True
+
+
+def test_real_blocked_projection_stays_blocked_on_both_checkers() -> None:
+    projection, selected, profile = _bundle(
+        (
+            CNFStateUnit.build(
+                identity=CNFIntrinsicIdentity("unknown", "inc:unknown"),
+                kind="unowned-kind",
+                label="1",
+                order_key="1",
+            ),
+        )
+    )
+    assert projection.status == CNFStatus.BLOCKED.value
+    assert projection.cnf_root is None
+    assert projection.residuals
+    assert any(
+        record.disposition == CNFDisposition.BLOCKED.value
+        for record in projection.dispositions
+    )
+    in_process = check_cnf_projection(projection, selected, profile)
+    independent = check_cnf_projection_against_expected(projection, _expected(projection))
+    assert in_process.valid is True
+    assert in_process.blocked is True
+    assert independent.status is CNFIndependentCheckStatus.BLOCKED
+    assert independent.valid is True
+    assert independent.issues == ()

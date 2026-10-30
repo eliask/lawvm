@@ -483,14 +483,12 @@ def check_cnf_projection_against_expected(
     coverage_root = _population_root(_COVERAGE_DOMAIN, actual_dispositions)
     witness_root = _population_root(_WITNESS_DOMAIN, actual_witnesses)
     residual_root = _population_root(_RESIDUAL_DOMAIN, actual_residuals)
-    # A BLOCKED disposition withholds cnf_root.  Do not mint the positive root
-    # the producer refused, even when the forged status says COMPLETE.
+    # The producer withholds cnf_root when residuals exist or a disposition is
+    # BLOCKED. Claimed status is not that predicate: forging status to blocked
+    # over a clean population must not mint the withheld-root account, and
+    # forging status to complete must not mint a root the population withheld.
     expected_cnf_root = None
-    if (
-        projection.status == CNFStatus.COMPLETE.value
-        and not projection.residuals
-        and not blocked_disposition
-    ):
+    if not projection.residuals and not blocked_disposition:
         expected_cnf_root = leaf_hash(
             _CNF_DOMAIN,
             {
