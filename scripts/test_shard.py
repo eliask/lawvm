@@ -1104,6 +1104,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_nz_same_moment_ambiguity.py",
         "test_new_zealand_commencement.py",
         "test_new_zealand_dry_run.py",
+        # Version-id parse memo. Same dry-run reader as the file above.
+        "test_new_zealand_archived_version_parse_cache.py",
         "test_new_zealand_dry_run_corpus.py",
         "test_new_zealand_dry_run_divergence.py",
         "test_new_zealand_dry_run_insert.py",
@@ -1667,6 +1669,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     ),
     "finland_replay_products_core": (
         "test_fi_replay_products.py",
+        # Suffix-wave omission receipts. Same projector as the file above.
+        "test_fi_suffix_wave_rekey_omissions.py",
         "test_fi_source_group_binding.py",
         "test_fi_base_final_provisions_allowance.py",
         "test_fi_seam_raw_text_witness.py",
@@ -2463,6 +2467,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_receipt_coverage_mutation_witness.py",
         "test_fi_recovery_kind_enum.py",
         "test_indexed_tree_snapshot.py",
+        # Structural-hash scope on snapshot build, plus the frontier identity memo.
+        "test_hash_walk_reuse.py",
         # Totality predicate + per-site guard-liveness for
         # lawvm.core.named_swallow (§1.10 no-silent-default +
         # §2.6 rule-of-three crystallisation).
@@ -2706,6 +2712,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_timeline_lineage_contracts.py",
         "test_audit_2026_10_30_lineage_occupancy.py",
         "test_timeline_materialization_stage.py",
+        # Base-less overlay still grafts a selected grandchild.
+        "test_timeline_baseless_grandchild_overlay.py",
         # PIT materialization interaction file; same owner as the stage test above.
         "test_interaction_2026_10_30_timeline.py",
         "test_audit_2026_10_30_timeline_workspace.py",
