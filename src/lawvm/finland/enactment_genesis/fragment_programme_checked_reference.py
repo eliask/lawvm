@@ -124,10 +124,13 @@ def _fpcp_ready(
     genesis,
     composition: FinlandBaseBodyFragmentComputation,
 ) -> bool:
+    """One checker call for this account. The predicate recomputes it.
+
+    An empty caller tuple is not that result. This citation does not check
+    and then ask the predicate to check the same account again.
+    """
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
-        _source_bytes_from_request,
-        check_fragment_programme_claims,
         shared_exact_checked_account_ready,
     )
 
@@ -136,23 +139,13 @@ def _fpcp_ready(
         return False
     if fpcp.account.profile_id != FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY:
         return False
-    cut2_root = composition.cut2.account.account_root
-    keys = composition.cut2.account.ordered_contribution_keys
-    violations = check_fragment_programme_claims(
-        request,
-        genesis,
-        fpcp.account,
-        cut2_account_root=cut2_root,
-        ordered_contribution_keys=keys,
-        source_bytes=_source_bytes_from_request(request),
-    )
     return shared_exact_checked_account_ready(
         fpcp.account,
-        violations,
+        (),
         request,
         genesis,
-        cut2_account_root=cut2_root,
-        ordered_contribution_keys=keys,
+        cut2_account_root=composition.cut2.account.account_root,
+        ordered_contribution_keys=composition.cut2.account.ordered_contribution_keys,
     )
 
 

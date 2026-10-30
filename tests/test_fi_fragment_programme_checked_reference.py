@@ -187,6 +187,60 @@ def test_unready_and_abridged_works_stay_withheld() -> None:
         assert check_fragment_programme_checked_reference(request, reference) == ()
 
 
+def test_one_citation_checks_the_ready_account_once() -> None:
+    """The citation checks one account once. A later receive checks again.
+
+    The checked-account predicate still recomputes. This does not cache that
+    result, mint a full-work origin, or consume the completeness families.
+    """
+    import traceback
+
+    import lawvm.finland.enactment_genesis.fragment_programme_claims as claims
+
+    real = claims.check_fragment_programme_claims
+    citation_roots: list[str] = []
+    captured: dict[str, object] = {}
+    receiving = False
+    receive_roots: list[str] = []
+
+    def wrapped(*args, **kwargs):
+        names = [frame.name for frame in traceback.extract_stack()[:-1]]
+        account = args[2]
+        direct = names[-1] == "shared_exact_checked_account_ready"
+        if direct and "_fpcp_ready" in names:
+            citation_roots.append(account.account_root)
+            captured["request"] = args[0]
+            captured["genesis"] = args[1]
+            captured["account"] = account
+            captured["cut2_account_root"] = kwargs["cut2_account_root"]
+            captured["ordered_contribution_keys"] = kwargs["ordered_contribution_keys"]
+        elif receiving and direct:
+            receive_roots.append(account.account_root)
+        return real(*args, **kwargs)
+
+    request, _genesis = _request_for("2023/127")
+    claims.check_fragment_programme_claims = wrapped
+    try:
+        reference = cite_fragment_programme_checked_reference(request)
+        assert reference.outcome is FragmentProgrammeCitationOutcome.CITED
+        assert reference.full_work_checked_origin is None
+        assert reference.authorizes_mutation is False
+        assert citation_roots == [reference.fpcp_account_root]
+        receiving = True
+        ready = claims.shared_exact_checked_account_ready(
+            captured["account"],
+            (),
+            captured["request"],
+            captured["genesis"],
+            cut2_account_root=captured["cut2_account_root"],
+            ordered_contribution_keys=captured["ordered_contribution_keys"],
+        )
+    finally:
+        claims.check_fragment_programme_claims = real
+    assert ready is True
+    assert receive_roots == [reference.fpcp_account_root]
+
+
 def test_mutation_and_full_work_mint_are_rejected() -> None:
     request, _genesis = _request_for("2023/127")
     reference = cite_fragment_programme_checked_reference(request)
