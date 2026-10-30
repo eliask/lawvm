@@ -2,7 +2,7 @@
 > agents. Normative section numbers §0–§5. Invariants §1.0–§1.12 are stable
 > citation targets (there is NO §1.13 — regex/recognizer doctrine is §1.11 +
 > §1.12, expanded in §2.4/§2.5). Docs citing “AGENTS.md §1.13” are stale.
-> Observed size ~20 KiB after unification (further compression welcome);
+> Observed size ~29 KiB (further compression welcome);
 > detailed owners stay in `notes/`, not here.
 
 # LawVM Agent Guide
@@ -58,6 +58,16 @@ unit is owned (accepted, benign, residual, or violation) — never silently
 dropped. Forward-only: later stages may cite earlier representations as
 evidence but must not re-derive semantic authority once a typed owner exists
 (§1.12). Planes stay type-distinct (§2.10).
+
+The subject a consumer may rely on is the subject that was checked. A receipt,
+count, hash, empty issue list, conserved operation list, or component
+acceptance binds only the proposition its producer established for that exact
+population and attempt. Completeness is over the population declared before
+the filter being checked. A candidate that fails a required check remains
+available as evidence and is not the next eligible state. Optional logging
+does not decide eligibility. A local milestone is evidence about its stated
+subject (§2.6c). The programme result is the checked path from original
+through programme, plan, transition, history, and selection.
 
 Machine form: `notes/DISCIPLINE_GATES.md`. Architecture:
 `notes/LAWVM_ARCHITECTURE_INDEX.md`, `notes/LAWVM_PIPELINE_CONTRACT.md`.
@@ -135,6 +145,13 @@ Once a typed waist owns a phenomenon, later stages must not re-derive its
 meaning from a lossier representation. Raw text may be a witness or parser
 input, not a semantic escape hatch. `notes/REGEX_TO_GRAMMAR_MIGRATION.md`.
 
+A distinction the receiving relation needs survives the adapter: full address,
+compartment, occurrence, source revision, effective time, and applicability.
+Forgetting one is a named decision. A later stage does not recover a forgotten
+distinction by default, search, or a second resolver. The receipt, the
+mutation, and the coverage claim use the binding already admitted for that
+attempt.
+
 ---
 
 ## 2. MUST-ALWAYS — Engineering Discipline
@@ -191,7 +208,10 @@ propositions. When several accepted mechanisms express one concept, qualify
 one canonical mechanism against their combined contracts, move consumers, and
 retire the redundant implementations. Apply that where duplication imposes a
 real cost. Do not open it as a campaign that delays a named vertical, and do
-not delete a historical profile only to shorten the live tree.
+not delete a historical profile only to shorten the live tree. Replacing the
+live predecessor that still answers the assigned relation is part of that
+repair. A smaller diff that leaves the predecessor reachable has not replaced
+it. A historical format stays only on an explicit versioned route.
 
 Exact-source admission is §2.6c. A generality claim needs a materially
 different real positive witness.
@@ -244,6 +264,9 @@ statute-specific code.
 ### 2.7 Performance
 Profile single-statute paths before hypothesizing. Index hot lookups; evict
 source-root caches after last use. Never optimize away findings/strict-mode.
+Count copies, tree visits, hashes, and checker invocations on the mechanism.
+Redesign, at its existing owner, a check that recopies or rehashes a growing
+population. Rollback and commitment stay as they are.
 
 ### 2.8 Timeline, lineage, identity
 Identity is intrinsic and versioned — never positional. Moves/renumbers need
@@ -252,8 +275,10 @@ migration events + PIT expectations. Identity-scheme changes need crosswalks.
 ### 2.9 Tests for every meaningful change
 Synthetic + corpus (when corpus-motivated) + finding assertion + negative +
 strict-mode where applicable + no-leak. Guard-liveness: drive violators
-through the **full production path**. Parser changes need downstream
-integration too. See `tests/AGENTS.md`.
+through the **full production path**. The asserted observation is one on
+which the correct relation and the incorrect relation disagree, read at the
+production consumer. Expected and actual do not both come from the disputed
+helper. Parser changes need downstream integration too. See `tests/AGENTS.md`.
 
 ### 2.10 Planes stay type-distinct
 Source; surface/syntax; legal-state; evidence/proof; projection;
@@ -312,8 +337,11 @@ requested RAM isolation cannot be created — numbers owned by `scripts/ci.sh`.
 Known clean-tree reds: `notes/ARCHITECTURE_LEAK_LEDGER.md`.
 
 ### 3.7 Repair report
-Gate; files; invariant/phase/family; witness; old→new; emission; strict-mode;
-tests; corpus; residual risk; family vs statute-local.
+Gate; files; relation and exact subject; invariant/phase/family; witness;
+old→new; consumer; emission; strict-mode; tests collected, executed, and
+skipped; archive inputs; corpus; residual risk; family vs statute-local.
+An inherited failure outside the claimed relation does not block the change.
+An inherited failure on the path the new result relies on still blocks reliance.
 
 ---
 
@@ -378,6 +406,33 @@ not authorize arbitrary reviewer substitution or sandbox downgrades.
   incompatibility, or external dependency. A scheduler decision to idle is not
   a new semantic invariant. This does not authorize ignoring an explicit STOP.
 
+**Task brief.** A consequential task names the relation. The brief states the
+proposition and its exact source, state, and population; the variations it
+supports; the semantic owner and every live route to the consumer; the
+behavior preserved and the behavior corrected; the real positive and adverse
+witnesses, including the final consumer; and the predecessor to retire or to
+keep on an explicit versioned route. “Add a receipt,” “fail closed,” “make
+the checker green,” or “close these rows” does not name the relation.
+
+**Scope stays in its category.** A frozen review candidate, a worker’s owned
+and forbidden paths, the continuing programme, the evidence a positive result
+needs, and an owner-reserved release or schema decision are different limits.
+A limit in one category does not become a limit in the others. After a
+component is accepted, integrate it and continue the next dependency inside
+the mandate. Escalate an external premise, an unresolved contract, a reserved
+decision, a resource limit, or a real conflict. When the mandate already
+requires the result, the absence of a helper, carrier, or implementation is
+construction inside the mandate.
+
+**Active summary.** The latest integrator pulse names the continuing
+objective, the current frozen candidate, the next real dependency, and the
+next permitted work. Older pulses remain history.
+
+**Cutover.** The default entry reaches the new owner. A test shows that the
+real consumer observes a rejection the new owner emits, and that supported
+migrated behavior still works when the predecessor route is unavailable. An
+import of the new module is not that test.
+
 ### 5.1 Review / rework convergence
 
 Implements the iterate-to-CLEAR rule for authority-adjacent and
@@ -401,11 +456,20 @@ implementer self-review never substitutes.
    source/consumer and trust cut; concrete counterexample or precisely missing
    proof/evidence; consequence for the claimed result; and the acceptance
    condition. The reviewer may mark a finding INCOMPLETE if its required source
-   evidence cannot be accessed.
+   evidence cannot be accessed. A finding starts as a reported hypothesis.
+   Source confirmation, reproduction through the real entry point on the
+   frozen candidate, and a measurement are stronger and stay labeled as such.
+   Defect, causal explanation, and proposed remedy are separate claims. An
+   external-library premise is checked against that library’s contract. A
+   helper failure and an error in a served result stay distinct.
 3. **One rework batch per returned finding set.** The integrator retains a
    compact issue-to-test matrix (ID → actual defect → fix/explicit frontier →
-   positive control → adverse test → status), closes related material findings
-   together, runs the smallest owning relation/consumer gates, and supplies one
+   positive control → adverse test → status). An escaped defect also records
+   introduction, escape, persistence, the upstream change, and transfer
+   evidence on a related case that was not used to design the repair, with
+   the supported positives still passing. The integrator closes related
+   material findings together, runs the smallest owning relation/consumer
+   gates, and supplies one
    exact-head revised candidate. Disposable worklogs stay in `.tmp/reports/`;
    substantive accepting/rejecting reviews, controlling decisions and STOPs
 4. **Fresh review with deltas.** Review the entire changed relation and its
@@ -416,6 +480,11 @@ implementer self-review never substitutes.
    Conversely, do not re-review settled unrelated relations as ritual. The
    reviewer can return CLEAR only at the specified gate, or with explicit
    separately accounted below-gate limitations; old IDs closed is insufficient.
+   The same review answers three questions separately: the promised result is
+   the required relation; the implementation and its consumers establish that
+   relation; the recorded run exercised that path on this candidate. A test
+   file’s existence does not show that the gate collected it. A passing result
+   from an earlier head does not qualify a changed receiver.
 5. **Stop repeated same-mechanism patching.** When a repair still fails the
    same counterexample or the next review exposes the same missing premise,
    pause that mechanism’s implementation and check the feasibility premise:
@@ -438,9 +507,16 @@ implementer self-review never substitutes.
    is necessary to establish the claimed proposition (§2.6b). A complexity
    REWORK names a concrete redundant mechanism, a credible simpler alternative
    that preserves the contract, or a violation of an existing abstraction
-   boundary. A style preference without that finding is advisory. A
-   caller-supplied empty violation tuple is not a checker result. A promotion
-   predicate recomputes the owning checker. The same review classifies each
+   boundary. A style preference without that finding is advisory. At an
+   untrusted receiving boundary, a promotion predicate recomputes the owning
+   checker. A caller-supplied violation tuple, including an empty one, is not
+   that result. Inside one immutable computation whose subject and custody are
+   exactly bound, a later step consumes the qualified result under that
+   contract. Ancestor checks stay at the boundary that admitted the result.
+   The check remains that recomputation. A cached boolean does not replace it,
+   and repeating a computation is not independent evidence. Replacing a
+   required receiver check is itself a qualified change. There is no generic
+   trusted badge. The same review classifies each
    positive legal classification as a reusable construction, exact-source
    qualification, or source-bound adjudication evidence (§2.6c). Exact-source
    qualification does not discharge a general-coverage claim.

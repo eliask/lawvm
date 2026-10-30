@@ -13,6 +13,20 @@ Distinguish clearly in tests and reports:
 
 Every new guard or strict-mode check needs a test that drives a **known-violating input through the full production path** and asserts the diagnostic fires. A unit test of the guard function alone is **not** enough (root `AGENTS.md` §2.9).
 
+## Distinguishing cases
+
+A meaningful test makes the correct relation and the incorrect one disagree on an observation the production consumer sees (root `AGENTS.md` §2.9). Select the dimensions that relation depends on:
+
+- The same label or text under another chapter, root, or occurrence, including normalized keys that collide.
+- Failure after a receipt exists, then the next operation. Eligibility follows the returned outcome. Presence or absence of an optional diagnostic sink leaves eligibility unchanged.
+- Delete one required input before the accounting boundary, and after it. Duplicate an occurrence. Swap two same-shaped receipts. Change date, territory, or source revision alone.
+- Cold and warm results across that context change.
+- The same request through each declared surface, compared under that surface’s projection contract.
+- With the new check disabled, the seeded violation is visible to the consumer. With the predecessor route unavailable, supported migrated behavior still works.
+- A reusable-family claim admits a materially different real source and adds no statute-specific code. One memorized positive is exact-source qualification (root `AGENTS.md` §2.6c).
+
+Keep at least one supported positive. Do not derive the expected target from the helper under test. Record the candidate, which tests were collected, executed, and skipped, and which archive inputs were present. A skip is not corpus qualification.
+
 ## Hostile and honest controls
 
 - Add **negative / hostile** cases so rules do not fire on nearby valid shapes.
