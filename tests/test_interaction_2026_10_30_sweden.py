@@ -27,6 +27,8 @@ from lawvm.sweden.fetch import (
     rebuild_se_older_base_from_official_chain,
     se_official_act_locator,
     se_official_base_ir_locator,
+    se_official_effects_plan_locator,
+    se_official_ops_adjudications_locator,
     se_official_ops_locator,
     se_rk_current_json_locator,
 )
@@ -338,6 +340,10 @@ def test_check_does_not_publish_an_incomplete_older_base() -> None:
             se_official_ops_locator("2016:13"): json.dumps(
                 [se_legal_operation_to_dict(prior)],
                 ensure_ascii=False,
+            ).encode("utf-8"),
+            se_official_ops_adjudications_locator("2016:13"): b"[]",
+            se_official_effects_plan_locator("2016:13"): json.dumps(
+                {"planned_operation_count": 1},
             ).encode("utf-8"),
         }
     )

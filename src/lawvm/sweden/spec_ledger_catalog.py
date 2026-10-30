@@ -113,6 +113,8 @@ _SE_RULE_SPECS: dict[str, str] = {
     "se_official_rebuild_chain_missing_official_act": "A prior chain-step act whose official-act surface is not archived is a typed rebuild-chain row, the chain is incomplete, not silently skipped.",
     "se_official_rebuild_chain_ops_unsupported": "A prior chain-step act whose compiled ops are unsupported is a typed rebuild-chain row, the chain is partial, not silently dropped.",
     "se_official_rebuild_chain_unknown_ops_status": "A prior chain-step act whose ops-status is unknown to the rebuild chain is a typed schema-drift row, not a silent default.",
+    "se_official_rebuild_chain_population_unaccounted": "A prior chain step whose lowered operations are not the whole effect-plan population is a typed rebuild-chain row, not a compiled empty or partial step.",
+    "se_official_rebuild_chain_unresolved_effective_date": "A prior amendment with no effective date is a typed unresolved temporal-membership row; reconstruction does not treat it as outside scope.",
     "se_capability_gap__older_base_rebuild_prerequisites_unmet": "An older-base rebuild invoked without its prerequisites (no archived historical base IR seed, or one/more prior-amendment chain steps did not compile) is a typed non-billable coverage frontier of Sweden's single-version anchor surface, surfaced with the precise plan-carried blocker rather than a bare crash.",
     "se_capability_gap__older_base_chain_step_not_compiled": "An older-base rebuild whose folded prior-amendment chain contains a step not compiled to replayable ops (missing act / unsupported shape / unparseable) cannot reconstruct the historical base; this is a typed non-billable coverage frontier naming the offending step, not a silent partial fold.",
 
@@ -134,6 +136,7 @@ _SE_RULE_SPECS: dict[str, str] = {
     "se_replay_text_replace_selection_mismatch": "A text patch whose live word-bounded match count is not the admitted occurrence selection rewrites nothing, including the other copies of that phrase.",
     "se_older_base_chain_op_id_missing": "An archived older-base chain op with an empty op_id is a RejectedItem before the conserved wrapper can raise, and the op is not dropped.",
     "se_older_base_chain_op_id_duplicate": "Archived older-base chain ops that share an op_id are RejectedItems before the conserved wrapper can raise, and neither copy is applied.",
+    "se_older_base_chain_population_unaccounted": "An older-base chain step whose effect-plan population is missing, empty without a supported zero-effect disposition, or only partly lowered is a blocking reconstruction residual, not a complete fold.",
     "se_older_base_rebuild_not_publishable": "An older-base rebuild that rejected a chain op, or that holds an op neither accepted nor a RejectedItem, is not published as pre_statute.",
     "se_later_chain_reverse_act_missing": "A later-chain reverse source whose official act is not archived is a blocking residual on the returned account, not a silent continue.",
     "se_later_chain_reverse_ops_missing": "A later-chain reverse source whose ops payload is missing or empty is a blocking residual on the returned account, not a silent continue.",

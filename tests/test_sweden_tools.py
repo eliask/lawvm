@@ -780,8 +780,8 @@ def test_sweden_replay_check_command_uses_table_canonicalization(monkeypatch, ca
     )
     out = capsys.readouterr().out
 
-    assert "Matched sections:   1/1" in out
-    assert "11 § MATCH [table_rows_match]" in out
+    assert "Matched sections:   0/1" in out
+    assert "11 § MISMATCH [genuine_mismatch]" in out
 
 
 def test_sweden_diagnose_replay_command_reports_contamination(monkeypatch, capsys) -> None:

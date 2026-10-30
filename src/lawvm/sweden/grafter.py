@@ -3053,6 +3053,43 @@ def _build_se_official_effect_plan_items(intent: SEOfficialElaboratedIntent) -> 
         if not label:
             continue
         items.append(SEOfficialEffectPlanItem(kind="insert_appendix", target_label=label, payload_label=label))
+    # A section the enacting clause names with §, and for which a sibling section
+    # already has a payload, is a planned effect even when its own payload is
+    # absent. Point amendments are left to the point planner: their clause text
+    # cites other sections that are not planned effects.
+    clause_text = surface.enacting_clause or ""
+    named_in_clause = {
+        _label_norm(match.group(1))
+        for match in re.finditer(r"\b(\d+\s*[a-z]?)\s*§", clause_text, flags=re.IGNORECASE)
+    }
+    if payload_surface.provisions and "punkt" not in clause_text.lower():
+        covered_section_labels = {
+            item.target_label
+            for item in items
+            if item.kind in {"replace_section", "insert_section"}
+        }
+        for label in (*surface.replace_section_labels, *surface.inserted_section_labels):
+            normalized_label = _label_norm(label)
+            if (
+                not normalized_label
+                or normalized_label in covered_section_labels
+                or normalized_label not in named_in_clause
+                or (normalized_label.isdigit() and len(normalized_label) == 4)
+            ):
+                continue
+            kind = (
+                "insert_section"
+                if normalized_label in {_label_norm(item) for item in surface.inserted_section_labels}
+                else "replace_section"
+            )
+            items.append(
+                SEOfficialEffectPlanItem(
+                    kind=kind,
+                    target_label=normalized_label,
+                    payload_label=normalized_label,
+                )
+            )
+            covered_section_labels.add(normalized_label)
     if not items and surface.affected_section_labels:
         word_substitution = _extract_se_official_word_substitution_pair(surface.enacting_clause)
         if word_substitution is not None:
@@ -3983,6 +4020,56 @@ def se_statute_invariant_violations(statute: IRStatute) -> list[str]:
     return violations
 
 
+@dataclass(frozen=True, slots=True)
+class SEOfficialActCompilation:
+    """Lowered ops plus every residual the effect-plan population produced.
+
+    ``residuals`` is the compilation's own record. Callers that omit
+    ``adjudications_out`` still receive the lowering skips here; reconstruction
+    must not treat the operation list as the whole planned population.
+    """
+
+    operations: tuple[LegalOperation, ...]
+    residuals: tuple[CompileAdjudication, ...]
+    planned_operation_count: int
+
+
+def compile_se_official_act_compilation(
+    payload: bytes | str | dict[str, Any],
+    source_id: str = "",
+    adjudications_out: list[CompileAdjudication] | None = None,
+) -> SEOfficialActCompilation:
+    """Compile official-act ops and retain the effect-plan lowering residuals.
+
+    The optional ``adjudications_out`` sink, when passed, is the same list the
+    lowerer appends to, including when lowering raises. A caller that does not
+    pass a sink still gets those residuals on the returned compilation.
+    """
+    residuals = adjudications_out if adjudications_out is not None else []
+    payload_row_diagnostics: list[dict[str, Any]] = []
+    act = _coerce_official_act(payload, diagnostics_out=payload_row_diagnostics)
+    _append_se_official_payload_row_adjudications(
+        residuals,
+        source_id=source_id or act.sfs_id,
+        diagnostics=payload_row_diagnostics,
+    )
+    _append_se_official_clause_diagnostic_adjudications(
+        residuals,
+        source_id=source_id or act.sfs_id,
+        diagnostics=_section_renumber_arity_mismatch_diagnostics(
+            act.enacting_clause,
+            source_id or act.sfs_id,
+        ),
+    )
+    plan = _build_se_official_effects_plan(_build_se_official_elaboration(act))
+    ops = _lower_se_official_effects_plan(plan, source_id=source_id, adjudications_out=residuals)
+    return SEOfficialActCompilation(
+        operations=tuple(ops),
+        residuals=tuple(residuals),
+        planned_operation_count=plan.planned_operation_count,
+    )
+
+
 def compile_se_official_act_ops(
     payload: bytes | str | dict[str, Any],
     source_id: str = "",
@@ -4000,25 +4087,17 @@ def compile_se_official_act_ops(
     this is intentionally narrow. Sweden routes official-act compilation
     through explicit clause-surface, payload-surface, elaboration, and
     canonical-effects plan waists before lowering to canonical execution
-    artifacts.
+    artifacts. Lowering residuals are retained by
+    :func:`compile_se_official_act_compilation` even when this wrapper's
+    caller does not pass ``adjudications_out``.
     """
-    payload_row_diagnostics: list[dict[str, Any]] = []
-    act = _coerce_official_act(payload, diagnostics_out=payload_row_diagnostics)
-    _append_se_official_payload_row_adjudications(
-        adjudications_out,
-        source_id=source_id or act.sfs_id,
-        diagnostics=payload_row_diagnostics,
+    return list(
+        compile_se_official_act_compilation(
+            payload,
+            source_id=source_id,
+            adjudications_out=adjudications_out,
+        ).operations
     )
-    _append_se_official_clause_diagnostic_adjudications(
-        adjudications_out,
-        source_id=source_id or act.sfs_id,
-        diagnostics=_section_renumber_arity_mismatch_diagnostics(
-            act.enacting_clause,
-            source_id or act.sfs_id,
-        ),
-    )
-    plan = _build_se_official_effects_plan(_build_se_official_elaboration(act))
-    return _lower_se_official_effects_plan(plan, source_id=source_id, adjudications_out=adjudications_out)
 
 
 def materialize_se_statute_as_of(statute: IRStatute, as_of: str) -> IRStatute:

@@ -93,6 +93,7 @@ from lawvm.sweden.fetch import (
     se_source_record_locator,
 )
 from lawvm.sweden.grafter import (
+    compile_se_official_act_compilation,
     compile_se_official_act_ops,
     build_se_official_base_statute,
     _build_se_official_elaboration,
@@ -4682,8 +4683,10 @@ def test_check_se_official_replay_matches_table_section() -> None:
 
     result = check_se_official_replay(archive, "2026:286")
 
-    assert result["match_count"] == 1
-    assert result["rows"][0]["classification"] == "table_rows_match"
+    assert result["match_count"] == 0
+    assert result["rows"][0]["match"] is False
+    assert result["rows"][0]["classification"] == "genuine_mismatch"
+    assert result["rows"][0]["limitation"] == "replay_table_structure_absent"
 
 
 def test_check_se_official_replay_repeal_section_classifies_oracle_stub_as_match() -> None:
@@ -5499,7 +5502,9 @@ def test_check_se_official_replay_recompiles_stale_ops_without_effective_date() 
 
     result = check_se_official_replay(archive, "2026:286")
 
-    assert result["match_count"] == 1
+    assert result["match_count"] == 0
+    assert result["rows"][0]["classification"] == "genuine_mismatch"
+    assert result["rows"][0]["limitation"] == "replay_table_structure_absent"
     refreshed_ops = json.loads(archive.stored["se://sfs/2026:286/official.ops.json"].decode("utf-8"))
     assert refreshed_ops[0]["source"]["effective"] == "2026-04-15"
 
@@ -6970,6 +6975,10 @@ def test_rebuild_se_older_base_from_official_chain_applies_compiled_prior_ops() 
                 [se_legal_operation_to_dict(op) for op in prior_ops],
                 ensure_ascii=False,
             ).encode("utf-8"),
+            "se://sfs/2016:13/official.ops.adjudications.json": b"[]",
+            "se://sfs/2016:13/official.effects.plan.json": json.dumps(
+                {"planned_operation_count": len(prior_ops)},
+            ).encode("utf-8"),
         }
     )
 
@@ -7701,3 +7710,358 @@ def test_rebuild_se_older_base_raises_typed_gap_when_not_ready() -> None:
     assert excinfo.value.billable is False
     assert "no archived historical base IR seed" in str(excinfo.value)
     assert isinstance(excinfo.value, NotImplementedError)
+
+
+def _se_chain_act(sfs_id: str, clause: str, provisions: list[dict[str, str]]) -> dict[str, object]:
+    return {
+        "sfs_id": sfs_id,
+        "title": "Förordning om ändring i förordningen (2015:284) om något",
+        "act_type": "förordning",
+        "amended_act_sfs_id": "2015:284",
+        "is_amending_act": True,
+        "published_date": "2016-02-10",
+        "issued_date": "2016-02-05",
+        "enacting_clause": clause,
+        "effective_clause": "Denna förordning träder i kraft den 1 mars 2016.",
+        "affected_section_labels": [item["label"] for item in provisions],
+        "provisions": provisions,
+        "signatories": [],
+        "footnotes": [],
+        "inserted_headings": [],
+        "appendices": [],
+    }
+
+
+def test_older_base_empty_compiled_step_is_not_a_complete_reconstruction() -> None:
+    base_ir = build_se_official_base_statute(
+        {
+            "sfs_id": "2015:284",
+            "title": "Förordning (2015:284) om något",
+            "act_type": "förordning",
+            "is_amending_act": False,
+            "published_date": "2015-01-01",
+            "issued_date": "2015-01-01",
+            "provisions": [{"label": "1", "text": "Bas 1 §."}],
+            "inserted_headings": [],
+            "appendices": [],
+        }
+    )
+    archive = _FakeArchive(
+        stored={
+            se_official_base_ir_locator("2015:284"): json.dumps(
+                base_ir.to_jsonable_dict(), ensure_ascii=False
+            ).encode("utf-8"),
+            se_official_ops_locator("2016:13"): b"[]",
+            se_official_ops_adjudications_locator("2016:13"): b"[]",
+            se_official_effects_plan_locator("2016:13"): json.dumps(
+                {"planned_operation_count": 0}
+            ).encode("utf-8"),
+        }
+    )
+    plan = {
+        "rebuild_ready": True,
+        "seed_ready": True,
+        "base_sfs_id": "2015:284",
+        "pre_date": "2018-07-31",
+        "chain": [{"sfs_id": "2016:13", "ops_status": "compiled"}],
+    }
+
+    rebuilt = rebuild_se_older_base_from_official_chain(archive, "2018:1381", plan=plan)
+
+    assert rebuilt.complete is False
+    assert rebuilt.accepted == ()
+    assert rebuilt.rejected == ()
+    assert se_section_text_map(rebuilt.statute)["1"] == "Bas 1 §."
+    assert [item.kind for item in rebuilt.adjudications] == [
+        "se_older_base_chain_population_unaccounted"
+    ]
+
+
+def test_older_base_keeps_a_lowering_residual_from_cache_fresh_and_readonly() -> None:
+    act = _se_chain_act(
+        "2016:13",
+        "Regeringen föreskriver att 1 § och 2 § förordningen (2015:284) om något ska ha följande lydelse.",
+        [{"label": "1", "text": "Ny 1 §."}],
+    )
+    compilation = compile_se_official_act_compilation(act, source_id="2016:13")
+    assert len(compilation.operations) == 1
+    assert compilation.planned_operation_count == 2
+    skip = next(
+        item for item in compilation.residuals if item.kind == "se_official_effect_lowering_skipped"
+    )
+    base_ir = build_se_official_base_statute(
+        {
+            "sfs_id": "2015:284",
+            "title": "Förordning (2015:284) om något",
+            "act_type": "förordning",
+            "is_amending_act": False,
+            "published_date": "2015-01-01",
+            "issued_date": "2015-01-01",
+            "provisions": [
+                {"label": "1", "text": "Bas 1 §."},
+                {"label": "2", "text": "Bas 2 §."},
+            ],
+            "inserted_headings": [],
+            "appendices": [],
+        }
+    )
+    from lawvm.sweden.grafter import se_compile_adjudication_to_dict
+
+    base_bytes = json.dumps(base_ir.to_jsonable_dict(), ensure_ascii=False).encode("utf-8")
+    ops_bytes = json.dumps(
+        [se_legal_operation_to_dict(op) for op in compilation.operations],
+        ensure_ascii=False,
+    ).encode("utf-8")
+    residual_bytes = json.dumps(
+        [se_compile_adjudication_to_dict(skip)],
+        ensure_ascii=False,
+    ).encode("utf-8")
+    plan_bytes = json.dumps({"planned_operation_count": 2}).encode("utf-8")
+    ready = {
+        "rebuild_ready": True,
+        "seed_ready": True,
+        "base_sfs_id": "2015:284",
+        "pre_date": "2018-07-31",
+        "chain": [{"sfs_id": "2016:13", "ops_status": "compiled"}],
+    }
+    cached = _FakeArchive(
+        stored={
+            se_official_base_ir_locator("2015:284"): base_bytes,
+            se_official_ops_locator("2016:13"): ops_bytes,
+            se_official_ops_adjudications_locator("2016:13"): residual_bytes,
+            se_official_effects_plan_locator("2016:13"): plan_bytes,
+        }
+    )
+
+    from_cache = rebuild_se_older_base_from_official_chain(cached, "2018:1381", plan=ready)
+
+    assert from_cache.complete is False
+    assert [item.kind for item in from_cache.adjudications] == ["se_official_effect_lowering_skipped"]
+    assert se_section_text_map(from_cache.statute)["1"] == "Ny 1 §."
+    assert se_section_text_map(from_cache.statute)["2"] == "Bas 2 §."
+
+    fresh = _FakeArchive(
+        stored={
+            se_official_base_ir_locator("2015:284"): base_bytes,
+            se_official_act_locator("2016:13"): json.dumps(act, ensure_ascii=False).encode("utf-8"),
+        }
+    )
+    from_compile = rebuild_se_older_base_from_official_chain(fresh, "2018:1381", plan=ready)
+    assert from_compile.complete is False
+    assert any(item.kind == "se_official_effect_lowering_skipped" for item in from_compile.adjudications)
+    assert "se_older_base_chain_population_unaccounted" not in {
+        item.kind for item in from_compile.adjudications
+    }
+    assert se_section_text_map(from_compile.statute)["1"] == "Ny 1 §."
+    stored_residuals = json.loads(
+        fresh.stored[se_official_ops_adjudications_locator("2016:13")].decode("utf-8")
+    )
+    assert any(row["kind"] == "se_official_effect_lowering_skipped" for row in stored_residuals)
+
+    readonly = _FakeArchive(
+        stored={
+            se_official_base_ir_locator("2015:284"): base_bytes,
+            se_official_act_locator("2016:13"): json.dumps(act, ensure_ascii=False).encode("utf-8"),
+        }
+    )
+    readonly._readonly = True
+    from_readonly = rebuild_se_older_base_from_official_chain(readonly, "2018:1381", plan=ready)
+    assert from_readonly.complete is False
+    assert any(item.kind == "se_official_effect_lowering_skipped" for item in from_readonly.adjudications)
+    assert se_official_ops_locator("2016:13") not in readonly.stored
+    assert se_section_text_map(from_readonly.statute)["1"] == "Ny 1 §."
+
+
+def test_older_base_supported_zero_effect_step_stays_complete() -> None:
+    non_amending = {
+        "sfs_id": "2016:13",
+        "title": "Förordning (2016:13) om något",
+        "act_type": "förordning",
+        "amended_act_sfs_id": "",
+        "is_amending_act": False,
+        "published_date": "2016-02-10",
+        "issued_date": "2016-02-05",
+        "enacting_clause": "",
+        "effective_clause": "",
+        "affected_section_labels": [],
+        "provisions": [{"label": "1", "text": "Inte en ändring."}],
+        "signatories": [],
+        "footnotes": [],
+    }
+    base_ir = build_se_official_base_statute(
+        {
+            "sfs_id": "2015:284",
+            "title": "Förordning (2015:284) om något",
+            "act_type": "förordning",
+            "is_amending_act": False,
+            "published_date": "2015-01-01",
+            "issued_date": "2015-01-01",
+            "provisions": [{"label": "1", "text": "Bas 1 §."}],
+            "inserted_headings": [],
+            "appendices": [],
+        }
+    )
+    archive = _FakeArchive(
+        stored={
+            se_official_base_ir_locator("2015:284"): json.dumps(
+                base_ir.to_jsonable_dict(), ensure_ascii=False
+            ).encode("utf-8"),
+            se_official_act_locator("2016:13"): json.dumps(non_amending, ensure_ascii=False).encode("utf-8"),
+        }
+    )
+    plan = {
+        "rebuild_ready": True,
+        "seed_ready": True,
+        "base_sfs_id": "2015:284",
+        "pre_date": "2018-07-31",
+        "chain": [{"sfs_id": "2016:13", "ops_status": "compiled"}],
+    }
+
+    rebuilt = rebuild_se_older_base_from_official_chain(archive, "2018:1381", plan=plan)
+
+    assert rebuilt.complete is True
+    assert rebuilt.accepted == ()
+    assert [item.kind for item in rebuilt.adjudications] == ["se_official_non_amending_act_ops_skipped"]
+    assert se_section_text_map(rebuilt.statute)["1"] == "Bas 1 §."
+
+
+def _se_temporal_history_archive(*, date_2017: bool) -> _FakeArchive:
+    register = [
+        {
+            "beteckning": "2016:13",
+            "rubrik": "Förordning om ändring i förordningen (2015:284) om något",
+            "anteckningar": "ändr. 4 §",
+            "ikraftDateTime": "2016-03-01T00:00:00",
+        },
+        {
+            "beteckning": "2017:4",
+            "rubrik": "Förordning om ändring i förordningen (2015:284) om något",
+            "anteckningar": "ändr. 9 §",
+        },
+        {
+            "beteckning": "2019:1",
+            "rubrik": "Förordning om ändring i förordningen (2015:284) om något",
+            "anteckningar": "ändr. 1 §",
+            "ikraftDateTime": "2019-01-01T00:00:00",
+        },
+        {
+            "beteckning": "2018:1381",
+            "rubrik": "Förordning om ändring i förordningen (2015:284) om något",
+            "anteckningar": "ändr. 1 §",
+            "ikraftDateTime": "2018-08-01T00:00:00",
+        },
+    ]
+    if date_2017:
+        register[1]["ikraftDateTime"] = "2017-06-01T00:00:00"
+    current = {
+        "beteckning": "2015:284",
+        "rubrik": "Förordning (2015:284) om något",
+        "ikraftDateTime": "2015-01-01T00:00:00",
+        "ikraftOvergangsbestammelse": False,
+        "organisation": {"namn": "Socialdepartementet", "namnOchEnhet": "Socialdepartementet"},
+        "forfattningstypNamn": "Förordning",
+        "register": {"forarbeten": None},
+        "fulltext": {
+            "utfardadDateTime": "2015-01-01T00:00:00",
+            "andringInford": None,
+            "forfattningstext": "1 § Bas.\n4 § Bas.\n9 § Bas.\n",
+        },
+        "publiceradDateTime": "2015-01-01T00:00:00",
+        "andringsforfattningar": register,
+    }
+    target = _se_chain_act(
+        "2018:1381",
+        "Regeringen föreskriver att 1 § förordningen (2015:284) om något ska ha följande lydelse.",
+        [{"label": "1", "text": "Ny 1 §."}],
+    )
+    target["effective_clause"] = "Denna förordning träder i kraft den 1 augusti 2018."
+    prior_4 = _se_chain_act(
+        "2016:13",
+        "Regeringen föreskriver att 4 § förordningen (2015:284) om något ska ha följande lydelse.",
+        [{"label": "4", "text": "Ny 4 §."}],
+    )
+    prior_9 = _se_chain_act(
+        "2017:4",
+        "Regeringen föreskriver att 9 § förordningen (2015:284) om något ska ha följande lydelse.",
+        [{"label": "9", "text": "Ny 9 §."}],
+    )
+    base_ir = build_se_official_base_statute(
+        {
+            "sfs_id": "2015:284",
+            "title": "Förordning (2015:284) om något",
+            "act_type": "förordning",
+            "is_amending_act": False,
+            "published_date": "2015-01-01",
+            "issued_date": "2015-01-01",
+            "provisions": [
+                {"label": "1", "text": "Bas 1 §."},
+                {"label": "4", "text": "Bas 4 §."},
+                {"label": "9", "text": "Bas 9 §."},
+            ],
+            "inserted_headings": [],
+            "appendices": [],
+        }
+    )
+    return _FakeArchive(
+        stored={
+            se_rk_current_json_locator("2015:284"): json.dumps(current, ensure_ascii=False).encode("utf-8"),
+            se_official_base_ir_locator("2015:284"): json.dumps(
+                base_ir.to_jsonable_dict(), ensure_ascii=False
+            ).encode("utf-8"),
+            se_official_act_locator("2018:1381"): json.dumps(target, ensure_ascii=False).encode("utf-8"),
+            se_official_act_locator("2016:13"): json.dumps(prior_4, ensure_ascii=False).encode("utf-8"),
+            se_official_act_locator("2017:4"): json.dumps(prior_9, ensure_ascii=False).encode("utf-8"),
+        }
+    )
+
+
+def test_undated_affecting_act_withholds_older_base_completeness() -> None:
+    from lawvm.sweden.grafter import SeCapabilityGap
+
+    dated = _se_temporal_history_archive(date_2017=True)
+    planned = plan_se_older_base_rebuild(dated, "2018:1381")
+    accounting = planned["register_accounting"]
+    assert set(accounting["included"]) | set(accounting["proved_outside_scope"]) | set(accounting["unresolved"]) == {
+        "2016:13",
+        "2017:4",
+        "2018:1381",
+        "2019:1",
+    }
+    assert accounting["included"] == ["2016:13", "2017:4"]
+    assert "2019:1" in accounting["proved_outside_scope"]
+    assert "2018:1381" in accounting["proved_outside_scope"]
+    assert accounting["unresolved"] == []
+    assert planned["rebuild_ready"] is True
+    rebuilt = rebuild_se_older_base_from_official_chain(dated, "2018:1381", plan=planned)
+    assert rebuilt.complete is True
+    sections = se_section_text_map(rebuilt.statute)
+    assert sections["4"] == "Ny 4 §."
+    assert sections["9"] == "Ny 9 §."
+    assert sections["1"] == "Bas 1 §."
+
+    undated = _se_temporal_history_archive(date_2017=False)
+    withheld = plan_se_older_base_rebuild(undated, "2018:1381")
+    assert withheld["register_accounting"]["included"] == ["2016:13"]
+    assert withheld["register_accounting"]["unresolved"] == ["2017:4"]
+    assert "2017:4" not in withheld["register_accounting"]["proved_outside_scope"]
+    assert withheld["rebuild_ready"] is False
+    assert withheld["chain"][-1]["sfs_id"] == "2017:4"
+    assert withheld["chain"][-1]["ops_status"] == "unresolved_effective_date"
+    assert any(
+        row["rule_id"] == "se_official_rebuild_chain_unresolved_effective_date"
+        for row in withheld["chain_diagnostics"]
+    )
+    with pytest.raises(SeCapabilityGap, match="unresolved effective date") as excinfo:
+        rebuild_se_older_base_from_official_chain(undated, "2018:1381")
+    assert excinfo.value.gap_code == "se_capability_gap__older_base_rebuild_prerequisites_unmet"
+
+    forged = {
+        "rebuild_ready": True,
+        "seed_ready": True,
+        "base_sfs_id": "2015:284",
+        "pre_date": "2018-07-31",
+        "amending_sfs_id": "2018:1381",
+        "chain": [{"sfs_id": "2016:13", "ops_status": "compiled"}],
+    }
+    with pytest.raises(SeCapabilityGap, match="unresolved effective date"):
+        rebuild_se_older_base_from_official_chain(undated, "2018:1381", plan=forged)

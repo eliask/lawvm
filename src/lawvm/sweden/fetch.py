@@ -49,11 +49,13 @@ from lawvm.sweden.se_overwrite_event_ledger import (
     se_store_with_overwrite_event,
 )
 from lawvm.sweden.grafter import (
+    SEOfficialActCompilation,
     SeCapabilityGap,
     apply_se_ops,
     apply_se_ops_conserved,
     build_se_official_base_statute,
     canonicalize_se_table_section_text,
+    compile_se_official_act_compilation,
     compile_se_official_act_ops,
     enrich_se_source_record_with_doc_page,
     extract_se_current_section_texts,
@@ -129,6 +131,12 @@ class SeOpsStatus(StrEnum):
     INVALID_OFFICIAL_ACT = "invalid_official_act"
     """The act could not be parsed into replayable operations."""
 
+    LOWERING_RESIDUAL = "lowering_residual"
+    """The effect-plan population was not fully lowered into operations."""
+
+    UNRESOLVED_EFFECTIVE_DATE = "unresolved_effective_date"
+    """The amendment affects the base, but its effective date is unknown."""
+
 
 class _ArchiveLike(Protocol):
     def store(self, locator: str, data: bytes, *, storage_class: str | None = None) -> str: ...
@@ -190,6 +198,12 @@ _SFS_HEADER_RE = compile_classifier_regex(
     re.IGNORECASE,
     classifier_id="se.fetch.sfs_header_re",
 )
+_SE_TABLE_ROW_SIGNATURE_RE = compile_classifier_regex(
+    r"(?:^|\|\| )\d+:",
+    classifier_id="se.fetch.table_row_signature",
+)
+_SE_LOWERING_SKIP_KIND = "se_official_effect_lowering_skipped"
+_SE_ZERO_EFFECT_KIND = "se_official_non_amending_act_ops_skipped"
 _PAGE_FURNITURE_RE = re.compile(r"^(Sida|Page)\s+\d+(\s+av\s+\d+)?$", re.IGNORECASE)
 _DIGIT_GARBAGE_RE = re.compile(r"^[0-9:;.,()\-\s]{8,}$")
 # Swedish SFS statute-citation reference line — the standard cross-reference
@@ -2819,31 +2833,240 @@ def _infer_se_effective_date_from_base_register(
     return ""
 
 
-def _older_base_chain_entries(
+def _se_register_row(entry: Any) -> dict[str, str]:
+    return {
+        "sfs_id": str(entry.amending_sfs_id or ""),
+        "effective_date": str(entry.effective_date or ""),
+        "title": str(entry.amending_title or ""),
+        "scope_text": str(entry.scope_text or ""),
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class _SERegisterAccounting:
+    """Every amendment-register row, placed in exactly one temporal bucket.
+
+    ``included`` steps are at or before the reconstruction pre-date.
+    ``proved_outside_scope`` ids are the reconstruction target or a later act
+    whose effective date is after that pre-date. ``unresolved`` rows have no
+    effective date, so membership in the pre-state is not proved.
+    """
+
+    included: tuple[dict[str, str], ...]
+    proved_outside_scope: tuple[str, ...]
+    unresolved: tuple[dict[str, str], ...]
+
+
+def _older_base_register_accounting(
     current_json: bytes,
     *,
     pre_date: str,
     exclude_sfs_id: str,
-) -> list[dict[str, str]]:
+) -> _SERegisterAccounting:
     source_record = parse_se_source_record(current_json)
-    rows: list[dict[str, str]] = []
+    included: list[dict[str, str]] = []
+    proved_outside_scope: list[str] = []
+    unresolved: list[dict[str, str]] = []
     for entry in source_record.amendment_register:
-        if not entry.amending_sfs_id or entry.amending_sfs_id == exclude_sfs_id:
+        row = _se_register_row(entry)
+        sfs_id = row["sfs_id"]
+        if not sfs_id:
+            unresolved.append(row)
             continue
-        if not entry.effective_date or entry.effective_date > pre_date:
+        if sfs_id == exclude_sfs_id:
+            proved_outside_scope.append(sfs_id)
             continue
-        rows.append(
-            {
-                "sfs_id": entry.amending_sfs_id,
-                "effective_date": entry.effective_date,
-                "title": entry.amending_title,
-                "scope_text": entry.scope_text,
-            }
-        )
-    rows.sort(
-        key=lambda item: (str(item.get("effective_date") or ""), _parse_se_sfs_sort_key(str(item.get("sfs_id") or "")))
+        if not row["effective_date"]:
+            unresolved.append(row)
+            continue
+        if row["effective_date"] > pre_date:
+            proved_outside_scope.append(sfs_id)
+            continue
+        included.append(row)
+    included.sort(
+        key=lambda item: (item["effective_date"], _parse_se_sfs_sort_key(item["sfs_id"]))
     )
-    return rows
+    return _SERegisterAccounting(
+        included=tuple(included),
+        proved_outside_scope=tuple(proved_outside_scope),
+        unresolved=tuple(unresolved),
+    )
+
+
+def _se_adjudication_from_json(row: JsonObject) -> CompileAdjudication:
+    detail = row.get("detail")
+    if not isinstance(detail, dict):
+        detail = {}
+    blocking = row.get("blocking")
+    phase = str(row.get("phase") or "")
+    return CompileAdjudication(
+        kind=str(row.get("kind") or ""),
+        message=str(row.get("message") or ""),
+        source_statute=str(row.get("source_statute") or ""),
+        blocking=blocking if isinstance(blocking, bool) else False,
+        phase=phase or "lowering",
+        op_id=str(row.get("op_id") or ""),
+        detail=detail,
+    )
+
+
+def _se_residual_signature(residuals: tuple[CompileAdjudication, ...] | None) -> str | None:
+    if residuals is None:
+        return None
+    payload = [se_compile_adjudication_to_dict(item) for item in residuals]
+    return json.dumps(payload, ensure_ascii=False, sort_keys=True)
+
+
+def _se_planned_operation_count(plan: JsonObject | None) -> int | None:
+    if not isinstance(plan, dict) or "planned_operation_count" not in plan:
+        return None
+    value = plan.get("planned_operation_count")
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value
+
+
+def _se_population_gap(
+    op_count: int,
+    residuals: tuple[CompileAdjudication, ...] | None,
+    planned_operation_count: int | None,
+) -> str:
+    """Empty when the lowered ops are the whole effect-plan population.
+
+    A lowering skip is a loss even when another effect survived. Zero operations
+    are a supported step only with the non-amending disposition. A missing
+    residual record or a planned count that disagrees with the operations is
+    not proof that nothing was lost.
+    """
+    if residuals is None:
+        return "empty_without_disposition" if op_count == 0 else "lowering_residuals_absent"
+    if any(item.kind == _SE_LOWERING_SKIP_KIND for item in residuals):
+        return "lowering_skipped"
+    supported_zero = op_count == 0 and any(
+        item.kind == _SE_ZERO_EFFECT_KIND and item.blocking is False for item in residuals
+    )
+    if supported_zero:
+        return ""
+    if op_count == 0:
+        return "empty_without_disposition"
+    if planned_operation_count is None or planned_operation_count != op_count:
+        return "planned_population_unproved"
+    return ""
+
+
+@dataclass(frozen=True, slots=True)
+class _SEChainStepEffects:
+    """Ops plus the effect-plan residuals reconstruction has to conserve."""
+
+    ops_json: JsonObjectList | None
+    residuals: tuple[CompileAdjudication, ...] | None
+    planned_operation_count: int | None
+    failure_status: SeOpsStatus | None = None
+    error: str = ""
+
+    def population_gap(self) -> str:
+        if self.ops_json is None:
+            return self.error or "ops_missing"
+        return _se_population_gap(len(self.ops_json), self.residuals, self.planned_operation_count)
+
+
+def _se_load_cached_chain_effects(archive: _ArchiveLike, sfs_id: str) -> _SEChainStepEffects:
+    ops_json = load_se_official_ops_from_archive(archive, sfs_id)
+    raw_residuals = load_se_official_ops_adjudications_from_archive(archive, sfs_id)
+    residuals = None if raw_residuals is None else tuple(_se_adjudication_from_json(row) for row in raw_residuals)
+    planned = _se_planned_operation_count(load_se_official_effects_plan_from_archive(archive, sfs_id))
+    return _SEChainStepEffects(
+        ops_json=ops_json,
+        residuals=residuals,
+        planned_operation_count=planned,
+    )
+
+
+def _se_effects_from_compilation(compilation: SEOfficialActCompilation) -> _SEChainStepEffects:
+    return _SEChainStepEffects(
+        ops_json=[se_legal_operation_to_dict(op) for op in compilation.operations],
+        residuals=tuple(compilation.residuals),
+        planned_operation_count=int(compilation.planned_operation_count),
+    )
+
+
+def _se_resolve_chain_step_effects(archive: _ArchiveLike, sfs_id: str) -> _SEChainStepEffects:
+    """Load or compile one chain step without dropping lowering residuals.
+
+    A fresh compilation replaces a cache that disagrees with it. A compile
+    failure leaves a cached operation list in place. The read-only path keeps
+    the compilation's residuals in memory and does not store them.
+    """
+    cached = _se_load_cached_chain_effects(archive, sfs_id)
+    act = load_se_official_act_from_archive(archive, sfs_id)
+    if act is None:
+        if cached.ops_json is None:
+            return _SEChainStepEffects(
+                ops_json=None,
+                residuals=None,
+                planned_operation_count=None,
+                failure_status=SeOpsStatus.MISSING_OFFICIAL_ACT,
+                error="",
+            )
+        return cached
+    try:
+        if cached.ops_json is None and _se_archive_is_writable(archive):
+            compile_se_official_ops_to_archive(archive, sfs_id)
+            return _se_load_cached_chain_effects(archive, sfs_id)
+        compilation = compile_se_official_act_compilation(act, source_id=sfs_id)
+        fresh = _se_effects_from_compilation(compilation)
+        cache_matches = (
+            cached.ops_json is not None
+            and fresh.ops_json == cached.ops_json
+            and _se_residual_signature(fresh.residuals) == _se_residual_signature(cached.residuals)
+            and fresh.planned_operation_count == cached.planned_operation_count
+        )
+        if cache_matches:
+            return cached
+        if _se_archive_is_writable(archive):
+            compile_se_official_ops_to_archive(archive, sfs_id)
+            stored = _se_load_cached_chain_effects(archive, sfs_id)
+            if stored.ops_json is not None:
+                return stored
+        return fresh
+    except FileNotFoundError as exc:
+        if cached.ops_json is not None:
+            return cached
+        return _SEChainStepEffects(
+            ops_json=None,
+            residuals=cached.residuals,
+            planned_operation_count=cached.planned_operation_count,
+            failure_status=SeOpsStatus.MISSING_OFFICIAL_ACT,
+            error=str(exc),
+        )
+    except NotImplementedError as exc:
+        if cached.ops_json is not None:
+            return cached
+        return _SEChainStepEffects(
+            ops_json=None,
+            residuals=cached.residuals,
+            planned_operation_count=cached.planned_operation_count,
+            failure_status=SeOpsStatus.UNSUPPORTED,
+            error=str(exc),
+        )
+    except ValueError as exc:
+        if cached.ops_json is not None:
+            return cached
+        return _SEChainStepEffects(
+            ops_json=None,
+            residuals=cached.residuals,
+            planned_operation_count=cached.planned_operation_count,
+            failure_status=SeOpsStatus.INVALID_OFFICIAL_ACT,
+            error=str(exc),
+        )
+
+
+def _se_table_row_projection(text: str) -> str | None:
+    """Canonical table rows, or None when the text no longer has that structure."""
+    canonical = canonicalize_se_table_section_text(text)
+    if _SE_TABLE_ROW_SIGNATURE_RE.search(canonical):
+        return canonical
+    return None
 
 
 def _se_rebuild_chain_blocker_diagnostic(row: dict[str, Any]) -> dict[str, Any] | None:
@@ -2876,6 +3099,14 @@ def _se_rebuild_chain_blocker_diagnostic(row: dict[str, Any]) -> dict[str, Any] 
                 rule_id = "se_official_rebuild_chain_invalid_official_act"
                 phase = "extraction"
                 reason = "prior Sweden amendment official act could not be parsed into replayable operations"
+            case SeOpsStatus.LOWERING_RESIDUAL:
+                rule_id = "se_official_rebuild_chain_population_unaccounted"
+                phase = "lowering"
+                reason = "prior Sweden amendment effect-plan population is not fully lowered"
+            case SeOpsStatus.UNRESOLVED_EFFECTIVE_DATE:
+                rule_id = "se_official_rebuild_chain_unresolved_effective_date"
+                phase = "replay_planning"
+                reason = "prior Sweden amendment has no effective date, so temporal membership is unresolved"
             case SeOpsStatus.COMPILED:  # handled above; kept for exhaustiveness
                 return None
             case _ as unreachable:
@@ -2976,48 +3207,40 @@ def plan_se_older_base_rebuild(
     if probe_sources and not (base_seed["official_act_available"] or base_seed["pdf_available"]):
         base_seed["public_source_probe"] = probe_se_public_source_status(resolved_base_sfs_id)
 
-    chain_rows: list[dict[str, Any]] = []
-    for item in _older_base_chain_entries(
+    register = _older_base_register_accounting(
         current_json,
         pre_date=str(analysis["pre_date"]),
         exclude_sfs_id=amending_sfs_id,
-    ):
+    )
+    chain_rows: list[dict[str, Any]] = []
+
+    def _append_chain_row(item: dict[str, str], *, unresolved_date: bool) -> None:
         sfs_id = str(item["sfs_id"])
-        _ensure_official_artifacts(sfs_id)
-        loaded_act = load_se_official_act_from_archive(archive, sfs_id)
+        if sfs_id and not unresolved_date:
+            _ensure_official_artifacts(sfs_id)
+        loaded_act = load_se_official_act_from_archive(archive, sfs_id) if sfs_id else None
         official_act_available = loaded_act is not None
-        pdf_available = has_valid_se_official_pdf(archive, sfs_id)
-        doc_available = archive.get(se_official_doc_locator(sfs_id)) is not None
+        pdf_available = has_valid_se_official_pdf(archive, sfs_id) if sfs_id else False
+        doc_available = archive.get(se_official_doc_locator(sfs_id)) is not None if sfs_id else False
         ops_status = SeOpsStatus.MISSING_OFFICIAL_ACT
         op_count = 0
         error = ""
-        if official_act_available:
-            ops_json = load_se_official_ops_from_archive(archive, sfs_id)
-            if ops_json is None:
-                try:
-                    # Same readonly-archive bridge as above: persist the typed
-                    # waists/ops via the mutating path only when the archive
-                    # accepts writes; the coverage-scan worker opens the shared
-                    # ``sweden.farchive`` readonly.
-                    if _se_archive_is_writable(archive):
-                        ops_json = compile_se_official_ops_to_archive(archive, sfs_id)
-                    else:
-                        ops_json = [
-                            se_legal_operation_to_dict(op)
-                            for op in compile_se_official_act_ops(loaded_act, source_id=sfs_id)
-                        ]
-                except FileNotFoundError as exc:
-                    error = str(exc)
-                    ops_status = SeOpsStatus.MISSING_OFFICIAL_ACT
-                except NotImplementedError as exc:
-                    error = str(exc)
-                    ops_status = SeOpsStatus.UNSUPPORTED
-                except ValueError as exc:
-                    error = str(exc)
-                    ops_status = SeOpsStatus.INVALID_OFFICIAL_ACT
-            if ops_json is not None:
-                op_count = len(ops_json)
-                ops_status = SeOpsStatus.COMPILED
+        if unresolved_date:
+            ops_status = SeOpsStatus.UNRESOLVED_EFFECTIVE_DATE
+            error = "unresolved effective date"
+        elif sfs_id and (official_act_available or load_se_official_ops_from_archive(archive, sfs_id) is not None):
+            effects = _se_resolve_chain_step_effects(archive, sfs_id)
+            if effects.ops_json is None and effects.failure_status is not None:
+                ops_status = effects.failure_status
+                error = effects.error
+            else:
+                gap = effects.population_gap()
+                op_count = len(effects.ops_json or [])
+                if gap:
+                    ops_status = SeOpsStatus.LOWERING_RESIDUAL
+                    error = gap
+                else:
+                    ops_status = SeOpsStatus.COMPILED
         chain_rows.append(
             {
                 **item,
@@ -3032,10 +3255,17 @@ def plan_se_older_base_rebuild(
         if probe_sources and ops_status is SeOpsStatus.MISSING_OFFICIAL_ACT:
             chain_rows[-1]["public_source_probe"] = probe_se_public_source_status(sfs_id)
 
+    for item in register.included:
+        _append_chain_row(item, unresolved_date=False)
+    for item in register.unresolved:
+        _append_chain_row(item, unresolved_date=True)
+
     compiled_count = sum(1 for item in chain_rows if item["ops_status"] == "compiled")
     missing_count = sum(1 for item in chain_rows if item["ops_status"] == "missing_official_act")
     unsupported_count = sum(1 for item in chain_rows if item["ops_status"] == "unsupported")
     invalid_count = sum(1 for item in chain_rows if item["ops_status"] == "invalid_official_act")
+    lowering_residual_count = sum(1 for item in chain_rows if item["ops_status"] == "lowering_residual")
+    unresolved_temporal_count = sum(1 for item in chain_rows if item["ops_status"] == "unresolved_effective_date")
     chain_diagnostics = tuple(
         diagnostic
         for item in chain_rows
@@ -3053,6 +3283,13 @@ def plan_se_older_base_rebuild(
         "missing_official_count": missing_count,
         "unsupported_count": unsupported_count,
         "invalid_count": invalid_count,
+        "lowering_residual_count": lowering_residual_count,
+        "unresolved_temporal_count": unresolved_temporal_count,
+        "register_accounting": {
+            "included": [row["sfs_id"] for row in register.included],
+            "proved_outside_scope": list(register.proved_outside_scope),
+            "unresolved": [row["sfs_id"] for row in register.unresolved],
+        },
         "chain_diagnostics": chain_diagnostics,
         "official_chain_ready": bool(base_seed["official_act_available"])
         and all(item["ops_status"] == "compiled" for item in chain_rows),
@@ -3071,10 +3308,11 @@ def plan_se_older_base_rebuild(
 class SEOlderBaseRebuild:
     """One older-base fold, including the ops the statute alone would drop.
 
-    ``complete`` is true only when every chain op was accepted. A conserved
-    rejection, an op that is neither accepted nor a :class:`RejectedItem`, or
-    an empty result after id-disposition all leave the statute unpublished.
-    ``skipped`` is the same tuple as ``rejected``.
+    ``complete`` is true only when every chain step's effect-plan population
+    is accounted and every chain op was accepted. A lowering residual, a
+    zero-effect step with no supported disposition, a conserved rejection, or
+    an op that is neither accepted nor a :class:`RejectedItem` leaves the
+    statute unpublished. ``skipped`` is the same tuple as ``rejected``.
     """
 
     statute: IRStatute
@@ -3176,7 +3414,10 @@ def rebuild_se_older_base_from_official_chain(
             else (
                 f"{int(plan.get('missing_official_count') or 0)} missing / "
                 f"{int(plan.get('unsupported_count') or 0)} unsupported / "
-                f"{int(plan.get('invalid_count') or 0)} invalid prior-amendment chain step(s)"
+                f"{int(plan.get('invalid_count') or 0)} invalid / "
+                f"{int(plan.get('lowering_residual_count') or 0)} lowering-residual / "
+                f"{int(plan.get('unresolved_temporal_count') or 0)} unresolved effective date "
+                "prior-amendment chain step(s)"
             )
         )
         raise SeCapabilityGap(
@@ -3185,6 +3426,30 @@ def rebuild_se_older_base_from_official_chain(
         )
 
     resolved_base_sfs_id = str(plan.get("base_sfs_id") or base_sfs_id or "")
+    current_json = archive.get(se_rk_current_json_locator(resolved_base_sfs_id))
+    if current_json is not None:
+        # A hand-built plan can omit an undated affecting act. Re-read the
+        # register and withhold a complete reconstruction when membership is
+        # unknown. No current JSON means this check has nothing to account.
+        pre_date = str(plan.get("pre_date") or "")
+        if not pre_date:
+            raise SeCapabilityGap(
+                "se_capability_gap__older_base_rebuild_prerequisites_unmet",
+                f"older-base rebuild prerequisites not met for {amending_sfs_id}: "
+                "unresolved effective date",
+            )
+        register = _older_base_register_accounting(
+            current_json,
+            pre_date=pre_date,
+            exclude_sfs_id=amending_sfs_id,
+        )
+        if register.unresolved:
+            unresolved_ids = ", ".join(row["sfs_id"] or "<unknown>" for row in register.unresolved)
+            raise SeCapabilityGap(
+                "se_capability_gap__older_base_rebuild_prerequisites_unmet",
+                f"older-base rebuild prerequisites not met for {amending_sfs_id}: "
+                f"unresolved effective date ({unresolved_ids})",
+            )
     base_ir_json = load_se_official_base_ir_from_archive(archive, resolved_base_sfs_id)
     if base_ir_json is None:
         raise FileNotFoundError(f"no archived official base IR for {resolved_base_sfs_id}")
@@ -3193,6 +3458,7 @@ def rebuild_se_older_base_from_official_chain(
     accepted: list[LegalOperation] = []
     adjudications: list[CompileAdjudication] = []
     unpartitioned: list[LegalOperation] = []
+    population_incomplete = False
 
     chain_rows = cast(list[Any], plan.get("chain") or [])
     for item in chain_rows:
@@ -3211,27 +3477,47 @@ def rebuild_se_older_base_from_official_chain(
                 f"step {sfs_id or '<unknown>'} has ops_status "
                 f"{str(item.get('ops_status') or 'missing')!r}",
             )
-        ops_json = load_se_official_ops_from_archive(archive, sfs_id)
-        if ops_json is None:
-            # Same readonly-archive bridge as the analyze path uses: persist
-            # the typed waists/ops only when the archive accepts writes (CLI
-            # compile / hydrate paths). The coverage-scan worker opens the
-            # shared ``sweden.farchive`` readonly; an unconditional
-            # ``compile_se_official_ops_to_archive`` here would crash with
-            # ``sqlite3.OperationalError: attempt to write a readonly database``
-            # whenever a chain step's ops cache was missing.
-            if _se_archive_is_writable(archive):
-                ops_json = compile_se_official_ops_to_archive(archive, sfs_id)
+        effects = _se_resolve_chain_step_effects(archive, sfs_id)
+        if effects.ops_json is None:
+            raise FileNotFoundError(f"no archived official act surface for chain step {sfs_id}")
+        gap = effects.population_gap()
+        if gap:
+            population_incomplete = True
+            skips = tuple(
+                residual
+                for residual in (effects.residuals or ())
+                if residual.kind == _SE_LOWERING_SKIP_KIND
+            )
+            if skips:
+                adjudications.extend(skips)
             else:
-                act_payload = load_se_official_act_from_archive(archive, sfs_id)
-                if act_payload is None:
-                    raise FileNotFoundError(
-                        f"no archived official act surface for chain step {sfs_id}"
+                adjudications.append(
+                    CompileAdjudication(
+                        kind="se_older_base_chain_population_unaccounted",
+                        message=(
+                            "Sweden older-base chain step did not account for its "
+                            "effect-plan population and was not treated as complete."
+                        ),
+                        source_statute=f"se/{sfs_id}",
+                        blocking=True,
+                        phase="replay",
+                        detail=diagnostic_detail(
+                            rule_id="se_older_base_chain_population_unaccounted",
+                            phase="replay",
+                            family="replay_conservation",
+                            blocking=True,
+                            reason=gap,
+                            sfs_id=sfs_id,
+                        ),
                     )
-                ops_json = [
-                    se_legal_operation_to_dict(op)
-                    for op in compile_se_official_act_ops(act_payload, source_id=sfs_id)
-                ]
+                )
+        elif effects.residuals:
+            adjudications.extend(
+                residual
+                for residual in effects.residuals
+                if residual.kind == _SE_ZERO_EFFECT_KIND and residual.blocking is False
+            )
+        ops_json = effects.ops_json
         step_ops = [se_legal_operation_from_dict(op) for op in ops_json]
         usable, id_rejected, id_adjudications = _se_chain_ops_with_explicit_id_disposition(
             step_ops,
@@ -3273,7 +3559,7 @@ def rebuild_se_older_base_from_official_chain(
         accepted=tuple(accepted),
         adjudications=tuple(adjudications),
         unpartitioned=tuple(unpartitioned),
-        complete=not rejected and not unpartitioned,
+        complete=not population_incomplete and not rejected and not unpartitioned,
     )
 
 
@@ -4168,11 +4454,20 @@ def check_se_official_replay(
         post_text = post_sections.get(label, "")
         current_raw_text = current_raw_sections.get(label, "")
         official_raw_text = official_provisions.get(label, "")
-        if "Uppgift lämnas av" in current_raw_text and "Uppgift lämnas av" in official_raw_text:
-            replay_canonical = canonicalize_se_table_section_text(official_raw_text)
-            post_canonical = canonicalize_se_table_section_text(current_raw_text)
-            match = replay_canonical == post_canonical
-            classification = "table_rows_match" if match else "table_layout_mismatch"
+        table_branch = "Uppgift lämnas av" in current_raw_text and "Uppgift lämnas av" in official_raw_text
+        table_limitation = ""
+        if table_branch:
+            # Compare the replay state's own table projection with the current
+            # post-state. Official text is not a stand-in for replay text.
+            replay_projection = _se_table_row_projection(replay_text)
+            reference_projection = _se_table_row_projection(current_raw_text)
+            if replay_projection is None:
+                match = False
+                classification = "genuine_mismatch"
+                table_limitation = "replay_table_structure_absent"
+            else:
+                match = replay_projection == reference_projection
+                classification = "table_rows_match" if match else "genuine_mismatch"
         elif (
             op.action is StructuralAction.REPEAL
             and (replay_text or "").strip() == ""
@@ -4220,22 +4515,24 @@ def check_se_official_replay(
                 )
             )
         if (
-            not match
+            not table_branch
+            and not match
             and official_raw_text
             and _normalize_compare_text(replay_text) == _normalize_compare_text(official_raw_text)
         ):
             match = True
             classification = _official_oracle_classification(post_text)
-        rows.append(
-            {
-                "target_kind": "section",
-                "section": label,
-                "match": match,
-                "classification": classification,
-                "replay_text": replay_text,
-                "post_text": post_text,
-            }
-        )
+        row = {
+            "target_kind": "section",
+            "section": label,
+            "match": match,
+            "classification": classification,
+            "replay_text": replay_text,
+            "post_text": post_text,
+        }
+        if table_limitation:
+            row["limitation"] = table_limitation
+        rows.append(row)
 
     return {
         "amending_sfs_id": amending_sfs_id,
