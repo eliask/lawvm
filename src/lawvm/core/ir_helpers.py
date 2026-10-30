@@ -21,16 +21,9 @@ if TYPE_CHECKING:
 
 IR_JSON_MAPPING_RULE_ID = "core.ir_json.mapping_shape"
 
-def _ir_mapping(value, *, owner: str) -> Mapping[str, JsonValue]:
-    """Admit only string-key mappings at the IR JSON boundary.
 
-    ``json.loads`` normally gives us ``dict[str, JsonValue]`` values, but these
-    helpers are also called by migration and artifact-recovery paths that may
-    hand us arbitrary Python objects.  A root list/string used to fail later
-    with an opaque ``.get`` error, and non-string attribute keys only failed
-    when a later projection attempted JSON encoding.  Reject both shapes at
-    this waist with one stable, actionable rule id.
-    """
+def _require_ir_mapping_shape(value, *, owner: str) -> None:
+    """Reject a non-mapping or non-string-key value without copying it."""
 
     if not isinstance(value, Mapping):
         raise TypeError(
@@ -42,6 +35,20 @@ def _ir_mapping(value, *, owner: str) -> Mapping[str, JsonValue]:
             f"{owner} must be a mapping with string keys; "
             f"rule_id={IR_JSON_MAPPING_RULE_ID}"
         )
+
+
+def _ir_mapping(value, *, owner: str) -> Mapping[str, JsonValue]:
+    """Admit only string-key mappings at the IR JSON boundary.
+
+    ``json.loads`` normally gives us ``dict[str, JsonValue]`` values, but these
+    helpers are also called by migration and artifact-recovery paths that may
+    hand us arbitrary Python objects.  A root list/string used to fail later
+    with an opaque ``.get`` error, and non-string attribute keys only failed
+    when a later projection attempted JSON encoding.  Reject both shapes at
+    this waist with one stable, actionable rule id.
+    """
+
+    _require_ir_mapping_shape(value, owner=owner)
     return dict(value)
 
 
@@ -533,7 +540,9 @@ def irnode_from_dict(data: Mapping[str, JsonValue]) -> IRNode:
             f"got {type(children).__name__}"
         )
     for index, child in enumerate(children):
-        _ir_mapping(child, owner=f"IRNode payload field 'children[{index}]'")
+        _require_ir_mapping_shape(
+            child, owner=f"IRNode payload field 'children[{index}]'"
+        )
     return IRNode(
         kind=kind,
         label=label,
