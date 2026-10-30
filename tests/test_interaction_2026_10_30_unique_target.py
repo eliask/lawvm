@@ -296,6 +296,7 @@ def _uk_direct_siblings() -> IRStatute:
                             kind=IRNodeKind.SUBSECTION,
                             label="2",
                             text="first sibling",
+                            attrs={"eId": "section-1-2"},
                         ),
                         IRNode(
                             kind=IRNodeKind.SUBSECTION,
@@ -326,6 +327,7 @@ def _uk_unique_sibling() -> IRStatute:
                             kind=IRNodeKind.SUBSECTION,
                             label="2",
                             text="only sibling",
+                            attrs={"eId": "section-1-2"},
                         ),
                     ),
                 ),
@@ -390,6 +392,9 @@ def test_uk_direct_siblings_without_ordinal_reject() -> None:
         target_resolution_op=op,
     )
     assert looked_up.node is None
+    fast_executor = UKReplayExecutor(statute)
+    fast_lookup = fast_executor._find_node_by_target(op.target)
+    assert fast_lookup.node is None
 
     replayed = replay_uk_ops(statute, [op], adjudications_out=adjudications)
     section = replayed.body.children[0]

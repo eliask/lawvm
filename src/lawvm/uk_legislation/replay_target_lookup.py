@@ -1377,6 +1377,60 @@ class UKReplayTargetLookupMixin:
             ),
         )
 
+    def _unordinaled_direct_sibling_collision(
+        self: _TargetLookupSelf,
+        target: LegalAddress,
+    ) -> bool:
+        """True when an unordinaled step has several direct kind/label matches.
+
+        An eId hit is not an occurrence selector. The path walk refuses this
+        shape; the eId fast path must not apply the first sibling instead.
+        """
+
+        if target.ordinals or not target.path:
+            return False
+        if _uk_target_address_shape_error(target) is not None:
+            return False
+        path = list(target.path)
+        container = _addr_container(target)
+        if container == "schedule":
+            sched_label = path[0][1] if path else None
+            remaining = path[1:]
+            roots = uk_schedule_root_candidates(
+                cast(list[IRNode], self.statute.supplements),
+                sched_label=sched_label,
+                remaining_path=tuple(remaining),
+                match_kind_label=uk_match_kind_label,
+            )
+            path = remaining
+        else:
+            roots = [UKCanonicalNodeMatch(self.statute.body, None, None)]
+        curr_nodes = [node for node, _, _ in roots if node is not None]
+        if not curr_nodes:
+            return False
+        is_eur = _uk_statute_is_eur_metadata(self.statute)
+        for p_kind, p_label in path:
+            next_nodes: list[IRNode] = []
+            for curr_node in curr_nodes:
+                direct: list[IRNode] = []
+                for child in curr_node.children:
+                    if is_eur:
+                        child_kind = _uk_kind_value(child.kind).lower()
+                        target_kind = str(p_kind).lower()
+                        if child_kind == "paragraph" and target_kind == "subsection":
+                            continue
+                        if child_kind == "subsection" and target_kind == "paragraph":
+                            continue
+                    if uk_match_kind_label(child, p_kind, p_label):
+                        direct.append(child)
+                if len(direct) > 1:
+                    return True
+                next_nodes.extend(direct)
+            if not next_nodes:
+                return False
+            curr_nodes = next_nodes
+        return False
+
     def _find_node_by_target(
         self: _TargetLookupSelf,
         target: LegalAddress,
@@ -1407,7 +1461,11 @@ class UKReplayTargetLookupMixin:
             # occurrence of a duplicate label at a path step.  Bypass the
             # fast path whenever the source carried an explicit ordinal so a
             # sibling-aware path walk remains authoritative.
-            if target_eid and not target.ordinals:
+            if (
+                target_eid
+                and not target.ordinals
+                and not self._unordinaled_direct_sibling_collision(target)
+            ):
                 node, parent, idx = self._find_node_and_parent_statute(
                     target_eid,
                     allow_sequence_match=False,

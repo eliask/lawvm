@@ -1897,7 +1897,11 @@ class UKReplayExecutor(
             if node is not None and (
                 not _uk_node_in_target_root(self.statute, target, node)
                 or not self._eid_candidate_matches_target_leaf(node, target)
+                or self._unordinaled_direct_sibling_collision(target)
             ):
+                # A derived eId names one node. It does not choose among
+                # unordinaled direct siblings; the path walk below refuses
+                # that collision and records the finding.
                 node, parent, idx = None, None, None
 
         if not node:
