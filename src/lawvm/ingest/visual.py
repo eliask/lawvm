@@ -13,17 +13,19 @@ byte-identical (determinism firewall). The locator shape mirrors the embedded
 inline-image scheme (``<digest>.pdf/NNNN.img``) so a crop is addressable like any
 other image evidence.
 
-pypdfium2 renders whole pages; we render the page at the requested DPI and crop
-the bbox in PIL. Coordinates are PDF points (72/inch, origin bottom-left); the
-rendered raster is top-left origin, so the y axis is flipped against the page
-height (the same convention as ``page_elements._rasterize_region``). Both libs
-are optional deps: their absence is a TYPED raise (``RegionRenderFailure``),
-never a silent empty.
+pypdfium2 renders whole pages. A region loop renders that page bitmap once and
+crops each bbox from it (same DPI, same crop math — the pixels do not change).
+Coordinates are PDF points (72/inch, origin bottom-left); the rendered raster is
+top-left origin, so the y axis is flipped against the page height (the same
+convention as ``page_elements._rasterize_region``). Both libs are optional deps:
+their absence is a TYPED raise (``RegionRenderFailure``), never a silent empty.
 """
 import hashlib
 import importlib
 import io
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 from lawvm.core.source_document.anchors import BBox
 from lawvm.core.source_document.extraction import SourceManifestation
@@ -62,6 +64,51 @@ _SEGMENT_ANALYSIS_SCALE = 2.0
 # ``PdfDocument`` handle and its pages/textpages share the same C state.
 PDFIUM_LOCK = threading.RLock()
 
+# One page bitmap per active ``reuse_page_bitmap`` scope, per thread. Absent
+# outside that scope, so a single crop does not keep a 300 DPI page alive and a
+# test's fake render cannot satisfy a later real render.
+_PAGE_BITMAP = threading.local()
+
+
+class _PageBitmap:
+    """One rendered page plus the point size the crop math flips against."""
+
+    __slots__ = ("pil", "page_w", "page_h")
+
+    def __init__(self, pil: object, page_w: float, page_h: float) -> None:
+        self.pil = pil
+        self.page_w = page_w
+        self.page_h = page_h
+
+
+@contextmanager
+def reuse_page_bitmap() -> Iterator[None]:
+    """Reuse one page bitmap across region crops on this thread.
+
+    Nested scopes share the outer cache. The outermost exit drops it. A crop
+    outside the scope still renders, and still opens its own document.
+    """
+    depth = getattr(_PAGE_BITMAP, "depth", 0)
+    if depth == 0:
+        _PAGE_BITMAP.cache = {}
+    _PAGE_BITMAP.depth = depth + 1
+    try:
+        yield
+    finally:
+        _PAGE_BITMAP.depth = depth
+        if depth == 0:
+            _PAGE_BITMAP.cache = None
+
+
+def _page_bitmap_cache() -> dict[tuple[str, int, int, int], _PageBitmap] | None:
+    if getattr(_PAGE_BITMAP, "depth", 0) <= 0:
+        return None
+    cache = getattr(_PAGE_BITMAP, "cache", None)
+    if isinstance(cache, dict):
+        return cache
+    return None
+
+
 class RegionRenderFailure(Exception):
     """A render / crop / missing-backend failure (typed, never a silent empty)."""
 
@@ -84,26 +131,8 @@ def region_crop_locator(artifact_digest: str, page_num: int, bbox: BBox, dpi: in
     return f"{artifact_digest}.pdf/{page_num:04d}.img#region={tag}"
 
 
-def render_region_crop(
-    manifestation: SourceManifestation,
-    page_num: int,
-    bbox: BBox,
-    dpi: int = DEFAULT_REREAD_DPI,
-) -> bytes:
-    """Render ``bbox`` of 1-indexed ``page_num`` at ``dpi`` → a PNG crop's bytes.
-
-    Content-addressed: identical inputs render byte-identically. ``bbox`` is in
-    PDF points (origin bottom-left); the rendered raster is top-left origin, so
-    the crop's y axis is flipped against the page height. A degenerate / empty
-    bbox, an out-of-range page, or a missing backend RAISES ``RegionRenderFailure``
-    — the caller (re-read / VIEW) chooses the fallback, never a silent empty.
-    """
-    if bbox.x1 <= bbox.x0 or bbox.y1 <= bbox.y0:
-        raise RegionRenderFailure(
-            page_num=page_num,
-            reason_code="region_degenerate_bbox",
-            detail=f"bbox {bbox} has non-positive area",
-        )
+def _require_crop_backends(page_num: int) -> object:
+    """Import pdfium. Pillow is required before a crop is encoded."""
     try:
         pdfium = importlib.import_module("pypdfium2")
     except ImportError as exc:
@@ -120,12 +149,53 @@ def render_region_crop(
             reason_code="region_crop_backend_missing",
             detail=f"pillow not importable: {exc}",
         ) from exc
+    return pdfium
 
-    # Hold the systemic pdfium lock around the ENTIRE document lifecycle (open →
-    # render/measure → close): pdfium's C state is process-global + thread-unsafe,
-    # so a concurrent consumer must never interleave with this render (#250).
+
+def _crop_png_from_page(
+    pil: object,
+    *,
+    page_num: int,
+    bbox: BBox,
+    dpi: int,
+    page_w: float,
+    page_h: float,
+) -> bytes:
+    """PIL-crop ``bbox`` from an already-rendered page. Same math as a fresh render."""
+    scale = dpi / 72.0
+    width = int(pil.width)  # ty: ignore[unresolved-attribute]
+    height = int(pil.height)  # ty: ignore[unresolved-attribute]
+    px0 = max(0, int(bbox.x0 * scale))
+    px1 = min(width, int(bbox.x1 * scale))
+    # Flip y: PDF origin bottom-left, raster origin top-left.
+    py0 = max(0, int((page_h - bbox.y1) * scale))
+    py1 = min(height, int((page_h - bbox.y0) * scale))
+    if px1 <= px0 or py1 <= py0:
+        raise RegionRenderFailure(
+            page_num=page_num,
+            reason_code="region_crop_empty",
+            detail=f"bbox {bbox} maps to an empty pixel region at dpi {dpi}",
+        )
+    crop = pil.crop((px0, py0, px1, py1))  # ty: ignore[unresolved-attribute]
+    buf = io.BytesIO()
+    crop.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _render_page_bitmap(
+    manifestation: SourceManifestation,
+    page_num: int,
+    dpi: int,
+    pdfium: object,
+) -> _PageBitmap:
+    """Open ``source_bytes`` once and render the whole page at ``dpi``.
+
+    The systemic pdfium lock covers the entire document lifecycle (open →
+    render/measure → close). Callers that crop several regions reuse the
+    returned bitmap instead of opening another document.
+    """
     with PDFIUM_LOCK:
-        doc = pdfium.PdfDocument(manifestation.source_bytes)
+        doc = pdfium.PdfDocument(manifestation.source_bytes)  # ty: ignore[unresolved-attribute]
         try:
             if page_num < 1 or page_num > len(doc):
                 raise RegionRenderFailure(
@@ -144,23 +214,59 @@ def render_region_crop(
                     reason_code="region_page_dims_unavailable",
                     detail="page width/height unreadable",
                 )
-            px0 = max(0, int(bbox.x0 * scale))
-            px1 = min(pil.width, int(bbox.x1 * scale))
-            # Flip y: PDF origin bottom-left, raster origin top-left.
-            py0 = max(0, int((page_h - bbox.y1) * scale))
-            py1 = min(pil.height, int((page_h - bbox.y0) * scale))
-            if px1 <= px0 or py1 <= py0:
-                raise RegionRenderFailure(
-                    page_num=page_num,
-                    reason_code="region_crop_empty",
-                    detail=f"bbox {bbox} maps to an empty pixel region at dpi {dpi}",
-                )
-            crop = pil.crop((px0, py0, px1, py1))
-            buf = io.BytesIO()
-            crop.save(buf, format="PNG")
-            return buf.getvalue()
+            return _PageBitmap(pil, page_w, page_h)
         finally:
             doc.close()
+
+
+def render_region_crop(
+    manifestation: SourceManifestation,
+    page_num: int,
+    bbox: BBox,
+    dpi: int = DEFAULT_REREAD_DPI,
+) -> bytes:
+    """Render ``bbox`` of 1-indexed ``page_num`` at ``dpi`` → a PNG crop's bytes.
+
+    Content-addressed: identical inputs render byte-identically. ``bbox`` is in
+    PDF points (origin bottom-left); the rendered raster is top-left origin, so
+    the crop's y axis is flipped against the page height. Inside
+    ``reuse_page_bitmap``, regions of one page share one rendered bitmap and one
+    ``PdfDocument``. A degenerate / empty bbox, an out-of-range page, or a missing
+    backend RAISES ``RegionRenderFailure`` — the caller (re-read / VIEW) chooses
+    the fallback, never a silent empty. DPI is the caller's; this function does
+    not raise it.
+    """
+    if bbox.x1 <= bbox.x0 or bbox.y1 <= bbox.y0:
+        raise RegionRenderFailure(
+            page_num=page_num,
+            reason_code="region_degenerate_bbox",
+            detail=f"bbox {bbox} has non-positive area",
+        )
+    cache = _page_bitmap_cache()
+    key = (manifestation.artifact_digest, len(manifestation.source_bytes), page_num, dpi)
+    if cache is not None:
+        cached = cache.get(key)
+        if cached is not None:
+            return _crop_png_from_page(
+                cached.pil,
+                page_num=page_num,
+                bbox=bbox,
+                dpi=dpi,
+                page_w=cached.page_w,
+                page_h=cached.page_h,
+            )
+    pdfium = _require_crop_backends(page_num)
+    rendered = _render_page_bitmap(manifestation, page_num, dpi, pdfium)
+    if cache is not None:
+        cache[key] = rendered
+    return _crop_png_from_page(
+        rendered.pil,
+        page_num=page_num,
+        bbox=bbox,
+        dpi=dpi,
+        page_w=rendered.page_w,
+        page_h=rendered.page_h,
+    )
 
 
 # --------------------------------------------------------------------------- #

@@ -1045,7 +1045,11 @@ class VisionPageProducer:
         batched reply drops region tails) / ``VisionProducerFailure`` (render failure
         or a malformed multi-image reply missing a region label) — never a silent
         partial / empty."""
-        from lawvm.ingest.visual import RegionRenderFailure, render_region_crop
+        from lawvm.ingest.visual import (
+            RegionRenderFailure,
+            render_region_crop,
+            reuse_page_bitmap,
+        )
 
         if not regions:
             return ()
@@ -1054,15 +1058,18 @@ class VisionPageProducer:
         )
         crops_b64: list = []
         total_expected = 0
-        for bbox, expected in regions:
-            try:
-                crop = render_region_crop(manifestation, page_num, bbox, dpi=crop_dpi)
-            except RegionRenderFailure as exc:
-                raise VisionProducerFailure(
-                    page_num=page_num, reason_code=exc.reason_code, detail=exc.detail
-                ) from exc
-            crops_b64.append(base64.b64encode(crop).decode("ascii"))
-            total_expected += max(int(expected), 1)
+        # One page bitmap for every region. A new PdfDocument per crop re-renders
+        # the full page at 300 DPI. The crop math, DPI, and returned text stay put.
+        with reuse_page_bitmap():
+            for bbox, expected in regions:
+                try:
+                    crop = render_region_crop(manifestation, page_num, bbox, dpi=crop_dpi)
+                except RegionRenderFailure as exc:
+                    raise VisionProducerFailure(
+                        page_num=page_num, reason_code=exc.reason_code, detail=exc.detail
+                    ) from exc
+                crops_b64.append(base64.b64encode(crop).decode("ascii"))
+                total_expected += max(int(expected), 1)
         raw = self._chat_tiled(
             base64.b64encode(thumb_png).decode("ascii"),
             tuple(crops_b64),

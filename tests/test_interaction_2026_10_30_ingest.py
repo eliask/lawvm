@@ -25,7 +25,11 @@ from lawvm.ingest.llm_backends.docling_producer import (
     docling_document_to_nodes,
     structural_pages,
 )
-from lawvm.ingest.llm_backends.vision_producer import PageAppraisal, VisionProducerTruncated
+from lawvm.ingest.llm_backends.vision_producer import (
+    PageAppraisal,
+    VisionPageProducer,
+    VisionProducerTruncated,
+)
 from lawvm.ingest.page_elements import PageElementProducer, PageElements, PageLine
 from lawvm.ingest.page_level import (
     PAGE_LINE_RANK_SHIFT_RULE_ID,
@@ -603,3 +607,95 @@ def test_structure_statute_pdf_records_absent_docling_pages(monkeypatch: pytest.
     absent = next(item for item in diagnostics if item.rule_id == "lawvm_docling_page_absent")
     assert absent.page_num == 2
 
+def test_region_crops_reuse_one_page_bitmap(monkeypatch: pytest.MonkeyPatch) -> None:
+    import types
+
+    pytest.importorskip("PIL")
+    from lawvm.ingest import visual
+
+    opens = {"n": 0}
+
+    class _Image:
+        def __init__(self, width: int, height: int, box: tuple[int, int, int, int] | None = None) -> None:
+            self.width = width
+            self.height = height
+            self.box = box
+
+        def crop(self, box: tuple[int, int, int, int]) -> "_Image":
+            return _Image(box[2] - box[0], box[3] - box[1], box)
+
+        def save(self, buf: object, format: str) -> None:  # noqa: A002
+            del format
+            buf.write(repr(self.box).encode())  # type: ignore[attr-defined]
+
+    class _Render:
+        def to_pil(self) -> _Image:
+            return _Image(100, 100)
+
+    class _Page:
+        def render(self, scale: float) -> _Render:
+            assert scale == 1
+            return _Render()
+
+        def get_width(self) -> float:
+            return 100.0
+
+        def get_height(self) -> float:
+            return 100.0
+
+    class _Document:
+        def __init__(self, data: bytes) -> None:
+            del data
+            opens["n"] += 1
+
+        def __len__(self) -> int:
+            return 1
+
+        def __getitem__(self, index: int) -> _Page:
+            del index
+            return _Page()
+
+        def close(self) -> None:
+            return None
+
+    fake_pdfium = types.SimpleNamespace(PdfDocument=_Document)
+    real_import = importlib.import_module
+
+    def _fake_import(name: str, *args: object, **kwargs: object) -> object:
+        if name == "pypdfium2":
+            return fake_pdfium
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(visual.importlib, "import_module", _fake_import)
+    boxes = (BBox(10, 10, 40, 40), BBox(50, 20, 80, 60))
+    manifestation = _manifestation()
+    alone = [
+        visual.render_region_crop(manifestation, 1, box, dpi=72) for box in boxes
+    ]
+    assert opens["n"] == 2
+    opens["n"] = 0
+    with visual.reuse_page_bitmap():
+        shared = [
+            visual.render_region_crop(manifestation, 1, box, dpi=72) for box in boxes
+        ]
+    assert opens["n"] == 1
+    assert shared == alone
+    assert shared[0] != shared[1]
+
+    producer = VisionPageProducer(model="fake")
+    monkeypatch.setattr(producer, "_render_page_png", lambda *_args, **_kwargs: b"thumb")
+
+    def _reply(payload: object, *, page_num: int) -> str:
+        del payload, page_num
+        return "I1\nAlpha\nI2\nBeta\n"
+
+    monkeypatch.setattr(producer, "_post_chat", _reply)
+    opens["n"] = 0
+    texts = producer.read_page_tiled(
+        manifestation,
+        1,
+        ((boxes[0], 1), (boxes[1], 1)),
+        crop_dpi=72,
+    )
+    assert texts == ("Alpha", "Beta")
+    assert opens["n"] == 1

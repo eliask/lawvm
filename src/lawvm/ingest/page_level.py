@@ -1004,29 +1004,34 @@ def _subdivide_page_read(
     findings: list[str] = []
     regions_read = 0
     complete = True
-    for bbox, expected in regions:  # already in deterministic reading order
-        try:
-            text = vision.read_region_cold(
-                manifestation, page_num, bbox, dpi=dpi, expected_lines=expected
-            )
-        except (VisionProducerTruncated, VisionProducerFailure):
-            # This region is still too dense (or un-renderable) → the page is not
-            # fully subdivided. Keep the other regions; the caller types it truncated.
-            complete = False
-            continue
-        if not str(text).strip():
-            complete = False
-            findings.append(_region_unreadable_finding(page_num, bbox))
-            continue
-        regions_read += 1
-        for physical_line in text.split("\n"):
-            s = physical_line.strip()
-            if s:
-                nodes.append(
-                    StructBuildNode(
-                        kind=SourceDocumentNodeKind.PARAGRAPH, text=s
-                    )
+    from lawvm.ingest.visual import reuse_page_bitmap
+
+    # One page bitmap for the region crops. The reader still returns each region's
+    # own text; an empty crop stays empty.
+    with reuse_page_bitmap():
+        for bbox, expected in regions:  # already in deterministic reading order
+            try:
+                text = vision.read_region_cold(
+                    manifestation, page_num, bbox, dpi=dpi, expected_lines=expected
                 )
+            except (VisionProducerTruncated, VisionProducerFailure):
+                # This region is still too dense (or un-renderable) → the page is not
+                # fully subdivided. Keep the other regions; the caller types it truncated.
+                complete = False
+                continue
+            if not str(text).strip():
+                complete = False
+                findings.append(_region_unreadable_finding(page_num, bbox))
+                continue
+            regions_read += 1
+            for physical_line in text.split("\n"):
+                s = physical_line.strip()
+                if s:
+                    nodes.append(
+                        StructBuildNode(
+                            kind=SourceDocumentNodeKind.PARAGRAPH, text=s
+                        )
+                    )
     return tuple(nodes), regions_read, complete, tuple(findings)
 
 
