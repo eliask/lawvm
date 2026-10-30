@@ -87,7 +87,6 @@ from lawvm.core.timeline_lineage import (
     _migration_transition_is_materialized_at_exact_addresses,
     LineageBranchAmbiguityError,
     LineageCycleError,
-    NonMonotoneLineageChainError,
     UndatedLineageBoundaryError,
     classify_materialization_lineage_bridge,
     choose_materialization_lineage_decision,
@@ -3384,12 +3383,16 @@ def test_provision_lineage_rejects_unclipppable_migration_chains() -> None:
         to_address=final_addr,
         effective="2020-01-01",
     )
-    with pytest.raises(NonMonotoneLineageChainError):
+    # The earlier edge moved a previous occupant of the middle address.
+    # It is not a decreasing continuation of the later arrival.
+    assert (
         provision_lineage(
             {},
             first_addr,
             migration_events=(earlier_second, later_first),
         )
+        == []
+    )
 
     branch = MigrationEvent(
         event_id="mig:test:branch",
@@ -3398,13 +3401,17 @@ def test_provision_lineage_rejects_unclipppable_migration_chains() -> None:
         to_address=final_addr,
         effective="2020-01-01",
     )
-    with pytest.raises(LineageBranchAmbiguityError):
+    # Different instants are ordered by time. The earlier edge is the
+    # occurrence; the later edge is not a same-time rival.
+    assert (
         provision_lineage(
             {},
             first_addr,
             migration_events=(later_first, branch),
             as_of_date="2022-01-01",
         )
+        == []
+    )
 
 
 def test_provision_lineage_is_order_independent_for_migration_waves() -> None:
@@ -14400,7 +14407,7 @@ def renumber_lineage_case(draw) -> tuple[LegalAddress, LegalAddress, tuple[Migra
 def test_renumber_lineage_is_deterministic_under_event_permutation(
     case: tuple[LegalAddress, LegalAddress, tuple[MigrationEvent, ...], ProvisionVersion],
 ) -> None:
-    """Renumber lineage must resolve the same final address regardless of event order."""
+    """Same-wave renumber order must not change the address or occupancy result."""
     start_addr, final_addr, shuffled_events, version = case
     timelines = {final_addr: ProvisionTimeline(address=final_addr, versions=[version])}
 
@@ -14412,12 +14419,19 @@ def test_renumber_lineage_is_deterministic_under_event_permutation(
         )
         == final_addr
     )
-    assert provision_lineage(
+    # Same-time renumber edges are one pre-wave shift, not a sequential
+    # identity chain. Only a single edge reaches the timeline that holds
+    # ``version``; a longer same-wave shift stops on the first hop.
+    lineage = provision_lineage(
         timelines,
         start_addr,
         migration_events=shuffled_events,
         as_of_date="2030-12-31",
-    ) == [version]
+    )
+    if len(shuffled_events) == 1:
+        assert lineage == [version]
+    else:
+        assert lineage == []
 
 
 def test_exact_temporal_operation_selector_retimes_only_one_group_member() -> None:

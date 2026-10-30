@@ -1,0 +1,432 @@
+"""Occupancy and merge-bucket cleanup regressions for lineage segments."""
+
+from __future__ import annotations
+
+import pytest
+
+from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
+from lawvm.core.provenance import MigrationEvent, OperationSource
+from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.timeline import provision_lineage
+from lawvm.core.timeline_addresses import _address_prefix_matches
+from lawvm.core.timeline_lineage import (
+    MERGE_BUCKET_CLEANUP_UNACCOUNTED_REASON_CODE,
+    LineageBranchAmbiguityError,
+    LineageSegment,
+    MergeBucketCleanupAccount,
+    MergeBucketCleanupAccountError,
+    MergeBucketCleanupDrop,
+    NonMonotoneLineageChainError,
+    check_lineage_acyclic,
+    current_address_from_migration_events,
+    lineage_address_chain,
+    lineage_segments,
+    provision_lineage as core_provision_lineage,
+    rekey_timelines_with_migration_events,
+)
+
+
+def _section(label: str) -> LegalAddress:
+    return LegalAddress(path=(("section", label),))
+
+
+def _chapter_section(chapter: str, section: str) -> LegalAddress:
+    return LegalAddress(path=(("chapter", chapter), ("section", section)))
+
+
+def _event(
+    event_id: str,
+    source: LegalAddress,
+    destination: LegalAddress,
+    effective: str,
+    *,
+    source_statute: str = "",
+) -> MigrationEvent:
+    return MigrationEvent(
+        event_id=event_id,
+        kind="renumber",
+        from_address=source,
+        to_address=destination,
+        effective=effective,
+        source_statute=source_statute,
+    )
+
+
+def _version(
+    effective: str,
+    text: str,
+    *,
+    statute_id: str,
+    expires: str = "",
+    content_hash: str = "",
+) -> ProvisionVersion:
+    return ProvisionVersion(
+        effective=effective,
+        enacted=effective,
+        expires=expires,
+        content=IRNode(kind=IRNodeKind.SECTION, label="5", text=text),
+        source=OperationSource(statute_id=statute_id),
+        content_hash=content_hash,
+    )
+
+
+def _chain(
+    origin: LegalAddress,
+    events: tuple[MigrationEvent, ...],
+    *,
+    as_of_date: str = "",
+) -> tuple[LegalAddress, ...]:
+    return lineage_address_chain(
+        origin,
+        events,
+        as_of_date=as_of_date,
+        address_prefix_matches=_address_prefix_matches,
+    )
+
+
+def _segments(
+    origin: LegalAddress,
+    events: tuple[MigrationEvent, ...],
+) -> tuple[LegalAddress, ...]:
+    return tuple(
+        segment.to_address
+        for segment in lineage_segments(
+            origin,
+            events,
+            address_prefix_matches=_address_prefix_matches,
+        )
+    )
+
+
+def test_later_arrival_does_not_continue_into_an_earlier_move() -> None:
+    origin = _section("A")
+    middle = _section("B")
+    earlier_destination = _section("C")
+    earlier = _event("mig:b-to-c", middle, earlier_destination, "2020-01-01", source_statute="2020/1")
+    later = _event("mig:a-to-b", origin, middle, "2021-01-01", source_statute="2021/1")
+    events = (earlier, later)
+    arrived = _version("2021-01-01", "arrived at B", statute_id="2021/1")
+    previous = _version("2020-01-01", "previous occupant of C", statute_id="2020/1")
+    timelines = {
+        middle: ProvisionTimeline(address=middle, versions=(arrived,)),
+        earlier_destination: ProvisionTimeline(
+            address=earlier_destination,
+            versions=(previous,),
+        ),
+    }
+
+    assert _chain(origin, events) == (origin, middle)
+    assert _segments(origin, events) == (origin, middle)
+    assert provision_lineage(timelines, origin, migration_events=events) == [arrived]
+    assert previous not in provision_lineage(timelines, origin, migration_events=events)
+
+
+def test_dated_return_is_kept_and_is_not_a_cycle() -> None:
+    origin = _section("A")
+    other = _section("B")
+    departure = _event("mig:a-to-b", origin, other, "2020-01-01", source_statute="2020/1")
+    returning = _event("mig:b-to-a", other, origin, "2021-01-01", source_statute="2021/1")
+    events = (returning, departure)
+    before = _version("2019-01-01", "before the move", statute_id="2019/1")
+    away = _version("2020-06-01", "while away", statute_id="2020/1")
+    after = _version("2021-06-01", "after the return", statute_id="2021/1")
+    timelines = {
+        origin: ProvisionTimeline(address=origin, versions=(before, after)),
+        other: ProvisionTimeline(address=other, versions=(away,)),
+    }
+
+    assert _chain(origin, events) == (origin, other, origin)
+    assert _segments(origin, events) == (origin, other, origin)
+    assert check_lineage_acyclic(events).acyclic is True
+    lineage = provision_lineage(timelines, origin, migration_events=events)
+    assert lineage == [before, away, after]
+
+
+def test_same_wave_shift_and_swap_keep_pre_wave_identity() -> None:
+    """Same-time edges match the address held before the wave.
+
+    ``lineage_segments`` has no separate same-wave comment. This pins the
+    occupancy rule: a shift does not feed its destination into the next
+    same-time edge, and a swap does not walk back inside the wave.
+    """
+
+    first = _section("A")
+    second = _section("B")
+    third = _section("C")
+    shift = (
+        _event("mig:shift-a", first, second, "2020-01-01", source_statute="2020/1"),
+        _event("mig:shift-b", second, third, "2020-01-01", source_statute="2020/1"),
+    )
+    assert _chain(first, shift) == (first, second)
+    assert _chain(second, shift) == (second, third)
+    assert _segments(first, shift) == (first, second)
+
+    swap = (
+        _event("mig:swap-b", second, first, "2020-01-01", source_statute="2020/1"),
+        _event("mig:swap-a", first, second, "2020-01-01", source_statute="2020/1"),
+    )
+    assert _chain(first, swap) == (first, second)
+    assert _chain(second, swap) == (second, first)
+    assert provision_lineage({}, first, migration_events=swap) == []
+
+    later = _event("mig:later", first, second, "2021-01-01")
+    earlier = _event("mig:earlier", second, first, "2020-01-01")
+
+    def _regressing(*_args: object, **_kwargs: object) -> tuple[LineageSegment, ...]:
+        return (
+            LineageSegment(from_address=first, to_address=first),
+            LineageSegment(from_address=first, to_address=second, event=later),
+            LineageSegment(from_address=second, to_address=first, event=earlier),
+        )
+
+    with pytest.raises(NonMonotoneLineageChainError):
+        core_provision_lineage(
+            {},
+            first,
+            migration_events=swap,
+            lineage_segments_fn=_regressing,
+        )
+
+
+def test_same_time_conflict_is_not_ordered_by_event_id() -> None:
+    origin = _section("A")
+    left = _section("B")
+    right = _section("C")
+    low_id = _event(
+        "mig:aaa",
+        origin,
+        left,
+        "2020-01-01",
+        source_statute="1999/1",
+    )
+    high_id = _event(
+        "mig:zzz",
+        origin,
+        right,
+        "2020-01-01",
+        source_statute="2000/1",
+    )
+
+    def _raise(events: tuple[MigrationEvent, ...]) -> str:
+        with pytest.raises(LineageBranchAmbiguityError) as caught:
+            lineage_segments(
+                origin,
+                events,
+                address_prefix_matches=_address_prefix_matches,
+            )
+        with pytest.raises(LineageBranchAmbiguityError):
+            lineage_address_chain(
+                origin,
+                events,
+                address_prefix_matches=_address_prefix_matches,
+            )
+        with pytest.raises(LineageBranchAmbiguityError):
+            provision_lineage({}, origin, migration_events=events)
+        return str(caught.value)
+
+    forward = _raise((low_id, high_id))
+    reverse = _raise((high_id, low_id))
+    assert forward == reverse
+    assert str(left) in forward
+    assert str(right) in forward
+
+
+def test_later_events_follow_time_not_event_id() -> None:
+    origin = _section("A")
+    middle = _section("B")
+    final = _section("C")
+    early = _event("mig:zzz", origin, middle, "2020-01-01", source_statute="2020/1")
+    late = _event("mig:aaa", middle, final, "2021-01-01", source_statute="2021/1")
+    assert _chain(origin, (late, early)) == (origin, middle, final)
+    assert _chain(origin, (early, late)) == (origin, middle, final)
+
+
+def test_prefix_resolver_same_wave_chain_stays_sequential() -> None:
+    """The prefix resolver's same-wave result is unchanged and pinned here."""
+
+    origin = _section("1")
+    middle = _section("1a")
+    final = _section("1aa")
+    events = (
+        _event("mig:second", middle, final, "2020-01-01", source_statute="1999/1"),
+        _event("mig:first", origin, middle, "2020-01-01", source_statute="2000/1"),
+    )
+    assert (
+        current_address_from_migration_events(
+            origin,
+            events,
+            as_of_date="2020-12-31",
+            address_prefix_matches=_address_prefix_matches,
+        )
+        == final
+    )
+
+
+def _rekey_pair(
+    left: ProvisionVersion,
+    right: ProvisionVersion,
+    *,
+    cleanup,
+):
+    source = _chapter_section("1", "5")
+    destination = _chapter_section("2", "5")
+    event = _event("mig:chapter", source, destination, "2020-01-01", source_statute="2020/1")
+
+    def _resolve(
+        address: LegalAddress,
+        events: tuple[MigrationEvent, ...],
+        as_of_date: str,
+    ) -> LegalAddress:
+        return current_address_from_migration_events(
+            address,
+            events,
+            as_of_date=as_of_date,
+            address_prefix_matches=_address_prefix_matches,
+        )
+
+    return rekey_timelines_with_migration_events(
+        {
+            source: ProvisionTimeline(address=source, versions=(left,)),
+            destination: ProvisionTimeline(address=destination, versions=(right,)),
+        },
+        (event,),
+        as_of_date="2021-01-01",
+        current_address_with_prefix_migrations_fn=_resolve,
+        address_prefix_matches=_address_prefix_matches,
+        retarget_version_content_fn=lambda version, _address: version,
+        merge_bucket_cleanup_fn=cleanup,
+    )
+
+
+def test_cleanup_omission_without_equivalence_does_not_shrink() -> None:
+    shared_hash = "sha256:" + ("ab" * 32)
+    moved = _version(
+        "2010-01-01",
+        "same words",
+        statute_id="2010/1",
+        expires="2012-01-01",
+        content_hash=shared_hash,
+    )
+    native = _version(
+        "2010-01-01",
+        "same words",
+        statute_id="2011/1",
+        expires="2013-01-01",
+        content_hash=shared_hash,
+    )
+
+    def _omit(versions: list[ProvisionVersion]) -> MergeBucketCleanupAccount:
+        return MergeBucketCleanupAccount(kept=(versions[0],))
+
+    rekeyed = _rekey_pair(moved, native, cleanup=_omit)
+    retained = rekeyed[_chapter_section("2", "5")].versions
+    assert moved in retained
+    assert native in retained
+    omitted = [
+        item
+        for item in rekeyed.rejected_items
+        if item.reason_code == MERGE_BUCKET_CLEANUP_UNACCOUNTED_REASON_CODE
+    ]
+    assert len(omitted) == 1
+    assert omitted[0].item.version in retained
+
+
+def test_equal_text_with_different_source_stays_distinct_without_a_rule() -> None:
+    shared_hash = "sha256:" + ("cd" * 32)
+    moved = _version(
+        "2010-01-01",
+        "same words",
+        statute_id="2010/1",
+        content_hash=shared_hash,
+    )
+    native = _version(
+        "2010-01-01",
+        "same words",
+        statute_id="2011/1",
+        content_hash=shared_hash,
+    )
+    rekeyed = _rekey_pair(moved, native, cleanup=None)
+    retained = rekeyed[_chapter_section("2", "5")].versions
+    assert [version.source.statute_id for version in retained if version.source is not None] == [
+        "2010/1",
+        "2011/1",
+    ]
+
+
+def test_named_equivalence_rule_can_drop_equal_text() -> None:
+    shared_hash = "sha256:" + ("ef" * 32)
+    moved = _version(
+        "2010-01-01",
+        "same words",
+        statute_id="2010/1",
+        expires="2012-01-01",
+        content_hash=shared_hash,
+    )
+    native = _version(
+        "2010-01-01",
+        "same words",
+        statute_id="2011/1",
+        expires="2013-01-01",
+        content_hash=shared_hash,
+    )
+
+    def _equate(versions: list[ProvisionVersion]) -> MergeBucketCleanupAccount:
+        return MergeBucketCleanupAccount(
+            kept=(versions[0],),
+            dropped=(
+                MergeBucketCleanupDrop(
+                    version=versions[1],
+                    equivalent_to=versions[0],
+                    equivalence_rule_id="core.timeline.same_provision_text_v1",
+                    reason="caller witnessed these rows as one provision",
+                ),
+            ),
+        )
+
+    rekeyed = _rekey_pair(moved, native, cleanup=_equate)
+    retained = rekeyed[_chapter_section("2", "5")].versions
+    assert len(retained) == 1
+    dropped = [
+        item
+        for item in rekeyed.rejected_items
+        if item.reason_code == "core.timeline.same_provision_text_v1"
+    ]
+    assert len(dropped) == 1
+    assert dropped[0].item.version is not retained[0]
+    assert dropped[0].reason == "caller witnessed these rows as one provision"
+
+
+def test_cleanup_account_rejects_a_version_it_did_not_receive() -> None:
+    shared_hash = "sha256:" + ("11" * 32)
+    moved = _version("2010-01-01", "one", statute_id="2010/1", content_hash=shared_hash)
+    native = _version(
+        "2010-01-01",
+        "two",
+        statute_id="2011/1",
+        expires="2014-01-01",
+        content_hash="other-hash",
+    )
+    stranger = _version("2010-01-01", "stranger", statute_id="2012/1", content_hash="nope")
+
+    def _invent(versions: list[ProvisionVersion]) -> MergeBucketCleanupAccount:
+        return MergeBucketCleanupAccount(kept=(*versions, stranger))
+
+    with pytest.raises(MergeBucketCleanupAccountError):
+        _rekey_pair(moved, native, cleanup=_invent)
+
+
+def test_cleanup_callback_must_return_an_account() -> None:
+    moved = _version("2010-01-01", "one", statute_id="2010/1", content_hash="hash-a")
+    native = _version(
+        "2010-01-01",
+        "two",
+        statute_id="2011/1",
+        expires="2014-01-01",
+        content_hash="hash-b",
+    )
+
+    def _bare_list(versions: list[ProvisionVersion]) -> list[ProvisionVersion]:
+        return versions[:1]
+
+    with pytest.raises(TypeError, match="MergeBucketCleanupAccount"):
+        _rekey_pair(moved, native, cleanup=_bare_list)

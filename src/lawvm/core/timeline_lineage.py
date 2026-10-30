@@ -6,7 +6,13 @@ from typing import Protocol
 from collections.abc import Callable, Mapping
 
 from lawvm.core.filter_result import RejectedItem
-from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
+from lawvm.core.ir import (
+    IRNode,
+    LegalAddress,
+    ProvisionTimeline,
+    ProvisionVersion,
+    version_source_grouping_key,
+)
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.provenance import MigrationEvent, migration_event_sort_key
 from lawvm.core.semantic_types import FacetKind
@@ -384,69 +390,95 @@ class LineageAcyclicityResult:
             )
 
 
-def _migration_edges(
-    migration_events: tuple[MigrationEvent, ...],
-) -> dict[LegalAddress, list[LegalAddress]]:
-    """Build the directed migration edge graph ``from_address -> to_address``.
+def _migration_time_can_follow(preceding: str, following: str) -> bool:
+    """Return whether one migration edge may follow another in time.
 
-    Each migration event is one directed edge. Following these edges is exactly
-    what the address resolvers do (a section at ``from_address`` continues at
-    ``to_address``); a directed cycle here is a non-terminating lineage walk.
-    Self-edges (``from == to``) are not cycles — they are identity no-ops the
-    resolvers skip — so they are not recorded as edges.
+    A missing effective date is an unknown instant and may coincide with any
+    edge. Two known instants compose only when the following edge is not
+    earlier, so a later return does not make the earlier edge available again.
+    Same-time edges may still follow one another: a simultaneous swap can loop.
     """
-    edges: dict[LegalAddress, list[LegalAddress]] = {}
-    for event in migration_events:
-        if event.from_address == event.to_address:
-            continue
-        edges.setdefault(event.from_address, []).append(event.to_address)
-    return edges
+
+    if not preceding or not following:
+        return True
+    return following >= preceding
 
 
 def check_lineage_acyclic(
     migration_events: tuple[MigrationEvent, ...],
 ) -> LineageAcyclicityResult:
-    """Return a typed acyclicity verdict over the migration edge graph (LS-11).
+    """Return a typed acyclicity verdict over time-respecting migration edges.
 
-    Detects a directed cycle in the ``from_address -> to_address`` migration
-    graph via iterative DFS three-colouring (white/grey/black). The first cycle
-    found is returned as an ordered address witness so the failure is
-    self-evidencing. Deterministic: nodes and successors are visited in sorted
-    address order, so the witnessed cycle is stable run-to-run.
+    A cycle is a closed walk that can be repeated: each edge leaves the
+    address the previous edge entered, and its effective instant is not
+    earlier than the edge it follows. A later return to an address is not a
+    cycle, because the earlier departure is no longer available. Self-edges
+    are identity no-ops and are not edges. The witness is deterministic.
     """
-    edges = _migration_edges(migration_events)
-    if not edges:
+
+    indexed = tuple(
+        event
+        for event in migration_events
+        if event.from_address != event.to_address
+    )
+    if not indexed:
         return LineageAcyclicityResult(acyclic=True)
 
-    WHITE, GREY, BLACK = 0, 1, 2
-    colour: dict[LegalAddress, int] = {}
+    by_source: dict[LegalAddress, list[int]] = {}
+    for index, event in enumerate(indexed):
+        by_source.setdefault(event.from_address, []).append(index)
 
-    for root in sorted(edges, key=str):
-        if colour.get(root, WHITE) != WHITE:
+    def _follow_key(index: int) -> tuple[str, str, str, str, str]:
+        event = indexed[index]
+        return (
+            event.effective,
+            str(event.from_address),
+            str(event.to_address),
+            event.source_statute,
+            event.event_id,
+        )
+
+    follow: list[tuple[int, ...]] = []
+    for index, event in enumerate(indexed):
+        candidates = [
+            succ
+            for succ in by_source.get(event.to_address, ())
+            if succ != index
+            and _migration_time_can_follow(event.effective, indexed[succ].effective)
+        ]
+        candidates.sort(key=_follow_key)
+        follow.append(tuple(candidates))
+
+    white, grey, black = 0, 1, 2
+    colour = [white] * len(indexed)
+    for root in sorted(range(len(indexed)), key=_follow_key):
+        if colour[root] != white:
             continue
-        # Iterative DFS carrying the active path so a back-edge yields the cycle.
-        stack: list[tuple[LegalAddress, int]] = [(root, 0)]
-        path: list[LegalAddress] = []
-        colour[root] = GREY
-        path.append(root)
+        stack: list[tuple[int, int]] = [(root, 0)]
+        path: list[int] = [root]
+        colour[root] = grey
         while stack:
             node, index = stack[-1]
-            successors = sorted(edges[node] if node in edges else (), key=str)
+            successors = follow[node]
             if index < len(successors):
                 stack[-1] = (node, index + 1)
                 succ = successors[index]
-                succ_colour = colour.get(succ, WHITE)
-                if succ_colour == GREY:
-                    # Back-edge into the active path: extract the cycle slice.
+                if colour[succ] == grey:
                     start = path.index(succ)
-                    cycle = tuple(path[start:]) + (succ,)
-                    return LineageAcyclicityResult(acyclic=False, cycle=cycle)
-                if succ_colour == WHITE:
-                    colour[succ] = GREY
+                    cycle_events = tuple(indexed[item] for item in path[start:])
+                    addresses = [cycle_events[0].from_address]
+                    for cycle_event in cycle_events:
+                        addresses.append(cycle_event.to_address)
+                    return LineageAcyclicityResult(
+                        acyclic=False,
+                        cycle=tuple(addresses),
+                    )
+                if colour[succ] == white:
+                    colour[succ] = grey
                     path.append(succ)
                     stack.append((succ, 0))
                 continue
-            colour[node] = BLACK
+            colour[node] = black
             stack.pop()
             if path and path[-1] == node:
                 path.pop()
@@ -571,7 +603,104 @@ def _validate_bool_field(carrier_name: str, field_name: str, value: bool) -> Non
 
 
 _RetargetVersionContentFn = Callable[[ProvisionVersion, LegalAddress], ProvisionVersion]
-_MergeBucketCleanupFn = Callable[[list[ProvisionVersion]], list[ProvisionVersion]]
+
+
+@dataclass(frozen=True, slots=True, match_args=False)
+class MergeBucketCleanupDrop:
+    """One merged version removed only under a named equivalence rule.
+
+    Object identity is the correspondence. Content-hash equality is not a
+    provision identity and does not satisfy ``equivalence_rule_id``.
+    """
+
+    version: ProvisionVersion
+    equivalent_to: ProvisionVersion
+    equivalence_rule_id: str
+    reason: str
+
+    def __post_init__(self) -> None:
+        if type(self.version) is not ProvisionVersion:
+            raise TypeError("MergeBucketCleanupDrop.version must be ProvisionVersion")
+        if type(self.equivalent_to) is not ProvisionVersion:
+            raise TypeError(
+                "MergeBucketCleanupDrop.equivalent_to must be ProvisionVersion"
+            )
+        if self.version is self.equivalent_to:
+            raise ValueError(
+                "MergeBucketCleanupDrop.equivalent_to must be a different kept version"
+            )
+        if type(self.equivalence_rule_id) is not str or not self.equivalence_rule_id.strip():
+            raise ValueError(
+                "MergeBucketCleanupDrop.equivalence_rule_id must name an equivalence rule"
+            )
+        if type(self.reason) is not str or not self.reason.strip():
+            raise ValueError("MergeBucketCleanupDrop.reason must be non-empty")
+
+
+@dataclass(frozen=True, slots=True, match_args=False)
+class MergeBucketCleanupAccount:
+    """Explicit kept/dropped account for one merged migration bucket.
+
+    Every input version must be listed as kept or dropped. A drop that omits
+    the equivalence witness is not representable: the rule id is mandatory.
+    """
+
+    kept: tuple[ProvisionVersion, ...]
+    dropped: tuple[MergeBucketCleanupDrop, ...] = ()
+
+    def __post_init__(self) -> None:
+        kept = tuple(self.kept)
+        dropped = tuple(self.dropped)
+        for index, version in enumerate(kept):
+            if type(version) is not ProvisionVersion:
+                raise TypeError(
+                    "MergeBucketCleanupAccount.kept"
+                    f"[{index}] must be ProvisionVersion"
+                )
+        for index, drop in enumerate(dropped):
+            if type(drop) is not MergeBucketCleanupDrop:
+                raise TypeError(
+                    "MergeBucketCleanupAccount.dropped"
+                    f"[{index}] must be MergeBucketCleanupDrop"
+                )
+        object.__setattr__(self, "kept", kept)
+        object.__setattr__(self, "dropped", dropped)
+
+
+class MergeBucketCleanupAccountError(ValueError):
+    """A cleanup account cites a version the merged bucket does not contain."""
+
+    diagnostic_id = "LINEAGE.MERGE_BUCKET_CLEANUP_ACCOUNT"
+
+
+_MergeBucketCleanupFn = Callable[[list[ProvisionVersion]], MergeBucketCleanupAccount]
+MERGE_BUCKET_CLEANUP_UNACCOUNTED_REASON_CODE = (
+    "migration_rekey_cleanup_unaccounted_version"
+)
+MERGE_BUCKET_CLEANUP_DANGLING_REASON_CODE = (
+    "migration_rekey_cleanup_dangling_equivalence"
+)
+MERGE_BUCKET_CLEANUP_CONTRADICTORY_REASON_CODE = (
+    "migration_rekey_cleanup_contradictory_account"
+)
+
+
+def _provision_version_merge_identity(
+    version: ProvisionVersion,
+) -> tuple[str, str, str, str, str]:
+    """Identity of one bucket row for duplicate suppression.
+
+    Content hash is only one component. Equal text with a different source
+    identity or expiry is a different row.
+    """
+
+    return (
+        version.effective,
+        version.enacted,
+        version.expires,
+        version_source_grouping_key(version),
+        version.content_hash,
+    )
 
 
 def _migration_effective_from_timeline(
@@ -1524,6 +1653,112 @@ class RekeyedTimelines(dict[LegalAddress, ProvisionTimeline]):
         self.rejected_items = rejected_items
 
 
+def _apply_merge_bucket_cleanup_account(
+    versions: list[ProvisionVersion],
+    account: MergeBucketCleanupAccount,
+    *,
+    rejected: list[RejectedItem[MigrationRekeySkip]],
+    source_address: LegalAddress,
+    migrated_address: LegalAddress,
+    timeline: ProvisionTimeline,
+) -> list[ProvisionVersion]:
+    """Apply a cleanup account without a silent shrink.
+
+    A version omitted from both kept and dropped stays in the bucket and is
+    rejected. A drop is removed only when its equivalence witness names a
+    kept version. Content hash is not consulted.
+    """
+
+    if type(account) is not MergeBucketCleanupAccount:
+        raise TypeError(
+            "merge_bucket_cleanup_fn must return MergeBucketCleanupAccount, "
+            f"got {type(account).__name__}"
+        )
+    input_ids = {id(version) for version in versions}
+    for version in account.kept:
+        if id(version) not in input_ids:
+            raise MergeBucketCleanupAccountError(
+                f"{MergeBucketCleanupAccountError.diagnostic_id}: cleanup kept "
+                "a version that is not in the merged bucket"
+            )
+    for drop in account.dropped:
+        if id(drop.version) not in input_ids or id(drop.equivalent_to) not in input_ids:
+            raise MergeBucketCleanupAccountError(
+                f"{MergeBucketCleanupAccountError.diagnostic_id}: cleanup drop "
+                "cites a version that is not in the merged bucket"
+            )
+    kept_ids = {id(version) for version in account.kept}
+    drops_by_id: dict[int, MergeBucketCleanupDrop] = {}
+    for drop in account.dropped:
+        version_id = id(drop.version)
+        if version_id in drops_by_id:
+            raise MergeBucketCleanupAccountError(
+                f"{MergeBucketCleanupAccountError.diagnostic_id}: cleanup drops "
+                "the same version twice"
+            )
+        drops_by_id[version_id] = drop
+
+    def _reject(version: ProvisionVersion, *, reason_code: str, reason: str) -> None:
+        rejected.append(
+            RejectedItem(
+                item=MigrationRekeySkip(
+                    source_address=source_address,
+                    migrated_address=migrated_address,
+                    timeline=timeline,
+                    version=version,
+                ),
+                reason=reason,
+                reason_code=reason_code,
+            )
+        )
+
+    reconciled: list[ProvisionVersion] = []
+    for version in versions:
+        version_id = id(version)
+        drop = drops_by_id.get(version_id)
+        in_kept = version_id in kept_ids
+        if drop is not None and in_kept:
+            _reject(
+                version,
+                reason_code=MERGE_BUCKET_CLEANUP_CONTRADICTORY_REASON_CODE,
+                reason=(
+                    "merge bucket cleanup listed a version as both kept and dropped"
+                ),
+            )
+            reconciled.append(version)
+            continue
+        if drop is not None:
+            if id(drop.equivalent_to) not in kept_ids:
+                _reject(
+                    version,
+                    reason_code=MERGE_BUCKET_CLEANUP_DANGLING_REASON_CODE,
+                    reason=(
+                        "merge bucket cleanup dropped a version without a kept "
+                        "equivalence witness"
+                    ),
+                )
+                reconciled.append(version)
+                continue
+            _reject(
+                version,
+                reason_code=drop.equivalence_rule_id,
+                reason=drop.reason,
+            )
+            continue
+        if in_kept:
+            reconciled.append(version)
+            continue
+        _reject(
+            version,
+            reason_code=MERGE_BUCKET_CLEANUP_UNACCOUNTED_REASON_CODE,
+            reason=(
+                "merge bucket cleanup omitted a version without an equivalence witness"
+            ),
+        )
+        reconciled.append(version)
+    return reconciled
+
+
 def rekey_timelines_with_migration_events(
     timelines: Mapping[LegalAddress, ProvisionTimeline],
     migration_events: tuple[MigrationEvent, ...],
@@ -2081,8 +2316,7 @@ def rekey_timelines_with_migration_events(
             _reject_skipped_timeline()
             continue
         existing_version_keys = {
-            (version.effective, version.enacted, version.expires, version.content_hash)
-            for version in bucket.versions
+            _provision_version_merge_identity(version) for version in bucket.versions
         }
         merged_versions: list[ProvisionVersion] = list(bucket.versions)
         for version in migrated_versions:
@@ -2101,21 +2335,30 @@ def rekey_timelines_with_migration_events(
                     ),
                 )
                 continue
-            version_key = (version.effective, version.enacted, version.expires, version.content_hash)
+            version_key = _provision_version_merge_identity(version)
             if version_key in existing_version_keys:
                 _reject_skipped_version(
                     version,
                     reason_code="migration_rekey_duplicate_content_hash",
                     reason=(
-                        "migration rekey omitted a version whose effective, enacted, "
-                        "expires, and content hash were already in the destination bucket"
+                        "migration rekey omitted a version whose effective date, "
+                        "enacted date, expiry, source identity, and content hash "
+                        "were already in the destination bucket"
                     ),
                 )
                 continue
             merged_versions.append(version)
             existing_version_keys.add(version_key)
         if merge_bucket_cleanup_fn is not None:
-            merged_versions = merge_bucket_cleanup_fn(merged_versions)
+            cleanup_account = merge_bucket_cleanup_fn(list(merged_versions))
+            merged_versions = _apply_merge_bucket_cleanup_account(
+                merged_versions,
+                cleanup_account,
+                rejected=rejected,
+                source_address=address,
+                migrated_address=migrated_address,
+                timeline=timeline,
+            )
         existing_timeline: ProvisionTimeline = bucket
         rekeyed[migrated_address] = dc_replace(
             existing_timeline, versions=tuple(merged_versions)
@@ -2128,6 +2371,54 @@ def rekey_timelines_with_migration_events(
     return RekeyedTimelines(rekeyed, tuple(rejected))
 
 
+def _lineage_occurrence_waves(
+    migration_events: tuple[MigrationEvent, ...],
+    *,
+    as_of_date: str,
+) -> tuple[tuple[str, tuple[MigrationEvent, ...]], ...]:
+    """Group migration events into simultaneous waves ordered by effective date.
+
+    One effective date is one wave, including events from different sources.
+    Source statute and event id do not split or order the wave.
+    """
+
+    waves: dict[str, list[MigrationEvent]] = {}
+    for event in migration_events:
+        if as_of_date and event.effective and event.effective > as_of_date:
+            continue
+        waves.setdefault(event.effective, []).append(event)
+    return tuple(
+        (effective, tuple(wave_events))
+        for effective, wave_events in sorted(waves.items())
+    )
+
+
+def _same_wave_successors(
+    current: LegalAddress,
+    wave: tuple[MigrationEvent, ...],
+    *,
+    address_prefix_matches: Callable[[LegalAddress, LegalAddress], bool],
+) -> tuple[tuple[MigrationEvent, LegalAddress], ...]:
+    """Match one wave against the address occupied before that wave."""
+
+    matches: list[tuple[MigrationEvent, LegalAddress]] = []
+    for event in wave:
+        if (
+            not address_prefix_matches(current, event.from_address)
+            or not _address_identity_prefix_matches(current, event.from_address)
+        ):
+            continue
+        next_addr = replace_address_prefix(
+            current,
+            event.from_address,
+            event.to_address,
+        )
+        if next_addr == current:
+            continue
+        matches.append((event, next_addr))
+    return tuple(matches)
+
+
 def lineage_segments(
     original_address: LegalAddress,
     migration_events: tuple[MigrationEvent, ...],
@@ -2135,46 +2426,54 @@ def lineage_segments(
     as_of_date: str = "",
     address_prefix_matches: Callable[[LegalAddress, LegalAddress], bool],
 ) -> tuple[LineageSegment, ...]:
-    """Return typed lineage segments from origin to resolved address."""
+    """Return occupancy segments from ordered migration occurrences.
+
+    A provision follows an event only after it occupies that event's source.
+    An earlier move of the destination is a previous occupant and is not
+    continued. Same-time edges are one wave matched against the pre-wave
+    address: a shift or swap does not apply the next edge to the address
+    just entered. A later return to an address already used is kept.
+    Two same-time successors are a branch residual, not an event-id choice.
+    """
+
     segments = [LineageSegment(from_address=original_address, to_address=original_address)]
     current = original_address
-    visited: set[LegalAddress] = {current}
-    ordered_events = sorted(
-        (
-            event
-            for event in migration_events
-            if not as_of_date or not event.effective or event.effective <= as_of_date
-        ),
-        key=migration_event_sort_key,
-    )
-
-    changed = True
-    while changed:
-        changed = False
-        for event in ordered_events:
-            if (
-                not address_prefix_matches(current, event.from_address)
-                or not _address_identity_prefix_matches(current, event.from_address)
-            ):
-                continue
-            next_addr = replace_address_prefix(
-                current,
-                event.from_address,
-                event.to_address,
+    occupied_effective: str | None = None
+    for effective, wave in _lineage_occurrence_waves(
+        migration_events,
+        as_of_date=as_of_date,
+    ):
+        if occupied_effective is not None and effective <= occupied_effective:
+            continue
+        matches = _same_wave_successors(
+            current,
+            wave,
+            address_prefix_matches=address_prefix_matches,
+        )
+        if not matches:
+            continue
+        successors = {address for _event, address in matches}
+        if len(successors) > 1:
+            rendered = ", ".join(sorted(str(address) for address in successors))
+            when = f" at {effective}" if effective else ""
+            raise LineageBranchAmbiguityError(
+                f"{LineageBranchAmbiguityError.diagnostic_id}: same-time "
+                f"migration occupants of {current} disagree{when}: {rendered}"
             )
-            if next_addr in visited:
-                continue
-            visited.add(next_addr)
-            segments.append(
-                LineageSegment(
-                    from_address=current,
-                    to_address=next_addr,
-                    event=event,
-                )
+        next_addr = next(iter(successors))
+        witness = min(
+            (event for event, address in matches if address == next_addr),
+            key=migration_event_sort_key,
+        )
+        segments.append(
+            LineageSegment(
+                from_address=current,
+                to_address=next_addr,
+                event=witness,
             )
-            current = next_addr
-            changed = True
-
+        )
+        current = next_addr
+        occupied_effective = effective
     return tuple(segments)
 
 
@@ -2276,25 +2575,6 @@ def provision_lineage(
                 "migration boundaries regress in effective time"
             )
         lineage_addresses = tuple(segment.to_address for segment in segments)
-        active_events = tuple(
-            event
-            for event in migration_events
-            if not as_of_date
-            or not event.effective
-            or event.effective <= as_of_date
-        )
-        for lineage_address in lineage_addresses:
-            exact_successors = {
-                event.to_address
-                for event in active_events
-                if event.from_address == lineage_address
-            }
-            if len(exact_successors) > 1:
-                raise LineageBranchAmbiguityError(
-                    f"{LineageBranchAmbiguityError.diagnostic_id}: provision lineage "
-                    "has multiple exact successor addresses "
-                    f"for {lineage_address}"
-                )
         windows = tuple(
             _LineageOccupancyWindow(
                 address=lineage_address,
