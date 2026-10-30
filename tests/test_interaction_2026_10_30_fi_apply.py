@@ -593,8 +593,12 @@ def test_post_write_failure_returns_receipt_or_refuses_receiptless_state() -> No
         result = apply_resolved_op_with_audit(request, sinks)
 
     assert result.disposition == "APPLY_FAILED"
-    assert result.state.ir is landed
+    assert result.state is state
+    assert result.state.ir is not landed
     assert result.landed_evidence is not None
+    assert result.landed_evidence.full_tree_after is landed
+    assert result.rejected_landed_write is not None
+    assert result.rejected_landed_write.failed_candidate.ir is landed
     assert sinks.write_receipts_out == [result.landed_evidence.receipt]
     assert any(
         finding.detail.get("post_write_gate_exception") is True

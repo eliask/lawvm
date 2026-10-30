@@ -566,15 +566,47 @@ class ApplyResolvedOpSinks:
 
 
 @final
+@dataclass(frozen=True, slots=True)
+class FiRejectedLandedWrite:
+    """A landed write that ordinary execution must not install.
+
+    ``failed_candidate`` is the tree the write produced. It travels with the
+    receipt and the post-write exception as evidence. It is not the next
+    statute, and this carrier does not authorize an inverse operation.
+    """
+
+    exception_type: str
+    exception_diagnostic: str
+    failed_candidate: ReplayState
+    receipt: WriteReceipt | None
+
+    def __post_init__(self) -> None:
+        if type(self.exception_type) is not str or not self.exception_type:
+            raise ValueError("rejected landed write requires an exception type")
+        if type(self.exception_diagnostic) is not str:
+            raise TypeError("rejected landed write diagnostic must be a string")
+        if type(self.failed_candidate) is not ReplayState:
+            raise TypeError("rejected landed write candidate must be ReplayState")
+        if self.receipt is not None and type(self.receipt) is not WriteReceipt:
+            raise TypeError("rejected landed write receipt must be WriteReceipt")
+
+
+@final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ApplyResolvedOpResult:
-    """Result of one ResolvedOp apply pass."""
+    """Result of one ResolvedOp apply pass.
+
+    ``state`` is the eligible ordinary successor. A non-admitted outcome keeps
+    the immutable prestate there. A rejected landed write, when present, is
+    evidence and is not that successor.
+    """
 
     state: ReplayState
     disposition: ApplyDisposition
     audit: ApplyResolvedOpAudit
     landed_evidence: FiLandedWriteEvidence | None
     migration_events: tuple[MigrationEvent, ...]
+    rejected_landed_write: FiRejectedLandedWrite | None = None
 
 
 class _PromotionPostWriteError(Exception):
@@ -1461,6 +1493,7 @@ def _apply_resolved_op_with_audit(
             )
     disposition: ApplyDisposition = "NO_APPLY_PASS"
     landed_evidence: FiLandedWriteEvidence | None = None
+    rejected_landed_write: FiRejectedLandedWrite | None = None
     try:
         if promotion_input is not None:
             assert assessment is not None
@@ -1478,11 +1511,15 @@ def _apply_resolved_op_with_audit(
             )
             disposition = "APPLY_FAILED"
         elif request.force_apply_pass or rop.replay_requires_apply_pass:
-            state, disposition, landed_evidence = _apply_required_resolved_op(
+            required = _apply_required_resolved_op(
                 request,
                 sinks,
                 section_attempt_prepared=section_attempt_prepared,
             )
+            state = required.state
+            disposition = required.disposition
+            landed_evidence = required.landed_evidence
+            rejected_landed_write = required.rejected_landed_write
     except _PromotionPostWriteError as transport:
         assert promotion_input is not None
         assert assessment is not None
@@ -1542,6 +1579,7 @@ def _apply_resolved_op_with_audit(
             if request.migration_ledger is not None
             else ()
         ),
+        rejected_landed_write=rejected_landed_write,
     )
     if promotion_input is not None:
         assert assessment is not None
@@ -1985,12 +2023,23 @@ def _occurrence_projection_residual(
     )
 
 
+@final
+@dataclass(frozen=True, slots=True)
+class _RequiredResolvedOpTerminal:
+    """Ordinary successor plus evidence that must not be installed as one."""
+
+    state: ReplayState
+    disposition: ApplyDisposition
+    landed_evidence: FiLandedWriteEvidence | None
+    rejected_landed_write: FiRejectedLandedWrite | None = None
+
+
 def _apply_required_resolved_op(
     request: ApplyResolvedOpRequest,
     sinks: ApplyResolvedOpSinks,
     *,
     section_attempt_prepared: FiSectionResolverAttempt | None,
-) -> tuple[ReplayState, ApplyDisposition, FiLandedWriteEvidence | None]:
+) -> _RequiredResolvedOpTerminal:
     state = request.state
     rop = request.rop
     disposition: ApplyDisposition = "APPLIED"
@@ -2087,7 +2136,11 @@ def _apply_required_resolved_op(
         _record_required_renumber_no_write(
             "required RENUMBER source and destination are the same exact slot"
         )
-        return prev_state, "APPLY_FAILED", None
+        return _RequiredResolvedOpTerminal(
+            state=prev_state,
+            disposition="APPLY_FAILED",
+            landed_evidence=None,
+        )
     # === Stage 1: the WRITE ATTEMPT (apply_op). ==========================
     # ``state`` is only re-bound to the mutated tree on a NORMAL return; if
     # apply_op raises, ``state`` stays ``prev_state`` and NO write landed. Such an
@@ -2211,7 +2264,11 @@ def _apply_required_resolved_op(
             reason_code=reason_code,
         )
         _log_apply_op_error(request, rop, error)
-        return prev_state, "APPLY_FAILED", None
+        return _RequiredResolvedOpTerminal(
+            state=prev_state,
+            disposition="APPLY_FAILED",
+            landed_evidence=None,
+        )
     section_attempts = sinks.section_attempts_out[section_attempt_cursor:]
     if len(section_attempts) > 1:
         raise RuntimeError(
@@ -2285,11 +2342,43 @@ def _apply_required_resolved_op(
     #
     # The conservation receipt is built from the before/after diff BEFORE the
     # authority gates. A later gate exception still returns that evidence with
-    # APPLY_FAILED. It does not invent an inverse op. A non-empty projected
-    # diff with no finding sink and no receipt raises instead of returning a
-    # receipt-less mutated state.
+    # APPLY_FAILED. Only that post-write rejection withholds the landed tree:
+    # the receipt, the exception, and the failed candidate stay evidence and
+    # do not become the next statute. A soft FailedOp recorded beside a
+    # successful structural write keeps that write. This does not invent an
+    # inverse op. A non-empty projected diff with no finding sink and no
+    # receipt raises instead of returning a receipt-less mutated state.
     undeclared_touch: MutationAccountingResult | None = None
     pre_receipt_error: Exception | None = None
+    rejected_landed_write: FiRejectedLandedWrite | None = None
+
+    def _remember_post_write_rejection(error: Exception) -> None:
+        nonlocal rejected_landed_write
+        if not observed_paths:
+            return
+        diagnostic = str(error).strip()[:400] or type(error).__name__
+        rejected_landed_write = FiRejectedLandedWrite(
+            exception_type=(
+                f"{type(error).__module__}.{type(error).__qualname__}"
+            ),
+            exception_diagnostic=diagnostic,
+            failed_candidate=state,
+            receipt=(
+                landed_evidence.receipt if landed_evidence is not None else None
+            ),
+        )
+
+    def _terminal() -> _RequiredResolvedOpTerminal:
+        # A recorded FailedOp is accounting. It does not by itself discard a
+        # write that already landed. Withhold the candidate only when a
+        # post-write rejection stored it as evidence.
+        successor = prev_state if rejected_landed_write is not None else state
+        return _RequiredResolvedOpTerminal(
+            state=successor,
+            disposition=disposition,
+            landed_evidence=landed_evidence,
+            rejected_landed_write=rejected_landed_write,
+        )
     try:
         if (
             sinks.failed_ops_out is not None
@@ -2401,6 +2490,9 @@ def _apply_required_resolved_op(
             raise _PromotionPostWriteError(error, state, landed_evidence) from error
         raise
     except Exception as error:
+        # A receipt-account defect is the historical soft downgrade: the
+        # structural write stays the successor. Authority-gate failures below
+        # are the ones that withhold the candidate.
         _emit_landed_non_applied_write_finding(
             rop=rop,
             disposition="APPLY_FAILED",
@@ -2424,7 +2516,7 @@ def _apply_required_resolved_op(
                 "receipt was available; refusing to return a receipt-less mutated state"
             ) from error
         disposition = "APPLY_FAILED"
-        return state, disposition, landed_evidence
+        return _terminal()
     try:
         if pre_receipt_error is not None:
             raise pre_receipt_error
@@ -2509,12 +2601,12 @@ def _apply_required_resolved_op(
     except Exception as error:
         # Any OTHER exception AFTER the mutation landed (e.g. a broken per-op
         # authority gate — the S0-02 leak, where the pre-fix broad ``except``
-        # muted it into a clean-reading APPLY_FAILED). The write is already in
-        # ``state`` and cannot be certified. CONSERVATIVELY emit the BLOCKING
-        # landed-write finding so the aggregate consistency assessment can never
-        # read the landed write as CONSISTENT, and downgrade to APPLY_FAILED —
-        # NEVER a silent clean-reading APPLY_FAILED. (Genuine defect families and
-        # conservation breaches above fail loud instead.)
+        # muted it into a clean-reading APPLY_FAILED). The failed candidate
+        # stays on the receipt and the rejected-write evidence. Ordinary
+        # execution continues from the immutable prestate. CONSERVATIVELY emit
+        # the BLOCKING landed-write finding when a sink exists so the aggregate
+        # consistency assessment can never read the landed write as CONSISTENT.
+        # (Genuine defect families and conservation breaches above fail loud.)
         _emit_landed_non_applied_write_finding(
             rop=rop,
             disposition="APPLY_FAILED",
@@ -2543,7 +2635,8 @@ def _apply_required_resolved_op(
                 "receipt was available; refusing to return a receipt-less mutated state"
             ) from error
         disposition = "APPLY_FAILED"
-    return state, disposition, landed_evidence
+        _remember_post_write_rejection(error)
+    return _terminal()
 
 
 def _log_apply_op_error(
@@ -6935,7 +7028,8 @@ def apply_resolved_op_staged(
     kept untouched so existing callers stay 0-delta). It SURFACES the apply
     boundary's account as the canonical :class:`StageResult`:
 
-      * ``value``    = the mutated :class:`ReplayState`.
+      * ``value``    = the eligible ordinary successor. A non-admitted outcome
+        keeps the immutable prestate; a rejected landed write is evidence.
       * ``coverage`` = the receipt declared-footprint partition; every declared
         path is ``owned``, ``violation==1`` iff the observed-vs-declared
         cross-check found an undeclared mutation touch.
