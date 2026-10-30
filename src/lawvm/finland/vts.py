@@ -8,6 +8,7 @@ AmendmentOp, but not on XMLStatute or any replay state.
 import re
 from dataclasses import dataclass, replace as dc_replace
 from functools import lru_cache
+from collections.abc import Callable
 from typing import Literal, TYPE_CHECKING, final
 
 import lxml.etree as etree
@@ -396,10 +397,55 @@ def _vts_source_excerpt(xml_bytes: bytes) -> str:
     return re.sub(r"\s+", " ", xml_bytes.decode("utf-8", errors="replace")).strip()[:160]
 
 
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _VtsParsedSource:
+    """One hardened parse of the amendment bytes already held by a VTS call."""
+
+    tree: etree._Element | None
+    syntax_error: etree.XMLSyntaxError | None
+
+    @classmethod
+    def from_bytes(cls, xml_bytes: bytes) -> "_VtsParsedSource":
+        try:
+            return cls(tree=parse_corpus_xml(xml_bytes), syntax_error=None)
+        except etree.XMLSyntaxError as exc:
+            return cls(tree=None, syntax_error=exc)
+
+    @classmethod
+    def from_tree(cls, tree: etree._Element) -> "_VtsParsedSource":
+        return cls(tree=tree, syntax_error=None)
+
+
+def _resolve_vts_parsed_source(
+    xml_bytes: bytes,
+    parsed_source: Callable[[], _VtsParsedSource] | None,
+) -> _VtsParsedSource:
+    if parsed_source is not None:
+        return parsed_source()
+    return _VtsParsedSource.from_bytes(xml_bytes)
+
+
+def _xml_syntax_diagnostic(
+    xml_bytes: bytes,
+    parent_id: str,
+    exc: etree.XMLSyntaxError,
+) -> VtsSourceDiagnostic:
+    return VtsSourceDiagnostic(
+        rule_id=VTS_SOURCE_DIAGNOSTIC_RULE_ID,
+        reason_code="xml_syntax_error",
+        source_reason=f"VTS source XML could not be parsed: {exc.__class__.__name__}",
+        source_statute=parent_id,
+        source_excerpt=_vts_source_excerpt(xml_bytes),
+    )
+
+
 def _classify_vts_source_diagnostic(
     xml_bytes: bytes,
     parent_id: str,
     parent_title: str = "",
+    *,
+    parsed_source: Callable[[], _VtsParsedSource] | None = None,
 ) -> VtsSourceDiagnostic | None:
     try:
         parent_year, parent_num_str = parent_id.split("/")
@@ -420,16 +466,12 @@ def _classify_vts_source_diagnostic(
             source_statute=parent_id,
             source_excerpt=_vts_source_excerpt(xml_bytes),
         )
-    try:
-        tree = parse_corpus_xml(xml_bytes)
-    except etree.XMLSyntaxError as exc:
-        return VtsSourceDiagnostic(
-            rule_id=VTS_SOURCE_DIAGNOSTIC_RULE_ID,
-            reason_code="xml_syntax_error",
-            source_reason=f"VTS source XML could not be parsed: {exc.__class__.__name__}",
-            source_statute=parent_id,
-            source_excerpt=_vts_source_excerpt(xml_bytes),
-        )
+    source = _resolve_vts_parsed_source(xml_bytes, parsed_source)
+    if source.syntax_error is not None or source.tree is None:
+        if source.syntax_error is None:
+            raise RuntimeError("VTS parsed source has neither a tree nor a syntax error")
+        return _xml_syntax_diagnostic(xml_bytes, parent_id, source.syntax_error)
+    tree = source.tree
     candidate_containers = _vts_candidate_containers(tree)
     if not candidate_containers:
         return VtsSourceDiagnostic(
@@ -553,6 +595,8 @@ def _voimaantulo_repeal_fragment_for_parent(
     xml_bytes: bytes,
     parent_id: str,
     parent_title: str = "",
+    *,
+    parsed_source: Callable[[], _VtsParsedSource] | None = None,
 ) -> str:
     """Return the repeal clause text fragment that targets *parent_id*.
 
@@ -582,9 +626,8 @@ def _voimaantulo_repeal_fragment_for_parent(
 
     title_variants = _parent_title_variants(parent_title)
 
-    try:
-        tree = parse_corpus_xml(xml_bytes)
-    except etree.XMLSyntaxError:
+    tree = _resolve_vts_parsed_source(xml_bytes, parsed_source).tree
+    if tree is None:
         return ""
 
     # Collect trailing sections, entryIntoForce hcontainers, and conclusions.
@@ -815,6 +858,8 @@ def _voimaantulo_force_except_fragment_for_parent(
     xml_bytes: bytes,
     parent_id: str,
     parent_title: str = "",
+    *,
+    parsed_source: Callable[[], _VtsParsedSource] | None = None,
 ) -> str:
     """Return excluded-target fragment from ``jää ... lukuun ottamatta voimaan`` prose.
 
@@ -832,9 +877,8 @@ def _voimaantulo_force_except_fragment_for_parent(
     if citation_re is None:
         return ""
     title_variants = _parent_title_variants(parent_title)
-    try:
-        tree = parse_corpus_xml(xml_bytes)
-    except etree.XMLSyntaxError:
+    tree = _resolve_vts_parsed_source(xml_bytes, parsed_source).tree
+    if tree is None:
         return ""
 
     all_sections = _vts_candidate_containers(tree)
@@ -909,6 +953,8 @@ def extract_voimaantulo_repeals(
     parent_title: str = "",
     skipped_targets_out: list[VtsSkippedTarget] | None = None,
     source_diagnostics_out: list[VtsSourceDiagnostic] | None = None,
+    *,
+    parsed_tree: etree._Element | None = None,
 ) -> list[AmendmentOp]:
     """Extract repeal operations from voimaantulosäännös (transitional provisions).
 
@@ -923,7 +969,10 @@ def extract_voimaantulo_repeals(
     carry ``op_type='REPEAL'`` and typed ``voimaantulo_repeal=True`` provenance.
     """
     partition = extract_voimaantulo_repeals_partition(
-        xml_bytes, parent_id, parent_title=parent_title
+        xml_bytes,
+        parent_id,
+        parent_title=parent_title,
+        parsed_tree=parsed_tree,
     )
     if skipped_targets_out is not None:
         skipped_targets_out.extend(partition.skipped_targets)
@@ -936,6 +985,8 @@ def extract_voimaantulo_repeals_partition(
     xml_bytes: bytes,
     parent_id: str,
     parent_title: str = "",
+    *,
+    parsed_tree: etree._Element | None = None,
 ) -> VtsRepealPartition:
     """Extract voimaantulosäännös repeals as a conserving partition.
 
@@ -964,18 +1015,48 @@ def extract_voimaantulo_repeals_partition(
     source_diagnostics: list[VtsSourceDiagnostic] = []
     skipped_targets_out = skipped_targets
     source_diagnostics_out = source_diagnostics
+    # Fragment search and the miss diagnostic read the same bytes. Parse once.
+    # A caller that already holds ``parse_corpus_xml(xml_bytes)`` passes that
+    # tree; a different pin or newer bytes must not be substituted here.
+    parsed = _VtsParsedSource.from_tree(parsed_tree) if parsed_tree is not None else None
+
+    def _parsed_source() -> _VtsParsedSource:
+        nonlocal parsed
+        if parsed is None:
+            parsed = _VtsParsedSource.from_bytes(xml_bytes)
+        return parsed
 
     if not _source_may_contain_vts_repeal(xml_bytes):
-        diagnostic = _classify_vts_source_diagnostic(xml_bytes, parent_id, parent_title)
+        diagnostic = _classify_vts_source_diagnostic(
+            xml_bytes,
+            parent_id,
+            parent_title,
+            parsed_source=_parsed_source,
+        )
         if diagnostic is not None:
             source_diagnostics_out.append(diagnostic)
         return _vts_partition([], skipped_targets, source_diagnostics)
 
-    fragment = _voimaantulo_repeal_fragment_for_parent(xml_bytes, parent_id, parent_title=parent_title)
+    fragment = _voimaantulo_repeal_fragment_for_parent(
+        xml_bytes,
+        parent_id,
+        parent_title=parent_title,
+        parsed_source=_parsed_source,
+    )
     if not fragment:
-        fragment = _voimaantulo_force_except_fragment_for_parent(xml_bytes, parent_id, parent_title=parent_title)
+        fragment = _voimaantulo_force_except_fragment_for_parent(
+            xml_bytes,
+            parent_id,
+            parent_title=parent_title,
+            parsed_source=_parsed_source,
+        )
     if not fragment:
-        diagnostic = _classify_vts_source_diagnostic(xml_bytes, parent_id, parent_title)
+        diagnostic = _classify_vts_source_diagnostic(
+            xml_bytes,
+            parent_id,
+            parent_title,
+            parsed_source=_parsed_source,
+        )
         if diagnostic is not None:
             source_diagnostics_out.append(diagnostic)
         return _vts_partition([], skipped_targets, source_diagnostics)

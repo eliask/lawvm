@@ -190,9 +190,10 @@ def _pre_scan_repeal_targets(
             continue
         try:
             eff_date = effective_dates_by_amendment.get(amendment_id)
+            parsed_tree = None
             if eff_date is None:
-                tree = parse_corpus_xml(xml_bytes)
-                eff_date = _amendment_effective_date(tree)
+                parsed_tree = parse_corpus_xml(xml_bytes)
+                eff_date = _amendment_effective_date(parsed_tree)
             if cutoff_date is not None and eff_date is not None and eff_date > cutoff_date:
                 per_amendment.append(targets)
                 continue
@@ -236,6 +237,7 @@ def _pre_scan_repeal_targets(
                         parent_title=parent_title,
                         skipped_targets_out=vts_skipped_targets_out,
                         source_diagnostics_out=vts_source_diagnostics_out,
+                        parsed_tree=parsed_tree,
                     )
                     for op in vts_ops:
                         target_ref = _repeal_target_ref_from_selector(op.target_selector)

@@ -1146,3 +1146,32 @@ def test_extract_voimaantulo_repeals_still_extracts_genuine_master_section_repea
 
     labels = {(op.op_type, _target_section(op)) for op in ops}
     assert ("REPEAL", "13") in labels, f"genuine master §13 repeal lost: {labels}"
+
+
+def test_extract_voimaantulo_repeals_parses_owned_bytes_once(monkeypatch) -> None:
+    """One partition reads the same bytes in fragment search and the miss diagnostic.
+
+    The miss path used to parse those bytes once per reader. A caller that
+    already holds ``parse_corpus_xml`` of the same bytes does not parse again.
+    """
+    calls = {"n": 0}
+    real_parse = vts.parse_corpus_xml
+
+    def _counting_parse(xml_bytes: bytes, *args, **kwargs):
+        calls["n"] += 1
+        return real_parse(xml_bytes, *args, **kwargs)
+
+    monkeypatch.setattr(vts, "parse_corpus_xml", _counting_parse)
+    xml = _vts_xml("7 §.", parent_num=999, parent_year="2000")
+
+    ops = extract_voimaantulo_repeals(xml, "1979/925")
+
+    assert ops == []
+    assert calls["n"] == 1
+
+    calls["n"] = 0
+    parsed = real_parse(xml)
+    reused = extract_voimaantulo_repeals(xml, "1979/925", parsed_tree=parsed)
+
+    assert reused == []
+    assert calls["n"] == 0

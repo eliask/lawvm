@@ -263,7 +263,7 @@ def _extract_explicit_cross_statute_vts_parents(
     candidates: set[str] = set()
     for parent_id in cited_ids:
         try:
-            if extract_voimaantulo_repeals(xml_data, parent_id):
+            if extract_voimaantulo_repeals(xml_data, parent_id, parsed_tree=tree):
                 candidates.add(parent_id)
         except Exception as exc:
             # §1.10: ``clause_text`` is the truncated UTF-8-decoded (errors=
@@ -295,6 +295,7 @@ def _extract_explicit_cross_statute_vts_parents(
                     xml_data,
                     parent_id,
                     parent_title=candidate.title,
+                    parsed_tree=tree,
                 ):
                     candidates.add(parent_id)
             except Exception as exc:
