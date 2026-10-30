@@ -144,7 +144,7 @@ def _local_name(tag: str) -> str:
 def _extract_body_text(xml_bytes: bytes) -> str:
     """Decode the statute body text by joining ``<p>`` element text.
 
-    Mirrors the other lanes: a tree walk (AGENTS.md §1.13), collecting
+    Mirrors the other lanes: a tree walk (AGENTS.md §1.12), collecting
     ``itertext()`` over every ``<p>`` element (namespace-agnostic by local name)
     and joining paragraphs with newlines.  Newline joins keep paragraph
     boundaries so a sentence/clause window in a recognizer cannot bleed across

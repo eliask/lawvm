@@ -928,7 +928,7 @@ def _uk_table_child_structural_insert_detail(
     return detail
 
 
-# Fast table-carrier source predicate per §1.13: this is a fixed phrase
+# Fast table-carrier source predicate per §2.4: this is a fixed phrase
 # recognizer, not a grammar.  Keep the regex only as a fallback for unusual
 # labels whose final character makes regex ``\b`` semantics non-obvious.
 @functools.lru_cache(maxsize=2048)

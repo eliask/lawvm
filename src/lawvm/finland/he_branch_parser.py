@@ -14,7 +14,7 @@ Design decisions
   (or bare ``<hcontainer>`` children of mainBody whose text content matches the
   Finnish "Ehdotetaan, että ..." drafting pattern).  We do NOT restrict to a
   specific name attribute because HE corpus variability is high; instead we use
-  a named recognizer (``EnactmentSectionRecognizer``) per AGENTS.md §1.13.
+  a named recognizer (``EnactmentSectionRecognizer``) per AGENTS.md §2.4/§2.5.
 
 - **"Ehdotetaan, että" wrapper stripping**: HE clauses wrap the enacted verb
   with "Ehdotetaan, että <statute-cite> <clause>".  The wrapper is stripped by
@@ -37,7 +37,7 @@ Design decisions
   exist in the target statute), we emit ``BranchTargetResolutionFinding`` and
   mark the op as ``target_resolution=unresolved`` — we do NOT re-route silently.
 
-- **AGENTS.md §1.13 recognizer discipline**: the enactment-section locator and
+- **AGENTS.md §2.4/§2.5 recognizer discipline**: the enactment-section locator and
   the "Ehdotetaan, että" preamble stripper are named recognizers, not piles of
   regexes.  Each pattern is compiled at module scope and documented with its
   grammar production.
@@ -57,7 +57,7 @@ AGENTS.md compliance
       visible as separate ops with same (target, voimaantulo); no silent merge.
 §1.8  No unsupported source lane disappearance — parse failures emit
       BranchParseRecovery records, not silent drops.
-§1.13 Recognizer discipline — EnactmentSectionRecognizer, HEClauseRecognizer.
+§2.4/§2.5 Recognizer discipline — EnactmentSectionRecognizer, HEClauseRecognizer.
 
 Phase: Parse (§6 phase 3) + Emit evidence (§6 phase 11).
 """
@@ -232,7 +232,7 @@ class HEParsedBranch:
 
 
 # ---------------------------------------------------------------------------
-# Grammar: EnactmentSectionRecognizer (AGENTS.md §1.13)
+# Grammar: EnactmentSectionRecognizer (AGENTS.md §2.4/§2.5)
 #
 # Finnish HE bodies contain rationale sections and enactment-text sections.
 # Modern Finnish HEs (2020+) use the 'bills'/'bill'/'enactingClause' structure:
@@ -257,7 +257,7 @@ class HEParsedBranch:
 # The fix: enumerate enactingClause elements first; fall back to the
 # legacy section-based path only when none are found.
 #
-# Per AGENTS.md §1.13: single-pass structural recognizer, not N regex passes.
+# Per AGENTS.md §2.4/§2.5: single-pass structural recognizer, not N regex passes.
 # ---------------------------------------------------------------------------
 
 # Module-scope compiled patterns (AGENTS.md §1.11)
@@ -311,7 +311,7 @@ _PAYLOAD_CONTAINER_NAMES = frozenset({
 def _is_enactment_section(element: etree._Element, text_sample: str) -> bool:
     """Named EnactmentSectionRecognizer: decide if an element holds enactment text.
 
-    Per AGENTS.md §1.13: single-pass structured recognizer, not N regex passes.
+    Per AGENTS.md §2.4/§2.5: single-pass structured recognizer, not N regex passes.
 
     Decision tree:
     1. name attribute in _ENACTMENT_CONTAINER_NAMES → yes.
@@ -341,7 +341,7 @@ def _is_enactment_section(element: etree._Element, text_sample: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Grammar: HEClauseRecognizer (AGENTS.md §1.13)
+# Grammar: HEClauseRecognizer (AGENTS.md §2.4/§2.5)
 #
 # Finnish HE clauses follow this structure:
 #   "Ehdotetaan, että <statute-name> (<statute-ref>) <amendment-clause>:"
@@ -748,7 +748,7 @@ def _parse_one_clause(
     Returns (ops, findings) where findings may contain BranchParseRecovery
     and BranchTargetResolutionFinding records.
 
-    Per AGENTS.md §1.13: we reuse johtolause/api.parse_clause for the inner
+    Per AGENTS.md §2.4/§2.5: we reuse johtolause/api.parse_clause for the inner
     amendment grammar, which is exactly the same grammar as enacted-amendment
     text.  We strip the "Ehdotetaan, että" preamble before handing off.
 
@@ -893,7 +893,7 @@ def _extract_enacting_clauses_modern(
     element is the amended act's id resolved from the bill TITLE heading via ``name_map``
     (empty when ``name_map`` is None or the act cannot be resolved) — it rescues clauses
     that name the statute only in the heading, not in the directive.
-    Per AGENTS.md §1.13: single-pass, structured, not N regex passes.
+    Per AGENTS.md §2.4/§2.5: single-pass, structured, not N regex passes.
     """
     clauses: list[tuple[str, str, str]] = []
     for el in main_body.iter():
@@ -993,7 +993,7 @@ def _extract_enactment_clauses(
 ) -> list[tuple[str, str, str]]:
     """Extract (clause_text, section_context, governing_statute_id) triples from an HE body.
 
-    Resolution order per EnactingClauseRecognizer grammar (AGENTS.md §1.13):
+    Resolution order per EnactingClauseRecognizer grammar (AGENTS.md §2.4/§2.5):
 
     1. Primary (modern Finnish HE structure, 2020+):
        Find all hcontainer[name='enactingClause'] elements.  These are the

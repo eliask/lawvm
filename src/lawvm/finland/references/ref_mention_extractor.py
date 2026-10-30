@@ -18,7 +18,7 @@ Entry points:
   extract_all_reference_mentions(xml_bytes, statute_id, ...) -> ExtractionResult
       Combined domestic + EU + plain-text extraction.
 
-Design discipline (AGENTS.md §1.1, §1.8, §1.11, §1.13):
+Design discipline (AGENTS.md §1.1, §1.8, §1.11, §2.4/§2.5):
 
   §1.1 No silent target hijacking:
       CrossRefEdge resolution maps edge_type → CiteKind deterministically.
@@ -33,7 +33,7 @@ Design discipline (AGENTS.md §1.1, §1.8, §1.11, §1.13):
       Bounded quantifiers; no adjacent unbounded repeats.
       Substring guards before regex on long text.
 
-  §1.13 Named recognizer for plain-text statute citations:
+  §2.4/§2.5 Named recognizer for plain-text statute citations:
       Finnish statute citations without <ref> markup form a GRAMMAR FAMILY
       (3+ inflection variants: -lain, -asetuksen, -laissa, -lakia, etc.).
       Implemented as PlainTextStatuteCitationRecognizer — one single-pass
@@ -144,7 +144,7 @@ _SECTION_NUM_LABEL_RE = re.compile(
 )
 
 # ---------------------------------------------------------------------------
-# Plain-text statute citation recognizer (AGENTS.md §1.13)
+# Plain-text statute citation recognizer (AGENTS.md §2.4/§2.5)
 # ---------------------------------------------------------------------------
 #
 # Finnish statute citations in body prose without <ref> markup follow a
@@ -202,7 +202,7 @@ _SECTION_NUM_LABEL_RE = re.compile(
 # the shared section/sub-ref recognizers (``references.sections``) which model
 # en-dash section ranges, section coordination, and momentti/kohta coordination
 # with the SAME expressiveness as the johtolause amendment grammar. The regex
-# remains the prefilter/anchor only (statute identity), per AGENTS.md §1.13.
+# remains the prefilter/anchor only (statute identity), per AGENTS.md §2.4/§2.5.
 #
 # STATUTE-HEAD INFLECTION DEMOTION (single source of inflection truth):
 #   The head-inflection alternations are no longer hand-written suffix lists.
@@ -375,7 +375,7 @@ class PlainTextStatuteHit:
 
 
 class PlainTextStatuteCitationRecognizer:
-    """Named recognizer for Finnish plain-text statute citations (AGENTS.md §1.13).
+    """Named recognizer for Finnish plain-text statute citations (AGENTS.md §2.4/§2.5).
 
     Extracts statute citations from <p> text that is NOT inside <ref> elements,
     to complement the structured AKN <ref>-based extraction.
@@ -524,7 +524,7 @@ class PlainTextStatuteCitationRecognizer:
         statute-cite recognizer surface for any caller that already holds the body
         text as a string — e.g. the inline-citation lane, which scans ``<p>`` text
         nodes directly. Routing both lanes through this one method keeps the
-        statute-id + section/momentti grammar UNIFIED (AGENTS.md §1.13): there is
+        statute-id + section/momentti grammar UNIFIED (AGENTS.md §2.4/§2.5): there is
         exactly one structural parser for ``name (NNN/YYYY) <provision tail>``.
 
         Per AGENTS.md §1.11: substring guard applied before regex scan.
@@ -1271,7 +1271,7 @@ def extract_plain_text_statute_mentions(
     <ref> child elements, and applies the PlainTextStatuteCitationRecognizer
     to find statute citations of the form "[word]lain (711/2022) 7 §".
 
-    Per AGENTS.md §1.13: PlainTextStatuteCitationRecognizer is a named
+    Per AGENTS.md §2.4/§2.5: PlainTextStatuteCitationRecognizer is a named
     single-pass recognizer for the Finnish statute citation grammar family
     (-lain, -asetuksen, -laissa, etc.), not N overlapping regex passes.
 
@@ -1973,7 +1973,7 @@ def extract_inline_id_construction_mentions(
     emitted, so the caller can filter the regex fallback to genuine residue only.
     Mentions carry ``phrase_lemma="citation_construction"``.
 
-    Per AGENTS.md §1.13: the construction parse is the named single-pass recognizer
+    Per AGENTS.md §2.4/§2.5: the construction parse is the named single-pass recognizer
     for this grammar family. Per §1.8: nothing disappears silently — the regex lane
     still runs as an audited fallback in the caller.
     """

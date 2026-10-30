@@ -5,7 +5,7 @@ Entry points:
   extract_actor_mentions(xml_bytes, statute_id, ...) -> ActorExtractionResult
       All ActorMention records from statute_id + findings/rejections.
 
-Design discipline (AGENTS.md §1.1, §1.6, §1.8, §1.11, §1.13):
+Design discipline (AGENTS.md §1.1, §1.6, §1.8, §1.11, §2.4/§2.5):
 
   §1.1 No silent target hijacking:
       Ambiguous phrase (multiple registry entries) -> AmbiguousActorMention finding,
@@ -23,7 +23,7 @@ Design discipline (AGENTS.md §1.1, §1.6, §1.8, §1.11, §1.13):
       Bounded quantifiers; no adjacent unbounded repeats.
       Substring guards before regex on long text.
 
-  §1.13 Grammar trigger -- modal-verb classification:
+  §2.4/§2.5 Grammar trigger -- modal-verb classification:
       Finnish modal patterns (DUTY/DISCRETION/PERMISSION/PROHIBITION/
       PASSIVE_OBLIGATION) form a FAMILY. Built as a single named recognizer
       (ModalVerbRecognizer) scanning context window around the actor phrase.
@@ -78,7 +78,7 @@ _SECTION_NUM_RE = re.compile(
 )
 
 # ---------------------------------------------------------------------------
-# Modal-verb recognizer (AGENTS.md §1.13 -- named family, not N parallel regexes)
+# Modal-verb recognizer (AGENTS.md §2.4/§2.5 -- named family, not N parallel regexes)
 # ---------------------------------------------------------------------------
 # The Finnish modal classification is a FAMILY of related patterns:
 #   PROHIBITION  : 'ei saa' (must match before PERMISSION)
@@ -144,7 +144,7 @@ _MODAL_PATTERNS: tuple[tuple[str, ActorModalKind, re.Pattern[str] | PrefilteredP
 )
 
 class ModalVerbRecognizer:
-    """Named recognizer for Finnish modal-verb classification (AGENTS.md §1.13).
+    """Named recognizer for Finnish modal-verb classification (AGENTS.md §2.4/§2.5).
 
     Classifies the syntactic context of an actor phrase into one of:
     DUTY / DISCRETION / PERMISSION / PROHIBITION / PASSIVE_OBLIGATION /

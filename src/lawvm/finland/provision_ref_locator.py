@@ -28,7 +28,7 @@ This module is Finland-specific and must NOT be imported from core/.
 AGENTS.md discipline:
   §12: Finnish-specific knowledge belongs in finland/, not core/.
   §1.11: module-scope regex compile.
-  §1.13: simple deterministic parsing, no regex over legal text bodies.
+  §1.12: simple deterministic parsing, no regex over legal text bodies.
 """
 import re
 

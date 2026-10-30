@@ -8,7 +8,7 @@ Purpose:
     Also provides ``compile_classifier_regex`` and ``build_regex_prefilter`` for
     classifier patterns that benefit from a sound necessary-condition prefilter.
 
-Reference: AGENTS.md §1.11, §1.13 (Hot-path performance discipline; regex vs bespoke).
+Reference: AGENTS.md §1.11, §1.12, §2.4, §2.7 (surface predicates, no representation regression, regex vs recognizer, hot-path discipline).
 Used by: ``tests/test_regex_perf_gate.py``.
 
 Two risk detectors are combined in ``lawvm_regex_risks()``:

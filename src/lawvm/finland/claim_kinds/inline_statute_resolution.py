@@ -38,11 +38,11 @@ Corpus-existence check (Bug C):
   Disable per-instance via check_corpus_existence=False (for synthetic-corpus
   unit tests).
 
-Design discipline (AGENTS.md §1.11, §1.13):
+Design discipline (AGENTS.md §1.11, §2.4/§2.5):
   - All patterns compiled at module scope.
   - Bounded quantifiers; no adjacent unbounded repeats.
   - Substring guard before regex scan.
-  - Single-pass recognizer for citation pattern family (§1.13).
+  - Single-pass recognizer for citation pattern family (§2.4/§2.5).
 """
 import functools
 import hashlib

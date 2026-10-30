@@ -636,10 +636,9 @@ proceed if any holds, regardless of an aggregate metric:
   rival-match suppression flips on some corpus input.
 - A `RawSelector` family is silently dropped instead of carried verbatim.
 
-## 7. Known doc-drift to fix later (NOTE only — not fixed in this pass)
+## 7. Doc-drift closure
 
-`nlp_parser.py:57` cites **"AGENTS.md §1.11/§1.13"**. AGENTS.md has no §1.13;
-the intended references are **§1.11 / §1.12**. This is a stale docstring cite to
-correct in a later pass (deferred per the hard constraint that this deliverable
-touch only this new doc). Recorded here so the drift is registered rather than
-silently carried.
+`nlp_parser.py` previously cited **"AGENTS.md §1.11/§1.13"**. AGENTS.md has no
+§1.13. The live docstring now cites **§1.11/§1.12 and §2.4/§2.5**, which is the
+regex/recognizer doctrine. The same stale section number was removed from the
+other live recognizer and tree-walk docstrings that still carried it.

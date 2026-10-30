@@ -9,7 +9,7 @@ Design discipline (AGENTS.md):
          boundary in `extract_sections_text`.
   §1.11: substring guards before expensive XML operations; compiled regexes
          at module scope with bounded quantifiers.
-  §1.13: text extraction walks the parsed XML tree — NO regex over raw XML
+  §1.12: text extraction walks the parsed XML tree — NO regex over raw XML
          for AKN structure. The eId-to-section-key conversion uses regex
          only on the already-extracted eId attribute string, not on raw XML.
 
@@ -121,7 +121,7 @@ def _element_body_text(section_el: ET.Element[str]) -> str:
     displayed text is included, but the href markup is discarded.
 
     This function deliberately uses ET.Element.itertext() which follows
-    AGENTS.md §1.13 — tree walk, not regex over raw XML.
+    AGENTS.md §1.12 — tree walk, not regex over raw XML.
 
     We skip text inside <num> and <heading> children at the immediate
     level (those are stored in section_label / heading_text), but recurse
@@ -201,7 +201,7 @@ def extract_sections_text(
     Returns:
         SectionTextExtractionResult with sections and diagnostics.
 
-    AGENTS.md §1.13: tree walk, not regex over raw XML for structure.
+    AGENTS.md §1.12: tree walk, not regex over raw XML for structure.
     AGENTS.md §1.11: substring guard before XML parse.
     """
     # Substring guard (AGENTS.md §1.11): skip statutes with no section elements
@@ -274,7 +274,7 @@ def extract_sections_text(
             ],
         )
 
-    # Walk all <section> elements in the body (AGENTS.md §1.13: tree walk)
+    # Walk all <section> elements in the body (AGENTS.md §1.12: tree walk)
     sections: list[SectionText] = []
     for section_el in body.iter(_TAG_SECTION):
         eId = section_el.get("eId", "")

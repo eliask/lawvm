@@ -3,7 +3,7 @@
 Promotes the 'is §1 a telos section?' question to a typed claim per
 NEXT_FEATURES_ROADMAP.md feature #5 and TELOS_SECTION_FLAG.md.
 
-Design discipline (AGENTS.md §1.9, §1.11, §1.13):
+Design discipline (AGENTS.md §1.9, §1.11, §2.4/§2.5):
 
   High-precision only. No false positives.
   Ambiguous candidates stay unflagged and emit BorderlineTelosCandidate.

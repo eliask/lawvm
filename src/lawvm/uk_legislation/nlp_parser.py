@@ -54,7 +54,7 @@ Rule order and span-overlap suppression (``_span_overlaps`` /
 ``_deduplicate_fragment_substitutions``) are part of the current semantics.  Do
 NOT reorder recognizers unless parity tests show no corpus-visible change.
 
-See AGENTS.md §1.11/§1.13 for the regex discipline this module follows.
+See AGENTS.md §1.11/§1.12 and §2.4/§2.5 for the regex discipline this module follows.
 """
 
 import re

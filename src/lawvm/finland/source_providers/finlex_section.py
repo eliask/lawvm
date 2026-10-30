@@ -25,7 +25,7 @@ Strategy: section-granularity (not byte-precise).
 
 AGENTS.md discipline:
   §1.10: no broad try/except — single bounded XML-parse boundary.
-  §1.13: tree walk for section location, not regex over raw XML.
+  §1.12: tree walk for section location, not regex over raw XML.
   §1.11: substring guards before XML parse.
   §12: Finnish-specific provision_ref parsing belongs in finland/.
   Frozen dataclass + slots.

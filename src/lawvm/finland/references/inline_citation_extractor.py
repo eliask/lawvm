@@ -8,7 +8,7 @@ Entry point:
 
   extract_inline_citations(xml_bytes, doc_id, doc_kind, ...) -> InlineCitationExtractionResult
 
-Design discipline (AGENTS.md §1.1, §1.8, §1.11, §1.13):
+Design discipline (AGENTS.md §1.1, §1.8, §1.11, §2.4/§2.5):
 
   §1.1 No silent target hijacking:
       Court-case canonical_id uses the published citation verbatim;
@@ -26,7 +26,7 @@ Design discipline (AGENTS.md §1.1, §1.8, §1.11, §1.13):
       Bounded quantifiers; no adjacent unbounded repeats.
       Substring guards before each regex.
 
-  §1.13 Grammar trigger — named recognizer:
+  §2.4/§2.5 Grammar trigger — named recognizer:
       The 8+ citation families in body prose form a FAMILY.
       Built as InlineCitationRecognizer (single-pass ordered scan),
       not N overlapping backtracking scans.
@@ -154,7 +154,7 @@ _OLD_COMMITTEE_RE = re.compile(
 # canonical ``ref_mention_extractor.PlainTextStatuteCitationRecognizer`` (see
 # section 10 of ``InlineCitationRecognizer.recognize_all``), so the inline lane
 # and the ``extract_all_reference_mentions`` lane share ONE grammar and cannot
-# drift (AGENTS.md §1.13, references unity).
+# drift (AGENTS.md §2.4/§2.5, references unity).
 #
 # ``_STATUTE_HEAD_FORMS`` is retained as the documented STATUTE-HEAD inflection
 # CONTRACT: the closed set of head surfaces the inline lane historically
@@ -225,12 +225,12 @@ def _split_year_number(statute_id: str) -> tuple[int | None, int | None]:
 
 
 # ---------------------------------------------------------------------------
-# InlineCitationRecognizer (AGENTS.md §1.13 — named family, not N parallel scans)
+# InlineCitationRecognizer (AGENTS.md §2.4/§2.5 — named family, not N parallel scans)
 # ---------------------------------------------------------------------------
 
 
 class InlineCitationRecognizer:
-    """Named recognizer for Finnish inline body-prose citation families (AGENTS.md §1.13).
+    """Named recognizer for Finnish inline body-prose citation families (AGENTS.md §2.4/§2.5).
 
     Recognizes the multi-family citation grammar found in enacted-statute and
     HE body prose:
@@ -559,7 +559,7 @@ class InlineCitationRecognizer:
         # single canonical parser for ``name (NNN/YYYY) <provision tail>``. The
         # inline lane no longer carries its own rival statute grammar
         # (``_STATUTE_INLINE_RE`` is retired as a structural parser); both lanes
-        # now share ONE grammar so they cannot drift (AGENTS.md §1.13, references
+        # now share ONE grammar so they cannot drift (AGENTS.md §2.4/§2.5, references
         # unity). The shared recognizer adds section/range/coordination/momentti
         # structure the inline regex never parsed — strict-superset.
         #
@@ -733,7 +733,7 @@ def extract_inline_citations(
 
     Per AGENTS.md §1.1: canonical_id never synthesized.
     Per AGENTS.md §1.11: all patterns compiled at module scope.
-    Per AGENTS.md §1.13: InlineCitationRecognizer is the named recognizer.
+    Per AGENTS.md §2.4/§2.5: InlineCitationRecognizer is the named recognizer.
     """
     result = InlineCitationExtractionResult()
 

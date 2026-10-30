@@ -5,7 +5,7 @@ Entry points:
   extract_pool_mentions(xml_bytes, statute_id, ...) -> PoolExtractionResult
       All PoolMention records FROM statute_id + findings/rejections.
 
-Design discipline (AGENTS.md §1.1, §1.8, §1.11, §1.13):
+Design discipline (AGENTS.md §1.1, §1.8, §1.11, §2.4/§2.5):
 
   §1.1 No silent target hijacking:
       Ambiguous momentti_code (multi-registry-match) -> AmbiguousPoolMention
@@ -23,7 +23,7 @@ Design discipline (AGENTS.md §1.1, §1.8, §1.11, §1.13):
       Bounded quantifiers; no adjacent unbounded repeats.
       Substring guards before regex on long text.
 
-  §1.13 Grammar trigger -- pool/budget/quantity is a FAMILY:
+  §2.4/§2.5 Grammar trigger -- pool/budget/quantity is a FAMILY:
       Budget-line address ('28.91.50'), generic pool ('maaraaraha'), and
       capacity-cap/threshold (numeric + unit) are RELATED PATTERNS sharing
       structure. Built as a single-pass BudgetLineRecognizer that scans
@@ -60,7 +60,7 @@ _AKN_NS = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
 _SECTION_NUM_RE = re.compile(r"(\d{1,6}[a-z]?)\s*\xa7", re.IGNORECASE)
 
 # ---------------------------------------------------------------------------
-# Budget-line recognizer (AGENTS.md §1.13 -- named family, not N parallel regexes)
+# Budget-line recognizer (AGENTS.md §2.4/§2.5 -- named family, not N parallel regexes)
 # ---------------------------------------------------------------------------
 # The Finnish budget-line/pool/quantity family shares structure:
 #   BUDGET_LINE : explicit 'NN.NN.NN' momentti address
@@ -189,7 +189,7 @@ def _canonicalize_unit(unit_str: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Named recognizer: BudgetLineRecognizer (AGENTS.md §1.13)
+# Named recognizer: BudgetLineRecognizer (AGENTS.md §2.4/§2.5)
 # ---------------------------------------------------------------------------
 
 
@@ -197,7 +197,7 @@ class BudgetLineRecognizer:
     """Named recognizer for the budget-line/pool/quantity grammar family.
 
     Scans a provision text once, classifying all pool-shaped phrases.
-    Per AGENTS.md §1.13: single-pass structured recognizer over the text.
+    Per AGENTS.md §2.4/§2.5: single-pass structured recognizer over the text.
     Not N overlapping backtracking scans.
 
     Returns a list of _PoolCandidate records for downstream classification.

@@ -8,7 +8,7 @@ Entry point:
   extract_preparatory_refs(xml_bytes, statute_id, ...) -> PrepRefExtractionResult
       All PreparatoryReference records FROM statute_id's preliminaryWork block.
 
-Design discipline (AGENTS.md §1.1, §1.8, §1.11, §1.13):
+Design discipline (AGENTS.md §1.1, §1.8, §1.11, §2.4/§2.5):
 
   §1.1 No silent target hijacking:
       HE refs that have AKN <ref> markup delegate to cross_refs._parse_ref_href
@@ -24,7 +24,7 @@ Design discipline (AGENTS.md §1.1, §1.8, §1.11, §1.13):
       Bounded quantifiers; no adjacent unbounded repeats.
       Substring guards before regex (guards listed per pattern).
 
-  §1.13 Grammar trigger — named recognizer:
+  §2.4/§2.5 Grammar trigger — named recognizer:
       The 4+ citation patterns in preliminaryWork form a FAMILY.
       Built as PreparatoryRefRecognizer (single-pass priority scan),
       not N overlapping backtracking scans.
@@ -260,12 +260,12 @@ def _oj_canonical_id(series: str, oj_number: int, oj_date: date | None) -> str:
 
 
 # ---------------------------------------------------------------------------
-# PreparatoryRefRecognizer (AGENTS.md §1.13 — named family, not N parallel regexes)
+# PreparatoryRefRecognizer (AGENTS.md §2.4/§2.5 — named family, not N parallel regexes)
 # ---------------------------------------------------------------------------
 
 
 class PreparatoryRefRecognizer:
-    """Named recognizer for Finnish legislative preparation citations (AGENTS.md §1.13).
+    """Named recognizer for Finnish legislative preparation citations (AGENTS.md §2.4/§2.5).
 
     Recognizes the citation FAMILY found in preliminaryWork blocks:
       1. HE (via AKN <ref> element or text — handled by caller before this recognizer)
@@ -891,7 +891,7 @@ def extract_preparatory_refs(
     Per AGENTS.md §1.1: canonical_id=None only for UNRESOLVED.
     Per AGENTS.md §1.8: every <p> in preliminaryWork is accounted for.
     Per AGENTS.md §1.11: all patterns compiled at module scope.
-    Per AGENTS.md §1.13: PreparatoryRefRecognizer is the named recognizer.
+    Per AGENTS.md §2.4/§2.5: PreparatoryRefRecognizer is the named recognizer.
     """
     result = PrepRefExtractionResult()
 
