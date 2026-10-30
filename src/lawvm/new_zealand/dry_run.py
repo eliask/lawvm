@@ -5364,21 +5364,28 @@ def _operation_payload_text(operation: LegalOperation) -> str:
     return f"action={operation.action} witness_rule_id={operation.witness_rule_id or ''} payload=tombstone"
 
 
+def _archived_version_parse_cache_key(version: NZArchivedVersion) -> str:
+    # Locators are date-rewritten URLs, not content digests. The parsed document
+    # records ``version_id``, so two versions that share a locator are not one memo.
+    return f"{version.xml_locator}\x1f{version.version_id}"
+
+
 def _parse_archived_version(
     archive: Any,
     version: NZArchivedVersion,
     parsed_cache: dict[str, NZSourceDocument | None],
 ) -> NZSourceDocument | None:
     locator = version.xml_locator
-    if locator in parsed_cache:
-        return parsed_cache[locator]
+    cache_key = _archived_version_parse_cache_key(version)
+    if cache_key in parsed_cache:
+        return parsed_cache[cache_key]
     data = archive.get(locator) if locator else None
     document: NZSourceDocument | None
     if data is None:
         document = None
     else:
         document = parse_nz_source_document(data, xml_locator=locator, version_id=version.version_id)
-    parsed_cache[locator] = document
+    parsed_cache[cache_key] = document
     return document
 
 
