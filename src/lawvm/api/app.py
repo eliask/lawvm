@@ -36,6 +36,7 @@ from lawvm.api.projection import project_detail
 from lawvm.api.profiles import UnsupportedJurisdictionError
 from lawvm.api.service import (
     ContentBlobUndecodable,
+    ExportUnreadable,
     LocalService,
     LocalServiceConfig,
     LawVMService,
@@ -342,6 +343,18 @@ def create_app(
                 "statute_id": exc.statute_id,
                 "as_of": exc.as_of,
                 "detail": str(exc),
+            },
+            status_code=422,
+        )
+
+    @app.exception_handler(ExportUnreadable)
+    async def _export_unreadable_handler(request: Request, exc: ExportUnreadable) -> JSONResponse:  # noqa: ARG001
+        return JSONResponse(
+            {
+                "code": "LAWVM_EXPORT_UNREADABLE",
+                "rule_id": exc.rule_id,
+                "export_id": exc.export_id,
+                "detail": exc.detail,
             },
             status_code=422,
         )
@@ -802,7 +815,10 @@ def create_app(
         result = await run_in_threadpool(svc.exports)
         found = next((a for a in result.artifacts if a.export_id == export_id), None)
         if found is None:
-            raise WorkNotFoundError(export_id, "no such export")
+            residual = next((item for item in result.residuals if item.export_id == export_id), None)
+            if residual is None:
+                raise WorkNotFoundError(export_id, "no such export")
+            raise ExportUnreadable(export_id, residual.detail)
         return _respond("lawvm.export.v1", to_jsonable(found), _request_id(request))
 
     @app.get("/v1/exports/{export_id}/download")
@@ -815,9 +831,29 @@ def create_app(
             (artifact for artifact in exports_result.artifacts if artifact.export_id == export_id),
             None,
         )
-        if descriptor is None:
+        residual = next(
+            (item for item in exports_result.residuals if item.export_id == export_id),
+            None,
+        )
+        if descriptor is None and residual is None:
             raise WorkNotFoundError(export_id, "no such export")
         path = await run_in_threadpool(svc.export_file, export_id)
+        if descriptor is None:
+            if residual is None or not path.is_file():
+                raise ExportUnreadable(
+                    export_id,
+                    residual.detail if residual is not None else "export bytes are unavailable",
+                )
+            release = svc.current_release()
+            return FileResponse(
+                path,
+                media_type="application/x-sqlite3",
+                filename=path.name,
+                headers={
+                    "X-LawVM-Release-Id": release.release_id,
+                    "Cache-Control": "no-cache",
+                },
+            )
         release = svc.current_release()
         cache_control = "public, max-age=31536000, immutable" if release.immutable else "no-cache"
         return FileResponse(

@@ -615,3 +615,42 @@ def test_source_tree_cache_includes_release_and_skips_misses(tmp_path: Path) -> 
     assert box["misses"] == 2
 
 
+
+def test_unreadable_export_is_named_and_download_is_not_a_missing_id(tmp_path: Path) -> None:
+    directory = make_transition_dir(tmp_path)
+    service = LocalService(LocalServiceConfig(transition_dir=directory))
+    assert service._reader is not None
+    service._reader._file_meta = lambda _path: None  # type: ignore[method-assign]
+    listed = service.exports()
+    assert listed.artifacts == ()
+    assert listed.residuals[0].export_id == "tg-9-2023"
+    assert listed.residuals[0].rule_id == "lawvm_export_digest_failed"
+    app = create_app(service)
+    with TestClient(app) as client:
+        catalog = client.get("/v1/exports")
+        assert catalog.status_code == 200
+        body = catalog.json()["data"]
+        assert body["artifacts"] == []
+        assert body["residuals"][0]["export_id"] == "tg-9-2023"
+        download = client.get("/v1/exports/tg-9-2023/download")
+        assert download.status_code == 200
+        assert download.content[:15] == b"SQLite format 3"
+        described = client.get("/v1/exports/tg-9-2023")
+        assert described.status_code == 422
+        assert described.json()["code"] == "LAWVM_EXPORT_UNREADABLE"
+        missing = client.get("/v1/exports/tg-does-not-exist/download")
+        assert missing.status_code == 404
+        assert missing.json()["code"] == "LAWVM_WORK_NOT_FOUND"
+
+    gone = LocalService(LocalServiceConfig(transition_dir=directory))
+    (directory / "9-2023.db").unlink()
+    listed_gone = gone.exports()
+    assert listed_gone.residuals[0].export_id == "tg-9-2023"
+    app_gone = create_app(gone)
+    with TestClient(app_gone) as client:
+        download = client.get("/v1/exports/tg-9-2023/download")
+    assert download.status_code == 422
+    assert download.json()["code"] == "LAWVM_EXPORT_UNREADABLE"
+    assert download.json()["export_id"] == "tg-9-2023"
+
+

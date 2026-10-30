@@ -59,6 +59,7 @@ from lawvm.api.domain import (
     EventsQuery,
     EventsResult,
     ExportArtifact,
+    ExportReadResidual,
     ExportsResult,
     FlatDocumentResult,
     FlatDocumentRow,
@@ -194,6 +195,21 @@ class ContentBlobUndecodable(ValueError):
     rule_id = "lawvm_content_blob_undecodable"
 
     def __init__(self, detail: str) -> None:
+        self.detail = detail[:400]
+        super().__init__(self.detail)
+
+
+class ExportUnreadable(LookupError):
+    """A catalogued export could not be read.
+
+    This is not ``WorkNotFoundError``: the id was catalogued, and a missing
+    digest must not be reported as an id that never existed.
+    """
+
+    rule_id = "lawvm_export_digest_failed"
+
+    def __init__(self, export_id: str, detail: str) -> None:
+        self.export_id = export_id
         self.detail = detail[:400]
         super().__init__(self.detail)
 
@@ -1356,9 +1372,21 @@ class _TransitionGraphReader:
 
     def exports(self) -> ExportsResult:
         artifacts: list[ExportArtifact] = []
+        residuals: list[ExportReadResidual] = []
         for work in self._served(jurisdiction="fi"):
             meta = self._file_meta(work.path)
             if meta is None:
+                residuals.append(
+                    ExportReadResidual(
+                        export_id=work.export_id,
+                        rule_id=ExportUnreadable.rule_id,
+                        detail=(
+                            f"transition export {work.export_id} could not be stat'd or digested "
+                            f"({work.path.name})"
+                        ),
+                        work_id=work.statute_id,
+                    )
+                )
                 continue
             size, digest = meta[1], meta[2]
             artifacts.append(
@@ -1374,7 +1402,10 @@ class _TransitionGraphReader:
                     download_path=f"/v1/exports/{work.export_id}/download",
                 )
             )
-        return ExportsResult(artifacts=tuple(sorted(artifacts, key=lambda a: a.work_id)))
+        return ExportsResult(
+            artifacts=tuple(sorted(artifacts, key=lambda a: a.work_id)),
+            residuals=tuple(sorted(residuals, key=lambda item: item.export_id)),
+        )
 
     def export_path(self, export_id: str) -> Path:
         artifact = self._artifacts_by_export_id.get(export_id)
@@ -4344,7 +4375,10 @@ class LocalService:
             return ExportsResult(artifacts=())
         transition_artifacts = self._reader.exports() if self._reader is not None else ExportsResult(artifacts=())
         regime_artifacts = self._regime_reader.exports() if self._regime_reader is not None else ()
-        return ExportsResult(artifacts=(*transition_artifacts.artifacts, *regime_artifacts))
+        return ExportsResult(
+            artifacts=(*transition_artifacts.artifacts, *regime_artifacts),
+            residuals=transition_artifacts.residuals,
+        )
 
     def regimes(self) -> RegimesResult:
         if self._regime_reader is None:

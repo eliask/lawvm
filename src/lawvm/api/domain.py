@@ -2359,8 +2359,23 @@ class ExportArtifact:
 
 
 @dataclass(frozen=True, slots=True)
+class ExportReadResidual:
+    """A catalogued export whose bytes could not be stat'd or digested.
+
+    The export id stays on the list. Omitting it would make a later download
+    look like the artifact had never been catalogued.
+    """
+
+    export_id: str
+    rule_id: str
+    detail: str
+    work_id: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class ExportsResult:
     artifacts: tuple[ExportArtifact, ...]
+    residuals: tuple[ExportReadResidual, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
