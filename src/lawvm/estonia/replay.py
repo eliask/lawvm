@@ -117,6 +117,19 @@ def _ee_fetch_rt_xml_cached(
     return xml_bytes
 
 
+def _ee_act_title_from_root(root: ET.Element[str]) -> str:
+    """Read the act title from a root the caller already parsed."""
+    ns = _ee_xml_ns(root)
+    aktinimi = root.find(f"{{{ns}}}aktinimi")
+    if aktinimi is None:
+        return ""
+    nimi = aktinimi.find(f"{{{ns}}}nimi")
+    if nimi is None:
+        return ""
+    pealkiri = nimi.find(f"{{{ns}}}pealkiri")
+    return (pealkiri.text or "").strip() if pealkiri is not None and pealkiri.text else ""
+
+
 def _ee_extract_act_title(
     xml_bytes: bytes,
     *,
@@ -142,15 +155,7 @@ def _ee_extract_act_title(
             reason="act_title_source_xml_parse_failed",
         )
         return ""
-    ns = _ee_xml_ns(root)
-    aktinimi = root.find(f"{{{ns}}}aktinimi")
-    if aktinimi is None:
-        return ""
-    nimi = aktinimi.find(f"{{{ns}}}nimi")
-    if nimi is None:
-        return ""
-    pealkiri = nimi.find(f"{{{ns}}}pealkiri")
-    return (pealkiri.text or "").strip() if pealkiri is not None and pealkiri.text else ""
+    return _ee_act_title_from_root(root)
 
 
 _EE_MONTH_PREFIXES: tuple[tuple[str, int], ...] = (
@@ -306,6 +311,26 @@ def _resolve_ee_temporal_event_scopes(
     return tuple(resolved_events)
 
 
+def _ee_target_matching_paragraph_numbers_from_root(
+    root: ET.Element[str],
+    target_title: str,
+) -> set[str]:
+    """Collect target-matching paragraph numbers from a root already parsed."""
+    ns = _ee_xml_ns(root)
+    matches: set[str] = set()
+    for para in root.iter(f"{{{ns}}}paragrahv"):
+        para_nr = para.findtext(f"{{{ns}}}paragrahvNr") or ""
+        para_title = para.findtext(f"{{{ns}}}paragrahvPealkiri") or ""
+        first_tava = _first_tavatekst_text(para, ns)
+        stat_fragment = _extract_intro_statute_fragment(first_tava)
+        if para_nr and (
+            (para_title and _strict_title_match_para(target_title, para_title))
+            or (not para_title and stat_fragment and _title_matches_para(target_title, stat_fragment))
+        ):
+            matches.add(para_nr.strip())
+    return matches
+
+
 def _ee_extract_target_matching_paragraph_numbers(
     xml_bytes: bytes,
     target_title: str,
@@ -332,39 +357,18 @@ def _ee_extract_target_matching_paragraph_numbers(
             reason="target_matching_paragraphs_source_xml_parse_failed",
         )
         return set()
-    ns = _ee_xml_ns(root)
-    matches: set[str] = set()
-    for para in root.iter(f"{{{ns}}}paragrahv"):
-        para_nr = para.findtext(f"{{{ns}}}paragrahvNr") or ""
-        para_title = para.findtext(f"{{{ns}}}paragrahvPealkiri") or ""
-        first_tava = _first_tavatekst_text(para, ns)
-        stat_fragment = _extract_intro_statute_fragment(first_tava)
-        if para_nr and (
-            (para_title and _strict_title_match_para(target_title, para_title))
-            or (not para_title and stat_fragment and _title_matches_para(target_title, stat_fragment))
-        ):
-            matches.add(para_nr.strip())
-    return matches
+    return _ee_target_matching_paragraph_numbers_from_root(root, target_title)
 
 
-def _ee_source_surface_may_target_title(xml_bytes: bytes, target_title: str) -> bool:
-    """Conservative prefilter for expensive source-targeted reparsing.
-
-    A parse failure returns true: this helper may only skip clearly unrelated
-    source surfaces, never hide uncertainty.
-    """
+def _ee_source_surface_may_target_title_from_root(
+    root: ET.Element[str],
+    target_title: str,
+) -> bool:
+    """Same surface check as the bytes wrapper, on a root already in hand."""
     if not target_title.strip():
         return False
-    try:
-        root = ET.fromstring(xml_bytes)
-    # lawvm-failloud (AGENTS.md §1.10): a malformed-XML ET.ParseError is the
-    # expected failure; this conservative prefilter returns True (never hides
-    # uncertainty — see docstring). Any other exception is an unexpected bug and
-    # must propagate rather than be absorbed into a spurious "may target".
-    except ET.ParseError:
-        return True
     ns = _ee_xml_ns(root)
-    act_title = _ee_extract_act_title(xml_bytes)
+    act_title = _ee_act_title_from_root(root)
     if act_title and _title_matches_para(target_title, act_title):
         return True
     for para in root.iter(f"{{{ns}}}paragrahv"):
@@ -384,6 +388,25 @@ def _ee_source_surface_may_target_title(xml_bytes: bytes, target_title: str) -> 
     if body_text and _title_matches_para(target_title, body_text):
         return True
     return False
+
+
+def _ee_source_surface_may_target_title(xml_bytes: bytes, target_title: str) -> bool:
+    """Conservative prefilter for expensive source-targeted reparsing.
+
+    A parse failure returns true: this helper may only skip clearly unrelated
+    source surfaces, never hide uncertainty.
+    """
+    if not target_title.strip():
+        return False
+    try:
+        root = ET.fromstring(xml_bytes)
+    # lawvm-failloud (AGENTS.md §1.10): a malformed-XML ET.ParseError is the
+    # expected failure; this conservative prefilter returns True (never hides
+    # uncertainty — see docstring). Any other exception is an unexpected bug and
+    # must propagate rather than be absorbed into a spurious "may target".
+    except ET.ParseError:
+        return True
+    return _ee_source_surface_may_target_title_from_root(root, target_title)
 
 
 def _ee_extract_repealed_source_paragraph_numbers(
@@ -411,6 +434,14 @@ def _ee_extract_repealed_source_paragraph_numbers(
             reason="repealed_source_paragraphs_source_xml_parse_failed",
         )
         return set()
+    return _ee_repealed_source_paragraph_numbers_from_root(root, amended_act_title)
+
+
+def _ee_repealed_source_paragraph_numbers_from_root(
+    root: ET.Element[str],
+    amended_act_title: str,
+) -> set[str]:
+    """Collect repealed source paragraph numbers from a root already parsed."""
     ns = _ee_xml_ns(root)
     repealed: set[str] = set()
     for para in root.iter(f"{{{ns}}}paragrahv"):
@@ -459,6 +490,14 @@ def _ee_extract_rewritten_source_paragraph_numbers(
             reason="rewritten_source_paragraphs_source_xml_parse_failed",
         )
         return set()
+    return _ee_rewritten_source_paragraph_numbers_from_root(root, amended_act_title)
+
+
+def _ee_rewritten_source_paragraph_numbers_from_root(
+    root: ET.Element[str],
+    amended_act_title: str,
+) -> set[str]:
+    """Collect rewritten source paragraph numbers from a root already parsed."""
     ns = _ee_xml_ns(root)
     rewritten: set[str] = set()
     for para in root.iter(f"{{{ns}}}paragrahv"):
@@ -692,7 +731,7 @@ def _ee_filter_cancelled_pending_refs(
     if len(refs) < 2 or not target_title:
         return filter_result_from_parts(accepted_items=tuple(refs))
 
-    ref_xml: dict[str, bytes] = {}
+    ref_roots: dict[str, ET.Element[str]] = {}
     ref_titles: dict[str, str] = {}
     target_sections: dict[str, set[str]] = {}
     for ref in refs:
@@ -737,7 +776,7 @@ def _ee_filter_cancelled_pending_refs(
                 )
             continue
         try:
-            ET.fromstring(xml_bytes)
+            root = ET.fromstring(xml_bytes)
         except ET.ParseError as exc:
             if adjudications_out is not None:
                 adjudications_out.append(
@@ -761,17 +800,11 @@ def _ee_filter_cancelled_pending_refs(
                     )
                 )
             continue
-        ref_xml[ref.aktViide] = xml_bytes
-        ref_titles[ref.aktViide] = _ee_extract_act_title(
-            xml_bytes,
-            akt_viide=ref.aktViide,
-            adjudications_out=adjudications_out,
-        )
-        target_sections[ref.aktViide] = _ee_extract_target_matching_paragraph_numbers(
-            xml_bytes,
+        ref_roots[ref.aktViide] = root
+        ref_titles[ref.aktViide] = _ee_act_title_from_root(root)
+        target_sections[ref.aktViide] = _ee_target_matching_paragraph_numbers_from_root(
+            root,
             target_title,
-            akt_viide=ref.aktViide,
-            adjudications_out=adjudications_out,
         )
 
     cancelled: set[str] = set()
@@ -786,14 +819,12 @@ def _ee_filter_cancelled_pending_refs(
         for later in sorted_refs[idx + 1:]:
             if later.joustumine > ref.joustumine:
                 break
-            repealer_xml = ref_xml.get(later.aktViide)
-            if not repealer_xml:
+            repealer_root = ref_roots.get(later.aktViide)
+            if repealer_root is None:
                 continue
-            repealed_paras = _ee_extract_repealed_source_paragraph_numbers(
-                repealer_xml,
+            repealed_paras = _ee_repealed_source_paragraph_numbers_from_root(
+                repealer_root,
                 ref_title,
-                akt_viide=later.aktViide,
-                adjudications_out=adjudications_out,
             )
             if target_paras and target_paras.issubset(repealed_paras):
                 cancelled.add(ref.aktViide)
@@ -820,11 +851,9 @@ def _ee_filter_cancelled_pending_refs(
                         )
                     )
                 break
-            rewritten_paras = _ee_extract_rewritten_source_paragraph_numbers(
-                repealer_xml,
+            rewritten_paras = _ee_rewritten_source_paragraph_numbers_from_root(
+                repealer_root,
                 ref_title,
-                akt_viide=later.aktViide,
-                adjudications_out=adjudications_out,
             )
             if target_paras and target_paras.issubset(rewritten_paras):
                 cancelled.add(ref.aktViide)
@@ -989,24 +1018,14 @@ def _ee_pending_patch_target_parts(op: LegalOperation) -> tuple[str, str] | None
     return section, item
 
 
-def _ee_extract_source_act_commencement_replacement(
-    xml_bytes: bytes,
+def _ee_source_act_commencement_replacement_from_root(
+    root: ET.Element[str],
     *,
     amended_act_title: str,
-    akt_viide: str = "",
-    adjudications_out: list[CompileAdjudication] | None = None,
 ) -> str:
-    """Return a replacement commencement date for ``amended_act_title`` when explicit."""
-    later_title = _ee_extract_act_title(
-        xml_bytes,
-        akt_viide=akt_viide,
-        adjudications_out=adjudications_out,
-    )
+    """Read an explicit commencement replacement from a root already parsed."""
+    later_title = _ee_act_title_from_root(root)
     if not _strict_title_match_para(amended_act_title, later_title):
-        return ""
-    try:
-        root = ET.fromstring(xml_bytes)
-    except ET.ParseError:
         return ""
     ns = _ee_xml_ns(root)
     for html_container in root.iter(f"{{{ns}}}HTMLKonteiner"):
@@ -1028,6 +1047,35 @@ def _ee_extract_source_act_commencement_replacement(
     return ""
 
 
+def _ee_extract_source_act_commencement_replacement(
+    xml_bytes: bytes,
+    *,
+    amended_act_title: str,
+    akt_viide: str = "",
+    adjudications_out: list[CompileAdjudication] | None = None,
+) -> str:
+    """Return a replacement commencement date for ``amended_act_title`` when explicit."""
+    try:
+        root = ET.fromstring(xml_bytes)
+    except ET.ParseError as exc:
+        _ee_emit_prefilter_parse_failed_adjudication(
+            rule_id=_EE_EXTRACT_ACT_TITLE_PARSE_FAILED_RULE,
+            failure=exc,
+            akt_viide=akt_viide or "unknown",
+            adjudications_out=adjudications_out,
+            message=(
+                "Estonia pending-amendment prefilter skipped act-title "
+                "extraction because the fetched source XML failed to parse."
+            ),
+            reason="act_title_source_xml_parse_failed",
+        )
+        return ""
+    return _ee_source_act_commencement_replacement_from_root(
+        root,
+        amended_act_title=amended_act_title,
+    )
+
+
 def _ee_precompose_pending_source_act_commencements(
     refs: tuple[AmendmentRef, ...],
     *,
@@ -1041,6 +1089,7 @@ def _ee_precompose_pending_source_act_commencements(
         return filter_result_from_parts(accepted_items=refs)
 
     xml_by_ref: dict[str, bytes] = {}
+    root_by_ref: dict[str, ET.Element[str] | None] = {}
     title_by_ref: dict[str, str] = {}
     adjudications = adjudications_out if adjudications_out is not None else []
     for ref in refs:
@@ -1084,11 +1133,25 @@ def _ee_precompose_pending_source_act_commencements(
             )
             continue
         xml_by_ref[ref.aktViide] = xml_bytes
-        title_by_ref[ref.aktViide] = _ee_extract_act_title(
-            xml_bytes,
-            akt_viide=ref.aktViide,
-            adjudications_out=adjudications,
-        )
+        try:
+            root = ET.fromstring(xml_bytes)
+        except ET.ParseError as exc:
+            root_by_ref[ref.aktViide] = None
+            _ee_emit_prefilter_parse_failed_adjudication(
+                rule_id=_EE_EXTRACT_ACT_TITLE_PARSE_FAILED_RULE,
+                failure=exc,
+                akt_viide=ref.aktViide,
+                adjudications_out=adjudications,
+                message=(
+                    "Estonia pending-amendment prefilter skipped act-title "
+                    "extraction because the fetched source XML failed to parse."
+                ),
+                reason="act_title_source_xml_parse_failed",
+            )
+            title_by_ref[ref.aktViide] = ""
+            continue
+        root_by_ref[ref.aktViide] = root
+        title_by_ref[ref.aktViide] = _ee_act_title_from_root(root)
 
     overrides: dict[str, tuple[str, AmendmentRef]] = {}
     for earlier_ref in sorted(refs, key=lambda ref: (ref.passed, ref.joustumine, ref.aktViide)):
@@ -1103,12 +1166,19 @@ def _ee_precompose_pending_source_act_commencements(
             later_xml = xml_by_ref.get(later_ref.aktViide)
             if later_xml is None:
                 continue
-            replacement_date = _ee_extract_source_act_commencement_replacement(
-                later_xml,
-                amended_act_title=earlier_title,
-                akt_viide=later_ref.aktViide,
-                adjudications_out=adjudications,
-            )
+            later_root = root_by_ref.get(later_ref.aktViide)
+            if later_root is None:
+                replacement_date = _ee_extract_source_act_commencement_replacement(
+                    later_xml,
+                    amended_act_title=earlier_title,
+                    akt_viide=later_ref.aktViide,
+                    adjudications_out=adjudications,
+                )
+            else:
+                replacement_date = _ee_source_act_commencement_replacement_from_root(
+                    later_root,
+                    amended_act_title=earlier_title,
+                )
             if not replacement_date or replacement_date == earlier_ref.joustumine:
                 continue
             overrides[earlier_ref.aktViide] = (replacement_date, later_ref)

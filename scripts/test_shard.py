@@ -1040,6 +1040,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     "estonia_replay_logic": (
         "test_ee_exact_section_replace.py",
         "test_ee_replay_logic.py",
+        # Cancelled-pending ref filter parses each amendment once.
+        "test_ee_cancelled_pending_ref_single_parse.py",
         # Typed-until-nest pins for estonia/replay RT-XML source-lane evidence.
         "test_ee_replay_source_lane_typed.py",
         "test_ee_structural_op_witness_tagging.py",
