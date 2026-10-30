@@ -1022,7 +1022,7 @@ def build_uk_apply_terminal_account(
     not authorize a write: the apply seam has already produced the terminal
     and receipt.  They catch the falsifier classes that a positional account
     otherwise cannot see (receipt/op swap, source-anchor swap, foreign root
-    chain, and a receipt footprint unrelated to the observed changed paths).
+    chain, and a receipt footprint that is not the observed changed-path tuple).
     """
 
     violations: list[str] = []
@@ -1051,12 +1051,9 @@ def build_uk_apply_terminal_account(
             expected_anchor = operation.source.source_anchor if operation.source is not None else None
             if receipt.source_anchor != expected_anchor:
                 violations.append(f"uk_apply_terminal_account_receipt_source_anchor_mismatch:{index}")
-            footprint = receipt.declared_footprint
-            if not footprint or not any(
-                _paths_related(changed, declared)
-                for changed in terminal.changed_paths
-                for declared in footprint
-            ):
+            # One related prefix is not the write. The account is clean only
+            # when the declared footprint is the observed changed-path tuple.
+            if receipt.declared_footprint != terminal.changed_paths:
                 violations.append(f"uk_apply_terminal_account_changed_footprint_mismatch:{index}")
 
     # A normal batch is sequential.  Every terminal must consume the root
@@ -1070,16 +1067,6 @@ def build_uk_apply_terminal_account(
         input_count=len(input_ops),
         terminals=ordered,
         violations=tuple(dict.fromkeys(violations)),
-    )
-
-
-def _paths_related(left: tuple[tuple[str, str], ...], right: tuple[tuple[str, str], ...]) -> bool:
-    """Return whether two typed tree paths overlap by ancestor/descendant."""
-
-    return (
-        left == right
-        or (len(left) <= len(right) and right[: len(left)] == left)
-        or (len(right) <= len(left) and left[: len(right)] == right)
     )
 
 

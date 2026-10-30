@@ -52,11 +52,10 @@ from lawvm.uk_legislation.table_selectors import UK_TABLE_ENTRY_ROW_INSERT_RULE_
 #: (named-rule-explained), not a ``violation``.
 UK_SECTION_RENUMBER_RELABEL_RULE_ID = "uk_section_renumber_relabel"
 
-# A top-level insertion is represented by a copy-on-write replacement of its
-# containing body/supplements root in the IR diff.  The semantic receipt still
-# binds the newly-created legal address; this named evidence rule explains the
-# related physical-parent footprint so the independent audit can qualify the
-# write without treating storage granularity as a sibling mutation.
+# A top-level insertion is a copy-on-write replacement of its containing
+# body/supplements root. The receipt lists that observed path. This rule
+# names the parent only when the path is already in the footprint; it does
+# not stand in for an unlisted ancestor.
 UK_INSERT_COPY_ON_WRITE_PARENT_RULE_ID = (
     "uk_write_receipt.insert_copy_on_write_parent"
 )
@@ -91,15 +90,17 @@ def emit_uk_op_receipt(
     diff is empty the op was filtered/skipped (the replay path recorded an
     adjudication); no receipt is emitted — the adjudication carries the witness.
 
-    The mutation footprint is categorized by the op's action:
-    REPLACE/text-replace → ``replaced_paths``; ordinary INSERT →
-    ``created_paths``; REPEAL/text-repeal → ``removed_paths``; RENUMBER →
-    ``renumbered_paths`` ``(from, to)`` sourced from ``op.target`` and
-    ``op.destination`` with ``migration_rule_ids=(uk_section_renumber_relabel,)``.
-    A typed table-row INSERT is the narrow physical-write exception: replay
-    copy-on-writes the containing table, so its actual changed table path is
-    recorded in ``replaced_paths`` and the source-owned row-insert rule explains
-    the bound provision → landed table placement.
+    The mutation footprint is the observed changed-path tuple, placed in the
+    bucket the diff touched: REPLACE/text-replace → ``replaced_paths``;
+    ordinary INSERT → ``created_paths``; REPEAL/text-repeal → ``removed_paths``.
+    A RENUMBER stores ``(bound, destination)`` in ``renumbered_paths`` only
+    when those legs are that tuple; otherwise the observed paths are
+    ``replaced_paths``. ``migration_rule_ids=(uk_section_renumber_relabel,)``
+    still names the relabel. A named copy-on-write or renumber rule does not
+    omit a path from the tuple. A typed table-row INSERT is the physical-write
+    exception: replay copy-on-writes the containing table, so its actual
+    changed table path is recorded in ``replaced_paths`` and the source-owned
+    row-insert rule explains the bound provision → landed table placement.
 
     Pre/post structural subtree hashes are taken at the landed primary path's
     covering region via :func:`structural_subtree_hash` (the canonical recipe
@@ -132,12 +133,9 @@ def emit_uk_op_receipt(
     # the selector-aware apply helper.
     table_row_insert = action_value == "insert" and _table_row_insert_selector(op) is not None
 
-    # Landed primary path + footprint categorization. Ordinary
-    # INSERT/REPEAL/REPLACE operations land at their bound legal address;
-    # typed table-row INSERT is the explicit physical-write exception below.
-    # RENUMBER lands at the destination — bound != landed by construction,
-    # explained by the named migration rule. Mirrors NO's action-keyed
-    # landed/footprint resolution.
+    # Landed primary path stays the bound legal address (destination for a
+    # renumber). The footprint bucket is the observed diff, not that address
+    # alone. A copy-on-write parent is listed because it is in ``changed``.
     if whole_act:
         # A whole-act target owns the complete forest. Keep the synthetic
         # forest root as the identity and expose concrete changed paths in the
@@ -147,6 +145,10 @@ def emit_uk_op_receipt(
             replaced_paths = changed
         elif action_value in {"repeal", "text_repeal"}:
             removed_paths = changed
+        elif action_value == "insert":
+            created_paths = changed
+        else:
+            replaced_paths = changed
     elif action_value in {"replace", "text_replace"}:
         landed_primary_path: TreePath | None = bound_target_path or None
         replaced_paths = changed
@@ -160,26 +162,38 @@ def emit_uk_op_receipt(
             recovery_rule_ids = (UK_TABLE_ENTRY_ROW_INSERT_RULE_ID,)
         else:
             landed_primary_path = bound_target_path or None
-            created_paths = (bound_target_path,) if bound_target_path else ()
+            created_paths = changed
             if (
                 bound_target_path
                 and any(path != bound_target_path for path in changed)
                 and all(paths_related(path, bound_target_path) for path in changed)
             ):
-                recovery_rule_ids = (UK_INSERT_COPY_ON_WRITE_PARENT_RULE_ID,)
+                recovery_rule_ids = tuple(
+                    dict.fromkeys((*recovery_rule_ids, UK_INSERT_COPY_ON_WRITE_PARENT_RULE_ID))
+                )
     elif action_value in {"repeal", "text_repeal"}:
         landed_primary_path = bound_target_path or None
-        removed_paths = (bound_target_path,) if bound_target_path else ()
+        removed_paths = changed
     elif action_value == "renumber":
         destination_path = (
             _uk_legal_path_to_tree_path(op.destination) if op.destination is not None else None
         )
         landed_primary_path = destination_path or None
         if destination_path is not None:
-            renumbered_paths = ((bound_target_path, destination_path),)
             migration_rule_ids = (UK_SECTION_RENUMBER_RELABEL_RULE_ID,)
+            semantic_renumbered_paths = ((bound_target_path, destination_path),)
+            leg_footprint = tuple(
+                dict.fromkeys(path for pair in semantic_renumbered_paths for path in pair)
+            )
+            if leg_footprint == changed:
+                renumbered_paths = semantic_renumbered_paths
+            else:
+                replaced_paths = changed
+        else:
+            replaced_paths = changed
     else:
         landed_primary_path = changed[0] if changed else None
+        replaced_paths = changed
 
     # The UK resolver may have selected a source-named leaf whose physical
     # write is owned by a transparent wrapper/CoW parent.  The replay executor
@@ -187,7 +201,13 @@ def emit_uk_op_receipt(
     # apply-owned receipt instead of making a later consumer rediscover the
     # relation from rendered tree paths.  These are additive evidence paths,
     # not a permission to broaden the mutation boundary.
-    recovery_paths = tuple(dict.fromkeys(declared_recovery_paths))
+    # A recovery rule explains a path only by listing it, and only a path the
+    # diff actually touched. An unobserved recovery prefix is not a footprint
+    # member and is not a substitute for one.
+    changed_members = set(changed)
+    recovery_paths = tuple(
+        path for path in dict.fromkeys(declared_recovery_paths) if path in changed_members
+    )
     if recovery_paths:
         replaced_paths = tuple(dict.fromkeys((*replaced_paths, *recovery_paths)))
 

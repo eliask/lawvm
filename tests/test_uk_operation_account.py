@@ -604,9 +604,9 @@ def test_top_level_schedule_repeal_accounts_for_normalized_physical_label() -> N
         "uk_replay_target_physical_path_bound",
     )
     assert terminal.changed_paths == ((("lawvm_root", "supplements"),),)
-    assert terminal.write_receipt.replaced_paths == (
-        (("lawvm_root", "supplements"), ("schedule", "SCHEDULE 1")),
-    )
+    assert terminal.write_receipt.removed_paths == terminal.changed_paths
+    assert terminal.write_receipt.declared_footprint == terminal.changed_paths
+    assert terminal.write_receipt.replaced_paths == ()
 
 
 def test_body_crossheading_p1group_insert_recovery_is_reachable() -> None:
@@ -643,15 +643,7 @@ def test_body_crossheading_p1group_insert_recovery_is_reachable() -> None:
     receipt = terminals[0].write_receipt
     assert receipt is not None
     assert receipt.recovery_rule_ids == ("uk_replay_target_physical_path_bound",)
-    assert receipt.declared_footprint
-    assert terminals[0].changed_paths
-    assert any(
-        changed == declared
-        or changed[: len(declared)] == declared
-        or declared[: len(changed)] == changed
-        for changed in terminals[0].changed_paths
-        for declared in receipt.declared_footprint
-    )
+    assert receipt.declared_footprint == terminals[0].changed_paths
 
 
 def test_body_crossheading_p1group_recovery_rejects_wrong_shape_or_target() -> None:
@@ -703,6 +695,7 @@ def test_schedule_root_insert_recovery_is_reachable() -> None:
     receipt = terminals[0].write_receipt
     assert receipt is not None
     assert receipt.recovery_rule_ids == ("uk_replay_target_physical_path_bound",)
+    assert receipt.declared_footprint == terminals[0].changed_paths
     assert any(
         path[-1] == ("schedule", "SCHEDULE 1")
         for path in receipt.declared_footprint
@@ -810,6 +803,24 @@ def test_terminal_account_rejects_foreign_root_chain_and_changed_footprint() -> 
     assert not account.complete
     assert "uk_apply_terminal_account_changed_footprint_mismatch:0" in account.violations
     assert "uk_apply_terminal_account_root_chain_mismatch:1" in account.violations
+    # A matching bound path does not excuse an unlisted sibling. Prefix
+    # overlap with one declared path is not the observed tuple.
+    assert first.write_receipt.declared_footprint == first.changed_paths
+    sibling = (
+        *first.changed_paths,
+        (("lawvm_root", "body"), ("section", "9")),
+    )
+    prefixed = replace(first, changed_paths=(first.changed_paths[0][:1],))
+    extra_account = build_uk_apply_terminal_account(
+        input_ops=ops,
+        terminals=(replace(first, changed_paths=sibling), second),
+    )
+    prefix_account = build_uk_apply_terminal_account(
+        input_ops=ops,
+        terminals=(prefixed, second),
+    )
+    assert "uk_apply_terminal_account_changed_footprint_mismatch:0" in extra_account.violations
+    assert "uk_apply_terminal_account_changed_footprint_mismatch:0" in prefix_account.violations
 
 
 def test_terminal_account_rejects_duplicate_and_missing_positions() -> None:

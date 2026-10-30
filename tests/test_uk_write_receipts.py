@@ -321,22 +321,26 @@ def test_uk_renumber_receipt_carries_named_migration_rule() -> None:
     destination_path = root_statute_tree_path((("section", "5A"),), root=None)
     assert receipt.bound_target_path == source_path
     assert receipt.landed_primary_path == destination_path
-    assert receipt.renumbered_paths == ((source_path, destination_path),)
+    observed = diff_ir_statute_paths_identity_pruned(before, after)
+    assert observed == (root_statute_tree_path((), root=None),)
+    assert receipt.renumbered_paths == ()
+    assert receipt.replaced_paths == observed
+    assert receipt.declared_footprint == observed
     assert receipt.migration_rule_ids == (UK_SECTION_RENUMBER_RELABEL_RULE_ID,)
     assert receipt.divergence_explained is True
-    # The identity-pruned statute diff names the body. The receipt names the
-    # section legs. A named migration rule does not turn that prefix into
-    # ``qualified``; the extra paths stay on the audit.
+    # The identity-pruned diff is the body. The migration rule names the
+    # section relabel; it does not replace the body path in the footprint.
     audit = build_observed_write_audit(
         before.body,
         after.body,
         receipt,
-        observed_paths=diff_ir_statute_paths_identity_pruned(before, after),
+        observed_paths=observed,
     )
-    assert audit.audit_status == "violation"
-    assert audit.undeclared_paths == ((("lawvm_root", "body"),),)
-    assert source_path in audit.unobserved_declared_paths
-    assert destination_path in audit.unobserved_declared_paths
+    assert audit.audit_status == "clean"
+    assert audit.undeclared_paths == ()
+    assert audit.unobserved_declared_paths == ()
+    assert source_path not in receipt.declared_footprint
+    assert destination_path not in receipt.declared_footprint
 
 
 def test_uk_renumber_rule_registered_in_catalog() -> None:
@@ -358,8 +362,9 @@ def test_uk_repeal_receipt_marks_removed_and_blanks_post_hash() -> None:
     receipt = emit_uk_op_receipt(before, after, op)
     assert receipt is not None
     assert receipt.action == "repeal"
-    removed_path = root_statute_tree_path((("section", "2"),), root=None)
-    assert receipt.removed_paths == (removed_path,)
+    observed = diff_ir_statute_paths_identity_pruned(before, after)
+    assert receipt.removed_paths == observed
+    assert receipt.declared_footprint == observed
     assert receipt.post_hashes["lawvm_root:body/section:2"] == ""
     assert receipt.pre_hashes["lawvm_root:body/section:2"] != ""
 
@@ -406,7 +411,7 @@ def test_uk_schedule_replace_repeal_and_insert_receipts_are_rooted() -> None:
         assert receipt.pre_hashes or receipt.post_hashes
 
 
-def test_uk_insert_receipt_prefix_overlap_is_an_audit_violation() -> None:
+def test_uk_insert_receipt_lists_the_observed_copy_on_write_parent() -> None:
     before = _statute(_section("1", "body"))
     op = LegalOperation(
         op_id="copy-on-write-insert",
@@ -420,6 +425,9 @@ def test_uk_insert_receipt_prefix_overlap_is_an_audit_violation() -> None:
 
     assert len(receipts) == 1
     receipt = receipts[0]
+    observed = diff_ir_statute_paths_identity_pruned(before, after)
+    assert receipt.created_paths == observed
+    assert receipt.declared_footprint == observed
     assert receipt.recovery_rule_ids == (UK_INSERT_COPY_ON_WRITE_PARENT_RULE_ID,)
     assert UK_INSERT_COPY_ON_WRITE_PARENT_RULE_ID in _UK_RULE_SPECS
     audit = build_observed_write_audit(
@@ -427,10 +435,10 @@ def test_uk_insert_receipt_prefix_overlap_is_an_audit_violation() -> None:
         after,
         receipt,
     )
-    assert audit.audit_status == "violation"
+    assert audit.audit_status == "clean"
     assert audit.matched_rule_ids == ()
-    assert audit.undeclared_paths
-    assert audit.unobserved_declared_paths
+    assert audit.undeclared_paths == ()
+    assert audit.unobserved_declared_paths == ()
 
 
 def test_direct_executor_mutation_events_use_the_forest_root_frame() -> None:
