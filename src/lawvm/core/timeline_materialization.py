@@ -1032,12 +1032,16 @@ def apply_overlays(
             if len(addr.path) == parent_len + 1 and addr.parent() == parent_address
         )
     else:
+        # The index only narrows. A filtered recursive overlay may pass the
+        # parent index with a smaller ``active`` map; content and membership
+        # still come from that map, so a wider index cannot select a version.
+        indexed_direct = (
+            active_child_overrides.by_parent[parent_address]
+            if parent_address in active_child_overrides.by_parent
+            else {}
+        )
         direct_child_items = tuple(
-            (
-                active_child_overrides.by_parent[parent_address]
-                if parent_address in active_child_overrides.by_parent
-                else {}
-            ).items()
+            (addr, active[addr]) for addr in indexed_direct if addr in active
         )
     child_overrides = {
         addr.path[-1]: child_content
@@ -1050,11 +1054,15 @@ def apply_overlays(
         if addr.ordinal_at(parent_len) is not None
     }
 
-    if not child_overrides and not ordinal_child_overrides and (
-        active_prefixes is None
-        # Depth 0 is absent from the prefix index, so an empty parent path
-        # is not proof that no descendant is active.
-        or (bool(parent_address.path) and parent_address.path not in active_prefixes)
+    # ``None`` means the caller built no prefix index, not that no descendant
+    # is active. A built index omits depth 0, so an empty parent path is not
+    # a miss either. Return unchanged only for a real prefix-set miss.
+    if (
+        not child_overrides
+        and not ordinal_child_overrides
+        and active_prefixes is not None
+        and bool(parent_address.path)
+        and parent_address.path not in active_prefixes
     ):
         return content
 
@@ -1279,6 +1287,7 @@ def apply_overlays(
                         issue_sink=issue_sink,
                         emit_warnings=emit_warnings,
                         record_issue=record_issue,
+                        active_child_overrides=active_child_overrides,
                     )
                 )
             else:
@@ -1629,6 +1638,7 @@ def overlay_on_container(
                             issue_sink=issue_sink,
                             emit_warnings=emit_warnings,
                             record_issue=record_issue,
+                            active_child_overrides=active_child_overrides,
                             parent_address=raw_addr,
                             active_address_prefixes=active_address_prefixes,
                             active_ordinal_path_prefixes=active_ordinal_path_prefixes,
