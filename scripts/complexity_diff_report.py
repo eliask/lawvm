@@ -1,9 +1,14 @@
 """Advisory diff-relative complexity report.
 
-Compares a base revision with HEAD and prints signals. ``--working-tree``
-compares the working tree with HEAD instead. The process exits 0. Growth can
-be necessary. This report does not authorize a result and does not fail
-``scripts/ci.sh``.
+Compares a base revision with HEAD and prints those refs plus signals. The
+default base is ``HEAD^`` (the latest commit only). ``--base REV`` sets the
+review base. ``--working-tree`` compares the working tree with HEAD instead
+and does not read uncommitted changes unless that flag is set. The process
+exits 0. Growth can be necessary. This report does not authorize a result
+and does not fail ``scripts/ci.sh``.
+
+An unavailable base or a git failure is reported as unavailable. That text
+is not a zero-signal report.
 """
 
 import ast
@@ -226,17 +231,36 @@ def signals_between(old: str, new: str, *, path: str) -> tuple[ComplexitySignal,
     return tuple(rows)
 
 
-def format_report(signals: tuple[ComplexitySignal, ...]) -> str:
-    lines = [
-        "Advisory complexity report (non-gating).",
-        f"Signals: {len(signals)}",
-    ]
+def _compared_line(base: str, head: str) -> str:
+    return f"Compared base {base} head {head}."
+
+
+def format_report(
+    signals: tuple[ComplexitySignal, ...],
+    *,
+    base: str | None = None,
+    head: str | None = None,
+) -> str:
+    lines = ["Advisory complexity report (non-gating)."]
+    if base is not None and head is not None:
+        lines.append(_compared_line(base, head))
+    lines.append(f"Signals: {len(signals)}")
     if signals:
         lines.extend(f"  {signal.kind}: {signal.detail}" for signal in signals)
     else:
         lines.append("  none")
     lines.append("Exit 0. This report does not authorize a result.")
     return "\n".join(lines) + "\n"
+
+
+def _unavailable_report(*, base: str, head: str) -> str:
+    """Git or base failure. Not a zero-signal comparison."""
+
+    return (
+        "Advisory complexity report (non-gating).\n"
+        f"{_compared_line(base, head)}\n"
+        "Comparison unavailable. Exit 0.\n"
+    )
 
 
 def advisory_exit_code() -> int:
@@ -294,34 +318,39 @@ def _repo_relative(path: str) -> bool:
     return True
 
 
-def _porcelain(repo: Path) -> list[tuple[str, str, str | None]]:
-    completed = subprocess.run(
-        ["git", "status", "--porcelain", "-z"],
-        cwd=repo,
-        check=False,
-        capture_output=True,
-    )
-    if completed.returncode != 0:
-        return []
+def _run_git(repo: Path, args: list[str]) -> subprocess.CompletedProcess[bytes] | None:
+    try:
+        return subprocess.run(
+            ["git", *args],
+            cwd=repo,
+            check=False,
+            capture_output=True,
+        )
+    except OSError:
+        return None
+
+
+def _porcelain(repo: Path) -> list[tuple[str, str, str | None]] | None:
+    completed = _run_git(repo, ["status", "--porcelain", "-z"])
+    if completed is None or completed.returncode != 0:
+        return None
     raw = completed.stdout.decode("utf-8", errors="replace")
     return parse_porcelain_z(raw)
 
 
-def _head_text(repo: Path, path: str) -> str:
-    completed = subprocess.run(
-        ["git", "show", f"HEAD:{path}"],
-        cwd=repo,
-        check=False,
-        capture_output=True,
-    )
-    if completed.returncode != 0:
-        return ""
+def _head_text(repo: Path, path: str) -> str | None:
+    completed = _run_git(repo, ["show", f"HEAD:{path}"])
+    if completed is None or completed.returncode != 0:
+        return None
     return completed.stdout.decode("utf-8", errors="replace")
 
 
 def _report_working_tree(repo: Path) -> str:
+    records = _porcelain(repo)
+    if records is None:
+        return _unavailable_report(base="HEAD", head="working-tree")
     signals: list[ComplexitySignal] = []
-    for status, path, old_path in _porcelain(repo):
+    for status, path, old_path in records:
         if not path.endswith(".py") or not _repo_relative(path):
             continue
         if old_path is not None and not _repo_relative(old_path):
@@ -334,9 +363,14 @@ def _report_working_tree(repo: Path) -> str:
                 continue
             new = file_path.read_text(encoding="utf-8", errors="replace")
         head = baseline_path(status, path, old_path)
-        old = "" if head is None else _head_text(repo, head)
+        if head is None:
+            old = ""
+        else:
+            old = _head_text(repo, head)
+            if old is None:
+                return _unavailable_report(base="HEAD", head="working-tree")
         signals.extend(signals_between(old, new, path=path))
-    return format_report(tuple(signals))
+    return format_report(tuple(signals), base="HEAD", head="working-tree")
 
 
 def parse_name_status_z(raw: str) -> list[tuple[str, str, str | None]]:
@@ -369,19 +403,16 @@ def parse_name_status_z(raw: str) -> list[tuple[str, str, str | None]]:
     return rows
 
 
-def _blob_text(repo: Path, revision: str, path: str) -> str:
-    completed = subprocess.run(
-        ["git", "show", f"{revision}:{path}"],
-        cwd=repo,
-        check=False,
-        capture_output=True,
-    )
-    if completed.returncode != 0:
-        return ""
+def _blob_text(repo: Path, revision: str, path: str) -> str | None:
+    completed = _run_git(repo, ["show", f"{revision}:{path}"])
+    if completed is None or completed.returncode != 0:
+        return None
     return completed.stdout.decode("utf-8", errors="replace")
 
 
 def _base_from_args(args: list[str]) -> str | None:
+    """Review base from ``--base REV``. Missing flag means ``HEAD^``."""
+
     if "--base" not in args:
         return "HEAD^"
     index = args.index("--base")
@@ -391,26 +422,27 @@ def _base_from_args(args: list[str]) -> str | None:
 
 
 def report_committed(repo: Path, base: str, head: str = "HEAD") -> str:
-    """Signals in ``base..head`` blob text. Does not read the working tree."""
+    """Signals in ``base``..``head`` blob text. Does not read the working tree."""
 
-    completed = subprocess.run(
-        ["git", "diff", "-z", "--name-status", base, head],
-        cwd=repo,
-        check=False,
-        capture_output=True,
-    )
-    if completed.returncode != 0:
-        return "Advisory complexity report: base unavailable. Exit 0.\n"
+    completed = _run_git(repo, ["diff", "-z", "--name-status", base, head])
+    if completed is None or completed.returncode != 0:
+        return _unavailable_report(base=base, head=head)
     signals: list[ComplexitySignal] = []
-    for status, path, old_path in parse_name_status_z(completed.stdout.decode("utf-8", errors="replace")):
+    rows = parse_name_status_z(completed.stdout.decode("utf-8", errors="replace"))
+    for status, path, old_path in rows:
         if not path.endswith(".py") or not _repo_relative(path):
             continue
         if old_path is not None and not _repo_relative(old_path):
             continue
         new = "" if status.startswith("D") else _blob_text(repo, head, path)
-        old = "" if old_path is None and status.startswith("A") else _blob_text(repo, base, old_path or path)
+        if new is None:
+            return _unavailable_report(base=base, head=head)
+        added = old_path is None and status.startswith("A")
+        old = "" if added else _blob_text(repo, base, old_path or path)
+        if old is None:
+            return _unavailable_report(base=base, head=head)
         signals.extend(signals_between(old, new, path=path))
-    return format_report(tuple(signals))
+    return format_report(tuple(signals), base=base, head=head)
 
 
 def report_repository(repo: Path, args: list[str] | None = None) -> str:
@@ -421,7 +453,7 @@ def report_repository(repo: Path, args: list[str] | None = None) -> str:
         return _report_working_tree(repo)
     base = _base_from_args(selected)
     if base is None or base == "":
-        return "Advisory complexity report: base unavailable. Exit 0.\n"
+        return _unavailable_report(base="(not provided)", head="HEAD")
     return report_committed(repo, base)
 
 
