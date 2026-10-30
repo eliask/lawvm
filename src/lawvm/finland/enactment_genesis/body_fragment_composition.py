@@ -2470,6 +2470,7 @@ def compute_finland_body_fragment_composition(
     cut3 = _seal_cut3(request, genesis, cut2)
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
+        _source_bytes_from_request,
         compute_fragment_programme_claims,
     )
 
@@ -2484,6 +2485,7 @@ def compute_finland_body_fragment_composition(
             cut2_account_root=cut2.account.account_root,
             ordered_contribution_keys=cut2.account.ordered_contribution_keys,
             profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
+            source_bytes=_source_bytes_from_request(request),
         )
         cut4 = _seal_cut4(
             request, genesis, cut2, cut3, checked_account=fpcp

@@ -1372,6 +1372,12 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # WITHHOLD-honest FPCP producer/checker + refusal handoff, including
         # source-span disposition successor qualification (no helper flip).
         "test_fi_fragment_programme_claims.py",
+        # Operative paragraph grammar and J3 receiving for the
+        # source-construction account. Same FPCP owner. No checked-origin mint.
+        "test_fi_operative_source_construction.py",
+        "test_fi_source_construction_j3_fail_closed.py",
+        # Composition checker on the 2023/127 readiness opt-in. No origin mint.
+        "test_fi_j3_composition_check.py",
         # J4 original-enactment source-completeness join. Observation account
         # stays OPEN; no checked origin and no selected-legal-state mint.
         # J1 regulated-action validity condition. Checker plus FPCP retention.

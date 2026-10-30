@@ -2,13 +2,13 @@
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
     "dead": 121,
-    "live": 1731,
+    "live": 1733,
     "test_only_live": 107
   },
   "replay_counts": {
     "exercised": 241,
-    "cold": 423,
-    "in_scope": 664
+    "cold": 425,
+    "in_scope": 666
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -319,8 +319,10 @@
     "lawvm.finland.enactment_genesis.compute",
     "lawvm.finland.enactment_genesis.elaboration",
     "lawvm.finland.enactment_genesis.fragment_programme_claims",
+    "lawvm.finland.enactment_genesis.furniture_source_construction",
     "lawvm.finland.enactment_genesis.interpretation",
     "lawvm.finland.enactment_genesis.interpretation_check",
+    "lawvm.finland.enactment_genesis.operative_source_construction",
     "lawvm.finland.enactment_genesis.plain_section_content_syntax",
     "lawvm.finland.enactment_genesis.request",
     "lawvm.finland.exact_node_replace_seal_adapter",
@@ -738,6 +740,16 @@
         "reason": "Added as the transparent direct-section family assembly refusal consumer (route + non-positive only). Wired before build_replay_products; grants no positive assembly, mint, or serving authority. Full replay census not refreshed.",
         "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
         "added_on": "2026-10-25"
+      },
+      "lawvm.finland.enactment_genesis.furniture_source_construction": {
+        "reason": "Added after the pinned full replay artifact as the furniture source-construction grammar consumed by the fragment-programme claim account. The package import reaches it; replay-all does not execute that account, and the grammar grants no replay or apply authority.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-10-30"
+      },
+      "lawvm.finland.enactment_genesis.operative_source_construction": {
+        "reason": "Added after the pinned full replay artifact as the operative-paragraph grammar consumed by the fragment-programme claim account. The package import reaches it; replay-all does not execute that account, and the grammar grants no replay or apply authority.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-10-30"
       }
     },
     "post_snapshot_targeted_additions": {
@@ -924,8 +936,10 @@
     "lawvm.finland.enactment_genesis.compute": false,
     "lawvm.finland.enactment_genesis.elaboration": false,
     "lawvm.finland.enactment_genesis.fragment_programme_claims": false,
+    "lawvm.finland.enactment_genesis.furniture_source_construction": false,
     "lawvm.finland.enactment_genesis.interpretation": false,
     "lawvm.finland.enactment_genesis.interpretation_check": false,
+    "lawvm.finland.enactment_genesis.operative_source_construction": false,
     "lawvm.finland.enactment_genesis.plain_section_content_syntax": false,
     "lawvm.finland.enactment_genesis.request": false,
     "lawvm.finland.evidence_projector": true,

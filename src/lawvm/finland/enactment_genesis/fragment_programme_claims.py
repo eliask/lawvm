@@ -70,6 +70,18 @@ from lawvm.finland.johtolause.surface_model import (
 from lawvm.finland.regulated_action_validity import (
     receive_regulated_action_condition,
 )
+from lawvm.finland.enactment_genesis.furniture_source_construction import (
+    FURNITURE_FAMILY_ID,
+    FURNITURE_RETAINED_IDS,
+    FurnitureRelation,
+    furniture_relation_in_units,
+)
+from lawvm.finland.enactment_genesis.operative_source_construction import (
+    OPERATIVE_FAMILY_ID,
+    OPERATIVE_RETAINED_IDS,
+    OperativeRelations,
+    operative_relations_in_units,
+)
 from lawvm.substrate.roots import leaf_hash
 
 if TYPE_CHECKING:
@@ -234,6 +246,13 @@ _PRELIMINARY_CITATION_TEXT = (
 )
 _PRELIMINARY_CITATION_RETAINED = "preliminary_work_citation_eu_2021_2115_v1"
 _PRELIMINARY_CITATION_HEAD = "Euroopan parlamentin ja neuvoston asetus "
+# Source-construction successor of the preliminary-citation profile.
+# Not a J3 readiness id. One profile admits checked source-construction
+# evidence: furniture, then the operative domain conditions on §§2–4 and §8.
+# Each family keeps its own rule and retained id. Readiness stays the J3 id.
+FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION = (
+    "fi_fragment_programme_claim_population_v1/span_table_list_source_construction_v1"
+)
 FI_FRAGMENT_COMMENCEMENT_SURFACE_OBSERVATION_V1 = (
     "fi_fragment_commencement_surface_observation_v1"
 )
@@ -1035,6 +1054,63 @@ def _span_supersession_root(
     )
 
 
+def _source_construction_evidence_root(
+    heading_construction_rows: tuple[
+        tuple[str, str, str, str | None, str | None, str], ...
+    ],
+) -> str:
+    """Families plus every disposition row. Same bytes for every carrier."""
+    families: list[str] = []
+    if any(
+        retained in FURNITURE_RETAINED_IDS
+        for (
+            _atom_id,
+            _relation_id,
+            _disposition,
+            _residual_id,
+            retained,
+            _witness_root,
+        ) in heading_construction_rows
+    ):
+        families.append(FURNITURE_FAMILY_ID)
+    if any(
+        retained in OPERATIVE_RETAINED_IDS
+        for (
+            _atom_id,
+            _relation_id,
+            _disposition,
+            _residual_id,
+            retained,
+            _witness_root,
+        ) in heading_construction_rows
+    ):
+        families.append(OPERATIVE_FAMILY_ID)
+    return leaf_hash(
+        "fi.fpcp.source_construction.v1",
+        {
+            "families": families,
+            "rows": [
+                {
+                    "atom_id": atom_id,
+                    "relation_id": relation_id,
+                    "disposition": disposition,
+                    "residual_id": residual_id,
+                    "retained_classification": retained_classification,
+                    "witness_root": witness_root,
+                }
+                for (
+                    atom_id,
+                    relation_id,
+                    disposition,
+                    residual_id,
+                    retained_classification,
+                    witness_root,
+                ) in heading_construction_rows
+            ],
+        },
+    )
+
+
 def fragment_programme_claim_account_root_for(
     *,
     profile_id: str,
@@ -1074,17 +1150,29 @@ def fragment_programme_claim_account_root_for(
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SIGNATORY_IDENTITY,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_WORK_TITLE,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_PRELIMINARY_CITATION,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION,
     )
-    if payment_list_extensions and profile_id not in (_list_profile, *_both_profiles):
-        raise ValueError("fpcp_payment_list_evidence_malformed: incompatible profile")
-    if table_extensions and profile_id not in (_table_profile, *_both_profiles):
-        raise ValueError("fpcp_table_evidence_malformed: extension on historical profile")
-    if (
-        table_extensions
-        and payment_list_extensions
-        and profile_id not in _both_profiles
-    ):
-        raise ValueError("fpcp_combined_evidence_malformed: both families off combined profile")
+    # Readiness keeps its own root domain. It is not an entry of the evidence
+    # allowlist, and one extension family still fails closed below.
+    _received_readiness = (
+        profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
+        and bool(table_extensions)
+        and bool(payment_list_extensions)
+    )
+    if not _received_readiness:
+        if payment_list_extensions and profile_id not in (_list_profile, *_both_profiles):
+            raise ValueError("fpcp_payment_list_evidence_malformed: incompatible profile")
+        if table_extensions and profile_id not in (_table_profile, *_both_profiles):
+            raise ValueError("fpcp_table_evidence_malformed: extension on historical profile")
+        if (
+            table_extensions
+            and payment_list_extensions
+            and profile_id not in _both_profiles
+        ):
+            raise ValueError(
+                "fpcp_combined_evidence_malformed: both families off combined profile"
+            )
     payload: dict[str, object] = {
         "profile_id": profile_id,
         "work_id": work_id,
@@ -1103,6 +1191,20 @@ def fragment_programme_claim_account_root_for(
         "empty_coverage_roots": list(empty_coverage_roots),
         "outcome": str(outcome),
     }
+    if _received_readiness:
+        payload["span_disposition_records_root"] = leaf_hash(
+            "fi.fpcp.span_disposition_records.table_list.v1",
+            {"records": [_grid_span_projection(row) for row in span_disposition_records]},
+        )
+        payload["span_supersession_root"] = _span_supersession_root(span_supersession)
+        payload["table_extension_roots"] = [row.extension_root for row in table_extensions]
+        payload["payment_list_extension_roots"] = [
+            row.extension_root for row in payment_list_extensions
+        ]
+        payload["source_construction_root"] = _source_construction_evidence_root(
+            heading_construction_rows
+        )
+        return leaf_hash("fi.fpcp.account.j3_checked_account_ready.v1", payload)
     # Span domain is a successor-only root key. Empty tuples on old profiles
     # must not mint a new key on that domain.
     if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION:
@@ -1133,6 +1235,7 @@ def fragment_programme_claim_account_root_for(
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SIGNATORY_IDENTITY,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_WORK_TITLE,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_PRELIMINARY_CITATION,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION,
     ):
         payload["span_disposition_records_root"] = leaf_hash(
             "fi.fpcp.span_disposition_records.table_list.v1",
@@ -1283,6 +1386,14 @@ def fragment_programme_claim_account_root_for(
                 },
             )
             return leaf_hash("fi.fpcp.account.preliminary_citation.v1", payload)
+        if (
+            profile_id
+            == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION
+        ):
+            payload["source_construction_root"] = _source_construction_evidence_root(
+                heading_construction_rows
+            )
+            return leaf_hash("fi.fpcp.account.source_construction.v1", payload)
         return leaf_hash("fi.fpcp.account.table_list_evidence.v1", payload)
     return leaf_hash("fi.fpcp.account", payload)
 
@@ -3515,11 +3626,13 @@ def produce_fragment_programme_claims(
     ``span_table_list_heading_construction_v1``,
     ``span_table_list_heading_topic_relation_v1``, and
     ``span_table_list_signatory_identity_v1``,
-    ``span_table_list_work_title_v1``, and
-    ``span_table_list_preliminary_citation_v1`` are explicit opt-in profiles.
-    Any other id is stored as ``/first``. The conjunction, J3, and span
-    profiles call
-    F9 then J2. The span profile then applies span dispositions and the
+    ``span_table_list_work_title_v1``,
+    ``span_table_list_preliminary_citation_v1``, and
+    ``span_table_list_source_construction_v1`` are explicit opt-in profiles.
+    Any other id is stored as ``/first``. On the native ``2023/127`` grid,
+    the readiness id assembles the source-construction evidence under that
+    id. Every other readiness subject, the conjunction, and the span profile
+    call F9 then J2. The span profile then applies span dispositions and the
     commencement lemma. None of those is the ``else`` branch.
     """
     if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_EVIDENCE:
@@ -3585,6 +3698,35 @@ def produce_fragment_programme_claims(
             ordered_contribution_keys=ordered_contribution_keys,
             completeness_account=completeness_account, source_bytes=source_bytes,
         )
+    if (
+        profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION
+    ):
+        return _produce_source_construction_account(
+            request, genesis, cut2_account_root=cut2_account_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+            completeness_account=completeness_account, source_bytes=source_bytes,
+        )
+    if (
+        profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
+    ):
+        dependencies = _grid_dependencies(
+            request, source_bytes, completeness_account
+        )
+        if (
+            dependencies.diagnostics == ()
+            and dependencies.source_bytes is not None
+            and dependencies.j4 is not None
+        ):
+            return _produce_j3_received_account(
+                request,
+                genesis,
+                cut2_account_root=cut2_account_root,
+                ordered_contribution_keys=ordered_contribution_keys,
+                completeness_account=completeness_account,
+                source_bytes=source_bytes,
+            )
     atoms = reconstruct_coverage_atoms(request)
     occurrences: list[TemporalApplicabilityClaimOccurrence] = []
     dispositions: list[AtomDispositionRow] = []
@@ -3707,6 +3849,9 @@ def _assemble_fpcp_account(
     span_supersession: SpanSupersessionRecord | None,
     table_extensions: tuple["GridEvidenceExtensionV1", ...] = (),
     payment_list_extensions: tuple["ListEvidenceExtensionV1", ...] = (),
+    heading_construction_rows: tuple[
+        tuple[str, str, str, str | None, str | None, str], ...
+    ] = (),
 ) -> FragmentProgrammeClaimAccount:
     """Shared canonical rollup; supplies no table meaning or relation decision."""
     # Supersede only the checked atom/relation occurrence, before family-id
@@ -3922,6 +4067,7 @@ def _assemble_fpcp_account(
         span_supersession=span_supersession,
         table_extensions=table_extensions,
         payment_list_extensions=payment_list_extensions,
+        heading_construction_rows=heading_construction_rows,
     )
     return FragmentProgrammeClaimAccount(
         profile_id=active_profile,
@@ -4024,6 +4170,26 @@ def check_fragment_programme_claims(
         == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_PRELIMINARY_CITATION
     ):
         return _check_preliminary_citation_account(
+            request, genesis, account, cut2_account_root=cut2_account_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+            completeness_account=completeness_account, source_bytes=source_bytes,
+        )
+    if (
+        account.profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION
+    ):
+        return _check_source_construction_account(
+            request, genesis, account, cut2_account_root=cut2_account_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+            completeness_account=completeness_account, source_bytes=source_bytes,
+        )
+    if (
+        account.profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
+        and account.table_extensions
+        and account.payment_list_extensions
+    ):
+        return _check_j3_received_account(
             request, genesis, account, cut2_account_root=cut2_account_root,
             ordered_contribution_keys=ordered_contribution_keys,
             completeness_account=completeness_account, source_bytes=source_bytes,
@@ -4768,6 +4934,9 @@ def _recomputed_account_root(account: FragmentProgrammeClaimAccount) -> str:
     _preliminary_citation = (
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_PRELIMINARY_CITATION
     )
+    _source_construction = (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION
+    )
     _both = (
         _combined,
         _heading,
@@ -4775,17 +4944,25 @@ def _recomputed_account_root(account: FragmentProgrammeClaimAccount) -> str:
         _signatory,
         _work_title,
         _preliminary_citation,
+        _source_construction,
     )
-    if account.payment_list_extensions and account.profile_id not in (_list, *_both):
-        return ""
-    if account.table_extensions and account.profile_id not in (_table, *_both):
-        return ""  # Invalid profile/input; cannot equal a canonical account root.
-    if (
-        account.table_extensions
-        and account.payment_list_extensions
-        and account.profile_id not in _both
-    ):
-        return ""
+    _received_readiness = (
+        account.profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
+        and bool(account.table_extensions)
+        and bool(account.payment_list_extensions)
+    )
+    if not _received_readiness:
+        if account.payment_list_extensions and account.profile_id not in (_list, *_both):
+            return ""
+        if account.table_extensions and account.profile_id not in (_table, *_both):
+            return ""  # Invalid profile/input; cannot equal a canonical account root.
+        if (
+            account.table_extensions
+            and account.payment_list_extensions
+            and account.profile_id not in _both
+        ):
+            return ""
     return fragment_programme_claim_account_root_for(
         profile_id=account.profile_id,
         work_id=account.work_id,
@@ -4853,6 +5030,7 @@ def shared_exact_checked_account_ready(
         or account.cut2_account_root != cut2_account_root
         or account.ordered_contribution_keys != ordered_contribution_keys
         or account.account_root != _recomputed_account_root(account)
+        or not account.account_root
         or account.outcome is not FragmentProgrammeClaimOutcome.PRODUCED
         or account.named_residuals != ()
         or not account.member_bundles
@@ -10062,6 +10240,327 @@ def _check_preliminary_citation_account(
         account_root="",
     )
     expected = replace(expected, account_root=_recomputed_account_root(expected))
+    if account != expected:
+        return (FpcpCheckViolation.ACCOUNT_ROOT,)
+    return ()
+
+
+def furniture_relation_id(
+    request: FinlandEnactmentGenesisRequest,
+    atom: CoverageAtom,
+) -> FurnitureRelation | None:
+    """Furniture relation for one coverage atom, read from its frozen syntax."""
+    for binding in request.revision_syntax_bindings:
+        if binding.revision_id != atom.revision_id or binding.syntax is None:
+            continue
+        return furniture_relation_in_units(
+            index_syntax_units(binding.syntax),
+            unit_id=atom.unit_id,
+            section_eid=atom.section_eid,
+            channel=atom.channel,
+            text=_atom_text(request, atom),
+            work_id=request.work_id,
+            revision_id=atom.revision_id,
+        )
+    return None
+
+
+def operative_relation_id(
+    request: FinlandEnactmentGenesisRequest,
+    atom: CoverageAtom,
+) -> OperativeRelations | None:
+    """Operative T/G pair for one coverage atom, read from its frozen syntax."""
+    for binding in request.revision_syntax_bindings:
+        if binding.revision_id != atom.revision_id or binding.syntax is None:
+            continue
+        return operative_relations_in_units(
+            index_syntax_units(binding.syntax),
+            unit_id=atom.unit_id,
+            section_eid=atom.section_eid,
+            channel=atom.channel,
+            text=_atom_text(request, atom),
+            work_id=request.work_id,
+            revision_id=atom.revision_id,
+        )
+    return None
+
+
+def _source_construction_binding(
+    request: FinlandEnactmentGenesisRequest,
+    atom: CoverageAtom,
+    relation_id: str,
+) -> tuple[str, str] | None:
+    """Rule id and retained id for one source-construction row.
+
+    Furniture uses one witness for both populations. An operative paragraph
+    uses a different retained id on each population. Neither result is copied
+    onto the other row.
+    """
+    furniture = furniture_relation_id(request, atom)
+    if furniture is not None:
+        return (furniture.rule_id, furniture.retained_id)
+    operative = operative_relation_id(request, atom)
+    if operative is None:
+        return None
+    if relation_id == TEMPORAL_APPLICABILITY_POPULATION:
+        return (operative.temporal_rule_id, operative.temporal_retained_id)
+    if relation_id == GENESIS_GROUPING_DEPENDENCY_POPULATION:
+        return (operative.grouping_rule_id, operative.grouping_retained_id)
+    return None
+
+
+def _mark_source_construction(
+    request: FinlandEnactmentGenesisRequest,
+    atoms: dict[str, CoverageAtom],
+    row: AtomDispositionRow,
+) -> AtomDispositionRow:
+    if (
+        row.disposition is not AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+        or row.residual_id is not None
+        or row.retained_classification is not None
+    ):
+        return row
+    atom = atoms.get(row.atom_id)
+    if atom is None:
+        return row
+    binding = _source_construction_binding(request, atom, row.relation_id)
+    if binding is None:
+        return row
+    rule_id, retained_id = binding
+    text = _atom_text(request, atom)
+    return _rewrite_disposition_row(
+        row,
+        disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        irrelevance_rule_id=rule_id,
+        residual_id=None,
+        consumed_span_start=0,
+        consumed_span_end=len(text),
+        retained_classification=retained_id,
+    )
+
+
+def _source_construction_disposition_rows(
+    request: FinlandEnactmentGenesisRequest,
+    citation: FragmentProgrammeClaimAccount,
+) -> tuple[AtomDispositionRow, ...]:
+    """Rewrite citation rows in place. Does not call a profile producer."""
+    atoms = {atom.atom_id: atom for atom in citation.coverage_atoms}
+    dispositions: list[AtomDispositionRow] = []
+    for row in citation.atom_dispositions:
+        atom = atoms.get(row.atom_id)
+        text = "" if atom is None else _atom_text(request, atom)
+        binding = (
+            None
+            if atom is None
+            else _source_construction_binding(request, atom, row.relation_id)
+        )
+        qualifies = (
+            row.disposition is AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+            and row.residual_id is None
+            and row.retained_classification is None
+            and binding is not None
+        )
+        if not qualifies or binding is None:
+            dispositions.append(row)
+            continue
+        rule_id, retained_id = binding
+        dispositions.append(
+            _rewrite_disposition_row(
+                row,
+                disposition=AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+                irrelevance_rule_id=rule_id,
+                residual_id=None,
+                consumed_span_start=0,
+                consumed_span_end=len(text),
+                retained_classification=retained_id,
+            )
+        )
+    return tuple(dispositions)
+
+
+def _produce_source_construction_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+    completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
+    source_bytes: bytes | None,
+) -> FragmentProgrammeClaimAccount:
+    """Citation rows plus furniture and operative source-construction rows.
+
+    Each relation is rewritten from its own citation-account row. The shared
+    assembler then derives outcome and grouping. The admitted §9 commencement
+    stays the only temporal occurrence. Span records stay the citation records.
+    """
+    citation = _produce_preliminary_citation_account(
+        request,
+        genesis,
+        cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+        completeness_account=completeness_account,
+        source_bytes=source_bytes,
+    )
+    atoms = {atom.atom_id: atom for atom in citation.coverage_atoms}
+    dispositions = tuple(
+        _mark_source_construction(request, atoms, row)
+        for row in citation.atom_dispositions
+    )
+    return _assemble_fpcp_account(
+        request,
+        genesis,
+        cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+        active_profile=(
+            FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION
+        ),
+        atoms=citation.coverage_atoms,
+        occurrences=list(citation.temporal_occurrences),
+        dispositions=list(dispositions),
+        residuals=list(citation.named_residuals),
+        span_records=citation.span_disposition_records,
+        span_supersession=citation.span_supersession,
+        table_extensions=citation.table_extensions,
+        payment_list_extensions=citation.payment_list_extensions,
+        heading_construction_rows=_heading_construction_projection(dispositions),
+    )
+
+
+def _check_source_construction_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    account: FragmentProgrammeClaimAccount,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+    completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
+    source_bytes: bytes | None,
+) -> tuple[FpcpCheckViolation, ...]:
+    """Rebuild source-construction rows from the citation account and source.
+
+    Does not call ``_produce_source_construction_account`` or
+    ``_mark_source_construction``. One relation's row is not copied onto
+    the other. The shared row function, classifiers, and assembler may be called.
+    """
+    citation = _produce_preliminary_citation_account(
+        request,
+        genesis,
+        cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+        completeness_account=completeness_account,
+        source_bytes=source_bytes,
+    )
+    disposition_tuple = _source_construction_disposition_rows(request, citation)
+    expected = _assemble_fpcp_account(
+        request,
+        genesis,
+        cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+        active_profile=(
+            FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION
+        ),
+        atoms=citation.coverage_atoms,
+        occurrences=list(citation.temporal_occurrences),
+        dispositions=list(disposition_tuple),
+        residuals=list(citation.named_residuals),
+        span_records=citation.span_disposition_records,
+        span_supersession=citation.span_supersession,
+        table_extensions=citation.table_extensions,
+        payment_list_extensions=citation.payment_list_extensions,
+        heading_construction_rows=_heading_construction_projection(disposition_tuple),
+    )
+    if account != expected:
+        return (FpcpCheckViolation.ACCOUNT_ROOT,)
+    return ()
+
+
+def _produce_j3_received_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+    completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
+    source_bytes: bytes | None,
+) -> FragmentProgrammeClaimAccount:
+    """Source-construction evidence assembled once under the readiness id.
+
+    Both extension tuples stay on the account. The root domain is the
+    readiness domain, not the source-construction domain and not an
+    evidence-allowlist entry.
+    """
+    citation = _produce_preliminary_citation_account(
+        request,
+        genesis,
+        cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+        completeness_account=completeness_account,
+        source_bytes=source_bytes,
+    )
+    dispositions = _source_construction_disposition_rows(request, citation)
+    return _assemble_fpcp_account(
+        request,
+        genesis,
+        cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+        active_profile=(
+            FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
+        ),
+        atoms=citation.coverage_atoms,
+        occurrences=list(citation.temporal_occurrences),
+        dispositions=list(dispositions),
+        residuals=list(citation.named_residuals),
+        span_records=citation.span_disposition_records,
+        span_supersession=citation.span_supersession,
+        table_extensions=citation.table_extensions,
+        payment_list_extensions=citation.payment_list_extensions,
+        heading_construction_rows=_heading_construction_projection(dispositions),
+    )
+
+
+def _check_j3_received_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    account: FragmentProgrammeClaimAccount,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+    completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
+    source_bytes: bytes | None,
+) -> tuple[FpcpCheckViolation, ...]:
+    """Rebuild the received account from citation rows and source bytes.
+
+    Does not call ``_produce_j3_received_account``,
+    ``_produce_source_construction_account``, or
+    ``_mark_source_construction``.
+    """
+    citation = _produce_preliminary_citation_account(
+        request,
+        genesis,
+        cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+        completeness_account=completeness_account,
+        source_bytes=source_bytes,
+    )
+    dispositions = _source_construction_disposition_rows(request, citation)
+    expected = _assemble_fpcp_account(
+        request,
+        genesis,
+        cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+        active_profile=(
+            FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
+        ),
+        atoms=citation.coverage_atoms,
+        occurrences=list(citation.temporal_occurrences),
+        dispositions=list(dispositions),
+        residuals=list(citation.named_residuals),
+        span_records=citation.span_disposition_records,
+        span_supersession=citation.span_supersession,
+        table_extensions=citation.table_extensions,
+        payment_list_extensions=citation.payment_list_extensions,
+        heading_construction_rows=_heading_construction_projection(dispositions),
+    )
     if account != expected:
         return (FpcpCheckViolation.ACCOUNT_ROOT,)
     return ()

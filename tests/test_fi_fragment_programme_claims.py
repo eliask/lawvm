@@ -4313,18 +4313,26 @@ def test_h_j3_r9_r10_r11_r19_r20_forbidden_rows() -> None:
 
 
 def test_h_j3_r13_r14_r22_natives_stay_false() -> None:
-    """H-J3-R13 / R14 / R22 — the two natives stay false. J1 stays open."""
+    """2023/127 opt-in receives the source-construction graph. 2024/716 stays false."""
     request_127, genesis_127, composition_127 = _native_bundle("2023/127")
     opted_127 = _opted(request_127, genesis_127, _J3_PROFILE)
     assert opted_127.fpcp is not None
-    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
-        row.residual_id for row in opted_127.fpcp.account.named_residuals
-    }
-    assert opted_127.fpcp.account.outcome is not FragmentProgrammeClaimOutcome.PRODUCED
-    assert opted_127.cut4.outcome is not ProgrammeClosureOutcome.PRODUCED
+    assert opted_127.fpcp.account.profile_id == _J3_PROFILE
+    assert opted_127.fpcp.check_violations == ()
+    assert opted_127.fpcp.account.outcome is FragmentProgrammeClaimOutcome.PRODUCED
+    assert opted_127.fpcp.account.table_extensions
+    assert opted_127.fpcp.account.payment_list_extensions
+    assert opted_127.fpcp.account.named_residuals == ()
+    assert [
+        row.payload.calendar_date
+        for row in opted_127.fpcp.account.temporal_occurrences
+    ] == ["2023-01-31"]
+    assert opted_127.fpcp.account.account_root != ""
+    assert opted_127.cut4.outcome is ProgrammeClosureOutcome.PRODUCED
+    assert opted_127.account.checked_finland_base_origin is None
     assert _helpers_on(request_127, genesis_127, opted_127, opted_127.fpcp) == (
-        False,
-        False,
+        True,
+        True,
     )
     _assert_cut4_missing_semantics(composition_127)
     _no_retained_rows(composition_127)
@@ -5007,7 +5015,6 @@ def test_j1_span_profile_resealed_span_forgery_rejected(span_profile_native, mut
         fpcp_module.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_PREMISES,
         fpcp_module.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_J2_GROUPING_SECTION_LABEL,
         fpcp_module.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_J2_PROFILE_CONJUNCTION,
-        fpcp_module.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
     ],
 )
 def test_j1_span_profile_old_profiles_keep_residual_and_reject_span_authority(span_profile_native, profile):
@@ -5810,7 +5817,6 @@ def test_table_crosswalk_checker_rejects_population_and_preimage_loss(table_pane
     FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_PREMISES,
     FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_J2_GROUPING_SECTION_LABEL,
     FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_J2_PROFILE_CONJUNCTION,
-    FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
     FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION,
     "fi_fragment_programme_claim_population_v1/span_table_evidence",
 ))
@@ -5825,7 +5831,6 @@ def test_table_historical_profiles_reject_extension_and_unknown_does_not_opt_in(
         'fi_fragment_programme_claim_population_v1/a2_f9_premises_v1': 'sha256:0c7e54cb8f88daec4282f96131613a082a0e68d9b92a092e91c5dba173377325',
         'fi_fragment_programme_claim_population_v1/a2_j2_grouping_section_label_v1': 'sha256:dbc51c4c3c0b5f6bcd25a46505b2efd0d1488003de1cb1bc816cfd37f2700234',
         'fi_fragment_programme_claim_population_v1/a2_f9_j2_profile_conjunction_v1': 'sha256:090bf062ac21cf699dfd6b444bb99598e26e50afdd90a1c1262637f0e6c1b39d',
-        'fi_fragment_programme_claim_population_v1/j3_checked_account_ready_v1': 'sha256:c1d3436c55fcfe6444d1a351ccdba3714e057df8b0dbc321ae0bf8d174f00c31',
         'fi_fragment_programme_claim_population_v1/span_disposition_v1': 'sha256:d2d1025fe2f1176a111059ebeada9603b11ea214bc0c2cdd256fe03f3c347352',
     }
     assert account.account_root == historical_roots[account.profile_id]
@@ -7213,7 +7218,6 @@ def test_composition_entry_reentry_and_sibling_profile_isolation(payment_list_pa
     f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_PREMISES,
     f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_J2_GROUPING_SECTION_LABEL,
     f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_A2_F9_J2_PROFILE_CONJUNCTION,
-    f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
     f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION,
     "fi_fragment_programme_claim_population_v1/span_payment_list_evidence",
 ])
@@ -8335,7 +8339,6 @@ def test_combined_crosswalk_rejects_population_drift(combined_panel, attack):
         f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION,
         f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_EVIDENCE,
         f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_PAYMENT_LIST_EVIDENCE,
-        f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
     ],
 )
 def test_historical_profiles_reject_combined_both_families(combined_panel, profile):
@@ -9577,6 +9580,422 @@ def test_preliminary_citation_checker_does_not_call_its_producer(
 
     monkeypatch.setattr(f, "_produce_preliminary_citation_account", forbidden)
     monkeypatch.setattr(f, "_mark_preliminary_citation", forbidden)
+    assert f.check_fragment_programme_claims(
+        request,
+        genesis,
+        account,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    ) == ()
+
+
+from lawvm.finland.enactment_genesis.furniture_source_construction import (
+    DOCUMENT_NUMBER_RETAINED,
+    DOCUMENT_NUMBER_TEXT,
+    DOCUMENT_NUMBER_UNIT,
+    DOCUMENT_TITLE_TEXT,
+    DOCUMENT_YEAR_RETAINED,
+    DOCUMENT_YEAR_TEXT,
+    DOCUMENT_YEAR_UNIT,
+    FORMULA_CITE_SURFACE,
+    FORMULA_RETAINED,
+    FORMULA_TEXT,
+    FORMULA_UNIT,
+    FPCP_ENACTING_AUTHORITY_NO_TG_RELATION_V1,
+    FPCP_DOCUMENT_IDENTITY_NO_TG_RELATION_V1,
+    FPCP_SIGNING_ISSUANCE_NO_TG_RELATION_V1,
+    FURNITURE_RULE_IDS,
+    ORIGINAL_REVISION_ID,
+    ORIGINAL_WORK_ID,
+    PROPRIETARY_SOURCE,
+    SIGNING_DATE,
+    SIGNING_RETAINED,
+    SIGNING_TEXT,
+    SIGNING_UNIT,
+    enacting_formula_partition,
+    furniture_relation_in_units,
+    signing_line_date,
+)
+from lawvm.finland.enactment_genesis.operative_source_construction import (
+    OPERATIVE_RETAINED_IDS,
+    OPERATIVE_RULE_IDS,
+    SEC2_GROUPING_RETAINED,
+    SEC2_TEMPORAL_RETAINED,
+    SEC2_UNIT,
+    SEC3_GROUPING_RETAINED,
+    SEC3_TEMPORAL_RETAINED,
+    SEC3_UNIT,
+    SEC4_GROUPING_RETAINED,
+    SEC4_TEMPORAL_RETAINED,
+    SEC4_UNIT,
+    SEC8_GROUPING_RETAINED,
+    SEC8_TEMPORAL_RETAINED,
+    SEC8_UNIT,
+)
+from lawvm.finland.fi_dates import FiDateForm, match_fi_date
+from lawvm.finland.legal_surface.delegation_parse import extract_authority_bases
+from lawvm.finland.references.ref_mention_extractor import (
+    PlainTextStatuteCitationRecognizer,
+)
+
+_SOURCE_CONSTRUCTION_PROFILE = (
+    f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION
+)
+_OPERATIVE_UNITS = (SEC2_UNIT, SEC3_UNIT, SEC4_UNIT, SEC8_UNIT)
+_OPERATIVE_RETAINED_BY_UNIT = {
+    SEC2_UNIT: (SEC2_TEMPORAL_RETAINED, SEC2_GROUPING_RETAINED),
+    SEC3_UNIT: (SEC3_TEMPORAL_RETAINED, SEC3_GROUPING_RETAINED),
+    SEC4_UNIT: (SEC4_TEMPORAL_RETAINED, SEC4_GROUPING_RETAINED),
+    SEC8_UNIT: (SEC8_TEMPORAL_RETAINED, SEC8_GROUPING_RETAINED),
+}
+
+
+def _furniture_units(nodes):
+    units = {}
+
+    def walk(unit):
+        units[unit.unit_id] = unit
+        for child in unit.children:
+            walk(child)
+
+    for node in nodes:
+        walk(node)
+    return units
+
+
+def _identity_units(*, year_text=DOCUMENT_YEAR_TEXT, number_text=DOCUMENT_NUMBER_TEXT):
+    year = _signatory_unit(DOCUMENT_YEAR_UNIT, "documentYear", year_text)
+    proprietary = _signatory_unit(
+        "u://0/0/2",
+        "proprietary",
+        None,
+        children=(year,),
+        attributes=(("source", PROPRIETARY_SOURCE),),
+    )
+    meta = _signatory_unit("u://0/0", "meta", None, children=(proprietary,))
+    number = _signatory_unit(DOCUMENT_NUMBER_UNIT, "docNumber", number_text)
+    title = _signatory_unit("u://0/1/0/1", "docTitle", DOCUMENT_TITLE_TEXT)
+    paragraph = _signatory_unit(
+        "u://0/1/0", "p", None, children=(number, title)
+    )
+    preface = _signatory_unit("u://0/1", "preface", None, children=(paragraph,))
+    act = _signatory_unit(
+        "u://0",
+        "act",
+        None,
+        children=(meta, preface),
+        attributes=(("contains", "originalVersion"), ("name", "main")),
+    )
+    return _furniture_units((act,))
+
+
+def _signing_units(*, text=SIGNING_TEXT, container_name="signatures", under_section=False):
+    leaf = _signatory_unit(SIGNING_UNIT, "p", text)
+    content = _signatory_unit("u://0/3/1/1/0", "content", None, children=(leaf,))
+    container = _signatory_unit(
+        "u://0/3/1/1",
+        "hcontainer",
+        None,
+        children=(content,),
+        attributes=(("name", container_name),),
+    )
+    if under_section:
+        container = _signatory_unit(
+            "u://0/3/0/1", "section", None, children=(container,)
+        )
+    return _furniture_units((container,))
+
+
+def _formula_units(*, text=FORMULA_TEXT, formula_name="enactingClause"):
+    leaf = _signatory_unit(FORMULA_UNIT, "p", text)
+    formula = _signatory_unit(
+        "u://0/2/0",
+        "formula",
+        None,
+        children=(leaf,),
+        attributes=(("name", formula_name),),
+    )
+    preamble = _signatory_unit("u://0/2", "preamble", None, children=(formula,))
+    return _furniture_units((preamble,))
+
+
+def _furniture_id(units, text, unit_id, *, section_eid=None, work_id=ORIGINAL_WORK_ID, revision_id=ORIGINAL_REVISION_ID):
+    return furniture_relation_in_units(
+        units,
+        unit_id=unit_id,
+        section_eid=section_eid,
+        channel="element_text",
+        text=text,
+        work_id=work_id,
+        revision_id=revision_id,
+    )
+
+
+def test_signing_line_is_issuance_not_a_commencement():
+    assert len(SIGNING_TEXT) == 21
+    lexed = match_fi_date(SIGNING_TEXT, forms={FiDateForm.DOTTED})
+    assert lexed is not None
+    assert lexed.form is FiDateForm.DOTTED
+    assert lexed.value == SIGNING_DATE
+    assert signing_line_date(SIGNING_TEXT) == SIGNING_DATE
+    assert match_fi_date("Helsingissä 31.2.2023", forms={FiDateForm.DOTTED}) is None
+    assert signing_line_date("Helsingissä 31.2.2023") is None
+    suffixed = SIGNING_TEXT + " tulee voimaan"
+    assert match_fi_date(suffixed, forms={FiDateForm.DOTTED}) is not None
+    assert signing_line_date(suffixed) is None
+    assert signing_line_date("Helsingissä 27.1.2023") is None
+    units = _signing_units()
+    relation = _furniture_id(units, SIGNING_TEXT, SIGNING_UNIT)
+    assert relation is not None
+    assert relation.retained_id == SIGNING_RETAINED
+    assert relation.rule_id == FPCP_SIGNING_ISSUANCE_NO_TG_RELATION_V1
+    assert _furniture_id(_signing_units(container_name="conclusions"), SIGNING_TEXT, SIGNING_UNIT) is None
+    assert _furniture_id(_signing_units(under_section=True), SIGNING_TEXT, SIGNING_UNIT) is None
+    assert _furniture_id(units, SIGNING_TEXT, SIGNING_UNIT, section_eid="sec_2") is None
+    assert _furniture_id(units, suffixed, SIGNING_UNIT) is None
+
+
+def test_document_identity_agrees_with_the_work_and_is_not_a_date():
+    assert match_fi_date(DOCUMENT_YEAR_TEXT, forms={FiDateForm.DOTTED}) is None
+    assert match_fi_date(DOCUMENT_NUMBER_TEXT, forms={FiDateForm.DOTTED}) is None
+    units = _identity_units()
+    year = _furniture_id(units, DOCUMENT_YEAR_TEXT, DOCUMENT_YEAR_UNIT)
+    number = _furniture_id(units, DOCUMENT_NUMBER_TEXT, DOCUMENT_NUMBER_UNIT)
+    assert year is not None and number is not None
+    assert year.retained_id == DOCUMENT_YEAR_RETAINED
+    assert number.retained_id == DOCUMENT_NUMBER_RETAINED
+    assert year.rule_id == number.rule_id == FPCP_DOCUMENT_IDENTITY_NO_TG_RELATION_V1
+    assert _furniture_id(units, DOCUMENT_YEAR_TEXT, DOCUMENT_YEAR_UNIT, work_id="2024/127") is None
+    assert _furniture_id(units, DOCUMENT_NUMBER_TEXT, DOCUMENT_NUMBER_UNIT, revision_id="rev:other") is None
+    assert _furniture_id(_identity_units(year_text="2024"), "2024", DOCUMENT_YEAR_UNIT) is None
+    assert _furniture_id(_identity_units(number_text="128/2023"), "128/2023", DOCUMENT_NUMBER_UNIT) is None
+    assert f._GRID_REVISION == ORIGINAL_REVISION_ID
+
+
+def test_enacting_formula_closes_past_the_citation_token():
+    assert len(FORMULA_TEXT) == 124
+    assert FORMULA_TEXT.endswith("nojalla:")
+    units = _formula_units()
+    relation = _furniture_id(units, FORMULA_TEXT, FORMULA_UNIT)
+    assert relation is not None
+    assert relation.retained_id == FORMULA_RETAINED
+    assert relation.rule_id == FPCP_ENACTING_AUTHORITY_NO_TG_RELATION_V1
+    suffixed = FORMULA_TEXT + " tulee voimaan 1.2.2023"
+    assert PlainTextStatuteCitationRecognizer().scan_text(suffixed)[0].surface_text == (
+        FORMULA_CITE_SURFACE
+    )
+    assert extract_authority_bases(suffixed)[0].num == "1333"
+    assert not enacting_formula_partition(suffixed)
+    assert _furniture_id(units, suffixed, FORMULA_UNIT) is None
+    assert not enacting_formula_partition(FORMULA_TEXT[:-1])
+    assert _furniture_id(units, "(1333/2022)", FORMULA_UNIT) is None
+    assert _furniture_id(_formula_units(formula_name="citation"), FORMULA_TEXT, FORMULA_UNIT) is None
+    other = (
+        "luonnonhaittakorvauksesta annetun lain (1333/2022) 5 §:n 1 momentin 1 kohdassa"
+    )
+    assert _furniture_id(_formula_units(text=other), other, FORMULA_UNIT) is None
+
+
+def test_source_construction_discharges_only_the_furniture_leaves(combined_panel):
+    request, genesis, composition, baseline, _combined, raw = combined_panel
+    citation = _produce_profile(combined_panel, _CITATION_PROFILE)
+    assert _heading_blocking_count(citation.atom_dispositions) == 16
+    account = _produce_profile(combined_panel, _SOURCE_CONSTRUCTION_PROFILE)
+    assert account.profile_id == _SOURCE_CONSTRUCTION_PROFILE
+    assert citation.outcome is f.FragmentProgrammeClaimOutcome.WITHHELD
+    assert account.outcome is f.FragmentProgrammeClaimOutcome.PRODUCED
+    assert account.span_disposition_records == citation.span_disposition_records
+    assert account.temporal_occurrences == citation.temporal_occurrences
+    assert account.member_bundles == citation.member_bundles
+    assert account.named_residuals == ()
+    assert [row.payload.calendar_date for row in account.temporal_occurrences] == [
+        "2023-01-31"
+    ]
+    assert account.grouping.disposition is f.GroupingArmDisposition.EVIDENCED_EMPTY_NA
+    assert account.grouping.edges == ()
+    assert account.grouping.empty_coverage is not None
+    assert account.empty_coverages == (account.grouping.empty_coverage,)
+    assert (
+        account.grouping.empty_coverage.relation_id
+        == f.GENESIS_GROUPING_DEPENDENCY_POPULATION
+    )
+    assert account.grouping.empty_coverage.relevant_claim_count == 0
+    assert account.grouping.empty_coverage.blocking_unknown_count == 0
+    assert f._grouping_empty_coverage_law(account)
+    assert account.account_root == f._recomputed_account_root(account)
+    assert account.table_extensions == citation.table_extensions
+    assert account.payment_list_extensions == citation.payment_list_extensions
+    atoms = {atom.atom_id: atom for atom in account.coverage_atoms}
+    previous_rows = {
+        (row.atom_id, row.relation_id): row for row in citation.atom_dispositions
+    }
+    discharged = [
+        row
+        for row in account.atom_dispositions
+        if row.irrelevance_rule_id in FURNITURE_RULE_IDS
+    ]
+    assert len(discharged) == 8
+    assert {atoms[row.atom_id].unit_id for row in discharged} == {
+        DOCUMENT_YEAR_UNIT,
+        DOCUMENT_NUMBER_UNIT,
+        SIGNING_UNIT,
+        FORMULA_UNIT,
+    }
+    expected_retained = {
+        DOCUMENT_YEAR_UNIT: DOCUMENT_YEAR_RETAINED,
+        DOCUMENT_NUMBER_UNIT: DOCUMENT_NUMBER_RETAINED,
+        SIGNING_UNIT: SIGNING_RETAINED,
+        FORMULA_UNIT: FORMULA_RETAINED,
+    }
+    for row in discharged:
+        atom = atoms[row.atom_id]
+        text = f._atom_text(request, atom)
+        relation = f.furniture_relation_id(request, atom)
+        assert relation is not None
+        assert row.retained_classification == relation.retained_id
+        assert row.retained_classification == expected_retained[atom.unit_id]
+        assert row.irrelevance_rule_id == relation.rule_id
+        assert row.disposition is f.AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+        assert row.residual_id is None
+        assert atom.section_eid is None
+        assert row.consumed_span_start == 0
+        assert row.consumed_span_end == len(text)
+        assert "2023-01-26" not in (row.retained_classification or "")
+    operative = [
+        row
+        for row in account.atom_dispositions
+        if row.irrelevance_rule_id in OPERATIVE_RULE_IDS
+    ]
+    assert len(operative) == 8
+    assert {atoms[row.atom_id].unit_id for row in operative} == set(_OPERATIVE_UNITS)
+    for row in operative:
+        atom = atoms[row.atom_id]
+        text = f._atom_text(request, atom)
+        temporal_retained, grouping_retained = _OPERATIVE_RETAINED_BY_UNIT[atom.unit_id]
+        assert temporal_retained != grouping_retained
+        assert row.retained_classification in OPERATIVE_RETAINED_IDS
+        if row.relation_id == f.TEMPORAL_APPLICABILITY_POPULATION:
+            assert row.retained_classification == temporal_retained
+            assert row.irrelevance_rule_id == (
+                "fpcp_domain_condition_no_text_state_commencement_v1"
+            )
+        else:
+            assert row.relation_id == f.GENESIS_GROUPING_DEPENDENCY_POPULATION
+            assert row.retained_classification == grouping_retained
+            assert row.irrelevance_rule_id == "fpcp_operative_no_genesis_member_edge_v1"
+        assert row.disposition is f.AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM
+        assert row.residual_id is None
+        assert row.consumed_span_start == 0
+        assert row.consumed_span_end == len(text)
+        assert atom.section_eid is not None
+    assert _heading_blocking_count(account.atom_dispositions) == 0
+    for row in account.atom_dispositions:
+        previous = previous_rows[(row.atom_id, row.relation_id)]
+        if row.irrelevance_rule_id in FURNITURE_RULE_IDS | OPERATIVE_RULE_IDS:
+            assert previous.disposition is f.AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE
+            assert previous.residual_id is None
+            continue
+        assert row == previous
+    assert not any(
+        row.disposition in f._BLOCKING_ATOM_DISPOSITIONS
+        for row in account.atom_dispositions
+    )
+    assert f.check_fragment_programme_claims(
+        request,
+        genesis,
+        account,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    ) == ()
+    assert not shared_exact_checked_account_ready(
+        account,
+        (),
+        request,
+        genesis,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+    )
+    _assert_helpers_literal_false(request, genesis, composition.cut2)
+
+
+def test_source_construction_forged_discharge_and_wrong_id_fail(combined_panel):
+    request, genesis, _composition, baseline, _combined, raw = combined_panel
+    account = _produce_profile(combined_panel, _SOURCE_CONSTRUCTION_PROFILE)
+    atoms = {atom.atom_id: atom for atom in account.coverage_atoms}
+    signing = next(
+        row
+        for row in account.atom_dispositions
+        if row.retained_classification == SIGNING_RETAINED
+        and row.relation_id == f.TEMPORAL_APPLICABILITY_POPULATION
+    )
+    extra = f._rewrite_disposition_row(
+        signing,
+        disposition=f.AtomDispositionKind.PROVED_IRRELEVANT_WHOLE_ATOM,
+        irrelevance_rule_id=FPCP_SIGNING_ISSUANCE_NO_TG_RELATION_V1,
+        residual_id=None,
+        consumed_span_start=0,
+        consumed_span_end=1,
+        retained_classification=SIGNING_RETAINED,
+    )
+    extra_rows = tuple(extra if row is signing else row for row in account.atom_dispositions)
+    forged_extra = _combined_reseal(account, atom_dispositions=extra_rows)
+    assert f.check_fragment_programme_claims(
+        request,
+        genesis,
+        forged_extra,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    ) == (_COMBINED_V.ACCOUNT_ROOT,)
+    wrong = replace(signing, retained_classification=FORMULA_RETAINED)
+    wrong_rows = tuple(wrong if row is signing else row for row in account.atom_dispositions)
+    forged_id = _combined_reseal(account, atom_dispositions=wrong_rows)
+    assert f.check_fragment_programme_claims(
+        request,
+        genesis,
+        forged_id,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    ) == (_COMBINED_V.ACCOUNT_ROOT,)
+    temporal = next(
+        row
+        for row in account.atom_dispositions
+        if atoms[row.atom_id].unit_id == SEC2_UNIT
+        and row.relation_id == f.TEMPORAL_APPLICABILITY_POPULATION
+    )
+    grouping = next(
+        row
+        for row in account.atom_dispositions
+        if atoms[row.atom_id].unit_id == SEC2_UNIT
+        and row.relation_id == f.GENESIS_GROUPING_DEPENDENCY_POPULATION
+    )
+    copied = replace(grouping, retained_classification=temporal.retained_classification)
+    copied_rows = tuple(
+        copied if row is grouping else row for row in account.atom_dispositions
+    )
+    forged_copy = _combined_reseal(account, atom_dispositions=copied_rows)
+    assert f.check_fragment_programme_claims(
+        request,
+        genesis,
+        forged_copy,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    ) == (_COMBINED_V.ACCOUNT_ROOT,)
+
+
+def test_source_construction_checker_does_not_call_its_producer(combined_panel, monkeypatch):
+    request, genesis, _composition, baseline, _combined, raw = combined_panel
+    account = _produce_profile(combined_panel, _SOURCE_CONSTRUCTION_PROFILE)
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("source-construction checker re-entered its producer")
+
+    monkeypatch.setattr(f, "_produce_source_construction_account", forbidden)
+    monkeypatch.setattr(f, "_mark_source_construction", forbidden)
     assert f.check_fragment_programme_claims(
         request,
         genesis,

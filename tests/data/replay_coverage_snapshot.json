@@ -87,6 +87,16 @@
         "reason": "Added as the transparent direct-section family assembly refusal consumer (route + non-positive only). Wired before build_replay_products; grants no positive assembly, mint, or serving authority. Full replay census not refreshed.",
         "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
         "added_on": "2026-10-25"
+      },
+      "lawvm.finland.enactment_genesis.furniture_source_construction": {
+        "reason": "Added after the pinned full replay artifact as the furniture source-construction grammar consumed by the fragment-programme claim account. The package import reaches it; replay-all does not execute that account, and the grammar grants no replay or apply authority.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-10-30"
+      },
+      "lawvm.finland.enactment_genesis.operative_source_construction": {
+        "reason": "Added after the pinned full replay artifact as the operative-paragraph grammar consumed by the fragment-programme claim account. The package import reaches it; replay-all does not execute that account, and the grammar grants no replay or apply authority.",
+        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
+        "added_on": "2026-10-30"
       }
     },
     "post_snapshot_targeted_additions": {
