@@ -18,7 +18,7 @@ from lawvm.core.apply_seam import (
     IR_STATUTE_PATH_METRIC,
 )
 from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
-from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
+from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, TextSelector
 from lawvm.core.insert_order import InsertOrder
 from lawvm.core.operation_group import (
     OperationGroup,
@@ -457,20 +457,6 @@ def _materialize_japanese_operation(
                 state=statute,
             ),
         )
-    path = tuple(operation.target.path)
-    node = tree_ops.resolve_address(root, operation.target)
-    if node is None:
-        return MaterializeResult(
-            new_state=statute,
-            applied=False,
-            failure=ApplyFailure(
-                op=operation,
-                reason_code="japan_replay_target_missing",
-                message=f"target path does not resolve: {operation.target}",
-                state=statute,
-            ),
-        )
-    old = patch.selector.match_text
     replacement = patch.replacement
     if replacement is None:
         return MaterializeResult(
@@ -483,19 +469,40 @@ def _materialize_japanese_operation(
                 state=statute,
             ),
         )
-    count = node.text.count(old)
-    if count != 1:
+    # tree_ops.find is first-match and is not authority for this write.
+    # The address is exact: one resolved node, or a named refusal.
+    resolved = _resolve_unique_phrase_target(root, operation.target)
+    if resolved.node is None:
+        return MaterializeResult(
+            new_state=statute,
+            applied=False,
+            failure=ApplyFailure(
+                op=operation,
+                reason_code=resolved.reason_code or "japan_replay_target_missing",
+                message=resolved.detail,
+                state=statute,
+            ),
+        )
+    node = resolved.node
+    admitted = _admitted_phrase_replacement(node.text, patch.selector, replacement)
+    if admitted is None:
+        count = node.text.count(patch.selector.match_text)
         return MaterializeResult(
             new_state=statute,
             applied=False,
             failure=ApplyFailure(
                 op=operation,
                 reason_code="japan_replay_quote_precondition",
-                message=f"target text contains {count} occurrences of the quoted wording",
+                message=_phrase_precondition_message(count, patch.selector),
                 state=statute,
             ),
         )
-    rewritten = _replace_path_with_text_projection(root, path, old, replacement)
+    updated = replace(node, text=admitted)
+    if not _admits_each_phrase_occurrence(patch.selector):
+        updated = _project_unique_descendant_occurrence(
+            updated, patch.selector.match_text, replacement
+        )
+    rewritten = _splice_unique_phrase_target(root, operation.target, updated)
     if rewritten.root is None:
         return MaterializeResult(
             new_state=statute,
@@ -856,48 +863,50 @@ def _insert_before_once(root: IRNode, anchor_path: tuple[tuple[str, str], ...], 
     return tree_ops.replace_at_required(root, parent_path, updated_parent) if parent_path else updated_parent
 
 
-def _replace_path_with_text_projection(
-    root: IRNode,
-    path: tuple[tuple[str, str], ...],
-    old: str,
-    replacement: str,
-) -> "_JPPathRewriteResult":
-    """Replace the owned leaf and its source-derived text projections.
+def _resolve_unique_phrase_target(
+    root: IRNode, address: LegalAddress
+) -> "_JPPhraseTarget":
+    """Resolve one declared phrase target, or refuse an ambiguous path.
 
-    Japanese Law XML carries both a sentence leaf and a parent
-    ``ItemSentence``/``ParagraphSentence`` surface.  Updating those
-    projections along the *same declared path* keeps the observed IR
-    internally coherent without touching siblings or an unrelated container.
+    Duplicate labels are not settled by first match.  An ordinal selects one
+    sibling; without an ordinal, more than one completed path is a refusal.
     """
 
-    def rebuild_candidates(node: IRNode, depth: int) -> tuple[IRNode, ...]:
-        if depth == len(path):
-            return (_replace_owned_subtree(node, old, replacement),)
-        wanted_kind, wanted_label = path[depth]
-        candidates: list[IRNode] = []
-        for index, child in enumerate(node.children):
-            if str(child.kind) != wanted_kind or (child.label or "") != wanted_label:
-                continue
-            for rewritten_child in rebuild_candidates(child, depth + 1):
-                children = list(node.children)
-                children[index] = rewritten_child
-                candidates.append(
-                    IRNode(
-                        kind=node.kind,
-                        label=node.label,
-                        text=node.text.replace(old, replacement, 1),
-                        attrs=dict(node.attrs),
-                        children=tuple(children),
-                    )
-                )
-        return tuple(candidates)
+    matches = _collect_phrase_targets(root, address)
+    if not matches:
+        return _JPPhraseTarget(
+            node=None,
+            reason_code="japan_replay_target_missing",
+            detail=f"target path does not resolve: {address}",
+        )
+    if len(matches) > 1:
+        return _JPPhraseTarget(
+            node=None,
+            reason_code="japan_replay_target_path_ambiguous",
+            detail=(
+                "target path resolves to multiple duplicate-label branches: "
+                f"{address.path!r}"
+            ),
+        )
+    return _JPPhraseTarget(node=matches[0])
 
-    candidates = rebuild_candidates(root, 0)
+
+def _splice_unique_phrase_target(
+    root: IRNode, address: LegalAddress, updated: IRNode
+) -> "_JPPathRewriteResult":
+    """Install ``updated`` at one unique address without rewriting ancestors.
+
+    Ancestor ``.text`` is left untouched.  Paragraph and item surfaces repeat
+    descendant sentences, so a first-hit replace on those surfaces would edit
+    a different sentence than the addressed target.
+    """
+
+    candidates = _splice_phrase_target(root, address, updated, 0)
     if not candidates:
         return _JPPathRewriteResult(
             root=None,
             reason_code="japan_replay_target_path_missing",
-            detail=f"target path does not resolve: {path!r}",
+            detail=f"target path does not resolve: {address.path!r}",
         )
     if len(candidates) > 1:
         return _JPPathRewriteResult(
@@ -905,10 +914,164 @@ def _replace_path_with_text_projection(
             reason_code="japan_replay_target_path_ambiguous",
             detail=(
                 "target path resolves to multiple duplicate-label branches: "
-                f"{path!r}"
+                f"{address.path!r}"
             ),
         )
     return _JPPathRewriteResult(root=candidates[0])
+
+
+def _collect_phrase_targets(root: IRNode, address: LegalAddress) -> tuple[IRNode, ...]:
+    return _collect_phrase_targets_at(root, address, 0)
+
+
+def _collect_phrase_targets_at(
+    node: IRNode, address: LegalAddress, depth: int
+) -> tuple[IRNode, ...]:
+    path = address.path
+    if depth == len(path):
+        return (node,)
+    found: list[IRNode] = []
+    for index in _phrase_child_indexes(node, address, depth):
+        found.extend(
+            _collect_phrase_targets_at(node.children[index], address, depth + 1)
+        )
+    return tuple(found)
+
+
+def _splice_phrase_target(
+    node: IRNode, address: LegalAddress, updated: IRNode, depth: int
+) -> tuple[IRNode, ...]:
+    if depth == len(address.path):
+        return (updated,)
+    candidates: list[IRNode] = []
+    for index in _phrase_child_indexes(node, address, depth):
+        for rewritten_child in _splice_phrase_target(
+            node.children[index], address, updated, depth + 1
+        ):
+            children = list(node.children)
+            children[index] = rewritten_child
+            candidates.append(replace(node, children=tuple(children)))
+    return tuple(candidates)
+
+
+def _phrase_child_indexes(node: IRNode, address: LegalAddress, depth: int) -> tuple[int, ...]:
+    kind, label = address.path[depth]
+    ordinal = _phrase_ordinal(address, depth)
+    indexes = tuple(
+        index
+        for index, child in enumerate(node.children)
+        if str(child.kind) == kind and (child.label or "") == label
+    )
+    if ordinal is None:
+        return indexes
+    if ordinal > len(indexes):
+        return ()
+    return (indexes[ordinal - 1],)
+
+
+def _phrase_ordinal(address: LegalAddress, depth: int) -> int | None:
+    for index, ordinal in address.ordinals:
+        if index == depth:
+            return ordinal
+    return None
+
+
+def _project_unique_descendant_occurrence(
+    node: IRNode, old: str, replacement: str
+) -> IRNode:
+    """Project one unique nested holder of the same admitted occurrence.
+
+    Paragraph-sentence targets keep a nested sentence with the same wording.
+    That leaf is updated only when it is the sole descendant containing the
+    needle exactly once.  Any second descendant is a different sentence and
+    stays unchanged.
+    """
+
+    holders = _descendant_phrase_holders(node, old)
+    if len(holders) != 1 or holders[0].text.count(old) != 1:
+        return node
+    return _replace_phrase_holder(node, holders[0], holders[0].text.replace(old, replacement, 1))
+
+
+def _descendant_phrase_holders(node: IRNode, old: str) -> tuple[IRNode, ...]:
+    found: list[IRNode] = []
+    for child in node.children:
+        if old in child.text:
+            found.append(child)
+        found.extend(_descendant_phrase_holders(child, old))
+    return tuple(found)
+
+
+def _replace_phrase_holder(node: IRNode, holder: IRNode, new_text: str) -> IRNode:
+    if node is holder:
+        return replace(node, text=new_text)
+    children: list[IRNode] = []
+    changed = False
+    for child in node.children:
+        rewritten = _replace_phrase_holder(child, holder, new_text)
+        children.append(rewritten)
+        changed = changed or rewritten is not child
+    if not changed:
+        return node
+    return replace(node, children=tuple(children))
+
+
+def _admits_each_phrase_occurrence(selector: TextSelector) -> bool:
+    """``occurrence=-1`` under Auto is the typed each-occurrence admission."""
+
+    return selector.occurrence == -1 and selector.occurrence_mode == "Auto"
+
+
+def _admitted_phrase_replacement(
+    text: str, selector: TextSelector, replacement: str
+) -> str | None:
+    """Replace only the admitted occurrences inside the resolved target text.
+
+    A single admission rewrites the one match.  A second hit is a refusal,
+    not a rewrite of both hits and not a first-match edit.  Each-occurrence
+    rewrites every hit in this text and nowhere else.
+    """
+
+    old = selector.match_text
+    count = text.count(old)
+    if _admits_each_phrase_occurrence(selector):
+        if count < 1:
+            return None
+        return text.replace(old, replacement)
+    if selector.occurrence > 1 or count != 1:
+        return None
+    return text.replace(old, replacement, 1)
+
+
+def _phrase_precondition_message(count: int, selector: TextSelector) -> str:
+    if _admits_each_phrase_occurrence(selector):
+        admitted = "each occurrence"
+    elif selector.occurrence > 1:
+        admitted = (
+            f"occurrence {selector.occurrence}, which is not a unique selection"
+        )
+    else:
+        admitted = "one occurrence"
+    return (
+        f"target text contains {count} occurrences of the quoted wording; "
+        f"admitted selection is {admitted}"
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _JPPhraseTarget:
+    """One uniquely resolved phrase-replacement node, or a named refusal."""
+
+    node: IRNode | None
+    reason_code: str | None = None
+    detail: str = ""
+
+    def __post_init__(self) -> None:
+        if self.node is None:
+            if not self.reason_code or not self.detail:
+                raise ValueError("unresolved Japan phrase target requires a named detail")
+        elif self.reason_code is not None or self.detail:
+            raise ValueError("resolved Japan phrase target cannot carry failure detail")
 
 
 @dataclass(frozen=True, slots=True)
@@ -925,27 +1088,6 @@ class _JPPathRewriteResult:
                 raise ValueError("failed Japan path rewrite requires a named detail")
         elif self.reason_code is not None or self.detail:
             raise ValueError("successful Japan path rewrite cannot carry failure detail")
-
-
-def _replace_owned_subtree(node: IRNode, old: str, replacement: str) -> IRNode:
-    """Keep XML source projections coherent inside the declared target region."""
-
-    return IRNode(
-        kind=node.kind,
-        label=node.label,
-        text=node.text.replace(old, replacement, 1),
-        attrs=dict(node.attrs),
-        children=tuple(
-            _replace_owned_subtree(child, old, replacement)
-            if _contains_text(child, old)
-            else child
-            for child in node.children
-        ),
-    )
-
-
-def _contains_text(node: IRNode, text: str) -> bool:
-    return text in node.text or any(_contains_text(child, text) for child in node.children)
 
 
 
