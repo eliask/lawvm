@@ -756,7 +756,7 @@ def test_pit_selector_is_shared_by_tree_flat_node_and_text_and_replayed_once(
 ) -> None:
     """Every document affordance must expose the same PIT selector account."""
     service = _bilingual_service(tmp_path)
-    base_tree = service._source_default.tree("2023/9", "fi")  # type: ignore[attr-defined]
+    base_tree = service._source_default.tree("2023/9", "fi", release_id=service.current_release().release_id)  # type: ignore[attr-defined]
     assert base_tree is not None
     class Runtime:
         timelines: dict[Any, Any]
@@ -798,7 +798,7 @@ def _compiled_pit_runtime(service: LocalService, *, strip_replay_origin: bool) -
     origin, so absence admission fails and the materialization is
     blocking-degraded while the base text is retained.
     """
-    base_tree = service._source_default.tree("2023/9", "fi")  # type: ignore[attr-defined]
+    base_tree = service._source_default.tree("2023/9", "fi", release_id=service.current_release().release_id)  # type: ignore[attr-defined]
     assert base_tree is not None
     base = IRStatute(statute_id="2023/9", title="Test law", body=base_tree)
     address = LegalAddress(path=(("chapter", "1"), ("section", "1")))
@@ -937,7 +937,7 @@ def test_missing_scope_pit_from_a_compiled_territory_fixture_is_refused(
     zero-issue shape is pinned separately by the synthetic test below.
     """
     service = _bilingual_service(tmp_path)
-    base_tree = service._source_default.tree("2023/9", "fi")  # type: ignore[attr-defined]
+    base_tree = service._source_default.tree("2023/9", "fi", release_id=service.current_release().release_id)  # type: ignore[attr-defined]
     assert base_tree is not None
     base = IRStatute(statute_id="2023/9", title="Test law", body=base_tree)
     address = LegalAddress(path=(("chapter", "1"), ("section", "1")))
@@ -1158,7 +1158,7 @@ def test_evidenced_renumber_vacancy_pit_serves_clean_through_document_affordance
 ) -> None:
     """An exactly evidenced move vacancy materializes clean, never a refusal."""
     service = _bilingual_service(tmp_path)
-    base_tree = service._source_default.tree("2023/9", "fi")  # type: ignore[attr-defined]
+    base_tree = service._source_default.tree("2023/9", "fi", release_id=service.current_release().release_id)  # type: ignore[attr-defined]
     assert base_tree is not None
     base = IRStatute(statute_id="2023/9", title="Test law", body=base_tree)
     source = LegalAddress(path=(("chapter", "1"), ("section", "1")))

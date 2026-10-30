@@ -582,3 +582,36 @@ def test_summary_search_keeps_cursor_and_audit_note_survives_batch(tmp_path: Pat
     assert page["items"][0]["detail"]["provided"] == "summary"
 
 
+
+def test_source_tree_cache_includes_release_and_skips_misses(tmp_path: Path) -> None:
+    from lawvm.api.profiles import adapter_for
+    from lawvm.api.service import SourceDocumentReader
+    from tests.test_api_service import _synthetic_akn
+
+    box = {"xml": _synthetic_akn("fi", "1 luku"), "calls": 0, "misses": 0}
+
+    def present(_locator: str) -> bytes:
+        box["calls"] += 1
+        return box["xml"]
+
+    source = SourceDocumentReader(adapter_for("fi"), locator_reader=present)
+    first = source.tree("2023/9", "fi", release_id="r1")
+    second = source.tree("2023/9", "fi", release_id="r1")
+    assert first is second
+    assert box["calls"] == 1
+    box["xml"] = _synthetic_akn("fi", "2 luku")
+    assert source.tree("2023/9", "fi", release_id="r1") is first
+    later = source.tree("2023/9", "fi", release_id="r2")
+    assert later is not first
+    assert box["calls"] == 2
+
+    def absent(_locator: str) -> None:
+        box["misses"] += 1
+        return None
+
+    empty = SourceDocumentReader(adapter_for("fi"), locator_reader=absent)
+    assert empty.tree("2023/9", "fi", release_id="r1") is None
+    assert empty.tree("2023/9", "fi", release_id="r1") is None
+    assert box["misses"] == 2
+
+

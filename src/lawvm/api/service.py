@@ -3017,8 +3017,12 @@ class SourceDocumentReader:
             if self.source_xml(engine_id, language) is not None
         )
 
-    def tree(self, engine_id: str, language: str) -> Any | None:
-        key = f"{engine_id}|{language}"
+    def tree(self, engine_id: str, language: str, *, release_id: str) -> Any | None:
+        # Same release identity as provision_runtime_cache_key (release|engine,
+        # plus an influence root only when that runtime carries one). This
+        # tree is an expression, so the language stays in the key. A miss is
+        # not stored: the next call must see a statute that has since appeared.
+        key = f"{release_id}|{engine_id}|{language}"
         cached = self._cache.get(key)
         if cached is not None:
             return cached
@@ -3026,6 +3030,8 @@ class SourceDocumentReader:
         if not xml:
             return None
         tree = self._adapter.parse_document(xml, language)
+        if tree is None:
+            return None
         self._cache.put(key, tree)
         return tree
 
@@ -3441,7 +3447,7 @@ class LocalService:
                 territory=territory,
             )
         source = self._source_for(jurisdiction)
-        tree = source.tree(engine, language)
+        tree = source.tree(engine, language, release_id=self._release.release_id)
         if tree is None:
             raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
         title = self._work_title(canonical, jurisdiction)
@@ -3488,7 +3494,7 @@ class LocalService:
             )
             source_uri = f"lawvm://replay/{canonical}"
         else:
-            tree = self._source_for(jurisdiction).tree(engine, language)
+            tree = self._source_for(jurisdiction).tree(engine, language, release_id=self._release.release_id)
             source_uri = "official_source"
         if tree is None:
             raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
@@ -3544,7 +3550,7 @@ class LocalService:
                 query_type=query_type,
                 territory=territory,
             )
-        tree = self._source_for(jurisdiction).tree(engine, language)
+        tree = self._source_for(jurisdiction).tree(engine, language, release_id=self._release.release_id)
         if tree is None:
             raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
         return FlatDocumentResult(
@@ -3579,7 +3585,7 @@ class LocalService:
         # absent from the original source remain queryable through the graph;
         # no cross-language eId equivalence is inferred.
         engine = adapter.engine_work_id(work_id)
-        source_tree = self._source_for(jurisdiction).tree(engine, language)
+        source_tree = self._source_for(jurisdiction).tree(engine, language, release_id=self._release.release_id)
         if source_tree is not None:
             selected = _find_subtree(_annotate_tree(source_tree), requested_address)
             candidate = selected.get("address") if selected is not None else None
@@ -3798,7 +3804,7 @@ class LocalService:
         engine = adapter.engine_work_id(work_id)
         source = self._source_for(jurisdiction)
         if as_of is None:
-            tree = source.tree(engine, language)
+            tree = source.tree(engine, language, release_id=self._release.release_id)
             if tree is None:
                 raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
             source_metadata = source.source_metadata(engine, language)
@@ -4001,7 +4007,7 @@ class LocalService:
             )
             source_uri = f"lawvm://replay/{canonical}"
         else:
-            tree = self._source_for(jurisdiction).tree(engine, language)
+            tree = self._source_for(jurisdiction).tree(engine, language, release_id=self._release.release_id)
             source_uri = "official_source"
         if tree is None:
             raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
