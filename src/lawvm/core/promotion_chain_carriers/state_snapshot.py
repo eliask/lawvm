@@ -21,7 +21,6 @@ from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_from_dict
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
-from lawvm.substrate.roots import leaf_hash
 
 from .hashing import is_content_hash
 from collections.abc import Mapping
@@ -283,6 +282,38 @@ def _capture_node(
     }
 
 
+def _snapshot_root(encoded_tree: bytes) -> str:
+    """Leaf-hash the snapshot envelope around canonical tree bytes already held.
+
+    ``encoded_tree`` is ``canonical_json_bytes`` of the captured projection.
+    The envelope's ``tree`` member is that encoding, so the root must not
+    produce it again. The fixed keys are ASCII literals with no escapes.
+    """
+
+    if type(encoded_tree) is not bytes:
+        raise TypeError("canonical IR tree encoding must be exactly bytes")
+    schema = SCHEMA_IR_STATE_SNAPSHOT
+    if any(character in schema for character in '"\\') or not schema.isascii():
+        raise IRStateSnapshotError(
+            "snapshot schema is not a bare canonical JSON string literal"
+        )
+    envelope = (
+        b'{"attrs":"included_complete",'
+        b'"canonical_json_profile":"lawvm.canonical_json.v1",'
+        b'"child_order":"document_order",'
+        b'"schema":"'
+        + schema.encode("ascii")
+        + b'",'
+        b'"surface":"irnode_root","tree":'
+        + encoded_tree
+        + b"}"
+    )
+    digest = hashlib.sha256()
+    digest.update(b"lawvm:" + _DOMAIN_IR_STATE_SNAPSHOT.encode("ascii") + b"\x00")
+    digest.update(envelope)
+    return "sha256:" + digest.hexdigest()
+
+
 class _CaptureStablePassResult(NamedTuple):
     budget: _CaptureBudget
     projection: dict[str, JsonValue]
@@ -339,26 +370,16 @@ class ImmutableIRStateSnapshot:
             or budget.node_count != first_budget.node_count
         ):
             raise IRStateSnapshotError("IR state changed during snapshot capture")
-        identity_body: dict[str, JsonValue] = {
-            "schema": SCHEMA_IR_STATE_SNAPSHOT,
-            "surface": "irnode_root",
-            "attrs": "included_complete",
-            "child_order": "document_order",
-            "canonical_json_profile": "lawvm.canonical_json.v1",
-            "tree": projection,
-        }
         if len(encoded) > _MAX_CANONICAL_BYTES:
             raise IRStateSnapshotError(
                 f"canonical IR state exceeds {_MAX_CANONICAL_BYTES} bytes"
             )
+        # ``encoded`` is already the canonical JSON of ``projection``.
+        del projection
         canonical_text = encoded.decode("utf-8")
         object.__setattr__(self, "_canonical_json", canonical_text)
         object.__setattr__(self, "node_count", budget.node_count)
-        object.__setattr__(
-            self,
-            "snapshot_root",
-            leaf_hash(_DOMAIN_IR_STATE_SNAPSHOT, identity_body),
-        )
+        object.__setattr__(self, "snapshot_root", _snapshot_root(encoded))
         object.__setattr__(self, "_validated_canonical_text", canonical_text)
         object.__setattr__(self, "_validated_node_count", budget.node_count)
         object.__setattr__(
