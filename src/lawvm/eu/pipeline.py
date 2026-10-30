@@ -151,13 +151,16 @@ EU_REPLAY_PARENT_NOT_FOUND = "eu_replay_parent_not_found"
 EU_REPLAY_INSERT_PARENT_SCOPE_UNRESOLVED = "eu_replay_insert_parent_scope_unresolved"
 EU_REPLAY_REGEX_RESIDUAL_NON_EXECUTABLE = "eu_replay_regex_residual_non_executable"
 
-# Discovery/fetch failures. An empty list or empty text with one of these
-# rules is not "no affecting acts" and is not a successful replay.
+# Discovery/fetch failures, and a nonempty source that yielded no operations.
+# An empty list or empty text with one of these rules is not "no affecting
+# acts" and is not a successful replay. ``eu_replay_empty_operative_extraction``
+# is the same refusal for a selected source whose text is nonempty.
 EU_ACQUISITION_FAILURE_RULES = frozenset(
     {
         "eu_affecting_discovery_failed",
         "eu_amendment_text_fetch_failed",
         "eu_amendment_text_empty",
+        "eu_replay_empty_operative_extraction",
     }
 )
 
@@ -1852,6 +1855,26 @@ class EUReplayPipeline:
                     (act_celex, diagnostic)
                     for diagnostic in getattr(self.parser, "diagnostics", ())
                 )
+                if not ops:
+                    # Nonempty selected source, empty operative list. Do not
+                    # fall through and apply that empty programme as success.
+                    self.diagnostics.append(
+                        EUPipelineDiagnostic(
+                            rule_id="eu_replay_empty_operative_extraction",
+                            family="extraction_gap",
+                            phase="extraction",
+                            reason=(
+                                "EU affecting-act source was nonempty but extraction yielded an empty "
+                                "operative list; replay must not apply that empty programme as a complete statute."
+                            ),
+                            celex=act_celex,
+                            exception_type="not_applicable",
+                            detail={
+                                "source_excerpt": " ".join(text.split())[:400],
+                            },
+                        )
+                    )
+                    continue
                 for op in ops:
                     # EUOpsParser mints op_ids on a per-CALL counter with no CELEX
                     # prefix (``eu-compat-{n}-{i}`` / ``corrigenda-{n}``), so two
@@ -1902,7 +1925,8 @@ class EUReplayPipeline:
           - baseline: the parsed base statute (unamended)
           - ops: the ordered LegalOperations from affecting acts
           - replayed: the statute after applying typed ops, or None when
-            discovery or fetch failed
+            discovery or fetch failed, or a nonempty affecting-act source
+            yielded no operative operations
           - timelines: compiled ProvisionTimelines for PIT queries
 
         ``lower_amending_act`` is not called. This lane does not hold FMX4

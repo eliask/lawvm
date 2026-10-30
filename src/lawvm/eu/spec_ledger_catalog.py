@@ -63,6 +63,7 @@ _EU_RULE_SPECS: dict[str, str] = {
     # --- Amendment-text fetch -----------------------------------------------------------
     "eu_amendment_text_fetch_failed": "An exception while fetching an EU amending act's XHTML manifestation is a typed acquisition diagnostic, not a silent empty text buffer that lets replay proceed against an empty amendment.",
     "eu_amendment_text_empty": "An EU affecting act that produced empty amendment text without a prior fetch-failed diagnostic is a typed source-pathology (the discovered source lane is not an operative-content-free lane), not a silent no-content pass.",
+    "eu_replay_empty_operative_extraction": "A nonempty EU affecting-act source whose extraction yields no operative operations is a blocking failure, not a complete statute produced by applying an empty programme.",
 
     # --- FMX4 amendment grammar (structural-instruction recognition) --------------------
     # Each ``EU_FMX4.*`` witness_rule_id names a recognized amendment-instruction op

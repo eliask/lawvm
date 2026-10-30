@@ -93,6 +93,7 @@ _ACQUISITION_FAILURE_KINDS = frozenset(
         "eu_affecting_discovery_failed",
         "eu_amendment_text_fetch_failed",
         "eu_amendment_text_empty",
+        "eu_replay_empty_operative_extraction",
     }
 )
 
@@ -101,7 +102,8 @@ def _success_refusal(result: object) -> str | None:
     """Why this result is not a successful replay, or None when it is.
 
     A non-empty ``replayed`` statute is not success when acquisition failed.
-    Discovery and fetch failures are blocking even if a body object is set.
+    Discovery, fetch, and empty-operative-extraction failures are blocking
+    even if a body object is set.
     """
     error = getattr(result, "error", None)
     if error:
