@@ -164,7 +164,7 @@ def test_cli_refuses_empty_extraction_even_if_a_body_is_set() -> None:
     assert _EMPTY_EXTRACTION in refusal
 
 
-def test_regex_residual_is_not_an_empty_operative_extraction(monkeypatch, tmp_path) -> None:
+def test_regex_residual_only_is_not_a_successful_replay(monkeypatch, tmp_path) -> None:
     _prepare(
         monkeypatch,
         tmp_path,
@@ -174,14 +174,19 @@ def test_regex_residual_is_not_an_empty_operative_extraction(monkeypatch, tmp_pa
 
     result = EUReplayPipeline(cache_dir=tmp_path).replay_statute(_CELEX)
 
-    assert result.replayed is not None
-    assert result.error is None
+    assert result.replayed is None
+    assert result.timelines is None
+    assert result.error
+    assert "eu_replay_regex_residual_non_executable" in result.error
+    assert _EMPTY_EXTRACTION not in result.error
     assert _EMPTY_EXTRACTION not in {row.kind for row in result.adjudications}
     assert any(
         row.kind == "eu_replay_regex_residual_non_executable" for row in result.adjudications
     )
-    assert [child.text for child in result.replayed.body.children] == ["Article 1 stands."]
-    assert eu_replay._success_refusal(result) is None
+    assert [child.text for child in result.baseline.body.children] == ["Article 1 stands."]
+    assert eu_replay._success_refusal(result)
+    with pytest.raises(RuntimeError, match="eu_replay_regex_residual_non_executable"):
+        eu_replay.main(_cli_args(tmp_path))
 
 
 def test_no_affecting_acts_still_reconstructs_the_baseline(monkeypatch, tmp_path, capsys) -> None:

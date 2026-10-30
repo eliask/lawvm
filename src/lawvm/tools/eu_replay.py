@@ -97,13 +97,38 @@ _ACQUISITION_FAILURE_KINDS = frozenset(
     }
 )
 
+# Same id as ``lawvm.eu.pipeline.EU_REPLAY_REGEX_RESIDUAL_NON_EXECUTABLE``.
+_REGEX_RESIDUAL_NON_EXECUTABLE = "eu_replay_regex_residual_non_executable"
+
+
+def _residual_only_refusal(result: object) -> str | None:
+    """Name a programme whose every admitted op was a refused verb-regex residual.
+
+    An empty accepted lane is not enough: a target miss is a different refusal.
+    This fires only when every rejected item carries the residual reason and
+    nothing was accepted. The pipeline also sets ``error`` for that run.
+    """
+    filt = getattr(result, "apply_filter_result", None)
+    if filt is None:
+        return None
+    accepted = getattr(filt, "accepted_items", None) or ()
+    rejected = getattr(filt, "rejected_items", None) or ()
+    if accepted or not rejected:
+        return None
+    for item in rejected:
+        if getattr(item, "reason_code", None) != _REGEX_RESIDUAL_NON_EXECUTABLE:
+            return None
+    return f"EU replay residual-only: {_REGEX_RESIDUAL_NON_EXECUTABLE}"
+
 
 def _success_refusal(result: object) -> str | None:
     """Why this result is not a successful replay, or None when it is.
 
     A non-empty ``replayed`` statute is not success when acquisition failed.
     Discovery, fetch, and empty-operative-extraction failures are blocking
-    even if a body object is set.
+    even if a body object is set. A residual-only programme is not success
+    either: ``error`` names it, and so does a filter whose every rejection
+    is ``eu_replay_regex_residual_non_executable``.
     """
     error = getattr(result, "error", None)
     if error:
@@ -113,6 +138,9 @@ def _success_refusal(result: object) -> str | None:
         kind = str(getattr(adjudication, "kind", ""))
         if kind in _ACQUISITION_FAILURE_KINDS and bool(getattr(adjudication, "blocking", False)):
             return f"EU replay acquisition failed: {kind}"
+    residual_only = _residual_only_refusal(result)
+    if residual_only:
+        return residual_only
     if not getattr(result, "replayed", None):
         return "EU replay produced no replayed statute"
     return None

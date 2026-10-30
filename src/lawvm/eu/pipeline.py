@@ -155,6 +155,9 @@ EU_REPLAY_REGEX_RESIDUAL_NON_EXECUTABLE = "eu_replay_regex_residual_non_executab
 # An empty list or empty text with one of these rules is not "no affecting
 # acts" and is not a successful replay. ``eu_replay_empty_operative_extraction``
 # is the same refusal for a selected source whose text is nonempty.
+# A programme whose every op is a verb-regex residual is a different failure:
+# ``replay_statute`` sets ``error`` to ``EU_REPLAY_REGEX_RESIDUAL_NON_EXECUTABLE``
+# and does not return the unamended baseline as ``replayed``.
 EU_ACQUISITION_FAILURE_RULES = frozenset(
     {
         "eu_affecting_discovery_failed",
@@ -177,6 +180,11 @@ def _eu_op_is_regex_residual(op: LegalOperation) -> bool:
     if op.witness_rule_id == EU_OPS_PARSER_REGEX_RESIDUAL:
         return True
     return EU_OPS_PARSER_REGEX_RESIDUAL in op.provenance_tags
+
+
+def _eu_replay_programme_is_regex_residual_only(ops: list[LegalOperation]) -> bool:
+    """True when the programme has ops and every one is a verb-regex residual."""
+    return bool(ops) and all(_eu_op_is_regex_residual(op) for op in ops)
 
 
 def _eu_full_target_matches(
@@ -1925,13 +1933,17 @@ class EUReplayPipeline:
           - baseline: the parsed base statute (unamended)
           - ops: the ordered LegalOperations from affecting acts
           - replayed: the statute after applying typed ops, or None when
-            discovery or fetch failed, or a nonempty affecting-act source
-            yielded no operative operations
+            discovery or fetch failed, a nonempty affecting-act source
+            yielded no operative operations, or every compiled op was a
+            verb-regex residual
           - timelines: compiled ProvisionTimelines for PIT queries
+          - error: set for acquisition failure, apply failure, and a
+            residual-only programme (``eu_replay_regex_residual_non_executable``)
 
         ``lower_amending_act`` is not called. This lane does not hold FMX4
-        bytes, and inventing an acquisition protocol to obtain them is out of
-        scope. Verb-regex ops are residuals and ``apply_eu_ops`` does not apply them.
+        bytes, so that lowerer is not the executable path here. Verb-regex
+        ops stay residuals: ``apply_eu_ops`` refuses them, and a programme
+        that contains only those residuals is not a successful replay.
         """
         self.diagnostics = []
         self.parser_diagnostics = []
@@ -1997,6 +2009,7 @@ class EUReplayPipeline:
         ordered = order_eu_ops(compiled_ops)
         ops = list(ordered.ops)
         adjudications.extend(ordered.findings)
+        residual_only = _eu_replay_programme_is_regex_residual_only(compiled_ops)
 
         # Apply ops to produce replayed statute.
         # Route production through the conserved wrapper (AGENTS.md §1.8 +
@@ -2095,6 +2108,24 @@ class EUReplayPipeline:
                 temporal_events=temporal_events,
                 apply_filter_result=None,
                 error=f"Failed to apply ops: {e}",
+            )
+        if residual_only:
+            # Apply already refused each residual before any tree write.
+            # The unamended baseline is not a successful amendment.
+            return EUReplayResult(
+                celex=celex,
+                baseline=baseline,
+                replayed=None,
+                ops=list(compiled_ops),
+                timelines=None,
+                adjudications=adjudications,
+                cutoff_date=cutoff_date,
+                temporal_events=temporal_events,
+                apply_filter_result=apply_filter_result,
+                error=(
+                    "EU replay residual-only: "
+                    f"{EU_REPLAY_REGEX_RESIDUAL_NON_EXECUTABLE}"
+                ),
             )
         replay_text_duplication_findings = build_text_duplication_findings(
             replayed.body,

@@ -157,9 +157,13 @@ def test_verb_only_repeal_fetched_as_text_does_not_repeal(monkeypatch, tmp_path)
 
     result = EUReplayPipeline(cache_dir=tmp_path).replay_statute("32000R0000")
 
-    assert result.replayed is not None
-    assert [child.text for child in result.replayed.body.children] == ["Article 1 stands."]
+    assert result.replayed is None
+    assert result.timelines is None
+    assert result.error
+    assert EU_REPLAY_REGEX_RESIDUAL_NON_EXECUTABLE in result.error
+    assert [child.text for child in result.baseline.body.children] == ["Article 1 stands."]
     assert any(row.kind == EU_REPLAY_REGEX_RESIDUAL_NON_EXECUTABLE for row in result.adjudications)
+    assert eu_replay._success_refusal(result)
 
 
 def _two_point_a_statute() -> IRStatute:
