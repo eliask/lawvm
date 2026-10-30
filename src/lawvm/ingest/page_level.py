@@ -181,12 +181,51 @@ def _line_index_by_text(page_lines: Sequence[PageLine]) -> dict[str, PageLine]:
     return out
 
 
+def _normalized_leading_line(text: str) -> str:
+    """The leaf's first physical line, whitespace-normalized. Empty when blank."""
+    first_line = text.split("\n", 1)[0].strip() if text else ""
+    return " ".join(first_line.split())
+
+
+# A structural delete renumbers surviving leaves. Positional rank then names the
+# next source line. Attaching that line's bbox and text is a silent shift, not
+# rank binding. Text equality corroborates the rank; it does not replace it.
+PAGE_LINE_RANK_SHIFT_RULE_ID = "lawvm_ingest_page_line_rank_shift"
+
+
+class PageLineRankShift(RuntimeError):
+    """Strict-mode rejection of a rank that no longer names the leaf."""
+
+    rule_id = PAGE_LINE_RANK_SHIFT_RULE_ID
+
+    def __init__(self, findings: tuple[str, ...]) -> None:
+        self.findings = findings
+        super().__init__(
+            f"{self.rule_id}: " + ("; ".join(findings) if findings else "rank shift")
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class _PageLineResolution:
+    """A rank binding, or a shift that must not attach the rank line."""
+
+    line: PageLine | None
+    finding: str | None = None
+
+
+def _rank_shift_finding(rank: int, leaf: str, rank_line: str) -> str:
+    return (
+        f"rule_id={PAGE_LINE_RANK_SHIFT_RULE_ID} "
+        f"rank={rank} leaf={leaf[:120]!r} rank_line={rank_line[:120]!r}"
+    )
+
+
 def _resolve_page_line(
     text: str,
     rank: int,
     page_lines: Sequence[PageLine],
     line_index: Mapping[str, PageLine],
-) -> PageLine | None:
+) -> _PageLineResolution:
     """Bridge a text leaf to its ``PageLine`` by SOURCE-LINE INDEX first (Decision 8).
 
     The cold read enumerates the page's reading-order lines; the Nth text-bearing
@@ -199,19 +238,31 @@ def _resolve_page_line(
       * recurring identical lines each bind to their OWN occurrence instead of all
         collapsing onto the first (the exact-text-first-wins bug).
 
-    Text match is retained as a CORROBORATION / fallback: when the rank line's text
-    still equals the leaf's leading line we take it (identical result, extra
-    confidence); when the rank is out of range (a leaf with no source line — an
-    inline/re-transcribed leaf that outran the cold lines) we fall back to the
-    text index so such a leaf still binds if its text happens to match a line.
+    Text match is CORROBORATION, not a different policy. When the rank is in range
+    and its text still equals the leaf's leading line, the rank line is the leaf's
+    line. When the rank is in range but the leaf's leading line is a DIFFERENT
+    source line, the rank has shifted (a structural delete renumbered the survivors).
+    That rank line's bbox and text are not attached, and the resolution carries
+    ``PAGE_LINE_RANK_SHIFT_RULE_ID``. A corrected leaf whose text matches no source
+    line keeps the rank: nothing else on the page claims it. When the rank is out
+    of range, the text index is the fallback. It is not used to retarget an
+    in-range rank onto a different line.
     """
+    leading = _normalized_leading_line(text)
     if 0 <= rank < len(page_lines):
-        return page_lines[rank]
+        rank_line = page_lines[rank]
+        rank_key = " ".join(rank_line.text.split())
+        if leading == rank_key:
+            return _PageLineResolution(rank_line)
+        other = line_index.get(leading) if leading else None
+        if other is not None and other is not rank_line:
+            return _PageLineResolution(
+                None, _rank_shift_finding(rank, leading, rank_key)
+            )
+        return _PageLineResolution(rank_line)
     # No source line at this rank (more text leaves than cold lines) → best-effort
     # text bridge, else no geometry (typed absence, never a guessed bbox).
-    first_line = text.split("\n", 1)[0].strip() if text else ""
-    key = " ".join(first_line.split())
-    return line_index.get(key)
+    return _PageLineResolution(line_index.get(leading) if leading else None)
 
 
 # --------------------------------------------------------------------------- #
@@ -626,9 +677,11 @@ def _detect_suspects(
         # pdfium read of that region (for cross-reader disagreement). The SAME rank
         # definition binds geometry in ``_lower_with_metadata`` (``leaf_counter``), so
         # detection and lowering agree on which line a leaf owns.
-        page_line = _resolve_page_line(text, rank, page_lines, line_index)
+        page_line = _resolve_page_line(text, rank, page_lines, line_index).line
         bbox = page_line.bbox if page_line is not None else None
         # Independent read of the region: the pdfium line at this rank/region.
+        # A shifted rank contributes neither bbox nor text (that would re-read
+        # the deleted line into the survivor).
         independent = page_line.text if page_line is not None else ""
         signals: list[str] = []
         cross: str | None = None
@@ -647,6 +700,23 @@ def _detect_suspects(
                 )
             )
     return tuple(out)
+
+
+def _rank_shift_findings(
+    nodes: Sequence[StructBuildNode], page_elements: PageElements, page_num: int
+) -> tuple[str, ...]:
+    """Named findings for leaves whose positional rank now names another source line."""
+    line_index = _line_index_by_text(page_elements.page_lines)
+    page_lines = page_elements.page_lines
+    findings: list[str] = []
+    for rank, (_path, node) in enumerate(_text_leaves_in_order(nodes)):
+        text = node.text or ""
+        if not text.strip():
+            continue
+        resolution = _resolve_page_line(text, rank, page_lines, line_index)
+        if resolution.finding is not None:
+            findings.append(f"page={page_num} {resolution.finding}")
+    return tuple(findings)
 
 
 def _apply_rereads(
@@ -1124,6 +1194,7 @@ def converge_page(
     adjudicator: Adjudicator | None = None,
     leaf_mode: str = "patch",
     max_iters: int = MAX_CONVERGE_ITERS,
+    strict: bool = False,
 ) -> ConvergedPage:
     """Patch-to-convergence for one page (Decisions 2 / 10).
 
@@ -1390,6 +1461,11 @@ def converge_page(
     freeform = _freeform_index(nodes)
     if refine_findings:
         gate_reasons = gate_reasons + tuple(refine_findings)
+    shift_findings = _rank_shift_findings(nodes, page_elements, page_num)
+    if shift_findings:
+        gate_reasons = gate_reasons + shift_findings
+        if strict:
+            raise PageLineRankShift(shift_findings)
     return ConvergedPage(
         nodes=nodes,
         convergence=ConvergenceInfo(
@@ -1479,7 +1555,7 @@ def _lower_with_metadata(
     if has_text:
         rank = leaf_counter[0]
         leaf_counter[0] += 1
-        page_line = _resolve_page_line(node.text, rank, page_lines, line_index)
+        page_line = _resolve_page_line(node.text, rank, page_lines, line_index).line
     else:
         page_line = None
     band_count = None
