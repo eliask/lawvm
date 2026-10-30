@@ -114,6 +114,14 @@ FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_EVIDENCE = (
 FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_PAYMENT_LIST_EVIDENCE = (
     "fi_fragment_programme_claim_population_v1/span_payment_list_evidence_v1"
 )
+# Combined table+list successor. Not /first, not F9, not J2, not the
+# conjunction id, not j3_checked_account_ready_v1, not span_disposition_v1,
+# and not either one-family evidence profile. Full-string equality is the
+# only authorizing comparison. Not added to the J3 readiness profile conjunct.
+# The first profile allowed to populate both extension tuples nonempty.
+FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_EVIDENCE = (
+    "fi_fragment_programme_claim_population_v1/span_table_list_evidence_v1"
+)
 FI_FRAGMENT_COMMENCEMENT_SURFACE_OBSERVATION_V1 = (
     "fi_fragment_commencement_surface_observation_v1"
 )
@@ -312,6 +320,8 @@ class FpcpCheckViolation(StrEnum):
     TABLE_SEMANTIC_MISMATCH = "fpcp_table_semantic_mismatch"
     TABLE_RELATION_MISMATCH = "fpcp_table_relation_mismatch"
     TABLE_FAVORABLE_WITHOUT_PROOF = "fpcp_table_favorable_without_proof"
+    COMBINED_EVIDENCE_MALFORMED = "fpcp_combined_evidence_malformed"
+    COMBINED_EVIDENCE_CONFLICT = "fpcp_combined_evidence_conflict"
 
 
 class FpcpLeafPremiseResult(StrEnum):
@@ -936,10 +946,22 @@ def fragment_programme_claim_account_root_for(
     table_extensions: tuple["GridEvidenceExtensionV1", ...] = (),
     payment_list_extensions: tuple["ListEvidenceExtensionV1", ...] = (),
 ) -> str:
-    if payment_list_extensions and profile_id != FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_PAYMENT_LIST_EVIDENCE:
+    _list_profile = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_PAYMENT_LIST_EVIDENCE
+    _table_profile = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_EVIDENCE
+    _combined_profile = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_EVIDENCE
+    # One-family profiles still reject the other family. Only the combined
+    # profile may carry both tuples nonempty. Historical profiles reject
+    # either family's extensions.
+    if payment_list_extensions and profile_id not in (_list_profile, _combined_profile):
         raise ValueError("fpcp_payment_list_evidence_malformed: incompatible profile")
-    if table_extensions and profile_id != FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_EVIDENCE:
+    if table_extensions and profile_id not in (_table_profile, _combined_profile):
         raise ValueError("fpcp_table_evidence_malformed: extension on historical profile")
+    if (
+        table_extensions
+        and payment_list_extensions
+        and profile_id != _combined_profile
+    ):
+        raise ValueError("fpcp_combined_evidence_malformed: both families off combined profile")
     payload: dict[str, object] = {
         "profile_id": profile_id,
         "work_id": work_id,
@@ -981,6 +1003,17 @@ def fragment_programme_claim_account_root_for(
         payload["span_supersession_root"] = _span_supersession_root(span_supersession)
         payload["payment_list_extension_roots"] = [e.extension_root for e in payment_list_extensions]
         return leaf_hash("fi.fpcp.account.payment_list_evidence.v1", payload)
+    if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_EVIDENCE:
+        payload["span_disposition_records_root"] = leaf_hash(
+            "fi.fpcp.span_disposition_records.table_list.v1",
+            {"records": [_grid_span_projection(row) for row in span_disposition_records]},
+        )
+        payload["span_supersession_root"] = _span_supersession_root(span_supersession)
+        payload["table_extension_roots"] = [row.extension_root for row in table_extensions]
+        payload["payment_list_extension_roots"] = [
+            row.extension_root for row in payment_list_extensions
+        ]
+        return leaf_hash("fi.fpcp.account.table_list_evidence.v1", payload)
     return leaf_hash("fi.fpcp.account", payload)
 
 
@@ -3207,11 +3240,11 @@ def produce_fragment_programme_claims(
     ``a2_j2_grouping_section_label_v1``,
     ``a2_f9_j2_profile_conjunction_v1``,
     ``j3_checked_account_ready_v1``, ``span_disposition_v1``, and
-    ``span_table_evidence_v1`` and ``span_payment_list_evidence_v1`` are
-    explicit opt-in profiles. Any other id is stored as ``/first``. The
-    conjunction, J3, and span profiles call F9 then J2. The span profile
-    then applies span dispositions and the commencement lemma. None of
-    those is the ``else`` branch.
+    ``span_table_evidence_v1``, ``span_payment_list_evidence_v1``, and
+    ``span_table_list_evidence_v1`` are explicit opt-in profiles. Any other
+    id is stored as ``/first``. The conjunction, J3, and span profiles call
+    F9 then J2. The span profile then applies span dispositions and the
+    commencement lemma. None of those is the ``else`` branch.
     """
     if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_EVIDENCE:
         return _produce_table_evidence_account(
@@ -3221,6 +3254,12 @@ def produce_fragment_programme_claims(
         )
     if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_PAYMENT_LIST_EVIDENCE:
         return _produce_payment_list_evidence_account(
+            request, genesis, cut2_account_root=cut2_account_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+            completeness_account=completeness_account, source_bytes=source_bytes,
+        )
+    if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_EVIDENCE:
+        return _produce_table_list_evidence_account(
             request, genesis, cut2_account_root=cut2_account_root,
             ordered_contribution_keys=ordered_contribution_keys,
             completeness_account=completeness_account, source_bytes=source_bytes,
@@ -3613,6 +3652,12 @@ def check_fragment_programme_claims(
         )
     if account.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_EVIDENCE:
         return _check_table_evidence_account(
+            request, genesis, account, cut2_account_root=cut2_account_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+            completeness_account=completeness_account, source_bytes=source_bytes,
+        )
+    if account.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_EVIDENCE:
+        return _check_table_list_evidence_account(
             request, genesis, account, cut2_account_root=cut2_account_root,
             ordered_contribution_keys=ordered_contribution_keys,
             completeness_account=completeness_account, source_bytes=source_bytes,
@@ -4339,10 +4384,19 @@ def _grouping_empty_coverage_law(account: FragmentProgrammeClaimAccount) -> bool
 
 
 def _recomputed_account_root(account: FragmentProgrammeClaimAccount) -> str:
-    if account.payment_list_extensions and account.profile_id != FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_PAYMENT_LIST_EVIDENCE:
+    _list = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_PAYMENT_LIST_EVIDENCE
+    _table = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_EVIDENCE
+    _combined = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_EVIDENCE
+    if account.payment_list_extensions and account.profile_id not in (_list, _combined):
         return ""
-    if account.table_extensions and account.profile_id != FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_EVIDENCE:
+    if account.table_extensions and account.profile_id not in (_table, _combined):
         return ""  # Invalid profile/input; cannot equal a canonical account root.
+    if (
+        account.table_extensions
+        and account.payment_list_extensions
+        and account.profile_id != _combined
+    ):
+        return ""
     return fragment_programme_claim_account_root_for(
         profile_id=account.profile_id,
         work_id=account.work_id,
@@ -8410,6 +8464,725 @@ def _check_payment_list_evidence_account(
     if account != expected:
         violations.append(FpcpCheckViolation.ACCOUNT_ROOT)
     return tuple(dict.fromkeys(violations))
+
+
+def _table_list_successor_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    baseline: FragmentProgrammeClaimAccount,
+    table_extensions: tuple[GridEvidenceExtensionV1, ...],
+    payment_list_extensions: tuple[ListEvidenceExtensionV1, ...],
+    table_decisions: tuple[GridDecisionV1, ...],
+    list_decisions: tuple[ListDecisionV1, ...],
+) -> FragmentProgrammeClaimAccount:
+    """Merge verified table and list records onto one span baseline."""
+    table_accepted = {
+        (r.atom_id, r.relation_id): r for d in table_decisions for r in d.records
+    }
+    list_accepted = {
+        (r.atom_id, r.relation_id): r for d in list_decisions for r in d.records
+    }
+    if set(table_accepted) & set(list_accepted):
+        # Conflict: keep baseline rows; checker emits COMBINED_EVIDENCE_CONFLICT.
+        table_accepted = {}
+        list_accepted = {}
+    accepted = {**table_accepted, **list_accepted}
+    rows = [
+        _rewrite_disposition_row(
+            row,
+            disposition=AtomDispositionKind.RELATION_SPAN_ACCOUNTED,
+            irrelevance_rule_id=None,
+            residual_id=None,
+            consumed_span_start=None,
+            consumed_span_end=None,
+            retained_classification=None,
+        )
+        if (row.atom_id, row.relation_id) in accepted
+        else row
+        for row in baseline.atom_dispositions
+    ]
+    records = tuple(
+        accepted.get((r.atom_id, r.relation_id), r)
+        for r in baseline.span_disposition_records
+    )
+    return _assemble_fpcp_account(
+        request,
+        genesis,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        active_profile=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_EVIDENCE,
+        atoms=baseline.coverage_atoms,
+        occurrences=list(baseline.temporal_occurrences),
+        dispositions=rows,
+        residuals=list(baseline.named_residuals),
+        span_records=records,
+        span_supersession=baseline.span_supersession,
+        table_extensions=table_extensions,
+        payment_list_extensions=payment_list_extensions,
+    )
+
+
+def _produce_table_list_evidence_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+    completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
+    source_bytes: bytes | None,
+) -> FragmentProgrammeClaimAccount:
+    """Combined successor: reuse family producers' extension loops on one baseline."""
+    dependencies = _grid_dependencies(request, source_bytes, completeness_account)
+    if dependencies.source_bytes is None:
+        raise GridSourceUnavailableError(
+            "grid_dependency_unavailable: INCOMPLETE; source bytes required"
+        )
+    baseline = _span_table_baseline(
+        request,
+        genesis,
+        cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+        dependencies=dependencies,
+    )
+    j4 = dependencies.j4
+    subject = None if j4 is None else _grid_subject(request, baseline, j4)
+    table_extensions: list[GridEvidenceExtensionV1] = []
+    table_accepted: list[GridDecisionV1] = []
+    if subject is not None and j4 is not None and not dependencies.diagnostics:
+        for manifest in _GRID_MANIFESTS:
+            view = _grid_source_view(
+                request, baseline.coverage_atoms, j4, manifest.section_eid
+            )
+            if view is None or not _grid_matches_manifest(view, manifest):
+                continue
+            meaning = _producer_grid_meaning(view, manifest)
+            candidate = GridCandidateV1(
+                subject,
+                view.section_eid,
+                view.section_occurrence_id,
+                view.table_occurrence_id,
+                _GRANT_GRID_GRAMMAR,
+                view.bindings,
+                view.ledger,
+                meaning,
+                _producer_grid_decisions(meaning),
+            )
+            checked = _check_grid_candidate(
+                request, baseline, candidate, dependencies
+            )
+            if checked.receipt is not None:
+                table_extensions.append(
+                    seal_grid_evidence_extension(candidate, checked.receipt)
+                )
+                table_accepted.extend(checked.expected_decisions)
+    list_extensions: tuple[ListEvidenceExtensionV1, ...] = ()
+    list_accepted: tuple[ListDecisionV1, ...] = ()
+    view = None if j4 is None else _list_source_view(
+        request, baseline.coverage_atoms, j4
+    )
+    if (
+        subject is not None
+        and view is not None
+        and _list_exact_manifest(view)
+        and not dependencies.diagnostics
+    ):
+        meaning = _producer_list_meaning(view)
+        candidate = ListCandidateV1(
+            subject,
+            view.contribution,
+            view.bindings,
+            view.ledger,
+            _PAYMENT_LIST_GRAMMAR,
+            meaning,
+            _producer_list_decisions(meaning),
+        )
+        checked = _check_list_candidate(
+            request,
+            baseline,
+            candidate,
+            dependencies,
+            cut2_account_root=cut2_account_root,
+            int_p_bank_root=genesis.bounded_plain_section_content_bank.bank_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+        )
+        if checked.receipt is not None:
+            list_extensions = (
+                seal_payment_list_evidence_extension(candidate, checked.receipt),
+            )
+            list_accepted = checked.expected_decisions
+    return _table_list_successor_account(
+        request,
+        genesis,
+        baseline,
+        tuple(table_extensions),
+        list_extensions,
+        tuple(table_accepted),
+        list_accepted,
+    )
+
+
+def _check_table_list_evidence_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    account: FragmentProgrammeClaimAccount,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+    completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
+    source_bytes: bytes | None,
+) -> tuple[FpcpCheckViolation, ...]:
+    """Combined receiver: family checkers + conflict + enclosing account pass."""
+    dependencies = _grid_dependencies(request, source_bytes, completeness_account)
+    baseline = (
+        None
+        if dependencies.source_bytes is None
+        else _span_table_baseline(
+            request,
+            genesis,
+            cut2_account_root=cut2_account_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+            dependencies=dependencies,
+        )
+    )
+    inherited = (
+        ()
+        if baseline is None
+        else check_fragment_programme_claims(
+            request,
+            genesis,
+            baseline,
+            cut2_account_root=cut2_account_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+            completeness_account=dependencies.j4,
+            source_bytes=dependencies.source_bytes,
+        )
+    )
+    violations: list[FpcpCheckViolation] = []
+    table_extensions = account.table_extensions
+    list_extensions = account.payment_list_extensions
+    table_malformed = type(table_extensions) is not tuple or any(
+        type(e) is not GridEvidenceExtensionV1
+        or type(e.candidate) is not GridCandidateV1
+        for e in table_extensions
+    )
+    list_malformed = type(list_extensions) is not tuple or any(
+        type(e) is not ListEvidenceExtensionV1
+        or type(e.candidate) is not ListCandidateV1
+        for e in list_extensions
+    )
+    if table_malformed or list_malformed:
+        violations.append(FpcpCheckViolation.COMBINED_EVIDENCE_MALFORMED)
+        if table_malformed:
+            table_extensions = ()
+        if list_malformed:
+            list_extensions = ()
+    if len(list_extensions) > 1:
+        violations.append(FpcpCheckViolation.COMBINED_EVIDENCE_MALFORMED)
+        list_extensions = ()
+    population_violations = _grid_extension_population_violations(table_extensions)
+    if population_violations:
+        violations.extend(population_violations)
+    subjects = tuple(
+        e.candidate.subject
+        for e in (*table_extensions, *list_extensions)
+        if type(e.candidate) in (GridCandidateV1, ListCandidateV1)
+        and type(e.candidate.subject) is GridSubjectV1
+    )
+    if subjects and any(s != subjects[0] for s in subjects[1:]):
+        violations.append(FpcpCheckViolation.SUBJECT_MISMATCH)
+
+    table_accepted: list[GridDecisionV1] = []
+    list_accepted: list[ListDecisionV1] = []
+    table_results: list[GridRelationResultV1] = []
+    list_results: list[ListRelationResultV1] = []
+    for extension in table_extensions:
+        checked = _check_grid_candidate(
+            request,
+            baseline,
+            extension.candidate,
+            dependencies,
+            extension,
+            cut2_account_root=cut2_account_root,
+            int_p_bank_root=genesis.bounded_plain_section_content_bank.bank_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+        )
+        table_results.extend(checked.relation_results)
+        if not population_violations and not inherited and baseline is not None:
+            table_accepted.extend(checked.expected_decisions)
+    for extension in list_extensions:
+        checked = _check_list_candidate(
+            request,
+            baseline,
+            extension.candidate,
+            dependencies,
+            extension,
+            cut2_account_root=cut2_account_root,
+            int_p_bank_root=genesis.bounded_plain_section_content_bank.bank_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+        )
+        list_results.extend(checked.relation_results)
+        if not inherited and baseline is not None:
+            list_accepted.extend(checked.expected_decisions)
+
+    table_keys = {
+        (r.atom_id, r.relation_id) for d in table_accepted for r in d.records
+    }
+    list_keys = {(r.atom_id, r.relation_id) for d in list_accepted for r in d.records}
+    if table_keys & list_keys:
+        violations.append(FpcpCheckViolation.COMBINED_EVIDENCE_CONFLICT)
+
+    violations = (
+        list(_grid_outer_violations(tuple(table_results)))
+        + list(_list_outer_violations(tuple(list_results)))
+        + violations
+        + list(inherited)
+    )
+    if GridDiagnosticV1.SOURCE_BINDING_MISMATCH in dependencies.diagnostics:
+        violations.append(FpcpCheckViolation.SUBJECT_MISMATCH)
+
+    readable_records = (
+        account.span_disposition_records
+        if type(account.span_disposition_records) is tuple
+        else ()
+    )
+    try:
+        _grid_require(type(account.span_disposition_records) is tuple)
+        for record in readable_records:
+            _grid_decode_span(_grid_span_projection(record))
+    except GridEvidenceDecodeError:
+        violations.insert(0, FpcpCheckViolation.COMBINED_EVIDENCE_MALFORMED)
+
+    if baseline is None:
+        if any(
+            type(r) is SpanRelationDispositionRecord
+            and type(r.grammar_id) is str
+            and r.grammar_id == _PAYMENT_LIST_GRAMMAR
+            and _list_record_favorable(r)
+            for r in readable_records
+        ):
+            violations.append(FpcpCheckViolation.PAYMENT_LIST_FAVORABLE_WITHOUT_PROOF)
+        if any(
+            type(r) is SpanRelationDispositionRecord
+            and type(r.grammar_id) is str
+            and r.grammar_id == _GRANT_GRID_GRAMMAR
+            and not r.blocks_relation
+            for r in readable_records
+        ):
+            violations.append(FpcpCheckViolation.TABLE_FAVORABLE_WITHOUT_PROOF)
+        if violations:
+            return tuple(dict.fromkeys(violations))
+        raise GridSourceUnavailableError(
+            "grid_dependency_unavailable: INCOMPLETE; actual baseline unavailable"
+        )
+
+    hashable_table = tuple(e for e in table_extensions if type(e.extension_root) is str)
+    hashable_list = tuple(e for e in list_extensions if type(e.extension_root) is str)
+    merge_table = table_accepted
+    merge_list = list_accepted
+    if table_keys & list_keys:
+        merge_table = []
+        merge_list = []
+    expected = _table_list_successor_account(
+        request,
+        genesis,
+        baseline,
+        hashable_table,
+        hashable_list,
+        tuple(merge_table),
+        tuple(merge_list),
+    )
+    if account.coverage_atoms != expected.coverage_atoms:
+        violations.append(FpcpCheckViolation.HORIZON_MISMATCH)
+    if (
+        account.atom_dispositions != expected.atom_dispositions
+        or account.span_disposition_records != expected.span_disposition_records
+    ):
+        violations.append(FpcpCheckViolation.ATOM_TOTALITY)
+        expected_rows = {
+            (r.atom_id, r.relation_id): r for r in expected.atom_dispositions
+        }
+        # Family attribution requires exact grammar (design §4.2.2). Match the
+        # unavailable path: never invent TABLE from an untagged disposition,
+        # and never treat a table-grammar span as list-favorable.
+        table_span_without_proof = any(
+            type(r) is SpanRelationDispositionRecord
+            and r.grammar_id == _GRANT_GRID_GRAMMAR
+            and not r.blocks_relation
+            and r not in expected.span_disposition_records
+            for r in readable_records
+        )
+        list_span_without_proof = any(
+            type(r) is SpanRelationDispositionRecord
+            and type(r.grammar_id) is str
+            and r.grammar_id == _PAYMENT_LIST_GRAMMAR
+            and _list_record_favorable(r)
+            and r not in expected.span_disposition_records
+            for r in readable_records
+        )
+        spans_by_key: dict[tuple[str, str], list[SpanRelationDispositionRecord]] = {}
+        for record in readable_records:
+            if type(record) is SpanRelationDispositionRecord:
+                spans_by_key.setdefault(
+                    (record.atom_id, record.relation_id), []
+                ).append(record)
+        table_row_without_proof = False
+        list_row_without_proof = False
+        for row in account.atom_dispositions:
+            if row.disposition in _BLOCKING_ATOM_DISPOSITIONS:
+                continue
+            actual = expected_rows.get((row.atom_id, row.relation_id))
+            if (
+                actual is not None
+                and actual.disposition not in _BLOCKING_ATOM_DISPOSITIONS
+            ):
+                continue
+            # Grammar alone is not a favorable claim (COMB-IMPL-FAV-2): require
+            # the same nonblocking / list-favorable predicate on a readable span.
+            key_spans = spans_by_key.get((row.atom_id, row.relation_id), ())
+            if any(
+                type(span.grammar_id) is str
+                and span.grammar_id == _GRANT_GRID_GRAMMAR
+                and not span.blocks_relation
+                for span in key_spans
+            ):
+                table_row_without_proof = True
+            if any(
+                type(span.grammar_id) is str
+                and span.grammar_id == _PAYMENT_LIST_GRAMMAR
+                and _list_record_favorable(span)
+                for span in key_spans
+            ):
+                list_row_without_proof = True
+        if table_span_without_proof or table_row_without_proof:
+            violations.append(FpcpCheckViolation.TABLE_FAVORABLE_WITHOUT_PROOF)
+        if list_span_without_proof or list_row_without_proof:
+            violations.append(FpcpCheckViolation.PAYMENT_LIST_FAVORABLE_WITHOUT_PROOF)
+    if any(r not in account.named_residuals for r in baseline.named_residuals):
+        violations.append(FpcpCheckViolation.RESIDUAL_DROPPED)
+    if (
+        account.work_id,
+        account.bound_bss_claim_root,
+        account.bound_bss_source_set_root,
+        account.int_p_bank_root,
+        account.cut2_account_root,
+        account.ordered_contribution_keys,
+    ) != (
+        expected.work_id,
+        expected.bound_bss_claim_root,
+        expected.bound_bss_source_set_root,
+        expected.int_p_bank_root,
+        expected.cut2_account_root,
+        expected.ordered_contribution_keys,
+    ):
+        violations.append(FpcpCheckViolation.SUBJECT_MISMATCH)
+    if account.grouping != expected.grouping or account.empty_coverages != expected.empty_coverages:
+        violations.append(FpcpCheckViolation.EMPTY_COVERAGE_FORGED)
+    if account.outcome != expected.outcome:
+        violations.append(FpcpCheckViolation.OUTCOME_INCONSISTENT)
+    if account != expected:
+        violations.append(FpcpCheckViolation.ACCOUNT_ROOT)
+    return tuple(dict.fromkeys(violations))
+
+
+@dataclass(frozen=True, slots=True)
+class CombinedCrosswalkRowV1:
+    revision_id: str
+    atom_id: str
+    unit_id: str
+    channel: str
+    relation_id: str
+    baseline_profile_id: str
+    successor_profile_id: str
+    baseline_disposition: AtomDispositionRow
+    successor_disposition: AtomDispositionRow
+    baseline_witness_root: str
+    successor_witness_root: str
+    baseline_span_records: tuple[SpanRelationDispositionRecord, ...]
+    successor_span_records: tuple[SpanRelationDispositionRecord, ...]
+    table_source_binding_root: str | None
+    table_meaning_root: str | None
+    table_producer_decision_root: str | None
+    table_checker_root: str | None
+    list_binding_root: str | None
+    list_meaning_root: str | None
+    list_producer_decision_root: str | None
+    list_checker_root: str | None
+    transition: Literal[
+        "unchanged",
+        "checked_table_successor",
+        "checked_list_successor",
+    ]
+
+
+@dataclass(frozen=True, slots=True)
+class CombinedCrosswalkV1:
+    version: str
+    baseline_coverage_root: str
+    baseline_account_root: str
+    successor_coverage_root: str
+    successor_account_root: str
+    selected_read_root: str
+    exact_topology_root: str
+    source_sha256: str
+    rows: tuple[CombinedCrosswalkRowV1, ...]
+
+
+def combined_table_list_evidence_crosswalk(
+    request: FinlandEnactmentGenesisRequest,
+    baseline: FragmentProgrammeClaimAccount,
+    successor: FragmentProgrammeClaimAccount,
+    *,
+    source_bytes: bytes | None = None,
+) -> CombinedCrosswalkV1:
+    """Full qualification projection; callers must check both accounts first."""
+    from lawvm.finland.exact_source_topology.check import check_finland_exact_source_topology
+
+    _grid_require(baseline.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION)
+    _grid_require(
+        successor.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_EVIDENCE
+    )
+    _grid_require(baseline.coverage_atoms == successor.coverage_atoms)
+    before = {(r.atom_id, r.relation_id): r for r in baseline.atom_dispositions}
+    after = {(r.atom_id, r.relation_id): r for r in successor.atom_dispositions}
+    keys = tuple(
+        (a.atom_id, relation)
+        for a in baseline.coverage_atoms
+        for relation in (
+            TEMPORAL_APPLICABILITY_POPULATION,
+            GENESIS_GROUPING_DEPENDENCY_POPULATION,
+        )
+    )
+    _grid_require(
+        len(before)
+        == len(baseline.atom_dispositions)
+        == len(keys)
+        == len(after)
+        == len(successor.atom_dispositions)
+    )
+    _grid_require(set(before) == set(after) == set(keys))
+    table_provenance: dict[tuple[str, str], tuple[GridEvidenceExtensionV1, str]] = {}
+    for extension in successor.table_extensions:
+        for decision, decision_root in zip(
+            extension.candidate.decisions, extension.decision_roots, strict=True
+        ):
+            for record in decision.records:
+                key = (record.atom_id, record.relation_id)
+                _grid_require(key not in table_provenance)
+                table_provenance[key] = (extension, decision_root)
+    list_provenance: dict[tuple[str, str], tuple[ListEvidenceExtensionV1, str]] = {}
+    for extension in successor.payment_list_extensions:
+        for decision, decision_root in zip(
+            extension.candidate.decisions, extension.decision_roots, strict=True
+        ):
+            for record in decision.records:
+                key = (record.atom_id, record.relation_id)
+                _grid_require(key not in list_provenance)
+                _grid_require(key not in table_provenance)
+                list_provenance[key] = (extension, decision_root)
+    rows: list[CombinedCrosswalkRowV1] = []
+    for atom in baseline.coverage_atoms:
+        for relation in (
+            TEMPORAL_APPLICABILITY_POPULATION,
+            GENESIS_GROUPING_DEPENDENCY_POPULATION,
+        ):
+            key = (atom.atom_id, relation)
+            old_spans = tuple(
+                r
+                for r in baseline.span_disposition_records
+                if (r.atom_id, r.relation_id) == key
+            )
+            new_spans = tuple(
+                r
+                for r in successor.span_disposition_records
+                if (r.atom_id, r.relation_id) == key
+            )
+            changed = before[key] != after[key] or old_spans != new_spans
+            table_ev = table_provenance.get(key)
+            list_ev = list_provenance.get(key)
+            _grid_require(not (table_ev is not None and list_ev is not None))
+            if changed:
+                _grid_require((table_ev is not None) ^ (list_ev is not None))
+            else:
+                _grid_require(table_ev is None and list_ev is None)
+            if table_ev is not None:
+                transition: Literal[
+                    "unchanged",
+                    "checked_table_successor",
+                    "checked_list_successor",
+                ] = "checked_table_successor"
+                table_roots = (
+                    table_ev[0].source_binding_root,
+                    table_ev[0].meaning_root,
+                    table_ev[1],
+                    table_ev[0].checker_root,
+                )
+                list_roots = (None, None, None, None)
+            elif list_ev is not None:
+                transition = "checked_list_successor"
+                table_roots = (None, None, None, None)
+                list_roots = (
+                    list_ev[0].binding_root,
+                    list_ev[0].meaning_root,
+                    list_ev[1],
+                    list_ev[0].checker_root,
+                )
+            else:
+                transition = "unchanged"
+                table_roots = (None, None, None, None)
+                list_roots = (None, None, None, None)
+            rows.append(
+                CombinedCrosswalkRowV1(
+                    atom.revision_id,
+                    atom.atom_id,
+                    atom.unit_id,
+                    str(atom.channel),
+                    relation,
+                    baseline.profile_id,
+                    successor.profile_id,
+                    before[key],
+                    after[key],
+                    before[key].witness_root,
+                    after[key].witness_root,
+                    old_spans,
+                    new_spans,
+                    table_roots[0],
+                    table_roots[1],
+                    table_roots[2],
+                    table_roots[3],
+                    list_roots[0],
+                    list_roots[1],
+                    list_roots[2],
+                    list_roots[3],
+                    transition,
+                )
+            )
+    revisions = {a.revision_id for a in baseline.coverage_atoms}
+    byte_rows = tuple(
+        r
+        for r in request.exact_source_topology.request.owned_byte_rows
+        if r.revision_id in revisions
+    )
+    _grid_require(len(byte_rows) == 1)
+    raw = byte_rows[0].owned_bytes if source_bytes is None else source_bytes
+    _grid_require(raw == byte_rows[0].owned_bytes)
+    _grid_require(
+        not check_finland_exact_source_topology(
+            request.exact_source_topology.request, request.exact_source_topology
+        )
+    )
+    _grid_require(request.bound_topology_root == request.exact_source_topology.topology_root)
+    j4 = _completeness_account_for_span_inputs(raw)
+    _grid_require(j4 is not None and j4.selected_read_root is not None)
+    if j4 is None or j4.selected_read_root is None:
+        raise GridEvidenceDecodeError("source_read_required")
+    topology_root = (
+        j4.exact_topology_root
+        if j4.exact_topology_root is not None
+        else request.bound_topology_root
+    )
+    _grid_require(topology_root is not None)
+    if topology_root is None:
+        raise GridEvidenceDecodeError("source_topology_required")
+    return CombinedCrosswalkV1(
+        "fi.fpcp.table_list_crosswalk.v1",
+        baseline.coverage_account_root,
+        baseline.account_root,
+        successor.coverage_account_root,
+        successor.account_root,
+        j4.selected_read_root,
+        topology_root,
+        hashlib.sha256(raw).hexdigest(),
+        tuple(rows),
+    )
+
+
+def combined_table_list_evidence_crosswalk_projection(
+    row: CombinedCrosswalkV1,
+) -> dict[str, object]:
+    return {
+        "version": row.version,
+        "baseline_coverage_root": row.baseline_coverage_root,
+        "baseline_account_root": row.baseline_account_root,
+        "successor_coverage_root": row.successor_coverage_root,
+        "successor_account_root": row.successor_account_root,
+        "selected_read_root": row.selected_read_root,
+        "exact_topology_root": row.exact_topology_root,
+        "source_sha256": row.source_sha256,
+        "rows": [
+            {
+                "revision_id": r.revision_id,
+                "atom_id": r.atom_id,
+                "unit_id": r.unit_id,
+                "channel": r.channel,
+                "relation_id": r.relation_id,
+                "baseline_profile_id": r.baseline_profile_id,
+                "successor_profile_id": r.successor_profile_id,
+                "baseline_disposition": _grid_row_projection(r.baseline_disposition),
+                "successor_disposition": _grid_row_projection(r.successor_disposition),
+                "baseline_witness_root": r.baseline_witness_root,
+                "successor_witness_root": r.successor_witness_root,
+                "baseline_span_records": [
+                    _grid_span_projection(s) for s in r.baseline_span_records
+                ],
+                "successor_span_records": [
+                    _grid_span_projection(s) for s in r.successor_span_records
+                ],
+                "table_source_binding_root": r.table_source_binding_root,
+                "table_meaning_root": r.table_meaning_root,
+                "table_producer_decision_root": r.table_producer_decision_root,
+                "table_checker_root": r.table_checker_root,
+                "list_binding_root": r.list_binding_root,
+                "list_meaning_root": r.list_meaning_root,
+                "list_producer_decision_root": r.list_producer_decision_root,
+                "list_checker_root": r.list_checker_root,
+                "transition": r.transition,
+            }
+            for r in row.rows
+        ],
+    }
+
+
+def check_combined_table_list_evidence_crosswalk(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    baseline: FragmentProgrammeClaimAccount,
+    successor: FragmentProgrammeClaimAccount,
+    crosswalk: CombinedCrosswalkV1,
+    *,
+    source_bytes: bytes | None = None,
+) -> tuple[FpcpCheckViolation, ...]:
+    """Verify both owning accounts and the entire ordered review projection."""
+    violations = list(
+        check_fragment_programme_claims(
+            request,
+            genesis,
+            baseline,
+            cut2_account_root=baseline.cut2_account_root,
+            ordered_contribution_keys=baseline.ordered_contribution_keys,
+            source_bytes=source_bytes,
+        )
+    )
+    violations.extend(
+        check_fragment_programme_claims(
+            request,
+            genesis,
+            successor,
+            cut2_account_root=baseline.cut2_account_root,
+            ordered_contribution_keys=baseline.ordered_contribution_keys,
+            source_bytes=source_bytes,
+        )
+    )
+    if violations:
+        return tuple(dict.fromkeys(violations))
+    try:
+        expected = combined_table_list_evidence_crosswalk(
+            request, baseline, successor, source_bytes=source_bytes
+        )
+    except GridEvidenceDecodeError:
+        return (FpcpCheckViolation.COMBINED_EVIDENCE_MALFORMED,)
+    if crosswalk != expected:
+        return (FpcpCheckViolation.COMBINED_EVIDENCE_MALFORMED,)
+    return ()
 
 
 @dataclass(frozen=True, slots=True)

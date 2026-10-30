@@ -8133,3 +8133,400 @@ def test_payment_list_envelope_comparisons_require_canonical_operands(payment_li
     assert account.atom_dispositions == b.atom_dispositions
     assert account.span_disposition_records == b.span_disposition_records
     assert account.named_residuals == b.named_residuals
+
+
+_COMBINED_PROFILE = f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_EVIDENCE
+_COMBINED_V = f.FpcpCheckViolation
+
+
+@pytest.fixture(scope="module")
+def combined_panel():
+    request, genesis, composition, baseline, raw = _span_native()
+    result = f.compute_fragment_programme_claims(
+        request,
+        genesis,
+        profile_id=_COMBINED_PROFILE,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    )
+    assert result.check_violations == ()
+    return request, genesis, composition, baseline, result.account, raw
+
+
+def _combined_check(panel, account, *, request=None, raw=None):
+    r, g, _, b, _, source = panel
+    return f.check_fragment_programme_claims(
+        r if request is None else request,
+        g,
+        account,
+        cut2_account_root=b.cut2_account_root,
+        ordered_contribution_keys=b.ordered_contribution_keys,
+        source_bytes=source if raw is None else raw,
+    )
+
+
+def _combined_reseal(account, **changes):
+    account = replace(account, **changes)
+    coverage = f.coverage_account_root_for(
+        atom_roots=tuple(a.atom_root for a in account.coverage_atoms),
+        disposition_witness_roots=tuple(r.witness_root for r in account.atom_dispositions),
+    )
+    account = replace(account, coverage_account_root=coverage)
+    return replace(account, account_root=f._recomputed_account_root(account))
+
+
+def test_combined_native_positive_and_helpers_withheld(combined_panel):
+    r, g, composition, baseline, account, raw = combined_panel
+    assert account.profile_id == _COMBINED_PROFILE
+    assert account.outcome is f.FragmentProgrammeClaimOutcome.WITHHELD
+    assert len(account.table_extensions) == 2
+    assert len(account.payment_list_extensions) == 1
+    assert tuple(e.candidate.section_eid for e in account.table_extensions) == ("sec_6", "sec_7")
+    subjects = [e.candidate.subject for e in account.table_extensions] + [
+        e.candidate.subject for e in account.payment_list_extensions
+    ]
+    assert all(s == subjects[0] for s in subjects)
+    assert account.named_residuals == baseline.named_residuals
+    assert account.span_supersession == baseline.span_supersession
+    assert _combined_check(combined_panel, account) == ()
+    _assert_helpers_literal_false(r, g, composition.cut2)
+    assert not shared_exact_checked_account_ready(
+        account,
+        (),
+        r,
+        g,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+    )
+
+
+def test_combined_full_crosswalk_68_transitions(combined_panel):
+    r, _g, _c, baseline, account, raw = combined_panel
+    crosswalk = f.combined_table_list_evidence_crosswalk(r, baseline, account, source_bytes=raw)
+    assert crosswalk.version == "fi.fpcp.table_list_crosswalk.v1"
+    assert len(crosswalk.rows) == 792
+    assert len({(row.revision_id, row.atom_id, row.relation_id) for row in crosswalk.rows}) == 792
+    table_rows = [row for row in crosswalk.rows if row.transition == "checked_table_successor"]
+    list_rows = [row for row in crosswalk.rows if row.transition == "checked_list_successor"]
+    unchanged = [row for row in crosswalk.rows if row.transition == "unchanged"]
+    assert len(table_rows) == 38 and len(list_rows) == 30 and len(unchanged) == 724
+    table_keys = {(row.atom_id, row.relation_id) for row in table_rows}
+    list_keys = {(row.atom_id, row.relation_id) for row in list_rows}
+    assert table_keys.isdisjoint(list_keys)
+    for row in table_rows:
+        assert all(x is not None for x in (
+            row.table_source_binding_root, row.table_meaning_root,
+            row.table_producer_decision_root, row.table_checker_root,
+        ))
+        assert (row.list_binding_root, row.list_meaning_root,
+                row.list_producer_decision_root, row.list_checker_root) == (None,) * 4
+        assert row.successor_disposition.disposition is f.AtomDispositionKind.RELATION_SPAN_ACCOUNTED
+    for row in list_rows:
+        assert all(x is not None for x in (
+            row.list_binding_root, row.list_meaning_root,
+            row.list_producer_decision_root, row.list_checker_root,
+        ))
+        assert (row.table_source_binding_root, row.table_meaning_root,
+                row.table_producer_decision_root, row.table_checker_root) == (None,) * 4
+    assert any(len(row.baseline_span_records) > 1 for row in unchanged)
+    for row in unchanged:
+        assert row.baseline_disposition == row.successor_disposition
+        assert row.baseline_span_records == row.successor_span_records
+        assert (row.table_source_binding_root, row.list_binding_root) == (None, None)
+    assert f.check_combined_table_list_evidence_crosswalk(
+        r, _g, baseline, account, crosswalk, source_bytes=raw
+    ) == ()
+    projection = f.combined_table_list_evidence_crosswalk_projection(crosswalk)
+    assert isinstance(projection["rows"], list) and len(projection["rows"]) == 792
+
+
+def test_combined_checker_independent_of_family_producers(combined_panel, monkeypatch):
+    def forbidden(*_a, **_k):
+        raise AssertionError("combined checker re-entered family producer")
+
+    monkeypatch.setattr(f, "_producer_grid_meaning", forbidden)
+    monkeypatch.setattr(f, "_producer_grid_decisions", forbidden)
+    monkeypatch.setattr(f, "_producer_list_meaning", forbidden)
+    monkeypatch.setattr(f, "_producer_list_decisions", forbidden)
+    original = f.produce_fragment_programme_claims
+
+    def forbid_combined(*args, **kwargs):
+        if kwargs.get("profile_id") == _COMBINED_PROFILE:
+            raise AssertionError("combined checker re-entered combined producer")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(f, "produce_fragment_programme_claims", forbid_combined)
+    assert _combined_check(combined_panel, combined_panel[4]) == ()
+
+
+def test_combined_omitted_family_and_both_empty_still_withheld(combined_panel):
+    _r, _g, _c, baseline, account, _raw = combined_panel
+    table_only = _combined_reseal(account, payment_list_extensions=())
+    # Dropping list extensions without restoring those 30 keys fails totality.
+    assert _COMBINED_V.ATOM_TOTALITY in _combined_check(combined_panel, table_only)
+    list_only = _combined_reseal(account, table_extensions=())
+    assert _COMBINED_V.ATOM_TOTALITY in _combined_check(combined_panel, list_only)
+    empty = f._table_list_successor_account(
+        combined_panel[0], combined_panel[1], baseline, (), (), (), (),
+    )
+    assert empty.table_extensions == () and empty.payment_list_extensions == ()
+    assert empty.atom_dispositions == baseline.atom_dispositions
+    assert _combined_check(combined_panel, empty) == ()
+    assert empty.outcome is f.FragmentProgrammeClaimOutcome.WITHHELD
+
+
+def test_combined_conflict_preserves_baseline_keys(combined_panel):
+    r, g, _c, baseline, account, raw = combined_panel
+    list_ext = account.payment_list_extensions[0]
+    # Force overlapping keys by grafting a table decision record id into list.
+    table_key = next(
+        (rec.atom_id, rec.relation_id)
+        for ext in account.table_extensions
+        for dec in ext.candidate.decisions
+        for rec in dec.records
+    )
+    forged_records = tuple(
+        replace(rec, atom_id=table_key[0], relation_id=table_key[1]) if i == 0 else rec
+        for i, rec in enumerate(list_ext.candidate.decisions[0].records)
+    )
+    forged_decision = replace(list_ext.candidate.decisions[0], records=forged_records)
+    forged_candidate = replace(
+        list_ext.candidate,
+        decisions=(forged_decision,) + list_ext.candidate.decisions[1:],
+    )
+    # Keep honest receipt seal; checker must still see conflict or favorable-without-proof.
+    forged_ext = replace(list_ext, candidate=forged_candidate)
+    forged = _combined_reseal(account, payment_list_extensions=(forged_ext,))
+    violations = _combined_check(combined_panel, forged)
+    assert violations
+    assert (
+        _COMBINED_V.COMBINED_EVIDENCE_CONFLICT in violations
+        or _COMBINED_V.PAYMENT_LIST_FAVORABLE_WITHOUT_PROOF in violations
+        or _COMBINED_V.ATOM_TOTALITY in violations
+    )
+
+
+@pytest.mark.parametrize("attack", ["omit", "duplicate", "order", "root", "witness"])
+def test_combined_crosswalk_rejects_population_drift(combined_panel, attack):
+    r, g, _c, baseline, account, raw = combined_panel
+    w = f.combined_table_list_evidence_crosswalk(r, baseline, account, source_bytes=raw)
+    rows = list(w.rows)
+    if attack == "omit":
+        rows.pop()
+    elif attack == "duplicate":
+        rows[-1] = rows[0]
+    elif attack == "order":
+        rows.reverse()
+    elif attack == "root":
+        w = replace(w, baseline_coverage_root="sha256:" + "0" * 64)
+    elif attack == "witness":
+        rows[0] = replace(rows[0], baseline_witness_root="sha256:" + "0" * 64)
+    w = replace(w, rows=tuple(rows))
+    assert f.check_combined_table_list_evidence_crosswalk(
+        r, g, baseline, account, w, source_bytes=raw
+    ) == (_COMBINED_V.COMBINED_EVIDENCE_MALFORMED,)
+
+
+@pytest.mark.parametrize(
+    "profile",
+    [
+        f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
+        f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION,
+        f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_EVIDENCE,
+        f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_PAYMENT_LIST_EVIDENCE,
+        f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
+    ],
+)
+def test_historical_profiles_reject_combined_both_families(combined_panel, profile):
+    r, g, _c, baseline, account, raw = combined_panel
+    original = f.produce_fragment_programme_claims(
+        r,
+        g,
+        profile_id=profile,
+        cut2_account_root=baseline.cut2_account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        source_bytes=raw,
+    )
+    with pytest.raises(ValueError, match="fpcp_combined_evidence_malformed|fpcp_table_evidence_malformed|fpcp_payment_list_evidence_malformed"):
+        f.fragment_programme_claim_account_root_for(
+            profile_id=original.profile_id,
+            work_id=original.work_id,
+            bound_bss_claim_root=original.bound_bss_claim_root,
+            bound_bss_source_set_root=original.bound_bss_source_set_root,
+            int_p_bank_root=original.int_p_bank_root,
+            cut2_account_root=original.cut2_account_root,
+            ordered_contribution_keys=original.ordered_contribution_keys,
+            occurrence_evidence_roots=(),
+            member_summary_roots=(),
+            attachment_evidence_root=None,
+            grouping_disposition=original.grouping.disposition,
+            grouping_evidence_root=original.grouping.grouping_evidence_root,
+            residual_roots=(),
+            coverage_account_root=original.coverage_account_root,
+            empty_coverage_roots=(),
+            outcome=original.outcome,
+            table_extensions=account.table_extensions,
+            payment_list_extensions=account.payment_list_extensions,
+        )
+
+
+def test_combined_composition_entry_still_refuses_non_j3(combined_panel):
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        _successor_profile_account,
+    )
+
+    r, g, composition, _b, account, _raw = combined_panel
+    opted = _opted(r, g, _COMBINED_PROFILE)
+    assert opted.fpcp.account.profile_id == f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
+    _assert_cut4_missing_semantics(opted)
+    computation = replace(composition.fpcp, account=account, profile_id=_COMBINED_PROFILE)
+    assert _successor_profile_account(computation) is None
+
+
+def test_combined_actual_unresolved_residual_drop_rejected(combined_panel, monkeypatch):
+    # Synthetic dependency-unavailable control creates the actual expiry residual
+    # through its owner; native 2023/127 otherwise has empty named_residuals.
+    monkeypatch.setattr(f, "rebind_inline_source_condition", lambda *_args: None)
+    r, g, _c, b, _account, raw = combined_panel
+    kw = dict(
+        cut2_account_root=b.cut2_account_root,
+        ordered_contribution_keys=b.ordered_contribution_keys,
+        source_bytes=raw,
+    )
+    baseline = f.produce_fragment_programme_claims(
+        r, g, profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION, **kw
+    )
+    result = f.compute_fragment_programme_claims(r, g, profile_id=_COMBINED_PROFILE, **kw)
+    assert result.check_violations == ()
+    assert result.account.named_residuals == baseline.named_residuals
+    assert result.account.named_residuals
+    assert len(result.account.table_extensions) == 2
+    assert len(result.account.payment_list_extensions) == 1
+    forged = _combined_reseal(result.account, named_residuals=())
+    assert _COMBINED_V.RESIDUAL_DROPPED in f.check_fragment_programme_claims(r, g, forged, **kw)
+
+
+def test_combined_unavailable_source_raises_after_retained(combined_panel):
+    r, g, _c, baseline, account, _raw = combined_panel
+    request = _payment_list_missing_request(r)
+    kw = dict(
+        cut2_account_root=account.cut2_account_root,
+        ordered_contribution_keys=account.ordered_contribution_keys,
+    )
+    empty = f._table_list_successor_account(r, g, baseline, (), (), (), ())
+    with pytest.raises(f.GridSourceUnavailableError, match="INCOMPLETE"):
+        f.check_fragment_programme_claims(request, g, empty, **kw)
+
+
+def _combined_e0(combined_panel):
+    r, g, _c, baseline, _account, _raw = combined_panel
+    return f._table_list_successor_account(r, g, baseline, (), (), (), ())
+
+
+def test_combined_e0_list_grammar_favorable_matches_design_control1(combined_panel):
+    # Design §4.2.5 control 1 available tuple (COMB-IMPL-FAV-1 acceptance).
+    e0 = _combined_e0(combined_panel)
+    assert _combined_check(combined_panel, e0) == ()
+    s0 = e0.span_disposition_records[40]
+    forged = replace(
+        s0,
+        grammar_id=f._PAYMENT_LIST_GRAMMAR,
+        blocks_relation=False,
+        terminal=f.SpanDispositionTerminal.CONSTRUCTION_ACCOUNTED,
+        conclusion="no_temporal_occurrence",
+        retained_classification=None,
+    )
+    spans = list(e0.span_disposition_records)
+    spans[40] = forged
+    account = _combined_reseal(e0, span_disposition_records=tuple(spans))
+    assert _combined_check(combined_panel, account) == (
+        _COMBINED_V.ATOM_TOTALITY,
+        _COMBINED_V.PAYMENT_LIST_FAVORABLE_WITHOUT_PROOF,
+        _COMBINED_V.ACCOUNT_ROOT,
+    )
+
+
+def test_combined_e0_table_grammar_favorable_does_not_emit_list(combined_panel):
+    # COMB-IMPL-FAV-1: table-grammar span must not trip list favorable.
+    e0 = _combined_e0(combined_panel)
+    s0 = e0.span_disposition_records[40]
+    forged = replace(
+        s0,
+        grammar_id=f._GRANT_GRID_GRAMMAR,
+        blocks_relation=False,
+        terminal=f.SpanDispositionTerminal.CONSTRUCTION_ACCOUNTED,
+        conclusion="no_temporal_occurrence",
+        retained_classification=None,
+    )
+    spans = list(e0.span_disposition_records)
+    spans[40] = forged
+    account = _combined_reseal(e0, span_disposition_records=tuple(spans))
+    violations = _combined_check(combined_panel, account)
+    assert _COMBINED_V.ATOM_TOTALITY in violations
+    assert _COMBINED_V.TABLE_FAVORABLE_WITHOUT_PROOF in violations
+    assert _COMBINED_V.PAYMENT_LIST_FAVORABLE_WITHOUT_PROOF not in violations
+    assert _COMBINED_V.ACCOUNT_ROOT in violations
+
+
+def test_combined_e0_disposition_only_does_not_invent_table_favorable(combined_panel):
+    # COMB-IMPL-FAV-2: untagged disposition forge → no family favorable codes.
+    e0 = _combined_e0(combined_panel)
+    blocking = next(
+        row for row in e0.atom_dispositions if row.disposition in f._BLOCKING_ATOM_DISPOSITIONS
+    )
+    forged_row = f._rewrite_disposition_row(
+        blocking,
+        disposition=f.AtomDispositionKind.RELATION_SPAN_ACCOUNTED,
+        irrelevance_rule_id=None,
+        residual_id=None,
+        consumed_span_start=None,
+        consumed_span_end=None,
+        retained_classification=None,
+    )
+    rows = tuple(forged_row if row is blocking else row for row in e0.atom_dispositions)
+    account = _combined_reseal(e0, atom_dispositions=rows)
+    violations = _combined_check(combined_panel, account)
+    assert _COMBINED_V.ATOM_TOTALITY in violations
+    assert _COMBINED_V.ACCOUNT_ROOT in violations
+    assert _COMBINED_V.TABLE_FAVORABLE_WITHOUT_PROOF not in violations
+    assert _COMBINED_V.PAYMENT_LIST_FAVORABLE_WITHOUT_PROOF not in violations
+
+
+def test_combined_blocking_family_grammar_does_not_attribute_favorable(combined_panel):
+    # COMB-IMPL-FAV-2 residual: blocking family grammar + favorable disposition
+    # must not invent TABLE/LIST favorable codes.
+    e0 = _combined_e0(combined_panel)
+    blocking = next(
+        row for row in e0.atom_dispositions if row.disposition in f._BLOCKING_ATOM_DISPOSITIONS
+    )
+    s0 = next(
+        span
+        for span in e0.span_disposition_records
+        if (span.atom_id, span.relation_id) == (blocking.atom_id, blocking.relation_id)
+    )
+    forged_row = f._rewrite_disposition_row(
+        blocking,
+        disposition=f.AtomDispositionKind.RELATION_SPAN_ACCOUNTED,
+        irrelevance_rule_id=None,
+        residual_id=None,
+        consumed_span_start=None,
+        consumed_span_end=None,
+        retained_classification=None,
+    )
+    rows = tuple(forged_row if row is blocking else row for row in e0.atom_dispositions)
+    for grammar in (f._GRANT_GRID_GRAMMAR, f._PAYMENT_LIST_GRAMMAR):
+        span = replace(
+            s0,
+            grammar_id=grammar,
+            blocks_relation=True,
+            terminal=f.SpanDispositionTerminal.REMAINING_RESIDUAL,
+            retained_classification=None,
+        )
+        spans = tuple(span if item is s0 else item for item in e0.span_disposition_records)
+        account = _combined_reseal(e0, atom_dispositions=rows, span_disposition_records=spans)
+        violations = _combined_check(combined_panel, account)
+        assert _COMBINED_V.ATOM_TOTALITY in violations
+        assert _COMBINED_V.ACCOUNT_ROOT in violations
+        assert _COMBINED_V.TABLE_FAVORABLE_WITHOUT_PROOF not in violations
+        assert _COMBINED_V.PAYMENT_LIST_FAVORABLE_WITHOUT_PROOF not in violations
