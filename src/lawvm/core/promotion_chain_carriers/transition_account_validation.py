@@ -2771,6 +2771,7 @@ def _detach_text_selector(selector: TextSelector) -> TextSelector:
         end_occurrence=selector.end_occurrence,
         end_match_text=selector.end_match_text,
         occurrence_mode=selector.occurrence_mode,
+        selection=selector.selection,
     )
 
 

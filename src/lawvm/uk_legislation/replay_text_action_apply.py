@@ -11,6 +11,7 @@ from lawvm.core.ir import (
     LegalAddress,
     LegalOperation,
     StructuralAction,
+    TextOccurrenceSelection,
     TextPatchSpec,
 )
 from lawvm.core.mutation_boundary import TreePath
@@ -64,6 +65,7 @@ from lawvm.uk_legislation.replay_text import (
     _normalized_replay_subtree_text,
     _replay_subtree_text_preview,
 )
+from lawvm.uk_legislation.replay_text_apply import _uk_apply_occurrence
 from lawvm.uk_legislation.replay_text_miss import classify_uk_replay_text_miss
 from lawvm.uk_legislation.source_table_entry_paragraph import (
     SOURCE_TABLE_CELL_PARAGRAPH_SENTINEL_RE as _TABLE_CELL_PARAGRAPH_SENTINEL_RE,
@@ -197,6 +199,7 @@ class UKReplayTextActionApplyMixin:
             allow_punctuation_spacing: bool = False,
             allow_word_punctuation_elision: bool = False,
             recovery_rule_ids_out: list[str] | None = None,
+            selection: TextOccurrenceSelection | None = None,
         ) -> tuple[IRNode, bool]: ...
 
         def _apply_text_replace_on_subtree(
@@ -211,6 +214,7 @@ class UKReplayTextActionApplyMixin:
             allow_word_punctuation_elision: bool = False,
             allow_flat_definition_entry_parent: bool = False,
             recovery_rule_ids_out: list[str] | None = None,
+            selection: TextOccurrenceSelection | None = None,
         ) -> tuple[IRNode, bool]: ...
 
         def _apply_text_append_on_node_text_only(
@@ -534,7 +538,11 @@ class UKReplayTextActionApplyMixin:
             or text_patch is None
             or text_patch.kind is not TextPatchKindEnum.REPLACE
             or text_patch.replacement is None
-            or text_patch.selector.occurrence != 0
+            or _uk_apply_occurrence(
+                text_patch.selector.occurrence,
+                text_patch.selector.selection,
+            )
+            != 0
             or text_patch.selector.end_occurrence != 0
         ):
             _append_uk_replay_adjudication(
@@ -988,6 +996,7 @@ class UKReplayTextActionApplyMixin:
                                 replacement,
                                 text_patch.selector.occurrence,
                                 text_patch.selector.end_occurrence,
+                                selection=text_patch.selector.selection,
                             )
                         if not applied:
                             _append_uk_replay_adjudication(
@@ -1238,6 +1247,7 @@ class UKReplayTextActionApplyMixin:
                         replacement,
                         text_patch.selector.occurrence,
                         text_patch.selector.end_occurrence,
+                        selection=text_patch.selector.selection,
                     )
                 if applied:
                     if (
@@ -1353,6 +1363,7 @@ class UKReplayTextActionApplyMixin:
                     text_patch.selector.occurrence,
                     text_patch.selector.end_occurrence,
                     recovery_rule_ids_out=recovery_rule_ids,
+                    selection=text_patch.selector.selection,
                 )
             else:
                 source_marked_flat_definition_parent = (
@@ -1421,6 +1432,7 @@ class UKReplayTextActionApplyMixin:
                     text_patch.selector.end_occurrence,
                     allow_flat_definition_entry_parent=allow_flat_definition_entry_parent,
                     recovery_rule_ids_out=recovery_rule_ids,
+                    selection=text_patch.selector.selection,
                 )
             applied_match = text_patch.selector.match_text
             applied_replacement = replacement
@@ -1458,6 +1470,7 @@ class UKReplayTextActionApplyMixin:
                         text_patch.selector.occurrence,
                         text_patch.selector.end_occurrence,
                         allow_punctuation_spacing=True,
+                        selection=text_patch.selector.selection,
                     )
                 else:
                     node, punctuation_applied = self._apply_text_replace_on_subtree(
@@ -1467,6 +1480,7 @@ class UKReplayTextActionApplyMixin:
                         text_patch.selector.occurrence,
                         text_patch.selector.end_occurrence,
                         allow_punctuation_spacing=True,
+                        selection=text_patch.selector.selection,
                     )
                 if punctuation_applied:
                     applied = True
@@ -1500,6 +1514,7 @@ class UKReplayTextActionApplyMixin:
                         text_patch.selector.occurrence,
                         text_patch.selector.end_occurrence,
                         allow_word_punctuation_elision=True,
+                        selection=text_patch.selector.selection,
                     )
                 else:
                     node, word_punctuation_applied = self._apply_text_replace_on_subtree(
@@ -1509,6 +1524,7 @@ class UKReplayTextActionApplyMixin:
                         text_patch.selector.occurrence,
                         text_patch.selector.end_occurrence,
                         allow_word_punctuation_elision=True,
+                        selection=text_patch.selector.selection,
                     )
                 if word_punctuation_applied:
                     applied = True
@@ -1725,6 +1741,7 @@ class UKReplayTextActionApplyMixin:
                             replacement,
                             0,
                             0,
+                            selection=text_patch.selector.selection,
                         )
                     else:
                         node, rotated_comma_applied = self._apply_text_replace_on_subtree(
@@ -1733,6 +1750,7 @@ class UKReplayTextActionApplyMixin:
                             replacement,
                             0,
                             0,
+                            selection=text_patch.selector.selection,
                         )
                     if rotated_comma_applied:
                         applied = True
@@ -1772,6 +1790,7 @@ class UKReplayTextActionApplyMixin:
                             alt_replacement,
                             text_patch.selector.occurrence,
                             text_patch.selector.end_occurrence,
+                            selection=text_patch.selector.selection,
                         )
                     else:
                         node, alt_applied = self._apply_text_replace_on_subtree(
@@ -1780,6 +1799,7 @@ class UKReplayTextActionApplyMixin:
                             alt_replacement,
                             text_patch.selector.occurrence,
                             text_patch.selector.end_occurrence,
+                            selection=text_patch.selector.selection,
                         )
                     if alt_applied:
                         applied = True

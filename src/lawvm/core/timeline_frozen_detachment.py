@@ -129,6 +129,7 @@ def _detach_timeline_frozen_text_selector(
         end_occurrence=selector.end_occurrence,
         end_match_text=selector.end_match_text,
         occurrence_mode=selector.occurrence_mode,
+        selection=selector.selection,
     )
 
 
