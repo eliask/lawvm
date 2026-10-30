@@ -3225,13 +3225,96 @@ def _appendable_no_item_payload(
     )
 
 
-def _apply_no_text_replace(node: IRNode, match: str, replacement: str) -> IRNode:
+def _resolve_no_text_replace_target(
+    body: IRNode,
+    target: LegalAddress,
+) -> tuple[tree_ops.Path | None, str]:
+    """Resolve a text-replace target to one node, or a typed miss.
+
+    Each address step uses ``find_unique`` (any depth, but never the first DFS
+    hit). An empty path is not a statute-wide target. Ambiguous labels are a
+    miss, not permission to edit the first node that shares the label.
+    """
+    if not target.path:
+        return None, "empty"
+    cursor = body
+    full_path: tree_ops.Path = ()
+    for kind, label in target.path:
+        try:
+            inner = tree_ops.find_unique(cursor, kind, label)
+        except tree_ops.AmbiguousLookupError:
+            return None, "ambiguous"
+        if inner is None:
+            return None, "missing"
+        node = tree_ops.resolve(cursor, inner)
+        if node is None:
+            return None, "missing"
+        full_path = full_path + inner
+        cursor = node
+    return full_path, "ok"
+
+
+def _no_text_match_count(node: IRNode, match: str) -> int:
+    own = node.text.count(match) if node.text else 0
+    return own + sum(_no_text_match_count(child, match) for child in node.children)
+
+
+def _no_text_replace_occurrence_admitted(selector: TextSelector, match_count: int) -> bool:
+    """True only when ``match_count`` is exactly the selector's admitted selection.
+
+    ``occurrence=-1`` with ``occurrence_mode="Auto"`` is the typed each-place
+    encoding: the admitted selection is every match, so the count equals that
+    selection whenever at least one match exists. Every other selector admits
+    one occurrence. A second match is a refusal, not a silent extra write.
+    ``occurrence=0`` (Norway's historical default) is that single occurrence,
+    not each-place.
+    """
+    if match_count < 1:
+        return False
+    if selector.occurrence_mode == "Auto" and selector.occurrence == -1:
+        return True
+    if match_count != 1:
+        return False
+    if selector.occurrence_mode in {"First", "Last"}:
+        return True
+    return selector.occurrence == 0
+
+
+def _replace_no_single_text_match(node: IRNode, match: str, replacement: str) -> IRNode:
+    """Replace the one admitted match inside ``node``. Caller proved the count is 1."""
+    if node.text and match in node.text:
+        return IRNode(
+            kind=node.kind,
+            label=node.label,
+            text=node.text.replace(match, replacement, 1),
+            attrs=dict(node.attrs),
+            children=node.children,
+        )
+    children: list[IRNode] = []
+    replaced = False
+    for child in node.children:
+        if not replaced and _no_text_match_count(child, match):
+            children.append(_replace_no_single_text_match(child, match, replacement))
+            replaced = True
+        else:
+            children.append(child)
+    return IRNode(
+        kind=node.kind,
+        label=node.label,
+        text=node.text,
+        attrs=dict(node.attrs),
+        children=tuple(children),
+    )
+
+
+def _replace_no_each_text_match(node: IRNode, match: str, replacement: str) -> IRNode:
+    """Replace every match inside ``node``. Caller proved the selector admits each-place."""
     return IRNode(
         kind=node.kind,
         label=node.label,
         text=node.text.replace(match, replacement) if node.text else node.text,
         attrs=dict(node.attrs),
-        children=tuple(_apply_no_text_replace(child, match, replacement) for child in node.children),
+        children=tuple(_replace_no_each_text_match(child, match, replacement) for child in node.children),
     )
 
 
@@ -3929,18 +4012,45 @@ def apply_no_ops(
                     )
                     _assert_no_invariant_violations(op)
                     return
+                # The resolved node and the admitted occurrence selection are
+                # the entire write. An empty path is a rejected op, not a
+                # statute-wide replace. ``boundary_mode`` stays "off".
                 if not op.target.path:
-                    body = _apply_no_text_replace(body, text_match, text_replacement)
+                    _append_no_replay_adjudication(
+                        adjudications_out,
+                        kind="replay_noop",
+                        message="Norway replay rejected text_replace with an empty target path.",
+                        op=op,
+                        detail={
+                            "rule_id": "no_text_replace_empty_target_rejected",
+                            "action": legacy_text_action_value(op),
+                            "target": str(op.target),
+                            "reason": "empty target path is not a statute-wide text replace",
+                        },
+                    )
                     _assert_no_invariant_violations(op)
                     return
-                resolved_path = _resolve_no_path(body, op.target)
-                if resolved_path is None:
+                resolved_path, resolution = _resolve_no_text_replace_target(body, op.target)
+                if resolution != "ok" or resolved_path is None:
+                    ambiguous = resolution == "ambiguous"
                     _append_no_replay_adjudication(
                         adjudications_out,
                         kind="replay_unresolved_target",
-                        message="Norway replay skipped text_replace: target not found.",
+                        message=(
+                            "Norway replay rejected text_replace: target is not unique."
+                            if ambiguous
+                            else "Norway replay skipped text_replace: target not found."
+                        ),
                         op=op,
-                        detail={"action": legacy_text_action_value(op), "target": str(op.target)},
+                        detail={
+                            "rule_id": (
+                                "no_text_replace_ambiguous_target"
+                                if ambiguous
+                                else "replay_unresolved_target"
+                            ),
+                            "action": legacy_text_action_value(op),
+                            "target": str(op.target),
+                        },
                     )
                     _assert_no_invariant_violations(op)
                     return
@@ -3955,11 +4065,35 @@ def apply_no_ops(
                     )
                     _assert_no_invariant_violations(op)
                     return
-                body = tree_ops.replace_at(
-                    body,
-                    resolved_path,
-                    _apply_no_text_replace(node, text_match, text_replacement),
-                )
+                match_count = _no_text_match_count(node, text_match)
+                if not _no_text_replace_occurrence_admitted(patch.selector, match_count):
+                    _append_no_replay_adjudication(
+                        adjudications_out,
+                        kind="replay_unsupported_action",
+                        message=(
+                            "Norway replay refused text_replace: match count does not "
+                            "equal the admitted occurrence selection."
+                        ),
+                        op=op,
+                        detail={
+                            "rule_id": "no_text_replace_occurrence_refused",
+                            "action": legacy_text_action_value(op),
+                            "target": str(op.target),
+                            "match_count": match_count,
+                            "occurrence": patch.selector.occurrence,
+                            "occurrence_mode": patch.selector.occurrence_mode,
+                            "reason": (
+                                "refused rather than rewriting every match or an unselected occurrence"
+                            ),
+                        },
+                    )
+                    _assert_no_invariant_violations(op)
+                    return
+                if patch.selector.occurrence_mode == "Auto" and patch.selector.occurrence == -1:
+                    replaced_node = _replace_no_each_text_match(node, text_match, text_replacement)
+                else:
+                    replaced_node = _replace_no_single_text_match(node, text_match, text_replacement)
+                body = tree_ops.replace_at(body, resolved_path, replaced_node)
                 _assert_no_invariant_violations(op)
                 return
             if not op.target.path:

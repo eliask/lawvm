@@ -867,7 +867,7 @@ def test_iter_no_document_change_ops_unstructured_records_renumber_arity_mismatc
     assert adjudication.detail["unmatched_destination_targets"] == ()
 
 
-def test_apply_no_ops_supports_global_text_replace() -> None:
+def test_apply_no_ops_rejects_empty_path_text_replace() -> None:
     statute = parse_no_statute(_STATUTE_XML, "no/lov/2025-01-01-1")
     chapter = statute.body.children[0]
     section = chapter.children[1]
@@ -898,7 +898,7 @@ def test_apply_no_ops_supports_global_text_replace() -> None:
     updated = apply_no_ops(statute, ops)
 
     section = updated.body.children[0].children[1]
-    assert section.children[1].text == "Skole etter privatskolelova."
+    assert section.children[1].text == "Skole etter friskolelova."
 
 
 def test_apply_no_ops_supports_typed_text_patch() -> None:
@@ -919,7 +919,7 @@ def test_apply_no_ops_supports_typed_text_patch() -> None:
             op_id="no/lovtid/2022-06-10-39:1",
             sequence=1,
             action=StructuralAction.TEXT_PATCH,
-            target=LegalAddress(path=()),
+            target=LegalAddress(path=(("chapter", "1"), ("section", "1"), ("subsection", "1"))),
             text_patch=TextPatchSpec(
                 kind=TextPatchKindEnum.REPLACE,
                 selector=TextSelector(match_text="friskolelova", occurrence=0),
