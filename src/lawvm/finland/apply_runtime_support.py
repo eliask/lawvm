@@ -311,6 +311,12 @@ class _TimelineExactTargetIndex:
 class _TimelineLatestTargetOpIndex:
     latest_by_path: dict[Path, _LegalOperation]
     indexed_len: int
+    # Latest subsection payload whose own source does not expire. A later
+    # expiring op updates ``latest_by_path`` and must not replace this.
+    latest_non_expiring_subsection_payload_by_path: dict[Path, IRNode]
+    # Latest non-repeal direct child of each container, once per history prefix.
+    # Value is (history index, path). Repeals do not occupy or erase a label.
+    container_direct_children: dict[tuple[Path, str], dict[str, tuple[int, Path]]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -1805,6 +1811,92 @@ def _timeline_exact_target_exists_in_history(
     return not earliest_effective or earliest_effective < before_effective
 
 
+def _non_expiring_subsection_payload(lo: _LegalOperation) -> IRNode | None:
+    """Return this op's subsection payload only when the op itself does not expire."""
+
+    if lo.target.special is not None or lo.source is None or lo.source.expires:
+        return None
+    payload = lo.payload
+    if payload is None or payload.kind is not IRNodeKind.SUBSECTION:
+        return None
+    return payload
+
+
+def _note_direct_container_child(
+    lo: _LegalOperation,
+    history_index: int,
+    container_direct_children: dict[tuple[Path, str], dict[str, tuple[int, Path]]],
+) -> None:
+    """Record one non-repeal direct child. A repeal leaves the previous child."""
+
+    if lo.target.special is not None or lo.action is StructuralAction.REPEAL:
+        return
+    path = lo.target.path
+    if not path:
+        return
+    parent = tuple(path[:-1])
+    child_kind = path[-1][0]
+    bucket = container_direct_children.get((parent, child_kind))
+    if bucket is None:
+        bucket = {}
+        container_direct_children[(parent, child_kind)] = bucket
+    bucket[_norm_num_token(path[-1][1])] = (history_index, tuple(path))
+
+
+def _ordered_container_child_paths(
+    stored: dict[str, tuple[int, Path]] | None,
+) -> dict[str, Path]:
+    """Return child paths in newest-non-repeal order, matching the old tail scan."""
+
+    if not stored:
+        return {}
+    ordered = sorted(stored.items(), key=lambda item: item[1][0], reverse=True)
+    return {norm: path for norm, (_history_index, path) in ordered}
+
+
+def _ensure_timeline_latest_target_op_index(
+    replay_history_ops: ReplayLegalOperationCaptureList,
+) -> _TimelineLatestTargetOpIndex:
+    """Extend the path index through the current history prefix."""
+
+    cur_len = len(replay_history_ops)
+    index = cast(
+        _TimelineLatestTargetOpIndex | None,
+        replay_history_ops.timeline_latest_target_op_index,
+    )
+    rebuilt = index is None or index.indexed_len > cur_len
+    if rebuilt:
+        latest_by_path: dict[Path, _LegalOperation] = {}
+        non_expiring_payloads: dict[Path, IRNode] = {}
+        container_direct_children: dict[tuple[Path, str], dict[str, tuple[int, Path]]] = {}
+        start = 0
+    else:
+        assert index is not None
+        latest_by_path = index.latest_by_path
+        non_expiring_payloads = index.latest_non_expiring_subsection_payload_by_path
+        container_direct_children = index.container_direct_children
+        start = index.indexed_len
+    if rebuilt or start < cur_len:
+        for idx in range(start, cur_len):
+            lo = replay_history_ops[idx]
+            if lo.target.special is not None:
+                continue
+            latest_by_path[lo.target.path] = lo
+            payload = _non_expiring_subsection_payload(lo)
+            if payload is not None:
+                non_expiring_payloads[tuple(lo.target.path)] = payload
+            _note_direct_container_child(lo, idx, container_direct_children)
+        index = _TimelineLatestTargetOpIndex(
+            latest_by_path=latest_by_path,
+            indexed_len=cur_len,
+            latest_non_expiring_subsection_payload_by_path=non_expiring_payloads,
+            container_direct_children=container_direct_children,
+        )
+        replay_history_ops.timeline_latest_target_op_index = index
+    assert index is not None
+    return index
+
+
 def _latest_target_op_for_path(
     replay_history_ops: list[_LegalOperation],
     target_path: Path,
@@ -1817,24 +1909,32 @@ def _latest_target_op_for_path(
                 return lo
         return None
 
-    cur_len = len(replay_history_ops)
-    index = cast(_TimelineLatestTargetOpIndex | None, replay_history_ops.timeline_latest_target_op_index)
-    if index is None or index.indexed_len > cur_len:
-        latest_by_path: dict[Path, _LegalOperation] = {}
-        start = 0
-    else:
-        latest_by_path = index.latest_by_path
-        start = index.indexed_len
-    if start < cur_len:
-        for idx in range(start, cur_len):
-            lo = replay_history_ops[idx]
-            if lo.target.special is None:
-                latest_by_path[lo.target.path] = lo
-        replay_history_ops.timeline_latest_target_op_index = _TimelineLatestTargetOpIndex(
-            latest_by_path=latest_by_path,
-            indexed_len=cur_len,
-        )
-    return latest_by_path.get(tuple(target_path))
+    index = _ensure_timeline_latest_target_op_index(replay_history_ops)
+    return index.latest_by_path.get(tuple(target_path))
+
+
+def _latest_non_expiring_subsection_payload_for_path(
+    replay_history_ops: list[_LegalOperation],
+    target_path: Path,
+) -> IRNode | None:
+    """Latest subsection payload on ``target_path`` whose source does not expire.
+
+    An expiring later op stays the latest op and does not replace this payload.
+    """
+
+    normalized = tuple(target_path)
+    if not isinstance(replay_history_ops, ReplayLegalOperationCaptureList):
+        found: IRNode | None = None
+        for lo in replay_history_ops:
+            if tuple(lo.target.path) != normalized:
+                continue
+            payload = _non_expiring_subsection_payload(lo)
+            if payload is not None:
+                found = payload
+        return found
+
+    index = _ensure_timeline_latest_target_op_index(replay_history_ops)
+    return index.latest_non_expiring_subsection_payload_by_path.get(normalized)
 
 
 def _record_payload_descendant_paths(
@@ -1925,20 +2025,16 @@ def _container_replace_prior_child_paths(
     a container REPLACE can decide which prior children survive its new payload.
     """
     child_path_kind = child_kind.value
-    prior_child_paths: dict[str, Path] = {}
-    for prev_lo in reversed(replay_history_ops):
-        if prev_lo.target.special is not None:
-            continue
-        prev_path = prev_lo.target.path
-        if prev_path[: len(container_path)] != container_path:
-            continue
-        if len(prev_path) != len(container_path) + 1 or prev_path[-1][0] != child_path_kind:
-            continue
-        child_norm = _norm_num_token(prev_path[-1][1])
-        if child_norm in prior_child_paths:
-            continue
-        if prev_lo.action is not StructuralAction.REPEAL:
-            prior_child_paths[child_norm] = prev_path
+    container_key = (tuple(container_path), child_path_kind)
+    if isinstance(replay_history_ops, ReplayLegalOperationCaptureList):
+        index = _ensure_timeline_latest_target_op_index(replay_history_ops)
+        stored = index.container_direct_children.get(container_key)
+    else:
+        local_children: dict[tuple[Path, str], dict[str, tuple[int, Path]]] = {}
+        for history_index, prev_lo in enumerate(replay_history_ops):
+            _note_direct_container_child(prev_lo, history_index, local_children)
+        stored = local_children.get(container_key)
+    prior_child_paths = _ordered_container_child_paths(stored)
     if base_container_payload is not None:
         for child in base_container_payload.children:
             if child.kind is not child_kind or not child.label:
@@ -3050,9 +3146,8 @@ def _emit_section_snapshot(
                     changed = True
                     continue
                 child_path = section_path + (("subsection", child.label),)
-                # Same selection as the reversed scan: latest op on this path
-                # whose target special is unset. The later non-expiring payload
-                # scan is a different predicate and stays a walk.
+                # Latest op can be the expired temporary snapshot. The permanent
+                # text is the latest non-expiring subsection payload, not that op.
                 latest_child_snapshot = _latest_target_op_for_path(
                     lo_ops_out,
                     child_path,
@@ -3063,20 +3158,9 @@ def _emit_section_snapshot(
                     else ""
                 )
                 if op_source.effective and latest_child_expires and op_source.effective >= latest_child_expires:
-                    prior_child_payload = next(
-                        (
-                            lo.payload
-                            for lo in reversed(lo_ops_out)
-                            if (
-                                lo.target.special is None
-                                and lo.target.path == child_path
-                                and lo.source is not None
-                                and not lo.source.expires
-                                and lo.payload is not None
-                                and lo.payload.kind is IRNodeKind.SUBSECTION
-                            )
-                        ),
-                        None,
+                    prior_child_payload = _latest_non_expiring_subsection_payload_for_path(
+                        lo_ops_out,
+                        child_path,
                     )
                     if prior_child_payload is not None:
                         new_children.append(prior_child_payload)
@@ -3350,20 +3434,9 @@ def _emit_section_snapshot(
             if not latest_child_expires or op_source.effective < latest_child_expires:
                 new_children.append(child)
                 continue
-            prior_payload = next(
-                (
-                    lo.payload
-                    for lo in reversed(lo_ops_out)
-                    if (
-                        lo.target.special is None
-                        and lo.target.path == child_path
-                        and lo.source is not None
-                        and not lo.source.expires
-                        and lo.payload is not None
-                        and lo.payload.kind is IRNodeKind.SUBSECTION
-                    )
-                ),
-                None,
+            prior_payload = _latest_non_expiring_subsection_payload_for_path(
+                lo_ops_out,
+                child_path,
             )
             if prior_payload is not None:
                 new_children.append(prior_payload)

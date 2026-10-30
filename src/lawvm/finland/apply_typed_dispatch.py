@@ -3219,12 +3219,9 @@ def _apply_intent_relabel(
                     destination_payload,
                     dest_label,
                 )
-                rebuilt_subsections = [
-                    *subsections,
+                rebuilt_subsections = _move_relabeled_sibling_to_insert_sorted_index(
+                    [*subsections, landed_subsection_node],
                     landed_subsection_node,
-                ]
-                rebuilt_subsections.sort(
-                    key=lambda child: default_label_sort_key(child.label)
                 )
                 rebuilt_section = _rebuild_section_with_subsections_ir(
                     section_node,

@@ -25,10 +25,13 @@ from lawvm.finland.apply_resolved_op import (
 )
 from lawvm.finland.apply_runtime_support import (
     ExactExpiredSubsectionSlotProof,
+    _container_replace_prior_child_paths,
+    _latest_non_expiring_subsection_payload_for_path,
     _latest_target_op_for_path,
     _section_node_from_base_ir,
     _snapshot_child_evidence_hash,
 )
+from lawvm.finland.payload_normalize import _build_subsection_slot_assignment
 from lawvm.finland.apply_typed_dispatch import (
     _apply_intent_relabel,
     apply_authorized_atomic_subsection_terminal_relabel,
@@ -681,3 +684,199 @@ def test_latest_target_op_index_selects_the_same_op_as_the_reverse_scan() -> Non
         list(captured),
         path,
     )
+
+
+def test_payload_absent_subsection_insert_keeps_lettered_sibling_after_one() -> None:
+    """A payload-backed insert lands in the sorted slot and does not reorder siblings.
+
+    ``default_label_sort_key`` puts a non-numeric label before ``1``. Sorting the
+    whole sibling list would move ``b`` in front of ``1``.
+    """
+
+    section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(
+            IRNode(kind=IRNodeKind.HEADING, text="heading"),
+            _subsection("1", "one"),
+            _subsection("b", "letter"),
+            _subsection("3", "three"),
+        ),
+    )
+    state = ReplayState(IRNode(kind=IRNodeKind.BODY, children=(section,)))
+    source = LegalAddress(path=(("section", "1"), ("subsection", "4")))
+    destination = LegalAddress(path=(("section", "1"), ("subsection", "2")))
+    lo = LegalOperation(
+        op_id="renumber_absent_lettered",
+        sequence=1,
+        action=StructuralAction.RENUMBER,
+        target=source,
+        destination=destination,
+        source=OperationSource(
+            statute_id="12/2015",
+            enacted="2024-01-01",
+            effective="2024-06-01",
+            raw_text="nykyinen 4 momentti siirtyy 2 momentiksi",
+        ),
+    )
+    op = AmendmentOp(
+        op_id=lo.op_id,
+        op_type=OpType.RENUMBER,
+        target_section="1",
+        target_unit_kind="section",
+        target_paragraph=4,
+        source_statute=lo.source.statute_id if lo.source is not None else "",
+        lo=lo,
+    )
+    payload_subsection = _subsection("2", "inserted")
+    payload = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(payload_subsection,),
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=payload,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="1",
+        target_chapter=None,
+        slot_assignment=_build_subsection_slot_assignment(payload, [op]),
+    )
+    result = apply_resolved_op_with_audit(
+        ApplyResolvedOpRequest(
+            state=state,
+            ctx=_ctx(state),
+            rop=rop,
+            amendment_id="12/2015",
+            replay_mode="official_consolidation",
+        ),
+        ApplyResolvedOpSinks(
+            failed_ops_out=[],
+            mutation_events_out=[],
+            findings_out=[],
+        ),
+    )
+    landed = result.state.resolve((("section", "1"),))
+    assert landed is not None
+    assert landed.children[0].kind is IRNodeKind.HEADING
+    assert _labels(landed, IRNodeKind.SUBSECTION) == ["1", "b", "2", "3"]
+    inserted = next(
+        child
+        for child in landed.children
+        if child.kind is IRNodeKind.SUBSECTION and child.label == "2"
+    )
+    assert inserted.text == "inserted"
+
+
+def test_expired_later_op_does_not_hide_latest_non_expiring_payload() -> None:
+    path = (("section", "1"), ("subsection", "2"))
+    older = _history_op("older-permanent", path, expires="")
+    newer = _history_op("newer-permanent", path, expires="")
+    expiring = _history_op("later-expiring", path, expires="2020-01-01")
+    plain = [older, newer, expiring]
+    assert _latest_non_expiring_subsection_payload_for_path(plain, path) is newer.payload
+    assert _latest_non_expiring_subsection_payload_for_path(plain, path) is not older.payload
+    assert _latest_target_op_for_path(plain, path) is expiring
+
+    captured = ReplayLegalOperationCaptureList()
+    captured.append(older)
+    assert _latest_non_expiring_subsection_payload_for_path(captured, path) is older.payload
+    captured.append(newer)
+    assert _latest_non_expiring_subsection_payload_for_path(captured, path) is newer.payload
+    captured.append(expiring)
+    assert _latest_non_expiring_subsection_payload_for_path(captured, path) is newer.payload
+    assert _latest_target_op_for_path(captured, path) is expiring
+    assert _latest_target_op_for_path(captured, path) is _reverse_selected_op(
+        list(captured),
+        path,
+    )
+
+
+def test_container_child_set_matches_direct_history_selection() -> None:
+    chapter = (("chapter", "1"),)
+    section_1 = chapter + (("section", "1"),)
+    section_2 = chapter + (("section", "2"),)
+    section_3 = chapter + (("section", "3"),)
+    section_5 = chapter + (("section", "5"),)
+    other = (("chapter", "9"), ("section", "1"))
+    nested = section_1 + (("subsection", "1"),)
+    part = (("part", "1"),)
+    part_chapter = part + (("chapter", "2"),)
+
+    def _container_op(
+        op_id: str,
+        path: tuple[tuple[str, str], ...],
+        action: StructuralAction = StructuralAction.REPLACE,
+        *,
+        special: FacetKind | None = None,
+    ) -> LegalOperation:
+        return LegalOperation(
+            op_id=op_id,
+            sequence=1,
+            action=action,
+            target=LegalAddress(path=path, special=special),
+            source=OperationSource(statute_id="1/2000"),
+        )
+
+    ops = [
+        _container_op("s1-old", section_1, StructuralAction.INSERT),
+        _container_op("s2", section_2, StructuralAction.INSERT),
+        _container_op("s1-new", section_1),
+        _container_op("s2-repeal", section_2, StructuralAction.REPEAL),
+        _container_op("s3-repeal", section_3, StructuralAction.REPEAL),
+        _container_op("s1-heading", section_1, special=FacetKind.HEADING),
+        _container_op("other", other, StructuralAction.INSERT),
+        _container_op("nested", nested, StructuralAction.INSERT),
+        _container_op("ch-old", part_chapter, StructuralAction.INSERT),
+        _container_op("ch-new", part_chapter),
+    ]
+    base = IRNode(
+        kind=IRNodeKind.CHAPTER,
+        label="1",
+        children=(
+            IRNode(kind=IRNodeKind.HEADING, text="heading"),
+            IRNode(kind=IRNodeKind.SECTION, label="1", text="base-one"),
+            IRNode(kind=IRNodeKind.SECTION, label="4", text="base-four"),
+        ),
+    )
+    expected_sections = {
+        "1": section_1,
+        "2": section_2,
+        "4": chapter + (("section", "4"),),
+    }
+    expected_chapters = {"2": part_chapter}
+
+    def _section_set(history: list[LegalOperation]) -> set[tuple[str, tuple[tuple[str, str], ...]]]:
+        found = _container_replace_prior_child_paths(
+            container_path=chapter,
+            base_container_payload=base,
+            replay_history_ops=history,
+            child_kind=IRNodeKind.SECTION,
+        )
+        return set(found.items())
+
+    assert _section_set(ops) == set(expected_sections.items())
+    chapters = _container_replace_prior_child_paths(
+        container_path=part,
+        base_container_payload=None,
+        replay_history_ops=ops,
+        child_kind=IRNodeKind.CHAPTER,
+    )
+    assert set(chapters.items()) == set(expected_chapters.items())
+
+    captured = ReplayLegalOperationCaptureList()
+    captured.extend(ops)
+    assert _section_set(captured) == set(expected_sections.items())
+    assert set(
+        _container_replace_prior_child_paths(
+            container_path=part,
+            base_container_payload=None,
+            replay_history_ops=captured,
+            child_kind=IRNodeKind.CHAPTER,
+        ).items()
+    ) == set(expected_chapters.items())
+    captured.append(_container_op("s5", section_5, StructuralAction.INSERT))
+    assert _section_set(captured) == set(expected_sections.items()) | {("5", section_5)}
+    captured.append(_container_op("s5-repeal", section_5, StructuralAction.REPEAL))
+    assert _section_set(captured) == set(expected_sections.items()) | {("5", section_5)}
