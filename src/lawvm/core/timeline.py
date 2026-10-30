@@ -2442,6 +2442,32 @@ def compile_timelines(
         scoped_roots: frozenset[LegalAddress]
         blocked: frozenset[LegalAddress]
 
+    # Targets, destinations, and text-split children do not depend on the
+    # renumber or seed row. The first row that has an exact root scope
+    # normalizes them once; later rows only filter.
+    payload_request_candidates: tuple[LegalAddress, ...] | None = None
+
+    def _payload_request_candidates() -> tuple[LegalAddress, ...]:
+        nonlocal payload_request_candidates
+        if payload_request_candidates is not None:
+            return payload_request_candidates
+        candidates: list[LegalAddress] = []
+        for candidate in ops:
+            for path in (candidate.target, candidate.destination):
+                if path is not None and path.path:
+                    candidates.append(_norm_addr(path))
+            if candidate.text_split is not None and candidate.destination is not None:
+                destination = candidate.destination
+                for child in candidate.text_split.children:
+                    child_address = LegalAddress(
+                        path=destination.path + ((child.kind.value, child.label),),
+                        root=destination.root,
+                    )
+                    if child_address.path:
+                        candidates.append(_norm_addr(child_address))
+        payload_request_candidates = tuple(candidates)
+        return payload_request_candidates
+
     def _requested_payload_paths(
         operation: LegalOperation,
         root_address: LegalAddress,
@@ -2463,28 +2489,10 @@ def compile_timelines(
         )
         if not scoped_roots:
             return _RequestedPayloadPaths(frozenset(), frozenset(), frozenset())
-        requested_candidates: list[LegalAddress] = []
-        for candidate in ops:
-            requested_candidates.extend(
-                path
-                for path in (candidate.target, candidate.destination)
-                if path is not None
-            )
-            if candidate.text_split is not None and candidate.destination is not None:
-                requested_candidates.extend(
-                    LegalAddress(
-                        path=candidate.destination.path
-                        + ((child.kind.value, child.label),),
-                        root=candidate.destination.root,
-                    )
-                    for child in candidate.text_split.children
-                )
         requested = frozenset(
-            _norm_addr(path)
-            for path in requested_candidates
-            if path.path
-            and _norm_addr(path) != root_address
-            and _norm_addr(path).has_prefix(root_address)
+            path
+            for path in _payload_request_candidates()
+            if path != root_address and path.has_prefix(root_address)
         )
         blocked = frozenset(
             _norm_addr(address)

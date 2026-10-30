@@ -67,7 +67,10 @@ class _ActiveChildOverrides:
 
     ``by_parent`` preserves the existing direct-child lookup.  ``by_prefix``
     narrows transparent-carrier candidates before the original structural
-    match and ambiguity checks; it never selects a node or grants authority.
+    match and ambiguity checks.  ``by_path_prefix`` is the same active rows
+    grouped by path only, so a root-agnostic descendant filter keeps every
+    root the unindexed scan would keep.  Neither index selects a node or
+    grants authority.
     """
 
     by_parent: Mapping[
@@ -76,6 +79,10 @@ class _ActiveChildOverrides:
     ]
     by_prefix: Mapping[
         _ActivePrefixKey,
+        tuple[tuple[LegalAddress, IRNode | None], ...],
+    ]
+    by_path_prefix: Mapping[
+        TreePath,
         tuple[tuple[LegalAddress, IRNode | None], ...],
     ]
 _MATERIALIZATION_SELECTION_STATUSES = frozenset(
@@ -899,14 +906,34 @@ def _filtered_active_for_base_child(
     active: dict[LegalAddress, IRNode | None],
     *,
     child_address: LegalAddress | None = None,
+    active_child_overrides: _ActiveChildOverrides | None = None,
 ) -> tuple[dict[LegalAddress, IRNode | None], set[TreePath]]:
-    """Return active entries whose descendant paths structurally belong under ``child``."""
+    """Return active entries whose descendant paths structurally belong under ``child``.
+
+    ``by_path_prefix`` narrows candidates. Membership still requires the
+    address to be in ``active``, a strict path extension, the optional
+    ``child_address`` prefix, and a structural hit. Content is taken from
+    ``active``, not from the index.
+    """
     filtered_active: dict[LegalAddress, IRNode | None] = {}
     filtered_prefixes: set[TreePath] = set()
     prefix_len = len(child_path)
-    for address, content in active.items():
-        if len(address.path) <= prefix_len:
-            continue
+    if active_child_overrides is not None and prefix_len > 0:
+        candidates = (
+            (address, active[address])
+            for address, _indexed_content in active_child_overrides.by_path_prefix.get(
+                child_path,
+                (),
+            )
+            if address in active and len(address.path) > prefix_len
+        )
+    else:
+        candidates = (
+            (address, content)
+            for address, content in active.items()
+            if len(address.path) > prefix_len
+        )
+    for address, content in candidates:
         if child_address is not None and not address.has_prefix(child_address):
             continue
         if address.path[:prefix_len] != child_path:
@@ -954,6 +981,10 @@ def _build_active_child_overrides(
         _ActivePrefixKey,
         list[tuple[LegalAddress, IRNode | None]],
     ] = {}
+    by_path_prefix: dict[
+        TreePath,
+        list[tuple[LegalAddress, IRNode | None]],
+    ] = {}
     for address, content in active.items():
         parent = address.parent()
         if parent is None:
@@ -962,11 +993,15 @@ def _build_active_child_overrides(
             parent = LegalAddress(path=(), root=address.root)
         by_parent.setdefault(parent, {})[address] = content
         for depth in range(len(address.path) + 1):
-            prefix_key = (address.root, address.path[:depth])
+            prefix_path = address.path[:depth]
+            prefix_key = (address.root, prefix_path)
             by_prefix.setdefault(prefix_key, []).append((address, content))
+            if depth > 0:
+                by_path_prefix.setdefault(prefix_path, []).append((address, content))
     return _ActiveChildOverrides(
         by_parent=by_parent,
         by_prefix={key: tuple(items) for key, items in by_prefix.items()},
+        by_path_prefix={key: tuple(items) for key, items in by_path_prefix.items()},
     )
 
 
@@ -1015,7 +1050,12 @@ def apply_overlays(
         if addr.ordinal_at(parent_len) is not None
     }
 
-    if not child_overrides and not ordinal_child_overrides and active_prefixes is None:
+    if not child_overrides and not ordinal_child_overrides and (
+        active_prefixes is None
+        # Depth 0 is absent from the prefix index, so an empty parent path
+        # is not proof that no descendant is active.
+        or (bool(parent_address.path) and parent_address.path not in active_prefixes)
+    ):
         return content
 
     new_children: list[IRNode] = []
@@ -1226,6 +1266,7 @@ def apply_overlays(
                 normalized,
                 raw_addr.path,
                 active,
+                active_child_overrides=active_child_overrides,
             )
             if child_active:
                 new_children.append(
@@ -1341,6 +1382,10 @@ def apply_overlays(
                     break
         new_children.insert(insert_idx, node)
 
+    if len(new_children) == len(content.children) and all(
+        new is old for new, old in zip(new_children, content.children, strict=True)
+    ):
+        return content
     return IRNode(
         kind=content.kind,
         label=content.label,
@@ -1479,6 +1524,7 @@ def overlay_on_container(
                     exact_ordinal_addr.path,
                     active,
                     child_address=exact_ordinal_addr,
+                    active_child_overrides=active_child_overrides,
                 )
                 children.append(
                     IRNode(
@@ -1564,6 +1610,7 @@ def overlay_on_container(
                         normalized,
                         raw_addr.path,
                         active,
+                        active_child_overrides=active_child_overrides,
                     )
                 children.append(
                     IRNode(
@@ -1625,29 +1672,36 @@ def overlay_on_container(
                 )
             elif active_prefixes is not None and addr.path in active_prefixes:
                 normalized = normalize_base_node(c)
-                children.append(
-                    IRNode(
-                        kind=normalized.kind,
-                        label=normalized.label,
-                        text=normalized.text,
-                        attrs=dict(normalized.attrs),
-                        children=overlay_on_container(
-                            normalized.children,
-                            active,
-                            top_keys,
-                            addr.path,
-                            active_prefixes=active_prefixes,
-                            label_norm=label_norm,
-                            issue_sink=issue_sink,
-                            emit_warnings=emit_warnings,
-                            record_issue=record_issue,
-                            active_child_overrides=active_child_overrides,
-                            parent_address=addr,
-                            active_address_prefixes=active_address_prefixes,
-                            active_ordinal_path_prefixes=active_ordinal_path_prefixes,
-                        ),
-                    )
+                overlaid_children = overlay_on_container(
+                    normalized.children,
+                    active,
+                    top_keys,
+                    addr.path,
+                    active_prefixes=active_prefixes,
+                    label_norm=label_norm,
+                    issue_sink=issue_sink,
+                    emit_warnings=emit_warnings,
+                    record_issue=record_issue,
+                    active_child_overrides=active_child_overrides,
+                    parent_address=addr,
+                    active_address_prefixes=active_address_prefixes,
+                    active_ordinal_path_prefixes=active_ordinal_path_prefixes,
                 )
+                if len(overlaid_children) == len(normalized.children) and all(
+                    new is old
+                    for new, old in zip(overlaid_children, normalized.children, strict=True)
+                ):
+                    children.append(normalized)
+                else:
+                    children.append(
+                        IRNode(
+                            kind=normalized.kind,
+                            label=normalized.label,
+                            text=normalized.text,
+                            attrs=dict(normalized.attrs),
+                            children=overlaid_children,
+                        )
+                    )
             else:
                 children.append(normalize_base_node(c))
         elif c.label is None and c.kind != IRNodeKind.HCONTAINER and c.children:

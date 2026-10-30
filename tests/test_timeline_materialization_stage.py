@@ -73,6 +73,8 @@ from lawvm.core.timeline_materialization import (
     MaterializationSelectionState,
     _SparseOverlayChildSelection,
     _SparseOverlayUnlabeledSelection,
+    _build_active_child_overrides,
+    _filtered_active_for_base_child,
     _sparse_overlay_child_map,
     _sparse_overlay_unlabeled_by_kind,
     collect_tombstones,
@@ -2246,3 +2248,74 @@ def test_degraded_materialization_fails_the_verify_consumer(bundle_482: Path) ->
         BundleSelfCheckError, match="degraded materialization cannot be certified clean"
     ):
         _verify_materialization_stage_clean(rows)
+
+
+def test_prefix_index_keeps_cross_root_descendants_and_drops_filtered_rows() -> None:
+    """Path-prefix lookup must not drop a root the unindexed scan kept.
+
+    A structural miss stays out. A row removed from the active map stays out
+    even when the index was built from the larger map, and its content is the
+    active map's object rather than the indexed one.
+    """
+
+    section = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(
+            IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="kept"),
+            IRNode(kind=IRNodeKind.SUBSECTION, label="2", text="other"),
+        ),
+    )
+    child_path = (("section", "1"),)
+    present = LegalAddress(path=(("section", "1"), ("subsection", "1")))
+    absent = LegalAddress(path=(("section", "1"), ("subsection", "9")))
+    other_root = LegalAddress(
+        path=(("section", "1"), ("subsection", "1")),
+        root="supplements",
+    )
+    unrelated = LegalAddress(path=(("section", "2"), ("subsection", "1")))
+    shorter = LegalAddress(path=(("section", "1"),))
+    indexed_node = IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="indexed")
+    active = {
+        present: indexed_node,
+        absent: indexed_node,
+        other_root: indexed_node,
+        unrelated: indexed_node,
+        shorter: indexed_node,
+    }
+    overrides = _build_active_child_overrides(active)
+    indexed, indexed_prefixes = _filtered_active_for_base_child(
+        section,
+        child_path,
+        active,
+        active_child_overrides=overrides,
+    )
+    scanned, scanned_prefixes = _filtered_active_for_base_child(
+        section,
+        child_path,
+        active,
+    )
+    assert tuple(indexed) == (present, other_root)
+    assert tuple(scanned) == tuple(indexed)
+    assert list(indexed.values()) == list(scanned.values())
+    assert indexed_prefixes == scanned_prefixes == {child_path}
+
+    rooted, _rooted_prefixes = _filtered_active_for_base_child(
+        section,
+        child_path,
+        active,
+        child_address=LegalAddress(path=child_path),
+        active_child_overrides=overrides,
+    )
+    assert tuple(rooted) == (present,)
+
+    subset_node = IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="subset")
+    subset = {other_root: subset_node, absent: indexed_node}
+    filtered_subset, _subset_prefixes = _filtered_active_for_base_child(
+        section,
+        child_path,
+        subset,
+        active_child_overrides=overrides,
+    )
+    assert tuple(filtered_subset) == (other_root,)
+    assert filtered_subset[other_root] is subset_node
