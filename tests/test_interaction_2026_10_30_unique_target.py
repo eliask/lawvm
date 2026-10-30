@@ -4,7 +4,7 @@ Synthetic trees only. No archive.
 """
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
-from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.estonia.grafter import (
     _EE_REPLAY_FLAT_PATH_TARGET_AMBIGUOUS_RULE,
     apply_ee_ops,
@@ -89,6 +89,162 @@ def test_ee_flat_path_ambiguous_label_rejects_and_leaves_first_node() -> None:
     assert rejected[0].item is op
     assert rejected[0].reason_code == _EE_REPLAY_FLAT_PATH_TARGET_AMBIGUOUS_RULE
     assert _ee_subsection_text(conserved.statute, 0) == "alpha"
+
+
+def _ee_headed_section(label: str, heading: str, body: str) -> IRNode:
+    return IRNode(
+        kind=IRNodeKind.SECTION,
+        label=label,
+        text=heading,
+        children=(IRNode(kind=IRNodeKind.SUBSECTION, label="1", text=body),),
+    )
+
+
+def _ee_heading_op(path: tuple[tuple[str, str], ...], op_id: str = "ee-heading") -> LegalOperation:
+    return LegalOperation(
+        op_id=op_id,
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=path, special=FacetKind.HEADING),
+        payload=IRNode(kind=IRNodeKind.CONTENT, text="Renamed"),
+        source=_ee_source(),
+    )
+
+
+def _ee_section_heading(statute: IRStatute, chapter_index: int, section_index: int = 0) -> str:
+    return statute.body.children[chapter_index].children[section_index].text or ""
+
+
+def test_ee_chapter_qualified_heading_does_not_rename_the_earliest_section() -> None:
+    statute = _ee_statute(
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="1",
+            text="Chapter one",
+            children=(
+                _ee_headed_section("1", "First heading", "first body"),
+                _ee_headed_section("1", "Second heading", "second body"),
+            ),
+        ),
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="2",
+            text="Chapter two",
+            children=(_ee_headed_section("1", "Other heading", "other body"),),
+        ),
+    )
+    op = _ee_heading_op((("chapter", "1"), ("section", "1")))
+    adjudications: list[CompileAdjudication] = []
+
+    updated = apply_ee_ops(statute, [op], adjudications_out=adjudications)
+
+    assert _ee_section_heading(updated, 0, 0) == "First heading"
+    assert _ee_section_heading(updated, 0, 1) == "Second heading"
+    assert _ee_section_heading(updated, 1, 0) == "Other heading"
+    assert updated.body.children[0].text == "Chapter one"
+    assert updated.body.children[0].children[0].children[0].text == "first body"
+    matches = [adj for adj in adjudications if adj.kind == _EE_REPLAY_FLAT_PATH_TARGET_AMBIGUOUS_RULE]
+    assert len(matches) == 1
+    assert matches[0].blocking is True
+    assert matches[0].op_id == op.op_id
+
+    conserved = apply_ee_ops_conserved(statute, [op])
+    assert conserved.filter_result.accepted_items == ()
+    assert conserved.filter_result.rejected_items[0].reason_code == _EE_REPLAY_FLAT_PATH_TARGET_AMBIGUOUS_RULE
+    assert _ee_section_heading(conserved.statute, 0, 0) == "First heading"
+
+
+def test_ee_chapter_qualified_heading_renames_only_the_stated_chapter() -> None:
+    statute = _ee_statute(
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="1",
+            text="Chapter one",
+            children=(_ee_headed_section("1", "First heading", "first body"),),
+        ),
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="2",
+            text="Chapter two",
+            children=(_ee_headed_section("1", "Other heading", "other body"),),
+        ),
+    )
+    op = _ee_heading_op((("chapter", "2"), ("section", "1")), op_id="ee-heading-ch2")
+    adjudications: list[CompileAdjudication] = []
+
+    updated = apply_ee_ops(statute, [op], adjudications_out=adjudications)
+
+    assert _ee_section_heading(updated, 0, 0) == "First heading"
+    assert _ee_section_heading(updated, 1, 0) == "Renamed"
+    assert updated.body.children[1].text == "Chapter two"
+    assert updated.body.children[1].children[0].children[0].text == "other body"
+    assert _EE_REPLAY_FLAT_PATH_TARGET_AMBIGUOUS_RULE not in {adj.kind for adj in adjudications}
+
+
+def test_ee_flat_heading_ambiguous_label_does_not_rename_the_first() -> None:
+    statute = _ee_statute(
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="1",
+            children=(_ee_headed_section("1", "First heading", "first body"),),
+        ),
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="2",
+            children=(_ee_headed_section("1", "Other heading", "other body"),),
+        ),
+    )
+    op = _ee_heading_op((("section", "1"),), op_id="ee-heading-flat")
+    adjudications: list[CompileAdjudication] = []
+
+    updated = apply_ee_ops(statute, [op], adjudications_out=adjudications)
+
+    assert _ee_section_heading(updated, 0, 0) == "First heading"
+    assert _ee_section_heading(updated, 1, 0) == "Other heading"
+    assert [adj.kind for adj in adjudications if adj.op_id == op.op_id] == [
+        _EE_REPLAY_FLAT_PATH_TARGET_AMBIGUOUS_RULE
+    ]
+
+
+def test_ee_flat_heading_unique_section_still_renames() -> None:
+    statute = _ee_statute(
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="1",
+            children=(_ee_headed_section("1", "First heading", "first body"),),
+        )
+    )
+    adjudications: list[CompileAdjudication] = []
+
+    updated = apply_ee_ops(
+        statute,
+        [_ee_heading_op((("section", "1"),), op_id="ee-heading-unique")],
+        adjudications_out=adjudications,
+    )
+
+    assert _ee_section_heading(updated, 0, 0) == "Renamed"
+    assert updated.body.children[0].children[0].children[0].text == "first body"
+    assert _EE_REPLAY_FLAT_PATH_TARGET_AMBIGUOUS_RULE not in {adj.kind for adj in adjudications}
+
+
+def test_ee_empty_heading_label_records_invalid_target_without_raising() -> None:
+    statute = _ee_statute(
+        IRNode(
+            kind=IRNodeKind.CHAPTER,
+            label="1",
+            children=(_ee_headed_section("1", "First heading", "first body"),),
+        )
+    )
+    op = _ee_heading_op((("section", ""),), op_id="ee-heading-empty")
+    adjudications: list[CompileAdjudication] = []
+
+    updated = apply_ee_ops(statute, [op], adjudications_out=adjudications)
+
+    assert updated.body == statute.body
+    assert [adj.kind for adj in adjudications if adj.op_id == op.op_id] == ["ee_replay_target_not_found"]
+    conserved = apply_ee_ops_conserved(statute, [op])
+    assert conserved.filter_result.accepted_items == ()
+    assert conserved.filter_result.rejected_items[0].reason_code == "ee_replay_target_not_found"
 
 
 def test_ee_flat_path_unique_section_still_resolves() -> None:

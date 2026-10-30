@@ -6349,6 +6349,36 @@ def _adjust_insert_subsection_label_for_repealed_ranges(parent: IRNode, label: s
     return label
 
 
+def _ee_resolve_ordered_heading_path(
+    body: IRNode,
+    ordered_path: tree_ops.Path,
+) -> tuple[tree_ops.Path | None, str]:
+    """Resolve a heading address in path order without taking the first match.
+
+    Status is ``ok``, ``missing``, ``ambiguous``, or ``invalid``. An empty
+    kind or label is ``invalid`` and does not call ``tree_ops.find``.
+    """
+    if not ordered_path:
+        return None, "invalid"
+    cursor = body
+    full_path: tree_ops.Path = ()
+    for kind, label in ordered_path:
+        if not kind or not label:
+            return None, "invalid"
+        try:
+            inner = tree_ops.find_unique(cursor, kind, label)
+        except tree_ops.AmbiguousLookupError:
+            return None, "ambiguous"
+        if inner is None:
+            return None, "missing"
+        node = tree_ops.resolve(cursor, inner)
+        if node is None:
+            return None, "missing"
+        full_path = full_path + inner
+        cursor = node
+    return full_path, "ok"
+
+
 def _ee_resolve_full_path(
     body: IRNode,
     path: tree_ops.Path,
@@ -6427,13 +6457,9 @@ def _ee_resolve_full_path(
         scope_kind = prefix[-2][0] if split > 1 else None
         scope_label = prefix[-2][1] if split > 1 else None
         if not leaf_kind or not leaf_label:
-            found_path = tree_ops.find(
-                body,
-                leaf_kind,
-                leaf_label,
-                scope_kind=scope_kind,
-                scope_label=scope_label,
-            )
+            # ``tree_ops.find`` raises ValueError on an empty kind or label.
+            # An empty step is an invalid target, not a first-match lookup.
+            continue
         else:
             try:
                 found_path = tree_ops.find_unique(
@@ -7400,7 +7426,8 @@ def _ee_apply_op(
                     mode=parsed_rewrite.mode.value,
                     case_inflected=parsed_rewrite.case_inflected,
                 )
-        if "chapter" in path_dict and "division" in path_dict:
+        leaf_kind = path[-1][0] if path else ""
+        if "chapter" in path_dict and "division" in path_dict and leaf_kind == "division":
             target_path: list[tuple[str, str]] = []
             if "part" in path_dict:
                 target_path.append(("part", path_dict["part"]))
@@ -7432,7 +7459,7 @@ def _ee_apply_op(
                 children=tuple(div_node.children),
             )
             return tree_ops.replace_at(body, list(div_path), new_div)
-        elif "chapter" in path_dict:
+        elif "chapter" in path_dict and leaf_kind == "chapter":
             target_path: list[tuple[str, str]] = []
             if "part" in path_dict:
                 target_path.append(("part", path_dict["part"]))
@@ -7471,9 +7498,31 @@ def _ee_apply_op(
                 children=tuple(ch_node.children),
             )
             return tree_ops.replace_at(body, list(ch_path), new_ch)
-        elif "section" in path_dict:
-            sec_label = path_dict["section"]
-            sec_path = tree_ops.find(body, "section", sec_label)
+        elif any(kind == "section" for kind, _label in path):
+            # Keep path order. A chapter prefix scopes the section; several
+            # matches under that prefix are not permission to rename the earliest.
+            sec_path, heading_resolution = _ee_resolve_ordered_heading_path(body, path)
+            if heading_resolution == "ambiguous":
+                _append_ee_replay_adjudication(
+                    adjudications_out,
+                    kind=_EE_REPLAY_FLAT_PATH_TARGET_AMBIGUOUS_RULE,
+                    message=(
+                        "EE replay refused a heading target: the section label is not "
+                        "unique under the stated path, so the first match was not renamed."
+                    ),
+                    op=op,
+                    detail={"action": action, "target": str(op.target)},
+                )
+                return body
+            if heading_resolution == "invalid":
+                _append_ee_replay_adjudication(
+                    adjudications_out,
+                    kind="ee_replay_target_not_found",
+                    message="EE replay skipped heading operation: target kind or label is empty.",
+                    op=op,
+                    detail={"action": action, "target": str(op.target)},
+                )
+                return body
             if sec_path is None:
                 return body
             sec_node = tree_ops.resolve(body, sec_path)
@@ -10821,6 +10870,21 @@ def apply_ee_ops(
                 source_statute=op.source.statute_id if op.source is not None else "",
                 declared_recovery_prefixes=applied_result.declared_recovery_prefixes,
             )
+
+        if (
+            not changed
+            and adjudications_out is not None
+            and any(
+                adjudication.op_id == op.op_id
+                and adjudication.kind
+                in {
+                    _EE_REPLAY_FLAT_PATH_TARGET_AMBIGUOUS_RULE,
+                    "ee_replay_target_not_found",
+                }
+                for adjudication in adjudications_out
+            )
+        ):
+            continue
 
         target_resolved: bool = True
         flat_path_ambiguity: list[tree_ops.AmbiguousLookupError] = []
