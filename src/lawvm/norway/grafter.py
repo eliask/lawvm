@@ -2849,30 +2849,58 @@ def _no_sibling_group_uses_roman_single_letters(labels: Sequence[str | None]) ->
     return all(re.fullmatch(r"[ivxlcdm]+", s) for s in norm)
 
 
-def _resolve_no_path(body: IRNode, target: LegalAddress) -> tree_ops.Path | None:
-    """Resolve a possibly shallow Lovdata target against the current tree."""
+def _resolve_no_structural_path(
+    body: IRNode,
+    target: LegalAddress,
+) -> tuple[tree_ops.Path | None, str]:
+    """Resolve one structural address without keeping the first DFS match.
+
+    Each step uses ``find_unique``. Several matches are ``ambiguous`` and are
+    not a path. A missing step is ``missing``. ``sentence``/``last`` stays the
+    direct-child tail it already was.
+    """
+    if not target.path:
+        return None, "empty"
     full_path: tree_ops.Path | None = None
     for idx, (kind, label) in enumerate(target.path):
         if idx == 0:
-            full_path = tree_ops.find(body, kind, label)
+            try:
+                full_path = tree_ops.find_unique(body, kind, label)
+            except tree_ops.AmbiguousLookupError:
+                return None, "ambiguous"
         elif full_path is not None:
             parent_node = tree_ops.resolve(body, full_path)
             if parent_node is None:
-                return None
+                return None, "missing"
             if kind == "sentence" and label == "last":
                 parent_path = full_path
                 body = _materialize_no_sentence_children(body, parent_path)
                 full_path = _find_last_direct_child_path(body, parent_path, "sentence")
                 if full_path is None:
-                    return None
+                    return None, "missing"
                 continue
-            inner_path = tree_ops.find(parent_node, kind, label)
+            try:
+                inner_path = tree_ops.find_unique(parent_node, kind, label)
+            except tree_ops.AmbiguousLookupError:
+                return None, "ambiguous"
             if inner_path is None:
-                return None
+                return None, "missing"
             full_path = full_path + inner_path
         if full_path is None:
-            return None
-    return full_path
+            return None, "missing"
+    return full_path, "ok"
+
+
+def _resolve_no_path(body: IRNode, target: LegalAddress) -> tree_ops.Path | None:
+    """Resolve a possibly shallow Lovdata target against the current tree.
+
+    An ambiguous step is not a path. Callers that must record the rejected
+    outcome use :func:`_resolve_no_structural_path`.
+    """
+    resolved, status = _resolve_no_structural_path(body, target)
+    if status != "ok":
+        return None
+    return resolved
 
 
 def _find_insert_parent(scope_node: IRNode, content_kind: str) -> tree_ops.Path | None:
@@ -4141,7 +4169,21 @@ def apply_no_ops(
                                 "materialized_sentence_count": materialized_count,
                             },
                         )
-            resolved_path = _resolve_no_path(body, op.target)
+            resolved_path, structural_resolution = _resolve_no_structural_path(body, op.target)
+            if structural_resolution == "ambiguous":
+                _append_no_replay_adjudication(
+                    adjudications_out,
+                    kind="replay_unresolved_target",
+                    message="Norway replay rejected structural operation: target is not unique.",
+                    op=op,
+                    detail={
+                        "action": legacy_text_action_value(op),
+                        "target": str(op.target),
+                        "reason": "ambiguous structural target is not the first match",
+                    },
+                )
+                _assert_no_invariant_violations(op)
+                return
             if (
                 resolved_path is None
                 and op.target.leaf_kind() == "sentence"

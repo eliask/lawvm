@@ -135,6 +135,81 @@ def test_duplicate_section_label_does_not_rewrite_the_first() -> None:
     assert rejected.blocking is True
 
 
+def _section_replace(op_id: str, path: tuple[tuple[str, str], ...], text: str) -> LegalOperation:
+    return LegalOperation(
+        op_id=op_id,
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=LegalAddress(path=path),
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label=path[-1][1],
+            children=(IRNode(kind=IRNodeKind.PARAGRAPH, text=text),),
+        ),
+        source=OperationSource(statute_id="no/lovtid/2026-10-30-1", raw_text="synthetic"),
+    )
+
+
+def test_ambiguous_structural_section_does_not_replace_the_first() -> None:
+    statute = _statute(
+        _chapter("1", _section("1", _paragraph("alpha first")), _section("2", _paragraph("alpha sibling"))),
+        _chapter("2", _section("1", _paragraph("alpha second"))),
+    )
+    op = _section_replace("ambiguous-structural", (("section", "1"),), "MUTATED")
+
+    result = apply_no_ops_conserved(statute, [op])
+
+    assert result.statute.body == statute.body
+    assert _texts(result.statute.body) == ["alpha first", "alpha sibling", "alpha second"]
+    assert result.applied_ops == ()
+    rejected = result.skipped_items[0]
+    assert rejected.reason_code == "replay_unresolved_target"
+    assert rejected.blocking is True
+
+
+def test_ambiguous_structural_child_does_not_replace_the_first_inside_the_parent() -> None:
+    """Two section 1 nodes under one chapter, in different divisions, are not the first hit."""
+    statute = _statute(
+        _chapter(
+            "1",
+            IRNode(
+                kind=IRNodeKind.DIVISION,
+                label="1",
+                children=(_section("1", _paragraph("first inside")),),
+            ),
+            IRNode(
+                kind=IRNodeKind.DIVISION,
+                label="2",
+                children=(_section("1", _paragraph("second inside")),),
+            ),
+        )
+    )
+    op = _section_replace("ambiguous-inside-parent", (("chapter", "1"), ("section", "1")), "MUTATED")
+
+    result = apply_no_ops_conserved(statute, [op])
+
+    assert result.statute.body == statute.body
+    assert _texts(result.statute.body) == ["first inside", "second inside"]
+    assert result.applied_ops == ()
+    assert result.skipped_items[0].reason_code == "replay_unresolved_target"
+
+
+def test_unique_structural_path_still_replaces_the_qualified_section() -> None:
+    statute = _statute(
+        _chapter("1", _section("1", _paragraph("alpha first")), _section("2", _paragraph("alpha sibling"))),
+        _chapter("2", _section("1", _paragraph("alpha second"))),
+    )
+    op = _section_replace("unique-structural", (("chapter", "1"), ("section", "1")), "MUTATED")
+
+    result = apply_no_ops_conserved(statute, [op])
+
+    assert [item.op_id for item in result.applied_ops] == ["unique-structural"]
+    assert result.skipped_items == ()
+    assert _texts(result.statute.body) == ["MUTATED", "alpha sibling", "alpha second"]
+    assert result.statute.body.children[0].children[1] == statute.body.children[0].children[1]
+    assert result.statute.body.children[1] == statute.body.children[1]
+
+
 def test_unique_target_replaces_one_match_and_leaves_outside_copies() -> None:
     statute = _statute(
         _chapter(
