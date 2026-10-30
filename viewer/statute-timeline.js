@@ -5887,8 +5887,10 @@ function renderDoc() {
   if (!docEl) return;
   const tree = buildRenderTree(curLive, curTombstoned);
   const focusAddrs = focusChangesOnly ? addressesChangedAtSelectedDate() : null;
-  let html = '';
-  for (const entry of sortedEntries(tree)) html += renderTreeEntry(entry, 0, focusAddrs);
+  // Local fragment join. Not a measured speedup and not a timeline-model change.
+  const parts = [];
+  for (const entry of sortedEntries(tree)) parts.push(renderTreeEntry(entry, 0, focusAddrs));
+  const html = parts.join('');
   docEl.innerHTML = html || `<p class="muted-empty">${escHtml(focusChangesOnly ? tr('noChangedProvisions') : tr('noProvisions'))}</p>`;
   invalidateRenderedAddrIndex();
   wireDoc(docEl);
@@ -6046,12 +6048,14 @@ function renderNode(node, addr, depth, prevMap, focusAddrs) {
     const collapsed = isNodeCollapsed(addr);
     const changeKind = changeKindAtSelectedDate(addr);
     if (changeKind) changed = true;
-    let html = `<div class="node kind-${kind}${changed ? ' changed' : ''}${changeKind ? ` change-${escAttr(changeKind)}` : ''}${collapsed ? ' collapsed' : ''}" data-depth="${depth}" data-addr="${escAttr(addr)}">`;
-    html += rowHtml(addr, label, heading, changed, true, collapsed, changeKind);
-    html += `<div class="node-body"${collapsed ? ' hidden="until-found"' : ''}>`;
-    html += orderedBodyHtml(addr, node, depth, prevMap, focusAddrs);
-    html += `</div></div>`;
-    return html;
+    // Local fragment join. Not a measured speedup and not a timeline-model change.
+    return [
+      `<div class="node kind-${kind}${changed ? ' changed' : ''}${changeKind ? ` change-${escAttr(changeKind)}` : ''}${collapsed ? ' collapsed' : ''}" data-depth="${depth}" data-addr="${escAttr(addr)}">`,
+      rowHtml(addr, label, heading, changed, true, collapsed, changeKind),
+      `<div class="node-body"${collapsed ? ' hidden="until-found"' : ''}>`,
+      orderedBodyHtml(addr, node, depth, prevMap, focusAddrs),
+      `</div></div>`,
+    ].join('');
   }
 
   // Prose block: subsection (momentti) / paragraph (kohta) / subparagraph —
@@ -6059,23 +6063,26 @@ function renderNode(node, addr, depth, prevMap, focusAddrs) {
   // mirrors the outline-node `kind-${kind}` pattern (jurisdiction-neutral).
   const changeKind = changeKindAtSelectedDate(addr);
   if (changeKind) changed = true;
-  let html = `<div class="pblock kind-${kind}${changed ? ' changed' : ''}${changeKind ? ` change-${escAttr(changeKind)}` : ''}" data-addr="${escAttr(addr)}">`;
-  // Block-level inner wrapper caps the reading measure; the label and text
-  // flow inline within it (an inline-block text body would wrap to its own
-  // line whenever the measure doesn't fit beside the label).
-  html += `<div class="pblock-inner">`;
-  html += `<span class="pblock-num" title="${escAttr(prettyAddr(addr))}">${escHtml(label)}</span>`;
-  html += `<span class="pblock-body">`;
+  // Local fragment join. Not a measured speedup and not a timeline-model change.
+  const parts = [
+    `<div class="pblock kind-${kind}${changed ? ' changed' : ''}${changeKind ? ` change-${escAttr(changeKind)}` : ''}" data-addr="${escAttr(addr)}">`,
+    // Block-level inner wrapper caps the reading measure; the label and text
+    // flow inline within it (an inline-block text body would wrap to its own
+    // line whenever the measure doesn't fit beside the label).
+    `<div class="pblock-inner">`,
+    `<span class="pblock-num" title="${escAttr(prettyAddr(addr))}">${escHtml(label)}</span>`,
+    `<span class="pblock-body">`,
+  ];
   for (let i = 0; i < inline.length; i++) {
     const seg = inline[i];
-    html += `<span class="pblock-text">${renderTextWithInterlinks(addr, i, seg.text)} </span>`;
+    parts.push(`<span class="pblock-text">${renderTextWithInterlinks(addr, i, seg.text)} </span>`);
   }
-  html += `</span></div>`;
-  html += historyBtnHtml(addr, /*showCount*/ true);
+  parts.push(`</span></div>`);
+  parts.push(historyBtnHtml(addr, /*showCount*/ true));
   const kidsHtml = childrenWithGhostsHtml(addr, children, depth, prevMap, focusAddrs);
-  if (kidsHtml) html += `<div class="pblock-children">${kidsHtml}</div>`;
-  html += `</div>`;
-  return html;
+  if (kidsHtml) parts.push(`<div class="pblock-children">${kidsHtml}</div>`);
+  parts.push(`</div>`);
+  return parts.join('');
 }
 
 // Children in document order with derived ghost tombstones interleaved at
