@@ -243,6 +243,25 @@ def test_amendment_children_follow_the_fingerprint_keyed_map(
     assert amendment_children_by_parent() == {"parent": ["2011/2"]}
 
 
+def test_amendment_child_edges_follow_the_fingerprint_keyed_map(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    maps = iter(
+        (
+            {"parent": [("2010/1", "oracle_amendedBy")]},
+            {"parent": [("2011/2", "oracle_amendedBy")]},
+        )
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.amendment_index.get_amendment_child_edges",
+        lambda: next(maps),
+    )
+    from lawvm.finland.amendment_selection import amendment_child_edges_by_parent
+
+    assert amendment_child_edges_by_parent() == {"parent": [("2010/1", "oracle_amendedBy")]}
+    assert amendment_child_edges_by_parent() == {"parent": [("2011/2", "oracle_amendedBy")]}
+
+
 class _Archive:
     def locators(self) -> list[str]:
         return []

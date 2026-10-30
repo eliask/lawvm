@@ -7,7 +7,6 @@ oracle-reflected source overrides out of the grafter orchestration layer.
 
 import datetime as dt
 from dataclasses import dataclass
-from functools import lru_cache
 from typing import Any, Literal, NamedTuple, TypedDict
 
 import lxml.etree as etree
@@ -305,8 +304,13 @@ def amendment_children_by_parent() -> dict[str, list[str]]:
     return get_amendment_children()
 
 
-@lru_cache(maxsize=1)
 def amendment_child_edges_by_parent() -> dict[str, list[tuple[str, str]]]:
+    """Return amendment-child edges for the current farchive fingerprint.
+
+    ``get_amendment_child_edges`` is already keyed by that fingerprint. A
+    zero-argument memo here kept the first map after the archive changed.
+    """
+
     from lawvm.finland.amendment_index import get_amendment_child_edges
 
     return get_amendment_child_edges()
