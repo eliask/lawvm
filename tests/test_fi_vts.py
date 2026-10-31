@@ -1175,3 +1175,81 @@ def test_extract_voimaantulo_repeals_parses_owned_bytes_once(monkeypatch) -> Non
 
     assert reused == []
     assert calls["n"] == 0
+
+
+def _two_clause_vts(first: str, second: str, *, parent_num: int = 925, parent_year: str = "1979") -> bytes:
+    return (
+        f'<act xmlns="{_AKN_NS}">'
+        f"  <body>"
+        f'    <section eId="sec_a"><num>8 §</num>'
+        f"      <subsection><content>"
+        f"        <p>{first}</p>"
+        f"      </content></subsection>"
+        f"    </section>"
+        f'    <section eId="sec_b"><num>9 §</num>'
+        f"      <subsection><content>"
+        f"        <p>{second}</p>"
+        f"      </content></subsection>"
+        f"    </section>"
+        f"  </body>"
+        f"</act>"
+    ).encode()
+
+
+def test_extract_voimaantulo_repeals_keeps_every_operative_clause() -> None:
+    cite = f"({925}/{1979})"
+    forward = _two_clause_vts(
+        f"Tällä lailla kumotaan {cite} 2 §.",
+        f"Tällä lailla kumotaan {cite} 3 §.",
+    )
+    reverse = _two_clause_vts(
+        f"Tällä lailla kumotaan {cite} 3 §.",
+        f"Tällä lailla kumotaan {cite} 2 §.",
+    )
+    assert {_target_section(op) for op in extract_voimaantulo_repeals(forward, "1979/925")} == {"2", "3"}
+    assert {_target_section(op) for op in extract_voimaantulo_repeals(reverse, "1979/925")} == {"2", "3"}
+
+
+def test_extract_voimaantulo_repeals_accounts_for_an_unsupported_following_clause() -> None:
+    cite = "(925/1979)"
+    xml = _two_clause_vts(
+        f"Tällä lailla kumotaan {cite} 2 §.",
+        f"Tällä lailla kumotaan {cite} jotain jota ei voi jäsentää.",
+    )
+    diagnostics: list[VtsSourceDiagnostic] = []
+    ops = extract_voimaantulo_repeals(xml, "1979/925", source_diagnostics_out=diagnostics)
+    assert {_target_section(op) for op in ops} == {"2"}
+    assert [record.reason_code for record in diagnostics] == ["operative_repeal_clause_unaccounted"]
+
+
+def test_extract_voimaantulo_repeals_does_not_repeal_units_excluded_from_the_whole_law() -> None:
+    diagnostics: list[VtsSourceDiagnostic] = []
+    xml = _vts_xml("lukuun ottamatta sen 2 ja 3 §:ää.")
+    ops = extract_voimaantulo_repeals(xml, "1979/925", source_diagnostics_out=diagnostics)
+    assert ops == []
+    assert [record.reason_code for record in diagnostics] == ["whole_law_repeal_complement_unresolved"]
+
+    item_xml = _vts_xml("lukuun ottamatta sen 2 §:n 1 momenttia.")
+    item_diagnostics: list[VtsSourceDiagnostic] = []
+    item_ops = extract_voimaantulo_repeals(
+        item_xml,
+        "1979/925",
+        source_diagnostics_out=item_diagnostics,
+    )
+    assert item_ops == []
+    assert [record.reason_code for record in item_diagnostics] == [
+        "whole_law_repeal_complement_unresolved"
+    ]
+
+
+def test_extract_voimaantulo_repeals_still_repeals_units_excluded_from_remaining_in_force() -> None:
+    xml = (
+        f'<act xmlns="{_AKN_NS}">'
+        f"  <body>"
+        f'    <section eId="sec_1"><num>1 §</num><subsection><content>'
+        f"      <p>Haastemiesasetus (506/1986) jää sen 2 ja 3 §:ää lukuun ottamatta voimaan.</p>"
+        f"    </content></subsection></section>"
+        f"  </body></act>"
+    ).encode()
+    ops = extract_voimaantulo_repeals(xml, "1986/506", parent_title="Haastemiesasetus")
+    assert {_target_section(op) for op in ops} == {"2", "3"}

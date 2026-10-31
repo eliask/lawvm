@@ -56,11 +56,15 @@ VtsSourceDiagnosticReason = Literal[
     "xml_syntax_error",
     "no_candidate_containers",
     "paragraphized_repeal_fragment_unparsed",
+    "operative_repeal_clause_unaccounted",
+    "whole_law_repeal_complement_unresolved",
 ]
 
 VTS_SKIPPED_TARGET_RULE_ID = "FI.COMMENCEMENT_PROVISION_SKIPPED_TARGET_UNSUPPORTED"
 VTS_SOURCE_DIAGNOSTIC_RULE_ID = "FI.COMMENCEMENT_PROVISION_SOURCE_UNREADABLE_OR_EMPTY"
 VTS_PARAGRAPHIZED_FRAGMENT_UNPARSED_RULE_ID = "FI.COMMENCEMENT_PROVISION_PARAGRAPHIZED_REPEAL_FRAGMENT_UNPARSED"
+VTS_CLAUSE_UNACCOUNTED_RULE_ID = "FI.COMMENCEMENT_PROVISION_OPERATIVE_CLAUSE_UNACCOUNTED"
+VTS_COMPLEMENT_UNRESOLVED_RULE_ID = "FI.COMMENCEMENT_PROVISION_WHOLE_LAW_COMPLEMENT_UNRESOLVED"
 
 _VTS_SCOPE_WITNESS_TAG = "target_scope_from_vts_citation"
 
@@ -591,54 +595,73 @@ def _has_repeal_enactment_before(text: str, ref_start: int) -> bool:
     return "." not in between
 
 
+@final
+@dataclass(frozen=True, slots=True)
+class _VtsFragmentAccount:
+    """Every governed repeal clause for one parent, still unparsed.
+
+    ``fragments`` are positive repeal targets. ``exception_clauses`` name a
+    whole-law repeal whose excluded units cannot yet be complemented.
+    ``unaccounted`` are governed clauses that produced no fragment.
+    """
+
+    fragments: tuple[str, ...] = ()
+    exception_clauses: tuple[str, ...] = ()
+    unaccounted: tuple[str, ...] = ()
+
+
+def _vts_take_fragment(fragment: str, positive: list[str], exceptions: list[str]) -> None:
+    """Keep a governed fragment, or withhold it when it is only an exception."""
+    cleaned = fragment.strip()
+    if not cleaned:
+        return
+    if re.search(r"\blukuun\s+ottamatta\b", cleaned, flags=re.IGNORECASE):
+        exceptions.append(cleaned)
+        return
+    positive.append(cleaned)
+
+
 def _voimaantulo_repeal_fragment_for_parent(
     xml_bytes: bytes,
     parent_id: str,
     parent_title: str = "",
     *,
     parsed_source: Callable[[], _VtsParsedSource] | None = None,
-) -> str:
-    """Return the repeal clause text fragment that targets *parent_id*.
+) -> _VtsFragmentAccount:
+    """Return every repeal clause fragment that targets *parent_id*.
 
-    Searches the last few sections of the amendment XML for a
-    ``Tällä lailla kumotaan`` / ``Tämä laki kumoaa`` clause.  Returns the plain-text fragment
-    starting right after either:
-    - the citation ``(NUM/YY[YY])`` that matches *parent_id*, or
-    - a bare parent-title mention that matches *parent_title*
-    up to the first natural break (``sellaisena kuin``,
-    semicolon, or end of text).  Returns empty string if nothing found.
-
-    Two XML shapes are handled:
-
-    1. Numbered list — ``<intro>Tällä lailla kumotaan:</intro>`` (or the
-       historical sibling-subsection marker ``<p>Tämä laki kumoaa:</p>``)
-       followed by
-       ``<paragraph>`` items.  The citation is inside one of the items.
-    2. Inline prose — ``Tällä lailla kumotaan X (NUM/YY) provisions …``
-       as a single block of text.
+    Searches candidate containers in document order. Each numbered item and
+    each inline citation keeps its own verb, citation, and list parent.
+    Paragraphs are not stitched together. A governed clause that yields no
+    fragment is returned in ``unaccounted`` instead of being dropped.
     """
+    empty = _VtsFragmentAccount()
     if not parent_id:
-        return ""
-    # Build a regex that matches this statute's citation: (925/79) or (925/1979)
+        return empty
     citation_re = _vts_parent_citation_re(parent_id)
     if citation_re is None:
-        return ""
+        return empty
 
     title_variants = _parent_title_variants(parent_title)
 
     tree = _resolve_vts_parsed_source(xml_bytes, parsed_source).tree
     if tree is None:
-        return ""
+        return empty
 
-    # Collect trailing sections, entryIntoForce hcontainers, and conclusions.
-    # Older source XML can place the repeal clause directly in <conclusions>
-    # rather than under a numbered voimaantulo section.
     all_sections = _vts_candidate_containers(tree)
     if not all_sections:
-        return ""
-    candidate_sections = list(reversed(all_sections))
+        return empty
 
-    for sec in candidate_sections:
+    positive: list[str] = []
+    exceptions: list[str] = []
+    unaccounted: list[str] = []
+
+    def _note_unaccounted(text: str) -> None:
+        excerpt = re.sub(r"\s+", " ", text).strip()[:240]
+        if excerpt:
+            unaccounted.append(excerpt)
+
+    for sec in all_sections:
         full_text = etree.tostring(sec, method="text", encoding="unicode")
         if not finlex_repeal_has_operative_cue(full_text):
             continue
@@ -648,31 +671,18 @@ def _voimaantulo_repeal_fragment_for_parent(
         if not has_citation and not has_title:
             continue
 
-        # Shape 1: numbered-item list — look for <paragraph> children whose text
-        # contains the citation.
         paragraphs = sec.findall(".//{*}paragraph")
         if paragraphs:
-            # When the section has an explicit repeal marker, every paragraph
-            # under its structural list parent is a repeal item — even if the
-            # verb is absent from the individual paragraph text.  This covers
-            # both the modern ``intro`` shape and the historical sibling-
-            # subsection shape without stitching unrelated paragraphs.
             repeal_list_parents = _vts_repeal_list_parents(sec)
             for para in paragraphs:
                 para_text = etree.tostring(para, method="text", encoding="unicode")
                 para_plain = re.sub(r"\s+", " ", para_text).strip()
                 para_lower = para_plain.lower()
-                # Check whether the paragraph is under an explicit repeal list
-                # marker. If not, we still require a repeal verb in the paragraph itself to
-                # avoid stitching a cross-paragraph false repeal.
                 para_parent = para.getparent()
                 under_repeal_list_marker = para_parent in repeal_list_parents
                 if not under_repeal_list_marker:
                     if not finlex_repeal_has_operative_cue(para_plain) and "lukuun ottamatta" not in para_lower:
                         continue
-                # Remove leading item label "N)" or "N." before locating the
-                # parent reference, so the enactment-ordering check measures the
-                # same string the fragment extractor sees.
                 para_plain = re.sub(r"^\d+\)\s*", "", para_plain)
                 cite_match = citation_re.search(para_plain)
                 citation_has_repeal_authority = bool(
@@ -682,47 +692,62 @@ def _voimaantulo_repeal_fragment_for_parent(
                         or _has_repeal_enactment_before(para_plain, cite_match.start())
                     )
                 )
+                governed = False
+                before = len(positive) + len(exceptions)
                 if cite_match and citation_has_repeal_authority:
-                    # Extract text after citation, before "sellaisena kuin" / ";".
-                    fragment = _vts_extract_after_citation(para_plain, citation_re)
-                    if fragment:
-                        return fragment
-                if has_title:
-                    title_pos, _ = _find_parent_title_span(para_plain, title_variants)
+                    governed = True
+                    fragment = _vts_extract_after_offset(para_plain, cite_match.end())
+                    _vts_take_fragment(fragment, positive, exceptions)
+                if has_title and not (cite_match and citation_has_repeal_authority):
+                    title_pos, _title_end = _find_parent_title_span(para_plain, title_variants)
                     title_has_repeal_authority = title_pos >= 0 and (
                         under_repeal_list_marker
                         or _has_repeal_enactment_before(para_plain, title_pos)
                     )
                     if title_has_repeal_authority:
+                        governed = True
                         fragment = _vts_extract_after_parent_title(para_plain, title_variants)
-                        if fragment:
-                            return fragment
-            # Paragraphized containers keep repeal ownership within one item.
-            # Do not fall back to whole-section text, or a parent citation in one
-            # paragraph and "kumotaan" in a sibling can be stitched together into
-            # a false repeal of the parent statute.
+                        _vts_take_fragment(fragment, positive, exceptions)
+                if governed and len(positive) + len(exceptions) == before:
+                    _note_unaccounted(para_plain)
             continue
 
-        # Shape 2: inline prose — the whole section text contains the citation.
         sec_plain = re.sub(r"\s+", " ", full_text).strip()
+        governed_inline = False
+        before_inline = len(positive) + len(exceptions)
         if has_citation:
-            cite_match = citation_re.search(sec_plain)
-            if cite_match and _has_repeal_enactment_before(sec_plain, cite_match.start()):
-                fragment = _vts_extract_after_citation(sec_plain, citation_re)
-                if fragment:
-                    return fragment
-        if has_title:
-            title_pos, _ = _find_parent_title_span(sec_plain, title_variants)
+            for cite_match in citation_re.finditer(sec_plain):
+                if not _has_repeal_enactment_before(sec_plain, cite_match.start()):
+                    continue
+                governed_inline = True
+                fragment = _vts_extract_after_offset(sec_plain, cite_match.end())
+                _vts_take_fragment(fragment, positive, exceptions)
+        if has_title and not governed_inline:
+            title_pos, _title_end = _find_parent_title_span(sec_plain, title_variants)
             if title_pos >= 0 and _has_repeal_enactment_before(sec_plain, title_pos):
+                governed_inline = True
                 fragment = _vts_extract_after_parent_title(sec_plain, title_variants)
-                if fragment:
-                    return fragment
+                _vts_take_fragment(fragment, positive, exceptions)
+        if governed_inline and len(positive) + len(exceptions) == before_inline:
+            _note_unaccounted(sec_plain)
 
-    return ""
+    return _VtsFragmentAccount(
+        fragments=tuple(positive),
+        exception_clauses=tuple(exceptions),
+        unaccounted=tuple(unaccounted),
+    )
 
 
 def _vts_extract_after_citation(text: str, citation_re: "re.Pattern[str]") -> str:
-    """Extract the repeal-target fragment from *text* that follows the citation.
+    """Extract the repeal-target fragment from *text* that follows the citation."""
+    m = citation_re.search(text)
+    if not m:
+        return ""
+    return _vts_extract_after_offset(text, m.end())
+
+
+def _vts_extract_after_offset(text: str, offset: int) -> str:
+    """Extract the repeal-target fragment that begins at *offset*.
 
     Truncates at the earliest of:
     - ``sellaisena kuin`` / ``sellaisina kuin`` (prior-amendment back-references)
@@ -732,10 +757,9 @@ def _vts_extract_after_citation(text: str, citation_re: "re.Pattern[str]") -> st
 
     Returns the cleaned fragment, or empty string if there is nothing useful.
     """
-    m = citation_re.search(text)
-    if not m:
+    if offset < 0 or offset > len(text):
         return ""
-    after = text[m.end() :]
+    after = text[offset:]
     # Collect all truncation points; take the earliest.
     cut_pos = len(after)
 
@@ -860,8 +884,8 @@ def _voimaantulo_force_except_fragment_for_parent(
     parent_title: str = "",
     *,
     parsed_source: Callable[[], _VtsParsedSource] | None = None,
-) -> str:
-    """Return excluded-target fragment from ``jää ... lukuun ottamatta voimaan`` prose.
+) -> tuple[str, ...]:
+    """Return every excluded-target fragment from ``jää ... lukuun ottamatta voimaan`` prose.
 
     Cross-statute voimaantulo clauses sometimes keep another statute in force
     except for specific provisions, e.g.:
@@ -872,20 +896,21 @@ def _voimaantulo_force_except_fragment_for_parent(
     statute when the amendment enters into force.
     """
     if not parent_id:
-        return ""
+        return ()
     citation_re = _vts_parent_citation_re(parent_id)
     if citation_re is None:
-        return ""
+        return ()
     title_variants = _parent_title_variants(parent_title)
     tree = _resolve_vts_parsed_source(xml_bytes, parsed_source).tree
     if tree is None:
-        return ""
+        return ()
 
     all_sections = _vts_candidate_containers(tree)
     if not all_sections:
-        return ""
+        return ()
 
-    for sec in reversed(all_sections):
+    fragments: list[str] = []
+    for sec in all_sections:
         full_text = re.sub(r"\s+", " ", etree.tostring(sec, method="text", encoding="unicode")).strip()
         if "lukuun ottamatta" not in full_text.lower() or "voimaan" not in full_text.lower():
             continue
@@ -913,8 +938,10 @@ def _voimaantulo_force_except_fragment_for_parent(
         fragment = m.group(1).strip(" ,;")
         fragment = re.sub(r"\bmomenttia\b", "momentti", fragment, flags=re.IGNORECASE)
         fragment = re.sub(r"§:ää\b", "§", fragment)
-        return re.sub(r"\s+", " ", fragment).strip()
-    return ""
+        cleaned = re.sub(r"\s+", " ", fragment).strip()
+        if cleaned:
+            fragments.append(cleaned)
+    return tuple(fragments)
 
 
 def _expand_section_range_vts(start: str, end: str) -> list[str]:
@@ -945,6 +972,126 @@ def _expand_section_range_vts(start: str, end: str) -> list[str]:
 # ---------------------------------------------------------------------------
 # Main extraction function
 # ---------------------------------------------------------------------------
+
+
+def _append_vts_fragment_ops(
+    fragment: str,
+    *,
+    parent_id: str,
+    ops: list[AmendmentOp],
+    op_sources: list[str],
+    seen_labels: set[tuple[str, int | None, str | None, str | None] | str],
+    skipped_targets_out: list[VtsSkippedTarget],
+    chapter_scoped_address_blocks: Callable[
+        [str], list[tuple[str | None, list[ParsedLegalAddress]]]
+    ],
+) -> None:
+    """Lower one clause fragment. Unsupported targets stay on the skipped lane."""
+    for addr in scan_legal_addresses(fragment):
+        if addr.chapter is None:
+            continue
+        norm = addr.chapter
+        if norm and norm not in seen_labels:
+            seen_labels.add(norm)
+            ops.append(
+                AmendmentOp(
+                    op_id=f"vts_repeal_L_{norm}",
+                    op_type=OpType.REPEAL,
+                    **fi_chapter_target(norm),
+                    scope_confidence=ScopeConfidence(
+                        tag=_VTS_SCOPE_WITNESS_TAG,
+                        source=ScopeResolutionSource.EXPLICIT_CHUNK,
+                        confidence=ScopeResolutionConfidence.EXPLICIT,
+                        resolved_chapter=norm,
+                    ),
+                    voimaantulo_repeal=True,
+                    witness_rule_id=FI_VTS_VOIMAANTULO_REPEAL_RULE_ID,
+                )
+            )
+            op_sources.append(fragment)
+
+    fragment_has_kohta_only = bool(
+        re.search(r"\bkohta\b", fragment, re.IGNORECASE)
+        and not re.search(r"\bmomentin?\b", fragment, re.IGNORECASE)
+    )
+    for _block_chapter, addresses in chapter_scoped_address_blocks(fragment):
+        for addr in addresses:
+            if addr.chapter is not None and not addr.section:
+                continue
+            if addr.special:
+                _record_vts_skipped_target(
+                    skipped_targets_out,
+                    reason_code="unsupported_special_target",
+                    source_reason="VTS repeal target names a facet; the extractor will not widen it into a whole-section repeal.",
+                    source_statute=parent_id,
+                    source_excerpt=fragment,
+                    addr=addr,
+                )
+                continue
+            if addr.subitem is not None:
+                _record_vts_skipped_target(
+                    skipped_targets_out,
+                    reason_code="unsupported_subitem_target",
+                    source_reason="VTS repeal target reaches alakohta depth; AmendmentOp has no subitem carrier, so no broader repeal was emitted.",
+                    source_statute=parent_id,
+                    source_excerpt=fragment,
+                    addr=addr,
+                )
+                continue
+            if not addr.section:
+                _record_vts_skipped_target(
+                    skipped_targets_out,
+                    reason_code="standalone_target_without_section",
+                    source_reason="VTS repeal target lacks section context; the extractor will not infer a host section.",
+                    source_statute=parent_id,
+                    source_excerpt=fragment,
+                    addr=addr,
+                )
+                continue
+            if fragment_has_kohta_only and addr.subsection is None and addr.item is None:
+                _record_vts_skipped_target(
+                    skipped_targets_out,
+                    reason_code="unsafe_kohta_only_bare_section_parse",
+                    source_reason="VTS fragment mentions kohta without momentti but parsed as a bare section; whole-section repeal suppressed.",
+                    source_statute=parent_id,
+                    source_excerpt=fragment,
+                    addr=addr,
+                )
+                continue
+            dedup_key = (
+                addr.section,
+                addr.subsection,
+                addr.item,
+                addr.chapter,
+            )
+            if dedup_key not in seen_labels:
+                seen_labels.add(dedup_key)
+                ops.append(
+                    AmendmentOp(
+                        op_id=(
+                            f"vts_repeal_P_{addr.section}"
+                            + (f"_L{addr.chapter}" if addr.chapter is not None else "")
+                            + (f"_m{addr.subsection}" if addr.subsection is not None else "")
+                            + (f"_k{addr.item}" if addr.item is not None else "")
+                        ),
+                        op_type=OpType.REPEAL,
+                        **fi_section_target(
+                            addr.section,
+                            chapter=addr.chapter,
+                            subsection=addr.subsection,
+                            item=addr.item,
+                        ),
+                        scope_confidence=ScopeConfidence(
+                            tag=_VTS_SCOPE_WITNESS_TAG,
+                            source=ScopeResolutionSource.EXPLICIT_CHUNK,
+                            confidence=ScopeResolutionConfidence.EXPLICIT,
+                            resolved_chapter=addr.chapter,
+                        ),
+                        voimaantulo_repeal=True,
+                        witness_rule_id=FI_VTS_VOIMAANTULO_REPEAL_RULE_ID,
+                    )
+                )
+                op_sources.append(fragment)
 
 
 def extract_voimaantulo_repeals(
@@ -1037,20 +1184,52 @@ def extract_voimaantulo_repeals_partition(
             source_diagnostics_out.append(diagnostic)
         return _vts_partition([], skipped_targets, source_diagnostics)
 
-    fragment = _voimaantulo_repeal_fragment_for_parent(
+    account = _voimaantulo_repeal_fragment_for_parent(
         xml_bytes,
         parent_id,
         parent_title=parent_title,
         parsed_source=_parsed_source,
     )
-    if not fragment:
-        fragment = _voimaantulo_force_except_fragment_for_parent(
-            xml_bytes,
-            parent_id,
-            parent_title=parent_title,
-            parsed_source=_parsed_source,
+    for clause in account.exception_clauses:
+        source_diagnostics_out.append(
+            VtsSourceDiagnostic(
+                rule_id=VTS_COMPLEMENT_UNRESOLVED_RULE_ID,
+                reason_code="whole_law_repeal_complement_unresolved",
+                source_reason=(
+                    "VTS repeal excludes named units from a whole-law repeal. "
+                    "The complement cannot be represented, so the excluded units were not repealed."
+                ),
+                source_statute=parent_id,
+                source_excerpt=clause[:240],
+            )
         )
-    if not fragment:
+    for clause in account.unaccounted:
+        source_diagnostics_out.append(
+            VtsSourceDiagnostic(
+                rule_id=VTS_CLAUSE_UNACCOUNTED_RULE_ID,
+                reason_code="operative_repeal_clause_unaccounted",
+                source_reason=(
+                    "VTS repeal clause governed this parent statute but produced no target fragment."
+                ),
+                source_statute=parent_id,
+                source_excerpt=clause[:240],
+            )
+        )
+    positive_fragments = list(account.fragments)
+    if (
+        not positive_fragments
+        and not account.exception_clauses
+        and not account.unaccounted
+    ):
+        positive_fragments.extend(
+            _voimaantulo_force_except_fragment_for_parent(
+                xml_bytes,
+                parent_id,
+                parent_title=parent_title,
+                parsed_source=_parsed_source,
+            )
+        )
+    if not positive_fragments and not source_diagnostics:
         diagnostic = _classify_vts_source_diagnostic(
             xml_bytes,
             parent_id,
@@ -1062,6 +1241,7 @@ def extract_voimaantulo_repeals_partition(
         return _vts_partition([], skipped_targets, source_diagnostics)
 
     ops: list[AmendmentOp] = []
+    op_sources: list[str] = []
     seen_labels: set[tuple[str, int | None, str | None, str | None] | str] = set()
 
     def _chapter_scoped_address_blocks(text: str) -> list[tuple[str | None, list[ParsedLegalAddress]]]:
@@ -1090,135 +1270,33 @@ def extract_voimaantulo_repeals_partition(
             out.append((chapter_label, parsed))
         return out
 
-    # --- Chapter repeals (N luku) ---
-    # Use the shared free-text grammar driver for chapter references too.
-    # Only addresses with a chapter label (no section context) are turned
-    # into REPEAL ops.
-    for addr in scan_legal_addresses(fragment):
-        if addr.chapter is None:
-            continue  # not a chapter reference — handled below
-        norm = addr.chapter
-        if norm and norm not in seen_labels:
-            seen_labels.add(norm)
-            ops.append(
-                AmendmentOp(
-                    op_id=f"vts_repeal_L_{norm}",
-                    op_type=OpType.REPEAL,
-                    **fi_chapter_target(norm),
-                    scope_confidence=ScopeConfidence(
-                        tag=_VTS_SCOPE_WITNESS_TAG,
-                        source=ScopeResolutionSource.EXPLICIT_CHUNK,
-                        confidence=ScopeResolutionConfidence.EXPLICIT,
-                        resolved_chapter=norm,
+    for fragment in positive_fragments:
+        skipped_before = len(skipped_targets)
+        ops_before = len(ops)
+        _append_vts_fragment_ops(
+            fragment,
+            parent_id=parent_id,
+            ops=ops,
+            op_sources=op_sources,
+            seen_labels=seen_labels,
+            skipped_targets_out=skipped_targets_out,
+            chapter_scoped_address_blocks=_chapter_scoped_address_blocks,
+        )
+        if len(ops) == ops_before and len(skipped_targets) == skipped_before:
+            source_diagnostics_out.append(
+                VtsSourceDiagnostic(
+                    rule_id=VTS_CLAUSE_UNACCOUNTED_RULE_ID,
+                    reason_code="operative_repeal_clause_unaccounted",
+                    source_reason=(
+                        "VTS repeal clause governed this parent statute but none of its "
+                        "targets could be lowered."
                     ),
-                    voimaantulo_repeal=True,
-                    witness_rule_id=FI_VTS_VOIMAANTULO_REPEAL_RULE_ID,
+                    source_statute=parent_id,
+                    source_excerpt=fragment[:240],
                 )
             )
 
-    # Detect if the fragment uses "kohta" (items) but the address parser
-    # cannot yet express item-only references (no momentin prefix).  When
-    # "kohta" is present in the fragment and would produce a bare section
-    # address with no subsection/item, skip the op — a false whole-section
-    # repeal is worse than no repeal.
-    fragment_has_kohta_only = bool(
-        re.search(r"\bkohta\b", fragment, re.IGNORECASE)
-        and not re.search(r"\bmomentin?\b", fragment, re.IGNORECASE)
-    )
-
-    # --- Section/subsection/item repeals ---
-    # Use the shared free-text grammar driver to extract all legal addresses from
-    # the fragment. Whole-section addresses become plain section REPEAL ops.
-    # Subsection and plain item targets are carried through as paragraph/item
-    # fields on the section-level AmendmentOp. Alakohta depth is still skipped
-    # because AmendmentOp has no dedicated subitem carrier.
-    for _block_chapter, addresses in _chapter_scoped_address_blocks(fragment):
-        for addr in addresses:
-            if addr.chapter is not None and not addr.section:
-                # Chapter refs already handled above
-                continue
-            if addr.special:
-                # Skip facet refs for now; VTS has no safe facet repeal carrier.
-                _record_vts_skipped_target(
-                    skipped_targets_out,
-                    reason_code="unsupported_special_target",
-                    source_reason="VTS repeal target names a facet; the extractor will not widen it into a whole-section repeal.",
-                    source_statute=parent_id,
-                    source_excerpt=fragment,
-                    addr=addr,
-                )
-                continue
-            if addr.subitem is not None:
-                # Skip alakohta depth for now; AmendmentOp has no subitem carrier.
-                _record_vts_skipped_target(
-                    skipped_targets_out,
-                    reason_code="unsupported_subitem_target",
-                    source_reason="VTS repeal target reaches alakohta depth; AmendmentOp has no subitem carrier, so no broader repeal was emitted.",
-                    source_statute=parent_id,
-                    source_excerpt=fragment,
-                    addr=addr,
-                )
-                continue
-            if not addr.section:
-                # Skip standalone momentti refs with no section context.
-                _record_vts_skipped_target(
-                    skipped_targets_out,
-                    reason_code="standalone_target_without_section",
-                    source_reason="VTS repeal target lacks section context; the extractor will not infer a host section.",
-                    source_statute=parent_id,
-                    source_excerpt=fragment,
-                    addr=addr,
-                )
-                continue
-            if fragment_has_kohta_only and addr.subsection is None and addr.item is None:
-                # The fragment mentions items (kohdat) but the address parser
-                # produced a bare section ref — skip to avoid a false
-                # whole-section repeal. Tracked as a known limitation in
-                # address_parse until "N kohta" (no momentin) is supported.
-                _record_vts_skipped_target(
-                    skipped_targets_out,
-                    reason_code="unsafe_kohta_only_bare_section_parse",
-                    source_reason="VTS fragment mentions kohta without momentti but parsed as a bare section; whole-section repeal suppressed.",
-                    source_statute=parent_id,
-                    source_excerpt=fragment,
-                    addr=addr,
-                )
-                continue
-            dedup_key = (
-                addr.section,
-                addr.subsection,
-                addr.item,
-                addr.chapter,
-            )
-            if dedup_key not in seen_labels:
-                seen_labels.add(dedup_key)
-                ops.append(
-                    AmendmentOp(
-                        op_id=(
-                            f"vts_repeal_P_{addr.section}"
-                            + (f"_L{addr.chapter}" if addr.chapter is not None else "")
-                            + (f"_m{addr.subsection}" if addr.subsection is not None else "")
-                            + (f"_k{addr.item}" if addr.item is not None else "")
-                        ),
-                        op_type=OpType.REPEAL,
-                        **fi_section_target(
-                            addr.section,
-                            chapter=addr.chapter,
-                            subsection=addr.subsection,
-                            item=addr.item,
-                        ),
-                        scope_confidence=ScopeConfidence(
-                            tag=_VTS_SCOPE_WITNESS_TAG,
-                            source=ScopeResolutionSource.EXPLICIT_CHUNK,
-                            confidence=ScopeResolutionConfidence.EXPLICIT,
-                            resolved_chapter=addr.chapter,
-                        ),
-                        voimaantulo_repeal=True,
-                        witness_rule_id=FI_VTS_VOIMAANTULO_REPEAL_RULE_ID,
-                    )
-                )
-
-    for sequence, op in enumerate(ops):
+    for sequence, (op, raw_text) in enumerate(zip(ops, op_sources, strict=True)):
         path = _vts_target_path(op)
         op.lo = LegalOperation(
             op_id=op.op_id,
@@ -1228,7 +1306,7 @@ def extract_voimaantulo_repeals_partition(
             source=OperationSource(
                 statute_id=parent_id,
                 title=parent_title,
-                raw_text=fragment,
+                raw_text=raw_text,
             ),
             witness_rule_id=FI_VTS_VOIMAANTULO_REPEAL_RULE_ID,
             parse_witness=ParseWitness(
