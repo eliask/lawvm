@@ -1664,13 +1664,31 @@ def test_cutoff_helper_refuses_degraded_influence_despite_matching_body(
     retained = extract_ir_sections(witness.statute.body)["section:3"]
     assert oracle_text == irnode_to_text(retained)
 
-    from lawvm.core.timeline_results import TimelineRequiredEffectInfluenceAccount
+    from dataclasses import replace
+
+    from lawvm.core.timeline_results import (
+        KnownEffectiveInstant,
+        TimelineRequiredEffectInfluenceAccount,
+    )
 
     empty_account = TimelineRequiredEffectInfluenceAccount(
         affected_work_id=_AFFECTED,
         influences=(),
     )
-    for replacement in (None, empty_account):
+    (original_row,) = influence.influences
+    changed_row = replace(
+        original_row,
+        history_input_terminal_root="sha256:" + ("ab" * 32),
+        activation=KnownEffectiveInstant(value="2026-12-31"),
+    )
+    changed_account = TimelineRequiredEffectInfluenceAccount(
+        affected_work_id=influence.affected_work_id,
+        influences=(changed_row,),
+    )
+    assert changed_account.influence_count > 0
+    assert changed_account.affected_work_id == influence.affected_work_id
+    assert changed_account.influence_account_root != influence.influence_account_root
+    for replacement in (None, empty_account, changed_account):
         replaced = SimpleNamespace(
             timelines=replay_result.timelines,
             replay_fold_state=replay_result.replay_fold_state,
