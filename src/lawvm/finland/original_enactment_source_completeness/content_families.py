@@ -171,7 +171,14 @@ def _element_children(
     occurrence: FinlandSourceStructuralOccurrence,
     by_id: dict[str, FinlandSourceStructuralOccurrence],
     units: dict[str, FinlandFrozenSyntaxUnit],
+    *,
+    boundary_comment_tails: bool = False,
 ) -> tuple[tuple[FinlandSourceStructuralOccurrence, FinlandFrozenSyntaxUnit], ...] | None:
+    """Element children. A comment is not an element.
+
+    ``boundary_comment_tails`` is for a node that does not own a text
+    channel: a meaningful comment tail there is withheld, not dropped.
+    """
     found: list[tuple[FinlandSourceStructuralOccurrence, FinlandFrozenSyntaxUnit]] = []
     for child_id in occurrence.ordered_child_ids:
         child = by_id.get(child_id)
@@ -184,6 +191,8 @@ def _element_children(
             found.append((child, unit))
         elif unit.kind is not FrozenSyntaxUnitKind.COMMENT:
             return None
+        elif boundary_comment_tails and not _boundary(unit.tail):
+            return None
     return tuple(found)
 
 
@@ -191,18 +200,38 @@ def _akn(unit: FinlandFrozenSyntaxUnit, local_name: str) -> bool:
     return unit.namespace_uri == AKN_NS and unit.local_name == local_name
 
 
-def _unit_text(unit: FinlandFrozenSyntaxUnit) -> str:
-    parts: list[str] = []
+def _join_text(current: str | None, extra: str | None) -> str | None:
+    if not extra:
+        return current
+    if current is None:
+        return extra
+    return current + extra
 
-    def walk(node: FinlandFrozenSyntaxUnit) -> None:
-        if node.text:
-            parts.append(node.text)
-        for child in node.children:
-            walk(child)
+
+def _ordinary_text(unit: FinlandFrozenSyntaxUnit, *, descend: bool) -> str | None:
+    """Ordered ordinary text. A comment body is not text.
+
+    A leaf refuses element children. Any other non-element refuses the channel.
+    """
+    if unit.kind is not FrozenSyntaxUnitKind.ELEMENT:
+        return None
+    parts: list[str] = []
+    if unit.text:
+        parts.append(unit.text)
+    for child in unit.children:
+        if child.kind is FrozenSyntaxUnitKind.COMMENT:
             if child.tail:
                 parts.append(child.tail)
-
-    walk(unit)
+            continue
+        if not descend or child.kind is not FrozenSyntaxUnitKind.ELEMENT:
+            return None
+        nested = _ordinary_text(child, descend=True)
+        if nested is None:
+            return None
+        if nested:
+            parts.append(nested)
+        if child.tail:
+            parts.append(child.tail)
     return "".join(parts)
 
 
@@ -211,7 +240,7 @@ def _subsection(
     by_id: dict[str, FinlandSourceStructuralOccurrence],
     units: dict[str, FinlandFrozenSyntaxUnit],
 ) -> tuple[FinlandSourceStructuralOccurrence, FinlandFrozenSyntaxUnit] | None:
-    children = _element_children(section, by_id, units)
+    children = _element_children(section, by_id, units, boundary_comment_tails=True)
     if children is None:
         return None
     subsections = [(occ, unit) for occ, unit in children if _akn(unit, "subsection")]
@@ -241,7 +270,7 @@ def _childless_paragraph(
     children = _element_children(occurrence, by_id, units)
     if children is None or children:
         return None
-    return unit.text or ""
+    return _ordinary_text(unit, descend=False)
 
 
 def inline_contribution_is_checked(
@@ -373,7 +402,9 @@ def _try_inline(
     if subsection is None:
         return None
     sub_occ, _sub_unit = subsection
-    sub_children = _element_children(sub_occ, by_id, units)
+    sub_children = _element_children(
+        sub_occ, by_id, units, boundary_comment_tails=True
+    )
     if sub_children is None or len(sub_children) != 1:
         return None
     content_occ, content_unit = sub_children[0]
@@ -381,31 +412,63 @@ def _try_inline(
         return None
     if not _boundary(content_unit.text) or not _boundary(content_unit.tail):
         return None
-    content_children = _element_children(content_occ, by_id, units)
+    content_children = _element_children(
+        content_occ, by_id, units, boundary_comment_tails=True
+    )
     if content_children is None or len(content_children) != 1:
         return None
     paragraph_occ, paragraph_unit = content_children[0]
     if not _akn(paragraph_unit, "p") or not _boundary(paragraph_unit.tail):
         return None
-    inlines = _element_children(paragraph_occ, by_id, units)
-    if inlines is None or not inlines:
-        return None
+    linked: list[tuple[FinlandSourceStructuralOccurrence, FinlandFrozenSyntaxUnit]] = []
+    for child_id in paragraph_occ.ordered_child_ids:
+        child = by_id.get(child_id)
+        if child is None:
+            raise RuntimeError(f"missing source occurrence {child_id}")
+        child_unit = units.get(child.syntax_unit_id)
+        if child_unit is None:
+            raise RuntimeError(f"missing syntax unit {child.syntax_unit_id}")
+        linked.append((child, child_unit))
     spans: list[SourceTextSpan] = []
-    _append_span(
-        spans,
-        role=SourceSpanRole.HOST_TEXT,
-        text=paragraph_unit.text,
-        paragraph_occurrence_id=paragraph_occ.occurrence_id,
-        syntax_unit_id=paragraph_unit.unit_id,
-        inline_occurrence_id=None,
-    )
-    for inline_occ, inline_unit in inlines:
-        if not _akn(inline_unit, "i"):
+    host: str | None = paragraph_unit.text
+    tail: str | None = None
+    tail_owner: FinlandSourceStructuralOccurrence | None = None
+    tail_unit: FinlandFrozenSyntaxUnit | None = None
+    seen_inline = False
+    for inline_occ, inline_unit in linked:
+        if inline_unit.kind is FrozenSyntaxUnitKind.COMMENT:
+            if seen_inline:
+                tail = _join_text(tail, inline_unit.tail)
+            else:
+                host = _join_text(host, inline_unit.tail)
+            continue
+        if inline_unit.kind is not FrozenSyntaxUnitKind.ELEMENT or not _akn(inline_unit, "i"):
             return None
         nested = _element_children(inline_occ, by_id, units)
         if nested is None or nested:
             return None
-        inline_text = inline_unit.text if inline_unit.text is not None else ""
+        inline_text = _ordinary_text(inline_unit, descend=False)
+        if inline_text is None:
+            return None
+        if not seen_inline:
+            _append_span(
+                spans,
+                role=SourceSpanRole.HOST_TEXT,
+                text=host,
+                paragraph_occurrence_id=paragraph_occ.occurrence_id,
+                syntax_unit_id=paragraph_unit.unit_id,
+                inline_occurrence_id=None,
+            )
+            seen_inline = True
+        elif tail_owner is not None and tail_unit is not None:
+            _append_span(
+                spans,
+                role=SourceSpanRole.TAIL,
+                text=tail,
+                paragraph_occurrence_id=paragraph_occ.occurrence_id,
+                syntax_unit_id=tail_unit.unit_id,
+                inline_occurrence_id=tail_owner.occurrence_id,
+            )
         _append_span(
             spans,
             role=SourceSpanRole.INLINE,
@@ -414,14 +477,19 @@ def _try_inline(
             syntax_unit_id=inline_unit.unit_id,
             inline_occurrence_id=inline_occ.occurrence_id,
         )
-        _append_span(
-            spans,
-            role=SourceSpanRole.TAIL,
-            text=inline_unit.tail,
-            paragraph_occurrence_id=paragraph_occ.occurrence_id,
-            syntax_unit_id=inline_unit.unit_id,
-            inline_occurrence_id=inline_occ.occurrence_id,
-        )
+        tail = inline_unit.tail
+        tail_owner = inline_occ
+        tail_unit = inline_unit
+    if not seen_inline or tail_owner is None or tail_unit is None:
+        return None
+    _append_span(
+        spans,
+        role=SourceSpanRole.TAIL,
+        text=tail,
+        paragraph_occurrence_id=paragraph_occ.occurrence_id,
+        syntax_unit_id=tail_unit.unit_id,
+        inline_occurrence_id=tail_owner.occurrence_id,
+    )
     contribution = InlinePreservedParagraphContribution(
         family_id=INLINE_PRESERVED_PARAGRAPH_FAMILY_ID,
         section_eid=section_eid,
@@ -447,7 +515,7 @@ def _try_exclusion(
     if subsection is None:
         return None
     sub_occ, _sub_unit = subsection
-    children = _element_children(sub_occ, by_id, units)
+    children = _element_children(sub_occ, by_id, units, boundary_comment_tails=True)
     if children is None or len(children) < 2:
         return None
     intro_occ, intro_unit = children[0]
@@ -455,7 +523,9 @@ def _try_exclusion(
         return None
     if not _boundary(intro_unit.text) or not _boundary(intro_unit.tail):
         return None
-    intro_children = _element_children(intro_occ, by_id, units)
+    intro_children = _element_children(
+        intro_occ, by_id, units, boundary_comment_tails=True
+    )
     if intro_children is None or len(intro_children) != 1:
         return None
     intro_p_occ, intro_p_unit = intro_children[0]
@@ -471,21 +541,28 @@ def _try_exclusion(
         paragraph_eid = _eid(paragraph_unit)
         if paragraph_eid is None:
             return None
-        paragraph_children = _element_children(paragraph_occ, by_id, units)
+        paragraph_children = _element_children(
+            paragraph_occ, by_id, units, boundary_comment_tails=True
+        )
         if paragraph_children is None or len(paragraph_children) != 2:
             return None
         num_occ, num_unit = paragraph_children[0]
         content_occ, content_unit = paragraph_children[1]
         if not _akn(num_unit, "num") or not _akn(content_unit, "content"):
             return None
-        if not _boundary(num_unit.tail) or num_unit.text is None:
+        if not _boundary(num_unit.tail):
             return None
         num_children = _element_children(num_occ, by_id, units)
         if num_children is None or num_children:
             return None
+        label_text = _ordinary_text(num_unit, descend=False)
+        if label_text is None or label_text == "":
+            return None
         if not _boundary(content_unit.text) or not _boundary(content_unit.tail):
             return None
-        content_children = _element_children(content_occ, by_id, units)
+        content_children = _element_children(
+            content_occ, by_id, units, boundary_comment_tails=True
+        )
         if content_children is None or len(content_children) != 1:
             return None
         item_occ, item_unit = content_children[0]
@@ -498,7 +575,7 @@ def _try_exclusion(
                 paragraph_occurrence_id=paragraph_occ.occurrence_id,
                 paragraph_eid=paragraph_eid,
                 label_occurrence_id=num_occ.occurrence_id,
-                label_text=num_unit.text,
+                label_text=label_text,
                 item_occurrence_id=item_occ.occurrence_id,
                 item_text=item_text,
             )
@@ -538,7 +615,9 @@ def _try_table(
     if subsection is None:
         return None
     sub_occ, _sub_unit = subsection
-    sub_children = _element_children(sub_occ, by_id, units)
+    sub_children = _element_children(
+        sub_occ, by_id, units, boundary_comment_tails=True
+    )
     if sub_children is None or len(sub_children) != 1:
         return None
     content_occ, content_unit = sub_children[0]
@@ -546,7 +625,9 @@ def _try_table(
         return None
     if not _boundary(content_unit.text) or not _boundary(content_unit.tail):
         return None
-    content_children = _element_children(content_occ, by_id, units)
+    content_children = _element_children(
+        content_occ, by_id, units, boundary_comment_tails=True
+    )
     if content_children is None:
         return None
     tables = [(occ, unit) for occ, unit in content_children if _akn(unit, "table")]
@@ -567,9 +648,11 @@ def _try_table(
             )
         )
     table_occ, table_unit = tables[0]
-    if not _boundary(table_unit.tail):
+    if not _boundary(table_unit.text) or not _boundary(table_unit.tail):
         return None
-    row_nodes = _element_children(table_occ, by_id, units)
+    row_nodes = _element_children(
+        table_occ, by_id, units, boundary_comment_tails=True
+    )
     if row_nodes is None or not row_nodes:
         return None
     cells: list[OperativeTableCell] = []
@@ -578,7 +661,9 @@ def _try_table(
             return None
         if not _boundary(row_unit.text) or not _boundary(row_unit.tail):
             return None
-        cell_nodes = _element_children(row_occ, by_id, units)
+        cell_nodes = _element_children(
+            row_occ, by_id, units, boundary_comment_tails=True
+        )
         if cell_nodes is None or not cell_nodes:
             return None
         for col_index, (cell_occ, cell_unit) in enumerate(cell_nodes):
@@ -594,10 +679,15 @@ def _try_table(
             content_occurrence_id: str | None = None
             if len(inner) == 1:
                 inner_occ, inner_unit = inner[0]
-                if _childless_paragraph(inner_occ, inner_unit, by_id, units) is None:
+                if not _akn(inner_unit, "p"):
+                    return None
+                nested = _element_children(inner_occ, by_id, units)
+                if nested is None or nested:
                     return None
                 content_occurrence_id = inner_occ.occurrence_id
-            raw_text = _unit_text(cell_unit)
+            raw_text = _ordinary_text(cell_unit, descend=True)
+            if raw_text is None:
+                return None
             cells.append(
                 OperativeTableCell(
                     row_index=row_index,

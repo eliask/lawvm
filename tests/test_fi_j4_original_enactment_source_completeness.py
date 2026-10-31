@@ -1024,6 +1024,121 @@ def test_operative_table_withholds_nontrivial_span(
     assert withheld.table != absent.table
 
 
+_AKN = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
+
+
+def _channel_section(eid: str, content: str) -> bytes:
+    return (
+        f'<akomaNtoso xmlns="{_AKN}"><act><body><section eId="{eid}">'
+        f"<num>1</num><heading>H</heading>"
+        f'<subsection eId="{eid}__subsec_1"><content>{content}</content>'
+        f"</subsection></section></body></act></akomaNtoso>"
+    ).encode()
+
+
+def _assert_withheld(content: str) -> None:
+    projection = _project_table(_channel_section("sec_t", content), "sec_t")
+    assert projection.terminal is ProjectedSectionTerminal.UNSUPPORTED
+    assert projection.table is None
+    assert projection.inline is None
+    assert projection.exclusion is None
+
+
+def test_direct_table_text_is_ordered_or_withheld() -> None:
+    """Cell text stays in source order. Text the grid cannot own is withheld."""
+    wrapped = _project_table(
+        _channel_section(
+            "sec_t",
+            "<p>Lead</p><table><tr><td><p>one</p></td><td><p>two</p></td></tr></table>",
+        ),
+        "sec_t",
+    )
+    assert wrapped.terminal is ProjectedSectionTerminal.TABLE
+    assert wrapped.table is not None
+    assert wrapped.table.prose_siblings[0].raw_text == "Lead"
+    assert [cell.raw_text for cell in wrapped.table.cells] == ["one", "two"]
+
+    direct = _project_table(
+        _channel_section(
+            "sec_t",
+            "<p>Lead</p><table><tr><td>alpha</td>"
+            "<td>before<p>mid</p>after</td></tr></table>",
+        ),
+        "sec_t",
+    )
+    assert direct.terminal is ProjectedSectionTerminal.TABLE
+    assert direct.table is not None
+    assert [cell.raw_text for cell in direct.table.cells] == ["alpha", "beforemidafter"]
+    assert direct.table.cells[0].content_occurrence_id is None
+    assert direct.table.cells[1].content_occurrence_id is not None
+
+    _assert_withheld(
+        "<p>Lead</p><table>NOTE<tr><td><p>one</p></td></tr></table>"
+    )
+    _assert_withheld(
+        "<p>Lead</p><table><tr>NOTE<td><p>one</p></td></tr></table>"
+    )
+    _assert_withheld(
+        "<p>Lead</p><table><tr><td>a</td></tr><!--c-->MORE<tr><td>b</td></tr></table>"
+    )
+
+
+def test_comment_tail_remains_in_the_inline_channel() -> None:
+    """A comment body is not a span, and text after the comment stays in order."""
+    control = _project_table(
+        _channel_section("sec_i", "<p>Hello there <i>term</i> tail</p>"),
+        "sec_i",
+    )
+    commented = _project_table(
+        _channel_section(
+            "sec_i",
+            "<p>Hello<!--secret--> there <i>te<!--hide-->rm</i> tail</p>",
+        ),
+        "sec_i",
+    )
+    assert control.terminal is ProjectedSectionTerminal.INLINE
+    assert commented.terminal is ProjectedSectionTerminal.INLINE
+    assert control.inline is not None and commented.inline is not None
+    assert [span.text for span in commented.inline.spans] == [
+        span.text for span in control.inline.spans
+    ]
+    assert [span.text for span in commented.inline.spans] == [
+        "Hello there ",
+        "term",
+        " tail",
+    ]
+    assert [span.role for span in commented.inline.spans] == [
+        SourceSpanRole.HOST_TEXT,
+        SourceSpanRole.INLINE,
+        SourceSpanRole.TAIL,
+    ]
+    assert "secret" not in "".join(span.text for span in commented.inline.spans)
+    assert "hide" not in "".join(span.text for span in commented.inline.spans)
+
+
+def test_comment_body_stays_out_of_table_cell_text() -> None:
+    projection = _project_table(
+        _channel_section(
+            "sec_t",
+            "<p>Lead</p><table><tr>"
+            "<td>legal<!--secret--> text</td>"
+            "<td><p>before<!--no-->after</p></td>"
+            "</tr></table>",
+        ),
+        "sec_t",
+    )
+    assert projection.terminal is ProjectedSectionTerminal.TABLE
+    assert projection.table is not None
+    assert [cell.raw_text for cell in projection.table.cells] == [
+        "legal text",
+        "beforeafter",
+    ]
+    assert projection.table.prose_siblings[0].raw_text == "Lead"
+    joined = "".join(cell.raw_text for cell in projection.table.cells)
+    assert "secret" not in joined
+    assert "no" not in joined
+
+
 def test_h_j4_flatten_table_does_not_emit(spans: dict[str, bytes]) -> None:
     computation = _compute(
         spans[ORIGINAL_ENACTMENT_LOCATOR],
