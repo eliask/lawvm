@@ -45,6 +45,9 @@ if TYPE_CHECKING:
     from lawvm.finland.checked_transition_history_ingress_check import (
         FinlandCheckedTransitionHistoryIngressAgreement,
     )
+    from lawvm.finland.effective_time_programme_consumption import (
+        EffectiveTimeProgrammeConsumption,
+    )
     from lawvm.finland.compiler_source_selection.selected_compilation_account import (
         SelectedCompilerSourceCompilationAccount,
     )
@@ -243,6 +246,8 @@ class FinlandCheckedTransitionHistoryProcessEvidence:
     account: "TimelineCheckedTransitionHistoryInputAccount"
     receiving_agreement: "FinlandCheckedTransitionHistoryIngressAgreement"
     wave_evidence: "TimelineHistoryCompositionWaveEvidence"
+    # History-joined programme receipt. Not an input of the history roots.
+    programme_consumption: "EffectiveTimeProgrammeConsumption | None" = None
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -368,6 +373,15 @@ class FinlandCheckedTransitionHistoryProcessEvidence:
             raise ValueError(
                 "process consumer root or disposition does not join the retained consumer body"
             )
+        if self.programme_consumption is not None:
+            from lawvm.finland.effective_time_programme_consumption import (
+                EffectiveTimeProgrammeConsumption,
+            )
+
+            if type(self.programme_consumption) is not EffectiveTimeProgrammeConsumption:
+                raise TypeError(
+                    "process history evidence programme consumption has the wrong species"
+                )
 
 
 @final

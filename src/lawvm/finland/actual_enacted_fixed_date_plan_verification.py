@@ -97,7 +97,12 @@ references explain this bounded checker; they do not grant replay authority.
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
-from typing import Never, TypeGuard, TypeVar
+from typing import TYPE_CHECKING, Never, TypeGuard, TypeVar
+
+if TYPE_CHECKING:
+    from lawvm.finland.effective_time_programme_consumption import (
+        EffectiveTimeProgrammeConsumption,
+    )
 
 from lawvm.core.ir import LegalAddress
 from lawvm.finland.actual_enacted_fixed_date_plan import (
@@ -247,6 +252,9 @@ class FinlandCheckedActualEnactedFixedDatePlan:
     closed_input: FinlandActualEnactedFixedDateClosedInput
     product: Produced | PlanUnavailable | PlanContradicted
     agreement: FinlandActualEnactedFixedDatePlanVerificationAgreement
+    # Programme receipt recorded by the process planner. It is not an input
+    # of the closed-input, account, or agreement roots.
+    programme_consumption: "EffectiveTimeProgrammeConsumption | None" = None
 
     def __post_init__(self) -> None:
         if (
@@ -299,6 +307,15 @@ class FinlandCheckedActualEnactedFixedDatePlan:
             raise ValueError("checked report plan root does not match its result")
         if self.agreement.plan_value_root != plan_value_root:
             raise ValueError("checked report plan root does not match its result")
+        if self.programme_consumption is not None:
+            from lawvm.finland.effective_time_programme_consumption import (
+                EffectiveTimeProgrammeConsumption,
+            )
+
+            if type(self.programme_consumption) is not EffectiveTimeProgrammeConsumption:
+                raise TypeError(
+                    "checked report programme consumption has the wrong species"
+                )
 
 
 class FinlandActualEnactedFixedDatePlanVerificationInvariantError(RuntimeError):

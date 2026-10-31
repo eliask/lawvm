@@ -60,6 +60,9 @@ if TYPE_CHECKING:
     from lawvm.finland.compiler_source_selection.process_handoff import (
         SelectedCompilationAttemptBinding,
     )
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        WholeWorkOriginalConsumption,
+    )
 
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.branch_authority import DEFAULT_ENACTED_CONTEXT
@@ -1257,6 +1260,7 @@ def _build_checked_transition_history_process_evidence(
     consumer_result: "FinlandStructuralReplaceConsumerResult",
     initial_snapshot: ImmutableIRStateSnapshot,
     process_post_state: ReplayState,
+    whole_work_programme: "WholeWorkOriginalConsumption | None" = None,
 ) -> FinlandCheckedTransitionHistoryProcessEvidence:
     """Independently receive checked transitions against process-owned checkpoints."""
 
@@ -1475,12 +1479,24 @@ def _build_checked_transition_history_process_evidence(
         )
     if type(receiving) is not FinlandCheckedTransitionHistoryIngressAgreement:
         raise TypeError("checked transition receiver returned an unknown result species")
+    programme_consumption = None
+    if whole_work_programme is not None:
+        from lawvm.finland.effective_time_programme_consumption import (
+            consume_programme_in_effective_time_plan,
+        )
+
+        programme_consumption = consume_programme_in_effective_time_plan(
+            programme=whole_work_programme,
+            closed_input=checked_plan.closed_input,
+            history_account=account,
+        )
     return FinlandCheckedTransitionHistoryProcessEvidence(
         expected_source_wave=expected_source_wave,
         ingress=ingress,
         account=account,
         receiving_agreement=receiving,
         wave_evidence=wave_evidence,
+        programme_consumption=programme_consumption,
     )
 
 
@@ -1505,6 +1521,7 @@ def _build_checked_fixed_date_plan(
     source_witness_projection: FiSourceWitnessProjection,
     qualification: FixedEntryIntoForceQualification | None,
     temporal_authority: AmendmentTemporalAuthority,
+    whole_work_programme: "WholeWorkOriginalConsumption | None" = None,
 ) -> FinlandCheckedActualEnactedFixedDatePlan:
     """Close, produce, verify once, and wrap one exact local W2A input."""
 
@@ -1590,10 +1607,33 @@ def _build_checked_fixed_date_plan(
             "plan_verification",
             "return the exact typed plan Agreement or Disagreement",
         )
+    programme_consumption = None
+    if whole_work_programme is not None:
+        from lawvm.finland.effective_time_programme_consumption import (
+            consume_programme_in_effective_time_plan,
+        )
+        from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+            WholeWorkOriginalConsumption,
+        )
+
+        if type(whole_work_programme) is not WholeWorkOriginalConsumption:
+            _raise_fixed_date_plan_route_admission(
+                "FI_FIXED_DATE_PLAN_ROUTE_PROGRAMME_SPECIES",
+                "whole_work_programme",
+                "supply the whole-work programme receipt or None",
+            )
+        # History is sealed after this plan. The receipt shows the planner
+        # received the programme. The process history evidence joins it.
+        programme_consumption = consume_programme_in_effective_time_plan(
+            programme=whole_work_programme,
+            closed_input=closed_input,
+            history_account=None,
+        )
     checked_plan = FinlandCheckedActualEnactedFixedDatePlan(
         closed_input=closed_input,
         product=product,
         agreement=verification,
+        programme_consumption=programme_consumption,
     )
     return checked_plan
 
@@ -6161,12 +6201,25 @@ def _process_muutoslaki_resolved_body(
                     else:
                         sink.append(shadow)
         if checked_handoff is not None:
+            whole_work_programme = None
+            if corpus is not None:
+                owned_original = corpus.read_source(parent_id)
+                if type(owned_original) is bytes and owned_original:
+                    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+                        compose_owned_whole_work_original,
+                    )
+
+                    whole_work_programme = compose_owned_whole_work_original(
+                        work_id=parent_id,
+                        payload=owned_original,
+                    )
             checked_plan = _build_checked_fixed_date_plan(
                 checked_handoff=checked_handoff,
                 source_model=source_model,
                 source_witness_projection=acquired.source_witness_projection,
                 qualification=qualification,
                 temporal_authority=temporal_authority,
+                whole_work_programme=whole_work_programme,
             )
             if type(checked_plan) is not FinlandCheckedActualEnactedFixedDatePlan:
                 _raise_fixed_date_plan_route_admission(
@@ -6316,6 +6369,7 @@ def _process_muutoslaki_resolved_body(
                         consumer_result=consumer_result,
                         initial_snapshot=initial_snapshot,
                         process_post_state=state,
+                        whole_work_programme=whole_work_programme,
                     )
                 )
             elif type(consumer_result) is FinlandStructuralReplaceConsumerAccount:
@@ -6346,6 +6400,7 @@ def _process_muutoslaki_resolved_body(
                         consumer_result=consumer_result,
                         initial_snapshot=initial_snapshot,
                         process_post_state=state,
+                        whole_work_programme=whole_work_programme,
                     )
                 )
             else:

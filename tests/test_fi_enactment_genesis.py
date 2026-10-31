@@ -6644,45 +6644,70 @@ def test_later_amendment_digest_does_not_supply_original_content_membership() ->
 
 
 def test_whole_work_programme_consumes_checked_original_content_and_placement() -> None:
-    """The programme receives section text and its structural parent.
+    """The programme join receives archive 2023/127 text and placement.
 
     The observation claim stays observation-only. The receipt has no
     full-work checked origin.
     """
+    from lawvm.finland.corpus import get_corpus
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionCheckViolation,
+        check_finland_body_fragment_composition,
+        compute_finland_body_fragment_composition,
+    )
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
         WholeWorkOriginalConsumptionStatus,
-        consume_whole_work_original,
     )
+    from tests.test_fi_parser_denominator_eligibility import _farchive_available
 
-    payload = _richer_original_sections_payload(include_exclusion=True)
-    bss, raw, revision_id = _closed_bss(payload=payload)
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping original consumption")
+
+    payload = get_corpus().read_source("2023/127")
+    assert payload is not None
+    assert "Luonnonhaittakorvausta" in payload.decode("utf-8")
+    bss, raw, revision_id = _closed_bss(
+        payload=payload,
+        revision_id="rev:farchive:2023/127",
+    )
+    assert raw is payload
     request = _genesis_request(bss, raw, revision_id)
-    computation = compute_finland_enactment_genesis(request)
-    received = consume_whole_work_original(computation)
+    composition = compute_finland_body_fragment_composition(request)
+    received = composition.whole_work_original
     assert received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert received.work_id == request.work_id == "2023/127"
     assert received.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
-    assert computation.account.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
+    assert (
+        composition.observation_genesis.account.full_work_claim
+        is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
+    )
+    assert composition.account.checked_finland_base_origin is None
     assert not hasattr(received, "full_work_checked_origin")
-    by_eid = {row.section_eid: row for row in received.sections}
-    assert set(by_eid) == {"sec_1", "sec_5", "sec_6", "sec_7"}
-    assert "termi" in by_eid["sec_1"].content_text
-    assert "kohta yksi" in by_eid["sec_5"].content_text
-    assert "johtolause" in by_eid["sec_6"].content_text
-    assert "osuus" in by_eid["sec_7"].content_text
+    assert [row.section_eid for row in received.sections] == [
+        f"sec_{index}" for index in range(1, 10)
+    ]
+    assert any("Luonnonhaittakorvausta" in row.content_text for row in received.sections)
+    assert any(
+        "Tämä asetus tulee voimaan" in row.content_text for row in received.sections
+    )
     assert all(
         row.placement_parent_occurrence_id
         and row.placement_parent_occurrence_id != row.section_occurrence_id
+        and revision_id in row.placement_parent_occurrence_id
+        and row.content_text
+        and row.content_root
         for row in received.sections
     )
-    assert all(row.content_root for row in received.sections)
+    assert FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH not in (
+        check_finland_body_fragment_composition(request, composition)
+    )
 
 
 def test_whole_work_programme_withholds_a_missing_required_contribution() -> None:
+    from lawvm.finland.enactment_genesis import compute_finland_body_fragment_composition
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
         WholeWorkOriginalConsumptionStatus,
         WholeWorkOriginalWithholdReason,
-        consume_whole_work_original,
     )
 
     payload = _akn_act(
@@ -6696,21 +6721,24 @@ def test_whole_work_programme_withholds_a_missing_required_contribution() -> Non
     )
     bss, raw, revision_id = _closed_bss(payload=payload)
     request = _genesis_request(bss, raw, revision_id)
-    computation = compute_finland_enactment_genesis(request)
-    received = consume_whole_work_original(computation)
+    composition = compute_finland_body_fragment_composition(request)
+    received = composition.whole_work_original
     assert received.status is WholeWorkOriginalConsumptionStatus.WITHHELD
     assert received.withhold_reason is (
         WholeWorkOriginalWithholdReason.MISSING_REQUIRED_CONTRIBUTION
     )
     assert received.sections == ()
-    assert computation.account.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
+    assert (
+        composition.observation_genesis.account.full_work_claim
+        is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
+    )
 
 
 def test_whole_work_programme_withholds_substituted_later_amendment_bytes() -> None:
+    from lawvm.finland.enactment_genesis import compute_finland_body_fragment_composition
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
         WholeWorkOriginalConsumptionStatus,
         WholeWorkOriginalWithholdReason,
-        consume_whole_work_original,
     )
 
     payload = _richer_original_sections_payload(include_exclusion=True)
@@ -6720,9 +6748,9 @@ def test_whole_work_programme_withholds_substituted_later_amendment_bytes() -> N
         later_amendment_digests=(digest,),
     )
     request = _genesis_request(bss, raw, revision_id)
-    computation = compute_finland_enactment_genesis(request)
-    received = consume_whole_work_original(computation)
-    assert computation.outcome is EnactmentGenesisOutcome.CONTRADICTED
+    composition = compute_finland_body_fragment_composition(request)
+    received = composition.whole_work_original
+    assert composition.observation_genesis.outcome is EnactmentGenesisOutcome.CONTRADICTED
     assert received.status is WholeWorkOriginalConsumptionStatus.WITHHELD
     assert received.withhold_reason is WholeWorkOriginalWithholdReason.OUTCOME_NOT_PRODUCED
     assert received.sections == ()
@@ -6730,9 +6758,9 @@ def test_whole_work_programme_withholds_substituted_later_amendment_bytes() -> N
 
 def test_whole_work_programme_accepts_a_source_that_lacks_one_family() -> None:
     """A source with only an inline section is complete for its own population."""
+    from lawvm.finland.enactment_genesis import compute_finland_body_fragment_composition
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
         WholeWorkOriginalConsumptionStatus,
-        consume_whole_work_original,
     )
 
     payload = _akn_act(
@@ -6745,9 +6773,9 @@ def test_whole_work_programme_accepts_a_source_that_lacks_one_family() -> None:
     )
     bss, raw, revision_id = _closed_bss(payload=payload, work_id="1999/1")
     request = _genesis_request(bss, raw, revision_id)
-    computation = compute_finland_enactment_genesis(request)
-    assert computation.original_content_membership is None
-    received = consume_whole_work_original(computation)
+    composition = compute_finland_body_fragment_composition(request)
+    assert composition.observation_genesis.original_content_membership is None
+    received = composition.whole_work_original
     assert received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert received.work_id == "1999/1"
     assert [row.section_eid for row in received.sections] == ["sec_1"]
@@ -7072,10 +7100,10 @@ def test_role_occurrence_population_must_match_frozen_source_set(attack: str) ->
 def test_effective_time_planner_consumes_programme_and_selects_owned_history(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The planner receives the programme and one checked legal state.
+    """The process planner receives archive 2023/127 and one legal state.
 
-    Migrated-family absence is the checked transition outcome. Point-in-time
-    selection returns that history fact and does not read source.
+    An unresolved required effect stays unresolved. Point-in-time selection
+    returns that history fact and does not read source.
     """
 
     import ast
@@ -7090,13 +7118,12 @@ def test_effective_time_planner_consumes_programme_and_selects_owned_history(
     from lawvm.finland.effective_time_programme_consumption import (
         CheckedLegalState,
         EffectiveTimeProgrammeStatus,
+        EffectiveTimeProgrammeWithholdReason,
         OwnedHistorySelectionStatus,
-        consume_programme_in_effective_time_plan,
         select_owned_history_point_in_time,
     )
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
         WholeWorkOriginalConsumptionStatus,
-        consume_whole_work_original,
     )
     from tests.test_fi_parser_denominator_eligibility import (
         _farchive_available,
@@ -7106,37 +7133,27 @@ def test_effective_time_planner_consumes_programme_and_selects_owned_history(
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping planner path")
 
-    payload = _richer_original_sections_payload(include_exclusion=True)
-    bss, raw, revision_id = _closed_bss(payload=payload)
-    request = _genesis_request(bss, raw, revision_id)
-    received = consume_whole_work_original(compute_finland_enactment_genesis(request))
-    assert received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
-    assert received.work_id == "2023/127"
     run = _run_process("2026/87", "2023/127", request_present=True)
     assert type(run.result) is FinlandProcessPhaseResult
     assert len(run.result.checked_transition_history_evidence) == 1
     evidence = run.result.checked_transition_history_evidence[0]
-    closed_input = evidence.ingress.checked_plan.closed_input
-    history = evidence.account
-
-    def forbid_source(*_args: object, **_kwargs: object) -> None:
-        raise AssertionError("planner and selector must not read source or compile")
-
-    monkeypatch.setattr(
-        "lawvm.finland.process_pipeline.parse_clause",
-        forbid_source,
+    plan_receipt = evidence.ingress.checked_plan.programme_consumption
+    assert plan_receipt is not None
+    assert plan_receipt.programme.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert plan_receipt.programme.work_id == "2023/127"
+    assert plan_receipt.status is EffectiveTimeProgrammeStatus.WITHHELD
+    assert plan_receipt.withhold_reason is (
+        EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
     )
-    monkeypatch.setattr(
-        "lawvm.finland.process_pipeline.compile_amendment_ops",
-        forbid_source,
-    )
-    planned = consume_programme_in_effective_time_plan(
-        programme=received,
-        closed_input=closed_input,
-        history_account=history,
-    )
+    assert plan_receipt.legal_state is None
+    planned = evidence.programme_consumption
+    assert planned is not None
+    assert planned.programme == plan_receipt.programme
     assert planned.status is EffectiveTimeProgrammeStatus.CONSUMED
     assert type(planned.plan_result) is Produced
+    assert planned.plan_result.account.account_root == (
+        evidence.ingress.checked_plan.product.account.account_root
+    )
     assert planned.plan_result.account.whole_work_programme is (
         FinlandPlanComputationStatus.NOT_COMPUTED
     )
@@ -7146,42 +7163,68 @@ def test_effective_time_planner_consumes_programme_and_selects_owned_history(
     assert tuple(member.name for member in FinlandPlanComputationStatus) == (
         "NOT_COMPUTED",
     )
-    assert closed_input.whole_work_programme is FinlandPlanComputationStatus.NOT_COMPUTED
+    assert (
+        evidence.ingress.checked_plan.closed_input.whole_work_programme
+        is FinlandPlanComputationStatus.NOT_COMPUTED
+    )
+    received = planned.programme
     state = planned.legal_state
     assert type(state) is CheckedLegalState
-    assert state.work_id == received.work_id
-    assert state.sections
+    assert state.work_id == "2023/127"
+    assert state.whole_work_programme is FinlandPlanComputationStatus.NOT_COMPUTED
+    assert [section.section_eid for section in state.sections] == [
+        f"sec_{index}" for index in range(1, 10)
+    ]
     assert tuple(section.content_root for section in state.sections) == tuple(
         section.content_root for section in received.sections
     )
     assert tuple(section.content_text for section in state.sections) == tuple(
         section.content_text for section in received.sections
     )
-    assert any("termi" in section.content_text for section in state.sections)
-    assert state.absences
-    history_absences = {
+    assert any(
+        "Luonnonhaittakorvausta" in section.content_text for section in state.sections
+    )
+    assert state.absences == ()
+    history_unresolved = {
         terminal.source_member_order: terminal
-        for terminal in history.member_terminals
+        for terminal in evidence.account.member_terminals
         if type(terminal) is TimelineRequiredEffectUnresolvedInput
     }
-    assert [absence.source_member_order for absence in state.absences] == sorted(
-        history_absences
+    assert history_unresolved
+    assert [row.source_member_order for row in state.unresolved] == sorted(
+        history_unresolved
     )
-    for absence in state.absences:
-        terminal = history_absences[absence.source_member_order]
+    for row in state.unresolved:
+        terminal = history_unresolved[row.source_member_order]
         assert (
-            absence.checked_transition_outcome_root
+            row.checked_transition_outcome_root
             == terminal.checked_transition_outcome_root
         )
-        assert absence.terminal_root == terminal.terminal_root
-        assert absence.reason_codes == terminal.reason_codes
-    chosen = history_absences[state.absences[0].source_member_order]
+        assert row.terminal_root == terminal.terminal_root
+        assert row.reason_codes == terminal.reason_codes
+        assert "witnessed_write_unavailable" in row.reason_codes
+    chosen = history_unresolved[state.unresolved[0].source_member_order]
+    activation_value = getattr(chosen.activation, "value", None)
+    as_of = activation_value if type(activation_value) is str else "2026-12-31"
+
+    def forbid_source(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("selector must not read source or compile")
+
+    monkeypatch.setattr(
+        "lawvm.finland.process_pipeline.parse_clause",
+        forbid_source,
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.process_pipeline.compile_amendment_ops",
+        forbid_source,
+    )
     selected = select_owned_history_point_in_time(
         planned,
-        as_of="2026-12-31",
+        as_of=as_of,
         occurrence_id=chosen.compiled_occurrence_root or chosen.input_unit_ref,
     )
-    assert selected.status is OwnedHistorySelectionStatus.TRANSITION_ABSENCE
+    assert selected.status is OwnedHistorySelectionStatus.TRANSITION_UNRESOLVED
+    assert selected.exclusion_relation_root is None
     assert selected.checked_transition_outcome_root == chosen.checked_transition_outcome_root
     assert selected.terminal_root == chosen.terminal_root
     assert selected.reason_codes == chosen.reason_codes
@@ -7207,7 +7250,7 @@ def test_effective_time_planner_consumes_programme_and_selects_owned_history(
 
 
 def test_effective_time_planner_withholds_an_incomplete_programme() -> None:
-    """An incomplete programme does not become an empty legal state."""
+    """Archive 1995/283 stays withheld and does not become an empty legal state."""
 
     from lawvm.finland.actual_enacted_fixed_date_plan import (
         FinlandPlanComputationStatus,
@@ -7215,13 +7258,12 @@ def test_effective_time_planner_withholds_an_incomplete_programme() -> None:
     from lawvm.finland.effective_time_programme_consumption import (
         EffectiveTimeProgrammeStatus,
         EffectiveTimeProgrammeWithholdReason,
-        consume_programme_in_effective_time_plan,
     )
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
         WholeWorkOriginalConsumptionStatus,
         WholeWorkOriginalWithholdReason,
-        consume_whole_work_original,
     )
+    from lawvm.finland.process_result_builder import FinlandProcessPhaseResult
     from tests.test_fi_parser_denominator_eligibility import (
         _farchive_available,
         _run_process,
@@ -7230,32 +7272,30 @@ def test_effective_time_planner_withholds_an_incomplete_programme() -> None:
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping planner path")
 
-    payload = _akn_act(
-        '<hcontainer name="statuteProvisionsWrapper">'
-        '<section eId="sec_1"><num>1 §</num><heading>Tyhjä</heading></section>'
-        "</hcontainer>"
-    )
-    bss, raw, revision_id = _closed_bss(payload=payload)
-    request = _genesis_request(bss, raw, revision_id)
-    received = consume_whole_work_original(compute_finland_enactment_genesis(request))
-    assert received.status is WholeWorkOriginalConsumptionStatus.WITHHELD
-    assert received.withhold_reason is (
-        WholeWorkOriginalWithholdReason.MISSING_REQUIRED_CONTRIBUTION
-    )
-    run = _run_process("2026/87", "2023/127", request_present=True)
-    closed_input = run.result.checked_transition_history_evidence[0].ingress.checked_plan.closed_input
-    planned = consume_programme_in_effective_time_plan(
-        programme=received,
-        closed_input=closed_input,
-    )
+    run = _run_process("2000/1021", "1995/283", request_present=False)
+    assert type(run.result) is FinlandProcessPhaseResult
+    assert len(run.result.checked_transition_history_evidence) == 1
+    evidence = run.result.checked_transition_history_evidence[0]
+    planned = evidence.programme_consumption
+    assert planned is not None
     assert planned.status is EffectiveTimeProgrammeStatus.WITHHELD
     assert planned.withhold_reason is (
         EffectiveTimeProgrammeWithholdReason.PROGRAMME_WITHHELD
     )
     assert planned.legal_state is None
+    assert planned.programme.status is WholeWorkOriginalConsumptionStatus.WITHHELD
+    assert planned.programme.withhold_reason is (
+        WholeWorkOriginalWithholdReason.MISSING_REQUIRED_CONTRIBUTION
+    )
     assert planned.plan_result.account.whole_work_programme is (
         FinlandPlanComputationStatus.NOT_COMPUTED
     )
+    plan_receipt = evidence.ingress.checked_plan.programme_consumption
+    assert plan_receipt is not None
+    assert plan_receipt.withhold_reason is (
+        EffectiveTimeProgrammeWithholdReason.PROGRAMME_WITHHELD
+    )
+    assert plan_receipt.legal_state is None
 
 
 def test_archive_statute_repeats_programme_history_and_planner_consumers(
@@ -7286,14 +7326,13 @@ def test_archive_statute_repeats_programme_history_and_planner_consumers(
     from lawvm.finland.effective_time_programme_consumption import (
         CheckedLegalState,
         EffectiveTimeProgrammeStatus,
+        EffectiveTimeProgrammeWithholdReason,
         OwnedHistorySelectionStatus,
-        consume_programme_in_effective_time_plan,
         select_owned_history_point_in_time,
     )
     from lawvm.finland.enactment_genesis.account import EnactmentGenesisFullWorkClaim
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
         WholeWorkOriginalConsumptionStatus,
-        consume_whole_work_original,
     )
     from lawvm.finland.parser_operation_partition_check import (
         ParserOperationPartitionAgreement,
@@ -7343,46 +7382,16 @@ def test_archive_statute_repeats_programme_history_and_planner_consumers(
     production_paths = (
         Path("src/lawvm/finland/effective_time_programme_consumption.py"),
         Path("src/lawvm/finland/enactment_genesis/whole_work_original_consumption.py"),
+        Path("src/lawvm/finland/enactment_genesis/body_fragment_composition.py"),
         Path("src/lawvm/finland/process_pipeline.py"),
+        Path("src/lawvm/finland/actual_enacted_fixed_date_plan_verification.py"),
+        Path("src/lawvm/finland/process_result_builder.py"),
         Path("src/lawvm/finland/compiler_source_selection/construct_process_handoff.py"),
         Path("src/lawvm/finland/compiler_source_selection/universe.py"),
         Path("src/lawvm/finland/compiler_source_selection/requirement.py"),
     )
     for production_path in production_paths:
         assert statute_mention.search(production_path.read_text(encoding="utf-8")) is None
-
-    archive_bytes = get_corpus().read_source(parent_id)
-    assert archive_bytes is not None
-    assert "Tuomioistuimen on ilmoitettava" in archive_bytes.decode("utf-8")
-    bss, raw, revision_id = _closed_bss(
-        work_id=parent_id,
-        payload=archive_bytes,
-        revision_id=f"rev:farchive:{parent_id}",
-    )
-    assert raw is archive_bytes
-    request = _genesis_request(bss, raw, revision_id)
-    received = consume_whole_work_original(compute_finland_enactment_genesis(request))
-    assert received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
-    assert received.work_id == parent_id
-    assert received.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
-    assert not hasattr(received, "full_work_checked_origin")
-    assert [row.section_eid for row in received.sections] == [
-        "sec_1",
-        "sec_2",
-        "sec_3",
-        "sec_4",
-        "sec_5",
-    ]
-    assert all(
-        row.placement_parent_occurrence_id
-        and row.placement_parent_occurrence_id != row.section_occurrence_id
-        and row.content_text
-        and row.content_root
-        for row in received.sections
-    )
-    assert any(
-        "Tuomioistuimen on ilmoitettava" in row.content_text for row in received.sections
-    )
 
     real_compile = process_pipeline.compile_amendment_ops
     real_checked = ingress.adapt_finland_checked_transitions_to_history_input
@@ -7451,18 +7460,29 @@ def test_archive_statute_repeats_programme_history_and_planner_consumers(
         for selected in partition.selected_operations
     )
 
-    def forbid_source(*_args: object, **_kwargs: object) -> None:
-        raise AssertionError("planner and selector must not read source or compile")
-
-    monkeypatch.setattr("lawvm.finland.process_pipeline.parse_clause", forbid_source)
-    monkeypatch.setattr(
-        "lawvm.finland.process_pipeline.compile_amendment_ops",
-        forbid_source,
+    plan_receipt = evidence.ingress.checked_plan.programme_consumption
+    assert plan_receipt is not None
+    assert plan_receipt.status is EffectiveTimeProgrammeStatus.WITHHELD
+    assert plan_receipt.withhold_reason is (
+        EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
     )
-    planned = consume_programme_in_effective_time_plan(
-        programme=received,
-        closed_input=evidence.ingress.checked_plan.closed_input,
-        history_account=evidence.account,
+    planned = evidence.programme_consumption
+    assert planned is not None
+    assert planned.programme == plan_receipt.programme
+    received = planned.programme
+    assert received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert received.work_id == parent_id
+    assert received.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
+    assert not hasattr(received, "full_work_checked_origin")
+    assert [row.section_eid for row in received.sections] == [
+        "sec_1",
+        "sec_2",
+        "sec_3",
+        "sec_4",
+        "sec_5",
+    ]
+    assert any(
+        "Tuomioistuimen on ilmoitettava" in row.content_text for row in received.sections
     )
     assert planned.status is EffectiveTimeProgrammeStatus.CONSUMED
     assert type(planned.plan_result) is Produced
@@ -7478,22 +7498,32 @@ def test_archive_statute_repeats_programme_history_and_planner_consumers(
     state = planned.legal_state
     assert type(state) is CheckedLegalState
     assert state.work_id == parent_id
+    assert state.absences == ()
+    assert len(state.unresolved) == 1
+    assert state.unresolved[0].source_member_order == history_terminal.source_member_order
+    assert (
+        state.unresolved[0].checked_transition_outcome_root
+        == history_terminal.checked_transition_outcome_root
+    )
+    assert state.unresolved[0].terminal_root == history_terminal.terminal_root
+    assert state.unresolved[0].reason_codes == history_terminal.reason_codes
     assert tuple(section.content_text for section in state.sections) == tuple(
         section.content_text for section in received.sections
     )
     assert tuple(section.content_root for section in state.sections) == tuple(
         section.content_root for section in received.sections
     )
-    assert state.absences
-    assert state.absences[0].source_member_order == history_terminal.source_member_order
-    assert (
-        state.absences[0].checked_transition_outcome_root
-        == history_terminal.checked_transition_outcome_root
-    )
-    assert state.absences[0].terminal_root == history_terminal.terminal_root
-    assert state.absences[0].reason_codes == history_terminal.reason_codes
     activation_value = getattr(history_terminal.activation, "value", None)
     as_of = activation_value if type(activation_value) is str else "2026-12-31"
+
+    def forbid_source(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("selector must not read source or compile")
+
+    monkeypatch.setattr("lawvm.finland.process_pipeline.parse_clause", forbid_source)
+    monkeypatch.setattr(
+        "lawvm.finland.process_pipeline.compile_amendment_ops",
+        forbid_source,
+    )
     selected = select_owned_history_point_in_time(
         planned,
         as_of=as_of,
@@ -7501,7 +7531,8 @@ def test_archive_statute_repeats_programme_history_and_planner_consumers(
             history_terminal.compiled_occurrence_root or history_terminal.input_unit_ref
         ),
     )
-    assert selected.status is OwnedHistorySelectionStatus.TRANSITION_ABSENCE
+    assert selected.status is OwnedHistorySelectionStatus.TRANSITION_UNRESOLVED
+    assert selected.exclusion_relation_root is None
     assert (
         selected.checked_transition_outcome_root
         == history_terminal.checked_transition_outcome_root

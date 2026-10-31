@@ -314,3 +314,87 @@ def _projected_section(
             content_text="\n".join(part for part in parts if part),
         )
     return None
+
+
+_OWNED_ORIGINAL_TIP_PIN = "fi.whole_work_original.owned_bytes.v1"
+
+
+def compose_owned_whole_work_original(
+    *,
+    work_id: str,
+    payload: bytes,
+) -> WholeWorkOriginalConsumption:
+    """Receive one original from owned bytes through the programme join.
+
+    The work id and bytes are inputs. This does not register a statute and
+    does not mint a checked origin.
+    """
+
+    from lawvm.finland.base_source_set import (
+        BaseSourceRole,
+        FinlandBaseSourceReadBinding,
+        compute_finland_base_source_set,
+        make_base_source_set_request,
+        make_selected_base_source_use,
+    )
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        compute_finland_body_fragment_composition,
+    )
+    from lawvm.finland.enactment_genesis.request import make_enactment_genesis_request
+    from lawvm.finland.exact_source_topology import (
+        compute_finland_exact_source_topology,
+        make_exact_source_topology_request,
+    )
+    from lawvm.finland.source_model import content_digest_witness
+
+    if type(work_id) is not str or not work_id:
+        raise ValueError("owned original requires a work id")
+    if type(payload) is not bytes or not payload:
+        raise ValueError("owned original requires source bytes")
+    digest = content_digest_witness(payload).digest
+    revision_id = f"rev:owned:{work_id}"
+    roles = (
+        BaseSourceRole.METADATA_EXPRESSION,
+        BaseSourceRole.BODY_STRUCTURE_EXPRESSION,
+        BaseSourceRole.BODY_TEXT_EXPRESSION,
+    )
+    uses = tuple(
+        make_selected_base_source_use(
+            role=role,
+            work_id=work_id,
+            revision_id=revision_id,
+            content_digest=digest,
+        )
+        for role in roles
+    )
+    bindings = tuple(
+        FinlandBaseSourceReadBinding(
+            role=role,
+            expected_digest=digest,
+            observed_digest=digest,
+            abridged_gap_marker_present=False,
+            pairing_group="consolidated_akn",
+        )
+        for role in roles
+    )
+    base_request = make_base_source_set_request(
+        work_id=work_id,
+        tip_pin=_OWNED_ORIGINAL_TIP_PIN,
+        selected_uses=uses,
+        read_bindings=bindings,
+    )
+    base_source_set = compute_finland_base_source_set(base_request)
+    topology = compute_finland_exact_source_topology(
+        make_exact_source_topology_request(
+            tip_pin=_OWNED_ORIGINAL_TIP_PIN,
+            bss_computation=base_source_set,
+            owned_bytes_by_revision={revision_id: payload},
+        )
+    )
+    genesis_request = make_enactment_genesis_request(
+        tip_pin=_OWNED_ORIGINAL_TIP_PIN,
+        base_source_set=base_source_set,
+        exact_source_topology=topology,
+    )
+    composition = compute_finland_body_fragment_composition(genesis_request)
+    return composition.whole_work_original

@@ -2,8 +2,9 @@
 
 The consumer calls the existing fixed-date planner. It keeps
 ``whole_work_programme`` and ``base_origin`` at ``NOT_COMPUTED``. It copies
-the programme's section content into one checked legal state and records
-migrated-family absence from the checked-transition history account.
+the programme's section content into one checked legal state. A proved
+exclusion is transition-owned absence. An unresolved required effect stays
+unresolved.
 
 Point-in-time selection reads that history account. It does not interpret
 source, execute an operation, infer lineage, or repair topology.
@@ -19,6 +20,7 @@ from lawvm.core.timeline_results import (
     TimelineBenignNoWriteInput,
     TimelineCheckedTransitionHistoryInputAccount,
     TimelineCommittedVersionInput,
+    TimelineProvedExclusionInput,
     TimelineRequiredEffectUnresolvedInput,
     UnknownEffectiveInstant,
 )
@@ -54,6 +56,7 @@ class EffectiveTimeProgrammeWithholdReason(StrEnum):
 
 class OwnedHistorySelectionStatus(StrEnum):
     TRANSITION_ABSENCE = "transition_absence"
+    TRANSITION_UNRESOLVED = "transition_unresolved"
     TRANSITION_SUCCESSOR = "transition_successor"
     NOT_YET = "not_yet"
 
@@ -70,8 +73,8 @@ class CheckedLegalSection:
 
 
 @dataclass(frozen=True, slots=True)
-class TransitionOwnedAbsence:
-    """Successor absence whose owner is the checked transition terminal."""
+class TransitionOwnedUnresolved:
+    """Required effect the checked transition left unresolved."""
 
     occurrence_id: str
     source_member_order: int
@@ -79,6 +82,17 @@ class TransitionOwnedAbsence:
     checked_transition_outcome_root: str
     terminal_root: str
     reason_codes: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class TransitionOwnedAbsence:
+    """Absence whose owner is a proved exclusion terminal."""
+
+    occurrence_id: str
+    source_member_order: int
+    affected_work_id: str
+    exclusion_relation_root: str
+    terminal_root: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +105,7 @@ class CheckedLegalState:
     base_origin: FinlandPlanComputationStatus
     sections: tuple[CheckedLegalSection, ...]
     absences: tuple[TransitionOwnedAbsence, ...]
+    unresolved: tuple[TransitionOwnedUnresolved, ...]
     state_root: str
 
     authorizes_mutation: ClassVar[bool] = False
@@ -132,7 +147,8 @@ class OwnedHistoryPointInTime:
     as_of: str
     occurrence_id: str
     state_root: str
-    checked_transition_outcome_root: str
+    checked_transition_outcome_root: str | None
+    exclusion_relation_root: str | None
     terminal_root: str
     reason_codes: tuple[str, ...]
     status: OwnedHistorySelectionStatus
@@ -161,16 +177,45 @@ def _occurrence_id(terminal: object) -> str:
     raise ValueError("history terminal has no occurrence identity")
 
 
-def _absences_from_history(
+def _ordered_rows(
+    rows: list[TransitionOwnedAbsence] | list[TransitionOwnedUnresolved],
+) -> tuple[TransitionOwnedAbsence, ...] | tuple[TransitionOwnedUnresolved, ...] | (
+    EffectiveTimeProgrammeWithholdReason
+):
+    orders = [row.source_member_order for row in rows]
+    if len(orders) != len(set(orders)):
+        return EffectiveTimeProgrammeWithholdReason.UNORDERED_HISTORY_FACT
+    rows.sort(key=lambda row: row.source_member_order)
+    return tuple(rows)
+
+
+def _history_facts(
     history_account: TimelineCheckedTransitionHistoryInputAccount,
     *,
     work_id: str,
-) -> tuple[TransitionOwnedAbsence, ...] | EffectiveTimeProgrammeWithholdReason:
-    rows: list[TransitionOwnedAbsence] = []
+) -> tuple[
+    tuple[TransitionOwnedAbsence, ...],
+    tuple[TransitionOwnedUnresolved, ...],
+] | EffectiveTimeProgrammeWithholdReason:
+    """Absence is a proved exclusion. An unresolved effect stays unresolved."""
+
+    absences: list[TransitionOwnedAbsence] = []
+    unresolved: list[TransitionOwnedUnresolved] = []
     for terminal in history_account.member_terminals:
         affected = getattr(terminal, "affected_work_id", None)
         if affected != work_id:
             return EffectiveTimeProgrammeWithholdReason.HISTORY_WORK_MISMATCH
+        if type(terminal) is TimelineProvedExclusionInput:
+            absences.append(
+                TransitionOwnedAbsence(
+                    occurrence_id=_occurrence_id(terminal),
+                    source_member_order=terminal.source_member_order,
+                    affected_work_id=affected,
+                    exclusion_relation_root=terminal.exclusion_relation_root,
+                    terminal_root=terminal.terminal_root,
+                )
+            )
+            continue
         if type(terminal) is not TimelineRequiredEffectUnresolvedInput:
             continue
         if terminal.source_member_order is None:
@@ -178,8 +223,8 @@ def _absences_from_history(
         outcome = terminal.checked_transition_outcome_root
         if type(outcome) is not str or not outcome:
             return EffectiveTimeProgrammeWithholdReason.UNORDERED_HISTORY_FACT
-        rows.append(
-            TransitionOwnedAbsence(
+        unresolved.append(
+            TransitionOwnedUnresolved(
                 occurrence_id=_occurrence_id(terminal),
                 source_member_order=terminal.source_member_order,
                 affected_work_id=affected,
@@ -188,11 +233,13 @@ def _absences_from_history(
                 reason_codes=terminal.reason_codes,
             )
         )
-    orders = [row.source_member_order for row in rows]
-    if len(orders) != len(set(orders)):
-        return EffectiveTimeProgrammeWithholdReason.UNORDERED_HISTORY_FACT
-    rows.sort(key=lambda row: row.source_member_order)
-    return tuple(rows)
+    ordered_absences = _ordered_rows(absences)
+    if type(ordered_absences) is not tuple:
+        return ordered_absences
+    ordered_unresolved = _ordered_rows(unresolved)
+    if type(ordered_unresolved) is not tuple:
+        return ordered_unresolved
+    return ordered_absences, ordered_unresolved
 
 
 def consume_programme_in_effective_time_plan(
@@ -257,16 +304,17 @@ def consume_programme_in_effective_time_plan(
             legal_state=None,
             withhold_reason=EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY,
         )
-    absences = _absences_from_history(history_account, work_id=programme.work_id)
-    if type(absences) is not tuple:
+    facts = _history_facts(history_account, work_id=programme.work_id)
+    if type(facts) is not tuple:
         return EffectiveTimeProgrammeConsumption(
             status=EffectiveTimeProgrammeStatus.WITHHELD,
             programme=programme,
             plan_result=plan_result,
             history_account=history_account,
             legal_state=None,
-            withhold_reason=absences,
+            withhold_reason=facts,
         )
+    absences, unresolved = facts
     sections = tuple(
         CheckedLegalSection(
             section_eid=section.section_eid,
@@ -290,9 +338,17 @@ def consume_programme_in_effective_time_plan(
                 [
                     absence.source_member_order,
                     absence.occurrence_id,
-                    absence.checked_transition_outcome_root,
+                    absence.exclusion_relation_root,
                 ]
                 for absence in absences
+            ],
+            "unresolved": [
+                [
+                    row.source_member_order,
+                    row.occurrence_id,
+                    row.checked_transition_outcome_root,
+                ]
+                for row in unresolved
             ],
         },
     )
@@ -303,6 +359,7 @@ def consume_programme_in_effective_time_plan(
         base_origin=plan_result.account.base_origin,
         sections=sections,
         absences=absences,
+        unresolved=unresolved,
         state_root=state_root,
     )
     return EffectiveTimeProgrammeConsumption(
@@ -341,12 +398,14 @@ def select_owned_history_point_in_time(
         TimelineRequiredEffectUnresolvedInput
         | TimelineCommittedVersionInput
         | TimelineBenignNoWriteInput
+        | TimelineProvedExclusionInput
     ] = []
     for terminal in history.member_terminals:
         if type(terminal) not in (
             TimelineRequiredEffectUnresolvedInput,
             TimelineCommittedVersionInput,
             TimelineBenignNoWriteInput,
+            TimelineProvedExclusionInput,
         ):
             continue
         if _occurrence_id(terminal) != occurrence_id:
@@ -360,13 +419,24 @@ def select_owned_history_point_in_time(
     if len(orders) != len(set(orders)):
         raise ValueError("same-order history facts are ambiguous")
     chosen = max(matches, key=lambda terminal: terminal.source_member_order or 0)
+    if type(chosen) is TimelineProvedExclusionInput:
+        return OwnedHistoryPointInTime(
+            as_of=as_of,
+            occurrence_id=occurrence_id,
+            state_root=state.state_root,
+            checked_transition_outcome_root=None,
+            exclusion_relation_root=chosen.exclusion_relation_root,
+            terminal_root=chosen.terminal_root,
+            reason_codes=(),
+            status=OwnedHistorySelectionStatus.TRANSITION_ABSENCE,
+        )
     outcome = chosen.checked_transition_outcome_root
     if type(outcome) is not str or not outcome:
         raise ValueError("owned history fact lacks a checked transition outcome")
     if type(chosen.activation) is KnownEffectiveInstant and as_of < chosen.activation.value:
         status = OwnedHistorySelectionStatus.NOT_YET
     elif type(chosen) is TimelineRequiredEffectUnresolvedInput:
-        status = OwnedHistorySelectionStatus.TRANSITION_ABSENCE
+        status = OwnedHistorySelectionStatus.TRANSITION_UNRESOLVED
     else:
         status = OwnedHistorySelectionStatus.TRANSITION_SUCCESSOR
     if type(chosen.activation) is not KnownEffectiveInstant and type(chosen.activation) is not (
@@ -378,6 +448,7 @@ def select_owned_history_point_in_time(
         occurrence_id=occurrence_id,
         state_root=state.state_root,
         checked_transition_outcome_root=outcome,
+        exclusion_relation_root=None,
         terminal_root=chosen.terminal_root,
         reason_codes=chosen.reason_codes,
         status=status,

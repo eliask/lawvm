@@ -42,6 +42,9 @@ if TYPE_CHECKING:
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         FragmentProgrammeClaimComputation,
     )
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        WholeWorkOriginalConsumption,
+    )
 
 # Locus-order relation id; not a construction profile.
 FI_PLAIN_SECTION_FRAGMENT_LOCUS_ORDER_V1 = (
@@ -180,6 +183,7 @@ class FragmentCompositionCheckViolation(StrEnum):
     )
     PLANE_CROSSING = "fragment_plane_crossing"
     COMMITMENT_CYCLE = "fragment_commitment_cycle"
+    WHOLE_WORK_ORIGINAL_MISMATCH = "fragment_whole_work_original_mismatch"
 
 
 # --- Carriers ----------------------------------------------------------------
@@ -365,6 +369,9 @@ class FinlandBaseBodyFragmentComputation:
     check_violations: tuple[FragmentCompositionCheckViolation, ...]
     # WITHHOLD-honest FPCP refusal evidence (inspectable; not cut-4 authority).
     fpcp: "FragmentProgrammeClaimComputation | None"
+    # Programme receipt of the observation genesis. Not an origin mint and
+    # not an input of the composition account or claim roots.
+    whole_work_original: "WholeWorkOriginalConsumption"
 
 
 # --- Root constructors (shared by producer + independent checker) ------------
@@ -2633,6 +2640,11 @@ def compute_finland_body_fragment_composition(
             cut3_check_result_root=cut3.check_result_root,
             cut4_check_result_root=cut4.check_result_root,
         )
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        consume_whole_work_original,
+    )
+
+    whole_work_original = consume_whole_work_original(genesis)
     # Provisional result root (empty violations) so claim binding can be checked
     # after the independent join checker returns.
     provisional_result = cut_check_result_root_for(
@@ -2662,6 +2674,7 @@ def compute_finland_body_fragment_composition(
         check_result_root=provisional_result,
         check_violations=(),
         fpcp=fpcp,
+        whole_work_original=whole_work_original,
     )
     violations = check_finland_body_fragment_composition(request, provisional)
     if violations and outcome is FragmentCompositionOutcome.PRODUCED:
@@ -2694,6 +2707,7 @@ def compute_finland_body_fragment_composition(
         check_result_root=result_root,
         check_violations=violations,
         fpcp=fpcp,
+        whole_work_original=whole_work_original,
     )
 
 
@@ -3097,6 +3111,19 @@ def check_finland_body_fragment_composition(
         == computation.cut3.product.legal_value_root
     ):
         violations.append(FragmentCompositionCheckViolation.COMMITMENT_CYCLE)
+
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        WholeWorkOriginalConsumption,
+        consume_whole_work_original,
+    )
+
+    received = computation.whole_work_original
+    if type(received) is not WholeWorkOriginalConsumption or (
+        received != consume_whole_work_original(genesis)
+    ):
+        violations.append(
+            FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH
+        )
 
     return tuple(dict.fromkeys(violations))
 
