@@ -13946,7 +13946,10 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "--provision",
         metavar="ADDR",
         default=None,
-        help="forest view: narrow to the provision matching this eId/address",
+        help=(
+            "forest view: narrow to this eId or address. section:12 is that "
+            "section, not section:120 or section:12a"
+        ),
     )
     fi_parse_p.add_argument(
         "--clauses",
@@ -14089,7 +14092,10 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "--provision",
         metavar="ADDR",
         default=None,
-        help="narrow to the provision matching this eId/address",
+        help=(
+            "narrow to this eId or address. section:12 is that section, "
+            "not section:120 or section:12a"
+        ),
     )
     fi_refs_p.add_argument(
         "--grep",

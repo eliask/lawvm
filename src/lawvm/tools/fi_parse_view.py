@@ -94,18 +94,176 @@ def _resolve_span(
     return 0, len(body)
 
 
+def _bare_section_label(text: str) -> str | None:
+    """Return a section label of digits plus one optional letter, else None."""
+    if not text or len(text) > 8:
+        return None
+    digit_count = 0
+    while digit_count < len(text) and text[digit_count].isdigit() and digit_count < 6:
+        digit_count += 1
+    if digit_count == 0:
+        return None
+    if digit_count == len(text):
+        return text
+    if digit_count == len(text) - 1 and text[digit_count].isalpha():
+        return text
+    return None
+
+
+def _provision_path(text: str) -> tuple[str, str, str | None] | None:
+    """Parse ``12/1`` or ``12/1/a`` as section, momentti, and optional kohta."""
+    pieces = text.split("/")
+    if len(pieces) not in (2, 3):
+        return None
+    section = _bare_section_label(pieces[0])
+    if section is None or not pieces[1].isdigit() or not 1 <= len(pieces[1]) <= 6:
+        return None
+    item: str | None = None
+    if len(pieces) == 3:
+        item = pieces[2]
+        if not item or len(item) > 32 or not item.isalnum():
+            return None
+    return section, pieces[1], item
+
+
+def _colon_address(text: str) -> tuple[tuple[str, str], ...] | None:
+    """Parse ``chapter:2/section:12`` into kind/label pairs.
+
+    An unknown kind or a segment without ``:`` is not an address. The caller
+    then tries an eId, so a failed parse does not become a substring search.
+    """
+    parts: list[tuple[str, str]] = []
+    for raw in text.split("/"):
+        if ":" not in raw:
+            return None
+        kind, label = raw.split(":", 1)
+        kind = kind.strip().lower()
+        label = label.strip()
+        if kind not in {"part", "chapter", "section", "subsection", "paragraph", "item"}:
+            return None
+        if not label:
+            return None
+        parts.append((kind, label))
+    return tuple(parts)
+
+
+def _eid_has_bounded_component(eid: str, needle: str) -> bool:
+    """Return whether ``needle`` is one whole eId component sequence.
+
+    ``sec_12`` matches ``chp_2__sec_12`` and ``chp_2__sec_12v20240001``. It
+    does not match ``sec_120`` or ``sec_12a``. ``chp_2`` does not match
+    ``chp_20``.
+    """
+    if not eid or not needle:
+        return False
+    start = 0
+    while True:
+        idx = eid.find(needle, start)
+        if idx < 0:
+            return False
+        if idx != 0 and not (idx >= 2 and eid[idx - 2 : idx] == "__"):
+            start = idx + 1
+            continue
+        after = eid[idx + len(needle) :]
+        if after == "" or after.startswith("__"):
+            return True
+        if _eid_version_boundary(after):
+            return True
+        start = idx + 1
+
+
+def _eid_version_boundary(after: str) -> bool:
+    """Return whether ``after`` is ``v`` plus digits, then end or ``__``."""
+    if not after.startswith("v"):
+        return False
+    digits = after[1:]
+    count = 0
+    while count < len(digits) and count < 10 and digits[count].isdigit():
+        count += 1
+    if count == 0:
+        return False
+    rest = digits[count:]
+    return rest == "" or rest.startswith("__")
+
+
+def _is_eid_needle(text: str) -> bool:
+    return "__" in text or text.startswith(
+        ("part_", "subpart_", "chp_", "sec_", "subsec_", "para_", "point_", "item_")
+    )
+
+
+def _span_matches_colon(span: Any, parts: tuple[tuple[str, str], ...]) -> bool:
+    for kind, label in parts:
+        if kind == "part":
+            if not _eid_has_bounded_component(str(span.eid or ""), f"part_{label}"):
+                return False
+        elif kind == "chapter":
+            if str(span.chapter_label or "") != label:
+                return False
+        elif kind == "section":
+            if str(span.section_label or "") != label:
+                return False
+        elif kind == "subsection":
+            if span.subsection_num is None or str(span.subsection_num) != label:
+                return False
+        else:
+            if str(span.item_label or "") != label:
+                return False
+    return True
+
+
+def _span_matches_provision(span: Any, needle: str) -> bool:
+    """Match one provision span by typed address, eId component, or bare §."""
+    if not getattr(span, "mapped", True):
+        return False
+    colon = _colon_address(needle)
+    if colon is not None:
+        return _span_matches_colon(span, colon)
+    if _is_eid_needle(needle):
+        return _eid_has_bounded_component(str(span.eid or ""), needle)
+    path = _provision_path(needle)
+    if path is not None:
+        section, subsection, item = path
+        if str(span.section_label or "") != section:
+            return False
+        if span.subsection_num is None or str(span.subsection_num) != subsection:
+            return False
+        if item is not None and str(span.item_label or "") != item:
+            return False
+        return True
+    bare = _bare_section_label(needle)
+    if bare is None:
+        return False
+    return str(span.section_label or "") == bare
+
+
 def _provision_span(prov_index: Any, address: str) -> tuple[int, int] | None:
-    """Find the char span of the AKN provision whose eId / address matches."""
+    """Find the char window of the provision this eId or address names.
+
+    The index stores one span per body paragraph on ``spans``. The window is
+    the first contiguous run of those paragraphs. ``section:12`` and ``sec_12``
+    keep section 12. They do not keep section 120 or section 12a. A later
+    chapter or part with the same section stays outside that first run.
+    """
     needle = address.strip()
-    best: tuple[int, int] | None = None
-    for entry in getattr(prov_index, "entries", ()):  # pragma: no branch
-        eid = str(getattr(entry, "eid", "") or getattr(entry, "address", ""))
-        if needle and (needle == eid or needle in eid):
-            lo = int(entry.char_start)
-            hi = int(entry.char_end)
-            if best is None or (hi - lo) < (best[1] - best[0]):
-                best = (lo, hi)
-    return best
+    if not needle:
+        return None
+    spans = tuple(getattr(prov_index, "spans", ()))
+    matched = [
+        index
+        for index, span in enumerate(spans)
+        if _span_matches_provision(span, needle)
+    ]
+    if not matched:
+        return None
+    run_end = matched[0]
+    for index in matched[1:]:
+        if index != run_end + 1:
+            break
+        run_end = index
+    first = spans[matched[0]]
+    last = spans[run_end]
+    return int(first.char_start), int(last.char_end)
 
 
 # ---------------------------------------------------------------------------

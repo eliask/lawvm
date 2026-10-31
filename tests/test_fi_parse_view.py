@@ -7,6 +7,7 @@ unavailable.
 
 import pytest
 
+from lawvm.core.legal_surface_tokens import ProvisionIndex, ProvisionSpan
 from lawvm.tools import fi_parse_view
 from lawvm.corpus_store import get_corpus_store
 
@@ -109,6 +110,106 @@ def test_clause_view_segments_raw_text() -> None:
     assert len(view["sentences"]) == 2
     rendered = fi_parse_view.render_clause_view(view)
     assert "sentence(s)" in rendered
+
+
+def _provision_index() -> ProvisionIndex:
+    """Chapter 1 sections 12, 120, and 12a, then chapter 2 and another part."""
+    return ProvisionIndex(
+        source_unit_id="1999/1#body",
+        text_hash="t",
+        spans=(
+            ProvisionSpan(
+                0, 10, eid="chp_1__sec_12", chapter_label="1", section_label="12"
+            ),
+            ProvisionSpan(
+                11,
+                25,
+                eid="chp_1__sec_12__subsec_1",
+                chapter_label="1",
+                section_label="12",
+                subsection_num=1,
+            ),
+            ProvisionSpan(
+                26, 40, eid="chp_1__sec_120", chapter_label="1", section_label="120"
+            ),
+            ProvisionSpan(
+                41, 50, eid="chp_1__sec_12a", chapter_label="1", section_label="12a"
+            ),
+            ProvisionSpan(
+                51, 70, eid="chp_2__sec_12", chapter_label="2", section_label="12"
+            ),
+            ProvisionSpan(
+                71,
+                90,
+                eid="chp_2__sec_12__subsec_2__para_4",
+                chapter_label="2",
+                section_label="12",
+                subsection_num=2,
+                item_label="4",
+            ),
+            ProvisionSpan(
+                91, 100, eid="chp_9__sec_1", chapter_label="9", section_label="1"
+            ),
+            ProvisionSpan(
+                101,
+                130,
+                eid="part_2__chp_2__sec_12v20240001",
+                chapter_label="2",
+                section_label="12",
+            ),
+        ),
+    )
+
+
+def test_provision_window_reads_spans_and_keeps_the_named_section() -> None:
+    index = _provision_index()
+    assert fi_parse_view._provision_span(index, "section:12") == (0, 25)
+    assert fi_parse_view._provision_span(index, "12") == (0, 25)
+    assert fi_parse_view._provision_span(index, "sec_12") == (0, 25)
+    assert fi_parse_view._provision_span(index, "section:120") == (26, 40)
+    assert fi_parse_view._provision_span(index, "section:12a") == (41, 50)
+    assert fi_parse_view._provision_span(index, "sec_120") == (26, 40)
+    assert fi_parse_view._provision_span(index, "sec_12a") == (41, 50)
+
+
+def test_provision_window_keeps_the_named_chapter_and_part() -> None:
+    index = _provision_index()
+    assert fi_parse_view._provision_span(index, "chapter:1/section:12") == (0, 25)
+    assert fi_parse_view._provision_span(index, "chapter:2/section:12") == (51, 90)
+    assert fi_parse_view._provision_span(index, "chp_2__sec_12") == (51, 90)
+    assert fi_parse_view._provision_span(index, "chapter:2") == (51, 90)
+    assert fi_parse_view._provision_span(
+        index, "part:2/chapter:2/section:12"
+    ) == (101, 130)
+    assert fi_parse_view._provision_span(index, "chp_2__sec_12v20240001") == (
+        101,
+        130,
+    )
+    assert fi_parse_view._provision_span(
+        index, "chapter:2/section:12/subsection:2"
+    ) == (71, 90)
+    assert fi_parse_view._provision_span(
+        index, "chapter:2/section:12/subsection:2/paragraph:4"
+    ) == (71, 90)
+    assert fi_parse_view._provision_span(index, "12/1") == (11, 25)
+    assert fi_parse_view._provision_span(index, "12/2") == (71, 90)
+    assert fi_parse_view._provision_span(index, "sec_1") == (91, 100)
+    assert fi_parse_view._provision_span(index, "chapter:2/section:120") is None
+    assert fi_parse_view._provision_span(index, "chapter:12") is None
+    assert fi_parse_view._provision_span(index, "sec_10") is None
+
+
+def test_provision_window_ignores_an_entries_attribute() -> None:
+    class _EntriesOnly:
+        entries = (
+            type(
+                "Row",
+                (),
+                {"eid": "chp_1__sec_12", "char_start": 0, "char_end": 5},
+            )(),
+        )
+
+    assert fi_parse_view._provision_span(_EntriesOnly(), "sec_12") is None
 
 
 # ---------------------------------------------------------------------------
