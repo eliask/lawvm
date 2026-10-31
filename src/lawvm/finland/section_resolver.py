@@ -82,13 +82,12 @@ class FinnishAKNResolver:
             if el is not None:
                 return el
 
-        # Last resort for `section:N` style locators: num-text match against
-        # the trailing label. Preserves the legacy behavior where
-        # `section:198b` resolves to `<num>198 b §</num>` even though no eId
-        # named `sec_198b` exists alongside the lettered form. The caller
-        # took responsibility for the segment kind being `section`, so we
-        # only do this for the trailing `section:<label>` segment.
-        if locator.segments and locator.segments[-1].kind == "section":
+        # Last resort for a bare ``section:N`` locator: num-text match.
+        # ``section:198b`` still resolves to ``<num>198 b §</num>`` when no
+        # eId names ``sec_198b``. A chapter or part on the locator is not
+        # discarded here: ``chapter:2/section:12`` does not become the first
+        # section 12.
+        if locator.is_top_level_section:
             return self._find_by_num_text(root, locator.segments[-1].label)
 
         return None
