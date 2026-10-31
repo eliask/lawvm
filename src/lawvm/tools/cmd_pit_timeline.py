@@ -67,7 +67,9 @@ def _build_timeline_query(
     The 'provision_ref' may be:
       - YYYY/NNN         → filter on statute_id
       - YYYY/NNN/section → filter on statute_id + target_section
-      - chapter:N/section:M notation → filter on target_kind/target_section
+
+    A token with no slash is a statute id. It is not a substring of
+    ``target_section``: ``7`` does not include section 17 or 70.
     """
     safe_ref = provision_ref.replace("'", "''")
     conditions: list[str] = []
@@ -83,11 +85,7 @@ def _build_timeline_query(
             section_part = parts[2]
             conditions.append(f"target_section = '{section_part}'")
     else:
-        # Could be an address-style ref like 'section:4'
-        conditions.append(
-            f"(statute_id = '{safe_ref}' OR "
-            f"target_section LIKE '%{safe_ref}%')"
-        )
+        conditions.append(f"statute_id = '{safe_ref}'")
 
     # Callers must already have rejected a month or day. The comparison is
     # the amendment-id year, and the bound is the whole YYYY text.

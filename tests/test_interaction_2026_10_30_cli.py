@@ -1041,6 +1041,40 @@ def test_fi_replay_without_tree_exits_2(
     assert capsys.readouterr().err.count("LAWVM_REPLAY_TREE_UNAVAILABLE") == 1
 
 
+def test_pit_timeline_slashless_ref_matches_statute_id_only() -> None:
+    """A ref with no slash is a statute id. ``7`` does not match section 17 or 70."""
+    duckdb = pytest.importorskip("duckdb")
+    bare = cmd_pit_timeline._build_timeline_query(ops_expr="ops", provision_ref="7")
+    section = cmd_pit_timeline._build_timeline_query(
+        ops_expr="ops", provision_ref="1992/734/7"
+    )
+    assert "LIKE" not in bare
+    assert "statute_id = '7'" in bare
+    where = bare.split(" WHERE ", 1)[1]
+    assert "target_section" not in where
+    assert "target_section = '7'" in section
+    assert "LIKE" not in section
+    con = duckdb.connect()
+    con.execute(
+        """
+        CREATE TABLE ops AS SELECT * FROM (VALUES
+            ('1992/734', '2020/1', 'amend', 'section', '7', '', ''),
+            ('1992/734', '2020/2', 'amend', 'section', '17', '', ''),
+            ('1992/734', '2020/3', 'amend', 'section', '70', '', ''),
+            ('7', '2020/4', 'amend', 'section', '1', '', '')
+        ) t(
+            statute_id, amendment_id, op_type, target_kind,
+            target_section, target_chapter, target_paragraph
+        )
+        """
+    )
+    bare_rows = con.execute(bare).fetchall()
+    section_rows = con.execute(section).fetchall()
+    con.close()
+    assert [row[0] for row in bare_rows] == ["2020/4"]
+    assert [row[0] for row in section_rows] == ["2020/1"]
+
+
 def test_include_amendments_is_rejected(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exc:
         cmd_pit_timeline.run_pit_timeline(
