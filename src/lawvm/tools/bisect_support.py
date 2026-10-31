@@ -78,6 +78,115 @@ def _matching_frontend_records(
     return matched
 
 
+_BODY_CONTAINER_KINDS = ("book", "part", "subpart", "title", "subtitle", "chapter")
+
+
+def _normalize_body_num_label(raw: str) -> str:
+    norm = " ".join(str(raw or "").replace("\xa0", " ").split()).strip()
+    norm = norm.replace(" §", "").replace("§", "").strip()
+    return norm.replace(" ", "")
+
+
+def _own_num_text(el: Any) -> str:
+    for child in el:
+        if child.tag.split("}")[-1] == "num":
+            return str(child.text or "")
+    return ""
+
+
+def _body_section_key(section_el: Any) -> str:
+    """Structural key for one amendment ``<section>``.
+
+    The section's own ``<num>`` is the leaf. A chapter or part on an ancestor
+    stays in the key, so chapter 2 section 12 does not share chapter 1's slot.
+    """
+    from lawvm.finland.helpers import canonical_structural_label
+
+    labels: dict[str, str] = {}
+    parent = section_el.getparent()
+    while parent is not None:
+        kind = parent.tag.split("}")[-1]
+        if kind in _BODY_CONTAINER_KINDS and kind not in labels:
+            raw = _own_num_text(parent).strip()
+            if raw:
+                labels[kind] = canonical_structural_label(kind, raw)
+        parent = parent.getparent()
+    parts = [
+        f"{kind}:{labels[kind]}"
+        for kind in _BODY_CONTAINER_KINDS
+        if labels.get(kind)
+    ]
+    section_label = _normalize_body_num_label(_own_num_text(section_el))
+    if not section_label:
+        return ""
+    parts.append(f"section:{section_label}")
+    return "/".join(parts)
+
+
+def _amendment_body_payloads(root: Any) -> dict[str, str]:
+    """Map each unique structural section key to that section's body text.
+
+    Two sections with the same key are omitted. A later chapter does not
+    replace an earlier one.
+    """
+    from lxml import etree
+
+    payloads: dict[str, str] = {}
+    collisions: set[str] = set()
+    for section_el in root.findall(".//{*}section"):
+        key = _body_section_key(section_el)
+        if not key:
+            continue
+        text = " ".join(
+            etree.tostring(section_el, encoding="unicode", method="text").split()
+        )
+        if key in payloads or key in collisions:
+            collisions.add(key)
+            payloads.pop(key, None)
+            continue
+        payloads[key] = text
+    return payloads
+
+
+def _container_label_from_key(section_key: str, kind: str) -> str:
+    marker = f"{kind}:"
+    if marker not in section_key:
+        return ""
+    return section_key.split(marker, 1)[1].split("/", 1)[0].strip().replace(" ", "")
+
+
+def _payload_for_section_key(payloads: dict[str, str], section_key: str) -> str | None:
+    """Return the one body named by ``section_key``.
+
+    A named chapter or part must be that container. Two homes stay unread.
+    ``None`` means the section is absent or not unique. An empty string means
+    the section is present and its body is empty.
+    """
+    section_label = _normalize_body_num_label(_section_label_from_key(section_key))
+    if not section_label:
+        return None
+    required = [
+        (kind, _container_label_from_key(section_key, kind))
+        for kind in _BODY_CONTAINER_KINDS
+    ]
+    required = [(kind, label) for kind, label in required if label]
+    matches = []
+    for key, text in payloads.items():
+        segments = {
+            chunk.split(":", 1)[0]: chunk.split(":", 1)[1]
+            for chunk in key.split("/")
+            if ":" in chunk
+        }
+        if segments.get("section") != section_label:
+            continue
+        if any(segments.get(kind) != label for kind, label in required):
+            continue
+        matches.append(text)
+    if len(matches) != 1:
+        return None
+    return matches[0]
+
+
 def _compiled_section_actions(
     compiled_rows: list[dict[str, Any]],
     source_statute: str,
@@ -218,11 +327,6 @@ def _section_bisect_support(
             )
             _blame_snapshots = {}  # fall back to per-blame replay
 
-    def _normalize_section_num_label(raw: str) -> str:
-        norm = " ".join(str(raw or "").replace("\xa0", " ").split()).strip()
-        norm = norm.replace(" §", "").replace("§", "").strip()
-        return norm.replace(" ", "")
-
     def _amendment_support(blame_source: str) -> dict[str, Any]:
         cached = amendment_support_cache.get(blame_source)
         if cached is not None:
@@ -258,19 +362,8 @@ def _section_bisect_support(
             return cached
 
         root = etree.fromstring(xml_bytes)
-        body_section_texts = {
-            _normalize_section_num_label(str(num_el.text or "")): " ".join(
-                etree.tostring(section_el, encoding="unicode", method="text").split()
-            )
-            for section_el in root.findall(".//{*}section")
-            for num_el in [section_el.find("{*}num")]
-            if num_el is not None and str(num_el.text or "").strip()
-        }
-        body_labels = {
-            _normalize_section_num_label(str(num_el.text or ""))
-            for num_el in root.findall(".//{*}section/{*}num")
-            if str(num_el.text or "").strip()
-        }
+        body_section_texts = _amendment_body_payloads(root)
+        body_labels = set(body_section_texts)
 
         def _compile_rows() -> list[dict[str, Any]]:
             # Use pre-computed snapshot if available, otherwise fall back to replay
@@ -513,7 +606,6 @@ def _section_bisect_support(
     for item in replay_sections:
         section = item["section"]
         blame_source = item["blame_source"]
-        section_label = _section_label_from_key(section)
         try:
             bundle = batch_bundles.get(section)
             if bundle is None:
@@ -630,9 +722,9 @@ def _section_bisect_support(
         baseline_unmatched_oracle_subsections: dict[str, Any] = {}
         if blame_source:
             amend_support = _amendment_support(blame_source)
-            body_labels = amend_support.get("body_section_labels") or set()
             body_section_texts = amend_support.get("body_section_texts") or {}
-            blame_body_has_section_payload = section_label in body_labels
+            payload_for_section = _payload_for_section_key(body_section_texts, section)
+            blame_body_has_section_payload = payload_for_section is not None
             compiled_rows = list(amend_support.get("compiled_ops_out") or [])
             actions = _compiled_section_actions(compiled_rows, blame_source, section)
             blame_compiled_actions_for_section = sorted({action for action in actions if action})
@@ -708,7 +800,7 @@ def _section_bisect_support(
                     if str(code)
                 }
             )
-            payload_text = str(body_section_texts.get(section_label) or "")
+            payload_text = payload_for_section or ""
             if blame_body_has_section_payload and payload_text:
                 blame_payload_vs_replay_score = _section_similarity(payload_text, replay_text)
                 blame_payload_vs_oracle_score = _section_similarity(payload_text, oracle_text)
