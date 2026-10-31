@@ -170,6 +170,7 @@ def test_clause_patterns_single_adversarial_long_is_fast() -> None:
 from lawvm.sweden.grafter import (
     _extract_inserted_point_labels_from_clause,
     _extract_inserted_section_labels_from_clause,
+    _extract_point_provisions_from_payload_text,
     _extract_replace_section_labels_from_clause,
     _extract_repealed_section_labels_from_clause,
     _extract_section_renumber_pairs_from_clause,
@@ -224,6 +225,20 @@ def test_se_label_list_skips_sfs_serial_for_insert_and_renumber() -> None:
     assert _extract_section_renumber_pairs_from_clause(
         "nuvarande 2 § ska betecknas 3 §"
     ) == (("2", "3"),)
+
+
+def test_se_point_payload_skips_glued_sfs_serial() -> None:
+    plain = _extract_point_provisions_from_payload_text("1. Alpha. 2. Beta.")
+    assert [(item.label, item.text) for item in plain] == [("1", "Alpha."), ("2", "Beta.")]
+    cited = _extract_point_provisions_from_payload_text(
+        "1. Se 2015:284. Fortsätter. 2. Nästa."
+    )
+    assert [(item.label, item.text) for item in cited] == [
+        ("1", "Se 2015:284. Fortsätter."),
+        ("2", "Nästa."),
+    ]
+    introduced = _extract_point_provisions_from_payload_text(": 1. Alpha.")
+    assert [(item.label, item.text) for item in introduced] == [("1", "Alpha.")]
 
 
 def test_se_replace_labels_no_terminal_returns_empty() -> None:

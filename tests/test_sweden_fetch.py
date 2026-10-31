@@ -2915,6 +2915,24 @@ Senaste lydelse 2000:1052.
     assert ops[0].target.leaf_label() == "2"
 
 
+def test_parse_se_official_act_text_does_not_read_sfs_serial_as_point() -> None:
+    text = """Svensk författningssamling
+Förordning om ändring i förordningen (2015:284) om något
+Utkom från trycket den 10 februari 2016
+Utfärdad den 2016-02-05
+
+Regeringen föreskriver att det ska införas två nya punkter, 1 och 2, av följande lydelse. Se 2015:284. 1. Alpha fortsätter. 2. Beta.
+Denna förordning träder i kraft den 1 mars 2016.
+På regeringens vägnar
+"""
+
+    act = parse_se_official_act_text(text, "2016:13")
+
+    assert [provision.label for provision in act.provisions] == ["1", "2"]
+    assert act.provisions[0].text.startswith("Alpha")
+    assert "284" not in [provision.label for provision in act.provisions]
+
+
 def test_parse_se_official_act_text_recovers_inserted_point_payload_without_section_markers() -> None:
     text = """Svensk författningssamling
 Förordning om ändring i förordningen (1988:882) om ändring i lagen (1976:380) om arbetsskadeförsäkring

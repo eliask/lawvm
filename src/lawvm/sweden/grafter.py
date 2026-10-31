@@ -980,15 +980,17 @@ def _section_renumber_arity_mismatch_diagnostics(clause: str, sfs_id: str) -> tu
     return tuple(diagnostics)
 
 
+# A number glued to a colon is an SFS serial tail (``2015:284.``), not a
+# point. ``: 1.`` still starts a point because the digit is not glued.
+_SE_POINT_PROVISION_RE = re.compile(
+    r"(?:^|(?<=[\.\n\r:;,]))\s*(?<![:\d])(?P<label>\d+\s*[a-z]?)\.\s+",
+    re.IGNORECASE,
+)
+
+
 def _extract_point_provisions_from_payload_text(payload_text: str) -> tuple[SEOfficialProvisionText, ...]:
     """Recover numbered transition-point payloads embedded after the clause marker."""
-    matches = list(
-        re.finditer(
-            r"(?:^|(?<=[\.\n\r:;,]))\s*(?P<label>\d+\s*[a-z]?)\.\s+",
-            payload_text,
-            re.IGNORECASE,
-        )
-    )
+    matches = list(_SE_POINT_PROVISION_RE.finditer(payload_text))
     if not matches:
         return ()
     provisions: list[SEOfficialProvisionText] = []
