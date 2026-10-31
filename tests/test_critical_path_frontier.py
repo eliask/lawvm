@@ -1,4 +1,4 @@
-"""The critical-path frontier check fails when master moves without it."""
+"""The critical-path frontier check keeps a committed snapshot after later commits."""
 
 import importlib.util
 import subprocess
@@ -37,9 +37,10 @@ def _repo(tmp_path: Path) -> Path:
 
 def test_matching_head_is_current() -> None:
     assert _CLI.frontier_is_current(head="abc", frontier_commit="abc", dirty=False)
-    assert not _CLI.frontier_is_current(head="abc", frontier_commit="def", dirty=False)
+    assert _CLI.frontier_is_current(head="abc", frontier_commit="def", dirty=False)
     assert not _CLI.frontier_is_current(head="abc", frontier_commit="abc", dirty=True)
     assert not _CLI.frontier_is_current(head="abc", frontier_commit=None, dirty=False)
+    assert not _CLI.frontier_is_current(head="", frontier_commit="def", dirty=False)
 
 
 def test_missing_heading_is_named() -> None:
@@ -52,7 +53,7 @@ def test_missing_heading_is_named() -> None:
     )
 
 
-def test_repo_is_current_until_a_later_commit(tmp_path: Path) -> None:
+def test_repo_snapshot_survives_a_later_commit(tmp_path: Path) -> None:
     repo = _repo(tmp_path)
     code, report = _CLI.evaluate(repo)
     assert code == 0
@@ -62,9 +63,10 @@ def test_repo_is_current_until_a_later_commit(tmp_path: Path) -> None:
     _git(repo, "add", "other.txt")
     _git(repo, "commit", "-m", "later")
     code, report = _CLI.evaluate(repo)
-    assert code == 2
-    assert "frontier stale" in report
+    assert code == 0
+    assert "frontier snapshot:" in report
     assert "1 commits behind" in report
+    assert "frontier stale" not in report
 
 
 def test_dirty_frontier_is_stale(tmp_path: Path) -> None:

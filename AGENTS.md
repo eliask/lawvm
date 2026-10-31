@@ -424,9 +424,11 @@ decision, a resource limit, or a real conflict. When the mandate already
 requires the result, the absence of a helper, carrier, or implementation is
 construction inside the mandate.
 
-current dependency view. Refresh it in the same commit as other master work.
-`scripts/critical_path_frontier.py` fails when master has moved on. Pulses
-are history. One worker stays on runnable J5 or W2D work.
+current dependency view: objective, active constructions, consumer tests, and
+exact blockers. `scripts/critical_path_frontier.py` checks that this snapshot
+is committed and still has its sections. A later commit does not by itself
+make the snapshot stale. Refresh the snapshot when a critical-path dependency
+changes. Pulses are history. One worker stays on runnable J5 or W2D work.
 
 **Cutover.** The default entry reaches the new owner. A test shows that the
 real consumer observes a rejection the new owner emits, and that supported

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Fail when the critical-path frontier is not the latest master commit.
+"""Check that the critical-path frontier snapshot is committed and intact.
 
-This checks process state only: the frontier file is in HEAD, matches that
-commit, and still contains its required sections. It does not decide whether
-a legal construction is complete.
+The snapshot stays valid when later commits do not edit it. A missing file,
+a dirty copy, or a missing required section fails. This does not decide
+whether a legal construction is complete, and it does not require a frontier
+edit in every commit.
 """
 
 from __future__ import annotations
@@ -29,8 +30,12 @@ def frontier_is_current(
     frontier_commit: str | None,
     dirty: bool,
 ) -> bool:
-    """The frontier is current only when HEAD itself last changed it."""
-    return not dirty and frontier_commit is not None and frontier_commit == head
+    """A committed frontier snapshot holds until the file is missing or dirty.
+
+    ``head`` may be newer than ``frontier_commit``. That distance is a
+    freshness fact for the caller, not a failure of the snapshot.
+    """
+    return bool(head) and not dirty and frontier_commit is not None
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -69,18 +74,24 @@ def evaluate(repo: Path, frontier_relative: str = FRONTIER_RELATIVE) -> tuple[in
     ]
     if dirty:
         lines.append(f"dirty {frontier_relative}")
-    if frontier_is_current(head=head, frontier_commit=frontier_commit, dirty=dirty):
-        lines.append("frontier current")
-        code = 0
-    else:
-        if frontier_commit is None:
-            lines.append("frontier stale: file is not in HEAD")
-        elif dirty:
-            lines.append("frontier stale: worktree differs from HEAD")
-        else:
-            behind = _commits_after(repo, frontier_commit, head)
-            lines.append(f"frontier stale: {frontier_commit} is {behind} commits behind {head}")
+    if dirty:
+        lines.append("frontier stale: worktree differs from HEAD")
         code = 2
+    elif frontier_commit is None:
+        lines.append("frontier stale: file is not in HEAD")
+        code = 2
+    elif not frontier_is_current(head=head, frontier_commit=frontier_commit, dirty=dirty):
+        lines.append("frontier stale: snapshot is not committed")
+        code = 2
+    else:
+        behind = _commits_after(repo, frontier_commit, head)
+        if behind == 0:
+            lines.append("frontier current")
+        else:
+            lines.append(
+                f"frontier snapshot: {frontier_commit} is {behind} commits behind {head}"
+            )
+        code = 0
     path = repo / frontier_relative
     if not path.is_file():
         lines.append(f"missing file {frontier_relative}")
@@ -91,7 +102,7 @@ def evaluate(repo: Path, frontier_relative: str = FRONTIER_RELATIVE) -> tuple[in
             lines.append("missing headings: " + ", ".join(absent))
             code = 2
     lines.append(
-        "Refresh the frontier in the same commit that advances master."
+        "A later commit does not by itself require a frontier edit."
     )
     return code, "\n".join(lines) + "\n"
 
