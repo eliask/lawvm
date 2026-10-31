@@ -28,7 +28,6 @@ from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.xml_ingest import xml_to_ir_node
 from lawvm.corpus_store import CorpusStore, get_corpus_store
 from lawvm.core.pipeline_capture import CaptureStore
-from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.source_witness import SourceWitness
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.tools.boundary_clock import boundary_live_utc_clock
@@ -45,13 +44,40 @@ DRIFT_THRESHOLD = 0.98  # below this similarity = "drifted"
 # ---------------------------------------------------------------------------
 
 def _collect_sections(ir_node: IRNode) -> dict[str, str]:
-    """Recursively collect {label: text} for every section node in the IR tree."""
-    result: dict[str, str] = {}
-    if ir_node.kind is IRNodeKind.SECTION and ir_node.label:
-        result[ir_node.label] = re.sub(r"\s+", " ", irnode_to_text(ir_node)).strip()
-    for child in ir_node.children:
-        result.update(_collect_sections(child))
-    return result
+    """Collect section text by canonical address.
+
+    ``chapter:2/section:12`` stays that chapter. A later chapter does not
+    replace an earlier section 12. Section 120 and section 12a stay distinct,
+    and the same chapter under two parts stays two sections.
+    """
+    from lawvm.finland.section_keys import extract_ir_sections
+
+    return {
+        key: re.sub(r"\s+", " ", irnode_to_text(node)).strip()
+        for key, node in extract_ir_sections(ir_node).items()
+    }
+
+
+def _section_was_touched(key: str, keys: set[str], touched_labels: set[str]) -> bool:
+    """Return whether a capture label names this one section.
+
+    An exact address matches. A bare label matches only when that leaf is
+    unique among the sections being compared.
+    """
+    if key in touched_labels:
+        return True
+    marker = "section:"
+    if marker not in key:
+        return False
+    bare = key.rsplit(marker, 1)[1]
+    if not bare or "/" in bare or bare not in touched_labels:
+        return False
+    same_leaf = [
+        item
+        for item in keys
+        if item == f"{marker}{bare}" or item.endswith(f"/{marker}{bare}")
+    ]
+    return len(same_leaf) == 1
 
 
 def _parse_body_ir(xml_bytes: bytes) -> IRNode | None:
@@ -198,7 +224,7 @@ def _analyse_statute(
             base_text=b,
             oracle_text=o,
             similarity=sim,
-            touched=(label in touched_labels),
+            touched=_section_was_touched(label, common, touched_labels),
             oracle_witness=oracle_witness,
         ))
     return results

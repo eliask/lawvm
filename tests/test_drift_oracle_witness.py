@@ -112,6 +112,54 @@ def test_drift_production_path_consumes_and_projects_oracle_witness(
     assert expected_digest in csv_text
 
 
+def _body(inner: str, text_for: str) -> bytes:
+    return (
+        f'<akomaNtoso xmlns="{_AKN_NS}"><body>{inner}</body></akomaNtoso>'
+    ).encode().replace(b"TEXT", text_for.encode())
+
+
+def test_drift_keeps_the_named_chapter() -> None:
+    inner = """
+      <chapter><num>1 luku</num>
+        <section><num>12 §</num><content><p>TEXTCH1</p></content></section>
+      </chapter>
+      <chapter><num>2 luku</num>
+        <section><num>12 §</num><content><p>TEXTCH2</p></content></section>
+        <section><num>120 §</num><content><p>TEXTHUNDRED</p></content></section>
+        <section><num>12 a §</num><content><p>TEXTLETTER</p></content></section>
+      </chapter>
+      <part><num>1 osa</num><chapter><num>2 luku</num>
+        <section><num>12 §</num><content><p>TEXTPART1</p></content></section>
+      </chapter></part>
+      <part><num>2 osa</num><chapter><num>2 luku</num>
+        <section><num>12 §</num><content><p>TEXTPART2</p></content></section>
+      </chapter></part>
+    """
+    store = _WitnessOnlyOracleStore(_body(inner, "BASE"), _body(inner, "ORACLE"))
+
+    results = _analyse_statute("2020/1", {"12"}, store)
+    by_label = {row.label: row for row in results}
+
+    named = by_label["chapter:2/section:12"]
+    assert "BASECH2" in named.base_text
+    assert "ORACLECH2" in named.oracle_text
+    assert "BASECH1" not in named.base_text
+    assert named.touched is False
+    assert "BASECH1" in by_label["chapter:1/section:12"].base_text
+    assert "ORACLECH1" in by_label["chapter:1/section:12"].oracle_text
+    assert by_label["chapter:1/section:12"].touched is False
+    assert "BASEHUNDRED" in by_label["chapter:2/section:120"].base_text
+    assert "BASELETTER" in by_label["chapter:2/section:12a"].base_text
+    assert "BASEPART1" in by_label["part:1/chapter:2/section:12"].base_text
+    assert "BASEPART2" in by_label["part:2/chapter:2/section:12"].base_text
+    assert "12" not in by_label
+
+    unique = _analyse_statute("2020/1", {"1"}, _WitnessOnlyOracleStore(_xml("base text"), _xml("oracle text")))
+    assert len(unique) == 1
+    assert unique[0].label == "section:1"
+    assert unique[0].touched is True
+
+
 def test_section_result_rejects_oracle_witness_without_digest() -> None:
     with pytest.raises(ValueError, match="DRIFT_ORACLE_WITNESS_DIGEST_REQUIRED"):
         SectionResult(
