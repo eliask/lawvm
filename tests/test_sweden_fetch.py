@@ -8047,6 +8047,168 @@ def test_older_base_plural_lydelse_list_keeps_a_missing_earlier_member() -> None
     assert skipped_labels(full_span) == []
 
 
+def test_unsupported_plain_section_span_is_not_a_complete_endpoint_plan() -> None:
+    """Endpoint payloads must not complete a span the plan did not populate.
+
+    ``1–3`` still expands before planning, and a missing interior payload still
+    refuses completeness. ``1-203`` is wider than the plain limit. ``1a-1c`` is
+    the letter run 1a, 1b, 1c, not sections 1, 2, and 3. ``3-1`` is reversed.
+    """
+
+    def official_text(targets: str, provision_lines: list[str]) -> str:
+        body = "\n".join(provision_lines)
+        return (
+            "Svensk författningssamling\n"
+            "Förordning\n"
+            "om ändring i förordningen (2015:284) om något\n\n"
+            "Publicerad\n"
+            "den 10 februari 2016\n\n"
+            "Utfärdad den 5 februari 2016\n"
+            "Regeringen föreskriver att "
+            + targets
+            + " förordningen (2015:284) om något ska ha följande lydelse.\n"
+            + body
+            + "\n\n"
+            "Denna förordning träder i kraft den 1 mars 2016.\n"
+        )
+
+    def base_statute(provisions: list[dict[str, str]]) -> bytes:
+        statute = build_se_official_base_statute(
+            {
+                "sfs_id": "2015:284",
+                "title": "Förordning (2015:284) om något",
+                "act_type": "förordning",
+                "is_amending_act": False,
+                "published_date": "2015-01-01",
+                "issued_date": "2015-01-01",
+                "provisions": provisions,
+                "inserted_headings": [],
+                "appendices": [],
+            }
+        )
+        return json.dumps(statute.to_jsonable_dict(), ensure_ascii=False).encode("utf-8")
+
+    def drive(targets: str, provision_lines: list[str], base_provisions: list[dict[str, str]]):
+        act = parse_se_official_act_text(official_text(targets, provision_lines), "2016:13")
+        payload = se_official_act_text_to_dict(act)
+        intent = _build_se_official_elaboration(act)
+        compilation = compile_se_official_act_compilation(payload, source_id="2016:13")
+        archive = _FakeArchive(
+            stored={
+                se_official_base_ir_locator("2015:284"): base_statute(base_provisions),
+                se_official_act_locator("2016:13"): json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            }
+        )
+        ready = {
+            "rebuild_ready": True,
+            "seed_ready": True,
+            "base_sfs_id": "2015:284",
+            "pre_date": "2018-07-31",
+            "chain": [{"sfs_id": "2016:13", "ops_status": "compiled"}],
+        }
+        rebuilt = rebuild_se_older_base_from_official_chain(archive, "2018:1381", plan=ready)
+        return act, intent, compilation, rebuilt
+
+    small_base = [
+        {"label": "1", "text": "Bas 1 §."},
+        {"label": "2", "text": "Bas 2 §."},
+        {"label": "3", "text": "Bas 3 §."},
+    ]
+    small_act, small_intent, small_compilation, small_rebuilt = drive(
+        "1–3 §§",
+        ["1 § Ny 1 §.", "2 § Ny 2 §.", "3 § Ny 3 §."],
+        small_base,
+    )
+    small_text = se_section_text_map(small_rebuilt.statute)
+    assert small_act.affected_section_labels == ("1", "2", "3")
+    assert small_intent.clause_surface.replace_section_labels == ("1", "2", "3")
+    assert small_compilation.planned_operation_count == 3
+    assert len(small_compilation.operations) == 3
+    assert small_compilation.residuals == ()
+    assert small_rebuilt.complete is True
+    assert small_text["2"] == "Ny 2 §."
+
+    missing_act, missing_intent, missing_compilation, missing_rebuilt = drive(
+        "1-3 §§",
+        ["1 § Ny 1 §.", "3 § Ny 3 §."],
+        small_base,
+    )
+    missing_text = se_section_text_map(missing_rebuilt.statute)
+    assert missing_act.affected_section_labels == ("1", "2", "3")
+    assert missing_intent.clause_surface.replace_section_labels == ("1", "2", "3")
+    assert missing_compilation.planned_operation_count == 3
+    assert len(missing_compilation.operations) == 2
+    assert missing_rebuilt.complete is False
+    assert missing_text["1"] == "Ny 1 §."
+    assert missing_text["2"] == "Bas 2 §."
+    assert missing_text["3"] == "Ny 3 §."
+    assert [item.detail["target_label"] for item in missing_compilation.residuals] == ["2"]
+
+    wide_base = [{"label": str(number), "text": f"Bas {number} §."} for number in range(1, 204)]
+    wide_act, wide_intent, wide_compilation, wide_rebuilt = drive(
+        "1-203 §§",
+        ["1 § Ny 1 §.", "203 § Ny 203 §."],
+        wide_base,
+    )
+    wide_text = se_section_text_map(wide_rebuilt.statute)
+    wide_spans = [str(item.detail.get("section_span") or "") for item in wide_compilation.residuals]
+    assert wide_act.affected_section_labels == ()
+    assert "2" not in wide_intent.clause_surface.replace_section_labels
+    assert wide_compilation.planned_operation_count == len(wide_compilation.operations) == 2
+    assert {op.target.path[-1][1] for op in wide_compilation.operations} == {"1", "203"}
+    assert any(span == "1-203" for span in wide_spans)
+    assert wide_rebuilt.complete is False
+    assert wide_text["1"] == "Ny 1 §."
+    assert wide_text["2"] == "Bas 2 §."
+    assert wide_text["203"] == "Ny 203 §."
+
+    letter_base = [
+        {"label": "1", "text": "Bas 1 §."},
+        {"label": "1a", "text": "Bas 1a §."},
+        {"label": "1b", "text": "Bas 1b §."},
+        {"label": "1c", "text": "Bas 1c §."},
+        {"label": "2", "text": "Bas 2 §."},
+        {"label": "3", "text": "Bas 3 §."},
+    ]
+    letter_act, letter_intent, letter_compilation, letter_rebuilt = drive(
+        "1a-1c §§",
+        ["1a § Ny 1a §.", "1c § Ny 1c §."],
+        letter_base,
+    )
+    letter_text = se_section_text_map(letter_rebuilt.statute)
+    assert letter_act.affected_section_labels == ("1a", "1b", "1c")
+    assert letter_intent.clause_surface.replace_section_labels == ("1a", "1b", "1c")
+    assert letter_compilation.planned_operation_count == 3
+    assert {op.target.path[-1][1] for op in letter_compilation.operations} == {"1a", "1c"}
+    assert [item.detail["target_label"] for item in letter_compilation.residuals] == ["1b"]
+    assert letter_rebuilt.complete is False
+    assert letter_text["1"] == "Bas 1 §."
+    assert letter_text["2"] == "Bas 2 §."
+    assert letter_text["3"] == "Bas 3 §."
+    assert letter_text["1a"] == "Ny 1a §."
+    assert letter_text["1b"] == "Bas 1b §."
+    assert letter_text["1c"] == "Ny 1c §."
+
+    reversed_act, reversed_intent, reversed_compilation, reversed_rebuilt = drive(
+        "3-1 §§",
+        ["3 § Ny 3 §.", "1 § Ny 1 §."],
+        small_base,
+    )
+    reversed_text = se_section_text_map(reversed_rebuilt.statute)
+    reversed_spans = [
+        str(item.detail.get("section_span") or "") for item in reversed_compilation.residuals
+    ]
+    assert reversed_act.affected_section_labels == ()
+    assert "2" not in reversed_intent.clause_surface.replace_section_labels
+    assert reversed_compilation.planned_operation_count == len(reversed_compilation.operations) == 2
+    assert {op.target.path[-1][1] for op in reversed_compilation.operations} == {"1", "3"}
+    assert any(span == "3-1" for span in reversed_spans)
+    assert reversed_rebuilt.complete is False
+    assert reversed_text["1"] == "Ny 1 §."
+    assert reversed_text["2"] == "Bas 2 §."
+    assert reversed_text["3"] == "Ny 3 §."
+
+
 def test_unparenthesized_sfs_serial_is_not_a_lydelse_section() -> None:
     """``2015:284 2 §`` names section 2. The serial is not another section."""
 

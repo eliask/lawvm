@@ -795,16 +795,9 @@ def _extract_section_labels_from_clause(clause: str) -> tuple[str, ...]:
     match = re.search(r"\batt\s+(.+?)\s+§{1,2}(?:\s|$)", clause, re.IGNORECASE)
     if not match:
         return ()
-    # ``2015:284`` is the act serial. Remove it before reading section numbers
-    # so the year and the serial are not affected-section labels.
-    head = _SE_SFS_ID_RE.sub(" ", match.group(1))
-    labels = re.findall(r"\b(\d+\s*[a-z]?)\b", head, re.IGNORECASE)
-    out: list[str] = []
-    for label in labels:
-        normalized = _label_norm(label)
-        if normalized and normalized not in out:
-            out.append(normalized)
-    return tuple(out)
+    # Same span expansion as the lydelse list. An unsupported span is not
+    # stored as its endpoints.
+    return _extract_labels_from_label_list(match.group(1))
 
 
 def _extract_point_labels_from_clause(clause: str) -> tuple[str, ...]:
@@ -824,30 +817,67 @@ def _extract_point_labels_from_clause(clause: str) -> tuple[str, ...]:
 
 
 # A plain span such as ``1–3`` is every integer member. Wider than this, or
-# reversed, the span is left as written rather than invented.
+# reversed, the span is not a list of endpoints. A same-base letter run
+# ``1a–1c`` is 1a, 1b, 1c, not the numeric span 1–3.
 _SE_PLAIN_RANGE_LIMIT = 200
 _SE_PLAIN_SECTION_RANGE_RE = re.compile(
-    r"(?<![:\d])(\d+)\s{0,3}[-\u2013\u2014]\s{0,3}(\d+)(?!\s{0,3}[A-Za-z])",
+    r"(?<![:\d])(?P<start>\d+)\s{0,3}(?P<start_letter>[A-Za-z])?"
+    r"\s{0,3}[-\u2013\u2014]\s{0,3}"
+    r"(?<![:\d])(?P<end>\d+)\s{0,3}(?P<end_letter>[A-Za-z])?"
+    r"(?![A-Za-z\d])",
 )
 
 
-def _expand_plain_section_ranges(text: str) -> str:
-    """Write each member of a plain inclusive section span.
+def _plain_section_span_members(match: re.Match[str]) -> tuple[str, ...] | None:
+    """Supported span members, or None when the span must not be endpoint-scanned."""
 
-    ``1–3`` names sections 1, 2, and 3. Keeping the last endpoint, or only the
-    endpoints, drops declared members before the effect plan. A letter suffix
-    is not this span.
+    start = int(match.group("start"))
+    end = int(match.group("end"))
+    start_letter = (match.group("start_letter") or "").lower()
+    end_letter = (match.group("end_letter") or "").lower()
+    if start_letter or end_letter:
+        if not start_letter or not end_letter or start != end:
+            return None
+        width = ord(end_letter) - ord(start_letter)
+        if width < 0:
+            return None
+        return tuple(
+            f"{start}{chr(ord(start_letter) + offset)}" for offset in range(width + 1)
+        )
+    width = end - start
+    if width < 0 or width > _SE_PLAIN_RANGE_LIMIT:
+        return None
+    return tuple(str(number) for number in range(start, end + 1))
+
+
+def _expand_plain_section_ranges(text: str) -> str:
+    """Write each member of a supported section span.
+
+    ``1–3`` names sections 1, 2, and 3. ``1a–1c`` names 1a, 1b, and 1c. An
+    unsupported span is removed here. Returning it unchanged lets the label
+    scanner keep only the endpoints.
     """
 
     def replace(match: re.Match[str]) -> str:
-        start = int(match.group(1))
-        end = int(match.group(2))
-        width = end - start
-        if width < 0 or width > _SE_PLAIN_RANGE_LIMIT:
-            return match.group(0)
-        return " ".join(str(number) for number in range(start, end + 1))
+        members = _plain_section_span_members(match)
+        if members is None:
+            return " "
+        return " ".join(members)
 
     return _SE_PLAIN_SECTION_RANGE_RE.sub(replace, text)
+
+
+def _unsupported_plain_section_spans(text: str) -> tuple[str, ...]:
+    """Spans whose endpoints are not the declared section population."""
+
+    found: list[str] = []
+    for match in _SE_PLAIN_SECTION_RANGE_RE.finditer(_SE_SFS_ID_RE.sub(" ", text)):
+        if _plain_section_span_members(match) is not None:
+            continue
+        raw = _normalize_space(match.group(0))
+        if raw and raw not in found:
+            found.append(raw)
+    return tuple(found)
 
 
 def _extract_labels_from_label_list(text: str) -> tuple[str, ...]:
@@ -3946,6 +3976,43 @@ def build_se_official_base_statute(
     return statute
 
 
+def _append_se_official_unsupported_span_residuals(
+    adjudications_out: list[CompileAdjudication] | None,
+    *,
+    clause: str,
+    source_id: str,
+) -> None:
+    """A balanced endpoint op list is not the span.
+
+    Payload rows for the endpoints still lower. The residual is what keeps
+    reconstruction from treating that list as the whole declared population.
+    """
+
+    if adjudications_out is None:
+        return
+    for span in _unsupported_plain_section_spans(clause):
+        adjudications_out.append(
+            CompileAdjudication(
+                kind="se_official_effect_lowering_skipped",
+                message=(
+                    "Sweden official-act section span is not a supported plain range, "
+                    "so endpoint labels are not a complete effect plan."
+                ),
+                source_statute=source_id,
+                blocking=True,
+                phase="lowering",
+                detail=diagnostic_detail(
+                    rule_id="se_official_effect_lowering_skipped",
+                    phase="lowering",
+                    family="unsupported_or_unresolved_action",
+                    blocking=True,
+                    reason="unsupported section span",
+                    section_span=span,
+                ),
+            )
+        )
+
+
 def _lower_se_official_effects_plan(
     plan: SEOfficialEffectsPlan,
     *,
@@ -4025,6 +4092,11 @@ def _lower_se_official_effects_plan(
             f"[{plan.frontier_classification or 'empty_effect_plan_without_targets'}]",
         )
 
+    _append_se_official_unsupported_span_residuals(
+        adjudications_out,
+        clause=surface.enacting_clause,
+        source_id=sid,
+    )
     _append_se_official_unclaimed_payload_adjudications(adjudications_out, plan=plan)
 
     source = OperationSource(
