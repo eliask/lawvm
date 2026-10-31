@@ -301,6 +301,22 @@ def _named_row_debug_ops(ops: list[AmendmentOp]) -> list[AmendmentOp]:
     return sorted(item_ops, key=sort_key)
 
 
+def _inspection_only_diagnostic_reliance() -> dict[str, bool | str]:
+    """Record that this bundle does not rely and is not legal state.
+
+    ``build_amendment_bundle`` normalizes source and compiles against the
+    local before-state. It does not receive a checked compilation account.
+    The record is inspection output only: it is not an eligibility decision,
+    and this module does not feed it back into replay or legal state.
+    """
+
+    return {
+        "role": "inspection_only",
+        "consumes_checked_compilation_account": False,
+        "legal_state_authority": False,
+    }
+
+
 def build_amendment_bundle(
     statute_id: str,
     source_id: str,
@@ -366,6 +382,7 @@ def build_amendment_bundle(
         "compile_projection_rows": [],
         "compiled_ops": [],
         "groups": [],
+        "diagnostic_reliance": _inspection_only_diagnostic_reliance(),
     }
     raw_source_ir = fi_xml_to_ir_node(muutos_tree)
     normalized_source_ir, source_normalization_facts = normalize_source_ir(raw_source_ir, source_id)
@@ -680,13 +697,30 @@ def _format_text(bundle: dict[str, Any]) -> str:
         f"Amendment    : {bundle['source_id']}",
         f"Mode         : {bundle['mode']}",
         f"Title        : {bundle.get('source_title', '')}",
-        f"Route        : {'apply' if bundle['route']['should_apply'] else 'skip'} ({bundle['route']['reason']})",
-        f"Sec1 fallback: {'yes' if bundle.get('used_preamble_body_fallback') else 'no'}",
-        "",
     ]
+    reliance = bundle.get("diagnostic_reliance")
+    if (
+        isinstance(reliance, dict)
+        and reliance.get("role") == "inspection_only"
+        and reliance.get("consumes_checked_compilation_account") is False
+        and reliance.get("legal_state_authority") is False
+    ):
+        lines.append(
+            "Reliance     : inspection only; no checked compilation account; not legal state"
+        )
+    lines.extend(
+        [
+            f"Route        : {'apply' if bundle['route']['should_apply'] else 'skip'} ({bundle['route']['reason']})",
+            f"Sec1 fallback: {'yes' if bundle.get('used_preamble_body_fallback') else 'no'}",
+            "",
+        ]
+    )
     route_target_amendment_id = str(bundle.get("route", {}).get("target_amendment_id") or "")
     if route_target_amendment_id:
-        lines.insert(5, f"Route target : {route_target_amendment_id}")
+        route_index = next(
+            index for index, line in enumerate(lines) if line.startswith("Route        :")
+        )
+        lines.insert(route_index + 1, f"Route target : {route_target_amendment_id}")
     source_payload = bundle.get("source_payload") or {}
     if stage in {"all", "source"}:
         lines.extend(
