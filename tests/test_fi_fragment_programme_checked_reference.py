@@ -53,17 +53,16 @@ def _request_for(work_id: str):
 
 
 def _section_eids(request, occurrence_ids: tuple[str, ...]) -> tuple[str, ...]:
-    binding = next(
-        item
+    by_revision = {
+        item.revision_id: item
         for item in request.revision_syntax_bindings
-        if item.revision_id == _ORIGINAL_REVISION and item.syntax is not None
-    )
-    units = index_syntax_units(binding.syntax)
+        if item.syntax is not None
+    }
     eids: list[str] = []
     for occurrence_id in occurrence_ids:
-        unit = units[occurrence_id[occurrence_id.index("u://") :]]
-        eid = dict(unit.attributes)[SECTION_EID_ATTR]
-        eids.append(eid)
+        revision_id, unit_path = occurrence_id.split(":u://", 1)
+        units = index_syntax_units(by_revision[revision_id].syntax)
+        eids.append(dict(units["u://" + unit_path].attributes)[SECTION_EID_ATTR])
     return tuple(eids)
 
 
@@ -72,8 +71,9 @@ def test_plain_builder_frontier_is_the_richer_source_shapes() -> None:
 
     sec_1 has an inline ``i``. sec_5 is an intro plus numbered paragraphs.
     sec_6 and sec_7 each have a lead paragraph and a table. sec_2, which the
-    plain builder emits, has a leaf paragraph. This reference does not
-    consume the existing inline, multi-paragraph, or table families.
+    plain builder emits, has a leaf paragraph. The plain account still leaves
+    those four unsupported. The citation consumes them only through the
+    bound membership root.
     """
     import xml.etree.ElementTree as ET
 
@@ -121,12 +121,18 @@ def test_native_2023_127_fragment_is_cited_and_full_work_origin_stays_unset() ->
     assert reference.temporal_projections
     assert {row.claim_kind for row in reference.temporal_projections} == {"source_fixed_date_retained"}
     assert reference.grouping_dependency_disposition == "evidenced_empty_na"
-    assert reference.unsupported_plain_section_occurrence_ids == _PLAIN_BUILDER_UNSUPPORTED
-    assert _section_eids(request, reference.unsupported_plain_section_occurrence_ids) == (
+    assert reference.unsupported_plain_section_occurrence_ids == ()
+    membership = genesis.original_content_membership
+    assert membership is not None
+    assert reference.consumed_original_content_population_root == membership.population_root
+    assert tuple(row.section_eid for row in membership.members) == (
         "sec_1",
         "sec_5",
         "sec_6",
         "sec_7",
+    )
+    assert {row.section_occurrence_id for row in membership.members} == set(
+        _PLAIN_BUILDER_UNSUPPORTED
     )
     assert tuple(
         row.source_section_eid for row in genesis.bounded_plain_section_content_bank.contributions
@@ -191,7 +197,8 @@ def test_one_citation_checks_the_ready_account_once() -> None:
     """The citation checks one account once. A later receive checks again.
 
     The checked-account predicate still recomputes. This does not cache that
-    result, mint a full-work origin, or consume the completeness families.
+    result or mint a full-work origin. Membership consumption is a separate
+    population root on the same citation.
     """
     import traceback
 
@@ -239,6 +246,109 @@ def test_one_citation_checks_the_ready_account_once() -> None:
         claims.check_fragment_programme_claims = real
     assert ready is True
     assert receive_roots == [reference.fpcp_account_root]
+
+
+def test_missing_content_family_stays_withheld_and_unsupported() -> None:
+    """An original that lacks one family does not consume the membership root.
+
+    The citation stays withheld. The richer sections stay
+    ``unsupported_shape``. This request is not archive ``2023/127``.
+    """
+    from lawvm.finland.enactment_genesis import compute_finland_enactment_genesis
+    from lawvm.finland.enactment_genesis.account import (
+        GenesisMemberTerminal,
+        genesis_claim_root_for,
+        programme_root_for,
+    )
+    from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import (
+        assemble_fragment_programme_checked_reference,
+        bound_original_content_population_root,
+    )
+    from tests.test_fi_enactment_genesis import (
+        _closed_bss,
+        _genesis_request,
+        _richer_original_sections_payload,
+    )
+
+    incomplete = _richer_original_sections_payload(include_exclusion=False)
+    bss, raw, revision_id = _closed_bss(payload=incomplete, work_id="2099/1")
+    request = _genesis_request(bss, raw, revision_id)
+    reference = cite_fragment_programme_checked_reference(request)
+    assert reference.outcome is FragmentProgrammeCitationOutcome.WITHHELD
+    assert reference.full_work_checked_origin is None
+    assert reference.authorizes_mutation is False
+    assert reference.consumed_original_content_population_root is None
+    assert reference.unsupported_plain_section_occurrence_ids
+    assert _section_eids(request, reference.unsupported_plain_section_occurrence_ids) == (
+        "sec_1",
+        "sec_6",
+        "sec_7",
+    )
+    assert check_fragment_programme_checked_reference(request, reference) == ()
+
+    complete = _richer_original_sections_payload(include_exclusion=True)
+    bss, raw, revision_id = _closed_bss(payload=complete, work_id="2099/1")
+    request = _genesis_request(bss, raw, revision_id)
+    genesis = compute_finland_enactment_genesis(request)
+    assert genesis.original_content_membership is not None
+    cited = cite_fragment_programme_checked_reference(request)
+    assert cited.full_work_checked_origin is None
+    assert cited.authorizes_mutation is False
+    assert cited.consumed_original_content_population_root == (
+        genesis.original_content_membership.population_root
+    )
+    assert cited.unsupported_plain_section_occurrence_ids == ()
+    assert cited.consumed_original_content_population_root != (
+        reference.consumed_original_content_population_root
+    )
+    assert check_fragment_programme_checked_reference(request, cited) == ()
+
+    member_roots = tuple(
+        row.member_root
+        for row in genesis.account.members
+        if row.terminal is GenesisMemberTerminal.COMPILED_GENESIS_OCCURRENCE
+    )
+    interpretation_root = (
+        genesis.elaboration.account.interpretation_observation.observation_root
+    )
+    bank_root = genesis.bounded_plain_section_content_bank.bank_root
+    unbound_programme = programme_root_for(
+        request_root=request.request_root,
+        account_root=genesis.account.account_root,
+        outcome=genesis.outcome,
+        member_roots=member_roots,
+        bss_source_set_root=request.bound_bss_source_set_root,
+        bss_claim_root=request.bound_bss_claim_root,
+        interpretation_observation_root=interpretation_root,
+        bounded_content_bank_root=bank_root,
+        full_original_content_population_root=None,
+    )
+    unbound_claim = genesis_claim_root_for(
+        request_root=request.request_root,
+        outcome=genesis.outcome,
+        account_root=genesis.account.account_root,
+        programme_root=unbound_programme,
+        interpretation_observation_root=interpretation_root,
+        bounded_content_bank_root=bank_root,
+        full_work_claim=genesis.account.full_work_claim,
+        full_original_content_population_root=None,
+    )
+    unbound = replace(
+        genesis,
+        programme_root=unbound_programme,
+        claim_root=unbound_claim,
+    )
+    assert bound_original_content_population_root(unbound) is None
+    composition = compute_finland_body_fragment_composition(
+        request,
+        observation_genesis=genesis,
+    )
+    refused = assemble_fragment_programme_checked_reference(request, unbound, composition)
+    assert refused.consumed_original_content_population_root is None
+    assert refused.unsupported_plain_section_occurrence_ids
+    assert set(refused.unsupported_plain_section_occurrence_ids) == {
+        row.section_occurrence_id for row in genesis.original_content_membership.members
+    }
 
 
 def test_mutation_and_full_work_mint_are_rejected() -> None:

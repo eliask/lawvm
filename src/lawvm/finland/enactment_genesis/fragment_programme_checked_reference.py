@@ -7,13 +7,14 @@ not authorize mutation. A plain-section fragment is not a full-work origin.
 On original 2023/127 the plain-section builder emits sec_2, sec_3, sec_4,
 sec_8, and sec_9. It requires a leaf paragraph. sec_1 contains an inline
 ``i``. sec_5 is an intro plus numbered paragraphs. sec_6 and sec_7 are a
-lead paragraph plus a table. Those four stay ``unsupported_shape`` on this
-reference. The existing completeness families
-``fi_content_inline_preserved_paragraph_v0``,
-``fi_content_multi_paragraph_subsection_v0``, and
-``fi_content_operative_table_v0`` already cover those shapes. This
-reference does not consume them. The checker recomputes this projection
-from the request through the same construction as the citer. That is
+lead paragraph plus a table. Those four stay ``unsupported_shape`` on the
+plain-section account. This citation consumes the original-content
+population root already bound into the observation programme. When that
+root is the admitted inline, list, and table membership, those section
+occurrence ids leave this reference's unsupported report. A missing root
+leaves them reported. The consumed root is not a second receipt and is not
+``full_work_checked_origin``. The checker recomputes this projection from
+the request through the same construction as the citer. That is
 reproducibility, not an independent reading of the statute. No downstream
 consumer reads this reference yet, so it is not the checked-origin boundary.
 """
@@ -25,7 +26,14 @@ from lawvm.finland.enactment_genesis.account import (
     EnactmentGenesisFrontierTerminal,
     EnactmentGenesisFullWorkClaim,
     EnactmentGenesisOutcome,
+    GenesisMemberTerminal,
     PlainSectionContentDispositionKind,
+    genesis_claim_root_for,
+    programme_root_for,
+)
+from lawvm.finland.enactment_genesis.original_content_membership import (
+    admit_original_content_membership,
+    population_root_for,
 )
 from lawvm.finland.enactment_genesis.body_fragment_composition import (
     FinlandBaseBodyFragmentComputation,
@@ -92,6 +100,7 @@ class FragmentProgrammeCheckedReference:
     fpcp_account_root: str | None
     observation_programme_root: str | None
     observation_full_work_claim: str
+    consumed_original_content_population_root: str | None
     reference_root: str
 
     def __post_init__(self) -> None:
@@ -117,6 +126,89 @@ def unsupported_plain_section_occurrence_ids(
             }
         )
     )
+
+
+def bound_original_content_population_root(genesis) -> str | None:
+    """Population root the observation programme binds, or none.
+
+    Re-admits membership from the request. A stored member list is not
+    consumption. The root must be the one inside the programme and the
+    claim. Otherwise the citation keeps the plain unsupported report.
+    """
+    membership = genesis.original_content_membership
+    if membership is None or genesis.programme_root is None:
+        return None
+    if genesis.outcome is not EnactmentGenesisOutcome.PRODUCED:
+        return None
+    if genesis.account.full_work_claim is not EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY:
+        return None
+    if membership.population_root != population_root_for(membership.members):
+        return None
+    request = genesis.request
+    plain = genesis.elaboration.account.plain_section_content
+    if admit_original_content_membership(request, plain) != membership:
+        return None
+    population_root = membership.population_root
+    member_roots = tuple(
+        row.member_root
+        for row in genesis.account.members
+        if row.terminal is GenesisMemberTerminal.COMPILED_GENESIS_OCCURRENCE
+    )
+    interpretation_root = genesis.elaboration.account.interpretation_observation.observation_root
+    bank_root = genesis.bounded_plain_section_content_bank.bank_root
+    bound_programme = programme_root_for(
+        request_root=request.request_root,
+        account_root=genesis.account.account_root,
+        outcome=genesis.outcome,
+        member_roots=member_roots,
+        bss_source_set_root=request.bound_bss_source_set_root,
+        bss_claim_root=request.bound_bss_claim_root,
+        interpretation_observation_root=interpretation_root,
+        bounded_content_bank_root=bank_root,
+        full_original_content_population_root=population_root,
+    )
+    absent_programme = programme_root_for(
+        request_root=request.request_root,
+        account_root=genesis.account.account_root,
+        outcome=genesis.outcome,
+        member_roots=member_roots,
+        bss_source_set_root=request.bound_bss_source_set_root,
+        bss_claim_root=request.bound_bss_claim_root,
+        interpretation_observation_root=interpretation_root,
+        bounded_content_bank_root=bank_root,
+        full_original_content_population_root=None,
+    )
+    if genesis.programme_root != bound_programme or genesis.programme_root == absent_programme:
+        return None
+    bound_claim = genesis_claim_root_for(
+        request_root=request.request_root,
+        outcome=genesis.outcome,
+        account_root=genesis.account.account_root,
+        programme_root=genesis.programme_root,
+        interpretation_observation_root=interpretation_root,
+        bounded_content_bank_root=bank_root,
+        full_work_claim=genesis.account.full_work_claim,
+        full_original_content_population_root=population_root,
+    )
+    if genesis.claim_root != bound_claim:
+        return None
+    return population_root
+
+
+def cited_unsupported_plain_section_occurrence_ids(
+    genesis,
+    *,
+    consumed_population_root: str | None,
+) -> tuple[str, ...]:
+    """Plain unsupported ids minus sections the bound membership root accounts."""
+    raw = unsupported_plain_section_occurrence_ids(genesis)
+    membership = genesis.original_content_membership
+    if consumed_population_root is None or membership is None:
+        return raw
+    if consumed_population_root != membership.population_root:
+        return raw
+    consumed = {row.section_occurrence_id for row in membership.members}
+    return tuple(row for row in raw if row not in consumed)
 
 
 def _fpcp_ready(
@@ -210,7 +302,11 @@ def assemble_fragment_programme_checked_reference(
         calendar_dates = tuple(row.payload.calendar_date for row in fpcp.account.temporal_occurrences)
         grouping_disposition = commitment.grouping_dependency_disposition
         grouping_evidence = commitment.grouping_dependency_evidence_root
-    unsupported = unsupported_plain_section_occurrence_ids(genesis)
+    consumed_population_root = bound_original_content_population_root(genesis)
+    unsupported = cited_unsupported_plain_section_occurrence_ids(
+        genesis,
+        consumed_population_root=consumed_population_root,
+    )
     payload = {
         "profile_id": FI_FRAGMENT_PROGRAMME_CHECKED_REFERENCE_V1,
         "work_id": request.work_id,
@@ -240,6 +336,7 @@ def assemble_fragment_programme_checked_reference(
         "fpcp_account_root": None if fpcp is None else fpcp.account.account_root,
         "observation_programme_root": genesis.programme_root,
         "observation_full_work_claim": str(genesis.account.full_work_claim),
+        "consumed_original_content_population_root": consumed_population_root,
     }
     return FragmentProgrammeCheckedReference(
         profile_id=FI_FRAGMENT_PROGRAMME_CHECKED_REFERENCE_V1,
@@ -260,6 +357,7 @@ def assemble_fragment_programme_checked_reference(
         fpcp_account_root=None if fpcp is None else fpcp.account.account_root,
         observation_programme_root=genesis.programme_root,
         observation_full_work_claim=str(genesis.account.full_work_claim),
+        consumed_original_content_population_root=consumed_population_root,
         reference_root=_reference_root(payload),
     )
 
