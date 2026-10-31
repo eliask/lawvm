@@ -4843,7 +4843,6 @@ def _process_muutoslaki_resolved_body(
                 parser_denominator_eligibility_result
             )
     eligible_pre_occurrence_block_retained = False
-    unregistered_eligible_replace_stays_ordinary = False
     if (
         type(parser_denominator_eligibility_result)
         is FinlandParserDenominatorEligibilityAgreement
@@ -5264,31 +5263,30 @@ def _process_muutoslaki_resolved_body(
                 "FI_SOURCE_FORMULA_CONSTRUCTION_MEMBER_INPUTS_MISSING: "
                 "verified construction must produce member effect inputs"
             )
-        if maintained_requirement is None:
-            # Verified unregistered Replace already took the checked-transition
-            # ingress above. A non-verified eligible subject still has no
-            # sealed outcome, so it stays on the ordinary compiler.
-            unregistered_eligible_replace_stays_ordinary = True
-        else:
-            history_pair = (
-                _rebuild_and_adapt_eligible_pre_occurrence_source_compilation(
-                    eligibility_account=parser_denominator_eligibility_result.account,
-                    receiving_relation=parser_denominator_receiving_result.relation,
-                    acquired_source_bytes=acquired_source_bytes,
-                    denominator=accepted_denominator_for_source_negatives,
-                    blocked_upstream_root=construction_account.evidence_root,
-                    reason_code=(
-                        "eligible_pre_occurrence_block:"
-                        f"{construction_account.disposition.value}"
-                    ),
-                )
+        # Verified Replace already took the checked-transition ingress.
+        # A non-verified eligible subject has no sealed outcome. Retain the
+        # same unresolved source-compilation history for maintained and
+        # unregistered subjects, and do not execute the selected operation
+        # on the ordinary compiler.
+        history_pair = (
+            _rebuild_and_adapt_eligible_pre_occurrence_source_compilation(
+                eligibility_account=parser_denominator_eligibility_result.account,
+                receiving_relation=parser_denominator_receiving_result.relation,
+                acquired_source_bytes=acquired_source_bytes,
+                denominator=accepted_denominator_for_source_negatives,
+                blocked_upstream_root=construction_account.evidence_root,
+                reason_code=(
+                    "eligible_pre_occurrence_block:"
+                    f"{construction_account.disposition.value}"
+                ),
             )
-            _retain_source_compilation_history_account(
-                result_builder=result_builder,
-                expected_account=history_pair.expected_account,
-                proposed_account=history_pair.proposed_account,
-            )
-            eligible_pre_occurrence_block_retained = True
+        )
+        _retain_source_compilation_history_account(
+            result_builder=result_builder,
+            expected_account=history_pair.expected_account,
+            proposed_account=history_pair.proposed_account,
+        )
+        eligible_pre_occurrence_block_retained = True
     if (
         not eligible_pre_occurrence_block_retained
         and type(parser_denominator_eligibility_result)
@@ -5550,29 +5548,26 @@ def _process_muutoslaki_resolved_body(
                         "selected-family partition occurrences also appear in "
                         "ordinary_operations"
                     )
-                if unregistered_eligible_replace_stays_ordinary:
-                    ops = list(phase2_result.ops)
+                selected_ordinary_routing = route_selected_partition_ordinary_ops(
+                    selected_operation_count=len(selected_partition_ops),
+                    member_effect_inputs_present=member_effect_inputs is not None,
+                    source_compilation_history_account_count=len(
+                        result_builder.source_compilation_history_accounts
+                    ),
+                    draft_sink_requested=draft_sink_requested,
+                )
+                if selected_ordinary_routing.strip_selected_from_ordinary:
+                    ops = list(ordinary_partition_ops)
+                    # Draft observer still needs canonical stages over the full
+                    # normalized population; apply/fold keep the stripped ordinary
+                    # stream so selected-family ops are not double-carried.
+                    if draft_sink_requested:
+                        observer_full_normalized_ops = list(phase2_result.ops)
+                        observer_selected_partition_ops = tuple(
+                            selected_partition_ops
+                        )
                 else:
-                    selected_ordinary_routing = route_selected_partition_ordinary_ops(
-                        selected_operation_count=len(selected_partition_ops),
-                        member_effect_inputs_present=member_effect_inputs is not None,
-                        source_compilation_history_account_count=len(
-                            result_builder.source_compilation_history_accounts
-                        ),
-                        draft_sink_requested=draft_sink_requested,
-                    )
-                    if selected_ordinary_routing.strip_selected_from_ordinary:
-                        ops = list(ordinary_partition_ops)
-                        # Draft observer still needs canonical stages over the full
-                        # normalized population; apply/fold keep the stripped ordinary
-                        # stream so selected-family ops are not double-carried.
-                        if draft_sink_requested:
-                            observer_full_normalized_ops = list(phase2_result.ops)
-                            observer_selected_partition_ops = tuple(
-                                selected_partition_ops
-                            )
-                    else:
-                        ops = list(phase2_result.ops)
+                    ops = list(phase2_result.ops)
             elif type(parser_operation_partition_result) is ParserOperationOutsideFamilyAgreement:
                 if parser_operation_partition_result.normalized_operations is not phase2_result.ops:
                     raise ValueError("FI_OUTSIDE_FAMILY_NORMALIZED_CUSTODY: dispatch lost the actual normalized tuple")

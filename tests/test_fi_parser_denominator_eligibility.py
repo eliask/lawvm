@@ -2905,6 +2905,136 @@ def test_unregistered_whole_section_replace_reaches_checked_history(
     )
 
 
+def test_unregistered_eligible_refusal_stays_off_the_ordinary_compiler(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An unregistered eligible refusal keeps the selected operation uncompiled.
+
+    ``2012/9``→``2010/373`` is not a maintained claim. A refused formula
+    account retains unresolved source-compilation history. The selected
+    operation is not an argument of ``compile_amendment_ops``.
+    """
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    import lawvm.finland.checked_transition_history_ingress as ingress
+    from lawvm.core.timeline_results import (
+        TimelineCompleteHistoryInputAgreement,
+        TimelineHistoryInputSourceTerminalKind,
+        TimelineRequiredEffectUnresolvedInput,
+        TimelineSourceCompilationSourceNegativeArm,
+        check_timeline_complete_history_input_account,
+    )
+    from lawvm.finland.compiler_source_selection.construct_process_handoff import (
+        maintained_selected_family_requirement_set,
+    )
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationPartitionAgreement,
+    )
+    from lawvm.finland.source_revision_physical_occurrence import (
+        build_finland_source_formula_occurrence_terminal_account,
+    )
+
+    amendment_id = "2012/9"
+    parent_id = "2010/373"
+    assert (
+        maintained_selected_family_requirement_set(
+            amendment_id=amendment_id,
+            parent_id=parent_id,
+        )
+        is None
+    )
+    disposition = FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
+    real_helper = process_pipeline._route_checked_subject_member_effect_compile_inputs
+
+    def refuse_construction(**kwargs: Any) -> Any:
+        compile_inputs = real_helper(**kwargs)
+        refused = build_finland_source_formula_occurrence_terminal_account(
+            disposition=disposition,
+            detail=f"synthetic eligible pre-occurrence refusal:{disposition.value}",
+        )
+        return dataclasses.replace(compile_inputs, formula_account=refused)
+
+    real_compile = process_pipeline.compile_amendment_ops
+    compiled_inputs: list[tuple[Any, ...]] = []
+    adapter_calls = {"checked": 0, "source": 0}
+    real_checked = ingress.adapt_finland_checked_transitions_to_history_input
+    real_source = (
+        ingress.adapt_finland_source_compilation_eligible_pre_occurrence_block_to_history_input
+    )
+
+    def observe_compile(state: Any, ops: list[Any], *args: Any, **kwargs: Any) -> Any:
+        compiled_inputs.append(tuple(ops))
+        return real_compile(state, ops, *args, **kwargs)
+
+    def observe_checked(*args: Any, **kwargs: Any) -> Any:
+        adapter_calls["checked"] += 1
+        return real_checked(*args, **kwargs)
+
+    def observe_source(*args: Any, **kwargs: Any) -> Any:
+        adapter_calls["source"] += 1
+        return real_source(*args, **kwargs)
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "_route_checked_subject_member_effect_compile_inputs",
+        refuse_construction,
+    )
+    monkeypatch.setattr(process_pipeline, "compile_amendment_ops", observe_compile)
+    monkeypatch.setattr(
+        ingress,
+        "adapt_finland_checked_transitions_to_history_input",
+        observe_checked,
+    )
+    monkeypatch.setattr(
+        ingress,
+        "adapt_finland_source_compilation_eligible_pre_occurrence_block_to_history_input",
+        observe_source,
+    )
+    run = _run_process(amendment_id, parent_id, request_present=False)
+    assert type(run.result) is FinlandProcessPhaseResult
+    assert adapter_calls == {"checked": 0, "source": 1}
+    assert run.result.checked_transition_history_evidence == ()
+    assert len(run.result.source_formula_construction_accounts) == 1
+    construction = run.result.source_formula_construction_accounts[0]
+    assert construction.disposition is disposition
+    assert len(run.result.source_compilation_history_accounts) == 1
+    account = run.result.source_compilation_history_accounts[0]
+    provenance = account.source_compilation_provenance
+    assert provenance is not None
+    unresolved = tuple(
+        terminal
+        for terminal in account.member_terminals
+        if type(terminal) is TimelineRequiredEffectUnresolvedInput
+    )
+    assert unresolved
+    assert all(
+        terminal.source_terminal_kind
+        is TimelineHistoryInputSourceTerminalKind.SOURCE_COMPILATION_UNIT_UNRESOLVED
+        and f"eligible_pre_occurrence_block:{disposition.value}"
+        in terminal.reason_codes
+        for terminal in unresolved
+    )
+    assert all(
+        type(row.disposition) is TimelineSourceCompilationSourceNegativeArm
+        for row in provenance.unit_rows
+    )
+    assert type(check_timeline_complete_history_input_account(account)) is (
+        TimelineCompleteHistoryInputAgreement
+    )
+    assert len(run.result.parser_operation_partition_results) == 1
+    partition = run.result.parser_operation_partition_results[0]
+    assert type(partition) is ParserOperationPartitionAgreement
+    assert partition.selected_operations
+    assert compiled_inputs
+    assert all(
+        all(selected is not compiled for compiled in compiled_ops)
+        for compiled_ops in compiled_inputs
+        for selected in partition.selected_operations
+    )
+
+
 def test_maintained_replace_pairs_still_reach_checked_history_or_missing_binding() -> None:
     """Registered pairs keep checked history, or the existing missing-binding refusal."""
 
