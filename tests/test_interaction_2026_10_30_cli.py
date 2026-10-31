@@ -514,6 +514,152 @@ def test_pit_diff_refs_keep_dates_in_the_named_end_year(
     assert "AFTER" not in out
 
 
+def _refs_where(sql: str) -> str:
+    return sql.split(" WHERE ", 1)[1].split(" ORDER BY ", 1)[0]
+
+
+def test_pit_diff_refs_query_scopes_provision_not_section_prefix() -> None:
+    """Section 7 is that ref and its ``/`` descendants, not 70, 71, or 8."""
+    section_7 = cmd_pit_diff._build_refs_diff_query(
+        refs_expr="refs",
+        provision_ref="1992/734/7",
+        t1="2020",
+        t2="2024",
+    )
+    where_7 = _refs_where(section_7)
+    assert "source_statute_id = '1992/734'" in where_7
+    assert "source_provision_ref_str = '1992/734/7'" in where_7
+    assert "source_provision_ref_str LIKE '1992/734/7/%'" in where_7
+    assert "LIKE '1992/734/7%'" not in where_7
+    assert "BETWEEN 2020 AND 2024" in where_7
+
+    where_8 = _refs_where(
+        cmd_pit_diff._build_refs_diff_query(
+            refs_expr="refs",
+            provision_ref="1992/734/8",
+            t1="2020",
+            t2="2024",
+        )
+    )
+    assert "source_provision_ref_str = '1992/734/8'" in where_8
+    assert "1992/734/7" not in where_8
+
+    where_statute = _refs_where(
+        cmd_pit_diff._build_refs_diff_query(
+            refs_expr="refs",
+            provision_ref="1992/734",
+            t1="2020",
+            t2="2024",
+        )
+    )
+    assert "source_statute_id = '1992/734'" in where_statute
+    assert "source_provision_ref_str" not in where_statute
+    assert "BETWEEN 2020 AND 2024" in where_statute
+
+    where_num_year = _refs_where(
+        cmd_pit_diff._build_refs_diff_query(
+            refs_expr="refs",
+            provision_ref="711/2022/7",
+            t1="2020",
+            t2="2024",
+        )
+    )
+    assert "source_statute_id = '711/2022'" in where_num_year
+    assert "source_provision_ref_str = '711/2022/7'" in where_num_year
+    assert "source_provision_ref_str LIKE '711/2022/7/%'" in where_num_year
+    assert "LIKE '711/2022/7%'" not in where_num_year
+
+    with pytest.raises(RuntimeError):
+        cmd_pit_diff._build_refs_diff_query(
+            refs_expr="refs",
+            provision_ref="1992/734/7",
+            t1="2020-01-01",
+            t2="2024",
+        )
+
+
+def test_pit_diff_refs_rows_keep_section_descendants_only(
+    tmp_path: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Emitted ref rows: 7 excludes 8 and 70; 8 excludes 7; the statute has both."""
+    duckdb = pytest.importorskip("duckdb")
+    con = duckdb.connect()
+    con.execute(
+        """
+        CREATE TABLE ops AS
+        SELECT * FROM (VALUES
+            ('1992/734', '2020/1', 'amend', 'section', '7', '', '')
+        ) t(
+            statute_id, amendment_id, op_type, target_kind,
+            target_section, target_chapter, target_paragraph
+        )
+        """
+    )
+    con.execute(
+        """
+        CREATE TABLE refs AS
+        SELECT * FROM (VALUES
+            ('1992/734', '1992/734/7', 'SEVEN', 'internal', 'exact', '2020-01-01', NULL),
+            ('1992/734', '1992/734/7/1', 'CHILD', 'internal', 'exact', '2021-06-01', NULL),
+            ('1992/734', '1992/734/8', 'EIGHT', 'internal', 'exact', '2022-01-01', NULL),
+            ('1992/734', '1992/734/70', 'SEVENTY', 'internal', 'exact', '2023-01-01', NULL),
+            ('1992/734', '1992/734/71', 'SEVENTYONE', 'internal', 'exact', '2023-02-01', NULL),
+            ('1992/734', '1992/734/7', 'ENDYEAR', 'internal', 'exact', NULL, '2024-12-31'),
+            ('1992/734', '1992/734/7', 'OUTSIDE', 'internal', 'exact', '2019-12-31', NULL),
+            ('1992/734', '1992/734/7', 'AFTER', 'internal', 'exact', '2025-01-01', NULL),
+            ('2001/1', '2001/1/7', 'OTHER', 'internal', 'exact', '2020-01-01', NULL)
+        ) t(
+            source_statute_id, source_provision_ref_str, target_provision_ref_str,
+            cite_kind, cite_confidence, valid_at_start, valid_at_end
+        )
+        """
+    )
+    con.execute(f"COPY ops TO '{tmp_path / 'ops.parquet'}' (FORMAT PARQUET)")
+    con.execute(f"COPY refs TO '{tmp_path / 'fi_refs.parquet'}' (FORMAT PARQUET)")
+    con.close()
+
+    def emitted(provision: str) -> str:
+        capsys.readouterr()
+        cmd_pit_diff.run_pit_diff(
+            provision=provision,
+            t1="2020",
+            t2="2024",
+            include_refs=True,
+            data_dir=str(tmp_path),
+            output_format="json",
+        )
+        return capsys.readouterr().out
+
+    section_7 = emitted("1992/734/7")
+    assert '"target_provision_ref_str": "SEVEN"' in section_7
+    assert '"target_provision_ref_str": "CHILD"' in section_7
+    assert '"target_provision_ref_str": "ENDYEAR"' in section_7
+    assert '"source_provision_ref_str": "1992/734/7"' in section_7
+    assert '"source_provision_ref_str": "1992/734/7/1"' in section_7
+    for excluded in ("EIGHT", "SEVENTY", "SEVENTYONE", "OUTSIDE", "AFTER", "OTHER"):
+        assert excluded not in section_7
+    assert '"source_provision_ref_str": "1992/734/8"' not in section_7
+    assert '"source_provision_ref_str": "1992/734/70"' not in section_7
+    assert '"source_provision_ref_str": "1992/734/71"' not in section_7
+
+    section_8 = emitted("1992/734/8")
+    assert '"target_provision_ref_str": "EIGHT"' in section_8
+    assert '"target_provision_ref_str": "SEVEN"' not in section_8
+    assert '"source_provision_ref_str": "1992/734/7"' not in section_8
+
+    section_70 = emitted("1992/734/70")
+    assert '"target_provision_ref_str": "SEVENTY"' in section_70
+    assert '"target_provision_ref_str": "SEVEN"' not in section_70
+    assert '"target_provision_ref_str": "CHILD"' not in section_70
+    assert '"source_provision_ref_str": "1992/734/7"' not in section_70
+
+    whole = emitted("1992/734")
+    for included in ("SEVEN", "CHILD", "EIGHT", "SEVENTY", "SEVENTYONE", "ENDYEAR"):
+        assert f'"target_provision_ref_str": "{included}"' in whole
+    for excluded in ("OUTSIDE", "AFTER", "OTHER"):
+        assert excluded not in whole
+
+
 def test_pit_diff_non_finland_exits_before_date_precision() -> None:
     with pytest.raises(SystemExit) as exc:
         cmd_pit_diff.run_pit_diff(

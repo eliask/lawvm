@@ -35,6 +35,7 @@ import re
 import sys
 from typing import Any
 
+from lawvm.finland.provision_ref_locator import parse_provision_ref_serialized
 from lawvm.tools._cli_duckdb import (
     find_source_file,
     require_duckdb,
@@ -143,6 +144,54 @@ def _build_ops_diff_query(
     )
 
 
+def _sql_quote(value: str) -> str:
+    return value.replace("'", "''")
+
+
+def _refs_statute_and_provision(provision_ref: str) -> tuple[str, str | None]:
+    """Statute id, and the full provision ref when a tail was requested.
+
+    Year-first ``ProvisionRef.serialized()`` strings are split by
+    ``parse_provision_ref_serialized``. A stored form that owner does not
+    split (``NUMBER/YEAR`` such as ``711/2022/7``) keeps the same two-segment
+    statute id the ops query already uses. ``None`` is a whole-statute
+    request: every section of that statute stays in scope. The returned
+    provision string is the requested ref, not a section token.
+    """
+    statute_id, locator = parse_provision_ref_serialized(provision_ref)
+    if locator is not None and provision_ref.startswith(f"{statute_id}/"):
+        return statute_id, provision_ref
+    if locator is None and statute_id == provision_ref and provision_ref.count("/") == 1:
+        return statute_id, None
+    parts = provision_ref.split("/")
+    if len(parts) >= 2:
+        statute = "/".join(parts[:2])
+        if len(parts) >= 3 and any(part for part in parts[2:]):
+            return statute, provision_ref
+        return statute, None
+    return provision_ref, None
+
+
+def _refs_source_scope(provision_ref: str) -> str:
+    """Statute predicate, plus exact-or-descendant provision scope.
+
+    ``1992/734/7`` matches that ref and ``1992/734/7/...``. The next character
+    must be ``/``, so section 7 does not include section 70 or 71. A
+    whole-statute request adds no provision predicate.
+    """
+    statute_id, scoped_ref = _refs_statute_and_provision(provision_ref)
+    scope = f"source_statute_id = '{_sql_quote(statute_id)}'"
+    if scoped_ref is None:
+        return scope
+    safe_ref = _sql_quote(scoped_ref)
+    return (
+        f"{scope} AND ("
+        f"source_provision_ref_str = '{safe_ref}' OR "
+        f"source_provision_ref_str LIKE '{safe_ref}/%'"
+        ")"
+    )
+
+
 def _build_refs_diff_query(
     *,
     refs_expr: str,
@@ -156,15 +205,11 @@ def _build_refs_diff_query(
     Shows refs that started or ended in the inclusive year window. Validity
     values are ISO dates or a bare year. The comparison uses that calendar
     year, the same bounds as the ops query. A full date in the named end
-    year stays inside the window.
+    year stays inside the window. A provision request is exact-or-descendant
+    on ``source_provision_ref_str``; a whole-statute request is not narrowed
+    to one section.
     """
-    safe_ref = provision_ref.replace("'", "''")
-    parts = safe_ref.split("/")
-    if len(parts) >= 2:
-        statute_id = "/".join(parts[:2])
-        src_cond = f"source_statute_id = '{statute_id}'"
-    else:
-        src_cond = f"source_statute_id = '{safe_ref}'"
+    src_cond = _refs_source_scope(provision_ref)
 
     t1_year = t1.strip()
     t2_year = t2.strip()
