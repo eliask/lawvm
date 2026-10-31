@@ -8,8 +8,10 @@ unavailable.
 import pytest
 
 from lawvm.core.legal_surface_tokens import ProvisionIndex, ProvisionSpan
-from lawvm.tools import fi_parse_view
 from lawvm.corpus_store import get_corpus_store
+from lawvm.finland.legal_surface.bundle import decode_body_text
+from lawvm.finland.legal_surface.provision_index import build_provision_index
+from lawvm.tools import fi_parse_view
 
 def _corpus_available() -> bool:
     try:
@@ -374,6 +376,104 @@ def test_provision_window_label_occurrence_without_eid_keeps_one_section() -> No
     )
     assert fi_parse_view._provision_span(index, "section:12") == (0, 20)
     assert fi_parse_view._provision_span(index, "chapter:2/section:12") == (21, 30)
+
+
+def test_provision_window_point_excludes_sibling_and_keeps_paragraph() -> None:
+    """A point query is that point; the paragraph query keeps both points.
+
+    The body is the decoded operative paragraphs, the index is the provision
+    index over that text, and the slice is the CLI window. The paragraph has
+    no text of its own in the second kohta, so the first matched span is a
+    point: the window still includes the sibling point. Section 12 stays on
+    the first occurrence and does not take the next chapter or part.
+    """
+    xml = """<?xml version="1.0" encoding="UTF-8"?>
+<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+  <act><body>
+    <chapter eId="chp_1"><num>1 luku</num>
+      <section eId="chp_1__sec_12"><num>12 §</num>
+        <subsection eId="chp_1__sec_12__subsec_1">
+          <content><p>Sec twelve sub one.</p></content>
+          <paragraph eId="chp_1__sec_12__subsec_1__para_1"><num>1)</num>
+            <intro><p>Paragraph one lead.</p></intro>
+            <point eId="chp_1__sec_12__subsec_1__para_1__point_a"><num>a)</num>
+              <content><p>Point alpha body.</p></content>
+            </point>
+            <point eId="chp_1__sec_12__subsec_1__para_1__point_b"><num>b)</num>
+              <content><p>Point beta body.</p></content>
+            </point>
+          </paragraph>
+          <paragraph eId="chp_1__sec_12__subsec_1__para_2"><num>2)</num>
+            <point eId="chp_1__sec_12__subsec_1__para_2__point_a"><num>a)</num>
+              <content><p>Point alpha later.</p></content>
+            </point>
+            <point eId="chp_1__sec_12__subsec_1__para_2__point_b"><num>b)</num>
+              <content><p>Point beta later.</p></content>
+            </point>
+          </paragraph>
+        </subsection>
+        <subsection eId="chp_1__sec_12__subsec_2">
+          <content><p>Sec twelve sub two.</p></content>
+        </subsection>
+      </section>
+    </chapter>
+    <chapter eId="chp_2"><num>2 luku</num>
+      <section eId="chp_2__sec_12"><num>12 §</num>
+        <subsection eId="chp_2__sec_12__subsec_1">
+          <content><p>Chapter two section twelve.</p></content>
+        </subsection>
+      </section>
+    </chapter>
+    <part eId="part_2">
+      <chapter eId="part_2__chp_2"><num>2 luku</num>
+        <section eId="part_2__chp_2__sec_12"><num>12 §</num>
+          <content><p>Part two section twelve.</p></content>
+        </section>
+      </chapter>
+    </part>
+  </body></act>
+</akomaNtoso>"""
+    paragraphs = (
+        "Sec twelve sub one.",
+        "Paragraph one lead.",
+        "Point alpha body.",
+        "Point beta body.",
+        "Point alpha later.",
+        "Point beta later.",
+        "Sec twelve sub two.",
+        "Chapter two section twelve.",
+        "Part two section twelve.",
+    )
+    xml_bytes = xml.encode("utf-8")
+    body = decode_body_text(xml_bytes)
+    assert body == "\n".join(paragraphs)
+    index = build_provision_index(
+        xml_bytes, "1999/1#body", body_text=body, text_hash="t"
+    )
+
+    class _Unit:
+        work_id = "1999/1"
+        metadata = {"provision_index": index}
+
+    def window(provision: str) -> str:
+        lo, hi = fi_parse_view._resolve_span(
+            body, grep=None, provision=provision, unit=_Unit()
+        )
+        return body[lo:hi]
+
+    point_a = "chp_1__sec_12__subsec_1__para_1__point_a"
+    assert window("point_a") == "Point alpha body."
+    assert window(point_a) == "Point alpha body."
+    assert window("chp_1__sec_12__subsec_1__para_1") == "\n".join(paragraphs[1:4])
+    assert window("chapter:1/section:12/subsection:1/paragraph:1") == "\n".join(
+        paragraphs[1:4]
+    )
+    assert window("chp_1__sec_12__subsec_1__para_2") == "\n".join(paragraphs[4:6])
+    assert window("section:12") == "\n".join(paragraphs[0:7])
+    assert window("sec_12") == "\n".join(paragraphs[0:7])
+    assert window("12/1") == "\n".join(paragraphs[0:6])
+    assert window("chapter:2/section:12") == paragraphs[7]
+    assert window("part:2/chapter:2/section:12") == paragraphs[8]
 
 
 def test_provision_window_ignores_an_entries_attribute() -> None:

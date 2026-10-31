@@ -245,8 +245,8 @@ _EID_KIND_PREFIXES: tuple[tuple[str, str], ...] = (
     ("subsec_", "subsection"),
     ("sec_", "section"),
     ("para_", "paragraph"),
-    ("point_", "paragraph"),
-    ("item_", "paragraph"),
+    ("point_", "point"),
+    ("item_", "item"),
 )
 
 
@@ -260,8 +260,9 @@ def _eid_component_kind(component: str) -> str | None:
 def _query_occurrence_grain(needle: str) -> str | None:
     """Return the provision level the address names.
 
-    The grain is the address, not the deepest paragraph eId under a match.
-    ``section:12`` and ``sec_12`` name a section. ``12/1`` names a subsection.
+    The grain is the address, not the deepest eId under a match. ``section:12``
+    and ``sec_12`` name a section. ``12/1`` names a subsection. ``point_a``
+    names that point. ``para_1`` names the paragraph, so its points stay inside.
     """
     colon = _colon_address(needle)
     if colon is not None:
@@ -313,8 +314,11 @@ def _label_occurrence_key(span: Any, grain: str) -> tuple[str, ...] | None:
 def _enclosing_occurrence(span: Any, grain: str) -> tuple[str, tuple[str, ...] | None]:
     """Return the occurrence eId prefix, and labels when the grain is not in the eId.
 
-    The prefix stops at the level the address named. A subsection eId stays
-    inside its section. The same labels in the next chapter or part do not.
+    Stop at the first component of the grain the address named, not the deepest
+    eId. ``point_`` is not ``para_``: a point query stops at that point, and a
+    paragraph query stops at the paragraph and keeps descendant points. A
+    section eId stays inside its section. The same labels in the next chapter
+    or part do not.
     """
     eid = str(getattr(span, "eid", "") or "")
     kept: list[str] = []
@@ -348,7 +352,8 @@ def _provision_span(prov_index: Any, address: str) -> tuple[int, int] | None:
     occurrence identity: chapter 1 §12 and an adjacent chapter 2 §12 stay
     apart, as do the same labels repeated in the next part. The window is the
     first matching paragraph's enclosing occurrence plus that occurrence's
-    descendants, so a section keeps its subsections. ``section:12`` and
+    descendants, so a section keeps its subsections and a paragraph keeps its
+    points. A point address does not keep a sibling point. ``section:12`` and
     ``sec_12`` do not keep section 120 or section 12a. A later occurrence of
     the same address stays outside; the window is the first one.
     """
