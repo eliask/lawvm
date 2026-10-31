@@ -2905,6 +2905,98 @@ def test_unregistered_whole_section_replace_reaches_checked_history(
     )
 
 
+def test_draft_compile_gate_refuses_eligible_replace_and_keeps_outside_insert(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Eligible Replace is not a compile argument; an outside Insert still is.
+
+    Unregistered ``2000/1021``→``1995/283`` is an eligible exact whole-section
+    Replace. Draft observation opens the predecessor compile gate, and that
+    Replace must not be an argument. Its checked-history account stays.
+    Outside-family ``2020/326``→``2020/87`` is a non-Replace and still compiles.
+    """
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    from lawvm.core.semantic_types import StructuralAction
+    from lawvm.finland.parser_denominator_eligibility import (
+        EligibleExactWholeSectionReplace,
+    )
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationOutsideFamilyAgreement,
+        ParserOperationPartitionAgreement,
+    )
+    from lawvm.finland.process_result_builder import (
+        FinlandCheckedTransitionHistoryProcessEvidence,
+    )
+
+    real_compile = process_pipeline.compile_amendment_ops
+    compiled_inputs: list[tuple[Any, ...]] = []
+
+    def observe_compile(state: Any, ops: list[Any], *args: Any, **kwargs: Any) -> Any:
+        compiled_inputs.append(tuple(ops))
+        return real_compile(state, ops, *args, **kwargs)
+
+    monkeypatch.setattr(process_pipeline, "compile_amendment_ops", observe_compile)
+    run = _run_process(
+        "2000/1021",
+        "1995/283",
+        request_present=False,
+        sinks_out={"draft_candidate_accounts_out": []},
+    )
+    assert type(run.result) is FinlandProcessPhaseResult
+    assert len(run.eligibility) == 1
+    eligibility = run.eligibility[0]
+    assert type(eligibility) is FinlandParserDenominatorEligibilityAgreement
+    assert any(
+        type(terminal) is EligibleExactWholeSectionReplace
+        for terminal in eligibility.account.terminals
+    )
+    assert len(run.result.parser_operation_partition_results) == 1
+    partition = run.result.parser_operation_partition_results[0]
+    assert type(partition) is ParserOperationPartitionAgreement
+    assert partition.selected_operations
+    assert compiled_inputs
+    assert all(
+        all(selected is not compiled for compiled in compiled_ops)
+        for compiled_ops in compiled_inputs
+        for selected in partition.selected_operations
+    )
+    assert len(run.result.checked_transition_history_evidence) == 1
+    evidence = run.result.checked_transition_history_evidence[0]
+    assert type(evidence) is FinlandCheckedTransitionHistoryProcessEvidence
+    assert evidence.executes_operations is False
+    bodies = evidence.ingress.transition_bodies
+    assert bodies is not None
+    computations = bodies.checked_population.population.computations
+    assert len(computations) == 1
+    assert computations[0].result.reason_codes == ("applied_seal_contradicted",)
+
+    compiled_inputs.clear()
+    outside = _run_process("2020/326", "2020/87", request_present=False)
+    assert type(outside.result) is FinlandProcessPhaseResult
+    assert len(outside.eligibility) == 1
+    outside_eligibility = outside.eligibility[0]
+    assert type(outside_eligibility) is FinlandParserDenominatorEligibilityAgreement
+    assert not any(
+        type(terminal) is EligibleExactWholeSectionReplace
+        for terminal in outside_eligibility.account.terminals
+    )
+    assert len(outside.result.parser_operation_partition_results) == 1
+    outside_partition = outside.result.parser_operation_partition_results[0]
+    assert type(outside_partition) is ParserOperationOutsideFamilyAgreement
+    assert compiled_inputs
+    compiled_actions = [
+        operation.lo.action
+        for compiled_ops in compiled_inputs
+        for operation in compiled_ops
+        if operation.lo is not None
+    ]
+    assert StructuralAction.INSERT in compiled_actions
+    assert StructuralAction.REPLACE not in compiled_actions
+
+
 def test_unregistered_eligible_refusal_stays_off_the_ordinary_compiler(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

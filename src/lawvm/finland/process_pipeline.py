@@ -5796,17 +5796,83 @@ def _process_muutoslaki_resolved_body(
             )
             call_member_effect_populations.append(population_from_unit_inputs)
     else:
+        from lawvm.core.parse_witness import ParseWitness
+
+        def _eligible_exact_whole_section_replace_ops(
+            operations: list[AmendmentOp],
+        ) -> tuple[AmendmentOp, ...]:
+            """Ops whose witness is an EligibleExactWholeSectionReplace terminal."""
+
+            eligibility = parser_denominator_eligibility_result
+            if type(eligibility) is not FinlandParserDenominatorEligibilityAgreement:
+                return ()
+            eligible_roots = {
+                terminal.source_unit_root
+                for terminal in eligibility.account.terminals
+                if type(terminal) is EligibleExactWholeSectionReplace
+            }
+            if not eligible_roots:
+                return ()
+            denominator = canonical_parse_result.source_expression_denominator
+            if type(denominator) is not SourceExpressionDenominatorAccount:
+                return ()
+            expressions = tuple(
+                expression
+                for expression in denominator.expressions
+                if expression.root in eligible_roots
+            )
+            if not expressions:
+                return ()
+            blocked: list[AmendmentOp] = []
+            for operation in operations:
+                legal_operation = operation.lo
+                if legal_operation is None:
+                    continue
+                witness = legal_operation.parse_witness
+                if type(witness) is not ParseWitness:
+                    continue
+                if any(
+                    witness.rule_id == expression.draft.witness_rule_id
+                    and witness.source_span == expression.draft.span
+                    for expression in expressions
+                ):
+                    blocked.append(operation)
+            return tuple(blocked)
+
+        def _without_eligible_exact_replaces(
+            operations: list[AmendmentOp],
+        ) -> list[AmendmentOp]:
+            """Keep every other amendment on the ordinary compiler."""
+
+            blocked = _eligible_exact_whole_section_replace_ops(operations)
+            retained: list[AmendmentOp] = []
+            removed = False
+            for operation in operations:
+                if any(operation is item for item in blocked) or any(
+                    operation is selected
+                    for selected in observer_selected_partition_ops
+                ):
+                    removed = True
+                    continue
+                retained.append(operation)
+            if not removed:
+                return operations
+            return retained
+
         if (
             observer_full_normalized_ops is not None
             and canonical_stage_capture is not None
         ):
-            # Observation-only compile: fill draft canonical stages from the full
-            # normalized population without widening ordinary apply ops / resolved.
+            # Observation-only compile. Eligible exact whole-section Replace
+            # stays off this argument list; other normalized ops stay on it.
+            observer_compile_ops = _without_eligible_exact_replaces(
+                observer_full_normalized_ops
+            )
             pre_observer_revision = state.revision
             with muutos_node_lookup_cache_scope():
                 observer_compile_result = compile_amendment_ops(
                     state,
-                    observer_full_normalized_ops,
+                    observer_compile_ops,
                     source_model,
                     johto,
                     replay_mode,
@@ -5830,12 +5896,18 @@ def _process_muutoslaki_resolved_body(
             selected_op_ids = {
                 op.op_id for op in observer_selected_partition_ops if op.op_id
             }
+            compiled_selected_ids = {
+                op.op_id
+                for op in observer_compile_ops
+                if op.op_id and op.op_id in selected_op_ids
+            }
             observer_selected_resolved = [
                 resolved_op
                 for resolved_op in observer_compile_result.output
-                if (resolved_op.op.op_id or resolved_op.op_id) in selected_op_ids
+                if (resolved_op.op.op_id or resolved_op.op_id)
+                in compiled_selected_ids
             ]
-            if observer_selected_partition_ops and not observer_selected_resolved:
+            if compiled_selected_ids and not observer_selected_resolved:
                 raise RuntimeError(
                     "FI_DRAFT_OBSERVER_SELECTED_RESOLVED_MISSING: "
                     "observation-only full-normalized compile retained no "
@@ -5845,10 +5917,11 @@ def _process_muutoslaki_resolved_body(
             # not publish an empty strip-main stage that later sits beside the
             # observer-populated capture when both sinks are armed.
             canonical_stage_sink = None
+        ordinary_compile_ops = _without_eligible_exact_replaces(ops)
         with muutos_node_lookup_cache_scope():
             compile_result = compile_amendment_ops(
                 state,
-                ops,
+                ordinary_compile_ops,
                 source_model,
                 johto,
                 replay_mode,
