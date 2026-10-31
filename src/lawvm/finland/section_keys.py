@@ -843,6 +843,28 @@ def section_key_matches_filter(
     return f"{kind}:{value_norm}" in key.split("/")
 
 
+def section_key_matches_label(key: str, section_filter: str) -> bool:
+    """Keep a key when the text names that section.
+
+    ``17 §`` and ``section:17`` keep ``section:17`` and
+    ``chapter:2/section:17``. They do not keep section 170, section 17a, or
+    chapter 17. A slash path keeps that path only.
+    """
+
+    text = section_filter.strip()
+    if not text:
+        return False
+    if ":" in text and "/" in text:
+        return section_key_matches_filter(key, ("path", normalize_address_filter(text)))
+    if ":" in text:
+        kind, label = text.split(":", 1)
+        return section_key_matches_filter(key, (kind.strip().lower(), label.strip()))
+    wanted = norm_section_label(text)
+    if not wanted:
+        return False
+    return leaf_section_label(key) == wanted
+
+
 def _label_sort_key(label: str) -> tuple[int, str]:
     m = re.match(r"^(\d+)([a-z]*)$", label)
     if m:

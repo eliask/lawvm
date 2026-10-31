@@ -9,6 +9,7 @@ from lawvm.finland.section_keys import (
     reconcile_unique_unscoped_aliases,
     section_key_from_target_dict,
     section_key_matches_filter,
+    section_key_matches_label,
     section_key_sort_text,
 )
 
@@ -41,6 +42,24 @@ def test_section_key_extractors_preserve_duplicate_section_numbers_across_chapte
 
     assert set(oracle_keys) == {"chapter:1/section:4", "chapter:9/section:4"}
     assert set(replay_keys) == {"chapter:1/section:4", "chapter:9/section:4"}
+
+
+def test_section_key_label_keeps_the_named_leaf_in_every_chapter() -> None:
+    keys = (
+        "section:17",
+        "chapter:2/section:17",
+        "section:170",
+        "section:17a",
+        "chapter:17/section:1",
+    )
+
+    bare = [key for key in keys if section_key_matches_label(key, "17 §")]
+    typed = [key for key in keys if section_key_matches_label(key, "section:17")]
+    path = [key for key in keys if section_key_matches_label(key, "chapter:2/section:17")]
+
+    assert bare == ["section:17", "chapter:2/section:17"]
+    assert typed == ["section:17", "chapter:2/section:17"]
+    assert path == ["chapter:2/section:17"]
 
 
 def test_section_key_filter_supports_full_path_and_leaf_section_matching() -> None:

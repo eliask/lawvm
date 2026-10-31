@@ -20,6 +20,16 @@ def test_find_divergence_snippet_uses_linear_path_for_large_text(
     assert "oracle-only" in snippet
 
 
+def test_explain_section_filter_keeps_the_named_leaf_in_every_chapter() -> None:
+    assert explain._section_filter_matches("chapter:2/section:7", "section:7")
+    assert explain._section_filter_matches("section:7", "7 §")
+    assert not explain._section_filter_matches("section:70", "section:7")
+    assert not explain._section_filter_matches("section:7a", "section:7")
+    assert not explain._section_filter_matches("chapter:7/section:1", "section:7")
+    assert explain._section_filter_matches("chapter:2/section:7", "chapter:2/section:7")
+    assert not explain._section_filter_matches("chapter:1/section:7", "chapter:2/section:7")
+
+
 def test_find_divergence_snippet_keeps_sequence_matcher_for_small_text() -> None:
     snippet = explain._find_divergence_snippet(
         "abc replay tail",

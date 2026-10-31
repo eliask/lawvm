@@ -42,32 +42,11 @@ _SCAN_RESULT = Path(".tmp/structural_corpus_scan.json")
 
 
 def _section_key_selected(key: str, section_filter: str) -> bool:
-    """Keep a key when the filter names that section.
+    """Keep a key when the filter names that section."""
 
-    ``17 §`` and ``section:17`` keep ``section:17`` and
-    ``chapter:2/section:17``. They do not keep section 170, section 17a, or
-    chapter 17. A slash path keeps that path only.
-    """
+    from lawvm.finland.section_keys import section_key_matches_label
 
-    from lawvm.finland.section_keys import (
-        leaf_section_label,
-        norm_section_label,
-        normalize_address_filter,
-        section_key_matches_filter,
-    )
-
-    text = section_filter.strip()
-    if not text:
-        return False
-    if ":" in text and "/" in text:
-        return section_key_matches_filter(key, ("path", normalize_address_filter(text)))
-    if ":" in text:
-        kind, label = text.split(":", 1)
-        return section_key_matches_filter(key, (kind.strip().lower(), label.strip()))
-    wanted = norm_section_label(text)
-    if not wanted:
-        return False
-    return leaf_section_label(key) == wanted
+    return section_key_matches_label(key, section_filter)
 
 
 @dataclass(frozen=True, slots=True)

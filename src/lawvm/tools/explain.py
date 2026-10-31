@@ -66,7 +66,6 @@ from lawvm.tools.section_keys import (
     extract_ir_sections,
     extract_oracle_sections,
     norm_section_label,
-    normalize_address_filter,
     reconcile_unique_unscoped_aliases,
     section_key_from_compile_failure,
     section_key_from_compiled_scope_row,
@@ -258,11 +257,6 @@ def _num_text(el: etree._Element) -> str:
     return ""
 
 
-def _norm_num(s: str) -> str:
-    # Also strip periods (pre-1980s nums like "1 §.")
-    return norm_section_label(s)
-
-
 def _el_text(el: etree._Element) -> str:
     return etree.tostring(el, method="text", encoding="unicode").strip()
 
@@ -364,10 +358,11 @@ def _get_pre_blame_sections(
 
 
 def _section_filter_matches(key: str, section_filter: str) -> bool:
-    if ":" in section_filter:
-        return key == normalize_address_filter(section_filter)
-    target_key = _norm_num(section_filter)
-    return key == target_key or key.endswith(f"/section:{target_key}") or key == f"section:{target_key}"
+    """Keep a key when ``--section`` names that section leaf or path."""
+
+    from lawvm.finland.section_keys import section_key_matches_label
+
+    return section_key_matches_label(key, section_filter)
 
 
 # ---------------------------------------------------------------------------
