@@ -2759,7 +2759,8 @@ def test_unregistered_whole_section_replace_reaches_checked_history(
     Process still yields ``ParserOperationPartitionAgreement``. The selected
     operation is not an argument of ``compile_amendment_ops``. History
     receives the adapter's checked-transition account. The pre-occurrence
-    source rebuild is not the history input.
+    source rebuild is not the history input. The witnessed write is
+    contradicted because the Replace subject has no intrinsic eId.
     """
 
     if not _farchive_available():
@@ -2890,7 +2891,8 @@ def test_unregistered_whole_section_replace_reaches_checked_history(
     assert len(computations) == 1
     (computation,) = computations
     assert history_terminal.reason_codes == computation.result.reason_codes
-    assert "witnessed_write_unavailable" in history_terminal.reason_codes
+    assert history_terminal.reason_codes == ("applied_seal_contradicted",)
+    assert "lacks intrinsic eId" in computation.result.outcome.detail
     assert len(run.result.parser_operation_partition_results) == 1
     partition = run.result.parser_operation_partition_results[0]
     assert type(partition) is ParserOperationPartitionAgreement

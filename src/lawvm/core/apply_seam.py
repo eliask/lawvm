@@ -3326,9 +3326,9 @@ def _resolve_receipt_hash_node(body: IRNode, path: TreePath) -> IRNode | None:
     """Hash the exact raw diff occurrence, or record an absent node.
 
     Normalized lookup and depth-first label search are not evidence. A
-    missing path is the absent-subtree hash. Two raw hits raise
-    :class:`~lawvm.core.tree_ops.AmbiguousLookupError` instead of hashing a
-    substitute sibling.
+    missing path is the absent-subtree hash. Two raw walks of the full path
+    raise :class:`~lawvm.core.tree_ops.AmbiguousLookupError` instead of
+    hashing a substitute sibling.
     """
     from lawvm.core.tree_ops import MissingPathError, resolve_unique_raw_occurrence
 

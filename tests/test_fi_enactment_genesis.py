@@ -7100,16 +7100,17 @@ def test_role_occurrence_population_must_match_frozen_source_set(attack: str) ->
 def test_effective_time_planner_consumes_programme_and_selects_owned_history(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The process planner receives archive 2023/127 and one legal state.
+    """The process planner receives archive 2023/127 and its history projection.
 
-    An unresolved required effect stays unresolved. Point-in-time selection
-    returns that history fact and does not read source.
+    Sections 3 and 4 are committed Replace successors. The projection keeps
+    the original programme text and is not a legal state. Point-in-time
+    selection returns the committed history fact and does not read source.
     """
 
     import ast
     from pathlib import Path
 
-    from lawvm.core.timeline_results import TimelineRequiredEffectUnresolvedInput
+    from lawvm.core.timeline_results import TimelineCommittedVersionInput
     from lawvm.finland.process_result_builder import FinlandProcessPhaseResult
     from lawvm.finland.actual_enacted_fixed_date_plan import (
         FinlandActualEnactedFixedDateProgrammeReceipt,
@@ -7216,28 +7217,51 @@ def test_effective_time_planner_consumes_programme_and_selects_owned_history(
         "Luonnonhaittakorvausta" in section.content_text for section in state.sections
     )
     assert state.excluded_inputs == ()
+    assert state.unresolved == ()
     assert ExcludedHistoryInputProjection.claims_negative_occupancy is False
-    history_unresolved = {
-        terminal.source_member_order: terminal
+    committed = tuple(
+        terminal
         for terminal in evidence.account.member_terminals
-        if type(terminal) is TimelineRequiredEffectUnresolvedInput
-    }
-    assert history_unresolved
-    assert [row.source_member_order for row in state.unresolved] == sorted(
-        history_unresolved
+        if type(terminal) is TimelineCommittedVersionInput
     )
-    for row in state.unresolved:
-        terminal = history_unresolved[row.source_member_order]
-        assert (
-            row.checked_transition_outcome_root
-            == terminal.checked_transition_outcome_root
-        )
-        assert row.terminal_root == terminal.terminal_root
-        assert row.reason_codes == terminal.reason_codes
-        assert "witnessed_write_unavailable" in row.reason_codes
-    chosen = history_unresolved[state.unresolved[0].source_member_order]
-    activation_value = getattr(chosen.activation, "value", None)
-    as_of = activation_value if type(activation_value) is str else "2026-12-31"
+    assert [terminal.resolved_target_path for terminal in committed] == [
+        (("section", "3"),),
+        (("section", "4"),),
+    ]
+    programme_by_eid = {
+        section.section_eid: section.content_text for section in state.sections
+    }
+    successor_marks = {
+        "3": "viljelijätukia koskevan vuosittaisen",
+        "4": "enintään 25 prosenttia. Jos osuus on tätä suurempi",
+    }
+    original_marks = {
+        "3": "viimeistään sinä päivänä",
+        "4": "enintään 25 prosenttia. Edellä mainitussa osuudessa ei oteta huomioon",
+    }
+
+    def flat_text(node: object) -> str:
+        parts: list[str] = []
+
+        def walk(current: object) -> None:
+            text = getattr(current, "text", "")
+            if type(text) is str and text:
+                parts.append(text)
+            children = getattr(current, "children", ())
+            for child in children:
+                walk(child)
+
+        walk(node)
+        return " ".join(parts)
+
+    for terminal in committed:
+        label = terminal.resolved_target_path[-1][1]
+        landed = flat_text(terminal.landed_section.to_ir_node())
+        original = programme_by_eid[f"sec_{label}"]
+        assert successor_marks[label] in landed
+        assert original_marks[label] in original
+        assert successor_marks[label] not in original
+        assert original_marks[label] not in landed
 
     def forbid_source(*_args: object, **_kwargs: object) -> None:
         raise AssertionError("selector must not read source or compile")
@@ -7250,16 +7274,24 @@ def test_effective_time_planner_consumes_programme_and_selects_owned_history(
         "lawvm.finland.process_pipeline.compile_amendment_ops",
         forbid_source,
     )
+    chosen = committed[0]
     selected = select_owned_history_point_in_time(
         planned,
-        as_of=as_of,
-        occurrence_id=chosen.compiled_occurrence_root or chosen.input_unit_ref,
+        as_of=chosen.transition_instant,
+        occurrence_id=chosen.compiled_occurrence_root,
     )
-    assert selected.status is OwnedHistorySelectionStatus.TRANSITION_UNRESOLVED
+    assert selected.status is OwnedHistorySelectionStatus.TRANSITION_SUCCESSOR
     assert selected.exclusion_relation_root is None
     assert selected.checked_transition_outcome_root == chosen.checked_transition_outcome_root
     assert selected.terminal_root == chosen.terminal_root
-    assert selected.reason_codes == chosen.reason_codes
+    assert selected.reason_codes == ()
+    earlier = select_owned_history_point_in_time(
+        planned,
+        as_of="2000-01-01",
+        occurrence_id=chosen.compiled_occurrence_root,
+    )
+    assert earlier.status is OwnedHistorySelectionStatus.NOT_YET
+    assert earlier.terminal_root == chosen.terminal_root
     assert selected.projection_root == state.projection_root
     assert selected.claims_legal_state is False
     assert selected.claims_negative_occupancy is False
@@ -7339,7 +7371,8 @@ def test_archive_statute_repeats_programme_history_and_planner_consumers(
     """Archive 2010/373 repeats the programme, history, and planner consumers.
 
     Amendment 2012/9 is an eligible whole-section Replace. Production does
-    not register that pair. History receives the checked transition outcome.
+    not register that pair. Section 3 becomes a committed successor. The
+    programme projection keeps the original section text.
     """
 
     import ast
@@ -7347,7 +7380,7 @@ def test_archive_statute_repeats_programme_history_and_planner_consumers(
     from pathlib import Path
     from typing import Any
 
-    from lawvm.core.timeline_results import TimelineRequiredEffectUnresolvedInput
+    from lawvm.core.timeline_results import TimelineCommittedVersionInput
     from lawvm.finland.actual_enacted_fixed_date_plan import (
         FinlandActualEnactedFixedDateProgrammeReceipt,
         FinlandPlanComputationStatus,
@@ -7506,13 +7539,13 @@ def test_archive_statute_repeats_programme_history_and_planner_consumers(
     history_terminals = tuple(
         terminal
         for terminal in evidence.account.member_terminals
-        if type(terminal) is TimelineRequiredEffectUnresolvedInput
+        if type(terminal) is TimelineCommittedVersionInput
     )
     assert len(history_terminals) == 1
     (history_terminal,) = history_terminals
+    assert history_terminal.resolved_target_path == (("section", "3"),)
     assert history_terminal.affected_work_id == parent_id
     assert history_terminal.checked_transition_outcome_root == disposition.outcome_root
-    assert "witnessed_write_unavailable" in history_terminal.reason_codes
     assert len(run.result.parser_operation_partition_results) == 1
     partition = run.result.parser_operation_partition_results[0]
     assert type(partition) is ParserOperationPartitionAgreement
@@ -7566,23 +7599,35 @@ def test_archive_statute_repeats_programme_history_and_planner_consumers(
     assert planned.claims_legal_state is False
     assert state.work_id == parent_id
     assert state.excluded_inputs == ()
+    assert state.unresolved == ()
     assert ExcludedHistoryInputProjection.claims_negative_occupancy is False
-    assert len(state.unresolved) == 1
-    assert state.unresolved[0].source_member_order == history_terminal.source_member_order
-    assert (
-        state.unresolved[0].checked_transition_outcome_root
-        == history_terminal.checked_transition_outcome_root
-    )
-    assert state.unresolved[0].terminal_root == history_terminal.terminal_root
-    assert state.unresolved[0].reason_codes == history_terminal.reason_codes
     assert tuple(section.content_text for section in state.sections) == tuple(
         section.content_text for section in received.sections
     )
     assert tuple(section.content_root for section in state.sections) == tuple(
         section.content_root for section in received.sections
     )
-    activation_value = getattr(history_terminal.activation, "value", None)
-    as_of = activation_value if type(activation_value) is str else "2026-12-31"
+    original_section = next(
+        section.content_text
+        for section in state.sections
+        if section.section_eid == "sec_3"
+    )
+    landed_parts: list[str] = []
+
+    def walk_landed(node: object) -> None:
+        text = getattr(node, "text", "")
+        if type(text) is str and text:
+            landed_parts.append(text)
+        for child in getattr(node, "children", ()):
+            walk_landed(child)
+
+    walk_landed(history_terminal.landed_section.to_ir_node())
+    landed_section = " ".join(landed_parts)
+    original_mark = "Oikeusrekisterikeskukselle väestötietojärjestelmään välitettäviksi"
+    assert landed_section != original_section
+    assert original_mark in original_section
+    assert original_mark not in landed_section
+    assert "väestötietojärjestelmään" in landed_section
 
     def forbid_source(*_args: object, **_kwargs: object) -> None:
         raise AssertionError("selector must not read source or compile")
@@ -7594,19 +7639,23 @@ def test_archive_statute_repeats_programme_history_and_planner_consumers(
     )
     selected = select_owned_history_point_in_time(
         planned,
-        as_of=as_of,
-        occurrence_id=(
-            history_terminal.compiled_occurrence_root or history_terminal.input_unit_ref
-        ),
+        as_of=history_terminal.transition_instant,
+        occurrence_id=history_terminal.compiled_occurrence_root,
     )
-    assert selected.status is OwnedHistorySelectionStatus.TRANSITION_UNRESOLVED
+    assert selected.status is OwnedHistorySelectionStatus.TRANSITION_SUCCESSOR
     assert selected.exclusion_relation_root is None
     assert (
         selected.checked_transition_outcome_root
         == history_terminal.checked_transition_outcome_root
     )
     assert selected.terminal_root == history_terminal.terminal_root
-    assert selected.reason_codes == history_terminal.reason_codes
+    assert selected.reason_codes == ()
+    earlier = select_owned_history_point_in_time(
+        planned,
+        as_of="2000-01-01",
+        occurrence_id=history_terminal.compiled_occurrence_root,
+    )
+    assert earlier.status is OwnedHistorySelectionStatus.NOT_YET
     assert selected.projection_root == state.projection_root
     assert selected.claims_legal_state is False
     assert selected.claims_negative_occupancy is False

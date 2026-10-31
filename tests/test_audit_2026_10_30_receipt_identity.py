@@ -23,7 +23,14 @@ from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.mutation_boundary import diff_ir_paths_identity_pruned
 from lawvm.core.receipt_totality import ReceiptLedgerEntry, check_receipt_totality
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
-from lawvm.core.tree_ops import AmbiguousLookupError, receipt_from_diff
+from lawvm.core.tree_ops import (
+    AmbiguousLookupError,
+    MissingPathError,
+    receipt_from_diff,
+    replace_at_witnessed,
+    resolve,
+    resolve_unique_raw_occurrence,
+)
 from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 
 
@@ -135,6 +142,117 @@ def test_raw_unique_normalization_collision_succeeds_and_duplicates_fail() -> No
             profile=_profile(),
             observed_paths=(path,),
         )
+
+
+def _hcontainer(eid: str, *children: IRNode) -> IRNode:
+    return IRNode(
+        kind=IRNodeKind.HCONTAINER,
+        label="",
+        attrs={"eId": eid},
+        children=children,
+    )
+
+
+def _content(text: str) -> IRNode:
+    return IRNode(kind=IRNodeKind.CONTENT, label="", text=text)
+
+
+def _deep_section(label: str, text: str) -> IRNode:
+    return IRNode(
+        kind=IRNodeKind.SECTION,
+        label=label,
+        children=(
+            IRNode(
+                kind=IRNodeKind.SUBSECTION,
+                label="1",
+                children=(_content(text),),
+            ),
+        ),
+    )
+
+
+def _anonymous_wrapper_body(other_text: str, changed_text: str) -> IRNode:
+    return _body(
+        _hcontainer("preface", _deep_section("1", other_text)),
+        _hcontainer("main", _deep_section("3", changed_text)),
+    )
+
+
+_ANONYMOUS_CONTENT_PATH = (
+    ("hcontainer", ""),
+    ("section", "3"),
+    ("subsection", "1"),
+    ("content", ""),
+)
+
+
+def test_unique_suffix_under_duplicate_hcontainer_names_one_occurrence() -> None:
+    before = _anonymous_wrapper_body("OTHER", "OLD")
+    after = _anonymous_wrapper_body("OTHER", "NEW")
+    assert diff_ir_paths_identity_pruned(before, after) == (_ANONYMOUS_CONTENT_PATH,)
+    old_content = before.children[1].children[0].children[0].children[0]
+    new_content = after.children[1].children[0].children[0].children[0]
+    other_content = before.children[0].children[0].children[0].children[0]
+    assert resolve_unique_raw_occurrence(before, _ANONYMOUS_CONTENT_PATH) is old_content
+    assert resolve(before, _ANONYMOUS_CONTENT_PATH) is old_content
+
+    outcome = replace_at_witnessed(
+        before,
+        (("hcontainer", ""), ("section", "3")),
+        _deep_section("3", "NEW"),
+        op_id="wrapped-section",
+    )
+    address = receipt_address_string(_ANONYMOUS_CONTENT_PATH)
+    assert outcome.audit.audit_status == "clean"
+    assert outcome.receipt.pre_hashes[address] == structural_subtree_hash(old_content)
+    assert outcome.receipt.post_hashes[address] == structural_subtree_hash(new_content)
+    assert outcome.receipt.pre_hashes[address] != structural_subtree_hash(other_content)
+
+    synthesized = _synthesize_receipt(
+        before,
+        after,
+        _replace(_ANONYMOUS_CONTENT_PATH, "wrapped-section"),
+        profile=_profile(),
+        observed_paths=(_ANONYMOUS_CONTENT_PATH,),
+    )
+    assert synthesized is not None
+    assert synthesized.pre_hashes[address] == structural_subtree_hash(old_content)
+    assert synthesized.post_hashes[address] == structural_subtree_hash(new_content)
+
+
+def test_two_raw_walks_stay_ambiguous_when_resolve_returns_the_first() -> None:
+    before = _body(
+        _hcontainer("left", _deep_section("3", "LEFT")),
+        _hcontainer("right", _deep_section("3", "RIGHT")),
+    )
+    path = _ANONYMOUS_CONTENT_PATH
+    assert resolve(before, path) is before.children[0].children[0].children[0].children[0]
+    with pytest.raises(AmbiguousLookupError, match=r"not a unique raw occurrence: \('hcontainer', ''\)"):
+        resolve_unique_raw_occurrence(before, path)
+    with pytest.raises(AmbiguousLookupError, match="not a unique raw occurrence"):
+        receipt_from_diff(
+            before,
+            before,
+            op_id="two-walks",
+            helper="test",
+            action="replace",
+            bound_target_path=path,
+            observed_paths=(path,),
+        )
+    with pytest.raises(AmbiguousLookupError, match="not a unique raw occurrence"):
+        _synthesize_receipt(
+            before,
+            before,
+            _replace(path, "two-walks"),
+            profile=_profile(),
+            observed_paths=(path,),
+        )
+
+    missing_suffix = (("hcontainer", ""), ("section", "9"))
+    with pytest.raises(AmbiguousLookupError, match=r"not a unique raw occurrence: \('hcontainer', ''\)"):
+        resolve_unique_raw_occurrence(before, missing_suffix)
+    with pytest.raises(MissingPathError, match="receipt diff path is absent"):
+        resolve_unique_raw_occurrence(_body(_section("1", "A")), (("section", "9"),))
 
 
 def test_scoped_chapter_section_does_not_cover_the_other_chapter() -> None:

@@ -1533,33 +1533,57 @@ def resolve_unique_raw_occurrence(tree: IRNode, path: TreePath) -> IRNode:
     Identity-pruned diffs name a changed node with raw ``(kind, label)``
     steps, not a normalized label. A sibling whose label only normalizes to
     the same key is a different occurrence: ``1.`` must not hash ``1``.
-    Zero raw hits are :class:`MissingPathError`. Two or more raw hits have
-    no ordinal on ``TreePath``, so the path is :class:`AmbiguousLookupError`
-    rather than a substitute node. This is the receipt lookup only;
-    :func:`find` stays the first-match helper.
+    The path names one occurrence when exactly one raw walk of the full
+    path hits one node. An earlier step may have several raw siblings when
+    the remainder distinguishes one of them. Zero walks of a unique prefix
+    are :class:`MissingPathError`. Zero walks after an ambiguous prefix,
+    and two or more full walks, are :class:`AmbiguousLookupError`: there is
+    still no ordinal, and an absent suffix does not make the path missing.
+    This is the receipt lookup only. :func:`find` stays first-match, and
+    :func:`resolve` may still return the first complete walk.
     """
 
-    node = tree
+    frontier: list[IRNode] = [tree]
+    ambiguous_step: tuple[str, str] | None = None
     for step_kind, step_label in path:
         kind_key = _kind_str(step_kind)
         raw_label = step_label or ""
-        raw_hits = [
-            child
-            for child in node.children
-            if _kind_str(child.kind) == kind_key and (child.label or "") == raw_label
-        ]
-        if not raw_hits:
+        nxt: list[IRNode] = []
+        for node in frontier:
+            raw_hits = [
+                child
+                for child in node.children
+                if _kind_str(child.kind) == kind_key
+                and (child.label or "") == raw_label
+            ]
+            # The first step that branches is the one the old per-step
+            # refusal named. Keep it when a later suffix is still not unique.
+            if len(raw_hits) > 1 and ambiguous_step is None:
+                ambiguous_step = (kind_key, raw_label)
+            nxt.extend(raw_hits)
+        if len(nxt) > 1 and ambiguous_step is None:
+            ambiguous_step = (kind_key, raw_label)
+        if not nxt:
+            # An unresolved prefix is not evidence that the address is absent.
+            if ambiguous_step is not None:
+                raise AmbiguousLookupError(
+                    "receipt diff path is not a unique raw occurrence: "
+                    f"{ambiguous_step!r}"
+                )
             raise MissingPathError(
                 "receipt diff path is absent: "
                 f"{(kind_key, raw_label)!r}"
             )
-        if len(raw_hits) != 1:
-            raise AmbiguousLookupError(
-                "receipt diff path is not a unique raw occurrence: "
-                f"{(kind_key, raw_label)!r}"
-            )
-        node = raw_hits[0]
-    return node
+        frontier = nxt
+    if len(frontier) != 1:
+        step: tuple[str, str] | TreePath = (
+            ambiguous_step if ambiguous_step is not None else path
+        )
+        raise AmbiguousLookupError(
+            "receipt diff path is not a unique raw occurrence: "
+            f"{step!r}"
+        )
+    return frontier[0]
 
 
 def receipt_from_diff(

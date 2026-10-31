@@ -438,16 +438,29 @@ def select_owned_history_point_in_time(
     outcome = chosen.checked_transition_outcome_root
     if type(outcome) is not str or not outcome:
         raise ValueError("owned history fact lacks a checked transition outcome")
-    if type(chosen.activation) is KnownEffectiveInstant and as_of < chosen.activation.value:
-        status = OwnedHistorySelectionStatus.NOT_YET
+    if type(chosen) is TimelineCommittedVersionInput or type(chosen) is TimelineBenignNoWriteInput:
+        # These terminals carry a transition instant, not an unresolved activation.
+        instant = chosen.transition_instant
+        if type(instant) is not str:
+            raise TypeError("history transition instant must be text")
+        status = (
+            OwnedHistorySelectionStatus.NOT_YET
+            if as_of < instant
+            else OwnedHistorySelectionStatus.TRANSITION_SUCCESSOR
+        )
+        reason_codes: tuple[str, ...] = ()
     elif type(chosen) is TimelineRequiredEffectUnresolvedInput:
-        status = OwnedHistorySelectionStatus.TRANSITION_UNRESOLVED
+        if type(chosen.activation) is KnownEffectiveInstant and as_of < chosen.activation.value:
+            status = OwnedHistorySelectionStatus.NOT_YET
+        else:
+            status = OwnedHistorySelectionStatus.TRANSITION_UNRESOLVED
+        if type(chosen.activation) is not KnownEffectiveInstant and type(
+            chosen.activation
+        ) is not UnknownEffectiveInstant:
+            raise TypeError("history activation is outside the closed instant union")
+        reason_codes = chosen.reason_codes
     else:
-        status = OwnedHistorySelectionStatus.TRANSITION_SUCCESSOR
-    if type(chosen.activation) is not KnownEffectiveInstant and type(chosen.activation) is not (
-        UnknownEffectiveInstant
-    ):
-        raise TypeError("history activation is outside the closed instant union")
+        raise TypeError("owned history fact is outside the closed terminal union")
     return OwnedHistoryPointInTime(
         as_of=as_of,
         occurrence_id=occurrence_id,
@@ -455,6 +468,6 @@ def select_owned_history_point_in_time(
         checked_transition_outcome_root=outcome,
         exclusion_relation_root=None,
         terminal_root=chosen.terminal_root,
-        reason_codes=chosen.reason_codes,
+        reason_codes=reason_codes,
         status=status,
     )
