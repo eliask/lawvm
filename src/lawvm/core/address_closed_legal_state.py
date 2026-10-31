@@ -39,7 +39,7 @@ class AdmittedContentKind(Enum):
 
 @final
 class AddressClosedRefusalReason(Enum):
-    """Why a candidate is not this address-closed profile."""
+    """Diagnostic reason projected from a refusal facet. It is not stored."""
 
     WORK = "work"
     EXPRESSION = "expression"
@@ -52,7 +52,7 @@ class AddressClosedRefusalReason(Enum):
 
 @final
 class AddressClosedRefusalFacet(Enum):
-    """The profile facet that failed. The reason is determined by the facet."""
+    """The profile facet that failed. Its diagnostic reason is a projection."""
 
     WORK = "work"
     EXPRESSION = "expression"
@@ -196,19 +196,18 @@ AddressClosedRefusalSubject = (
 @final
 @dataclass(frozen=True, slots=True, match_args=False)
 class AddressClosedRefusal:
-    """One failure of a candidate against the declared profile."""
+    """One failure of a candidate against the declared profile.
 
-    reason: AddressClosedRefusalReason
+    The facet is the stored fact. ``project_address_closed_refusal_reason``
+    derives the diagnostic reason and does not accept a second one.
+    """
+
     facet: AddressClosedRefusalFacet
     subject: AddressClosedRefusalSubject
 
     def __post_init__(self) -> None:
-        if type(self.reason) is not AddressClosedRefusalReason:
-            raise TypeError("refusal reason must be an AddressClosedRefusalReason")
         if type(self.facet) is not AddressClosedRefusalFacet:
             raise TypeError("refusal facet must be an AddressClosedRefusalFacet")
-        if self.reason is not _reason_for(self.facet):
-            raise ValueError("refusal reason does not match its facet")
         _require_subject(self.facet, self.subject)
 
 
@@ -436,6 +435,46 @@ def same_address_closed_state(
     return left.value_root == right.value_root
 
 
+def project_address_closed_refusal_reason(
+    facet: AddressClosedRefusalFacet,
+) -> AddressClosedRefusalReason:
+    """Project the diagnostic reason of one refusal facet.
+
+    The projection is not stored on the refusal and is not a second fact a
+    caller can set.
+    """
+
+    if type(facet) is not AddressClosedRefusalFacet:
+        raise TypeError("refusal facet must be an AddressClosedRefusalFacet")
+    match facet:
+        case AddressClosedRefusalFacet.WORK:
+            return AddressClosedRefusalReason.WORK
+        case AddressClosedRefusalFacet.EXPRESSION:
+            return AddressClosedRefusalReason.EXPRESSION
+        case AddressClosedRefusalFacet.COMPARTMENT_POPULATION:
+            return AddressClosedRefusalReason.COMPARTMENT
+        case (
+            AddressClosedRefusalFacet.PARENT
+            | AddressClosedRefusalFacet.SIBLING_ORDER
+            | AddressClosedRefusalFacet.COMPARTMENT
+            | AddressClosedRefusalFacet.OCCURRENCE
+            | AddressClosedRefusalFacet.CONTENT_ORDER
+        ):
+            return AddressClosedRefusalReason.MISPLACED_CONTENT
+        case AddressClosedRefusalFacet.ABSENT_LOCUS | AddressClosedRefusalFacet.COMPONENT_ABSENT:
+            return AddressClosedRefusalReason.MISSING_CONTENT
+        case AddressClosedRefusalFacet.OUTSIDE_LOCUS | AddressClosedRefusalFacet.COMPONENT_OUTSIDE:
+            return AddressClosedRefusalReason.SURPLUS_CONTENT
+        case (
+            AddressClosedRefusalFacet.REPEATED_LOCUS
+            | AddressClosedRefusalFacet.REPEATED_OCCURRENCE
+            | AddressClosedRefusalFacet.REPEATED_COMPONENT
+        ):
+            return AddressClosedRefusalReason.DUPLICATE_CONTENT
+        case _:
+            assert_never(facet)
+
+
 def _owned_state(profile: AddressClosedProfile) -> AddressClosedLegalState:
     """Copy the checked population into the produced value."""
 
@@ -538,36 +577,6 @@ def _same_locus(expected: AddressClosedLocus, actual: AddressClosedLocus) -> boo
     )
 
 
-def _reason_for(facet: AddressClosedRefusalFacet) -> AddressClosedRefusalReason:
-    match facet:
-        case AddressClosedRefusalFacet.WORK:
-            return AddressClosedRefusalReason.WORK
-        case AddressClosedRefusalFacet.EXPRESSION:
-            return AddressClosedRefusalReason.EXPRESSION
-        case AddressClosedRefusalFacet.COMPARTMENT_POPULATION:
-            return AddressClosedRefusalReason.COMPARTMENT
-        case (
-            AddressClosedRefusalFacet.PARENT
-            | AddressClosedRefusalFacet.SIBLING_ORDER
-            | AddressClosedRefusalFacet.COMPARTMENT
-            | AddressClosedRefusalFacet.OCCURRENCE
-            | AddressClosedRefusalFacet.CONTENT_ORDER
-        ):
-            return AddressClosedRefusalReason.MISPLACED_CONTENT
-        case AddressClosedRefusalFacet.ABSENT_LOCUS | AddressClosedRefusalFacet.COMPONENT_ABSENT:
-            return AddressClosedRefusalReason.MISSING_CONTENT
-        case AddressClosedRefusalFacet.OUTSIDE_LOCUS | AddressClosedRefusalFacet.COMPONENT_OUTSIDE:
-            return AddressClosedRefusalReason.SURPLUS_CONTENT
-        case (
-            AddressClosedRefusalFacet.REPEATED_LOCUS
-            | AddressClosedRefusalFacet.REPEATED_OCCURRENCE
-            | AddressClosedRefusalFacet.REPEATED_COMPONENT
-        ):
-            return AddressClosedRefusalReason.DUPLICATE_CONTENT
-        case _:
-            assert_never(facet)
-
-
 def _require_subject(facet: AddressClosedRefusalFacet, subject: object) -> None:
     match facet:
         case AddressClosedRefusalFacet.WORK:
@@ -605,11 +614,13 @@ def _refusal(
     facet: AddressClosedRefusalFacet,
     subject: AddressClosedRefusalSubject,
 ) -> AddressClosedRefusal:
-    return AddressClosedRefusal(reason=_reason_for(facet), facet=facet, subject=subject)
+    return AddressClosedRefusal(facet=facet, subject=subject)
 
 
 def _refusal_sort_key(refusal: AddressClosedRefusal) -> tuple[str, ...]:
-    return (refusal.reason.value, refusal.facet.value, *_subject_key(refusal.subject))
+    # The diagnostic projection keeps the previous refusal order. It is not stored.
+    reason = project_address_closed_refusal_reason(refusal.facet)
+    return (reason.value, refusal.facet.value, *_subject_key(refusal.subject))
 
 
 def _subject_key(subject: AddressClosedRefusalSubject) -> tuple[str, ...]:
