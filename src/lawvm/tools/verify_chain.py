@@ -101,6 +101,8 @@ _EID_VERSION_RE = re.compile(r'^(sec_\d+[a-z]?)v\d+$')
 _EID_PLAIN_RE = re.compile(r'^sec_(\d+)([a-z]?)$')
 # Matches the section part of a compound eId like 'part_1__chp_1v20xx__sec_3v20xx'
 _EID_COMPOUND_SEC_RE = re.compile(r'(?:^|__)sec_(\d+[a-z]?)(?:v\d+)?$')
+# One Finlex eId segment, with an optional version stamp: chp_2a, sec_12v20200101.
+_EID_SEGMENT_RE = re.compile(r'^(?P<body>[A-Za-z]{1,20}_\d{1,6}[a-z]?)(?:v\d{1,10})?$')
 
 
 def _strip_version_suffix(eid: str) -> str:
@@ -128,6 +130,21 @@ def _strip_version_suffix(eid: str) -> str:
     return eid
 
 
+def _canonical_section_eid(eid: str) -> str:
+    """Drop version stamps and keep the structural eId path.
+
+    ``part_1__chp_1__sec_3v20191505`` stays ``part_1__chp_1__sec_3``.
+    ``part_2__chp_2v20201256__sec_6av20210299`` stays ``part_2__chp_2__sec_6a``.
+    ``sec_8av20200680`` stays ``sec_8a``. A later chapter's section 12 therefore
+    does not replace an earlier chapter's section 12.
+    """
+    pieces: list[str] = []
+    for part in eid.split("__"):
+        match = _EID_SEGMENT_RE.match(part)
+        pieces.append(match.group("body") if match else part)
+    return "__".join(pieces)
+
+
 def _eid_to_label(eid: str) -> str:
     """Convert eId (possibly compound) to display label.
 
@@ -146,11 +163,10 @@ def _eid_to_label(eid: str) -> str:
 def _extract_sections_from_xml(data: bytes) -> dict[str, str]:
     """Extract {canonical_eid -> text} from AKN XML bytes.
 
-    Version suffixes and compound path prefixes are stripped for cross-PIT
-    comparison. Returns dict keyed by canonical 'sec_N' or 'sec_Na'.
-
-    Handles both simple eIds ('sec_8av20200680') and compound eIds
-    ('part_1__chp_1__sec_3v20191505').
+    Version stamps are removed. Part and chapter segments stay, so
+    ``chp_2__sec_12`` is not stored as ``sec_12``. The first element with a
+    given canonical eId is kept. Simple eIds (``sec_8av20200680``) and compound
+    eIds (``part_1__chp_1__sec_3v20191505``) both keep their section identity.
     """
     try:
         root = etree.fromstring(data)
@@ -161,8 +177,8 @@ def _extract_sections_from_xml(data: bytes) -> dict[str, str]:
         eid = sec.get("eId", "")
         if not eid:
             continue
-        canonical = _strip_version_suffix(eid)
-        if not canonical.startswith("sec_"):
+        canonical = _canonical_section_eid(eid)
+        if not _strip_version_suffix(canonical).startswith("sec_"):
             continue  # skip non-section elements caught by findall
         if canonical not in result:
             result[canonical] = _el_text(sec)
@@ -170,13 +186,17 @@ def _extract_sections_from_xml(data: bytes) -> dict[str, str]:
 
 
 def _extract_sections_from_ir(ir: "IRNode") -> dict[str, str]:
-    """Extract {canonical_eid -> text} from an IRNode tree."""
+    """Extract {canonical_eid -> text} from an IRNode tree.
+
+    A section eId keeps its part and chapter. A section with no eId stays
+    ``sec_{label}``. The first node for a canonical eId is kept.
+    """
     from lawvm.core.ir_helpers import irnode_to_text
     result: dict[str, str] = {}
     def _walk(node: "IRNode"):
         if node.kind == IRNodeKind.SECTION and node.label:
-            eid = node.attrs.get('eId', '') or f"sec_{node.label}"
-            canonical = _strip_version_suffix(eid)
+            eid = str(node.attrs.get('eId', '') or f"sec_{node.label}")
+            canonical = _canonical_section_eid(eid)
             if canonical not in result:
                 result[canonical] = irnode_to_text(node)
         for c in node.children:
