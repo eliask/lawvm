@@ -32,6 +32,12 @@ _HINT_EMITTED: bool = False
 # Uses the cutoff date of the last-included amendment in the ingested oracle chain.
 _STALE_SNAPSHOT_YEARS = 2
 
+# The section number in a missed address. ``chapter:7/section:127`` is 127,
+# not the chapter. ``sec_127`` and ``127 §`` use that same section number.
+_NEARBY_SECTION_LABEL_RE = re.compile(r"(?:section:|sec_)(\d{1,6})", re.IGNORECASE)
+_NEARBY_SECTION_MARK_RE = re.compile(r"(\d{1,6})\s*[A-Za-z]?\s*§")
+_NEARBY_NUMBER_RE = re.compile(r"\d{1,6}")
+
 def _amendment_id_to_version_tag(amendment_id: str) -> str:
     """Convert '2020/959' → '20200959' (YYYY + zero-padded 4-digit number)."""
     year, num = amendment_id.strip().split("/")
@@ -489,6 +495,24 @@ def _section_el_canonical_selector(section_el: Any) -> str:
     return _num_text_to_canonical_selector(num_text) if num_text else ""
 
 
+def _nearby_target_number(section_filter: str) -> int | None:
+    """Return the section number a missed address is asking about.
+
+    ``chapter:7/section:127`` and ``chp_7__sec_127`` ask about 127. The chapter
+    number is not the section. A bare ``127 §`` uses the number before the mark.
+    """
+    labeled = _NEARBY_SECTION_LABEL_RE.search(section_filter)
+    if labeled is not None:
+        return int(labeled.group(1))
+    marked = _NEARBY_SECTION_MARK_RE.search(section_filter)
+    if marked is not None:
+        return int(marked.group(1))
+    numbers = _NEARBY_NUMBER_RE.findall(section_filter)
+    if not numbers:
+        return None
+    return int(numbers[-1])
+
+
 def _find_nearby_sections(
     section_info: list[dict[str, str]],
     section_filter: str,
@@ -496,23 +520,19 @@ def _find_nearby_sections(
 ) -> list[str]:
     """Return up to n canonical selectors near section_filter (for teaching errors).
 
-    Strategy: extract the numeric label from the filter and find sections with
-    numerically nearby labels. Falls back to the first few sections.
+    The proximity number is the named section, not an earlier chapter number.
+    A filter with no number falls back to the first few sections.
     """
-    # Extract a numeric stem from the filter for proximity search
-    # e.g. 'section:127a' → 127, 'section:127' → 127, '127 a' → 127, 'chp_3__sec_5' → skip
-    _NUM_STEM_RE = re.compile(r"(\d+)")
-    m = _NUM_STEM_RE.search(section_filter)
-    if m:
-        target_num = int(m.group(1))
+    target_num = _nearby_target_number(section_filter)
+    if target_num is not None:
         scored: list[tuple[int, str]] = []
         for info in section_info:
             canon = info["canonical"]
             if not canon:
                 continue
-            m2 = _NUM_STEM_RE.search(canon)
+            m2 = _NEARBY_NUMBER_RE.search(canon)
             if m2:
-                dist = abs(int(m2.group(1)) - target_num)
+                dist = abs(int(m2.group(0)) - target_num)
                 scored.append((dist, canon))
         if scored:
             scored.sort(key=lambda x: x[0])

@@ -166,6 +166,19 @@ def test_find_nearby_sections_returns_closest_by_number() -> None:
     assert all("127" in s for s in nearby[:2])
 
 
+def test_find_nearby_sections_uses_the_named_section_not_the_chapter() -> None:
+    root = etree.fromstring(_STATUTE_XML)
+    info = _collect_section_info(root)
+    for section_filter in (
+        "chapter:7/section:127",
+        "chp_7__sec_127",
+        "127 §",
+    ):
+        nearby = _find_nearby_sections(info, section_filter)
+        assert nearby[:2] == ["section:127", "section:127a"]
+        assert "section:7" not in nearby[:2]
+
+
 def test_find_nearby_sections_fallback_when_no_numeric_stem() -> None:
     root = etree.fromstring(_STATUTE_XML)
     info = _collect_section_info(root)
