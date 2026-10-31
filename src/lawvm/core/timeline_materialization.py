@@ -2097,13 +2097,24 @@ def top_level_supplement_active(
     base: IRStatute | None,
     body_top_level_kinds: frozenset[str],
 ) -> dict[LegalAddress, IRNode | None]:
-    """Return the active top-level roots that belong in statute supplements."""
+    """Return the active top-level roots that belong in statute supplements.
+
+    Kinds already present on ``base.supplements`` are admitted. They are not a
+    whitelist: an explicit non-body supplement kind stays when the base carries
+    a different kind.
+    """
     supplement_root_kinds = {str(node.kind) for node in (base.supplements if base else ())}
-    if not supplement_root_kinds:
-        supplement_root_kinds = {
-            addr.path[0][0] for addr in active if addr.path and addr.path[0][0] not in body_top_level_kinds
-        }
-    return {addr: content for addr, content in active.items() if addr.path and addr.path[0][0] in supplement_root_kinds}
+    for addr in active:
+        if not addr.path:
+            continue
+        kind = addr.path[0][0]
+        if kind not in body_top_level_kinds:
+            supplement_root_kinds.add(kind)
+    return {
+        addr: content
+        for addr, content in active.items()
+        if addr.path and addr.path[0][0] in supplement_root_kinds
+    }
 
 
 def project_materialization_selection_states(

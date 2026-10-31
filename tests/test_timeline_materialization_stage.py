@@ -2097,6 +2097,82 @@ def test_refusal_selector_override_cannot_diverge_from_certificate() -> None:
         )
 
 
+def test_explicit_appendix_stays_when_base_supplements_are_only_schedules() -> None:
+    """A schedule-only base must not whitelist away an explicit appendix."""
+
+    appendix = IRNode(kind=IRNodeKind.APPENDIX, label="A", text="appendix text")
+    base = IRStatute(
+        statute_id="synthetic/schedule-base-appendix",
+        title="Schedule base",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="body"),),
+        ),
+        supplements=(IRNode(kind=IRNodeKind.SCHEDULE, label="1", text="schedule text"),),
+    )
+    address = LegalAddress(path=(("appendix", "A"),), root="supplements")
+    result = materialize_pit_ex(
+        {
+            address: ProvisionTimeline(
+                address=address,
+                versions=(
+                    ProvisionVersion(
+                        effective="2020-01-01",
+                        enacted="2020-01-01",
+                        content=appendix,
+                    ),
+                ),
+            )
+        },
+        "2021-01-01",
+        base=base,
+    )
+
+    assert {
+        (node.kind, node.text) for node in result.statute.supplements
+    } == {
+        (IRNodeKind.SCHEDULE, "schedule text"),
+        (IRNodeKind.APPENDIX, "appendix text"),
+    }
+    assert [child.text for child in result.statute.body.children] == ["body"]
+
+
+def test_explicit_schedule_stays_when_base_supplements_are_only_appendices() -> None:
+    """An appendix-only base must not whitelist away an explicit schedule."""
+
+    schedule = IRNode(kind=IRNodeKind.SCHEDULE, label="1", text="schedule text")
+    base = IRStatute(
+        statute_id="synthetic/appendix-base-schedule",
+        title="Appendix base",
+        body=IRNode(kind=IRNodeKind.BODY),
+        supplements=(IRNode(kind=IRNodeKind.APPENDIX, label="A", text="appendix text"),),
+    )
+    address = LegalAddress(path=(("schedule", "1"),), root="supplements")
+    result = materialize_pit_ex(
+        {
+            address: ProvisionTimeline(
+                address=address,
+                versions=(
+                    ProvisionVersion(
+                        effective="2020-01-01",
+                        enacted="2020-01-01",
+                        content=schedule,
+                    ),
+                ),
+            )
+        },
+        "2021-01-01",
+        base=base,
+    )
+
+    assert {
+        (node.kind, node.text) for node in result.statute.supplements
+    } == {
+        (IRNodeKind.APPENDIX, "appendix text"),
+        (IRNodeKind.SCHEDULE, "schedule text"),
+    }
+
+
 def test_rooted_supplement_duplicate_continuity_keeps_root_and_both_siblings() -> None:
     """The production supplements path emits one rooted blocking residual."""
 
