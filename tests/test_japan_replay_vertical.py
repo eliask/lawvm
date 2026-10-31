@@ -33,6 +33,7 @@ from lawvm.japan.amendment_parser import (
     parse_japanese_amendments,
 )
 from lawvm.japan.commencement import (
+    JAPAN_COMMENCEMENT_ARTICLE_RANGE_RULE_ID,
     JAPAN_COMMENCEMENT_MULTI_ARTICLE_SCOPE_RULE_ID,
     JAPAN_HOUSE_COMMENCEMENT_WITNESS_RULE_ID,
     JPAppointingInstrumentWitness,
@@ -1961,6 +1962,195 @@ def test_temporal_scope_selects_default_and_blocks_partial_exception() -> None:
         assessment.value.branches[1].branch_id,
     )
     assert default.residuals[0].kind == "japan_temporal_scope_branch_witness_pending"
+
+
+def _commencement_for_exception(item_body: str, *, artifact_id: str):
+    raw = (
+        "<html><body>"
+        "<p>この法律は、令和六年四月一日から施行する。ただし、次の各号に掲げる規定は、"
+        "当該各号に定める日から施行する。</p>"
+        f"<p>一　{item_body}</p>"
+        "</body></html>"
+    ).encode()
+    manifestation = parse_house_manifestation(
+        raw,
+        locator=f"jp://test/{artifact_id}.html",
+        artifact_id=artifact_id,
+    )
+    parsed = parse_house_commencement(manifestation)
+    assessment = assess_revision_commencement(_synthetic_revision(), parsed.value)
+    return parsed, assessment
+
+
+def _scope_for_article(clause, article_label: str):
+    assert clause.amending_provision is not None
+    return replace(
+        clause,
+        amending_provision=JPAmendingProvisionReference(
+            level="article",
+            label=article_label,
+            text=f"第{article_label}条",
+            span=clause.amending_provision.span,
+            root="body",
+        ),
+    )
+
+
+def test_commencement_article_range_keeps_interior_pending_with_the_exception() -> None:
+    """第二条から第四条まで covers 2, 3, and 4; an outside article takes the general date."""
+
+    clause_manifestation = parse_house_manifestation(
+        (
+            "<html><body>"
+            "<p>第一条　試験法（令和五年法律第一号）の一部を次のように改正する。</p>"
+            "<p>第一条中「旧文言」を「新文言」に改める。</p>"
+            "</body></html>"
+        ).encode(),
+        locator="jp://test/article-range-clause.html",
+        artifact_id="article-range-clause",
+    )
+    amendment = parse_japanese_amendments(clause_manifestation)
+    assert not amendment.residuals
+    clause = amendment.value.clauses[0]
+
+    parsed, assessment = _commencement_for_exception(
+        "第二条から第四条までの規定　政令で定める日",
+        artifact_id="article-range-commencement",
+    )
+    assert not parsed.residuals
+    assert len(assessment.value.branches) == 2
+    general = assessment.value.branches[0]
+    exception = assessment.value.branches[1]
+    assert general.source_fact.kind == "fixed_date"
+    assert general.effective_date == date(2024, 4, 1)
+    assert exception.source_fact.kind == "appointed_date"
+    assert exception.effective_date is None
+    assert exception.source_fact.scope is not None
+    assert [
+        reference.article_label for reference in exception.source_fact.scope.references
+    ] == ["2", "3", "4"]
+    assert {
+        reference.rule_id for reference in exception.source_fact.scope.references
+    } == {JAPAN_COMMENCEMENT_ARTICLE_RANGE_RULE_ID}
+    assert exception.source_fact.scope.complete is False
+
+    for article_label in ("2", "3", "4"):
+        decision = assess_japan_temporal_scope(
+            assessment.value,
+            _scope_for_article(clause, article_label),
+        )
+        assert decision.value is not None
+        assert decision.value.status == "selected_witness_pending"
+        assert decision.value.selected_branch_ids == (exception.branch_id,)
+        assert general.branch_id not in decision.value.selected_branch_ids
+        assert decision.value.replay_authorized is False
+
+    outside = assess_japan_temporal_scope(
+        assessment.value,
+        _scope_for_article(clause, "5"),
+    )
+    assert outside.value is not None
+    assert outside.value.status == "selected_witness_pending"
+    assert outside.value.selected_branch_ids == (general.branch_id,)
+    assert outside.value.excluded_branch_ids == (exception.branch_id,)
+
+
+def test_explicit_commencement_article_list_stays_pending_with_the_exception() -> None:
+    """An explicit 2, 3, and 4 list has the same pending exception as the range."""
+
+    clause_manifestation = parse_house_manifestation(
+        (
+            "<html><body>"
+            "<p>第一条　試験法（令和五年法律第一号）の一部を次のように改正する。</p>"
+            "<p>第一条中「旧文言」を「新文言」に改める。</p>"
+            "</body></html>"
+        ).encode(),
+        locator="jp://test/article-list-clause.html",
+        artifact_id="article-list-clause",
+    )
+    amendment = parse_japanese_amendments(clause_manifestation)
+    assert not amendment.residuals
+    clause = amendment.value.clauses[0]
+
+    parsed, assessment = _commencement_for_exception(
+        "第二条、第三条及び第四条の規定　政令で定める日",
+        artifact_id="article-list-commencement",
+    )
+    assert not parsed.residuals
+    general = assessment.value.branches[0]
+    exception = assessment.value.branches[1]
+    assert exception.source_fact.scope is not None
+    assert [
+        reference.article_label for reference in exception.source_fact.scope.references
+    ] == ["2", "3", "4"]
+
+    for article_label in ("2", "3", "4"):
+        decision = assess_japan_temporal_scope(
+            assessment.value,
+            _scope_for_article(clause, article_label),
+        )
+        assert decision.value is not None
+        assert decision.value.status == "selected_witness_pending"
+        assert decision.value.selected_branch_ids == (exception.branch_id,)
+        assert general.branch_id not in decision.value.selected_branch_ids
+
+    outside = assess_japan_temporal_scope(
+        assessment.value,
+        _scope_for_article(clause, "1"),
+    )
+    assert outside.value is not None
+    assert outside.value.selected_branch_ids == (general.branch_id,)
+    assert outside.value.excluded_branch_ids == (exception.branch_id,)
+
+
+def test_incomplete_commencement_article_range_stays_unresolved() -> None:
+    """A broken range is not a closed inventory and does not take the general date."""
+
+    clause_manifestation = parse_house_manifestation(
+        (
+            "<html><body>"
+            "<p>第一条　試験法（令和五年法律第一号）の一部を次のように改正する。</p>"
+            "<p>第一条中「旧文言」を「新文言」に改める。</p>"
+            "</body></html>"
+        ).encode(),
+        locator="jp://test/article-range-incomplete-clause.html",
+        artifact_id="article-range-incomplete-clause",
+    )
+    amendment = parse_japanese_amendments(clause_manifestation)
+    assert not amendment.residuals
+    clause = amendment.value.clauses[0]
+
+    incomplete_bodies = (
+        "第二条から第四条の規定　政令で定める日",
+        "第四条から第二条までの規定　政令で定める日",
+        "第二条の二から第四条までの規定　政令で定める日",
+    )
+    for index, item_body in enumerate(incomplete_bodies):
+        parsed, assessment = _commencement_for_exception(
+            item_body,
+            artifact_id=f"article-range-incomplete-{index}",
+        )
+        assert not parsed.residuals
+        general = assessment.value.branches[0]
+        exception = assessment.value.branches[1]
+        assert exception.source_fact.scope is not None
+        assert exception.source_fact.scope.complete is False
+        assert [
+            (reference.article_label, reference.precision, reference.rule_id)
+            for reference in exception.source_fact.scope.references
+        ] == [
+            ("unresolved", "unresolved", JAPAN_COMMENCEMENT_ARTICLE_RANGE_RULE_ID),
+        ]
+        for article_label in ("1", "2", "3", "4", "5"):
+            decision = assess_japan_temporal_scope(
+                assessment.value,
+                _scope_for_article(clause, article_label),
+            )
+            assert decision.value is not None
+            assert decision.value.status == "scope_unresolved"
+            assert decision.value.selected_branch_ids == ()
+            assert exception.branch_id in decision.value.unresolved_branch_ids
+            assert general.branch_id not in decision.value.selected_branch_ids
 
 
 def test_amending_provision_context_walks_over_article_shaped_amendment_clauses() -> None:

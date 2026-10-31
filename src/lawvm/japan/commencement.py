@@ -39,6 +39,9 @@ JAPAN_EXTERNAL_APPOINTED_BRANCH_ADMISSION_RULE_ID = (
 JAPAN_COMMENCEMENT_MULTI_ARTICLE_SCOPE_RULE_ID = (
     "japan.commencement.multi_article_scope.v1"
 )
+JAPAN_COMMENCEMENT_ARTICLE_RANGE_RULE_ID = (
+    "japan.commencement.article_range.v1"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -1992,6 +1995,17 @@ _JP_NUMBERED_ITEM_RE = re.compile(
 _JP_SCOPE_ARTICLE_RE = re.compile(
     r"第(?P<number>[0-9０-９一二三四五六七八九十百千万億]+)条"
 )
+# Inclusive amending-article range.  The same ``から…まで`` shape the quote
+# target resolver already admits; interior articles are not written out.
+_JP_SCOPE_ARTICLE_RANGE_RE = re.compile(
+    r"第(?P<start>[0-9０-９一二三四五六七八九十百千万億]+)条"
+    r"から"
+    r"第(?P<end>[0-9０-９一二三四五六七八九十百千万億]+)条"
+    r"まで"
+)
+_JP_SCOPE_COMPOUND_RANGE_RE = re.compile(
+    r"の[0-9０-９一二三四五六七八九十百千万億]+(?:条)?から"
+)
 _JP_NESTED_SCOPE_INSERT_RE = re.compile(
     r"^(?:次の)?(?P<number>[0-9０-９一二三四五六七八九十百千万億]+)"
     r"(?P<unit>条|項|号)を加える$"
@@ -2179,6 +2193,9 @@ def _parse_numbered_commencement_scope(
     ``銀行法第五十二条`` and ``同法第四条`` remain witness text rather than
     becoming scope.  A reference marked ``中``/``のうち`` is deliberately
     partial: it proves the article family but not every nested provision.
+    ``第N条から第M条まで`` expands to every integer article in the inclusive
+    span.  A ``から`` bound that is missing, compound, or not increasing
+    stays one unresolved reference instead of the start article alone.
     """
 
     item_match = _JP_NUMBERED_ITEM_START_RE.match(item_text)
@@ -2205,7 +2222,11 @@ def _parse_numbered_commencement_scope(
         return None
     leading_scope_offset = item_match.end() + (len(body) - len(body.lstrip()))
     references: list[JPCommencementScopeReference] = []
+    range_unresolved = False
+    consumed_until = 0
     for match in _JP_SCOPE_ARTICLE_RE.finditer(scope_text):
+        if match.start() < consumed_until:
+            continue
         prefix = scope_text[: match.start()].rstrip()
         if prefix and prefix.endswith(("法", "条", "項", "号")):
             continue
@@ -2219,6 +2240,26 @@ def _parse_numbered_commencement_scope(
             else "body"
         )
         tail = scope_text[match.end() :]
+        range_match = _JP_SCOPE_ARTICLE_RANGE_RE.match(scope_text, match.start())
+        if range_match is not None:
+            expanded = _article_range_references(
+                range_match,
+                root=root,
+                span=span,
+                scope_offset=leading_scope_offset,
+            )
+            if expanded is None:
+                range_unresolved = True
+            else:
+                references.extend(expanded)
+            consumed_until = range_match.end()
+            continue
+        if tail.startswith("から") or _JP_SCOPE_COMPOUND_RANGE_RE.match(tail):
+            # ``第X条から`` without a typed end, or a compound bound such as
+            # ``第X条の二から``, is not a closed inventory.  Keeping only the
+            # start article would let the interior take the general date.
+            range_unresolved = True
+            continue
         precision = (
             "partial_article"
             if tail.startswith("中") or tail.startswith("のうち")
@@ -2239,8 +2280,34 @@ def _parse_numbered_commencement_scope(
                 source_text=match.group(0),
             )
         )
+    if range_unresolved:
+        references = [
+            JPCommencementScopeReference(
+                root="unresolved",
+                article_label="unresolved",
+                precision="unresolved",
+                source_span=JPSourceSpan(
+                    span.unit_id,
+                    span.char_start + leading_scope_offset,
+                    span.char_start + leading_scope_offset + len(scope_text),
+                ),
+                source_text=scope_text,
+                rule_id=JAPAN_COMMENCEMENT_ARTICLE_RANGE_RULE_ID,
+            )
+        ]
     if not references:
         return None
+    if range_unresolved:
+        # A broken ``から`` bound is not a closed member list.  Nested
+        # recognizers must not promote it to ``complete`` and thereby treat
+        # every unnamed article as outside the exception.
+        return JPCommencementScope(
+            item_label=item_match.group("label"),
+            source_span=span,
+            source_text=scope_text,
+            references=tuple(references),
+            complete=False,
+        )
     nested_references = _parse_nested_scope_references(
         scope_text,
         span,
@@ -2259,6 +2326,45 @@ def _parse_numbered_commencement_scope(
         references=tuple(references),
         complete=(nested_references is not None),
         nested_references=nested_references or (),
+    )
+
+
+def _article_range_references(
+    range_match: re.Match[str],
+    *,
+    root: str,
+    span: JPSourceSpan,
+    scope_offset: int,
+) -> tuple[JPCommencementScopeReference, ...] | None:
+    """Expand one inclusive ``第N条から第M条まで`` inventory.
+
+    Endpoints that are not increasing plain article numbers stay unresolved.
+    The caller must not keep the start article alone.
+    """
+
+    try:
+        start = _parse_japanese_number(range_match.group("start"))
+        end = _parse_japanese_number(range_match.group("end"))
+    except ValueError:
+        return None
+    if start < 1 or end < start:
+        return None
+    source_span = JPSourceSpan(
+        span.unit_id,
+        span.char_start + scope_offset + range_match.start(),
+        span.char_start + scope_offset + range_match.end(),
+    )
+    source_text = range_match.group(0)
+    return tuple(
+        JPCommencementScopeReference(
+            root=root,
+            article_label=str(label),
+            precision="article",
+            source_span=source_span,
+            source_text=source_text,
+            rule_id=JAPAN_COMMENCEMENT_ARTICLE_RANGE_RULE_ID,
+        )
+        for label in range(start, end + 1)
     )
 
 

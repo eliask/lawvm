@@ -107,7 +107,9 @@ def assess_japan_temporal_scope(
     A numbered scope with exact article precision can cover a clause.  A
     partial-article scope is safely excluded when its article differs, but it
     remains unresolved when the article matches because the nested provision
-    set is not yet represented.  The general unscoped branch is selected only
+    set is not yet represented.  An unresolved article-range reference is not
+    a closed inventory: every clause stays unresolved, including articles the
+    broken range did not name.  The general unscoped branch is selected only
     after every numbered exception is proven disjoint.
     """
 
@@ -148,6 +150,9 @@ def assess_japan_temporal_scope(
         scope = branch.source_fact.scope
         if scope is None:
             default_branches.append(branch)
+            continue
+        if any(reference.precision == "unresolved" for reference in scope.references):
+            unresolved.append(branch)
             continue
         matches = tuple(
             reference
