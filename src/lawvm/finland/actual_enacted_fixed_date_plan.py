@@ -3267,8 +3267,9 @@ def produce_finland_actual_enacted_fixed_date_plan(
     """Exact-check and dispatch the closed first-profile population.
 
     With a programme receipt and its checked history, the result carries one
-    checked legal state. Without that history, the result stays the closed
-    plan and does not publish a missing-history withhold.
+    programme/history projection. That projection is not a legal-state value.
+    Without that history, the result stays the closed plan and does not
+    publish a missing-history withhold.
     """
 
     if type(closed_input) is not FinlandActualEnactedFixedDateClosedInput:

@@ -3,9 +3,11 @@
 ``produce_finland_actual_enacted_fixed_date_plan`` receives the programme
 receipt. It keeps ``whole_work_programme`` and ``base_origin`` at
 ``NOT_COMPUTED``. With the checked history account, that planner result
-carries one checked legal state. A missing history account is not published
-as a withhold. A proved exclusion is transition-owned absence. An unresolved
-required effect stays unresolved.
+carries one programme/history projection. That projection is not a
+``LegalStateValue`` and not negative occupancy. A proved exclusion is an
+excluded history input that produces zero versions. It does not establish
+that a provision is legally absent. An unresolved required effect stays
+unresolved. Committed-version text is not copied into the programme sections.
 
 Point-in-time selection reads that history account. It does not interpret
 source, execute an operation, infer lineage, or repair topology.
@@ -36,7 +38,7 @@ from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
 )
 from lawvm.substrate.roots import leaf_hash
 
-_STATE_DOMAIN = "fi.effective_time_programme.legal_state.v1"
+_PROJECTION_DOMAIN = "fi.effective_time_programme.history_projection.v1"
 
 
 class EffectiveTimeProgrammeStatus(StrEnum):
@@ -54,15 +56,15 @@ class EffectiveTimeProgrammeWithholdReason(StrEnum):
 
 
 class OwnedHistorySelectionStatus(StrEnum):
-    TRANSITION_ABSENCE = "transition_absence"
+    EXCLUDED_HISTORY_INPUT = "excluded_history_input"
     TRANSITION_UNRESOLVED = "transition_unresolved"
     TRANSITION_SUCCESSOR = "transition_successor"
     NOT_YET = "not_yet"
 
 
 @dataclass(frozen=True, slots=True)
-class CheckedLegalSection:
-    """Programme section text kept on the one legal state."""
+class ProgrammeSectionProjection:
+    """Original programme section text. Not the text of a committed successor."""
 
     section_eid: str
     section_occurrence_id: str
@@ -84,8 +86,8 @@ class TransitionOwnedUnresolved:
 
 
 @dataclass(frozen=True, slots=True)
-class TransitionOwnedAbsence:
-    """Absence whose owner is a proved exclusion terminal."""
+class ExcludedHistoryInputProjection:
+    """Proved exclusion copied from history. Zero versions, not a legal vacancy."""
 
     occurrence_id: str
     source_member_order: int
@@ -93,50 +95,60 @@ class TransitionOwnedAbsence:
     exclusion_relation_root: str
     terminal_root: str
 
+    claims_negative_occupancy: ClassVar[bool] = False
+
 
 @dataclass(frozen=True, slots=True)
-class CheckedLegalState:
-    """The one legal state for this programme and plan."""
+class ProgrammeHistoryProjection:
+    """Programme text joined to checked history facts.
+
+    This is not a ``LegalStateValue``. It has no legal as-of instant and no
+    occupancy closure. ``NOT_COMPUTED`` on the programme and base origin stays
+    in force. Section text is the original programme text.
+    """
 
     work_id: str
     plan_value_root: str
     whole_work_programme: FinlandPlanComputationStatus
     base_origin: FinlandPlanComputationStatus
-    sections: tuple[CheckedLegalSection, ...]
-    absences: tuple[TransitionOwnedAbsence, ...]
+    sections: tuple[ProgrammeSectionProjection, ...]
+    excluded_inputs: tuple[ExcludedHistoryInputProjection, ...]
     unresolved: tuple[TransitionOwnedUnresolved, ...]
-    state_root: str
+    projection_root: str
 
     authorizes_mutation: ClassVar[bool] = False
     executes_operations: ClassVar[bool] = False
     interprets_source: ClassVar[bool] = False
+    claims_legal_state: ClassVar[bool] = False
+    claims_negative_occupancy: ClassVar[bool] = False
 
 
 @dataclass(frozen=True, slots=True)
 class EffectiveTimeProgrammeConsumption:
-    """Planner receipt. One legal state, or a withhold with no state."""
+    """Planner receipt. One history projection, or a withhold with none."""
 
     status: EffectiveTimeProgrammeStatus
     programme: WholeWorkOriginalConsumption
     plan_result: FinlandActualEnactedFixedDatePlanResult
     history_account: TimelineCheckedTransitionHistoryInputAccount | None
-    legal_state: CheckedLegalState | None
+    history_projection: ProgrammeHistoryProjection | None
     withhold_reason: EffectiveTimeProgrammeWithholdReason | None
 
     authorizes_mutation: ClassVar[bool] = False
     executes_operations: ClassVar[bool] = False
     interprets_source: ClassVar[bool] = False
+    claims_legal_state: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
         if self.status is EffectiveTimeProgrammeStatus.CONSUMED:
-            if self.legal_state is None or self.withhold_reason is not None:
-                raise ValueError("a consumed programme plan has one legal state")
-            if self.legal_state.whole_work_programme is not (
+            if self.history_projection is None or self.withhold_reason is not None:
+                raise ValueError("a consumed programme plan has one history projection")
+            if self.history_projection.whole_work_programme is not (
                 FinlandPlanComputationStatus.NOT_COMPUTED
             ):
                 raise ValueError("whole_work_programme stays NOT_COMPUTED")
-        elif self.legal_state is not None or self.withhold_reason is None:
-            raise ValueError("a withheld programme plan has no legal state")
+        elif self.history_projection is not None or self.withhold_reason is None:
+            raise ValueError("a withheld programme plan has no history projection")
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,7 +157,7 @@ class OwnedHistoryPointInTime:
 
     as_of: str
     occurrence_id: str
-    state_root: str
+    projection_root: str
     checked_transition_outcome_root: str | None
     exclusion_relation_root: str | None
     terminal_root: str
@@ -155,6 +167,8 @@ class OwnedHistoryPointInTime:
     authorizes_mutation: ClassVar[bool] = False
     executes_operations: ClassVar[bool] = False
     interprets_source: ClassVar[bool] = False
+    claims_legal_state: ClassVar[bool] = False
+    claims_negative_occupancy: ClassVar[bool] = False
 
 
 def _require_date(value: str) -> str:
@@ -177,8 +191,8 @@ def _occurrence_id(terminal: object) -> str:
 
 
 def _ordered_rows(
-    rows: list[TransitionOwnedAbsence] | list[TransitionOwnedUnresolved],
-) -> tuple[TransitionOwnedAbsence, ...] | tuple[TransitionOwnedUnresolved, ...] | (
+    rows: list[ExcludedHistoryInputProjection] | list[TransitionOwnedUnresolved],
+) -> tuple[ExcludedHistoryInputProjection, ...] | tuple[TransitionOwnedUnresolved, ...] | (
     EffectiveTimeProgrammeWithholdReason
 ):
     orders = [row.source_member_order for row in rows]
@@ -193,20 +207,20 @@ def _history_facts(
     *,
     work_id: str,
 ) -> tuple[
-    tuple[TransitionOwnedAbsence, ...],
+    tuple[ExcludedHistoryInputProjection, ...],
     tuple[TransitionOwnedUnresolved, ...],
 ] | EffectiveTimeProgrammeWithholdReason:
-    """Absence is a proved exclusion. An unresolved effect stays unresolved."""
+    """Copy proved exclusions as excluded inputs. An unresolved effect stays unresolved."""
 
-    absences: list[TransitionOwnedAbsence] = []
+    excluded_inputs: list[ExcludedHistoryInputProjection] = []
     unresolved: list[TransitionOwnedUnresolved] = []
     for terminal in history_account.member_terminals:
         affected = getattr(terminal, "affected_work_id", None)
         if affected != work_id:
             return EffectiveTimeProgrammeWithholdReason.HISTORY_WORK_MISMATCH
         if type(terminal) is TimelineProvedExclusionInput:
-            absences.append(
-                TransitionOwnedAbsence(
+            excluded_inputs.append(
+                ExcludedHistoryInputProjection(
                     occurrence_id=_occurrence_id(terminal),
                     source_member_order=terminal.source_member_order,
                     affected_work_id=affected,
@@ -232,13 +246,13 @@ def _history_facts(
                 reason_codes=terminal.reason_codes,
             )
         )
-    ordered_absences = _ordered_rows(absences)
-    if type(ordered_absences) is not tuple:
-        return ordered_absences
+    ordered_excluded = _ordered_rows(excluded_inputs)
+    if type(ordered_excluded) is not tuple:
+        return ordered_excluded
     ordered_unresolved = _ordered_rows(unresolved)
     if type(ordered_unresolved) is not tuple:
         return ordered_unresolved
-    return ordered_absences, ordered_unresolved
+    return ordered_excluded, ordered_unresolved
 
 
 def assemble_effective_time_programme_consumption(
@@ -266,7 +280,7 @@ def assemble_effective_time_programme_consumption(
             programme=programme,
             plan_result=plan_result,
             history_account=history_account,
-            legal_state=None,
+            history_projection=None,
             withhold_reason=EffectiveTimeProgrammeWithholdReason.PROGRAMME_WITHHELD,
         )
     if type(plan_result) is not Produced:
@@ -275,7 +289,7 @@ def assemble_effective_time_programme_consumption(
             programme=programme,
             plan_result=plan_result,
             history_account=history_account,
-            legal_state=None,
+            history_projection=None,
             withhold_reason=EffectiveTimeProgrammeWithholdReason.PLAN_NOT_PRODUCED,
         )
     if plan_result.account.whole_work_programme is not (
@@ -289,7 +303,7 @@ def assemble_effective_time_programme_consumption(
             programme=programme,
             plan_result=plan_result,
             history_account=history_account,
-            legal_state=None,
+            history_projection=None,
             withhold_reason=EffectiveTimeProgrammeWithholdReason.WORK_MISMATCH,
         )
     if history_account is None:
@@ -301,12 +315,12 @@ def assemble_effective_time_programme_consumption(
             programme=programme,
             plan_result=plan_result,
             history_account=history_account,
-            legal_state=None,
+            history_projection=None,
             withhold_reason=facts,
         )
-    absences, unresolved = facts
+    excluded_inputs, unresolved = facts
     sections = tuple(
-        CheckedLegalSection(
+        ProgrammeSectionProjection(
             section_eid=section.section_eid,
             section_occurrence_id=section.section_occurrence_id,
             placement_parent_occurrence_id=section.placement_parent_occurrence_id,
@@ -315,8 +329,8 @@ def assemble_effective_time_programme_consumption(
         )
         for section in programme.sections
     )
-    state_root = leaf_hash(
-        _STATE_DOMAIN,
+    projection_root = leaf_hash(
+        _PROJECTION_DOMAIN,
         {
             "work_id": programme.work_id,
             "plan_value_root": plan_result.plan.plan_value_root,
@@ -324,13 +338,13 @@ def assemble_effective_time_programme_consumption(
                 [section.section_occurrence_id, section.content_root]
                 for section in sections
             ],
-            "absences": [
+            "excluded_inputs": [
                 [
-                    absence.source_member_order,
-                    absence.occurrence_id,
-                    absence.exclusion_relation_root,
+                    excluded.source_member_order,
+                    excluded.occurrence_id,
+                    excluded.exclusion_relation_root,
                 ]
-                for absence in absences
+                for excluded in excluded_inputs
             ],
             "unresolved": [
                 [
@@ -342,22 +356,22 @@ def assemble_effective_time_programme_consumption(
             ],
         },
     )
-    legal_state = CheckedLegalState(
+    history_projection = ProgrammeHistoryProjection(
         work_id=programme.work_id,
         plan_value_root=plan_result.plan.plan_value_root,
         whole_work_programme=plan_result.account.whole_work_programme,
         base_origin=plan_result.account.base_origin,
         sections=sections,
-        absences=absences,
+        excluded_inputs=excluded_inputs,
         unresolved=unresolved,
-        state_root=state_root,
+        projection_root=projection_root,
     )
     return EffectiveTimeProgrammeConsumption(
         status=EffectiveTimeProgrammeStatus.CONSUMED,
         programme=programme,
         plan_result=plan_result,
         history_account=history_account,
-        legal_state=legal_state,
+        history_projection=history_projection,
         withhold_reason=None,
     )
 
@@ -370,20 +384,21 @@ def select_owned_history_point_in_time(
 ) -> OwnedHistoryPointInTime:
     """Return the history fact this occurrence already owns.
 
-    The selector reads the consumed history account and the one legal state.
+    The selector reads the consumed history account and the programme projection.
+    An excluded history input is not a legal vacancy.
     """
 
     if type(consumption) is not EffectiveTimeProgrammeConsumption:
         raise TypeError("selector requires the planner consumption")
     _require_date(as_of)
-    state = consumption.legal_state
+    projection = consumption.history_projection
     history = consumption.history_account
     if (
         consumption.status is not EffectiveTimeProgrammeStatus.CONSUMED
-        or state is None
+        or projection is None
         or history is None
     ):
-        raise ValueError("selector requires the consumed legal state")
+        raise ValueError("selector requires the consumed history projection")
     matches: list[
         TimelineRequiredEffectUnresolvedInput
         | TimelineCommittedVersionInput
@@ -413,12 +428,12 @@ def select_owned_history_point_in_time(
         return OwnedHistoryPointInTime(
             as_of=as_of,
             occurrence_id=occurrence_id,
-            state_root=state.state_root,
+            projection_root=projection.projection_root,
             checked_transition_outcome_root=None,
             exclusion_relation_root=chosen.exclusion_relation_root,
             terminal_root=chosen.terminal_root,
             reason_codes=(),
-            status=OwnedHistorySelectionStatus.TRANSITION_ABSENCE,
+            status=OwnedHistorySelectionStatus.EXCLUDED_HISTORY_INPUT,
         )
     outcome = chosen.checked_transition_outcome_root
     if type(outcome) is not str or not outcome:
@@ -436,7 +451,7 @@ def select_owned_history_point_in_time(
     return OwnedHistoryPointInTime(
         as_of=as_of,
         occurrence_id=occurrence_id,
-        state_root=state.state_root,
+        projection_root=projection.projection_root,
         checked_transition_outcome_root=outcome,
         exclusion_relation_root=None,
         terminal_root=chosen.terminal_root,

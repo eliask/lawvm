@@ -7117,7 +7117,8 @@ def test_effective_time_planner_consumes_programme_and_selects_owned_history(
         Produced,
     )
     from lawvm.finland.effective_time_programme_consumption import (
-        CheckedLegalState,
+        ExcludedHistoryInputProjection,
+        ProgrammeHistoryProjection,
         EffectiveTimeProgrammeStatus,
         EffectiveTimeProgrammeWithholdReason,
         OwnedHistorySelectionStatus,
@@ -7195,8 +7196,11 @@ def test_effective_time_planner_consumes_programme_and_selects_owned_history(
         is FinlandPlanComputationStatus.NOT_COMPUTED
     )
     received = planned.programme
-    state = planned.legal_state
-    assert type(state) is CheckedLegalState
+    state = planned.history_projection
+    assert type(state) is ProgrammeHistoryProjection
+    assert state.claims_legal_state is False
+    assert state.claims_negative_occupancy is False
+    assert planned.claims_legal_state is False
     assert state.work_id == "2023/127"
     assert state.whole_work_programme is FinlandPlanComputationStatus.NOT_COMPUTED
     assert [section.section_eid for section in state.sections] == [
@@ -7211,7 +7215,8 @@ def test_effective_time_planner_consumes_programme_and_selects_owned_history(
     assert any(
         "Luonnonhaittakorvausta" in section.content_text for section in state.sections
     )
-    assert state.absences == ()
+    assert state.excluded_inputs == ()
+    assert ExcludedHistoryInputProjection.claims_negative_occupancy is False
     history_unresolved = {
         terminal.source_member_order: terminal
         for terminal in evidence.account.member_terminals
@@ -7255,7 +7260,10 @@ def test_effective_time_planner_consumes_programme_and_selects_owned_history(
     assert selected.checked_transition_outcome_root == chosen.checked_transition_outcome_root
     assert selected.terminal_root == chosen.terminal_root
     assert selected.reason_codes == chosen.reason_codes
-    assert selected.state_root == state.state_root
+    assert selected.projection_root == state.projection_root
+    assert selected.claims_legal_state is False
+    assert selected.claims_negative_occupancy is False
+    assert "TRANSITION_ABSENCE" not in OwnedHistorySelectionStatus.__members__
     assert selected.executes_operations is False
     assert selected.interprets_source is False
     module = Path("src/lawvm/finland/effective_time_programme_consumption.py")
@@ -7309,7 +7317,7 @@ def test_effective_time_planner_withholds_an_incomplete_programme() -> None:
     assert planned.withhold_reason is (
         EffectiveTimeProgrammeWithholdReason.PROGRAMME_WITHHELD
     )
-    assert planned.legal_state is None
+    assert planned.history_projection is None
     assert planned.programme.status is WholeWorkOriginalConsumptionStatus.WITHHELD
     assert planned.programme.withhold_reason is (
         WholeWorkOriginalWithholdReason.MISSING_REQUIRED_CONTRIBUTION
@@ -7322,7 +7330,7 @@ def test_effective_time_planner_withholds_an_incomplete_programme() -> None:
     assert plan_receipt.withhold_reason is (
         EffectiveTimeProgrammeWithholdReason.PROGRAMME_WITHHELD
     )
-    assert plan_receipt.legal_state is None
+    assert plan_receipt.history_projection is None
 
 
 def test_archive_statute_repeats_programme_history_and_planner_consumers(
@@ -7352,7 +7360,8 @@ def test_archive_statute_repeats_programme_history_and_planner_consumers(
     )
     from lawvm.finland.corpus import get_corpus
     from lawvm.finland.effective_time_programme_consumption import (
-        CheckedLegalState,
+        ExcludedHistoryInputProjection,
+        ProgrammeHistoryProjection,
         EffectiveTimeProgrammeStatus,
         EffectiveTimeProgrammeWithholdReason,
         OwnedHistorySelectionStatus,
@@ -7550,10 +7559,14 @@ def test_archive_statute_repeats_programme_history_and_planner_consumers(
     assert tuple(member.name for member in FinlandPlanComputationStatus) == (
         "NOT_COMPUTED",
     )
-    state = planned.legal_state
-    assert type(state) is CheckedLegalState
+    state = planned.history_projection
+    assert type(state) is ProgrammeHistoryProjection
+    assert state.claims_legal_state is False
+    assert state.claims_negative_occupancy is False
+    assert planned.claims_legal_state is False
     assert state.work_id == parent_id
-    assert state.absences == ()
+    assert state.excluded_inputs == ()
+    assert ExcludedHistoryInputProjection.claims_negative_occupancy is False
     assert len(state.unresolved) == 1
     assert state.unresolved[0].source_member_order == history_terminal.source_member_order
     assert (
@@ -7594,7 +7607,10 @@ def test_archive_statute_repeats_programme_history_and_planner_consumers(
     )
     assert selected.terminal_root == history_terminal.terminal_root
     assert selected.reason_codes == history_terminal.reason_codes
-    assert selected.state_root == state.state_root
+    assert selected.projection_root == state.projection_root
+    assert selected.claims_legal_state is False
+    assert selected.claims_negative_occupancy is False
+    assert "TRANSITION_ABSENCE" not in OwnedHistorySelectionStatus.__members__
     assert selected.executes_operations is False
     assert selected.interprets_source is False
     module = Path("src/lawvm/finland/effective_time_programme_consumption.py")
