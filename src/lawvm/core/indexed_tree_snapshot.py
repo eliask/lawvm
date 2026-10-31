@@ -354,24 +354,16 @@ class IndexedTreeSnapshot:
         if self.entries[0].address.root != self.root_selector:
             raise ValueError("IndexedTreeSnapshot root entry has the wrong root selector")
         object.__setattr__(self, "entries", entries)
-        value = self.by_address
-        if not isinstance(value, MappingProxyType):
-            object.__setattr__(self, 'by_address', MappingProxyType(dict(value)))
-        value = self.by_path
-        if not isinstance(value, MappingProxyType):
-            object.__setattr__(self, 'by_path', MappingProxyType(dict(value)))
-        value = self.by_kind_label
-        if not isinstance(value, MappingProxyType):
-            object.__setattr__(self, 'by_kind_label', MappingProxyType(dict(value)))
-        value = self.subtree_hashes
-        if not isinstance(value, MappingProxyType):
-            object.__setattr__(self, 'subtree_hashes', MappingProxyType(dict(value)))
-        value = self.subtree_node_counts
-        if not isinstance(value, MappingProxyType):
-            object.__setattr__(self, 'subtree_node_counts', MappingProxyType(dict(value)))
-        value = self.sibling_facts
-        if not isinstance(value, MappingProxyType):
-            object.__setattr__(self, 'sibling_facts', MappingProxyType(dict(value)))
+        # MappingProxyType does not copy. Retaining its backing dictionary
+        # would let a caller change later reads, so every external map is copied.
+        object.__setattr__(self, "by_address", MappingProxyType(dict(self.by_address)))
+        object.__setattr__(self, "by_path", MappingProxyType(dict(self.by_path)))
+        object.__setattr__(self, "by_kind_label", MappingProxyType(dict(self.by_kind_label)))
+        object.__setattr__(self, "subtree_hashes", MappingProxyType(dict(self.subtree_hashes)))
+        object.__setattr__(
+            self, "subtree_node_counts", MappingProxyType(dict(self.subtree_node_counts))
+        )
+        object.__setattr__(self, "sibling_facts", MappingProxyType(dict(self.sibling_facts)))
 
         expected_by_address = {entry.address: entry for entry in entries}
         if len(expected_by_address) != len(entries) or dict(self.by_address) != expected_by_address:
@@ -447,6 +439,19 @@ class IndexedTreeSnapshot:
             )
             if address.ordinals != expected_ordinals:
                 raise ValueError("IndexedTreeSnapshot address ordinal disagrees with sibling multiplicity")
+        # Maps derived from the supplied entries can agree with those entries
+        # while a real child of this root is still absent.
+        claimed_child_slots = {
+            (entry.parent, entry.sibling_index)
+            for entry in entries
+            if entry.parent is not None
+        }
+        for entry in entries:
+            for index in range(len(entry.node.children)):
+                if (entry.address, index) not in claimed_child_slots:
+                    raise ValueError(
+                        "IndexedTreeSnapshot entries omit a real child of the root"
+                    )
         expected_by_path: dict[SnapshotPath, list[SnapshotEntry]] = {}
         expected_by_kind_label: dict[SnapshotLabelKey, list[SnapshotEntry]] = {}
         for entry in entries:

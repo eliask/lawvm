@@ -1,10 +1,11 @@
 """Parity and ambiguity witnesses for the indexed IR snapshot shadow."""
 
 from dataclasses import replace
+from types import MappingProxyType
 
 import pytest
 
-from lawvm.core.indexed_tree_snapshot import IndexedTreeSnapshot, SiblingFacts
+from lawvm.core.indexed_tree_snapshot import IndexedTreeSnapshot, SiblingFacts, SnapshotEntry
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.tree_ops import resolve
@@ -326,6 +327,83 @@ def test_snapshot_rejects_forged_hash_counts_and_sibling_facts() -> None:
     )
     with pytest.raises(ValueError, match="sibling_facts"):
         replace(snapshot, sibling_facts=forged_facts)
+
+
+def _without_entry(
+    snapshot: IndexedTreeSnapshot,
+    omitted: SnapshotEntry,
+) -> IndexedTreeSnapshot:
+    """Project maps from the entries that remain after one real child is dropped."""
+
+    kept = tuple(entry for entry in snapshot.entries if entry is not omitted)
+
+    def drop_address(mapping: MappingProxyType) -> dict:
+        return {key: value for key, value in mapping.items() if key != omitted.address}
+
+    def drop_entry(mapping: MappingProxyType) -> dict:
+        projected = {}
+        for key, values in mapping.items():
+            kept_values = tuple(entry for entry in values if entry is not omitted)
+            if kept_values:
+                projected[key] = kept_values
+        return projected
+
+    return replace(
+        snapshot,
+        entries=kept,
+        by_address=drop_address(snapshot.by_address),
+        by_path=drop_entry(snapshot.by_path),
+        by_kind_label=drop_entry(snapshot.by_kind_label),
+        subtree_hashes=drop_address(snapshot.subtree_hashes),
+        subtree_node_counts=drop_address(snapshot.subtree_node_counts),
+        sibling_facts=drop_address(snapshot.sibling_facts),
+    )
+
+
+def test_snapshot_copies_owned_and_proxy_maps_before_later_reads() -> None:
+    snapshot = IndexedTreeSnapshot.build(_tree_with_duplicates())
+    root_address = snapshot.entries[0].address
+    section = LegalAddress(path=(("section", "9"),))
+    maps = {
+        "by_address": dict(snapshot.by_address),
+        "by_path": dict(snapshot.by_path),
+        "by_kind_label": dict(snapshot.by_kind_label),
+        "subtree_hashes": dict(snapshot.subtree_hashes),
+        "subtree_node_counts": dict(snapshot.subtree_node_counts),
+        "sibling_facts": dict(snapshot.sibling_facts),
+    }
+    owned = replace(snapshot, **maps)
+    proxies = {name: MappingProxyType(values) for name, values in maps.items()}
+    wrapped = replace(snapshot, **proxies)
+    for values in maps.values():
+        values.clear()
+
+    assert owned.lookup(section).entry.node.text == "outside"
+    assert owned.by_address[root_address] is snapshot.entries[0]
+    assert owned.by_path[()][0] is snapshot.entries[0]
+    assert owned.subtree_hashes[root_address] == snapshot.root_hash
+    assert owned.subtree_node_counts[root_address] == len(snapshot.entries)
+    assert owned.sibling_facts[root_address].child_count == 2
+    assert wrapped.lookup(section).entry.node.text == "outside"
+    assert wrapped.by_address[root_address] is snapshot.entries[0]
+    assert wrapped.by_path[()][0] is snapshot.entries[0]
+    assert wrapped.by_kind_label[("body", "")][0] is snapshot.entries[0]
+    assert wrapped.subtree_hashes[root_address] == snapshot.root_hash
+    assert wrapped.subtree_node_counts[root_address] == len(snapshot.entries)
+    assert wrapped.sibling_facts[root_address].child_count == 2
+
+
+def test_snapshot_rejects_entries_that_omit_a_real_child_of_the_root() -> None:
+    snapshot = IndexedTreeSnapshot.build(_tree_with_duplicates())
+    omitted = snapshot.lookup(LegalAddress(path=(("section", "9"),))).entry
+    assert omitted.parent == snapshot.entries[0].address
+
+    with pytest.raises(ValueError, match="omit a real child of the root"):
+        _without_entry(snapshot, omitted)
+
+    nested = next(entry for entry in snapshot.entries if entry.node.text == "first")
+    with pytest.raises(ValueError, match="omit a real child of the root"):
+        _without_entry(snapshot, nested)
 
 
 def test_snapshot_rejects_cloned_entry_in_exact_address_map() -> None:
