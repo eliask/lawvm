@@ -264,9 +264,7 @@ def test_mixed_parent_member_emission_hostile_claim_refuses_at_both_core_entries
                 finished_product=output_binding.finished_product,
                 submitted_product=output_binding.bound_product,
                 output_verification=output_binding.output_verification,
-                checked_history_output_binding=(
-                    output_binding.checked_history_output_binding
-                ),
+                output_composition=output_binding.output_composition,
                 finish_bundle=finish_bundle,
                 returned_timelines=output_binding.returned_timelines,
             )

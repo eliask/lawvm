@@ -9863,6 +9863,82 @@ class TimelineParentCompositionReceivingInput:
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentCheckedCompositionRelation:
+    """One checked composition and the expectation that composition owns."""
+
+    composition: TimelineCheckedHistoryComposition
+    expected_population: TimelineCheckedHistoryCompositionExpectedPopulation
+
+    def __post_init__(self) -> None:
+        if type(self.composition) is not TimelineCheckedHistoryComposition:
+            raise TypeError("checked parent composition must be exact")
+        if type(self.expected_population) is not TimelineCheckedHistoryCompositionExpectedPopulation:
+            raise TypeError("checked parent expectation must be exact")
+        if self.expected_population is not self.composition.expected_population:
+            raise ValueError(
+                "checked parent composition does not own the supplied expectation"
+            )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentOrdinaryCompositionRelation:
+    """One ordinary composition and the expectation that composition owns."""
+
+    composition: TimelineOrdinaryHistoryComposition
+    expected_population: TimelineOrdinaryHistoryCompositionExpectedPopulation
+
+    def __post_init__(self) -> None:
+        if type(self.composition) is not TimelineOrdinaryHistoryComposition:
+            raise TypeError("ordinary parent composition must be exact")
+        if type(self.expected_population) is not TimelineOrdinaryHistoryCompositionExpectedPopulation:
+            raise TypeError("ordinary parent expectation must be exact")
+        if self.expected_population is not self.composition.expected_population:
+            raise ValueError(
+                "ordinary parent composition does not own the supplied expectation"
+            )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentCheckedOutputComposition:
+    """Checked parent history joined to its verified output binding."""
+
+    relation: TimelineParentCheckedCompositionRelation
+    output_binding: TimelineCheckedHistoryOutputBindingAgreement
+
+    def __post_init__(self) -> None:
+        if type(self.relation) is not TimelineParentCheckedCompositionRelation:
+            raise TypeError("checked parent output requires its checked relation")
+        if type(self.output_binding) is not TimelineCheckedHistoryOutputBindingAgreement:
+            raise TypeError("checked parent output requires its checked output binding")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentOrdinaryOutputComposition:
+    """Ordinary parent history joined to its verified output binding."""
+
+    relation: TimelineParentOrdinaryCompositionRelation
+    output_binding: TimelineOrdinaryHistoryOutputBindingAgreement
+
+    def __post_init__(self) -> None:
+        if type(self.relation) is not TimelineParentOrdinaryCompositionRelation:
+            raise TypeError("ordinary parent output requires its ordinary relation")
+        if type(self.output_binding) is not TimelineOrdinaryHistoryOutputBindingAgreement:
+            raise TypeError("ordinary parent output requires its ordinary output binding")
+
+
+TimelineParentCompositionHistory = (
+    TimelineParentCheckedCompositionRelation | TimelineParentOrdinaryCompositionRelation
+)
+TimelineParentOutputComposition = (
+    TimelineParentCheckedOutputComposition | TimelineParentOrdinaryOutputComposition
+)
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineParentCompositionAgreement:
     """Independent Core agreement over the actual compiler input tuples."""
 
@@ -9871,14 +9947,7 @@ class TimelineParentCompositionAgreement:
     operation_occurrence_refs: tuple[TimelineInputOccurrenceRef, ...]
     temporal_event_occurrence_refs: tuple[TimelineInputOccurrenceRef, ...]
     migration_occurrence_refs: tuple[TimelineInputOccurrenceRef, ...]
-    checked_history_composition: TimelineCheckedHistoryComposition | None = None
-    checked_history_expected_population: (
-        TimelineCheckedHistoryCompositionExpectedPopulation | None
-    ) = None
-    ordinary_history_composition: TimelineOrdinaryHistoryComposition | None = None
-    ordinary_history_expected_population: (
-        TimelineOrdinaryHistoryCompositionExpectedPopulation | None
-    ) = None
+    history: TimelineParentCompositionHistory
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -9899,60 +9968,44 @@ class TimelineParentCompositionAgreement:
                 type(row) is not TimelineInputOccurrenceRef for row in rows
             ):
                 raise TypeError(f"Core parent agreement {name} must be exact refs")
-        if (self.checked_history_composition is None) != (
-            self.checked_history_expected_population is None
-        ):
-            raise ValueError("Core parent agreement composition and population must join")
-        if (self.ordinary_history_composition is None) != (
-            self.ordinary_history_expected_population is None
-        ):
-            raise ValueError("Core parent agreement ordinary composition and population must join")
-        if self.checked_history_composition is not None and self.ordinary_history_composition is not None:
-            raise ValueError("Core parent agreement cannot join checked and ordinary composition")
-        if self.checked_history_composition is not None and type(
-            self.checked_history_composition
-        ) is not TimelineCheckedHistoryComposition:
-            raise TypeError("Core parent agreement composition must be exact")
-        if self.checked_history_expected_population is not None and type(
-            self.checked_history_expected_population
-        ) is not TimelineCheckedHistoryCompositionExpectedPopulation:
-            raise TypeError("Core parent agreement population must be exact")
-        if self.checked_history_composition is not None:
-            if (
-                self.checked_history_composition.parent_receiving_input
-                is not self.parent_receiving_input
+        history = self.history
+        match history:
+            case TimelineParentCheckedCompositionRelation() if (
+                type(history) is TimelineParentCheckedCompositionRelation
             ):
-                raise ValueError(
-                    "Core parent agreement composition changed the exact original input"
-                )
-            if (
-                self.checked_history_expected_population
-                is not self.checked_history_composition.expected_population
+                composition = history.composition
+                expected_population = history.expected_population
+                if type(composition) is not TimelineCheckedHistoryComposition:
+                    raise TypeError("Core parent agreement composition must be exact")
+                if type(expected_population) is not TimelineCheckedHistoryCompositionExpectedPopulation:
+                    raise TypeError("Core parent agreement population must be exact")
+                if composition.parent_receiving_input is not self.parent_receiving_input:
+                    raise ValueError(
+                        "Core parent agreement composition changed the exact original input"
+                    )
+                if expected_population is not composition.expected_population:
+                    raise ValueError(
+                        "Core parent agreement changed the separate history expectation"
+                    )
+            case TimelineParentOrdinaryCompositionRelation() if (
+                type(history) is TimelineParentOrdinaryCompositionRelation
             ):
-                raise ValueError(
-                    "Core parent agreement changed the separate history expectation"
-                )
-        if self.ordinary_history_composition is not None:
-            if type(self.ordinary_history_composition) is not TimelineOrdinaryHistoryComposition:
-                raise TypeError("Core parent agreement ordinary composition must be exact")
-            if type(self.ordinary_history_expected_population) is not (
-                TimelineOrdinaryHistoryCompositionExpectedPopulation
-            ):
-                raise TypeError("Core parent agreement ordinary population must be exact")
-            if (
-                self.ordinary_history_composition.parent_receiving_input
-                is not self.parent_receiving_input
-            ):
-                raise ValueError(
-                    "Core parent agreement ordinary composition changed the exact original input"
-                )
-            if (
-                self.ordinary_history_expected_population
-                is not self.ordinary_history_composition.expected_population
-            ):
-                raise ValueError(
-                    "Core parent agreement changed the separate ordinary expectation"
-                )
+                ordinary_composition = history.composition
+                ordinary_expected = history.expected_population
+                if type(ordinary_composition) is not TimelineOrdinaryHistoryComposition:
+                    raise TypeError("Core parent agreement ordinary composition must be exact")
+                if type(ordinary_expected) is not TimelineOrdinaryHistoryCompositionExpectedPopulation:
+                    raise TypeError("Core parent agreement ordinary population must be exact")
+                if ordinary_composition.parent_receiving_input is not self.parent_receiving_input:
+                    raise ValueError(
+                        "Core parent agreement ordinary composition changed the exact original input"
+                    )
+                if ordinary_expected is not ordinary_composition.expected_population:
+                    raise ValueError(
+                        "Core parent agreement changed the separate ordinary expectation"
+                    )
+            case _:
+                raise TypeError("Core parent agreement history must be one closed composition")
 class TimelineParentOutputBindingDisagreementCode(Enum):
     FOREIGN_PRODUCT = "parent_output_foreign_product"
     OUTPUT_VERIFICATION = "parent_output_verification_mismatch"
@@ -9970,8 +10023,7 @@ class TimelineParentCompositionOutputBindingAgreement:
     finished_product: TimelineFrozenOutputProduct
     bound_product: TimelineFrozenOutputProduct
     output_verification: TimelineOutputVerificationAgreement
-    checked_history_output_binding: TimelineCheckedHistoryOutputBindingAgreement | None
-    ordinary_history_output_binding: TimelineOrdinaryHistoryOutputBindingAgreement | None = None
+    output_composition: TimelineParentOutputComposition
     finish_bundle: "TimelineMapWorkspaceFinishBundle"  # pep649-forward-ref: TimelineMapWorkspaceFinishBundle owned in timeline_occurrence
     returned_timelines: Mapping[LegalAddress, ProvisionTimeline]
 
@@ -10006,52 +10058,67 @@ class TimelineParentCompositionOutputBindingAgreement:
             raise TypeError("parent output binding requires the actual one-finish bundle")
         if type(self.returned_timelines) not in (dict, MappingProxyType):
             raise TypeError("parent output binding requires the actual returned serving map")
-        checked_composition = self.parent_agreement.checked_history_composition
-        checked_expected = self.parent_agreement.checked_history_expected_population
-        ordinary_composition = self.parent_agreement.ordinary_history_composition
-        ordinary_expected = self.parent_agreement.ordinary_history_expected_population
-        if (checked_composition is None) == (ordinary_composition is None):
-            raise ValueError(
-                "parent output binding requires exactly one retained composition alternative"
-            )
-        if checked_composition is not None:
-            composition = checked_composition
-            expected_population = checked_expected
-        else:
-            composition = ordinary_composition
-            expected_population = ordinary_expected
-        if composition is None or expected_population is None:
-            raise ValueError("parent output binding requires the retained composition")
+        output_composition = self.output_composition
+        history = self.parent_agreement.history
+        match output_composition:
+            case TimelineParentCheckedOutputComposition() if (
+                type(output_composition) is TimelineParentCheckedOutputComposition
+            ):
+                if type(history) is not TimelineParentCheckedCompositionRelation or (
+                    output_composition.relation is not history
+                ):
+                    raise ValueError(
+                        "parent output binding changed the original composition subject"
+                    )
+                composition = output_composition.relation.composition
+                expected_population = output_composition.relation.expected_population
+                verified_binding = output_composition.output_binding
+                if type(verified_binding) is not TimelineCheckedHistoryOutputBindingAgreement:
+                    raise TypeError(
+                        "parent output binding requires the verified checked-history relation"
+                    )
+                if (
+                    verified_binding.expected_history_composition_root
+                    != composition.composition_root
+                    or verified_binding.output_account_root
+                    != self.finished_product.root_inventory.output_account.baseline_root
+                ):
+                    raise ValueError(
+                        "parent output binding does not join the checked composition to the finished product"
+                    )
+            case TimelineParentOrdinaryOutputComposition() if (
+                type(output_composition) is TimelineParentOrdinaryOutputComposition
+            ):
+                if type(history) is not TimelineParentOrdinaryCompositionRelation or (
+                    output_composition.relation is not history
+                ):
+                    raise ValueError(
+                        "parent output binding changed the original composition subject"
+                    )
+                composition = output_composition.relation.composition
+                expected_population = output_composition.relation.expected_population
+                ordinary_binding = output_composition.output_binding
+                if type(ordinary_binding) is not TimelineOrdinaryHistoryOutputBindingAgreement:
+                    raise TypeError(
+                        "parent output binding requires the verified ordinary-history relation"
+                    )
+                if (
+                    ordinary_binding.expected_history_composition_root
+                    != composition.composition_root
+                    or ordinary_binding.output_account_root
+                    != self.finished_product.root_inventory.output_account.baseline_root
+                ):
+                    raise ValueError(
+                        "parent output binding does not join the ordinary composition to the finished product"
+                    )
+            case _:
+                raise TypeError("parent output binding requires one closed composition")
         if (
             composition.parent_receiving_input
             is not self.parent_agreement.parent_receiving_input
             or composition.expected_population is not expected_population
         ):
             raise ValueError("parent output binding changed the original composition subject")
-        if checked_composition is not None:
-            if type(self.checked_history_output_binding) is not TimelineCheckedHistoryOutputBindingAgreement:
-                raise TypeError("parent output binding requires the verified checked-history relation")
-            if (
-                self.checked_history_output_binding.expected_history_composition_root
-                != composition.composition_root
-                or self.checked_history_output_binding.output_account_root
-                != self.finished_product.root_inventory.output_account.baseline_root
-            ):
-                raise ValueError(
-                    "parent output binding does not join the checked composition to the finished product"
-                )
-        else:
-            if type(self.ordinary_history_output_binding) is not TimelineOrdinaryHistoryOutputBindingAgreement:
-                raise TypeError("parent output binding requires the verified ordinary-history relation")
-            if (
-                self.ordinary_history_output_binding.expected_history_composition_root
-                != composition.composition_root
-                or self.ordinary_history_output_binding.output_account_root
-                != self.finished_product.root_inventory.output_account.baseline_root
-            ):
-                raise ValueError(
-                    "parent output binding does not join the ordinary composition to the finished product"
-                )
         if self.finish_bundle.frozen_product is not self.finished_product:
             raise ValueError("parent output binding changed the product returned by finish")
         _require_finish_bundle_consistency(self.finish_bundle)
@@ -10070,10 +10137,7 @@ class TimelineParentCompositionOutputBindingAgreement:
             != self.finished_product.root_inventory.occurrence_mapping.baseline_root
         ):
             raise ValueError("parent output binding does not join the verified product")
-        if self.checked_history_output_binding is not None and type(
-            self.checked_history_output_binding
-        ) is not TimelineCheckedHistoryOutputBindingAgreement:
-            raise TypeError("parent output binding history receipt must be exact")
+
 
 
 @final
@@ -10128,8 +10192,7 @@ def bind_timeline_parent_composition_to_frozen_output(
     finished_product: TimelineFrozenOutputProduct,
     submitted_product: TimelineFrozenOutputProduct,
     output_verification: TimelineOutputVerificationAgreement,
-    checked_history_output_binding: TimelineCheckedHistoryOutputBindingAgreement | None,
-    ordinary_history_output_binding: TimelineOrdinaryHistoryOutputBindingAgreement | None = None,
+    output_composition: TimelineParentOutputComposition,
     finish_bundle: "TimelineMapWorkspaceFinishBundle",  # pep649-forward-ref: TimelineMapWorkspaceFinishBundle owned in timeline_occurrence
     returned_timelines: Mapping[LegalAddress, ProvisionTimeline],
     _require_finish_bundle_consistency: Callable[
@@ -10228,8 +10291,7 @@ def bind_timeline_parent_composition_to_frozen_output(
         finished_product=finished_product,
         bound_product=submitted_product,
         output_verification=output_verification,
-        checked_history_output_binding=checked_history_output_binding,
-        ordinary_history_output_binding=ordinary_history_output_binding,
+        output_composition=output_composition,
         finish_bundle=finish_bundle,
         returned_timelines=returned_timelines,
     )
@@ -14870,16 +14932,48 @@ def check_timeline_parent_composition_receiving(
             "finalizer changed an operation, event, migration, or write-receipt population",
         )
     if not findings:
+        checked_complete = checked_composition is not None and checked_expected is not None
+        ordinary_complete = ordinary_composition is not None and ordinary_expected is not None
+        if (checked_composition is None) != (checked_expected is None):
+            raise ValueError("Core parent agreement composition and population must join")
+        if (ordinary_composition is None) != (ordinary_expected is None):
+            raise ValueError(
+                "Core parent agreement ordinary composition and population must join"
+            )
+        if checked_complete and ordinary_complete:
+            raise ValueError(
+                "Core parent agreement cannot join checked and ordinary composition"
+            )
+        if checked_complete:
+            if (
+                type(checked_composition) is not TimelineCheckedHistoryComposition
+                or type(checked_expected) is not TimelineCheckedHistoryCompositionExpectedPopulation
+            ):
+                raise TypeError("Core parent agreement composition must be exact")
+            history: TimelineParentCompositionHistory = TimelineParentCheckedCompositionRelation(
+                composition=checked_composition,
+                expected_population=checked_expected,
+            )
+        elif ordinary_complete:
+            if (
+                type(ordinary_composition) is not TimelineOrdinaryHistoryComposition
+                or type(ordinary_expected)
+                is not TimelineOrdinaryHistoryCompositionExpectedPopulation
+            ):
+                raise TypeError("Core parent agreement ordinary composition must be exact")
+            history = TimelineParentOrdinaryCompositionRelation(
+                composition=ordinary_composition,
+                expected_population=ordinary_expected,
+            )
+        else:
+            raise ValueError("Core parent agreement composition and population must join")
         return TimelineParentCompositionAgreement(
             parent_receiving_input=receiving_input,
             actual_input_account=actual_input_account,
             operation_occurrence_refs=operation_refs,
             temporal_event_occurrence_refs=event_refs,
             migration_occurrence_refs=migration_refs,
-            checked_history_composition=checked_composition,
-            checked_history_expected_population=checked_expected,
-            ordinary_history_composition=ordinary_composition,
-            ordinary_history_expected_population=ordinary_expected,
+            history=history,
         )
     return TimelineParentCompositionDisagreement(
         code=findings[0].code,

@@ -187,8 +187,12 @@ from lawvm.core.timeline_results import (
     TimelineCheckedHistoryCompositionDisagreementCode,
     TimelineParentCompositionDisagreement,
     TimelineParentCompositionReceivingInput,
+    TimelineParentCheckedCompositionRelation,
+    TimelineParentCheckedOutputComposition,
     TimelineParentCompositionAgreement,
     TimelineParentCompositionOutputBindingAgreement,
+    TimelineParentOrdinaryCompositionRelation,
+    TimelineParentOrdinaryOutputComposition,
     TimelineParentCompositionOutputBindingDisagreement,
     TimelineParentCompositionRefusalCode,
     TimelineParentCompositionRefusalFinding,
@@ -7179,14 +7183,35 @@ def compile_timelines_ex(
     if parent_composition_receiving_input is not None:
         if parent_composition_agreement is None:
             raise RuntimeError("Core parent output binding lost its checked input agreement")
+        agreed_history = parent_composition_agreement.history
+        match agreed_history:
+            case TimelineParentOrdinaryCompositionRelation() if (
+                type(agreed_history) is TimelineParentOrdinaryCompositionRelation
+                and ordinary_output_binding is not None
+            ):
+                parent_output_composition = TimelineParentOrdinaryOutputComposition(
+                    relation=agreed_history,
+                    output_binding=ordinary_output_binding,
+                )
+            case TimelineParentCheckedCompositionRelation() if (
+                type(agreed_history) is TimelineParentCheckedCompositionRelation
+                and ordinary_output_binding is None
+            ):
+                parent_output_composition = TimelineParentCheckedOutputComposition(
+                    relation=agreed_history,
+                    output_binding=output_binding,
+                )
+            case _:
+                raise TypeError(
+                    "parent output binding composition does not match the agreed history"
+                )
         parent_binding_result = bind_timeline_parent_composition_to_frozen_output(
             parent_agreement=parent_composition_agreement,
             input_account=input_account,
             finished_product=frozen_output_product,
             submitted_product=frozen_output_product,
             output_verification=output_verification_agreement,
-            checked_history_output_binding=output_binding if ordinary_output_binding is None else None,
-            ordinary_history_output_binding=ordinary_output_binding,
+            output_composition=parent_output_composition,
             finish_bundle=finish_bundle,
             returned_timelines=timelines,
         )

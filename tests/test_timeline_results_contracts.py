@@ -481,6 +481,40 @@ def test_compile_owner_return_rejects_a_product_from_another_finish() -> None:
     assert extended.output_verification_agreement == owned.output_verification_agreement
 
 
+def test_parent_composition_relation_rejects_a_foreign_expectation() -> None:
+    """A composition relation owns one expectation. A foreign one is not that relation."""
+
+    from lawvm.core.timeline_results import (
+        TimelineCheckedHistoryComposition,
+        TimelineCheckedHistoryCompositionExpectedPopulation,
+        TimelineParentCheckedCompositionRelation,
+        TimelineParentCheckedOutputComposition,
+        TimelineParentOrdinaryCompositionRelation,
+    )
+
+    composition = object.__new__(TimelineCheckedHistoryComposition)
+    owned_expectation = object.__new__(TimelineCheckedHistoryCompositionExpectedPopulation)
+    foreign_expectation = object.__new__(TimelineCheckedHistoryCompositionExpectedPopulation)
+    object.__setattr__(composition, "expected_population", owned_expectation)
+    with pytest.raises(ValueError, match="does not own the supplied expectation"):
+        TimelineParentCheckedCompositionRelation(
+            composition=composition,
+            expected_population=foreign_expectation,
+        )
+    relation = TimelineParentCheckedCompositionRelation(
+        composition=composition,
+        expected_population=owned_expectation,
+    )
+    assert relation.composition is composition
+    assert relation.expected_population is owned_expectation
+    ordinary_shell = object.__new__(TimelineParentOrdinaryCompositionRelation)
+    with pytest.raises(TypeError, match="checked parent output requires its checked relation"):
+        TimelineParentCheckedOutputComposition(
+            relation=cast(Any, ordinary_shell),
+            output_binding=cast(Any, object()),
+        )
+
+
 def test_compile_timelines_has_no_posthoc_plan_rail() -> None:
     import inspect
 

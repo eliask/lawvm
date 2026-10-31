@@ -71,6 +71,8 @@ from lawvm.core.timeline_results import (
     TimelineParentCompositionRefusalCode,
     TimelineParentCompositionReceivingInput,
     TimelineParentCompositionProcessTerminal,
+    TimelineParentCheckedCompositionRelation,
+    TimelineParentCheckedOutputComposition,
     TimelineParentCompositionAgreement,
     TimelineParentCompositionDisagreement,
     TimelineParentCompositionOutputBindingAgreement,
@@ -22019,16 +22021,22 @@ def _assert_actual_selector_route(
         if (
             type(parent_binding.parent_agreement) is not TimelineParentCompositionAgreement
             or parent_binding.parent_agreement.actual_input_account is not input_account
-            or parent_binding.parent_agreement.checked_history_composition is not composition
+            or type(parent_binding.parent_agreement.history)
+            is not TimelineParentCheckedCompositionRelation
+            or parent_binding.parent_agreement.history.composition is not composition
             or parent_binding.parent_agreement.parent_receiving_input
             is not capture.parent_composition_receiving_input
-            or parent_binding.parent_agreement.checked_history_expected_population
+            or parent_binding.parent_agreement.history.expected_population
             is not capture.checked_history_composition_expected_population
             or parent_binding.input_account is not input_account
             or parent_binding.finished_product is not product
             or parent_binding.bound_product is not product
             or parent_binding.finish_bundle is not compiled.finish_bundle
-            or parent_binding.checked_history_output_binding is not history_output_binding
+            or type(parent_binding.output_composition)
+            is not TimelineParentCheckedOutputComposition
+            or parent_binding.output_composition.output_binding is not history_output_binding
+            or parent_binding.output_composition.relation
+            is not parent_binding.parent_agreement.history
         ):
             raise AssertionError("parent output binding lost exact input/product/finish joins")
         parent_binding.finish_bundle.require_frozen_consistency()

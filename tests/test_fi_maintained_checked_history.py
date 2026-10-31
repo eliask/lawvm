@@ -45,6 +45,8 @@ from lawvm.core.timeline_results import (
     TimelineCompleteHistoryInputAccount,
     TimelineCompleteHistoryInputAgreement,
     TimelineCompilationResult,
+    TimelineParentCheckedCompositionRelation,
+    TimelineParentCheckedOutputComposition,
     TimelineParentCompositionOutputBindingAgreement,
     TimelineParentProcessTerminalKind,
     check_timeline_complete_history_input_account,
@@ -630,10 +632,14 @@ def _assert_freeze_and_pit(
     if type(parent_binding) is not TimelineParentCompositionOutputBindingAgreement:
         raise AssertionError("frozen output lost its parent composition binding")
     parent_agreement = parent_binding.parent_agreement
+    output_composition = parent_binding.output_composition
     if (
-        parent_binding.checked_history_output_binding is not binding
-        or parent_agreement.checked_history_composition is not composition
-        or parent_agreement.checked_history_expected_population is not composition.expected_population
+        type(output_composition) is not TimelineParentCheckedOutputComposition
+        or output_composition.output_binding is not binding
+        or output_composition.relation is not parent_agreement.history
+        or type(parent_agreement.history) is not TimelineParentCheckedCompositionRelation
+        or parent_agreement.history.composition is not composition
+        or parent_agreement.history.expected_population is not composition.expected_population
     ):
         raise AssertionError("parent output binding changed the exact composition subject")
     if (
