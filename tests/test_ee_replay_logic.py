@@ -4038,6 +4038,279 @@ def test_precompose_pending_source_act_commencement_keeps_now_effective_override
     assert len(adjudications) == 1
 
 
+_EE_BASE_ACT_TITLE = "Testseaduse ja teiste seaduste muutmise seadus"
+
+
+def _ee_commencement_act_xml(title: str, *replacements: tuple[str, str]) -> bytes:
+    items = []
+    for index, (section, sentence) in enumerate(replacements, start=1):
+        items.append(
+            f"<p><b>{index})</b> paragrahv {section} muudetakse ja sõnastatakse järgmiselt:</p>"
+            f"<p>„<b>§ {section}. Seaduse jõustumine</b></p>"
+            f"<p>{sentence}</p>"
+        )
+    body = ""
+    if items:
+        body = "<sisuTekst><HTMLKonteiner><![CDATA[" + "".join(items) + "]]></HTMLKonteiner></sisuTekst>"
+    return (
+        "<oigusakt xmlns=\"akt_1_10.06.2010\">"
+        f"<aktinimi><nimi><pealkiri>{title}</pealkiri></nimi></aktinimi>"
+        f"<sisu>{body}</sisu></oigusakt>"
+    ).encode()
+
+
+def _ee_commencement_sentence(year: int, day: int, month: str) -> str:
+    return f"Käesolev seadus jõustub {year}. aasta {day}. {month}."
+
+
+def _ee_run_commencement_precompose(
+    monkeypatch: pytest.MonkeyPatch,
+    xml_by_id: dict[str, bytes],
+    refs: tuple[AmendmentRef, ...],
+    as_of: str,
+) -> tuple[tuple[AmendmentRef, ...], list]:
+    monkeypatch.setattr(
+        "lawvm.estonia.replay.fetch_rt_xml",
+        lambda akt_viide, archive: xml_by_id[akt_viide],
+    )
+    adjudications: list = []
+    result = _ee_precompose_pending_source_act_commencements(
+        refs,
+        as_of=as_of,
+        archive=None,
+        adjudications_out=adjudications,
+    )
+    return result.accepted_items, adjudications
+
+
+def test_precompose_pending_source_act_commencement_composes_successive_replacements(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    base = _EE_BASE_ACT_TITLE
+    moved_2013 = base + "e muutmise seadus"
+    moved_2014 = moved_2013 + "e muutmise seadus"
+    xml_by_id = {
+        "act": _ee_commencement_act_xml(base),
+        "to-2013": _ee_commencement_act_xml(
+            moved_2013,
+            ("20", _ee_commencement_sentence(2013, 1, "jaanuaril")),
+        ),
+        "to-2014": _ee_commencement_act_xml(
+            moved_2014,
+            ("20", _ee_commencement_sentence(2014, 1, "jaanuaril")),
+        ),
+    }
+    # List order is the reverse of effective order. The 2014 instrument is not first.
+    refs = (
+        _ref("to-2014", "2012-11-01", "2013-02-01"),
+        _ref("act", "2011-02-17", "2012-01-01"),
+        _ref("to-2013", "2012-03-01", "2012-06-01"),
+    )
+
+    during_2013, during_adjudications = _ee_run_commencement_precompose(
+        monkeypatch,
+        xml_by_id,
+        refs,
+        "2013-06-01",
+    )
+    assert "act" not in [ref.aktViide for ref in during_2013]
+    act_steps = [
+        item for item in during_adjudications if item.detail["earlier_amendment"] == "act"
+    ]
+    assert [item.detail["new_effective"] for item in act_steps] == [
+        "2013-01-01",
+        "2014-01-01",
+    ]
+    assert [item.detail["later_amendment"] for item in act_steps] == ["to-2013", "to-2014"]
+    assert act_steps[1].detail["old_effective"] == "2013-01-01"
+
+    after_2014, _after_adjudications = _ee_run_commencement_precompose(
+        monkeypatch,
+        xml_by_id,
+        refs,
+        "2014-06-01",
+    )
+    assert [(ref.aktViide, ref.joustumine) for ref in after_2014 if ref.aktViide == "act"] == [
+        ("act", "2014-01-01"),
+    ]
+
+
+def test_precompose_pending_source_act_commencement_advances_after_deferral(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    base = _EE_BASE_ACT_TITLE
+    deferral = base + "e muutmise seadus"
+    advancement = deferral + "e muutmise seadus"
+    xml_by_id = {
+        "act": _ee_commencement_act_xml(base),
+        "defer": _ee_commencement_act_xml(
+            deferral,
+            ("9", _ee_commencement_sentence(2014, 1, "jaanuaril")),
+        ),
+        "advance": _ee_commencement_act_xml(
+            advancement,
+            ("9", _ee_commencement_sentence(2013, 1, "juunil")),
+        ),
+    }
+    refs = (
+        _ref("advance", "2012-12-01", "2013-01-15"),
+        _ref("defer", "2012-02-01", "2012-03-01"),
+        _ref("act", "2011-02-17", "2012-01-01"),
+    )
+
+    before_advancement, before_adjudications = _ee_run_commencement_precompose(
+        monkeypatch,
+        xml_by_id,
+        refs,
+        "2013-01-01",
+    )
+    assert "act" not in [ref.aktViide for ref in before_advancement]
+    assert [
+        item.detail.get("new_effective")
+        for item in before_adjudications
+        if item.detail["earlier_amendment"] == "act"
+    ] == ["2014-01-01"]
+
+    after_advancement, after_adjudications = _ee_run_commencement_precompose(
+        monkeypatch,
+        xml_by_id,
+        refs,
+        "2013-06-01",
+    )
+    assert [(ref.aktViide, ref.joustumine) for ref in after_advancement if ref.aktViide == "act"] == [
+        ("act", "2013-06-01"),
+    ]
+    assert [
+        item.detail["new_effective"]
+        for item in after_adjudications
+        if item.detail["earlier_amendment"] == "act"
+    ] == ["2014-01-01", "2013-06-01"]
+
+
+def test_precompose_pending_source_act_commencement_ignores_replacement_not_yet_effective(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    base = _EE_BASE_ACT_TITLE
+    first = base + "e muutmise seadus"
+    later = first + "e muutmise seadus"
+    xml_by_id = {
+        "act": _ee_commencement_act_xml(base),
+        "to-2013": _ee_commencement_act_xml(
+            first,
+            ("20", _ee_commencement_sentence(2013, 1, "jaanuaril")),
+        ),
+        "to-2015": _ee_commencement_act_xml(
+            later,
+            ("20", _ee_commencement_sentence(2015, 1, "jaanuaril")),
+        ),
+    }
+    refs = (
+        _ref("to-2015", "2014-05-01", "2014-06-01"),
+        _ref("act", "2011-02-17", "2012-01-01"),
+        _ref("to-2013", "2012-05-01", "2012-06-01"),
+    )
+
+    accepted, adjudications = _ee_run_commencement_precompose(
+        monkeypatch,
+        xml_by_id,
+        refs,
+        "2013-08-01",
+    )
+
+    assert [(ref.aktViide, ref.joustumine) for ref in accepted] == [
+        ("to-2013", "2012-06-01"),
+        ("act", "2013-01-01"),
+        ("to-2015", "2014-06-01"),
+    ]
+    assert [item.detail.get("later_amendment") for item in adjudications] == ["to-2013"]
+    assert "2015-01-01" not in [item.detail.get("new_effective") for item in adjudications]
+
+
+def test_precompose_pending_source_act_commencement_same_date_conflict_stays_unresolved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    base = _EE_BASE_ACT_TITLE
+    first = base + "e muutmise seadus"
+    second = first + "e muutmise seadus"
+    third = second + "e muutmise seadus"
+    xml_by_id = {
+        "act": _ee_commencement_act_xml(base),
+        "to-2013": _ee_commencement_act_xml(
+            first,
+            ("20", _ee_commencement_sentence(2013, 1, "jaanuaril")),
+        ),
+        "to-2014": _ee_commencement_act_xml(
+            second,
+            ("20", _ee_commencement_sentence(2014, 1, "jaanuaril")),
+        ),
+        "to-2016": _ee_commencement_act_xml(
+            third,
+            ("20", _ee_commencement_sentence(2016, 1, "jaanuaril")),
+        ),
+    }
+    # Passed order would walk 2012 → 2013 → 2014. Both replacements share one
+    # effective date, so that walk is refused. The later 2016 instrument is
+    # also not applied through the unresolved wave.
+    refs = (
+        _ref("to-2014", "2012-05-02", "2012-06-01"),
+        _ref("to-2016", "2012-12-01", "2013-01-01"),
+        _ref("act", "2011-02-17", "2012-01-01"),
+        _ref("to-2013", "2012-05-01", "2012-06-01"),
+    )
+
+    accepted, adjudications = _ee_run_commencement_precompose(
+        monkeypatch,
+        xml_by_id,
+        refs,
+        "2016-06-01",
+    )
+
+    assert [(ref.aktViide, ref.joustumine) for ref in accepted if ref.aktViide == "act"] == [
+        ("act", "2012-01-01"),
+    ]
+    act_steps = [item for item in adjudications if item.detail["earlier_amendment"] == "act"]
+    assert len(act_steps) == 1
+    assert act_steps[0].detail["reason"] == "same_date_commencement_replacement_unresolved"
+    assert act_steps[0].detail["stated_dates"] == ("2013-01-01", "2014-01-01")
+    assert act_steps[0].detail["instrument_amendments"] == ("to-2013", "to-2014")
+    assert "2016-01-01" not in [
+        item.detail.get("new_effective")
+        for item in act_steps
+    ]
+
+
+def test_precompose_pending_source_act_commencement_one_instrument_two_dates_stays_unresolved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    base = _EE_BASE_ACT_TITLE
+    replacer = base + "e muutmise seadus"
+    xml_by_id = {
+        "act": _ee_commencement_act_xml(base),
+        "both": _ee_commencement_act_xml(
+            replacer,
+            ("20", _ee_commencement_sentence(2013, 1, "jaanuaril")),
+            ("21", _ee_commencement_sentence(2014, 1, "jaanuaril")),
+        ),
+    }
+    refs = (
+        _ref("both", "2012-05-01", "2012-06-01"),
+        _ref("act", "2011-02-17", "2012-01-01"),
+    )
+
+    accepted, adjudications = _ee_run_commencement_precompose(
+        monkeypatch,
+        xml_by_id,
+        refs,
+        "2014-06-01",
+    )
+
+    assert [(ref.aktViide, ref.joustumine) for ref in accepted if ref.aktViide == "act"] == [
+        ("act", "2012-01-01"),
+    ]
+    assert adjudications[0].detail["reason"] == "same_date_commencement_replacement_unresolved"
+    assert adjudications[0].detail["stated_dates"] == ("2013-01-01", "2014-01-01")
+
+
 def test_replay_ee_to_pit_threads_temporal_events_into_compile_timelines(
     monkeypatch,
     tmp_path,

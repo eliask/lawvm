@@ -50,7 +50,6 @@ from lawvm.estonia.grafter import (
     _extract_intro_statute_fragment,
     _first_tavatekst_text,
     _normalize_num,
-    _old_format_commencement_date,
     _strict_title_match_para,
     _title_matches_para,
 # Re-exported for the EE guard-liveness test helper
@@ -1045,62 +1044,142 @@ def _ee_pending_patch_target_parts(op: LegalOperation) -> tuple[str, str] | None
     return section, item
 
 
-def _ee_source_act_commencement_replacement_from_root(
+_EE_COMMENCEMENT_REPLACEMENT_ITEM_RE = re.compile(
+    r"\bparagrahv(?:i)?\s+\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*\s+muudetakse\s+ja\s+sõnastatakse",
+    re.IGNORECASE,
+)
+_EE_COMMENCEMENT_YEAR_FIRST_RE = re.compile(
+    r"(\d{4})\.\s*aasta\s+(\d{1,2})\.\s*([A-Za-zÕÄÖÜŠŽõäöüšž]+)",
+    re.IGNORECASE,
+)
+_EE_COMMENCEMENT_DAY_FIRST_RE = re.compile(
+    r"(\d{1,2})\.\s*([A-Za-zÕÄÖÜŠŽõäöüšž]+)\s+(\d{4})\.\s*a",
+    re.IGNORECASE,
+)
+
+
+def _ee_iso_from_year_day_month(year: str, day: str, month_token: str) -> str:
+    month_number = _ee_month_number(month_token)
+    if month_number is None:
+        return ""
+    return f"{int(year):04d}-{month_number:02d}-{int(day):02d}"
+
+
+def _ee_source_act_commencement_replacement_dates_from_root(
     root: ET.Element[str],
     *,
     amended_act_title: str,
-) -> str:
-    """Read an explicit commencement replacement from a root already parsed."""
+) -> tuple[str, ...]:
+    """Absolute commencement dates this already-parsed act states.
+
+    The returned tuple is a set sorted for stability. Document order is not a
+    legal rank: two dates from one instrument are a same-date conflict.
+    """
     later_title = _ee_act_title_from_root(root)
     if not _strict_title_match_para(amended_act_title, later_title):
-        return ""
+        return ()
     ns = _ee_xml_ns(root)
+    found: set[str] = set()
     for html_container in root.iter(f"{{{ns}}}HTMLKonteiner"):
         for item_text in parse_html_op_items(html_container.text or ""):
             item_lower = item_text.lower()
-            if "seaduse jõustumine" not in item_lower:
+            if "seaduse jõustumine" not in item_lower or "jõustub" not in item_lower:
                 continue
-            if "jõustub" not in item_lower:
+            if _EE_COMMENCEMENT_REPLACEMENT_ITEM_RE.search(item_text) is None:
                 continue
-            if not re.search(
-                r"\bparagrahv(?:i)?\s+\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*\s+muudetakse\s+ja\s+sõnastatakse",
-                item_text,
-                re.IGNORECASE,
-            ):
-                continue
-            date_text = _old_format_commencement_date(item_text)
-            if date_text:
-                return date_text
-    return ""
+            for match in _EE_COMMENCEMENT_YEAR_FIRST_RE.finditer(item_text):
+                iso = _ee_iso_from_year_day_month(match.group(1), match.group(2), match.group(3))
+                if iso:
+                    found.add(iso)
+            for match in _EE_COMMENCEMENT_DAY_FIRST_RE.finditer(item_text):
+                iso = _ee_iso_from_year_day_month(match.group(3), match.group(1), match.group(2))
+                if iso:
+                    found.add(iso)
+    return tuple(sorted(found))
 
 
-def _ee_extract_source_act_commencement_replacement(
-    xml_bytes: bytes,
+def _ee_compose_effective_commencement_replacements(
     *,
-    amended_act_title: str,
-    akt_viide: str = "",
-    adjudications_out: list[CompileAdjudication] | None = None,
-) -> str:
-    """Return a replacement commencement date for ``amended_act_title`` when explicit."""
-    try:
-        root = ET.fromstring(xml_bytes)
-    except ET.ParseError as exc:
-        _ee_emit_prefilter_parse_failed_adjudication(
-            rule_id=_EE_EXTRACT_ACT_TITLE_PARSE_FAILED_RULE,
-            failure=exc,
-            akt_viide=akt_viide or "unknown",
-            adjudications_out=adjudications_out,
-            message=(
-                "Estonia pending-amendment prefilter skipped act-title "
-                "extraction because the fetched source XML failed to parse."
-            ),
-            reason="act_title_source_xml_parse_failed",
+    original_effective: str,
+    waves: dict[str, list[tuple[tuple[str, ...], AmendmentRef]]],
+    earlier_akt: str,
+    earlier_title: str,
+    as_of: str,
+    adjudications: list[CompileAdjudication],
+) -> str | None:
+    """Compose commencement replacements in instrument-effective order.
+
+    Each wave is one effective date already carried on the events. A wave that
+    states two dates has no ordering premise (§1.7): it is not applied, and
+    later waves are not walked through that conflict. Returns the composed
+    date after at least one applied wave, otherwise None.
+    """
+    current = original_effective
+    applied = False
+    for instrument_effective in sorted(waves):
+        stated: set[str] = set()
+        instrument_ids: set[str] = set()
+        for dates, later_ref in waves[instrument_effective]:
+            stated.update(dates)
+            instrument_ids.add(later_ref.aktViide)
+        ordered_ids = tuple(sorted(instrument_ids))
+        ordered_dates = tuple(sorted(stated))
+        if len(ordered_dates) != 1:
+            adjudications.append(
+                _ee_orchestration_adjudication(
+                    kind=_EE_PENDING_SOURCE_ACT_COMMENCEMENT_PRECOMPOSE_RULE,
+                    message=(
+                        "Left an Estonia source-act commencement replacement unresolved: "
+                        "replacements share an effective date and the events carry no "
+                        "ordering premise."
+                    ),
+                    source_statute=f"ee/{earlier_akt}",
+                    phase="temporal",
+                    family="pending_source_act_precomposition",
+                    detail={
+                        "earlier_amendment": earlier_akt,
+                        "instrument_effective": instrument_effective,
+                        "stated_dates": ordered_dates,
+                        "instrument_amendments": ordered_ids,
+                        "old_effective": current,
+                        "as_of": as_of,
+                        "amended_act_title": earlier_title,
+                        "reason": "same_date_commencement_replacement_unresolved",
+                    },
+                )
+            )
+            break
+        replacement_date = ordered_dates[0]
+        if replacement_date == current:
+            continue
+        applied = True
+        later_amendment = ordered_ids[0] if len(ordered_ids) == 1 else ",".join(ordered_ids)
+        adjudications.append(
+            _ee_orchestration_adjudication(
+                kind=_EE_PENDING_SOURCE_ACT_COMMENCEMENT_PRECOMPOSE_RULE,
+                message=(
+                    "Applied an explicit source-act commencement replacement before "
+                    "deciding whether the pending source act is executable at this PIT date."
+                ),
+                source_statute=(
+                    f"ee/{ordered_ids[0]}" if len(ordered_ids) == 1 else f"ee/{earlier_akt}"
+                ),
+                phase="temporal",
+                family="pending_source_act_precomposition",
+                detail={
+                    "earlier_amendment": earlier_akt,
+                    "later_amendment": later_amendment,
+                    "old_effective": current,
+                    "new_effective": replacement_date,
+                    "as_of": as_of,
+                    "amended_act_title": earlier_title,
+                },
+            )
         )
-        return ""
-    return _ee_source_act_commencement_replacement_from_root(
-        root,
-        amended_act_title=amended_act_title,
-    )
+        current = replacement_date
+    if not applied:
+        return None
+    return current
 
 
 def _ee_precompose_pending_source_act_commencements(
@@ -1115,7 +1194,6 @@ def _ee_precompose_pending_source_act_commencements(
     if len(refs) < 2:
         return filter_result_from_parts(accepted_items=refs)
 
-    xml_by_ref: dict[str, bytes] = {}
     root_by_ref: dict[str, ET.Element[str] | None] = {}
     title_by_ref: dict[str, str] = {}
     adjudications = adjudications_out if adjudications_out is not None else []
@@ -1159,7 +1237,6 @@ def _ee_precompose_pending_source_act_commencements(
                 )
             )
             continue
-        xml_by_ref[ref.aktViide] = xml_bytes
         try:
             root = ET.fromstring(xml_bytes)
         except ET.ParseError as exc:
@@ -1180,64 +1257,60 @@ def _ee_precompose_pending_source_act_commencements(
         root_by_ref[ref.aktViide] = root
         title_by_ref[ref.aktViide] = _ee_act_title_from_root(root)
 
-    overrides: dict[str, tuple[str, AmendmentRef]] = {}
-    for earlier_ref in sorted(refs, key=lambda ref: (ref.passed, ref.joustumine, ref.aktViide)):
-        earlier_title = title_by_ref.get(earlier_ref.aktViide, "")
+    refs_by_act: dict[str, list[AmendmentRef]] = {}
+    for ref in refs:
+        refs_by_act.setdefault(ref.aktViide, []).append(ref)
+
+    final_effective: dict[str, str] = {}
+    for akt_viide, act_refs in refs_by_act.items():
+        earlier_title = title_by_ref.get(akt_viide, "")
         if not earlier_title:
             continue
-        for later_ref in sorted(refs, key=lambda ref: (ref.passed, ref.joustumine, ref.aktViide)):
-            if later_ref.aktViide == earlier_ref.aktViide:
+        passed_dates = [ref.passed for ref in act_refs if ref.passed]
+        original_dates = [ref.joustumine for ref in act_refs if ref.joustumine]
+        if not passed_dates or not original_dates:
+            continue
+        act_passed = min(passed_dates)
+        original_effective = min(original_dates)
+        waves: dict[str, list[tuple[tuple[str, ...], AmendmentRef]]] = {}
+        for later_ref in refs:
+            if later_ref.aktViide == akt_viide:
                 continue
-            if later_ref.passed < earlier_ref.passed:
+            if not later_ref.joustumine or not later_ref.passed:
                 continue
-            later_xml = xml_by_ref.get(later_ref.aktViide)
-            if later_xml is None:
+            if later_ref.passed < act_passed:
+                continue
+            if as_of and later_ref.joustumine > as_of:
                 continue
             later_root = root_by_ref.get(later_ref.aktViide)
             if later_root is None:
-                replacement_date = _ee_extract_source_act_commencement_replacement(
-                    later_xml,
-                    amended_act_title=earlier_title,
-                    akt_viide=later_ref.aktViide,
-                    adjudications_out=adjudications,
-                )
-            else:
-                replacement_date = _ee_source_act_commencement_replacement_from_root(
-                    later_root,
-                    amended_act_title=earlier_title,
-                )
-            if not replacement_date or replacement_date == earlier_ref.joustumine:
                 continue
-            overrides[earlier_ref.aktViide] = (replacement_date, later_ref)
-            adjudications.append(
-                _ee_orchestration_adjudication(
-                    kind=_EE_PENDING_SOURCE_ACT_COMMENCEMENT_PRECOMPOSE_RULE,
-                    message=(
-                        "Applied an explicit source-act commencement replacement before "
-                        "deciding whether the pending source act is executable at this PIT date."
-                    ),
-                    source_statute=f"ee/{later_ref.aktViide}",
-                    phase="temporal",
-                    family="pending_source_act_precomposition",
-                    detail={
-                        "earlier_amendment": earlier_ref.aktViide,
-                        "later_amendment": later_ref.aktViide,
-                        "old_effective": earlier_ref.joustumine,
-                        "new_effective": replacement_date,
-                        "as_of": as_of,
-                        "amended_act_title": earlier_title,
-                    },
-                )
+            stated_dates = _ee_source_act_commencement_replacement_dates_from_root(
+                later_root,
+                amended_act_title=earlier_title,
             )
-            break
+            if not stated_dates:
+                continue
+            waves.setdefault(later_ref.joustumine, []).append((stated_dates, later_ref))
+        if not waves:
+            continue
+        composed = _ee_compose_effective_commencement_replacements(
+            original_effective=original_effective,
+            waves=waves,
+            earlier_akt=akt_viide,
+            earlier_title=earlier_title,
+            as_of=as_of,
+            adjudications=adjudications,
+        )
+        if composed is not None:
+            final_effective[akt_viide] = composed
 
     updated_refs: list[AmendmentRef] = []
     for ref in refs:
-        override = overrides.get(ref.aktViide)
-        if override is None:
+        replacement_date = final_effective.get(ref.aktViide)
+        if replacement_date is None or replacement_date == ref.joustumine:
             updated_refs.append(ref)
             continue
-        replacement_date, _later_ref = override
         if replacement_date <= as_of:
             updated_refs.append(
                 AmendmentRef(
