@@ -6643,6 +6643,117 @@ def test_later_amendment_digest_does_not_supply_original_content_membership() ->
     assert check_finland_enactment_genesis(request, computation) == ()
 
 
+def test_whole_work_programme_consumes_checked_original_content_and_placement() -> None:
+    """The programme receives section text and its structural parent.
+
+    The observation claim stays observation-only. The receipt has no
+    full-work checked origin.
+    """
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        WholeWorkOriginalConsumptionStatus,
+        consume_whole_work_original,
+    )
+
+    payload = _richer_original_sections_payload(include_exclusion=True)
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    computation = compute_finland_enactment_genesis(request)
+    received = consume_whole_work_original(computation)
+    assert received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert received.work_id == request.work_id == "2023/127"
+    assert received.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
+    assert computation.account.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
+    assert not hasattr(received, "full_work_checked_origin")
+    by_eid = {row.section_eid: row for row in received.sections}
+    assert set(by_eid) == {"sec_1", "sec_5", "sec_6", "sec_7"}
+    assert "termi" in by_eid["sec_1"].content_text
+    assert "kohta yksi" in by_eid["sec_5"].content_text
+    assert "johtolause" in by_eid["sec_6"].content_text
+    assert "osuus" in by_eid["sec_7"].content_text
+    assert all(
+        row.placement_parent_occurrence_id
+        and row.placement_parent_occurrence_id != row.section_occurrence_id
+        for row in received.sections
+    )
+    assert all(row.content_root for row in received.sections)
+
+
+def test_whole_work_programme_withholds_a_missing_required_contribution() -> None:
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        WholeWorkOriginalConsumptionStatus,
+        WholeWorkOriginalWithholdReason,
+        consume_whole_work_original,
+    )
+
+    payload = _akn_act(
+        '<hcontainer name="statuteProvisionsWrapper">'
+        '<section eId="sec_1"><num>1 §</num><heading>Tyhjä</heading></section>'
+        '<section eId="sec_6"><num>6 §</num><heading>Määrä</heading>'
+        '<subsection eId="sec_6__subsec_1"><content>'
+        "<p>johtolause</p><table><tr><td><p>a</p></td><td><p>b</p></td></tr></table>"
+        "</content></subsection></section>"
+        "</hcontainer>"
+    )
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    computation = compute_finland_enactment_genesis(request)
+    received = consume_whole_work_original(computation)
+    assert received.status is WholeWorkOriginalConsumptionStatus.WITHHELD
+    assert received.withhold_reason is (
+        WholeWorkOriginalWithholdReason.MISSING_REQUIRED_CONTRIBUTION
+    )
+    assert received.sections == ()
+    assert computation.account.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
+
+
+def test_whole_work_programme_withholds_substituted_later_amendment_bytes() -> None:
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        WholeWorkOriginalConsumptionStatus,
+        WholeWorkOriginalWithholdReason,
+        consume_whole_work_original,
+    )
+
+    payload = _richer_original_sections_payload(include_exclusion=True)
+    digest = content_digest_witness(payload).digest
+    bss, raw, revision_id = _closed_bss(
+        payload=payload,
+        later_amendment_digests=(digest,),
+    )
+    request = _genesis_request(bss, raw, revision_id)
+    computation = compute_finland_enactment_genesis(request)
+    received = consume_whole_work_original(computation)
+    assert computation.outcome is EnactmentGenesisOutcome.CONTRADICTED
+    assert received.status is WholeWorkOriginalConsumptionStatus.WITHHELD
+    assert received.withhold_reason is WholeWorkOriginalWithholdReason.OUTCOME_NOT_PRODUCED
+    assert received.sections == ()
+
+
+def test_whole_work_programme_accepts_a_source_that_lacks_one_family() -> None:
+    """A source with only an inline section is complete for its own population."""
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        WholeWorkOriginalConsumptionStatus,
+        consume_whole_work_original,
+    )
+
+    payload = _akn_act(
+        '<hcontainer name="statuteProvisionsWrapper">'
+        '<section eId="sec_1"><num>1 §</num><heading>Alku</heading>'
+        '<subsection eId="sec_1__subsec_1"><content>'
+        "<p>ennen <i>termi</i> jälkeen</p>"
+        "</content></subsection></section>"
+        "</hcontainer>"
+    )
+    bss, raw, revision_id = _closed_bss(payload=payload, work_id="1999/1")
+    request = _genesis_request(bss, raw, revision_id)
+    computation = compute_finland_enactment_genesis(request)
+    assert computation.original_content_membership is None
+    received = consume_whole_work_original(computation)
+    assert received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert received.work_id == "1999/1"
+    assert [row.section_eid for row in received.sections] == ["sec_1"]
+    assert "termi" in received.sections[0].content_text
+
+
 def _occurrence_with_root(row):
     return replace(
         row,

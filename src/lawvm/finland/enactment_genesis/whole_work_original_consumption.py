@@ -1,0 +1,316 @@
+"""Whole-work programme receiver for one checked original.
+
+The receiver reads the genesis computation the programme already holds.
+It returns that original's legal content and structural placement, or
+withholds the original. It does not change ``OBSERVATION_ONLY``, set
+``full_work_checked_origin``, or mint ``CheckedFinlandBaseOrigin``.
+
+Completeness is the source's own plain and unsupported sections. A source
+that lacks one content family is not incomplete for that reason alone. A
+section that the existing projectors cannot check is a missing contribution.
+"""
+
+from dataclasses import dataclass
+from enum import StrEnum
+
+from lawvm.core.ir_helpers import irnode_to_text
+from lawvm.finland.enactment_genesis.account import (
+    EnactmentGenesisFullWorkClaim,
+    EnactmentGenesisOutcome,
+    FinlandEnactmentGenesisComputation,
+    PlainSectionContentDispositionKind,
+)
+from lawvm.finland.enactment_genesis.plain_section_content_syntax import (
+    POSITIVE_ELEMENT_NAMESPACES,
+    SECTION_LOCAL_NAME,
+    index_syntax_units,
+)
+from lawvm.substrate.roots import leaf_hash
+
+
+class WholeWorkOriginalConsumptionStatus(StrEnum):
+    CONSUMED = "consumed"
+    WITHHELD = "withheld"
+
+
+class WholeWorkOriginalWithholdReason(StrEnum):
+    OUTCOME_NOT_PRODUCED = "outcome_not_produced"
+    CHECK_REFUSED = "check_refused"
+    MISSING_REQUIRED_CONTRIBUTION = "missing_required_contribution"
+    EMPTY_CONTENT = "empty_content"
+    DUPLICATE_SECTION = "duplicate_section"
+    NO_ORIGINAL_SECTIONS = "no_original_sections"
+
+
+@dataclass(frozen=True, slots=True)
+class ConsumedOriginalSection:
+    """One original section the programme received."""
+
+    revision_id: str
+    section_eid: str
+    section_occurrence_id: str
+    placement_parent_occurrence_id: str | None
+    family_id: str
+    content_text: str
+    content_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class WholeWorkOriginalConsumption:
+    """Programme receipt of one original. Not a checked-origin mint."""
+
+    status: WholeWorkOriginalConsumptionStatus
+    work_id: str
+    full_work_claim: EnactmentGenesisFullWorkClaim
+    sections: tuple[ConsumedOriginalSection, ...]
+    withhold_reason: WholeWorkOriginalWithholdReason | None
+
+    def __post_init__(self) -> None:
+        if hasattr(self, "full_work_checked_origin"):
+            raise ValueError("full_work_checked_origin is not this receipt")
+        if self.status is WholeWorkOriginalConsumptionStatus.CONSUMED:
+            if self.withhold_reason is not None or not self.sections:
+                raise ValueError("a consumed original has sections and no withhold reason")
+        elif self.sections or self.withhold_reason is None:
+            raise ValueError("a withheld original has a reason and no sections")
+
+
+def consume_whole_work_original(
+    computation: FinlandEnactmentGenesisComputation,
+) -> WholeWorkOriginalConsumption:
+    """Receive the original the genesis programme names.
+
+    The observation claim is copied and left unchanged. A produced
+    observation with a missing section contribution is withheld here.
+    """
+
+    from lawvm.finland.enactment_genesis.check import check_finland_enactment_genesis
+    from lawvm.finland.original_enactment_source_completeness.content_families import (
+        project_unsupported_section,
+    )
+
+    request = computation.request
+    claim = computation.account.full_work_claim
+    if computation.outcome is not EnactmentGenesisOutcome.PRODUCED:
+        return _withheld(request.work_id, claim, WholeWorkOriginalWithholdReason.OUTCOME_NOT_PRODUCED)
+    if check_finland_enactment_genesis(request, computation):
+        return _withheld(request.work_id, claim, WholeWorkOriginalWithholdReason.CHECK_REFUSED)
+
+    plain = computation.elaboration.account.plain_section_content
+    unsupported = {
+        (row.revision_id, row.occurrence_id)
+        for row in plain.dispositions
+        if row.disposition_kind is PlainSectionContentDispositionKind.UNSUPPORTED_SHAPE
+    }
+    plain_by_occurrence = {
+        (row.revision_id, row.source_section_occurrence_id): row
+        for row in plain.contributions
+    }
+    later_digests = set(request.base_source_set.request.later_amendment_digests)
+    bindings = {binding.revision_id: binding for binding in request.revision_syntax_bindings}
+    collected: list[ConsumedOriginalSection] = []
+    seen: set[tuple[str, str]] = set()
+
+    for attempt in sorted(
+        request.exact_source_topology.account.attempts,
+        key=lambda row: row.revision_id,
+    ):
+        binding = bindings.get(attempt.revision_id)
+        if binding is not None and binding.owned_bytes_digest in later_digests:
+            continue
+        by_id = {row.occurrence_id: row for row in attempt.occurrences}
+        units = None if binding is None or binding.syntax is None else index_syntax_units(binding.syntax)
+        for occurrence in attempt.occurrences:
+            if occurrence.local_name != SECTION_LOCAL_NAME:
+                continue
+            if occurrence.namespace_uri not in POSITIVE_ELEMENT_NAMESPACES:
+                continue
+            key = (attempt.revision_id, occurrence.occurrence_id)
+            if key in seen:
+                return _withheld(
+                    request.work_id,
+                    claim,
+                    WholeWorkOriginalWithholdReason.DUPLICATE_SECTION,
+                )
+            plain_row = plain_by_occurrence.get(key)
+            if plain_row is not None:
+                text = " ".join(irnode_to_text(plain_row.section_value).split())
+                section = _section(
+                    revision_id=attempt.revision_id,
+                    section_eid=plain_row.source_section_eid,
+                    section_occurrence_id=occurrence.occurrence_id,
+                    parent_occurrence_id=occurrence.parent_occurrence_id,
+                    family_id=plain_row.profile_id,
+                    content_text=text,
+                )
+            elif key in unsupported:
+                if (
+                    binding is None
+                    or binding.syntax is None
+                    or units is None
+                    or occurrence.source_eid is None
+                ):
+                    return _withheld(
+                        request.work_id,
+                        claim,
+                        WholeWorkOriginalWithholdReason.MISSING_REQUIRED_CONTRIBUTION,
+                    )
+                projection = project_unsupported_section(
+                    section_eid=occurrence.source_eid,
+                    section=occurrence,
+                    by_id=by_id,
+                    units=units,
+                    blocked=False,
+                )
+                projected = _projected_section(
+                    revision_id=attempt.revision_id,
+                    section_eid=occurrence.source_eid,
+                    section_occurrence_id=occurrence.occurrence_id,
+                    parent_occurrence_id=occurrence.parent_occurrence_id,
+                    projection=projection,
+                )
+                if projected is None:
+                    return _withheld(
+                        request.work_id,
+                        claim,
+                        WholeWorkOriginalWithholdReason.MISSING_REQUIRED_CONTRIBUTION,
+                    )
+                section = projected
+            else:
+                continue
+            if not section.content_text:
+                return _withheld(
+                    request.work_id,
+                    claim,
+                    WholeWorkOriginalWithholdReason.EMPTY_CONTENT,
+                )
+            seen.add(key)
+            collected.append(section)
+
+    if not collected:
+        return _withheld(
+            request.work_id,
+            claim,
+            WholeWorkOriginalWithholdReason.NO_ORIGINAL_SECTIONS,
+        )
+    ordered = tuple(
+        sorted(
+            collected,
+            key=lambda row: (row.revision_id, row.section_eid, row.section_occurrence_id),
+        )
+    )
+    return WholeWorkOriginalConsumption(
+        status=WholeWorkOriginalConsumptionStatus.CONSUMED,
+        work_id=request.work_id,
+        full_work_claim=claim,
+        sections=ordered,
+        withhold_reason=None,
+    )
+
+
+def _withheld(
+    work_id: str,
+    claim: EnactmentGenesisFullWorkClaim,
+    reason: WholeWorkOriginalWithholdReason,
+) -> WholeWorkOriginalConsumption:
+    return WholeWorkOriginalConsumption(
+        status=WholeWorkOriginalConsumptionStatus.WITHHELD,
+        work_id=work_id,
+        full_work_claim=claim,
+        sections=(),
+        withhold_reason=reason,
+    )
+
+
+def _section(
+    *,
+    revision_id: str,
+    section_eid: str,
+    section_occurrence_id: str,
+    parent_occurrence_id: str | None,
+    family_id: str,
+    content_text: str,
+) -> ConsumedOriginalSection:
+    return ConsumedOriginalSection(
+        revision_id=revision_id,
+        section_eid=section_eid,
+        section_occurrence_id=section_occurrence_id,
+        placement_parent_occurrence_id=parent_occurrence_id,
+        family_id=family_id,
+        content_text=content_text,
+        content_root=leaf_hash(
+            "fi.whole_work_original.section_content.v1",
+            {
+                "revision_id": revision_id,
+                "section_eid": section_eid,
+                "section_occurrence_id": section_occurrence_id,
+                "placement_parent_occurrence_id": parent_occurrence_id,
+                "family_id": family_id,
+                "content_text": content_text,
+            },
+        ),
+    )
+
+
+def _projected_section(
+    *,
+    revision_id: str,
+    section_eid: str,
+    section_occurrence_id: str,
+    parent_occurrence_id: str | None,
+    projection,
+) -> ConsumedOriginalSection | None:
+    from lawvm.finland.original_enactment_source_completeness.content_families import (
+        ProjectedSectionTerminal,
+        exclusion_contribution_is_checked,
+        inline_contribution_is_checked,
+        table_contribution_is_checked,
+    )
+
+    inline = projection.inline
+    if (
+        projection.terminal is ProjectedSectionTerminal.INLINE
+        and inline is not None
+        and inline_contribution_is_checked(inline)
+    ):
+        return _section(
+            revision_id=revision_id,
+            section_eid=section_eid,
+            section_occurrence_id=section_occurrence_id,
+            parent_occurrence_id=parent_occurrence_id,
+            family_id=inline.family_id,
+            content_text="".join(span.text for span in inline.spans),
+        )
+    exclusion = projection.exclusion
+    if (
+        projection.terminal is ProjectedSectionTerminal.EXCLUSION
+        and exclusion is not None
+        and exclusion_contribution_is_checked(exclusion)
+    ):
+        parts = [exclusion.intro_text]
+        parts.extend(item.item_text for item in exclusion.items)
+        return _section(
+            revision_id=revision_id,
+            section_eid=section_eid,
+            section_occurrence_id=section_occurrence_id,
+            parent_occurrence_id=parent_occurrence_id,
+            family_id=exclusion.family_id,
+            content_text="\n".join(parts),
+        )
+    table = projection.table
+    if (
+        projection.terminal is ProjectedSectionTerminal.TABLE
+        and table is not None
+        and table_contribution_is_checked(table)
+    ):
+        parts = [sibling.raw_text for sibling in table.prose_siblings]
+        parts.extend(cell.raw_text for cell in table.cells if cell.raw_text)
+        return _section(
+            revision_id=revision_id,
+            section_eid=section_eid,
+            section_occurrence_id=section_occurrence_id,
+            parent_occurrence_id=parent_occurrence_id,
+            family_id=table.family_id,
+            content_text="\n".join(part for part in parts if part),
+        )
+    return None
