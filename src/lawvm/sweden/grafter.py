@@ -808,6 +808,9 @@ def _extract_section_labels_from_clause(clause: str) -> tuple[str, ...]:
 
 
 def _extract_point_labels_from_clause(clause: str) -> tuple[str, ...]:
+    # ``punkten 2015:284 3 i`` names point 3. The serial must be gone before
+    # the list match, or the colon stops the match and the point is lost.
+    clause = _SE_SFS_ID_RE.sub(" ", clause)
     out: list[str] = []
     for match in re.finditer(
         r"\bpunkt(?:en|erna)?\s+((?:\d+\s*[a-z]?\s*(?:,|\s+och\s+)?\s*)+)(?=\s+i\b)",

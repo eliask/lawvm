@@ -168,6 +168,7 @@ def test_clause_patterns_single_adversarial_long_is_fast() -> None:
 # ---------------------------------------------------------------------------
 
 from lawvm.sweden.grafter import (
+    _extract_point_labels_from_clause,
     _extract_inserted_point_labels_from_clause,
     _extract_inserted_section_labels_from_clause,
     _extract_point_provisions_from_payload_text,
@@ -225,6 +226,18 @@ def test_se_label_list_skips_sfs_serial_for_insert_and_renumber() -> None:
     assert _extract_section_renumber_pairs_from_clause(
         "nuvarande 2 § ska betecknas 3 §"
     ) == (("2", "3"),)
+
+
+def test_se_point_labels_skip_leading_sfs_serial() -> None:
+    assert _extract_point_labels_from_clause(
+        "punkten 2015:284 3 i lagen ska ha följande lydelse"
+    ) == ("3",)
+    assert _extract_point_labels_from_clause(
+        "punkterna 2015:284 2 och 3 i lagen"
+    ) == ("2", "3")
+    assert _extract_point_labels_from_clause(
+        "punkten 3 i lagen ska ha följande lydelse"
+    ) == ("3",)
 
 
 def test_se_point_payload_skips_glued_sfs_serial() -> None:
