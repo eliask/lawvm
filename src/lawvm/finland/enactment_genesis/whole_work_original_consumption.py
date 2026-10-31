@@ -5,6 +5,10 @@ It returns that original's legal content and structural placement, or
 withholds the original. It does not change ``OBSERVATION_ONLY``, set
 ``full_work_checked_origin``, or mint ``CheckedFinlandBaseOrigin``.
 
+Owned bytes are not original-enactment source selection. The join leaves
+the base-source-set horizon unresolved unless the caller supplies a
+selection digest equal to the payload digest.
+
 A checked inline, list, or table contribution stays on the section. The
 joined string is the reading witness. Completeness is the source's own
 plain and unsupported sections. A source that lacks one content family is
@@ -511,14 +515,20 @@ def compose_owned_whole_work_original(
     *,
     work_id: str,
     payload: bytes,
+    selected_content_digest: str | None = None,
 ) -> WholeWorkOriginalConsumption:
     """Receive one original from owned bytes through the programme join.
 
-    The work id and bytes are inputs. This does not register a statute and
-    does not mint a checked origin.
+    The work id and bytes are inputs. A supplied selection digest labels
+    the base-source-set horizon as original enactment only when it equals
+    the payload digest. Any other digest, including none, stays unresolved
+    and is not written as the account digest. This does not register a
+    statute and does not mint a checked origin. An unresolved horizon does
+    not withhold section consumption.
     """
 
     from lawvm.finland.base_source_set import (
+        BaseSourceHorizon,
         BaseSourceRole,
         FinlandBaseSourceReadBinding,
         compute_finland_base_source_set,
@@ -539,7 +549,14 @@ def compose_owned_whole_work_original(
         raise ValueError("owned original requires a work id")
     if type(payload) is not bytes or not payload:
         raise ValueError("owned original requires source bytes")
+    if selected_content_digest is not None and type(selected_content_digest) is not str:
+        raise ValueError("owned original selection digest must be a string")
     digest = content_digest_witness(payload).digest
+    # Source-selection fact, not a property of the admitted body. Only an
+    # already-selected digest of these bytes may name original enactment.
+    source_horizon = BaseSourceHorizon.UNRESOLVED
+    if selected_content_digest is not None and selected_content_digest == digest:
+        source_horizon = BaseSourceHorizon.ORIGINAL_ENACTMENT
     revision_id = f"rev:owned:{work_id}"
     roles = (
         BaseSourceRole.METADATA_EXPRESSION,
@@ -570,6 +587,7 @@ def compose_owned_whole_work_original(
         tip_pin=_OWNED_ORIGINAL_TIP_PIN,
         selected_uses=uses,
         read_bindings=bindings,
+        source_horizon=source_horizon,
     )
     base_source_set = compute_finland_base_source_set(base_request)
     topology = compute_finland_exact_source_topology(

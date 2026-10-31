@@ -6725,6 +6725,165 @@ def test_whole_work_programme_consumes_checked_original_content_and_placement() 
     )
 
 
+def test_owned_bytes_join_leaves_source_horizon_unresolved_without_a_matching_digest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Owned bytes are not original-enactment selection without a matching digest.
+
+    Sections stay consumed when the horizon is unresolved. A digest of these
+    bytes may name original enactment. A different digest stays unresolved and
+    is not the account digest. An incomplete original stays withheld. The
+    receipt does not mint a checked origin.
+    """
+
+    import inspect
+
+    import lawvm.finland.base_source_set as base_source_set
+    from lawvm.finland.base_source_set import BaseSourceHorizon
+    from lawvm.finland.corpus import get_corpus
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        WholeWorkOriginalConsumptionStatus,
+        WholeWorkOriginalWithholdReason,
+        compose_owned_whole_work_original,
+    )
+    from tests.test_fi_parser_denominator_eligibility import _farchive_available
+
+    assert (
+        inspect.signature(base_source_set.make_base_source_set_request)
+        .parameters["source_horizon"]
+        .default
+        is BaseSourceHorizon.ORIGINAL_ENACTMENT
+    )
+    recorded: list[base_source_set.FinlandBaseSourceSetComputation] = []
+    real_compute = base_source_set.compute_finland_base_source_set
+
+    def _record_base_source_set(request):
+        computation = real_compute(request)
+        recorded.append(computation)
+        return computation
+
+    monkeypatch.setattr(
+        base_source_set,
+        "compute_finland_base_source_set",
+        _record_base_source_set,
+    )
+
+    def _join(work_id: str, payload: bytes, selected_content_digest: str | None = None):
+        recorded.clear()
+        received = compose_owned_whole_work_original(
+            work_id=work_id,
+            payload=payload,
+            selected_content_digest=selected_content_digest,
+        )
+        assert len(recorded) == 1
+        return received, recorded[0]
+
+    def _assert_unminted(received, account_digest: str) -> None:
+        computation = recorded[0]
+        account = computation.account
+        assert received.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
+        assert not hasattr(received, "full_work_checked_origin")
+        digests = {
+            row.content_digest
+            for row in account.role_rows
+            if row.content_digest is not None
+        }
+        assert digests == {account_digest}
+        assert {
+            use.content_digest for use in computation.request.selected_uses
+        } == {account_digest}
+        assert account.source_horizon is computation.request.source_horizon
+
+    payload = _numbered_section_act("sec_1", "1", "Sama teksti.")
+    payload_digest = content_digest_witness(payload).digest
+    foreign = "foreign-digest"
+    assert foreign != payload_digest
+    section_texts: dict[str, tuple[str, ...]] = {}
+    for work_id in ("2023/127", "2010/373"):
+        received, computation = _join(work_id, payload)
+        assert received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+        assert received.work_id == work_id
+        assert [row.section_eid for row in received.sections] == ["sec_1"]
+        assert received.sections[0].content_text
+        assert computation.account.source_horizon is BaseSourceHorizon.UNRESOLVED
+        _assert_unminted(received, payload_digest)
+        section_texts[work_id] = tuple(row.content_text for row in received.sections)
+
+    matched, matched_computation = _join(
+        "2023/127",
+        payload,
+        payload_digest,
+    )
+    assert matched.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert matched_computation.account.source_horizon is (
+        BaseSourceHorizon.ORIGINAL_ENACTMENT
+    )
+    assert tuple(row.content_text for row in matched.sections) == section_texts["2023/127"]
+    assert [row.section_eid for row in matched.sections] == ["sec_1"]
+    _assert_unminted(matched, payload_digest)
+
+    mismatched, mismatched_computation = _join(
+        "2023/127",
+        payload,
+        foreign,
+    )
+    assert mismatched.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert mismatched_computation.account.source_horizon is BaseSourceHorizon.UNRESOLVED
+    assert tuple(row.content_text for row in mismatched.sections) == (
+        section_texts["2023/127"]
+    )
+    assert foreign not in {
+        row.content_digest
+        for row in mismatched_computation.account.role_rows
+    }
+    assert all(
+        binding.expected_digest == payload_digest
+        and binding.observed_digest == payload_digest
+        for binding in mismatched_computation.request.read_bindings
+    )
+    _assert_unminted(mismatched, payload_digest)
+
+    incomplete = _akn_act(
+        '<hcontainer name="statuteProvisionsWrapper">'
+        '<section eId="sec_1"><num>1 §</num><heading>Tyhjä</heading></section>'
+        '<section eId="sec_6"><num>6 §</num><heading>Määrä</heading>'
+        '<subsection eId="sec_6__subsec_1"><content>'
+        "<p>johtolause</p><table><tr><td><p>a</p></td><td><p>b</p></td></tr></table>"
+        "</content></subsection></section>"
+        "</hcontainer>"
+    )
+    withheld, withheld_computation = _join("2023/127", incomplete)
+    assert withheld.status is WholeWorkOriginalConsumptionStatus.WITHHELD
+    assert withheld.withhold_reason is (
+        WholeWorkOriginalWithholdReason.MISSING_REQUIRED_CONTRIBUTION
+    )
+    assert withheld.sections == ()
+    assert withheld_computation.account.source_horizon is BaseSourceHorizon.UNRESOLVED
+    _assert_unminted(withheld, content_digest_witness(incomplete).digest)
+
+    if not _farchive_available():
+        return
+    corpus = get_corpus()
+    for work_id, marker, section_count in (
+        ("2023/127", "Luonnonhaittakorvausta", 9),
+        ("2010/373", "Tuomioistuimen on ilmoitettava", 5),
+    ):
+        archive_payload = corpus.read_source(work_id)
+        assert archive_payload is not None
+        assert marker in archive_payload.decode("utf-8")
+        archive_received, archive_computation = _join(work_id, archive_payload)
+        assert archive_received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+        assert archive_received.work_id == work_id
+        assert [row.section_eid for row in archive_received.sections] == [
+            f"sec_{index}" for index in range(1, section_count + 1)
+        ]
+        assert any(marker in row.content_text for row in archive_received.sections)
+        assert archive_computation.account.source_horizon is (
+            BaseSourceHorizon.UNRESOLVED
+        )
+        _assert_unminted(archive_received, content_digest_witness(archive_payload).digest)
+
+
 def test_whole_work_programme_withholds_a_missing_required_contribution() -> None:
     from lawvm.finland.enactment_genesis import compute_finland_body_fragment_composition
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
