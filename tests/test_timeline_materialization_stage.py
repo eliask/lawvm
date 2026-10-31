@@ -46,6 +46,13 @@ from lawvm.core.provenance import MigrationEvent, SourceAnchor
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.stage_result import CoverageCertificate, StageResult
 from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
+from lawvm.core.timeline_addresses import _address_prefix_matches
+from lawvm.core.timeline_lineage import (
+    choose_materialization_lineage_decision,
+    classify_materialization_lineage_bridge,
+    current_address_with_prefix_migrations_from_events,
+    rekey_timelines_with_migration_events,
+)
 from lawvm.core.timeline_occurrence import TimelineSnapshotOwnership
 from lawvm.core.timeline import (
     build_timeline_absence_admission_context,
@@ -88,6 +95,9 @@ from lawvm.tools.certificate_bundle import (
     build_stage_account_row,
     canonical_json_bytes,
     verify_bundle,
+)
+from lawvm.finland.replay_products import (
+    _rekey_timelines_with_migration_events as _finland_rekey_timelines,
 )
 from lawvm.tools.timeline import _cmd_as_of, _cmd_provision, _main as timeline_main
 from tests.test_timeline_history_input_account import _AFFECTED, _account, _unresolved
@@ -1597,6 +1607,258 @@ def test_materialize_pit_ex_complete_parent_keeps_owned_child_at_temporary_expir
         and version.source.statute_id == "2025/1024"
         for version in parent_versions
     )
+
+
+def _project_moved_timelines(timelines, migration_events, *, as_of: str):
+    def _resolve(address, events, as_of_date):
+        return current_address_with_prefix_migrations_from_events(
+            address,
+            events,
+            as_of_date=as_of_date,
+        )
+
+    rekeyed = rekey_timelines_with_migration_events(
+        timelines,
+        migration_events,
+        as_of_date=as_of,
+        current_address_with_prefix_migrations_fn=_resolve,
+        address_prefix_matches=_address_prefix_matches,
+    )
+    classification = classify_materialization_lineage_bridge(
+        timelines,
+        migration_events,
+        as_of_date=as_of,
+        address_prefix_matches=_address_prefix_matches,
+    )
+    decision = choose_materialization_lineage_decision(
+        raw_timelines=dict(timelines),
+        rekeyed_timelines=rekeyed,
+        migration_events=migration_events,
+        native_rebirth_after_renumber=classification.native_rebirth_after_renumber,
+        leaf_stable_scope_renumber=classification.leaf_stable_scope_renumber,
+        noncolliding_scope_migrations=classification.noncolliding_scope_migrations,
+        destination_occupancy_collision=classification.destination_occupancy_collision,
+    )
+    return rekeyed, decision
+
+
+def test_retarget_preserves_snapshot_ownership_through_materialization() -> None:
+    """A moved complete snapshot drops omitted children; a sparse one keeps base text.
+
+    Both the raw migration projection and rekey call the same retarget adapter.
+    The assembled statute is the observation, not the helper's field copy.
+    """
+
+    section = LegalAddress(path=(("chapter", "1"), ("section", "2")))
+    base = IRStatute(
+        statute_id="test/retarget-snapshot-ownership",
+        title="Retarget snapshot ownership",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="1",
+                    children=(
+                        IRNode(
+                            kind=IRNodeKind.SECTION,
+                            label="2",
+                            children=(
+                                IRNode(kind=IRNodeKind.NUM, text="2"),
+                                IRNode(kind=IRNodeKind.CONTENT, text="Old text"),
+                                IRNode(
+                                    kind=IRNodeKind.SUBSECTION,
+                                    label="1",
+                                    text="Retired rule",
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+    complete = LegalOperation(
+        op_id="complete-section",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=section,
+        payload=IRNode(
+            kind=IRNodeKind.SECTION,
+            label="2",
+            children=(
+                IRNode(kind=IRNodeKind.NUM, text="2"),
+                IRNode(kind=IRNodeKind.CONTENT, text="New complete text"),
+            ),
+        ),
+        source=OperationSource(
+            statute_id="2020/1",
+            enacted="2020-01-01",
+            effective="2020-01-01",
+        ),
+        group_id="g-complete-section",
+        snapshot_ownership="complete_subtree",
+    )
+    compiled = compile_timelines_ex(
+        base,
+        [complete],
+        base_date="1990-01-01",
+        temporal_events=(
+            TemporalEvent(
+                event_id="ev-complete-section",
+                group_id="g-complete-section",
+                kind="commence",
+                effective="2020-01-01",
+                activation_rule=ActivationRule(
+                    kind="fixed_date",
+                    effective_date="2020-01-01",
+                ),
+                scope=TemporalScope(target_statute=base.statute_id),
+                source=complete.source,
+            ),
+        ),
+    )
+    assert compiled.version_index_account is not None
+    assert any(
+        item.snapshot_ownership is TimelineSnapshotOwnership.COMPLETE_SUBTREE
+        for item in compiled.version_index_account.operation_items
+    )
+    chapter_move = (
+        MigrationEvent(
+            event_id="mig:chapter-1-to-2",
+            kind="renumber",
+            from_address=LegalAddress(path=(("chapter", "1"),)),
+            to_address=LegalAddress(path=(("chapter", "2"),)),
+            effective="2021-01-01",
+            source_statute="2021/1",
+        ),
+    )
+    raw = materialize_pit_ex(
+        compiled.timelines,
+        "2022-01-01",
+        base=base,
+        migration_events=chapter_move,
+        version_index_account=compiled.version_index_account,
+    )
+    _rekeyed, decision = _project_moved_timelines(
+        compiled.timelines,
+        chapter_move,
+        as_of="2022-01-01",
+    )
+    moved_section = LegalAddress(path=(("chapter", "2"), ("section", "2")))
+    assert any(
+        version.snapshot_ownership == "complete_subtree"
+        for version in _rekeyed[moved_section].versions
+    )
+    rekeyed = materialize_pit_ex(
+        decision.timelines,
+        "2022-01-01",
+        base=base,
+        lineage_plan=decision.lineage_plan,
+        version_index_account=compiled.version_index_account,
+    )
+    finland_rekeyed = _finland_rekey_timelines(
+        dict(compiled.timelines),
+        chapter_move,
+        as_of="2022-01-01",
+    )
+    finland = materialize_pit_ex(
+        finland_rekeyed,
+        "2022-01-01",
+        base=base,
+        lineage_plan=decision.lineage_plan,
+        version_index_account=compiled.version_index_account,
+    )
+    for result in (raw, rekeyed):
+        text = " ".join(irnode_to_text(result.statute.body).split())
+        assert text == "2 New complete text"
+    finland_text = " ".join(irnode_to_text(finland.statute.body).split())
+    assert "Retired rule" not in finland_text
+    assert "New complete text" in finland_text
+
+    sparse_source = LegalAddress(path=(("section", "9"),))
+    sparse_base = IRStatute(
+        statute_id="test/retarget-sparse-overlay",
+        title="Retarget sparse overlay",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="2",
+                    children=(
+                        IRNode(kind=IRNodeKind.NUM, text="2"),
+                        IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="Kept base"),
+                        IRNode(kind=IRNodeKind.SUBSECTION, label="2", text="Old two"),
+                    ),
+                ),
+            ),
+        ),
+    )
+    sparse_timelines = {
+        sparse_source: ProvisionTimeline(
+            address=sparse_source,
+            versions=(
+                ProvisionVersion(
+                    effective="2020-01-01",
+                    enacted="2020-01-01",
+                    content=IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="9",
+                        children=(
+                            IRNode(kind=IRNodeKind.NUM, text="9"),
+                            IRNode(
+                                kind=IRNodeKind.SUBSECTION,
+                                label="2",
+                                text="Overlay two",
+                            ),
+                        ),
+                    ),
+                    source=OperationSource(
+                        statute_id="2020/2",
+                        enacted="2020-01-01",
+                        effective="2020-01-01",
+                    ),
+                    snapshot_ownership="sparse_overlay",
+                ),
+            ),
+        ),
+    }
+    section_move = (
+        MigrationEvent(
+            event_id="mig:section-9-to-2",
+            kind="renumber",
+            from_address=sparse_source,
+            to_address=LegalAddress(path=(("section", "2"),)),
+            effective="2021-01-01",
+            source_statute="2021/1",
+        ),
+    )
+    sparse_raw = materialize_pit_ex(
+        sparse_timelines,
+        "2022-01-01",
+        base=sparse_base,
+        migration_events=section_move,
+    )
+    _sparse_rekeyed, sparse_decision = _project_moved_timelines(
+        sparse_timelines,
+        section_move,
+        as_of="2022-01-01",
+    )
+    assert (
+        _sparse_rekeyed[LegalAddress(path=(("section", "2"),))].versions[0].snapshot_ownership
+        == "sparse_overlay"
+    )
+    sparse_rekeyed = materialize_pit_ex(
+        sparse_decision.timelines,
+        "2022-01-01",
+        base=sparse_base,
+        lineage_plan=sparse_decision.lineage_plan,
+    )
+    for result in (sparse_raw, sparse_rekeyed):
+        text = " ".join(irnode_to_text(result.statute.body).split())
+        assert text == "2 Kept base Overlay two"
+        assert "Old two" not in text
 
 
 def test_timeline_cli_provision_does_not_call_every_absence_repealed(

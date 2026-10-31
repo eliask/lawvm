@@ -272,7 +272,9 @@ def test_migration_rekey_returns_skipped_timelines_and_versions() -> None:
                 ProvisionVersion(
                     effective="2011-01-01",
                     enacted="2011-01-01",
-                    content=IRNode(kind=IRNodeKind.SECTION, label="5", text="native duplicate"),
+                    # Same section state as the retargeted source row. Different
+                    # text must not share this duplicate receipt.
+                    content=IRNode(kind=IRNodeKind.SECTION, label="5", text="same"),
                     content_hash=duplicate_hash,
                 ),
             ),

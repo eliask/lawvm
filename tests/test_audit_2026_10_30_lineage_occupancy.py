@@ -12,9 +12,10 @@ from lawvm.core.ir import (
     ProvisionWriteOrigin,
     ScopePredicate,
 )
+from lawvm.core.ir_helpers import irnode_content_hash
 from lawvm.core.provenance import MigrationEvent, OperationSource
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
-from lawvm.core.timeline import provision_lineage
+from lawvm.core.timeline import provision_lineage, select_active_version_ex
 from lawvm.core.timeline_addresses import _address_prefix_matches
 from lawvm.core.timeline_lineage import (
     MERGE_BUCKET_CLEANUP_UNACCOUNTED_REASON_CODE,
@@ -577,6 +578,122 @@ def test_cleanup_account_rejects_a_version_it_did_not_receive() -> None:
 
     with pytest.raises(MergeBucketCleanupAccountError):
         _rekey_pair(moved, native, cleanup=_invent)
+
+
+def _rekey_default_chapter_pair(
+    left: ProvisionVersion,
+    right: ProvisionVersion,
+):
+    """Merge one moved row into a native row with production retarget."""
+
+    source = _chapter_section("1", "5")
+    destination = _chapter_section("2", "5")
+    event = _event("mig:chapter-structure", source, destination, "2020-01-01", source_statute="2020/1")
+
+    def _resolve(
+        address: LegalAddress,
+        events: tuple[MigrationEvent, ...],
+        as_of_date: str,
+    ) -> LegalAddress:
+        return current_address_from_migration_events(
+            address,
+            events,
+            as_of_date=as_of_date,
+            address_prefix_matches=_address_prefix_matches,
+        )
+
+    return rekey_timelines_with_migration_events(
+        {
+            source: ProvisionTimeline(address=source, versions=(left,)),
+            destination: ProvisionTimeline(address=destination, versions=(right,)),
+        },
+        (event,),
+        as_of_date="2021-01-01",
+        current_address_with_prefix_migrations_fn=_resolve,
+        address_prefix_matches=_address_prefix_matches,
+    )
+
+
+def test_rekey_keeps_same_flat_text_when_child_structure_differs() -> None:
+    """Flattened text is not the content component of a rekey merge."""
+
+    subsections = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="5",
+        children=(
+            IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="A"),
+            IRNode(kind=IRNodeKind.SUBSECTION, label="2", text="B"),
+        ),
+    )
+    paragraphs = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="5",
+        children=(
+            IRNode(kind=IRNodeKind.PARAGRAPH, label="a", text="A"),
+            IRNode(kind=IRNodeKind.PARAGRAPH, label="b", text="B"),
+        ),
+    )
+    flat_hash = irnode_content_hash(subsections)
+    assert flat_hash == irnode_content_hash(paragraphs)
+    source = OperationSource(statute_id="2010/1", effective="2010-01-01")
+    moved = ProvisionVersion(
+        effective="2010-01-01",
+        enacted="2010-01-01",
+        content=subsections,
+        source=source,
+        content_hash=flat_hash,
+    )
+    native = ProvisionVersion(
+        effective="2010-01-01",
+        enacted="2010-01-01",
+        content=paragraphs,
+        source=source,
+        content_hash=flat_hash,
+    )
+    rekeyed = _rekey_default_chapter_pair(moved, native)
+    retained = rekeyed[_chapter_section("2", "5")].versions
+    assert len(retained) == 2
+    assert all(
+        item.reason_code != "migration_rekey_duplicate_content_hash"
+        for item in rekeyed.rejected_items
+    )
+    selection = select_active_version_ex(
+        rekeyed[_chapter_section("2", "5")],
+        "2011-01-01",
+    )
+    assert selection.selection_status == "ambiguous_equal_rank"
+
+    different_text = ProvisionVersion(
+        effective="2010-01-01",
+        enacted="2010-01-01",
+        content=IRNode(kind=IRNodeKind.SECTION, label="5", text="beta"),
+        source=source,
+        content_hash=flat_hash,
+    )
+    text_conflict = _rekey_default_chapter_pair(moved, different_text)
+    assert len(text_conflict[_chapter_section("2", "5")].versions) == 2
+    assert select_active_version_ex(
+        text_conflict[_chapter_section("2", "5")],
+        "2011-01-01",
+    ).selection_status == "ambiguous_equal_rank"
+
+    duplicate = ProvisionVersion(
+        effective="2010-01-01",
+        enacted="2010-01-01",
+        content=subsections,
+        source=source,
+        content_hash=flat_hash,
+    )
+    coalesced = _rekey_default_chapter_pair(moved, duplicate)
+    assert len(coalesced[_chapter_section("2", "5")].versions) == 1
+    assert any(
+        item.reason_code == "migration_rekey_duplicate_content_hash"
+        for item in coalesced.rejected_items
+    )
+    assert select_active_version_ex(
+        coalesced[_chapter_section("2", "5")],
+        "2011-01-01",
+    ).selection_status == "selected"
 
 
 def test_cleanup_callback_must_return_an_account() -> None:

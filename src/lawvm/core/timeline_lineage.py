@@ -26,6 +26,8 @@ from lawvm.core.timeline_results import (
     MaterializationLineageDecision,
     MaterializationLineagePlan,
 )
+from lawvm.core.timeline_selection import _materialization_hash
+
 
 class _SelectionResult(Protocol):
     version: ProvisionVersion | None
@@ -706,6 +708,7 @@ _ProvisionVersionMergeIdentity = tuple[
     str,
     str,
     str,
+    str,
     int,
     str,
     _ApplicabilityIdentity,
@@ -777,7 +780,10 @@ def _provision_version_merge_identity(
 ) -> _ProvisionVersionMergeIdentity:
     """Identity of one bucket row for duplicate suppression.
 
-    Dates, source-work identity, and content hash are not enough. Territory
+    Dates, source-work identity, and the flattened content hash are not
+    enough. The content component is the same structural materialization
+    projection selection uses (node JSON plus snapshot ownership), so equal
+    flattened text with different child structure stays distinct. Territory
     and any other applicability predicate, operation sequence, write origin,
     snapshot ownership, temporary or permanent status, and branch or
     commencement selection stay distinct until those facts match too.
@@ -789,6 +795,7 @@ def _provision_version_merge_identity(
         version.expires,
         version_source_grouping_key(version),
         version.content_hash,
+        _materialization_hash(version),
         version.variant_kind,
         version.operation_sequence,
         version.snapshot_ownership,
@@ -2403,9 +2410,9 @@ def rekey_timelines_with_migration_events(
                     reason=(
                         "migration rekey omitted a version whose effective date, "
                         "enacted date, expiry, source identity, content hash, "
-                        "applicability, sequence, origin, ownership, and "
-                        "temporary or permanent status were already in the "
-                        "destination bucket"
+                        "structural materialization, applicability, sequence, "
+                        "origin, ownership, and temporary or permanent status "
+                        "were already in the destination bucket"
                     ),
                 )
                 continue

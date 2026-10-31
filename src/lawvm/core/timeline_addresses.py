@@ -8,6 +8,7 @@ legacy module re-exports these helpers for compatibility.
 
 import re as _re
 from collections.abc import Callable
+from dataclasses import replace
 from typing import NamedTuple
 
 from lawvm.core.ir import (
@@ -473,15 +474,13 @@ def _retarget_version_content(
             "replay origin must be exactly ProvisionWriteOrigin, "
             "CommittedContributionWriteOrigin, or None"
         )
-    return ProvisionVersion(
-        effective=version.effective,
-        enacted=version.enacted,
-        expires=version.expires,
-        variant_kind=version.variant_kind,
+    # Copy every semantic field, then retarget only content and its origin.
+    # Rebuilding the version here used to drop snapshot_ownership, and the
+    # default "unresolved" is read as node_only: a complete replacement then
+    # keeps older children, and a sparse overlay drops base text it omitted.
+    return replace(
+        version,
         content=content,
-        source=version.source,
-        operation_sequence=version.operation_sequence,
-        applicability=list(version.applicability),
         content_hash=irnode_content_hash(content),
         replay_origin=(
             origin._retarget_for_compilation(address) if origin is not None else None
