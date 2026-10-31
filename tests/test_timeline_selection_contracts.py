@@ -646,6 +646,144 @@ def test_obsolete_territorial_split_does_not_require_a_territory() -> None:
     assert live_split.required_dimensions == ("territory",)
 
 
+def test_omitted_territory_does_not_select_through_a_cross_source_conflict() -> None:
+    """A higher sequence in another work is not precedence over a shared moment.
+
+    Territory A withholds the equal-moment conflict. Territory B selects the
+    unconditional row. Omitting territory must not turn that conflict into the
+    unconditional selection. Both input orders are the same relation.
+    """
+    address = _address()
+    moment = "2024-01-01"
+    unconditional = ProvisionVersion(
+        effective=moment,
+        enacted=moment,
+        content=IRNode(kind=IRNodeKind.SECTION, label="1", text="Current"),
+        source=OperationSource(statute_id="2024/1"),
+        operation_sequence=5,
+    )
+    territorial = ProvisionVersion(
+        effective=moment,
+        enacted=moment,
+        content=IRNode(kind=IRNodeKind.SECTION, label="1", text="Territory A"),
+        source=OperationSource(statute_id="2024/2"),
+        operation_sequence=1,
+        applicability=(ScopePredicate(dimension="territory", includes=frozenset({"A"})),),
+    )
+    base = IRStatute(
+        statute_id="test/cross-source-territory",
+        title="Cross-source territory",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="Base"),),
+        ),
+    )
+    for versions in ((unconditional, territorial), (territorial, unconditional)):
+        timeline = ProvisionTimeline(address=address, versions=versions)
+        omitted = select_active_version_ex(timeline, "2025-01-01")
+        assert omitted.selection_status == "ambiguous_missing_scope"
+        assert omitted.version is None
+        assert omitted.required_dimensions == ("territory",)
+        territory_a = select_active_version_ex(timeline, "2025-01-01", territory="A")
+        assert territory_a.selection_status == "ambiguous_equal_rank"
+        assert territory_a.version is None
+        assert [conflict.conflict_kind for conflict in territory_a.precedence_conflicts] == [
+            "cross_source_same_moment"
+        ]
+        territory_b = select_active_version_ex(timeline, "2025-01-01", territory="B")
+        assert territory_b.selection_status == "selected"
+        assert territory_b.version is not None
+        assert territory_b.version.content is not None
+        assert territory_b.version.content.text == "Current"
+        timelines = {address: timeline}
+        omitted_pit = materialize_pit_ex(timelines, "2025-01-01", base=base)
+        assert omitted_pit.materialization_status == "degraded_missing_scope"
+        assert omitted_pit.required_dimensions == ("territory",)
+        assert omitted_pit.statute.body.children == ()
+        territory_a_pit = materialize_pit_ex(timelines, "2025-01-01", base=base, territory="A")
+        assert territory_a_pit.materialization_status == "degraded_timeline_issues"
+        assert territory_a_pit.statute.body.children == ()
+        assert any(
+            issue.kind == "cross_source_same_moment_selection_conflict"
+            for issue in territory_a_pit.issues
+        )
+        territory_b_pit = materialize_pit_ex(timelines, "2025-01-01", base=base, territory="B")
+        assert territory_b_pit.materialization_status == "materialized"
+        assert [child.text for child in territory_b_pit.statute.body.children] == ["Current"]
+
+
+def test_same_source_later_sequence_still_retires_a_territorial_candidate() -> None:
+    """Sequence remains precedence inside one source work."""
+    address = _address()
+    moment = "2024-01-01"
+    source = OperationSource(statute_id="2024/1")
+    unconditional = ProvisionVersion(
+        effective=moment,
+        enacted=moment,
+        content=IRNode(kind=IRNodeKind.SECTION, label="1", text="Current"),
+        source=source,
+        operation_sequence=5,
+    )
+    territorial = ProvisionVersion(
+        effective=moment,
+        enacted=moment,
+        content=IRNode(kind=IRNodeKind.SECTION, label="1", text="Old territorial"),
+        source=source,
+        operation_sequence=1,
+        applicability=(ScopePredicate(dimension="territory", includes=frozenset({"A"})),),
+    )
+    for versions in ((unconditional, territorial), (territorial, unconditional)):
+        timeline = ProvisionTimeline(address=address, versions=versions)
+        for territory in (None, "A", "B"):
+            result = select_active_version_ex(timeline, "2025-01-01", territory=territory)
+            assert result.selection_status == "selected"
+            assert result.version is not None
+            assert result.version.content is not None
+            assert result.version.content.text == "Current"
+            assert result.version.operation_sequence == 5
+
+
+def test_later_replacement_retires_a_territorial_temporary_split() -> None:
+    """A complete later replacement still governs every named territory."""
+    address = _address()
+    older = "2020-01-01"
+    later = "2024-01-01"
+
+    def _temporary(statute_id: str, territory: str, text: str) -> ProvisionVersion:
+        return ProvisionVersion(
+            effective=older,
+            enacted=older,
+            expires="2030-01-01",
+            content=IRNode(kind=IRNodeKind.SECTION, label="1", text=text),
+            source=OperationSource(statute_id=statute_id),
+            variant_kind="temporary",
+            operation_sequence=1,
+            applicability=(ScopePredicate(dimension="territory", includes=frozenset({territory})),),
+        )
+
+    replacement = ProvisionVersion(
+        effective=later,
+        enacted=later,
+        content=IRNode(kind=IRNodeKind.SECTION, label="1", text="Replacement."),
+        source=OperationSource(statute_id="2024/1"),
+        operation_sequence=1,
+    )
+    timeline = ProvisionTimeline(
+        address=address,
+        versions=(
+            _temporary("2019/1", "A", "Old A."),
+            _temporary("2019/2", "B", "Old B."),
+            replacement,
+        ),
+    )
+    for territory in (None, "A", "B"):
+        result = select_active_version_ex(timeline, "2025-01-01", territory=territory)
+        assert result.selection_status == "selected"
+        assert result.version is not None
+        assert result.version.content is not None
+        assert result.version.content.text == "Replacement."
+
+
 def test_pit_phase_order_evaluator_is_the_live_decision_path_in_materialize_pit() -> None:
     """Guard-liveness (`AGENTS.md` §2.9): drive a real cross-source same-moment
     conflict through the actual ``materialize_pit_ex`` -> ``select_active_

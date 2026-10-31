@@ -1115,7 +1115,13 @@ def required_scope_dimensions(
         for version in timeline.versions
         if _eligible_prevalidated(version, as_of, query_type, expires_as_of=expires_as_of)
     ]
-    if _territory_dimension_can_change_selection(eligible_versions):
+    if _territory_dimension_can_change_selection(
+        timeline,
+        eligible_versions,
+        as_of=as_of,
+        query_type=query_type,
+        expires_as_of=expires_as_of,
+    ):
         return ("territory",)
     return ()
 
@@ -1186,43 +1192,104 @@ def _source_statute_id(version: ProvisionVersion) -> str:
     return version_source_grouping_key(version)
 
 
-def _has_territory_predicate(version: ProvisionVersion) -> bool:
-    return any(predicate.dimension == "territory" for predicate in version.applicability)
+def _named_territory_partitions(versions: list[ProvisionVersion]) -> tuple[str, ...]:
+    """Return territory tokens named by active candidates, in stable order."""
+    named: set[str] = set()
+    for version in versions:
+        for predicate in version.applicability:
+            if predicate.dimension == "territory":
+                named.update(predicate.includes)
+    return tuple(sorted(named))
+
+
+def _selection_partition_agreement(
+    result: VersionSelectionResult,
+) -> tuple[object, ...]:
+    """Return the selector's outcome, ignoring query territory on the certificate.
+
+    Selected rows agree when the post-gate selector would treat them as the
+    same candidate state at the same effective, enacted, and variant. Conflicts
+    agree by the same candidate-state relation, independent of input order.
+    """
+    status = result.selection_status
+    if status == "selected":
+        version = result.version
+        if version is None:
+            raise AssertionError("selected result is missing its version")
+        return (
+            "selected",
+            version.effective,
+            version.enacted,
+            version.variant_kind,
+            _candidate_state(version),
+        )
+    if status == "absent":
+        return ("absent",)
+    if status == "ambiguous_missing_scope":
+        return ("ambiguous_missing_scope", result.required_dimensions)
+    if status != "ambiguous_equal_rank":
+        raise AssertionError(f"unsupported selection status: {status}")
+    conflicts = tuple(
+        sorted(
+            result.precedence_conflicts,
+            key=lambda conflict: (
+                conflict.conflict_kind,
+                conflict.effective,
+                conflict.enacted,
+                conflict.variant_kind,
+                tuple(
+                    _candidate_state_sort_key(state)
+                    for state in conflict.candidate_states
+                ),
+            ),
+        )
+    )
+    return ("ambiguous_equal_rank", conflicts)
 
 
 def _territory_dimension_can_change_selection(
+    timeline: ProvisionTimeline,
     versions: list[ProvisionVersion],
+    *,
+    as_of: str,
+    query_type: str,
+    expires_as_of: str,
 ) -> bool:
-    """Return whether an obsolete territorial split can still change the answer.
+    """Return whether omitting territory changes the active-frontier answer.
 
-    A later unique unconditional permanent replacement governs every territory.
-    A live territorial candidate, or a disputed replacement, still requires
-    the territory dimension.
+    ``operation_sequence`` is source-local, matching ``_latest_candidates``.
+    Scope elimination runs the post-gate selector on the unscoped query and on
+    every named territory. A later same-source sequence, or a complete
+    replacement that supersedes every territorial candidate, may omit the
+    dimension only when those results agree. Equal-moment candidates from
+    different works stay in conflict on a territory they share, so omitting
+    the dimension must not turn that conflict into a selection.
     """
-    scoped = [version for version in versions if _has_territory_predicate(version)]
-    if not scoped:
+    partitions = _named_territory_partitions(versions)
+    if not partitions:
         return False
-    unconditional = [
-        version
-        for version in versions
-        if version.variant_kind == "permanent" and not _has_territory_predicate(version)
-    ]
-    frontier = _latest_candidates(unconditional)
-    if len(frontier) != 1:
-        return True
-    winner = frontier[0]
-    for scoped_version in scoped:
-        if scoped_version.variant_kind == "temporary":
-            if not _background_supersedes_overlay(overlay=scoped_version, background=winner):
-                return True
-            continue
-        scoped_rank = (
-            scoped_version.effective,
-            scoped_version.enacted,
-            scoped_version.operation_sequence,
+    unscoped = _selection_partition_agreement(
+        _select_active_version_after_scope_gate(
+            timeline,
+            as_of,
+            query_type=query_type,
+            territory=None,
+            expires_as_of=expires_as_of,
+            eligible_versions=versions,
         )
-        winner_rank = (winner.effective, winner.enacted, winner.operation_sequence)
-        if scoped_rank >= winner_rank:
+    )
+    for territory in partitions:
+        scoped = _selection_partition_agreement(
+            _select_active_version_after_scope_gate(
+                timeline,
+                as_of,
+                query_type=query_type,
+                territory=territory,
+                expires_as_of=expires_as_of,
+                eligible_versions=versions,
+            )
+        )
+        if scoped != unscoped:
             return True
     return False
 
@@ -1381,23 +1448,26 @@ def select_active_version_ex_prevalidated(
 
     This is the main PIT-serving active-frontier decision path (`complete-history`
     `phase-decision`/`validated-query`), reached from ``materialize_pit_ex`` via
-    :func:`select_active_version_ex`. Every live frontier — including the
-    former single-version fast path — routes through
-    :func:`evaluate_pit_phase_order` exactly once per frontier; the
-    evaluator's own conflict population drives withholding and the
-    existing conflict projection, with no separate recomputation.
+    :func:`select_active_version_ex`. The serving frontier routes through
+    :func:`evaluate_pit_phase_order`; the evaluator's own conflict population
+    drives withholding and the existing conflict projection. When active
+    candidates name a territory, scope elimination runs that same post-gate
+    selector on the unscoped query and each named territory before the
+    serving call.
     """
     eligible_versions = [
         version
         for version in timeline.versions
         if _eligible_prevalidated(version, as_of, query_type, expires_as_of=expires_as_of)
     ]
-    required_dimensions = (
-        ("territory",)
-        if _territory_dimension_can_change_selection(eligible_versions)
-        else ()
-    )
-    if territory is None and required_dimensions:
+    if territory is None and _territory_dimension_can_change_selection(
+        timeline,
+        eligible_versions,
+        as_of=as_of,
+        query_type=query_type,
+        expires_as_of=expires_as_of,
+    ):
+        required_dimensions = ("territory",)
         return VersionSelectionResult(
             selection_status="ambiguous_missing_scope",
             required_dimensions=required_dimensions,
@@ -1411,7 +1481,26 @@ def select_active_version_ex_prevalidated(
                 required_dimensions=required_dimensions,
             ),
         )
+    return _select_active_version_after_scope_gate(
+        timeline,
+        as_of,
+        query_type=query_type,
+        territory=territory,
+        expires_as_of=expires_as_of,
+        eligible_versions=eligible_versions,
+    )
 
+
+def _select_active_version_after_scope_gate(
+    timeline: ProvisionTimeline,
+    as_of: str,
+    *,
+    query_type: str,
+    territory: str | None,
+    expires_as_of: str,
+    eligible_versions: list[ProvisionVersion],
+) -> VersionSelectionResult:
+    """Select one active frontier after the territory gate has been decided."""
     overlay_candidates = _temporary_candidates_from_eligible(
         eligible_versions,
         territory=territory,
