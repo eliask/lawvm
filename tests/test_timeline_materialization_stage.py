@@ -2218,6 +2218,109 @@ def test_real_committed_materialization_rows_pass_the_verify_consumer(
     _verify_materialization_stage_clean(rows)  # must NOT raise
 
 
+def test_materialize_pit_ex_keeps_selected_sparse_ownership_across_territories() -> None:
+    """Ownership lookup must follow the selected version, not a sibling territory."""
+    section = LegalAddress(path=(("section", "1"),))
+    heading = IRNode(kind=IRNodeKind.HEADING, text="New heading.")
+    overlay = IRNode(kind=IRNodeKind.SECTION, label="1", children=(heading,))
+    retained = IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="Retained rule.")
+    base = IRStatute(
+        statute_id="test/ownership-join",
+        title="Ownership join",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    children=(
+                        IRNode(kind=IRNodeKind.HEADING, text="Old heading."),
+                        retained,
+                    ),
+                ),
+            ),
+        ),
+    )
+    source = OperationSource(statute_id="2024/1", effective="2024-01-01")
+
+    def _version(territory: str, ownership: str) -> ProvisionVersion:
+        return ProvisionVersion(
+            effective="2024-01-01",
+            enacted="2024-01-01",
+            content=overlay,
+            source=source,
+            operation_sequence=1,
+            applicability=(ScopePredicate(dimension="territory", includes=frozenset({territory})),),
+            snapshot_ownership=ownership,
+        )
+
+    for ordering in (
+        (_version("A", "complete_subtree"), _version("B", "sparse_overlay")),
+        (_version("B", "sparse_overlay"), _version("A", "complete_subtree")),
+    ):
+        result = materialize_pit_ex(
+            {section: ProvisionTimeline(address=section, versions=ordering)},
+            "2024-06-01",
+            base=base,
+            territory="B",
+        )
+        texts = []
+        stack = list(result.statute.body.children)
+        while stack:
+            node = stack.pop()
+            if node.text:
+                texts.append(node.text)
+            stack.extend(node.children)
+        assert "New heading." in texts
+        assert "Retained rule." in texts
+        assert "Old heading." not in texts
+
+
+def test_snapshot_ownership_join_uses_address_ordinals_and_selected_version() -> None:
+    from lawvm.core.timeline_occurrence import (
+        TimelineSnapshotOwnership,
+        selected_timeline_snapshot_ownership,
+    )
+
+    first = LegalAddress(path=(("section", "1"),), ordinals=((0, 1),))
+    second = LegalAddress(path=(("section", "1"),), ordinals=((0, 2),))
+    content = IRNode(kind=IRNodeKind.SECTION, label="1", text="New heading.")
+    source = OperationSource(statute_id="2024/1")
+
+    def _version(ownership: str) -> ProvisionVersion:
+        return ProvisionVersion(
+            effective="2024-01-01",
+            enacted="2024-01-01",
+            content=content,
+            source=source,
+            operation_sequence=1,
+            content_hash="same-text",
+            snapshot_ownership=ownership,
+        )
+
+    complete = _version("complete_subtree")
+    sparse = _version("sparse_overlay")
+    timelines = {
+        first: ProvisionTimeline(address=first, versions=(complete,)),
+        second: ProvisionTimeline(address=second, versions=(sparse,)),
+    }
+    owned = selected_timeline_snapshot_ownership(
+        {second: sparse},
+        timelines=timelines,
+    )
+    assert owned[second] is TimelineSnapshotOwnership.SPARSE_OVERLAY
+
+    reversed_timelines = {
+        second: ProvisionTimeline(address=second, versions=(sparse,)),
+        first: ProvisionTimeline(address=first, versions=(complete,)),
+    }
+    owned_reversed = selected_timeline_snapshot_ownership(
+        {second: sparse},
+        timelines=reversed_timelines,
+    )
+    assert owned_reversed[second] is TimelineSnapshotOwnership.SPARSE_OVERLAY
+
+
 @_corpus_skip
 def test_degraded_materialization_fails_the_verify_consumer(bundle_482: Path) -> None:
     """FIRE-DRILL through the PRODUCTION verify consumer: replace the routed

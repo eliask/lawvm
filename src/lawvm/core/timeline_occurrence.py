@@ -13953,19 +13953,30 @@ def assemble_timeline_version_index(
 def timeline_snapshot_ownership_key(
     address: LegalAddress,
     version: ProvisionVersion,
-) -> tuple[str | int, ...]:
+) -> tuple[object, ...]:
     """Stable selected-version key for snapshot-ownership lookup."""
 
     if type(address) is not LegalAddress:
         raise TypeError("address must be an exact LegalAddress")
     if type(version) is not ProvisionVersion:
         raise TypeError("version must be an exact ProvisionVersion")
+    special = "" if address.special is None else address.special.value
+    applicability = tuple(
+        (predicate.dimension, tuple(sorted(predicate.includes)))
+        for predicate in version.applicability
+    )
     return (
-        str(address),
+        address.path,
+        address.ordinals,
+        special,
+        address.root or "",
         version.effective,
         version.enacted,
+        version.expires,
+        version.variant_kind,
         version.operation_sequence,
         version.content_hash,
+        applicability,
     )
 
 
@@ -13979,7 +13990,7 @@ def selected_timeline_snapshot_ownership(
         TimelineVersionIndexAccount
     ),
     _snapshot_key: Callable[
-        [LegalAddress, ProvisionVersion], tuple[str | int, ...]
+        [LegalAddress, ProvisionVersion], tuple[object, ...]
     ] = timeline_snapshot_ownership_key,
     _classify_snapshot: Callable[
         [ProvisionVersion], TimelineSnapshotOwnership
@@ -13992,7 +14003,20 @@ def selected_timeline_snapshot_ownership(
     ``lawvm_*`` attrs.
     """
 
-    facts: dict[tuple[str | int, ...], TimelineSnapshotOwnership] = {}
+    facts: dict[tuple[object, ...], TimelineSnapshotOwnership] = {}
+    collisions: set[tuple[object, ...]] = set()
+
+    def _remember(key: tuple[object, ...], ownership: TimelineSnapshotOwnership) -> None:
+        if key in collisions:
+            return
+        current = facts.get(key)
+        if current is None:
+            facts[key] = ownership
+            return
+        if current != ownership:
+            del facts[key]
+            collisions.add(key)
+
     if version_index_account is not None:
         if type(version_index_account) is not _index_account_type:
             raise TypeError(
@@ -14008,17 +14032,19 @@ def selected_timeline_snapshot_ownership(
                 and item.version is not None
                 and item.snapshot_ownership is not None
             ):
-                facts[_snapshot_key(item.address, item.version)] = (
-                    item.snapshot_ownership
+                _remember(
+                    _snapshot_key(item.address, item.version),
+                    item.snapshot_ownership,
                 )
     if timelines is not None:
         for address, timeline in timelines.items():
             if type(timeline) is not ProvisionTimeline:
                 raise TypeError("timelines must contain exact ProvisionTimeline values")
             for version in timeline.versions:
-                key = _snapshot_key(address, version)
-                if key not in facts:
-                    facts[key] = _classify_snapshot(version)
+                _remember(
+                    _snapshot_key(address, version),
+                    _classify_snapshot(version),
+                )
     selected: dict[LegalAddress, TimelineSnapshotOwnership] = {}
     if explicit is not None:
         for address, ownership in explicit.items():
@@ -14031,5 +14057,8 @@ def selected_timeline_snapshot_ownership(
         if address in selected:
             continue
         key = _snapshot_key(address, version)
-        selected[address] = facts.get(key, _classify_snapshot(version))
+        if key in collisions:
+            selected[address] = _classify_snapshot(version)
+        else:
+            selected[address] = facts.get(key, _classify_snapshot(version))
     return selected
