@@ -7170,6 +7170,162 @@ def test_role_occurrence_population_must_match_frozen_source_set(attack: str) ->
     )
 
 
+def test_process_programme_uses_admitted_parent_body_not_a_corpus_reread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The programme payload is the context body that owns the base IR.
+
+    A corpus that returns different parent bytes is not that source. Empty
+    admitted body bytes do not fall back to the corpus. Checked origin stays
+    unset.
+    """
+
+    import copy
+
+    from lawvm.finland.compiler_source_selection.construct_process_handoff import (
+        construct_selected_compiler_source_process_handoff,
+    )
+    from lawvm.finland.corpus import get_corpus
+    from lawvm.finland.helpers import _fi_label_postprocessor
+    from lawvm.finland.enactment_genesis import EnactmentGenesisFullWorkClaim
+    from lawvm.finland.process_call import (
+        ProcessAmendmentRequest,
+        ProcessAmendmentSinks,
+        resolve_process_amendment_call,
+    )
+    from lawvm.finland.process_result_builder import FinlandProcessPhaseResult
+    from lawvm.finland.statute import ReplayState, StatuteContext
+    from lawvm.finland.strict_profile import default_finland_strict_profile
+    from lawvm.finland import process_pipeline
+    from lawvm.finland.actual_enacted_fixed_date_plan import (
+        FinlandActualEnactedFixedDateProgrammeReceipt,
+    )
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        WholeWorkOriginalConsumptionStatus,
+    )
+    from tests.test_fi_parser_denominator_eligibility import (
+        _farchive_available,
+        _formula_request,
+    )
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping admitted parent body")
+
+    production = Path("src/lawvm/finland/process_pipeline.py").read_text(encoding="utf-8")
+    assert "corpus.read_source(parent_id)" not in production
+    assert "ctx.operative_body_xml_bytes" in production
+
+    corpus = get_corpus()
+    parent_id = "2023/127"
+    amendment_id = "2026/87"
+    parent_xml = corpus.read_source(parent_id)
+    assert type(parent_xml) is bytes and parent_xml
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    assert context.operative_body_xml_bytes == parent_xml
+    handoff = construct_selected_compiler_source_process_handoff(
+        corpus, amendment_id=amendment_id, parent_id=parent_id
+    )
+    parent_rereads: list[str] = []
+    real_read = corpus.read_source
+
+    def swapped_read(sid: str) -> bytes | None:
+        if sid == parent_id:
+            parent_rereads.append(sid)
+            return b"<akomaNtoso>not-the-admitted-original</akomaNtoso>"
+        return real_read(sid)
+
+    monkeypatch.setattr(corpus, "read_source", swapped_read)
+    request = _formula_request(amendment_id, parent_id)
+    process_call = resolve_process_amendment_call(
+        ProcessAmendmentRequest(
+            amendment_id=amendment_id,
+            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            ctx=context,
+            replay_mode="legal_pit",
+            parent_id=parent_id,
+            corpus=corpus,
+            strict_profile=default_finland_strict_profile(),
+            source_formula_occurrence_request=request,
+            compiler_source_handoff=handoff,
+            explicit_outside_selected_family_compatibility=handoff is None,
+        ),
+        ProcessAmendmentSinks(
+            source_formula_occurrence_results_out=[],
+            member_effect_populations_out=[],
+        ),
+    )
+    received: list[object] = []
+    real_produce = process_pipeline.produce_finland_actual_enacted_fixed_date_plan
+
+    def observe_produce(closed_input: object, **kwargs: object) -> object:
+        receipt = kwargs.get("whole_work_programme")
+        if type(receipt) is FinlandActualEnactedFixedDateProgrammeReceipt:
+            received.append(receipt.programme)
+        return real_produce(closed_input, **kwargs)
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "produce_finland_actual_enacted_fixed_date_plan",
+        observe_produce,
+    )
+    result = process_pipeline.process_muutoslaki_resolved(process_call)
+    assert type(result) is FinlandProcessPhaseResult
+    assert parent_rereads == []
+    assert received
+    programme = received[0]
+    assert programme.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert programme.work_id == parent_id
+    assert programme.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
+    assert not hasattr(programme, "full_work_checked_origin")
+    assert any(
+        "Luonnonhaittakorvausta" in section.content_text
+        for section in programme.sections
+    )
+    assert "not-the-admitted-original" not in "".join(
+        section.content_text for section in programme.sections
+    )
+
+    empty = replace(
+        context,
+        base_xml_bytes=b"",
+        base_body_xml_bytes=b"",
+    )
+    assert empty.operative_body_xml_bytes == b""
+    empty_programmes: list[object] = []
+
+    def observe_empty(closed_input: object, **kwargs: object) -> object:
+        empty_programmes.append(kwargs.get("whole_work_programme"))
+        return real_produce(closed_input, **kwargs)
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "produce_finland_actual_enacted_fixed_date_plan",
+        observe_empty,
+    )
+    empty_call = resolve_process_amendment_call(
+        ProcessAmendmentRequest(
+            amendment_id=amendment_id,
+            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+            ctx=empty,
+            replay_mode="legal_pit",
+            parent_id=parent_id,
+            corpus=corpus,
+            strict_profile=default_finland_strict_profile(),
+            source_formula_occurrence_request=request,
+            compiler_source_handoff=handoff,
+            explicit_outside_selected_family_compatibility=handoff is None,
+        ),
+        ProcessAmendmentSinks(
+            source_formula_occurrence_results_out=[],
+            member_effect_populations_out=[],
+        ),
+    )
+    empty_result = process_pipeline.process_muutoslaki_resolved(empty_call)
+    assert type(empty_result) is FinlandProcessPhaseResult
+    assert empty_programmes
+    assert all(programme is None for programme in empty_programmes)
+
+
 def test_effective_time_planner_consumes_programme_and_selects_owned_history(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

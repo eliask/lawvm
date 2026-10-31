@@ -6224,18 +6224,20 @@ def _process_muutoslaki_resolved_body(
                     else:
                         sink.append(shadow)
         if checked_handoff is not None:
+            # The operative body on the admitted statute context owns the base
+            # IR. A second corpus read is not that source and is not a checked
+            # origin.
             whole_work_programme = None
-            if corpus is not None:
-                owned_original = corpus.read_source(parent_id)
-                if type(owned_original) is bytes and owned_original:
-                    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
-                        compose_owned_whole_work_original,
-                    )
+            owned_original = ctx.operative_body_xml_bytes
+            if type(owned_original) is bytes and owned_original:
+                from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+                    compose_owned_whole_work_original,
+                )
 
-                    whole_work_programme = compose_owned_whole_work_original(
-                        work_id=parent_id,
-                        payload=owned_original,
-                    )
+                whole_work_programme = compose_owned_whole_work_original(
+                    work_id=parent_id,
+                    payload=owned_original,
+                )
             checked_plan = _build_checked_fixed_date_plan(
                 checked_handoff=checked_handoff,
                 source_model=source_model,
