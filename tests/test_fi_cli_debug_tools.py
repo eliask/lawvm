@@ -27,7 +27,7 @@ from lawvm.tools import (
 from lawvm.tools.snapshot_debug import build_snapshot_debug_bundle
 from lawvm.corpus_store import get_corpus_store
 from lawvm.finland.corpus import ConsolidatedOracleInspection
-from lawvm.core.ir import LegalOperation
+from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.tools.classify_result import ClassifyResult
@@ -729,6 +729,70 @@ def test_phase_witness_target_uses_whole_scope_segments() -> None:
     assert phase_witness._group_matches_target(rows[0], "chapter:2/section:7")
     assert not phase_witness._group_matches_target(rows[0], "chapter:1/section:7")
     assert not phase_witness._group_matches_target(rows[1], "section:7")
+
+
+def test_phase_witness_events_match_typed_address_segments() -> None:
+    section_7 = LegalAddress(path=(("chapter", "2"), ("section", "7")))
+    section_70 = LegalAddress(path=(("section", "70"),))
+    section_7a = LegalAddress(path=(("section", "7a"),))
+    chapter_7 = LegalAddress(path=(("chapter", "7"),))
+    temporal = [
+        SimpleNamespace(
+            source=SimpleNamespace(statute_id="2020/1"),
+            scope=SimpleNamespace(exact_addresses=(section_7,), address_prefixes=()),
+        ),
+        SimpleNamespace(
+            source=SimpleNamespace(statute_id="2020/1"),
+            scope=SimpleNamespace(exact_addresses=(section_70,), address_prefixes=()),
+        ),
+        SimpleNamespace(
+            source=SimpleNamespace(statute_id="2020/1"),
+            scope=SimpleNamespace(exact_addresses=(section_7a,), address_prefixes=()),
+        ),
+        SimpleNamespace(
+            source=SimpleNamespace(statute_id="2020/1"),
+            scope=SimpleNamespace(exact_addresses=(), address_prefixes=(chapter_7,)),
+        ),
+        SimpleNamespace(
+            source=SimpleNamespace(statute_id="1999/1"),
+            scope=SimpleNamespace(exact_addresses=(section_7,), address_prefixes=()),
+        ),
+    ]
+    migrations = [
+        SimpleNamespace(
+            source_statute="2020/1",
+            from_address=section_7,
+            to_address=LegalAddress(path=(("section", "8"),)),
+        ),
+        SimpleNamespace(
+            source_statute="2020/1",
+            from_address=section_70,
+            to_address=LegalAddress(path=(("section", "71"),)),
+        ),
+        SimpleNamespace(
+            source_statute="2020/1",
+            from_address=chapter_7,
+            to_address=LegalAddress(path=(("chapter", "8"),)),
+        ),
+    ]
+
+    kept_temporal = phase_witness._filter_temporal_events(
+        temporal,
+        source_id="2020/1",
+        target_path="section:7",
+    )
+    kept_migration = phase_witness._filter_migration_events(
+        migrations,
+        source_id="2020/1",
+        target_path="chapter:2/section:7",
+    )
+    assert len(kept_temporal) == 1
+    assert kept_temporal[0]["scope"]["exact_addresses"][0]["path"] == [
+        ["chapter", "2"],
+        ["section", "7"],
+    ]
+    assert len(kept_migration) == 1
+    assert kept_migration[0]["from_address"]["path"][1] == ["section", "7"]
 
 
 def test_residual_ledger_main_validate_and_row(monkeypatch, tmp_path, capsys) -> None:

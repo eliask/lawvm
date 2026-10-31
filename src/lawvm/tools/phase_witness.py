@@ -169,12 +169,47 @@ def _serialize_payload_groups(groups: Iterable[dict[str, Any]], target_path: str
     return serialized
 
 
-def _matches_target_text(value: str, target_path: str) -> bool:
+def _address_scope_segments(address: Any) -> set[str]:
+    path = getattr(address, "path", ()) or ()
+    return {
+        f"{kind}:{label}".strip().lower()
+        for kind, label in path
+        if str(kind).strip() and str(label).strip()
+    }
+
+
+def _event_address_scopes(event: Any) -> list[set[str]]:
+    """Whole kind:label segments on a temporal or migration event."""
+
+    addresses: list[Any] = []
+    for name in ("from_address", "to_address"):
+        address = getattr(event, name, None)
+        if address is not None:
+            addresses.append(address)
+    scope = getattr(event, "scope", None)
+    if scope is not None:
+        addresses.extend(tuple(getattr(scope, "exact_addresses", ()) or ()))
+        addresses.extend(tuple(getattr(scope, "address_prefixes", ()) or ()))
+    return [segments for address in addresses if (segments := _address_scope_segments(address))]
+
+
+def _event_matches_target_path(event: Any, target_path: str) -> bool:
+    """A requested path matches when each segment is a whole address segment.
+
+    ``section:7`` matches a chapter path that contains that section. It does
+    not match section 70, section 7a, or a chapter labeled 7. An event with
+    no address does not match a requested path.
+    """
+
     if not target_path:
         return True
-    target_norm = target_path.strip().lower()
-    value_norm = value.strip().lower()
-    return target_norm in value_norm or value_norm in target_norm
+    target_parts = _scope_segments(target_path)
+    if not target_parts:
+        return False
+    return any(
+        all(part in segments for part in target_parts)
+        for segments in _event_address_scopes(event)
+    )
 
 
 def _filter_compiled_ops(
@@ -217,10 +252,9 @@ def _filter_temporal_events(
         source = getattr(event, "source", None)
         if str(getattr(source, "statute_id", "") or "") != source_id:
             continue
-        event_payload = _jsonable(event)
-        if target_path and not _matches_target_text(json.dumps(event_payload, ensure_ascii=False, sort_keys=True), target_path):
+        if target_path and not _event_matches_target_path(event, target_path):
             continue
-        filtered.append(event_payload)
+        filtered.append(_jsonable(event))
     return filtered
 
 
@@ -234,10 +268,9 @@ def _filter_migration_events(
     for event in migration_events:
         if str(getattr(event, "source_statute", "") or "") != source_id:
             continue
-        payload = _jsonable(event)
-        if target_path and not _matches_target_text(json.dumps(payload, ensure_ascii=False, sort_keys=True), target_path):
+        if target_path and not _event_matches_target_path(event, target_path):
             continue
-        filtered.append(payload)
+        filtered.append(_jsonable(event))
     return filtered
 
 
