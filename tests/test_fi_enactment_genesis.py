@@ -7067,3 +7067,192 @@ def test_role_occurrence_population_must_match_frozen_source_set(attack: str) ->
     assert forged.account.full_work_claim is (
         EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
     )
+
+
+def test_effective_time_planner_consumes_programme_and_selects_owned_history(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The planner receives the programme and one checked legal state.
+
+    Migrated-family absence is the checked transition outcome. Point-in-time
+    selection returns that history fact and does not read source.
+    """
+
+    import ast
+    from pathlib import Path
+
+    from lawvm.core.timeline_results import TimelineRequiredEffectUnresolvedInput
+    from lawvm.finland.process_result_builder import FinlandProcessPhaseResult
+    from lawvm.finland.actual_enacted_fixed_date_plan import (
+        FinlandPlanComputationStatus,
+        Produced,
+    )
+    from lawvm.finland.effective_time_programme_consumption import (
+        CheckedLegalState,
+        EffectiveTimeProgrammeStatus,
+        OwnedHistorySelectionStatus,
+        consume_programme_in_effective_time_plan,
+        select_owned_history_point_in_time,
+    )
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        WholeWorkOriginalConsumptionStatus,
+        consume_whole_work_original,
+    )
+    from tests.test_fi_parser_denominator_eligibility import (
+        _farchive_available,
+        _run_process,
+    )
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping planner path")
+
+    payload = _richer_original_sections_payload(include_exclusion=True)
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    received = consume_whole_work_original(compute_finland_enactment_genesis(request))
+    assert received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert received.work_id == "2023/127"
+    run = _run_process("2026/87", "2023/127", request_present=True)
+    assert type(run.result) is FinlandProcessPhaseResult
+    assert len(run.result.checked_transition_history_evidence) == 1
+    evidence = run.result.checked_transition_history_evidence[0]
+    closed_input = evidence.ingress.checked_plan.closed_input
+    history = evidence.account
+
+    def forbid_source(*_args: object, **_kwargs: object) -> None:
+        raise AssertionError("planner and selector must not read source or compile")
+
+    monkeypatch.setattr(
+        "lawvm.finland.process_pipeline.parse_clause",
+        forbid_source,
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.process_pipeline.compile_amendment_ops",
+        forbid_source,
+    )
+    planned = consume_programme_in_effective_time_plan(
+        programme=received,
+        closed_input=closed_input,
+        history_account=history,
+    )
+    assert planned.status is EffectiveTimeProgrammeStatus.CONSUMED
+    assert type(planned.plan_result) is Produced
+    assert planned.plan_result.account.whole_work_programme is (
+        FinlandPlanComputationStatus.NOT_COMPUTED
+    )
+    assert planned.plan_result.account.base_origin is (
+        FinlandPlanComputationStatus.NOT_COMPUTED
+    )
+    assert tuple(member.name for member in FinlandPlanComputationStatus) == (
+        "NOT_COMPUTED",
+    )
+    assert closed_input.whole_work_programme is FinlandPlanComputationStatus.NOT_COMPUTED
+    state = planned.legal_state
+    assert type(state) is CheckedLegalState
+    assert state.work_id == received.work_id
+    assert state.sections
+    assert tuple(section.content_root for section in state.sections) == tuple(
+        section.content_root for section in received.sections
+    )
+    assert tuple(section.content_text for section in state.sections) == tuple(
+        section.content_text for section in received.sections
+    )
+    assert any("termi" in section.content_text for section in state.sections)
+    assert state.absences
+    history_absences = {
+        terminal.source_member_order: terminal
+        for terminal in history.member_terminals
+        if type(terminal) is TimelineRequiredEffectUnresolvedInput
+    }
+    assert [absence.source_member_order for absence in state.absences] == sorted(
+        history_absences
+    )
+    for absence in state.absences:
+        terminal = history_absences[absence.source_member_order]
+        assert (
+            absence.checked_transition_outcome_root
+            == terminal.checked_transition_outcome_root
+        )
+        assert absence.terminal_root == terminal.terminal_root
+        assert absence.reason_codes == terminal.reason_codes
+    chosen = history_absences[state.absences[0].source_member_order]
+    selected = select_owned_history_point_in_time(
+        planned,
+        as_of="2026-12-31",
+        occurrence_id=chosen.compiled_occurrence_root or chosen.input_unit_ref,
+    )
+    assert selected.status is OwnedHistorySelectionStatus.TRANSITION_ABSENCE
+    assert selected.checked_transition_outcome_root == chosen.checked_transition_outcome_root
+    assert selected.terminal_root == chosen.terminal_root
+    assert selected.reason_codes == chosen.reason_codes
+    assert selected.state_root == state.state_root
+    assert selected.executes_operations is False
+    assert selected.interprets_source is False
+    module = Path("src/lawvm/finland/effective_time_programme_consumption.py")
+    tree = ast.parse(module.read_text(encoding="utf-8"))
+    imported: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported.extend(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imported.append(node.module)
+    forbidden = (
+        "lawvm.finland.process_pipeline",
+        "lawvm.finland.compile_amendment",
+        "lawvm.core.tree_ops",
+        "lawvm.core.timeline",
+        "lxml",
+    )
+    assert all(name not in forbidden for name in imported)
+
+
+def test_effective_time_planner_withholds_an_incomplete_programme() -> None:
+    """An incomplete programme does not become an empty legal state."""
+
+    from lawvm.finland.actual_enacted_fixed_date_plan import (
+        FinlandPlanComputationStatus,
+    )
+    from lawvm.finland.effective_time_programme_consumption import (
+        EffectiveTimeProgrammeStatus,
+        EffectiveTimeProgrammeWithholdReason,
+        consume_programme_in_effective_time_plan,
+    )
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        WholeWorkOriginalConsumptionStatus,
+        WholeWorkOriginalWithholdReason,
+        consume_whole_work_original,
+    )
+    from tests.test_fi_parser_denominator_eligibility import (
+        _farchive_available,
+        _run_process,
+    )
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping planner path")
+
+    payload = _akn_act(
+        '<hcontainer name="statuteProvisionsWrapper">'
+        '<section eId="sec_1"><num>1 §</num><heading>Tyhjä</heading></section>'
+        "</hcontainer>"
+    )
+    bss, raw, revision_id = _closed_bss(payload=payload)
+    request = _genesis_request(bss, raw, revision_id)
+    received = consume_whole_work_original(compute_finland_enactment_genesis(request))
+    assert received.status is WholeWorkOriginalConsumptionStatus.WITHHELD
+    assert received.withhold_reason is (
+        WholeWorkOriginalWithholdReason.MISSING_REQUIRED_CONTRIBUTION
+    )
+    run = _run_process("2026/87", "2023/127", request_present=True)
+    closed_input = run.result.checked_transition_history_evidence[0].ingress.checked_plan.closed_input
+    planned = consume_programme_in_effective_time_plan(
+        programme=received,
+        closed_input=closed_input,
+    )
+    assert planned.status is EffectiveTimeProgrammeStatus.WITHHELD
+    assert planned.withhold_reason is (
+        EffectiveTimeProgrammeWithholdReason.PROGRAMME_WITHHELD
+    )
+    assert planned.legal_state is None
+    assert planned.plan_result.account.whole_work_programme is (
+        FinlandPlanComputationStatus.NOT_COMPUTED
+    )
