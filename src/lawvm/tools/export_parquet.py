@@ -22,6 +22,7 @@ import sys
 import time
 import warnings
 from collections import Counter
+from collections.abc import Mapping
 from concurrent.futures import as_completed
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -244,6 +245,37 @@ def _emit_section_diff_findings(
 # Per-statute projection worker
 # ---------------------------------------------------------------------------
 
+def _ops_projection_row(statute_id: str, op: Mapping[str, Any]) -> dict[str, str]:
+    """One ops row from a compiled-op witness.
+
+    Compiled ops store flat scope fields. ``target_norm`` is the section
+    label, except a chapter op keeps that label on ``target_chapter`` and a
+    part op does not occupy ``target_section``. Section 7 therefore does not
+    include chapter 7.
+    """
+
+    unit_kind = str(op.get("target_unit_kind") or "")
+    target_norm = str(op.get("target_norm") or "")
+    chapter = str(op.get("target_chapter") or "")
+    if unit_kind == "chapter":
+        section = ""
+        if not chapter:
+            chapter = target_norm
+    elif unit_kind == "part":
+        section = ""
+    else:
+        section = target_norm
+    return {
+        "statute_id": statute_id,
+        "amendment_id": str(op.get("source_statute") or ""),
+        "op_type": str(op.get("action") or ""),
+        "target_kind": unit_kind,
+        "target_section": section,
+        "target_chapter": chapter,
+        "target_paragraph": str(op.get("target_paragraph") or ""),
+    }
+
+
 def _project_one_statute(
     statute_id: str,
     amendment_count: int,
@@ -422,16 +454,7 @@ def _project_one_statute(
 
     # --- Ops ---
     for op in compiled_ops:
-        target = op.get("target", {})
-        result["ops"].append({
-            "statute_id": statute_id,
-            "amendment_id": op.get("source_statute", ""),
-            "op_type": op.get("action", ""),
-            "target_kind": target.get("container", ""),
-            "target_section": target.get("section", ""),
-            "target_chapter": target.get("chapter", ""),
-            "target_paragraph": target.get("subsection", ""),
-        })
+        result["ops"].append(_ops_projection_row(statute_id, op))
 
     # --- Findings (lightweight: extract from section support data) ---
     # Full evidence bundles are expensive; extract section-level findings

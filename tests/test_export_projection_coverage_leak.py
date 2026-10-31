@@ -443,6 +443,55 @@ def test_core_projection_parquet_schema_is_pinned(
     assert tuple(pq.read_table(str(out)).schema.names) == expected_columns
 
 
+def test_ops_projection_reads_flat_compiled_scope() -> None:
+    """A section op keeps its label. A chapter op does not become that section."""
+    from lawvm.tools.export_parquet import _ops_projection_row
+
+    section = _ops_projection_row(
+        "1992/734",
+        {
+            "source_statute": "2020/1",
+            "action": "replace",
+            "target_unit_kind": "section",
+            "target_norm": "7",
+            "target_chapter": "2",
+            "target_paragraph": "3",
+        },
+    )
+    chapter = _ops_projection_row(
+        "1992/734",
+        {
+            "source_statute": "2020/2",
+            "action": "seed",
+            "target_unit_kind": "chapter",
+            "target_norm": "7",
+        },
+    )
+    part = _ops_projection_row(
+        "1992/734",
+        {
+            "source_statute": "2020/3",
+            "action": "replace",
+            "target_unit_kind": "part",
+            "target_norm": "7",
+        },
+    )
+    assert section == {
+        "statute_id": "1992/734",
+        "amendment_id": "2020/1",
+        "op_type": "replace",
+        "target_kind": "section",
+        "target_section": "7",
+        "target_chapter": "2",
+        "target_paragraph": "3",
+    }
+    assert chapter["target_section"] == ""
+    assert chapter["target_chapter"] == "7"
+    assert chapter["target_kind"] == "chapter"
+    assert part["target_section"] == ""
+    assert part["target_chapter"] == ""
+
+
 def test_core_projection_parquet_unknown_column_fails_loud(tmp_path: Path) -> None:
     """A producer column addition cannot be silently dropped by pyarrow."""
     pytest.importorskip("pyarrow")
