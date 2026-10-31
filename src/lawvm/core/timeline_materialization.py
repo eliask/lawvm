@@ -25,6 +25,7 @@ from lawvm.core.ir import (
 )
 from lawvm.core.ir_helpers import _kind_str, irnode_to_text
 from lawvm.core.mutation_boundary import TreePath
+from lawvm.core.node_kind_registry import spec_for
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.timeline_addresses import (
@@ -1824,6 +1825,39 @@ def overlay_on_container(
     return tuple(children)
 
 
+def _close_reconstructed_body(source: IRNode, children: Sequence[IRNode]) -> IRNode:
+    """Admit the BODY fields the legal profile owns, or reject at closure.
+
+    A child list that does not change returns the source node, so a no-op
+    reconstruction keeps those fields. An attribute outside the profile is
+    not copied and is not dropped: closure rejects it.
+    """
+    if type(source) is not IRNode or source.kind is not IRNodeKind.BODY:
+        raise ValueError("BODY reconstruction closure rejected an unsupported field: kind")
+    profile = spec_for(IRNodeKind.BODY)
+    if profile is None:
+        raise ValueError("BODY reconstruction closure rejected an unsupported field: kind")
+    if source.text and not profile.text_allowed:
+        raise ValueError("BODY reconstruction closure rejected an unsupported field: text")
+    unknown = tuple(
+        sorted(str(key) for key in source.attrs if str(key) not in profile.known_attrs)
+    )
+    if unknown:
+        raise ValueError(
+            "BODY reconstruction closure rejected an unsupported field: " + ", ".join(unknown)
+        )
+    child_tuple = tuple(children)
+    if child_tuple == source.children:
+        return source
+    return IRNode(
+        kind=source.kind,
+        label=source.label,
+        text=source.text,
+        attrs={key: source.attrs[key] for key in source.attrs},
+        children=child_tuple,
+    )
+
+
 def materialize_body(
     active: dict[LegalAddress, IRNode | None],
     active_versions: dict[LegalAddress, ProvisionVersion],
@@ -1959,7 +1993,7 @@ def _materialize_body_with_ownership(
         active_address_prefixes=active_address_prefixes,
         active_ordinal_path_prefixes=active_ordinal_path_prefixes,
     )
-    return IRNode(kind=IRNodeKind.BODY, label=None, text="", children=tuple(children))
+    return _close_reconstructed_body(base.body, children)
 
 
 def materialize_root_nodes(

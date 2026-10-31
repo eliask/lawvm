@@ -2097,6 +2097,82 @@ def test_refusal_selector_override_cannot_diverge_from_certificate() -> None:
         )
 
 
+def test_noop_body_reconstruction_keeps_profile_owned_fields() -> None:
+    """An unchanged body keeps the fields the BODY profile already owns."""
+
+    base = IRStatute(
+        statute_id="synthetic/body-fields",
+        title="Body fields",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            label="owned-label",
+            attrs={"eId": "body_1", "source_ref": "src"},
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="section"),),
+        ),
+    )
+    result = materialize_pit_ex({}, "2021-01-01", base=base)
+    body = result.statute.body
+    assert body.label == "owned-label"
+    assert dict(body.attrs) == {"eId": "body_1", "source_ref": "src"}
+    assert [child.text for child in body.children] == ["section"]
+
+
+def test_body_reconstruction_keeps_profile_fields_when_a_child_changes() -> None:
+    """A child overlay does not clear profile-owned fields on the body."""
+
+    base = IRStatute(
+        statute_id="synthetic/body-fields-change",
+        title="Body fields",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            label="owned-label",
+            attrs={"eId": "body_1"},
+            children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),),
+        ),
+    )
+    address = LegalAddress(path=(("section", "1"),))
+    result = materialize_pit_ex(
+        {
+            address: ProvisionTimeline(
+                address=address,
+                versions=(
+                    ProvisionVersion(
+                        effective="2020-01-01",
+                        enacted="2020-01-01",
+                        content=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+                    ),
+                ),
+            )
+        },
+        "2021-01-01",
+        base=base,
+    )
+    body = result.statute.body
+    assert body.label == "owned-label"
+    assert dict(body.attrs) == {"eId": "body_1"}
+    assert [child.text for child in body.children] == ["new"]
+
+
+def test_body_reconstruction_rejects_unsupported_attribute() -> None:
+    base = IRStatute(
+        statute_id="synthetic/body-unsupported",
+        title="Body fields",
+        body=IRNode(kind=IRNodeKind.BODY, attrs={"surprise": "no"}),
+    )
+    with pytest.raises(ValueError, match="unsupported field: surprise"):
+        materialize_pit_ex({}, "2021-01-01", base=base)
+
+
+def test_body_reconstruction_rejects_text_outside_the_body_profile() -> None:
+    base = IRStatute(
+        statute_id="synthetic/body-text",
+        title="Body fields",
+        body=IRNode(kind=IRNodeKind.BODY, text="not owned"),
+    )
+    with pytest.raises(ValueError, match="unsupported field: text"):
+        materialize_pit_ex({}, "2021-01-01", base=base)
+
+
 def test_explicit_appendix_stays_when_base_supplements_are_only_schedules() -> None:
     """A schedule-only base must not whitelist away an explicit appendix."""
 
