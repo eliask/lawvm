@@ -90,6 +90,8 @@ from lawvm.core.timeline_results import (
     TimelineCheckedHistoryComposition,
     TimelineCheckedHistoryCompositionExpectedPopulation,
     TimelineCheckedHistoryCompositionRunInput,
+    TimelineCheckedHistorySiblingSourceNegative,
+    TimelineParentCompositionProcessTerminal,
     TimelineHistoryCompositionOrdinaryInterval,
     TimelineOrdinaryHistoryComposition,
     TimelineOrdinaryHistoryCompositionExpectedPopulation,
@@ -3634,6 +3636,95 @@ def _build_parent_zero_wave_influence_composition(
     return composition, expected_population
 
 
+def _sibling_source_negative_candidates(
+    parent_input: TimelineParentCompositionReceivingInput,
+) -> tuple[TimelineParentCompositionProcessTerminal, ...]:
+    """Source terminals whose influence must be retained beside checked waves.
+
+    A missing source-compilation account on an unresolved terminal is not a
+    proved vacancy. Influence-bearing accounts stay candidates even when they
+    later fail the one-wave admission.
+    """
+
+    from lawvm.core.timeline_results import TimelineParentProcessTerminalKind
+
+    candidates: list[TimelineParentCompositionProcessTerminal] = []
+    for terminal in parent_input.source_terminals:
+        if terminal.checked_wave_evidence is not None:
+            continue
+        account = terminal.source_compilation_history_account
+        if account is not None and account.influence_count >= 1:
+            candidates.append(terminal)
+            continue
+        if (
+            account is None
+            and terminal.terminal_kind is TimelineParentProcessTerminalKind.UNRESOLVED
+        ):
+            candidates.append(terminal)
+    return tuple(candidates)
+
+
+def _qualified_single_wave_sibling_source_negative(
+    *,
+    parent_input: TimelineParentCompositionReceivingInput,
+    sibling_terminals: tuple[TimelineParentCompositionProcessTerminal, ...],
+    wave_count: int,
+) -> TimelineCheckedHistorySiblingSourceNegative | None:
+    """Admit one proved source-compilation negative beside exactly one wave."""
+
+    from lawvm.core.timeline_results import (
+        TimelineCheckedHistorySiblingSourceNegative,
+        TimelineHistoryInputSourceTerminalKind,
+        TimelineRequiredEffectUnresolvedInput,
+        _parent_influence_only_source_negative_is_proven,
+    )
+
+    if wave_count != 1 or len(sibling_terminals) != 1:
+        return None
+    terminal = sibling_terminals[0]
+    if not _parent_influence_only_source_negative_is_proven(
+        terminal,
+        parent_id=parent_input.expected_population.parent_id,
+    ):
+        return None
+    account = terminal.source_compilation_history_account
+    if (
+        account is None
+        or account.committed_version_terminal_count != 0
+        or account.source_account_roots is not None
+        or account.source_compilation_provenance is None
+        or account.influence_count < 1
+        or account.affecting_work_id != terminal.source_work_id
+    ):
+        return None
+    history_terminals = (
+        *account.member_terminals,
+        *account.account_residual_terminals,
+    )
+    if not history_terminals or any(
+        type(item) is not TimelineRequiredEffectUnresolvedInput
+        or item.source_terminal_kind
+        is not TimelineHistoryInputSourceTerminalKind.SOURCE_COMPILATION_UNIT_UNRESOLVED
+        for item in history_terminals
+    ):
+        return None
+    slot_matches = tuple(
+        slot
+        for slot in parent_input.expected_population.source_slots
+        if (
+            slot.source_work_id == terminal.source_work_id
+            and slot.order_index == terminal.order_index
+        )
+    )
+    if len(slot_matches) != 1:
+        return None
+    return TimelineCheckedHistorySiblingSourceNegative(
+        source_work_id=terminal.source_work_id,
+        source_slot_order=terminal.order_index,
+        account=account,
+    )
+
+
 def _build_parent_checked_history_composition(
     *,
     parent_input: TimelineParentCompositionReceivingInput,
@@ -3656,9 +3747,6 @@ def _build_parent_checked_history_composition(
         timeline_temporal_event_occurrence_root,
     )
 
-    relation = parent_input.prepared_input_relation
-    if relation is None:
-        raise ValueError("parent checked composition requires prepared-input custody")
     slots = parent_input.expected_population.source_slots
     slot_indexes = {
         slot.source_work_id: slot.order_index
@@ -3672,6 +3760,9 @@ def _build_parent_checked_history_composition(
         if terminal.checked_wave_evidence is not None
     )
     if not checked_terminals:
+        relation = parent_input.prepared_input_relation
+        if relation is None:
+            raise ValueError("parent checked composition requires prepared-input custody")
         return _build_parent_zero_wave_influence_composition(
             parent_input=parent_input,
             base=base,
@@ -3682,6 +3773,19 @@ def _build_parent_checked_history_composition(
             relation=relation,
             slot_indexes=slot_indexes,
         )
+    sibling_candidates = _sibling_source_negative_candidates(parent_input)
+    sibling_source_negative = None
+    if sibling_candidates:
+        sibling_source_negative = _qualified_single_wave_sibling_source_negative(
+            parent_input=parent_input,
+            sibling_terminals=sibling_candidates,
+            wave_count=len(checked_terminals),
+        )
+        if sibling_source_negative is None:
+            raise _ParentSiblingSourceNegativeBesideWavesRefusal()
+    relation = parent_input.prepared_input_relation
+    if relation is None:
+        raise ValueError("parent checked composition requires prepared-input custody")
     expected_waves = tuple(
         terminal.expected_source_wave for terminal in checked_terminals
     )
@@ -3843,21 +3947,6 @@ def _build_parent_checked_history_composition(
         final_state_root=finalization.before_state.snapshot_root,
         final_revision=finalization.before_revision,
     )
-    sibling_influence_accounts = tuple(
-        terminal.source_compilation_history_account
-        for terminal in parent_input.source_terminals
-        if (
-            terminal.checked_wave_evidence is None
-            and terminal.source_compilation_history_account is not None
-            and terminal.source_compilation_history_account.influence_count >= 1
-        )
-    )
-    if sibling_influence_accounts:
-        # Nonzero checked-wave freeze schemas do not yet carry sibling
-        # source-compilation influence beside waves. Refuse rather than emit
-        # zero influences while freeze/PIT succeed.
-        raise _ParentSiblingSourceNegativeBesideWavesRefusal()
-
     expected_population = TimelineCheckedHistoryCompositionExpectedPopulation(
         affected_work_id=parent_input.expected_population.parent_id,
         source_run_root=run_input.source_run_root,
@@ -3869,12 +3958,14 @@ def _build_parent_checked_history_composition(
         final_revision=finalization.before_revision,
         waves=exact_expected_waves,
         ordinary_intervals=tuple(intervals),
+        sibling_source_negative=sibling_source_negative,
     )
     composition = TimelineCheckedHistoryComposition(
         expected_population=expected_population,
         waves=exact_waves,
         ordinary_intervals=tuple(intervals),
         parent_receiving_input=parent_input,
+        sibling_source_negative=sibling_source_negative,
     )
     return composition, expected_population
 

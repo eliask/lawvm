@@ -226,6 +226,7 @@ from lawvm.core.timeline_results import (
     TimelineInfluenceActivation,
     TimelineInfluenceQuery,
     TimelineInfluenceQueryType,
+    TimelineRequiredEffectInfluence,
     TimelineRequiredEffectInfluenceAccount,
     classify_timeline_required_effect_influence_account,
     absence_write_bindings_from_timelines,
@@ -1874,19 +1875,44 @@ def compile_timelines(
         retained_influence_account = (
             checked_history_composition.retained_unresolved_influence_account
         )
+        sibling_source_negative = checked_history_composition.sibling_source_negative
         composition_accounts = tuple(
             wave.account for wave in checked_history_composition.waves
         )
-        if not composition_accounts and retained_influence_account is None:
+        if (
+            not composition_accounts
+            and retained_influence_account is None
+            and sibling_source_negative is None
+        ):
             raise ValueError("checked-history composition has no intact wave accounts")
         if retained_influence_account is not None:
-            if composition_accounts:
+            if composition_accounts or sibling_source_negative is not None:
                 raise ValueError(
                     "zero-wave retained influence composition refuses nonempty wave accounts"
                 )
             if retained_influence_account.affected_work_id != base.statute_id:
                 raise ValueError(
                     "checked-history composition and compile base name different affected works"
+                )
+        elif sibling_source_negative is not None:
+            if len(composition_accounts) != 1:
+                raise ValueError(
+                    "single-wave sibling source-negative composition requires "
+                    "exactly one checked wave"
+                )
+            if (
+                sibling_source_negative.account.affected_work_id != base.statute_id
+                or any(
+                    account.affected_work_id != base.statute_id
+                    for account in composition_accounts
+                )
+            ):
+                raise ValueError(
+                    "checked-history composition and compile base name different affected works"
+                )
+            if sibling_source_negative.account.committed_version_terminal_count != 0:
+                raise ValueError(
+                    "sibling source-negative composition refuses positive committed versions"
                 )
         elif any(
             account.affected_work_id != base.statute_id
@@ -5860,6 +5886,39 @@ def _apply_pit1_influence_classification(
     return statute, materialization_status
 
 
+def _checked_history_composition_influence_rows(
+    composition: TimelineCheckedHistoryComposition,
+) -> tuple[TimelineRequiredEffectInfluence, ...]:
+    """Union checked-wave influence with one sibling source-negative, if present."""
+
+    rows = [
+        influence
+        for wave in composition.waves
+        for influence in wave.account.influence_account.influences
+    ]
+    sibling = composition.sibling_source_negative
+    if sibling is not None:
+        rows.extend(sibling.account.influence_account.influences)
+    ordered = tuple(
+        sorted(rows, key=lambda influence: influence.history_input_terminal_root)
+    )
+    terminal_roots = [row.history_input_terminal_root for row in ordered]
+    if len(terminal_roots) != len(set(terminal_roots)):
+        raise ValueError(
+            "checked history composition contains duplicate influence terminal roots"
+        )
+    history_roots = [
+        wave.account.history_input_account_root for wave in composition.waves
+    ]
+    if sibling is not None:
+        history_roots.append(sibling.account.history_input_account_root)
+    if len(history_roots) != len(set(history_roots)):
+        raise ValueError(
+            "checked history composition contains a duplicated history account"
+        )
+    return ordered
+
+
 def _retained_singular_checked_influence_root(
     compiled: TimelineCompilationResult,
 ) -> str | None:
@@ -5926,19 +5985,32 @@ def materialize_compiled_pit_ex(
         retained_influence_account = (
             checked_composition.retained_unresolved_influence_account
         )
+        sibling_source_negative = checked_composition.sibling_source_negative
         if retained_influence_account is not None:
-            expected_influences = retained_influence_account.influence_account.influences
-        else:
-            expected_influences = tuple(
-                sorted(
-                    (
-                        row
-                        for wave in checked_composition.waves
-                        for row in wave.account.influence_account.influences
-                    ),
-                    key=lambda row: row.history_input_terminal_root,
+            if sibling_source_negative is not None:
+                raise ValueError(
+                    "TIMELINE_CHECKED_HISTORY_INFLUENCE_REFUSED: "
+                    "zero-wave retained influence composition refuses nonempty waves"
                 )
+            expected_influences = retained_influence_account.influence_account.influences
+            influence_mismatch_detail = (
+                "required_effect_influence_account differs from the complete "
+                "retained wave influence population"
             )
+        else:
+            expected_influences = _checked_history_composition_influence_rows(
+                checked_composition
+            )
+            if sibling_source_negative is None:
+                influence_mismatch_detail = (
+                    "required_effect_influence_account differs from the complete "
+                    "retained wave influence population"
+                )
+            else:
+                influence_mismatch_detail = (
+                    "required_effect_influence_account differs from the complete "
+                    "retained wave and sibling source-negative influence population"
+                )
         if influence is None:
             raise ValueError(
                 "TIMELINE_CHECKED_HISTORY_INFLUENCE_REFUSED: "
@@ -5951,8 +6023,7 @@ def materialize_compiled_pit_ex(
         ):
             raise ValueError(
                 "TIMELINE_CHECKED_HISTORY_INFLUENCE_REFUSED: "
-                "required_effect_influence_account differs from the complete "
-                "retained wave influence population"
+                + influence_mismatch_detail
             )
     elif ordinary_composition is not None:
         expected_influences = tuple(
@@ -6593,13 +6664,18 @@ def compile_timelines_ex(
         retained_influence_account = (
             checked_history_composition.retained_unresolved_influence_account
         )
+        sibling_source_negative = checked_history_composition.sibling_source_negative
         history_accounts = tuple(
             wave.account for wave in checked_history_composition.waves
         )
-        if not history_accounts and retained_influence_account is None:
+        if (
+            not history_accounts
+            and retained_influence_account is None
+            and sibling_source_negative is None
+        ):
             raise ValueError("checked history composition has no intact wave accounts")
         if retained_influence_account is not None:
-            if history_accounts:
+            if history_accounts or sibling_source_negative is not None:
                 raise ValueError(
                     "zero-wave retained influence composition refuses nonempty wave accounts"
                 )
@@ -6627,6 +6703,26 @@ def compile_timelines_ex(
             )
             contribution_producers = ()
         else:
+            if sibling_source_negative is not None and (
+                len(history_accounts) != 1
+                or sibling_source_negative.account.committed_version_terminal_count != 0
+                or sibling_source_negative.account.affected_work_id != base.statute_id
+            ):
+                refuse_composition(
+                    TimelineCheckedHistoryCompositionDisagreement(
+                        code=TimelineCheckedHistoryCompositionDisagreementCode.COMPILER_INPUT,
+                        path="composition.sibling_source_negative",
+                        detail=(
+                            "single-wave sibling source-negative requires exactly one "
+                            "checked wave, zero positive versions, and the compiler base"
+                        ),
+                        composition_root=checked_history_composition.composition_root,
+                        composition=checked_history_composition,
+                        supplied_expected_population=(
+                            checked_history_composition_expected_population
+                        ),
+                    )
+                )
             if any(account.affected_work_id != base.statute_id for account in history_accounts):
                 refuse_composition(
                     TimelineCheckedHistoryCompositionDisagreement(
@@ -6643,15 +6739,8 @@ def compile_timelines_ex(
                         ),
                     )
                 )
-            composition_influences = tuple(
-                sorted(
-                    (
-                        influence
-                        for account in history_accounts
-                        for influence in account.influence_account.influences
-                    ),
-                    key=lambda influence: influence.history_input_terminal_root,
-                )
+            composition_influences = _checked_history_composition_influence_rows(
+                checked_history_composition
             )
             required_effect_influence_account = TimelineRequiredEffectInfluenceAccount(
                 affected_work_id=base.statute_id,

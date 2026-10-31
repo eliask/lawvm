@@ -7445,6 +7445,55 @@ class TimelineHistoryCompositionOrdinaryInterval:
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineCheckedHistorySiblingSourceNegative:
+    """One source-compilation negative beside exactly one checked wave.
+
+    The negative emits zero positive versions and retains its exact influence.
+    It is not a checked wave and does not mint checked origin.
+    """
+
+    source_work_id: str
+    source_slot_order: int
+    account: TimelineCheckedTransitionHistoryInputAccount
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        name = "TimelineCheckedHistorySiblingSourceNegative"
+        if type(self.source_work_id) is not str or not self.source_work_id:
+            raise ValueError(f"{name}.source_work_id must be non-empty text")
+        if type(self.source_slot_order) is not int or self.source_slot_order < 0:
+            raise ValueError(f"{name}.source_slot_order must be a non-negative int")
+        account = self.account
+        if type(account) is not TimelineCheckedTransitionHistoryInputAccount:
+            raise TypeError(f"{name}.account must be an exact history input account")
+        if account.affecting_work_id != self.source_work_id:
+            raise ValueError(f"{name}.account must join its source work")
+        if account.committed_version_terminal_count != 0:
+            raise ValueError(f"{name} emits zero positive versions")
+        if account.influence_count < 1:
+            raise ValueError(f"{name} requires positive retained unresolved influence")
+        if account.source_account_roots is not None:
+            raise ValueError(f"{name} refuses checked-stage source account roots")
+        if account.source_compilation_provenance is None:
+            raise ValueError(f"{name} requires source-compilation provenance")
+        terminals = (*account.member_terminals, *account.account_residual_terminals)
+        if not terminals or any(
+            type(terminal) is not TimelineRequiredEffectUnresolvedInput
+            or terminal.source_terminal_kind
+            is not TimelineHistoryInputSourceTerminalKind.SOURCE_COMPILATION_UNIT_UNRESOLVED
+            for terminal in terminals
+        ):
+            raise ValueError(
+                f"{name} retains only source-compilation unresolved terminals"
+            )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineCheckedHistoryCompositionExpectedPopulation:
     """Independently retained source denominator and actual base anchor."""
 
@@ -7461,6 +7510,7 @@ class TimelineCheckedHistoryCompositionExpectedPopulation:
     retained_unresolved_influence_account: (
         TimelineCheckedTransitionHistoryInputAccount | None
     ) = None
+    sibling_source_negative: TimelineCheckedHistorySiblingSourceNegative | None = None
     selected_source_subject_root: str = field(init=False)
     expected_population_root: str = field(init=False)
 
@@ -7498,8 +7548,29 @@ class TimelineCheckedHistoryCompositionExpectedPopulation:
         ):
             raise TypeError(f"{name}.ordinary_intervals must be an exact tuple")
         retained_account = self.retained_unresolved_influence_account
+        sibling = self.sibling_source_negative
+        if retained_account is not None and sibling is not None:
+            raise ValueError(
+                f"{name} cannot join zero-wave retained influence and a "
+                "sibling source-negative"
+            )
         zero_wave_influence = retained_account is not None
-        if zero_wave_influence:
+        if sibling is not None:
+            if type(sibling) is not TimelineCheckedHistorySiblingSourceNegative:
+                raise TypeError(f"{name}.sibling_source_negative must be exact")
+            if len(self.waves) != 1:
+                raise ValueError(
+                    f"{name} single-wave sibling source-negative requires exactly one wave"
+                )
+            if len(self.ordinary_intervals) != len(self.waves) + 1:
+                raise ValueError(
+                    f"{name}.ordinary_intervals must include prefix, every inter-wave bridge, and suffix"
+                )
+            if sibling.account.affected_work_id != self.affected_work_id:
+                raise ValueError(
+                    f"{name}.sibling_source_negative must join the affected work"
+                )
+        elif zero_wave_influence:
             if type(retained_account) is not TimelineCheckedTransitionHistoryInputAccount:
                 raise TypeError(
                     f"{name}.retained_unresolved_influence_account must be exact"
@@ -7596,6 +7667,15 @@ class TimelineCheckedHistoryCompositionExpectedPopulation:
             population_preimage["influence_account_root"] = (
                 retained_account.influence_account.influence_account_root
             )
+        if sibling is not None:
+            population_preimage["sibling_source_work_id"] = sibling.source_work_id
+            population_preimage["sibling_source_slot_order"] = sibling.source_slot_order
+            population_preimage["sibling_influence_account_root"] = (
+                sibling.account.influence_account.influence_account_root
+            )
+            population_preimage["sibling_history_input_account_root"] = (
+                sibling.account.history_input_account_root
+            )
         object.__setattr__(
             self,
             "expected_population_root",
@@ -7615,6 +7695,7 @@ class TimelineCheckedHistoryComposition:
     retained_unresolved_influence_account: (
         TimelineCheckedTransitionHistoryInputAccount | None
     ) = None
+    sibling_source_negative: TimelineCheckedHistorySiblingSourceNegative | None = None
     composition_root: str = field(init=False)
 
     authorizes_mutation: ClassVar[bool] = False
@@ -7639,10 +7720,38 @@ class TimelineCheckedHistoryComposition:
             raise TypeError("composition.ordinary_intervals must be an exact tuple")
         retained_account = self.retained_unresolved_influence_account
         expected_retained = self.expected_population.retained_unresolved_influence_account
+        sibling = self.sibling_source_negative
+        expected_sibling = self.expected_population.sibling_source_negative
+        if retained_account is not None and sibling is not None:
+            raise ValueError(
+                "composition cannot join zero-wave retained influence and a "
+                "sibling source-negative"
+            )
         if (retained_account is None) != (expected_retained is None):
             raise ValueError(
                 "composition retained unresolved influence must join its expected population"
             )
+        if (sibling is None) != (expected_sibling is None):
+            raise ValueError(
+                "composition sibling source-negative must join its expected population"
+            )
+        if sibling is not None:
+            if type(sibling) is not TimelineCheckedHistorySiblingSourceNegative:
+                raise TypeError("composition.sibling_source_negative must be exact")
+            if sibling is not expected_sibling:
+                raise ValueError(
+                    "composition sibling source-negative differs from expected population"
+                )
+            if len(self.waves) != 1 or len(self.expected_population.waves) != 1:
+                raise ValueError(
+                    "single-wave sibling source-negative composition requires "
+                    "exactly one checked wave"
+                )
+            if self.ordinary_intervals != self.expected_population.ordinary_intervals:
+                raise ValueError(
+                    "single-wave sibling source-negative ordinary intervals differ "
+                    "from expected population"
+                )
         if retained_account is not None:
             if type(retained_account) is not TimelineCheckedTransitionHistoryInputAccount:
                 raise TypeError(
@@ -7691,6 +7800,22 @@ class TimelineCheckedHistoryComposition:
                         "zero-wave parent composition retained influence must be the "
                         "exact sole source-compilation history account"
                     )
+            if sibling is not None:
+                slot_matches = tuple(
+                    terminal
+                    for terminal in self.parent_receiving_input.source_terminals
+                    if (
+                        terminal.source_work_id == sibling.source_work_id
+                        and terminal.order_index == sibling.source_slot_order
+                        and terminal.checked_wave_evidence is None
+                        and terminal.source_compilation_history_account is sibling.account
+                    )
+                )
+                if len(slot_matches) != 1:
+                    raise ValueError(
+                        "parent-bound sibling source-negative does not join its "
+                        "exact source slot"
+                    )
             if self.parent_receiving_input.prepared_input_relation is None:
                 raise ValueError(
                     "parent-bound composition requires the exact prepared input relation"
@@ -7708,6 +7833,15 @@ class TimelineCheckedHistoryComposition:
         if retained_account is not None:
             composition_preimage["influence_account_root"] = (
                 retained_account.influence_account.influence_account_root
+            )
+        if sibling is not None:
+            composition_preimage["sibling_source_work_id"] = sibling.source_work_id
+            composition_preimage["sibling_source_slot_order"] = sibling.source_slot_order
+            composition_preimage["sibling_influence_account_root"] = (
+                sibling.account.influence_account.influence_account_root
+            )
+            composition_preimage["sibling_history_input_account_root"] = (
+                sibling.account.history_input_account_root
             )
         object.__setattr__(
             self,
@@ -14638,6 +14772,51 @@ def check_timeline_parent_composition_receiving(
                             "retained ordinary interval endpoints and occurrence roots do not reconstruct from this invocation's parent checkpoints and prepared tuples",
                         )
 
+        influence_siblings = tuple(
+            terminal
+            for terminal in terminals
+            if (
+                terminal.checked_wave_evidence is None
+                and terminal.source_compilation_history_account is not None
+                and terminal.source_compilation_history_account.influence_count >= 1
+            )
+        )
+        sibling_negative = checked_composition.sibling_source_negative
+        if checked_composition.waves:
+            if sibling_negative is None and influence_siblings:
+                refuse(
+                    TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION,
+                    "checked_history_composition.sibling_source_negative",
+                    "missing sibling source-compilation influence account is not a proved vacancy",
+                )
+            elif sibling_negative is not None:
+                matching_siblings = tuple(
+                    terminal
+                    for terminal in influence_siblings
+                    if (
+                        terminal.source_compilation_history_account
+                        is sibling_negative.account
+                        and terminal.source_work_id == sibling_negative.source_work_id
+                        and terminal.order_index == sibling_negative.source_slot_order
+                    )
+                )
+                if (
+                    len(matching_siblings) != 1
+                    or len(influence_siblings) != 1
+                    or sibling_negative.account.affected_work_id != population.parent_id
+                ):
+                    refuse(
+                        TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION,
+                        "checked_history_composition.sibling_source_negative",
+                        "sibling source-negative does not join the exact parent source slot",
+                    )
+        elif sibling_negative is not None:
+            refuse(
+                TimelineParentCompositionRefusalCode.CHECKED_COMPOSITION,
+                "checked_history_composition.sibling_source_negative",
+                "zero-wave retained influence composition refuses a sibling source-negative",
+            )
+
         composition_result = check_timeline_checked_history_composition(
             checked_composition,
             expected_population=checked_expected,
@@ -14806,6 +14985,112 @@ def check_timeline_checked_history_composition(
             ),
             checked_influence_count=retained_account.influence_count,
         )
+    sibling = composition.sibling_source_negative
+    sibling_influence_count = 0
+    if (
+        composition.parent_receiving_input is not None
+        and composition.waves
+        and sibling is None
+    ):
+        omitted_siblings = tuple(
+            terminal
+            for terminal in composition.parent_receiving_input.source_terminals
+            if (
+                terminal.checked_wave_evidence is None
+                and terminal.source_compilation_history_account is not None
+                and terminal.source_compilation_history_account.influence_count >= 1
+            )
+        )
+        if omitted_siblings:
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.POPULATION,
+                "sibling_source_negative",
+                "missing sibling source-compilation influence account is not a proved vacancy",
+            )
+    if sibling is not None:
+        if len(composition.waves) != 1 or len(expected.waves) != 1:
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.POPULATION,
+                "waves",
+                "single-wave sibling source-negative composition requires exactly one checked wave",
+            )
+        sibling_account = sibling.account
+        if sibling_account.affected_work_id != expected.affected_work_id:
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.POPULATION,
+                "sibling_source_negative.account.affected_work_id",
+                "sibling source-negative must join the affected work",
+            )
+        if sibling_account.committed_version_terminal_count != 0:
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.POPULATION,
+                "sibling_source_negative.account.committed_version_terminal_count",
+                "sibling source-negative emits zero positive versions",
+            )
+        if (
+            sibling_account.source_account_roots is not None
+            or sibling_account.source_compilation_provenance is None
+        ):
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.POPULATION,
+                "sibling_source_negative.account",
+                "sibling source-negative refuses checked origin and requires compilation provenance",
+            )
+        if sibling_account.influence_count < 1:
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.POPULATION,
+                "sibling_source_negative.account.influence_count",
+                "sibling source-negative requires positive retained unresolved influence",
+            )
+        sibling_core = check_timeline_complete_history_input_account(sibling_account)
+        if type(sibling_core) is not TimelineCompleteHistoryInputAgreement:
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.POPULATION,
+                "sibling_source_negative.account",
+                "sibling source-negative account does not independently satisfy CORE-1 closure",
+            )
+        wave_history_roots = tuple(
+            wave.account.history_input_account_root for wave in composition.waves
+        )
+        if sibling_account.history_input_account_root in wave_history_roots:
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.POPULATION,
+                "sibling_source_negative.account.history_input_account_root",
+                "sibling source-negative duplicates a checked wave history account",
+            )
+        wave_influence_roots = {
+            influence.history_input_terminal_root
+            for wave in composition.waves
+            for influence in wave.account.influence_account.influences
+        }
+        sibling_influence_roots = {
+            influence.history_input_terminal_root
+            for influence in sibling_account.influence_account.influences
+        }
+        if wave_influence_roots.intersection(sibling_influence_roots):
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.POPULATION,
+                "sibling_source_negative.account.influence_account",
+                "sibling source-negative duplicates a checked wave influence terminal",
+            )
+        if composition.parent_receiving_input is not None:
+            slot_matches = tuple(
+                terminal
+                for terminal in composition.parent_receiving_input.source_terminals
+                if (
+                    terminal.source_work_id == sibling.source_work_id
+                    and terminal.order_index == sibling.source_slot_order
+                    and terminal.checked_wave_evidence is None
+                    and terminal.source_compilation_history_account is sibling_account
+                )
+            )
+            if len(slot_matches) != 1:
+                return disagreement(
+                    TimelineCheckedHistoryCompositionDisagreementCode.POPULATION,
+                    "sibling_source_negative",
+                    "sibling source-negative does not join its exact parent source slot",
+                )
+        sibling_influence_count = sibling_account.influence_count
     if len(composition.waves) != len(expected.waves):
         return disagreement(
             TimelineCheckedHistoryCompositionDisagreementCode.POPULATION,
@@ -15274,7 +15559,7 @@ def check_timeline_checked_history_composition(
         checked_wave_count=len(composition.waves),
         checked_terminal_count=all_terminal_count,
         checked_committed_count=committed_count,
-        checked_influence_count=influence_count,
+        checked_influence_count=influence_count + sibling_influence_count,
     )
 
 
@@ -15493,6 +15778,22 @@ def timeline_checked_history_composition_output_projection(
         projection["retained_unresolved_influence"] = (
             _zero_wave_retained_unresolved_influence_projection(retained_account)
         )
+    sibling = composition.sibling_source_negative
+    if sibling is not None:
+        from lawvm.core.timeline_occurrence import (
+            TIMELINE_CHECKED_HISTORY_SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_SCHEMA,
+        )
+
+        projection["sibling_source_negative"] = {
+            "schema": (
+                TIMELINE_CHECKED_HISTORY_SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_SCHEMA
+            ),
+            "source_work_id": sibling.source_work_id,
+            "source_slot_order": sibling.source_slot_order,
+            "retained_unresolved_influence": (
+                _zero_wave_retained_unresolved_influence_projection(sibling.account)
+            ),
+        }
     return projection
 
 

@@ -2470,8 +2470,18 @@ TIMELINE_OUTPUT_ACCOUNT_ORDINARY_HISTORY_COMPOSITION_ROOT_PROFILE = (
     "timeline.output_account.complete_declared_output_account."
     "ordinary_history_composition.v1"
 )
+TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_ROOT_SCHEMA = (
+    "timeline.output_account_root.internal.v13"
+)
+TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_ROOT_PROFILE = (
+    "timeline.output_account.complete_declared_output_account."
+    "checked_history_single_wave_sibling_source_negative.v13"
+)
 TIMELINE_CHECKED_HISTORY_ZERO_WAVE_RETAINED_INFLUENCE_SCHEMA = (
     "timeline.checked_history_zero_wave_retained_influence.internal.v1"
+)
+TIMELINE_CHECKED_HISTORY_SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_SCHEMA = (
+    "timeline.checked_history_single_wave_sibling_source_negative.internal.v1"
 )
 _TIMELINE_FROZEN_SERVING_VALUE_MAP_SCHEMA = (
     "timeline.frozen_serving_value_map.internal.v1"
@@ -6845,6 +6855,25 @@ def _timeline_output_account_zero_wave_influence_composition_root(
     )
 
 
+def _timeline_output_account_single_wave_sibling_source_negative_root(
+    preimage: bytes,
+    _resolve_root: Callable[..., str] = _timeline_root_from_canonical_preimage,
+    _schema: str = (
+        TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_ROOT_SCHEMA
+    ),
+    _profile: str = (
+        TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_ROOT_PROFILE
+    ),
+) -> str:
+    """Recompute the one-wave sibling source-negative composition account root."""
+
+    return _resolve_root(
+        preimage=preimage,
+        schema=_schema,
+        profile=_profile,
+    )
+
+
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineOutputRootInventoryEntry:
@@ -6894,6 +6923,9 @@ def _require_timeline_output_root_inventory(
     _ordinary_history_composition_history_account_root: Callable[[bytes], str] = (
         _timeline_output_account_ordinary_history_composition_root
     ),
+    _single_wave_sibling_source_negative_account_root: Callable[[bytes], str] = (
+        _timeline_output_account_single_wave_sibling_source_negative_root
+    ),
     _decode: Callable[[bytes], JsonValue] = (
         _decode_timeline_canonical_preimage
     ),
@@ -6940,6 +6972,12 @@ def _require_timeline_output_root_inventory(
     _ordinary_history_composition_history_account_profile: str = (
         TIMELINE_OUTPUT_ACCOUNT_ORDINARY_HISTORY_COMPOSITION_ROOT_PROFILE
     ),
+    _single_wave_sibling_source_negative_account_schema: str = (
+        TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_ROOT_SCHEMA
+    ),
+    _single_wave_sibling_source_negative_account_profile: str = (
+        TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_ROOT_PROFILE
+    ),
 ) -> None:
     """Require exact domains and roots for a three-entry internal inventory."""
 
@@ -6984,6 +7022,7 @@ def _require_timeline_output_root_inventory(
             _single_wave_composition_history_account_schema,
             _zero_wave_influence_composition_history_account_schema,
             TIMELINE_OUTPUT_ACCOUNT_ORDINARY_HISTORY_COMPOSITION_ROOT_SCHEMA,
+            _single_wave_sibling_source_negative_account_schema,
         }
     ):
         raise ValueError("root inventory schema/profile identity is incorrect")
@@ -7013,6 +7052,10 @@ def _require_timeline_output_root_inventory(
         if account_entry.profile != _ordinary_history_composition_history_account_profile:
             raise ValueError("root inventory schema/profile identity is incorrect")
         account_root_resolver = _ordinary_history_composition_history_account_root
+    elif account_entry.schema == _single_wave_sibling_source_negative_account_schema:
+        if account_entry.profile != _single_wave_sibling_source_negative_account_profile:
+            raise ValueError("root inventory schema/profile identity is incorrect")
+        account_root_resolver = _single_wave_sibling_source_negative_account_root
     else:
         raise ValueError("root inventory schema/profile identity is incorrect")
     if account_root_resolver(account_entry.canonical_preimage) != account_entry.baseline_root:
@@ -9219,6 +9262,9 @@ def _freeze_timeline_output_product(
     _ordinary_history_composition_history_account_root: Callable[[bytes], str] = (
         _timeline_output_account_ordinary_history_composition_root
     ),
+    _single_wave_sibling_source_negative_account_root: Callable[[bytes], str] = (
+        _timeline_output_account_single_wave_sibling_source_negative_root
+    ),
     _serving_schema: str = _TIMELINE_FROZEN_SERVING_VALUE_MAP_SCHEMA,
     _produced_schema: str = _TIMELINE_FROZEN_PRODUCED_OUTPUT_SCHEMA,
     _transformation_schema: str = _TIMELINE_FROZEN_TRANSFORMATION_SCHEMA,
@@ -9273,8 +9319,17 @@ def _freeze_timeline_output_product(
     _ordinary_history_composition_history_account_profile: str = (
         TIMELINE_OUTPUT_ACCOUNT_ORDINARY_HISTORY_COMPOSITION_ROOT_PROFILE
     ),
+    _single_wave_sibling_source_negative_account_schema: str = (
+        TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_ROOT_SCHEMA
+    ),
+    _single_wave_sibling_source_negative_account_profile: str = (
+        TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_ROOT_PROFILE
+    ),
     _zero_wave_retained_influence_schema: str = (
         TIMELINE_CHECKED_HISTORY_ZERO_WAVE_RETAINED_INFLUENCE_SCHEMA
+    ),
+    _single_wave_sibling_source_negative_schema: str = (
+        TIMELINE_CHECKED_HISTORY_SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_SCHEMA
     ),
 ) -> TimelineFrozenOutputProduct:
     """Detach the finished map and complete account into canonical bytes."""
@@ -9295,6 +9350,7 @@ def _freeze_timeline_output_product(
         contribution_history_composition_projection is not None
     )
     single_wave_composition_history_profile = False
+    single_wave_sibling_source_negative_profile = False
     zero_wave_influence_composition_history_profile = False
     ordinary_history_composition_history_profile = False
     projection_waves: list[JsonValue] | None = None
@@ -9397,7 +9453,113 @@ def _freeze_timeline_output_product(
         elif not ordinary_history_composition_history_profile:
             if projection_waves is None or type(projection_waves) is not list:
                 raise TypeError("composition output waves must be an exact list")
-            single_wave_composition_history_profile = len(projection_waves) == 1
+            sibling_source_negative = (
+                contribution_history_composition_projection.get(
+                    "sibling_source_negative"
+                )
+            )
+            if sibling_source_negative is not None:
+                if (
+                    type(sibling_source_negative) is not dict
+                    or len(projection_waves) != 1
+                ):
+                    raise ValueError(
+                        "single-wave sibling source-negative composition requires "
+                        "exactly one wave and an exact sibling object"
+                    )
+                if (
+                    "retained_unresolved_influence"
+                    in contribution_history_composition_projection
+                ):
+                    raise ValueError(
+                        "single-wave sibling source-negative composition refuses "
+                        "zero-wave retained influence"
+                    )
+                sibling_fields = frozenset(sibling_source_negative)
+                if sibling_fields != frozenset(
+                    {
+                        "schema",
+                        "source_work_id",
+                        "source_slot_order",
+                        "retained_unresolved_influence",
+                    }
+                ):
+                    raise ValueError(
+                        "single-wave sibling source-negative fields are incomplete"
+                    )
+                if (
+                    sibling_source_negative.get("schema")
+                    != _single_wave_sibling_source_negative_schema
+                ):
+                    raise ValueError(
+                        "single-wave sibling source-negative schema is incorrect"
+                    )
+                source_work_id = sibling_source_negative.get("source_work_id")
+                source_slot_order = sibling_source_negative.get("source_slot_order")
+                if type(source_work_id) is not str or not source_work_id:
+                    raise ValueError(
+                        "single-wave sibling source-negative requires its source work"
+                    )
+                if type(source_slot_order) is not int or source_slot_order < 0:
+                    raise ValueError(
+                        "single-wave sibling source-negative requires its source slot order"
+                    )
+                nested_influence = sibling_source_negative.get(
+                    "retained_unresolved_influence"
+                )
+                if type(nested_influence) is not dict:
+                    raise ValueError(
+                        "single-wave sibling source-negative requires retained influence"
+                    )
+                if frozenset(nested_influence) != frozenset(
+                    {
+                        "schema",
+                        "influence_account_root",
+                        "influence_count",
+                        "unresolved_terminals",
+                        "source_history_input_account_root",
+                        "profile_id",
+                        "affecting_work_id",
+                        "source_account_roots_root",
+                        "source_compilation_provenance_root",
+                    }
+                ):
+                    raise ValueError(
+                        "single-wave sibling source-negative influence fields are incomplete"
+                    )
+                if nested_influence.get("schema") != _zero_wave_retained_influence_schema:
+                    raise ValueError(
+                        "single-wave sibling source-negative influence schema is incorrect"
+                    )
+                if nested_influence.get("source_account_roots_root") is not None:
+                    raise ValueError(
+                        "single-wave sibling source-negative refuses checked-stage "
+                        "source account roots"
+                    )
+                if type(nested_influence.get("source_compilation_provenance_root")) is not str:
+                    raise ValueError(
+                        "single-wave sibling source-negative requires compilation provenance"
+                    )
+                if nested_influence.get("affecting_work_id") != source_work_id:
+                    raise ValueError(
+                        "single-wave sibling source-negative affecting work differs "
+                        "from its source slot"
+                    )
+                nested_count = nested_influence.get("influence_count")
+                nested_terminals = nested_influence.get("unresolved_terminals")
+                if (
+                    type(nested_count) is not int
+                    or nested_count < 1
+                    or type(nested_terminals) is not list
+                    or len(nested_terminals) != nested_count
+                ):
+                    raise ValueError(
+                        "single-wave sibling source-negative requires positive "
+                        "retained unresolved influence"
+                    )
+                single_wave_sibling_source_negative_profile = True
+            else:
+                single_wave_composition_history_profile = len(projection_waves) == 1
     zero_only_history_profile = (
         not declared_population.committed_contribution
         and contribution_history_input_projection is not None
@@ -9412,6 +9574,8 @@ def _freeze_timeline_output_product(
     account_schema = (
         _ordinary_history_composition_history_account_schema
         if ordinary_history_composition_history_profile
+        else _single_wave_sibling_source_negative_account_schema
+        if single_wave_sibling_source_negative_profile
         else _zero_wave_influence_composition_history_account_schema
         if zero_wave_influence_composition_history_profile
         else _single_wave_composition_history_account_schema
@@ -9425,6 +9589,8 @@ def _freeze_timeline_output_product(
     account_profile = (
         _ordinary_history_composition_history_account_profile
         if ordinary_history_composition_history_profile
+        else _single_wave_sibling_source_negative_account_profile
+        if single_wave_sibling_source_negative_profile
         else _zero_wave_influence_composition_history_account_profile
         if zero_wave_influence_composition_history_profile
         else _single_wave_composition_history_account_profile
@@ -9438,6 +9604,8 @@ def _freeze_timeline_output_product(
     account_root = (
         _ordinary_history_composition_history_account_root
         if ordinary_history_composition_history_profile
+        else _single_wave_sibling_source_negative_account_root
+        if single_wave_sibling_source_negative_profile
         else _zero_wave_influence_composition_history_account_root
         if zero_wave_influence_composition_history_profile
         else _single_wave_composition_history_account_root

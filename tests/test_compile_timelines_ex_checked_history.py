@@ -70,8 +70,13 @@ from lawvm.core.timeline_results import (
     TimelineCompleteHistoryInputAccount,
     TimelineCheckedHistoryComposition,
     TimelineCheckedHistoryCompositionExpectedPopulation,
+    TimelineCheckedHistorySiblingSourceNegative,
+    TimelineHistoryCompositionExpectedWave,
+    TimelineHistoryCompositionWaveEvidence,
     TimelineParentCompositionDisagreement,
+    TimelineParentCompositionProcessTerminal,
     TimelineParentCompositionReceivingInput,
+    TimelineParentCompositionSourceSlot,
     TimelineParentMemberEmissionRelation,
     TimelineParentCompositionRefusalCode,
     TimelineRequiredEffectUnresolvedInput,
@@ -3359,3 +3364,620 @@ def test_zero_wave_influence_accepts_nonblank_dependency_text_with_whitespace() 
     assert type(blank_verify) is TimelineOutputVerificationDisagreement
     assert "dependency_paths[0]" in blank_verify.path
     assert "non-blank" in blank_verify.detail
+
+
+_COMPOSITION_OUTPUT_FIELDS = frozenset(
+    {
+        "schema",
+        "composition_root",
+        "expected_population_root",
+        "affected_work_id",
+        "source_run_root",
+        "compiler_input_account_root",
+        "selected_source_subject_root",
+        "base_value_root",
+        "base_snapshot_root",
+        "base_revision",
+        "final_snapshot_root",
+        "final_revision",
+        "waves",
+        "ordinary_intervals",
+    }
+)
+
+
+def _source_compilation_negative_account(
+    *,
+    tag: str,
+    affecting_work_id: str,
+    affected_work_id: str,
+) -> TimelineCheckedTransitionHistoryInputAccount:
+    unresolved = _unresolved(
+        TimelineHistoryInputSourceTerminalKind.SOURCE_COMPILATION_UNIT_UNRESOLVED,
+        tag=tag,
+        overrides={
+            "affected_work_id": affected_work_id,
+            "affecting_work_id": affecting_work_id,
+        },
+    )
+    return TimelineCheckedTransitionHistoryInputAccount.from_terminals(
+        profile_id=unresolved.profile_id,
+        affecting_work_id=affecting_work_id,
+        affected_work_id=affected_work_id,
+        member_terminals=(unresolved,),
+        account_residual_terminals=(),
+        source_account_roots=None,
+        source_compilation_provenance=_compilation_roots(
+            terminal=unresolved,
+            affecting_work_id=affecting_work_id,
+            affected_work_id=affected_work_id,
+        ),
+        schema=(
+            _timeline_results_for_schema._TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA_V2
+        ),
+    )
+
+
+def _unchanged_checked_wave(
+    *,
+    tag: str,
+    affecting_work_id: str,
+    effective_date: str,
+    state_root: str,
+) -> tuple[
+    TimelineHistoryCompositionExpectedWave,
+    TimelineHistoryCompositionWaveEvidence,
+]:
+    from lawvm.core.timeline_results import (
+        TimelineCompositionConsumerDisposition,
+        TimelineCompositionMemberDisposition,
+        TimelineHistoryCompositionExpectedWave,
+        TimelineHistoryCompositionMemberEvidence,
+        TimelineHistoryCompositionWaveEvidence,
+    )
+
+    terminal = _unresolved(
+        TimelineHistoryInputSourceTerminalKind.W2A_NON_POSITIVE_MEMBER,
+        tag=tag,
+        overrides={
+            "affecting_work_id": affecting_work_id,
+            "affected_work_id": _AFFECTED,
+        },
+    )
+    account = TimelineCheckedTransitionHistoryInputAccount.from_terminals(
+        profile_id=terminal.profile_id,
+        affecting_work_id=affecting_work_id,
+        affected_work_id=_AFFECTED,
+        member_terminals=(terminal,),
+        account_residual_terminals=(),
+        source_account_roots=_roots(),
+    )
+    source_roots = account.source_account_roots
+    assert source_roots is not None and source_roots.checked_disposition_root is not None
+    expected_wave = TimelineHistoryCompositionExpectedWave(
+        affecting_work_id=affecting_work_id,
+        affected_work_id=_AFFECTED,
+        checked_input_account_root=source_roots.checked_input_account_root,
+        checked_closure_root=source_roots.checked_closure_root,
+        checked_plan_account_root=source_roots.checked_plan_account_root,
+        plan_value_root=source_roots.plan_value_root,
+        effective_date=effective_date,
+        source_member_refs=(terminal.input_unit_ref,),
+        unpositioned_source_member_refs=(),
+        account_residual_refs=(),
+        plan_member_refs=(),
+        plan_member_source_refs=(),
+    )
+    member = TimelineHistoryCompositionMemberEvidence(
+        source_terminal_kind=terminal.source_terminal_kind,
+        input_unit_ref=terminal.input_unit_ref,
+        input_owner_ref=terminal.input_owner_ref,
+        source_member_order=terminal.source_member_order,
+        terminal_root=terminal.terminal_root,
+        plan_member_ref=None,
+        checked_transition_outcome_root=None,
+        disposition=TimelineCompositionMemberDisposition.NOT_ATTEMPTED,
+        sequence_index=None,
+        private_before_state_root=None,
+        private_after_state_root=None,
+        private_pre_attempt_revision=None,
+    )
+    wave = TimelineHistoryCompositionWaveEvidence(
+        source_subject_root=expected_wave.source_subject_root,
+        account=account,
+        process_pre_state_root=state_root,
+        process_pre_revision=0,
+        process_post_state_root=state_root,
+        process_post_revision=0,
+        consumer_disposition=TimelineCompositionConsumerDisposition.INSTALLED_UNCHANGED,
+        consumer_result_root=source_roots.checked_disposition_root,
+        members=(member,),
+    )
+    return expected_wave, wave
+
+
+def _compile_checked_waves(
+    waves: tuple[
+        tuple[
+            TimelineHistoryCompositionExpectedWave,
+            TimelineHistoryCompositionWaveEvidence,
+        ],
+        ...,
+    ],
+    *,
+    sibling: TimelineCheckedHistorySiblingSourceNegative | None = None,
+) -> tuple[
+    TimelineCompilationResult,
+    TimelineCheckedHistoryComposition,
+    dict[str, JsonValue],
+]:
+    from lawvm.core.branch_authority import DEFAULT_ENACTED_CONTEXT
+    from lawvm.core.timeline import _build_timeline_compilation_input_account
+    from lawvm.core.timeline_results import (
+        TimelineCheckedHistoryCompositionRunInput,
+        TimelineHistoryCompositionOrdinaryInterval,
+    )
+
+    expected_waves = tuple(expected for expected, _wave in waves)
+    evidence = tuple(wave for _expected, wave in waves)
+    state_root = evidence[0].process_pre_state_root
+    run = TimelineCheckedHistoryCompositionRunInput(
+        selected_source_work_ids=tuple(
+            expected.affecting_work_id for expected in expected_waves
+        ),
+        expected_waves=expected_waves,
+        waves=evidence,
+        initial_state_root=state_root,
+        initial_revision=0,
+        final_state_root=state_root,
+        final_revision=0,
+    )
+    intervals: list[TimelineHistoryCompositionOrdinaryInterval] = []
+    subjects = tuple(wave.source_subject_root for _expected, wave in waves)
+    for index, subject in enumerate(subjects):
+        intervals.append(
+            TimelineHistoryCompositionOrdinaryInterval(
+                before_source_subject_root=None if index == 0 else subjects[index - 1],
+                after_source_subject_root=subject,
+                before_state_root=state_root,
+                after_state_root=state_root,
+                before_revision=0,
+                after_revision=0,
+                operation_occurrence_roots=(),
+                temporal_event_occurrence_roots=(),
+                migration_event_occurrence_roots=(),
+            )
+        )
+    intervals.append(
+        TimelineHistoryCompositionOrdinaryInterval(
+            before_source_subject_root=subjects[-1],
+            after_source_subject_root=None,
+            before_state_root=state_root,
+            after_state_root=state_root,
+            before_revision=0,
+            after_revision=0,
+            operation_occurrence_roots=(),
+            temporal_event_occurrence_roots=(),
+            migration_event_occurrence_roots=(),
+        )
+    )
+    base = _statute(statute_id=_AFFECTED)
+    compiler = _build_timeline_compilation_input_account(
+        base,
+        (),
+        base_date="",
+        base_enacted_date="",
+        label_norm=None,
+        label_normalization_policy_id=None,
+        temporal_events=(),
+        authority_context=DEFAULT_ENACTED_CONTEXT,
+        authorizations=(),
+        migration_events=(),
+    )
+    expected = TimelineCheckedHistoryCompositionExpectedPopulation(
+        affected_work_id=_AFFECTED,
+        source_run_root=run.source_run_root,
+        compiler_input_account_root=compiler.account_root,
+        base_value_root=compiler.base_root,
+        base_snapshot_root=state_root,
+        base_revision=0,
+        final_snapshot_root=state_root,
+        final_revision=0,
+        waves=expected_waves,
+        ordinary_intervals=tuple(intervals),
+        sibling_source_negative=sibling,
+    )
+    composition = TimelineCheckedHistoryComposition(
+        expected_population=expected,
+        waves=evidence,
+        ordinary_intervals=tuple(intervals),
+        sibling_source_negative=sibling,
+    )
+    compiled = compile_timelines_ex(
+        base,
+        [],
+        checked_history_composition=composition,
+        checked_history_composition_expected_population=expected,
+    )
+    product = compiled.frozen_output_product
+    assert product is not None
+    raw = product.output_account.checked_history_composition_expectation
+    assert type(raw) is bytes
+    projection = json.loads(raw)
+    assert type(projection) is dict
+    return compiled, composition, projection
+
+
+def _parent_receiving_input(
+    *,
+    slots: tuple[TimelineParentCompositionSourceSlot, ...],
+    terminals: tuple[TimelineParentCompositionProcessTerminal, ...],
+) -> TimelineParentCompositionReceivingInput:
+    from lawvm.core.timeline_results import (
+        TimelineParentCompositionSourcePopulation,
+        TimelineParentFinalizationCustody,
+    )
+    from tests.test_timeline_history_input_account import _section, _snapshot
+
+    body = _snapshot(_section("1"))
+    population = TimelineParentCompositionSourcePopulation(
+        parent_id=_AFFECTED,
+        replay_mode="legal_pit",
+        cutoff_date="",
+        synthesize_repeal_placeholders=False,
+        replace_same_numbered_section_insert=False,
+        replace_same_numbered_container_insert=False,
+        normalize_replay_text=False,
+        allows_context_dependent_anchor_resolution=False,
+        source_slots=slots,
+        selection_residuals=(),
+        initial_state=body,
+        initial_revision=0,
+    )
+    finalization = TimelineParentFinalizationCustody(
+        before_state=body,
+        before_revision=0,
+        returned_state=body,
+        returned_revision=1,
+        installed_state=body,
+        installed_revision=1,
+        raw_parent_return=body,
+        raw_parent_return_revision=1,
+        replay_mode="legal_pit",
+        normalize_replay_text=False,
+        invocation_count=1,
+        operations_before=(),
+        operations_after=(),
+        temporal_events_before=(),
+        temporal_events_after=(),
+        migration_events_before=(),
+        migration_events_after=(),
+        write_receipts_before=(),
+        write_receipts_after=(),
+    )
+    return TimelineParentCompositionReceivingInput(
+        expected_population=population,
+        source_terminals=terminals,
+        pre_process_state=body,
+        pre_process_revision=0,
+        finalization=finalization,
+    )
+
+
+def test_single_wave_sibling_source_negative_reaches_v13_consumers() -> None:
+    """One checked wave beside one source-compilation negative freezes as v13.
+
+    Omission, a duplicated account, a swapped slot, and a foreign work stay
+    on the sibling refusal. All-positive v9/v10 output and the zero-wave v11
+    field stay on their existing field sets.
+    """
+
+    from lawvm.core.timeline_occurrence import (
+        TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_ROOT_PROFILE,
+        TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_ROOT_SCHEMA,
+    )
+    from lawvm.core.timeline_results import (
+        TimelineCheckedHistorySiblingSourceNegative,
+        TimelineParentCompositionProcessTerminal,
+        TimelineParentCompositionSourceSlot,
+        TimelineParentProcessTerminalKind,
+    )
+    from lawvm.finland.replay_products import (
+        _ParentSiblingSourceNegativeBesideWavesRefusal,
+        _build_parent_checked_history_composition,
+    )
+
+    assert TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_SCHEMA == (
+        "timeline.output_account_root.internal.v9"
+    )
+    assert TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_PROFILE == (
+        "timeline.output_account.complete_declared_output_account."
+        "checked_history_composition.v9"
+    )
+    assert TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_COMPOSITION_ROOT_SCHEMA == (
+        "timeline.output_account_root.internal.v10"
+    )
+    assert TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_COMPOSITION_ROOT_PROFILE == (
+        "timeline.output_account.complete_declared_output_account."
+        "checked_history_composition.v10"
+    )
+    assert TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_SCHEMA == (
+        "timeline.output_account_root.internal.v11"
+    )
+    assert TIMELINE_OUTPUT_ACCOUNT_ZERO_WAVE_INFLUENCE_COMPOSITION_ROOT_PROFILE == (
+        "timeline.output_account.complete_declared_output_account."
+        "checked_history_zero_wave_influence.v11"
+    )
+
+    state_root = "sha256:" + ("ab" * 32)
+    first = _unchanged_checked_wave(
+        tag="wave-v13",
+        affecting_work_id=_AFFECTING,
+        effective_date="2026-01-26",
+        state_root=state_root,
+    )
+    second = _unchanged_checked_wave(
+        tag="wave-v9",
+        affecting_work_id=f"{_AFFECTING}/later",
+        effective_date="2026-02-02",
+        state_root=state_root,
+    )
+    positive_compiled, _positive_composition, positive_projection = (
+        _compile_checked_waves((first,))
+    )
+    positive_product = positive_compiled.frozen_output_product
+    assert positive_product is not None
+    assert positive_product.root_inventory.output_account.schema == (
+        TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_COMPOSITION_ROOT_SCHEMA
+    )
+    assert positive_product.root_inventory.output_account.profile == (
+        TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_COMPOSITION_ROOT_PROFILE
+    )
+    assert set(positive_projection) == _COMPOSITION_OUTPUT_FIELDS
+    assert "sibling_source_negative" not in positive_projection
+    assert "retained_unresolved_influence" not in positive_projection
+
+    multi_compiled, _multi_composition, multi_projection = _compile_checked_waves(
+        (first, second)
+    )
+    multi_product = multi_compiled.frozen_output_product
+    assert multi_product is not None
+    assert multi_product.root_inventory.output_account.schema == (
+        TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_SCHEMA
+    )
+    assert multi_product.root_inventory.output_account.profile == (
+        TIMELINE_OUTPUT_ACCOUNT_COMPOSITION_ROOT_PROFILE
+    )
+    assert set(multi_projection) == _COMPOSITION_OUTPUT_FIELDS
+    assert "sibling_source_negative" not in multi_projection
+
+    _zero_product, zero_projection, _terminal, _source_root = _zero_wave_fixture()
+    assert set(zero_projection) == _COMPOSITION_OUTPUT_FIELDS | {
+        "retained_unresolved_influence"
+    }
+    assert "sibling_source_negative" not in zero_projection
+
+    sibling_work = f"{_AFFECTING}/sibling-source-negative"
+    sibling_account = _source_compilation_negative_account(
+        tag="sibling-v13",
+        affecting_work_id=sibling_work,
+        affected_work_id=_AFFECTED,
+    )
+    assert sibling_account.committed_version_terminal_count == 0
+    assert sibling_account.source_account_roots is None
+    assert sibling_account.source_compilation_provenance is not None
+    sibling = TimelineCheckedHistorySiblingSourceNegative(
+        source_work_id=sibling_work,
+        source_slot_order=1,
+        account=sibling_account,
+    )
+    compiled, composition, projection = _compile_checked_waves(
+        (first,),
+        sibling=sibling,
+    )
+    assert composition.sibling_source_negative is sibling
+    influence = compiled.required_effect_influence_account
+    assert influence is not None
+    assert influence.influence_count == (
+        first[1].account.influence_count + sibling_account.influence_count
+    )
+    product = compiled.frozen_output_product
+    assert product is not None
+    assert product.root_inventory.output_account.schema == (
+        TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_ROOT_SCHEMA
+    )
+    assert product.root_inventory.output_account.profile == (
+        TIMELINE_OUTPUT_ACCOUNT_SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_ROOT_PROFILE
+    )
+    assert set(projection) == _COMPOSITION_OUTPUT_FIELDS | {"sibling_source_negative"}
+    sibling_wire = projection["sibling_source_negative"]
+    assert type(sibling_wire) is dict
+    assert sibling_wire["source_work_id"] == sibling_work
+    assert sibling_wire["source_slot_order"] == 1
+    retained_wire = sibling_wire["retained_unresolved_influence"]
+    assert type(retained_wire) is dict
+    assert retained_wire["influence_account_root"] == (
+        sibling_account.influence_account.influence_account_root
+    )
+    assert retained_wire["source_account_roots_root"] is None
+    assert retained_wire["influence_count"] == sibling_account.influence_count
+    assert "retained_unresolved_influence" not in projection
+    verification = verify_timeline_frozen_output(product)
+    assert type(verification) is TimelineOutputVerificationAgreement
+    raw = product.output_account.checked_history_composition_expectation
+    assert type(raw) is bytes
+    binding = bind_checked_history_input_to_frozen_output(
+        expectation=None,
+        composition_expectation=raw,
+        expected_composition_root=str(projection["composition_root"]),
+        product=product,
+        output_verification=verification,
+    )
+    assert type(binding) is TimelineCheckedHistoryOutputBindingAgreement
+    materialize_compiled_pit_ex(compiled, "2026-01-26", base=_statute(statute_id=_AFFECTED))
+
+    def slot(work_id: str, order_index: int) -> TimelineParentCompositionSourceSlot:
+        return TimelineParentCompositionSourceSlot(
+            source_work_id=work_id,
+            order_index=order_index,
+            source_parent_id=_AFFECTED,
+            effective_date="2026-01-26",
+            edge_kind="amendment",
+            checked_source_formula_requested=False,
+        )
+
+    def checked_terminal() -> TimelineParentCompositionProcessTerminal:
+        return TimelineParentCompositionProcessTerminal(
+            source_work_id=_AFFECTING,
+            order_index=0,
+            terminal_kind=TimelineParentProcessTerminalKind.CHECKED,
+            source_formula_request_present=False,
+            input_state=_parent_body(),
+            input_revision=0,
+            returned_state=_parent_body(),
+            returned_revision=0,
+            process_evidence_present=False,
+            process_initial_state=None,
+            process_before_apply_state=None,
+            process_before_apply_revision=None,
+            process_attempted_state=None,
+            process_attempted_revision=None,
+            process_returned_state=None,
+            process_returned_revision=None,
+            expected_source_wave=first[0],
+            checked_wave_evidence=first[1],
+            operations=(),
+            write_receipts=(),
+            temporal_events=(),
+            migration_events=(),
+            rollback_present=False,
+        )
+
+    def unresolved_terminal(
+        *,
+        work_id: str,
+        order_index: int,
+        account: TimelineCheckedTransitionHistoryInputAccount | None,
+    ) -> TimelineParentCompositionProcessTerminal:
+        body = _parent_body()
+        return TimelineParentCompositionProcessTerminal(
+            source_work_id=work_id,
+            order_index=order_index,
+            terminal_kind=TimelineParentProcessTerminalKind.UNRESOLVED,
+            source_formula_request_present=False,
+            input_state=body,
+            input_revision=0,
+            returned_state=body,
+            returned_revision=0,
+            process_evidence_present=False,
+            process_initial_state=None,
+            process_before_apply_state=None,
+            process_before_apply_revision=None,
+            process_attempted_state=None,
+            process_attempted_revision=None,
+            process_returned_state=None,
+            process_returned_revision=None,
+            expected_source_wave=None,
+            checked_wave_evidence=None,
+            operations=(),
+            write_receipts=(),
+            temporal_events=(),
+            migration_events=(),
+            rollback_present=False,
+            source_compilation_history_account=account,
+        )
+
+    def assert_sibling_refusal(
+        parent_input: TimelineParentCompositionReceivingInput,
+    ) -> None:
+        with pytest.raises(
+            _ParentSiblingSourceNegativeBesideWavesRefusal,
+            match="sibling source-compilation influence beside checked waves",
+        ):
+            _build_parent_checked_history_composition(
+                parent_input=parent_input,
+                base=_statute(statute_id=_AFFECTED),
+                operations=(),
+                temporal_events=(),
+                migrations=(),
+                base_enacted_date="",
+            )
+
+    assert_sibling_refusal(
+        _parent_receiving_input(
+            slots=(slot(_AFFECTING, 0), slot(sibling_work, 1)),
+            terminals=(
+                checked_terminal(),
+                unresolved_terminal(
+                    work_id=sibling_work,
+                    order_index=1,
+                    account=None,
+                ),
+            ),
+        )
+    )
+    second_work = f"{sibling_work}-2"
+    second_account = _source_compilation_negative_account(
+        tag="sibling-v13-dup",
+        affecting_work_id=second_work,
+        affected_work_id=_AFFECTED,
+    )
+    assert_sibling_refusal(
+        _parent_receiving_input(
+            slots=(
+                slot(_AFFECTING, 0),
+                slot(sibling_work, 1),
+                slot(second_work, 2),
+            ),
+            terminals=(
+                checked_terminal(),
+                unresolved_terminal(
+                    work_id=sibling_work,
+                    order_index=1,
+                    account=sibling_account,
+                ),
+                unresolved_terminal(
+                    work_id=second_work,
+                    order_index=2,
+                    account=second_account,
+                ),
+            ),
+        )
+    )
+    assert_sibling_refusal(
+        _parent_receiving_input(
+            slots=(slot(_AFFECTING, 0), slot(sibling_work, 1)),
+            terminals=(
+                checked_terminal(),
+                unresolved_terminal(
+                    work_id=sibling_work,
+                    order_index=0,
+                    account=sibling_account,
+                ),
+            ),
+        )
+    )
+    foreign_account = _source_compilation_negative_account(
+        tag="sibling-v13-foreign",
+        affecting_work_id=sibling_work,
+        affected_work_id="foreign-work",
+    )
+    assert_sibling_refusal(
+        _parent_receiving_input(
+            slots=(slot(_AFFECTING, 0), slot(sibling_work, 1)),
+            terminals=(
+                checked_terminal(),
+                unresolved_terminal(
+                    work_id=sibling_work,
+                    order_index=1,
+                    account=foreign_account,
+                ),
+            ),
+        )
+    )
+
+
+def _parent_body():
+    from tests.test_timeline_history_input_account import _section, _snapshot
+
+    return _snapshot(_section("1"))

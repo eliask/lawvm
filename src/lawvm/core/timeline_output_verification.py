@@ -59,6 +59,24 @@ _ORDINARY_HISTORY_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE = (
     "timeline.output_account.complete_declared_output_account."
     "ordinary_history_composition.v1"
 )
+_SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_OUTPUT_ACCOUNT_SCHEMA = (
+    "timeline.output_account_root.internal.v13"
+)
+_SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_OUTPUT_ACCOUNT_PROFILE = (
+    "timeline.output_account.complete_declared_output_account."
+    "checked_history_single_wave_sibling_source_negative.v13"
+)
+_SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_SCHEMA = (
+    "timeline.checked_history_single_wave_sibling_source_negative.internal.v1"
+)
+_SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_FIELDS = frozenset(
+    {
+        "schema",
+        "source_work_id",
+        "source_slot_order",
+        "retained_unresolved_influence",
+    }
+)
 _ZERO_WAVE_RETAINED_INFLUENCE_SCHEMA = (
     "timeline.checked_history_zero_wave_retained_influence.internal.v1"
 )
@@ -10262,6 +10280,11 @@ def _composition_history_relations(
         and account_profile
         == _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
     )
+    single_wave_sibling_profile = (
+        account_schema == _SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_OUTPUT_ACCOUNT_SCHEMA
+        and account_profile
+        == _SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_OUTPUT_ACCOUNT_PROFILE
+    )
     composition_fields = frozenset(
         {
             "schema",
@@ -10284,6 +10307,8 @@ def _composition_history_relations(
         composition_fields = composition_fields | {
             "retained_unresolved_influence"
         }
+    elif single_wave_sibling_profile:
+        composition_fields = composition_fields | {"sibling_source_negative"}
     expected_value = _decode(
         expected_projection,
         path="account.checked_history_composition_expectation",
@@ -10355,6 +10380,9 @@ def _composition_history_relations(
         code=code,
     )
     reconstructed_influence_account_root: str | None = None
+    sibling_source_work_id: str | None = None
+    sibling_source_slot_order: int | None = None
+    sibling_history_root: str | None = None
     if (
         account_schema == _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA
         and account_profile == _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
@@ -10388,6 +10416,82 @@ def _composition_history_relations(
         cardinality_detail = (
             "zero-wave influence composition requires zero waves, one ordinary "
             "interval, and reconstructible retained unresolved influence"
+        )
+    elif single_wave_sibling_profile:
+        sibling_path = f"{path}.sibling_source_negative"
+        sibling = _mapping(
+            expected["sibling_source_negative"],
+            path=sibling_path,
+            fields=_SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_FIELDS,
+            code=code,
+        )
+        if sibling["schema"] != _SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_SCHEMA:
+            _fail(
+                TimelineOutputVerificationDisagreementCode.SCHEMA_PROFILE,
+                f"{sibling_path}.schema",
+                "single-wave sibling source-negative schema is unsupported",
+            )
+        sibling_source_work_id = _text(
+            sibling["source_work_id"],
+            path=f"{sibling_path}.source_work_id",
+            code=code,
+        )
+        if not sibling_source_work_id:
+            _fail(
+                code,
+                f"{sibling_path}.source_work_id",
+                "single-wave sibling source-negative requires its source work",
+            )
+        sibling_source_slot_order = _integer(
+            sibling["source_slot_order"],
+            path=f"{sibling_path}.source_slot_order",
+            minimum=0,
+            code=code,
+        )
+        nested_influence = _mapping(
+            sibling["retained_unresolved_influence"],
+            path=f"{sibling_path}.retained_unresolved_influence",
+            fields=_ZERO_WAVE_RETAINED_INFLUENCE_FIELDS,
+            code=code,
+        )
+        if nested_influence["source_account_roots_root"] is not None:
+            _fail(
+                code,
+                f"{sibling_path}.retained_unresolved_influence.source_account_roots_root",
+                "sibling source-negative refuses checked-stage source account roots",
+            )
+        if nested_influence["source_compilation_provenance_root"] is None:
+            _fail(
+                code,
+                f"{sibling_path}.retained_unresolved_influence.source_compilation_provenance_root",
+                "sibling source-negative requires compilation provenance custody",
+            )
+        if nested_influence["affecting_work_id"] != sibling_source_work_id:
+            _fail(
+                code,
+                f"{sibling_path}.retained_unresolved_influence.affecting_work_id",
+                "sibling source-negative affecting work differs from its source slot",
+            )
+        reconstructed_influence_account_root = (
+            _reconstruct_zero_wave_retained_unresolved_influence(
+                sibling["retained_unresolved_influence"],
+                path=f"{sibling_path}.retained_unresolved_influence",
+                affected_work_id=affected_work_id,
+                code=code,
+            )
+        )
+        sibling_history_root = _root(
+            nested_influence["source_history_input_account_root"],
+            path=(
+                f"{sibling_path}.retained_unresolved_influence."
+                "source_history_input_account_root"
+            ),
+            code=code,
+        )
+        valid_cardinality = len(wave_rows) == 1 and len(interval_rows) == 2
+        cardinality_detail = (
+            "single-wave sibling source-negative composition requires exactly one "
+            "wave and prefix/suffix intervals"
         )
     else:
         _fail(
@@ -10988,6 +11092,15 @@ def _composition_history_relations(
                 _fail(code, interval_path, "ordinary suffix does not join the retained final snapshot")
         interval_roots.append(interval_root)
 
+    if (
+        sibling_history_root is not None
+        and sibling_history_root in checked_history_roots
+    ):
+        _fail(
+            code,
+            f"{path}.sibling_source_negative.retained_unresolved_influence.source_history_input_account_root",
+            "sibling source-negative duplicates a checked wave history account",
+        )
     selected_subject_root = _identity_hash(
         {
             "schema": "timeline.history_composition_selected_source_population.v1",
@@ -11027,6 +11140,23 @@ def _composition_history_relations(
         composition_preimage["influence_account_root"] = (
             reconstructed_influence_account_root
         )
+    if single_wave_sibling_profile:
+        if (
+            reconstructed_influence_account_root is None
+            or sibling_source_work_id is None
+            or sibling_source_slot_order is None
+            or sibling_history_root is None
+        ):
+            raise RuntimeError(
+                "single-wave sibling source-negative composition lost its reconstructed influence"
+            )
+        for preimage in (expected_population_preimage, composition_preimage):
+            preimage["sibling_source_work_id"] = sibling_source_work_id
+            preimage["sibling_source_slot_order"] = sibling_source_slot_order
+            preimage["sibling_influence_account_root"] = (
+                reconstructed_influence_account_root
+            )
+            preimage["sibling_history_input_account_root"] = sibling_history_root
     if population_root != _identity_hash(expected_population_preimage):
         _fail(TimelineOutputVerificationDisagreementCode.ROOT_MISMATCH, f"{path}.expected_population_root", "retained population root does not reconstruct")
     if expected_root != _identity_hash(composition_preimage):
@@ -11896,6 +12026,10 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
             _ORDINARY_HISTORY_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
             _ORDINARY_HISTORY_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE,
         ),
+        (
+            _SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_OUTPUT_ACCOUNT_SCHEMA,
+            _SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_OUTPUT_ACCOUNT_PROFILE,
+        ),
     }:
         _fail(
             TimelineOutputVerificationDisagreementCode.SCHEMA_PROFILE,
@@ -12041,6 +12175,10 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
             _ORDINARY_HISTORY_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
             _ORDINARY_HISTORY_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE,
         ),
+        (
+            _SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_OUTPUT_ACCOUNT_SCHEMA,
+            _SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_OUTPUT_ACCOUNT_PROFILE,
+        ),
     }:
         _fail(
             TimelineOutputVerificationDisagreementCode.SCHEMA_PROFILE,
@@ -12122,6 +12260,7 @@ def _verify(product: _ExtractedProduct) -> TimelineOutputVerificationAgreement:
         _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
         _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
         _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA,
+        _SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_OUTPUT_ACCOUNT_SCHEMA,
     }:
         _composition_history_relations(
             account_mapping,
@@ -12392,6 +12531,11 @@ def bind_checked_history_input_to_frozen_output(
                 "retained composition projection requires an exact wave list",
             )
         if not expected_wave_rows:
+            if "sibling_source_negative" in expected_projection:
+                return disagree(
+                    "expected.checked_history_composition.sibling_source_negative",
+                    "zero-wave composition refuses a sibling source-negative beside empty waves",
+                )
             retained_influence_path = (
                 "expected.checked_history_composition.retained_unresolved_influence"
             )
@@ -12490,13 +12634,104 @@ def bind_checked_history_input_to_frozen_output(
                 _ZERO_WAVE_INFLUENCE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
             )
         elif len(expected_wave_rows) == 1:
-            expected_account_schema = (
-                _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA
-            )
-            expected_account_profile = (
-                _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
-            )
+            sibling_value = expected_projection.get("sibling_source_negative")
+            if sibling_value is None:
+                expected_account_schema = (
+                    _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA
+                )
+                expected_account_profile = (
+                    _SINGLE_WAVE_COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
+                )
+            else:
+                sibling_path = (
+                    "expected.checked_history_composition.sibling_source_negative"
+                )
+                if not _is_exact_mapping(sibling_value):
+                    return disagree(
+                        sibling_path,
+                        "single-wave sibling source-negative must be an exact object",
+                    )
+                if frozenset(sibling_value) != _SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_FIELDS:
+                    return disagree(
+                        sibling_path,
+                        "sibling source-negative mapping fields do not match the closed schema",
+                    )
+                if (
+                    sibling_value.get("schema")
+                    != _SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_SCHEMA
+                ):
+                    return disagree(
+                        f"{sibling_path}.schema",
+                        "single-wave sibling source-negative schema is unsupported",
+                    )
+                source_work_id = sibling_value.get("source_work_id")
+                source_slot_order = sibling_value.get("source_slot_order")
+                if type(source_work_id) is not str or not source_work_id:
+                    return disagree(
+                        f"{sibling_path}.source_work_id",
+                        "single-wave sibling source-negative requires its source work",
+                    )
+                if type(source_slot_order) is not int or source_slot_order < 0:
+                    return disagree(
+                        f"{sibling_path}.source_slot_order",
+                        "single-wave sibling source-negative requires its source slot order",
+                    )
+                nested_influence = sibling_value.get("retained_unresolved_influence")
+                nested_path = f"{sibling_path}.retained_unresolved_influence"
+                if not _is_exact_mapping(nested_influence):
+                    return disagree(
+                        nested_path,
+                        "sibling source-negative requires retained unresolved influence",
+                    )
+                if frozenset(nested_influence) != _ZERO_WAVE_RETAINED_INFLUENCE_FIELDS:
+                    return disagree(
+                        nested_path,
+                        "retained unresolved influence mapping fields do not match the closed schema",
+                    )
+                if nested_influence.get("schema") != _ZERO_WAVE_RETAINED_INFLUENCE_SCHEMA:
+                    return disagree(
+                        f"{nested_path}.schema",
+                        "sibling retained-influence schema is unsupported",
+                    )
+                if nested_influence.get("source_account_roots_root") is not None:
+                    return disagree(
+                        f"{nested_path}.source_account_roots_root",
+                        "sibling source-negative refuses checked-stage source account roots",
+                    )
+                if type(nested_influence.get("source_compilation_provenance_root")) is not str:
+                    return disagree(
+                        f"{nested_path}.source_compilation_provenance_root",
+                        "sibling source-negative requires compilation provenance custody",
+                    )
+                if nested_influence.get("affecting_work_id") != source_work_id:
+                    return disagree(
+                        f"{nested_path}.affecting_work_id",
+                        "sibling source-negative affecting work differs from its source slot",
+                    )
+                influence_count = nested_influence.get("influence_count")
+                unresolved_terminals = nested_influence.get("unresolved_terminals")
+                if (
+                    type(influence_count) is not int
+                    or influence_count < 1
+                    or type(unresolved_terminals) is not list
+                    or len(unresolved_terminals) != influence_count
+                ):
+                    return disagree(
+                        f"{nested_path}.influence_count",
+                        "sibling source-negative requires positive retained unresolved influence",
+                    )
+                expected_account_schema = (
+                    _SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_OUTPUT_ACCOUNT_SCHEMA
+                )
+                expected_account_profile = (
+                    _SINGLE_WAVE_SIBLING_SOURCE_NEGATIVE_OUTPUT_ACCOUNT_PROFILE
+                )
         else:
+            if "sibling_source_negative" in expected_projection:
+                return disagree(
+                    "expected.checked_history_composition.sibling_source_negative",
+                    "multi-wave composition refuses a sibling source-negative profile",
+                )
             expected_account_schema = _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_SCHEMA
             expected_account_profile = _COMPOSITION_HISTORY_OUTPUT_ACCOUNT_PROFILE
         if (
