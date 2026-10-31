@@ -821,6 +821,9 @@ def _extract_point_labels_from_clause(clause: str) -> tuple[str, ...]:
 
 
 def _extract_labels_from_label_list(text: str) -> tuple[str, ...]:
+    """Section or point labels in one list. An SFS serial is not a label."""
+
+    text = _SE_SFS_ID_RE.sub(" ", text)
     out: list[str] = []
     for label in re.findall(r"\b(\d+\s*[a-z]?)\b", text, re.IGNORECASE):
         normalized = _label_norm(label)

@@ -168,6 +168,8 @@ def test_clause_patterns_single_adversarial_long_is_fast() -> None:
 # ---------------------------------------------------------------------------
 
 from lawvm.sweden.grafter import (
+    _extract_inserted_point_labels_from_clause,
+    _extract_inserted_section_labels_from_clause,
     _extract_replace_section_labels_from_clause,
     _extract_repealed_section_labels_from_clause,
     _extract_section_renumber_pairs_from_clause,
@@ -198,6 +200,30 @@ def test_se_replace_labels_skip_unparenthesized_sfs_serial() -> None:
     assert _extract_repealed_section_labels_from_clause(
         "att 2015:284 2 § ska upphöra att gälla"
     ) == ("2",)
+
+
+def test_se_label_list_skips_sfs_serial_for_insert_and_renumber() -> None:
+    assert _extract_inserted_section_labels_from_clause(
+        "det ska införas nya paragrafer, 2015:284 4 och 5 §§"
+    ) == ("4", "5")
+    assert _extract_inserted_section_labels_from_clause(
+        "det ska införas nya paragrafer, 4 och 5 §§"
+    ) == ("4", "5")
+    assert _extract_inserted_point_labels_from_clause(
+        "en ny punkt, 2015:284 3 av följande lydelse"
+    ) == ("3",)
+    assert _extract_inserted_point_labels_from_clause(
+        "en ny punkt, 3 av följande lydelse"
+    ) == ("3",)
+    assert _extract_section_renumber_pairs_from_clause(
+        "nuvarande 2015:284 2 § ska betecknas 3 §"
+    ) == (("2", "3"),)
+    assert _extract_section_renumber_pairs_from_clause(
+        "nuvarande 2 § ska betecknas 2015:284 3 §"
+    ) == (("2", "3"),)
+    assert _extract_section_renumber_pairs_from_clause(
+        "nuvarande 2 § ska betecknas 3 §"
+    ) == (("2", "3"),)
 
 
 def test_se_replace_labels_no_terminal_returns_empty() -> None:
