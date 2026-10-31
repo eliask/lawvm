@@ -388,6 +388,38 @@ class TestInForce:
         assert affecting_provision_start_dates("Sch. 1 para. 1(2)", wrapped) == ["2012-04-01"]
         assert affecting_provision_in_force("Sch. 1 para. 1(2)", wrapped, as_of="2011-01-01") is False
         assert affecting_provision_in_force("Sch. 1 para. 1", wrapped, as_of="2011-01-01") is True
+        direct_child = f"""<?xml version="1.0"?>
+<Legislation xmlns="{_NS}">
+  <Schedules>
+    <Schedule IdURI="http://www.legislation.gov.uk/id/ukpga/2010/1/schedule/1"
+              RestrictStartDate="2001-01-01">
+      <P1group IdURI="http://www.legislation.gov.uk/id/ukpga/2010/1/schedule/1/paragraph/1"
+               RestrictStartDate="2010-01-01">
+        <P2 IdURI="http://www.legislation.gov.uk/id/ukpga/2010/1/schedule/1/paragraph/1/2"/>
+      </P1group>
+    </Schedule>
+  </Schedules>
+</Legislation>
+""".encode()
+        assert affecting_provision_start_dates("Sch. 1 para. 1(2)", direct_child) == []
+        assert affecting_provision_in_force("Sch. 1 para. 1(2)", direct_child, as_of="2026-01-01") is None
+        point_under_subparagraph = f"""<?xml version="1.0"?>
+<Legislation xmlns="{_NS}">
+  <Schedules>
+    <Schedule IdURI="http://www.legislation.gov.uk/id/ukpga/2010/1/schedule/1">
+      <P1group IdURI="http://www.legislation.gov.uk/id/ukpga/2010/1/schedule/1/paragraph/1">
+        <P2group RestrictStartDate="2014-05-01">
+          <P3 IdURI="http://www.legislation.gov.uk/id/ukpga/2010/1/schedule/1/paragraph/1/2/a"/>
+        </P2group>
+      </P1group>
+    </Schedule>
+  </Schedules>
+</Legislation>
+""".encode()
+        assert affecting_provision_start_dates("Sch. 1 para. 1(2)(a)", point_under_subparagraph) == []
+        assert affecting_provision_in_force(
+            "Sch. 1 para. 1(2)(a)", point_under_subparagraph, as_of="2020-01-01"
+        ) is None
 
     def test_plural_schedule_list_needs_every_member(self) -> None:
         xml = f"""<?xml version="1.0"?>

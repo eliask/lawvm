@@ -142,14 +142,30 @@ _PARAGRAPH_INHERITABLE_START_DATE_TAGS = frozenset(
 # A dated ``P1group`` or ``Schedule`` witnesses that parent. Only a group
 # wrapped around the deeper cited member can witness it when the leaf itself
 # has no ``RestrictStartDate``.
-_SCHEDULE_NESTED_PARAGRAPH_INHERITABLE_START_DATE_TAGS = frozenset(
-    {
-        "P2group",
-        "P3group",
-        "P4group",
-        "P5group",
-    }
+_SCHEDULE_NESTED_PARAGRAPH_INHERITABLE_BY_DEPTH = (
+    frozenset({"P2group", "P3group", "P4group", "P5group"}),
+    frozenset({"P3group", "P4group", "P5group"}),
+    frozenset({"P4group", "P5group"}),
+    frozenset({"P5group"}),
 )
+
+
+def _schedule_nested_inheritable_tags(label: str) -> frozenset[str]:
+    """Groups that may witness a nested schedule citation.
+
+    ``1/1/2`` may use a ``P2group`` wrapped around that member. It may not use
+    the paragraph ``P1group`` or the schedule. Each further segment drops the
+    parent group, so a point does not take the subparagraph group's date.
+    """
+
+    # The first segment is the schedule id. ``1/1`` is paragraph 1.
+    # ``1/1/2`` is paragraph 1(2). Each further segment drops one parent group.
+    extra = label.count("/") - 1
+    if extra <= 0:
+        return _INHERITABLE_START_DATE_TAGS
+    index = min(extra, len(_SCHEDULE_NESTED_PARAGRAPH_INHERITABLE_BY_DEPTH)) - 1
+    return _SCHEDULE_NESTED_PARAGRAPH_INHERITABLE_BY_DEPTH[index]
+
 
 START_DATE_PROVENANCE_EXACT = "exact_restrict_start_date"
 START_DATE_PROVENANCE_INHERITED = "inherited_container_restrict_start_date"
@@ -621,7 +637,7 @@ def _build_start_date_witness_index(
             elif kind == "subsection":
                 allowed_tags = _SUBSECTION_INHERITABLE_START_DATE_TAGS
             elif kind == "schedule_paragraph" and label.count("/") >= 2:
-                allowed_tags = _SCHEDULE_NESTED_PARAGRAPH_INHERITABLE_START_DATE_TAGS
+                allowed_tags = _schedule_nested_inheritable_tags(label)
             else:
                 allowed_tags = _INHERITABLE_START_DATE_TAGS
             if parent_date and parent_tag in allowed_tags:
