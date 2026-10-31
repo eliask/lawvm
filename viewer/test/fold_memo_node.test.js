@@ -95,7 +95,11 @@ function loadTimelineViewer() {
       origin: 'http://127.0.0.1:8000',
       pathname: '/statute-timeline.html',
     },
-    history: { replaceState() {} },
+    history: {
+      replaceState(_state, _title, url) {
+        if (typeof url === 'string') sandbox.location.hash = url;
+      },
+    },
     localStorage: { getItem() { return null; }, setItem() {} },
     navigator: { language: 'en' },
     fetch() { return Promise.reject(new Error('manifest fetch disabled in node harness')); },
@@ -110,6 +114,11 @@ function loadTimelineViewer() {
     crypto: { subtle: null },
     setTimeout,
     clearTimeout,
+    IntersectionObserver: class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
     queueMicrotask,
     structuredClone,
   };
@@ -133,6 +142,14 @@ function loadTimelineViewer() {
       childrenWithGhostsHtml,
       renderDoc,
       selectDate,
+      installHash(fn) { reproducibleTreeHash = fn; },
+      setStatute(statuteId) { currentStatuteId = statuteId; },
+      setCheckpoint(date, treeHash) {
+        checkpointByDate[date] = { tree_hash: treeHash, active_node_count: 0 };
+      },
+      setSourceGap(date, rows) { sourceGapsByDate.set(date, rows); },
+      treeHash() { return curTreeHash; },
+      verification() { return curVerificationStatus; },
       state() {
         return {
           allFoldsMemo,
@@ -344,6 +361,41 @@ test('selectDate still shows the fold-fail box for the selected date', async () 
   assert.match(view.innerHTML, /empty post_hash/);
   assert.match(slot.innerHTML, /foldFail|Fold failure|Taittovirhe|Vikningsfel/);
   assert.equal(api.state().allFoldsMemo, null);
+});
+
+test('an older date selection cannot verify the date now on screen', async () => {
+  const sandbox = loadTimelineViewer();
+  await Promise.resolve();
+  const api = sandbox.__viewer;
+  const older = '2024-01-01';
+  const newer = '2025-01-01';
+  const olderHash = 'a'.repeat(64);
+  const newerHash = 'b'.repeat(64);
+  api.reset([older, newer], []);
+  api.setStatute('2024/1');
+  api.setCheckpoint(older, olderHash);
+  api.setSourceGap(newer, [{ code: 'viewer.expression_work_clock_checkpoint_gap.v1', source_id: 'gap' }]);
+  const pending = [];
+  api.installHash(() => new Promise((resolve) => pending.push(resolve)));
+
+  const first = api.selectDate(0);
+  const second = api.selectDate(1);
+  assert.equal(pending.length, 2);
+  pending[1](newerHash);
+  await second;
+  pending[0](olderHash);
+  await first;
+
+  const slot = sandbox.document.getElementById('verify-slot');
+  const shownDate = sandbox.document.getElementById('sel-date');
+  assert.equal(shownDate.textContent, newer);
+  assert.match(slot.innerHTML, /verify-unavailable/);
+  assert.doesNotMatch(slot.innerHTML, /verify-ok/);
+  assert.equal(api.treeHash(), newerHash);
+  assert.equal(api.verification(), 'unavailable');
+  const permalink = new URLSearchParams(sandbox.location.hash.slice(1));
+  assert.equal(permalink.get('d'), newer);
+  assert.equal(permalink.get('h'), newerHash.slice(0, 16));
 });
 
 test('law-pane body join keeps order and does not mint an address from an empty label', async () => {

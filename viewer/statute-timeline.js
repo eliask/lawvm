@@ -5226,6 +5226,19 @@ function familyPointValidityInterval(point) {
 
 const CHECKPOINT_GAP_DIAGNOSTIC = 'viewer.expression_work_clock_checkpoint_gap.v1';
 
+// One identity for date, family-origin, and later work changes inside a load.
+// Artifact-load generation does not distinguish those selections.
+let selectionEpoch = 0;
+
+function beginSelectionEpoch() {
+  selectionEpoch += 1;
+  return selectionEpoch;
+}
+
+function selectionStillCurrent(epoch) {
+  return epoch === selectionEpoch;
+}
+
 function sourceGapDetails(rows, date) {
   const items = Array.isArray(rows) ? rows : [];
   const checkpointGap = items.some(row => String(row.code || '').trim() === CHECKPOINT_GAP_DIAGNOSTIC);
@@ -5254,6 +5267,7 @@ function previousIsoDate(value) {
 
 async function selectDate(idx, opts) {
   if (opts && !isCurrentLoadRequest(opts.loadGeneration)) return;
+  const selectionEpochAtStart = beginSelectionEpoch();
   clearInternalJumpStack();
   familyOriginPoint = null;
   selectedFamilyTransitionId = null;
@@ -5305,6 +5319,7 @@ async function selectDate(idx, opts) {
   const cp = checkpointByDate[date];
   const sourceGapRows = sourceGapsByDate.get(date) || [];
   const got = await reproducibleTreeHash(live);
+  if (!selectionStillCurrent(selectionEpochAtStart)) return;
   if (opts && !isCurrentLoadRequest(opts.loadGeneration)) return;
   curTreeHash = got;
   const slot = document.getElementById('verify-slot');
@@ -5353,6 +5368,7 @@ async function selectDate(idx, opts) {
 
 async function selectFamilyOrigin(point, opts) {
   if (opts && !isCurrentLoadRequest(opts.loadGeneration)) return;
+  const selectionEpochAtStart = beginSelectionEpoch();
   if (!activeFamilyGraph || !point || !['origin', 'initial_state'].includes(point.kind)) {
     throw manifestDiagnostic('family_graph_origin_point_invalid');
   }
@@ -5370,6 +5386,7 @@ async function selectFamilyOrigin(point, opts) {
   prevLive = new Map();
   changedAddrs = new Set(curLive.keys());
   const got = await reproducibleTreeHash(curLive);
+  if (!selectionStillCurrent(selectionEpochAtStart)) return;
   if (opts && !isCurrentLoadRequest(opts.loadGeneration)) return;
   curTreeHash = got;
   const expected = point.tree_hash || '';
