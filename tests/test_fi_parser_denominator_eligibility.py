@@ -2750,30 +2750,36 @@ def test_selected_partition_ordinary_routing_establishes_custody_first(
     assert routing.strip_selected_from_ordinary is expect_strip
 
 
-def test_unregistered_whole_section_replace_stays_on_ordinary_compile(
+def test_unregistered_whole_section_replace_reaches_checked_history(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Unregistered eligible Replace reaches compile_amendment_ops.
+    """Unregistered eligible Replace reaches checked-transition history.
 
-    Pair ``2000/1021``→``1995/283`` is outside maintained membership and still
-    yields ``ParserOperationPartitionAgreement`` with a selected operation.
-    That operation is an argument of ``compile_amendment_ops``. Process does
-    not publish a source-compilation checked-transition history account and
-    does not call ``adapt_finland_checked_transitions_to_history_input``.
+    Pair ``2000/1021``→``1995/283`` stays outside maintained membership.
+    Process still yields ``ParserOperationPartitionAgreement``. The selected
+    operation is not an argument of ``compile_amendment_ops``. History
+    receives the adapter's checked-transition account. The pre-occurrence
+    source rebuild is not the history input.
     """
 
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping requested process path")
 
     import lawvm.finland.checked_transition_history_ingress as ingress
-    from lawvm.core.ir import LegalOperation
-    from lawvm.core.semantic_types import StructuralAction
+    from lawvm.core.timeline_results import TimelineRequiredEffectUnresolvedInput
     from lawvm.finland.compiler_source_selection.construct_process_handoff import (
+        _MAINTAINED_SELECTED_FAMILY_REQUIREMENT_SETS,
         construct_selected_compiler_source_process_handoff,
         maintained_selected_family_requirement_set,
     )
+    from lawvm.finland.compiler_source_selection.universe import (
+        _W3A_REVIEWED_REVISION_POPULATION,
+    )
     from lawvm.finland.parser_operation_partition_check import (
         ParserOperationPartitionAgreement,
+    )
+    from lawvm.finland.process_result_builder import (
+        FinlandCheckedTransitionHistoryProcessEvidence,
     )
     from lawvm.finland.source_compilation_plan.amendment_vertical_unavailable import (
         OUTSIDE_SELECTED_FAMILY_COMPATIBILITY_FINDING_KIND,
@@ -2795,6 +2801,18 @@ def test_unregistered_whole_section_replace_stays_on_ordinary_compile(
         )
         is None
     )
+    registered_pairs = {
+        (
+            requirement_set.claim.amending_work_id,
+            requirement_set.claim.affected_work_id,
+        )
+        for requirement_set in _MAINTAINED_SELECTED_FAMILY_REQUIREMENT_SETS
+    }
+    assert (amendment_id, parent_id) not in registered_pairs
+    assert amendment_id not in {
+        reviewed_amendment
+        for _tip, reviewed_amendment in _W3A_REVIEWED_REVISION_POPULATION
+    }
 
     real_compile = process_pipeline.compile_amendment_ops
     real_checked = ingress.adapt_finland_checked_transitions_to_history_input
@@ -2802,18 +2820,18 @@ def test_unregistered_whole_section_replace_stays_on_ordinary_compile(
         ingress.adapt_finland_source_compilation_eligible_pre_occurrence_block_to_history_input
     )
     compiled_inputs: list[tuple[Any, ...]] = []
-    compiled_outputs: list[tuple[Any, ...]] = []
+    adapter_returns: list[Any] = []
     adapter_calls = {"checked": 0, "source": 0}
 
     def observe_compile(state: Any, ops: list[Any], *args: Any, **kwargs: Any) -> Any:
         compiled_inputs.append(tuple(ops))
-        result = real_compile(state, ops, *args, **kwargs)
-        compiled_outputs.append(tuple(result.output))
-        return result
+        return real_compile(state, ops, *args, **kwargs)
 
     def observe_checked(*args: Any, **kwargs: Any) -> Any:
         adapter_calls["checked"] += 1
-        return real_checked(*args, **kwargs)
+        account = real_checked(*args, **kwargs)
+        adapter_returns.append(account)
+        return account
 
     def observe_source(*args: Any, **kwargs: Any) -> Any:
         adapter_calls["source"] += 1
@@ -2830,45 +2848,109 @@ def test_unregistered_whole_section_replace_stays_on_ordinary_compile(
         "adapt_finland_source_compilation_eligible_pre_occurrence_block_to_history_input",
         observe_source,
     )
-    timeline_ops: list[Any] = []
     run = _run_process(
         amendment_id,
         parent_id,
         request_present=False,
-        sinks_out={"lo_ops_out": timeline_ops},
     )
     assert type(run.result) is FinlandProcessPhaseResult
     assert run.result.source_compilation_history_accounts == ()
-    assert run.result.checked_transition_history_evidence == ()
-    assert adapter_calls == {"checked": 0, "source": 0}
+    assert adapter_calls == {"checked": 1, "source": 0}
+    assert len(adapter_returns) == 1
     assert len(run.result.source_formula_construction_accounts) == 1
     assert (
         run.result.source_formula_construction_accounts[0].disposition
-        is FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
+        is FinlandPhysicalOccurrenceDisposition.VERIFIED
     )
     assert any(
         finding.kind == OUTSIDE_SELECTED_FAMILY_COMPATIBILITY_FINDING_KIND
         for finding in run.result.findings()
     )
+    assert len(run.result.checked_transition_history_evidence) == 1
+    evidence = run.result.checked_transition_history_evidence[0]
+    assert type(evidence) is FinlandCheckedTransitionHistoryProcessEvidence
+    assert evidence.executes_operations is False
+    assert evidence.account is adapter_returns[0]
+    bodies = evidence.ingress.transition_bodies
+    assert bodies is not None
+    dispositions = bodies.consumer_result.dispositions
+    assert len(dispositions) == 1
+    (disposition,) = dispositions
+    owned_outcome_root = disposition.outcome_root
+    history_terminals = tuple(
+        terminal
+        for terminal in evidence.account.member_terminals
+        if type(terminal) is TimelineRequiredEffectUnresolvedInput
+    )
+    assert len(history_terminals) == 1
+    (history_terminal,) = history_terminals
+    assert history_terminal.checked_transition_outcome_root == owned_outcome_root
+    assert history_terminal.checked_transition_outcome_root
+    computations = bodies.checked_population.population.computations
+    assert len(computations) == 1
+    (computation,) = computations
+    assert history_terminal.reason_codes == computation.result.reason_codes
+    assert "witnessed_write_unavailable" in history_terminal.reason_codes
     assert len(run.result.parser_operation_partition_results) == 1
     partition = run.result.parser_operation_partition_results[0]
     assert type(partition) is ParserOperationPartitionAgreement
     assert partition.selected_operations
     assert compiled_inputs
     assert all(
-        any(selected is compiled for compiled in compiled_inputs[0])
+        all(selected is not compiled for compiled in compiled_ops)
+        for compiled_ops in compiled_inputs
         for selected in partition.selected_operations
     )
-    assert compiled_outputs
-    assert all(
-        any(resolved.op.op_id == selected.op_id for resolved in compiled_outputs[0])
-        for selected in partition.selected_operations
+
+
+def test_maintained_replace_pairs_still_reach_checked_history_or_missing_binding() -> None:
+    """Registered pairs keep checked history, or the existing missing-binding refusal."""
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping requested process path")
+
+    from lawvm.finland.compiler_source_selection.construct_process_handoff import (
+        maintained_selected_family_requirement_set,
     )
-    assert len(timeline_ops) == 1
-    history_row = timeline_ops[0]
-    assert type(history_row) is LegalOperation
-    assert history_row.action is StructuralAction.REPLACE
-    assert history_row.target.path[-1][0] == "section"
+    from lawvm.finland.process_result_builder import (
+        FinlandCheckedTransitionHistoryProcessEvidence,
+    )
+    from lawvm.finland.source_compilation_plan.amendment_vertical_unavailable import (
+        MAINTAINED_BINDING_MISSING_FINDING_KIND,
+    )
+
+    pairs = (("2026/87", "2023/127"), ("2026/100", "2024/716"))
+    for amendment_id, parent_id in pairs:
+        assert (
+            maintained_selected_family_requirement_set(
+                amendment_id=amendment_id,
+                parent_id=parent_id,
+            )
+            is not None
+        )
+        withheld = _run_process(
+            amendment_id,
+            parent_id,
+            request_present=True,
+            attach_maintained_handoff=False,
+        )
+        assert any(
+            finding.kind == MAINTAINED_BINDING_MISSING_FINDING_KIND
+            for finding in withheld.result.findings()
+        )
+        assert getattr(withheld.result, "checked_transition_history_evidence", ()) == ()
+        reached = _run_process(
+            amendment_id,
+            parent_id,
+            request_present=True,
+        )
+        assert type(reached.result) is FinlandProcessPhaseResult
+        assert len(reached.result.checked_transition_history_evidence) == 1
+        evidence = reached.result.checked_transition_history_evidence[0]
+        assert type(evidence) is FinlandCheckedTransitionHistoryProcessEvidence
+        assert evidence.executes_operations is False
+        assert evidence.ingress.transition_bodies is not None
+        assert evidence.account.member_terminals
 
 
 def test_process_retains_eligible_real_helper_revision_unavailable_as_unresolved(

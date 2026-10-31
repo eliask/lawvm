@@ -22284,8 +22284,8 @@ def test_same_source_selected_occurrence_order_conserved_or_strip_refuses(
 
     Production 2026/87 PartitionAgreement keeps selected members in normalized
     occurrence order through FI→Core source bindings. An unregistered selected
-    Replace reaches ``compile_amendment_ops`` and does not publish a
-    source-compilation checked-transition history account.
+    Replace reaches checked-transition history without joining the maintained
+    claim list.
     """
 
     from lawvm.finland.parser_operation_partition_check import (
@@ -22325,12 +22325,12 @@ def test_same_source_selected_occurrence_order_conserved_or_strip_refuses(
     assert binding.original_parser_operation_partition_results[0] is retained
     assert binding.neutral_terminal.source_work_id == fi_terminal.source_work_id
 
-    # Unregistered selected Replace stays on ordinary compile (eligibility owner).
+    # Unregistered selected Replace reaches checked history (eligibility owner).
     from tests.test_fi_parser_denominator_eligibility import (
-        test_unregistered_whole_section_replace_stays_on_ordinary_compile,
+        test_unregistered_whole_section_replace_reaches_checked_history,
     )
 
-    test_unregistered_whole_section_replace_stays_on_ordinary_compile(
+    test_unregistered_whole_section_replace_reaches_checked_history(
         monkeypatch,
     )
 

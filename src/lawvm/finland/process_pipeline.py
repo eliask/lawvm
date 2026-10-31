@@ -4992,11 +4992,17 @@ def _process_muutoslaki_resolved_body(
                             )
                         )
                     else:
-                        # Sealed Replace spine activates only on a
-                        # verified formula account that matches the
-                        # original acquired physical reconstruction and
-                        # an explicit caller route request for this edge.
-                        if source_formula_request_for_route is not None:
+                        # Sealed Replace spine activates on a verified
+                        # formula account that matches the original acquired
+                        # physical reconstruction. A maintained claim still
+                        # needs the caller route request. A supported exact
+                        # whole-section Replace with no maintained claim
+                        # enters from that verified subject. The claim list
+                        # is not extended.
+                        if (
+                            source_formula_request_for_route is not None
+                            or maintained_requirement is None
+                        ):
                             member_effect_inputs = compile_inputs
                         route_publication = (
                             compile_inputs.formula_account
@@ -5196,9 +5202,9 @@ def _process_muutoslaki_resolved_body(
                 "verified construction must produce member effect inputs"
             )
         if maintained_requirement is None:
-            # Unregistered eligible Replace has no checked-transition ingress.
-            # Keep it on the ordinary compiler instead of a source-compilation
-            # history account.
+            # Verified unregistered Replace already took the checked-transition
+            # ingress above. A non-verified eligible subject still has no
+            # sealed outcome, so it stays on the ordinary compiler.
             unregistered_eligible_replace_stays_ordinary = True
         else:
             history_pair = (
