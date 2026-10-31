@@ -538,6 +538,65 @@ def _terminal_relabel(steps: tuple[tuple[str, str], ...]) -> RangeMigrationSpec:
     )
 
 
+def test_relabel_range_destination_ordinal_must_name_the_remaining_child() -> None:
+    body = _body(_section("8", "eight"), _section("9", "nine"))
+    second = relabel_range_atomic(
+        body,
+        RangeMigrationSpec(
+            steps=(
+                RangeMigrationStep(
+                    source=LegalAddress(path=(("section", "8"),)),
+                    destination=LegalAddress(
+                        path=(("section", "10"),),
+                        ordinals=((0, 2),),
+                    ),
+                ),
+            )
+        ),
+    )
+
+    assert second.status == "blocked"
+    assert second.reason_code == "core_range_migration_destination_ordinal_not_singleton"
+    assert second.node is None
+    assert [child.label for child in body.children] == ["8", "9"]
+
+    first = relabel_range_atomic(
+        body,
+        RangeMigrationSpec(
+            steps=(
+                RangeMigrationStep(
+                    source=LegalAddress(path=(("section", "8"),)),
+                    destination=LegalAddress(
+                        path=(("section", "10"),),
+                        ordinals=((0, 1),),
+                    ),
+                ),
+            )
+        ),
+    )
+    assert first.status == "applied"
+    assert first.node is not None
+    assert [child.label for child in first.node.children] == ["10", "9"]
+
+    occupied = relabel_range_atomic(
+        body,
+        RangeMigrationSpec(
+            steps=(
+                RangeMigrationStep(
+                    source=LegalAddress(path=(("section", "8"),)),
+                    destination=LegalAddress(
+                        path=(("section", "9"),),
+                        ordinals=((0, 1),),
+                    ),
+                ),
+            )
+        ),
+    )
+    assert occupied.status == "blocked"
+    assert occupied.reason_code == "core_range_migration_destination_occupied"
+    assert occupied.node is None
+
+
 def test_relabel_range_ambiguous_destination_is_not_vacant() -> None:
     body = _body(_section("8", "eight"), _section("9", "nine"), _section("9.", "dotted"))
 

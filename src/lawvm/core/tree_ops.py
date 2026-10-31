@@ -1139,7 +1139,8 @@ def relabel_range_atomic(
     shift). Overlap is that source's normalized child, so a punctuation
     spelling (``8`` → ``8.``) is the source and not a foreign occupant. A
     missing destination is vacant only when its final normalized identity is
-    one child. An ambiguous destination is not vacant. A missing source,
+    one child. An ambiguous destination is not vacant. A destination ordinal
+    other than 1 cannot name that one remaining child. A missing source,
     ambiguous source, shared source child, foreign occupant, or final
     identity collision is a typed blocked result and does not write.
     """
@@ -1261,6 +1262,17 @@ def relabel_range_atomic(
         source_nodes[step.source] = parent.children[index]
 
     for step in spec.steps:
+        if step.destination.path:
+            leaf_ordinal = step.destination.ordinal_at(len(step.destination.path) - 1)
+            # A successful step leaves exactly one child of the destination
+            # identity. That child is ordinal 1. A higher ordinal would report
+            # applied while the declared slot does not exist afterward.
+            if leaf_ordinal is not None and leaf_ordinal != 1:
+                return blocked(
+                    "core_range_migration_destination_ordinal_not_singleton",
+                    "range migration destination ordinal would not be the one "
+                    f"remaining child: {step.destination!s}",
+                )
         resolved = resolve_child(step.destination)
         # Punctuation of a source is that source. Ambiguous with a stayer is
         # occupied; matches that are all sources in this batch are an overlap.
