@@ -28,10 +28,14 @@ import re
 import sqlite3
 import sys
 from collections import Counter
+from dataclasses import dataclass
 from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 from lxml import etree
+
+from lawvm.finland.helpers import canonical_structural_label
+from lawvm.finland.section_keys import norm_section_label, normalize_address_filter
 
 # ---------------------------------------------------------------------------
 # Paths — same pattern as grafter.py (relative to cwd = LawVM/)
@@ -191,13 +195,74 @@ def _load_amendment_xml(amendment_id: str) -> "etree._Element | None":
         return None
 
 
+def _own_num_text(el: etree._Element) -> str:
+    """Return the element's own ``<num>`` text, not a nested unit's number."""
+    for child in el:
+        if etree.QName(child).localname == "num":
+            return child.text or ""
+    return ""
+
+
+def _ancestor_structural_label(el: etree._Element, kind: str) -> str:
+    parent = el.getparent()
+    while parent is not None:
+        if etree.QName(parent).localname == kind:
+            raw = _own_num_text(parent)
+            if not raw.strip():
+                return ""
+            return canonical_structural_label(kind, raw)
+        parent = parent.getparent()
+    return ""
+
+
+@dataclass(frozen=True, slots=True)
+class _FaultSectionAddress:
+    """Containers and section label named by one divergence section key."""
+
+    containers: tuple[tuple[str, str], ...]
+    section_label: str
+
+
+def _fault_section_address(section_key: str) -> _FaultSectionAddress | None:
+    """Return the containers and section label a divergence key names.
+
+    ``chapter:2/section:12`` keeps chapter 2 and section 12. A bare ``12`` or
+    ``12 a §`` is that section with no container. A key that names no section
+    is not a section address.
+    """
+    raw = section_key.strip()
+    if not raw:
+        return None
+    normalized = normalize_address_filter(raw)
+    if normalized:
+        containers: list[tuple[str, str]] = []
+        section_label = ""
+        for chunk in normalized.split("/"):
+            kind, label = chunk.split(":", 1)
+            if kind == "section":
+                section_label = label
+            else:
+                containers.append((kind, label))
+        if not section_label:
+            return None
+        return _FaultSectionAddress(tuple(containers), section_label)
+    if ":" in raw or "/" in raw:
+        return None
+    label = norm_section_label(raw)
+    if not label:
+        return None
+    return _FaultSectionAddress((), label)
+
+
 def _extract_amendment_info(
     root: etree._Element,
     section_key: str,
 ) -> dict[str, Any]:
-    """Extract title, preamble (johtolause), section body text from amendment XML.
+    """Extract title, preamble (johtolause), and one section body from amendment XML.
 
-    section_key is the normalized section number (e.g. '3', '12a').
+    ``section_key`` is a divergence section key (``chapter:2/section:12``) or a
+    bare section label (``12``, ``12a``). A named chapter or part must be that
+    container. Two homes for the same label stay unread.
     Returns a dict with keys: title, preamble, body_text, section_found.
     """
     result: dict[str, Any] = {
@@ -217,29 +282,27 @@ def _extract_amendment_info(
     if preamble is not None:
         result["preamble"] = _norm_ws(_el_text(preamble))
 
-    # Body: find the section matching section_key
+    parsed = _fault_section_address(section_key)
     body = root.find(".//{*}body")
-    if body is None:
+    if parsed is None or body is None:
+        return result
+    matches: list[etree._Element] = []
+    for sec in body.findall(".//{*}section"):
+        if norm_section_label(_own_num_text(sec)) != parsed.section_label:
+            continue
+        if any(
+            _ancestor_structural_label(sec, kind) != label
+            for kind, label in parsed.containers
+        ):
+            continue
+        matches.append(sec)
+        if len(matches) > 1:
+            break
+    if len(matches) != 1:
         return result
 
-    _SEC_NUM_RE = re.compile(r"(\d+\s*[a-zäöå]?)\s*§", re.I)
-
-    def _norm_sec_num(raw: str) -> str:
-        m = _SEC_NUM_RE.search(raw)
-        if m:
-            return re.sub(r"\s+", "", m.group(1)).lower()
-        return re.sub(r"[^0-9a-zäöå]", "", raw.lower())
-
-    for sec in body.findall(".//{*}section"):
-        num_el = sec.find(".//{*}num")
-        if num_el is None:
-            continue
-        num_raw = num_el.text or ""
-        if _norm_sec_num(num_raw) == section_key:
-            result["body_text"] = _norm_ws(_el_text(sec))
-            result["section_found"] = True
-            break
-
+    result["body_text"] = _norm_ws(_el_text(matches[0]))
+    result["section_found"] = True
     return result
 
 
@@ -307,6 +370,12 @@ def _build_evidence_bundle(row: sqlite3.Row) -> dict[str, Any]:
     """Build the 4-step proof bundle for one divergent section."""
     statute_id = row["statute_id"]
     section = row["section"]
+    parsed_section = _fault_section_address(str(section or ""))
+    section_label = (
+        parsed_section.section_label
+        if parsed_section is not None
+        else str(section or "")
+    )
     diagnosis = row["diagnosis"]
     section_score = row["section_score"] or 0.0
     blame_source = row["blame_source"] or ""
@@ -334,20 +403,20 @@ def _build_evidence_bundle(row: sqlite3.Row) -> dict[str, Any]:
     if diagnosis in _REPLAY_BEHIND_DIAGNOSES:
         # Finlex is MORE complete than replay: this is a LawVM replay bug, not a Finlex error
         summary = (
-            f"LawVM-toistoteksti säädökselle {statute_id} {section} § on vajavaisempi kuin "
+            f"LawVM-toistoteksti säädökselle {statute_id} {section_label} § on vajavaisempi kuin "
             f"Finlex-ajantasaistusteksti (LawVM jäi muutoksista jälkeen). "
             f"Tekstisamankaltaisuus: {section_score:.1%}. "
             f"HUOM: Tämä on LawVM-bugi, ei Finlex-virhe."
         )
     elif blame_source:
         summary = (
-            f"Laki {blame_source} muutti säädöksen {statute_id} {section} §:ää, "
+            f"Laki {blame_source} muutti säädöksen {statute_id} {section_label} §:ää, "
             f"mutta Finlex-ajantasaistusteksti poikkeaa muutoslain mukaisesta tilasta. "
             f"Osioiden tekstisamankaltaisuus: {section_score:.1%}."
         )
     else:
         summary = (
-            f"Säädöksen {statute_id} {section} § poikkeaa ajantasaistustekstissä "
+            f"Säädöksen {statute_id} {section_label} § poikkeaa ajantasaistustekstissä "
             f"odotetusta tilasta (samankaltaisuus {section_score:.1%}, "
             f"diagnoosi: {diagnosis}). Muutoslain lähde tuntematon."
         )
@@ -363,7 +432,7 @@ def _build_evidence_bundle(row: sqlite3.Row) -> dict[str, Any]:
     # SPA's per-section anchor is the AKN eId; we cannot reconstruct it from a
     # bare section number, so the legacy #P{section} fragment is kept as a hint.
     finlex_url = (
-        f"https://www.finlex.fi/fi/lainsaadanto/{finlex_year}/{finlex_num_bare}#P{section}"
+        f"https://www.finlex.fi/fi/lainsaadanto/{finlex_year}/{finlex_num_bare}#P{section_label}"
     )
 
     fetched_ts = datetime.now(UTC).isoformat()
@@ -372,8 +441,8 @@ def _build_evidence_bundle(row: sqlite3.Row) -> dict[str, Any]:
         # Keep the legacy laki/ajantasa form here: it serves grep-able server-
         # rendered HTML, whereas the new lainsaadanto SPA pages are JS-rendered
         # and won't curl|grep cleanly.
-        f"curl -s 'https://www.finlex.fi/fi/laki/ajantasa/{finlex_year}/{finlex_year}{finlex_num_padded}' | grep -A5 '{section} §'",
-        f"uv run lawvm explain {statute_id} --section '{section} §'",
+        f"curl -s 'https://www.finlex.fi/fi/laki/ajantasa/{finlex_year}/{finlex_year}{finlex_num_padded}' | grep -A5 '{section_label} §'",
+        f"uv run lawvm explain {statute_id} --section '{section_label} §'",
         f"uv run lawvm diff {statute_id}",
     ]
     if blame_source:
@@ -393,15 +462,15 @@ def _build_evidence_bundle(row: sqlite3.Row) -> dict[str, Any]:
     human_steps = [
         f"1. Open the amendment statute at {blame_url} (or source corpus: akn/fi/act/statute/{blame_source}/fin@/main.xml)."
         if blame_source else "1. No blame amendment identified — check `lawvm explain` for full history.",
-        f"2. Read the johtolause (preamble) and find the provision for § {section}.",
+        f"2. Read the johtolause (preamble) and find the provision for § {section_label}.",
         f"3. Open Finlex: {finlex_url}",
-        f"4. Compare § {section} text against the amendment's body text.",
+        f"4. Compare § {section_label} text against the amendment's body text.",
         "5. Note the discrepancy between what the amendment mandates and what Finlex shows.",
     ]
 
     if blame_source and amend_info.get("preamble"):
         llm_prompt = (
-            f"VÄITE: Finlex-merkintä säädökselle {statute_id} {section} §\n"
+            f"VÄITE: Finlex-merkintä säädökselle {statute_id} {section_label} §\n"
             f"poikkeaa lain mukaisesta tilasta.\n\n"
             f"MUUTOSLAKI: {blame_source} ({_get_amendment_date(blame_source)})\n"
             f"Johtolause: \"{amend_info['preamble'][:500]}\"\n"
@@ -413,7 +482,7 @@ def _build_evidence_bundle(row: sqlite3.Row) -> dict[str, Any]:
         )
     else:
         llm_prompt = (
-            f"VÄITE: Finlex-merkintä säädökselle {statute_id} {section} §\n"
+            f"VÄITE: Finlex-merkintä säädökselle {statute_id} {section_label} §\n"
             f"poikkeaa LawVM:n laskemasta ajantasaistustilasta.\n\n"
             f"LAWVM-TEKSTI (odotettu):\n\"{replay_text[:500]}\"\n\n"
             f"FINLEX-TEKSTI (haettu {fetched_ts}):\n\"{oracle_text[:500]}\"\n\n"

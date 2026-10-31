@@ -2367,3 +2367,134 @@ def test_cli_mode_rejects_unknown_value() -> None:
 
     with pytest.raises(SystemExit):
         _build_parser().parse_args(["bisect", "2006/1299", "--mode", "mystery_mode"])
+
+
+def _fault_amendment_root(body: str) -> Any:
+    from lxml import etree
+
+    return etree.fromstring(
+        f"""<act>
+          <preface><docTitle>Muutoslaki</docTitle></preface>
+          <preamble><p>Johtolause</p></preamble>
+          <body>{body}</body>
+        </act>""".encode()
+    )
+
+
+_CHAPTERED_AMENDMENT = """
+    <chapter><num>1 luku</num>
+      <section><num>12 §</num><content><p>WRONGCHAPTER</p></content></section>
+      <section><num>120 §</num><content><p>SECTIONHUNDRED</p></content></section>
+      <section><num>12 a §</num><content><p>SECTIONLETTER</p></content></section>
+    </chapter>
+    <chapter><num>2 luku</num>
+      <section><num>12 §</num>
+        <subsection><num>1 momentti</num><content><p>moment</p></content></subsection>
+        <content><p>NAMEDCHAPTER</p></content>
+      </section>
+    </chapter>
+    <chapter><num>2 a luku</num>
+      <section><num>12 §</num><content><p>ALPHACHAPTER</p></content></section>
+    </chapter>
+"""
+
+
+def test_fault_amendment_body_keeps_the_named_chapter() -> None:
+    from lawvm.tools.faults import _extract_amendment_info
+
+    root = _fault_amendment_root(_CHAPTERED_AMENDMENT)
+    named = _extract_amendment_info(root, "chapter:2/section:12")
+    assert named["section_found"] is True
+    assert "NAMEDCHAPTER" in named["body_text"]
+    assert "WRONGCHAPTER" not in named["body_text"]
+    assert "ALPHACHAPTER" not in named["body_text"]
+    assert "SECTIONHUNDRED" not in named["body_text"]
+    assert "SECTIONLETTER" not in named["body_text"]
+
+    alpha = _extract_amendment_info(root, "chapter:2a/section:12")
+    assert alpha["section_found"] is True
+    assert "ALPHACHAPTER" in alpha["body_text"]
+    assert "NAMEDCHAPTER" not in alpha["body_text"]
+
+    hundred = _extract_amendment_info(root, "section:120")
+    assert hundred["section_found"] is True
+    assert "SECTIONHUNDRED" in hundred["body_text"]
+
+    letter = _extract_amendment_info(root, "section:12a")
+    assert letter["section_found"] is True
+    assert "SECTIONLETTER" in letter["body_text"]
+    assert "NAMEDCHAPTER" not in letter["body_text"]
+
+    ambiguous = _extract_amendment_info(root, "section:12")
+    assert ambiguous["section_found"] is False
+    assert ambiguous["body_text"] == ""
+    assert ambiguous["title"] == "Muutoslaki"
+
+    missing = _extract_amendment_info(root, "chapter:2/section:120")
+    assert missing["section_found"] is False
+    assert missing["body_text"] == ""
+
+
+def test_fault_amendment_body_keeps_a_named_part() -> None:
+    from lawvm.tools.faults import _extract_amendment_info
+
+    root = _fault_amendment_root(
+        """
+        <part><num>1 osa</num>
+          <chapter><num>2 luku</num>
+            <section><num>12 §</num><content><p>PARTONE</p></content></section>
+          </chapter>
+        </part>
+        <part><num>2 osa</num>
+          <chapter><num>2 luku</num>
+            <section><num>12 §</num><content><p>PARTTWO</p></content></section>
+          </chapter>
+        </part>
+        """
+    )
+    unresolved = _extract_amendment_info(root, "chapter:2/section:12")
+    assert unresolved["section_found"] is False
+    assert unresolved["body_text"] == ""
+
+    part_one = _extract_amendment_info(root, "part:1/chapter:2/section:12")
+    assert part_one["section_found"] is True
+    assert "PARTONE" in part_one["body_text"]
+    assert "PARTTWO" not in part_one["body_text"]
+
+    part_two = _extract_amendment_info(root, "part:2/chapter:2/section:12")
+    assert "PARTTWO" in part_two["body_text"]
+    assert "PARTONE" not in part_two["body_text"]
+
+
+def test_fault_evidence_bundle_reads_the_named_section(monkeypatch) -> None:
+    from lawvm.tools import faults
+
+    root = _fault_amendment_root(
+        """
+        <chapter><num>4 luku</num>
+          <section><num>12 §</num><content><p>ONLYTWELVE</p></content></section>
+          <section><num>120 §</num><content><p>NOTHUNDRED</p></content></section>
+        </chapter>
+        """
+    )
+    monkeypatch.setattr(faults, "_load_amendment_xml", lambda _amendment_id: root)
+    bundle = faults._build_evidence_bundle(
+        {
+            "statute_id": "1999/1",
+            "section": "chapter:4/section:12",
+            "diagnosis": "REPLAY_MISSING",
+            "section_score": 0.2,
+            "blame_source": "2020/5",
+            "blame_title": "Muutoslaki",
+            "replay_text": "replay",
+            "oracle_text": "oracle",
+        }
+    )
+    amendment = bundle["evidence"]["amendment"]
+    assert bundle["section"] == "chapter:4/section:12"
+    assert amendment["section_found_in_xml"] is True
+    assert "ONLYTWELVE" in amendment["body_text"]
+    assert "NOTHUNDRED" not in amendment["body_text"]
+    assert "12 §" in bundle["summary"]
+    assert "chapter:4/section:12 §" not in bundle["summary"]
+    assert bundle["verification"]["commands"][1] == "uv run lawvm explain 1999/1 --section '12 §'"
