@@ -114,17 +114,13 @@ from lawvm.core.timeline_occurrence import (
     StandaloneEventSelectedOperationWriterSubject,
     TemporalEventVersionProducer,
     TimelineBindingSeedInput,
-    TimelineBindingWorkAccount,
     TimelineBindingWorkDisposition,
-    TimelineBoundVersionSeedAccount,
     TimelineHistoryEventOccurrencePopulation,
     TimelineInputOccurrenceRef,
     TimelineInputPopulationKind,
-    TimelineTargetBindingAccount,
     TimelineTargetBindingDisposition,
     TimelineVersionDescendantPolicy,
     TimelineVersionExecution,
-    TimelineVersionExecutionAccount,
     TimelineVersionExecutionDisposition,
     TimelineFrozenOutputProduct,
     TimelineMapWorkspaceFinishBundle,
@@ -1370,7 +1366,43 @@ def _select_requested_payload_paths(
     return _RequestedPayloadPaths(requested, scoped_roots, blocked)
 
 
-def compile_timelines(
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _TimelineCompileOwnerReturn:
+    """Facts one compile produces and returns. Callers do not supply sinks."""
+
+    prewrite_plan: TimelineCompilationPlan
+    compile_context_root: str
+    accepted_operations: tuple[LegalOperation, ...]
+    version_index_account: TimelineVersionIndexAccount
+    frozen_output_product: TimelineFrozenOutputProduct
+    output_verification_agreement: TimelineOutputVerificationAgreement
+    finish_bundle: TimelineMapWorkspaceFinishBundle
+
+    def __post_init__(self) -> None:
+        if type(self.prewrite_plan) is not TimelineCompilationPlan:
+            raise TypeError("prewrite_plan must be an exact TimelineCompilationPlan")
+        if type(self.compile_context_root) is not str or not self.compile_context_root.startswith(
+            "sha256:"
+        ):
+            raise ValueError("compile_context_root must be a sha256 root")
+        if type(self.accepted_operations) is not tuple or any(
+            type(operation) is not LegalOperation for operation in self.accepted_operations
+        ):
+            raise TypeError("accepted_operations must contain exact LegalOperation values")
+        if type(self.version_index_account) is not TimelineVersionIndexAccount:
+            raise TypeError("version_index_account must be exact")
+        if type(self.frozen_output_product) is not TimelineFrozenOutputProduct:
+            raise TypeError("frozen_output_product must be exact")
+        if type(self.output_verification_agreement) is not TimelineOutputVerificationAgreement:
+            raise TypeError("output_verification_agreement must be exact")
+        if type(self.finish_bundle) is not TimelineMapWorkspaceFinishBundle:
+            raise TypeError("finish_bundle must be exact")
+        if self.frozen_output_product is not self.finish_bundle.frozen_product:
+            raise ValueError("frozen output must be the finish bundle's product")
+
+
+def _compile_timelines_owner(
     base: IRStatute,
     ops: Sequence[LegalOperation],
     base_date: str = "",
@@ -1388,21 +1420,7 @@ def compile_timelines(
     # no promotions.
     authorizations: tuple[ExecutionAuthorization, ...] = (),
     migration_events: tuple[MigrationEvent, ...] = (),
-    plan_out: list[TimelineCompilationPlan] | None = None,
     plan_input_account_root: str = "",
-    binding_seed_input_out: list[TimelineBindingSeedInput] | None = None,
-    binding_work_account_out: list[TimelineBindingWorkAccount] | None = None,
-    target_binding_account_out: list[TimelineTargetBindingAccount] | None = None,
-    version_seed_account_out: list[TimelineBoundVersionSeedAccount] | None = None,
-    version_execution_account_out: list[TimelineVersionExecutionAccount] | None = None,
-    version_index_account_out: list[TimelineVersionIndexAccount] | None = None,
-    compile_context_root_out: list[str] | None = None,
-    accepted_operations_out: list[tuple[LegalOperation, ...]] | None = None,
-    frozen_output_product_out: list[TimelineFrozenOutputProduct] | None = None,
-    output_verification_agreement_out: (
-        list[TimelineOutputVerificationAgreement] | None
-    ) = None,
-    finish_bundle_out: list[TimelineMapWorkspaceFinishBundle] | None = None,
     complete_history_input_root: str = "",
     complete_history_input_account: TimelineCompleteHistoryInputAccount | None = None,
     committed_contribution_producers: tuple[
@@ -1426,9 +1444,6 @@ def compile_timelines(
     label_normalization_policy_id: str | None = None,
     *,
     ordinary_history_original_custody: TimelineOrdinaryHistoryOriginalCustody | None = None,
-    standalone_event_planning_out: (
-        list[StandaloneEventPlanningOutcome] | None
-    ) = None,
     _iter_seed_nodes: Callable[
         [IRStatute], tuple[tuple[LegalAddress, IRNode], ...]
     ] = _iter_timeline_base_seed_nodes,
@@ -1493,7 +1508,7 @@ def compile_timelines(
     parent_composition_receiving_input: (
         TimelineParentCompositionReceivingInput | None
     ) = None,
-) -> Timelines:
+) -> _TimelineCompileOwnerReturn:
     """Build a ProvisionTimeline for each addressable provision.
 
     Seeds from base (one initial ProvisionVersion per provision at base_date),
@@ -1529,39 +1544,6 @@ def compile_timelines(
                     Explicit address-lineage events available to prove that an
                     otherwise absent exact REPLACE target is introduced as the
                     destination of the same amendment wave.
-        binding_seed_input_out:
-                    Optional sink for the later typed-binding / pure-seeding
-                    input over the already-built pre-write plan.  The carrier
-                    does not bind targets, seed versions, or authorize writes.
-        binding_work_account_out:
-                    Optional sink for the typed consumer of that seed input.
-                    The account names binding work; it does not resolve live
-                    targets, seed versions, or authorize writes.
-        target_binding_account_out:
-                    Optional sink for the live owned-key binder over that
-                    work account.  The account binds named source targets to
-                    already-owned timeline keys; it does not seed versions
-                    or authorize writes.
-        version_seed_account_out:
-                    Optional sink for the pure seeder over that binding
-                    account.  Accepted bound items seed the current
-                    ProvisionVersion at the bound address; the account does
-                    not authorize writes.
-        version_execution_account_out:
-                    Optional sink for the write-family version executor over
-                    that seed account.  The executor returns ProvisionVersion
-                    deltas; it does not authorize mutation.
-        version_index_account_out:
-                    Optional sink for the typed index of already-executed
-                    bound versions.  The index cites landed versions; it
-                    does not authorize mutation.
-        frozen_output_product_out:
-                    Optional sink for the detached frozen output after the
-                    independent verifier returns positive agreement.
-        output_verification_agreement_out:
-                    Optional sink for that exact positive agreement. A
-                    disagreement raises before either sink or the serving map
-                    is published to the caller.
         complete_history_input_root:
                     Optional raw complete-history-input root. When supplied
                     without the typed account, compile rebuilds the typed
@@ -1576,7 +1558,9 @@ def compile_timelines(
                     root string.
 
     Returns:
-        Dict mapping each LegalAddress to its complete ProvisionTimeline.
+        The compile-owned plan, accepted population, version index, frozen
+        product, verifier agreement, and finish bundle. The serving map is
+        ``finish_bundle.timelines``.
 
     """
     operation_population: tuple[LegalOperation, ...] = tuple(ops)
@@ -2214,8 +2198,6 @@ def compile_timelines(
         canonical_outcome = application.planning_outcome
         if issue_sink is not None:
             issue_sink.extend(canonical_outcome.diagnostics)
-        if standalone_event_planning_out is not None:
-            standalone_event_planning_out.append(canonical_outcome)
 
     # Step 1: seed from base statute
     effective_base = (
@@ -3159,10 +3141,7 @@ def compile_timelines(
             ],
         }
     )
-    if compile_context_root_out is not None:
-        compile_context_root_out.append(compile_context_root)
-    if accepted_operations_out is not None:
-        accepted_operations_out.append(tuple(executable_ops))
+    accepted_operations = tuple(executable_ops)
     # Always rebuild the legacy and complete input accounts from the actual
     # base, operations, events, migrations, and policies for this invocation.
     # A caller-supplied typed account must equal that rebuilt account even
@@ -4478,14 +4457,6 @@ def compile_timelines(
         for seed in version_seed_account.operation_seeds
     ):
         raise RuntimeError("every accepted bound item must seed a ProvisionVersion")
-    if binding_seed_input_out is not None:
-        binding_seed_input_out.append(binding_seed_input)
-    if binding_work_account_out is not None:
-        binding_work_account_out.append(binding_work_account)
-    if target_binding_account_out is not None:
-        target_binding_account_out.append(target_binding_account)
-    if version_seed_account_out is not None:
-        version_seed_account_out.append(version_seed_account)
     operation_seed_by_coordinate = {
         seed.binding.work_item.occurrence_ref.occurrence_coordinate: seed
         for seed in version_seed_account.operation_seeds
@@ -5622,8 +5593,6 @@ def compile_timelines(
             "timeline version-execution account must execute versions without "
             "binding, seeding, or authorizing"
         )
-    if version_execution_account_out is not None:
-        version_execution_account_out.append(version_execution_account)
 
     # Finalize chronological order through the successor owner rather than a
     # caller-visible raw ``dataclasses.replace``.
@@ -5638,12 +5607,6 @@ def compile_timelines(
         raise TypeError(
             "timeline frozen output verifier returned an unknown result carrier"
         )
-    if frozen_output_product_out is not None:
-        frozen_output_product_out.append(finish_bundle.frozen_product)
-    if output_verification_agreement_out is not None:
-        output_verification_agreement_out.append(verification_result)
-    if finish_bundle_out is not None:
-        finish_bundle_out.append(finish_bundle)
     version_index_account = _assemble_version_index(
         version_execution_account,
         versions_by_address=finish_bundle.timelines,
@@ -5680,13 +5643,187 @@ def compile_timelines(
         )
     ):
         raise RuntimeError("every executed bound item must be indexed")
-    if version_index_account_out is not None:
-        version_index_account_out.append(version_index_account)
 
-    if plan_out is not None:
-        plan_out.append(prewrite_plan)
+    return _TimelineCompileOwnerReturn(
+        prewrite_plan=prewrite_plan,
+        compile_context_root=compile_context_root,
+        accepted_operations=accepted_operations,
+        version_index_account=version_index_account,
+        frozen_output_product=finish_bundle.frozen_product,
+        output_verification_agreement=verification_result,
+        finish_bundle=finish_bundle,
+    )
 
-    return dict(finish_bundle.timelines)
+
+def compile_timelines(
+    base: IRStatute,
+    ops: Sequence[LegalOperation],
+    base_date: str = "",
+    base_enacted_date: str = "",
+    label_norm: Callable[[str], str] | None = None,
+    temporal_events: tuple[TemporalEvent, ...] = (),
+    issue_sink: list[TimelineIssue] | None = None,
+    authority_context: BranchContext = DEFAULT_ENACTED_CONTEXT,
+    # Overlay-tagged nodes default to
+    # ``effect_execution_authorization=False`` and may affect legal state only
+    # through a typed ``ExecutionAuthorization`` promotion event.
+    # ``authorizations`` supplies the promotions accepted by this compilation
+    # call. A node-side true claim without a matching promotion emits the
+    # ``OVERLAY.UNAUTHORIZED_PROMOTION`` observation; the empty tuple accepts
+    # no promotions.
+    authorizations: tuple[ExecutionAuthorization, ...] = (),
+    migration_events: tuple[MigrationEvent, ...] = (),
+    plan_input_account_root: str = "",
+    complete_history_input_root: str = "",
+    complete_history_input_account: TimelineCompleteHistoryInputAccount | None = None,
+    committed_contribution_producers: tuple[
+        CommittedContributionVersionProducer, ...
+    ] = (),
+    checked_transition_history_input: (
+        TimelineCheckedTransitionHistoryInputAccount | None
+    ) = None,
+    checked_history_composition: TimelineCheckedHistoryComposition | None = None,
+    checked_history_composition_expected_population: (
+        TimelineCheckedHistoryCompositionExpectedPopulation | None
+    ) = None,
+    checked_history_composition_projection: dict[str, JsonValue] | None = None,
+    checked_history_composition_expectation: bytes | None = None,
+    ordinary_history_composition: TimelineOrdinaryHistoryComposition | None = None,
+    ordinary_history_composition_expected_population: (
+        TimelineOrdinaryHistoryCompositionExpectedPopulation | None
+    ) = None,
+    ordinary_history_composition_projection: dict[str, JsonValue] | None = None,
+    ordinary_history_composition_expectation: bytes | None = None,
+    label_normalization_policy_id: str | None = None,
+    *,
+    ordinary_history_original_custody: TimelineOrdinaryHistoryOriginalCustody | None = None,
+    _iter_seed_nodes: Callable[
+        [IRStatute], tuple[tuple[LegalAddress, IRNode], ...]
+    ] = _iter_timeline_base_seed_nodes,
+    _project_base_seed: Callable[..., JsonValue] = (
+        _timeline_base_seed_identity_projection
+    ),
+    _project_operation: Callable[[LegalOperation], JsonValue] = (
+        closed_legal_operation_projection
+    ),
+    _plan_identity_type: type[TimelinePlanOperationIdentity] = (
+        TimelinePlanOperationIdentity
+    ),
+    _project_temporal_event: Callable[[TemporalEvent], JsonValue] = (
+        _timeline_input_temporal_event_projection
+    ),
+    _project_migration_event: Callable[[MigrationEvent], JsonValue] = (
+        _timeline_input_migration_projection
+    ),
+    _ordered_event_root: Callable[[tuple[TemporalEvent, ...]], str] = (
+        _ordered_temporal_event_population_root
+    ),
+    _build_input_account: Callable[..., TimelineCompilationInputAccount] = (
+        _build_timeline_compilation_input_account
+    ),
+    _complete_history_builder: Callable[
+        ..., TimelineCompleteHistoryInputAccount
+    ] = _timeline_complete_history_input_account_from_legacy,
+    _complete_history_type: type[TimelineCompleteHistoryInputAccount] = (
+        TimelineCompleteHistoryInputAccount
+    ),
+    _assemble_version_index: Callable[..., TimelineVersionIndexAccount] = (
+        assemble_timeline_version_index
+    ),
+    _input_account_root: Callable[[TimelineCompilationInputAccount], str] = (
+        TimelineCompilationInputAccount.account_root.fget
+    ),
+    _complete_history_account_root: Callable[
+        [TimelineCompleteHistoryInputAccount], str
+    ] = TimelineCompleteHistoryInputAccount.account_root.fget,
+    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
+    _temporal_event_occurrence_root: Callable[..., str] = (
+        timeline_temporal_event_occurrence_root
+    ),
+    _project_intrinsic_temporal_event: Callable[[TemporalEvent], JsonValue] = (
+        _timeline_intrinsic_temporal_event_projection
+    ),
+    _renumber_payload_matches_root: Callable[..., bool] = (
+        _renumber_destination_payload_matches_root
+    ),
+    _require_execution_issue_kind: Callable[[str], TimelineIssueKind] = (
+        _require_version_execution_issue_kind
+    ),
+    _absence_operation_root: Callable[[tuple[LegalOperation, ...]], str] = (
+        _absence_operation_population_root
+    ),
+    _select_temporal_event_authority: Callable[
+        ..., StandaloneEventAuthoritySelection
+    ] = _temporal_event_authority_binding,
+    _standalone_event_planner: Callable[
+        [StandaloneEventPlanningRequest], StandaloneEventPlanningOutcome
+    ] = plan_standalone_temporal_event,
+    parent_composition_receiving_input: (
+        TimelineParentCompositionReceivingInput | None
+    ) = None,
+) -> Timelines:
+    """Return the serving timeline map for one compile.
+
+    The compile owner returns the plan, accepted population, version index,
+    frozen product, verifier agreement, and finish bundle. This entry projects
+    only the serving map and does not accept caller-owned output lists.
+    """
+
+    owned = _compile_timelines_owner(
+        base=base,
+        ops=ops,
+        base_date=base_date,
+        base_enacted_date=base_enacted_date,
+        label_norm=label_norm,
+        temporal_events=temporal_events,
+        issue_sink=issue_sink,
+        authority_context=authority_context,
+        authorizations=authorizations,
+        migration_events=migration_events,
+        plan_input_account_root=plan_input_account_root,
+        complete_history_input_root=complete_history_input_root,
+        complete_history_input_account=complete_history_input_account,
+        committed_contribution_producers=committed_contribution_producers,
+        checked_transition_history_input=checked_transition_history_input,
+        checked_history_composition=checked_history_composition,
+        checked_history_composition_expected_population=checked_history_composition_expected_population,
+        checked_history_composition_projection=checked_history_composition_projection,
+        checked_history_composition_expectation=checked_history_composition_expectation,
+        ordinary_history_composition=ordinary_history_composition,
+        ordinary_history_composition_expected_population=ordinary_history_composition_expected_population,
+        ordinary_history_composition_projection=ordinary_history_composition_projection,
+        ordinary_history_composition_expectation=ordinary_history_composition_expectation,
+        label_normalization_policy_id=label_normalization_policy_id,
+        ordinary_history_original_custody=ordinary_history_original_custody,
+        _iter_seed_nodes=_iter_seed_nodes,
+        _project_base_seed=_project_base_seed,
+        _project_operation=_project_operation,
+        _plan_identity_type=_plan_identity_type,
+        _project_temporal_event=_project_temporal_event,
+        _project_migration_event=_project_migration_event,
+        _ordered_event_root=_ordered_event_root,
+        _build_input_account=_build_input_account,
+        _complete_history_builder=_complete_history_builder,
+        _complete_history_type=_complete_history_type,
+        _assemble_version_index=_assemble_version_index,
+        _input_account_root=_input_account_root,
+        _complete_history_account_root=_complete_history_account_root,
+        _identity_hash=_identity_hash,
+        _temporal_event_occurrence_root=_temporal_event_occurrence_root,
+        _project_intrinsic_temporal_event=_project_intrinsic_temporal_event,
+        _renumber_payload_matches_root=_renumber_payload_matches_root,
+        _require_execution_issue_kind=_require_execution_issue_kind,
+        _absence_operation_root=_absence_operation_root,
+        _select_temporal_event_authority=_select_temporal_event_authority,
+        _standalone_event_planner=_standalone_event_planner,
+        parent_composition_receiving_input=parent_composition_receiving_input,
+    )
+    if type(owned) is not _TimelineCompileOwnerReturn:
+        raise TypeError("timeline compile owner returned an unknown carrier")
+    return dict(owned.finish_bundle.timelines)
+
+
+
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -6242,17 +6379,8 @@ def compile_timelines_ex(
     authorizations: tuple[ExecutionAuthorization, ...] = (),
     migration_events: tuple[MigrationEvent, ...] = (),
     include_plan: bool = False,
-    binding_seed_input_out: list[TimelineBindingSeedInput] | None = None,
-    binding_work_account_out: list[TimelineBindingWorkAccount] | None = None,
-    target_binding_account_out: list[TimelineTargetBindingAccount] | None = None,
-    version_seed_account_out: list[TimelineBoundVersionSeedAccount] | None = None,
-    version_execution_account_out: list[TimelineVersionExecutionAccount] | None = None,
-    version_index_account_out: list[TimelineVersionIndexAccount] | None = None,
     base_enacted_date: str = "",
     label_normalization_policy_id: str | None = None,
-    complete_history_input_account_out: (
-        list[TimelineCompleteHistoryInputAccount] | None
-    ) = None,
     checked_transition_history_input: (
         TimelineCheckedTransitionHistoryInputAccount | None
     ) = None,
@@ -6284,7 +6412,7 @@ def compile_timelines_ex(
     _ordered_event_root: Callable[[tuple[TemporalEvent, ...]], str] = (
         _ordered_temporal_event_population_root
     ),
-    _compile: Callable[..., Timelines] = compile_timelines,
+    _compile: Callable[..., _TimelineCompileOwnerReturn] = _compile_timelines_owner,
     _result_type: type[TimelineCompilationResult] = TimelineCompilationResult,
     _build_base_seed_account: Callable[..., TimelineBaseSeedAccount] = (
         _build_timeline_base_seed_account
@@ -6303,29 +6431,18 @@ def compile_timelines_ex(
 
     ``include_plan`` attaches the already-built pre-write compilation plan to
     the result.  It does not reconstruct a second post-write plan.
-    ``binding_seed_input_out`` is the later typed-binding / pure-seeding
-    input over that same pre-write plan.  ``binding_work_account_out`` is
-    the typed consumer of that seed.  ``target_binding_account_out`` is
-    the live owned-key binder over that work account.
-    ``version_seed_account_out`` is the pure seeder over those bound
-    addresses.  ``version_execution_account_out`` is the write-family
-    version executor over those seeded items.  ``version_index_account_out``
-    is the typed index of those already-executed bound versions.  None of
-    these accounts authorize mutation.
+    The binding, seed, execution, and version-index accounts are owned by the
+    returned ``version_index_account`` chain. None of them authorize mutation.
 
     The canonical complete history-input account and positively verified
     frozen output are built unconditionally on every call, independent of
-    ``include_plan`` and of whether any observation sink is supplied. They are
-    attached to the returned ``TimelineCompilationResult``.
+    ``include_plan``. They are attached to the returned
+    ``TimelineCompilationResult``.
     The default compile still supplies the proved-empty contribution
     population. A CORE-1-agreed ``checked_transition_history_input`` retains
     the single-wave private route. A checked composition retains intact
     per-wave accounts and one ordered producer union through the same writer
     and finish. Omitting both keeps the maintained empty route.
-    ``complete_history_input_account_out`` is an additional optional
-    observation sink; requesting or omitting it does not decide whether the
-    owner exists, and callers that do not request it see byte-identical
-    timelines/issues/wires.
     """
     operation_population = tuple(ops)
     temporal_event_population = tuple(temporal_events)
@@ -6863,19 +6980,8 @@ def compile_timelines_ex(
         input_account,
         ordered_temporal_event_root=_ordered_event_root(temporal_event_population),
     )
-    if complete_history_input_account_out is not None:
-        complete_history_input_account_out.append(complete_history_input_account)
     issues: list[TimelineIssue] = []
-    plan_out: list[TimelineCompilationPlan] | None = [] if include_plan else None
-    compile_context_root_out: list[str] = []
-    accepted_operations_out: list[tuple[LegalOperation, ...]] = []
-    compiled_version_index_accounts: list[TimelineVersionIndexAccount] = []
-    if version_index_account_out is None:
-        version_index_account_out = compiled_version_index_accounts
-    frozen_output_products: list[TimelineFrozenOutputProduct] = []
-    output_verification_agreements: list[TimelineOutputVerificationAgreement] = []
-    finish_bundles: list[TimelineMapWorkspaceFinishBundle] = []
-    timelines = _compile(
+    owned = _compile(
         base,
         operation_population,
         base_date=base_date,
@@ -6886,19 +6992,7 @@ def compile_timelines_ex(
         authority_context=authority_context,
         authorizations=authorization_population,
         migration_events=migration_event_population,
-        plan_out=plan_out,
         plan_input_account_root=_input_account_root(input_account),
-        binding_seed_input_out=binding_seed_input_out,
-        binding_work_account_out=binding_work_account_out,
-        target_binding_account_out=target_binding_account_out,
-        version_seed_account_out=version_seed_account_out,
-        version_execution_account_out=version_execution_account_out,
-        version_index_account_out=version_index_account_out,
-        compile_context_root_out=compile_context_root_out,
-        accepted_operations_out=accepted_operations_out,
-        frozen_output_product_out=frozen_output_products,
-        output_verification_agreement_out=output_verification_agreements,
-        finish_bundle_out=finish_bundles,
         complete_history_input_root=_complete_history_account_root(
             complete_history_input_account
         ),
@@ -6930,20 +7024,18 @@ def compile_timelines_ex(
         ),
         ordinary_history_original_custody=resolved_original_custody,
     )
-    timeline_plan: TimelineCompilationPlan | None = plan_out[0] if plan_out else None
-    if len(compile_context_root_out) != 1 or len(accepted_operations_out) != 1:
-        raise RuntimeError(
-            "compile_timelines did not return its compile-owned absence context "
-            "coordinates"
-        )
+    if type(owned) is not _TimelineCompileOwnerReturn:
+        raise TypeError("timeline compile owner returned an unknown carrier")
+    timelines = dict(owned.finish_bundle.timelines)
+    timeline_plan: TimelineCompilationPlan | None = (
+        owned.prewrite_plan if include_plan else None
+    )
     write_bindings = _collect_absence_write_bindings(timelines)
     absence_admission_context = TimelineAbsenceAdmissionContext._from_compile(
         input_account=input_account,
-        operations=accepted_operations_out[0],
-        compile_context_root=compile_context_root_out[0],
-        accepted_operation_root=_absence_operation_root(
-            accepted_operations_out[0]
-        ),
+        operations=owned.accepted_operations,
+        compile_context_root=owned.compile_context_root,
+        accepted_operation_root=_absence_operation_root(owned.accepted_operations),
         write_bindings=write_bindings,
     )
     base_seed_account = (
@@ -7036,20 +7128,10 @@ def compile_timelines_ex(
                 else "none"
             ),
         )
-    version_index_account = (
-        version_index_account_out[-1] if version_index_account_out else None
-    )
-    if version_index_account is None:
-        raise RuntimeError(
-            "compile_timelines did not return its always-live version index"
-        )
-    if len(frozen_output_products) != 1 or len(output_verification_agreements) != 1:
-        raise RuntimeError(
-            "compile_timelines did not return exactly one positively verified "
-            "frozen output"
-        )
-    if len(finish_bundles) != 1:
-        raise RuntimeError("compile_timelines did not return its actual finish bundle")
+    version_index_account = owned.version_index_account
+    frozen_output_product = owned.frozen_output_product
+    output_verification_agreement = owned.output_verification_agreement
+    finish_bundle = owned.finish_bundle
     ordinary_output_binding: TimelineOrdinaryHistoryOutputBindingAgreement | None = None
     if ordinary_history_composition is not None:
         if composition_expectation is None or resolved_original_custody is None:
@@ -7058,8 +7140,8 @@ def compile_timelines_ex(
             composition_expectation=composition_expectation,
             expected_composition_root=ordinary_history_composition.composition_root,
             expected_original_custody_root=resolved_original_custody.custody_root,
-            product=frozen_output_products[0],
-            output_verification=output_verification_agreements[0],
+            product=frozen_output_product,
+            output_verification=output_verification_agreement,
         )
         if type(ordinary_bind) is TimelineOrdinaryHistoryOutputBindingDisagreement:
             raise ValueError(
@@ -7084,8 +7166,8 @@ def compile_timelines_ex(
                 if checked_history_composition is None
                 else checked_history_composition.composition_root
             ),
-            product=frozen_output_products[0],
-            output_verification=output_verification_agreements[0],
+            product=frozen_output_product,
+            output_verification=output_verification_agreement,
         )
     if type(output_binding) is TimelineCheckedHistoryOutputBindingDisagreement:
         raise TimelineCheckedHistoryOutputBindingRefusal(
@@ -7100,12 +7182,12 @@ def compile_timelines_ex(
         parent_binding_result = bind_timeline_parent_composition_to_frozen_output(
             parent_agreement=parent_composition_agreement,
             input_account=input_account,
-            finished_product=frozen_output_products[0],
-            submitted_product=frozen_output_products[0],
-            output_verification=output_verification_agreements[0],
+            finished_product=frozen_output_product,
+            submitted_product=frozen_output_product,
+            output_verification=output_verification_agreement,
             checked_history_output_binding=output_binding if ordinary_output_binding is None else None,
             ordinary_history_output_binding=ordinary_output_binding,
-            finish_bundle=finish_bundles[0],
+            finish_bundle=finish_bundle,
             returned_timelines=timelines,
         )
         if type(parent_binding_result) is TimelineParentCompositionOutputBindingDisagreement:
@@ -7156,9 +7238,9 @@ def compile_timelines_ex(
         timeline_plan=timeline_plan,
         version_index_account=version_index_account,
         complete_history_input_account=complete_history_input_account,
-        frozen_output_product=frozen_output_products[0],
-        output_verification_agreement=output_verification_agreements[0],
-        finish_bundle=finish_bundles[0],
+        frozen_output_product=frozen_output_product,
+        output_verification_agreement=output_verification_agreement,
+        finish_bundle=finish_bundle,
         checked_history_output_binding_agreement=output_binding,
         checked_history_composition=checked_history_composition,
         ordinary_history_composition=ordinary_history_composition,

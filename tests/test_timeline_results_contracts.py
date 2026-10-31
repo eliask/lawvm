@@ -33,13 +33,9 @@ from lawvm.core.timeline import (
 )
 from lawvm.core.timeline_occurrence import (
     TimelineBindingSeedInput,
-    TimelineBindingWorkAccount,
     TimelineBindingWorkDisposition,
-    TimelineBoundVersionSeedAccount,
-    TimelineTargetBindingAccount,
     TimelineTargetBindingDisposition,
     TimelineSnapshotOwnership,
-    TimelineVersionExecutionAccount,
     TimelineVersionExecutionDisposition,
     TimelineVersionIndexAccount,
     TimelineVersionIndexDisposition,
@@ -228,36 +224,24 @@ def test_complete_history_input_account_is_always_live_and_projects_legacy_byte_
     population is declared empty by construction under the current
     complete-history policy.
     """
-    from lawvm.core.timeline_results import TimelineCompleteHistoryInputAccount
-
     base = _statute()
     baseline = compile_timelines_ex(base, [])
-    complete_accounts: list[TimelineCompleteHistoryInputAccount] = []
-    with_sink = compile_timelines_ex(
-        base,
-        [],
-        complete_history_input_account_out=complete_accounts,
-    )
+    again = compile_timelines_ex(base, [])
 
-    # The canonical owner is unconditional: it is present on the result even
-    # when no caller ever requests the optional observation sink.
+    # The canonical owner is unconditional on the returned result.
     assert baseline.complete_history_input_account is not None
-    assert with_sink.complete_history_input_account is not None
-    assert len(complete_accounts) == 1
-    assert with_sink.complete_history_input_account is complete_accounts[0]
+    assert again.complete_history_input_account is not None
+    assert again.input_account == baseline.input_account
+    assert again.to_wire_artifact().payload == baseline.to_wire_artifact().payload
 
-    # Requesting the sink changes nothing about the legacy result.
-    assert with_sink.input_account == baseline.input_account
-    assert with_sink.to_wire_artifact().payload == baseline.to_wire_artifact().payload
-
-    legacy_account = with_sink.input_account
+    legacy_account = again.input_account
     baseline_account = baseline.input_account
     assert legacy_account is not None
     assert baseline_account is not None
     assert legacy_account.account_root == baseline_account.account_root
     assert legacy_account.to_wire() == baseline_account.to_wire()
 
-    complete_account = with_sink.complete_history_input_account
+    complete_account = again.complete_history_input_account
     baseline_complete_account = baseline.complete_history_input_account
     assert baseline_complete_account is not None
     assert complete_account.legacy_input_account is legacy_account
@@ -467,29 +451,61 @@ def test_timeline_base_seed_account_binds_dates_and_base_forest() -> None:
     assert changed_base.base_seed_account.account_root != first.base_seed_account.account_root
 
 
+def test_compile_owner_return_rejects_a_product_from_another_finish() -> None:
+    """The serving map stays the finish bundle, and a swapped product cannot be owned."""
+
+    from lawvm.core.timeline import _TimelineCompileOwnerReturn, _compile_timelines_owner
+
+    base = _statute()
+    owned = _compile_timelines_owner(base, [])
+    other = _compile_timelines_owner(
+        IRStatute(statute_id="test/other-finish", title="Other", body=base.body),
+        [],
+    )
+    with pytest.raises(ValueError, match="frozen output must be the finish bundle"):
+        _TimelineCompileOwnerReturn(
+            prewrite_plan=owned.prewrite_plan,
+            compile_context_root=owned.compile_context_root,
+            accepted_operations=owned.accepted_operations,
+            version_index_account=owned.version_index_account,
+            frozen_output_product=other.frozen_output_product,
+            output_verification_agreement=owned.output_verification_agreement,
+            finish_bundle=owned.finish_bundle,
+        )
+    public = compile_timelines(base, [])
+    extended = compile_timelines_ex(base, [])
+    assert public == dict(extended.timelines)
+    assert extended.finish_bundle is not None
+    assert extended.frozen_output_product is extended.finish_bundle.frozen_product
+    assert extended.frozen_output_product == owned.frozen_output_product
+    assert extended.output_verification_agreement == owned.output_verification_agreement
+
+
 def test_compile_timelines_has_no_posthoc_plan_rail() -> None:
     import inspect
 
-    source = inspect.getsource(compile_timelines)
+    source = inspect.getsource(timeline_module._compile_timelines_owner)
     assert "_append_observation_plan" not in source
     assert "candidate is cited" not in source
     assert "selected_iteration" in source
     assert "_build_prewrite_compilation_plan" in source
     assert "planner_input_out" not in source
-    assert "binding_seed_input_out" in source
     assert "consume_timeline_binding_seed_input" in source
-    assert "binding_work_account_out" in source
     assert "bind_timeline_binding_work_account" in source
-    assert "target_binding_account_out" in source
     assert "seed_timeline_target_binding_account" in source
-    assert "version_seed_account_out" in source
     assert "execute_timeline_bound_version_seed" in source
-    assert "version_execution_account_out" in source
     assert "assemble_timeline_version_execution_account" in source
-    assert "version_index_account_out" in source
     assert "insert payload is missing" not in source
     assert "replace payload is missing" not in source
     assert "_resolve_target" not in source
+    for function in (
+        compile_timelines,
+        compile_timelines_ex,
+        timeline_module._compile_timelines_owner,
+    ):
+        assert not any(
+            name.endswith("_out") for name in inspect.signature(function).parameters
+        )
 
 
 def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> None:
@@ -518,23 +534,10 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
         effective="2024-01-01",
         group_id="effective-date-group",
     )
-    binding_seed_inputs: list[TimelineBindingSeedInput] = []
-    binding_work_accounts: list[TimelineBindingWorkAccount] = []
-    target_binding_accounts: list[TimelineTargetBindingAccount] = []
-    version_seed_accounts: list[TimelineBoundVersionSeedAccount] = []
-    version_execution_accounts: list[TimelineVersionExecutionAccount] = []
-    version_index_accounts: list[TimelineVersionIndexAccount] = []
-
     result = compile_timelines_ex(
         base,
         [operation],
         temporal_events=(event,),
-        binding_seed_input_out=binding_seed_inputs,
-        binding_work_account_out=binding_work_accounts,
-        target_binding_account_out=target_binding_accounts,
-        version_seed_account_out=version_seed_accounts,
-        version_execution_account_out=version_execution_accounts,
-        version_index_account_out=version_index_accounts,
     )
     ordinary = compile_timelines_ex(
         base,
@@ -542,10 +545,15 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
         temporal_events=(event,),
     )
 
-    assert len(binding_seed_inputs) == 1
     assert result.timelines == ordinary.timelines
     assert result.issues == ordinary.issues
-    seed_input = binding_seed_inputs[0]
+    index_account = result.version_index_account
+    assert type(index_account) is TimelineVersionIndexAccount
+    execution_account = index_account.execution_account
+    seed_account = execution_account.seed_account
+    target_account = seed_account.binding_account
+    work_account = target_account.work_account
+    seed_input = work_account.seed_input
     assert type(seed_input) is TimelineBindingSeedInput
     assert seed_input.authorizes_mutation is False
     assert seed_input.binds_targets is False
@@ -559,8 +567,6 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
     assert seed_input.excluded_operation_refs == ()
     assert len(seed_input.executable_event_refs) == 1
     assert seed_input.excluded_event_refs == ()
-    assert len(binding_work_accounts) == 1
-    work_account = binding_work_accounts[0]
     assert work_account.binds_targets is False
     assert work_account.seeds_versions is False
     assert work_account.authorizes_mutation is False
@@ -569,8 +575,6 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
     assert work_account.operation_items[0].named_source_target == address
     assert len(work_account.event_items) == 1
     assert work_account.event_items[0].disposition is TimelineBindingWorkDisposition.REQUIRES_BINDING
-    assert len(target_binding_accounts) == 1
-    target_account = target_binding_accounts[0]
     assert target_account.binds_targets is True
     assert target_account.seeds_versions is False
     assert target_account.authorizes_mutation is False
@@ -579,8 +583,6 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
     assert target_account.operation_bindings[0].named_binding is not None
     assert target_account.operation_bindings[0].named_binding.bound_target == address
     assert target_account.event_bindings[0].disposition is TimelineTargetBindingDisposition.NOT_REQUIRED
-    assert len(version_seed_accounts) == 1
-    seed_account = version_seed_accounts[0]
     assert seed_account.seeds_versions is True
     assert seed_account.authorizes_mutation is False
     assert seed_account.operation_seeds[0].disposition is TimelineVersionSeedDisposition.SEEDED
@@ -588,8 +590,6 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
     assert seed_account.operation_seeds[0].version is not None
     assert seed_account.operation_seeds[0].version.content is not None
     assert seed_account.operation_seeds[0].version.content.text == "old"
-    assert len(version_execution_accounts) == 1
-    execution_account = version_execution_accounts[0]
     assert execution_account.executes_versions is True
     assert execution_account.authorizes_mutation is False
     assert execution_account.binds_targets is False
@@ -600,8 +600,6 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
     assert len(executed.deltas) == 1
     assert executed.deltas[0].version.content is not None
     assert executed.deltas[0].version.content.text == "new"
-    assert len(version_index_accounts) == 1
-    index_account = version_index_accounts[0]
     assert type(index_account) is TimelineVersionIndexAccount
     assert index_account.indexes_versions is True
     assert index_account.executes_versions is False
@@ -4150,24 +4148,25 @@ def test_timeline_observer_failure_is_unavailable_without_mutating_timelines() -
         source=OperationSource(statute_id="2024/observer"),
     )
     issues: list[TimelineIssue] = []
-    observed_plan: list[TimelineCompilationPlan] = []
 
-    observed = compile_timelines(
+    owned = timeline_module._compile_timelines_owner(
         base,
         [operation],
         issue_sink=issues,
-        plan_out=observed_plan,
         plan_input_account_root="not-a-root",
     )
     ordinary = compile_timelines(base, [operation], issue_sink=[])
 
-    assert observed == ordinary
-    assert len(observed_plan) == 1
-    assert observed_plan[0].input_account_root.startswith("sha256:")
-    assert observed_plan[0].declared_population_status == "complete"
-    assert observed_plan[0].execution_observation_status == "not_observed"
-    assert observed_plan[0].selected_operation_order
-    assert observed_plan[0].selected_operation_order[0].occurrence_index == 0
+    assert dict(owned.finish_bundle.timelines) == ordinary
+    assert owned.prewrite_plan.input_account_root.startswith("sha256:")
+    assert owned.prewrite_plan.input_account_root != "not-a-root"
+    assert owned.prewrite_plan.declared_population_status == "complete"
+    assert owned.prewrite_plan.execution_observation_status == "not_observed"
+    assert owned.prewrite_plan.selected_operation_order
+    assert owned.prewrite_plan.selected_operation_order[0].occurrence_index == 0
+    rejected = cast(Any, compile_timelines_ex)
+    with pytest.raises(TypeError):
+        rejected(base, [operation], complete_history_input_account_out=[])
 
 
 def test_compile_timelines_ex_isolates_observer_failure(

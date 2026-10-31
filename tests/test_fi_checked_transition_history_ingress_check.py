@@ -113,7 +113,6 @@ from lawvm.core.tree_ops import MissingPathError, find_all, resolve, resolve_req
 from lawvm.core.timeline import (
     _build_timeline_compilation_input_account,
     TimelineCheckedHistoryCompositionRefusal,
-    TimelineCompilationPlan,
     compile_timelines,
     compile_timelines_ex,
     materialize_compiled_pit_ex,
@@ -9498,7 +9497,6 @@ def test_composition_population_refusal_retains_both_inputs_at_each_compile_entr
     )
 
     lower = _lower_composition_input(fixture)
-    writer_plan_rows: list[TimelineCompilationPlan] = []
     with pytest.raises(TimelineCheckedHistoryCompositionRefusal) as lower_caught:
         compile_timelines(
             fixture.base,
@@ -9513,7 +9511,6 @@ def test_composition_population_refusal_retains_both_inputs_at_each_compile_entr
                 lower.complete_history_input_account.account_root
             ),
             complete_history_input_account=lower.complete_history_input_account,
-            plan_out=writer_plan_rows,
             checked_history_composition=composition,
             checked_history_composition_expected_population=expected,
             checked_history_composition_projection={},
@@ -9524,7 +9521,6 @@ def test_composition_population_refusal_retains_both_inputs_at_each_compile_entr
     assert str(lower_refusal).startswith(
         "TIMELINE_CHECKED_HISTORY_COMPOSITION_REFUSED: population:expected_population:"
     )
-    assert writer_plan_rows == []
     lower_evidence = lower_refusal.evidence
     assert type(lower_evidence.disagreement) is TimelineCheckedHistoryCompositionDisagreement
     assert lower_evidence.disagreement.code is (
@@ -9620,7 +9616,6 @@ def test_lower_composition_refusal_retains_mismatched_complete_accounts(
     assert supplied.complete_history_input_account != (
         actual.complete_history_input_account
     )
-    writer_plan_rows: list[TimelineCompilationPlan] = []
     with pytest.raises(TimelineCheckedHistoryCompositionRefusal) as caught:
         compile_timelines(
             fixture.base,
@@ -9635,7 +9630,6 @@ def test_lower_composition_refusal_retains_mismatched_complete_accounts(
                 supplied.complete_history_input_account.account_root
             ),
             complete_history_input_account=supplied.complete_history_input_account,
-            plan_out=writer_plan_rows,
             checked_history_composition=fixture.composition,
             checked_history_composition_expected_population=fixture.expected_population,
             checked_history_composition_projection={},
@@ -9665,7 +9659,6 @@ def test_lower_composition_refusal_retains_mismatched_complete_accounts(
     assert evidence.compile_footing.input_account == actual.input_account
     assert evidence.compile_footing.base is fixture.base
     assert evidence.compile_footing.operations == fixture.operations
-    assert writer_plan_rows == []
 
 
 def _check(frame: IngressFrame) -> FinlandCheckedTransitionHistoryIngressCheckResult:
@@ -11675,7 +11668,6 @@ def test_different_target_after_blocked_refuses_at_both_compile_entries(
             contribution_occurrence_roots=contribution_roots,
         )
 
-    writer_plan_rows: list[TimelineCompilationPlan] = []
     # The lower writer must reject the dependency before it consults any
     # prewrite projection or reaches its plan-output sink.  These inert local
     # placeholders carry no authority and are valid only for this refusal
@@ -11692,7 +11684,6 @@ def test_different_target_after_blocked_refuses_at_both_compile_entries(
             plan_input_account_root=compiler_input.account_root,
             complete_history_input_root=complete_input_account.account_root,
             complete_history_input_account=complete_input_account,
-            plan_out=writer_plan_rows,
             checked_history_composition=composition,
             checked_history_composition_expected_population=expected_population,
             checked_history_composition_projection={},
@@ -11706,7 +11697,6 @@ def test_different_target_after_blocked_refuses_at_both_compile_entries(
     assert str(writer_caught.value).startswith(
         "TIMELINE_CHECKED_HISTORY_COMPOSITION_REFUSED: dependency:"
     )
-    assert writer_plan_rows == []
     assert writer_evidence.disagreement == core_refusal
     assert writer_evidence.composition is composition
     assert writer_evidence.expected_population is expected_population
@@ -17200,7 +17190,6 @@ def test_ordinary_interval_false_claim_is_refused_by_both_core_entries_and_proje
     assert high.compile_footing.operations == fixture.operations
 
     lower = _lower_composition_input(fixture)
-    writer_plan_rows: list[TimelineCompilationPlan] = []
     with pytest.raises(TimelineCheckedHistoryCompositionRefusal) as lower_caught:
         compile_timelines(
             fixture.base,
@@ -17213,7 +17202,6 @@ def test_ordinary_interval_false_claim_is_refused_by_both_core_entries_and_proje
             plan_input_account_root=lower.input_account.account_root,
             complete_history_input_root=lower.complete_history_input_account.account_root,
             complete_history_input_account=lower.complete_history_input_account,
-            plan_out=writer_plan_rows,
             checked_history_composition=false_composition,
             checked_history_composition_expected_population=fixture.expected_population,
             checked_history_composition_projection={},
@@ -17226,7 +17214,6 @@ def test_ordinary_interval_false_claim_is_refused_by_both_core_entries_and_proje
     assert lower_evidence.disagreement.code is TimelineCheckedHistoryCompositionDisagreementCode.ORDINARY_INTERVAL
     assert lower_evidence.compile_footing.base is fixture.base
     assert lower_evidence.compile_footing.operations == fixture.operations
-    assert writer_plan_rows == []
 
 
 def test_composition_carriers_reject_wrong_species_and_mutable_aliases(

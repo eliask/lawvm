@@ -34,7 +34,12 @@ from lawvm.core.ir import (
 from lawvm.core.branch_authority import BranchContext, PROPOSAL_AUTHORITY, UNKNOWN_STATUS
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
-from lawvm.core.timeline import compile_timelines, materialize_pit, select_active_version_ex
+from lawvm.core.timeline import (
+    compile_timelines,
+    compile_timelines_ex,
+    materialize_pit,
+    select_active_version_ex,
+)
 from lawvm.core.timeline import select_background_version
 from lawvm.core.timeline import select_temporary_version
 from lawvm.core.timeline_results import TimelineIssue
@@ -559,20 +564,19 @@ def test_sourceless_standalone_event_is_withheld_from_replay() -> None:
         ),
         expires="2010-01-01",
     )
-    observed_plans: list[TimelineCompilationPlan] = []
-
-    timelines = compile_timelines(
+    compiled = compile_timelines_ex(
         base,
         [],
         base_date="2000-01-01",
         temporal_events=(event,),
-        plan_out=observed_plans,
+        include_plan=True,
     )
+    timelines = compiled.timelines
 
     active = select_active_version_ex(timelines[addr], "2010-01-01")
     assert active.version is not None
-    assert len(observed_plans) == 1
-    plan_event = observed_plans[0].events[0]
+    assert type(compiled.timeline_plan) is TimelineCompilationPlan
+    plan_event = compiled.timeline_plan.events[0]
     assert plan_event.event_id == event.event_id
     assert plan_event.standalone is True
     assert plan_event.selected is False
