@@ -7911,11 +7911,13 @@ def test_older_base_keeps_a_lowering_residual_from_cache_fresh_and_readonly() ->
 
 
 def test_older_base_plural_lydelse_list_keeps_a_missing_earlier_member() -> None:
-    """``1 och 2 §§`` and ``1, 2 och 3 §§`` name every member in the typed clause.
+    """``1 och 2 §§``, ``1, 2 och 3 §§``, and ``1–3 §§`` name every member.
 
     A payload for only the last member must not reconstruct as complete, and
-    must not leave the earlier member looking unamended. Missing the last
-    member, and supplying every payload, stay the controls.
+    must not leave an earlier member looking unamended. A plain span is the
+    same population: payload 3 alone must not rebuild as complete while 1 and
+    2 keep the base text. Missing the last member, missing the interior, and
+    supplying every payload stay the controls.
     """
     base_ir = build_se_official_base_statute(
         {
@@ -8000,6 +8002,49 @@ def test_older_base_plural_lydelse_list_keeps_a_missing_earlier_member() -> None
     assert both_text["2"] == "Ny 2 §."
     assert both_text["3"] == "Bas 3 §."
     assert skipped_labels(both) == []
+
+    for dash in ("–", "-"):
+        range_clause = (
+            "Regeringen föreskriver att 1"
+            + dash
+            + "3 §§ förordningen (2015:284) om något ska ha följande lydelse."
+        )
+        missing_span = rebuild(range_clause, [{"label": "3", "text": "Ny 3 §."}])
+        span_text = se_section_text_map(missing_span.statute)
+        assert missing_span.complete is False
+        assert span_text["1"] == "Bas 1 §."
+        assert span_text["2"] == "Bas 2 §."
+        assert span_text["3"] == "Ny 3 §."
+        assert skipped_labels(missing_span) == ["1", "2"]
+
+    interior_clause = (
+        "Regeringen föreskriver att 1–3 §§ förordningen (2015:284) om något ska ha följande lydelse."
+    )
+    missing_interior = rebuild(
+        interior_clause,
+        [{"label": "1", "text": "Ny 1 §."}, {"label": "3", "text": "Ny 3 §."}],
+    )
+    interior_text = se_section_text_map(missing_interior.statute)
+    assert missing_interior.complete is False
+    assert interior_text["1"] == "Ny 1 §."
+    assert interior_text["2"] == "Bas 2 §."
+    assert interior_text["3"] == "Ny 3 §."
+    assert skipped_labels(missing_interior) == ["2"]
+
+    full_span = rebuild(
+        interior_clause,
+        [
+            {"label": "1", "text": "Ny 1 §."},
+            {"label": "2", "text": "Ny 2 §."},
+            {"label": "3", "text": "Ny 3 §."},
+        ],
+    )
+    full_text = se_section_text_map(full_span.statute)
+    assert full_span.complete is True
+    assert full_text["1"] == "Ny 1 §."
+    assert full_text["2"] == "Ny 2 §."
+    assert full_text["3"] == "Ny 3 §."
+    assert skipped_labels(full_span) == []
 
 
 def test_unparenthesized_sfs_serial_is_not_a_lydelse_section() -> None:

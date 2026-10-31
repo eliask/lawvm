@@ -823,10 +823,37 @@ def _extract_point_labels_from_clause(clause: str) -> tuple[str, ...]:
     return tuple(out)
 
 
+# A plain span such as ``1–3`` is every integer member. Wider than this, or
+# reversed, the span is left as written rather than invented.
+_SE_PLAIN_RANGE_LIMIT = 200
+_SE_PLAIN_SECTION_RANGE_RE = re.compile(
+    r"(?<![:\d])(\d+)\s{0,3}[-\u2013\u2014]\s{0,3}(\d+)(?!\s{0,3}[A-Za-z])",
+)
+
+
+def _expand_plain_section_ranges(text: str) -> str:
+    """Write each member of a plain inclusive section span.
+
+    ``1–3`` names sections 1, 2, and 3. Keeping the last endpoint, or only the
+    endpoints, drops declared members before the effect plan. A letter suffix
+    is not this span.
+    """
+
+    def replace(match: re.Match[str]) -> str:
+        start = int(match.group(1))
+        end = int(match.group(2))
+        width = end - start
+        if width < 0 or width > _SE_PLAIN_RANGE_LIMIT:
+            return match.group(0)
+        return " ".join(str(number) for number in range(start, end + 1))
+
+    return _SE_PLAIN_SECTION_RANGE_RE.sub(replace, text)
+
+
 def _extract_labels_from_label_list(text: str) -> tuple[str, ...]:
     """Section or point labels in one list. An SFS serial is not a label."""
 
-    text = _SE_SFS_ID_RE.sub(" ", text)
+    text = _expand_plain_section_ranges(_SE_SFS_ID_RE.sub(" ", text))
     out: list[str] = []
     for label in re.findall(r"\b(\d+\s*[a-z]?)\b", text, re.IGNORECASE):
         normalized = _label_norm(label)
@@ -860,7 +887,13 @@ _SE_RENUMBER_CLAUSE_RE = re.compile(
 )
 # A colon binds the number to an SFS serial (``2015:284``). The lookbehind
 # also rejects a digit so ``284`` cannot shrink to ``84``. ``284 §`` still is.
-_SE_SECTION_LABEL_LIST = r"((?:(?<![:\d])\d+\s*[a-z]?\s*(?:,|\s+och\s+)?\s*)+)"
+# A hyphen or dash joins a span (``1–3``) so the start stays inside the capture.
+# Without it the match is only the last endpoint.
+_SE_SECTION_LABEL_LIST = (
+    r"((?:(?<![:\d])\d+\s{0,3}[a-z]?\b"
+    r"(?:\s{0,3}[-\u2013\u2014]\s{0,3}(?<![:\d])\d+\s{0,3}[a-z]?\b)?"
+    r"\s{0,3}(?:,|\s{1,5}och\s{1,5})?\s{0,3})+)"
+)
 _SE_REPLACE_SECTION_LABELS_RE = re.compile(
     rf"(?:den\s+nya\s+)?{_SE_SECTION_LABEL_LIST}\s*§{{1,2}}",
     re.IGNORECASE,
@@ -3080,8 +3113,9 @@ def _build_se_official_effect_plan_items(intent: SEOfficialElaboratedIntent) -> 
     # already has a payload and this member's payload is absent. The clause
     # surface already named every member; scanning the raw clause for a label
     # immediately before § drops earlier members of ``1 och 2 §§`` and
-    # ``1, 2 och 3 §§``. Point amendments stay with the point planner: their
-    # clause text cites sections that are not planned effects.
+    # ``1, 2 och 3 §§``. A plain span ``1–3 §§`` is already expanded in those
+    # labels. Point amendments stay with the point planner: their clause text
+    # cites sections that are not planned effects.
     clause_text = surface.enacting_clause or ""
     if payload_surface.provisions and "punkt" not in clause_text.lower():
         covered_section_labels = {
