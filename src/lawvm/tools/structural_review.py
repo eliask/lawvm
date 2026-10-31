@@ -41,6 +41,35 @@ _REVIEW_FILE = Path(".tmp/structural_review_classifications.jsonl")
 _SCAN_RESULT = Path(".tmp/structural_corpus_scan.json")
 
 
+def _section_key_selected(key: str, section_filter: str) -> bool:
+    """Keep a key when the filter names that section.
+
+    ``17 §`` and ``section:17`` keep ``section:17`` and
+    ``chapter:2/section:17``. They do not keep section 170, section 17a, or
+    chapter 17. A slash path keeps that path only.
+    """
+
+    from lawvm.finland.section_keys import (
+        leaf_section_label,
+        norm_section_label,
+        normalize_address_filter,
+        section_key_matches_filter,
+    )
+
+    text = section_filter.strip()
+    if not text:
+        return False
+    if ":" in text and "/" in text:
+        return section_key_matches_filter(key, ("path", normalize_address_filter(text)))
+    if ":" in text:
+        kind, label = text.split(":", 1)
+        return section_key_matches_filter(key, (kind.strip().lower(), label.strip()))
+    wanted = norm_section_label(text)
+    if not wanted:
+        return False
+    return leaf_section_label(key) == wanted
+
+
 @dataclass(frozen=True, slots=True)
 class StructuralReviewFailure:
     """A bounded failure retained by a structural-review boundary."""
@@ -819,7 +848,7 @@ def dump_single_side(
             return f"=== {statute_id} — replay failed ===\n"
         sections = extract_ir_sections(replay_master.materialized_state.ir)
         for key in sorted(sections):
-            if section_filter and section_filter not in key:
+            if section_filter and not _section_key_selected(key, section_filter):
                 continue
             node = sections[key]
             text = irnode_to_text(node) if isinstance(node, IRNode) else str(node)
@@ -836,7 +865,7 @@ def dump_single_side(
             return f"=== {statute_id} — no oracle ===\n"
         sections = extract_oracle_sections(oracle_root)
         for key in sorted(sections):
-            if section_filter and section_filter not in key:
+            if section_filter and not _section_key_selected(key, section_filter):
                 continue
             node = sections[key]
             if hasattr(node, "itertext"):
@@ -1220,7 +1249,7 @@ def review_sections(
     for sid, data in entries:
         diffs = _sections_with_diffs(data)
         for sec_key, sd, events in diffs:
-            if section_filter and section_filter not in sec_key:
+            if section_filter and not _section_key_selected(sec_key, section_filter):
                 continue
             total_diffs += 1
             key = f"{sid}:{sec_key}"
@@ -1587,7 +1616,8 @@ def dump_triple_view(
     Args:
         statute_id: e.g. "1993/796"
         cache_only: If True, skip live HTML fetch (use cache only).
-        section_filter: Optional section key substring filter.
+        section_filter: Optional section label or address. ``17 §`` keeps
+            section 17 in every chapter. A slash path keeps that path only.
     """
     from lawvm.finland.corpus import get_corpus, get_ground_truth_tree
     from lawvm.finland.replay_entrypoint import replay_xml
@@ -1654,7 +1684,7 @@ def dump_triple_view(
     # --- Union of section keys ---
     all_keys = sorted(set(replay_sections) | set(oracle_sections), key=section_key_sort_key)
     if section_filter:
-        all_keys = [k for k in all_keys if section_filter in k]
+        all_keys = [k for k in all_keys if _section_key_selected(k, section_filter)]
 
     print(f"\n=== {statute_id} — triple-view structure ===")
     if not html_available:

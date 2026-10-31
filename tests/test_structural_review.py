@@ -272,6 +272,24 @@ def test_section_filter_failure_keeps_typed_boundary_diagnostic(monkeypatch: pyt
     assert "ambiguous section" in dump
 
 
+def test_section_filter_selects_the_named_section_leaf() -> None:
+    keys = (
+        "section:17",
+        "chapter:2/section:17",
+        "section:170",
+        "section:17a",
+        "chapter:17/section:1",
+    )
+
+    bare = [key for key in keys if structural_review._section_key_selected(key, "17 §")]
+    typed = [key for key in keys if structural_review._section_key_selected(key, "section:17")]
+    path = [key for key in keys if structural_review._section_key_selected(key, "chapter:2/section:17")]
+
+    assert bare == ["section:17", "chapter:2/section:17"]
+    assert typed == ["section:17", "chapter:2/section:17"]
+    assert path == ["chapter:2/section:17"]
+
+
 def test_scan_worker_failure_is_retained_as_structured_row(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         structural_review,
