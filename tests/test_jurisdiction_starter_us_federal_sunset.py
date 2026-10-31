@@ -212,6 +212,93 @@ def test_in_window_effective_date_without_reversion_language_is_a_finding_not_a_
     assert "effective March 1, 2024" in result.finding.note_text
 
 
+def test_prior_edition_text_match_without_expiry_authority_is_not_a_reversion() -> None:
+    """A→B→A corroborates a prior edition. It does not prove a sunset."""
+
+    permanent_text = "The applicable debt limit is $250,000."
+    temporary_text = "The applicable debt limit is $2,750,000."
+    after = _section("11", permanent_text)
+    result = classify_sunset_reversion(
+        title=99,
+        section="11",
+        before_year="2023",
+        after_year="2024",
+        before_text=temporary_text,
+        after_text=permanent_text,
+        after_section=after,
+        prior_edition_texts={"2018": permanent_text},
+    )
+    assert not result.is_reversion
+    assert result.classification is None
+    assert result.finding is None
+
+
+def test_prior_edition_match_with_bare_in_window_date_is_not_a_reversion() -> None:
+    """An earlier-edition match plus a bare effective date stays unresolved."""
+
+    permanent_text = "The applicable debt limit is $250,000."
+    after = _section(
+        "12",
+        permanent_text,
+        notes=(
+            UscSectionNote(
+                head="Effective Date of 2024 Amendment",
+                bodies=("Amendment by Pub. L. 118-99 effective March 1, 2024.",),
+            ),
+        ),
+    )
+    result = classify_sunset_reversion(
+        title=99,
+        section="12",
+        before_year="2023",
+        after_year="2024",
+        before_text="The applicable debt limit is $2,750,000.",
+        after_text=permanent_text,
+        after_section=after,
+        prior_edition_texts={"2018": permanent_text},
+    )
+    assert not result.is_reversion
+    assert result.classification is None
+    assert result.finding is not None
+    assert result.finding.rule_id == US_SUNSET_AMBIGUOUS_RULE_ID
+    assert result.finding.detail["in_window_sunset_date"] == "2024-03-01"
+
+
+def test_future_expiry_is_not_classified_as_a_reversion() -> None:
+    """A source date after the edition window is not moved forward into it."""
+
+    permanent_text = "The applicable debt limit is $250,000."
+    after = _section(
+        "13",
+        permanent_text,
+        notes=(
+            UscSectionNote(
+                head="Effective Date of 2024 Amendment",
+                bodies=("The temporary increase ceased to be effective June 21, 2026.",),
+            ),
+            UscSectionNote(
+                head="Amendments",
+                bodies=("The text reverted to the permanent form.",),
+            ),
+        ),
+    )
+    result = classify_sunset_reversion(
+        title=99,
+        section="13",
+        before_year="2023",
+        after_year="2024",
+        before_text="The applicable debt limit is $2,750,000.",
+        after_text=permanent_text,
+        after_section=after,
+        prior_edition_texts={"2018": permanent_text},
+    )
+    assert not result.is_reversion
+    assert result.classification is None
+    assert result.finding is not None
+    assert result.finding.detail["in_window_sunset_date"] == ""
+    assert "2026" in result.finding.note_text
+
+
 def test_no_text_change_yields_no_temporal_claim() -> None:
     same = _section(
         "50",

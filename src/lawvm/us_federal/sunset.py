@@ -25,21 +25,23 @@ Honest scope (Prime Directive)
 ------------------------------
 This is **detection + classification using the editions and their notes as
 witnesses**, never a repair-to-oracle and never a replay claim. A reversion is
-asserted ONLY with evidence:
+asserted only with source-backed in-window expiry authority:
 
-  (a) the after-text matches an EARLIER permanent edition's text (the prior
-      permanent form the section reverts to), AND/OR
-  (b) a sunset note (effective/termination/reversion language) whose computed
-      sunset date falls inside the window.
+  (b) a sunset note whose computed sunset date falls inside the edition window,
+      together with reversion language or a quoted prior-text match.
 
-When neither channel fires, this module returns ``None`` (no claim) — the
+An earlier-edition text match (after-text equals a prior permanent edition,
+the A→B→A pattern) corroborates ``reverts_to_edition_year``. It does not prove
+expiry, and it does not classify a reversion by itself. A date after the
+window is not brought forward. No expiry date is invented from edition bounds.
+
+When that authority is absent, this module returns no classification — the
 dry-run keeps ``missing_source``. When the section changed but the evidence is
-only partial/ambiguous (e.g. a sunset note exists but its date cannot be
-resolved into the window, or reversion language without any prior-edition or
-quoted-text anchor), a typed ``SunsetFinding`` is emitted rather than guessing a
-reversion. Full temporal-replay materialization of the reversion (rebuilding the
-permanent version from a temporary overlay's expiry) is the documented next
-step; here the prior permanent edition IS the materialized witness.
+only partial (a note whose date is outside the window, reversion language
+without an in-window date, or an in-window date without reversion semantics),
+a typed ``SunsetFinding`` is emitted rather than guessing a reversion. The
+classification report does not publish a content-bearing overlay; a missing
+permanent or temporary version stays withheld at the dry-run fold.
 
 The temporary provision is modelled with the shared core temporal types
 (:class:`lawvm.core.ir.ProvisionVersion` with ``variant_kind="temporary"`` and an
@@ -390,9 +392,11 @@ def classify_sunset_reversion(
     Returns
     -------
     SunsetResult
-        ``classification`` set when a reversion is proven (channel a and/or b),
-        ``finding`` set when temporal signal exists but is insufficient, both
-        ``None`` when there is no temporal signal.
+        ``classification`` set only when an in-window source expiry is paired
+        with reversion language or a quoted prior-text match. An earlier-edition
+        text match is recorded as corroboration and does not prove the claim.
+        ``finding`` is set when temporal signal exists but is insufficient.
+        Both are ``None`` when there is no temporal signal.
     """
     # No actual change -> nothing for the sunset layer.
     if _norm(before_text) == _norm(after_text):
@@ -434,26 +438,23 @@ def classify_sunset_reversion(
             if window_lo <= date <= window_hi:
                 dated_notes.append((date, note))
 
-    channel_a = bool(reverts_to_year)
-    # Channel (b) requires an in-window sunset date AND a reversion anchor
-    # (either reversion language or a quoted prior-text match) — a bare effective
-    # date without reversion semantics is an ordinary amendment, not a sunset.
-    channel_b = bool(dated_notes) and (reversion_language or quoted_matches)
+    # Proof is an in-window source date plus reversion language or a quoted
+    # prior-text match.  ``reverts_to_year`` only corroborates the witness.
+    # A bare effective date is an ordinary amendment, not a sunset.
+    proved_expiry = bool(dated_notes) and (reversion_language or quoted_matches)
 
     # When several temporary overlays are recorded on one section, the final
     # reversion is witnessed by the latest in-window expiry (for §1329 the
-    # subsection (e) package expires before subsection (d)).  For a note-only
-    # claim without a prior-edition match, retain the first dated note so the
-    # evidence remains tied to the source's own ordering.
+    # subsection (e) package expires before subsection (d)).  The date is the
+    # one the note states; edition bounds are not used as a substitute.
     sunset_date = ""
     sunset_note: UscSectionNote | None = None
     if dated_notes:
-        if channel_a:
-            sunset_date, sunset_note = max(dated_notes, key=lambda item: item[0])
-        else:
-            sunset_date, sunset_note = dated_notes[0]
+        sunset_date, sunset_note = max(dated_notes, key=lambda item: item[0])
 
-    if channel_a or channel_b:
+    # Channel (a) corroborates which earlier edition the after-text matches.
+    # It is not expiry authority.  A future date never enters ``dated_notes``.
+    if proved_expiry and sunset_date:
         note_head = sunset_note.head if sunset_note is not None else ""
         note_text = sunset_note.text if sunset_note is not None else ""
         if not note_text and reversion_language:
@@ -498,19 +499,20 @@ def classify_sunset_reversion(
         )
         if sunset_date and not (reversion_language or quoted_matches):
             reason = (
-                "an in-window sunset/effective date is present but no reversion "
-                "language or matching prior-permanent text anchors a reversion; "
-                "treated as an ordinary amendment, not a sunset"
+                "an in-window date is present but neither reversion language nor "
+                "a quoted prior-text match supplies expiry authority; an "
+                "earlier-edition text match is corroboration only"
             )
         elif reversion_language and not sunset_date:
             reason = (
-                "reversion language is present but no sunset date resolves inside "
-                "the edition window and no earlier edition matches the after-text"
+                "reversion language is present but no source sunset date resolves "
+                "inside the edition window; an earlier-edition text match does "
+                "not prove expiry and no date is invented"
             )
         else:
             reason = (
-                "temporal note present but neither an in-window sunset date nor a "
-                "prior-permanent text match proves a reversion"
+                "temporal note present but no in-window source sunset date proves "
+                "a reversion"
             )
         return SunsetResult(
             finding=SunsetFinding(

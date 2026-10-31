@@ -355,6 +355,114 @@ def test_claimed_expired_target_is_sunset_classified_but_live_target_stays_billa
     assert not live_report.sunset_overlay_materializations
 
 
+def test_text_match_without_in_window_expiry_stays_missing_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A→B→A is corroboration. The dry-run keeps missing_source without expiry authority.
+
+    A quoted in-window expiry is still reported as a classification, and the
+    overlay stays withheld when no permanent version was proved. A future
+    expiry is not moved into the window.
+    """
+
+    def _edition(body: str, notes: str = "") -> bytes:
+        return (
+            "<!DOCTYPE html><html xmlns=\"http://www.w3.org/1999/xhtml\"><head>"
+            "<title>T99</title><!-- AUTHORITIES-USC-TITLE-ENUM:99 --></head><body><div>"
+            "<!-- expcite:TITLE 99!@!CHAPTER 1!@!Sec. 10 -->"
+            "<!-- field-start:head --><h3 class=\"section-head\">&sect;10. Limit</h3>"
+            "<!-- field-end:head --><!-- field-start:statute -->"
+            f"{body}"
+            "<!-- field-end:statute -->"
+            f"{notes}</div></body></html>"
+        ).encode()
+
+    class _Report:
+        enacted = "2024-01-01"
+        findings = ()
+        title_targets = ("title 99",)
+
+        @staticmethod
+        def operations() -> tuple[LegalOperation, ...]:
+            return ()
+
+    monkeypatch.setattr(
+        "lawvm.us_federal.dry_run.lower_plaw_amendatory",
+        lambda *_args, **_kwargs: _Report(),
+    )
+    before = _edition('<p class="statutory-body">Temporary limit.</p>')
+    permanent = _edition('<p class="statutory-body">Permanent limit.</p>')
+
+    text_only = build_us_dry_run(
+        before_htm=before,
+        after_htm=permanent,
+        plaw_blobs={"PL 99-1": b"<lawDoc/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+        prior_edition_htms={"2018": permanent},
+    )
+    assert not text_only.sunset_reversions
+    assert "99:10" in text_only.north_star()["missing_source_sections"]
+    assert all(
+        item.selected_version is None or item.selected_version.content is None
+        for item in text_only.sunset_overlay_materializations
+    )
+
+    future_notes = (
+        '<h4 class="note-head">Effective Date of 2024 Amendment</h4>'
+        '<p class="note-body">The temporary increase ceased to be effective '
+        "June 21, 2026.</p>"
+        '<h4 class="note-head">Amendments</h4>'
+        '<p class="note-body">The text reverted to the permanent form.</p>'
+    )
+    future = build_us_dry_run(
+        before_htm=before,
+        after_htm=_edition('<p class="statutory-body">Permanent limit.</p>', future_notes),
+        plaw_blobs={"PL 99-1": b"<lawDoc/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+        prior_edition_htms={"2018": permanent},
+    )
+    assert not future.sunset_reversions
+    assert "99:10" in future.north_star()["missing_source_sections"]
+    assert future.sunset_findings
+    assert all(item.reverted is False for item in future.sunset_overlay_materializations)
+
+    quoted_notes = (
+        '<h4 class="note-head">Amendments</h4>'
+        '<p class="note-body">Prior to amendment, text read as follows: '
+        '"Permanent limit for this section."</p>'
+        '<h4 class="note-head">Effective Date of 2022 Amendment</h4>'
+        '<p class="note-body">The amendment is effective on the date that is '
+        "2 years after June 21, 2022.</p>"
+    )
+    quoted = build_us_dry_run(
+        before_htm=before,
+        after_htm=_edition(
+            '<p class="statutory-body">Permanent limit for this section.</p>',
+            quoted_notes,
+        ),
+        plaw_blobs={"PL 99-1": b"<lawDoc/>"},
+        title=99,
+        before_year="2023",
+        after_year="2024",
+        prior_edition_htms={"2018": permanent},
+    )
+    assert quoted.sunset_reversions
+    assert quoted.sunset_reversions[0].witness.sunset_date == "2024-06-21"
+    assert quoted.sunset_reversions[0].witness.permanent_version is None
+    assert "99:10" in quoted.north_star()["sunset_reversion_sections"]
+    assert "99:10" not in quoted.north_star()["missing_source_sections"]
+    assert len(quoted.sunset_overlay_materializations) == 1
+    withheld = quoted.sunset_overlay_materializations[0]
+    assert withheld.selection is USOverlaySelection.WITHHELD
+    assert withheld.reverted is False
+    assert withheld.selected_version is None
+    assert withheld.rule_id == US_TEMPORAL_OVERLAY_UNRESOLVED_RULE_ID
+
+
 def test_oracle_repealed_subunit_note_classifies_editorial_stub_as_oracle_suspect(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

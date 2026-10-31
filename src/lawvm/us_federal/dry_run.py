@@ -11336,13 +11336,16 @@ def build_us_dry_run(
     ops are typed-refused (never materialized into the wrong corpus).
 
     ``prior_edition_htms`` maps a year string to an EARLIER USC edition's title
-    htm (years at or before ``before_year``). These editions are the prior-
-    permanent reversion targets for the F2 sunset/temporal layer (channel a): a
-    changed section the amendment layer would call ``missing_source`` is consulted
-    against :mod:`lawvm.us_federal.sunset`, and reclassified ``sunset_reversion``
-    when the after-text matches an earlier edition and/or a sunset note dates the
-    expiry inside the window. No prior editions => channel (a) is unavailable, but
-    the note-based channel (b) still fires.
+    htm (years at or before ``before_year``). These editions corroborate which
+    permanent text an after-edition matches. They do not prove a sunset. A
+    changed section the amendment layer would call ``missing_source`` is
+    reclassified ``sunset_reversion`` only when
+    :func:`lawvm.us_federal.sunset.classify_sunset_reversion` reports an
+    in-window source expiry with reversion language or a quoted prior text.
+    Text equality alone leaves the section in ``missing_source``. A future
+    expiry is not classified as a reversion. A classification that lacks a
+    permanent or temporary version is reported and its overlay stays
+    ``WITHHELD``; no content-bearing overlay is published for that gap.
 
     ``write_receipts_out`` (optional) collects one section-text-granularity
     :class:`WriteReceipt` per MATERIALIZED op (AGENTS.md §2.3 receipt contract;
@@ -13449,8 +13452,12 @@ def _materialize_sunset_overlays(
         witness = classification.witness
         before_texts = before_candidates.get(section, ())
         after_texts = after_candidates.get(section, ())
+        future_expiry = bool(after_cutoff) and bool(witness.sunset_date) and (
+            witness.sunset_date > after_cutoff
+        )
         if (
             not after_cutoff
+            or future_expiry
             or len(before_texts) != 1
             or len(after_texts) != 1
             or witness.permanent_version is None
