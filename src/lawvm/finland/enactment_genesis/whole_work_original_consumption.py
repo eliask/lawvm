@@ -337,7 +337,7 @@ def _contribution_wire(contribution: OriginalSectionContribution | None) -> obje
                 for sibling in contribution.prose_siblings
             ],
             "cells": [
-                [cell.row_index, cell.col_index, cell.raw_text]
+                [cell.row_index, cell.col_index, cell.local_name, cell.raw_text]
                 for cell in contribution.cells
             ],
         }
@@ -363,7 +363,7 @@ def _section(
         content_text=content_text,
         contribution=contribution,
         content_root=leaf_hash(
-            "fi.whole_work_original.section_content.v1",
+            "fi.whole_work_original.section_content.v2",
             {
                 "revision_id": revision_id,
                 "section_eid": section_eid,

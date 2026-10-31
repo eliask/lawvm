@@ -6930,6 +6930,164 @@ def test_operative_table_reading_witness_follows_content_child_order() -> None:
     assert planned_withheld.history_projection is None
 
 
+def test_table_header_and_data_cells_keep_distinct_section_roots() -> None:
+    """A th table and a td table with the same text are different content.
+
+    The section content root is fi.whole_work_original.section_content.v2.
+    Each cell carries its local name, so the section roots and the public
+    planner projection roots differ. The reading witness stays the same text.
+    """
+
+    from lawvm.finland.actual_enacted_fixed_date_plan import (
+        FinlandPlanComputationStatus,
+    )
+    from lawvm.finland.effective_time_programme_consumption import (
+        EffectiveTimeProgrammeStatus,
+        ProgrammeHistoryProjection,
+        assemble_effective_time_programme_consumption,
+    )
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        WholeWorkOriginalConsumptionStatus,
+    )
+    from lawvm.finland.original_enactment_source_completeness.content_families import (
+        OperativeTableContribution,
+    )
+    from lawvm.substrate.roots import leaf_hash
+    from tests.test_fi_actual_enacted_fixed_date_plan import _excluded_programme_plan
+
+    domain = "fi.whole_work_original.section_content.v2"
+    text = "nimi"
+    payloads = {
+        "th": _akn_act(
+            '<hcontainer name="statuteProvisionsWrapper">'
+            + _operative_table_section(
+                "sec_1",
+                "Otsikko",
+                f"<table><tr><th><p>{text}</p></th></tr></table>",
+            )
+            + "</hcontainer>"
+        ),
+        "td": _akn_act(
+            '<hcontainer name="statuteProvisionsWrapper">'
+            + _operative_table_section(
+                "sec_1",
+                "Otsikko",
+                f"<table><tr><td><p>{text}</p></td></tr></table>",
+            )
+            + "</hcontainer>"
+        ),
+    }
+    _programme, produced, history, _assemble = _excluded_programme_plan()
+    received_by_role = {}
+    projections = {}
+    for role, payload in payloads.items():
+        received = _consume_owned_original(payload)
+        assert received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+        assert received.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
+        assert not hasattr(received, "full_work_checked_origin")
+        assert [row.section_eid for row in received.sections] == ["sec_1"]
+        section = received.sections[0]
+        contribution = section.contribution
+        assert type(contribution) is OperativeTableContribution
+        assert [cell.local_name for cell in contribution.cells] == [role]
+        assert [cell.raw_text for cell in contribution.cells] == [text]
+        assert section.content_text == text
+        expected = leaf_hash(
+            domain,
+            {
+                "revision_id": section.revision_id,
+                "section_eid": section.section_eid,
+                "section_occurrence_id": section.section_occurrence_id,
+                "placement_parent_occurrence_id": section.placement_parent_occurrence_id,
+                "family_id": section.family_id,
+                "content_text": section.content_text,
+                "contribution": {
+                    "kind": "table",
+                    "table_occurrence_id": contribution.table_occurrence_id,
+                    "prose": [
+                        [sibling.order, sibling.raw_text]
+                        for sibling in contribution.prose_siblings
+                    ],
+                    "cells": [
+                        [cell.row_index, cell.col_index, cell.local_name, cell.raw_text]
+                        for cell in contribution.cells
+                    ],
+                },
+            },
+        )
+        dropped_role = leaf_hash(
+            domain,
+            {
+                "revision_id": section.revision_id,
+                "section_eid": section.section_eid,
+                "section_occurrence_id": section.section_occurrence_id,
+                "placement_parent_occurrence_id": section.placement_parent_occurrence_id,
+                "family_id": section.family_id,
+                "content_text": section.content_text,
+                "contribution": {
+                    "kind": "table",
+                    "table_occurrence_id": contribution.table_occurrence_id,
+                    "prose": [
+                        [sibling.order, sibling.raw_text]
+                        for sibling in contribution.prose_siblings
+                    ],
+                    "cells": [
+                        [cell.row_index, cell.col_index, cell.raw_text]
+                        for cell in contribution.cells
+                    ],
+                },
+            },
+        )
+        assert section.content_root == expected
+        assert section.content_root != dropped_role
+        assert section.content_root != leaf_hash(
+            "fi.whole_work_original.section_content.v1",
+            {
+                "revision_id": section.revision_id,
+                "section_eid": section.section_eid,
+                "section_occurrence_id": section.section_occurrence_id,
+                "placement_parent_occurrence_id": section.placement_parent_occurrence_id,
+                "family_id": section.family_id,
+                "content_text": section.content_text,
+                "contribution": {
+                    "kind": "table",
+                    "table_occurrence_id": contribution.table_occurrence_id,
+                    "prose": [
+                        [sibling.order, sibling.raw_text]
+                        for sibling in contribution.prose_siblings
+                    ],
+                    "cells": [
+                        [cell.row_index, cell.col_index, cell.local_name, cell.raw_text]
+                        for cell in contribution.cells
+                    ],
+                },
+            },
+        )
+        planned = assemble_effective_time_programme_consumption(
+            programme=received,
+            plan_result=produced,
+            history_account=history,
+        )
+        assert planned is not None
+        assert planned.status is EffectiveTimeProgrammeStatus.CONSUMED
+        projection = planned.history_projection
+        assert type(projection) is ProgrammeHistoryProjection
+        assert projection.whole_work_programme is FinlandPlanComputationStatus.NOT_COMPUTED
+        assert projection.base_origin is FinlandPlanComputationStatus.NOT_COMPUTED
+        assert projection.sections[0].content_text == section.content_text
+        assert projection.sections[0].content_root == section.content_root
+        assert projection.sections[0].contribution is contribution
+        received_by_role[role] = section
+        projections[role] = projection
+
+    header = received_by_role["th"]
+    data = received_by_role["td"]
+    assert header.content_text == data.content_text
+    assert header.content_root != data.content_root
+    assert projections["th"].projection_root != projections["td"].projection_root
+    assert projections["th"].sections[0].content_text == projections["td"].sections[0].content_text
+
+
 def test_whole_work_programme_withholds_substituted_later_amendment_bytes() -> None:
     from lawvm.finland.enactment_genesis import compute_finland_body_fragment_composition
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
