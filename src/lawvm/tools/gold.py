@@ -295,9 +295,10 @@ def _cmd_verify(sid: str, mode: Literal["official_consolidation", "legal_pit"]) 
         replay_xml,
         request=ReplayXmlRequest(parent_id=sid, mode=mode, quiet=True),
     )
-    from lawvm.tools.diff import _extract_sections_ir
     from lawvm.core.ir_helpers import irnode_to_text
-    replay_secs_ir = _extract_sections_ir(master.ir)
+    from lawvm.finland.section_keys import extract_ir_sections
+
+    replay_secs_ir = extract_ir_sections(master.ir)
     replay_secs = {k: irnode_to_text(v) for k, v in replay_secs_ir.items()}
 
     # Compare each gold provision to current replay

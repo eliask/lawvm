@@ -31,7 +31,10 @@ def test_cmd_verify_replays_quietly(monkeypatch, tmp_path, capsys) -> None:
         return DummyMaster()
 
     monkeypatch.setattr("lawvm.finland.replay_entrypoint.replay_xml", fake_replay_xml)
-    monkeypatch.setattr("lawvm.tools.diff._extract_sections_ir", lambda _ir: {"section:1": DummySection()})
+    monkeypatch.setattr(
+        "lawvm.finland.section_keys.extract_ir_sections",
+        lambda _ir: {"section:1": DummySection()},
+    )
     monkeypatch.setattr("lawvm.core.ir_helpers.irnode_to_text", lambda _node: "x")
 
     gold._cmd_verify("2000/1", "legal_pit")
@@ -72,7 +75,10 @@ def test_cmd_verify_suppresses_raw_replay_chatter(monkeypatch, tmp_path, capsys)
         return DummyMaster()
 
     monkeypatch.setattr("lawvm.finland.replay_entrypoint.replay_xml", fake_replay_xml)
-    monkeypatch.setattr("lawvm.tools.diff._extract_sections_ir", lambda _ir: {"section:1": DummySection()})
+    monkeypatch.setattr(
+        "lawvm.finland.section_keys.extract_ir_sections",
+        lambda _ir: {"section:1": DummySection()},
+    )
     monkeypatch.setattr("lawvm.core.ir_helpers.irnode_to_text", lambda _node: "x")
 
     gold._cmd_verify("1992/1612", "legal_pit")
@@ -82,3 +88,76 @@ def test_cmd_verify_suppresses_raw_replay_chatter(monkeypatch, tmp_path, capsys)
     assert "Master 1992/1612 rehydrated." not in out
     assert "Applying 2 muutoslait..." not in out
     assert "WARNING source pathology:" not in out
+
+
+def test_cmd_verify_keeps_the_named_chapter(monkeypatch, tmp_path, capsys) -> None:
+    import json
+
+    from lawvm.core.ir import IRNode
+    from lawvm.core.semantic_types import IRNodeKind
+
+    gold_dir = tmp_path / "gold"
+    gold_dir.mkdir()
+    provisions = {
+        "part:1/chapter:2/section:12": {"text": "PARTONE", "tier": 2},
+        "part:2/chapter:2/section:12": {"text": "PARTTWO", "tier": 2},
+        "chapter:1/section:12": {"text": "WRONGCHAPTER", "tier": 2},
+        "chapter:1/section:120": {"text": "HUNDRED", "tier": 2},
+        "chapter:1/section:12a": {"text": "LETTER", "tier": 2},
+        "chapter:2/section:12": {"text": "NAMEDCHAPTER", "tier": 2},
+        "chapter:2a/section:12": {"text": "ALPHACHAPTER", "tier": 2},
+        "chapter:2/section:120": {"text": "NOTTHIS", "tier": 2},
+        "section:12": {"text": "WRONGCHAPTER", "tier": 2},
+    }
+    (gold_dir / "1999_1.json").write_text(
+        json.dumps({"verified_date": "2026-03-21", "provisions": provisions}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        gold,
+        "_load_manifest",
+        lambda: {"statutes": [{"statute_id": "1999/1", "file": "1999_1.json"}]},
+    )
+    monkeypatch.setattr(gold, "_get_statutes_list", lambda manifest: list(manifest["statutes"]))
+    monkeypatch.setattr(gold, "_gold_dir", lambda: gold_dir)
+
+    def _section(label: str, text: str) -> IRNode:
+        return IRNode(kind=IRNodeKind.SECTION, label=label, text=text)
+
+    def _chapter(label: str, *children: IRNode) -> IRNode:
+        return IRNode(kind=IRNodeKind.CHAPTER, label=label, children=children)
+
+    def _part(label: str, *children: IRNode) -> IRNode:
+        return IRNode(kind=IRNodeKind.PART, label=label, children=children)
+
+    ir = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            _part("1", _chapter("2", _section("12", "PARTONE"))),
+            _part("2", _chapter("2", _section("12", "PARTTWO"))),
+            _chapter("1", _section("12", "WRONGCHAPTER"), _section("120", "HUNDRED"), _section("12a", "LETTER")),
+            _chapter("2", _section("12", "NAMEDCHAPTER")),
+            _chapter("2a", _section("12", "ALPHACHAPTER")),
+        ),
+    )
+
+    class _Master:
+        pass
+
+    master = _Master()
+    master.ir = ir
+
+    monkeypatch.setattr(
+        "lawvm.finland.replay_entrypoint.replay_xml",
+        lambda *_args, **_kwargs: master,
+    )
+
+    gold._cmd_verify("1999/1", "legal_pit")
+    out = capsys.readouterr().out
+    assert "7/9 tier-2 stable" in out
+    assert "TIER-2 REGRESSIONS" not in out
+    assert "    chapter:2/section:120" in out
+    assert "    section:12" in out
+    assert "    chapter:2/section:12\n" not in out
+    assert "    part:1/chapter:2/section:12" not in out
+    assert "    chapter:1/section:12\n" not in out
