@@ -36,7 +36,8 @@ _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
 # other unparsed tail stays unresolved residue: it must not be dropped so the
 # prefix can count as in force. Schedules are not flattened either: a schedule
 # root, Part, and paragraph may carry different start dates, so a "Sch. N"
-# reference does not inherit dates from "Sch. N para. M".
+# reference does not inherit dates from "Sch. N para. M". A plural schedule
+# list keeps every member. A schedule range stays unresolved residue.
 _SECTION_CITE_HEAD_RE = re.compile(
     r"\b(?P<mark>ss|s)\.?(?=\s{0,8}\d)",
     re.I,
@@ -303,29 +304,67 @@ def parse_affecting_provision_refs(affecting_provisions: str) -> dict[str, set[s
     schedule_paragraphs: set[str] = set()
     schedule_matches = tuple(_SCHEDULE_REF_RE.finditer(text))
     for index, match in enumerate(schedule_matches):
-        schedule_label = match.group(1).lower()
+        schedule_labels = [match.group(1).lower()]
+        cursor = match.end()
         next_start = (
             schedule_matches[index + 1].start()
             if index + 1 < len(schedule_matches)
             else len(text)
         )
-        trail = text[match.end() : next_start]
+        range_tail = _SECTION_RANGE_TAIL_RE.match(text, cursor)
+        if range_tail is not None and range_tail.end() <= next_start:
+            unresolved.add(text[match.start() : range_tail.end()].strip().lower())
+            continue
+        range_blocked = False
+        while cursor < next_start:
+            separator_end = _section_list_separator_end(text, cursor)
+            if separator_end is None or separator_end > next_start:
+                break
+            if _SCHEDULE_REF_RE.match(text, separator_end) is not None:
+                break
+            if _SECTION_CITE_HEAD_RE.match(text, separator_end) is not None:
+                break
+            if _TOP_LEVEL_AFTER_SCHEDULE_RE.match(text, separator_end) is not None:
+                break
+            label_match = _SECTION_CITE_LABEL_RE.match(text, separator_end)
+            if label_match is None or label_match.end() > next_start:
+                break
+            range_after = _SECTION_RANGE_TAIL_RE.match(text, label_match.end())
+            if range_after is not None and range_after.end() <= next_start:
+                unresolved.add(text[match.start() : range_after.end()].strip().lower())
+                range_blocked = True
+                break
+            schedule_labels.append(label_match.group("label").lower())
+            cursor = label_match.end()
+        if range_blocked:
+            continue
+        trail = text[cursor:next_start]
         top_level_match = _TOP_LEVEL_AFTER_SCHEDULE_RE.search(trail)
         if top_level_match is not None:
             trail = trail[: top_level_match.start()]
         paragraph_match = _SCHEDULE_PARAGRAPH_REF_RE.search(trail)
-        if paragraph_match is not None:
-            schedule_paragraphs.add(
-                f"{schedule_label}/{_normalize_schedule_paragraph_label(paragraph_match.group(1))}"
-            )
-            continue
         part_match = _SCHEDULE_PART_REF_RE.search(trail)
-        if part_match is not None:
-            schedule_parts.add(
-                f"{schedule_label}/{_normalize_schedule_part_label(part_match.group(1))}"
+        if len(schedule_labels) > 1 and (
+            paragraph_match is not None or part_match is not None
+        ):
+            extent = paragraph_match if paragraph_match is not None else part_match
+            if extent is None:
+                continue
+            unresolved.add(
+                text[match.start() : cursor + extent.end()].strip().lower()
             )
             continue
-        schedules.add(schedule_label)
+        if len(schedule_labels) == 1 and paragraph_match is not None:
+            schedule_paragraphs.add(
+                f"{schedule_labels[0]}/{_normalize_schedule_paragraph_label(paragraph_match.group(1))}"
+            )
+            continue
+        if len(schedule_labels) == 1 and part_match is not None:
+            schedule_parts.add(
+                f"{schedule_labels[0]}/{_normalize_schedule_part_label(part_match.group(1))}"
+            )
+            continue
+        schedules.update(schedule_labels)
     return {
         "section": sections,
         "subsection": subsections,
@@ -558,8 +597,9 @@ def affecting_provision_in_force(
 
     A dated prefix is not commencement of the whole cite. ``s. 1, s. 2`` stays
     unknown when section 2 has no witness. ``ss. 17-19`` and a third
-    parenthetical stay unknown. A paragraph uses its own witness, not the
-    subsection date.
+    parenthetical stay unknown. ``Schs. 1, 2`` needs a witness for each
+    schedule. ``Schs. 1 to 3`` stays unknown. A paragraph uses its own
+    witness, not the subsection date.
     """
     # A range tail that this parser does not resolve (``ss. 17-19``) must not
     # become in force because the first cited section has a start date.

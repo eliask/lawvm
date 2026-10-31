@@ -76,6 +76,24 @@ class TestParseRefs:
         assert refs["schedule"] == {"5"}
         assert refs["section"] == set()
 
+    def test_plural_schedule_list_keeps_every_member(self) -> None:
+        refs = parse_affecting_provision_refs("Schs. 1, 2")
+        assert refs["schedule"] == {"1", "2"}
+        assert refs["unresolved"] == set()
+        joined = parse_affecting_provision_refs("Sch. 1 and 2")
+        assert joined["schedule"] == {"1", "2"}
+        repeated = parse_affecting_provision_refs("Sch. 1, Sch. 2")
+        assert repeated["schedule"] == {"1", "2"}
+        assert repeated["unresolved"] == set()
+
+    def test_schedule_range_stays_unresolved(self) -> None:
+        refs = parse_affecting_provision_refs("Schs. 1 to 2")
+        assert refs["schedule"] == set()
+        assert refs["unresolved"]
+        dashed = parse_affecting_provision_refs("Sch. 1-3")
+        assert dashed["schedule"] == set()
+        assert dashed["unresolved"]
+
     def test_letter_suffix_section(self) -> None:
         assert parse_affecting_provision_refs("s. 23A")["section"] == {"23a"}
 
@@ -201,6 +219,27 @@ class TestInForce:
     def test_all_cited_must_be_in_force(self) -> None:
         # cites section 17 (in force) AND schedule 5 (future) -> not fully in force
         assert affecting_provision_in_force("s. 17 Sch. 5", _AFFECTING_XML, as_of="2026-05-30") is False
+
+    def test_plural_schedule_list_needs_every_member(self) -> None:
+        xml = f"""<?xml version="1.0"?>
+<Legislation xmlns="{_NS}">
+  <Schedules>
+    <Schedule IdURI="http://www.legislation.gov.uk/id/ukpga/2010/1/schedule/1"
+              RestrictStartDate="2010-01-01"/>
+    <Schedule IdURI="http://www.legislation.gov.uk/id/ukpga/2010/1/schedule/2"/>
+    <Schedule IdURI="http://www.legislation.gov.uk/id/ukpga/2010/1/schedule/4"
+              RestrictStartDate="2011-01-01"/>
+    <Schedule IdURI="http://www.legislation.gov.uk/id/ukpga/2010/1/schedule/3"
+              RestrictStartDate="2030-01-01"/>
+  </Schedules>
+</Legislation>
+""".encode()
+        assert affecting_provision_in_force("Schs. 1, 4", xml, as_of="2026-01-01") is True
+        assert affecting_provision_in_force("Schs. 1, 3", xml, as_of="2026-01-01") is False
+        assert affecting_provision_in_force("Sch. 1, Sch. 3", xml, as_of="2026-01-01") is False
+        assert affecting_provision_in_force("Schs. 1, 2", xml, as_of="2026-01-01") is None
+        assert affecting_provision_in_force("Schs. 1 to 3", xml, as_of="2026-01-01") is None
+        assert affecting_provision_in_force("Sch. 1-3", xml, as_of="2026-01-01") is None
 
     def test_subsection_does_not_inherit_the_section_wrapper_date(self) -> None:
         assert (
