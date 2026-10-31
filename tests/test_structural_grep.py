@@ -404,6 +404,51 @@ def test_structural_grep_failure_is_bounded() -> None:
     assert failure.to_dict()["detail"] == "d" * 400
 
 
+def test_compiled_section_ops_use_the_flat_scope_key() -> None:
+    """A section op lands on chapter:2/section:7. A chapter op labeled 7 does not."""
+    from lawvm.tools.structural_grep import _section_ops_from_compiled_rows
+
+    rows = _section_ops_from_compiled_rows(
+        [
+            {
+                "action": "replace",
+                "target_unit_kind": "section",
+                "target_norm": "7",
+                "target_chapter": "2",
+            },
+            {
+                "action": "repeal",
+                "target_unit_kind": "section",
+                "target_norm": "7",
+                "target_chapter": "2",
+            },
+            {
+                "action": "seed",
+                "target_unit_kind": "chapter",
+                "target_norm": "7",
+            },
+            {
+                "action": "replace",
+                "target": {"container": "section", "section": "7"},
+            },
+        ]
+    )
+    assert rows == {"chapter:2/section:7": {"REPLACE", "REPEAL"}}
+    section = {"semantic_diff": {"kind": "text_only"}}
+    assert _matches_filter(
+        "chapter:2/section:7",
+        section,
+        StructuralGrepFilter(has_op=["REPEAL"]),
+        rows["chapter:2/section:7"],
+    )
+    assert not _matches_filter(
+        "section:7",
+        section,
+        StructuralGrepFilter(has_op=["REPEAL"]),
+        rows.get("section:7", set()),
+    )
+
+
 def test_extract_section_ops_retains_failure_witness(monkeypatch) -> None:
     def _raise(*_args, **_kwargs):
         raise RuntimeError("replay unavailable")

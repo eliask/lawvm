@@ -372,6 +372,30 @@ def _build_match(
 # ---------------------------------------------------------------------------
 
 
+def _section_ops_from_compiled_rows(
+    compiled_ops: list[dict[str, Any]],
+) -> dict[str, set[str]]:
+    """Map flat compiled ops onto canonical section keys.
+
+    ``chapter:2/section:7`` is the key the section diff uses. A chapter op
+    labeled 7 does not become that section. A nested ``target`` dict is not
+    a section key.
+    """
+
+    from lawvm.tools.section_keys import section_key_from_compiled_scope_row
+
+    ops_by_section: dict[str, set[str]] = {}
+    for op in compiled_ops:
+        action = str(op.get("action", "")).upper()
+        if not action:
+            continue
+        sec_key = section_key_from_compiled_scope_row(op)
+        if not sec_key:
+            continue
+        ops_by_section.setdefault(sec_key, set()).add(action)
+    return ops_by_section
+
+
 def _extract_section_ops(
     statute_id: str,
     *,
@@ -397,24 +421,7 @@ def _extract_section_ops(
             ),
             sinks=ReplayXmlSinks(compiled_ops_out=compiled_ops),
         )
-        ops_by_section: dict[str, set[str]] = {}
-        for op in compiled_ops:
-            action = str(op.get("action", "")).upper()
-            target = op.get("target", {})
-            # Build a section key from the target address
-            container = target.get("container", "")
-            section = target.get("section", "")
-            if container == "section" and section:
-                sec_key = f"{section} §"
-            elif container == "chapter" and section:
-                sec_key = f"chapter:{section}"
-            elif section:
-                sec_key = f"{container}:{section}"
-            else:
-                continue
-            if action:
-                ops_by_section.setdefault(sec_key, set()).add(action)
-        return ops_by_section
+        return _section_ops_from_compiled_rows(compiled_ops)
     # lawvm-failloud: an op-extraction failure must not masquerade as an empty
     # operation set and change a ``--has-op``/``--no-op`` query's meaning.
     except Exception as exc:
