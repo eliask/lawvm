@@ -5,9 +5,11 @@ It returns that original's legal content and structural placement, or
 withholds the original. It does not change ``OBSERVATION_ONLY``, set
 ``full_work_checked_origin``, or mint ``CheckedFinlandBaseOrigin``.
 
-Completeness is the source's own plain and unsupported sections. A source
-that lacks one content family is not incomplete for that reason alone. A
-section that the existing projectors cannot check is a missing contribution.
+A checked inline, list, or table contribution stays on the section. The
+joined string is the reading witness. Completeness is the source's own
+plain and unsupported sections. A source that lacks one content family is
+not incomplete for that reason alone. A section that the existing
+projectors cannot check is a missing contribution.
 """
 
 from dataclasses import dataclass
@@ -25,7 +27,18 @@ from lawvm.finland.enactment_genesis.plain_section_content_syntax import (
     SECTION_LOCAL_NAME,
     index_syntax_units,
 )
+from lawvm.finland.original_enactment_source_completeness.content_families import (
+    ExclusionListContribution,
+    InlinePreservedParagraphContribution,
+    OperativeTableContribution,
+)
 from lawvm.substrate.roots import leaf_hash
+
+OriginalSectionContribution = (
+    InlinePreservedParagraphContribution
+    | ExclusionListContribution
+    | OperativeTableContribution
+)
 
 
 class WholeWorkOriginalConsumptionStatus(StrEnum):
@@ -44,7 +57,12 @@ class WholeWorkOriginalWithholdReason(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class ConsumedOriginalSection:
-    """One original section the programme received."""
+    """One original section the programme received.
+
+    ``contribution`` is the checked inline, list, or table. A plain section
+    has none. ``content_text`` repeats that contribution as a reading
+    witness and is not a second structure.
+    """
 
     revision_id: str
     section_eid: str
@@ -52,7 +70,15 @@ class ConsumedOriginalSection:
     placement_parent_occurrence_id: str | None
     family_id: str
     content_text: str
+    contribution: OriginalSectionContribution | None
     content_root: str
+
+    def __post_init__(self) -> None:
+        witness = _reading_witness(self.contribution)
+        if self.contribution is not None and self.family_id != self.contribution.family_id:
+            raise ValueError("original section family does not join its contribution")
+        if witness is not None and witness != self.content_text:
+            raise ValueError("original section text does not join its contribution")
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,6 +248,67 @@ def _withheld(
     )
 
 
+def _reading_witness(
+    contribution: OriginalSectionContribution | None,
+) -> str | None:
+    if contribution is None:
+        return None
+    if type(contribution) is InlinePreservedParagraphContribution:
+        return "".join(span.text for span in contribution.spans)
+    if type(contribution) is ExclusionListContribution:
+        return "\n".join(
+            [contribution.intro_text, *(item.item_text for item in contribution.items)]
+        )
+    if type(contribution) is OperativeTableContribution:
+        parts = [sibling.raw_text for sibling in contribution.prose_siblings]
+        parts.extend(cell.raw_text for cell in contribution.cells if cell.raw_text)
+        return "\n".join(part for part in parts if part)
+    raise TypeError("original section contribution is outside the closed families")
+
+
+def _contribution_wire(contribution: OriginalSectionContribution | None) -> object:
+    if contribution is None:
+        return None
+    if type(contribution) is InlinePreservedParagraphContribution:
+        return {
+            "kind": "inline",
+            "paragraph_occurrence_id": contribution.paragraph_occurrence_id,
+            "spans": [
+                [
+                    span.role.value,
+                    span.order,
+                    span.text,
+                    span.inline_occurrence_id,
+                ]
+                for span in contribution.spans
+            ],
+        }
+    if type(contribution) is ExclusionListContribution:
+        return {
+            "kind": "exclusion",
+            "intro_occurrence_id": contribution.intro_occurrence_id,
+            "intro_text": contribution.intro_text,
+            "items": [
+                [item.order, item.paragraph_eid, item.label_text, item.item_text]
+                for item in contribution.items
+            ],
+        }
+    if type(contribution) is OperativeTableContribution:
+        return {
+            "kind": "table",
+            "table_occurrence_id": contribution.table_occurrence_id,
+            "prose": [
+                [sibling.order, sibling.raw_text]
+                for sibling in contribution.prose_siblings
+            ],
+            "cells": [
+                [cell.row_index, cell.col_index, cell.raw_text]
+                for cell in contribution.cells
+            ],
+        }
+    raise TypeError("original section contribution is outside the closed families")
+
+
 def _section(
     *,
     revision_id: str,
@@ -230,6 +317,7 @@ def _section(
     parent_occurrence_id: str | None,
     family_id: str,
     content_text: str,
+    contribution: OriginalSectionContribution | None = None,
 ) -> ConsumedOriginalSection:
     return ConsumedOriginalSection(
         revision_id=revision_id,
@@ -238,6 +326,7 @@ def _section(
         placement_parent_occurrence_id=parent_occurrence_id,
         family_id=family_id,
         content_text=content_text,
+        contribution=contribution,
         content_root=leaf_hash(
             "fi.whole_work_original.section_content.v1",
             {
@@ -247,6 +336,7 @@ def _section(
                 "placement_parent_occurrence_id": parent_occurrence_id,
                 "family_id": family_id,
                 "content_text": content_text,
+                "contribution": _contribution_wire(contribution),
             },
         ),
     )
@@ -280,6 +370,7 @@ def _projected_section(
             parent_occurrence_id=parent_occurrence_id,
             family_id=inline.family_id,
             content_text="".join(span.text for span in inline.spans),
+            contribution=inline,
         )
     exclusion = projection.exclusion
     if (
@@ -296,6 +387,7 @@ def _projected_section(
             parent_occurrence_id=parent_occurrence_id,
             family_id=exclusion.family_id,
             content_text="\n".join(parts),
+            contribution=exclusion,
         )
     table = projection.table
     if (
@@ -312,6 +404,7 @@ def _projected_section(
             parent_occurrence_id=parent_occurrence_id,
             family_id=table.family_id,
             content_text="\n".join(part for part in parts if part),
+            contribution=table,
         )
     return None
 

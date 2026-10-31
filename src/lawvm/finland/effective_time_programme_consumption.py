@@ -33,6 +33,7 @@ from lawvm.finland.actual_enacted_fixed_date_plan import (
     Produced,
 )
 from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+    OriginalSectionContribution,
     WholeWorkOriginalConsumption,
     WholeWorkOriginalConsumptionStatus,
 )
@@ -64,12 +65,17 @@ class OwnedHistorySelectionStatus(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class ProgrammeSectionProjection:
-    """Original programme section text. Not the text of a committed successor."""
+    """Original programme section. Not the text of a committed successor.
+
+    ``contribution`` is the checked inline, list, or table. ``content_text``
+    is the reading witness of that contribution, or the plain section text.
+    """
 
     section_eid: str
     section_occurrence_id: str
     placement_parent_occurrence_id: str | None
     content_text: str
+    contribution: OriginalSectionContribution | None
     content_root: str
 
 
@@ -325,6 +331,7 @@ def assemble_effective_time_programme_consumption(
             section_occurrence_id=section.section_occurrence_id,
             placement_parent_occurrence_id=section.placement_parent_occurrence_id,
             content_text=section.content_text,
+            contribution=section.contribution,
             content_root=section.content_root,
         )
         for section in programme.sections

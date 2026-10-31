@@ -6690,6 +6690,28 @@ def test_whole_work_programme_consumes_checked_original_content_and_placement() 
     assert any(
         "Tämä asetus tulee voimaan" in row.content_text for row in received.sections
     )
+    from lawvm.finland.original_enactment_source_completeness.content_families import (
+        ExclusionListContribution,
+        InlinePreservedParagraphContribution,
+        OperativeTableContribution,
+        SourceSpanRole,
+    )
+
+    by_eid = {row.section_eid: row for row in received.sections}
+    assert type(by_eid["sec_1"].contribution) is InlinePreservedParagraphContribution
+    assert any(
+        span.role is SourceSpanRole.INLINE and span.text
+        for span in by_eid["sec_1"].contribution.spans
+    )
+    assert type(by_eid["sec_5"].contribution) is ExclusionListContribution
+    assert by_eid["sec_5"].contribution.items
+    assert type(by_eid["sec_6"].contribution) is OperativeTableContribution
+    assert by_eid["sec_6"].contribution.cells
+    assert type(by_eid["sec_7"].contribution) is OperativeTableContribution
+    assert by_eid["sec_7"].contribution.cells
+    assert all(
+        by_eid[f"sec_{index}"].contribution is None for index in (2, 3, 4, 8, 9)
+    )
     assert all(
         row.placement_parent_occurrence_id
         and row.placement_parent_occurrence_id != row.section_occurrence_id
@@ -6780,6 +6802,57 @@ def test_whole_work_programme_accepts_a_source_that_lacks_one_family() -> None:
     assert received.work_id == "1999/1"
     assert [row.section_eid for row in received.sections] == ["sec_1"]
     assert "termi" in received.sections[0].content_text
+    from lawvm.finland.original_enactment_source_completeness.content_families import (
+        InlinePreservedParagraphContribution,
+        SourceSpanRole,
+    )
+
+    contribution = received.sections[0].contribution
+    assert type(contribution) is InlinePreservedParagraphContribution
+    assert "".join(span.text for span in contribution.spans) == received.sections[0].content_text
+    assert [span.text for span in contribution.spans if span.role is SourceSpanRole.INLINE] == [
+        "termi"
+    ]
+
+
+def test_same_joined_inline_text_keeps_distinct_span_roots() -> None:
+    """Two inline splits of one string remain different contributions."""
+    from lawvm.finland.enactment_genesis import compute_finland_body_fragment_composition
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        WholeWorkOriginalConsumptionStatus,
+    )
+    from lawvm.finland.original_enactment_source_completeness.content_families import (
+        InlinePreservedParagraphContribution,
+        SourceSpanRole,
+    )
+
+    def _received(paragraph: str, work_id: str):
+        payload = _akn_act(
+            '<hcontainer name="statuteProvisionsWrapper">'
+            '<section eId="sec_1"><num>1 §</num><heading>Alku</heading>'
+            '<subsection eId="sec_1__subsec_1"><content>'
+            f"<p>{paragraph}</p>"
+            "</content></subsection></section>"
+            "</hcontainer>"
+        )
+        bss, raw, revision_id = _closed_bss(payload=payload, work_id=work_id)
+        request = _genesis_request(bss, raw, revision_id)
+        received = compute_finland_body_fragment_composition(request).whole_work_original
+        assert received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+        return received.sections[0]
+
+    first = _received("ennen <i>termi</i> jälkeen", "1999/1")
+    second = _received("ennen termi <i>jälkeen</i>", "1999/2")
+    assert type(first.contribution) is InlinePreservedParagraphContribution
+    assert type(second.contribution) is InlinePreservedParagraphContribution
+    assert first.content_text == second.content_text == "ennen termi jälkeen"
+    assert first.content_root != second.content_root
+    assert [span.text for span in first.contribution.spans if span.role is SourceSpanRole.INLINE] == [
+        "termi"
+    ]
+    assert [span.text for span in second.contribution.spans if span.role is SourceSpanRole.INLINE] == [
+        "jälkeen"
+    ]
 
 
 def _occurrence_with_root(row):
@@ -7213,6 +7286,9 @@ def test_effective_time_planner_consumes_programme_and_selects_owned_history(
     assert tuple(section.content_text for section in state.sections) == tuple(
         section.content_text for section in received.sections
     )
+    assert tuple(section.contribution for section in state.sections) == tuple(
+        section.contribution for section in received.sections
+    )
     assert any(
         "Luonnonhaittakorvausta" in section.content_text for section in state.sections
     )
@@ -7603,6 +7679,9 @@ def test_archive_statute_repeats_programme_history_and_planner_consumers(
     assert ExcludedHistoryInputProjection.claims_negative_occupancy is False
     assert tuple(section.content_text for section in state.sections) == tuple(
         section.content_text for section in received.sections
+    )
+    assert tuple(section.contribution for section in state.sections) == tuple(
+        section.contribution for section in received.sections
     )
     assert tuple(section.content_root for section in state.sections) == tuple(
         section.content_root for section in received.sections
