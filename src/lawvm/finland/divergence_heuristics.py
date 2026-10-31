@@ -500,25 +500,52 @@ def replay_section_matches_text_at_cutoff(
 
     from lawvm.core.ir import IRStatute
     from lawvm.core.ir_helpers import irnode_to_text
-    from lawvm.core.timeline import materialize_pit_ex
+    from lawvm.core.timeline import materialize_compiled_pit_ex, materialize_pit_ex
+    from lawvm.core.timeline_results import TimelineCompilationResult
     from lawvm.finland.section_keys import extract_ir_sections
 
-    witness = materialize_pit_ex(
-        timelines,
-        cutoff_iso,
-        base=IRStatute(statute_id=statute_id, title=title, body=base_body),
-        label_norm=label_norm,
-        # Mirror the official_consolidation expiry horizon: a consolidation
-        # keyed to a date shows the legal state ON that day, including
-        # temporaries in force through it; with the exclusive `expires`
-        # convention the plain horizon at the cutoff gives exactly that.
-        expires_as_of=cutoff_iso,
-        migration_events=migration_events,
-        admission_context=replay_result.products.absence_admission_context,
-        required_effect_influence_account=(
-            replay_result.products.required_effect_influence_account
-        ),
-    )
+    influence_account = replay_result.products.required_effect_influence_account
+    compilation = getattr(replay_result, "compilation_result", None)
+    if type(compilation) is TimelineCompilationResult:
+        from dataclasses import replace
+
+        pit_compilation = compilation
+        if compilation.required_effect_influence_account is not influence_account:
+            pit_compilation = replace(
+                compilation,
+                required_effect_influence_account=influence_account,
+            )
+        try:
+            witness = materialize_compiled_pit_ex(
+                pit_compilation,
+                cutoff_iso,
+                base=IRStatute(statute_id=statute_id, title=title, body=base_body),
+                label_norm=label_norm,
+                expires_as_of=cutoff_iso,
+                migration_events=migration_events,
+            )
+        except ValueError as refused:
+            message = str(refused)
+            if message.startswith(
+                "TIMELINE_CHECKED_HISTORY_INFLUENCE_REFUSED:"
+            ) or message.startswith("TIMELINE_ORDINARY_HISTORY_INFLUENCE_REFUSED:"):
+                return False
+            raise
+    else:
+        witness = materialize_pit_ex(
+            timelines,
+            cutoff_iso,
+            base=IRStatute(statute_id=statute_id, title=title, body=base_body),
+            label_norm=label_norm,
+            # Mirror the official_consolidation expiry horizon: a consolidation
+            # keyed to a date shows the legal state ON that day, including
+            # temporaries in force through it; with the exclusive `expires`
+            # convention the plain horizon at the cutoff gives exactly that.
+            expires_as_of=cutoff_iso,
+            migration_events=migration_events,
+            admission_context=replay_result.products.absence_admission_context,
+            required_effect_influence_account=influence_account,
+        )
     # Degraded / withheld rematerialization is not staleness evidence, even when
     # the reconstructed body would still text-match the oracle surface.
     if witness.materialization_status != "materialized":

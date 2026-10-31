@@ -146,6 +146,7 @@ from lawvm.core.timeline_occurrence import (
     _timeline_input_source_projection as _timeline_input_source_projection,
     _timeline_intrinsic_temporal_event_projection,
     _timeline_input_temporal_event_projection,
+    _decode_timeline_canonical_preimage,
     assemble_timeline_version_index,
     assemble_timeline_version_execution_account,
     assign_timeline_input_occurrence_refs,
@@ -5859,6 +5860,34 @@ def _apply_pit1_influence_classification(
     return statute, materialization_status
 
 
+def _retained_singular_checked_influence_root(
+    compiled: TimelineCompilationResult,
+) -> str | None:
+    """Root retained for one singular checked-history compile, if any.
+
+    Absence of this expectation is the default compile, not a proved empty
+    influence population. A missing PIT account is not that vacancy.
+    """
+
+    product = compiled.frozen_output_product
+    if product is None:
+        return None
+    expectation = product.output_account.checked_history_input_expectation
+    if expectation is None:
+        return None
+    decoded = _decode_timeline_canonical_preimage(expectation)
+    if type(decoded) is not dict:
+        raise ValueError(
+            "checked-history expectation must retain an influence account root"
+        )
+    root = decoded.get("influence_account_root")
+    if type(root) is not str or not root.startswith("sha256:") or len(root) != 71:
+        raise ValueError(
+            "checked-history expectation must retain an influence account root"
+        )
+    return root
+
+
 def materialize_compiled_pit_ex(
     compiled: TimelineCompilationResult,
     as_of: str,
@@ -5951,6 +5980,21 @@ def materialize_compiled_pit_ex(
                 "TIMELINE_ORDINARY_HISTORY_INFLUENCE_REFUSED: "
                 "required_effect_influence_account differs from the complete "
                 "retained ordinary source influence population"
+            )
+    else:
+        expected_root = _retained_singular_checked_influence_root(compiled)
+        if expected_root is not None and (
+            influence is None or influence.influence_account_root != expected_root
+        ):
+            raise ValueError(
+                "TIMELINE_CHECKED_HISTORY_INFLUENCE_REFUSED: "
+                + (
+                    "required_effect_influence_account is absent "
+                    "for a retained checked-history input"
+                    if influence is None
+                    else "required_effect_influence_account differs from the "
+                    "retained checked-history influence account"
+                )
             )
     if influence is not None and influence.affected_work_id != compile_work:
         raise ValueError(

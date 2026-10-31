@@ -1623,6 +1623,7 @@ def test_cutoff_helper_refuses_degraded_influence_despite_matching_body(
     replay_result = SimpleNamespace(
         timelines=compiled.timelines,
         replay_fold_state=SimpleNamespace(ir=body_base),
+        compilation_result=compiled,
         products=SimpleNamespace(
             migration_events=(),
             absence_admission_context=compiled.absence_admission_context,
@@ -1662,6 +1663,35 @@ def test_cutoff_helper_refuses_degraded_influence_despite_matching_body(
     )
     retained = extract_ir_sections(witness.statute.body)["section:3"]
     assert oracle_text == irnode_to_text(retained)
+
+    from lawvm.core.timeline_results import TimelineRequiredEffectInfluenceAccount
+
+    empty_account = TimelineRequiredEffectInfluenceAccount(
+        affected_work_id=_AFFECTED,
+        influences=(),
+    )
+    for replacement in (None, empty_account):
+        replaced = SimpleNamespace(
+            timelines=replay_result.timelines,
+            replay_fold_state=replay_result.replay_fold_state,
+            compilation_result=compiled,
+            products=SimpleNamespace(
+                migration_events=(),
+                absence_admission_context=compiled.absence_admission_context,
+                required_effect_influence_account=replacement,
+            ),
+        )
+        assert (
+            replay_section_matches_text_at_cutoff(
+                replaced,
+                "section:3",
+                oracle_text,
+                _INSTANT,
+                statute_id=_AFFECTED,
+                title=base.title,
+            )
+            is False
+        )
 
 
 def test_classify_statute_does_not_promote_cutoff_when_influence_degrades(
