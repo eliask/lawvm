@@ -117,11 +117,20 @@ def _matches_target(op: dict[str, Any], target_filter: str) -> bool:
 
 
 def _address_matches_filter(address: str, target_filter: str) -> bool:
+    """A requested address is one whole path segment.
+
+    ``section:7`` matches ``chapter:2/section:7`` and a supplements address
+    with that section. It does not match ``section:70`` or ``section:7a``.
+    """
+
     if not target_filter:
         return True
-    normalized_address = address.casefold().replace(" ", "")
     normalized_filter = target_filter.casefold().replace(" ", "")
-    return normalized_filter in normalized_address
+    body = address.casefold().strip()
+    if body.startswith("@") and " " in body:
+        body = body.split(" ", 1)[1]
+    segments = {segment.strip() for segment in body.split("/") if segment.strip()}
+    return normalized_filter in segments
 
 
 def _matches_legal_source(op: LegalOperation, source_filter: str) -> bool:

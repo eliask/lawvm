@@ -232,6 +232,12 @@ def test_ops_formats_flat_finland_compiled_targets() -> None:
     assert ops._matches_target(subsection_row, "section:7")
     assert ops._matches_target(subsection_row, "subsection:2")
     assert not ops._matches_target(section_70_row, "section:7")
+    assert ops._address_matches_filter("chapter:2/section:7", "section:7")
+    assert ops._address_matches_filter("@supplements chapter:2/section:7", "section:7")
+    assert ops._address_matches_filter("@supplements chapter:2/section:7", "chapter:2")
+    assert not ops._address_matches_filter("section:70", "section:7")
+    assert not ops._address_matches_filter("section:7a", "section:7")
+    assert not ops._address_matches_filter("chapter:7", "section:7")
 
 
 @pytest.mark.skipif(not _corpus_available(), reason="corpus archive not available")
