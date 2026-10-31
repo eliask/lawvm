@@ -3629,6 +3629,7 @@ function defaultChangeDateIndex() {
 async function rerenderAll() {
   if (!db || !changeDates.length) return;
   const m = mode;
+  const workLoad = captureWorkLoad();
   suppressHashUpdate = true;
   try {
     renderShell();
@@ -3642,7 +3643,7 @@ async function rerenderAll() {
     else renderFamilyCorrespondenceMode();
   } finally {
     suppressHashUpdate = false;
-    updateHash();
+    if (workLoadStillCurrent(workLoad)) updateHash();
   }
 }
 
@@ -4297,6 +4298,10 @@ async function hydrateLoadedStatute(entry, permalink, generation) {
 
 async function loadStatute(statuteId, permalink) {
   const generation = ++loadRequestGeneration;
+  // Missing and unavailable works return before a database open. Retire
+  // in-flight selections first so their date and tree hash cannot publish
+  // after this load.
+  invalidatePendingSelections();
   if (activeLoadController) activeLoadController.abort();
   activeLoadController = null;
   closeExpressionCompare();
@@ -5226,17 +5231,38 @@ function familyPointValidityInterval(point) {
 
 const CHECKPOINT_GAP_DIAGNOSTIC = 'viewer.expression_work_clock_checkpoint_gap.v1';
 
-// One identity for date, family-origin, and later work changes inside a load.
-// Artifact-load generation does not distinguish those selections.
+// Date and family-origin selections share one epoch inside a load. A work
+// load retires that epoch at start. Completion rechecks the work id and load
+// generation captured with the epoch: callers often omit loadGeneration, and
+// a missing generation is not proof that this load is still current.
 let selectionEpoch = 0;
 
-function beginSelectionEpoch() {
+function invalidatePendingSelections() {
   selectionEpoch += 1;
-  return selectionEpoch;
 }
 
-function selectionStillCurrent(epoch) {
-  return epoch === selectionEpoch;
+function captureWorkLoad() {
+  return {
+    statuteId: currentStatuteId,
+    loadGeneration: loadRequestGeneration,
+  };
+}
+
+function workLoadStillCurrent(captured) {
+  return !!captured
+    && captured.statuteId === currentStatuteId
+    && captured.loadGeneration === loadRequestGeneration;
+}
+
+function captureSelectionAttempt() {
+  selectionEpoch += 1;
+  return { epoch: selectionEpoch, ...captureWorkLoad() };
+}
+
+function selectionAttemptStillCurrent(attempt) {
+  return !!attempt
+    && attempt.epoch === selectionEpoch
+    && workLoadStillCurrent(attempt);
 }
 
 function sourceGapDetails(rows, date) {
@@ -5267,7 +5293,7 @@ function previousIsoDate(value) {
 
 async function selectDate(idx, opts) {
   if (opts && !isCurrentLoadRequest(opts.loadGeneration)) return;
-  const selectionEpochAtStart = beginSelectionEpoch();
+  const selectionAttempt = captureSelectionAttempt();
   clearInternalJumpStack();
   familyOriginPoint = null;
   selectedFamilyTransitionId = null;
@@ -5319,8 +5345,7 @@ async function selectDate(idx, opts) {
   const cp = checkpointByDate[date];
   const sourceGapRows = sourceGapsByDate.get(date) || [];
   const got = await reproducibleTreeHash(live);
-  if (!selectionStillCurrent(selectionEpochAtStart)) return;
-  if (opts && !isCurrentLoadRequest(opts.loadGeneration)) return;
+  if (!selectionAttemptStillCurrent(selectionAttempt)) return;
   curTreeHash = got;
   const slot = document.getElementById('verify-slot');
   const expected = cp ? cp.tree_hash : null;
@@ -5368,7 +5393,7 @@ async function selectDate(idx, opts) {
 
 async function selectFamilyOrigin(point, opts) {
   if (opts && !isCurrentLoadRequest(opts.loadGeneration)) return;
-  const selectionEpochAtStart = beginSelectionEpoch();
+  const selectionAttempt = captureSelectionAttempt();
   if (!activeFamilyGraph || !point || !['origin', 'initial_state'].includes(point.kind)) {
     throw manifestDiagnostic('family_graph_origin_point_invalid');
   }
@@ -5386,8 +5411,7 @@ async function selectFamilyOrigin(point, opts) {
   prevLive = new Map();
   changedAddrs = new Set(curLive.keys());
   const got = await reproducibleTreeHash(curLive);
-  if (!selectionStillCurrent(selectionEpochAtStart)) return;
-  if (opts && !isCurrentLoadRequest(opts.loadGeneration)) return;
+  if (!selectionAttemptStillCurrent(selectionAttempt)) return;
   curTreeHash = got;
   const expected = point.tree_hash || '';
   const countMatches = !Number.isFinite(point.active_node_count)
@@ -8012,7 +8036,9 @@ function goToAddrAtDate(addr, date, phrase) {
   selectedAddress = resolved.addr || addr;
   // A bare nav (amendments/compare link, no phrase) drops any prior search mark.
   searchHighlight = phrase ? { addr, phrase } : null;
+  const workLoad = captureWorkLoad();
   selectDate(targetIdx, { skipRender: true }).then(() => {
+    if (!workLoadStillCurrent(workLoad)) return;
     setMode('law');
     setTimeout(() => {
       openInlineHistory(resolved.addr || addr, true);
@@ -8753,6 +8779,7 @@ function parseHash() {
 
 async function applyPermalink(pl, generation) {
   if (!isCurrentLoadRequest(generation)) return;
+  const workLoad = captureWorkLoad();
   suppressHashUpdate = true;
   try {
     const permalinkUiLang = normalizeUiLanguage(pl && pl.uiLang);
@@ -8796,7 +8823,7 @@ async function applyPermalink(pl, generation) {
       if (['origin', 'initial_state'].includes(point.kind)) {
         selectedAddress = pl.address || null;
         await selectFamilyOrigin(point, { loadGeneration: generation });
-        if (!isCurrentLoadRequest(generation)) return;
+        if (!workLoadStillCurrent(workLoad)) return;
         if (pl.hashPrefix) showPermalinkProof(pl.hashPrefix);
         if (pl.address) setTimeout(() => openInlineHistory(pl.address, true), 60);
         return;
@@ -8810,14 +8837,14 @@ async function applyPermalink(pl, generation) {
     selectedAddress = pl.address || null;
     searchHighlight = (pl.query && pl.address) ? { addr: pl.address, phrase: pl.query } : null;
     await selectDate(idx, { skipRender: true, loadGeneration: generation });
-    if (!isCurrentLoadRequest(generation)) return;
+    if (!workLoadStillCurrent(workLoad)) return;
     if (requestedMode === 'expression-compare') renderExpressionCompare();
     else renderLaw();
     if (pl.hashPrefix) showPermalinkProof(pl.hashPrefix);
     if (pl.address) setTimeout(() => { openInlineHistory(pl.address, true); reapplySearchHighlight(); }, 60);
   } finally {
     suppressHashUpdate = false;
-    updateHash();
+    if (workLoadStillCurrent(workLoad)) updateHash();
   }
 }
 

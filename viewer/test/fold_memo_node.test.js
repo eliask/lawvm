@@ -19,6 +19,7 @@ function element(tag) {
     dataset: {},
     style: {},
     className: '',
+    options: [],
     hidden: false,
     value: '',
     placeholder: '',
@@ -142,7 +143,17 @@ function loadTimelineViewer() {
       childrenWithGhostsHtml,
       renderDoc,
       selectDate,
+      applyPermalink,
+      loadStatute,
       installHash(fn) { reproducibleTreeHash = fn; },
+      installManifest(entries) {
+        manifest = entries.slice();
+        manifestIdIndex = new Map();
+        for (const entry of manifest) {
+          manifestIdIndex.set(entry.statute_id, entry);
+          for (const alias of entry.aliases || []) manifestIdIndex.set(alias, entry);
+        }
+      },
       setStatute(statuteId) { currentStatuteId = statuteId; },
       setCheckpoint(date, treeHash) {
         checkpointByDate[date] = { tree_hash: treeHash, active_node_count: 0 };
@@ -396,6 +407,111 @@ test('an older date selection cannot verify the date now on screen', async () =>
   const permalink = new URLSearchParams(sandbox.location.hash.slice(1));
   assert.equal(permalink.get('d'), newer);
   assert.equal(permalink.get('h'), newerHash.slice(0, 16));
+});
+
+async function settleStartupManifestFailure() {
+  for (let i = 0; i < 8; i += 1) await Promise.resolve();
+}
+
+// selectDate is called with no loadGeneration, matching the scrubber and
+// other callers that do not pass the optional guard.
+async function staleSelectionAcrossLoad(sandbox, statuteId, entries) {
+  const api = sandbox.__viewer;
+  const date = '2024-01-01';
+  const treeHash = 'c'.repeat(64);
+  api.reset([date], []);
+  api.setStatute('2024/1');
+  api.setCheckpoint(date, treeHash);
+  const pending = [];
+  api.installHash(() => new Promise((resolve) => pending.push(resolve)));
+  api.installManifest(entries);
+  sandbox.location.hash = '#s=2024%2F1&m=law';
+  const selection = api.selectDate(0);
+  const loaded = api.loadStatute(statuteId);
+  assert.equal(pending.length, 1);
+  pending[0](treeHash);
+  await selection;
+  await loaded;
+  return { api, date, treeHash };
+}
+
+test('a date selection cannot publish the previous work onto an unavailable work', async () => {
+  const sandbox = loadTimelineViewer();
+  await settleStartupManifestFailure();
+  const { api, date, treeHash } = await staleSelectionAcrossLoad(sandbox, '1999/3', [{
+    statute_id: '1999/3',
+    title: 'Missing bytes',
+    availability: 'unavailable',
+    unavailable_reason: 'could not stat',
+    db: null,
+    picker_visible: true,
+    lang: 'en',
+    jurisdiction: 'fi',
+  }]);
+  const slot = sandbox.document.getElementById('verify-slot');
+  const app = sandbox.document.getElementById('app');
+  const permalink = new URLSearchParams(sandbox.location.hash.slice(1));
+  assert.match(app.innerHTML, /could not stat/);
+  assert.equal(slot.innerHTML.includes('verify-ok'), false);
+  assert.equal(api.verification(), 'pending');
+  assert.equal(api.treeHash(), '');
+  assert.equal(sandbox.location.hash, '#s=2024%2F1&m=law');
+  assert.notEqual(permalink.get('s'), '1999/3');
+  assert.notEqual(permalink.get('d'), date);
+  assert.notEqual(permalink.get('h'), treeHash.slice(0, 16));
+});
+
+test('a permalink selection without a load generation cannot publish onto an unavailable work', async () => {
+  const sandbox = loadTimelineViewer();
+  await settleStartupManifestFailure();
+  const api = sandbox.__viewer;
+  const date = '2024-01-01';
+  const treeHash = 'd'.repeat(64);
+  api.reset([date], []);
+  api.setStatute('2024/1');
+  api.setCheckpoint(date, treeHash);
+  const pending = [];
+  api.installHash(() => new Promise((resolve) => pending.push(resolve)));
+  api.installManifest([{
+    statute_id: '1999/3',
+    title: 'Missing bytes',
+    availability: 'unavailable',
+    unavailable_reason: 'could not stat',
+    db: null,
+    picker_visible: true,
+    lang: 'en',
+    jurisdiction: 'fi',
+  }]);
+  sandbox.location.hash = '#s=2024%2F1&m=law';
+  const selection = api.applyPermalink({ statute: '2024/1', mode: 'law', date });
+  const loaded = api.loadStatute('1999/3');
+  assert.equal(pending.length, 1);
+  pending[0](treeHash);
+  await selection;
+  await loaded;
+  const slot = sandbox.document.getElementById('verify-slot');
+  const app = sandbox.document.getElementById('app');
+  assert.match(app.innerHTML, /could not stat/);
+  assert.equal(slot.innerHTML.includes('verify-ok'), false);
+  assert.equal(api.verification(), 'pending');
+  assert.equal(api.treeHash(), '');
+  assert.equal(sandbox.location.hash, '#s=2024%2F1&m=law');
+});
+
+test('a date selection cannot publish after a missing-work load returns', async () => {
+  const sandbox = loadTimelineViewer();
+  await settleStartupManifestFailure();
+  const { api, date, treeHash } = await staleSelectionAcrossLoad(sandbox, '1900/1', []);
+  const slot = sandbox.document.getElementById('verify-slot');
+  const app = sandbox.document.getElementById('app');
+  const permalink = new URLSearchParams(sandbox.location.hash.slice(1));
+  assert.match(app.innerHTML, /Statute not found in manifest/);
+  assert.equal(slot.innerHTML.includes('verify-ok'), false);
+  assert.equal(api.verification(), 'pending');
+  assert.equal(api.treeHash(), '');
+  assert.equal(sandbox.location.hash, '#s=2024%2F1&m=law');
+  assert.notEqual(permalink.get('d'), date);
+  assert.notEqual(permalink.get('h'), treeHash.slice(0, 16));
 });
 
 test('law-pane body join keeps order and does not mint an address from an empty label', async () => {
