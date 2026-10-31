@@ -496,6 +496,156 @@ def test_pit_phase_order_evaluator_state_equivalent_same_source_repeat() -> None
     )
 
 
+def test_equal_text_with_different_structure_or_ownership_is_not_equivalent() -> None:
+    address = _address()
+    source = OperationSource(statute_id="2023/10")
+    with_subsection = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        text="Same words.",
+        children=(IRNode(kind=IRNodeKind.SUBSECTION, label="1", text=""),),
+    )
+    with_paragraph = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        text="Same words.",
+        children=(IRNode(kind=IRNodeKind.PARAGRAPH, label="1", text=""),),
+    )
+
+    def _version(content: IRNode, ownership: str = "complete_subtree") -> ProvisionVersion:
+        return ProvisionVersion(
+            effective="2024-01-01",
+            enacted="2023-12-01",
+            content=content,
+            source=source,
+            operation_sequence=1,
+            snapshot_ownership=ownership,
+        )
+
+    for ordering in (
+        (_version(with_subsection), _version(with_paragraph)),
+        (_version(with_paragraph), _version(with_subsection)),
+    ):
+        result = select_active_version_ex(
+            ProvisionTimeline(address=address, versions=ordering),
+            "2024-06-01",
+        )
+        assert result.selection_status == "ambiguous_equal_rank"
+        assert result.version is None
+
+    owned = _version(with_subsection, "complete_subtree")
+    sparse = _version(with_subsection, "sparse_overlay")
+    ownership = select_active_version_ex(
+        ProvisionTimeline(address=address, versions=(owned, sparse)),
+        "2024-06-01",
+    )
+    assert ownership.selection_status == "ambiguous_equal_rank"
+
+
+def test_obsolete_temporary_conflict_does_not_block_a_later_replacement() -> None:
+    address = _address()
+    older = "2020-01-01"
+    later = "2024-01-01"
+
+    def _temporary(statute_id: str, text: str) -> ProvisionVersion:
+        return ProvisionVersion(
+            effective=older,
+            enacted=older,
+            expires="2030-01-01",
+            content=IRNode(kind=IRNodeKind.SECTION, label="1", text=text),
+            source=OperationSource(statute_id=statute_id),
+            variant_kind="temporary",
+            operation_sequence=1,
+        )
+
+    replacement = ProvisionVersion(
+        effective=later,
+        enacted=later,
+        content=IRNode(kind=IRNodeKind.SECTION, label="1", text="Replacement."),
+        source=OperationSource(statute_id="2024/1"),
+        variant_kind="permanent",
+        operation_sequence=1,
+    )
+    one_overlay = select_active_version_ex(
+        ProvisionTimeline(
+            address=address,
+            versions=(_temporary("2019/1", "Old A."), replacement),
+        ),
+        "2025-01-01",
+    )
+    assert one_overlay.selection_status == "selected"
+    assert one_overlay.version is not None
+    assert one_overlay.version.content is not None
+    assert one_overlay.version.content.text == "Replacement."
+
+    both = select_active_version_ex(
+        ProvisionTimeline(
+            address=address,
+            versions=(
+                _temporary("2019/1", "Old A."),
+                _temporary("2019/2", "Old B."),
+                replacement,
+            ),
+        ),
+        "2025-01-01",
+    )
+    assert both.selection_status == "selected"
+    assert both.version is not None
+    assert both.version.content is not None
+    assert both.version.content.text == "Replacement."
+
+    live = select_active_version_ex(
+        ProvisionTimeline(
+            address=address,
+            versions=(
+                _temporary("2019/1", "Old A."),
+                _temporary("2019/2", "Old B."),
+            ),
+        ),
+        "2025-01-01",
+    )
+    assert live.selection_status == "ambiguous_equal_rank"
+
+
+def test_obsolete_territorial_split_does_not_require_a_territory() -> None:
+    address = _address()
+    split_a = ProvisionVersion(
+        effective="2020-01-01",
+        enacted="2020-01-01",
+        content=IRNode(kind=IRNodeKind.SECTION, label="1", text="Territory A."),
+        source=OperationSource(statute_id="2020/1"),
+        applicability=(ScopePredicate(dimension="territory", includes=frozenset({"A"})),),
+    )
+    split_b = ProvisionVersion(
+        effective="2020-01-01",
+        enacted="2020-01-01",
+        content=IRNode(kind=IRNodeKind.SECTION, label="1", text="Territory B."),
+        source=OperationSource(statute_id="2020/2"),
+        applicability=(ScopePredicate(dimension="territory", includes=frozenset({"B"})),),
+    )
+    replacement = ProvisionVersion(
+        effective="2024-01-01",
+        enacted="2024-01-01",
+        content=IRNode(kind=IRNodeKind.SECTION, label="1", text="Everywhere."),
+        source=OperationSource(statute_id="2024/9"),
+    )
+    result = select_active_version_ex(
+        ProvisionTimeline(address=address, versions=(split_a, split_b, replacement)),
+        "2025-01-01",
+    )
+    assert result.selection_status == "selected"
+    assert result.version is not None
+    assert result.version.content is not None
+    assert result.version.content.text == "Everywhere."
+
+    live_split = select_active_version_ex(
+        ProvisionTimeline(address=address, versions=(split_a, split_b)),
+        "2025-01-01",
+    )
+    assert live_split.selection_status == "ambiguous_missing_scope"
+    assert live_split.required_dimensions == ("territory",)
+
+
 def test_pit_phase_order_evaluator_is_the_live_decision_path_in_materialize_pit() -> None:
     """Guard-liveness (`AGENTS.md` §2.9): drive a real cross-source same-moment
     conflict through the actual ``materialize_pit_ex`` -> ``select_active_

@@ -1,13 +1,14 @@
 """Version-selection helpers and carriers for timeline queries."""
 
 import datetime as dt
+import hashlib
 import json
 import re
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal, NamedTuple
 
-from lawvm.substrate.canonical_json import JsonValue
+from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
 from lawvm.core.ir import (
     CommittedContributionWriteOrigin,
     IRNode,
@@ -336,6 +337,10 @@ class VersionSelectionCandidateState:
     replay_origin: (
         ProvisionWriteOrigin | CommittedContributionWriteOrigin | None
     ) = None
+    # Complete legal content, including attributes and child structure, plus
+    # the ownership field materialization reads. Empty only for a hand-built
+    # state that never entered ``_candidate_state``.
+    materialization_hash: str = ""
 
     def __post_init__(self) -> None:
         if self.source is not None and not isinstance(self.source, OperationSource):
@@ -663,9 +668,41 @@ def _operation_source_sort_key(
     return encoded
 
 
+def _materialization_hash(
+    version: ProvisionVersion,
+    cache: dict[int, tuple[IRNode | None, str, str]] | None = None,
+) -> str:
+    """Hash the projection materialization actually consumes.
+
+    ``irnode_content_hash`` is flattened text. ``structural_subtree_hash``
+    omits attributes. Selection equivalence uses ``IRNode.to_jsonable_dict``,
+    which keeps kind, label, text, attributes, and child order, together with
+    ``snapshot_ownership``.
+    """
+    node = version.content
+    ownership = version.snapshot_ownership
+    if cache is not None and node is not None:
+        cached = cache.get(id(node))
+        if cached is not None and cached[0] is node and cached[1] == ownership:
+            return cached[2]
+    if node is None:
+        projected: JsonValue = None
+    else:
+        projected = node.to_jsonable_dict()
+    payload: JsonValue = {
+        "content": projected,
+        "snapshot_ownership": ownership,
+    }
+    digest = hashlib.sha256(canonical_json_bytes(payload)).hexdigest()
+    if cache is not None and node is not None:
+        cache[id(node)] = (node, ownership, digest)
+    return digest
+
+
 def _candidate_state(
     version: ProvisionVersion,
     content_hash_cache: dict[int, tuple[IRNode, str]] | None = None,
+    materialization_hash_cache: dict[int, tuple[IRNode | None, str, str]] | None = None,
 ) -> VersionSelectionCandidateState:
     return VersionSelectionCandidateState(
         source=version.source,
@@ -685,6 +722,7 @@ def _candidate_state(
         # None here would erase provenance and make distinct affecting works
         # look identical under candidate equality.
         replay_origin=version.replay_origin,
+        materialization_hash=_materialization_hash(version, materialization_hash_cache),
     )
 
 
@@ -749,6 +787,7 @@ class _CandidateStateSortKey(NamedTuple):
     # Trailing discriminator: empty for operation/None so relative ordering
     # among existing operation candidates stays unchanged.
     contribution_origin_root: str
+    materialization_hash: str
 
 
 def _candidate_state_sort_key(
@@ -779,6 +818,7 @@ def _candidate_state_sort_key(
         _operation_source_sort_key(state.source, source_key_cache),
         _replay_origin_sort_key(operation_origin),
         contribution_root,
+        state.materialization_hash,
     )
 
 
@@ -795,10 +835,15 @@ def _selection_conflicts(
     # again across groups). Both encodings are pure, so identity reuse does
     # not change bytes or which candidate wins. "<absent>" stays uncached.
     content_hash_cache: dict[int, tuple[IRNode, str]] = {}
+    materialization_hash_cache: dict[int, tuple[IRNode | None, str, str]] = {}
     source_key_cache: dict[int, tuple[OperationSource, str]] = {}
 
     def candidate_state(version: ProvisionVersion) -> VersionSelectionCandidateState:
-        return _candidate_state(version, content_hash_cache)
+        return _candidate_state(
+            version,
+            content_hash_cache,
+            materialization_hash_cache,
+        )
 
     def candidate_sort_key(
         state: VersionSelectionCandidateState,
@@ -1065,13 +1110,14 @@ def required_scope_dimensions(
         query_type=query_type,
         expires_as_of=expires_as_of,
     )
-    dims: set[str] = set()
-    for version in timeline.versions:
-        if not _eligible_prevalidated(version, as_of, query_type, expires_as_of=expires_as_of):
-            continue
-        if any(pred.dimension == "territory" for pred in version.applicability):
-            dims.add("territory")
-    return tuple(sorted(dims))
+    eligible_versions = [
+        version
+        for version in timeline.versions
+        if _eligible_prevalidated(version, as_of, query_type, expires_as_of=expires_as_of)
+    ]
+    if _territory_dimension_can_change_selection(eligible_versions):
+        return ("territory",)
+    return ()
 
 
 def _required_scope_dimensions_from_eligible(
@@ -1138,6 +1184,47 @@ def _temporary_candidates_from_eligible(
 
 def _source_statute_id(version: ProvisionVersion) -> str:
     return version_source_grouping_key(version)
+
+
+def _has_territory_predicate(version: ProvisionVersion) -> bool:
+    return any(predicate.dimension == "territory" for predicate in version.applicability)
+
+
+def _territory_dimension_can_change_selection(
+    versions: list[ProvisionVersion],
+) -> bool:
+    """Return whether an obsolete territorial split can still change the answer.
+
+    A later unique unconditional permanent replacement governs every territory.
+    A live territorial candidate, or a disputed replacement, still requires
+    the territory dimension.
+    """
+    scoped = [version for version in versions if _has_territory_predicate(version)]
+    if not scoped:
+        return False
+    unconditional = [
+        version
+        for version in versions
+        if version.variant_kind == "permanent" and not _has_territory_predicate(version)
+    ]
+    frontier = _latest_candidates(unconditional)
+    if len(frontier) != 1:
+        return True
+    winner = frontier[0]
+    for scoped_version in scoped:
+        if scoped_version.variant_kind == "temporary":
+            if not _background_supersedes_overlay(overlay=scoped_version, background=winner):
+                return True
+            continue
+        scoped_rank = (
+            scoped_version.effective,
+            scoped_version.enacted,
+            scoped_version.operation_sequence,
+        )
+        winner_rank = (winner.effective, winner.enacted, winner.operation_sequence)
+        if scoped_rank >= winner_rank:
+            return True
+    return False
 
 
 def _independent_later_background_supersedes_overlay(
@@ -1305,7 +1392,11 @@ def select_active_version_ex_prevalidated(
         for version in timeline.versions
         if _eligible_prevalidated(version, as_of, query_type, expires_as_of=expires_as_of)
     ]
-    required_dimensions = _required_scope_dimensions_from_eligible(eligible_versions)
+    required_dimensions = (
+        ("territory",)
+        if _territory_dimension_can_change_selection(eligible_versions)
+        else ()
+    )
     if territory is None and required_dimensions:
         return VersionSelectionResult(
             selection_status="ambiguous_missing_scope",
@@ -1329,6 +1420,38 @@ def select_active_version_ex_prevalidated(
         timeline.address, overlay_candidates
     ).conflicts
     if overlay_conflicts:
+        background_candidates = _background_candidates_from_eligible(
+            eligible_versions,
+            as_of=as_of,
+            territory=territory,
+            expires_as_of=expires_as_of,
+        )
+        background_conflicts = evaluate_pit_phase_order(
+            timeline.address, background_candidates
+        ).conflicts
+        replacement = (
+            None
+            if background_conflicts
+            else _pick_proven_candidate(background_candidates)
+        )
+        if replacement is not None and all(
+            _background_supersedes_overlay(overlay=overlay, background=replacement)
+            for overlay in overlay_candidates
+        ):
+            return VersionSelectionResult(
+                selection_status="selected",
+                version=replacement,
+                certificate=VersionSelectionCoverage(
+                    address=timeline.address,
+                    as_of=as_of,
+                    query_type=query_type,
+                    territory=territory,
+                    selected_rail="background",
+                    candidate_count=len(eligible_versions),
+                    selected_effective=replacement.effective,
+                    selected_enacted=replacement.enacted,
+                ),
+            )
         return _ambiguous_precedence_result(
             timeline=timeline,
             conflicts=overlay_conflicts,
