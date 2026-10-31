@@ -10,14 +10,18 @@ from typing import Literal
 
 from lawvm.core.ir import (
     IRNode,
+    IRStatute,
     LegalAddress,
+    LegalOperation,
     OperationSource,
     ProvisionTimeline,
     ProvisionVersion,
 )
 from lawvm.core.ir_helpers import irnode_to_text
-from lawvm.core.semantic_types import IRNodeKind
-from lawvm.core.timeline import materialize_pit_ex
+from lawvm.core.provenance import MigrationEvent
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
+from lawvm.core.timeline import compile_timelines_ex, materialize_pit, materialize_pit_ex
 from lawvm.core.timeline_results import MaterializationResult
 
 _FILTER = "selected_address_filtered_from_active_set"
@@ -85,27 +89,112 @@ def _body_text(result: MaterializationResult) -> str:
     return irnode_to_text(result.statute.body)
 
 
-def test_unique_qualified_section_absorbs_newer_body_and_receipts_the_drop() -> None:
-    body = LegalAddress(path=(("section", "5"),))
-    qualified = LegalAddress(path=(("chapter", "1"), ("section", "5")))
-    rows = [
-        (body, _version(text="newer-body", effective="2022-01-01", source_id="2022/1")),
-        (
-            qualified,
-            _version(text="older-placed", effective="2020-01-01", source_id="2020/1"),
-        ),
-    ]
-    result = _materialize(rows)
-    text = _body_text(result)
-    assert "newer-body" in text
-    assert "older-placed" not in text
+def _section_texts(body: IRNode) -> dict[tuple[tuple[str, str], ...], str]:
+    found: dict[tuple[tuple[str, str], ...], str] = {}
+
+    def walk(node: IRNode, path: tuple[tuple[str, str], ...]) -> None:
+        for child in node.children:
+            if child.label is None:
+                walk(child, path)
+                continue
+            child_path = path + ((child.kind.value, child.label),)
+            if child.kind is IRNodeKind.SECTION:
+                found[child_path] = child.text or ""
+            walk(child, child_path)
+
+    walk(body, ())
+    return found
+
+
+def _assert_kept_at_addresses(
+    timelines: dict[LegalAddress, ProvisionTimeline],
+    expected: dict[tuple[tuple[str, str], ...], str],
+    *,
+    absent: tuple[str, ...] = (),
+) -> MaterializationResult:
+    result = materialize_pit_ex(timelines, _AS_OF)
+    statute = materialize_pit(timelines, _AS_OF)
+    for carrier in (result.statute.body, statute.body):
+        texts = _section_texts(carrier)
+        for path, text in expected.items():
+            assert texts[path] == text
+        rendered = irnode_to_text(carrier)
+        for missing in absent:
+            assert missing not in rendered
     assert result.materialization_status == "materialized"
-    _assert_filter_conservation(result, timeline_count=2)
-    dropped = _filter_issues(result)
-    assert [issue.address for issue in dropped] == [body]
-    assert "body_level_section_absorbed_by_unique_qualified_section" in dropped[0].message
-    assert dropped[0].blocking is False
+    assert _filter_issues(result) == []
     assert all(issue.kind != "ambiguous_suffix" for issue in result.issues)
+    return result
+
+
+def test_unique_qualified_section_keeps_body_and_qualified_text() -> None:
+    """A shared label does not move the later body text onto the qualified address."""
+
+    body = LegalAddress(path=(("section", "1"),))
+    qualified = LegalAddress(path=(("chapter", "1"), ("section", "1")))
+    body_versions = (
+        _version(text="BODY_OLD", effective="2020-01-01", source_id="2020/1", label="1"),
+        _version(text="BODY_NEW", effective="2023-01-01", source_id="2023/1", label="1"),
+    )
+    qualified_version = _version(
+        text="QUALIFIED_KEEP",
+        effective="2021-01-01",
+        source_id="2021/1",
+        label="1",
+    )
+    expected = {
+        (("section", "1"),): "BODY_NEW",
+        (("chapter", "1"), ("section", "1")): "QUALIFIED_KEEP",
+    }
+    for pairs in (
+        ((body, body_versions), (qualified, (qualified_version,))),
+        ((qualified, (qualified_version,)), (body, body_versions)),
+    ):
+        timelines = {
+            address: ProvisionTimeline(address=address, versions=versions)
+            for address, versions in pairs
+        }
+        result = _assert_kept_at_addresses(
+            timelines,
+            expected,
+            absent=("BODY_OLD",),
+        )
+        _assert_filter_conservation(result, timeline_count=2)
+        assert "body_level_section_absorbed_by_unique_qualified_section" not in (
+            issue.message for issue in result.issues
+        )
+
+
+def test_different_qualified_label_keeps_both_texts() -> None:
+    body = LegalAddress(path=(("section", "1"),))
+    qualified = LegalAddress(path=(("chapter", "1"), ("section", "2")))
+    timelines = {
+        body: ProvisionTimeline(
+            address=body,
+            versions=(
+                _version(text="BODY_OLD", effective="2020-01-01", source_id="2020/1", label="1"),
+                _version(text="BODY_NEW", effective="2023-01-01", source_id="2023/1", label="1"),
+            ),
+        ),
+        qualified: ProvisionTimeline(
+            address=qualified,
+            versions=(
+                _version(
+                    text="OTHER_KEEP",
+                    effective="2021-01-01",
+                    source_id="2021/1",
+                    label="2",
+                ),
+            ),
+        ),
+    }
+    _assert_kept_at_addresses(
+        timelines,
+        {
+            (("section", "1"),): "BODY_NEW",
+            (("chapter", "1"), ("section", "2")): "OTHER_KEEP",
+        },
+    )
 
 
 def test_shared_label_does_not_follow_insertion_order_or_copy_the_body() -> None:
@@ -120,18 +209,19 @@ def test_shared_label_does_not_follow_insertion_order_or_copy_the_body() -> None
         [(first, first_version), (second, second_version), (body, body_version)],
         [(second, second_version), (first, first_version), (body, body_version)],
     ]
+    expected = {
+        (("section", "5"),): "newer-body",
+        (("chapter", "1"), ("section", "5")): "chapter-one",
+        (("chapter", "2"), ("section", "5")): "chapter-two",
+    }
     texts = []
     for rows in orders:
         result = _materialize(rows)
-        text = _body_text(result)
-        texts.append(text)
-        assert "chapter-one" in text
-        assert "chapter-two" in text
-        assert "newer-body" in text
-        assert result.materialization_status == "degraded_timeline_issues"
-        suffix = [issue for issue in result.issues if issue.kind == "ambiguous_suffix"]
-        assert [issue.address for issue in suffix] == [body]
-        assert suffix[0].blocking is True
+        statute = materialize_pit(_timelines(rows), _AS_OF)
+        texts.append(_body_text(result))
+        assert _section_texts(result.statute.body) == expected
+        assert _section_texts(statute.body) == expected
+        assert result.materialization_status == "materialized"
         assert _filter_issues(result) == []
         assert result.certificate is not None
         assert result.certificate.selected_address_count == 3
@@ -151,13 +241,13 @@ def test_duplicate_body_keeps_both_part_qualified_sections() -> None:
             (first, _version(text="part-one", effective="2020-01-01", source_id="2020/1")),
         ]
     )
-    text = _body_text(result)
-    assert "part-one" in text
-    assert "part-two" in text
-    assert "older-body" in text
-    assert [issue.address for issue in result.issues if issue.kind == "ambiguous_suffix"] == [
-        body
-    ]
+    assert _section_texts(result.statute.body) == {
+        (("part", "2"), ("section", "5")): "part-two",
+        (("section", "5"),): "older-body",
+        (("part", "1"), ("section", "5")): "part-one",
+    }
+    assert result.materialization_status == "materialized"
+    assert [issue for issue in result.issues if issue.kind == "ambiguous_suffix"] == []
     _assert_filter_conservation(result, timeline_count=3)
 
 
@@ -205,26 +295,129 @@ def test_two_deeper_labels_do_not_collapse_the_shallow_section() -> None:
     _assert_filter_conservation(result, timeline_count=len(rows))
 
 
-def test_unique_deeper_label_collapse_receipts_the_shallow_address() -> None:
+def test_unique_deeper_label_keeps_the_shallow_section() -> None:
     shallow = LegalAddress(path=(("chapter", "9"), ("section", "5")))
     deeper = LegalAddress(path=(("part", "1"), ("chapter", "1"), ("section", "5")))
     parent = deeper.parent()
     assert parent is not None
-    result = _materialize(
-        [
-            _container(LegalAddress(path=(("part", "1"),)), "2018/1"),
-            _container(parent, "2018/1"),
-            (shallow, _version(text="shallow-live", effective="2020-01-01", source_id="2020/1")),
-            (deeper, _version(text="deeper-live", effective="2019-01-01", source_id="2019/1")),
-        ]
+    rows = [
+        _container(LegalAddress(path=(("part", "1"),)), "2018/1"),
+        _container(parent, "2018/1"),
+        (shallow, _version(text="shallow-live", effective="2020-01-01", source_id="2020/1")),
+        (deeper, _version(text="deeper-live", effective="2019-01-01", source_id="2019/1")),
+    ]
+    result = _materialize(rows)
+    statute = materialize_pit(_timelines(rows), _AS_OF)
+    expected = {
+        (("chapter", "9"), ("section", "5")): "shallow-live",
+        (("part", "1"), ("chapter", "1"), ("section", "5")): "deeper-live",
+    }
+    assert _section_texts(result.statute.body) == expected
+    assert _section_texts(statute.body) == expected
+    assert "shallow_section_absorbed_by_unique_deeper_label" not in (
+        issue.message for issue in result.issues
     )
-    text = _body_text(result)
-    assert "shallow-live" not in text
-    assert "deeper-live" in text
-    dropped = _filter_issues(result)
-    assert [issue.address for issue in dropped] == [shallow]
-    assert "shallow_section_absorbed_by_unique_deeper_label" in dropped[0].message
+    assert _filter_issues(result) == []
     _assert_filter_conservation(result, timeline_count=4)
+
+
+def test_body_tombstone_removes_the_base_section_beside_a_qualified_section() -> None:
+    """A repeal of the body section must not let the base node leak back."""
+
+    base = IRStatute(
+        statute_id="test/body-tombstone",
+        title="Body tombstone",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(kind=IRNodeKind.SECTION, label="1", text="BASE_LEAK"),
+                IRNode(
+                    kind=IRNodeKind.CHAPTER,
+                    label="1",
+                    children=(
+                        IRNode(kind=IRNodeKind.SECTION, label="1", text="QUALIFIED_KEEP"),
+                    ),
+                ),
+            ),
+        ),
+    )
+    source = OperationSource(
+        statute_id="2024/1",
+        enacted="2024-01-01",
+        effective="2024-01-01",
+    )
+    repeal = LegalOperation(
+        op_id="repeal-section-1",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(("section", "1"),)),
+        source=source,
+        group_id="repeal-section-1",
+    )
+    event = TemporalEvent(
+        event_id="repeal-section-1:commence",
+        group_id="repeal-section-1",
+        kind="commence",
+        effective="2024-01-01",
+        activation_rule=ActivationRule(kind="fixed_date", effective_date="2024-01-01"),
+        scope=TemporalScope(target_statute=base.statute_id),
+        source=source,
+    )
+    compiled = compile_timelines_ex(
+        base,
+        [repeal],
+        base_date="2020-01-01",
+        temporal_events=(event,),
+    )
+    assert compiled.absence_admission_context is not None
+    pit = materialize_pit(
+        compiled.timelines,
+        "2024-06-01",
+        base=base,
+        admission_context=compiled.absence_admission_context,
+    )
+    texts = _section_texts(pit.body)
+    assert (("section", "1"),) not in texts
+    assert "BASE_LEAK" not in irnode_to_text(pit.body)
+    assert texts[(("chapter", "1"), ("section", "1"))] == "QUALIFIED_KEEP"
+
+
+def test_explicit_migration_moves_selected_text_without_label_absorption() -> None:
+    """An explicit migration may still move state; label equality does not."""
+
+    source = LegalAddress(path=(("section", "1"),))
+    destination = LegalAddress(path=(("chapter", "1"), ("section", "9")))
+    timelines = {
+        source: ProvisionTimeline(
+            address=source,
+            versions=(
+                _version(text="MOVED_TEXT", effective="2022-01-01", source_id="2022/1", label="1"),
+            ),
+        ),
+    }
+    migration = MigrationEvent(
+        event_id="mig:section-1-to-chapter",
+        kind="move",
+        from_address=source,
+        to_address=destination,
+        effective="2023-01-01",
+        source_statute="2022/1",
+    )
+    result = materialize_pit_ex(
+        timelines,
+        _AS_OF,
+        migration_events=(migration,),
+    )
+    statute = materialize_pit(
+        timelines,
+        _AS_OF,
+        migration_events=(migration,),
+    )
+    expected = {(("chapter", "1"), ("section", "9")): "MOVED_TEXT"}
+    assert _section_texts(result.statute.body) == expected
+    assert _section_texts(statute.body) == expected
+    assert (("section", "1"),) not in _section_texts(statute.body)
+    assert result.materialization_status == "materialized"
 
 
 def test_parent_replacement_mask_receipts_the_child() -> None:

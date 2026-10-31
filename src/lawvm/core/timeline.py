@@ -7987,95 +7987,10 @@ def materialize_pit_ex(
             ):
                 _mark_superseded(addr, "parent_snapshot_masks_descendant")
                 break
-    # Step 1c: Body-level vs chapter/part-qualified sections that share a label.
-    # One qualified address may absorb the body row. Two or more withhold:
-    # insertion order is not precedence, and a newer body version is not copied
-    # onto either qualified address. Both qualified sections stay.
-    #
-    # Key is (kind, label) — not label alone — so that a chapter:M and a section:M
-    # with the same numeric label never collide in the dedup lookup.
-    depth2_section_labels: dict[tuple[str, str], list[LegalAddress]] = {}
-    for addr in active:
-        if addr in superseded:
-            continue
-        if len(addr.path) == 2 and addr.path[0][0] in ("chapter", "part"):
-            kind, label = addr.path[1]
-            if kind == "section":
-                depth2_section_labels.setdefault((kind, label), []).append(addr)
-    for addr in list(active):
-        if len(addr.path) != 1 or addr.path[0][0] != "section":
-            continue
-        if active.get(addr) is None:
-            # A body-level tombstone is not duplicate live content. It
-            # is the explicit overlay that removes a base/root section,
-            # and deleting it here lets that base node leak back into
-            # PIT materialization.
-            continue
-        matches = depth2_section_labels.get(addr.path[0], [])
-        if len(matches) > 1:
-            qualified = ", ".join(
-                str(item)
-                for item in sorted(matches, key=legal_address_sort_key)
-            )
-            _record_timeline_issue(
-                issues,
-                kind="ambiguous_suffix",
-                message=(
-                    "materialize_pit_ex: body-level "
-                    f"{addr} shares its section label with {len(matches)} "
-                    "chapter- or part-qualified sections "
-                    f"({qualified}); withholding promotion because insertion "
-                    "order is not precedence"
-                ),
-                address=addr,
-                emit_warnings=False,
-            )
-            continue
-        if len(matches) != 1:
-            continue
-        d2_addr = matches[0]
-        d2_v = active_versions.get(d2_addr)
-        d1_v = active_versions.get(addr)
-        if d2_v and d1_v and d1_v.effective > d2_v.effective:
-            # Unique qualified address — the later body version may move
-            # onto that address. It must not move when the label is not unique.
-            active[d2_addr] = active[addr]
-            active_versions[d2_addr] = d1_v
-        _mark_superseded(addr, "body_level_section_absorbed_by_unique_qualified_section")
-
-    # A shallow chapter-scoped section can survive a recodification even after
-    # the same provision has been projected into a more specific part/chapter
-    # frame. Only collapse this when the deeper section label is unique; if
-    # multiple deeper same-label sections exist, the shallow address is
-    # ambiguous evidence rather than a safe duplicate.
-    deeper_section_labels: dict[tuple[str, str], list[LegalAddress]] = {}
-    for addr, content in active.items():
-        if content is None:
-            continue
-        parent = addr.parent()
-        has_inactive_ancestor = False
-        while parent is not None:
-            if active.get(parent) is None:
-                has_inactive_ancestor = True
-                break
-            parent = parent.parent()
-        if has_inactive_ancestor:
-            continue
-        if len(addr.path) > 2 and addr.path[-1][0] == "section":
-            deeper_section_labels.setdefault(addr.path[-1], []).append(addr)
-    unique_deeper_section_labels = {
-        key: addresses[0] for key, addresses in deeper_section_labels.items() if len(addresses) == 1
-    }
-    for addr in list(active):
-        if len(addr.path) >= 3 or not addr.path or addr.path[-1][0] != "section":
-            continue
-        if active.get(addr) is None:
-            continue
-        deeper_addr = unique_deeper_section_labels.get(addr.path[-1])
-        if deeper_addr is None:
-            continue
-        _mark_superseded(addr, "shallow_section_absorbed_by_unique_deeper_label")
-
+    # Shared section labels are not a snapshot relation. A body address and a
+    # qualified or deeper address stay where they were selected unless an
+    # explicit migration projects one onto the other. A body tombstone stays
+    # in the active set so the base node cannot leak back.
     pre_filter_selected_addresses = set(active_versions)
 
     def _filter_selected_address(addr: LegalAddress, reason: str) -> None:
