@@ -349,6 +349,15 @@ def _exact_scope_joins_member(
     return scope.write_region == tuple(member.write_region.address.path)
 
 
+def _exact_target_joins_member(
+    terminal: TimelineCommittedVersionInput | TimelineBenignNoWriteInput,
+    member: FinlandActualEnactedFixedDatePlanMember,
+) -> bool:
+    """The terminal target is this member's write region, not a substituted path."""
+
+    return terminal.resolved_target_path == tuple(member.write_region.address.path)
+
+
 def _terminal_joins_row(
     row: FinlandActualEnactedFixedDateInputCrosswalkRow,
     terminal: TimelineHistoryInputTerminal,
@@ -385,6 +394,7 @@ def _terminal_joins_row(
                 return (
                     terminal.plan_value_root == plan_value_root
                     and terminal.plan_member_ref == member.member_ref
+                    and _exact_target_joins_member(terminal, member)
                 )
             return (
                 type(terminal) is TimelineRequiredEffectUnresolvedInput

@@ -3771,13 +3771,16 @@ def test_programme_history_withholds_a_terminal_outside_the_plan_date() -> None:
     """A 2027-03-01 terminal does not join a plan effective 2026-03-01.
 
     The same present-but-unjoined withhold covers a different affecting work,
-    checked-closure root, or exact influence scope. The matching terminal
-    still consumes. The report names only the product's programme.
+    checked-closure root, exact influence scope, or a substituted committed
+    or benign target. The matching terminals still consume. The report names
+    only the product's programme.
     """
 
     from lawvm.core.timeline_results import (
         ExactInfluenceScope,
         KnownEffectiveInstant,
+        TimelineBenignNoWriteInput,
+        TimelineHistoryInputSourceTerminalKind,
     )
     from lawvm.finland.effective_time_programme_consumption import (
         EffectiveTimeProgrammeStatus,
@@ -3860,6 +3863,51 @@ def test_programme_history_withholds_a_terminal_outside_the_plan_date() -> None:
         EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
     )
     assert foreign_scope_result.history_projection is None
+    benign = TimelineBenignNoWriteInput(
+        profile_id=committed.profile_id,
+        source_terminal_kind=(
+            TimelineHistoryInputSourceTerminalKind.REPLACE_BENIGN_HEAD_PRESERVED
+        ),
+        input_unit_ref=committed.input_unit_ref,
+        input_owner_ref=committed.input_owner_ref,
+        compiled_occurrence_root=committed.compiled_occurrence_root,
+        plan_value_root=committed.plan_value_root,
+        plan_member_ref=committed.plan_member_ref,
+        checked_transition_outcome_root=committed.checked_transition_outcome_root,
+        transition_check_root=committed.transition_check_root,
+        disposition_root=committed.disposition_root,
+        idempotence_account_root=_digest("dated-idempotence"),
+        affecting_work_id=committed.affecting_work_id,
+        affected_work_id=committed.affected_work_id,
+        resolved_target_path=committed.resolved_target_path,
+        transition_instant=committed.transition_instant,
+        state_revision=committed.state_revision,
+        source_member_order=committed.source_member_order,
+    )
+    matching_benign = attach(benign)
+    assert matching_benign is not None
+    assert matching_benign.status is EffectiveTimeProgrammeStatus.CONSUMED
+    assert matching_benign.history_projection is not None
+    substituted_committed = dataclasses.replace(
+        committed,
+        resolved_target_path=(("chapter", "1"), ("section", "1")),
+    )
+    substituted_committed_result = attach(substituted_committed)
+    assert substituted_committed_result is not None
+    assert substituted_committed_result.withhold_reason is (
+        EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
+    )
+    assert substituted_committed_result.history_projection is None
+    substituted_benign = dataclasses.replace(
+        benign,
+        resolved_target_path=(("section", "9"),),
+    )
+    substituted_benign_result = attach(substituted_benign)
+    assert substituted_benign_result is not None
+    assert substituted_benign_result.withhold_reason is (
+        EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
+    )
+    assert substituted_benign_result.history_projection is None
     agreement = verify_finland_actual_enacted_fixed_date_plan(
         closed_input=closed,
         product=produced,
