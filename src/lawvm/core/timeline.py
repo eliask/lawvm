@@ -8122,44 +8122,10 @@ def materialize_pit_ex(
     )
     repeal_tombstones = _collect_tombstones(active, active_versions)
 
-    # The legacy timeline seed retains rootless supplement keys, while the
-    # materialized forest has an explicit supplements compartment.  Normalize
-    # only addresses whose top-level kind is proven by the landed supplement
-    # roots; body labels never cross this boundary.
-    materialized_supplement_kinds = {
-        str(node.kind) for node in statute.supplements
-    }
-
-    def _normalize_presence_address(address: LegalAddress) -> LegalAddress:
-        if (
-            address.root is None
-            and address.path
-            and address.path[0][0] in materialized_supplement_kinds
-        ):
-            return dc_replace(address, root=STATUTE_SUPPLEMENTS_ROOT_LABEL)
-        return address
-
-    presence_active = {
-        _normalize_presence_address(address): node
-        for address, node in active.items()
-    }
-    presence_active_versions = {
-        _normalize_presence_address(address): version
-        for address, version in active_versions.items()
-    }
-    presence_repeal_addresses = tuple(
-        _normalize_presence_address(tomb.address) for tomb in repeal_tombstones
-    )
-    projected_temporary_expiry_candidates = tuple(
-        TemporaryExpiryCandidate(
-            source_address=candidate.source_address,
-            projected_address=_normalize_presence_address(candidate.projected_address)
-            if candidate.projected_address is not None
-            else None,
-            version=candidate.version,
-        )
-        for candidate in projected_temporary_expiry_candidates
-    )
+    # Expiry accounting keeps the address compartment already on the key.
+    # A body node and a supplement node of the same kind stay distinct;
+    # node kind is not a compartment.
+    presence_repeal_addresses = tuple(tomb.address for tomb in repeal_tombstones)
     temporary_expiry_account = build_temporary_expiry_presence_account(
         work_id=statute_id,
         as_of=as_of,
@@ -8167,8 +8133,8 @@ def materialize_pit_ex(
         query_type=query_type,
         territory=territory,
         candidates=projected_temporary_expiry_candidates,
-        active=presence_active,
-        active_versions=presence_active_versions,
+        active=active,
+        active_versions=active_versions,
         already_tombstoned=presence_repeal_addresses,
     )
     temporary_expiry_check = check_temporary_expiry_presence_account(

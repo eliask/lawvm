@@ -1,7 +1,7 @@
 """Independent checker for the bounded temporary-expiry presence account."""
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, replace as dc_replace
+from dataclasses import dataclass
 from typing import NamedTuple
 
 from lawvm.core.ir import IRStatute, LegalAddress, ProvisionTimeline, ProvisionVersion
@@ -237,21 +237,6 @@ def _derive_expected_rows(
                 global_blocked = True
         expected_candidates.append((source_address, projected, version))
 
-    supplement_kinds = {str(node.kind) for node in materialized.supplements}
-
-    def normalize_projected(address: LegalAddress) -> LegalAddress:
-        if (
-            address.root is None
-            and address.path
-            and address.path[0][0] in supplement_kinds
-        ):
-            return dc_replace(address, root="supplements")
-        return address
-
-    expected_candidates = [
-        (source, normalize_projected(projected) if projected is not None else None, version)
-        for source, projected, version in expected_candidates
-    ]
     candidate_addresses = {
         projected for _source, projected, _version in expected_candidates if projected is not None
     }
@@ -325,13 +310,10 @@ def _derive_expected_rows(
             )
         )
 
-    normalized_blocked_addresses = {
-        normalize_projected(address) for address in blocked_addresses
-    }
     return _ExpectedRowsResult(
         tuple(sorted(rows, key=lambda row: (legal_address_sort_key(row.address), row.row_id))),
         tuple(sorted(set(issues))),
-        tuple(sorted(normalized_blocked_addresses, key=legal_address_sort_key)),
+        tuple(sorted(blocked_addresses, key=legal_address_sort_key)),
         global_blocked,
     )
 

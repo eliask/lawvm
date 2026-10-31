@@ -306,9 +306,11 @@ def test_rootless_supplement_parent_suppresses_expired_child_consistently() -> N
     result = materialize_pit_ex(timelines, "2023-01-02", base=base)
     account = result.temporary_expiry_presence_account
     assert account is not None
-    assert len(account.rows) <= 1
-    if account.rows:
-        assert account.rows[0].address.root == "supplements"
+    assert len(account.rows) == 1
+    # The timeline key is rootless. Kind is not a compartment, so expiry
+    # accounting must not retarget that key onto the supplements root.
+    assert account.rows[0].address.root is None
+    assert account.rows[0].address.path == parent.path
     checked = check_temporary_expiry_presence_account(
         account,
         subject=_subject(),
@@ -318,6 +320,52 @@ def test_rootless_supplement_parent_suppresses_expired_child_consistently() -> N
 
     assert checked.valid, checked.issue_codes
     assert checked.projectable_row_ids == tuple(row.row_id for row in account.rows)
+
+
+def test_same_kind_body_and_supplement_keep_exact_expiry_compartments() -> None:
+    """A shared node kind must not move a body expiry into the supplements root."""
+
+    body_address = LegalAddress(path=(("section", "9"),))
+    supplement_address = LegalAddress(
+        path=(("section", "9"),),
+        root="supplements",
+    )
+    timelines = {
+        body_address: ProvisionTimeline(
+            address=body_address,
+            versions=(_version(body_address, source=_source("2021/1015"), text="body temporary"),),
+        ),
+        supplement_address: ProvisionTimeline(
+            address=supplement_address,
+            versions=(
+                _version(
+                    supplement_address,
+                    source=_source("2021/1016"),
+                    text="supplement temporary",
+                ),
+            ),
+        ),
+    }
+    base = IRStatute(
+        statute_id="synthetic/expiry",
+        title="Synthetic expiry",
+        body=IRNode(kind=IRNodeKind.BODY),
+        supplements=(IRNode(kind=IRNodeKind.SECTION, label="8", text="other supplement"),),
+    )
+
+    result = materialize_pit_ex(timelines, "2023-01-02", base=base)
+    account = result.temporary_expiry_presence_account
+    assert account is not None and account.complete
+    assert {row.address for row in account.rows} == {body_address, supplement_address}
+    assert result.materialization_status == "materialized"
+    checked = check_temporary_expiry_presence_account(
+        account,
+        subject=_subject(),
+        timelines=timelines,
+        materialized=result.statute,
+    )
+    assert checked.valid, checked.issue_codes
+    assert {tomb.address for tomb in result.tombstones} == {body_address, supplement_address}
 
 
 def test_unrelated_residual_does_not_hide_an_independently_closed_row() -> None:
