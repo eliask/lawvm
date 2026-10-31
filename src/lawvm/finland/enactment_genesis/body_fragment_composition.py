@@ -184,6 +184,7 @@ class FragmentCompositionCheckViolation(StrEnum):
     PLANE_CROSSING = "fragment_plane_crossing"
     COMMITMENT_CYCLE = "fragment_commitment_cycle"
     WHOLE_WORK_ORIGINAL_MISMATCH = "fragment_whole_work_original_mismatch"
+    SOURCE_OWNED_CLOSURE_MISMATCH = "fragment_source_owned_closure_mismatch"
 
 
 # --- Carriers ----------------------------------------------------------------
@@ -351,6 +352,87 @@ class BodyFragmentCompositionAccount:
 
 
 @dataclass(frozen=True, slots=True)
+class SourceOwnedTemporalFact:
+    """One retained temporal fact from the source-construction owner.
+
+    A fixed date is not an effective state. A represented condition keeps
+    its classification and withholds the query that would need its value.
+    """
+
+    claim_kind: FragmentTemporalClaimKind
+    evidence_root: str
+    section_eid: str | None
+    retained_classification: str | None
+    calendar_date: str | None
+
+    def __post_init__(self) -> None:
+        if self.claim_kind is FragmentTemporalClaimKind.SOURCE_FIXED_DATE_RETAINED:
+            if (
+                not self.calendar_date
+                or not self.evidence_root
+                or self.retained_classification is not None
+            ):
+                raise ValueError("source fixed date fact is incomplete")
+            return
+        if self.claim_kind is FragmentTemporalClaimKind.REPRESENTED_UNRESOLVED:
+            if (
+                not self.retained_classification
+                or not self.evidence_root
+                or self.calendar_date is not None
+            ):
+                raise ValueError("represented condition fact is incomplete")
+            return
+        raise ValueError("source-owned fact kind is not retained")
+
+
+@dataclass(frozen=True, slots=True)
+class SourceOwnedProgrammeClosure:
+    """Side projection of an already produced source-construction account.
+
+    ``closed`` records that the existing owner produced the population.
+    ``claims_effective_state`` stays false. The checked origin stays unset.
+    The value query stays withheld.
+    """
+
+    closed: bool
+    claims_effective_state: bool
+    checked_finland_base_origin: None
+    value_query_withheld: bool
+    fixed_dates: tuple[SourceOwnedTemporalFact, ...]
+    represented_conditions: tuple[SourceOwnedTemporalFact, ...]
+    applicability_relation_id: str
+    grouping_disposition: str
+    grouping_evidence_root: str | None
+    owner_profile_id: str | None
+    owner_account_root: str | None
+
+    def __post_init__(self) -> None:
+        if self.claims_effective_state is not False:
+            raise ValueError("source-owned closure does not claim an effective state")
+        if self.checked_finland_base_origin is not None:
+            raise ValueError("source-owned closure does not mint a checked origin")
+        if self.value_query_withheld is not True:
+            raise ValueError("source-owned value query stays withheld")
+        if self.closed:
+            if (
+                not self.fixed_dates
+                or self.owner_profile_id is None
+                or self.owner_account_root is None
+                or self.grouping_evidence_root is None
+            ):
+                raise ValueError("closed source-owned programme lacks owner evidence")
+            return
+        if (
+            self.fixed_dates
+            or self.represented_conditions
+            or self.owner_profile_id is not None
+            or self.owner_account_root is not None
+            or self.grouping_evidence_root is not None
+        ):
+            raise ValueError("withheld source-owned programme retains owner rows")
+
+
+@dataclass(frozen=True, slots=True)
 class FinlandBaseBodyFragmentComputation:
     """Scoped body-fragment composition candidate (not a full-work origin)."""
 
@@ -372,6 +454,8 @@ class FinlandBaseBodyFragmentComputation:
     # Programme receipt of the observation genesis. Not an origin mint and
     # not an input of the composition account or claim roots.
     whole_work_original: "WholeWorkOriginalConsumption"
+    # Source-construction dispositions. Not cut-4 authority and not an origin.
+    source_owned_closure: SourceOwnedProgrammeClosure
 
 
 # --- Root constructors (shared by producer + independent checker) ------------
@@ -1766,6 +1850,172 @@ def _grouping_dependency_evidence_available(
     )
 
 
+def _withheld_source_owned_closure() -> SourceOwnedProgrammeClosure:
+    return SourceOwnedProgrammeClosure(
+        closed=False,
+        claims_effective_state=False,
+        checked_finland_base_origin=None,
+        value_query_withheld=True,
+        fixed_dates=(),
+        represented_conditions=(),
+        applicability_relation_id=MISSING_SOURCE_OWNED_TEMPORAL_CLAIM_RELATION,
+        grouping_disposition=GROUPING_DEPENDENCY_MISSING_SEMANTICS,
+        grouping_evidence_root=None,
+        owner_profile_id=None,
+        owner_account_root=None,
+    )
+
+
+# Source-construction completeness recomputes this composition. The
+# re-entered call does not ask the owner again.
+_source_owned_close_depth = 0
+
+
+def close_source_owned_programme(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    cut2: FragmentElaborationComputation,
+) -> SourceOwnedProgrammeClosure:
+    """Project the source-construction account. Do not read cut-4 helpers.
+
+    A withheld or wrong-revision account contributes no date and no
+    represented condition. Unread source is not an external condition.
+    A re-entered call, made while this projection is already running,
+    stays withheld.
+    """
+    global _source_owned_close_depth
+    if _source_owned_close_depth:
+        return _withheld_source_owned_closure()
+    _source_owned_close_depth += 1
+    try:
+        return _project_source_owned_programme(request, genesis, cut2)
+    finally:
+        _source_owned_close_depth -= 1
+
+
+def _project_source_owned_programme(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    cut2: FragmentElaborationComputation,
+) -> SourceOwnedProgrammeClosure:
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION,
+        TEMPORAL_APPLICABILITY_POPULATION,
+        FragmentProgrammeClaimOutcome,
+        GroupingArmDisposition,
+        OccurrenceDisposition,
+        _source_bytes_from_request,
+        compute_fragment_programme_claims,
+    )
+    from lawvm.finland.enactment_genesis.operative_source_construction import (
+        FPCP_DOMAIN_CONDITION_NO_TEXT_STATE_COMMENCEMENT_V1,
+        SEC2_TEMPORAL_RETAINED,
+        SEC3_TEMPORAL_RETAINED,
+        SEC4_TEMPORAL_RETAINED,
+        SEC8_TEMPORAL_RETAINED,
+    )
+    from lawvm.finland.regulated_action_validity.types import (
+        RETAINED_REGULATED_ACTION_CONDITION,
+    )
+
+    owner_profile = (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION
+    )
+    source_bytes = _source_bytes_from_request(request)
+    # The source-construction chain requires the pinned enactment bytes.
+    # Any other payload is unread by that owner and stays withheld.
+    if source_bytes is None:
+        return _withheld_source_owned_closure()
+    computation = compute_fragment_programme_claims(
+        request,
+        genesis,
+        cut2_account_root=cut2.account.account_root,
+        ordered_contribution_keys=cut2.account.ordered_contribution_keys,
+        profile_id=owner_profile,
+        source_bytes=source_bytes,
+    )
+    account = computation.account
+    admitted_dates = tuple(
+        occ
+        for occ in account.temporal_occurrences
+        if occ.disposition is OccurrenceDisposition.ADMITTED_FIXED_DATE
+    )
+    produced = (
+        computation.check_violations == ()
+        and account.outcome is FragmentProgrammeClaimOutcome.PRODUCED
+        and computation.profile_id == owner_profile
+        and account.profile_id == owner_profile
+        and account.named_residuals == ()
+        and account.grouping.disposition is GroupingArmDisposition.EVIDENCED_EMPTY_NA
+        and account.grouping.grouping_evidence_root is not None
+        and account.grouping.empty_coverage is not None
+        and bool(admitted_dates)
+    )
+    if not produced:
+        return _withheld_source_owned_closure()
+
+    atoms = {atom.atom_id: atom for atom in account.coverage_atoms}
+    fixed_dates: list[SourceOwnedTemporalFact] = []
+    for occ in admitted_dates:
+        atom = atoms.get(occ.syntax_witness.coverage_atom_id)
+        if atom is None or not occ.occurrence_evidence_root or not occ.payload.calendar_date:
+            return _withheld_source_owned_closure()
+        fixed_dates.append(
+            SourceOwnedTemporalFact(
+                claim_kind=FragmentTemporalClaimKind.SOURCE_FIXED_DATE_RETAINED,
+                evidence_root=occ.occurrence_evidence_root,
+                section_eid=atom.section_eid,
+                retained_classification=None,
+                calendar_date=occ.payload.calendar_date,
+            )
+        )
+    operative_ids = {
+        SEC2_TEMPORAL_RETAINED,
+        SEC3_TEMPORAL_RETAINED,
+        SEC4_TEMPORAL_RETAINED,
+        SEC8_TEMPORAL_RETAINED,
+    }
+    represented_ids = operative_ids | {RETAINED_REGULATED_ACTION_CONDITION}
+    represented: list[SourceOwnedTemporalFact] = []
+    for row in account.atom_dispositions:
+        if row.relation_id != TEMPORAL_APPLICABILITY_POPULATION:
+            continue
+        classification = row.retained_classification
+        if classification not in represented_ids:
+            continue
+        if (
+            classification in operative_ids
+            and row.irrelevance_rule_id
+            != FPCP_DOMAIN_CONDITION_NO_TEXT_STATE_COMMENCEMENT_V1
+        ):
+            continue
+        atom = atoms.get(row.atom_id)
+        if atom is None or not row.witness_root:
+            return _withheld_source_owned_closure()
+        represented.append(
+            SourceOwnedTemporalFact(
+                claim_kind=FragmentTemporalClaimKind.REPRESENTED_UNRESOLVED,
+                evidence_root=row.witness_root,
+                section_eid=atom.section_eid,
+                retained_classification=classification,
+                calendar_date=None,
+            )
+        )
+    return SourceOwnedProgrammeClosure(
+        closed=True,
+        claims_effective_state=False,
+        checked_finland_base_origin=None,
+        value_query_withheld=True,
+        fixed_dates=tuple(fixed_dates),
+        represented_conditions=tuple(represented),
+        applicability_relation_id=TEMPORAL_APPLICABILITY_POPULATION,
+        grouping_disposition=GROUPING_DEPENDENCY_EVIDENCED_EMPTY_NA,
+        grouping_evidence_root=account.grouping.grouping_evidence_root,
+        owner_profile_id=account.profile_id,
+        owner_account_root=account.account_root,
+    )
+
+
 def _build_expected_cut4_commitment(
     request: FinlandEnactmentGenesisRequest,
     genesis: FinlandEnactmentGenesisComputation,
@@ -2462,6 +2712,9 @@ def compute_finland_body_fragment_composition(
     construction name, not a frozen API.
 
     Does not mint a checked fragment reference or ``CheckedFinlandBaseOrigin``.
+    The source-owned closure retains the source-construction account when
+    that owner produces it. It does not flip the cut-4 helpers or project
+    non-missing claim kinds onto cut-4, and it does not state an effective date.
     """
     if observation_genesis is None:
         # Lazy import: compute.py re-exports this entry and would cycle at
@@ -2645,6 +2898,7 @@ def compute_finland_body_fragment_composition(
     )
 
     whole_work_original = consume_whole_work_original(genesis)
+    source_owned_closure = close_source_owned_programme(request, genesis, cut2)
     # Provisional result root (empty violations) so claim binding can be checked
     # after the independent join checker returns.
     provisional_result = cut_check_result_root_for(
@@ -2675,6 +2929,7 @@ def compute_finland_body_fragment_composition(
         check_violations=(),
         fpcp=fpcp,
         whole_work_original=whole_work_original,
+        source_owned_closure=source_owned_closure,
     )
     violations = check_finland_body_fragment_composition(request, provisional)
     if violations and outcome is FragmentCompositionOutcome.PRODUCED:
@@ -2708,6 +2963,7 @@ def compute_finland_body_fragment_composition(
         check_violations=violations,
         fpcp=fpcp,
         whole_work_original=whole_work_original,
+        source_owned_closure=source_owned_closure,
     )
 
 
@@ -3123,6 +3379,12 @@ def check_finland_body_fragment_composition(
     ):
         violations.append(
             FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH
+        )
+    if computation.source_owned_closure != close_source_owned_programme(
+        request, genesis, computation.cut2
+    ):
+        violations.append(
+            FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
         )
 
     return tuple(dict.fromkeys(violations))

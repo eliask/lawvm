@@ -6485,6 +6485,7 @@ def test_honest_composition_banks_missing_temporal_grouping_owners() -> None:
         MISSING_EMPTY_CLAIM_EVIDENCE,
         MISSING_GENESIS_GROUPING_DEPENDENCY_RELATION,
         MISSING_SOURCE_OWNED_TEMPORAL_CLAIM_RELATION,
+        FragmentTemporalClaimKind,
     )
 
     _request, _genesis, honest = _plain_section_composition_pair()
@@ -6493,6 +6494,14 @@ def test_honest_composition_banks_missing_temporal_grouping_owners() -> None:
         MISSING_GENESIS_GROUPING_DEPENDENCY_RELATION in honest.account.frontier_notes
     )
     assert MISSING_EMPTY_CLAIM_EVIDENCE in honest.account.frontier_notes
+    assert honest.source_owned_closure.closed is False
+    assert honest.source_owned_closure.fixed_dates == ()
+    assert honest.source_owned_closure.represented_conditions == ()
+    assert honest.cut4.commitment is not None
+    assert all(
+        row.claim_kind is FragmentTemporalClaimKind.MISSING_SEMANTICS
+        for row in honest.cut4.commitment.temporal_claims
+    )
 
 
 def _richer_original_sections_payload(*, include_exclusion: bool) -> bytes:
@@ -6778,6 +6787,15 @@ def test_whole_work_programme_consumes_checked_original_content_and_placement() 
     assert FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH not in (
         check_finland_body_fragment_composition(request, composition)
     )
+    # Short revision is not the source-construction binding. The admitted
+    # surface date stays off this closure.
+    closure = composition.source_owned_closure
+    assert closure.closed is False
+    assert closure.fixed_dates == ()
+    assert closure.represented_conditions == ()
+    assert closure.claims_effective_state is False
+    assert closure.checked_finland_base_origin is None
+    assert closure.value_query_withheld is True
 
 
 def test_receiver_keeps_source_order_when_eid_order_differs() -> None:
@@ -7586,6 +7604,9 @@ def test_whole_work_programme_withholds_substituted_later_amendment_bytes() -> N
     assert received.status is WholeWorkOriginalConsumptionStatus.WITHHELD
     assert received.withhold_reason is WholeWorkOriginalWithholdReason.OUTCOME_NOT_PRODUCED
     assert received.sections == ()
+    assert composition.source_owned_closure.closed is False
+    assert composition.source_owned_closure.represented_conditions == ()
+    assert composition.source_owned_closure.claims_effective_state is False
 
 
 def test_whole_work_programme_accepts_a_source_that_lacks_one_family() -> None:
@@ -8995,6 +9016,16 @@ def test_evidence_only_revision_stays_out_of_original_and_planner_projection() -
     assert received.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
     assert not hasattr(received, "full_work_checked_origin")
     assert [row.section_eid for row in received.sections] == ["sec_1"]
+    from lawvm.finland.enactment_genesis import compute_finland_body_fragment_composition
+
+    evidence_composition = compute_finland_body_fragment_composition(
+        request, observation_genesis=computation
+    )
+    assert evidence_composition.source_owned_closure.closed is False
+    assert evidence_composition.source_owned_closure.represented_conditions == ()
+    assert evidence_composition.source_owned_closure.fixed_dates == ()
+    assert evidence_composition.source_owned_closure.claims_effective_state is False
+    assert "vain todiste" not in evidence_composition.whole_work_original.sections[0].content_text
     assert "vain todiste" not in received.sections[0].content_text
     assert all(row.revision_id == "rev:body" for row in received.sections)
 
@@ -9081,3 +9112,181 @@ def test_evidence_only_revision_stays_out_of_original_and_planner_projection() -
         withheld.withhold_reason is WholeWorkOriginalWithholdReason.DUPLICATE_SECTION
     )
     assert withheld.sections == ()
+
+
+def test_source_owned_closure_retains_owner_dispositions_for_pinned_original() -> None:
+    """Pinned 2023/127 keeps the source-construction date and conditions.
+
+    Cut-4 stays missing. The contribution flag stays unresolved. The closure
+    does not claim an effective state or a checked origin.
+    """
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionCheckViolation,
+        FragmentTemporalClaimKind,
+        check_finland_body_fragment_composition,
+        compute_finland_body_fragment_composition,
+    )
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        GROUPING_DEPENDENCY_EVIDENCED_EMPTY_NA,
+        GROUPING_DEPENDENCY_MISSING_SEMANTICS,
+        MISSING_SOURCE_OWNED_TEMPORAL_CLAIM_RELATION,
+        SourceOwnedProgrammeClosure,
+        _grouping_dependency_evidence_available,
+        _source_owned_temporal_claim_available,
+    )
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION,
+        TEMPORAL_APPLICABILITY_POPULATION,
+        FragmentProgrammeClaimOutcome,
+    )
+    from lawvm.finland.enactment_genesis.operative_source_construction import (
+        SEC2_TEMPORAL_RETAINED,
+        SEC3_TEMPORAL_RETAINED,
+        SEC4_TEMPORAL_RETAINED,
+        SEC8_TEMPORAL_RETAINED,
+    )
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        WholeWorkOriginalConsumptionStatus,
+    )
+    from lawvm.finland.original_enactment_source_completeness.content_families import (
+        ExclusionListContribution,
+        InlinePreservedParagraphContribution,
+        OperativeTableContribution,
+    )
+    from lawvm.finland.regulated_action_validity.types import (
+        RETAINED_REGULATED_ACTION_CONDITION,
+    )
+    from tests.test_fi_enactment_genesis_witnesses import (
+        _bss_and_bytes_for_work,
+        _genesis_for_produced_bss,
+    )
+    from tests.test_fi_parser_denominator_eligibility import _farchive_available
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping original consumption")
+
+    bss, payload, revision_id = _bss_and_bytes_for_work("2023/127")
+    assert revision_id == "rev:farchive:2023/127:7e63b4f72a67c558"
+    request, genesis = _genesis_for_produced_bss(bss, payload, revision_id)
+    composition = compute_finland_body_fragment_composition(
+        request, observation_genesis=genesis
+    )
+    received = composition.whole_work_original
+    assert received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert received.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
+    assert composition.account.checked_finland_base_origin is None
+    assert [row.section_eid for row in received.sections] == [
+        f"sec_{index}" for index in range(1, 10)
+    ]
+    assert [row.source_order for row in received.sections] == list(range(9))
+    by_eid = {row.section_eid: row for row in received.sections}
+    assert type(by_eid["sec_1"].contribution) is InlinePreservedParagraphContribution
+    assert type(by_eid["sec_5"].contribution) is ExclusionListContribution
+    assert type(by_eid["sec_6"].contribution) is OperativeTableContribution
+    assert type(by_eid["sec_7"].contribution) is OperativeTableContribution
+    assert composition.cut4.commitment is not None
+    assert all(
+        row.claim_kind is FragmentTemporalClaimKind.MISSING_SEMANTICS
+        for row in composition.cut4.commitment.temporal_claims
+    )
+    assert (
+        _source_owned_temporal_claim_available(request, genesis, composition.cut2)
+        is False
+    )
+    assert (
+        _grouping_dependency_evidence_available(request, genesis, composition.cut2)
+        is False
+    )
+    assert composition.fpcp is not None
+    assert composition.fpcp.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
+    assert composition.fpcp.account.outcome is FragmentProgrammeClaimOutcome.WITHHELD
+    assert all(
+        row.unresolved_temporal_applicability is True
+        for row in genesis.bounded_plain_section_content_bank.contributions
+    )
+    closure = composition.source_owned_closure
+    assert closure.closed is True
+    assert closure.claims_effective_state is False
+    assert closure.checked_finland_base_origin is None
+    assert closure.value_query_withheld is True
+    assert [
+        (row.section_eid, row.calendar_date, row.claim_kind) for row in closure.fixed_dates
+    ] == [("sec_9", "2023-01-31", FragmentTemporalClaimKind.SOURCE_FIXED_DATE_RETAINED)]
+    assert closure.fixed_dates[0].retained_classification is None
+    assert closure.fixed_dates[0].evidence_root
+    assert [
+        (row.section_eid, row.retained_classification, row.claim_kind)
+        for row in closure.represented_conditions
+    ] == [
+        (
+            "sec_1",
+            RETAINED_REGULATED_ACTION_CONDITION,
+            FragmentTemporalClaimKind.REPRESENTED_UNRESOLVED,
+        ),
+        ("sec_2", SEC2_TEMPORAL_RETAINED, FragmentTemporalClaimKind.REPRESENTED_UNRESOLVED),
+        ("sec_3", SEC3_TEMPORAL_RETAINED, FragmentTemporalClaimKind.REPRESENTED_UNRESOLVED),
+        ("sec_4", SEC4_TEMPORAL_RETAINED, FragmentTemporalClaimKind.REPRESENTED_UNRESOLVED),
+        ("sec_8", SEC8_TEMPORAL_RETAINED, FragmentTemporalClaimKind.REPRESENTED_UNRESOLVED),
+    ]
+    assert all(
+        row.calendar_date is None and row.evidence_root
+        for row in closure.represented_conditions
+    )
+    assert closure.applicability_relation_id == TEMPORAL_APPLICABILITY_POPULATION
+    assert closure.grouping_disposition == GROUPING_DEPENDENCY_EVIDENCED_EMPTY_NA
+    assert closure.grouping_evidence_root
+    assert (
+        closure.owner_profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION
+    )
+    assert closure.owner_account_root
+    assert check_finland_body_fragment_composition(request, composition) == ()
+    forged = replace(
+        composition,
+        source_owned_closure=SourceOwnedProgrammeClosure(
+            closed=False,
+            claims_effective_state=False,
+            checked_finland_base_origin=None,
+            value_query_withheld=True,
+            fixed_dates=(),
+            represented_conditions=(),
+            applicability_relation_id=MISSING_SOURCE_OWNED_TEMPORAL_CLAIM_RELATION,
+            grouping_disposition=GROUPING_DEPENDENCY_MISSING_SEMANTICS,
+            grouping_evidence_root=None,
+            owner_profile_id=None,
+            owner_account_root=None,
+        ),
+    )
+    assert (
+        FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
+        in check_finland_body_fragment_composition(request, forged)
+    )
+
+
+def test_abridged_1990_1295_does_not_close_source_owned_programme() -> None:
+    """Archive 1990/1295 is abridged. That source supplies no closure."""
+    from lawvm.finland.enactment_genesis import compute_finland_body_fragment_composition
+    from tests.test_fi_enactment_genesis_witnesses import (
+        _ABRIDGED_GAP_MARKER,
+        _bss_and_bytes_for_work,
+        _genesis_for_produced_bss,
+    )
+    from tests.test_fi_parser_denominator_eligibility import _farchive_available
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping original consumption")
+
+    bss, payload, revision_id = _bss_and_bytes_for_work("1990/1295")
+    assert _ABRIDGED_GAP_MARKER in payload
+    request, genesis = _genesis_for_produced_bss(bss, payload, revision_id)
+    composition = compute_finland_body_fragment_composition(
+        request, observation_genesis=genesis
+    )
+    closure = composition.source_owned_closure
+    assert closure.closed is False
+    assert closure.fixed_dates == ()
+    assert closure.represented_conditions == ()
+    assert closure.claims_effective_state is False
+    assert closure.checked_finland_base_origin is None
+    assert closure.value_query_withheld is True

@@ -23,6 +23,8 @@ WITHHOLD-honest producer/checker for commencement / applicability / grouping
 evidence retained on the fragment-programme claim account. Nonclaims: no
 helper flip of ``_source_owned_*``, no positive cut-4 projection of owned
 non-``MISSING_SEMANTICS`` kinds, no mint / serving / ``SelectedLegalStateCut``.
+A side closure may retain that source-construction owner's dispositions.
+It does not flip those helpers or project those kinds onto cut-4.
 """
 
 from lawvm.finland.enactment_genesis.account import (
