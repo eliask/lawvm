@@ -2453,6 +2453,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_target_selector_facades.py",
         "test_unicode_folds.py",
         "test_fi_unit_registry.py",
+        # Address-closed profile check. One core value relation, not frontend replay.
+        "test_address_closed_legal_state.py",
     ),
     "core_tree_apply": (
         # Rooted IRStatute compartment accounting exercises the core apply seam

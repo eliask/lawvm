@@ -1,0 +1,813 @@
+"""Check one address-closed legal-state profile.
+
+The profile binds a work, its expression, declared compartments, a finite
+locus population, parent and legal sibling order, admitted content, and
+occurrence references. Identity is the nominal ``IdentityOutsideProfile``
+variant and is not a component of the profile. This module does not interpret
+source, assign an effective date, materialize a statute, or serve a result.
+
+A misplaced child fails the check. It is not reparented, reordered, dropped,
+or copied into a produced state.
+"""
+
+import unicodedata
+from collections import Counter
+from dataclasses import dataclass
+from enum import Enum
+from typing import assert_never, final
+
+from lawvm.core.certificate_hashing import leaf_hash
+
+ADDRESS_CLOSED_LEGAL_STATE_PROFILE_V1 = "address-closed-legal-state-profile-v1"
+_ROOT_DOMAIN = "address-closed-legal-state-root-v1"
+_IDENTITY_OUTSIDE_PROFILE = "identity-outside-profile"
+
+
+@final
+class AdmittedContentKind(Enum):
+    """Closed kinds of content already admitted by an upstream owner.
+
+    The commitment is the admitted component. This profile does not parse
+    source text into a cell.
+    """
+
+    TEXT = "text"
+    TABLE = "table"
+    LIST = "list"
+    INLINE = "inline"
+
+
+@final
+class AddressClosedRefusalReason(Enum):
+    """Why a candidate is not this address-closed profile."""
+
+    WORK = "work"
+    EXPRESSION = "expression"
+    COMPARTMENT = "compartment"
+    MISSING_CONTENT = "missing_content"
+    SURPLUS_CONTENT = "surplus_content"
+    DUPLICATE_CONTENT = "duplicate_content"
+    MISPLACED_CONTENT = "misplaced_content"
+
+
+@final
+class AddressClosedRefusalFacet(Enum):
+    """The profile facet that failed. The reason is determined by the facet."""
+
+    WORK = "work"
+    EXPRESSION = "expression"
+    COMPARTMENT_POPULATION = "compartment_population"
+    PARENT = "parent"
+    SIBLING_ORDER = "sibling_order"
+    COMPARTMENT = "compartment"
+    OCCURRENCE = "occurrence"
+    CONTENT_ORDER = "content_order"
+    ABSENT_LOCUS = "absent_locus"
+    COMPONENT_ABSENT = "component_absent"
+    OUTSIDE_LOCUS = "outside_locus"
+    COMPONENT_OUTSIDE = "component_outside"
+    REPEATED_LOCUS = "repeated_locus"
+    REPEATED_OCCURRENCE = "repeated_occurrence"
+    REPEATED_COMPONENT = "repeated_component"
+
+
+@final
+@dataclass(frozen=True, slots=True, match_args=False)
+class IdentityOutsideProfile:
+    """Nominal identity variant. This profile stores no identity facts."""
+
+
+@final
+@dataclass(frozen=True, slots=True, match_args=False)
+class AdmittedContentComponent:
+    """One admitted content component at a locus."""
+
+    kind: AdmittedContentKind
+    commitment: str
+
+    def __post_init__(self) -> None:
+        if type(self.kind) is not AdmittedContentKind:
+            raise TypeError("content kind must be an AdmittedContentKind")
+        object.__setattr__(self, "commitment", _token(self.commitment, label="content commitment"))
+
+
+@final
+@dataclass(frozen=True, slots=True, match_args=False)
+class CompartmentParent:
+    """The locus is a direct child of a declared compartment."""
+
+    compartment_id: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "compartment_id", _token(self.compartment_id, label="compartment_id"))
+
+
+@final
+@dataclass(frozen=True, slots=True, match_args=False)
+class LocusParent:
+    """The locus is a child of another locus in the same profile."""
+
+    locus_id: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "locus_id", _token(self.locus_id, label="parent locus_id"))
+
+
+AddressClosedParent = CompartmentParent | LocusParent
+
+
+@final
+@dataclass(frozen=True, slots=True, match_args=False)
+class AddressClosedLocus:
+    """One locus in a candidate or in the declared finite population."""
+
+    locus_id: str
+    compartment_id: str
+    parent: AddressClosedParent
+    sibling_order: int
+    occurrence_reference: str
+    content: tuple[AdmittedContentComponent, ...]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "locus_id", _token(self.locus_id, label="locus_id"))
+        object.__setattr__(
+            self, "compartment_id", _token(self.compartment_id, label="compartment_id")
+        )
+        if type(self.parent) is not CompartmentParent and type(self.parent) is not LocusParent:
+            raise TypeError("parent must be a compartment or locus parent")
+        object.__setattr__(self, "sibling_order", _sibling_order(self.sibling_order))
+        object.__setattr__(
+            self,
+            "occurrence_reference",
+            _token(self.occurrence_reference, label="occurrence_reference"),
+        )
+        object.__setattr__(self, "content", _require_content(self.content))
+
+
+@final
+@dataclass(frozen=True, slots=True, match_args=False)
+class WorkRefusalSubject:
+    work_reference: str
+
+
+@final
+@dataclass(frozen=True, slots=True, match_args=False)
+class ExpressionRefusalSubject:
+    expression_reference: str
+
+
+@final
+@dataclass(frozen=True, slots=True, match_args=False)
+class CompartmentPopulationRefusalSubject:
+    expected: tuple[str, ...]
+    actual: tuple[str, ...]
+
+
+@final
+@dataclass(frozen=True, slots=True, match_args=False)
+class LocusRefusalSubject:
+    locus_id: str
+
+
+@final
+@dataclass(frozen=True, slots=True, match_args=False)
+class ContentComponentRefusalSubject:
+    locus_id: str
+    kind: AdmittedContentKind
+    commitment: str
+
+
+@final
+@dataclass(frozen=True, slots=True, match_args=False)
+class OccurrenceRefusalSubject:
+    occurrence_reference: str
+
+
+AddressClosedRefusalSubject = (
+    WorkRefusalSubject
+    | ExpressionRefusalSubject
+    | CompartmentPopulationRefusalSubject
+    | LocusRefusalSubject
+    | ContentComponentRefusalSubject
+    | OccurrenceRefusalSubject
+)
+
+
+@final
+@dataclass(frozen=True, slots=True, match_args=False)
+class AddressClosedRefusal:
+    """One failure of a candidate against the declared profile."""
+
+    reason: AddressClosedRefusalReason
+    facet: AddressClosedRefusalFacet
+    subject: AddressClosedRefusalSubject
+
+    def __post_init__(self) -> None:
+        if type(self.reason) is not AddressClosedRefusalReason:
+            raise TypeError("refusal reason must be an AddressClosedRefusalReason")
+        if type(self.facet) is not AddressClosedRefusalFacet:
+            raise TypeError("refusal facet must be an AddressClosedRefusalFacet")
+        if self.reason is not _reason_for(self.facet):
+            raise ValueError("refusal reason does not match its facet")
+        _require_subject(self.facet, self.subject)
+
+
+@final
+@dataclass(frozen=True, slots=True, match_args=False)
+class AddressClosedProfile:
+    """The one declared address-closed population this checker closes."""
+
+    work_reference: str
+    expression_reference: str
+    compartments: tuple[str, ...]
+    loci: tuple[AddressClosedLocus, ...]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self, "work_reference", _token(self.work_reference, label="work_reference")
+        )
+        object.__setattr__(
+            self,
+            "expression_reference",
+            _token(self.expression_reference, label="expression_reference"),
+        )
+        compartments = _require_compartments(self.compartments)
+        loci = _require_loci(self.loci)
+        object.__setattr__(self, "compartments", compartments)
+        _require_closed_profile(compartments, loci)
+        object.__setattr__(self, "loci", _ordered_loci(compartments, loci))
+
+
+@final
+@dataclass(frozen=True, slots=True, match_args=False)
+class AddressClosedCandidate:
+    """A candidate forest. Closure defects stay representable until the check."""
+
+    work_reference: str
+    expression_reference: str
+    compartments: tuple[str, ...]
+    loci: tuple[AddressClosedLocus, ...]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self, "work_reference", _token(self.work_reference, label="work_reference")
+        )
+        object.__setattr__(
+            self,
+            "expression_reference",
+            _token(self.expression_reference, label="expression_reference"),
+        )
+        object.__setattr__(self, "compartments", _require_compartments(self.compartments))
+        object.__setattr__(self, "loci", _require_loci(self.loci))
+
+
+@final
+@dataclass(frozen=True, slots=True, match_args=False)
+class AddressClosedLegalState:
+    """A candidate that matched the declared profile.
+
+    ``identity`` is ``IdentityOutsideProfile``. The value root is not an
+    effective date and does not carry identity facts.
+    """
+
+    profile_id: str
+    work_reference: str
+    expression_reference: str
+    compartments: tuple[str, ...]
+    loci: tuple[AddressClosedLocus, ...]
+    identity: IdentityOutsideProfile
+    value_root: str
+
+    def __post_init__(self) -> None:
+        if self.profile_id != ADDRESS_CLOSED_LEGAL_STATE_PROFILE_V1:
+            raise ValueError("profile_id is not the address-closed profile")
+        if type(self.identity) is not IdentityOutsideProfile:
+            raise TypeError("identity must be IdentityOutsideProfile")
+        # Re-close the population so a hand-built value cannot skip the profile.
+        AddressClosedProfile(
+            work_reference=self.work_reference,
+            expression_reference=self.expression_reference,
+            compartments=self.compartments,
+            loci=self.loci,
+        )
+        expected = _value_root(
+            self.work_reference,
+            self.expression_reference,
+            self.compartments,
+            self.loci,
+        )
+        if self.value_root != expected:
+            raise ValueError("value root does not match the address-closed body")
+
+
+@final
+@dataclass(frozen=True, slots=True, match_args=False)
+class AddressClosedProfileCheckProduced:
+    """The candidate is the declared profile. This is the only produced carrier."""
+
+    state: AddressClosedLegalState
+
+    def __post_init__(self) -> None:
+        if type(self.state) is not AddressClosedLegalState:
+            raise TypeError("produced check requires an AddressClosedLegalState")
+
+
+@final
+@dataclass(frozen=True, slots=True, match_args=False)
+class AddressClosedProfileCheckRefused:
+    """The candidate is not the declared profile. No state is produced."""
+
+    refusals: tuple[AddressClosedRefusal, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.refusals) is not tuple or not self.refusals:
+            raise ValueError("a refusal outcome names at least one refusal")
+        for refusal in self.refusals:
+            if type(refusal) is not AddressClosedRefusal:
+                raise TypeError("refusal must be an AddressClosedRefusal")
+
+
+AddressClosedProfileCheck = AddressClosedProfileCheckProduced | AddressClosedProfileCheckRefused
+
+
+def check_address_closed_profile(
+    profile: AddressClosedProfile,
+    candidate: AddressClosedCandidate,
+) -> AddressClosedProfileCheck:
+    """Check ``candidate`` against one declared address-closed profile.
+
+    Missing, surplus, duplicate, and misplaced content refuse the candidate.
+    A misplaced child is named and left where the candidate put it: the check
+    does not reparent, reorder, drop, or produce a corrected state.
+    """
+
+    if type(profile) is not AddressClosedProfile or type(candidate) is not AddressClosedCandidate:
+        raise TypeError("address-closed check requires the declared profile and the candidate")
+    refusals: list[AddressClosedRefusal] = []
+    if candidate.work_reference != profile.work_reference:
+        refusals.append(
+            _refusal(
+                AddressClosedRefusalFacet.WORK,
+                WorkRefusalSubject(candidate.work_reference),
+            )
+        )
+    if candidate.expression_reference != profile.expression_reference:
+        refusals.append(
+            _refusal(
+                AddressClosedRefusalFacet.EXPRESSION,
+                ExpressionRefusalSubject(candidate.expression_reference),
+            )
+        )
+    if candidate.compartments != profile.compartments:
+        refusals.append(
+            _refusal(
+                AddressClosedRefusalFacet.COMPARTMENT_POPULATION,
+                CompartmentPopulationRefusalSubject(profile.compartments, candidate.compartments),
+            )
+        )
+    declared = {locus.locus_id: locus for locus in profile.loci}
+    grouped: dict[str, list[AddressClosedLocus]] = {}
+    for locus in candidate.loci:
+        grouped.setdefault(locus.locus_id, []).append(locus)
+    for locus_id, nodes in grouped.items():
+        expected = declared.get(locus_id)
+        if expected is None:
+            refusals.append(
+                _refusal(
+                    AddressClosedRefusalFacet.OUTSIDE_LOCUS,
+                    LocusRefusalSubject(locus_id),
+                )
+            )
+            continue
+        if len(nodes) != 1:
+            refusals.append(
+                _refusal(
+                    AddressClosedRefusalFacet.REPEATED_LOCUS,
+                    LocusRefusalSubject(locus_id),
+                )
+            )
+        if any(_same_locus(expected, node) for node in nodes):
+            continue
+        for node in nodes:
+            refusals.extend(_locus_defects(expected, node))
+    for locus in profile.loci:
+        if locus.locus_id not in grouped:
+            refusals.append(
+                _refusal(
+                    AddressClosedRefusalFacet.ABSENT_LOCUS,
+                    LocusRefusalSubject(locus.locus_id),
+                )
+            )
+    occurrences: dict[str, set[str]] = {}
+    occurrence_counts: dict[str, int] = {}
+    for locus in candidate.loci:
+        occurrence_counts[locus.occurrence_reference] = (
+            occurrence_counts.get(locus.occurrence_reference, 0) + 1
+        )
+        occurrences.setdefault(locus.occurrence_reference, set()).add(locus.locus_id)
+    for occurrence, locus_ids in occurrences.items():
+        if occurrence_counts[occurrence] > 1 and len(locus_ids) > 1:
+            refusals.append(
+                _refusal(
+                    AddressClosedRefusalFacet.REPEATED_OCCURRENCE,
+                    OccurrenceRefusalSubject(occurrence),
+                )
+            )
+    unique = tuple(sorted(set(refusals), key=_refusal_sort_key))
+    if unique:
+        return AddressClosedProfileCheckRefused(unique)
+    return AddressClosedProfileCheckProduced(_owned_state(profile))
+
+
+def same_address_closed_state(
+    left: AddressClosedLegalState,
+    right: AddressClosedLegalState,
+) -> bool:
+    """Named address-closed equality. Dataclass equality is not this relation."""
+
+    if type(left) is not AddressClosedLegalState or type(right) is not AddressClosedLegalState:
+        raise TypeError("address-closed equality requires produced states")
+    if (
+        left.profile_id != right.profile_id
+        or left.work_reference != right.work_reference
+        or left.expression_reference != right.expression_reference
+    ):
+        return False
+    return left.value_root == right.value_root
+
+
+def _owned_state(profile: AddressClosedProfile) -> AddressClosedLegalState:
+    """Copy the checked population into the produced value."""
+
+    loci = tuple(
+        AddressClosedLocus(
+            locus_id=locus.locus_id,
+            compartment_id=locus.compartment_id,
+            parent=locus.parent,
+            sibling_order=locus.sibling_order,
+            occurrence_reference=locus.occurrence_reference,
+            content=tuple(locus.content),
+        )
+        for locus in profile.loci
+    )
+    return AddressClosedLegalState(
+        profile_id=ADDRESS_CLOSED_LEGAL_STATE_PROFILE_V1,
+        work_reference=profile.work_reference,
+        expression_reference=profile.expression_reference,
+        compartments=profile.compartments,
+        loci=loci,
+        identity=IdentityOutsideProfile(),
+        value_root=_value_root(
+            profile.work_reference,
+            profile.expression_reference,
+            profile.compartments,
+            loci,
+        ),
+    )
+
+
+def _locus_defects(
+    expected: AddressClosedLocus,
+    actual: AddressClosedLocus,
+) -> tuple[AddressClosedRefusal, ...]:
+    refusals: list[AddressClosedRefusal] = []
+    subject = LocusRefusalSubject(expected.locus_id)
+    if actual.parent != expected.parent:
+        refusals.append(_refusal(AddressClosedRefusalFacet.PARENT, subject))
+    if actual.sibling_order != expected.sibling_order:
+        refusals.append(_refusal(AddressClosedRefusalFacet.SIBLING_ORDER, subject))
+    if actual.compartment_id != expected.compartment_id:
+        refusals.append(_refusal(AddressClosedRefusalFacet.COMPARTMENT, subject))
+    if actual.occurrence_reference != expected.occurrence_reference:
+        refusals.append(_refusal(AddressClosedRefusalFacet.OCCURRENCE, subject))
+    refusals.extend(_content_defects(expected, actual))
+    return tuple(refusals)
+
+
+def _content_defects(
+    expected: AddressClosedLocus,
+    actual: AddressClosedLocus,
+) -> tuple[AddressClosedRefusal, ...]:
+    expected_counts = Counter(
+        (component.kind, component.commitment) for component in expected.content
+    )
+    actual_counts = Counter((component.kind, component.commitment) for component in actual.content)
+    refusals: list[AddressClosedRefusal] = []
+    for key, actual_count in actual_counts.items():
+        expected_count = expected_counts[key]
+        if actual_count <= expected_count:
+            continue
+        kind, commitment = key
+        facet = (
+            AddressClosedRefusalFacet.REPEATED_COMPONENT
+            if expected_count > 0
+            else AddressClosedRefusalFacet.COMPONENT_OUTSIDE
+        )
+        refusals.append(
+            _refusal(
+                facet,
+                ContentComponentRefusalSubject(expected.locus_id, kind, commitment),
+            )
+        )
+    for key, expected_count in expected_counts.items():
+        if actual_counts[key] < expected_count:
+            kind, commitment = key
+            refusals.append(
+                _refusal(
+                    AddressClosedRefusalFacet.COMPONENT_ABSENT,
+                    ContentComponentRefusalSubject(expected.locus_id, kind, commitment),
+                )
+            )
+    if expected_counts == actual_counts and actual.content != expected.content:
+        refusals.append(
+            _refusal(
+                AddressClosedRefusalFacet.CONTENT_ORDER,
+                LocusRefusalSubject(expected.locus_id),
+            )
+        )
+    return tuple(refusals)
+
+
+def _same_locus(expected: AddressClosedLocus, actual: AddressClosedLocus) -> bool:
+    return (
+        actual.compartment_id == expected.compartment_id
+        and actual.parent == expected.parent
+        and actual.sibling_order == expected.sibling_order
+        and actual.occurrence_reference == expected.occurrence_reference
+        and actual.content == expected.content
+    )
+
+
+def _reason_for(facet: AddressClosedRefusalFacet) -> AddressClosedRefusalReason:
+    match facet:
+        case AddressClosedRefusalFacet.WORK:
+            return AddressClosedRefusalReason.WORK
+        case AddressClosedRefusalFacet.EXPRESSION:
+            return AddressClosedRefusalReason.EXPRESSION
+        case AddressClosedRefusalFacet.COMPARTMENT_POPULATION:
+            return AddressClosedRefusalReason.COMPARTMENT
+        case (
+            AddressClosedRefusalFacet.PARENT
+            | AddressClosedRefusalFacet.SIBLING_ORDER
+            | AddressClosedRefusalFacet.COMPARTMENT
+            | AddressClosedRefusalFacet.OCCURRENCE
+            | AddressClosedRefusalFacet.CONTENT_ORDER
+        ):
+            return AddressClosedRefusalReason.MISPLACED_CONTENT
+        case AddressClosedRefusalFacet.ABSENT_LOCUS | AddressClosedRefusalFacet.COMPONENT_ABSENT:
+            return AddressClosedRefusalReason.MISSING_CONTENT
+        case AddressClosedRefusalFacet.OUTSIDE_LOCUS | AddressClosedRefusalFacet.COMPONENT_OUTSIDE:
+            return AddressClosedRefusalReason.SURPLUS_CONTENT
+        case (
+            AddressClosedRefusalFacet.REPEATED_LOCUS
+            | AddressClosedRefusalFacet.REPEATED_OCCURRENCE
+            | AddressClosedRefusalFacet.REPEATED_COMPONENT
+        ):
+            return AddressClosedRefusalReason.DUPLICATE_CONTENT
+        case _:
+            assert_never(facet)
+
+
+def _require_subject(facet: AddressClosedRefusalFacet, subject: object) -> None:
+    match facet:
+        case AddressClosedRefusalFacet.WORK:
+            expected_type: type[object] = WorkRefusalSubject
+        case AddressClosedRefusalFacet.EXPRESSION:
+            expected_type = ExpressionRefusalSubject
+        case AddressClosedRefusalFacet.COMPARTMENT_POPULATION:
+            expected_type = CompartmentPopulationRefusalSubject
+        case (
+            AddressClosedRefusalFacet.PARENT
+            | AddressClosedRefusalFacet.SIBLING_ORDER
+            | AddressClosedRefusalFacet.COMPARTMENT
+            | AddressClosedRefusalFacet.OCCURRENCE
+            | AddressClosedRefusalFacet.CONTENT_ORDER
+            | AddressClosedRefusalFacet.ABSENT_LOCUS
+            | AddressClosedRefusalFacet.OUTSIDE_LOCUS
+            | AddressClosedRefusalFacet.REPEATED_LOCUS
+        ):
+            expected_type = LocusRefusalSubject
+        case (
+            AddressClosedRefusalFacet.COMPONENT_ABSENT
+            | AddressClosedRefusalFacet.COMPONENT_OUTSIDE
+            | AddressClosedRefusalFacet.REPEATED_COMPONENT
+        ):
+            expected_type = ContentComponentRefusalSubject
+        case AddressClosedRefusalFacet.REPEATED_OCCURRENCE:
+            expected_type = OccurrenceRefusalSubject
+        case _:
+            assert_never(facet)
+    if type(subject) is not expected_type:
+        raise TypeError("refusal subject does not match its facet")
+
+
+def _refusal(
+    facet: AddressClosedRefusalFacet,
+    subject: AddressClosedRefusalSubject,
+) -> AddressClosedRefusal:
+    return AddressClosedRefusal(reason=_reason_for(facet), facet=facet, subject=subject)
+
+
+def _refusal_sort_key(refusal: AddressClosedRefusal) -> tuple[str, ...]:
+    return (refusal.reason.value, refusal.facet.value, *_subject_key(refusal.subject))
+
+
+def _subject_key(subject: AddressClosedRefusalSubject) -> tuple[str, ...]:
+    match subject:
+        case WorkRefusalSubject() as work:
+            return ("work", work.work_reference)
+        case ExpressionRefusalSubject() as expression:
+            return ("expression", expression.expression_reference)
+        case CompartmentPopulationRefusalSubject() as population:
+            return (
+                "compartments",
+                "\0".join(population.expected),
+                "\0".join(population.actual),
+            )
+        case LocusRefusalSubject() as locus:
+            return ("locus", locus.locus_id)
+        case ContentComponentRefusalSubject() as component:
+            return ("content", component.locus_id, component.kind.value, component.commitment)
+        case OccurrenceRefusalSubject() as occurrence:
+            return ("occurrence", occurrence.occurrence_reference)
+        case _:
+            assert_never(subject)
+
+
+def _require_closed_profile(
+    compartments: tuple[str, ...],
+    loci: tuple[AddressClosedLocus, ...],
+) -> None:
+    if not compartments:
+        raise ValueError("compartment population is empty")
+    if len(set(compartments)) != len(compartments):
+        raise ValueError("duplicate compartment")
+    if not loci:
+        raise ValueError("locus population is empty")
+    if len({locus.locus_id for locus in loci}) != len(loci):
+        raise ValueError("duplicate locus")
+    if len({locus.occurrence_reference for locus in loci}) != len(loci):
+        raise ValueError("duplicate occurrence reference")
+    compartment_ids = set(compartments)
+    by_id = {locus.locus_id: locus for locus in loci}
+    for locus in loci:
+        if locus.compartment_id not in compartment_ids:
+            raise ValueError("locus compartment is outside the declared population")
+        if not locus.content:
+            raise ValueError("admitted content is empty")
+        if len({(item.kind, item.commitment) for item in locus.content}) != len(locus.content):
+            raise ValueError("duplicate admitted content")
+        parent = locus.parent
+        if type(parent) is CompartmentParent:
+            if parent.compartment_id != locus.compartment_id:
+                raise ValueError("compartment root does not match the locus compartment")
+            if parent.compartment_id not in compartment_ids:
+                raise ValueError("compartment root is outside the declared population")
+            continue
+        if type(parent) is LocusParent:
+            host = by_id.get(parent.locus_id)
+            if host is None:
+                raise ValueError("parent locus is outside the declared population")
+            if host.compartment_id != locus.compartment_id:
+                raise ValueError("parent is in a different compartment")
+            continue
+        assert_never(parent)
+    _require_acyclic(loci)
+    _require_dense_orders(loci)
+
+
+def _require_acyclic(loci: tuple[AddressClosedLocus, ...]) -> None:
+    by_id = {locus.locus_id: locus for locus in loci}
+    for start in loci:
+        seen: set[str] = set()
+        current = start
+        while True:
+            if current.locus_id in seen:
+                raise ValueError("locus parent relation is cyclic")
+            seen.add(current.locus_id)
+            parent = current.parent
+            if type(parent) is CompartmentParent:
+                break
+            if type(parent) is LocusParent:
+                host = by_id.get(parent.locus_id)
+                if host is None:
+                    raise ValueError("parent locus is outside the declared population")
+                current = host
+                continue
+            assert_never(parent)
+
+
+def _require_dense_orders(loci: tuple[AddressClosedLocus, ...]) -> None:
+    grouped: dict[AddressClosedParent, list[int]] = {}
+    for locus in loci:
+        grouped.setdefault(locus.parent, []).append(locus.sibling_order)
+    for orders in grouped.values():
+        if sorted(orders) != list(range(len(orders))):
+            raise ValueError("sibling order is not the complete legal order")
+
+
+def _ordered_loci(
+    compartments: tuple[str, ...],
+    loci: tuple[AddressClosedLocus, ...],
+) -> tuple[AddressClosedLocus, ...]:
+    grouped: dict[AddressClosedParent, list[AddressClosedLocus]] = {}
+    for locus in loci:
+        grouped.setdefault(locus.parent, []).append(locus)
+    for children in grouped.values():
+        children.sort(key=lambda child: child.sibling_order)
+    ordered: list[AddressClosedLocus] = []
+
+    def walk(parent: AddressClosedParent) -> None:
+        for child in grouped.get(parent, ()):
+            ordered.append(child)
+            walk(LocusParent(child.locus_id))
+
+    for compartment_id in compartments:
+        walk(CompartmentParent(compartment_id))
+    if len(ordered) != len(loci):
+        raise ValueError("locus population is not a forest under the declared compartments")
+    return tuple(ordered)
+
+
+def _value_root(
+    work_reference: str,
+    expression_reference: str,
+    compartments: tuple[str, ...],
+    loci: tuple[AddressClosedLocus, ...],
+) -> str:
+    body = {
+        "compartments": list(compartments),
+        "expression_reference": expression_reference,
+        "identity": _IDENTITY_OUTSIDE_PROFILE,
+        "loci": [_encode_locus(locus) for locus in _ordered_loci(compartments, loci)],
+        "profile_id": ADDRESS_CLOSED_LEGAL_STATE_PROFILE_V1,
+        "work_reference": work_reference,
+    }
+    return leaf_hash(_ROOT_DOMAIN, body)
+
+
+def _encode_locus(locus: AddressClosedLocus) -> dict[str, object]:
+    return {
+        "compartment_id": locus.compartment_id,
+        "content": [
+            {"commitment": component.commitment, "kind": component.kind.value}
+            for component in locus.content
+        ],
+        "locus_id": locus.locus_id,
+        "occurrence_reference": locus.occurrence_reference,
+        "parent": _encode_parent(locus.parent),
+        "sibling_order": locus.sibling_order,
+    }
+
+
+def _encode_parent(parent: AddressClosedParent) -> dict[str, str]:
+    if type(parent) is CompartmentParent:
+        return {"id": parent.compartment_id, "kind": "compartment"}
+    if type(parent) is LocusParent:
+        return {"id": parent.locus_id, "kind": "locus"}
+    assert_never(parent)
+
+
+def _require_compartments(value: object) -> tuple[str, ...]:
+    if type(value) is not tuple:
+        raise TypeError("compartments must be a tuple")
+    return tuple(_token(item, label="compartment_id") for item in value)
+
+
+def _require_loci(value: object) -> tuple[AddressClosedLocus, ...]:
+    if type(value) is not tuple:
+        raise TypeError("loci must be a tuple")
+    loci: list[AddressClosedLocus] = []
+    for locus in value:
+        if type(locus) is not AddressClosedLocus:
+            raise TypeError("locus must be an AddressClosedLocus")
+        loci.append(locus)
+    return tuple(loci)
+
+
+def _require_content(value: object) -> tuple[AdmittedContentComponent, ...]:
+    if type(value) is not tuple:
+        raise TypeError("content must be a tuple")
+    content: list[AdmittedContentComponent] = []
+    for component in value:
+        if type(component) is not AdmittedContentComponent:
+            raise TypeError("content component must be an AdmittedContentComponent")
+        content.append(component)
+    return tuple(content)
+
+
+def _token(value: object, *, label: str) -> str:
+    if type(value) is not str:
+        raise TypeError(f"{label} must be a str")
+    normalized = unicodedata.normalize("NFC", value)
+    if normalized.strip() == "":
+        raise ValueError(f"{label} is empty")
+    return normalized
+
+
+def _sibling_order(value: object) -> int:
+    if type(value) is not int:
+        raise TypeError("sibling_order must be an int")
+    if value < 0:
+        raise ValueError("sibling_order is negative")
+    return value
