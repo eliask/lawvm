@@ -477,6 +477,15 @@ class TestCLIParserNewCommands:
             cli_parser.parse_args(["pit-timeline"])
         assert exc_info.value.code != 0
 
+    def test_pit_diff_help_names_the_section_leaf(self, cli_parser, capsys):
+        with pytest.raises(SystemExit) as exc_info:
+            cli_parser.parse_args(["pit-diff", "--help"])
+        assert exc_info.value.code == 0
+        help_text = capsys.readouterr().out
+        assert "section:7" in help_text
+        assert "section:70" in help_text
+        assert "matched exactly" not in help_text
+
     def test_pit_diff_command_accepted(self, cli_parser):
         args = cli_parser.parse_args([
             "pit-diff", "--provision", "2002/738",

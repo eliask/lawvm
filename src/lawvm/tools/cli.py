@@ -15002,7 +15002,9 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
             "backed by ops.parquet. Ops rows have no month or day; a --t1/--t2 "
             "value that includes one exits 2. --include-text is the current "
             "sections.parquet projection, not text at t1 or t2, and matches "
-            "section_key exactly. --include-refs uses fi_refs valid_at dates. "
+            "the canonical section leaf (section:7 or a chapter path ending "
+            "in section:7, not section:70). --include-refs uses fi_refs "
+            "valid_at dates. "
             "For per-provision replay-vs-oracle diff, use 'lawvm diff <statute_id>'."
         ),
         parents=_P,
@@ -15037,7 +15039,8 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         action="store_true",
         help=(
             "include current projection section text from sections.parquet "
-            "(not the text at t1 or t2); section_key is matched exactly"
+            "(not the text at t1 or t2); section 7 matches the canonical "
+            "leaf section:7, including a chapter path, and not section:70"
         ),
     )
     pd_p.add_argument(
