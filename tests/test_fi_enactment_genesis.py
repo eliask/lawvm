@@ -7942,6 +7942,133 @@ def test_process_programme_uses_admitted_parent_body_not_a_corpus_reread(
     assert all(programme is None for programme in empty_programmes)
 
 
+def test_process_pinned_universe_names_original_enactment_and_keeps_other_work_consumed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The shipped compose call passes the pinned original-enactment universe.
+
+    Archive bytes for work 2023/127 name original enactment and the pinned
+    revision. The same pin on work 2010/373 stays consumed, unresolved, and
+    without selected uses. Section consumption is not withheld.
+    """
+
+    import lawvm.finland.base_source_set as base_source_set
+    import lawvm.finland.enactment_genesis.whole_work_original_consumption as consumption
+    from lawvm.finland.base_source_set import BaseSourceHorizon
+    from lawvm.finland.corpus import get_corpus
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        WholeWorkOriginalConsumptionStatus,
+    )
+    from lawvm.finland.process_result_builder import FinlandProcessPhaseResult
+    from lawvm.finland.original_enactment_source_completeness import (
+        fi_original_enactment_source_w3a_primary_v0,
+        original_enactment_universe,
+    )
+    from lawvm.finland.original_enactment_source_completeness.pins import (
+        ORIGINAL_ENACTMENT_REVISION_ID,
+    )
+    from lawvm.finland.source_model import content_digest_witness
+    from tests.test_fi_parser_denominator_eligibility import (
+        _farchive_available,
+        _run_process,
+    )
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping pinned universe join")
+
+    pinned = original_enactment_universe(fi_original_enactment_source_w3a_primary_v0())
+    compose_calls: list[dict[str, object]] = []
+    base_computations: list[base_source_set.FinlandBaseSourceSetComputation] = []
+    real_compose = consumption.compose_owned_whole_work_original
+    real_base = base_source_set.compute_finland_base_source_set
+
+    def observe_compose(**kwargs: object) -> object:
+        compose_calls.append(dict(kwargs))
+        return real_compose(**kwargs)
+
+    def observe_base(request: object) -> object:
+        computation = real_base(request)
+        base_computations.append(computation)
+        return computation
+
+    monkeypatch.setattr(consumption, "compose_owned_whole_work_original", observe_compose)
+    monkeypatch.setattr(base_source_set, "compute_finland_base_source_set", observe_base)
+
+    def owned_join(
+        amendment_id: str,
+        parent_id: str,
+        *,
+        request_present: bool,
+    ) -> tuple[object, object]:
+        compose_calls.clear()
+        base_computations.clear()
+        run = _run_process(
+            amendment_id,
+            parent_id,
+            request_present=request_present,
+        )
+        assert type(run.result) is FinlandProcessPhaseResult
+        assert len(run.result.checked_transition_history_evidence) == 1
+        evidence = run.result.checked_transition_history_evidence[0]
+        planned = evidence.programme_consumption
+        assert planned is not None
+        owned = [
+            computation
+            for computation in base_computations
+            if computation.request.work_id == parent_id
+            and computation.request.tip_pin == "fi.whole_work_original.owned_bytes.v1"
+        ]
+        assert len(compose_calls) == 1
+        assert len(owned) == 1
+        return planned.programme, owned[0]
+
+    corpus = get_corpus()
+    programme_2023, computation_2023 = owned_join(
+        "2026/87",
+        "2023/127",
+        request_present=True,
+    )
+    payload_2023 = corpus.read_source("2023/127")
+    assert type(payload_2023) is bytes and payload_2023
+    assert compose_calls[0]["work_id"] == "2023/127"
+    assert compose_calls[0]["payload"] == payload_2023
+    assert compose_calls[0]["source_universe"] == pinned
+    assert programme_2023.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert programme_2023.work_id == "2023/127"
+    assert len(programme_2023.sections) == 9
+    assert {
+        section.revision_id for section in programme_2023.sections
+    } == {ORIGINAL_ENACTMENT_REVISION_ID}
+    assert computation_2023.account.source_horizon is BaseSourceHorizon.ORIGINAL_ENACTMENT
+    assert {
+        use.revision_id for use in computation_2023.request.selected_uses
+    } == {ORIGINAL_ENACTMENT_REVISION_ID}
+    assert content_digest_witness(payload_2023).digest == (
+        computation_2023.request.selected_uses[0].content_digest
+    )
+
+    programme_2010, computation_2010 = owned_join(
+        "2012/9",
+        "2010/373",
+        request_present=False,
+    )
+    payload_2010 = corpus.read_source("2010/373")
+    assert type(payload_2010) is bytes and payload_2010
+    assert compose_calls[0]["work_id"] == "2010/373"
+    assert compose_calls[0]["payload"] == payload_2010
+    assert compose_calls[0]["source_universe"] == pinned
+    assert programme_2010.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert programme_2010.work_id == "2010/373"
+    assert [section.section_eid for section in programme_2010.sections] == [
+        f"sec_{index}" for index in range(1, 6)
+    ]
+    assert computation_2010.account.source_horizon is BaseSourceHorizon.UNRESOLVED
+    assert computation_2010.request.selected_uses == ()
+    assert ORIGINAL_ENACTMENT_REVISION_ID not in {
+        section.revision_id for section in programme_2010.sections
+    }
+
+
 def test_effective_time_planner_consumes_programme_and_selects_owned_history(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
