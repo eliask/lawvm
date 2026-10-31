@@ -3257,6 +3257,297 @@ def test_phase_b_wall_discovers_every_callable_and_checks_closed_hints() -> None
     _assert_phase_b_structure(source)
 
 
+def _digest(marker: str) -> str:
+    return "sha256:" + hashlib.sha256(marker.encode()).hexdigest()
+
+
+def _excluded_programme_plan() -> tuple[object, object, object, object]:
+    """One produced plan whose only positive row is a history exclusion."""
+
+    from lawvm.core.timeline_results import (
+        TimelineCheckedTransitionHistoryInputAccount,
+        TimelineCheckedTransitionSourceAccountRoots,
+        TimelineHistoryInputSourceTerminalKind,
+        TimelineProvedExclusionInput,
+    )
+    from lawvm.finland.effective_time_programme_consumption import (
+        assemble_effective_time_programme_consumption,
+    )
+    from lawvm.finland.enactment_genesis.account import EnactmentGenesisFullWorkClaim
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        ConsumedOriginalSection,
+        WholeWorkOriginalConsumption,
+        WholeWorkOriginalConsumptionStatus,
+    )
+
+    occurrence_id = _digest("synthetic-occurrence")
+    action_root = _digest("synthetic-action")
+    evidence = _digest("synthetic-evidence")
+    reasons = {
+        FinlandActualEnactedFixedDateClosureProposition.SOURCE_AVAILABILITY: (
+            FinlandActualEnactedFixedDateClosureReason.SOURCE_AVAILABLE
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.SOURCE_DOMAIN_ADMISSION: (
+            FinlandActualEnactedFixedDateClosureReason.SOURCE_DOMAIN_EXCLUDED
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.OCCURRENCE_PROFILE_ADMISSION: (
+            FinlandActualEnactedFixedDateClosureReason.OCCURRENCE_PROFILE_ADMITTED
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.QUALIFICATION_DISPOSITION: (
+            FinlandActualEnactedFixedDateClosureReason.TEMPORAL_FAMILY_EXCLUDED
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.FIXED_AUTHORITY_COHERENCE: (
+            FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_COHERENT
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.SUBJECT_AGREEMENT: (
+            FinlandActualEnactedFixedDateClosureReason.SUBJECTS_AGREE
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.SOURCE_USE_ROOT_AGREEMENT: (
+            FinlandActualEnactedFixedDateClosureReason.SOURCE_EVIDENCE_AGREES
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.LAW_WIDE_DATE_AGREEMENT: (
+            FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_AGREES
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.FACT_MULTIPLICITY_JOIN: (
+            FinlandActualEnactedFixedDateClosureReason.FACT_EXACT
+        ),
+    }
+    relation = FinlandActualEnactedFixedDateOccurrenceRelation.from_phase_a(
+        terminal=ExcludedHistoryDomain(
+            occurrence_id=occurrence_id,
+            replace_action_root=action_root,
+        ),
+        observations=tuple(
+            FinlandActualEnactedFixedDateClosureObservation(
+                reason_code=reason,
+                evidence_commitment_root=evidence,
+            )
+            for reason in reasons.values()
+        ),
+    )
+    row = plan_owner.FinlandActualEnactedFixedDateInputCrosswalkRow(
+        input_ref=occurrence_id,
+        owner_kind=FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE,
+        owner_ref=action_root,
+        source_member_order=0,
+    )
+    plan_root = _digest("synthetic-plan")
+    account_root = _digest("synthetic-account")
+    plan = plan_owner.FinlandActualEnactedFixedDatePlan(
+        profile_id="lawvm.fi.actual_enacted_fixed_date_plan.v1",
+        profile_root=_digest("synthetic-profile"),
+        policy_root=_digest("synthetic-policy"),
+        members=(),
+        waves=(),
+        membership_root=_digest("synthetic-membership"),
+        serialization_root=_digest("synthetic-serialization"),
+        wave_root=_digest("synthetic-wave"),
+        plan_value_root=plan_root,
+    )
+    account = plan_owner.FinlandActualEnactedFixedDatePlanAccount(
+        producer_id="lawvm.finland.actual_enacted_fixed_date_plan_producer.v2",
+        result_reason=plan_owner.FinlandActualEnactedFixedDatePlanResultReason.PRODUCED,
+        closed_input_root=_digest("synthetic-closed"),
+        relation_account_root=_digest("synthetic-relations"),
+        plan_value_root=plan_root,
+        coverage=plan_owner.FinlandActualEnactedFixedDatePlanCoverage(
+            w2a_input_member_total=1,
+            w2a_positive_total=1,
+            w2a_non_positive_total=0,
+            w2a_upstream_residual_total=0,
+            included_total=0,
+            history_excluded_total=1,
+            applicability_excluded_total=0,
+            unavailable_total=0,
+            contradicted_total=0,
+            invalid_total=0,
+            closure_residual_total=0,
+            planned_member_total=0,
+            wave_total=0,
+        ),
+        relations=(relation,),
+        input_crosswalk=(row,),
+        residuals=(),
+        event_population_root=_digest("synthetic-events"),
+        migration_population_root=_digest("synthetic-migrations"),
+        committed_contribution_population_root=_digest("synthetic-contributions"),
+        whole_work_programme=FinlandPlanComputationStatus.NOT_COMPUTED,
+        base_origin=FinlandPlanComputationStatus.NOT_COMPUTED,
+        account_root=account_root,
+    )
+    produced = Produced(plan=plan, account=account)
+    programme = WholeWorkOriginalConsumption(
+        status=WholeWorkOriginalConsumptionStatus.CONSUMED,
+        work_id="1999/1",
+        full_work_claim=EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY,
+        sections=(
+            ConsumedOriginalSection(
+                revision_id="rev:synthetic",
+                section_eid="sec_1",
+                section_occurrence_id=occurrence_id,
+                placement_parent_occurrence_id=None,
+                family_id="plain",
+                content_text="synthetic original section",
+                contribution=None,
+                content_root=_digest("synthetic-section"),
+            ),
+        ),
+        withhold_reason=None,
+    )
+    exclusion = TimelineProvedExclusionInput(
+        profile_id="synthetic.history",
+        source_terminal_kind=TimelineHistoryInputSourceTerminalKind.EXCLUDED_HISTORY_DOMAIN,
+        input_unit_ref=occurrence_id,
+        input_owner_ref=action_root,
+        compiled_occurrence_root=occurrence_id,
+        exclusion_relation_root=relation.relation_root,
+        affecting_work_id="2026/1",
+        affected_work_id="1999/1",
+        source_member_order=0,
+    )
+    roots = TimelineCheckedTransitionSourceAccountRoots(
+        checked_input_account_root=_digest("synthetic-w2a"),
+        checked_closure_root=_digest("synthetic-closed"),
+        checked_plan_account_root=account_root,
+        plan_value_root=plan_root,
+        checked_transition_root=None,
+        checked_disposition_root=None,
+    )
+    history = TimelineCheckedTransitionHistoryInputAccount.from_terminals(
+        profile_id="synthetic.history",
+        affecting_work_id="2026/1",
+        affected_work_id="1999/1",
+        member_terminals=(exclusion,),
+        account_residual_terminals=(),
+        source_account_roots=roots,
+    )
+    return programme, produced, history, assemble_effective_time_programme_consumption
+
+
+def test_all_excluded_plan_keeps_excluded_history_input() -> None:
+    """Zero executable members are not a work mismatch and not a legal vacancy."""
+
+    from lawvm.finland.effective_time_programme_consumption import (
+        EffectiveTimeProgrammeStatus,
+        ExcludedHistoryInputProjection,
+        OwnedHistorySelectionStatus,
+        ProgrammeHistoryProjection,
+        select_owned_history_point_in_time,
+    )
+
+    programme, produced, history, assemble = _excluded_programme_plan()
+    assert produced.plan.members == ()
+    assert assemble(
+        programme=programme,
+        plan_result=produced,
+        history_account=None,
+    ) is None
+    consumed = assemble(
+        programme=programme,
+        plan_result=produced,
+        history_account=history,
+    )
+    assert consumed is not None
+    assert consumed.status is EffectiveTimeProgrammeStatus.CONSUMED
+    assert consumed.withhold_reason is None
+    assert tuple(member.name for member in FinlandPlanComputationStatus) == (
+        "NOT_COMPUTED",
+    )
+    projection = consumed.history_projection
+    assert type(projection) is ProgrammeHistoryProjection
+    assert projection.whole_work_programme is FinlandPlanComputationStatus.NOT_COMPUTED
+    assert projection.base_origin is FinlandPlanComputationStatus.NOT_COMPUTED
+    assert projection.claims_negative_occupancy is False
+    assert projection.claims_legal_state is False
+    assert ExcludedHistoryInputProjection.claims_negative_occupancy is False
+    assert len(projection.excluded_inputs) == 1
+    excluded = projection.excluded_inputs[0]
+    assert excluded.affected_work_id == programme.work_id
+    assert excluded.exclusion_relation_root == history.member_terminals[0].exclusion_relation_root
+    assert excluded.claims_negative_occupancy is False
+    assert projection.unresolved == ()
+    selected = select_owned_history_point_in_time(
+        consumed,
+        as_of="2026-01-01",
+        occurrence_id=excluded.occurrence_id,
+    )
+    assert selected.status is OwnedHistorySelectionStatus.EXCLUDED_HISTORY_INPUT
+    assert selected.claims_negative_occupancy is False
+    assert selected.exclusion_relation_root == excluded.exclusion_relation_root
+
+
+def test_programme_history_refuses_omitted_member_and_foreign_work() -> None:
+    """A required row, another plan's roots, or another work does not attach."""
+
+    from lawvm.core.timeline_results import TimelineCheckedTransitionHistoryInputAccount
+    from lawvm.finland.effective_time_programme_consumption import (
+        EffectiveTimeProgrammeStatus,
+        EffectiveTimeProgrammeWithholdReason,
+    )
+
+    programme, produced, history, assemble = _excluded_programme_plan()
+    omitted = TimelineCheckedTransitionHistoryInputAccount.from_terminals(
+        profile_id=history.profile_id,
+        affecting_work_id=history.affecting_work_id,
+        affected_work_id=history.affected_work_id,
+        member_terminals=(),
+        account_residual_terminals=(),
+        source_account_roots=history.source_account_roots,
+    )
+    omitted_result = assemble(
+        programme=programme,
+        plan_result=produced,
+        history_account=omitted,
+    )
+    assert omitted_result is not None
+    assert omitted_result.status is EffectiveTimeProgrammeStatus.WITHHELD
+    assert omitted_result.withhold_reason is (
+        EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
+    )
+    assert omitted_result.history_projection is None
+    foreign_roots = dataclasses.replace(
+        history.source_account_roots,
+        plan_value_root=_digest("other-plan"),
+        checked_plan_account_root=_digest("other-account"),
+    )
+    foreign_plan = TimelineCheckedTransitionHistoryInputAccount.from_terminals(
+        profile_id=history.profile_id,
+        affecting_work_id=history.affecting_work_id,
+        affected_work_id=history.affected_work_id,
+        member_terminals=history.member_terminals,
+        account_residual_terminals=(),
+        source_account_roots=foreign_roots,
+    )
+    foreign_plan_result = assemble(
+        programme=programme,
+        plan_result=produced,
+        history_account=foreign_plan,
+    )
+    assert foreign_plan_result is not None
+    assert foreign_plan_result.withhold_reason is (
+        EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
+    )
+    assert foreign_plan_result.history_projection is None
+    foreign_work = TimelineCheckedTransitionHistoryInputAccount.from_terminals(
+        profile_id=history.profile_id,
+        affecting_work_id=history.affecting_work_id,
+        affected_work_id="1900/1",
+        member_terminals=(),
+        account_residual_terminals=(),
+        source_account_roots=history.source_account_roots,
+    )
+    foreign_work_result = assemble(
+        programme=programme,
+        plan_result=produced,
+        history_account=foreign_work,
+    )
+    assert foreign_work_result is not None
+    assert foreign_work_result.withhold_reason is (
+        EffectiveTimeProgrammeWithholdReason.HISTORY_WORK_MISMATCH
+    )
+    assert foreign_work_result.history_projection is None
+
+
 def test_phase_b_wall_negative_meta_test_rejects_unregistered_rich_helper() -> None:
     fixture = """
 # _FIXED_DATE_PHASE_B_SENTINEL

@@ -22,15 +22,27 @@ from lawvm.core.timeline_results import (
     KnownEffectiveInstant,
     TimelineBenignNoWriteInput,
     TimelineCheckedTransitionHistoryInputAccount,
+    TimelineCheckedTransitionSourceAccountRoots,
     TimelineCommittedVersionInput,
+    TimelineHistoryInputTerminal,
     TimelineProvedExclusionInput,
     TimelineRequiredEffectUnresolvedInput,
     UnknownEffectiveInstant,
 )
 from lawvm.finland.actual_enacted_fixed_date_plan import (
+    ContradictedFixedDateFact,
+    ExcludedApplicability,
+    ExcludedHistoryDomain,
+    FinlandActualEnactedFixedDateInputCrosswalkRow,
+    FinlandActualEnactedFixedDateOccurrenceRelation,
+    FinlandActualEnactedFixedDatePlanMember,
     FinlandActualEnactedFixedDatePlanResult,
     FinlandPlanComputationStatus,
+    FinlandPlanInputOwnerKind,
+    IncludedFixedDateOccurrence,
+    InvalidBoundaryInput,
     Produced,
+    UnavailableFixedDateFact,
 )
 from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
     OriginalSectionContribution,
@@ -40,6 +52,19 @@ from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
 from lawvm.substrate.roots import leaf_hash
 
 _PROJECTION_DOMAIN = "fi.effective_time_programme.history_projection.v1"
+_MEMBER_STAGE_OWNERS = frozenset(
+    {
+        FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE,
+        FinlandPlanInputOwnerKind.NON_POSITIVE_MEMBER,
+        FinlandPlanInputOwnerKind.UNREADABLE_NON_POSITIVE_MEMBER_SLOT,
+    }
+)
+_EXCLUDED_TERMINALS = (ExcludedHistoryDomain, ExcludedApplicability)
+_CLOSURE_NEGATIVE_TERMINALS = (
+    UnavailableFixedDateFact,
+    ContradictedFixedDateFact,
+    InvalidBoundaryInput,
+)
 
 
 class EffectiveTimeProgrammeStatus(StrEnum):
@@ -261,6 +286,155 @@ def _history_facts(
     return ordered_excluded, ordered_unresolved
 
 
+def _same_identity(
+    terminal: TimelineHistoryInputTerminal,
+    row: FinlandActualEnactedFixedDateInputCrosswalkRow,
+    *,
+    work_id: str,
+) -> bool:
+    return (
+        terminal.input_unit_ref == row.input_ref
+        and terminal.affected_work_id == work_id
+        and terminal.source_member_order == row.source_member_order
+    )
+
+
+def _terminal_joins_row(
+    row: FinlandActualEnactedFixedDateInputCrosswalkRow,
+    terminal: TimelineHistoryInputTerminal,
+    *,
+    relation: FinlandActualEnactedFixedDateOccurrenceRelation | None,
+    member: FinlandActualEnactedFixedDatePlanMember | None,
+    plan_value_root: str,
+    work_id: str,
+) -> bool:
+    """One required crosswalk row owns exactly one history terminal."""
+
+    if row.owner_kind is FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE:
+        if relation is None or (
+            member is None and type(relation.terminal) is IncludedFixedDateOccurrence
+        ):
+            return False
+        if not _same_identity(terminal, row, work_id=work_id):
+            return False
+        if terminal.input_owner_ref != row.owner_ref:
+            return False
+        terminal_kind = type(relation.terminal)
+        if terminal_kind is IncludedFixedDateOccurrence:
+            if member is None or getattr(terminal, "compiled_occurrence_root", None) != (
+                member.occurrence_id
+            ):
+                return False
+            if terminal.source_member_order != member.source_member_order:
+                return False
+            if type(terminal) is TimelineCommittedVersionInput or type(terminal) is (
+                TimelineBenignNoWriteInput
+            ):
+                return (
+                    terminal.plan_value_root == plan_value_root
+                    and terminal.plan_member_ref == member.member_ref
+                )
+            return (
+                type(terminal) is TimelineRequiredEffectUnresolvedInput
+                and terminal.plan_member_ref == member.member_ref
+            )
+        if terminal_kind in _EXCLUDED_TERMINALS:
+            return (
+                type(terminal) is TimelineProvedExclusionInput
+                and terminal.compiled_occurrence_root == row.input_ref
+                and terminal.exclusion_relation_root == relation.relation_root
+            )
+        if terminal_kind in _CLOSURE_NEGATIVE_TERMINALS:
+            return (
+                type(terminal) is TimelineRequiredEffectUnresolvedInput
+                and terminal.compiled_occurrence_root == row.input_ref
+                and terminal.upstream_unresolved_root == relation.relation_root
+                and terminal.plan_member_ref is None
+            )
+        return False
+    if row.owner_kind is FinlandPlanInputOwnerKind.NON_POSITIVE_MEMBER:
+        return (
+            type(terminal) is TimelineRequiredEffectUnresolvedInput
+            and _same_identity(terminal, row, work_id=work_id)
+            and terminal.input_owner_ref == row.owner_ref
+            and terminal.compiled_occurrence_root is None
+            and terminal.plan_member_ref is None
+        )
+    if row.owner_kind is FinlandPlanInputOwnerKind.UNREADABLE_NON_POSITIVE_MEMBER_SLOT:
+        return (
+            type(terminal) is TimelineRequiredEffectUnresolvedInput
+            and _same_identity(terminal, row, work_id=work_id)
+            and terminal.input_owner_ref is None
+            and terminal.compiled_occurrence_root is None
+            and terminal.plan_member_ref is None
+        )
+    return False
+
+
+def _history_attachment(
+    plan_result: Produced,
+    history_account: TimelineCheckedTransitionHistoryInputAccount,
+    *,
+    work_id: str,
+) -> EffectiveTimeProgrammeWithholdReason | None:
+    """Refuse history that is not this plan, this account, and every required row.
+
+    Executable members are not the work anchor. An all-excluded plan has none.
+    The checked history account still carries the affected work, and its source
+    roots name the produced plan and account. Exclusion is not legal vacancy.
+    """
+
+    if history_account.affected_work_id != work_id:
+        return EffectiveTimeProgrammeWithholdReason.HISTORY_WORK_MISMATCH
+    roots = history_account.source_account_roots
+    if (
+        type(roots) is not TimelineCheckedTransitionSourceAccountRoots
+        or roots.checked_plan_account_root != plan_result.account.account_root
+        or roots.plan_value_root != plan_result.plan.plan_value_root
+    ):
+        return EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
+    relations = {
+        (relation.terminal.occurrence_id, relation.terminal.replace_action_root): relation
+        for relation in plan_result.account.relations
+    }
+    members = {
+        (member.occurrence_id, member.replace_action_root): member
+        for member in plan_result.plan.members
+    }
+    rows = tuple(
+        row
+        for row in plan_result.account.input_crosswalk
+        if row.owner_kind in _MEMBER_STAGE_OWNERS
+    )
+    unused = set(range(len(history_account.member_terminals)))
+    if len(unused) != len(rows):
+        return EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
+    for row in rows:
+        relation = None
+        member = None
+        if row.owner_kind is FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE:
+            relation = relations.get((row.input_ref, row.owner_ref))
+            member = members.get((row.input_ref, row.owner_ref))
+            if relation is None:
+                return EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
+        matched = None
+        for index in unused:
+            if _terminal_joins_row(
+                row,
+                history_account.member_terminals[index],
+                relation=relation,
+                member=member,
+                plan_value_root=plan_result.plan.plan_value_root,
+                work_id=work_id,
+            ):
+                matched = index
+                break
+        if matched is None:
+            return EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
+        unused.remove(matched)
+    return None
+
+
 def assemble_effective_time_programme_consumption(
     *,
     programme: object,
@@ -269,8 +443,12 @@ def assemble_effective_time_programme_consumption(
 ) -> EffectiveTimeProgrammeConsumption | None:
     """Attach one programme to a plan the fixed-date planner already produced.
 
-    Returns None when the programme is consumed and the checked history
-    account is not available yet. That is not a missing-history withhold.
+    An all-excluded plan has no executable member. Its work anchor is the
+    checked history account, not that empty member set. The account must name
+    this plan, this account, and every required member-stage row. Exclusion
+    stays an excluded history input, not legal vacancy. Returns None when the
+    programme is consumed and the checked history account is not available
+    yet. That is not a missing-history withhold.
     """
 
     if type(programme) is not WholeWorkOriginalConsumption:
@@ -302,8 +480,10 @@ def assemble_effective_time_programme_consumption(
         FinlandPlanComputationStatus.NOT_COMPUTED
     ):
         raise ValueError("planner account changed whole_work_programme")
-    affected_ids = {member.affected_work_id for member in plan_result.plan.members}
-    if affected_ids != {programme.work_id}:
+    # Work identity is not the executable-member set. An all-excluded plan has
+    # no members; the checked history account keeps the affected-work anchor.
+    member_works = {member.affected_work_id for member in plan_result.plan.members}
+    if member_works and member_works != {programme.work_id}:
         return EffectiveTimeProgrammeConsumption(
             status=EffectiveTimeProgrammeStatus.WITHHELD,
             programme=programme,
@@ -314,6 +494,20 @@ def assemble_effective_time_programme_consumption(
         )
     if history_account is None:
         return None
+    attachment = _history_attachment(
+        plan_result,
+        history_account,
+        work_id=programme.work_id,
+    )
+    if attachment is not None:
+        return EffectiveTimeProgrammeConsumption(
+            status=EffectiveTimeProgrammeStatus.WITHHELD,
+            programme=programme,
+            plan_result=plan_result,
+            history_account=history_account,
+            history_projection=None,
+            withhold_reason=attachment,
+        )
     facts = _history_facts(history_account, work_id=programme.work_id)
     if type(facts) is not tuple:
         return EffectiveTimeProgrammeConsumption(
