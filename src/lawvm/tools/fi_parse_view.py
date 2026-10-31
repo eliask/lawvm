@@ -237,32 +237,146 @@ def _span_matches_provision(span: Any, needle: str) -> bool:
     return str(span.section_label or "") == bare
 
 
+# Longer prefixes first so ``subsec_`` is not read as ``sec_``.
+_EID_KIND_PREFIXES: tuple[tuple[str, str], ...] = (
+    ("subpart_", "part"),
+    ("part_", "part"),
+    ("chp_", "chapter"),
+    ("subsec_", "subsection"),
+    ("sec_", "section"),
+    ("para_", "paragraph"),
+    ("point_", "paragraph"),
+    ("item_", "paragraph"),
+)
+
+
+def _eid_component_kind(component: str) -> str | None:
+    for prefix, kind in _EID_KIND_PREFIXES:
+        if component.startswith(prefix):
+            return kind
+    return None
+
+
+def _query_occurrence_grain(needle: str) -> str | None:
+    """Return the provision level the address names.
+
+    The grain is the address, not the deepest paragraph eId under a match.
+    ``section:12`` and ``sec_12`` name a section. ``12/1`` names a subsection.
+    """
+    colon = _colon_address(needle)
+    if colon is not None:
+        kind = colon[-1][0]
+        if kind == "item":
+            return "paragraph"
+        return kind
+    if _is_eid_needle(needle):
+        grain: str | None = None
+        for component in needle.split("__"):
+            kind = _eid_component_kind(component)
+            if kind is not None:
+                grain = kind
+        return grain
+    path = _provision_path(needle)
+    if path is not None:
+        return "paragraph" if path[2] is not None else "subsection"
+    if _bare_section_label(needle) is not None:
+        return "section"
+    return None
+
+
+def _label_occurrence_key(span: Any, grain: str) -> tuple[str, ...] | None:
+    """Labels that identify one occurrence when the eId stops above the grain."""
+    chapter = str(getattr(span, "chapter_label", "") or "")
+    section = str(getattr(span, "section_label", "") or "")
+    subsection = getattr(span, "subsection_num", None)
+    item = str(getattr(span, "item_label", "") or "")
+    subsection_text = "" if subsection is None else str(subsection)
+    if grain == "chapter":
+        if chapter == "":
+            return None
+        return ("chapter", chapter)
+    if grain == "section":
+        if section == "":
+            return None
+        return ("section", chapter, section)
+    if grain == "subsection":
+        if subsection is None:
+            return None
+        return ("subsection", chapter, section, subsection_text)
+    if grain == "paragraph":
+        if item == "":
+            return None
+        return ("paragraph", chapter, section, subsection_text, item)
+    return None
+
+
+def _enclosing_occurrence(span: Any, grain: str) -> tuple[str, tuple[str, ...] | None]:
+    """Return the occurrence eId prefix, and labels when the grain is not in the eId.
+
+    The prefix stops at the level the address named. A subsection eId stays
+    inside its section. The same labels in the next chapter or part do not.
+    """
+    eid = str(getattr(span, "eid", "") or "")
+    kept: list[str] = []
+    for component in eid.split("__") if eid else ():
+        kept.append(component)
+        if _eid_component_kind(component) == grain:
+            return "__".join(kept), None
+    return eid, _label_occurrence_key(span, grain)
+
+
+def _span_in_occurrence(
+    span: Any,
+    *,
+    prefix: str,
+    label_key: tuple[str, ...] | None,
+    grain: str,
+) -> bool:
+    """Return whether ``span`` is that occurrence or one of its descendants."""
+    eid = str(getattr(span, "eid", "") or "")
+    if prefix and eid != prefix and not eid.startswith(prefix + "__"):
+        return False
+    if label_key is None:
+        return bool(prefix)
+    return _label_occurrence_key(span, grain) == label_key
+
+
 def _provision_span(prov_index: Any, address: str) -> tuple[int, int] | None:
     """Find the char window of the provision this eId or address names.
 
-    The index stores one span per body paragraph on ``spans``. The window is
-    the first contiguous run of those paragraphs. ``section:12`` and ``sec_12``
-    keep section 12. They do not keep section 120 or section 12a. A later
-    chapter or part with the same section stays outside that first run.
+    The index stores one span per body paragraph. Paragraph adjacency is not
+    occurrence identity: chapter 1 §12 and an adjacent chapter 2 §12 stay
+    apart, as do the same labels repeated in the next part. The window is the
+    first matching paragraph's enclosing occurrence plus that occurrence's
+    descendants, so a section keeps its subsections. ``section:12`` and
+    ``sec_12`` do not keep section 120 or section 12a. A later occurrence of
+    the same address stays outside; the window is the first one.
     """
     needle = address.strip()
     if not needle:
         return None
     spans = tuple(getattr(prov_index, "spans", ()))
-    matched = [
-        index
-        for index, span in enumerate(spans)
-        if _span_matches_provision(span, needle)
-    ]
-    if not matched:
-        return None
-    run_end = matched[0]
-    for index in matched[1:]:
-        if index != run_end + 1:
+    first_index: int | None = None
+    for index, span in enumerate(spans):
+        if _span_matches_provision(span, needle):
+            first_index = index
             break
-        run_end = index
-    first = spans[matched[0]]
-    last = spans[run_end]
+    if first_index is None:
+        return None
+    grain = _query_occurrence_grain(needle)
+    if grain is None:
+        only = spans[first_index]
+        return int(only.char_start), int(only.char_end)
+    prefix, label_key = _enclosing_occurrence(spans[first_index], grain)
+    last_index = first_index
+    for index in range(first_index + 1, len(spans)):
+        if not _span_in_occurrence(
+            spans[index], prefix=prefix, label_key=label_key, grain=grain
+        ):
+            break
+        last_index = index
+    first = spans[first_index]
+    last = spans[last_index]
     return int(first.char_start), int(last.char_end)
 
 

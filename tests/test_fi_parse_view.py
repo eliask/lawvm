@@ -199,6 +199,183 @@ def test_provision_window_keeps_the_named_chapter_and_part() -> None:
     assert fi_parse_view._provision_span(index, "sec_10") is None
 
 
+def test_provision_window_does_not_merge_adjacent_occurrences() -> None:
+    """Adjacent paragraphs are not one occurrence.
+
+    Chapter 1 §12 keeps its subsection and does not absorb the next chapter's
+    §12. That chapter does not absorb the next part's repeated labels. A
+    paragraph keeps a nested point whose own label is not the paragraph's.
+    """
+    index = ProvisionIndex(
+        source_unit_id="1999/1#body",
+        text_hash="t",
+        spans=(
+            ProvisionSpan(
+                0, 10, eid="chp_1__sec_12", chapter_label="1", section_label="12"
+            ),
+            ProvisionSpan(
+                11,
+                25,
+                eid="chp_1__sec_12__subsec_1",
+                chapter_label="1",
+                section_label="12",
+                subsection_num=1,
+            ),
+            ProvisionSpan(
+                26, 40, eid="chp_2__sec_12", chapter_label="2", section_label="12"
+            ),
+            ProvisionSpan(
+                41,
+                55,
+                eid="chp_2__sec_12__subsec_1",
+                chapter_label="2",
+                section_label="12",
+                subsection_num=1,
+            ),
+            ProvisionSpan(
+                56,
+                70,
+                eid="part_2__chp_2__sec_12",
+                chapter_label="2",
+                section_label="12",
+            ),
+            ProvisionSpan(
+                71,
+                85,
+                eid="part_2__chp_2__sec_12__subsec_1__para_1",
+                chapter_label="2",
+                section_label="12",
+                subsection_num=1,
+                item_label="1",
+            ),
+            ProvisionSpan(
+                86,
+                100,
+                eid="part_2__chp_2__sec_12__subsec_1__para_1__point_a",
+                chapter_label="2",
+                section_label="12",
+                subsection_num=1,
+                item_label="a",
+            ),
+            ProvisionSpan(
+                101,
+                115,
+                eid="part_2__chp_2__sec_3",
+                chapter_label="2",
+                section_label="3",
+            ),
+        ),
+    )
+    assert fi_parse_view._provision_span(index, "section:12") == (0, 25)
+    assert fi_parse_view._provision_span(index, "12") == (0, 25)
+    assert fi_parse_view._provision_span(index, "sec_12") == (0, 25)
+    assert fi_parse_view._provision_span(index, "chapter:1/section:12") == (0, 25)
+    assert fi_parse_view._provision_span(index, "chapter:2/section:12") == (26, 55)
+    assert fi_parse_view._provision_span(index, "chp_2__sec_12") == (26, 55)
+    assert fi_parse_view._provision_span(index, "chapter:2") == (26, 55)
+    assert fi_parse_view._provision_span(index, "part:2/chapter:2") == (56, 115)
+    assert fi_parse_view._provision_span(index, "part:2/chapter:2/section:12") == (
+        56,
+        100,
+    )
+    assert fi_parse_view._provision_span(
+        index, "part:2/chapter:2/section:12/subsection:1/paragraph:1"
+    ) == (71, 100)
+
+    class _Unit:
+        work_id = "1999/1"
+        metadata = {"provision_index": index}
+
+    assert fi_parse_view._resolve_span(
+        "x" * 115, grep=None, provision="sec_12", unit=_Unit()
+    ) == (0, 25)
+    assert fi_parse_view._resolve_span(
+        "x" * 115, grep=None, provision="chapter:2/section:12", unit=_Unit()
+    ) == (26, 55)
+
+
+def test_provision_window_keeps_descendants_of_one_occurrence() -> None:
+    chapter = ProvisionIndex(
+        source_unit_id="1999/1#body",
+        text_hash="t",
+        spans=(
+            ProvisionSpan(
+                0, 10, eid="chp_2__sec_12", chapter_label="2", section_label="12"
+            ),
+            ProvisionSpan(
+                11, 25, eid="chp_2__sec_13", chapter_label="2", section_label="13"
+            ),
+            ProvisionSpan(
+                26,
+                40,
+                eid="part_2__chp_2__sec_12",
+                chapter_label="2",
+                section_label="12",
+            ),
+        ),
+    )
+    assert fi_parse_view._provision_span(chapter, "chapter:2") == (0, 25)
+    assert fi_parse_view._provision_span(chapter, "sec_13") == (11, 25)
+
+    subsection = ProvisionIndex(
+        source_unit_id="1999/1#body",
+        text_hash="t",
+        spans=(
+            ProvisionSpan(
+                0,
+                10,
+                eid="chp_1__sec_12__subsec_1",
+                chapter_label="1",
+                section_label="12",
+                subsection_num=1,
+            ),
+            ProvisionSpan(
+                11,
+                20,
+                eid="chp_1__sec_12__subsec_1__para_2",
+                chapter_label="1",
+                section_label="12",
+                subsection_num=1,
+                item_label="2",
+            ),
+            ProvisionSpan(
+                21,
+                30,
+                eid="chp_2__sec_12__subsec_1",
+                chapter_label="2",
+                section_label="12",
+                subsection_num=1,
+            ),
+        ),
+    )
+    assert fi_parse_view._provision_span(subsection, "12/1") == (0, 20)
+    assert fi_parse_view._provision_span(subsection, "chapter:2/section:12/subsection:1") == (
+        21,
+        30,
+    )
+
+
+def test_provision_window_label_occurrence_without_eid_keeps_one_section() -> None:
+    index = ProvisionIndex(
+        source_unit_id="1999/1#body",
+        text_hash="t",
+        spans=(
+            ProvisionSpan(0, 10, eid="", chapter_label="1", section_label="12"),
+            ProvisionSpan(
+                11,
+                20,
+                eid="",
+                chapter_label="1",
+                section_label="12",
+                subsection_num=1,
+            ),
+            ProvisionSpan(21, 30, eid="", chapter_label="2", section_label="12"),
+        ),
+    )
+    assert fi_parse_view._provision_span(index, "section:12") == (0, 20)
+    assert fi_parse_view._provision_span(index, "chapter:2/section:12") == (21, 30)
+
+
 def test_provision_window_ignores_an_entries_attribute() -> None:
     class _EntriesOnly:
         entries = (
