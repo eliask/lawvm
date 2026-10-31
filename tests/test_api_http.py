@@ -646,6 +646,51 @@ def test_remote_sdk_preserves_missing_certificate_refusal() -> None:
     )
 
 
+def test_remote_sdk_empty_as_of_is_not_a_source_document_request() -> None:
+    import httpx
+
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return httpx.Response(200, json={"data": {}})
+
+    remote = RemoteService(
+        "http://lawvm-test",
+        transport=httpx.MockTransport(handler),
+    )
+    for call in (
+        remote.document,
+        remote.document_node,
+        remote.flat_document,
+        remote.akn_document,
+        remote.provision_text,
+    ):
+        kwargs = {
+            "jurisdiction": "fi",
+            "language": "fi",
+            "as_of": "",
+        }
+        if call in {remote.document_node, remote.provision_text}:
+            kwargs["address"] = "section:1"
+        with pytest.raises(ValueError, match="as_of"):
+            call("9/2023", **kwargs)
+    assert calls == []
+
+    remote.document("9/2023", jurisdiction="fi", language="fi")
+    assert "as_of" not in calls[0].url.params
+    assert calls[0].url.params.get("projection") is None
+
+    remote.document(
+        "9/2023",
+        jurisdiction="fi",
+        language="fi",
+        as_of="2026-01-01",
+    )
+    assert calls[1].url.params["as_of"] == "2026-01-01"
+    assert calls[1].url.params["projection"] == "pit"
+
+
 def test_remote_sdk_rejects_inconsistent_materialization_account() -> None:
     """The SDK refuses forged outer/nested accounts and category mismatches."""
     import copy

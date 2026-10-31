@@ -1442,6 +1442,19 @@ def _release_from_envelope(payload: Mapping[str, Any]) -> ReleaseIdentity:
     )
 
 
+def _explicit_calendar_as_of(as_of: str | None, query_type: str) -> str | None:
+    """Keep an explicit date on the request.
+
+    ``None`` is the source-document call. An empty string is a date the
+    caller set, so it must fail the calendar check instead of being omitted.
+    """
+
+    if as_of is None:
+        return None
+    validate_selection_query(as_of=as_of, query_type=query_type)
+    return as_of
+
+
 class RemoteService:
     """LawVMService over HTTP (same wire data as LocalService)."""
 
@@ -1893,8 +1906,9 @@ class RemoteService:
         territory: str | None = None,
     ) -> dict[str, Any]:
         params: dict[str, str] = {"jurisdiction": jurisdiction, "language": language}
-        if as_of:
-            params["as_of"] = as_of
+        checked_as_of = _explicit_calendar_as_of(as_of, query_type)
+        if checked_as_of is not None:
+            params["as_of"] = checked_as_of
             params["projection"] = "pit"
         if query_type != "governing":
             params["query_type"] = query_type
@@ -1921,8 +1935,9 @@ class RemoteService:
             "language": language,
             "address": address,
         }
-        if as_of:
-            params["as_of"] = as_of
+        checked_as_of = _explicit_calendar_as_of(as_of, query_type)
+        if checked_as_of is not None:
+            params["as_of"] = checked_as_of
             params["projection"] = "pit"
         if query_type != "governing":
             params["query_type"] = query_type
@@ -1944,8 +1959,9 @@ class RemoteService:
         territory: str | None = None,
     ) -> dict[str, Any]:
         params: dict[str, str] = {"jurisdiction": jurisdiction, "language": language, "format": "flat"}
-        if as_of:
-            params["as_of"] = as_of
+        checked_as_of = _explicit_calendar_as_of(as_of, query_type)
+        if checked_as_of is not None:
+            params["as_of"] = checked_as_of
             params["projection"] = "pit"
         if query_type != "governing":
             params["query_type"] = query_type
@@ -1986,8 +2002,9 @@ class RemoteService:
             "language": language,
             "format": format,
         }
-        if as_of:
-            params["as_of"] = as_of
+        checked_as_of = _explicit_calendar_as_of(as_of, query_type)
+        if checked_as_of is not None:
+            params["as_of"] = checked_as_of
             params["projection"] = "pit"
         if query_type != "governing":
             params["query_type"] = query_type
@@ -2136,8 +2153,9 @@ class RemoteService:
         territory: str | None = None,
     ) -> dict[str, Any]:
         body: dict[str, Any] = {"jurisdiction": jurisdiction, "language": language, "address": address}
-        if as_of:
-            body["as_of"] = as_of
+        checked_as_of = _explicit_calendar_as_of(as_of, query_type)
+        if checked_as_of is not None:
+            body["as_of"] = checked_as_of
         if query_type != "governing":
             body["query_type"] = query_type
         if territory:
