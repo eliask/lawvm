@@ -101,6 +101,9 @@ from lawvm.finland.consolidated_artifacts import (
     parse_versioned_consolidated_main_locator,
 )
 from lawvm.finland.consolidated_store import (
+    CachedConsolidatedArtifact,
+    _reread_committed_payload,
+    _xml_content_commitment,
     best_cached_consolidated_path_index,
     select_cached_consolidated_artifact,
     select_cached_consolidated_path_index,
@@ -630,7 +633,7 @@ class TransparentCorpusStore(CorpusStore):
         self._oracle_index_fingerprint: tuple[str, str, str] | None = None
         self._selected_pit_cache: dict[
             tuple[str, str, tuple[str, str, str, str, tuple[str, str, str]]],
-            tuple[str, str] | None,
+            tuple[str, str, bytes] | None,
         ] = {}
         # Registry validation runs before every corpus-wide source scan. Keep
         # the successful check cheap on repeated scans, while retaining exact
@@ -646,10 +649,10 @@ class TransparentCorpusStore(CorpusStore):
 
         ``_selected_pit_cache`` is deliberately a per-store read-through cache
         so repeated oracle reads during one replay do not rescan the archive.
-        Its values are now only small locator/version pairs, but the replay
-        boundary still owns their lifetime so a worker does not accumulate one
-        entry for every statute.  The archive remains the durable cache and no
-        semantic state is lost.
+        Its values are locator, version, and content commitment, not XML
+        payloads, but the replay boundary still owns their lifetime so a worker
+        does not accumulate one entry for every statute.  The archive remains
+        the durable cache and no semantic state is lost.
         """
 
         self._selected_pit_cache.clear()
@@ -742,11 +745,11 @@ class TransparentCorpusStore(CorpusStore):
     ) -> tuple[bytes, str, str] | None:
         """Return (xml_bytes, embedded_version_tag, locator) for the selected PIT.
 
-        The cache stores only the selected archive locator and version tag.
-        Keeping the XML bytes here made a long-lived benchmark worker retain
-        one full consolidated document per statute; reading the selected
-        locator on a cache hit preserves selection reuse without retaining
-        source payloads across replay/scoring boundaries.
+        The cache stores the selected locator, version tag, and the content
+        commitment of the bytes selection bound. It does not retain the XML.
+        A warm reread must present that same commitment. A missing or different
+        payload is not that selection; the consolidated store then reselects
+        or refuses, which is the cold-path rule.
         """
         sid = f"{year}/{num}"
         cache_key = (sid, lang, _consolidated_memo_identity(selector, self))
@@ -754,13 +757,24 @@ class TransparentCorpusStore(CorpusStore):
             cached = self._selected_pit_cache[cache_key]
             if cached is None:
                 return None
-            locator, version_tag = cached
-            xml = self._archive.get(locator)
-            if xml is not None:
-                return xml, version_tag, locator
-            # The archive changed underneath the process; discard the stale
-            # locator and reselect so a missing read cannot become a silent
-            # oracle absence.
+            locator, version_tag, commitment = cached
+            rebound = _reread_committed_payload(
+                self._archive,
+                CachedConsolidatedArtifact(
+                    sid=sid,
+                    locator=locator,
+                    canonical_locator=locator,
+                    xml=b"",
+                    version_tag=version_tag,
+                    date_consolidated=None,
+                    content_commitment=commitment,
+                ),
+            )
+            if rebound is not None:
+                return rebound.xml, rebound.version_tag, rebound.locator
+            # The bytes at the locator are no longer the selected document.
+            # Drop the entry and reselect so a changed payload cannot keep
+            # the previous version tag.
             self._selected_pit_cache.pop(cache_key, None)
         artifact = select_cached_consolidated_artifact(
             self._archive,
@@ -771,8 +785,15 @@ class TransparentCorpusStore(CorpusStore):
         if artifact is None:
             self._selected_pit_cache[cache_key] = None
             return None
-        selected = (artifact.locator, artifact.version_tag)
-        self._selected_pit_cache[cache_key] = selected
+        observed = _xml_content_commitment(artifact.xml)
+        commitment = artifact.content_commitment or observed
+        if observed != commitment:
+            return None
+        self._selected_pit_cache[cache_key] = (
+            artifact.locator,
+            artifact.version_tag,
+            commitment,
+        )
         return artifact.xml, artifact.version_tag, artifact.locator
 
     def _invalidate_consolidated_selection_caches(self) -> None:

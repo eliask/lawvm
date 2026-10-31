@@ -1,4 +1,5 @@
 import datetime as dt
+from pathlib import Path
 from typing import cast
 
 from lxml import etree
@@ -577,8 +578,177 @@ def test_transparent_store_read_oracle_reuses_selected_pit_within_store() -> Non
     assert archive.locator_calls == 1
     cached_value = next(iter(store._selected_pit_cache.values()))
     assert cached_value is not None
-    assert cached_value == (locators[0], "20240012")
-    assert isinstance(cached_value[0], str), "selection cache must not retain XML bytes"
+    locator, version_tag, commitment = cached_value
+    assert locator == locators[0]
+    assert version_tag == "20240012"
+    assert commitment == consolidated_store._xml_content_commitment(payloads[locators[0]])
+    assert isinstance(locator, str)
+    assert commitment != payloads[locators[0]], "selection cache must not retain XML bytes"
+
+
+def _bound_version(xml: bytes) -> str:
+    return extract_consolidated_xml_identity(xml).embedded_version_tag
+
+
+def test_warm_reread_keeps_the_selected_byte_commitment(tmp_path: Path) -> None:
+    """A file-backed warm reread must not pair a cached version with later bytes.
+
+    The cold consolidated reread already retries or refuses a payload that
+    differs from the listing commitment. The warm cache has to keep that
+    commitment. Replacing the member after the archive fingerprint is read,
+    and before the warm read returns, must not claim version 20190112 for a
+    20260001 payload. A change that lands before the call moves the archive
+    fingerprint and is selected as the new document. The same flapping
+    interval the cold path refuses is still refused with the cache warm and
+    with the cache cleared.
+    """
+    from farchive import Farchive
+
+    from lawvm.core.expression_account import LanguageTag, LegalExpressionRef
+    from lawvm.finland.corpus import _archive_fingerprint_token
+    from lawvm.finland.language import FinlandExpressionLanguage, finland_sid_to_work_ref
+
+    sid = "2014/1429"
+    locator = "finlex://sd-cons/2014/1429/fin@20190112/main.xml"
+    old = _xml(
+        frbrthis_version="20190112",
+        frbrversion_number="20190112",
+        date_consolidated="2019-01-12",
+    )
+    new = _xml(
+        frbrthis_version="20260001",
+        frbrversion_number="20260001",
+        date_consolidated="2026-01-01",
+    )
+    path = tmp_path / "finlex.farchive"
+    inner = Farchive(path, readonly=False)
+    selector = ConsolidatedArtifactSelector.latest_cached_editorial()
+
+    class FileBacked:
+        def __init__(self) -> None:
+            self.path = path
+            self.swap_before_return = False
+
+        def locators(self, pattern: str = "%") -> list[str]:
+            return inner.locators(pattern)
+
+        def get(self, url: str) -> bytes | None:
+            if self.swap_before_return:
+                self.swap_before_return = False
+                inner.store(url, new, storage_class="xml")
+                inner._conn.execute("PRAGMA wal_checkpoint(FULL)")
+            return inner.get(url)
+
+        def has(self, url: str, **_kwargs: object) -> bool:
+            return inner.has(url)
+
+        def close(self) -> None:
+            inner.close()
+
+    archive = FileBacked()
+    store = TransparentCorpusStore(archive, cache_only=True)
+    try:
+        inner.store(locator, old, storage_class="xml")
+        inner._conn.execute("PRAGMA wal_checkpoint(FULL)")
+        seeded = store._cached_selected_pit("2014", "1429", selector)
+        assert seeded is not None
+        assert seeded[1] == _bound_version(seeded[0]) == "20190112"
+
+        inner.store(locator, new, storage_class="xml")
+        inner._conn.execute("PRAGMA wal_checkpoint(FULL)")
+        before = store._cached_selected_pit("2014", "1429", selector)
+        assert before is not None
+        assert before[1] == _bound_version(before[0]) == "20260001"
+        assert store.select_oracle(sid, selector) == before[0]
+        fingerprint_after_prior_change = _archive_fingerprint_token(store)
+
+        inner.store(locator, old, storage_class="xml")
+        inner._conn.execute("PRAGMA wal_checkpoint(FULL)")
+        store._selected_pit_cache.clear()
+        restored = store._cached_selected_pit("2014", "1429", selector)
+        assert restored is not None
+        assert restored[1] == "20190112"
+        fingerprint_before_warm = _archive_fingerprint_token(store)
+        assert fingerprint_before_warm != fingerprint_after_prior_change
+
+        archive.swap_before_return = True
+        torn = store._cached_selected_pit("2014", "1429", selector)
+        assert torn is not None
+        assert torn[1] == _bound_version(torn[0]) == "20260001"
+        assert torn[1] != "20190112"
+        public = store.select_oracle(sid, selector)
+        assert public == torn[0]
+        assert _bound_version(public) == torn[1]
+        expression = LegalExpressionRef(
+            work=finland_sid_to_work_ref(sid),
+            language=LanguageTag(value=FinlandExpressionLanguage.FI.value),
+        )
+        expressed, expressed_version = store.read_oracle_expression_with_info(
+            expression,
+            selector,
+        )
+        assert expressed == torn[0]
+        assert expressed_version == torn[1]
+        assert _archive_fingerprint_token(store) != fingerprint_before_warm
+        followed = store._cached_selected_pit("2014", "1429", selector)
+        assert followed is not None
+        assert followed[1] == _bound_version(followed[0]) == "20260001"
+    finally:
+        archive.close()
+
+
+def test_warm_reread_refuses_the_flapping_interval_the_cold_path_refuses() -> None:
+    """Clearing the cache is not what makes a torn reread unavailable."""
+    locator = "finlex://sd-cons/2014/1429/fin@20190112/main.xml"
+    old = _xml(
+        frbrthis_version="20190112",
+        frbrversion_number="20190112",
+        date_consolidated="2019-01-12",
+    )
+    new = _xml(
+        frbrthis_version="20260001",
+        frbrversion_number="20260001",
+        date_consolidated="2026-01-01",
+    )
+    selector = ConsolidatedArtifactSelector.latest_cached_editorial()
+
+    class Flapping:
+        def __init__(self) -> None:
+            self.calls = 0
+            self.on = False
+
+        def locators(self, pattern: str = "%") -> list[str]:
+            assert pattern == "finlex://sd-cons/2014/1429/fin@%/main.xml"
+            return [locator]
+
+        def get(self, url: str) -> bytes:
+            assert url == locator
+            self.calls += 1
+            if not self.on:
+                return old
+            return new if self.calls % 2 == 1 else old
+
+    archive = Flapping()
+    store = TransparentCorpusStore(archive, cache_only=True)
+    seeded = store._cached_selected_pit("2014", "1429", selector)
+    assert seeded is not None
+    assert seeded[1] == "20190112"
+    assert archive.calls == 2
+
+    archive.on = True
+    warm = store.select_oracle("2014/1429", selector)
+    assert warm is None
+    assert store._cached_selected_pit("2014", "1429", selector) is None
+
+    store._selected_pit_cache.clear()
+    calls_before_cold = archive.calls
+    cold = consolidated_store.select_cached_consolidated_artifact(
+        archive,
+        "2014/1429",
+        selector=selector,
+    )
+    assert cold is None
+    assert archive.calls > calls_before_cold
 
 
 def test_default_single_statute_locator_uses_per_statute_archive_selection() -> None:
