@@ -519,6 +519,14 @@ def _try_exclusion(
     return contribution
 
 
+def _span_extent_is_trivial(unit: FinlandFrozenSyntaxUnit) -> bool:
+    """Absent or explicit 1. Any other rowspan or colspan cannot be checked here."""
+    for key, value in unit.attributes:
+        if key.rsplit("}", 1)[-1] in {"rowspan", "colspan"} and value != "1":
+            return False
+    return True
+
+
 def _try_table(
     *,
     section_eid: str,
@@ -577,6 +585,8 @@ def _try_table(
             if cell_unit.local_name not in {"td", "th"} or cell_unit.namespace_uri != AKN_NS:
                 return None
             if not _boundary(cell_unit.tail):
+                return None
+            if not _span_extent_is_trivial(cell_unit):
                 return None
             inner = _element_children(cell_occ, by_id, units)
             if inner is None or len(inner) > 1:

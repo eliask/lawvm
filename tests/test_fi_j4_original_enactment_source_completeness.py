@@ -31,6 +31,20 @@ from lawvm.finland.enactment_genesis.body_fragment_composition import (
     _grouping_dependency_evidence_available,
     _source_owned_temporal_claim_available,
 )
+from lawvm.finland.enactment_genesis.plain_section_content_syntax import (
+    index_syntax_units,
+)
+from lawvm.finland.exact_source_topology.population import (
+    FinlandSourceStructuralOccurrence,
+    SourceCarrierMarker,
+    SourcePopulationChannel,
+    SourceRegionKind,
+    SourceWrapperKind,
+)
+from lawvm.finland.exact_source_topology.syntax import (
+    FrozenSyntaxAdmissionKind,
+    admit_finland_frozen_source_syntax,
+)
 from lawvm.finland.original_enactment_source_completeness.absence import (
     AbsenceCompartmentStatus,
     AbsenceLocatorSource,
@@ -57,7 +71,10 @@ from lawvm.finland.original_enactment_source_completeness.compute import (
     offered_revision_identity_is_prefix,
 )
 from lawvm.finland.original_enactment_source_completeness.content_families import (
+    ProjectedSectionTerminal,
     SourceSpanRole,
+    project_unsupported_section,
+    table_contribution_is_checked,
 )
 from lawvm.finland.original_enactment_source_completeness.pins import (
     ABSENCE_SEARCH_RULE_ID,
@@ -770,6 +787,189 @@ def test_h_j4_wrapper_omission_contradicts(spans: dict[str, bytes]) -> None:
     assert computation.disposition is CompletenessComputationDisposition.ACCOUNT_CONTRADICTED
     _assert_open_stops(account)
     assert "statuteProvisionsWrapper" not in {row.row_id for row in account.denominator_rows}
+
+
+def _syntax_occurrences(syntax) -> tuple[FinlandSourceStructuralOccurrence, ...]:
+    """Link frozen elements in source order. The table producer reads this link."""
+    document = syntax.document_element
+    assert document is not None
+    rows: list[FinlandSourceStructuralOccurrence] = []
+
+    def walk(unit, parent_id: str | None) -> str:
+        occurrence_id = f"table-span:{unit.unit_id}"
+        child_ids = tuple(walk(child, occurrence_id) for child in unit.children)
+        source_eid = None
+        for key, value in unit.attributes:
+            if key.rsplit("}", 1)[-1] == "eId":
+                source_eid = value
+        rows.append(
+            FinlandSourceStructuralOccurrence(
+                revision_id="table-span",
+                occurrence_id=occurrence_id,
+                parent_occurrence_id=parent_id,
+                ordered_child_ids=child_ids,
+                channel=SourcePopulationChannel.IN_POPULATION,
+                region=SourceRegionKind.BODY,
+                carrier_marker=SourceCarrierMarker.NONE,
+                wrapper_kind=SourceWrapperKind.UNKNOWN,
+                namespace_uri=unit.namespace_uri,
+                local_name=unit.local_name,
+                source_eid=source_eid,
+                source_path=unit.source_path,
+                syntax_unit_id=unit.unit_id,
+            )
+        )
+        return occurrence_id
+
+    walk(document, None)
+    return tuple(rows)
+
+
+def _project_table(raw: bytes, eid: str):
+    admission = admit_finland_frozen_source_syntax(raw)
+    assert admission.kind is FrozenSyntaxAdmissionKind.ADMITTED
+    assert admission.syntax is not None
+    occurrences = _syntax_occurrences(admission.syntax)
+    section_rows = [
+        row for row in occurrences if row.local_name == "section" and row.source_eid == eid
+    ]
+    assert len(section_rows) == 1
+    return project_unsupported_section(
+        section_eid=eid,
+        section=section_rows[0],
+        by_id={row.occurrence_id: row for row in occurrences},
+        units=index_syntax_units(admission.syntax),
+        blocked=False,
+    )
+
+
+def _cell_grid(table) -> tuple[tuple[int, int, str, str, bool], ...]:
+    return tuple(
+        (cell.row_index, cell.col_index, cell.local_name, cell.raw_text, cell.empty)
+        for cell in table.cells
+    )
+
+
+def _assert_checked_archive_table(projection, *, cell_count: int, lead: str):
+    assert projection.terminal is ProjectedSectionTerminal.TABLE
+    table = projection.table
+    assert table is not None
+    assert table.checked is True
+    assert table_contribution_is_checked(table)
+    assert table.family_id == OPERATIVE_TABLE_FAMILY_ID
+    assert table.cell_count == cell_count
+    assert table.row_count == 4
+    assert len(table.prose_siblings) == 1
+    assert table.prose_siblings[0].raw_text == lead
+    return table
+
+
+def _section_cells(raw: bytes, eid: str) -> list[etree._Element]:
+    return _section_cells_in(etree.fromstring(raw), eid)
+
+
+def _section_cells_in(root: etree._Element, eid: str) -> list[etree._Element]:
+    for element in root.iter():
+        if isinstance(element.tag, str) and element.tag.endswith("}section"):
+            if element.get("eId") == eid:
+                return [
+                    cell
+                    for cell in element.iter()
+                    if isinstance(cell.tag, str)
+                    and (cell.tag.endswith("}td") or cell.tag.endswith("}th"))
+                ]
+    raise AssertionError(eid)
+
+
+def _rewrite_cell_spans(
+    raw: bytes,
+    eid: str,
+    spans: tuple[tuple[int, str, str], ...],
+) -> bytes:
+    root = etree.fromstring(raw)
+    cells = _section_cells_in(root, eid)
+    for index, name, value in spans:
+        cells[index].set(name, value)
+    rewritten = etree.tostring(root, xml_declaration=False, encoding="UTF-8")
+    assert isinstance(rewritten, bytes)
+    return rewritten
+
+
+def test_operative_table_keeps_absent_and_explicit_unit_spans(
+    spans: dict[str, bytes],
+) -> None:
+    """2023/127 sections 6 and 7 stay checked when no cell span carries extent."""
+    raw = spans[ORIGINAL_ENACTMENT_LOCATOR]
+    for eid, cell_count in (("sec_6", 12), ("sec_7", 8)):
+        cells = _section_cells(raw, eid)
+        assert len(cells) == cell_count
+        assert all(cell.get("rowspan") is None and cell.get("colspan") is None for cell in cells)
+    published = {
+        item.section_eid: item
+        for item in _account(raw).operative_table_contributions
+    }
+    leads = {"sec_6": _SEC6_LEAD, "sec_7": _SEC7_LEAD}
+    counts = {"sec_6": 12, "sec_7": 8}
+    reserialized = etree.tostring(
+        etree.fromstring(raw), xml_declaration=False, encoding="UTF-8"
+    )
+    assert isinstance(reserialized, bytes)
+    for eid in ("sec_6", "sec_7"):
+        produced = _assert_checked_archive_table(
+            _project_table(raw, eid), cell_count=counts[eid], lead=leads[eid]
+        )
+        assert _cell_grid(produced) == _cell_grid(published[eid])
+        reserialized_table = _assert_checked_archive_table(
+            _project_table(reserialized, eid),
+            cell_count=counts[eid],
+            lead=leads[eid],
+        )
+        assert _cell_grid(reserialized_table) == _cell_grid(produced)
+        explicit = raw
+        for name in ("rowspan", "colspan"):
+            explicit = _rewrite_cell_spans(
+                explicit,
+                eid,
+                tuple((index, name, "1") for index in range(counts[eid])),
+            )
+        explicit_table = _assert_checked_archive_table(
+            _project_table(explicit, eid),
+            cell_count=counts[eid],
+            lead=leads[eid],
+        )
+        assert _cell_grid(explicit_table) == _cell_grid(produced)
+        assert table_contribution_is_checked(explicit_table)
+
+
+@pytest.mark.parametrize(
+    ("attribute", "value"),
+    [
+        ("colspan", "2"),
+        ("rowspan", "2"),
+        ("colspan", "0"),
+        ("rowspan", ""),
+        ("colspan", "01"),
+        ("colspan", "1 "),
+        ("{http://www.w3.org/1999/xhtml}colspan", "2"),
+    ],
+)
+@pytest.mark.parametrize("eid", ["sec_6", "sec_7"])
+def test_operative_table_withholds_nontrivial_span(
+    spans: dict[str, bytes], eid: str, attribute: str, value: str
+) -> None:
+    """A span other than explicit 1 is not returned as the unspanned grid."""
+    raw = spans[ORIGINAL_ENACTMENT_LOCATOR]
+    absent = _project_table(raw, eid)
+    assert absent.table is not None and table_contribution_is_checked(absent.table)
+    withheld = _project_table(
+        _rewrite_cell_spans(raw, eid, ((-1, attribute, value),)),
+        eid,
+    )
+    assert withheld.terminal is ProjectedSectionTerminal.UNSUPPORTED
+    assert withheld.table is None
+    assert withheld.inline is None
+    assert withheld.exclusion is None
+    assert withheld.table != absent.table
 
 
 def test_h_j4_flatten_table_does_not_emit(spans: dict[str, bytes]) -> None:
