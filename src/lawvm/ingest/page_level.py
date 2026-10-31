@@ -194,11 +194,13 @@ def _normalized_leading_line(text: str) -> str:
     return " ".join(first_line.split())
 
 
-# A structural delete renumbers surviving leaves. Post-edit rank is not source
-# identity, and text equality does not recognize a survivor. The binding is the
-# source-line occurrence captured when the leaf was read.
+# A structural delete or a text edit that empties a leaf changes which nodes are
+# text-bearing. Post-edit rank is not source identity, and text equality does not
+# recognize a survivor. The binding is the source-line occurrence captured when
+# the leaf was read. One delta keeps the address mapping the producer was shown.
 PAGE_LINE_RANK_SHIFT_RULE_ID = "lawvm_ingest_page_line_rank_shift"
 PAGE_LINE_UNBOUND_RULE_ID = "lawvm_ingest_page_line_unbound"
+PAGE_LINE_BINDING_LOST_RULE_ID = "lawvm_ingest_page_line_binding_lost"
 _SOURCE_INDEX_UNSET: object = object()
 
 
@@ -237,6 +239,14 @@ def _unbound_line_finding(rank: int, leaf: str) -> str:
     )
 
 
+def _binding_lost_finding(addressed: int, bound: int, remaining: int) -> str:
+    """The producer address map and the binding list are not the same population."""
+    return (
+        f"rule_id={PAGE_LINE_BINDING_LOST_RULE_ID} "
+        f"addressed={addressed} bindings={bound} text_leaves={remaining}"
+    )
+
+
 def _resolve_page_line(
     text: str,
     rank: int,
@@ -247,11 +257,13 @@ def _resolve_page_line(
     """Bridge a text leaf to the source line it was bound to, not to its post-edit rank.
 
     The cold read records a source-line occurrence per text leaf (the ``L`` ref, or
-    the 1:1 occurrence when the wire cannot be aligned). A later text correction
-    keeps that binding. A structural delete removes the deleted leaf's binding and
-    does not renumber the survivors onto the next source line. An insertion whose
-    wire token is not a source line stays unbound: post-edit rank is not identity,
-    and text equality does not claim a neighbor's line.
+    the 1:1 occurrence when the wire cannot be aligned). A later nonempty text
+    correction keeps that binding. Emptying a leaf drops it from the text-bearing
+    population and does not give its source line to the next leaf. A structural
+    delete removes the deleted leaf's binding and does not renumber the survivors
+    onto the next source line. An insertion whose wire token is not a source line
+    stays unbound: post-edit rank is not identity, and text equality does not
+    claim a neighbor's line.
 
     ``source_index is _SOURCE_INDEX_UNSET`` is the direct-helper path that has not
     established bindings yet (suspect checks on a freshly parsed tree). It still
@@ -646,16 +658,17 @@ def _rewrite_text_at(
     return tuple(_walk(n, (i,)) for i, n in enumerate(nodes))
 
 
-def _current_numbered_lines(nodes: Sequence[StructBuildNode]) -> list[str]:
-    """The text-leaf lines (one per text-bearing node, pre-order) — PATCH targets."""
-    return [
-        " ".join(_node_at(nodes, p).text.split("\n"))
-        for p in _text_leaf_paths(nodes)
-    ]
+def _numbered_lines_for_paths(
+    nodes: Sequence[StructBuildNode], paths: Sequence[tuple[int, ...]]
+) -> list[str]:
+    """The text-leaf lines for one captured address mapping — the PATCH targets."""
+    return [" ".join(_node_at(nodes, path).text.split("\n")) for path in paths]
 
 
 def _apply_structural_patches(
-    nodes: tuple[StructBuildNode, ...], node_patches: Sequence[NodePatch]
+    nodes: tuple[StructBuildNode, ...],
+    node_patches: Sequence[NodePatch],
+    paths: Sequence[tuple[int, ...]],
 ) -> tuple[tuple[StructBuildNode, ...], int, tuple[str, ...]]:
     """Apply node-addressed structural PATCHes → (new forest, count, findings).
 
@@ -667,14 +680,17 @@ def _apply_structural_patches(
     the second oscillation axis (Decision 10); the resolved-tree hash already
     covers structural change, so the caller's oscillation guard handles it.
 
+    ``paths`` is the address mapping presented to the producer for this delta.
+    A text edit that empties a leaf changes text-bearing membership but must not
+    recompute these addresses: ``N3`` still names the third line the producer saw.
+
     Deletes are resolved to STABLE node identities (by their pre-op path) before
     any mutation, so multiple ops in one round never trip over each other's
     renumbering; relabels are then applied by path. A line index that doesn't
     resolve is skipped and returned as a finding on THIS path — the refine loop
     does not otherwise see the upstream struct-wire finding list.
     """
-    paths = _text_leaf_paths(nodes)
-    delete_paths: set = set()
+    delete_paths: set[tuple[int, ...]] = set()
     relabel_by_path: dict[tuple[int, ...], SourceDocumentNodeKind] = {}
     dropped: list[str] = []
     applied = 0
@@ -722,27 +738,46 @@ def _apply_structural_patches(
     return tuple(new_roots), applied, tuple(dropped)
 
 
-def _retain_source_bindings(
-    nodes: Sequence[StructBuildNode],
-    bindings: list[int | None],
-    node_patches: Sequence[NodePatch],
-) -> None:
-    """Drop bindings for text leaves a structural delete removes. Text edits keep them."""
-    paths = _text_leaf_paths(nodes)
-    if len(paths) != len(bindings):
-        return
-    delete_paths: set[tuple[int, ...]] = set()
+def _delete_paths_for(
+    paths: Sequence[tuple[int, ...]], node_patches: Sequence[NodePatch]
+) -> set[tuple[int, ...]]:
+    """Producer-addressed paths a structural delete removes. Relabels stay."""
+    deleted: set[tuple[int, ...]] = set()
     for patch in node_patches:
         index = patch.node_id - 1
         if patch.kind is None and 0 <= index < len(paths):
-            delete_paths.add(paths[index])
+            deleted.add(paths[index])
+    return deleted
 
-    def _removed(path: tuple[int, ...]) -> bool:
-        return any(path[:depth] in delete_paths for depth in range(1, len(path) + 1))
 
-    bindings[:] = [
-        binding for path, binding in zip(paths, bindings, strict=True) if not _removed(path)
-    ]
+def _path_removed(path: tuple[int, ...], delete_paths: set[tuple[int, ...]]) -> bool:
+    return any(path[:depth] in delete_paths for depth in range(1, len(path) + 1))
+
+
+def _retain_source_bindings(
+    nodes: Sequence[StructBuildNode],
+    bindings: list[int | None],
+    pre_paths: Sequence[tuple[int, ...]],
+    node_patches: Sequence[NodePatch],
+) -> None:
+    """Keep survivors on the source lines of the producer address map.
+
+    ``pre_paths`` is that map for the whole delta, in text-bearing order, and
+    ``bindings`` is parallel to it. A structural delete drops the deleted leaf.
+    A text edit that leaves no text drops that leaf from the text-bearing
+    population the same way, so later leaves do not slide onto its source line.
+    A nonempty correction keeps the binding it arrived with. The caller only
+    invokes this when the two lists are the same population.
+    """
+    delete_paths = _delete_paths_for(pre_paths, node_patches)
+    kept: list[int | None] = []
+    for path, binding in zip(pre_paths, bindings, strict=True):
+        if _path_removed(path, delete_paths):
+            continue
+        if not (_node_at(nodes, path).text or "").strip():
+            continue
+        kept.append(binding)
+    bindings[:] = kept
 
 
 def _apply_delta_wire(
@@ -758,14 +793,16 @@ def _apply_delta_wire(
     * ``L<n>`` / ``L<n>.a-b`` — a TEXT delta (reuses ``_apply_patches`` verbatim,
       Decision 1's single-line no-shift invariant), mapped back onto the leaves;
     * ``N<id>`` — a STRUCTURAL delta (milestone 2): delete node ``<id>`` + subtree
-      (empty inline) or relabel its kind. Applied AFTER the text delta (the text
-      addresses stable line indices; the structural delta then renumbers the tree
-      for the NEXT round — the resolved-tree hash covers it, Decision 10).
+      (empty inline) or relabel its kind. Applied AFTER the text delta. Both
+      families address the text-leaf mapping captured before either edit: emptying
+      a line changes text-bearing membership but does not renumber this delta.
+      The structural delta renumbers the tree for the NEXT round — the
+      resolved-tree hash covers it, Decision 10.
 
     Count = text patches + structural ops applied (both drive convergence).
     The third value is every struct-wire finding from this delta, including an
-    out-of-range ``N<id>`` dropped here. The caller keeps that tuple; it is not
-    discarded on the refine path."""
+    out-of-range ``N<id>`` dropped here and a binding that cannot be preserved.
+    The caller keeps that tuple; it is not discarded on the refine path."""
     patch_cmds = []
     findings: list[str] = []
     for unit, _terminated in _struct_units(delta_wire):
@@ -775,9 +812,9 @@ def _apply_delta_wire(
     node_patches, line_patch_cmds, node_findings = collect_node_patches(patch_cmds)
     findings.extend(node_findings)
 
-    # Text delta first (stable line-index address space).
+    # One address mapping for the whole delta — the lines the producer just saw.
     paths = _text_leaf_paths(nodes)
-    lines = _current_numbered_lines(nodes)
+    lines = _numbered_lines_for_paths(nodes, paths)
     patched, text_findings, text_count = _apply_patches(lines, line_patch_cmds)
     findings.extend(text_findings)
     if text_count:
@@ -788,16 +825,27 @@ def _apply_delta_wire(
         }
         nodes = _rewrite_text_at(nodes, replacements)
 
-    # Structural delta second — addresses the SAME (pre-structural) line indices,
-    # since the text delta never changes the tree SHAPE, only leaf text.
-    # Bindings are dropped for deleted leaves before the tree is rebuilt; a text
-    # correction does not reassign them.
+    # Bindings follow text-bearing membership, not only structural deletes.
+    # A list that is not the producer map cannot be realigned onto a neighbor.
+    binding_count = len(bindings) if bindings is not None else 0
+    misaligned = bindings is not None and binding_count != len(paths)
+    if bindings is not None and not misaligned:
+        _retain_source_bindings(nodes, bindings, paths, node_patches)
+
     struct_count = 0
     if node_patches:
-        if bindings is not None:
-            _retain_source_bindings(nodes, bindings, node_patches)
-        nodes, struct_count, struct_findings = _apply_structural_patches(nodes, node_patches)
+        nodes, struct_count, struct_findings = _apply_structural_patches(
+            nodes, node_patches, paths
+        )
         findings.extend(struct_findings)
+    if bindings is not None:
+        remaining = _text_leaf_paths(nodes)
+        if misaligned or len(bindings) != len(remaining):
+            # The leaf stays. Its crop does not: another line's box is not a binding.
+            bindings[:] = [None] * len(remaining)
+            findings.append(
+                _binding_lost_finding(len(paths), binding_count, len(remaining))
+            )
     return nodes, text_count + struct_count, tuple(findings)
 
 

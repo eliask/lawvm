@@ -32,6 +32,7 @@ from lawvm.ingest.llm_backends.vision_producer import (
 )
 from lawvm.ingest.page_elements import PageElementProducer, PageElements, PageLine
 from lawvm.ingest.page_level import (
+    PAGE_LINE_BINDING_LOST_RULE_ID,
     PAGE_LINE_RANK_SHIFT_RULE_ID,
     PAGE_LINE_UNBOUND_RULE_ID,
     _apply_delta_wire,
@@ -591,6 +592,166 @@ def test_structural_delete_reread_crops_the_survivors_line() -> None:
     assert vision.reread_boxes
     assert all(box.y0 == 760 for box in vision.reread_boxes)
     assert _rank_boxes(converged, elements)[1] == BBox(72, 760, 500, 772)
+
+
+def _assert_no_rank_shift(converged) -> None:
+    assert not any(
+        PAGE_LINE_RANK_SHIFT_RULE_ID in reason
+        for reason in converged.convergence.gate_reasons
+    )
+
+
+@pytest.mark.parametrize(
+    ("delta", "texts", "bindings", "boxes"),
+    [
+        (
+            f"1 PATCH 0 L1.0-5:{US}",
+            ["", "Beta", "Gamma"],
+            (1, 2),
+            [None, BBox(72, 780, 500, 792), BBox(72, 760, 500, 772)],
+        ),
+        (
+            f"1 PATCH 0 L3:{US}",
+            ["Alpha", "Beta", ""],
+            (0, 1),
+            [BBox(72, 800, 500, 812), BBox(72, 780, 500, 792), None],
+        ),
+        (
+            f"1 PATCH 0 L2.0-4:{US}",
+            ["Alpha", "", "Gamma"],
+            (0, 2),
+            [BBox(72, 800, 500, 812), None, BBox(72, 760, 500, 772)],
+        ),
+    ],
+)
+def test_emptying_a_line_keeps_later_leaves_on_their_source_lines(
+    delta: str,
+    texts: list[str],
+    bindings: tuple[int, ...],
+    boxes: list[BBox | None],
+) -> None:
+    # Whole-line and full-character deletion both leave the node in the tree.
+    # The emptied leaf drops out of the text-bearing population; it does not
+    # take its neighbors' source lines with it, and it does not donate its own.
+    elements = _rank_page()
+    cold = f"1 PARA 0 L1{US}2 PARA 0 L2{US}3 PARA 0 L3{US}"
+    converged = converge_page(
+        _RankVision(cold, (delta,)),
+        _manifestation(),
+        1,
+        elements,
+        reading_order_text="Alpha\nBeta\nGamma",
+        strict=True,
+    )
+    assert [node.text for node in converged.nodes] == texts
+    assert converged.source_line_bindings == bindings
+    assert _rank_boxes(converged, elements) == boxes
+    _assert_no_rank_shift(converged)
+    assert not any(
+        PAGE_LINE_BINDING_LOST_RULE_ID in reason
+        for reason in converged.convergence.gate_reasons
+    )
+
+
+def test_emptying_beta_does_not_reread_its_crop_into_gamma() -> None:
+    # Gamma stays the text it had. A re-read that returns Beta's line must not
+    # run on Beta's crop and must not replace Gamma.
+    elements = _rank_page()
+    cold = f"1 PARA 0 L1{US}2 PARA 0 L2{US}3 PARA 0 L3{US}"
+    delta = f"1 PATCH 0 L2.0-4:{US}2 PATCH 0 L3: Gamma CORRECTED{US}"
+    vision = _RereadRankVision(cold, (delta,), "Beta")
+    converged = converge_page(
+        vision,
+        _manifestation(),
+        1,
+        elements,
+        reading_order_text="Alpha\nBeta\nGamma",
+        strict=True,
+    )
+    assert [node.text for node in converged.nodes] == ["Alpha", "", "Gamma CORRECTED"]
+    assert converged.source_line_bindings == (0, 2)
+    assert _rank_boxes(converged, elements) == [
+        BBox(72, 800, 500, 812),
+        None,
+        BBox(72, 760, 500, 772),
+    ]
+    assert vision.reread_boxes
+    assert all(box.y0 == 760 for box in vision.reread_boxes)
+    assert all(box.y0 != 780 for box in vision.reread_boxes)
+    _assert_no_rank_shift(converged)
+
+
+def test_empty_and_structural_delete_keep_the_producer_address_map() -> None:
+    # Clearing line 2 and deleting original line 3 in one delta must delete Gamma,
+    # not Delta. Recomputing the address space after the text population changes
+    # would delete Delta.
+    texts = ("Alpha", "Beta", "Gamma", "Delta")
+    boxes = (
+        BBox(72, 800, 500, 812),
+        BBox(72, 780, 500, 792),
+        BBox(72, 760, 500, 772),
+        BBox(72, 740, 500, 752),
+    )
+    elements = PageElements(
+        page_num=1,
+        lines=texts,
+        page_lines=tuple(
+            PageLine(text=text, y_order=index, bbox=box, band="body")
+            for index, (text, box) in enumerate(zip(texts, boxes, strict=True))
+        ),
+        page_width=595.0,
+        page_height=842.0,
+    )
+    cold = f"1 PARA 0 L1{US}2 PARA 0 L2{US}3 PARA 0 L3{US}4 PARA 0 L4{US}"
+    delta = f"1 PATCH 0 L2:{US}2 PATCH 0 N3:{US}"
+    reading_order = "Alpha\nBeta\nGamma\nDelta"
+    converged = converge_page(
+        _RankVision(cold, (delta,)),
+        _manifestation(),
+        1,
+        elements,
+        reading_order_text=reading_order,
+        strict=True,
+    )
+    assert [node.text for node in converged.nodes] == ["Alpha", "", "Delta"]
+    assert converged.source_line_bindings == (0, 3)
+    simulacrum = build_page_simulacrum(
+        converged, _manifestation(), 1, elements, reading_order_text=reading_order
+    )
+    assert [node.anchor.bbox for node in simulacrum.nodes] == [boxes[0], None, boxes[3]]
+    _assert_no_rank_shift(converged)
+
+
+def test_unaligned_bindings_withhold_every_crop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A binding list that is not the producer map cannot be repaired by rank.
+    # The leaves stay; none of them receives another line's bbox.
+    elements = _rank_page()
+    cold = f"1 PARA 0 L1{US}2 PARA 0 L2{US}3 PARA 0 L3{US}"
+    delta = f"1 PATCH 0 L2: Beta CORRECTED{US}"
+
+    def _short(nodes: object, page_elements: object, cold_wire: str) -> list[int]:
+        del nodes, page_elements, cold_wire
+        return [0]
+
+    monkeypatch.setattr("lawvm.ingest.page_level._bindings_for_cold_read", _short)
+    converged = converge_page(
+        _RankVision(cold, (delta,)),
+        _manifestation(),
+        1,
+        elements,
+        reading_order_text="Alpha\nBeta\nGamma",
+        strict=True,
+    )
+    assert [node.text for node in converged.nodes] == ["Alpha", "Beta CORRECTED", "Gamma"]
+    assert converged.source_line_bindings == (None, None, None)
+    assert _rank_boxes(converged, elements) == [None, None, None]
+    assert any(
+        PAGE_LINE_BINDING_LOST_RULE_ID in reason
+        for reason in converged.convergence.gate_reasons
+    )
+    _assert_no_rank_shift(converged)
 
 def test_scanned_empty_crop_keeps_the_regions_already_read(monkeypatch: pytest.MonkeyPatch) -> None:
     import lawvm.ingest.visual as visual
