@@ -3053,35 +3053,25 @@ def _build_se_official_effect_plan_items(intent: SEOfficialElaboratedIntent) -> 
         if not label:
             continue
         items.append(SEOfficialEffectPlanItem(kind="insert_appendix", target_label=label, payload_label=label))
-    # A section the enacting clause names with §, and for which a sibling section
-    # already has a payload, is a planned effect even when its own payload is
-    # absent. Point amendments are left to the point planner: their clause text
-    # cites other sections that are not planned effects.
+    # A typed lydelse or insert target stays planned when a sibling section
+    # already has a payload and this member's payload is absent. The clause
+    # surface already named every member; scanning the raw clause for a label
+    # immediately before § drops earlier members of ``1 och 2 §§`` and
+    # ``1, 2 och 3 §§``. Point amendments stay with the point planner: their
+    # clause text cites sections that are not planned effects.
     clause_text = surface.enacting_clause or ""
-    named_in_clause = {
-        _label_norm(match.group(1))
-        for match in re.finditer(r"\b(\d+\s*[a-z]?)\s*§", clause_text, flags=re.IGNORECASE)
-    }
     if payload_surface.provisions and "punkt" not in clause_text.lower():
         covered_section_labels = {
             item.target_label
             for item in items
             if item.kind in {"replace_section", "insert_section"}
         }
+        normalized_inserted_labels = {_label_norm(label) for label in surface.inserted_section_labels}
         for label in (*surface.replace_section_labels, *surface.inserted_section_labels):
             normalized_label = _label_norm(label)
-            if (
-                not normalized_label
-                or normalized_label in covered_section_labels
-                or normalized_label not in named_in_clause
-                or (normalized_label.isdigit() and len(normalized_label) == 4)
-            ):
+            if not normalized_label or normalized_label in covered_section_labels:
                 continue
-            kind = (
-                "insert_section"
-                if normalized_label in {_label_norm(item) for item in surface.inserted_section_labels}
-                else "replace_section"
-            )
+            kind = "insert_section" if normalized_label in normalized_inserted_labels else "replace_section"
             items.append(
                 SEOfficialEffectPlanItem(
                     kind=kind,

@@ -7872,6 +7872,98 @@ def test_older_base_keeps_a_lowering_residual_from_cache_fresh_and_readonly() ->
     assert se_section_text_map(from_readonly.statute)["1"] == "Ny 1 §."
 
 
+def test_older_base_plural_lydelse_list_keeps_a_missing_earlier_member() -> None:
+    """``1 och 2 §§`` and ``1, 2 och 3 §§`` name every member in the typed clause.
+
+    A payload for only the last member must not reconstruct as complete, and
+    must not leave the earlier member looking unamended. Missing the last
+    member, and supplying every payload, stay the controls.
+    """
+    base_ir = build_se_official_base_statute(
+        {
+            "sfs_id": "2015:284",
+            "title": "Förordning (2015:284) om något",
+            "act_type": "förordning",
+            "is_amending_act": False,
+            "published_date": "2015-01-01",
+            "issued_date": "2015-01-01",
+            "provisions": [
+                {"label": "1", "text": "Bas 1 §."},
+                {"label": "2", "text": "Bas 2 §."},
+                {"label": "3", "text": "Bas 3 §."},
+            ],
+            "inserted_headings": [],
+            "appendices": [],
+        }
+    )
+    base_bytes = json.dumps(base_ir.to_jsonable_dict(), ensure_ascii=False).encode("utf-8")
+    ready = {
+        "rebuild_ready": True,
+        "seed_ready": True,
+        "base_sfs_id": "2015:284",
+        "pre_date": "2018-07-31",
+        "chain": [{"sfs_id": "2016:13", "ops_status": "compiled"}],
+    }
+
+    def rebuild(clause: str, provisions: list[dict[str, str]]):
+        act = _se_chain_act("2016:13", clause, provisions)
+        act["affected_section_labels"] = ["1", "2", "3"]
+        archive = _FakeArchive(
+            stored={
+                se_official_base_ir_locator("2015:284"): base_bytes,
+                se_official_act_locator("2016:13"): json.dumps(act, ensure_ascii=False).encode("utf-8"),
+            }
+        )
+        return rebuild_se_older_base_from_official_chain(archive, "2018:1381", plan=ready)
+
+    def skipped_labels(rebuilt) -> list[str]:
+        return [
+            str(item.detail["target_label"])
+            for item in rebuilt.adjudications
+            if item.kind == "se_official_effect_lowering_skipped"
+        ]
+
+    och_clause = (
+        "Regeringen föreskriver att 1 och 2 §§ förordningen (2015:284) om något ska ha följande lydelse."
+    )
+    missing_earlier = rebuild(och_clause, [{"label": "2", "text": "Ny 2 §."}])
+    earlier_text = se_section_text_map(missing_earlier.statute)
+    assert missing_earlier.complete is False
+    assert earlier_text["1"] == "Bas 1 §."
+    assert earlier_text["2"] == "Ny 2 §."
+    assert earlier_text["3"] == "Bas 3 §."
+    assert skipped_labels(missing_earlier) == ["1"]
+
+    comma_clause = (
+        "Regeringen föreskriver att 1, 2 och 3 §§ förordningen (2015:284) om något ska ha följande lydelse."
+    )
+    missing_comma = rebuild(comma_clause, [{"label": "3", "text": "Ny 3 §."}])
+    comma_text = se_section_text_map(missing_comma.statute)
+    assert missing_comma.complete is False
+    assert comma_text["1"] == "Bas 1 §."
+    assert comma_text["2"] == "Bas 2 §."
+    assert comma_text["3"] == "Ny 3 §."
+    assert skipped_labels(missing_comma) == ["1", "2"]
+
+    missing_last = rebuild(och_clause, [{"label": "1", "text": "Ny 1 §."}])
+    last_text = se_section_text_map(missing_last.statute)
+    assert missing_last.complete is False
+    assert last_text["1"] == "Ny 1 §."
+    assert last_text["2"] == "Bas 2 §."
+    assert skipped_labels(missing_last) == ["2"]
+
+    both = rebuild(
+        och_clause,
+        [{"label": "1", "text": "Ny 1 §."}, {"label": "2", "text": "Ny 2 §."}],
+    )
+    both_text = se_section_text_map(both.statute)
+    assert both.complete is True
+    assert both_text["1"] == "Ny 1 §."
+    assert both_text["2"] == "Ny 2 §."
+    assert both_text["3"] == "Bas 3 §."
+    assert skipped_labels(both) == []
+
+
 def test_older_base_supported_zero_effect_step_stays_complete() -> None:
     non_amending = {
         "sfs_id": "2016:13",
