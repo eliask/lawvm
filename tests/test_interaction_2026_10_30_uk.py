@@ -415,6 +415,45 @@ def test_incomplete_cited_scope_does_not_admit_a_prospective_effect(monkeypatch)
         for row in paragraph_rows
     )
 
+    schedule_split = b"""
+    <Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation">
+      <Schedules>
+        <Schedule IdURI="http://www.legislation.gov.uk/id/ukpga/1996/46/schedule/1"
+                  RestrictStartDate="2001-01-01">
+          <P1group IdURI="http://www.legislation.gov.uk/id/ukpga/1996/46/schedule/1/paragraph/1"
+                   RestrictStartDate="2010-01-01"/>
+          <P1group IdURI="http://www.legislation.gov.uk/id/ukpga/1996/46/schedule/1/paragraph/2"
+                   RestrictStartDate="2030-01-01"/>
+        </Schedule>
+      </Schedules>
+    </Legislation>
+    """
+    admitted_paragraph = _run("Sch. 1 para. 1", schedule_split)
+    assert compiled == ["uk_interaction_prospective"]
+    assert any(
+        row["rule_id"] == "uk_effect_pit_prospective_commencement_in_force"
+        for row in admitted_paragraph
+    )
+    for provisions in (
+        "Sch. 1 para. 1, 2",
+        "Sch. 1 para. 1 and 2",
+        "Sch. 1 paras. 1, 2",
+        "Sch. 1 paras. 2",
+    ):
+        future = _run(provisions, schedule_split)
+        assert compiled == [], provisions
+        assert any(
+            row["rule_id"] == "uk_effect_pit_prospective_commencement_future_rejected"
+            for row in future
+        ), provisions
+    for provisions in ("Sch. 1 para. 1-2", "Sch. 1 paras. 1 to 2", "Sch. 1 paras. 1-2"):
+        withheld = _run(provisions, schedule_split)
+        assert compiled == [], provisions
+        assert any(
+            row["rule_id"] == "uk_effect_pit_prospective_commencement_unresolved"
+            for row in withheld
+        ), provisions
+
 
 def _demo_statute(kind: IRNodeKind, label: str, text: str) -> IRStatute:
     return IRStatute(

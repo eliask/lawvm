@@ -37,7 +37,10 @@ _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
 # prefix can count as in force. Schedules are not flattened either: a schedule
 # root, Part, and paragraph may carry different start dates, so a "Sch. N"
 # reference does not inherit dates from "Sch. N para. M". A plural schedule
-# list keeps every member. A schedule range stays unresolved residue.
+# list keeps every member. A schedule range stays unresolved residue. A
+# paragraph list inside one schedule keeps every member at paragraph depth.
+# A paragraph range, or a "paras." cite that does not name each member, stays
+# unresolved and does not fall back to the schedule root.
 _SECTION_CITE_HEAD_RE = re.compile(
     r"\b(?P<mark>ss|s)\.?(?=\s{0,8}\d)",
     re.I,
@@ -64,8 +67,24 @@ _SCHEDULE_PART_REF_RE = re.compile(
     r"\b(?:Pt|Part)\.?\s*([IVXLCDM]+|\d+[A-Za-z]*)",
     re.I,
 )
-_SCHEDULE_PARAGRAPH_REF_RE = re.compile(
-    r"\bpara(?:graph)?\.?\s*([A-Za-z]?\d+[A-Za-z]*|p\d+[A-Za-z]*)",
+# Plural "paras." / "paragraphs" is the same family as "para." The head is
+# only a citation when a paragraph label follows. The word alone is still a
+# paragraph cite, so it must not be read as the schedule root.
+_SCHEDULE_PARAGRAPH_WORD_RE = re.compile(
+    r"\bpara(?:graphs|graph|s)?(?:\.|\b)",
+    re.I,
+)
+_SCHEDULE_PARAGRAPH_HEAD_RE = re.compile(
+    r"\bpara(?:graphs|graph|s)?(?:\.|\b)(?=\s{0,8}(?:[A-Za-z]?\d|p\d))",
+    re.I,
+)
+_SCHEDULE_PARAGRAPH_LABEL_RE = re.compile(
+    r"\s{0,8}(?P<label>[A-Za-z]?\d+[A-Za-z]{0,8}|p\d+[A-Za-z]{0,8})",
+    re.I,
+)
+_SCHEDULE_PARAGRAPH_RANGE_RE = re.compile(
+    r"\s{0,3}(?:-|–|—|\bto\b)\s{0,3}"
+    r"(?:para(?:graphs|graph|s)?(?:\.|\b)\s{0,3})?[A-Za-z]?\d",
     re.I,
 )
 _TOP_LEVEL_AFTER_SCHEDULE_RE = re.compile(
@@ -206,6 +225,79 @@ def _normalize_schedule_paragraph_label(label: str) -> str:
     return text
 
 
+def _blank_or_single_part(fragment: str) -> bool:
+    """True when text beside a paragraph cite is empty or one Part reference."""
+    part = _SCHEDULE_PART_REF_RE.search(fragment)
+    if part is None:
+        return fragment.strip(" \t,.;:") == ""
+    before = fragment[: part.start()]
+    after = fragment[part.end() :]
+    return before.strip(" \t,.;:") == "" and after.strip(" \t,.;:") == ""
+
+
+def _following_provision_boundary(text: str, cursor: int) -> bool:
+    """True when ``cursor`` opens a cite that is not another paragraph member."""
+    return (
+        _SCHEDULE_REF_RE.match(text, cursor) is not None
+        or _SECTION_CITE_HEAD_RE.match(text, cursor) is not None
+        or _TOP_LEVEL_AFTER_SCHEDULE_RE.match(text, cursor) is not None
+        or _SCHEDULE_PART_REF_RE.match(text, cursor) is not None
+    )
+
+
+def _parse_schedule_paragraph_list(
+    text: str, start: int, end: int
+) -> tuple[tuple[str, ...], str | None] | None:
+    """Parse paragraph members inside one schedule citation.
+
+    ``None`` means the region names no paragraph. Labels keep every cited
+    member. An unresolved string is the whole unsupported cite: a range, a
+    dropped tail, or a paragraph word with no label. That result is not the
+    schedule root and not the first paragraph alone.
+    """
+    word = _SCHEDULE_PARAGRAPH_WORD_RE.search(text, start, end)
+    if word is None:
+        return None
+    head = _SCHEDULE_PARAGRAPH_HEAD_RE.search(text, start, end)
+    if head is None or not _blank_or_single_part(text[start : head.start()]):
+        return (), text[word.start() : end].strip().lower()
+    cursor = head.end()
+    labels: list[str] = []
+    while cursor <= end:
+        repeated = _SCHEDULE_PARAGRAPH_HEAD_RE.match(text, cursor)
+        if repeated is not None and repeated.end() <= end:
+            cursor = repeated.end()
+        label_match = _SCHEDULE_PARAGRAPH_LABEL_RE.match(text, cursor)
+        if label_match is None or label_match.end() > end:
+            return (), text[head.start() : end].strip().lower()
+        cursor = label_match.end()
+        _parens, cursor, paren_failed = _consume_section_parens(text, cursor)
+        if paren_failed or cursor > end:
+            return (), text[head.start() : end].strip().lower()
+        range_tail = _SCHEDULE_PARAGRAPH_RANGE_RE.match(text, cursor)
+        if range_tail is not None and range_tail.end() <= end:
+            return (), text[head.start() : range_tail.end()].strip().lower()
+        labels.append(label_match.group("label"))
+        separator_end = _section_list_separator_end(text, cursor)
+        if separator_end is None or separator_end > end:
+            break
+        next_head = _SCHEDULE_PARAGRAPH_HEAD_RE.match(text, separator_end)
+        next_label = _SCHEDULE_PARAGRAPH_LABEL_RE.match(text, separator_end)
+        continues = (next_head is not None and next_head.end() <= end) or (
+            next_label is not None and next_label.end() <= end
+        )
+        if continues:
+            cursor = separator_end
+            continue
+        if separator_end >= end or _following_provision_boundary(text, separator_end):
+            cursor = separator_end
+            break
+        return (), text[head.start() : end].strip().lower()
+    if not labels or not _blank_or_single_part(text[cursor:end]):
+        return (), text[head.start() : end].strip().lower()
+    return tuple(labels), None
+
+
 def _section_list_separator_end(text: str, cursor: int) -> int | None:
     """Return the cursor after a list separator, without consuming the next cite."""
     comma = _SECTION_CITE_COMMA_RE.match(text, cursor)
@@ -338,25 +430,28 @@ def parse_affecting_provision_refs(affecting_provisions: str) -> dict[str, set[s
             cursor = label_match.end()
         if range_blocked:
             continue
-        trail = text[cursor:next_start]
-        top_level_match = _TOP_LEVEL_AFTER_SCHEDULE_RE.search(trail)
+        region_end = next_start
+        top_level_match = _TOP_LEVEL_AFTER_SCHEDULE_RE.search(text, cursor, next_start)
         if top_level_match is not None:
-            trail = trail[: top_level_match.start()]
-        paragraph_match = _SCHEDULE_PARAGRAPH_REF_RE.search(trail)
-        part_match = _SCHEDULE_PART_REF_RE.search(trail)
-        if len(schedule_labels) > 1 and (
-            paragraph_match is not None or part_match is not None
-        ):
-            extent = paragraph_match if paragraph_match is not None else part_match
-            if extent is None:
+            region_end = top_level_match.start()
+        paragraph_parsed = _parse_schedule_paragraph_list(text, cursor, region_end)
+        if paragraph_parsed is not None:
+            paragraph_labels, paragraph_unresolved = paragraph_parsed
+            if paragraph_unresolved is not None or len(schedule_labels) != 1:
+                residue = paragraph_unresolved or text[match.start() : region_end].strip().lower()
+                unresolved.add(residue or text[match.start() : match.end()].strip().lower())
                 continue
-            unresolved.add(
-                text[match.start() : cursor + extent.end()].strip().lower()
-            )
+            for paragraph_label in paragraph_labels:
+                schedule_paragraphs.add(
+                    f"{schedule_labels[0]}/"
+                    f"{_normalize_schedule_paragraph_label(paragraph_label)}"
+                )
             continue
-        if len(schedule_labels) == 1 and paragraph_match is not None:
-            schedule_paragraphs.add(
-                f"{schedule_labels[0]}/{_normalize_schedule_paragraph_label(paragraph_match.group(1))}"
+        trail = text[cursor:region_end]
+        part_match = _SCHEDULE_PART_REF_RE.search(trail)
+        if len(schedule_labels) > 1 and part_match is not None:
+            unresolved.add(
+                text[match.start() : cursor + part_match.end()].strip().lower()
             )
             continue
         if len(schedule_labels) == 1 and part_match is not None:
@@ -599,7 +694,9 @@ def affecting_provision_in_force(
     unknown when section 2 has no witness. ``ss. 17-19`` and a third
     parenthetical stay unknown. ``Schs. 1, 2`` needs a witness for each
     schedule. ``Schs. 1 to 3`` stays unknown. A paragraph uses its own
-    witness, not the subsection date.
+    witness, not the subsection date. ``Sch. N para. 1, 2`` needs each
+    paragraph. The schedule root's earlier date does not commence that list,
+    and ``Sch. N para. 1-2`` stays unknown.
     """
     # A range tail that this parser does not resolve (``ss. 17-19``) must not
     # become in force because the first cited section has a start date.

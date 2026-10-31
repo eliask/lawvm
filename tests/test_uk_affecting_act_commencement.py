@@ -107,6 +107,31 @@ class TestParseRefs:
         assert refs["schedule"] == set()
         assert refs["schedule_paragraph"] == {"3/1a"}
 
+    def test_schedule_paragraph_list_keeps_every_member(self) -> None:
+        listed = parse_affecting_provision_refs("Sch. 1 para. 1, 2")
+        assert listed["schedule"] == set()
+        assert listed["schedule_paragraph"] == {"1/1", "1/2"}
+        assert listed["unresolved"] == set()
+        joined = parse_affecting_provision_refs("Sch. 1 para. 1 and 2")
+        assert joined["schedule_paragraph"] == {"1/1", "1/2"}
+        assert joined["unresolved"] == set()
+        plural = parse_affecting_provision_refs("Sch. 1 paras. 1, 2")
+        assert plural["schedule"] == set()
+        assert plural["schedule_paragraph"] == {"1/1", "1/2"}
+        words = parse_affecting_provision_refs("Schedule 1 paragraphs 1 and 2")
+        assert words["schedule"] == set()
+        assert words["schedule_paragraph"] == {"1/1", "1/2"}
+        repeated = parse_affecting_provision_refs("Sch. 1 para. 1, para. 2")
+        assert repeated["schedule_paragraph"] == {"1/1", "1/2"}
+        assert repeated["unresolved"] == set()
+
+    def test_schedule_paragraph_range_does_not_collapse(self) -> None:
+        for cite in ("Sch. 1 para. 1-2", "Sch. 1 paras. 1 to 2", "Sch. 1 paras. 1-2"):
+            refs = parse_affecting_provision_refs(cite)
+            assert refs["schedule"] == set()
+            assert refs["schedule_paragraph"] == set()
+            assert refs["unresolved"]
+
     def test_id_uri_kind_parser_preserves_supported_shapes(self) -> None:
         assert _provision_kind_for_id("/section/17") == ("section", "17")
         assert _provision_kind_for_id("/section/17/2") == ("subsection", "17/2")
@@ -219,6 +244,48 @@ class TestInForce:
     def test_all_cited_must_be_in_force(self) -> None:
         # cites section 17 (in force) AND schedule 5 (future) -> not fully in force
         assert affecting_provision_in_force("s. 17 Sch. 5", _AFFECTING_XML, as_of="2026-05-30") is False
+
+    def test_schedule_paragraph_list_needs_every_member(self) -> None:
+        xml = f"""<?xml version="1.0"?>
+<Legislation xmlns="{_NS}">
+  <Schedules>
+    <Schedule IdURI="http://www.legislation.gov.uk/id/ukpga/2010/1/schedule/1"
+              RestrictStartDate="2001-01-01">
+      <P1group IdURI="http://www.legislation.gov.uk/id/ukpga/2010/1/schedule/1/paragraph/1"
+               RestrictStartDate="2010-01-01"/>
+      <P1group IdURI="http://www.legislation.gov.uk/id/ukpga/2010/1/schedule/1/paragraph/2"
+               RestrictStartDate="2030-01-01"/>
+    </Schedule>
+  </Schedules>
+</Legislation>
+""".encode()
+        assert affecting_provision_in_force("Sch. 1", xml, as_of="2026-01-01") is True
+        assert affecting_provision_in_force("Sch. 1 para. 1", xml, as_of="2026-01-01") is True
+        assert affecting_provision_in_force("Sch. 1 para. 2", xml, as_of="2026-01-01") is False
+        assert affecting_provision_in_force("Sch. 1 paras. 2", xml, as_of="2026-01-01") is False
+        assert affecting_provision_start_dates("Sch. 1 para. 1, 2", xml) == [
+            "2010-01-01",
+            "2030-01-01",
+        ]
+        assert affecting_provision_in_force("Sch. 1 para. 1, 2", xml, as_of="2026-01-01") is False
+        assert affecting_provision_in_force("Sch. 1 para. 1 and 2", xml, as_of="2026-01-01") is False
+        assert affecting_provision_in_force("Sch. 1 paras. 1, 2", xml, as_of="2026-01-01") is False
+        assert affecting_provision_in_force("Sch. 1 para. 1 and 2", xml, as_of="2030-01-01") is True
+        assert affecting_provision_in_force("Sch. 1 para. 1-2", xml, as_of="2030-01-01") is None
+        assert affecting_provision_in_force("Sch. 1 paras. 1 to 2", xml, as_of="2030-01-01") is None
+        missing = f"""<?xml version="1.0"?>
+<Legislation xmlns="{_NS}">
+  <Schedules>
+    <Schedule IdURI="http://www.legislation.gov.uk/id/ukpga/2010/1/schedule/1"
+              RestrictStartDate="2001-01-01">
+      <P1group IdURI="http://www.legislation.gov.uk/id/ukpga/2010/1/schedule/1/paragraph/1"
+               RestrictStartDate="2010-01-01"/>
+    </Schedule>
+  </Schedules>
+</Legislation>
+""".encode()
+        assert affecting_provision_in_force("Sch. 1 para. 1, 2", missing, as_of="2026-01-01") is None
+        assert affecting_provision_in_force("Sch. 1 paras. 1 and 2", missing, as_of="2026-01-01") is None
 
     def test_plural_schedule_list_needs_every_member(self) -> None:
         xml = f"""<?xml version="1.0"?>
