@@ -578,6 +578,38 @@ def test_pit_diff_refs_query_scopes_provision_not_section_prefix() -> None:
         )
 
 
+def test_pit_diff_refs_like_keeps_underscore_and_percent_literal() -> None:
+    """``7_1`` does not match ``7X1``, and ``7%1`` does not match ``7Y1``."""
+    duckdb = pytest.importorskip("duckdb")
+    underscore = cmd_pit_diff._refs_source_scope("1992/734/7_1")
+    percent = cmd_pit_diff._refs_source_scope("1992/734/7%1")
+    assert r"LIKE '1992/734/7\_1/%' ESCAPE '\'" in underscore
+    assert r"LIKE '1992/734/7\%1/%' ESCAPE '\'" in percent
+    con = duckdb.connect()
+    con.execute(
+        """
+        CREATE TABLE refs AS
+        SELECT * FROM (VALUES
+            ('1992/734', '1992/734/7_1'),
+            ('1992/734', '1992/734/7_1/2'),
+            ('1992/734', '1992/734/7X1/2'),
+            ('1992/734', '1992/734/7%1'),
+            ('1992/734', '1992/734/7%1/2'),
+            ('1992/734', '1992/734/7Y1/2')
+        ) t(source_statute_id, source_provision_ref_str)
+        """
+    )
+    underscore_rows = con.execute(
+        f"SELECT source_provision_ref_str FROM refs WHERE {underscore} ORDER BY 1"
+    ).fetchall()
+    percent_rows = con.execute(
+        f"SELECT source_provision_ref_str FROM refs WHERE {percent} ORDER BY 1"
+    ).fetchall()
+    con.close()
+    assert underscore_rows == [("1992/734/7_1",), ("1992/734/7_1/2",)]
+    assert percent_rows == [("1992/734/7%1",), ("1992/734/7%1/2",)]
+
+
 def test_pit_diff_refs_rows_keep_section_descendants_only(
     tmp_path: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:

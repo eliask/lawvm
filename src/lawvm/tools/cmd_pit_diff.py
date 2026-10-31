@@ -148,6 +148,13 @@ def _sql_quote(value: str) -> str:
     return value.replace("'", "''")
 
 
+def _sql_like_literal(value: str) -> str:
+    """Quote one LIKE body. ``%`` and ``_`` in the ref stay literal."""
+
+    escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return _sql_quote(escaped)
+
+
 def _refs_statute_and_provision(provision_ref: str) -> tuple[str, str | None]:
     """Statute id, and the full provision ref when a tail was requested.
 
@@ -176,18 +183,20 @@ def _refs_source_scope(provision_ref: str) -> str:
     """Statute predicate, plus exact-or-descendant provision scope.
 
     ``1992/734/7`` matches that ref and ``1992/734/7/...``. The next character
-    must be ``/``, so section 7 does not include section 70 or 71. A
-    whole-statute request adds no provision predicate.
+    must be ``/``, so section 7 does not include section 70 or 71. ``_`` and
+    ``%`` inside the requested ref are literal. A whole-statute request adds
+    no provision predicate.
     """
     statute_id, scoped_ref = _refs_statute_and_provision(provision_ref)
     scope = f"source_statute_id = '{_sql_quote(statute_id)}'"
     if scoped_ref is None:
         return scope
     safe_ref = _sql_quote(scoped_ref)
+    like_ref = _sql_like_literal(scoped_ref)
     return (
         f"{scope} AND ("
         f"source_provision_ref_str = '{safe_ref}' OR "
-        f"source_provision_ref_str LIKE '{safe_ref}/%'"
+        f"source_provision_ref_str LIKE '{like_ref}/%' ESCAPE '\\'"
         ")"
     )
 
