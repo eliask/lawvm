@@ -260,6 +260,221 @@ def test_filter_cancelled_pending_refs_drops_future_effect_source_rewritten_befo
     assert adjudications[0].detail["reason"] == "source_paragraphs_rewritten_before_commencement"
 
 
+def _ee_titled_act_xml(title: str, paragraphs: str) -> bytes:
+    return f"""
+    <oigusakt xmlns="akt_1_10.06.2010">
+      <aktinimi><nimi><pealkiri>{title}</pealkiri></nimi></aktinimi>
+      <sisu>
+        {paragraphs}
+      </sisu>
+    </oigusakt>
+    """.encode()
+
+
+def test_filter_cancelled_pending_refs_does_not_widen_a_partial_repeal(
+    monkeypatch,
+) -> None:
+    source_title = "Toiduseaduse muutmise seadus"
+    source_xml = _ee_titled_act_xml(
+        source_title,
+        """
+        <paragrahv>
+          <paragrahvNr>1</paragrahvNr>
+          <paragrahvPealkiri>Toiduseaduse muutmine</paragrahvPealkiri>
+          <sisuTekst><tavatekst>Toiduseaduses tehakse järgmised muudatused.</tavatekst></sisuTekst>
+        </paragrahv>
+        <paragrahv>
+          <paragrahvNr>2</paragrahvNr>
+          <paragrahvPealkiri>Toiduseaduse muutmine</paragrahvPealkiri>
+          <sisuTekst><tavatekst>Toiduseaduse § 4 muudetakse.</tavatekst></sisuTekst>
+        </paragrahv>
+        """,
+    )
+    partial_xml = _ee_titled_act_xml(
+        source_title + "e muutmise seadus",
+        """
+        <paragrahv>
+          <paragrahvNr>1</paragrahvNr>
+          <paragrahvPealkiri>Toiduseaduse muutmise seaduse muutmine</paragrahvPealkiri>
+          <sisuTekst><tavatekst>Toiduseaduse muutmise seaduse § 1 lõige 2 ja § 2 punkt 3 jäetakse välja.</tavatekst></sisuTekst>
+        </paragrahv>
+        """,
+    )
+    monkeypatch.setattr(
+        "lawvm.estonia.replay.fetch_rt_xml",
+        lambda akt_viide, archive: {"source": source_xml, "partial": partial_xml}[akt_viide],
+    )
+    refs = [
+        _ref("source", "2024-01-01", "2025-01-01"),
+        _ref("partial", "2024-06-01", "2025-01-01"),
+    ]
+    adjudications: list = []
+
+    filtered = _ee_filter_cancelled_pending_refs(
+        refs,
+        target_title="Toiduseadus",
+        archive=None,
+        adjudications_out=adjudications,
+    )
+
+    assert [ref.aktViide for ref in filtered.accepted_items] == ["source", "partial"]
+    assert filtered.rejected_items == ()
+    assert adjudications == []
+
+
+def test_filter_cancelled_pending_refs_does_not_widen_a_partial_rewrite(
+    monkeypatch,
+) -> None:
+    source_title = "Toiduseaduse muutmise seadus"
+    source_xml = _ee_titled_act_xml(
+        source_title,
+        """
+        <paragrahv>
+          <paragrahvNr>75</paragrahvNr>
+          <paragrahvPealkiri>Toiduseaduse muutmine</paragrahvPealkiri>
+          <sisuTekst><tavatekst>Toiduseaduse § 8 muudetakse.</tavatekst></sisuTekst>
+        </paragrahv>
+        """,
+    )
+    rewriter_xml = _ee_titled_act_xml(
+        source_title + "e muutmise seadus",
+        """
+        <paragrahv>
+          <paragrahvNr>1</paragrahvNr>
+          <paragrahvPealkiri>Toiduseaduse muutmise seaduse muutmine</paragrahvPealkiri>
+          <sisuTekst>
+            <HTMLKonteiner><![CDATA[
+              <p><b>4)</b> paragrahvi 75 lõike 1 tekst muudetakse ja sõnastatakse järgmiselt:</p>
+              <p>„Toiduseaduse § 8 lõige 1 muudetakse.”</p>
+            ]]></HTMLKonteiner>
+          </sisuTekst>
+        </paragrahv>
+        """,
+    )
+    monkeypatch.setattr(
+        "lawvm.estonia.replay.fetch_rt_xml",
+        lambda akt_viide, archive: {"source": source_xml, "rewriter": rewriter_xml}[akt_viide],
+    )
+    refs = [
+        _ref("source", "2024-01-01", "2025-09-01"),
+        _ref("rewriter", "2024-06-01", "2025-09-01"),
+    ]
+    adjudications: list = []
+
+    filtered = _ee_filter_cancelled_pending_refs(
+        refs,
+        target_title="Toiduseadus",
+        archive=None,
+        adjudications_out=adjudications,
+    )
+
+    assert [ref.aktViide for ref in filtered.accepted_items] == ["source", "rewriter"]
+    assert filtered.rejected_items == ()
+    assert adjudications == []
+
+
+def test_filter_cancelled_pending_refs_keeps_earlier_slice_when_future_slice_is_repealed(
+    monkeypatch,
+) -> None:
+    source_title = "Toiduseaduse muutmise seadus"
+    source_xml = _ee_titled_act_xml(
+        source_title,
+        """
+        <paragrahv>
+          <paragrahvNr>1</paragrahvNr>
+          <paragrahvPealkiri>Toiduseaduse muutmine</paragrahvPealkiri>
+          <sisuTekst><tavatekst>Toiduseaduses tehakse järgmised muudatused.</tavatekst></sisuTekst>
+        </paragrahv>
+        """,
+    )
+    repealer_xml = _ee_titled_act_xml(
+        source_title + "e muutmise seadus",
+        """
+        <paragrahv>
+          <paragrahvNr>1</paragrahvNr>
+          <paragrahvPealkiri>Toiduseaduse muutmise seaduse muutmine</paragrahvPealkiri>
+          <sisuTekst><tavatekst>Toiduseaduse muutmise seaduse § 1 jäetakse välja.</tavatekst></sisuTekst>
+        </paragrahv>
+        """,
+    )
+    monkeypatch.setattr(
+        "lawvm.estonia.replay.fetch_rt_xml",
+        lambda akt_viide, archive: {"act": source_xml, "repealer": repealer_xml}[akt_viide],
+    )
+    early = _ref("act", "2010-01-01", "2012-01-01")
+    future = _ref("act", "2010-01-01", "2014-01-01")
+    repealer = _ref("repealer", "2013-06-01", "2014-01-01")
+    adjudications: list = []
+
+    filtered = _ee_filter_cancelled_pending_refs(
+        [future, early, repealer],
+        target_title="Toiduseadus",
+        archive=None,
+        adjudications_out=adjudications,
+    )
+
+    assert [(ref.aktViide, ref.joustumine) for ref in filtered.accepted_items] == [
+        (early.aktViide, early.joustumine),
+        (repealer.aktViide, repealer.joustumine),
+    ]
+    assert [(item.item.aktViide, item.item.joustumine) for item in filtered.rejected_items] == [
+        (future.aktViide, future.joustumine),
+    ]
+    assert adjudications[0].detail["filtered_effective"] == "2014-01-01"
+    assert adjudications[0].detail["reason"] == "source_paragraphs_repealed_before_commencement"
+
+
+def test_filter_cancelled_pending_refs_incomplete_population_stays_unresolved(
+    monkeypatch,
+) -> None:
+    source_title = "Toiduseaduse muutmise seadus"
+    source_xml = _ee_titled_act_xml(
+        source_title,
+        """
+        <paragrahv>
+          <paragrahvNr>1</paragrahvNr>
+          <paragrahvPealkiri>Toiduseaduse muutmine</paragrahvPealkiri>
+          <sisuTekst><tavatekst>Toiduseaduse § 2 muudetakse.</tavatekst></sisuTekst>
+        </paragrahv>
+        <paragrahv>
+          <paragrahvNr>2</paragrahvNr>
+          <paragrahvPealkiri>Toiduseaduse muutmine</paragrahvPealkiri>
+          <sisuTekst><tavatekst>Toiduseaduse § 3 muudetakse.</tavatekst></sisuTekst>
+        </paragrahv>
+        """,
+    )
+    repealer_xml = _ee_titled_act_xml(
+        source_title + "e muutmise seadus",
+        """
+        <paragrahv>
+          <paragrahvNr>1</paragrahvNr>
+          <paragrahvPealkiri>Toiduseaduse muutmise seaduse muutmine</paragrahvPealkiri>
+          <sisuTekst><tavatekst>Toiduseaduse muutmise seaduse § 1 jäetakse välja.</tavatekst></sisuTekst>
+        </paragrahv>
+        """,
+    )
+    monkeypatch.setattr(
+        "lawvm.estonia.replay.fetch_rt_xml",
+        lambda akt_viide, archive: {"source": source_xml, "repealer": repealer_xml}[akt_viide],
+    )
+    refs = [
+        _ref("source", "2024-01-01", "2025-01-01"),
+        _ref("repealer", "2024-06-01", "2025-01-01"),
+    ]
+    adjudications: list = []
+
+    filtered = _ee_filter_cancelled_pending_refs(
+        refs,
+        target_title="Toiduseadus",
+        archive=None,
+        adjudications_out=adjudications,
+    )
+
+    assert [ref.aktViide for ref in filtered.accepted_items] == ["source", "repealer"]
+    assert filtered.rejected_items == ()
+    assert adjudications == []
+
+
 def test_ee_rt_xml_source_lane_detail_returns_typed_selection_evidence() -> None:
     typed_selection = _ee_rt_xml_source_lane_detail(
         rule_id="ee_amendment_source_fetch_failed",

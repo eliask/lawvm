@@ -437,11 +437,22 @@ def _ee_extract_repealed_source_paragraph_numbers(
     return _ee_repealed_source_paragraph_numbers_from_root(root, amended_act_title)
 
 
+# Nominative lõige does not contain the genitive stem lõik. Either form, or
+# punkt, names a partial provision and does not extinguish the section.
+_EE_PARTIAL_SOURCE_PROVISION_RE = re.compile(
+    r"\b(?:lõige|lõik|punkt)",
+    re.IGNORECASE,
+)
+
+
 def _ee_repealed_source_paragraph_numbers_from_root(
     root: ET.Element[str],
     amended_act_title: str,
 ) -> set[str]:
-    """Collect repealed source paragraph numbers from a root already parsed."""
+    """Collect wholly repealed source paragraph numbers from a root already parsed.
+
+    A subsection or point repeal is not evidence that the section is gone.
+    """
     ns = _ee_xml_ns(root)
     repealed: set[str] = set()
     for para in root.iter(f"{{{ns}}}paragrahv"):
@@ -455,13 +466,14 @@ def _ee_repealed_source_paragraph_numbers_from_root(
             continue
         prefix = first_tava.split("jäetakse välja", 1)[0]
         for sec_chunk in re.findall(r'§[^§]+', prefix):
+            if _EE_PARTIAL_SOURCE_PROVISION_RE.search(sec_chunk):
+                continue
             numbers = re.findall(r'\d[\d\s¹²³⁴⁵⁶⁷⁸⁹⁰]*', sec_chunk)
             if not numbers:
                 continue
             repealed.add(numbers[0].strip())
-            if "lõige" not in sec_chunk and "punkt" not in sec_chunk:
-                for extra in numbers[1:]:
-                    repealed.add(extra.strip())
+            for extra in numbers[1:]:
+                repealed.add(extra.strip())
     return repealed
 
 
@@ -527,6 +539,8 @@ def _ee_rewritten_source_paragraph_numbers_from_root(
                 plain,
                 re.IGNORECASE | re.DOTALL,
             ):
+                if _EE_PARTIAL_SOURCE_PROVISION_RE.search(match.group(0)):
+                    continue
                 rewritten.add(_normalize_num(match.group(1).strip()))
     return rewritten
 
@@ -807,7 +821,12 @@ def _ee_filter_cancelled_pending_refs(
             target_title,
         )
 
-    cancelled: set[str] = set()
+    # Identity is the amendment slice (act + effective date), not the act id.
+    # A future slice's cancellation must not drop an earlier slice of the same act.
+    # Whole-slice exclusion requires every target paragraph to be wholly repealed
+    # or rewritten. A partial provision, or a proper subset of the paragraphs,
+    # leaves the slice in force.
+    cancelled: set[tuple[str, str]] = set()
     sorted_refs = sorted(refs, key=_ee_ref_sort_key)
     for idx, ref in enumerate(sorted_refs):
         target_paras = target_sections.get(ref.aktViide) or set()
@@ -816,9 +835,12 @@ def _ee_filter_cancelled_pending_refs(
         ref_title = ref_titles.get(ref.aktViide, "")
         if not ref_title:
             continue
+        slice_key = (ref.aktViide, ref.joustumine)
         for later in sorted_refs[idx + 1:]:
             if later.joustumine > ref.joustumine:
                 break
+            if (later.aktViide, later.joustumine) == slice_key:
+                continue
             repealer_root = ref_roots.get(later.aktViide)
             if repealer_root is None:
                 continue
@@ -827,7 +849,7 @@ def _ee_filter_cancelled_pending_refs(
                 ref_title,
             )
             if target_paras and target_paras.issubset(repealed_paras):
-                cancelled.add(ref.aktViide)
+                cancelled.add(slice_key)
                 if adjudications_out is not None:
                     adjudications_out.append(
                         _ee_orchestration_adjudication(
@@ -841,6 +863,7 @@ def _ee_filter_cancelled_pending_refs(
                             family="pending_amendment_cancellation_filter",
                             detail={
                                 "filtered_amendment": ref.aktViide,
+                                "filtered_effective": ref.joustumine,
                                 "filtering_amendment": later.aktViide,
                                 "reason": "source_paragraphs_repealed_before_commencement",
                                 "target_paragraphs": tuple(sorted(target_paras)),
@@ -856,7 +879,7 @@ def _ee_filter_cancelled_pending_refs(
                 ref_title,
             )
             if target_paras and target_paras.issubset(rewritten_paras):
-                cancelled.add(ref.aktViide)
+                cancelled.add(slice_key)
                 if adjudications_out is not None:
                     adjudications_out.append(
                         _ee_orchestration_adjudication(
@@ -870,6 +893,7 @@ def _ee_filter_cancelled_pending_refs(
                             family="pending_amendment_cancellation_filter",
                             detail={
                                 "filtered_amendment": ref.aktViide,
+                                "filtered_effective": ref.joustumine,
                                 "filtering_amendment": later.aktViide,
                                 "reason": "source_paragraphs_rewritten_before_commencement",
                                 "target_paragraphs": tuple(sorted(target_paras)),
@@ -881,16 +905,19 @@ def _ee_filter_cancelled_pending_refs(
                     )
                 break
 
-    accepted = [ref for ref in refs if ref.aktViide not in cancelled]
+    accepted = [ref for ref in refs if (ref.aktViide, ref.joustumine) not in cancelled]
     rejected = [
         RejectedItem(
             item=ref,
-            reason=f"cancelled_pending_amendment: {ref.aktViide} is cancelled by a later same-commencement source act",
+            reason=(
+                "cancelled_pending_amendment: "
+                f"{ref.aktViide}@{ref.joustumine} is cancelled by a later same-commencement source act"
+            ),
             reason_code="cancelled_pending_amendment",
             blocking=False,
         )
         for ref in refs
-        if ref.aktViide in cancelled
+        if (ref.aktViide, ref.joustumine) in cancelled
     ]
     return FilterResult(
         accepted_items=tuple(accepted),
