@@ -120,6 +120,7 @@ from lawvm.api.regime_artifact import (
 )
 from lawvm.api.profiles import (
     JurisdictionAdapter,
+    UnsupportedJurisdictionError,
     adapter_for,
     supported_jurisdictions,
 )
@@ -1132,12 +1133,14 @@ class _TransitionGraphReader:
         finally:
             conn.close()
 
-    def document_effects(self, document_id: str) -> EffectsResult | None:
+    def document_effects(
+        self, document_id: str, *, jurisdiction: str = "fi"
+    ) -> EffectsResult | None:
         canonical = domain_statute_canonical(document_id)
         all_effects: list[Effect] = []
         works: list[str] = []
         kind = title = None
-        for work in self._served(jurisdiction="fi"):
+        for work in self._served(jurisdiction=jurisdiction):
             conn = self._open(work.path)
             try:
                 rows = conn.execute(
@@ -2781,6 +2784,15 @@ def _scalar_num_heading(node: Any) -> tuple[str, str]:
     return num, heading
 
 
+@dataclass(frozen=True, slots=True)
+class _DocumentOccurrence:
+    """One node selected by the shared address-then-eId walk."""
+
+    node: IRNode
+    address: str | None
+    annotated: dict[str, Any]
+
+
 def _annotate_tree(node: IRNode, prefix: str = "") -> dict[str, Any]:
     """Project an IRNode to a jsonable dict with eId + canonical address attached.
 
@@ -2788,9 +2800,36 @@ def _annotate_tree(node: IRNode, prefix: str = "") -> dict[str, Any]:
     dropped from ``children`` so consumers need no domain knowledge to read a
     node (API_UNIVERSAL_DOCUMENT_SURFACE_PLAN §2.1).
     """
+    annotated, _selected = _walk_document(node, prefix, target=None)
+    return annotated
+
+
+def _select_document_occurrence(node: IRNode, target: str) -> _DocumentOccurrence | None:
+    """Select one occurrence for node, history, and text reads.
+
+    A canonical address outranks an eId that uses the same string. The last
+    matching address wins. The first eId is kept only while no address has
+    matched, so the three readers cannot land on different occurrences.
+    """
+
+    _annotated, selected = _walk_document(node, "", target=target)
+    return selected
+
+
+def _walk_document(
+    node: IRNode,
+    prefix: str,
+    *,
+    target: str | None,
+) -> tuple[dict[str, Any], _DocumentOccurrence | None]:
     seen: dict[tuple[str, str, str], int] = {}
+    chosen_node: IRNode | None = None
+    chosen_address: str | None = None
+    chosen_annotated: dict[str, Any] | None = None
+    chosen_is_address = False
 
     def visit(current: IRNode, current_prefix: str) -> dict[str, Any]:
+        nonlocal chosen_node, chosen_address, chosen_annotated, chosen_is_address
         kind = str(current.kind)
         label = current.label
         ordinal = document_occurrence_ordinal(current, current_prefix, seen)
@@ -2806,6 +2845,19 @@ def _annotate_tree(node: IRNode, prefix: str = "") -> dict[str, Any]:
             out["num"] = num
         if heading:
             out["heading"] = heading
+        if target is not None:
+            # Record before descending so a later address replaces this one.
+            # ``out`` gains its children in place after the choice is stored.
+            if address == target:
+                chosen_node = current
+                chosen_address = address
+                chosen_annotated = out
+                chosen_is_address = True
+            elif not chosen_is_address and chosen_node is None:
+                if eid is not None and str(eid) == target:
+                    chosen_node = current
+                    chosen_address = address
+                    chosen_annotated = out
         child_prefix = address if address is not None else current_prefix
         children = [
             visit(child, child_prefix)
@@ -2816,23 +2868,39 @@ def _annotate_tree(node: IRNode, prefix: str = "") -> dict[str, Any]:
             out["children"] = children
         return out
 
-    return visit(node, prefix)
+    annotated = visit(node, prefix)
+    if chosen_node is None or chosen_annotated is None:
+        return annotated, None
+    return annotated, _DocumentOccurrence(
+        node=chosen_node,
+        address=chosen_address,
+        annotated=chosen_annotated,
+    )
+
+
+def _is_addressed_document_node(node: Any) -> bool:
+    kind = str(node.kind)
+    return bool(node.label) and kind not in _NO_ADDRESS_KINDS and kind not in ("num", "heading")
+
+
+def _append_own_prose(node: Any, parts: list[str]) -> None:
+    """Flow prose through unaddressed wrappers and stop at addressed descendants."""
+
+    if node.text and str(node.text).strip():
+        parts.append(str(node.text))
+    for child in node.children:
+        kind = str(child.kind)
+        if kind in ("num", "heading"):
+            continue
+        if _is_addressed_document_node(child):
+            continue
+        _append_own_prose(child, parts)
 
 
 def _own_text(node: Any) -> str:
     """Flatten a node's OWN prose, excluding addressed children (separate rows)."""
     parts: list[str] = []
-    if node.text and node.text.strip():
-        parts.append(node.text)
-    for child in node.children:
-        kind = str(child.kind)
-        if kind in ("num", "heading"):
-            continue
-        addressed = bool(child.label) and kind not in _NO_ADDRESS_KINDS
-        if not addressed:
-            child_text = _flatten_text(child)
-            if child_text:
-                parts.append(child_text)
+    _append_own_prose(node, parts)
     return " ".join(parts)
 
 
@@ -2870,20 +2938,6 @@ def _flat_rows(node: IRNode, prefix: str = "") -> list[FlatDocumentRow]:
     return rows
 
 
-def _find_subtree(node: Mapping[str, object], target: str) -> Mapping[str, object] | None:
-    """Locate the node whose canonical address (or eId) matches ``target``."""
-    if node.get("address") == target or node.get("eId") == target:
-        return node
-    children = node.get("children")
-    if isinstance(children, list):
-        for child in children:
-            if isinstance(child, Mapping):
-                found = _find_subtree(cast(Mapping[str, object], child), target)
-                if found is not None:
-                    return found
-    return None
-
-
 def _collect_node_kinds(node: Any, acc: set[str] | None = None) -> set[str]:
     acc = set() if acc is None else acc
     kind = str(node.kind)
@@ -2906,35 +2960,12 @@ def _flatten_text(node: Any) -> str:
 
 
 def _text_at_selector(node: IRNode, target: str) -> str | None:
-    """Flatten the one node selected by a canonical address or expression eId.
+    """Flatten the one node selected by the shared address-then-eId walk."""
 
-    The walk only chooses the node. An address outranks an eId that uses the
-    same string; the first eId is kept when no address matches. A later
-    address still replaces an earlier eId. Sibling text is not rebuilt.
-    """
-    seen: dict[tuple[str, str, str], int] = {}
-    chosen: IRNode | None = None
-    chosen_is_address = False
-
-    def visit(current: IRNode, current_prefix: str) -> None:
-        nonlocal chosen, chosen_is_address
-        ordinal = document_occurrence_ordinal(current, current_prefix, seen)
-        address = document_address(current, current_prefix, ordinal=ordinal)
-        if address == target:
-            chosen = current
-            chosen_is_address = True
-        elif not chosen_is_address and chosen is None:
-            eid = current.attrs.get("eId")
-            if eid is not None and str(eid) == target:
-                chosen = current
-        child_prefix = address if address is not None else current_prefix
-        for child in current.children:
-            visit(child, child_prefix)
-
-    visit(node, "")
-    if chosen is None:
+    selected = _select_document_occurrence(node, target)
+    if selected is None:
         return None
-    return _flatten_text(chosen)
+    return _flatten_text(selected.node)
 
 
 def _creation_dates(xml: bytes) -> tuple[str | None, str | None]:
@@ -3383,6 +3414,34 @@ class LocalService:
     def _adapter(self, jurisdiction: str) -> JurisdictionAdapter:
         return adapter_for(jurisdiction)
 
+    def _served_jurisdiction(self, jurisdiction: str) -> str | None:
+        """Adapter jurisdiction that this process can serve, or None to withhold."""
+
+        try:
+            return self._adapter(jurisdiction).jurisdiction
+        except UnsupportedJurisdictionError:
+            return None
+
+    def _graph_serves(self, statute_id: str, jurisdiction: str) -> bool:
+        """True when the catalogued graph's jurisdiction is the one requested."""
+
+        if self._reader is None:
+            return False
+        served = self._served_jurisdiction(jurisdiction)
+        if served is None:
+            return False
+        artifact = self._reader._artifact(statute_id)
+        return artifact is not None and artifact.jurisdiction == served
+
+    def _require_served_graph(self, statute_id: str, jurisdiction: str) -> None:
+        """Reject a request whose graph would be a different jurisdiction's."""
+
+        if not self._graph_serves(statute_id, jurisdiction):
+            raise WorkNotFoundError(
+                statute_id,
+                f"no transition graph is served for jurisdiction {jurisdiction.strip().lower()!r}",
+            )
+
     def healthz(self) -> Readiness:
         return Readiness(ok=True, checks=(("process", "ok"),))
 
@@ -3460,6 +3519,7 @@ class LocalService:
     def timeline(self, query: TimelineQuery) -> TimelineResult | Any:
         if self._reader is None:
             raise WorkNotFoundError(query.statute_id, "transition_dir not configured")
+        self._require_served_graph(query.statute_id, query.jurisdiction)
         result = self._reader.provision_timeline(query.statute_id, query.provision)
         if query.detail == domain.DETAIL_STANDARD:
             return result
@@ -3570,14 +3630,14 @@ class LocalService:
             source_uri = "official_source"
         if tree is None:
             raise WorkNotFoundError(canonical, f"no {language} source XML in the archive")
-        found = _find_subtree(_annotate_tree(tree), address)
+        selected = _select_document_occurrence(tree, address)
         return DocumentNodeResult(
             work_id=canonical,
             jurisdiction=jurisdiction,
             language=language,
             address=address,
-            found=found is not None,
-            node=dict(found) if found is not None else None,
+            found=selected is not None,
+            node=dict(selected.annotated) if selected is not None else None,
             source=source_uri,
             as_of=as_of,
             query_type=query_type,
@@ -3659,10 +3719,9 @@ class LocalService:
         engine = adapter.engine_work_id(work_id)
         source_tree = self._source_for(jurisdiction).tree(engine, language, release_id=self._release.release_id)
         if source_tree is not None:
-            selected = _find_subtree(_annotate_tree(source_tree), requested_address)
-            candidate = selected.get("address") if selected is not None else None
-            if isinstance(candidate, str) and candidate:
-                resolved_address = candidate
+            selected = _select_document_occurrence(source_tree, requested_address)
+            if selected is not None and selected.address:
+                resolved_address = selected.address
         graph_address = resolved_address or requested_address
         if self._reader is None:
             return ProvisionHistoryResult(
@@ -4199,6 +4258,8 @@ class LocalService:
     def structure(self, query: StructureQuery) -> StructureResult:
         if self._reader is None:
             raise WorkNotFoundError(query.statute_id, "transition_dir not configured")
+        if query.query_type == "governing" and query.territory is None:
+            self._require_served_graph(query.statute_id, query.jurisdiction)
         # The transition export's display_nodes lane is the cheap governing
         # structure projection.  Non-default PIT selectors must use the same
         # replay-owned tree as document/flat/node surfaces; otherwise a
@@ -4280,10 +4341,14 @@ class LocalService:
             right_text = _rendered_text(right_payload)
             diff = _unified_diff(left_text, right_text) if (left_text or right_text) else ""
         atoms: tuple[ChangeAtom, ...] = ()
-        if self._reader is not None:
+        if self._reader is not None and self._graph_serves(
+            query.left.statute_id, query.left.jurisdiction
+        ) and self._graph_serves(query.right.statute_id, query.right.jurisdiction):
             from_date = min(query.left.as_of, query.right.as_of)
             to_date = max(query.left.as_of, query.right.as_of)
-            atoms = self._reader.change_atoms_between(query.left.statute_id, query.left.provision, from_date, to_date)
+            atoms = self._reader.change_atoms_between(
+                query.left.statute_id, query.left.provision, from_date, to_date
+            )
         result = CompareResult(
             statute_id=domain_statute_canonical(query.left.statute_id),
             provision=query.left.provision,
@@ -4320,10 +4385,25 @@ class LocalService:
     def effect_set(self, query: EffectSetQuery) -> EffectSetResult:
         if self._reader is None:
             return EffectSetResult(items=(), unresolved=query.documents, coverage="partial", derived=True)
+        served = self._served_jurisdiction(query.jurisdiction)
+        if served is None:
+            return EffectSetResult(
+                items=tuple(
+                    EffectSetResultItem(
+                        document_id=reference,
+                        resolved=False,
+                        note="no served graph for this jurisdiction",
+                    )
+                    for reference in query.documents
+                ),
+                unresolved=query.documents,
+                coverage="partial",
+                derived=True,
+            )
         items: list[EffectSetResultItem] = []
         unresolved: list[str] = []
         for reference in query.documents:
-            effects = self._reader.document_effects(reference)
+            effects = self._reader.document_effects(reference, jurisdiction=served)
             if effects is None:
                 unresolved.append(reference)
                 items.append(

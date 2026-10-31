@@ -831,12 +831,23 @@ def test_export_preserves_duplicate_labels_across_unlabeled_wrappers(
         conn.close()
 
     assert stats.n_active_at_rows == len(_CHANGE_DATES) * 3
-    assert [address for _date, address in rows[:3]] == [
+    duplicate_addresses = [
         "section:1",
-        "section:1#repeated-source-id",
-        "section:1#repeated-source-id#3",
+        "section:1[ordinals:0=2]",
+        "section:1[ordinals:0=3]",
     ]
+    assert [address for _date, address in rows[:3]] == duplicate_addresses
     assert len({(date, address) for date, address in rows}) == len(rows)
+    from lawvm.api.service import LocalService, LocalServiceConfig, _flat_rows
+
+    assert [row.address for row in _flat_rows(duplicate_tree)] == duplicate_addresses
+    service = LocalService(LocalServiceConfig(transition_dir=tmp_path))
+    assert service._reader is not None
+    versions, _residuals = service._reader.provision_history(
+        "100/2010", "section:1[ordinals:0=2]"
+    )
+    assert versions
+    assert all("second" in version.content for version in versions)
 
 
 def test_export_always_persists_lawvm_interlinks(

@@ -712,6 +712,157 @@ def test_provision_text_flattens_the_selected_node_once(monkeypatch: pytest.Monk
     assert missing.available is False
     assert flattened == []
 
+    node = service.document_node("9/2023", jurisdiction="fi", language="fi", address="section:2")
+    assert node.found is True
+    assert node.node is not None
+    assert node.node["text"] == "beta"
+    assert node.node.get("eId") == "sec_2"
+    history = service.provision_history(
+        "9/2023", jurisdiction="fi", language="fi", address="section:2"
+    )
+    assert history.resolved_address == "section:2"
+    assert history.resolved_address != "section:2#decoy"
+
+
+def test_duplicate_provision_history_uses_the_ordinal_address(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The second printed label shares the document ordinal, not an #eId suffix."""
+
+    first = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        text="first",
+        attrs={"eId": "sec_1"},
+    )
+    second = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        text="second",
+        attrs={"eId": "sec_1_repeat", "id": "repeated-source-id"},
+    )
+    tree = IRNode(kind=IRNodeKind.BODY, children=(first, second))
+    service = LocalService()
+    reader = service._source_for("fi")
+    monkeypatch.setattr(reader, "tree", lambda *_args, **_kwargs: tree)
+
+    by_eid = service.provision_history(
+        "9/2023", jurisdiction="fi", language="fi", address="sec_1_repeat"
+    )
+    by_address = service.provision_history(
+        "9/2023", jurisdiction="fi", language="fi", address="section:1[ordinals:0=2]"
+    )
+    node = service.document_node(
+        "9/2023", jurisdiction="fi", language="fi", address="section:1[ordinals:0=2]"
+    )
+    text = service.provision_text(
+        "9/2023", jurisdiction="fi", language="fi", address="sec_1_repeat"
+    )
+    assert by_eid.resolved_address == "section:1[ordinals:0=2]"
+    assert by_address.resolved_address == "section:1[ordinals:0=2]"
+    assert "section:1#second" not in (
+        by_eid.resolved_address,
+        by_address.resolved_address,
+    )
+    assert node.found is True
+    assert node.node is not None
+    assert node.node["address"] == "section:1[ordinals:0=2]"
+    assert node.node["text"] == "second"
+    assert text.available is True
+    assert text.text == "second"
+
+
+def test_own_prose_flows_through_an_unaddressed_hcontainer() -> None:
+    """Addressed prose stays on its own row; wrapper prose stays with the parent."""
+
+    from lawvm.api.service import _flat_rows
+
+    owned = IRNode(kind=IRNodeKind.SECTION, label="1", text="owned")
+    wrapper = IRNode(
+        kind=IRNodeKind.HCONTAINER,
+        text="lead",
+        children=(
+            IRNode(kind=IRNodeKind.CONTENT, text="flow"),
+            owned,
+        ),
+    )
+    chapter = IRNode(
+        kind=IRNodeKind.CHAPTER,
+        label="1",
+        text="chapter",
+        children=(wrapper,),
+    )
+    rows = {row.address: row.content for row in _flat_rows(chapter)}
+    assert rows["chapter:1"] == "chapter lead flow"
+    assert "owned" not in rows["chapter:1"]
+    assert rows["chapter:1/section:1"] == "owned"
+
+    bare = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="2",
+        children=(
+            IRNode(
+                kind=IRNodeKind.HCONTAINER,
+                children=(IRNode(kind=IRNodeKind.CONTENT, text="only prose"),),
+            ),
+        ),
+    )
+    bare_rows = _flat_rows(bare)
+    assert bare_rows[0].content == "only prose"
+
+
+def test_effect_set_rejects_a_null_member_with_its_index() -> None:
+    with pytest.raises(QueryValidationError, match=r"documents\[1\]"):
+        EffectSetQuery.from_dict({"documents": ["100/2024", None]})
+    kept = EffectSetQuery.from_dict({"documents": [{"value": "100/2024"}]})
+    assert kept.documents == ("100/2024",)
+
+
+def test_swedish_request_does_not_read_the_finnish_graph(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    service = _service(tmp_path)
+    with pytest.raises(WorkNotFoundError):
+        service.timeline(
+            TimelineQuery(statute_id="9/2023", provision="section:1", jurisdiction="se")
+        )
+    with pytest.raises(WorkNotFoundError):
+        service.structure(
+            StructureQuery(statute_id="9/2023", as_of="2024-01-01", jurisdiction="se")
+        )
+    withheld = service.effect_set(EffectSetQuery(documents=("100/2024",), jurisdiction="se"))
+    assert withheld.coverage == "partial"
+    assert withheld.unresolved == ("100/2024",)
+    assert withheld.items[0].resolved is False
+    assert withheld.items[0].effects == ()
+
+    def refuse_atoms(*_args: object, **_kwargs: object) -> tuple[object, ...]:
+        raise AssertionError("finnish change atoms must not be read for jurisdiction se")
+
+    monkeypatch.setattr(service._reader, "change_atoms_between", refuse_atoms)
+    monkeypatch.setattr(
+        service,
+        "_state_payload",
+        lambda _selector: {"status": "address_not_found"},
+    )
+    compared = service.compare(
+        CompareQuery(
+            left=StateSelector(
+                statute_id="9/2023",
+                provision="section:1",
+                as_of="2023-06-01",
+                jurisdiction="se",
+            ),
+            right=StateSelector(
+                statute_id="9/2023",
+                provision="section:1",
+                as_of="2024-01-01",
+                jurisdiction="se",
+            ),
+        )
+    )
+    assert compared.change_atoms == ()
+
 
 def test_provision_text_by_address_and_eid(tmp_path: Path) -> None:
     service = _bilingual_service(tmp_path)

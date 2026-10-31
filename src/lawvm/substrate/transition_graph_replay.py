@@ -4,6 +4,7 @@ import dataclasses
 import hashlib
 from typing import Any
 
+from lawvm.api.document_projection import document_address, document_occurrence_ordinal
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.substrate.transition_graph_export_profile import TransitionGraphExportProfile
 
@@ -19,11 +20,6 @@ def _default_export_profile() -> TransitionGraphExportProfile:
 
 # Address traversal
 # ---------------------------------------------------------------------------
-
-
-def _node_address_string(path: tuple[tuple[str, str], ...]) -> str:
-    """Render a node path as a canonical address string ("chapter:1/section:3")."""
-    return "/".join(f"{kind}:{label}" for kind, label in path)
 
 
 def _unique_child_label(child: IRNode, kind: str, label: str, used: dict[tuple[str, str], int]) -> str:
@@ -68,32 +64,28 @@ def _iter_addressed_nodes(
 
     The root body itself is unlabeled and skipped; labeled structural nodes
     (chapters, sections, subsections, ...) become addressable rows. Returned in
-    document order. Colliding same-kind/label siblings are disambiguated (see
-    :func:`_unique_child_label`) so addresses stay unique even over anomalous
-    source.
+    document order. A repeated label uses the same ordinal token as the
+    document projection (``section:1[ordinals:0=2]``), not an ``#eId`` suffix.
+    Unlabeled wrappers stay in the parent address frame so they cannot reset
+    that counter.
     """
     out: list[tuple[str, IRNode]] = []
+    seen: dict[tuple[str, str, str], int] = {}
+    # Callers still pass the historical path tuple.  Rendering uses the
+    # document-address string, so that tuple is not a second identity.
+    _ = prefix
 
-    def _walk(
-        node: IRNode,
-        path_prefix: tuple[tuple[str, str], ...],
-        used: dict[tuple[str, str], int],
-    ) -> None:
+    def _walk(node: IRNode, current_prefix: str) -> None:
         for child in node.children:
-            kind = str(child.kind)
-            label = child.label or ""
-            if label:
-                path = path_prefix + ((kind, _unique_child_label(child, kind, label, used)),)
-                out.append((_node_address_string(path), child))
-                # A labeled node starts a new sibling namespace.  In contrast,
-                # an unlabeled wrapper is transparent and must keep the parent
-                # namespace (otherwise duplicate labels separated by a wrapper
-                # silently reuse the bare address).
-                _walk(child, path, {})
-            else:
-                _walk(child, path_prefix, used)
+            ordinal = document_occurrence_ordinal(child, current_prefix, seen)
+            address = document_address(child, current_prefix, ordinal=ordinal)
+            if address is None:
+                _walk(child, current_prefix)
+                continue
+            out.append((address, child))
+            _walk(child, address)
 
-    _walk(root, prefix, {})
+    _walk(root, "")
     return out
 
 
@@ -162,7 +154,9 @@ def covering_units(
                 return True
         return False
 
-    def _emit_or_descend(node: IRNode, path: tuple[tuple[str, str], ...], addr: str) -> None:
+    seen: dict[tuple[str, str, str], int] = {}
+
+    def _emit_or_descend(node: IRNode, addr: str) -> None:
         """Emit ``node`` as a covering unit, or descend if it is a structural
         ancestor of finer stop-kind units."""
         kind = str(node.kind)
@@ -171,36 +165,28 @@ def covering_units(
         if kind in stop_kinds or not _has_stop_descendant(node):
             out.append((addr, node))
             return
-        _walk(node, path)
+        _walk(node, addr)
 
-    def _walk(
-        node: IRNode,
-        prefix: tuple[tuple[str, str], ...],
-        used: dict[tuple[str, str], int] | None = None,
-    ) -> None:
-        sibling_uses = used if used is not None else {}
+    def _walk(node: IRNode, current_prefix: str) -> None:
         for child in node.children:
-            kind = str(child.kind)
-            label = child.label or ""
-            if label:
-                path = prefix + ((kind, _unique_child_label(child, kind, label, sibling_uses)),)
-                addr = _node_address_string(path)
-                if not slice_prefix:
-                    _emit_or_descend(child, path, addr)
-                    continue
-                if addr == slice_prefix or addr.startswith(slice_prefix + "/"):
-                    _emit_or_descend(child, path, addr)
-                elif slice_prefix.startswith(addr + "/") or slice_prefix == addr:
-                    # ancestor of the slice: descend to reach the slice
-                    _walk(child, path)
-                # else: outside slice, skip
-            else:
-                # Unlabeled wrappers are transparent for address scope.  Keep
-                # the same sibling ledger so duplicate labels cannot collapse
-                # when a wrapper separates the nodes.
-                _walk(child, prefix, sibling_uses)
+            ordinal = document_occurrence_ordinal(child, current_prefix, seen)
+            addr = document_address(child, current_prefix, ordinal=ordinal)
+            if addr is None:
+                # Unlabeled wrappers stay in this address frame so a repeated
+                # label on the far side of the wrapper keeps the next ordinal.
+                _walk(child, current_prefix)
+                continue
+            if not slice_prefix:
+                _emit_or_descend(child, addr)
+                continue
+            if addr == slice_prefix or addr.startswith(slice_prefix + "/"):
+                _emit_or_descend(child, addr)
+            elif slice_prefix.startswith(addr + "/") or slice_prefix == addr:
+                # ancestor of the slice: descend to reach the slice
+                _walk(child, addr)
+            # else: outside slice, skip
 
-    _walk(root, ())
+    _walk(root, "")
     return out
 
 

@@ -2188,13 +2188,18 @@ class EffectSetQuery:
         if not isinstance(raw, list) or not raw:
             raise QueryValidationError("effect-sets: 'documents' must be a non-empty list of references")
         docs: list[str] = []
-        for item in raw:
+        for index, item in enumerate(raw):
             if isinstance(item, str) and item.strip():
                 docs.append(item.strip())
-            elif isinstance(item, dict):
+                continue
+            if isinstance(item, dict):
                 value = cast(Mapping[str, object], item).get("value")
                 if isinstance(value, str) and value.strip():
                     docs.append(value.strip())
+                    continue
+            raise QueryValidationError(
+                f"effect-sets: documents[{index}] is not a document reference"
+            )
         if not docs:
             raise QueryValidationError("effect-sets: no usable document references")
         jurisdiction = _check_type("jurisdiction", d.get("jurisdiction", "fi"), str)
