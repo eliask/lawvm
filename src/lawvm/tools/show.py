@@ -143,8 +143,7 @@ def main(args) -> None:
         if addr is None:
             print(f"ERROR: unrecognised address {address!r}", file=sys.stderr)
             sys.exit(2)
-        kind, num = addr
-        path = _tops.find(body_ir, kind, num)
+        path = _find_show_address(body_ir, addr)
         if not path:
             print(f"(provision {address} not found in replay output)", file=sys.stderr)
             sys.exit(1)
@@ -213,25 +212,53 @@ _ADDR_KINDS = frozenset(
 )
 
 
-def _parse_address(addr: str) -> tuple[str, str] | None:
+def _parse_address(addr: str) -> list[tuple[str, str]] | None:
     """Parse ``kind:label`` / ``kind:label/kind:label`` addresses.
 
-    The dump command's address filter accepts the same characters; this
-    helper is the surface the show command exposes. Returns ``(kind, num)``
-    for the LAST segment so :func:`tree_ops.find` resolves the leaf.
+    Every segment is kept. ``chapter:1/section:5`` is that chapter's
+    section 5, not the first section 5.
     """
-    if not addr:
+    if not addr or not addr.strip():
         return None
-    parts = addr.split("/")
-    last = parts[-1].strip()
-    if ":" not in last:
-        return None
-    kind, _, label = last.partition(":")
-    kind = kind.strip()
-    label = label.strip()
-    if kind not in _ADDR_KINDS or not label:
-        return None
-    return kind, label
+    parts: list[tuple[str, str]] = []
+    for segment in addr.split("/"):
+        piece = segment.strip()
+        if ":" not in piece:
+            return None
+        kind, _, label = piece.partition(":")
+        kind = kind.strip()
+        label = label.strip()
+        if kind not in _ADDR_KINDS or not label:
+            return None
+        parts.append((kind, label))
+    return parts or None
+
+
+def _find_show_address(tree: IRNode, parts: list[tuple[str, str]]):
+    """Return the first IR path whose steps cover the address.
+
+    ``section:5`` stays the first section 5. ``chapter:1/section:5`` keeps
+    that chapter's section 5. Section 50 is a different label.
+    """
+    leaf_kind, leaf_label = parts[-1]
+    for path in _tops.find_all(tree, leaf_kind, leaf_label):
+        cursor = 0
+        covered = True
+        for kind, label in parts:
+            wanted = _tops.normalized_label_key(label)
+            found = False
+            while cursor < len(path):
+                step_kind, step_label = path[cursor]
+                cursor += 1
+                if step_kind == kind and _tops.normalized_label_key(step_label) == wanted:
+                    found = True
+                    break
+            if not found:
+                covered = False
+                break
+        if covered:
+            return path
+    return None
 
 
 __all__ = ["main"]

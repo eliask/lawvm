@@ -29,15 +29,15 @@ _HAS_CORPUS = _FINLEX_ARCHIVE.exists() and _FINLEX_ARCHIVE.stat().st_size > 1_00
 
 
 def test_parse_address_section() -> None:
-    assert _parse_address("section:5") == ("section", "5")
+    assert _parse_address("section:5") == [("section", "5")]
 
 
 def test_parse_address_chained() -> None:
-    assert _parse_address("chapter:1/section:5") == ("section", "5")
+    assert _parse_address("chapter:1/section:5") == [("chapter", "1"), ("section", "5")]
 
 
 def test_parse_address_appendix() -> None:
-    assert _parse_address("appendix:Liite_1") == ("appendix", "Liite_1")
+    assert _parse_address("appendix:Liite_1") == [("appendix", "Liite_1")]
 
 
 def test_parse_address_returns_none_for_garbage() -> None:
@@ -80,6 +80,62 @@ def test_hyperlink_statute_tokens_idempotent_on_plain_text() -> None:
     src = "Tätä asetusta sovelletaan ajoneuvoihin."
     out = _hyperlink_statute_tokens(src, enabled=True)
     assert out == src
+
+
+def test_show_address_keeps_the_named_chapter(monkeypatch, capsys) -> None:
+    from argparse import Namespace
+    from types import SimpleNamespace
+
+    from lawvm.core.ir import IRNode
+    from lawvm.core.semantic_types import IRNodeKind
+    from lawvm.tools.show import main as show_main
+
+    def section(label: str, text: str) -> IRNode:
+        return IRNode(kind=IRNodeKind.SECTION, label=label, text=text)
+
+    def chapter(label: str, *children: IRNode) -> IRNode:
+        return IRNode(kind=IRNodeKind.CHAPTER, label=label, children=children)
+
+    body = IRNode(
+        kind=IRNodeKind.BODY,
+        text="",
+        children=(
+            chapter("1", section("5", "chapter-one-five"), section("50", "chapter-one-fifty")),
+            chapter("2", section("5", "chapter-two-five")),
+        ),
+    )
+
+    def fake_replay_xml(statute_id: str, *, stop_before: str = "", quiet: bool = False):
+        return SimpleNamespace(ir=body, title="show address", ctx=SimpleNamespace(attachment_supplements=()))
+
+    monkeypatch.setattr("lawvm.tools.show.replay_xml", fake_replay_xml)
+
+    def run(address: str) -> str:
+        show_main(
+            Namespace(
+                statute_id="1991/1",
+                as_of="",
+                address=address,
+                max_text=None,
+                no_attachments=True,
+                json=True,
+                hyperlinks="never",
+            )
+        )
+        return capsys.readouterr().out
+
+    chapter_out = run("chapter:2/section:5")
+    assert "chapter-two-five" in chapter_out
+    assert "chapter-one-five" not in chapter_out
+    assert "chapter-one-fifty" not in chapter_out
+
+    bare_out = run("section:5")
+    assert "chapter-one-five" in bare_out
+    assert "chapter-two-five" not in bare_out
+
+    wide_out = run("section:50")
+    assert "chapter-one-fifty" in wide_out
+    assert "chapter-one-five" not in wide_out
 
 
 # ---------------------------------------------------------------------------
