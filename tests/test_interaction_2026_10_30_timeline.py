@@ -22,6 +22,7 @@ from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
 from lawvm.core.timeline import compile_timelines_ex, materialize_pit, materialize_pit_ex
+from lawvm.core.timeline_occurrence import _iter_timeline_base_seed_nodes
 from lawvm.core.timeline_results import MaterializationResult
 
 _FILTER = "selected_address_filtered_from_active_set"
@@ -689,3 +690,152 @@ def test_chapter_same_source_sequence_suppresses_and_cross_source_does_not() -> 
     other = _materialize(rows("2021/9"))
     assert "child-own" in _body_text(other)
     assert _filter_issues(other) == []
+
+
+def _text_count(nodes: IRNode | tuple[IRNode, ...], text: str) -> int:
+    sequence = nodes if isinstance(nodes, tuple) else (nodes,)
+    count = 0
+    for node in sequence:
+        if node.text == text:
+            count += 1
+        count += _text_count(node.children, text)
+    return count
+
+
+def _appendix_statute(*, body_appendix: str | None = None) -> IRStatute:
+    body_children: list[IRNode] = [
+        IRNode(kind=IRNodeKind.SECTION, label="9", text="BODY_OLD"),
+    ]
+    if body_appendix is not None:
+        body_children.append(
+            IRNode(kind=IRNodeKind.APPENDIX, label="B", text=body_appendix)
+        )
+    return IRStatute(
+        statute_id="test/appendix-compartment",
+        title="Appendix compartment",
+        body=IRNode(kind=IRNodeKind.BODY, children=tuple(body_children)),
+        supplements=(
+            IRNode(
+                kind=IRNodeKind.APPENDIX,
+                label="A",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CHAPTER,
+                        label="1",
+                        children=(
+                            IRNode(
+                                kind=IRNodeKind.SECTION,
+                                label="1",
+                                text="APPENDIX_KEEP",
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+
+def _timelines_from_base_seed(
+    base: IRStatute,
+) -> dict[LegalAddress, ProvisionTimeline]:
+    return {
+        address: ProvisionTimeline(
+            address=address,
+            versions=(
+                ProvisionVersion(
+                    effective="2020-01-01",
+                    enacted="2020-01-01",
+                    content=node,
+                ),
+            ),
+        )
+        for address, node in _iter_timeline_base_seed_nodes(base)
+    }
+
+
+def _assert_appendix_once(statute: IRStatute, *, body_text: str) -> None:
+    assert _section_texts(statute.body)[(("section", "9"),)] == body_text
+    assert _text_count(statute.body, "APPENDIX_KEEP") == 0
+    assert _text_count(statute.supplements, "APPENDIX_KEEP") == 1
+    assert [node.label for node in statute.supplements] == ["A"]
+
+
+def test_base_seed_iterator_keeps_the_appendix_out_of_the_body() -> None:
+    """No operations and no migrations: the seeded appendix stays a supplement."""
+
+    base = _appendix_statute()
+    timelines = _timelines_from_base_seed(base)
+    appendix_section = LegalAddress(
+        path=(("appendix", "A"), ("chapter", "1"), ("section", "1")),
+        root="supplements",
+    )
+    assert appendix_section in timelines
+    assert timelines[appendix_section].versions[0].content is not None
+    assert timelines[appendix_section].versions[0].content.text == "APPENDIX_KEEP"
+    pit = materialize_pit(timelines, _AS_OF, base=base)
+    _assert_appendix_once(pit, body_text="BODY_OLD")
+
+
+def test_body_only_update_does_not_copy_the_seeded_appendix() -> None:
+    base = _appendix_statute()
+    timelines = _timelines_from_base_seed(base)
+    body = LegalAddress(path=(("section", "9"),))
+    seeded = timelines[body].versions[0]
+    timelines[body] = ProvisionTimeline(
+        address=body,
+        versions=(
+            seeded,
+            ProvisionVersion(
+                effective="2023-01-01",
+                enacted="2023-01-01",
+                content=IRNode(kind=IRNodeKind.SECTION, label="9", text="BODY_NEW"),
+                source=OperationSource(
+                    statute_id="2023/1",
+                    enacted="2023-01-01",
+                    effective="2023-01-01",
+                ),
+            ),
+        ),
+    )
+    pit = materialize_pit(timelines, _AS_OF, base=base)
+    _assert_appendix_once(pit, body_text="BODY_NEW")
+
+
+def test_explicit_supplements_root_places_the_appendix_once() -> None:
+    base = _appendix_statute()
+    body = LegalAddress(path=(("section", "9"),))
+    appendix = LegalAddress(path=(("appendix", "A"),), root="supplements")
+    timelines = {
+        body: ProvisionTimeline(
+            address=body,
+            versions=(
+                _version(text="BODY_OLD", effective="2020-01-01", source_id="2020/1", label="9"),
+            ),
+        ),
+        appendix: ProvisionTimeline(
+            address=appendix,
+            versions=(
+                ProvisionVersion(
+                    effective="2020-01-01",
+                    enacted="2020-01-01",
+                    content=base.supplements[0],
+                ),
+            ),
+        ),
+    }
+    pit = materialize_pit(timelines, _AS_OF, base=base)
+    _assert_appendix_once(pit, body_text="BODY_OLD")
+
+
+def test_body_appendix_is_not_removed_by_a_supplement_kind_heuristic() -> None:
+    base = _appendix_statute(body_appendix="BODY_APPENDIX")
+    timelines = _timelines_from_base_seed(base)
+    body_appendix = LegalAddress(path=(("appendix", "B"),))
+    supplement_appendix = LegalAddress(path=(("appendix", "A"),), root="supplements")
+    assert body_appendix in timelines
+    assert supplement_appendix in timelines
+    pit = materialize_pit(timelines, _AS_OF, base=base)
+    _assert_appendix_once(pit, body_text="BODY_OLD")
+    assert _text_count(pit.body, "BODY_APPENDIX") == 1
+    assert _text_count(pit.supplements, "BODY_APPENDIX") == 0

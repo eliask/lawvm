@@ -2279,14 +2279,13 @@ def compile_timelines(
             )
         )
 
-    # The legacy timeline waist seeded supplement nodes with rootless
-    # addresses, while newer replay carriers retain the explicit
-    # ``supplements`` compartment.  Keep that historical key shape for
-    # compatibility, but build a typed, base-owned alias index so an explicit
-    # supplements-root schedule target can bind only to its unique enacted
-    # supplement.  This is not a search fallback: the candidate must come
-    # from ``base.supplements``, match the full suffix (including ordinals),
-    # and use only the documented numeric/presentation schedule-label alias.
+    # Base supplements are seeded in the supplements compartment. An explicit
+    # supplements-root schedule target may still use the documented numeric
+    # presentation label. Bind that target only to the unique enacted
+    # supplement the base already owns. This is not a search fallback: the
+    # candidate must come from ``base.supplements``, match the full suffix
+    # (including ordinals), and use only that schedule-label alias. A rootless
+    # spelling is used only when that spelling is the address actually owned.
     supplement_schedule_aliases: list[tuple[LegalAddress, LegalAddress]] = []
     for supplement in base.supplements:
         for supplement_address, _node in _iter_nodes_with_address(supplement):
@@ -2371,18 +2370,19 @@ def compile_timelines(
                 ) in zip(rooted_address.path[1:], address.path[1:], strict=True)
             ):
                 continue
-            matches.append(legacy_address)
+            if rooted_address in _base_plan_universe or _has_timeline(rooted_address):
+                matches.append(rooted_address)
+            elif legacy_address in _base_plan_universe or _has_timeline(legacy_address):
+                matches.append(legacy_address)
         if len(matches) != 1:
             return None
-        legacy_target = require_unique_element(
+        owned_target = require_unique_element(
             matches,
             subject="timeline.legacy_address_match",
         )
-        if legacy_target not in _base_plan_universe and not _has_timeline(
-            legacy_target
-        ):
+        if owned_target not in _base_plan_universe and not _has_timeline(owned_target):
             return None
-        return legacy_target
+        return owned_target
     title_address = _norm_addr(statute_title_address())
     title_node = IRNode(
         kind=IRNodeKind.CONTENT,
@@ -4536,7 +4536,7 @@ def compile_timelines(
                 kind="schedule_root_presentation_alias_bound",
                 message=(
                     "compile_timelines: bound an explicit supplements-root "
-                    "schedule target to its unique legacy rootless enacted "
+                    "schedule target to its unique enacted supplement "
                     f"address under rule {TIMELINE_SCHEDULE_ROOT_PRESENTATION_ALIAS_RULE_ID!r} "
                     f"(target={named_target}, bound={target})"
                 ),
@@ -5122,7 +5122,7 @@ def compile_timelines(
                     kind="schedule_root_presentation_alias_bound",
                     message=(
                         "compile_timelines: bound an explicit supplements-root "
-                        "schedule destination to its unique legacy rootless "
+                        "schedule destination to its unique enacted supplement "
                         f"address under rule {TIMELINE_SCHEDULE_ROOT_PRESENTATION_ALIAS_RULE_ID!r} "
                         f"(destination={op.destination}, bound={destination})"
                     ),
@@ -8054,9 +8054,26 @@ def materialize_pit_ex(
 
     # Step 2-3: Build body by overlaying onto base (preserves unlabeled nodes)
     # or reconstructing from timeline entries when no base is available.
+    # Body and supplement assembly receive disjoint address maps. The seed
+    # root is the compartment the base owns; a one-segment supplement is not
+    # a body candidate, and a body node is not dropped because its kind also
+    # occurs in the supplements.
+    body_active = {
+        address: node for address, node in active.items() if address.root is None
+    }
+    body_versions = {
+        address: version
+        for address, version in active_versions.items()
+        if address.root is None
+    }
+    supplement_active = {
+        address: node
+        for address, node in active.items()
+        if address.root == STATUTE_SUPPLEMENTS_ROOT_LABEL
+    }
     body = _materialize_body(
-        active,
-        active_versions,
+        body_active,
+        body_versions,
         base,
         label_norm=label_norm,
         issue_sink=issues,
@@ -8066,7 +8083,11 @@ def materialize_pit_ex(
     )
     supplements = _materialize_root_nodes(
         list(base.supplements) if base else [],
-        _top_level_supplement_active(active, base=base, body_top_level_kinds=_BODY_TOP_LEVEL_KINDS),
+        _top_level_supplement_active(
+            supplement_active,
+            base=base,
+            body_top_level_kinds=_BODY_TOP_LEVEL_KINDS,
+        ),
         root=STATUTE_SUPPLEMENTS_ROOT_LABEL,
         label_norm=label_norm,
         issue_sink=issues,

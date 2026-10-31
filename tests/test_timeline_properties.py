@@ -10493,7 +10493,7 @@ def test_compile_timelines_seeds_and_materializes_schedule_roots() -> None:
             ),
         ),
     )
-    schedule_addr = LegalAddress(path=(("schedule", "1"),))
+    schedule_addr = LegalAddress(path=(("schedule", "1"),), root="supplements")
     timelines = _compile_timelines_with_explicit_temporal_authority(
         base,
         [
@@ -10523,6 +10523,7 @@ def test_compile_timelines_seeds_and_materializes_schedule_roots() -> None:
     assert [schedule.label for schedule in pit.supplements] == ["1"]
     assert pit.supplements[0].text == "Updated schedule"
     assert [child.text for child in pit.supplements[0].children] == ["New para"]
+    assert pit.body.children == ()
 
 
 def test_compile_timelines_materializes_appendix_supplements() -> None:
@@ -10533,7 +10534,7 @@ def test_compile_timelines_materializes_appendix_supplements() -> None:
         body=IRNode(kind=IRNodeKind.BODY, children=()),
         supplements=(IRNode(kind=IRNodeKind.APPENDIX, label="A", text="Base appendix"),),
     )
-    appendix_addr = LegalAddress(path=(("appendix", "A"),))
+    appendix_addr = LegalAddress(path=(("appendix", "A"),), root="supplements")
     timelines = _compile_timelines_with_explicit_temporal_authority(
         base,
         [
@@ -10556,6 +10557,7 @@ def test_compile_timelines_materializes_appendix_supplements() -> None:
     pit = materialize_pit(timelines, "2012-01-01", base=base)
     assert [supp.kind for supp in pit.supplements] == [IRNodeKind.APPENDIX]
     assert pit.supplements[0].text == "Updated appendix"
+    assert pit.body.children == ()
 
 
 def test_compile_timelines_renumber_moves_active_content_to_destination() -> None:

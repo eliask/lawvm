@@ -510,12 +510,12 @@ def _iter_timeline_base_seed_nodes(
     _kind_string: Callable[[IRNodeKind | str], str] = _kind_str,
     _address_type: type[LegalAddress] = LegalAddress,
 ) -> tuple[tuple[LegalAddress, IRNode], ...]:
-    """Return base-seed nodes with duplicate supplement ordinals at depth zero.
+    """Return base-seed nodes with the compartment the base already owns.
 
-    Top-level supplements are walked in isolation by
-    ``_iter_statute_nodes_with_address``, so duplicate ``(kind, label)`` families
-    need explicit depth-zero ordinals before base population joins the finalized
-    map.
+    Body nodes stay on the default root. Each supplement node keeps the
+    supplements compartment, plus any depth-zero ordinal that distinguishes
+    a duplicate ``(kind, label)`` family. Path, ordinal, and node identity
+    are otherwise unchanged.
     """
 
     seeded_nodes = list(_walk_nodes(base.body))
@@ -541,7 +541,10 @@ def _iter_timeline_base_seed_nodes(
         supplement_ordinals = (
             ((0, top_ordinal),) if top_ordinal is not None else ()
         )
-        for address, node in _walk_nodes(supplement, root=None):
+        for address, node in _walk_nodes(
+            supplement,
+            root=STATUTE_SUPPLEMENTS_ROOT_LABEL,
+        ):
             if supplement_ordinals:
                 existing_depths = {position for position, _ in address.ordinals}
                 merged_ordinals = supplement_ordinals + tuple(

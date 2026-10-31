@@ -117,9 +117,13 @@ def test_supplements_root_schedule_alias_binds_unique_enacted_target() -> None:
         issue_sink=issues,
     )
 
-    legacy_root = LegalAddress(path=(("schedule", "SCHEDULE 13"),))
+    legacy_root = LegalAddress(
+        path=(("schedule", "SCHEDULE 13"),),
+        root="supplements",
+    )
     legacy_part = LegalAddress(
         path=(("schedule", "SCHEDULE 13"), ("part", "PART 1")),
+        root="supplements",
     )
     assert legacy_root in timelines
     assert legacy_part in timelines
@@ -226,6 +230,7 @@ def test_schedule_alias_matches_numeric_part_label_after_root_is_proven() -> Non
 
     legacy_part = LegalAddress(
         path=(("schedule", "SCHEDULE 13"), ("part", "PART 1")),
+        root="supplements",
     )
     assert legacy_part in timelines
     assert any(
@@ -261,6 +266,7 @@ def test_schedule_alias_does_not_invent_numeric_part_sibling() -> None:
 
     legacy_part = LegalAddress(
         path=(("schedule", "SCHEDULE 13"), ("part", "PART 1")),
+        root="supplements",
     )
     assert not any(issue.kind == "schedule_root_presentation_alias_bound" for issue in issues)
     assert not any(
@@ -270,7 +276,7 @@ def test_schedule_alias_does_not_invent_numeric_part_sibling() -> None:
 
 
 def test_schedule_alias_resolves_descendant_seeded_by_prior_replacement() -> None:
-    """A later rooted patch may bind an exact child seeded in the rootless waist."""
+    """A later rooted patch may bind an exact child seeded in the supplements compartment."""
 
     replace_source = OperationSource(
         statute_id="test/amendment-child-replace",
@@ -379,6 +385,7 @@ def test_schedule_alias_resolves_descendant_seeded_by_prior_replacement() -> Non
             ("paragraph", "73"),
             ("item", "ii"),
         ),
+        root="supplements",
     )
     assert child in timelines
     latest_content = timelines[child].versions[-1].content
