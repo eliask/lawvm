@@ -23,7 +23,7 @@ from collections import OrderedDict, deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import ClassVar, Literal, Protocol, TypeAlias, TypeVar
+from typing import ClassVar, Literal, Protocol, TypeAlias, TypeVar, assert_never, final
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.char_span_metric import CharSpanState
@@ -2378,28 +2378,37 @@ def _derivation_residual(
     )
 
 
+@final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
-class _DerivationParentResolution:
-    """One proposed relation's unique parent candidate or typed refusal."""
+class _ResolvedDerivationParent:
+    """The proposal names exactly one parent coordinate in this population."""
 
-    parent_coordinate: int | None
+    parent_coordinate: int
+
+    def __post_init__(self) -> None:
+        if type(self.parent_coordinate) is not int or self.parent_coordinate < 0:
+            raise TypeError("parent_coordinate must be a non-negative exact int")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _RefusedDerivationParent:
+    """The proposal has no admitted parent; the residuals are the refusal."""
+
     residuals: tuple[OperationIdentityResidual, ...]
 
     def __post_init__(self) -> None:
-        if self.parent_coordinate is not None and (
-            type(self.parent_coordinate) is not int
-            or self.parent_coordinate < 0
+        if (
+            type(self.residuals) is not tuple
+            or not self.residuals
+            or any(type(residual) is not OperationIdentityResidual for residual in self.residuals)
         ):
-            raise TypeError("parent_coordinate must be a non-negative int or None")
-        if type(self.residuals) is not tuple or any(
-            type(residual) is not OperationIdentityResidual
-            for residual in self.residuals
-        ):
-            raise TypeError("residuals must contain exact identity residuals")
-        if (self.parent_coordinate is None) == (not self.residuals):
-            raise ValueError(
-                "parent resolution requires exactly one of a coordinate or residuals"
+            raise TypeError(
+                "residuals must be a non-empty tuple of exact identity residuals"
             )
+
+
+_DerivationParentOutcome: TypeAlias = _ResolvedDerivationParent | _RefusedDerivationParent
 
 
 def _resolve_derivation_parent_candidate(
@@ -2420,7 +2429,7 @@ def _resolve_derivation_parent_candidate(
         ],
         bool,
     ] = _same_operation_occurrence_join_facts,
-) -> _DerivationParentResolution:
+) -> _DerivationParentOutcome:
     operation = operations[child_coordinate]
     proposal = operation.producer_occurrence_derivation
     if proposal is None:
@@ -2433,8 +2442,7 @@ def _resolve_derivation_parent_candidate(
         and _same_address(parent.target, proposal.parent_target)
     )
     if not structural_candidates:
-        return _DerivationParentResolution(
-            parent_coordinate=None,
+        return _RefusedDerivationParent(
             residuals=_derivation_residual(
                 code=(
                     OperationIdentityResidualCode.DERIVATION_PARENT_NOT_IN_POPULATION
@@ -2451,8 +2459,7 @@ def _resolve_derivation_parent_candidate(
         if base_identities[coordinate].effect_id == proposal.parent_effect_id
     )
     if not effect_candidates:
-        return _DerivationParentResolution(
-            parent_coordinate=None,
+        return _RefusedDerivationParent(
             residuals=_derivation_residual(
                 code=(
                     OperationIdentityResidualCode.DERIVATION_PARENT_EFFECT_MISMATCH
@@ -2474,8 +2481,7 @@ def _resolve_derivation_parent_candidate(
         )
     )
     if not joined_candidates:
-        return _DerivationParentResolution(
-            parent_coordinate=None,
+        return _RefusedDerivationParent(
             residuals=_derivation_residual(
                 code=(
                     OperationIdentityResidualCode.DERIVATION_PARENT_OCCURRENCE_MISMATCH
@@ -2487,8 +2493,7 @@ def _resolve_derivation_parent_candidate(
             ),
         )
     if len(joined_candidates) != 1:
-        return _DerivationParentResolution(
-            parent_coordinate=None,
+        return _RefusedDerivationParent(
             residuals=_derivation_residual(
                 code=OperationIdentityResidualCode.DERIVATION_PARENT_AMBIGUOUS,
                 detail=(
@@ -2498,9 +2503,8 @@ def _resolve_derivation_parent_candidate(
             ),
         )
     (joined_parent_coordinate,) = joined_candidates
-    return _DerivationParentResolution(
+    return _ResolvedDerivationParent(
         parent_coordinate=joined_parent_coordinate,
-        residuals=(),
     )
 
 
@@ -2588,8 +2592,13 @@ def project_operation_identity_population(
     }
     exact_parent_by_child: dict[int, int] = {}
     for coordinate, resolution in parent_resolutions.items():
-        if resolution.parent_coordinate is not None:
-            exact_parent_by_child[coordinate] = resolution.parent_coordinate
+        match resolution:
+            case _ResolvedDerivationParent() as resolved:
+                exact_parent_by_child[coordinate] = resolved.parent_coordinate
+            case _RefusedDerivationParent():
+                pass
+            case _ as unreachable:
+                assert_never(unreachable)
     cycle_coordinates = _derivation_cycle_coordinates(exact_parent_by_child)
     children_by_parent: dict[int, list[int]] = {}
     for child_coordinate, parent_coordinate in exact_parent_by_child.items():
@@ -2616,8 +2625,13 @@ def project_operation_identity_population(
             )
         else:
             resolution = parent_resolutions[coordinate]
-            if resolution.parent_coordinate is None:
-                residuals = resolution.residuals
+            match resolution:
+                case _RefusedDerivationParent() as refused:
+                    residuals = refused.residuals
+                case _ResolvedDerivationParent():
+                    pass
+                case _ as unreachable:
+                    assert_never(unreachable)
         if residuals is None:
             continue
         rows_by_coordinate[coordinate] = _build_operation_identity_population_row(
