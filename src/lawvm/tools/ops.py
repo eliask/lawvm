@@ -430,7 +430,7 @@ def _ops_uk_sync(
     if target_filter:
         filtered_ops = [
             op for op in filtered_ops
-            if target_filter.casefold() in str(op.target).casefold()
+            if _address_matches_filter(str(op.target), target_filter)
         ]
 
     if emit_json:
