@@ -40,6 +40,57 @@ class BisectSupportFailure:
         }
 
 
+def _matching_frontend_records(
+    records: list[dict[str, Any]],
+    source_statute: str,
+    section_key: str,
+) -> list[dict[str, Any]]:
+    """Records whose flat scope is this section.
+
+    ``target_norm`` is the section label when ``target_unit_kind`` is
+    ``section``. A chapter op labeled 7 does not match section 7. A nested
+    ``target`` dict is not a section.
+    """
+
+    section_label = _section_label_from_key(section_key)
+    chapter_label = _chapter_label_from_key(section_key)
+    if not section_label:
+        return []
+    matched: list[dict[str, Any]] = []
+    for record in records:
+        if (
+            str(record.get("source_statute") or "")
+            and str(record.get("source_statute") or "") != source_statute
+        ):
+            continue
+        target_unit_kind = str(record.get("target_unit_kind") or "").strip()
+        target_kind = str(record.get("target_kind") or "").strip()
+        if not target_unit_kind and target_kind == "P":
+            target_unit_kind = "section"
+        if target_unit_kind != "section":
+            continue
+        if str(record.get("target_norm") or "").strip() != section_label:
+            continue
+        record_chapter = str(record.get("target_chapter") or "").strip()
+        if record_chapter and record_chapter != chapter_label:
+            continue
+        matched.append(record)
+    return matched
+
+
+def _compiled_section_actions(
+    compiled_rows: list[dict[str, Any]],
+    source_statute: str,
+    section_key: str,
+) -> list[str]:
+    """Actions of compiled ops whose flat scope is this section."""
+
+    return [
+        str(row.get("action") or "")
+        for row in _matching_frontend_records(compiled_rows, source_statute, section_key)
+    ]
+
+
 def _section_bisect_support(
     statute_id: str,
     mode: Literal["official_consolidation", "legal_pit"],
@@ -371,36 +422,6 @@ def _section_bisect_support(
             return by_label
         return []
 
-    def _matching_frontend_records(
-        records: list[dict[str, Any]],
-        source_statute: str,
-        section_key: str,
-    ) -> list[dict[str, Any]]:
-        section_label = _section_label_from_key(section_key)
-        chapter_label = _chapter_label_from_key(section_key)
-        if not section_label:
-            return []
-        matched: list[dict[str, Any]] = []
-        for record in records:
-            if (
-                str(record.get("source_statute") or "")
-                and str(record.get("source_statute") or "") != source_statute
-            ):
-                continue
-            target_unit_kind = str(record.get("target_unit_kind") or "").strip()
-            target_kind = str(record.get("target_kind") or "").strip()
-            if not target_unit_kind and target_kind == "P":
-                target_unit_kind = "section"
-            if target_unit_kind != "section":
-                continue
-            if str(record.get("target_norm") or "").strip() != section_label:
-                continue
-            record_chapter = str(record.get("target_chapter") or "").strip()
-            if record_chapter and record_chapter != chapter_label:
-                continue
-            matched.append(record)
-        return matched
-
     # Batch bisect: replay once, score all sections at each step — O(A) not O(S×A)
     all_section_keys = [item["section"] for item in replay_sections]
     try:
@@ -612,12 +633,8 @@ def _section_bisect_support(
             body_labels = amend_support.get("body_section_labels") or set()
             body_section_texts = amend_support.get("body_section_texts") or {}
             blame_body_has_section_payload = section_label in body_labels
-            compiled_rows = amend_support.get("compiled_ops_out") or []
-            actions = [
-                str(row.get("action") or "")
-                for row in compiled_rows
-                if str((row.get("target") or {}).get("section") or "") == section_label
-            ]
+            compiled_rows = list(amend_support.get("compiled_ops_out") or [])
+            actions = _compiled_section_actions(compiled_rows, blame_source, section)
             blame_compiled_actions_for_section = sorted({action for action in actions if action})
             blame_only_repeal_without_payload = (
                 not blame_body_has_section_payload

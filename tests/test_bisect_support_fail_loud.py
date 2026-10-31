@@ -49,6 +49,47 @@ def test_bisect_batch_failure_is_retained_on_section_row(monkeypatch) -> None:
     assert failures[0]["detail"] == "RuntimeError: corpus unavailable"
 
 
+def test_compiled_section_actions_use_flat_scope() -> None:
+    rows = [
+        {
+            "action": "repeal",
+            "source_statute": "2020/1",
+            "target_unit_kind": "section",
+            "target_norm": "7",
+            "target_chapter": "2",
+        },
+        {
+            "action": "replace",
+            "source_statute": "2020/1",
+            "target_unit_kind": "section",
+            "target_norm": "7",
+            "target_chapter": "1",
+        },
+        {
+            "action": "seed",
+            "source_statute": "2020/1",
+            "target_unit_kind": "chapter",
+            "target_norm": "7",
+        },
+        {
+            "action": "replace",
+            "source_statute": "2020/1",
+            "target": {"section": "7"},
+        },
+        {
+            "action": "insert",
+            "source_statute": "1999/1",
+            "target_unit_kind": "section",
+            "target_norm": "7",
+            "target_chapter": "2",
+        },
+    ]
+
+    assert bisect_support._compiled_section_actions(rows, "2020/1", "chapter:2/section:7") == [
+        "repeal"
+    ]
+
+
 def test_bisect_failure_carrier_bounds_detail() -> None:
     failure = bisect_support.BisectSupportFailure(
         stage="batch",
