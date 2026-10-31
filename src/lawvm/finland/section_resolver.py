@@ -42,6 +42,35 @@ def _normalize_num_label(label: str) -> str:
     return re.sub(r"[\s§.*]", "", label).lower()
 
 
+def _eids(root: Any):
+    for el in root.iter():
+        eid = el.get("eId") or ""
+        if eid:
+            yield eid
+
+
+def _suffix_hit(eid: str, eid_prefix: str) -> tuple[str, int] | None:
+    """Return ``(structural eId, version)`` for a bounded suffix of ``eid``.
+
+    The prefix must be the whole eId or start on a ``__`` boundary.
+    ``chp_2__sec_12`` does not match ``chp_2__sec_120``. A trailing
+    ``vYYYYNNNN`` stays on that same structural eId.
+    """
+
+    idx = eid.find(eid_prefix)
+    if idx < 0:
+        return None
+    before = eid[:idx]
+    after = eid[idx + len(eid_prefix) :]
+    if before and not before.endswith("__"):
+        return None
+    if not _EID_VERSION_TAIL_RE.fullmatch(after):
+        return None
+    matched = _VERSION_NUM_RE.search(after)
+    version = int(matched.group(1)) if matched is not None else -1
+    return eid[: idx + len(eid_prefix)], version
+
+
 def _locator_to_eid_prefix(locator: HierarchicalLocator) -> str | None:
     parts: list[str] = []
     for seg in locator.segments:
@@ -131,36 +160,42 @@ class FinnishAKNResolver:
         candidates.sort(key=lambda c: c[0])
         return candidates[-1][1]
 
+    def has_structural_suffix(self, root: Any, locator: HierarchicalLocator) -> bool:
+        """Report whether any eId carries this non-top-level locator.
+
+        Several parts can carry the same chapter and section. That is still
+        presence. It is not a reason to choose one of those sections.
+        """
+
+        if locator.is_top_level_section:
+            return False
+        eid_prefix = _locator_to_eid_prefix(locator)
+        if eid_prefix is None:
+            return False
+        return any(_suffix_hit(eid, eid_prefix) is not None for eid in _eids(root))
+
     @staticmethod
     def _find_suffix_match(root: Any, eid_prefix: str) -> Any | None:
-        candidates: list[tuple[int, Any]] = []
+        """Return the newest eId for one structural suffix.
+
+        ``chapter:11/section:3`` still reaches ``part_5__chp_11__sec_3`` when
+        that chapter sits in one part. Two parts are not ordered by version
+        number or document order. Versions of one eId still compare by the
+        numeric suffix.
+        """
+
+        best: dict[str, tuple[int, Any]] = {}
         for el in root.iter():
-            eid = el.get("eId") or ""
-            if eid == eid_prefix:
-                return el
-            if not eid.endswith(eid_prefix):
-                # Allow `__<eid_prefix>` OR `__<eid_prefix>vYYYYNNNN`
-                idx = eid.find(eid_prefix)
-                if idx < 0:
-                    continue
-                before = eid[:idx]
-                after = eid[idx + len(eid_prefix):]
-                if before and not before.endswith("__"):
-                    continue
-                if not _EID_VERSION_TAIL_RE.fullmatch(after):
-                    continue
-                tail = after
-            else:
-                before = eid[: -len(eid_prefix)]
-                if not before.endswith("__"):
-                    continue
-                tail = ""
-            m = _VERSION_NUM_RE.search(tail)
-            candidates.append((int(m.group(1)) if m else -1, el))
-        if not candidates:
+            hit = _suffix_hit(el.get("eId") or "", eid_prefix)
+            if hit is None:
+                continue
+            structural, version = hit
+            current = best.get(structural)
+            if current is None or version > current[0]:
+                best[structural] = (version, el)
+        if len(best) != 1:
             return None
-        candidates.sort(key=lambda c: c[0])
-        return candidates[-1][1]
+        return next(iter(best.values()))[1]
 
 
 def register_finnish_section_resolver() -> None:

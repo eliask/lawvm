@@ -163,7 +163,7 @@ class CurrentStateExistenceOracle:
             return (STATUS_PRESENT, REASON_PRESENT)
 
         element = self._resolver.resolve(root, locator)
-        if element is not None:
+        if element is not None or self._resolver.has_structural_suffix(root, locator):
             return (STATUS_PRESENT, REASON_PRESENT)
 
         if (

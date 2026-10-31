@@ -236,6 +236,25 @@ def test_locator_drops_subsection_and_kohta_tail():
     assert loc is not None
     assert [(s.kind, s.label) for s in loc.segments] == [("section", "5")]
 
+def test_existence_oracle_keeps_a_chapter_present_in_two_parts() -> None:
+    xml = b"""<statute>
+      <section eId="part_1__chp_2__sec_12"><num>12 \xc2\xa7</num><p>alpha</p></section>
+      <section eId="part_2__chp_2__sec_12v20240001"><num>12 \xc2\xa7</num><p>beta</p></section>
+    </statute>"""
+
+    class _Store:
+        def read_oracle(self, statute_id: str) -> bytes:
+            return xml
+
+    oracle = dr.CurrentStateExistenceOracle(_Store())
+    status, reason = oracle.classify("1999/1", "1999/1/ch2/12")
+    assert status == dr.STATUS_PRESENT
+    assert reason == _existence_oracle.REASON_PRESENT
+    status, reason = oracle.classify("1999/1", "1999/1/ch2/120")
+    assert status == dr.STATUS_DANGLING
+    assert reason == _existence_oracle.REASON_DANGLING_ABSENT
+
+
 def test_existence_oracle_retains_read_and_parse_failures() -> None:
     class _Store:
         def read_oracle(self, statute_id: str) -> bytes:

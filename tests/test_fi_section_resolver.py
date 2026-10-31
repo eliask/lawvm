@@ -149,6 +149,39 @@ def test_chapter_locator_keeps_that_chapters_section() -> None:
     assert bare is not None and bare.get("eId") == "chp_1__sec_12"
 
 
+def test_one_part_keeps_the_newer_suffix_version() -> None:
+    xml = b"""
+    <statute>
+      <section eId="part_5__chp_11__sec_3"><num>3 \xc2\xa7</num><p>old</p></section>
+      <section eId="part_5__chp_11__sec_3v20230049"><num>3 \xc2\xa7</num><p>new</p></section>
+      <section eId="part_5__chp_11__sec_30"><num>30 \xc2\xa7</num><p>thirty</p></section>
+    </statute>
+    """
+    root = etree.fromstring(xml)
+    resolver = get_section_resolver("fi")
+    el = resolver.resolve(root, parse_locator_string("chapter:11/section:3"))
+    assert el is not None and el.get("eId") == "part_5__chp_11__sec_3v20230049"
+    wide = resolver.resolve(root, parse_locator_string("chapter:11/section:30"))
+    assert wide is not None and wide.get("eId") == "part_5__chp_11__sec_30"
+
+
+def test_two_parts_do_not_pick_a_chapter_section_by_version() -> None:
+    xml = b"""
+    <statute>
+      <section eId="part_1__chp_2__sec_12"><num>12 \xc2\xa7</num><p>alpha</p></section>
+      <section eId="part_2__chp_2__sec_12v20240001"><num>12 \xc2\xa7</num><p>beta</p></section>
+      <section eId="part_2__chp_2__sec_120"><num>120 \xc2\xa7</num><p>wide</p></section>
+    </statute>
+    """
+    root = etree.fromstring(xml)
+    resolver = get_section_resolver("fi")
+    assert resolver.resolve(root, parse_locator_string("chapter:2/section:12")) is None
+    wide = resolver.resolve(root, parse_locator_string("chapter:2/section:120"))
+    assert wide is not None and wide.get("eId") == "part_2__chp_2__sec_120"
+    named = resolver.resolve(root, parse_locator_string("part:1/chapter:2/section:12"))
+    assert named is not None and named.get("eId") == "part_1__chp_2__sec_12"
+
+
 def test_unknown_kind_returns_none() -> None:
     xml = b"""<statute><section eId="sec_1"><num>1 \xc2\xa7</num></section></statute>"""
     # 'subsection:1' is not in the FI _ABBREV map → locator unmappable.
