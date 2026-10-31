@@ -6,7 +6,13 @@ from typing import cast
 import pytest
 
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
-from lawvm.core.range_migration import RangeMigrationSpec, RangeMigrationStep
+from lawvm.core.observed_write_audit import build_observed_write_audit
+from lawvm.core.range_migration import (
+    RANGE_MIGRATION_RULE_ID,
+    RangeMigrationSpec,
+    RangeMigrationStep,
+)
+from lawvm.core.statute_tree_paths import STATUTE_BODY_ROOT_LABEL, STATUTE_ROOT_PATH_KIND
 from lawvm.core import tree_ops
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind
@@ -118,7 +124,33 @@ def test_range_expansion_lowers_to_atomic_replay_and_keeps_proof_non_authorizing
     ]
     assert replay.receipt is not None
     receipt = cast(WriteReceipt, replay.receipt)
-    assert len(receipt.renumbered_paths) == 3
+    # Sibling labels 8,9,10 become 9,10,11, so the identity diff cannot pair
+    # children and reports only the chapter. Declaring the three section pairs
+    # would name paths the diff did not list and fail the exact write audit.
+    chapter_path = (
+        (STATUTE_ROOT_PATH_KIND, STATUTE_BODY_ROOT_LABEL),
+        ("chapter", "1"),
+    )
+    assert receipt.renumbered_paths == ()
+    assert receipt.replaced_paths == (chapter_path,)
+    assert receipt.bound_target_path == chapter_path + (("section", "8"),)
+    assert receipt.landed_primary_path == chapter_path + (("section", "9"),)
+    assert receipt.migration_rule_ids == (RANGE_MIGRATION_RULE_ID,)
+    audit = build_observed_write_audit(statute, replay.after, receipt)
+    assert audit.audit_status == "clean"
+    assert audit.observed_changed_paths == (chapter_path,)
+    assert receipt.pre_hashes["lawvm_root:body/chapter:1/section:8"] != ""
+    assert receipt.post_hashes["lawvm_root:body/chapter:1/section:8"] == ""
+    assert receipt.pre_hashes["lawvm_root:body/chapter:1/section:11"] == ""
+    assert receipt.post_hashes["lawvm_root:body/chapter:1/section:11"] != ""
+    assert (
+        receipt.pre_hashes["lawvm_root:body/chapter:1/section:9"]
+        != receipt.post_hashes["lawvm_root:body/chapter:1/section:9"]
+    )
+    assert (
+        receipt.pre_hashes["lawvm_root:body/chapter:1/section:10"]
+        != receipt.post_hashes["lawvm_root:body/chapter:1/section:10"]
+    )
 
 
 def test_range_expansion_retains_missing_source_as_blocking_residual() -> None:
