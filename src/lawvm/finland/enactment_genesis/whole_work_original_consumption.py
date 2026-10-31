@@ -61,7 +61,8 @@ class ConsumedOriginalSection:
 
     ``contribution`` is the checked inline, list, or table. A plain section
     has none. ``content_text`` repeats that contribution as a reading
-    witness and is not a second structure.
+    witness and is not a second structure. A table witness follows the
+    prose siblings' content-child order around the cells.
     """
 
     revision_id: str
@@ -248,6 +249,39 @@ def _withheld(
     )
 
 
+def _operative_table_reading_witness(
+    table: OperativeTableContribution,
+) -> str | None:
+    """Join one checked table in content-child order.
+
+    Each prose sibling stores its index among the content children. The
+    one omitted index is the table, so cells stay between earlier and
+    later prose. Cell text is copied, including an internal nonbreaking
+    space. An order that does not place exactly one table is not a witness.
+    """
+
+    by_order: dict[int, str] = {}
+    for sibling in table.prose_siblings:
+        if sibling.order in by_order:
+            return None
+        by_order[sibling.order] = sibling.raw_text
+    slot_count = len(table.prose_siblings) + 1
+    if any(order not in range(slot_count) for order in by_order):
+        return None
+    table_slots = [index for index in range(slot_count) if index not in by_order]
+    if len(table_slots) != 1:
+        return None
+    parts: list[str] = []
+    for index in range(slot_count):
+        if index == table_slots[0]:
+            parts.extend(cell.raw_text for cell in table.cells if cell.raw_text)
+        else:
+            text = by_order[index]
+            if text:
+                parts.append(text)
+    return "\n".join(parts)
+
+
 def _reading_witness(
     contribution: OriginalSectionContribution | None,
 ) -> str | None:
@@ -260,9 +294,10 @@ def _reading_witness(
             [contribution.intro_text, *(item.item_text for item in contribution.items)]
         )
     if type(contribution) is OperativeTableContribution:
-        parts = [sibling.raw_text for sibling in contribution.prose_siblings]
-        parts.extend(cell.raw_text for cell in contribution.cells if cell.raw_text)
-        return "\n".join(part for part in parts if part)
+        witness = _operative_table_reading_witness(contribution)
+        if witness is None:
+            raise ValueError("operative table prose order does not place one table")
+        return witness
     raise TypeError("original section contribution is outside the closed families")
 
 
@@ -395,15 +430,16 @@ def _projected_section(
         and table is not None
         and table_contribution_is_checked(table)
     ):
-        parts = [sibling.raw_text for sibling in table.prose_siblings]
-        parts.extend(cell.raw_text for cell in table.cells if cell.raw_text)
+        content_text = _operative_table_reading_witness(table)
+        if content_text is None:
+            return None
         return _section(
             revision_id=revision_id,
             section_eid=section_eid,
             section_occurrence_id=section_occurrence_id,
             parent_occurrence_id=parent_occurrence_id,
             family_id=table.family_id,
-            content_text="\n".join(part for part in parts if part),
+            content_text=content_text,
             contribution=table,
         )
     return None

@@ -6756,6 +6756,180 @@ def test_whole_work_programme_withholds_a_missing_required_contribution() -> Non
     )
 
 
+def _operative_table_section(eid: str, heading: str, content: str) -> str:
+    return (
+        f'<section eId="{eid}"><num>1 §</num><heading>{heading}</heading>'
+        f'<subsection eId="{eid}__subsec_1"><content>{content}</content></subsection>'
+        "</section>"
+    )
+
+
+def _consume_owned_original(payload: bytes):
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        consume_whole_work_original,
+    )
+
+    bss, raw, revision_id = _closed_bss(payload=payload, work_id="1999/1")
+    request = _genesis_request(bss, raw, revision_id)
+    computation = compute_finland_enactment_genesis(request)
+    return consume_whole_work_original(computation)
+
+
+def test_operative_table_reading_witness_follows_content_child_order() -> None:
+    """Prose, table, prose stays in that order through the planner copy.
+
+    Leading prose and a table with no prose stay consumed. An original
+    that still lacks a required contribution stays withheld. The checked
+    table, including an internal nonbreaking space, is the contribution
+    the projection copies.
+    """
+
+    from lawvm.finland.actual_enacted_fixed_date_plan import (
+        FinlandPlanComputationStatus,
+    )
+    from lawvm.finland.effective_time_programme_consumption import (
+        EffectiveTimeProgrammeStatus,
+        EffectiveTimeProgrammeWithholdReason,
+        ProgrammeHistoryProjection,
+        assemble_effective_time_programme_consumption,
+    )
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        WholeWorkOriginalConsumptionStatus,
+        WholeWorkOriginalWithholdReason,
+    )
+    from lawvm.finland.original_enactment_source_completeness.content_families import (
+        OperativeTableContribution,
+    )
+    from tests.test_fi_actual_enacted_fixed_date_plan import _excluded_programme_plan
+
+    nbsp = "\u00a0"
+    source_order = f"ennen\nsolu{nbsp}sisä\ntoka\njälkeen"
+    prose_then_cells = f"ennen\njälkeen\nsolu{nbsp}sisä\ntoka"
+    payloads = {
+        "around": _akn_act(
+            '<hcontainer name="statuteProvisionsWrapper">'
+            + _operative_table_section(
+                "sec_1",
+                "Järjestys",
+                "<p>ennen</p><table><tr>"
+                f"<td><p>solu{nbsp}sisä</p></td><td><p>toka</p></td>"
+                "</tr></table><p>jälkeen</p>",
+            )
+            + "</hcontainer>"
+        ),
+        "leading": _akn_act(
+            '<hcontainer name="statuteProvisionsWrapper">'
+            + _operative_table_section(
+                "sec_1",
+                "Alku",
+                "<p>johtolause</p><table><tr><td><p>a</p></td></tr></table>",
+            )
+            + "</hcontainer>"
+        ),
+        "table": _akn_act(
+            '<hcontainer name="statuteProvisionsWrapper">'
+            + _operative_table_section(
+                "sec_1",
+                "Taulu",
+                "<table><tr><td><p>ainoastaan</p></td><td><p>toinen</p></td></tr></table>",
+            )
+            + "</hcontainer>"
+        ),
+    }
+    expected = {
+        "around": source_order,
+        "leading": "johtolause\na",
+        "table": "ainoastaan\ntoinen",
+    }
+    _programme, produced, history, _assemble = _excluded_programme_plan()
+    for name, payload in payloads.items():
+        received = _consume_owned_original(payload)
+        assert received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+        assert received.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
+        assert not hasattr(received, "full_work_checked_origin")
+        assert [row.section_eid for row in received.sections] == ["sec_1"]
+        section = received.sections[0]
+        assert section.content_text == expected[name]
+        assert section.content_text != prose_then_cells
+        contribution = section.contribution
+        assert type(contribution) is OperativeTableContribution
+        assert contribution.cells
+        assert all(cell.cell_occurrence_id for cell in contribution.cells)
+        assert all(cell.row_occurrence_id for cell in contribution.cells)
+        assert len({cell.row_occurrence_id for cell in contribution.cells}) == (
+            contribution.row_count
+        )
+        if name == "leading":
+            assert [sibling.order for sibling in contribution.prose_siblings] == [0]
+            assert [sibling.raw_text for sibling in contribution.prose_siblings] == [
+                "johtolause"
+            ]
+        if name == "table":
+            assert contribution.prose_siblings == ()
+            assert [cell.raw_text for cell in contribution.cells] == [
+                "ainoastaan",
+                "toinen",
+            ]
+        planned = assemble_effective_time_programme_consumption(
+            programme=received,
+            plan_result=produced,
+            history_account=history,
+        )
+        assert planned is not None
+        assert planned.status is EffectiveTimeProgrammeStatus.CONSUMED
+        projection = planned.history_projection
+        assert type(projection) is ProgrammeHistoryProjection
+        assert projection.whole_work_programme is FinlandPlanComputationStatus.NOT_COMPUTED
+        assert projection.base_origin is FinlandPlanComputationStatus.NOT_COMPUTED
+        assert projection.sections[0].content_text == expected[name]
+        assert projection.sections[0].content_root == section.content_root
+        assert projection.sections[0].contribution is contribution
+
+    around = _consume_owned_original(payloads["around"]).sections[0]
+    around_table = around.contribution
+    assert type(around_table) is OperativeTableContribution
+    assert [sibling.order for sibling in around_table.prose_siblings] == [0, 2]
+    assert [sibling.raw_text for sibling in around_table.prose_siblings] == [
+        "ennen",
+        "jälkeen",
+    ]
+    assert [(cell.row_index, cell.col_index, cell.raw_text) for cell in around_table.cells] == [
+        (0, 0, f"solu{nbsp}sisä"),
+        (0, 1, "toka"),
+    ]
+    assert nbsp in around.content_text
+    assert "solu sisä" not in around.content_text
+
+    incomplete = _akn_act(
+        '<hcontainer name="statuteProvisionsWrapper">'
+        '<section eId="sec_1"><num>1 §</num><heading>Tyhjä</heading></section>'
+        + _operative_table_section(
+            "sec_2",
+            "Taulu",
+            "<p>ennen</p><table><tr><td><p>a</p></td></tr></table><p>jälkeen</p>",
+        )
+        + "</hcontainer>"
+    )
+    withheld = _consume_owned_original(incomplete)
+    assert withheld.status is WholeWorkOriginalConsumptionStatus.WITHHELD
+    assert withheld.withhold_reason is (
+        WholeWorkOriginalWithholdReason.MISSING_REQUIRED_CONTRIBUTION
+    )
+    assert withheld.sections == ()
+    assert withheld.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
+    planned_withheld = assemble_effective_time_programme_consumption(
+        programme=withheld,
+        plan_result=produced,
+        history_account=history,
+    )
+    assert planned_withheld is not None
+    assert planned_withheld.status is EffectiveTimeProgrammeStatus.WITHHELD
+    assert planned_withheld.withhold_reason is (
+        EffectiveTimeProgrammeWithholdReason.PROGRAMME_WITHHELD
+    )
+    assert planned_withheld.history_projection is None
+
+
 def test_whole_work_programme_withholds_substituted_later_amendment_bytes() -> None:
     from lawvm.finland.enactment_genesis import compute_finland_body_fragment_composition
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
