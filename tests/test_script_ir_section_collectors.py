@@ -35,7 +35,62 @@ def _tree() -> IRNode:
 def test_capture_gold_collects_only_typed_sections_in_containers() -> None:
     sections = _collect_body_sections(_tree())
 
-    assert set(sections) == {"1", "2"}
+    assert set(sections) == {"chapter:1/section:1", "chapter:1/section:2"}
+    assert "not-an-article" not in sections
+
+
+def test_capture_gold_keeps_the_named_chapter() -> None:
+    tree = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.SECTION, label="12", text="WRONGCHAPTER"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="2",
+                children=(
+                    IRNode(kind=IRNodeKind.SECTION, label="12", text="NAMEDCHAPTER"),
+                    IRNode(kind=IRNodeKind.SECTION, label="120", text="HUNDREDSECTION"),
+                    IRNode(kind=IRNodeKind.SECTION, label="12a", text="LETTERSECTION"),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CHAPTER,
+                        label="2",
+                        children=(IRNode(kind=IRNodeKind.SECTION, label="12", text="PARTONE"),),
+                    ),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="2",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CHAPTER,
+                        label="2",
+                        children=(IRNode(kind=IRNodeKind.SECTION, label="12", text="PARTTWO"),),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    sections = _collect_body_sections(tree)
+
+    assert sections["chapter:2/section:12"].text == "NAMEDCHAPTER"
+    assert sections["chapter:1/section:12"].text == "WRONGCHAPTER"
+    assert sections["chapter:2/section:120"].text == "HUNDREDSECTION"
+    assert sections["chapter:2/section:12a"].text == "LETTERSECTION"
+    assert sections["part:1/chapter:2/section:12"].text == "PARTONE"
+    assert sections["part:2/chapter:2/section:12"].text == "PARTTWO"
+    assert "12" not in sections
 
 
 def test_eu_section_counters_use_typed_kind() -> None:

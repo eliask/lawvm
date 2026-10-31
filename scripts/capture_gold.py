@@ -20,26 +20,17 @@ LAWVM_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(LAWVM_DIR / "src"))
 
 from lawvm.core.ir import IRNode
-from lawvm.core.semantic_types import IRNodeKind
 
 
 def _collect_body_sections(node: IRNode) -> dict[str, IRNode]:
-    """Collect section payloads from the structural containers in an amendment body."""
-    sections: dict[str, IRNode] = {}
+    """Collect amendment-body sections by canonical address.
 
-    def visit(current: IRNode) -> None:
-        for child in current.children:
-            if child.kind is IRNodeKind.SECTION and child.label:
-                sections[child.label] = child
-            elif child.kind in (
-                IRNodeKind.CHAPTER,
-                IRNodeKind.PART,
-                IRNodeKind.HCONTAINER,
-            ):
-                visit(child)
+    ``chapter:2/section:12`` stays that chapter. A later chapter does not
+    replace an earlier section 12.
+    """
+    from lawvm.finland.section_keys import extract_ir_sections
 
-    visit(node)
-    return sections
+    return extract_ir_sections(node)
 
 
 def _capture_one(statute_id: str) -> list:
