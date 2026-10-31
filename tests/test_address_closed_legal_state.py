@@ -256,6 +256,64 @@ def test_missing_surplus_duplicate_and_reordered_content_fail() -> None:
     assert listed.commitment == "admitted-list-1"
 
 
+def test_same_locus_table_commitment_swap_is_refused() -> None:
+    table_a = _content(AdmittedContentKind.TABLE, "admitted-table-1")
+    table_b = _content(AdmittedContentKind.TABLE, "admitted-table-2")
+    section = AddressClosedLocus(
+        locus_id="section-1",
+        compartment_id="body",
+        parent=CompartmentParent("body"),
+        sibling_order=0,
+        occurrence_reference="occ-section-1",
+        content=(table_a, table_b),
+    )
+    profile = AddressClosedProfile(
+        work_reference="work:alpha",
+        expression_reference="expression:alpha",
+        compartments=("body",),
+        loci=(section,),
+    )
+    exchanged = replace(section, content=(table_b, table_a))
+    reordered = check_address_closed_profile(
+        profile, _candidate_for(profile, loci=(exchanged,))
+    )
+    assert type(reordered) is AddressClosedProfileCheckRefused
+    assert _observed(reordered) == {
+        (
+            AddressClosedRefusalReason.MISPLACED_CONTENT,
+            AddressClosedRefusalFacet.CONTENT_ORDER,
+            LocusRefusalSubject("section-1"),
+        )
+    }
+    foreign = _content(AdmittedContentKind.TABLE, "admitted-table-3")
+    substituted = replace(section, content=(table_b, foreign))
+    replaced = check_address_closed_profile(
+        profile, _candidate_for(profile, loci=(substituted,))
+    )
+    assert type(replaced) is AddressClosedProfileCheckRefused
+    assert _observed(replaced) == {
+        (
+            AddressClosedRefusalReason.MISSING_CONTENT,
+            AddressClosedRefusalFacet.COMPONENT_ABSENT,
+            ContentComponentRefusalSubject(
+                "section-1", AdmittedContentKind.TABLE, "admitted-table-1"
+            ),
+        ),
+        (
+            AddressClosedRefusalReason.SURPLUS_CONTENT,
+            AddressClosedRefusalFacet.COMPONENT_OUTSIDE,
+            ContentComponentRefusalSubject(
+                "section-1", AdmittedContentKind.TABLE, "admitted-table-3"
+            ),
+        ),
+    }
+    assert profile.loci[0].content == (table_a, table_b)
+    assert exchanged.content == (table_b, table_a)
+    assert substituted.content == (table_b, foreign)
+    assert not hasattr(reordered, "state")
+    assert not hasattr(replaced, "state")
+
+
 def test_misplaced_child_is_refused_and_not_reparented() -> None:
     profile = _profile()
     section = profile.loci[0]
