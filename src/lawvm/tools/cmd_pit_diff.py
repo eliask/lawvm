@@ -40,6 +40,8 @@ from lawvm.tools._cli_duckdb import (
     find_source_file,
     require_duckdb,
     source_expr_for_path,
+    sql_like_literal,
+    sql_quote,
 )
 from lawvm.tools._cli_output import emit_rows
 
@@ -144,17 +146,6 @@ def _build_ops_diff_query(
     )
 
 
-def _sql_quote(value: str) -> str:
-    return value.replace("'", "''")
-
-
-def _sql_like_literal(value: str) -> str:
-    """Quote one LIKE body. ``%`` and ``_`` in the ref stay literal."""
-
-    escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    return _sql_quote(escaped)
-
-
 def _refs_statute_and_provision(provision_ref: str) -> tuple[str, str | None]:
     """Statute id, and the full provision ref when a tail was requested.
 
@@ -188,11 +179,11 @@ def _refs_source_scope(provision_ref: str) -> str:
     no provision predicate.
     """
     statute_id, scoped_ref = _refs_statute_and_provision(provision_ref)
-    scope = f"source_statute_id = '{_sql_quote(statute_id)}'"
+    scope = f"source_statute_id = '{sql_quote(statute_id)}'"
     if scoped_ref is None:
         return scope
-    safe_ref = _sql_quote(scoped_ref)
-    like_ref = _sql_like_literal(scoped_ref)
+    safe_ref = sql_quote(scoped_ref)
+    like_ref = sql_like_literal(scoped_ref)
     return (
         f"{scope} AND ("
         f"source_provision_ref_str = '{safe_ref}' OR "

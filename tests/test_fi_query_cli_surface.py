@@ -189,6 +189,93 @@ class TestCliDuckdb:
         assert "2024-01-01" in conds[0]
 
 
+def test_provision_like_keeps_underscore_literal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``7_1`` does not match ``7X1``. A prefix still includes ``7_10``; a hop does not."""
+    duckdb = pytest.importorskip("duckdb")
+    from lawvm.tools import actors_query, pools_query, refs_query
+    from lawvm.tools.cmd_follow_refs import _load_refs_for_node
+
+    monkeypatch.setattr(refs_query, "source_expr_for_path", lambda _path: "rows")
+    monkeypatch.setattr(pools_query, "source_expr_for_path", lambda _path: "rows")
+    monkeypatch.setattr(actors_query, "source_expr_for_path", lambda _path: "rows")
+
+    refs_sql = refs_query._build_query("ignored", from_ref="1992/734/7_1")
+    pools_sql = pools_query._build_query("ignored", provision="1992/734/7_1")
+    actors_sql = actors_query._build_query("ignored", provision="1992/734/7_1")
+    escaped = r"LIKE '1992/734/7\_1%' ESCAPE '\'"
+    assert escaped in refs_sql
+    assert escaped in pools_sql
+    assert escaped in actors_sql
+    assert "7\\_1/%" not in refs_sql
+
+    role_sql = actors_query._build_query("ignored", role_pattern="Ruoka.*")
+    assert "SIMILAR TO 'Ruoka.*'" in role_sql
+    assert "ESCAPE" not in role_sql
+
+    plain = refs_query._build_query("ignored", from_ref="1992/734/7")
+    assert "LIKE '1992/734/7%' ESCAPE '\\'" in plain
+
+    con = duckdb.connect()
+    con.execute(
+        """
+        CREATE TABLE rows AS SELECT * FROM (VALUES
+            ('1992/734', '1992/734/7_1'),
+            ('1992/734', '1992/734/7_10'),
+            ('1992/734', '1992/734/7_1/2'),
+            ('1992/734', '1992/734/7X1'),
+            ('1992/734', '1992/734/70'),
+            ('1992/734', '1992/734/7')
+        ) t(source_statute_id, source_provision_ref_str)
+        """
+    )
+
+    def _matched(sql: str) -> list[tuple[str]]:
+        where = sql.split(" WHERE ", 1)[1].split(" ORDER BY ", 1)[0]
+        return con.execute(
+            f"SELECT source_provision_ref_str FROM rows WHERE {where} ORDER BY 1"
+        ).fetchall()
+
+    prefix_rows = [
+        ("1992/734/7_1",),
+        ("1992/734/7_1/2",),
+        ("1992/734/7_10",),
+    ]
+    assert _matched(refs_sql) == prefix_rows
+    assert _matched(pools_sql) == prefix_rows
+    assert _matched(actors_sql) == prefix_rows
+    assert _matched(plain) == [
+        ("1992/734/7",),
+        ("1992/734/70",),
+        ("1992/734/7X1",),
+        ("1992/734/7_1",),
+        ("1992/734/7_1/2",),
+        ("1992/734/7_10",),
+    ]
+
+    con.execute(
+        """
+        CREATE TABLE edges AS SELECT * FROM (VALUES
+            ('1992/734', '1992/734/7_1', '1/1', '1/1/1', 'cross_statute', 'exact', NULL, NULL),
+            ('1992/734', '1992/734/7_1/2', '1/1', '1/1/1', 'cross_statute', 'exact', NULL, NULL),
+            ('1992/734', '1992/734/7_10', '1/1', '1/1/1', 'cross_statute', 'exact', NULL, NULL),
+            ('1992/734', '1992/734/7X1/2', '1/1', '1/1/1', 'cross_statute', 'exact', NULL, NULL)
+        ) t(source_statute_id, source_provision_ref_str, target_statute_id,
+             target_provision_ref_str, cite_kind, cite_confidence,
+             valid_at_start, valid_at_end)
+        """
+    )
+    hops = _load_refs_for_node(
+        con=con,
+        refs_expr="edges",
+        node_ref="1992/734/7_1",
+        direction="forward",
+        as_of=None,
+        include_broken=False,
+    )
+    con.close()
+    assert sorted(row[1] for row in hops) == ["1992/734/7_1", "1992/734/7_1/2"]
+
+
 class TestCliOutput:
     def test_format_table_empty(self):
         result = format_table(["col1", "col2"], [])

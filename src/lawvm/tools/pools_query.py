@@ -27,6 +27,8 @@ from lawvm.tools._cli_duckdb import (
     find_source_file,
     require_duckdb,
     source_expr_for_path,
+    sql_like_literal,
+    sql_quote,
 )
 from lawvm.tools._cli_output import emit_rows
 
@@ -78,9 +80,12 @@ def _build_query(
         conditions.append(f"source_statute_id = '{statute}'")
 
     if provision:
+        # Prefix match. ``_`` and ``%`` in the ref stay literal.
+        quoted = sql_quote(provision)
+        like = sql_like_literal(provision)
         conditions.append(
-            f"(source_provision_ref_str = '{provision}' OR "
-            f"source_provision_ref_str LIKE '{provision}%')"
+            f"(source_provision_ref_str = '{quoted}' OR "
+            f"source_provision_ref_str LIKE '{like}%' ESCAPE '\\')"
         )
 
     if quantity_kind:

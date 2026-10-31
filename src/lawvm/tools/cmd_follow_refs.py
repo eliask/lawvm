@@ -34,6 +34,8 @@ from lawvm.tools._cli_duckdb import (
     find_source_file,
     require_duckdb,
     source_expr_for_path,
+    sql_like_literal,
+    sql_quote,
 )
 from lawvm.tools._cli_output import emit_rows
 
@@ -80,17 +82,18 @@ def _load_refs_for_node(
     """
     # node_ref may be a statute_id (YYYY/NNN) or a provision_ref_str (YYYY/NNN/...)
     # We match on both columns to be permissive.
-    safe_ref = node_ref.replace("'", "''")
+    safe_ref = sql_quote(node_ref)
+    like_ref = sql_like_literal(node_ref)
     conditions: list[str] = []
     fwd_cond = (
         f"(source_statute_id = '{safe_ref}' OR "
         f"source_provision_ref_str = '{safe_ref}' OR "
-        f"source_provision_ref_str LIKE '{safe_ref}/%')"
+        f"source_provision_ref_str LIKE '{like_ref}/%' ESCAPE '\\')"
     )
     rev_cond = (
         f"(target_statute_id = '{safe_ref}' OR "
         f"target_provision_ref_str = '{safe_ref}' OR "
-        f"target_provision_ref_str LIKE '{safe_ref}/%')"
+        f"target_provision_ref_str LIKE '{like_ref}/%' ESCAPE '\\')"
     )
 
     if direction == "forward":

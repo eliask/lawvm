@@ -27,6 +27,8 @@ from lawvm.tools._cli_duckdb import (
     find_source_file,
     require_duckdb,
     source_expr_for_path,
+    sql_like_literal,
+    sql_quote,
 )
 from lawvm.tools._cli_output import emit_rows
 
@@ -83,23 +85,28 @@ def _build_query(
 
     if from_ref:
         # --from can be a statute_id or a provision_ref_str
+        quoted_from = sql_quote(from_ref)
         if "/" in from_ref.replace("/", "", 1):
-            # Has section component — match provision_ref_str prefix
+            # Has section component — match provision_ref_str prefix.
+            # ``_`` and ``%`` in the ref stay literal; the tail is still ``%``.
+            like_from = sql_like_literal(from_ref)
             conditions.append(
-                f"(source_statute_id = '{from_ref}' OR "
-                f"source_provision_ref_str LIKE '{from_ref}%')"
+                f"(source_statute_id = '{quoted_from}' OR "
+                f"source_provision_ref_str LIKE '{like_from}%' ESCAPE '\\')"
             )
         else:
-            conditions.append(f"source_statute_id = '{from_ref}'")
+            conditions.append(f"source_statute_id = '{quoted_from}'")
 
     if to_ref:
+        quoted_to = sql_quote(to_ref)
         if "/" in to_ref.replace("/", "", 1):
+            like_to = sql_like_literal(to_ref)
             conditions.append(
-                f"(target_statute_id = '{to_ref}' OR "
-                f"target_provision_ref_str LIKE '{to_ref}%')"
+                f"(target_statute_id = '{quoted_to}' OR "
+                f"target_provision_ref_str LIKE '{like_to}%' ESCAPE '\\')"
             )
         else:
-            conditions.append(f"target_statute_id = '{to_ref}'")
+            conditions.append(f"target_statute_id = '{quoted_to}'")
 
     if cite_kind:
         # Normalize hyphen to underscore (CLI uses cross-statute, DB stores cross_statute)

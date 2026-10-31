@@ -102,6 +102,19 @@ def source_expr_for_path(path: Path) -> str:
 # ---------------------------------------------------------------------------
 
 
+def sql_quote(value: str) -> str:
+    """Quote one SQL string literal body. Quotes are doubled."""
+
+    return value.replace("'", "''")
+
+
+def sql_like_literal(value: str) -> str:
+    """Quote a LIKE body. ``%`` and ``_`` in the value stay literal."""
+
+    escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return sql_quote(escaped)
+
+
 def as_of_conditions(as_of: str) -> list[str]:
     """Return SQL WHERE conditions for a valid_at temporal window.
 
