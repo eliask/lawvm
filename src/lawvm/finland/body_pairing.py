@@ -49,6 +49,7 @@ from lawvm.core.clause_ast import (
 )
 from lawvm.core.ir import LegalAddress
 from lawvm.core.semantic_types import FacetKind, LabelAction, StructuralAction
+from lawvm.core.target_scope import TargetUnitKind
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.contracts import WireValue
 from lawvm.finland.helpers import (
@@ -111,18 +112,23 @@ class ObservedBodyInventoryWithWrapperFacts:
 
 @dataclass(frozen=True)
 class ClauseClaim:
-    """A claim from the parsed johtolause targeting a specific section.
+    """A claim from the parsed johtolause targeting one structural unit.
 
     When target_statute is empty, the claim targets the current replay
     statute (the default single-target case).
+
+    ``target_unit_kind`` is the target's own kind. Enclosing chapter and part
+    strings are scope, not a substitute for that kind: a section numbered 2 is
+    not a chapter insert because a chapter 2 is also present.
     """
 
     target_statute: str  # which statute this claim targets ("" = current)
-    target_address: str  # normalized section label
+    target_address: str  # normalized label of the target itself
     claim_kind: str  # "REPLACE", "INSERT", "REPEAL", etc.
     chapter: str = ""
     part: str = ""
     witness: object = None  # ParseWitness | None
+    target_unit_kind: TargetUnitKind | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -782,6 +788,154 @@ def _extract_target_fields(node: RefAmend | LabelAmend) -> ExtractedTargetFields
     return ExtractedTargetFields(kind=kind, label=label, chapter=chapter, part=part)
 
 
+def _claim_target_unit_kind(kind: TargetKind) -> TargetUnitKind | None:
+    """Return the neutral unit kind preserved on a clause claim."""
+    leaf = kind.leaf_kind()
+    if leaf == "section" or leaf == "chapter" or leaf == "part":
+        return leaf
+    return None
+
+
+def claim_is_explicit_chapter_insert(claim: ClauseClaim) -> bool:
+    """Chapter-subtree adoption requires an explicit chapter INSERT target."""
+    return (
+        claim.claim_kind == "INSERT"
+        and claim.target_unit_kind == "chapter"
+        and claim.chapter == ""
+    )
+
+
+def claim_is_explicit_part_insert(claim: ClauseClaim) -> bool:
+    """Part-subtree adoption requires an explicit part INSERT target."""
+    return (
+        claim.claim_kind == "INSERT"
+        and claim.target_unit_kind == "part"
+        and claim.chapter == ""
+    )
+
+
+def explicit_chapter_subtree_claim(
+    claim: ClauseClaim,
+    *,
+    part: str,
+    chapter: str,
+) -> bool:
+    """Whether this claim adopts the named chapter, not a same-numbered section."""
+    return (
+        claim_is_explicit_chapter_insert(claim)
+        and claim.part == part
+        and claim.target_address == chapter
+    )
+
+
+def section_has_explicit_chapter_insert_claim(
+    assignments: object,
+    *,
+    label: str,
+    chapter: str,
+    part: str | None,
+) -> bool:
+    """Whether pairing assigned this section under an explicit chapter INSERT.
+
+    A section INSERT whose label collides with a chapter number is not that
+    claim. Callers that lack assignment evidence cannot prove the target kind.
+    """
+    if not isinstance(assignments, (list, tuple)):
+        return False
+    norm_label = _norm_num_token(label)
+    norm_chapter = canonical_structural_label("chapter", chapter) if chapter else ""
+    norm_part = _normalize_part_label(part) if part else ""
+    for assignment in assignments:
+        if not isinstance(assignment, PayloadAssignment):
+            continue
+        if assignment.pairing_status != "claimed_current" or assignment.claim is None:
+            continue
+        if not assignment.body_unit_id.startswith("section:"):
+            continue
+        unit_chapter, unit_label = _parse_unit_id(assignment.body_unit_id)
+        if unit_label != norm_label or unit_chapter != norm_chapter:
+            continue
+        if explicit_chapter_subtree_claim(
+            assignment.claim,
+            part=norm_part,
+            chapter=norm_chapter,
+        ):
+            return True
+    return False
+
+
+def chapter_has_explicit_insert_claim(
+    assignments: object,
+    *,
+    chapter: str,
+    part: str | None,
+) -> bool:
+    """Whether any paired claim is an explicit INSERT of this chapter."""
+    if not isinstance(assignments, (list, tuple)):
+        return False
+    norm_chapter = canonical_structural_label("chapter", chapter) if chapter else ""
+    norm_part = _normalize_part_label(part) if part else ""
+    for assignment in assignments:
+        if not isinstance(assignment, PayloadAssignment) or assignment.claim is None:
+            continue
+        if explicit_chapter_subtree_claim(
+            assignment.claim,
+            part=norm_part,
+            chapter=norm_chapter,
+        ):
+            return True
+    return False
+
+
+def section_claim_collides_with_chapter(
+    assignments: object,
+    *,
+    chapter: str,
+) -> bool:
+    """Whether a body-level section claim uses this chapter's number.
+
+    Missing assignment evidence does not prove a collision. A section nested
+    in some other chapter is a different target.
+    """
+    if not isinstance(assignments, (list, tuple)):
+        return False
+    norm_chapter = _norm_num_token(chapter)
+    if not norm_chapter:
+        return False
+    for assignment in assignments:
+        if not isinstance(assignment, PayloadAssignment) or assignment.claim is None:
+            continue
+        claim = assignment.claim
+        if (
+            claim.target_unit_kind == "section"
+            and claim.chapter == ""
+            and _norm_num_token(claim.target_address) == norm_chapter
+        ):
+            return True
+    return False
+
+
+def owned_chapter_label_authorizes_children(
+    assignments: object,
+    *,
+    chapter: str,
+    part: str | None,
+) -> bool:
+    """A pre-created chapter shell does not own children of a section target.
+
+    Callers that have no assignment list cannot see the target kind, so they
+    keep the historical owned-chapter bypass. An explicit chapter INSERT still
+    authorizes its children.
+    """
+    if not isinstance(assignments, (list, tuple)):
+        return True
+    if chapter_has_explicit_insert_claim(assignments, chapter=chapter, part=part):
+        return True
+    if section_claim_collides_with_chapter(assignments, chapter=chapter):
+        return False
+    return True
+
+
 def _claims_from_node(
     node: RefAmend | LabelAmend | ScopedBlock,
     verb_action: StructuralAction,
@@ -832,6 +986,10 @@ def _claims_from_node(
     ch = target_fields.chapter if target_fields.chapter else scope_chapter
     ch = canonical_structural_label("chapter", ch) if ch else ""
 
+    target_unit_kind = _claim_target_unit_kind(target_fields.kind) if target_fields.kind is not None else None
+    if target_unit_kind is None:
+        return claims
+
     claims.append(
         ClauseClaim(
             target_statute=target_statute_id,
@@ -840,6 +998,7 @@ def _claims_from_node(
             chapter=ch,
             part=target_fields.part,
             witness=witness,
+            target_unit_kind=target_unit_kind,
         )
     )
     return claims
@@ -942,6 +1101,10 @@ def build_clause_claims_from_ops(
         ch = canonical_structural_label("chapter", chapter) if chapter else ""
         pt = _normalize_part_label(part) if part else ""
 
+        target_unit_kind = _claim_target_unit_kind(kind)
+        if target_unit_kind is None:
+            continue
+
         claims.append(
             ClauseClaim(
                 target_statute=target_statute_id,
@@ -950,6 +1113,7 @@ def build_clause_claims_from_ops(
                 chapter=ch,
                 part=pt,
                 witness=witness,
+                target_unit_kind=target_unit_kind,
             )
         )
 
@@ -997,7 +1161,7 @@ def assign_body_units(
 
     for unit in inventory:
         if unit.kind == "chapter":
-            # Chapter units: match by label directly as chapter claim
+            # Chapter units match a chapter target, not a same-numbered section.
             matched_claim = _find_matching_claim(
                 unit.label,
                 "",
@@ -1006,14 +1170,24 @@ def assign_body_units(
                 target_statute_id,
                 kind_filter="chapter",
             )
-        else:
-            # Section units: match by (chapter, label)
+        elif unit.kind == "part":
             matched_claim = _find_matching_claim(
                 unit.label,
                 unit.chapter_label,
                 unit.part_label,
                 claim_index,
                 target_statute_id,
+                kind_filter="part",
+            )
+        else:
+            # Section units: match by (chapter, label) and section target kind.
+            matched_claim = _find_matching_claim(
+                unit.label,
+                unit.chapter_label,
+                unit.part_label,
+                claim_index,
+                target_statute_id,
+                kind_filter="section",
             )
 
         if matched_claim is not None:
@@ -1099,6 +1273,15 @@ def _find_matching_claim(
             seen.add(cid)
             unique_candidates.append(c)
 
+    if kind_filter:
+        unique_candidates = [
+            claim
+            for claim in unique_candidates
+            if claim.target_unit_kind is None or claim.target_unit_kind == kind_filter
+        ]
+        if not unique_candidates:
+            return None
+
     # Prefer current-statute claims
     for claim in unique_candidates:
         if claim.target_statute == target_statute_id:
@@ -1122,12 +1305,13 @@ def assign_body_units_subtree_aware(
 
     Extends ``assign_body_units`` with two additional rules:
 
-    **Subtree claim rule (chapter INSERT):** when a chapter INSERT claim
-    exists for chapter X, all section body units whose ``chapter_label == X``
-    are claimed by that chapter INSERT claim as a subtree, even if no explicit
-    per-section claim exists for them.  The rationale: the chapter INSERT op
-    implicitly adopts all child sections visible in the amendment body for
-    that chapter.
+    **Subtree claim rule (chapter INSERT):** when an explicit chapter INSERT
+    claim exists for chapter X, all section body units whose
+    ``chapter_label == X`` are claimed by that chapter INSERT claim as a
+    subtree, even if no explicit per-section claim exists for them.  The
+    target's own kind is required: a section INSERT whose label equals X is
+    not a chapter insert.  The rationale: the chapter INSERT op implicitly
+    adopts all child sections visible in the amendment body for that chapter.
 
     **Parent adoption rule (section-level claims):** when a chapter body unit
     has NO direct chapter-level claim but at least one of its child sections
@@ -1161,22 +1345,19 @@ def assign_body_units_subtree_aware(
 
     for claim in claims:
         if (
-            claim.claim_kind == "INSERT"
+            claim_is_explicit_part_insert(claim)
             and claim.target_statute == target_statute_id
             and claim.target_address in part_labels_in_body
-            and claim.chapter == ""
         ):
             part_insert_claims[claim.target_address] = claim
 
-    # Chapter INSERT claims are those where target_address matches a chapter
-    # label in the body, and claim_kind == "INSERT", chapter == "" (no parent
-    # chapter context for a top-level chapter INSERT).
+    # Chapter INSERT claims name a chapter target. A section label that also
+    # matches a chapter number in the body is not a chapter insert.
     for claim in claims:
         if (
-            claim.claim_kind == "INSERT"
+            claim_is_explicit_chapter_insert(claim)
             and claim.target_statute == target_statute_id
             and (claim.part, claim.target_address) in chapter_labels_in_body
-            and claim.chapter == ""
         ):
             chapter_insert_claims[(claim.part, claim.target_address)] = claim
 
@@ -1297,9 +1478,11 @@ def build_chapter_subtree_coverage(
 ) -> dict[tuple[str, str], list[str]]:
     """Return a map of ``(part_label, chapter_label)`` → [section unit_ids].
 
-    Only includes chapters that have an INSERT claim targeting the current
-    statute.  This is used by the restructure-plan builder to populate
-    ``payload_claim_ids`` for subtree INSERT ops.
+    Only includes chapters or parts that have an explicit INSERT claim of that
+    same target kind for the current statute.  A section number that also
+    names a container does not adopt that container.  This is used by the
+    restructure-plan builder to populate ``payload_claim_ids`` for subtree
+    INSERT ops.
     """
     part_insert_labels: set[str] = set()
     chapter_insert_labels: set[tuple[str, str]] = set()
@@ -1311,17 +1494,15 @@ def build_chapter_subtree_coverage(
     }
     for claim in claims:
         if (
-            claim.claim_kind == "INSERT"
+            claim_is_explicit_part_insert(claim)
             and claim.target_statute == target_statute_id
             and claim.target_address in part_labels_in_body
-            and claim.chapter == ""
         ):
             part_insert_labels.add(claim.target_address)
         if (
-            claim.claim_kind == "INSERT"
+            claim_is_explicit_chapter_insert(claim)
             and claim.target_statute == target_statute_id
             and (claim.part, claim.target_address) in chapter_labels_in_body
-            and claim.chapter == ""
         ):
             chapter_insert_labels.add((claim.part, claim.target_address))
 

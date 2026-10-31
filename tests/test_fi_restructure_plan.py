@@ -146,6 +146,7 @@ def _make_chapter_insert_claim(
         claim_kind="INSERT",
         chapter="",
         part=part,
+        target_unit_kind="chapter",
     )
 
 
@@ -802,6 +803,7 @@ class TestBuildChapterSubtreeCoverage:
                 claim_kind="INSERT",
                 chapter="",
                 part="",
+                target_unit_kind="part",
             )
         ]
 

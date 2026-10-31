@@ -10,6 +10,10 @@ from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.apply_ir_ops import _relabel_section_ir
+from lawvm.finland.body_pairing import (
+    owned_chapter_label_authorizes_children,
+    section_has_explicit_chapter_insert_claim,
+)
 from lawvm.finland.constraints import DEBUG
 from lawvm.finland.future_repeal import RepealTargetRef
 from lawvm.finland.helpers import _norm_num_token
@@ -42,6 +46,7 @@ from lawvm.finland.target_version_recovery import (
 from lawvm.finland.uncovered_recovery_support import (
     ChapterPayloadOutcome,
     ChapterPayloadOwnershipRequest,
+    ChapterPayloadVerdict,
     ExistingSectionCandidate,
     NewSectionCandidate,
     PreGuardRequest,
@@ -142,7 +147,18 @@ class UncoveredRecoveryRun:
         if amend_part_label and amend_part_label in self.part_insert_labels:
             return True
         if chapter and chapter in self.owned_chapter_labels:
-            return True
+            # Johto-named new chapters and move destinations stay containers.
+            # A pre-created shell whose number is only a section claim does not.
+            if (
+                chapter in self.source_owned_insert_chapter_labels
+                or self._chapter_is_move_destination(chapter)
+                or owned_chapter_label_authorizes_children(
+                    self.bp_assignments,
+                    chapter=chapter,
+                    part=amend_part_label,
+                )
+            ):
+                return True
         if chapter and chapter in self.johto_mentioned_replaced_chapters:
             return True
         if label in self.johto_mentioned_labels:
@@ -184,6 +200,13 @@ class UncoveredRecoveryRun:
             source=ScopeResolutionSource.EXPLICIT_CHUNK,
             confidence=ScopeResolutionConfidence.EXPLICIT,
             resolved_chapter=chapter,
+        )
+
+    def _chapter_is_move_destination(self, chapter: str) -> bool:
+        norm_chapter = _norm_num_token(chapter)
+        return any(
+            _norm_num_token(destination) == norm_chapter
+            for destination in self.moved_section_destinations.values()
         )
 
     def is_declared_move_destination(self, label: str, chapter: str | None) -> bool:
@@ -332,6 +355,19 @@ class UncoveredRecoveryRun:
                 future_repealed=self.is_future_repealed(label, amend_chapter_label),
             )
         )
+        if (
+            payload.outcome is not ChapterPayloadOutcome.NOT_APPLICABLE
+            and not section_has_explicit_chapter_insert_claim(
+                self.bp_assignments,
+                label=label,
+                chapter=amend_chapter_label or "",
+                part=amend_part_label,
+            )
+        ):
+            # The prepared guard is not authority by itself. Adoption still
+            # requires the pairing claim to name this chapter, not a section
+            # whose number collides with it.
+            payload = ChapterPayloadVerdict(ChapterPayloadOutcome.NOT_APPLICABLE)
         if payload.outcome is not ChapterPayloadOutcome.NOT_APPLICABLE:
             assert amend_chapter_label is not None
             if debug_recovery:

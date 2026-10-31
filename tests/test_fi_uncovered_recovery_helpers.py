@@ -71,9 +71,23 @@ from lawvm.finland.uncovered_recovery_iteration import (
     peg_owned_section_targets,
     run_uncovered_candidate_iteration,
 )
+from lawvm.core.compile_result import StrictProfile
+from lawvm.core.observed_write_audit import ObservedWriteAudit
+from lawvm.core.phase_result import Finding
+from lawvm.core.write_receipt import WriteReceipt
+from lawvm.finland.apply_ops_boundary import ApplyOpsRequest, ApplyOpsSinks
+from lawvm.finland.apply_ops_executor import _apply_ops_to_tree_typed
 from lawvm.finland.ops import OpType, AmendmentOp
+from lawvm.finland.statute import StatuteContext
+from lawvm.finland.strict_profile import default_finland_strict_profile
 from lawvm.finland.target_selector_codec import AmendmentOpV1Record, TargetSelectorCodecV1
-from lawvm.finland.target_selector_facades import fi_part_target, fi_section_target
+from lawvm.finland.target_selector_facades import fi_chapter_target, fi_part_target, fi_section_target
+from lawvm.finland.uncovered_body_recovery import (
+    UncoveredBodyRecoveryRequest,
+    UncoveredBodyRecoveryResult,
+    UncoveredBodyRecoverySinks,
+    recover_uncovered_body_ops,
+)
 from lawvm.finland.target_version_recovery import TargetVersionRecoveryBinding
 
 def _op_cols(
@@ -1304,3 +1318,297 @@ def test_chapter_payload_future_repeal_skip_takes_precedence_over_adopt() -> Non
         )
     )
     assert verdict.outcome is ChapterPayloadOutcome.FUTURE_REPEAL_SKIP
+
+
+def _collision_amendment_tree(preamble: str) -> etree._Element:
+    """Standalone section 2 plus chapter 2 containing sections 3 and 4."""
+    return etree.fromstring(
+        f"""
+        <akn xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <preamble>
+            <formula>
+              <blockContainer>
+                <block name="insertions">{preamble}</block>
+              </blockContainer>
+            </formula>
+          </preamble>
+          <body>
+            <section>
+              <num>2 §</num>
+              <subsection><content><p>Standalone section two.</p></content></subsection>
+            </section>
+            <chapter>
+              <num>2 luku</num>
+              <section>
+                <num>3 §</num>
+                <subsection><content><p>Chapter two section three.</p></content></subsection>
+              </section>
+              <section>
+                <num>4 §</num>
+                <subsection><content><p>Chapter two section four.</p></content></subsection>
+              </section>
+            </chapter>
+          </body>
+        </akn>
+        """.encode()
+    )
+
+
+def _collision_state(*, children_present: bool) -> ReplayState:
+    children: tuple[IRNode, ...] = ()
+    if children_present:
+        children = (
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="2",
+                children=(
+                    IRNode(kind=IRNodeKind.NUM, text="2 luku"),
+                    IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="3",
+                        children=(IRNode(kind=IRNodeKind.NUM, text="3 §"),),
+                    ),
+                    IRNode(
+                        kind=IRNodeKind.SECTION,
+                        label="4",
+                        children=(IRNode(kind=IRNodeKind.NUM, text="4 §"),),
+                    ),
+                ),
+            ),
+        )
+    return ReplayState(ir=IRNode(kind=IRNodeKind.BODY, children=children))
+
+
+def _recover_collision(
+    op: AmendmentOp,
+    *,
+    preamble: str,
+    children_present: bool,
+) -> tuple[UncoveredBodyRecoveryResult, list[Finding]]:
+    state = _collision_state(children_present=children_present)
+    findings: list[Finding] = []
+    result = recover_uncovered_body_ops(
+        UncoveredBodyRecoveryRequest(
+            state=state,
+            ctx=StatuteContext(
+                id="2099/2",
+                title="",
+                base_ir=state.ir,
+                base_xml_bytes=b"",
+            ),
+            ops=[op],
+            source_model=AmendmentSourceModel.from_tree(_collision_amendment_tree(preamble)),
+            amendment_id="2099/1",
+        ),
+        UncoveredBodyRecoverySinks(findings_out=findings, failed_ops_out=[]),
+    )
+    return result, findings
+
+
+def _chapter_two_container_effects(
+    result: UncoveredBodyRecoveryResult,
+    findings: list[Finding],
+) -> tuple[list[str], list[str]]:
+    adopt_ids = [
+        rop.op_id or ""
+        for rop in result.recovered_ops
+        if (rop.op_id or "").startswith("uncov_chapter_adopt_")
+    ]
+    owned_reasons = [
+        audit.reason
+        for audit in result.candidate_audits
+        if audit.section in {"3", "4"}
+        and audit.chapter == "2"
+        and (audit.disposition == "ADOPT" or audit.reason == "chapter_payload_owned")
+    ]
+    owned_reasons.extend(
+        str(finding.detail.get("reason") or "")
+        for finding in findings
+        if finding.kind == "APPLY.UNCOVERED_BODY_CHAPTER_PAYLOAD_OWNED"
+        and str(finding.detail.get("target_section") or "") in {"3", "4"}
+    )
+    return adopt_ids, owned_reasons
+
+
+def test_section_insert_does_not_adopt_same_numbered_chapter_children() -> None:
+    """INSERT section:2 must not own chapter 2 just because both use the number 2."""
+    op = AmendmentOp(
+        op_id="insert_section_2",
+        op_type=OpType.INSERT,
+        **fi_section_target("2"),
+        source_statute="2099/1",
+    )
+    for children_present in (False, True):
+        result, findings = _recover_collision(
+            op,
+            preamble="lisätään lakiin uusi 2 § seuraavasti:",
+            children_present=children_present,
+        )
+        adopt_ids, owned_reasons = _chapter_two_container_effects(result, findings)
+        assert adopt_ids == []
+        assert owned_reasons == []
+        assert not result.recovered_ops
+        assert not any(
+            finding.kind.startswith("body_pairing") or finding.kind == "unmatched_body_unit"
+            for finding in findings
+        )
+
+
+def test_chapter_insert_still_adopts_its_children() -> None:
+    op = AmendmentOp(
+        op_id="insert_chapter_2",
+        op_type=OpType.INSERT,
+        **fi_chapter_target("2"),
+        source_statute="2099/1",
+    )
+    result, _findings = _recover_collision(
+        op,
+        preamble="lisätään lakiin uusi 2 luku seuraavasti:",
+        children_present=False,
+    )
+    assert {rop.op_id for rop in result.recovered_ops} >= {
+        "uncov_chapter_adopt_3",
+        "uncov_chapter_adopt_4",
+    }
+    adopted = {
+        (audit.section, audit.disposition)
+        for audit in result.candidate_audits
+        if audit.section in {"3", "4"} and audit.chapter == "2"
+    }
+    assert adopted == {("3", "ADOPT"), ("4", "ADOPT")}
+
+
+def test_other_section_ops_do_not_own_colliding_chapter_children() -> None:
+    cases = (
+        (
+            AmendmentOp(
+                op_id="insert_section_9",
+                op_type=OpType.INSERT,
+                **fi_section_target("9"),
+                source_statute="2099/1",
+            ),
+            "lisätään lakiin uusi 9 § seuraavasti:",
+        ),
+        (
+            AmendmentOp(
+                op_id="replace_section_2",
+                op_type=OpType.REPLACE,
+                **fi_section_target("2"),
+                source_statute="2099/1",
+            ),
+            "muutetaan 2 § seuraavasti:",
+        ),
+    )
+    for op, preamble in cases:
+        result, findings = _recover_collision(
+            op,
+            preamble=preamble,
+            children_present=False,
+        )
+        adopt_ids, owned_reasons = _chapter_two_container_effects(result, findings)
+        assert adopt_ids == []
+        assert owned_reasons == []
+        assert not result.recovered_ops
+
+
+def _allowed_recovery_profile() -> StrictProfile:
+    return StrictProfile(
+        name="finland_allowed_uncovered_recovery_v1",
+        allows_uncovered_body_recovery=True,
+    )
+
+
+def _apply_collision(
+    op: AmendmentOp,
+    *,
+    preamble: str,
+    profile: StrictProfile | None,
+) -> tuple[ReplayState, list[LegalOperation], list[ObservedWriteAudit]]:
+    state = _collision_state(children_present=False)
+    audits: list[ObservedWriteAudit] = []
+    receipts: list[WriteReceipt] = []
+    lo_ops: list[LegalOperation] = []
+    got = _apply_ops_to_tree_typed(
+        ApplyOpsRequest(
+            state=state,
+            ctx=StatuteContext(
+                id="2099/2",
+                title="",
+                base_ir=state.ir,
+                base_xml_bytes=b"",
+            ),
+            resolved=[],
+            ops=[op],
+            source_model=AmendmentSourceModel.from_tree(_collision_amendment_tree(preamble)),
+            johto=preamble,
+            amendment_id="2099/1",
+            source_title="",
+            amendment_issue_date=None,
+            amendment_effective_date=None,
+            amendment_expiry_date=None,
+            replay_mode="legal_pit",
+            strict_profile=profile,
+            vts_ops_enrich_done=False,
+        ),
+        ApplyOpsSinks(
+            write_receipts_out=receipts,
+            write_audits_out=audits,
+            lo_ops_out=lo_ops,
+            failed_ops_out=[],
+            findings_out=[],
+            source_pathologies_out=[],
+        ),
+    )
+    return got, lo_ops, audits
+
+
+def test_audited_apply_section_insert_does_not_adopt_colliding_chapter() -> None:
+    """Allowed recovery still refuses a section/chapter number collision.
+
+    The default Finland strict profile keeps uncovered-body recovery disabled.
+    """
+    section_insert = AmendmentOp(
+        op_id="insert_section_2",
+        op_type=OpType.INSERT,
+        **fi_section_target("2"),
+        source_statute="2099/1",
+    )
+    chapter_insert = AmendmentOp(
+        op_id="insert_chapter_2",
+        op_type=OpType.INSERT,
+        **fi_chapter_target("2"),
+        source_statute="2099/1",
+    )
+    refused, refused_ops, refused_audits = _apply_collision(
+        section_insert,
+        preamble="lisätään lakiin uusi 2 § seuraavasti:",
+        profile=_allowed_recovery_profile(),
+    )
+    assert refused.find_section("3", "2") is None
+    assert refused.find_section("4", "2") is None
+    assert not any((op.op_id or "").startswith("uncov_chapter_adopt_") for op in refused_ops)
+    assert not any(audit.op_id.startswith("uncov_chapter_adopt_") for audit in refused_audits)
+
+    adopted, adopted_ops, adopted_audits = _apply_collision(
+        chapter_insert,
+        preamble="lisätään lakiin uusi 2 luku seuraavasti:",
+        profile=_allowed_recovery_profile(),
+    )
+    assert adopted.find_section("3", "2") is not None
+    assert adopted.find_section("4", "2") is not None
+    assert {audit.op_id for audit in adopted_audits} >= {
+        "uncov_chapter_adopt_3",
+        "uncov_chapter_adopt_4",
+    }
+    assert {"snapshot_section_3", "snapshot_section_4"} <= {op.op_id for op in adopted_ops}
+
+    default_state, default_ops, default_audits = _apply_collision(
+        chapter_insert,
+        preamble="lisätään lakiin uusi 2 luku seuraavasti:",
+        profile=default_finland_strict_profile(),
+    )
+    assert default_finland_strict_profile().allows_uncovered_body_recovery is False
+    assert default_state.find_section("3", "2") is None
+    assert default_state.find_section("4", "2") is None
+    assert not any((op.op_id or "").startswith("uncov_chapter_adopt_") for op in default_ops)
+    assert not any(audit.op_id.startswith("uncov_chapter_adopt_") for audit in default_audits)

@@ -1577,6 +1577,7 @@ class TestCrossChapterInsertMisrouting:
                 claim_kind="INSERT",
                 chapter="",
                 part="5",
+                target_unit_kind="chapter",
             )
         ]
 
@@ -1621,6 +1622,7 @@ class TestCrossChapterInsertMisrouting:
                 claim_kind="INSERT",
                 chapter="",
                 part="",
+                target_unit_kind="part",
             )
         ]
 

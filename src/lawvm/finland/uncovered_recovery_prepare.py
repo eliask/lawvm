@@ -17,6 +17,7 @@ from lawvm.finland.body_pairing import (
     build_clause_claims as _bp_build_clause_claims,
     clause_ast_from_amendment_ops as _bp_clause_ast_from_ops,
     enforce_pairing_invariants,
+    explicit_chapter_subtree_claim,
 )
 from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.ops import AmendmentOp, FailedOp
@@ -306,11 +307,10 @@ def _prepare_body_pairing(
         if unit is None or unit.kind != "section" or not unit.chapter_label:
             continue
         claim = assignment.claim
-        if (
-            claim.target_statute == statute_id
-            and claim.claim_kind == "INSERT"
-            and claim.chapter == ""
-            and claim.target_address == unit.chapter_label
+        if claim.target_statute == statute_id and explicit_chapter_subtree_claim(
+            claim,
+            part=unit.part_label,
+            chapter=unit.chapter_label,
         ):
             chapter_payload_owned_sections.add(
                 uncovered_section_key(
