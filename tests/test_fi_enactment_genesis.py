@@ -7112,6 +7112,7 @@ def test_effective_time_planner_consumes_programme_and_selects_owned_history(
     from lawvm.core.timeline_results import TimelineRequiredEffectUnresolvedInput
     from lawvm.finland.process_result_builder import FinlandProcessPhaseResult
     from lawvm.finland.actual_enacted_fixed_date_plan import (
+        FinlandActualEnactedFixedDateProgrammeReceipt,
         FinlandPlanComputationStatus,
         Produced,
     )
@@ -7122,6 +7123,7 @@ def test_effective_time_planner_consumes_programme_and_selects_owned_history(
         OwnedHistorySelectionStatus,
         select_owned_history_point_in_time,
     )
+    from lawvm.finland import process_pipeline
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
         WholeWorkOriginalConsumptionStatus,
     )
@@ -7133,22 +7135,47 @@ def test_effective_time_planner_consumes_programme_and_selects_owned_history(
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping planner path")
 
+    real_produce = process_pipeline.produce_finland_actual_enacted_fixed_date_plan
+    joined_results: list[object] = []
+
+    def observe_produce(closed_input: object, **kwargs: object) -> object:
+        result = real_produce(closed_input, **kwargs)
+        receipt = kwargs.get("whole_work_programme")
+        if (
+            type(receipt) is FinlandActualEnactedFixedDateProgrammeReceipt
+            and receipt.history_account is not None
+        ):
+            joined_results.append(result)
+        if (
+            type(receipt) is FinlandActualEnactedFixedDateProgrammeReceipt
+            and receipt.history_account is None
+            and result.programme_consumption is not None
+            and result.programme_consumption.withhold_reason
+            is EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
+        ):
+            raise AssertionError("planner published MISSING_HISTORY")
+        return result
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "produce_finland_actual_enacted_fixed_date_plan",
+        observe_produce,
+    )
     run = _run_process("2026/87", "2023/127", request_present=True)
     assert type(run.result) is FinlandProcessPhaseResult
     assert len(run.result.checked_transition_history_evidence) == 1
     evidence = run.result.checked_transition_history_evidence[0]
-    plan_receipt = evidence.ingress.checked_plan.programme_consumption
-    assert plan_receipt is not None
-    assert plan_receipt.programme.status is WholeWorkOriginalConsumptionStatus.CONSUMED
-    assert plan_receipt.programme.work_id == "2023/127"
-    assert plan_receipt.status is EffectiveTimeProgrammeStatus.WITHHELD
-    assert plan_receipt.withhold_reason is (
-        EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
-    )
-    assert plan_receipt.legal_state is None
+    assert evidence.ingress.checked_plan.programme_consumption is None
+    assert len(joined_results) == 1
+    planner_result = joined_results[0]
+    assert planner_result.programme_consumption is evidence.programme_consumption
     planned = evidence.programme_consumption
     assert planned is not None
-    assert planned.programme == plan_receipt.programme
+    assert planned.withhold_reason is not (
+        EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
+    )
+    assert planned.programme.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert planned.programme.work_id == "2023/127"
     assert planned.status is EffectiveTimeProgrammeStatus.CONSUMED
     assert type(planned.plan_result) is Produced
     assert planned.plan_result.account.account_root == (
@@ -7314,6 +7341,7 @@ def test_archive_statute_repeats_programme_history_and_planner_consumers(
 
     from lawvm.core.timeline_results import TimelineRequiredEffectUnresolvedInput
     from lawvm.finland.actual_enacted_fixed_date_plan import (
+        FinlandActualEnactedFixedDateProgrammeReceipt,
         FinlandPlanComputationStatus,
         Produced,
     )
@@ -7380,6 +7408,7 @@ def test_archive_statute_repeats_programme_history_and_planner_consumers(
         r"(?<![0-9])2010/373(?![0-9])|(?<![0-9])2012/9(?![0-9])"
     )
     production_paths = (
+        Path("src/lawvm/finland/actual_enacted_fixed_date_plan.py"),
         Path("src/lawvm/finland/effective_time_programme_consumption.py"),
         Path("src/lawvm/finland/enactment_genesis/whole_work_original_consumption.py"),
         Path("src/lawvm/finland/enactment_genesis/body_fragment_composition.py"),
@@ -7413,7 +7442,33 @@ def test_archive_statute_repeats_programme_history_and_planner_consumers(
         adapter_calls["source"] += 1
         return real_source(*args, **kwargs)
 
+    real_produce = process_pipeline.produce_finland_actual_enacted_fixed_date_plan
+    joined_results: list[object] = []
+
+    def observe_produce(closed_input: object, **kwargs: object) -> object:
+        result = real_produce(closed_input, **kwargs)
+        receipt = kwargs.get("whole_work_programme")
+        if (
+            type(receipt) is FinlandActualEnactedFixedDateProgrammeReceipt
+            and receipt.history_account is not None
+        ):
+            joined_results.append(result)
+        if (
+            type(receipt) is FinlandActualEnactedFixedDateProgrammeReceipt
+            and receipt.history_account is None
+            and result.programme_consumption is not None
+            and result.programme_consumption.withhold_reason
+            is EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
+        ):
+            raise AssertionError("planner published MISSING_HISTORY")
+        return result
+
     monkeypatch.setattr(process_pipeline, "compile_amendment_ops", observe_compile)
+    monkeypatch.setattr(
+        process_pipeline,
+        "produce_finland_actual_enacted_fixed_date_plan",
+        observe_produce,
+    )
     monkeypatch.setattr(
         ingress,
         "adapt_finland_checked_transitions_to_history_input",
@@ -7460,15 +7515,15 @@ def test_archive_statute_repeats_programme_history_and_planner_consumers(
         for selected in partition.selected_operations
     )
 
-    plan_receipt = evidence.ingress.checked_plan.programme_consumption
-    assert plan_receipt is not None
-    assert plan_receipt.status is EffectiveTimeProgrammeStatus.WITHHELD
-    assert plan_receipt.withhold_reason is (
-        EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
-    )
+    assert evidence.ingress.checked_plan.programme_consumption is None
+    assert len(joined_results) == 1
+    planner_result = joined_results[0]
+    assert planner_result.programme_consumption is evidence.programme_consumption
     planned = evidence.programme_consumption
     assert planned is not None
-    assert planned.programme == plan_receipt.programme
+    assert planned.withhold_reason is not (
+        EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
+    )
     received = planned.programme
     assert received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert received.work_id == parent_id

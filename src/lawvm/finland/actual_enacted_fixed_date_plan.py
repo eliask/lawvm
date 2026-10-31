@@ -11,7 +11,12 @@ import hashlib
 from dataclasses import dataclass, field
 from datetime import date
 from enum import Enum
-from typing import TypedDict
+from typing import TYPE_CHECKING, TypedDict
+
+if TYPE_CHECKING:
+    from lawvm.finland.effective_time_programme_consumption import (
+        EffectiveTimeProgrammeConsumption,
+    )
 
 from lawvm.core.branch_authority import (
     COMMENCED_STATUS,
@@ -3221,19 +3226,34 @@ class FinlandActualEnactedFixedDatePlanAccount:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FinlandActualEnactedFixedDateProgrammeReceipt:
+    """Whole-work programme and checked history supplied to the planner.
+
+    The closed input still carries ``NOT_COMPUTED``. This receipt is not
+    hashed into the closed-input, plan, or account roots.
+    """
+
+    programme: object
+    history_account: object | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class Produced:
     plan: FinlandActualEnactedFixedDatePlan
     account: FinlandActualEnactedFixedDatePlanAccount
+    programme_consumption: "EffectiveTimeProgrammeConsumption | None" = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PlanUnavailable:
     account: FinlandActualEnactedFixedDatePlanAccount
+    programme_consumption: "EffectiveTimeProgrammeConsumption | None" = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class PlanContradicted:
     account: FinlandActualEnactedFixedDatePlanAccount
+    programme_consumption: "EffectiveTimeProgrammeConsumption | None" = None
 
 
 type FinlandActualEnactedFixedDatePlanResult = Produced | PlanUnavailable | PlanContradicted
@@ -3241,9 +3261,33 @@ type FinlandActualEnactedFixedDatePlanResult = Produced | PlanUnavailable | Plan
 
 def produce_finland_actual_enacted_fixed_date_plan(
     closed_input: FinlandActualEnactedFixedDateClosedInput,
+    *,
+    whole_work_programme: FinlandActualEnactedFixedDateProgrammeReceipt | None = None,
 ) -> FinlandActualEnactedFixedDatePlanResult:
-    """Exact-check and dispatch the closed first-profile population."""
+    """Exact-check and dispatch the closed first-profile population.
+
+    With a programme receipt and its checked history, the result carries one
+    checked legal state. Without that history, the result stays the closed
+    plan and does not publish a missing-history withhold.
+    """
 
     if type(closed_input) is not FinlandActualEnactedFixedDateClosedInput:
         raise TypeError("planner requires the exact closed input")
-    return closed_input.produce()
+    product = closed_input.produce()
+    if whole_work_programme is None:
+        return product
+    if type(whole_work_programme) is not FinlandActualEnactedFixedDateProgrammeReceipt:
+        raise TypeError("planner requires the whole-work programme receipt")
+    from dataclasses import replace
+    from lawvm.finland.effective_time_programme_consumption import (
+        assemble_effective_time_programme_consumption,
+    )
+
+    consumption = assemble_effective_time_programme_consumption(
+        programme=whole_work_programme.programme,
+        plan_result=product,
+        history_account=whole_work_programme.history_account,
+    )
+    if consumption is None:
+        return product
+    return replace(product, programme_consumption=consumption)

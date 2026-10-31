@@ -43,6 +43,7 @@ from lawvm.finland.actual_enacted_fixed_date_plan import (
     FinlandActualEnactedFixedDateOccurrenceRelation,
     FinlandActualEnactedFixedDatePlanInput,
     FinlandActualEnactedFixedDatePlanInvariantError,
+    FinlandActualEnactedFixedDateProgrammeReceipt,
     FinlandActualEnactedFixedDatePlanProfile,
     FinlandActualEnactedFixedDateWholeSectionWriteRegion,
     FinlandActualEnactedFixedDateWriteRegionError,
@@ -2806,11 +2807,17 @@ def test_closure_and_planner_surfaces_use_direct_public_closure() -> None:
     closure_signature = inspect.signature(close_finland_actual_enacted_fixed_date_plan_input)
     planner_signature = inspect.signature(produce_finland_actual_enacted_fixed_date_plan)
     assert tuple(closure_signature.parameters) == ("plan_input",)
-    assert tuple(planner_signature.parameters) == ("closed_input",)
+    assert tuple(planner_signature.parameters) == ("closed_input", "whole_work_programme")
+    programme_parameter = planner_signature.parameters["whole_work_programme"]
+    assert programme_parameter.kind is inspect.Parameter.KEYWORD_ONLY
+    assert programme_parameter.default is None
     closure_hints = typing.get_type_hints(close_finland_actual_enacted_fixed_date_plan_input)
     planner_hints = typing.get_type_hints(produce_finland_actual_enacted_fixed_date_plan)
     assert closure_hints["plan_input"] is FinlandActualEnactedFixedDatePlanInput
     assert planner_hints["closed_input"] is FinlandActualEnactedFixedDateClosedInput
+    assert planner_hints["whole_work_programme"] == (
+        FinlandActualEnactedFixedDateProgrammeReceipt | None
+    )
 
 
 _CLOSED_GRAMMAR = (

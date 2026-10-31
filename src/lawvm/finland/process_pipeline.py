@@ -138,6 +138,7 @@ from lawvm.finland.actual_enacted_fixed_date_plan import (
     FinlandActualEnactedFixedDateW2ABinding,
     FinlandPlanComputationStatus,
     IncludedFixedDateOccurrence,
+    FinlandActualEnactedFixedDateProgrammeReceipt,
     PlanContradicted,
     PlanUnavailable,
     Produced,
@@ -1481,15 +1482,25 @@ def _build_checked_transition_history_process_evidence(
         raise TypeError("checked transition receiver returned an unknown result species")
     programme_consumption = None
     if whole_work_programme is not None:
-        from lawvm.finland.effective_time_programme_consumption import (
-            consume_programme_in_effective_time_plan,
+        from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+            WholeWorkOriginalConsumption,
         )
 
-        programme_consumption = consume_programme_in_effective_time_plan(
-            programme=whole_work_programme,
-            closed_input=checked_plan.closed_input,
-            history_account=account,
+        if type(whole_work_programme) is not WholeWorkOriginalConsumption:
+            raise TypeError("planner requires the whole-work programme receipt")
+        planned = produce_finland_actual_enacted_fixed_date_plan(
+            checked_plan.closed_input,
+            whole_work_programme=FinlandActualEnactedFixedDateProgrammeReceipt(
+                programme=whole_work_programme,
+                history_account=account,
+            ),
         )
+        if planned.account.account_root != checked_plan.product.account.account_root:
+            raise ValueError(
+                "FI_EFFECTIVE_TIME_PLANNER_FORKED_ACCOUNT: "
+                "history-joined planner changed the fixed-date account"
+            )
+        programme_consumption = planned.programme_consumption
     return FinlandCheckedTransitionHistoryProcessEvidence(
         expected_source_wave=expected_source_wave,
         ingress=ingress,
@@ -1522,6 +1533,7 @@ def _build_checked_fixed_date_plan(
     qualification: FixedEntryIntoForceQualification | None,
     temporal_authority: AmendmentTemporalAuthority,
     whole_work_programme: "WholeWorkOriginalConsumption | None" = None,
+    history_account: "TimelineCheckedTransitionHistoryInputAccount | None" = None,
 ) -> FinlandCheckedActualEnactedFixedDatePlan:
     """Close, produce, verify once, and wrap one exact local W2A input."""
 
@@ -1579,7 +1591,39 @@ def _build_checked_fixed_date_plan(
             "closed_input",
             "return the exact FinlandActualEnactedFixedDateClosedInput",
         )
-    product = produce_finland_actual_enacted_fixed_date_plan(closed_input)
+    programme_receipt = None
+    if whole_work_programme is not None:
+        from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+            WholeWorkOriginalConsumption,
+        )
+
+        if type(whole_work_programme) is not WholeWorkOriginalConsumption:
+            _raise_fixed_date_plan_route_admission(
+                "FI_FIXED_DATE_PLAN_ROUTE_PROGRAMME_SPECIES",
+                "whole_work_programme",
+                "supply the whole-work programme receipt or None",
+            )
+        from lawvm.core.timeline_results import (
+            TimelineCheckedTransitionHistoryInputAccount,
+        )
+
+        if (
+            history_account is not None
+            and type(history_account) is not TimelineCheckedTransitionHistoryInputAccount
+        ):
+            _raise_fixed_date_plan_route_admission(
+                "FI_FIXED_DATE_PLAN_ROUTE_HISTORY_SPECIES",
+                "history_account",
+                "supply the checked transition history account or None",
+            )
+        programme_receipt = FinlandActualEnactedFixedDateProgrammeReceipt(
+            programme=whole_work_programme,
+            history_account=history_account,
+        )
+    product = produce_finland_actual_enacted_fixed_date_plan(
+        closed_input,
+        whole_work_programme=programme_receipt,
+    )
     if (
         type(product) is not Produced
         and type(product) is not PlanUnavailable
@@ -1607,28 +1651,7 @@ def _build_checked_fixed_date_plan(
             "plan_verification",
             "return the exact typed plan Agreement or Disagreement",
         )
-    programme_consumption = None
-    if whole_work_programme is not None:
-        from lawvm.finland.effective_time_programme_consumption import (
-            consume_programme_in_effective_time_plan,
-        )
-        from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
-            WholeWorkOriginalConsumption,
-        )
-
-        if type(whole_work_programme) is not WholeWorkOriginalConsumption:
-            _raise_fixed_date_plan_route_admission(
-                "FI_FIXED_DATE_PLAN_ROUTE_PROGRAMME_SPECIES",
-                "whole_work_programme",
-                "supply the whole-work programme receipt or None",
-            )
-        # History is sealed after this plan. The receipt shows the planner
-        # received the programme. The process history evidence joins it.
-        programme_consumption = consume_programme_in_effective_time_plan(
-            programme=whole_work_programme,
-            closed_input=closed_input,
-            history_account=None,
-        )
+    programme_consumption = product.programme_consumption
     checked_plan = FinlandCheckedActualEnactedFixedDatePlan(
         closed_input=closed_input,
         product=product,

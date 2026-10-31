@@ -1,10 +1,11 @@
 """Effective-time planner consumer for one whole-work programme.
 
-The consumer calls the existing fixed-date planner. It keeps
-``whole_work_programme`` and ``base_origin`` at ``NOT_COMPUTED``. It copies
-the programme's section content into one checked legal state. A proved
-exclusion is transition-owned absence. An unresolved required effect stays
-unresolved.
+``produce_finland_actual_enacted_fixed_date_plan`` receives the programme
+receipt. It keeps ``whole_work_programme`` and ``base_origin`` at
+``NOT_COMPUTED``. With the checked history account, that planner result
+carries one checked legal state. A missing history account is not published
+as a withhold. A proved exclusion is transition-owned absence. An unresolved
+required effect stays unresolved.
 
 Point-in-time selection reads that history account. It does not interpret
 source, execute an operation, infer lineage, or repair topology.
@@ -25,11 +26,9 @@ from lawvm.core.timeline_results import (
     UnknownEffectiveInstant,
 )
 from lawvm.finland.actual_enacted_fixed_date_plan import (
-    FinlandActualEnactedFixedDateClosedInput,
     FinlandActualEnactedFixedDatePlanResult,
     FinlandPlanComputationStatus,
     Produced,
-    produce_finland_actual_enacted_fixed_date_plan,
 )
 from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
     WholeWorkOriginalConsumption,
@@ -242,27 +241,25 @@ def _history_facts(
     return ordered_absences, ordered_unresolved
 
 
-def consume_programme_in_effective_time_plan(
+def assemble_effective_time_programme_consumption(
     *,
-    programme: WholeWorkOriginalConsumption,
-    closed_input: FinlandActualEnactedFixedDateClosedInput,
-    history_account: TimelineCheckedTransitionHistoryInputAccount | None = None,
-) -> EffectiveTimeProgrammeConsumption:
-    """Run the fixed-date planner and receive one programme into its result.
+    programme: object,
+    plan_result: FinlandActualEnactedFixedDatePlanResult,
+    history_account: object | None,
+) -> EffectiveTimeProgrammeConsumption | None:
+    """Attach one programme to a plan the fixed-date planner already produced.
 
-    ``NOT_COMPUTED`` on the closed input is conserved. An incomplete programme
-    stays withheld and does not become an empty legal state.
+    Returns None when the programme is consumed and the checked history
+    account is not available yet. That is not a missing-history withhold.
     """
 
     if type(programme) is not WholeWorkOriginalConsumption:
         raise TypeError("planner requires the whole-work programme receipt")
-    if type(closed_input) is not FinlandActualEnactedFixedDateClosedInput:
-        raise TypeError("planner requires the exact closed fixed-date input")
-    if closed_input.whole_work_programme is not FinlandPlanComputationStatus.NOT_COMPUTED:
-        raise ValueError("closed input whole_work_programme must stay NOT_COMPUTED")
-    if closed_input.base_origin is not FinlandPlanComputationStatus.NOT_COMPUTED:
-        raise ValueError("closed input base_origin must stay NOT_COMPUTED")
-    plan_result = produce_finland_actual_enacted_fixed_date_plan(closed_input)
+    if (
+        history_account is not None
+        and type(history_account) is not TimelineCheckedTransitionHistoryInputAccount
+    ):
+        raise TypeError("planner history account has the wrong species")
     if programme.status is not WholeWorkOriginalConsumptionStatus.CONSUMED:
         return EffectiveTimeProgrammeConsumption(
             status=EffectiveTimeProgrammeStatus.WITHHELD,
@@ -295,15 +292,8 @@ def consume_programme_in_effective_time_plan(
             legal_state=None,
             withhold_reason=EffectiveTimeProgrammeWithholdReason.WORK_MISMATCH,
         )
-    if type(history_account) is not TimelineCheckedTransitionHistoryInputAccount:
-        return EffectiveTimeProgrammeConsumption(
-            status=EffectiveTimeProgrammeStatus.WITHHELD,
-            programme=programme,
-            plan_result=plan_result,
-            history_account=None,
-            legal_state=None,
-            withhold_reason=EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY,
-        )
+    if history_account is None:
+        return None
     facts = _history_facts(history_account, work_id=programme.work_id)
     if type(facts) is not tuple:
         return EffectiveTimeProgrammeConsumption(
