@@ -453,6 +453,53 @@ def test_incomplete_cited_scope_does_not_admit_a_prospective_effect(monkeypatch)
             row["rule_id"] == "uk_effect_pit_prospective_commencement_unresolved"
             for row in withheld
         ), provisions
+    for provisions in (
+        "Sch. 1 para. 1(2)",
+        "Sch. 1 para. 1(2)(a)",
+        "Sch. 1 para. 1(2)(a)(i)",
+        "Sch. 1 para. 1(2)(a)(i)(ii)(iii)",
+    ):
+        withheld = _run(provisions, schedule_split)
+        assert compiled == [], provisions
+        assert any(
+            row["rule_id"] == "uk_effect_pit_prospective_commencement_unresolved"
+            for row in withheld
+        ), provisions
+
+    nested_schedule = b"""
+    <Legislation xmlns="http://www.legislation.gov.uk/namespaces/legislation">
+      <Schedules>
+        <Schedule IdURI="http://www.legislation.gov.uk/id/ukpga/1996/46/schedule/1"
+                  RestrictStartDate="2001-01-01">
+          <P1group IdURI="http://www.legislation.gov.uk/id/ukpga/1996/46/schedule/1/paragraph/1"
+                   RestrictStartDate="2030-01-01">
+            <P2 IdURI="http://www.legislation.gov.uk/id/ukpga/1996/46/schedule/1/paragraph/1/2"
+                RestrictStartDate="2010-01-01"/>
+            <P3 IdURI="http://www.legislation.gov.uk/id/ukpga/1996/46/schedule/1/paragraph/1/2/a"/>
+          </P1group>
+        </Schedule>
+      </Schedules>
+    </Legislation>
+    """
+    admitted_suffix = _run("Sch. 1 para. 1(2)", nested_schedule)
+    assert compiled == ["uk_interaction_prospective"]
+    assert any(
+        row["rule_id"] == "uk_effect_pit_prospective_commencement_in_force"
+        for row in admitted_suffix
+    )
+    future_parent = _run("Sch. 1 para. 1", nested_schedule)
+    assert compiled == []
+    assert any(
+        row["rule_id"] == "uk_effect_pit_prospective_commencement_future_rejected"
+        for row in future_parent
+    )
+    for provisions in ("Sch. 1 para. 1(2)(a)", "Sch. 1 para. 1(2)(a)(i)"):
+        withheld = _run(provisions, nested_schedule)
+        assert compiled == [], provisions
+        assert any(
+            row["rule_id"] == "uk_effect_pit_prospective_commencement_unresolved"
+            for row in withheld
+        ), provisions
 
 
 def _demo_statute(kind: IRNodeKind, label: str, text: str) -> IRStatute:

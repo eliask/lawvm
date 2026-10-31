@@ -39,8 +39,11 @@ _LEG_NS = "http://www.legislation.gov.uk/namespaces/legislation"
 # reference does not inherit dates from "Sch. N para. M". A plural schedule
 # list keeps every member. A schedule range stays unresolved residue. A
 # paragraph list inside one schedule keeps every member at paragraph depth.
-# A paragraph range, or a "paras." cite that does not name each member, stays
-# unresolved and does not fall back to the schedule root.
+# A parenthetical tail is that member's depth: ``Sch. N para. 1(2)`` is
+# ``N/1/2``, and ``(2)(a)`` or ``(2)(a)(i)`` stay on that path. The tail is
+# not dropped, so it is not paragraph 1. A further tail this parser cannot
+# name, a paragraph range, or a "paras." cite that does not name each member
+# stays unresolved and does not fall back to the schedule root or to paragraph 1.
 _SECTION_CITE_HEAD_RE = re.compile(
     r"\b(?P<mark>ss|s)\.?(?=\s{0,8}\d)",
     re.I,
@@ -135,6 +138,18 @@ _PARAGRAPH_INHERITABLE_START_DATE_TAGS = frozenset(
         "P5group",
     }
 )
+# ``Sch. N para. 1(2)`` is not commenced by paragraph 1 or by the schedule.
+# A dated ``P1group`` or ``Schedule`` witnesses that parent. Only a group
+# wrapped around the deeper cited member can witness it when the leaf itself
+# has no ``RestrictStartDate``.
+_SCHEDULE_NESTED_PARAGRAPH_INHERITABLE_START_DATE_TAGS = frozenset(
+    {
+        "P2group",
+        "P3group",
+        "P4group",
+        "P5group",
+    }
+)
 
 START_DATE_PROVENANCE_EXACT = "exact_restrict_start_date"
 START_DATE_PROVENANCE_INHERITED = "inherited_container_restrict_start_date"
@@ -171,8 +186,23 @@ _UNRESOLVED_SECTION_RANGE_RE = compile_classifier_regex(
     classifier_id="uk.affecting_act_commencement.unresolved_section_range",
     enable_prefilter=False,
 )
+# ``\b`` matches before ``/``, so ``/paragraph/1/2`` used to classify as
+# paragraph 1. The path after ``paragraph`` is the cited depth. Each length
+# is a separate alternative: a repeated group around another quantifier is
+# rejected, and a longer path must not match as the parent paragraph.
+_SCHEDULE_PARAGRAPH_SEGMENT = r"[^/]{1,24}"
 _SCHEDULE_PARAGRAPH_ID_RE = compile_classifier_regex(
-    r"/schedules?/([^/]+)/paragraph/([^/]+)\b",
+    "/schedules?/([^/]+)/paragraph/("
+    + "/".join([_SCHEDULE_PARAGRAPH_SEGMENT] * 5)
+    + "|"
+    + "/".join([_SCHEDULE_PARAGRAPH_SEGMENT] * 4)
+    + "|"
+    + "/".join([_SCHEDULE_PARAGRAPH_SEGMENT] * 3)
+    + "|"
+    + "/".join([_SCHEDULE_PARAGRAPH_SEGMENT] * 2)
+    + "|"
+    + _SCHEDULE_PARAGRAPH_SEGMENT
+    + r")(?![\w/])",
     classifier_id="uk.affecting_act_commencement.schedule_paragraph_id",
     enable_prefilter=False,
 )
@@ -251,9 +281,10 @@ def _parse_schedule_paragraph_list(
     """Parse paragraph members inside one schedule citation.
 
     ``None`` means the region names no paragraph. Labels keep every cited
-    member. An unresolved string is the whole unsupported cite: a range, a
-    dropped tail, or a paragraph word with no label. That result is not the
-    schedule root and not the first paragraph alone.
+    member, including a parenthetical tail on that member. An unresolved
+    string is the whole unsupported cite: a range, a dropped tail, a
+    parenthetical this parser cannot name, or a paragraph word with no label.
+    That result is not the schedule root and not paragraph 1.
     """
     word = _SCHEDULE_PARAGRAPH_WORD_RE.search(text, start, end)
     if word is None:
@@ -271,13 +302,16 @@ def _parse_schedule_paragraph_list(
         if label_match is None or label_match.end() > end:
             return (), text[head.start() : end].strip().lower()
         cursor = label_match.end()
-        _parens, cursor, paren_failed = _consume_section_parens(text, cursor)
+        parens, cursor, paren_failed = _consume_section_parens(text, cursor)
         if paren_failed or cursor > end:
             return (), text[head.start() : end].strip().lower()
         range_tail = _SCHEDULE_PARAGRAPH_RANGE_RE.match(text, cursor)
         if range_tail is not None and range_tail.end() <= end:
             return (), text[head.start() : range_tail.end()].strip().lower()
-        labels.append(label_match.group("label"))
+        cited = label_match.group("label")
+        if parens:
+            cited = "/".join((cited, *parens))
+        labels.append(cited)
         separator_end = _section_list_separator_end(text, cursor)
         if separator_end is None or separator_end > end:
             break
@@ -586,6 +620,8 @@ def _build_start_date_witness_index(
                 allowed_tags = _PARAGRAPH_INHERITABLE_START_DATE_TAGS
             elif kind == "subsection":
                 allowed_tags = _SUBSECTION_INHERITABLE_START_DATE_TAGS
+            elif kind == "schedule_paragraph" and label.count("/") >= 2:
+                allowed_tags = _SCHEDULE_NESTED_PARAGRAPH_INHERITABLE_START_DATE_TAGS
             else:
                 allowed_tags = _INHERITABLE_START_DATE_TAGS
             if parent_date and parent_tag in allowed_tags:
@@ -696,7 +732,9 @@ def affecting_provision_in_force(
     schedule. ``Schs. 1 to 3`` stays unknown. A paragraph uses its own
     witness, not the subsection date. ``Sch. N para. 1, 2`` needs each
     paragraph. The schedule root's earlier date does not commence that list,
-    and ``Sch. N para. 1-2`` stays unknown.
+    and ``Sch. N para. 1-2`` stays unknown. ``Sch. N para. 1(2)`` uses the
+    witness for that depth. Paragraph 1's date and an earlier schedule date
+    do not commence it, and a tail past the supported depth stays unknown.
     """
     # A range tail that this parser does not resolve (``ss. 17-19``) must not
     # become in force because the first cited section has a start date.

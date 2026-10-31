@@ -132,6 +132,26 @@ class TestParseRefs:
             assert refs["schedule_paragraph"] == set()
             assert refs["unresolved"]
 
+    def test_schedule_paragraph_parenthetical_keeps_its_depth(self) -> None:
+        one = parse_affecting_provision_refs("Sch. 1 para. 1(2)")
+        assert one["schedule"] == set()
+        assert one["schedule_paragraph"] == {"1/1/2"}
+        assert one["unresolved"] == set()
+        two = parse_affecting_provision_refs("Sch. 1 para. 1(2)(a)")
+        assert two["schedule_paragraph"] == {"1/1/2/a"}
+        assert two["unresolved"] == set()
+        three = parse_affecting_provision_refs("Sch. 1 para. 1(2)(a)(i)")
+        assert three["schedule_paragraph"] == {"1/1/2/a/i"}
+        assert "1/1" not in three["schedule_paragraph"]
+        assert three["unresolved"] == set()
+        listed = parse_affecting_provision_refs("Sch. 1 para. 1(2), 2")
+        assert listed["schedule_paragraph"] == {"1/1/2", "1/2"}
+        assert listed["unresolved"] == set()
+        unsupported = parse_affecting_provision_refs("Sch. 1 para. 1(2)(a)(i)(ii)(iii)")
+        assert unsupported["schedule"] == set()
+        assert unsupported["schedule_paragraph"] == set()
+        assert unsupported["unresolved"]
+
     def test_id_uri_kind_parser_preserves_supported_shapes(self) -> None:
         assert _provision_kind_for_id("/section/17") == ("section", "17")
         assert _provision_kind_for_id("/section/17/2") == ("subsection", "17/2")
@@ -140,6 +160,26 @@ class TestParseRefs:
         assert _provision_kind_for_id("/schedule/3/paragraph/p13") == (
             "schedule_paragraph",
             "3/13",
+        )
+        assert _provision_kind_for_id("/schedule/1/paragraph/1") == (
+            "schedule_paragraph",
+            "1/1",
+        )
+        assert _provision_kind_for_id("/schedule/1/paragraph/1/2") == (
+            "schedule_paragraph",
+            "1/1/2",
+        )
+        assert _provision_kind_for_id("/schedule/1/paragraph/1/2/a") == (
+            "schedule_paragraph",
+            "1/1/2/a",
+        )
+        assert _provision_kind_for_id("/schedule/1/paragraph/1/2/a/i") == (
+            "schedule_paragraph",
+            "1/1/2/a/i",
+        )
+        assert _provision_kind_for_id("/schedule/1/paragraph/1/2") != (
+            "schedule_paragraph",
+            "1/1",
         )
         assert _provision_kind_for_id("/schedules/4/part/III") == (
             "schedule_part",
@@ -286,6 +326,68 @@ class TestInForce:
 """.encode()
         assert affecting_provision_in_force("Sch. 1 para. 1, 2", missing, as_of="2026-01-01") is None
         assert affecting_provision_in_force("Sch. 1 paras. 1 and 2", missing, as_of="2026-01-01") is None
+
+    def test_schedule_paragraph_suffix_does_not_use_the_parent_date(self) -> None:
+        xml = f"""<?xml version="1.0"?>
+<Legislation xmlns="{_NS}">
+  <Schedules>
+    <Schedule IdURI="http://www.legislation.gov.uk/id/ukpga/2010/1/schedule/1"
+              RestrictStartDate="2001-01-01">
+      <P1group IdURI="http://www.legislation.gov.uk/id/ukpga/2010/1/schedule/1/paragraph/1"
+               RestrictStartDate="2010-01-01">
+        <P2 IdURI="http://www.legislation.gov.uk/id/ukpga/2010/1/schedule/1/paragraph/1/2"
+            RestrictStartDate="2030-01-01"/>
+        <P3 IdURI="http://www.legislation.gov.uk/id/ukpga/2010/1/schedule/1/paragraph/1/2/a"/>
+      </P1group>
+    </Schedule>
+  </Schedules>
+</Legislation>
+""".encode()
+        assert affecting_provision_in_force("Sch. 1", xml, as_of="2026-01-01") is True
+        assert affecting_provision_in_force("Sch. 1 para. 1", xml, as_of="2026-01-01") is True
+        assert affecting_provision_start_dates("Sch. 1 para. 1(2)", xml) == ["2030-01-01"]
+        assert affecting_provision_in_force("Sch. 1 para. 1(2)", xml, as_of="2026-01-01") is False
+        assert affecting_provision_in_force("Sch. 1 para. 1(2)", xml, as_of="2030-01-01") is True
+        for cite in ("Sch. 1 para. 1(2)(a)", "Sch. 1 para. 1(2)(a)(i)"):
+            assert affecting_provision_start_dates(cite, xml) == []
+            assert affecting_provision_in_force(cite, xml, as_of="2030-01-01") is None
+        parent_only = f"""<?xml version="1.0"?>
+<Legislation xmlns="{_NS}">
+  <Schedules>
+    <Schedule IdURI="http://www.legislation.gov.uk/id/ukpga/2010/1/schedule/1"
+              RestrictStartDate="2001-01-01">
+      <P1group IdURI="http://www.legislation.gov.uk/id/ukpga/2010/1/schedule/1/paragraph/1"
+               RestrictStartDate="2010-01-01"/>
+    </Schedule>
+  </Schedules>
+</Legislation>
+""".encode()
+        for cite in (
+            "Sch. 1 para. 1(2)",
+            "Sch. 1 para. 1(2)(a)",
+            "Sch. 1 para. 1(2)(a)(i)",
+            "Sch. 1 para. 1(2)(a)(i)(ii)(iii)",
+        ):
+            assert affecting_provision_start_dates(cite, parent_only) == []
+            assert affecting_provision_in_force(cite, parent_only, as_of="2026-01-01") is None
+        wrapped = f"""<?xml version="1.0"?>
+<Legislation xmlns="{_NS}">
+  <Schedules>
+    <Schedule IdURI="http://www.legislation.gov.uk/id/ukpga/2010/1/schedule/1"
+              RestrictStartDate="2001-01-01">
+      <P1group IdURI="http://www.legislation.gov.uk/id/ukpga/2010/1/schedule/1/paragraph/1"
+               RestrictStartDate="2010-01-01">
+        <P2group RestrictStartDate="2012-04-01">
+          <P2 IdURI="http://www.legislation.gov.uk/id/ukpga/2010/1/schedule/1/paragraph/1/2"/>
+        </P2group>
+      </P1group>
+    </Schedule>
+  </Schedules>
+</Legislation>
+""".encode()
+        assert affecting_provision_start_dates("Sch. 1 para. 1(2)", wrapped) == ["2012-04-01"]
+        assert affecting_provision_in_force("Sch. 1 para. 1(2)", wrapped, as_of="2011-01-01") is False
+        assert affecting_provision_in_force("Sch. 1 para. 1", wrapped, as_of="2011-01-01") is True
 
     def test_plural_schedule_list_needs_every_member(self) -> None:
         xml = f"""<?xml version="1.0"?>
