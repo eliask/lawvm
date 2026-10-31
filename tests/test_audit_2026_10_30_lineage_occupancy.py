@@ -696,6 +696,69 @@ def test_rekey_keeps_same_flat_text_when_child_structure_differs() -> None:
     ).selection_status == "selected"
 
 
+def test_rekey_preserves_corrected_source_revision_for_selector_conflict() -> None:
+    """``corrected_by`` is provenance the selector compares, not duplicate text.
+
+    Both revisions survive rekey. The selector then withholds the equal-rank
+    conflict instead of selecting the uncorrected row. An identical corrected
+    revision still coalesces, and the selected provenance is that revision.
+    """
+    content = IRNode(kind=IRNodeKind.SECTION, label="5", text="same words")
+    shared_hash = irnode_content_hash(content)
+    destination = _chapter_section("2", "5")
+
+    def _corrected(corrected_by: str) -> ProvisionVersion:
+        return ProvisionVersion(
+            effective="2010-01-01",
+            enacted="2010-01-01",
+            content=content,
+            source=OperationSource(statute_id="2010/1", corrected_by=corrected_by),
+            content_hash=shared_hash,
+        )
+
+    uncorrected = _corrected("")
+    corrected = _corrected("corr/1")
+    for moved, native in ((uncorrected, corrected), (corrected, uncorrected)):
+        rekeyed = _rekey_default_chapter_pair(moved, native)
+        retained = rekeyed[destination].versions
+        assert len(retained) == 2
+        assert {version.source.corrected_by for version in retained if version.source is not None} == {
+            "",
+            "corr/1",
+        }
+        assert all(
+            item.reason_code != "migration_rekey_duplicate_content_hash"
+            for item in rekeyed.rejected_items
+        )
+        selection = select_active_version_ex(rekeyed[destination], "2011-01-01")
+        assert selection.selection_status == "ambiguous_equal_rank"
+        assert selection.version is None
+        assert [conflict.conflict_kind for conflict in selection.precedence_conflicts] == [
+            "same_source_equal_rank"
+        ]
+        provenances = {
+            state.source.corrected_by
+            for conflict in selection.precedence_conflicts
+            for state in conflict.candidate_states
+            if state.source is not None
+        }
+        assert provenances == {"", "corr/1"}
+
+    coalesced = _rekey_default_chapter_pair(corrected, corrected)
+    assert len(coalesced[destination].versions) == 1
+    assert any(
+        item.reason_code == "migration_rekey_duplicate_content_hash"
+        for item in coalesced.rejected_items
+    )
+    selected = select_active_version_ex(coalesced[destination], "2011-01-01")
+    assert selected.selection_status == "selected"
+    assert selected.version is not None
+    assert selected.version.source is not None
+    assert selected.version.source.corrected_by == "corr/1"
+    assert selected.version.content is not None
+    assert selected.version.content.text == "same words"
+
+
 def test_cleanup_callback_must_return_an_account() -> None:
     moved = _version("2010-01-01", "one", statute_id="2010/1", content_hash="hash-a")
     native = _version(

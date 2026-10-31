@@ -14,7 +14,7 @@ from lawvm.core.ir import (
     version_source_grouping_key,
 )
 from lawvm.core.mutation_boundary import TreePath
-from lawvm.core.provenance import MigrationEvent, migration_event_sort_key
+from lawvm.core.provenance import MigrationEvent, OperationSource, migration_event_sort_key
 from lawvm.core.semantic_types import FacetKind
 from lawvm.core.timeline_addresses import (
     STRUCTURAL_RENUMBER_SNAPSHOT_ATTR,
@@ -700,7 +700,6 @@ _OperationOriginIdentity = tuple[
 ]
 _OtherOriginIdentity = tuple[str, str]
 _ReplayOriginIdentity = _OperationOriginIdentity | _OtherOriginIdentity
-_SourceSelectionIdentity = tuple[str, str, str, str, str]
 _ProvisionVersionMergeIdentity = tuple[
     str,
     str,
@@ -713,7 +712,7 @@ _ProvisionVersionMergeIdentity = tuple[
     str,
     _ApplicabilityIdentity,
     _ReplayOriginIdentity | None,
-    _SourceSelectionIdentity,
+    OperationSource | None,
 ]
 
 
@@ -758,23 +757,6 @@ def _replay_origin_identity(
     return ("unproved", type(origin).__name__)
 
 
-def _source_selection_identity(
-    version: ProvisionVersion,
-) -> _SourceSelectionIdentity:
-    """Branch and commencement facts that the work id does not carry."""
-
-    source = version.source
-    if source is None:
-        return ("", "", "", "", "")
-    return (
-        source.authority_layer,
-        source.legal_status,
-        source.branch_id,
-        source.scenario_id,
-        source.commencement_source,
-    )
-
-
 def _provision_version_merge_identity(
     version: ProvisionVersion,
 ) -> _ProvisionVersionMergeIdentity:
@@ -783,10 +765,13 @@ def _provision_version_merge_identity(
     Dates, source-work identity, and the flattened content hash are not
     enough. The content component is the same structural materialization
     projection selection uses (node JSON plus snapshot ownership), so equal
-    flattened text with different child structure stays distinct. Territory
-    and any other applicability predicate, operation sequence, write origin,
-    snapshot ownership, temporary or permanent status, and branch or
-    commencement selection stay distinct until those facts match too.
+    flattened text with different child structure stays distinct. The source
+    component is the full ``OperationSource`` candidate-state equality
+    compares, including ``corrected_by``. Territory and any other
+    applicability predicate, operation sequence, write origin, snapshot
+    ownership, and temporary or permanent status stay distinct until those
+    facts match too. Distinct source revisions stay distinct until the
+    caller records an explicit merge-bucket equivalence rule.
     """
 
     return (
@@ -801,7 +786,7 @@ def _provision_version_merge_identity(
         version.snapshot_ownership,
         _applicability_identity(version),
         _replay_origin_identity(version),
-        _source_selection_identity(version),
+        version.source,
     )
 
 
@@ -2409,7 +2394,7 @@ def rekey_timelines_with_migration_events(
                     reason_code="migration_rekey_duplicate_content_hash",
                     reason=(
                         "migration rekey omitted a version whose effective date, "
-                        "enacted date, expiry, source identity, content hash, "
+                        "enacted date, expiry, source provenance, content hash, "
                         "structural materialization, applicability, sequence, "
                         "origin, ownership, and temporary or permanent status "
                         "were already in the destination bucket"
