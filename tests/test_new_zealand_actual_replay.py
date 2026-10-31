@@ -539,6 +539,99 @@ def test_apply_verified_mutation_each_place_replaces_every_occurrence() -> None:
     assert single.text == "the new phrase here and the old phrase there"
 
 
+def test_apply_verified_mutation_last_replaces_the_rightmost_occurrence() -> None:
+    # LAST is a recorded selection, not a count. A first-hit result can still
+    # leave one old phrase and contain the new phrase, so slice agreement also
+    # requires the proof's after-digest.
+    from lawvm.new_zealand.actual_replay import (
+        NZ_ACTUAL_REPLAY_CANDIDATE_STATE_DIGEST_MISMATCH,
+        _apply_verified_mutation,
+        _reconfirm_slice_agreement,
+    )
+    from lawvm.new_zealand.dry_run import NZMutationBoundaryProof, _node_digest
+    from lawvm.new_zealand.source_tree import NZSourceDocument, NZSourceNode
+
+    def _node(text: str) -> NZSourceNode:
+        return NZSourceNode(
+            kind="prov",
+            path=("prov:1",),
+            xml_id="DLM1",
+            xml_path="",
+            source_zone="body",
+            label="1",
+            heading="",
+            deletion_status="",
+            text=text,
+            history=(),
+        )
+
+    def _document(text: str) -> NZSourceDocument:
+        return NZSourceDocument(
+            xml_locator="loc",
+            version_id="v",
+            metadata={},
+            nodes=(_node(text),),
+            document_history=(),
+        )
+
+    before = _node("alpha alpha")
+
+    def _proof(selection: str, after_text: str) -> NZMutationBoundaryProof:
+        return NZMutationBoundaryProof(
+            op_id="nz:x:1:text_replace",
+            action=str(StructuralAction.TEXT_PATCH),
+            target_address="section:1",
+            selected_source_path=("prov:1",),
+            target_xml_id="DLM1",
+            target_digest_before=_node_digest(before),
+            target_digest_after=_node_digest(_node(after_text)),
+            operation_payload="",
+            occupancy_before="substantive",
+            occupancy_after="substantive",
+            parent_source_path=(),
+            parent_digest_before="",
+            parent_digest_after="",
+            unaffected_neighbor_paths=(),
+            unaffected_neighbor_digests_before=(),
+            unaffected_neighbor_digests_after=(),
+            neighbors_unchanged=True,
+            oracle_version_id="v",
+            oracle_target_present=True,
+            oracle_target_occupancy="substantive",
+            oracle_match="agrees",
+            oracle_match_rule_id="r",
+            text_old_text="alpha",
+            text_new_text="beta",
+            text_each_place=False,
+            text_selection=selection,
+        )
+
+    last = _apply_verified_mutation(before, _proof("last", "alpha beta"))
+    assert last.text == "alpha beta"
+
+    first = _apply_verified_mutation(before, _proof("first", "beta alpha"))
+    assert first.text == "beta alpha"
+
+    last_proof = _proof("last", "alpha beta")
+    wrong = _reconfirm_slice_agreement(
+        _document("beta alpha"),
+        _document("alpha beta"),
+        last_proof,
+        None,
+        {},
+    )
+    assert wrong == NZ_ACTUAL_REPLAY_CANDIDATE_STATE_DIGEST_MISMATCH
+
+    agreed = _reconfirm_slice_agreement(
+        _document("alpha beta"),
+        _document("alpha beta"),
+        last_proof,
+        None,
+        {},
+    )
+    assert agreed == "agrees"
+
+
 # --- Family-level dry-run refusal receipt propagation (AGENTS §1.8) ----------
 
 

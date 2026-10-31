@@ -23,9 +23,10 @@ transition into an actual materialized replay. It is deliberately small:
   the whole transition is refused with a distinct named diagnostic and NOTHING
   is materialized for it. There is never a silent skip and never a guessed
   fallback.
-* Four families are promotable: direct repeal, direct single-occurrence text
-  substitution, structural whole-provision replace, and structural whole-provision
-  or nested insert. Source-diff-only / recovered-carrier candidates never reach
+* Four families are promotable: direct repeal, direct text substitution (each
+  place, the first hit, or the last hit), structural whole-provision replace,
+  and structural whole-provision or nested insert. Source-diff-only /
+  recovered-carrier candidates never reach
   this surface: the dry-run kernel refuses them upstream (target-recovery,
   source-change-only) so their proofs are never ``agrees``.
 * Its output is a SEPARATE artifact from the official NZ XML, with explicit
@@ -170,6 +171,10 @@ NZ_ACTUAL_REPLAY_TRANSITION_MATERIALIZED_RULE_ID = (
 NZ_ACTUAL_REPLAY_SLICE_AGREES_RULE_ID = (
     "nz_actual_replay_materialized_target_slice_agrees_with_archived_on_or_after_oracle"
 )
+# Oracle occurrence parity can agree for both the first and the last hit.
+# Slice agreement still requires the materialized node to be the proof's
+# recorded after-state.
+NZ_ACTUAL_REPLAY_CANDIDATE_STATE_DIGEST_MISMATCH = "candidate_state_digest_mismatch"
 
 _FORBIDDEN_SHORTCUTS = (
     "unverified_op_as_replay_authorization",
@@ -848,8 +853,8 @@ def _replay_one_transition(
 
     # Materialize: apply each verified op's recorded mutation to the archived
     # before document. Each mutation is the boring kernel the dry-run proof was
-    # produced by (tombstone for repeal, single-occurrence substitution for
-    # text_replace, subtree swap for replace, sibling add for insert), re-applied
+    # produced by (tombstone for repeal, the recorded each/first/last text
+    # substitution, subtree swap for replace, sibling add for insert), re-applied
     # from the proof's own recorded intent so the materialized op is exactly the
     # verified one. A structural payload that is no longer re-extractable fails
     # closed for the whole transition with a distinct named diagnostic.
@@ -1088,6 +1093,14 @@ def _reconfirm_slice_agreement(
             new_text=proof.text_new_text,
             after_old_occurrences=after_old_occ,
         )
+        # Residual old-text count plus presence of the new text does not say
+        # which occurrence changed. The proof's after-digest is the dry-run's
+        # exact candidate. A different materialized node is not agreement.
+        if match == "agrees":
+            if len(after_matches) != 1:
+                return NZ_ACTUAL_REPLAY_CANDIDATE_STATE_DIGEST_MISMATCH
+            if _node_digest(after_matches[0]) != proof.target_digest_after:
+                return NZ_ACTUAL_REPLAY_CANDIDATE_STATE_DIGEST_MISMATCH
         return match
     if proof.action == str(StructuralAction.REPLACE):
         # Re-extract the SAME replacement subtree the proof was verified from and
@@ -1163,18 +1176,55 @@ def _kind_of_source_segment(source_path: tuple[str, ...]) -> str:
     return source_path[-1].split(":", 1)[0]
 
 
+def _text_substitution_bounds(proof: NZMutationBoundaryProof) -> tuple[int, bool]:
+    """Return ``(count, last)`` for the proof's recorded text selection.
+
+    An empty ``text_selection`` is the older carrier: each place when
+    ``text_each_place`` is set, otherwise the leading hit. A recorded
+    selection that contradicts that flag, or any other value, fails closed.
+    """
+
+    selection = proof.text_selection
+    if selection == "":
+        selection = "each" if proof.text_each_place else "first"
+    if selection == "each":
+        if proof.text_selection != "" and not proof.text_each_place:
+            raise ValueError(
+                "actual replay refused text substitution because text_selection "
+                "is each but text_each_place is false"
+            )
+        return -1, False
+    if selection == "last":
+        if proof.text_each_place:
+            raise ValueError(
+                "actual replay refused text substitution because text_selection "
+                "is last but text_each_place is true"
+            )
+        return 1, True
+    if selection == "first":
+        if proof.text_each_place:
+            raise ValueError(
+                "actual replay refused text substitution because text_selection "
+                "is first but text_each_place is true"
+            )
+        return 1, False
+    raise ValueError(
+        "actual replay refused text substitution because text_selection "
+        f"{proof.text_selection!r} is not each, first, or last"
+    )
+
+
 def _apply_verified_mutation(node: NZSourceNode, proof: NZMutationBoundaryProof) -> NZSourceNode:
     if proof.action == str(StructuralAction.REPEAL):
         return _tombstone_node(node)
     if proof.action in NZ_TEXT_REPLACE_ACTION_STRINGS:
-        # Each-place substitutions replace every occurrence (-1); single-occurrence
-        # substitutions replace only the leading occurrence (1). The dry-run proof
-        # recorded which mode it verified.
+        count, last = _text_substitution_bounds(proof)
         return _substitute_node_text(
             node,
             proof.text_old_text,
             proof.text_new_text,
-            count=-1 if proof.text_each_place else 1,
+            count=count,
+            last=last,
         )
     # Defence in depth: only the four promotable families reach here (others are
     # refused before they can be verified). Fail loud rather than guess a kernel.

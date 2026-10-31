@@ -546,6 +546,11 @@ class NZMutationBoundaryProof:
     # the apply kernel substitutes every occurrence. False for single-occurrence
     # substitutions (and for all non-text proofs).
     text_each_place: bool = False
+    # The occurrence the dry-run applied: ``each``, ``first``, or ``last``.
+    # Empty only on a proof built before this carrier. Actual replay then
+    # reads ``text_each_place`` as each-place and otherwise the leading hit.
+    # An explicit last is never reconstructed as the leading hit.
+    text_selection: str = ""
     # Structural whole-provision replace evidence (empty for non-replace proofs).
     # The amending source the replacement payload was read from, the descendant
     # count of the extracted replacement subtree, and the digest of the candidate
@@ -665,6 +670,7 @@ class NZMutationBoundaryProof:
             "text_oracle_old_occurrences": self.text_oracle_old_occurrences,
             "text_oracle_contains_new_text": self.text_oracle_contains_new_text,
             "text_each_place": self.text_each_place,
+            "text_selection": self.text_selection,
             "replace_amending_work_id": self.replace_amending_work_id,
             "replace_amending_provision_href": self.replace_amending_provision_href,
             "replace_replacement_descendant_count": self.replace_replacement_descendant_count,
@@ -1991,6 +1997,7 @@ def _dry_run_one_text_replace(
         text_oracle_old_occurrences=oracle_old_occ,
         text_oracle_contains_new_text=oracle_has_new,
         text_each_place=each_place,
+        text_selection=text_choice.value,
         temporal_window_unprovable=window_unprovable,
         temporal_window_unprovable_reason=window_reason,
         **divergence_fields,

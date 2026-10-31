@@ -340,6 +340,7 @@ def test_text_replace_applies_substitution_and_agrees_with_oracle() -> None:
     assert proof.text_old_occurrences_before == 1
     assert proof.text_old_occurrences_after == 0
     assert proof.text_each_place is False
+    assert proof.text_selection == "first"
     assert proof.neighbors_unchanged is True
     # Oracle reflects the substitution.
     assert proof.oracle_match == "agrees"
@@ -446,6 +447,7 @@ def test_text_replace_each_place_applies_at_every_occurrence_and_agrees() -> Non
 
     proof = report.proofs[0]
     assert proof.text_each_place is True
+    assert proof.text_selection == "each"
     # Both occurrences existed before and were removed; oracle carries zero.
     assert proof.text_old_occurrences_before == 2
     assert proof.text_old_occurrences_after == 0
