@@ -161,3 +161,46 @@ def test_cmd_verify_keeps_the_named_chapter(monkeypatch, tmp_path, capsys) -> No
     assert "    chapter:2/section:12\n" not in out
     assert "    part:1/chapter:2/section:12" not in out
     assert "    chapter:1/section:12\n" not in out
+
+
+def test_independent_gold_extract_keeps_the_named_chapter() -> None:
+    from lxml import etree
+
+    from scripts.verify_gold_independent import (
+        extract_amendment_sections,
+        extract_provisions,
+        matching_consolidated_keys,
+    )
+
+    xml = """<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0"><body>
+      <chapter><num>1 luku</num>
+        <section><num>12 §</num><content><p>WRONGCHAPTER</p></content></section>
+        <section><num>12 a §</num><content><p>LETTERSECTION</p></content></section>
+      </chapter>
+      <chapter><num>2 luku</num>
+        <section><num>12 §</num><content><p>NAMEDCHAPTER</p></content></section>
+        <section><num>120 §</num><content><p>HUNDREDSECTION</p></content></section>
+      </chapter>
+      <part><num>1 osa</num><chapter><num>2 luku</num>
+        <section><num>12 §</num><content><p>PARTONE</p></content></section>
+      </chapter></part>
+      <part><num>2 osa</num><chapter><num>2 luku</num>
+        <section><num>12 §</num><content><p>PARTTWO</p></content></section>
+      </chapter></part>
+    </body></akomaNtoso>"""
+    tree = etree.fromstring(xml.encode())
+    provisions = extract_provisions(tree)
+    amendments = extract_amendment_sections(tree)
+
+    assert "NAMEDCHAPTER" in provisions["chapter:2/section:12"]
+    assert "WRONGCHAPTER" not in provisions["chapter:2/section:12"]
+    assert "WRONGCHAPTER" in provisions["chapter:1/section:12"]
+    assert "LETTERSECTION" in provisions["chapter:1/section:12a"]
+    assert "HUNDREDSECTION" in provisions["chapter:2/section:120"]
+    assert "PARTONE" in provisions["part:1/chapter:2/section:12"]
+    assert "PARTTWO" in provisions["part:2/chapter:2/section:12"]
+    assert amendments["chapter:2/section:12"] == provisions["chapter:2/section:12"]
+    assert matching_consolidated_keys("chapter:2/section:12", provisions) == [
+        "chapter:2/section:12"
+    ]
+    assert len(matching_consolidated_keys("section:12", provisions)) > 1

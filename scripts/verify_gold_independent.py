@@ -41,6 +41,8 @@ from lawvm.finland.consolidated_artifacts import (
     build_versioned_consolidated_main_glob,
     parse_versioned_consolidated_main_locator,
 )
+from lawvm.finland.helpers import _norm_num_token, canonical_structural_label
+from lawvm.finland.section_keys import norm_section_label
 
 NS = "{http://docs.oasis-open.org/legaldocml/ns/akn/3.0}"
 
@@ -159,43 +161,72 @@ def alpha_only(t: str) -> str:
 # Provision extraction
 # ---------------------------------------------------------------------------
 
+def _container_label(el: etree._Element, kind: str) -> str:
+    num_el = el.find(f"{NS}num")
+    if num_el is None or not _joined_text(num_el.itertext()).strip():
+        return ""
+    raw = normalize_text(_joined_text(num_el.itertext()))
+    return canonical_structural_label(kind, _norm_num_token(raw))
+
+
+def _section_label(el: etree._Element) -> str:
+    num_el = el.find(f"{NS}num")
+    if num_el is None or not _joined_text(num_el.itertext()).strip():
+        return ""
+    return norm_section_label(normalize_text(_joined_text(num_el.itertext())))
+
+
+def _provision_key(sec: etree._Element) -> str:
+    """Key one section by the part and chapter that contain it."""
+    containers: List[str] = []
+    parent = sec.getparent()
+    while parent is not None:
+        tag = parent.tag.split("}")[-1]
+        if tag in {"part", "chapter"}:
+            label = _container_label(parent, tag)
+            if label:
+                containers.append(f"{tag}:{label}")
+        parent = parent.getparent()
+    containers.reverse()
+    section_label = _section_label(sec)
+    if not section_label:
+        return ""
+    containers.append(f"section:{section_label}")
+    return "/".join(containers)
+
+
+def _section_leaf(key: str) -> str:
+    if "section:" not in key:
+        return key
+    return key.rsplit("section:", 1)[1]
+
+
+def matching_consolidated_keys(sec_key: str, consolidated: Dict[str, str]) -> List[str]:
+    """Return the consolidated provisions one amendment section may update.
+
+    An exact address matches that provision. A bare section matches only when
+    one consolidated provision has that leaf.
+    """
+    if sec_key in consolidated:
+        return [sec_key]
+    leaf = _section_leaf(sec_key)
+    if not leaf or "/" in leaf:
+        return []
+    suffix = f"section:{leaf}"
+    return [
+        key
+        for key in consolidated
+        if key == suffix or key.endswith("/" + suffix)
+    ]
+
+
 def extract_provisions(tree_el: etree._Element) -> Dict[str, str]:
     """Extract per-provision normalized text keyed by LegalAddress path."""
     provisions: Dict[str, str] = {}
-    chapters = tree_el.findall(f".//{NS}chapter")
-    if chapters:
-        for ch in chapters:
-            ch_num_el = ch.find(f"{NS}num")
-            ch_num = (
-                normalize_text(_joined_text(ch_num_el.itertext()))
-                .replace(" luku", "")
-                .strip()
-                if ch_num_el is not None
-                else ""
-            )
-            for sec in ch.findall(f"{NS}section"):
-                sec_num_el = sec.find(f"{NS}num")
-                sec_raw = (
-                    normalize_text(_joined_text(sec_num_el.itertext()))
-                    if sec_num_el is not None
-                    else ""
-                )
-                sec_num = re.sub(r"\s*§.*", "", sec_raw).strip()
-                key = f"chapter:{ch_num}/section:{sec_num}"
-                if key not in provisions:
-                    provisions[key] = normalize_text(_joined_text(sec.itertext(), sep=" "))
-    else:
-        for sec in tree_el.findall(f".//{NS}section"):
-            sec_num_el = sec.find(f"{NS}num")
-            sec_raw = (
-                normalize_text(_joined_text(sec_num_el.itertext()))
-                if sec_num_el is not None
-                else ""
-            )
-            sec_num = re.sub(r"\s*§.*", "", sec_raw).strip()
-            key = f"section:{sec_num}"
-            if key not in provisions:
-                provisions[key] = normalize_text(_joined_text(sec.itertext(), sep=" "))
+    for sec in tree_el.findall(f".//{NS}section"):
+        key = _provision_key(sec)
+        if key and key not in provisions:
+            provisions[key] = normalize_text(_joined_text(sec.itertext(), sep=" "))
     return provisions
 
 
@@ -237,14 +268,12 @@ def extract_johtolause_text(tree_el: etree._Element) -> str:
 
 
 def extract_amendment_sections(tree_el: etree._Element) -> Dict[str, str]:
-    """Extract amendment section content keyed by section number."""
+    """Extract amendment section content keyed by the same address as provisions."""
     sections: Dict[str, str] = {}
     for sec in tree_el.findall(f".//{NS}section"):
-        num_el = sec.find(f"{NS}num")
-        if num_el is not None:
-            num_raw = normalize_text(_joined_text(num_el.itertext()))
-            num = re.sub(r"\s*§.*", "", num_raw).strip()
-            sections[num] = normalize_text(_joined_text(sec.itertext(), sep=" "))
+        key = _provision_key(sec)
+        if key and key not in sections:
+            sections[key] = normalize_text(_joined_text(sec.itertext(), sep=" "))
     return sections
 
 
@@ -596,7 +625,7 @@ async def verify_statute(
                     llm_target_sections.add(parts[1])  # section number
 
             # Compare against our extracted amendment sections
-            our_sections = set(amend_sections.keys())
+            our_sections = {_section_leaf(key) for key in amend_sections}
             only_llm = llm_target_sections - our_sections
             only_ours = our_sections - llm_target_sections
 
@@ -632,15 +661,24 @@ async def verify_statute(
             amendment_index: int = i,
             clause_text: str = johtolause,
         ) -> Optional[ProvisionVerification]:
-            # Find the matching provision in consolidated
-            matching_keys = [
-                k for k in consolidated
-                if k.endswith(f"/section:{sec_num}") or k == f"section:{sec_num}"
-            ]
+            # Find the matching provision in consolidated.
+            matching_keys = matching_consolidated_keys(sec_num, consolidated)
+            if len(matching_keys) > 1:
+                return ProvisionVerification(
+                    address=sec_num,
+                    amendment_id=amendment_id,
+                    diagnosis="UNRESOLVED_SECTION_HOME",
+                    replay_text="",
+                    oracle_text="",
+                    llm_text="",
+                    replay_match_llm=False,
+                    oracle_match_llm=False,
+                    note="amendment section label matches more than one consolidated provision",
+                )
             if not matching_keys:
                 # New section (insert) — use empty current text
                 current_text = "(this section does not yet exist — it is being inserted)"
-                address = f"section:{sec_num}"
+                address = sec_num if "section:" in sec_num else f"section:{sec_num}"
             else:
                 address = matching_keys[0]
                 current_text = consolidated[address]
