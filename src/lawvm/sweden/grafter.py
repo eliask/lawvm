@@ -912,9 +912,16 @@ def _extract_inserted_section_labels_from_clause(clause: str) -> tuple[str, ...]
     return tuple(out)
 
 
+# ``bilaga 2015:284`` is an act serial, not appendix 2015. ``bilaga 2`` still is.
+_SE_INSERTED_APPENDIX_LABEL_RE = re.compile(
+    r"ny\s+bilaga,\s*bilaga\s+(\d+[a-z]?|[A-Z])\b(?!:)",
+    re.IGNORECASE,
+)
+
+
 def _extract_inserted_appendix_labels_from_clause(clause: str) -> tuple[str, ...]:
     out: list[str] = []
-    for match in re.finditer(r"ny\s+bilaga,\s*bilaga\s+(\d+[a-z]?|[A-Z])\b", clause, re.IGNORECASE):
+    for match in _SE_INSERTED_APPENDIX_LABEL_RE.finditer(clause):
         label = _label_norm(match.group(1))
         if label and label not in out:
             out.append(label)

@@ -168,6 +168,7 @@ def test_clause_patterns_single_adversarial_long_is_fast() -> None:
 # ---------------------------------------------------------------------------
 
 from lawvm.sweden.grafter import (
+    _extract_inserted_appendix_labels_from_clause,
     _extract_point_labels_from_clause,
     _extract_inserted_point_labels_from_clause,
     _extract_inserted_section_labels_from_clause,
@@ -226,6 +227,18 @@ def test_se_label_list_skips_sfs_serial_for_insert_and_renumber() -> None:
     assert _extract_section_renumber_pairs_from_clause(
         "nuvarande 2 § ska betecknas 3 §"
     ) == (("2", "3"),)
+
+
+def test_se_appendix_label_skips_sfs_year() -> None:
+    assert _extract_inserted_appendix_labels_from_clause(
+        "det ska införas ny bilaga, bilaga 2015:284"
+    ) == ()
+    assert _extract_inserted_appendix_labels_from_clause(
+        "det ska införas ny bilaga, bilaga 2 till förordningen 2015:284"
+    ) == ("2",)
+    assert _extract_inserted_appendix_labels_from_clause(
+        "det ska införas ny bilaga, bilaga 2"
+    ) == ("2",)
 
 
 def test_se_point_labels_skip_leading_sfs_serial() -> None:
