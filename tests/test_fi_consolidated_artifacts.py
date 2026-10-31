@@ -333,8 +333,156 @@ def test_select_cached_consolidated_artifact_reuses_metadata_without_retaining_x
 
     assert third is not None
     assert third.version_tag == "20240013"
+    assert third.xml == payloads[locators[1]]
     assert parse_count == 3
     consolidated_store._clear_artifact_record_cache_for_tests()
+
+
+def test_unchanged_consolidated_reread_returns_the_same_document() -> None:
+    locator = "finlex://sd-cons/2014/1429/fin@20240012/main.xml"
+    payload = _xml(
+        frbrthis_version="20240012",
+        frbrversion_number="20240012",
+        date_consolidated="2024-01-02",
+    )
+
+    class StableArchive:
+        def locators(self, pattern: str = "%") -> list[str]:
+            assert pattern == "finlex://sd-cons/2014/1429/fin@%/main.xml"
+            return [locator]
+
+        def get(self, url: str) -> bytes | None:
+            assert url == locator
+            return payload
+
+    artifact = consolidated_store.select_cached_consolidated_artifact(
+        StableArchive(),
+        "2014/1429",
+    )
+
+    assert artifact is not None
+    assert artifact.xml == payload
+    assert artifact.version_tag == "20240012"
+    assert artifact.date_consolidated == dt.date(2024, 1, 2)
+
+
+def test_changed_consolidated_reread_reselects_the_new_bytes() -> None:
+    locator = "finlex://sd-cons/2014/1429/fin@20240012/main.xml"
+    listed = _xml(
+        frbrthis_version="20240012",
+        frbrversion_number="20240012",
+        date_consolidated="2024-01-02",
+    )
+    mutated = _xml(
+        frbrthis_version="20240013",
+        frbrversion_number="20240013",
+        date_consolidated="2024-01-03",
+    )
+
+    class MutateOnceArchive:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def locators(self, pattern: str = "%") -> list[str]:
+            assert pattern == "finlex://sd-cons/2014/1429/fin@%/main.xml"
+            return [locator]
+
+        def get(self, url: str) -> bytes | None:
+            assert url == locator
+            self.calls += 1
+            if self.calls == 1:
+                return listed
+            return mutated
+
+    artifact = consolidated_store.select_cached_consolidated_artifact(
+        MutateOnceArchive(),
+        "2014/1429",
+    )
+
+    assert artifact is not None
+    assert artifact.xml == mutated
+    identity = extract_consolidated_xml_identity(artifact.xml)
+    assert artifact.version_tag == identity.embedded_version_tag == "20240013"
+    assert artifact.date_consolidated == identity.date_consolidated == dt.date(2024, 1, 3)
+
+
+def test_missing_consolidated_reread_reselects_a_remaining_document() -> None:
+    high = "finlex://sd-cons/2014/1429/fin@20250001/main.xml"
+    low = "finlex://sd-cons/2014/1429/fin@20240012/main.xml"
+    high_xml = _xml(
+        frbrthis_version="20250001",
+        frbrversion_number="20250001",
+        date_consolidated="2025-01-01",
+    )
+    low_xml = _xml(
+        frbrthis_version="20240012",
+        frbrversion_number="20240012",
+        date_consolidated="2024-01-02",
+    )
+
+    class DisappearingHighArchive:
+        def __init__(self) -> None:
+            self.high_seen = False
+
+        def locators(self, pattern: str = "%") -> list[str]:
+            assert pattern == "finlex://sd-cons/2014/1429/fin@%/main.xml"
+            return [high, low]
+
+        def get(self, url: str) -> bytes | None:
+            if url == high:
+                if self.high_seen:
+                    return None
+                self.high_seen = True
+                return high_xml
+            assert url == low
+            return low_xml
+
+    artifact = consolidated_store.select_cached_consolidated_artifact(
+        DisappearingHighArchive(),
+        "2014/1429",
+    )
+
+    assert artifact is not None
+    assert artifact.xml == low_xml
+    assert artifact.version_tag == "20240012"
+    assert artifact.locator == low
+
+
+def test_flapping_consolidated_reread_is_unavailable() -> None:
+    locator = "finlex://sd-cons/2014/1429/fin@20240012/main.xml"
+    listed = _xml(
+        frbrthis_version="20240012",
+        frbrversion_number="20240012",
+        date_consolidated="2024-01-02",
+    )
+    mutated = _xml(
+        frbrthis_version="20240013",
+        frbrversion_number="20240013",
+        date_consolidated="2024-01-03",
+    )
+
+    class FlappingArchive:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def locators(self, pattern: str = "%") -> list[str]:
+            assert pattern == "finlex://sd-cons/2014/1429/fin@%/main.xml"
+            return [locator]
+
+        def get(self, url: str) -> bytes | None:
+            assert url == locator
+            self.calls += 1
+            if self.calls % 2 == 1:
+                return listed
+            return mutated
+
+    artifact, provenance = consolidated_store.select_cached_consolidated_artifact_with_info(
+        FlappingArchive(),
+        "2014/1429",
+    )
+
+    assert artifact is None
+    assert provenance.chosen_version_tag == ""
 
 
 def test_transparent_store_read_oracle_reuses_selected_pit_within_store() -> None:

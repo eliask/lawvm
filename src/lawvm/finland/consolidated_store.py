@@ -83,24 +83,32 @@ class CachedConsolidatedArtifact:
     xml: bytes
     version_tag: str
     date_consolidated: dt.date | None
+    # Blake2b-128 of the listing-read bytes. Empty means this record was not
+    # produced by a listing read. A later reread must present the same bytes.
+    content_commitment: bytes = b""
+
+
+def _xml_content_commitment(xml: bytes) -> bytes:
+    """Content commitment for one consolidated payload read."""
+    return hashlib.blake2b(xml, digest_size=16).digest()
 
 
 def _cached_artifact_record_for_xml(
     locator: str,
     xml: bytes,
-) -> ConsolidatedArtifactRecord:
+) -> tuple[ConsolidatedArtifactRecord, bytes]:
     """Return parsed artifact metadata without retaining XML bytes in the cache."""
-    digest = hashlib.blake2b(xml, digest_size=16).digest()
+    digest = _xml_content_commitment(xml)
     key = (locator, len(xml), digest)
     cached = _ARTIFACT_RECORD_CACHE.get(key)
     if cached is not None:
         _ARTIFACT_RECORD_CACHE.move_to_end(key)
-        return cached
+        return cached, digest
     record = artifact_record(locator, xml)
     _ARTIFACT_RECORD_CACHE[key] = record
     if len(_ARTIFACT_RECORD_CACHE) > _ARTIFACT_RECORD_CACHE_MAX:
         _ARTIFACT_RECORD_CACHE.popitem(last=False)
-    return record
+    return record, digest
 
 
 def _clear_artifact_record_cache_for_tests() -> None:
@@ -397,11 +405,12 @@ def list_cached_consolidated_artifacts(
         xml = archive.get(locator)
         if xml is None:
             continue
-        record = _cached_artifact_record_for_xml(locator, xml)
+        record, commitment = _cached_artifact_record_for_xml(locator, xml)
         version_tag = record.embedded_version_tag
         if not version_tag:
             continue
-        # Metadata selection does not need the member bytes after the record exists.
+        # Metadata selection does not keep member bytes. ``commitment`` binds
+        # the later reread to this payload.
         artifacts.append(
             CachedConsolidatedArtifact(
                 sid=record.sid or sid,
@@ -413,6 +422,7 @@ def list_cached_consolidated_artifacts(
                 xml=b"",
                 version_tag=version_tag,
                 date_consolidated=record.date_consolidated,
+                content_commitment=commitment,
             )
         )
     return artifacts
@@ -432,6 +442,40 @@ def select_cached_consolidated_artifact(
     return artifact
 
 
+def _reread_committed_payload(
+    archive: ConsolidatedArchiveLike,
+    selected: CachedConsolidatedArtifact,
+) -> CachedConsolidatedArtifact | None:
+    """Return ``selected`` with bytes that match its listing commitment.
+
+    A missing member, a missing commitment, or a different payload is not that
+    document. Callers reselect or report the artifact unavailable.
+    """
+    if not selected.content_commitment:
+        return None
+    payload = archive.get(selected.locator)
+    if payload is None:
+        return None
+    if _xml_content_commitment(payload) != selected.content_commitment:
+        return None
+    return replace(selected, xml=payload)
+
+
+def _unbound_selection(
+    mode: str,
+    provenance: SelectionProvenance | None = None,
+) -> tuple[None, SelectionProvenance]:
+    """No document is bound to the metadata from the listing read."""
+    if provenance is None:
+        return None, SelectionProvenance(selector_mode=mode)
+    return None, SelectionProvenance(
+        selector_mode=provenance.selector_mode or mode,
+        chosen_version_tag="",
+        tolerance_applied=provenance.tolerance_applied,
+        rejected_version_tags=provenance.rejected_version_tags,
+    )
+
+
 def select_cached_consolidated_artifact_with_info(
     archive: ConsolidatedArchiveLike,
     sid: str,
@@ -448,24 +492,42 @@ def select_cached_consolidated_artifact_with_info(
     ``as_of`` is the reference date for commencement testing; thread a single
     fixed value for one bench run so selection is reproducible. Defaults to
     ``dt.date.today()`` only at this outermost entry when nothing is threaded.
+
+    The listing read and the member reread are one document. The reread must
+    match the listing content commitment. If it is missing or different, selection
+    runs once more against the archive as it then stands. If that attempt also
+    does not bind, the result is unavailable — not the first metadata paired
+    with the later bytes.
     """
     as_of = _resolve_as_of(as_of)
     lang = canonical_finlex_language_code(lang)
-    records = list_cached_consolidated_artifacts(archive, sid, lang=lang)
-    if not records:
-        eff_selector = selector or ConsolidatedArtifactSelector.latest_cached_editorial()
-        mode_str = eff_selector.mode.value
-        return None, SelectionProvenance(selector_mode=mode_str)
     eff_selector = selector or ConsolidatedArtifactSelector.latest_cached_editorial()
-    selected, provenance = _select_from_cached_artifacts_with_info(
-        records, selector=eff_selector, lang=lang, archive=archive, as_of=as_of
-    )
-    if selected is None or selected.xml:
-        return selected, provenance
-    payload = archive.get(selected.locator)
-    if payload is None:
-        return selected, provenance
-    return replace(selected, xml=payload), provenance
+    mode = eff_selector.mode.value
+    provenance: SelectionProvenance | None = None
+    for _attempt in range(2):
+        records = list_cached_consolidated_artifacts(archive, sid, lang=lang)
+        if not records:
+            return _unbound_selection(mode, provenance)
+        selected, provenance = _select_from_cached_artifacts_with_info(
+            records,
+            selector=eff_selector,
+            lang=lang,
+            archive=archive,
+            as_of=as_of,
+        )
+        if selected is None:
+            return None, provenance
+        if selected.xml:
+            if (
+                not selected.content_commitment
+                or _xml_content_commitment(selected.xml) == selected.content_commitment
+            ):
+                return selected, provenance
+            continue
+        bound = _reread_committed_payload(archive, selected)
+        if bound is not None:
+            return bound, provenance
+    return _unbound_selection(mode, provenance)
 
 
 def best_cached_consolidated_artifact(
