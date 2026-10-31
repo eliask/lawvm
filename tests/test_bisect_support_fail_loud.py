@@ -1,4 +1,33 @@
 from lawvm.tools import bisect_support
+from lawvm.tools.bisect_section import _keys_for_resolved_target
+
+def test_bisect_resolved_key_keeps_chapter_across_a_part_prefix() -> None:
+    sections = {
+        "chapter:1/section:12": "one",
+        "chapter:1/section:120": "twenty",
+        "chapter:1/section:12a": "letter",
+        "chapter:2/section:12": "two",
+        "part:2/chapter:2/section:12": "other-part",
+    }
+    assert _keys_for_resolved_target(
+        "part:1/chapter:2/section:12",
+        {"chapter:2/section:12": "two", "chapter:1/section:12": "one"},
+    ) == ["chapter:2/section:12"]
+    assert _keys_for_resolved_target("chapter:2/section:12", sections) == []
+    assert _keys_for_resolved_target(
+        "chapter:1/section:120",
+        sections,
+    ) == ["chapter:1/section:120"]
+    assert _keys_for_resolved_target(
+        "chapter:2/section:12",
+        {"section:12": "bare"},
+    ) == ["section:12"]
+    assert _keys_for_resolved_target(
+        "chapter:2/section:12",
+        {"section:12": "bare", "chapter:1/section:12": "one"},
+    ) == []
+    assert _keys_for_resolved_target("section:12", {"chapter:1/section:120": "no"}) == []
+
 
 def test_bisect_batch_failure_is_retained_on_section_row(monkeypatch) -> None:
     import lawvm.finland.corpus as corpus_module

@@ -11,13 +11,53 @@ from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.tools._section_debug import render_node_text, resolve_section_key, score_text_pair
 from lawvm.tools.section_keys import extract_ir_sections, extract_oracle_sections
 
-def _section_text_from_state(state: ReplayState, target_key: str) -> str:
-    sections = extract_ir_sections(state.ir)
-    try:
-        actual_key = resolve_section_key(sections, target_key)
-    except ValueError:
+def _keys_for_resolved_target(target_key: str, keys: Any) -> list[str]:
+    """Return section keys that are the resolved target at another depth.
+
+    ``part:1/chapter:2/section:12`` and ``chapter:2/section:12`` are the same
+    section. ``chapter:1/section:12``, ``section:120``, and ``section:12a`` are
+    not. A shorter key is kept only when that section leaf is unique, so a
+    bare ``section:12`` does not stand in for one chapter while another
+    chapter also has section 12.
+    """
+    target_parts = [part for part in target_key.split("/") if part]
+    if not target_parts:
+        return []
+    leaf = target_parts[-1]
+    leaf_count = 0
+    matches: list[str] = []
+    for key in keys:
+        parts = [part for part in str(key).split("/") if part]
+        if not parts:
+            continue
+        if parts[-1] == leaf:
+            leaf_count += 1
+        if parts == target_parts or (
+            len(parts) > len(target_parts) and parts[-len(target_parts) :] == target_parts
+        ):
+            matches.append(str(key))
+        elif len(parts) < len(target_parts) and target_parts[-len(parts) :] == parts:
+            matches.append(str(key))
+    if len(matches) != 1:
+        return []
+    only_parts = [part for part in matches[0].split("/") if part]
+    target_chapters = [part for part in target_parts if part.startswith("chapter:")]
+    only_chapters = [part for part in only_parts if part.startswith("chapter:")]
+    # Dropping the named chapter is safe only when that section leaf is unique.
+    if target_chapters != only_chapters and leaf_count != 1:
+        return []
+    return matches
+
+
+def _section_text_from_sections(sections: Any, target_key: str) -> str:
+    matches = _keys_for_resolved_target(target_key, sections)
+    if len(matches) != 1:
         return ""
-    return render_node_text(sections.get(actual_key))
+    return render_node_text(sections.get(matches[0]))
+
+
+def _section_text_from_state(state: ReplayState, target_key: str) -> str:
+    return _section_text_from_sections(extract_ir_sections(state.ir), target_key)
 
 
 def build_bisect_bundle(
@@ -161,12 +201,10 @@ def build_bisect_bundles_batch(
     def _section_text_from_ir_sections(ir_sections: dict[str, Any], target_key: str) -> str:
         """Look up section text from a pre-extracted IR sections dict.
 
-        Uses direct key lookup (O(1)) instead of calling extract_ir_sections
-        and resolve_section_key on every invocation.  Callers must pass the
-        already-resolved target key (as stored in ``targets``).
+        The oracle key may name a leading part the replay key does not. The
+        match keeps that chapter and section, and it does not take section 120.
         """
-        node = ir_sections.get(target_key)
-        return render_node_text(node) if node is not None else ""
+        return _section_text_from_sections(ir_sections, target_key)
 
     # Initialize per-section tracking — extract IR sections once for baseline
     baseline_ir_sections = extract_ir_sections(state.ir)
