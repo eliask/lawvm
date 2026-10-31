@@ -829,8 +829,8 @@ class TestPitDiffIntegration:
             data_dir=str(tmp_proj_dir),
             output_format="table",
         )
-        # Should not crash
-        _ = capsys.readouterr()
+        out = capsys.readouterr().out
+        assert "711/2022/7" in out
 
     @duckdb_required
     def test_pit_diff_cross_jurisdiction_error(self, tmp_proj_dir):

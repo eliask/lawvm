@@ -610,6 +610,35 @@ def test_pit_diff_refs_like_keeps_underscore_and_percent_literal() -> None:
     assert percent_rows == [("1992/734/7%1",), ("1992/734/7%1/2",)]
 
 
+def test_pit_diff_refs_year_window_reads_a_date_column() -> None:
+    """A DATE validity column uses its ISO year. 2020 and 2024 stay in; 2019 stays out."""
+    duckdb = pytest.importorskip("duckdb")
+    sql = cmd_pit_diff._build_refs_diff_query(
+        refs_expr="refs",
+        provision_ref="1992/734/7",
+        t1="2020",
+        t2="2024",
+    )
+    assert "CAST(SPLIT_PART(CAST(valid_at_start AS VARCHAR), '-', 1) AS INTEGER)" in sql
+    con = duckdb.connect()
+    con.execute(
+        """
+        CREATE TABLE refs AS SELECT * FROM (VALUES
+            ('1992/734', '1992/734/7', 'IN', 'internal', 'exact', DATE '2020-01-01', NULL::DATE),
+            ('1992/734', '1992/734/7', 'END', 'internal', 'exact', NULL::DATE, DATE '2024-12-31'),
+            ('1992/734', '1992/734/7', 'OUT', 'internal', 'exact', DATE '2019-12-31', NULL::DATE)
+        ) t(
+            source_statute_id, source_provision_ref_str, target_provision_ref_str,
+            cite_kind, cite_confidence, valid_at_start, valid_at_end
+        )
+        """
+    )
+    rows = con.execute(sql).fetchall()
+    con.close()
+    targets = sorted(row[2] for row in rows)
+    assert targets == ["END", "IN"]
+
+
 def test_pit_diff_refs_rows_keep_section_descendants_only(
     tmp_path: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:

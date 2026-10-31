@@ -203,7 +203,8 @@ def _build_refs_diff_query(
     """Build DuckDB SQL for refs that changed validity between t1 and t2.
 
     Shows refs that started or ended in the inclusive year window. Validity
-    values are ISO dates or a bare year. The comparison uses that calendar
+    values are ISO dates, a bare year, or a DATE column. A DATE is read as
+    its ISO text before the year is taken. The comparison uses that calendar
     year, the same bounds as the ops query. A full date in the named end
     year stays inside the window. A provision request is exact-or-descendant
     on ``source_provision_ref_str``; a whole-statute request is not narrowed
@@ -219,7 +220,7 @@ def _build_refs_diff_query(
     def _year_in_window(column: str) -> str:
         return (
             f"({column} IS NOT NULL AND "
-            f"CAST(SPLIT_PART({column}, '-', 1) AS INTEGER) "
+            f"CAST(SPLIT_PART(CAST({column} AS VARCHAR), '-', 1) AS INTEGER) "
             f"BETWEEN {t1_year} AND {t2_year})"
         )
 
