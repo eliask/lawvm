@@ -10,7 +10,6 @@ Usage (from LawVM/):
 Output: .tmp/content_drift_report.md
 """
 import io
-import re
 import sys
 from contextlib import redirect_stdout
 from dataclasses import dataclass
@@ -22,12 +21,11 @@ import Levenshtein
 from lxml import etree
 
 from lawvm.core.ir import IRNode
-from lawvm.core.ir_helpers import irnode_to_text
-from lawvm.core.semantic_types import IRNodeKind
 from lawvm.corpus_store import get_corpus_store
 from lawvm.core.pipeline_capture import CaptureStore
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.tools.boundary_clock import boundary_live_utc_clock
+from lawvm.tools.drift import _collect_sections, _section_was_touched
 from lawvm.xml_ingest import xml_to_ir_node
 
 # ---------------------------------------------------------------------------
@@ -43,13 +41,8 @@ DRIFT_THRESHOLD = 0.98  # below this similarity = "drifted"
 # ---------------------------------------------------------------------------
 
 def collect_sections(ir_node: IRNode) -> dict[str, str]:
-    """Recursively collect {label: text} for every section node in the IR tree."""
-    result: dict[str, str] = {}
-    if ir_node.kind == IRNodeKind.SECTION and ir_node.label:
-        result[ir_node.label] = re.sub(r"\s+", " ", irnode_to_text(ir_node)).strip()
-    for child in ir_node.children:
-        result.update(collect_sections(child))
-    return result
+    """Collect section text by the same canonical address as ``lawvm drift``."""
+    return _collect_sections(ir_node)
 
 
 def _parse_body_ir(xml_bytes: bytes) -> IRNode | None:
@@ -150,7 +143,7 @@ def analyse_statute(
             base_text=b,
             oracle_text=o,
             similarity=sim,
-            touched=(label in touched_labels),
+            touched=_section_was_touched(label, common, touched_labels),
         ))
     return results
 

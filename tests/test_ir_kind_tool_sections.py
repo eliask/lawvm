@@ -42,8 +42,68 @@ def test_measure_drift_section_collector_uses_irnode_kind() -> None:
 
     sections = collect_sections(_tree())
 
-    assert set(sections) == {"1"}
-    assert sections["1"] == "Section one. Nested detail."
+    assert set(sections) == {"section:1"}
+    assert sections["section:1"] == "Section one. Nested detail."
+
+
+def test_measure_drift_keeps_the_named_chapter() -> None:
+    from scripts.measure_drift import collect_sections
+
+    tree = IRNode(
+        kind=IRNodeKind.BODY,
+        children=(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="1",
+                children=(IRNode(kind=IRNodeKind.SECTION, label="12", text="WRONGCHAPTER"),),
+            ),
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="2",
+                children=(
+                    IRNode(kind=IRNodeKind.SECTION, label="12", text="NAMEDCHAPTER"),
+                    IRNode(kind=IRNodeKind.SECTION, label="120", text="HUNDREDSECTION"),
+                    IRNode(kind=IRNodeKind.SECTION, label="12a", text="LETTERSECTION"),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CHAPTER,
+                        label="2",
+                        children=(
+                            IRNode(kind=IRNodeKind.SECTION, label="12", text="PARTONE"),
+                        ),
+                    ),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="2",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CHAPTER,
+                        label="2",
+                        children=(
+                            IRNode(kind=IRNodeKind.SECTION, label="12", text="PARTTWO"),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    sections = collect_sections(tree)
+
+    assert sections["chapter:2/section:12"] == "NAMEDCHAPTER"
+    assert sections["chapter:1/section:12"] == "WRONGCHAPTER"
+    assert sections["chapter:2/section:120"] == "HUNDREDSECTION"
+    assert sections["chapter:2/section:12a"] == "LETTERSECTION"
+    assert sections["part:1/chapter:2/section:12"] == "PARTONE"
+    assert sections["part:2/chapter:2/section:12"] == "PARTTWO"
+    assert "12" not in sections
 
 
 def test_html_bench_section_collector_uses_irnode_kind(monkeypatch) -> None:
