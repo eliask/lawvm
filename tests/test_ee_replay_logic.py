@@ -1,5 +1,5 @@
 from lawvm.core.ir import IRStatute
-from lawvm.core.filter_result import filter_result_from_parts
+from lawvm.core.filter_result import FilterResult, filter_result_from_parts
 
 from collections.abc import Iterator
 from dataclasses import replace
@@ -4068,7 +4068,9 @@ def _ee_run_commencement_precompose(
     xml_by_id: dict[str, bytes],
     refs: tuple[AmendmentRef, ...],
     as_of: str,
-) -> tuple[tuple[AmendmentRef, ...], list]:
+    *,
+    record_adjudications: bool = True,
+) -> tuple[FilterResult[AmendmentRef], list]:
     monkeypatch.setattr(
         "lawvm.estonia.replay.fetch_rt_xml",
         lambda akt_viide, archive: xml_by_id[akt_viide],
@@ -4078,9 +4080,9 @@ def _ee_run_commencement_precompose(
         refs,
         as_of=as_of,
         archive=None,
-        adjudications_out=adjudications,
+        adjudications_out=adjudications if record_adjudications else None,
     )
-    return result.accepted_items, adjudications
+    return result, adjudications
 
 
 def test_precompose_pending_source_act_commencement_composes_successive_replacements(
@@ -4107,12 +4109,13 @@ def test_precompose_pending_source_act_commencement_composes_successive_replacem
         _ref("to-2013", "2012-03-01", "2012-06-01"),
     )
 
-    during_2013, during_adjudications = _ee_run_commencement_precompose(
+    during_2013_result, during_adjudications = _ee_run_commencement_precompose(
         monkeypatch,
         xml_by_id,
         refs,
         "2013-06-01",
     )
+    during_2013 = during_2013_result.accepted_items
     assert "act" not in [ref.aktViide for ref in during_2013]
     act_steps = [
         item for item in during_adjudications if item.detail["earlier_amendment"] == "act"
@@ -4124,12 +4127,13 @@ def test_precompose_pending_source_act_commencement_composes_successive_replacem
     assert [item.detail["later_amendment"] for item in act_steps] == ["to-2013", "to-2014"]
     assert act_steps[1].detail["old_effective"] == "2013-01-01"
 
-    after_2014, _after_adjudications = _ee_run_commencement_precompose(
+    after_2014_result, _after_adjudications = _ee_run_commencement_precompose(
         monkeypatch,
         xml_by_id,
         refs,
         "2014-06-01",
     )
+    after_2014 = after_2014_result.accepted_items
     assert [(ref.aktViide, ref.joustumine) for ref in after_2014 if ref.aktViide == "act"] == [
         ("act", "2014-01-01"),
     ]
@@ -4158,12 +4162,13 @@ def test_precompose_pending_source_act_commencement_advances_after_deferral(
         _ref("act", "2011-02-17", "2012-01-01"),
     )
 
-    before_advancement, before_adjudications = _ee_run_commencement_precompose(
+    before_advancement_result, before_adjudications = _ee_run_commencement_precompose(
         monkeypatch,
         xml_by_id,
         refs,
         "2013-01-01",
     )
+    before_advancement = before_advancement_result.accepted_items
     assert "act" not in [ref.aktViide for ref in before_advancement]
     assert [
         item.detail.get("new_effective")
@@ -4171,12 +4176,13 @@ def test_precompose_pending_source_act_commencement_advances_after_deferral(
         if item.detail["earlier_amendment"] == "act"
     ] == ["2014-01-01"]
 
-    after_advancement, after_adjudications = _ee_run_commencement_precompose(
+    after_advancement_result, after_adjudications = _ee_run_commencement_precompose(
         monkeypatch,
         xml_by_id,
         refs,
         "2013-06-01",
     )
+    after_advancement = after_advancement_result.accepted_items
     assert [(ref.aktViide, ref.joustumine) for ref in after_advancement if ref.aktViide == "act"] == [
         ("act", "2013-06-01"),
     ]
@@ -4210,12 +4216,13 @@ def test_precompose_pending_source_act_commencement_ignores_replacement_not_yet_
         _ref("to-2013", "2012-05-01", "2012-06-01"),
     )
 
-    accepted, adjudications = _ee_run_commencement_precompose(
+    accepted_result, adjudications = _ee_run_commencement_precompose(
         monkeypatch,
         xml_by_id,
         refs,
         "2013-08-01",
     )
+    accepted = accepted_result.accepted_items
 
     assert [(ref.aktViide, ref.joustumine) for ref in accepted] == [
         ("to-2013", "2012-06-01"),
@@ -4258,16 +4265,19 @@ def test_precompose_pending_source_act_commencement_same_date_conflict_stays_unr
         _ref("to-2013", "2012-05-01", "2012-06-01"),
     )
 
-    accepted, adjudications = _ee_run_commencement_precompose(
+    result, adjudications = _ee_run_commencement_precompose(
         monkeypatch,
         xml_by_id,
         refs,
         "2016-06-01",
     )
+    accepted = result.accepted_items
 
-    assert [(ref.aktViide, ref.joustumine) for ref in accepted if ref.aktViide == "act"] == [
-        ("act", "2012-01-01"),
-    ]
+    assert [ref.aktViide for ref in accepted if ref.aktViide == "act"] == []
+    assert [
+        (item.item.aktViide, item.item.joustumine, item.reason_code, item.blocking)
+        for item in result.rejected_items
+    ] == [("act", "2012-01-01", "same_date_commencement_replacement_unresolved", True)]
     act_steps = [item for item in adjudications if item.detail["earlier_amendment"] == "act"]
     assert len(act_steps) == 1
     assert act_steps[0].detail["reason"] == "same_date_commencement_replacement_unresolved"
@@ -4297,18 +4307,126 @@ def test_precompose_pending_source_act_commencement_one_instrument_two_dates_sta
         _ref("act", "2011-02-17", "2012-01-01"),
     )
 
-    accepted, adjudications = _ee_run_commencement_precompose(
+    result, adjudications = _ee_run_commencement_precompose(
         monkeypatch,
         xml_by_id,
         refs,
         "2014-06-01",
     )
 
-    assert [(ref.aktViide, ref.joustumine) for ref in accepted if ref.aktViide == "act"] == [
-        ("act", "2012-01-01"),
+    assert [ref.aktViide for ref in result.accepted_items if ref.aktViide == "act"] == []
+    assert [(item.item.aktViide, item.reason_code) for item in result.rejected_items] == [
+        ("act", "same_date_commencement_replacement_unresolved"),
     ]
     assert adjudications[0].detail["reason"] == "same_date_commencement_replacement_unresolved"
     assert adjudications[0].detail["stated_dates"] == ("2013-01-01", "2014-01-01")
+
+
+def test_precompose_pending_source_act_commencement_conflict_after_query_refuses_old_date(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Both replacement dates are after the query. The old date must not stay eligible.
+
+    List order is reversed on the second call. Neither order may select a date.
+    The refusal is the rejected lane, so it holds when the adjudication sink is absent.
+    """
+    base = _EE_BASE_ACT_TITLE
+    first = base + "e muutmise seadus"
+    second = first + "e muutmise seadus"
+    xml_by_id = {
+        "act": _ee_commencement_act_xml(base),
+        "to-2013": _ee_commencement_act_xml(
+            first,
+            ("20", _ee_commencement_sentence(2013, 1, "jaanuaril")),
+        ),
+        "to-2014": _ee_commencement_act_xml(
+            second,
+            ("20", _ee_commencement_sentence(2014, 1, "jaanuaril")),
+        ),
+    }
+    forward = (
+        _ref("act", "2011-02-17", "2012-01-01"),
+        _ref("to-2013", "2012-05-01", "2012-06-01"),
+        _ref("to-2014", "2012-05-02", "2012-06-01"),
+    )
+    reverse = tuple(reversed(forward))
+
+    for refs in (forward, reverse):
+        result, adjudications = _ee_run_commencement_precompose(
+            monkeypatch,
+            xml_by_id,
+            refs,
+            "2012-08-01",
+            record_adjudications=False,
+        )
+        assert "act" not in [ref.aktViide for ref in result.accepted_items]
+        assert "2012-01-01" not in [ref.joustumine for ref in result.accepted_items]
+        assert [
+            (item.item.aktViide, item.item.joustumine, item.reason_code, item.blocking)
+            for item in result.rejected_items
+            if item.item.aktViide == "act"
+        ] == [("act", "2012-01-01", "same_date_commencement_replacement_unresolved", True)]
+        assert adjudications == []
+
+    witnessed, witnessed_adjudications = _ee_run_commencement_precompose(
+        monkeypatch,
+        xml_by_id,
+        forward,
+        "2012-08-01",
+    )
+    assert "act" not in [ref.aktViide for ref in witnessed.accepted_items]
+    act_steps = [
+        item for item in witnessed_adjudications if item.detail.get("earlier_amendment") == "act"
+    ]
+    assert act_steps[0].detail["reason"] == "same_date_commencement_replacement_unresolved"
+    assert act_steps[0].detail["stated_dates"] == ("2013-01-01", "2014-01-01")
+    assert act_steps[0].blocking is False
+
+
+def test_precompose_pending_source_act_commencement_conflict_after_resolved_wave_refuses_act(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A later same-date conflict does not keep the date chosen by an earlier wave."""
+    base = _EE_BASE_ACT_TITLE
+    deferral = base + "e muutmise seadus"
+    conflict_left = deferral + "e muutmise seadus"
+    conflict_right = conflict_left + "e muutmise seadus"
+    xml_by_id = {
+        "act": _ee_commencement_act_xml(base),
+        "defer": _ee_commencement_act_xml(
+            deferral,
+            ("9", _ee_commencement_sentence(2012, 1, "juunil")),
+        ),
+        "left": _ee_commencement_act_xml(
+            conflict_left,
+            ("9", _ee_commencement_sentence(2014, 1, "jaanuaril")),
+        ),
+        "right": _ee_commencement_act_xml(
+            conflict_right,
+            ("9", _ee_commencement_sentence(2015, 1, "jaanuaril")),
+        ),
+    }
+    refs = (
+        _ref("right", "2012-06-02", "2012-07-01"),
+        _ref("act", "2011-02-17", "2012-01-01"),
+        _ref("defer", "2012-02-01", "2012-03-01"),
+        _ref("left", "2012-06-01", "2012-07-01"),
+    )
+
+    result, adjudications = _ee_run_commencement_precompose(
+        monkeypatch,
+        xml_by_id,
+        refs,
+        "2013-01-01",
+        record_adjudications=False,
+    )
+
+    assert "act" not in [ref.aktViide for ref in result.accepted_items]
+    assert [item.item.joustumine for item in result.rejected_items if item.item.aktViide == "act"] == [
+        "2012-01-01",
+    ]
+    assert "2012-06-01" not in [ref.joustumine for ref in result.accepted_items if ref.aktViide == "act"]
+    assert adjudications == []
 
 
 def test_replay_ee_to_pit_threads_temporal_events_into_compile_timelines(

@@ -1098,6 +1098,20 @@ def _ee_source_act_commencement_replacement_dates_from_root(
     return tuple(sorted(found))
 
 
+@dataclass(frozen=True, slots=True)
+class _EeCommencementComposition:
+    """Composed commencement date, or a required wave that stayed ambiguous.
+
+    ``unresolved`` is the eligibility decision. ``effective`` is set only when
+    every required wave resolved to one date and at least one wave changed the
+    original date. An unresolved wave leaves ``effective`` empty: failure to
+    choose a date is not the previous date.
+    """
+
+    effective: str | None
+    unresolved: bool
+
+
 def _ee_compose_effective_commencement_replacements(
     *,
     original_effective: str,
@@ -1106,13 +1120,14 @@ def _ee_compose_effective_commencement_replacements(
     earlier_title: str,
     as_of: str,
     adjudications: list[CompileAdjudication],
-) -> str | None:
+) -> _EeCommencementComposition:
     """Compose commencement replacements in instrument-effective order.
 
     Each wave is one effective date already carried on the events. A wave that
-    states two dates has no ordering premise (§1.7): it is not applied, and
-    later waves are not walked through that conflict. Returns the composed
-    date after at least one applied wave, otherwise None.
+    states two dates has no ordering premise (§1.7). That wave is not applied
+    and later waves are not walked. The act is unresolved. The caller withholds
+    it. A diagnostic written into ``adjudications`` is evidence only; an empty
+    sink does not restore the previous effective date.
     """
     current = original_effective
     applied = False
@@ -1125,13 +1140,13 @@ def _ee_compose_effective_commencement_replacements(
         ordered_ids = tuple(sorted(instrument_ids))
         ordered_dates = tuple(sorted(stated))
         if len(ordered_dates) != 1:
+            # Same-date conflict is ambiguity. Do not select ordered_dates[0].
             adjudications.append(
                 _ee_orchestration_adjudication(
                     kind=_EE_PENDING_SOURCE_ACT_COMMENCEMENT_PRECOMPOSE_RULE,
                     message=(
-                        "Left an Estonia source-act commencement replacement unresolved: "
-                        "replacements share an effective date and the events carry no "
-                        "ordering premise."
+                        "Refused an Estonia source act because commencement replacements "
+                        "share an effective date and the events carry no ordering premise."
                     ),
                     source_statute=f"ee/{earlier_akt}",
                     phase="temporal",
@@ -1148,7 +1163,7 @@ def _ee_compose_effective_commencement_replacements(
                     },
                 )
             )
-            break
+            return _EeCommencementComposition(effective=None, unresolved=True)
         replacement_date = ordered_dates[0]
         if replacement_date == current:
             continue
@@ -1178,8 +1193,8 @@ def _ee_compose_effective_commencement_replacements(
         )
         current = replacement_date
     if not applied:
-        return None
-    return current
+        return _EeCommencementComposition(effective=None, unresolved=False)
+    return _EeCommencementComposition(effective=current, unresolved=False)
 
 
 def _ee_precompose_pending_source_act_commencements(
@@ -1190,7 +1205,12 @@ def _ee_precompose_pending_source_act_commencements(
     adjudications_out: list[CompileAdjudication] | None = None,
     successful_xml_cache: dict[str, bytes] | None = None,
 ) -> FilterResult[AmendmentRef]:
-    """Apply source-backed commencement amendments to pending source-act refs."""
+    """Apply source-backed commencement amendments to pending source-act refs.
+
+    A required wave that states more than one commencement date is ambiguity
+    (§1.7). The source act is refused on the rejected lane. That refusal does
+    not depend on ``adjudications_out``: a missing sink still withholds the act.
+    """
     if len(refs) < 2:
         return filter_result_from_parts(accepted_items=refs)
 
@@ -1262,6 +1282,7 @@ def _ee_precompose_pending_source_act_commencements(
         refs_by_act.setdefault(ref.aktViide, []).append(ref)
 
     final_effective: dict[str, str] = {}
+    unresolved_acts: set[str] = set()
     for akt_viide, act_refs in refs_by_act.items():
         earlier_title = title_by_ref.get(akt_viide, "")
         if not earlier_title:
@@ -1302,11 +1323,29 @@ def _ee_precompose_pending_source_act_commencements(
             as_of=as_of,
             adjudications=adjudications,
         )
-        if composed is not None:
-            final_effective[akt_viide] = composed
+        if composed.unresolved:
+            unresolved_acts.add(akt_viide)
+            continue
+        if composed.effective is not None:
+            final_effective[akt_viide] = composed.effective
 
     updated_refs: list[AmendmentRef] = []
+    rejected_refs: list[RejectedItem[AmendmentRef]] = []
     for ref in refs:
+        if ref.aktViide in unresolved_acts:
+            rejected_refs.append(
+                RejectedItem(
+                    item=ref,
+                    reason=(
+                        "same_date_commencement_replacement_unresolved: "
+                        f"{ref.aktViide}@{ref.joustumine} has conflicting required "
+                        "commencement replacements and no precedence rule"
+                    ),
+                    reason_code="same_date_commencement_replacement_unresolved",
+                    blocking=True,
+                )
+            )
+            continue
         replacement_date = final_effective.get(ref.aktViide)
         if replacement_date is None or replacement_date == ref.joustumine:
             updated_refs.append(ref)
@@ -1319,7 +1358,12 @@ def _ee_precompose_pending_source_act_commencements(
                     joustumine=replacement_date,
                 )
             )
-    return FilterResult(accepted_items=tuple(sorted(updated_refs, key=_ee_ref_sort_key)))
+    return FilterResult(
+        accepted_items=tuple(sorted(updated_refs, key=_ee_ref_sort_key)),
+        rejected_items=tuple(
+            sorted(rejected_refs, key=lambda rejected: _ee_ref_sort_key(rejected.item))
+        ),
+    )
 
 
 def _ee_precompose_pending_amendment_text_patches(
