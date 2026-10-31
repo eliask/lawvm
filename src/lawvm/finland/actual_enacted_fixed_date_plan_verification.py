@@ -316,6 +316,10 @@ class FinlandCheckedActualEnactedFixedDatePlan:
                 raise TypeError(
                     "checked report programme consumption has the wrong species"
                 )
+        if self.programme_consumption is not product.programme_consumption:
+            raise ValueError(
+                "checked report programme does not join the product programme"
+            )
 
 
 class FinlandActualEnactedFixedDatePlanVerificationInvariantError(RuntimeError):

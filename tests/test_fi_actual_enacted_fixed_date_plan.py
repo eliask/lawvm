@@ -3548,6 +3548,360 @@ def test_programme_history_refuses_omitted_member_and_foreign_work() -> None:
     assert foreign_work_result.history_projection is None
 
 
+def _included_programme_on_plan_date():
+    """One included member effective 2026-03-01, and its planner assembler."""
+
+    from lawvm.core.ir import IRNode
+    from lawvm.core.promotion_chain_carriers.state_snapshot import (
+        ImmutableIRStateSnapshot,
+    )
+    from lawvm.core.semantic_types import IRNodeKind
+    from lawvm.core.timeline_results import (
+        ExactInfluenceScope,
+        KnownEffectiveInstant,
+        TimelineCheckedTransitionHistoryInputAccount,
+        TimelineCheckedTransitionSourceAccountRoots,
+        TimelineCommittedVersionInput,
+        TimelineHistoryInputSourceTerminalKind,
+        TimelineRequiredEffectUnresolvedInput,
+    )
+    from lawvm.finland.effective_time_programme_consumption import (
+        assemble_effective_time_programme_consumption,
+    )
+    from lawvm.finland.enactment_genesis.account import EnactmentGenesisFullWorkClaim
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        ConsumedOriginalSection,
+        WholeWorkOriginalConsumption,
+        WholeWorkOriginalConsumptionStatus,
+    )
+
+    occurrence_id = _digest("dated-occurrence")
+    action_root = _digest("dated-action")
+    evidence = _digest("dated-evidence")
+    relation_reasons = {
+        FinlandActualEnactedFixedDateClosureProposition.SOURCE_AVAILABILITY: (
+            FinlandActualEnactedFixedDateClosureReason.SOURCE_AVAILABLE
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.SOURCE_DOMAIN_ADMISSION: (
+            FinlandActualEnactedFixedDateClosureReason.SOURCE_DOMAIN_ADMITTED
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.OCCURRENCE_PROFILE_ADMISSION: (
+            FinlandActualEnactedFixedDateClosureReason.OCCURRENCE_PROFILE_ADMITTED
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.QUALIFICATION_DISPOSITION: (
+            FinlandActualEnactedFixedDateClosureReason.QUALIFICATION_FIXED_DATE
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.FIXED_AUTHORITY_COHERENCE: (
+            FinlandActualEnactedFixedDateClosureReason.FIXED_AUTHORITY_COHERENT
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.SUBJECT_AGREEMENT: (
+            FinlandActualEnactedFixedDateClosureReason.SUBJECTS_AGREE
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.SOURCE_USE_ROOT_AGREEMENT: (
+            FinlandActualEnactedFixedDateClosureReason.SOURCE_EVIDENCE_AGREES
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.LAW_WIDE_DATE_AGREEMENT: (
+            FinlandActualEnactedFixedDateClosureReason.LAW_WIDE_FIXED_DATE_AGREES
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.FACT_MULTIPLICITY_JOIN: (
+            FinlandActualEnactedFixedDateClosureReason.FACT_EXACT
+        ),
+    }
+    population_reasons = {
+        FinlandActualEnactedFixedDateClosureProposition.W2A_CHECKED_BINDING: (
+            FinlandActualEnactedFixedDateClosureReason.W2A_BINDING_CURRENT
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.SELECTED_PLAN_PROFILE: (
+            FinlandActualEnactedFixedDateClosureReason.PLAN_PROFILE_ADMITTED
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.SELECTED_POLICY: (
+            FinlandActualEnactedFixedDateClosureReason.POLICY_ADMITTED
+        ),
+        FinlandActualEnactedFixedDateClosureProposition.CLAIMED_FACT_POPULATION_ROOT: (
+            FinlandActualEnactedFixedDateClosureReason.FACT_POPULATION_CURRENT
+        ),
+    }
+    included = IncludedFixedDateOccurrence(
+        occurrence_id=occurrence_id,
+        replace_action_root=action_root,
+        affecting_work_id="2026/1",
+        affected_work_id="1999/1",
+        write_region=FinlandActualEnactedFixedDateWholeSectionWriteRegion(
+            address=LegalAddress(path=(("section", "1"),)),
+        ),
+        source_member_order=0,
+        source_use_evidence_root=evidence,
+    )
+    relation = FinlandActualEnactedFixedDateOccurrenceRelation.from_phase_a(
+        terminal=included,
+        observations=tuple(
+            FinlandActualEnactedFixedDateClosureObservation(
+                reason_code=reason,
+                evidence_commitment_root=evidence,
+            )
+            for reason in relation_reasons.values()
+        ),
+    )
+    closed = FinlandActualEnactedFixedDateClosedInput.from_phase_a(
+        w2a_binding=plan_owner.FinlandActualEnactedFixedDateW2ABinding(
+            checked_population_root=_digest("dated-w2a-checked"),
+            successful_population_root=_digest("dated-w2a-successful"),
+            account_root=_digest("dated-w2a-account"),
+            input_member_total=1,
+            positive_terminal_total=1,
+            non_positive_terminal_total=0,
+            upstream_residual_terminal_total=0,
+        ),
+        law_wide_effective_date="2026-03-01",
+        fact_population_root=_digest("dated-facts"),
+        population_observations=tuple(
+            FinlandActualEnactedFixedDateClosureObservation(
+                reason_code=reason,
+                evidence_commitment_root=evidence,
+            )
+            for reason in population_reasons.values()
+        ),
+        relations=(relation,),
+        input_crosswalk=(
+            plan_owner.FinlandActualEnactedFixedDateInputCrosswalkRow(
+                input_ref=occurrence_id,
+                owner_kind=FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE,
+                owner_ref=action_root,
+                source_member_order=0,
+            ),
+        ),
+        residuals=(),
+    )
+    produced = closed.produce()
+    assert type(produced) is Produced
+    member = produced.plan.members[0]
+    programme = WholeWorkOriginalConsumption(
+        status=WholeWorkOriginalConsumptionStatus.CONSUMED,
+        work_id="1999/1",
+        full_work_claim=EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY,
+        sections=(
+            ConsumedOriginalSection(
+                revision_id="rev:dated",
+                section_eid="sec_1",
+                section_occurrence_id=occurrence_id,
+                placement_parent_occurrence_id=None,
+                family_id="plain",
+                content_text="synthetic original section",
+                contribution=None,
+                content_root=_digest("dated-section"),
+            ),
+        ),
+        withhold_reason=None,
+    )
+    landed = IRNode(kind=IRNodeKind.SECTION, label="1", text="original")
+    committed = TimelineCommittedVersionInput(
+        profile_id="synthetic.history",
+        source_terminal_kind=TimelineHistoryInputSourceTerminalKind.REPLACE_SUCCESSOR_INPUT,
+        input_unit_ref=occurrence_id,
+        input_owner_ref=action_root,
+        compiled_occurrence_root=occurrence_id,
+        plan_value_root=produced.plan.plan_value_root,
+        plan_member_ref=member.member_ref,
+        checked_transition_outcome_root=_digest("dated-outcome"),
+        transition_check_root=_digest("dated-check"),
+        disposition_root=_digest("dated-disposition"),
+        affecting_work_id=member.affecting_work_id,
+        affected_work_id=member.affected_work_id,
+        resolved_target_path=(("section", "1"),),
+        transition_instant="2026-03-01",
+        state_revision=0,
+        source_member_order=0,
+        landed_section=ImmutableIRStateSnapshot(exclusively_owned_root=landed),
+        checked_postcondition_root=_digest("dated-after"),
+        returned_afterstate_root=_digest("dated-after"),
+    )
+    rejected = TimelineRequiredEffectUnresolvedInput(
+        profile_id="synthetic.history",
+        source_terminal_kind=(
+            TimelineHistoryInputSourceTerminalKind.REPLACE_ATTEMPT_REJECTED
+        ),
+        input_unit_ref=occurrence_id,
+        input_owner_ref=action_root,
+        source_member_order=0,
+        affected_work_id=member.affected_work_id,
+        affecting_work_id=member.affecting_work_id,
+        compiled_occurrence_root=occurrence_id,
+        plan_member_ref=member.member_ref,
+        checked_transition_outcome_root=_digest("dated-negative-outcome"),
+        outer_result_reason=None,
+        upstream_unresolved_root=_digest("dated-unresolved"),
+        scope=ExactInfluenceScope(
+            write_region=(("section", "1"),),
+            dependency_paths=(),
+        ),
+        activation=KnownEffectiveInstant(value="2026-03-01"),
+        reason_codes=("rejected",),
+    )
+
+    def history_for(terminal, *, affecting_work_id: str, closure_root: str):
+        roots = TimelineCheckedTransitionSourceAccountRoots(
+            checked_input_account_root=_digest("dated-w2a"),
+            checked_closure_root=closure_root,
+            checked_plan_account_root=produced.account.account_root,
+            plan_value_root=produced.plan.plan_value_root,
+            checked_transition_root=None,
+            checked_disposition_root=None,
+        )
+        return TimelineCheckedTransitionHistoryInputAccount.from_terminals(
+            profile_id="synthetic.history",
+            affecting_work_id=affecting_work_id,
+            affected_work_id=member.affected_work_id,
+            member_terminals=(terminal,),
+            account_residual_terminals=(),
+            source_account_roots=roots,
+        )
+
+    return (
+        programme,
+        produced,
+        closed,
+        committed,
+        rejected,
+        history_for,
+        assemble_effective_time_programme_consumption,
+    )
+
+
+def test_programme_history_withholds_a_terminal_outside_the_plan_date() -> None:
+    """A 2027-03-01 terminal does not join a plan effective 2026-03-01.
+
+    The same present-but-unjoined withhold covers a different affecting work,
+    checked-closure root, or exact influence scope. The matching terminal
+    still consumes. The report names only the product's programme.
+    """
+
+    from lawvm.core.timeline_results import (
+        ExactInfluenceScope,
+        KnownEffectiveInstant,
+    )
+    from lawvm.finland.effective_time_programme_consumption import (
+        EffectiveTimeProgrammeStatus,
+        EffectiveTimeProgrammeWithholdReason,
+        OwnedHistorySelectionStatus,
+        select_owned_history_point_in_time,
+    )
+
+    (
+        programme,
+        produced,
+        closed,
+        committed,
+        rejected,
+        history_for,
+        assemble,
+    ) = _included_programme_on_plan_date()
+    assert produced.plan.waves[0].effective_dates == ("2026-03-01",)
+    closure_root = produced.account.closed_input_root
+    affecting = produced.plan.members[0].affecting_work_id
+
+    def attach(terminal, **kwargs):
+        return assemble(
+            programme=programme,
+            plan_result=produced,
+            history_account=history_for(
+                terminal,
+                affecting_work_id=kwargs.get("affecting_work_id", affecting),
+                closure_root=kwargs.get("closure_root", closure_root),
+            ),
+        )
+
+    consumed = attach(committed)
+    assert consumed is not None
+    assert consumed.status is EffectiveTimeProgrammeStatus.CONSUMED
+    assert consumed.withhold_reason is None
+    assert consumed.history_projection is not None
+    assert consumed.history_projection.claims_negative_occupancy is False
+    selected = select_owned_history_point_in_time(
+        consumed,
+        as_of="2026-03-01",
+        occurrence_id=committed.compiled_occurrence_root,
+    )
+    assert selected.status is OwnedHistorySelectionStatus.TRANSITION_SUCCESSOR
+    assert selected.claims_negative_occupancy is False
+    late = dataclasses.replace(committed, transition_instant="2027-03-01")
+    withheld = attach(late)
+    assert withheld is not None
+    assert withheld.status is EffectiveTimeProgrammeStatus.WITHHELD
+    assert withheld.withhold_reason is (
+        EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
+    )
+    assert withheld.history_projection is None
+    foreign_subject = dataclasses.replace(committed, affecting_work_id="2025/2")
+    foreign_subject_result = attach(foreign_subject, affecting_work_id="2025/2")
+    assert foreign_subject_result is not None
+    assert foreign_subject_result.withhold_reason is (
+        EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
+    )
+    foreign_closure = attach(committed, closure_root=_digest("other-closure"))
+    assert foreign_closure is not None
+    assert foreign_closure.withhold_reason is (
+        EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
+    )
+    assert foreign_closure.history_projection is None
+    matching_scope = attach(rejected)
+    assert matching_scope is not None
+    assert matching_scope.status is EffectiveTimeProgrammeStatus.CONSUMED
+    foreign_scope = dataclasses.replace(
+        rejected,
+        scope=ExactInfluenceScope(
+            write_region=(("section", "9"),),
+            dependency_paths=(),
+        ),
+        activation=KnownEffectiveInstant(value="2026-03-01"),
+    )
+    foreign_scope_result = attach(foreign_scope)
+    assert foreign_scope_result is not None
+    assert foreign_scope_result.withhold_reason is (
+        EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
+    )
+    assert foreign_scope_result.history_projection is None
+    agreement = verify_finland_actual_enacted_fixed_date_plan(
+        closed_input=closed,
+        product=produced,
+    )
+    assert type(agreement) is FinlandActualEnactedFixedDatePlanVerificationAgreement
+    unbound = FinlandCheckedActualEnactedFixedDatePlan(
+        closed_input=closed,
+        product=produced,
+        agreement=agreement,
+    )
+    assert unbound.programme_consumption is None
+    bound_product = dataclasses.replace(produced, programme_consumption=consumed)
+    bound_agreement = verify_finland_actual_enacted_fixed_date_plan(
+        closed_input=closed,
+        product=bound_product,
+    )
+    assert type(bound_agreement) is FinlandActualEnactedFixedDatePlanVerificationAgreement
+    bound = FinlandCheckedActualEnactedFixedDatePlan(
+        closed_input=closed,
+        product=bound_product,
+        agreement=bound_agreement,
+        programme_consumption=consumed,
+    )
+    assert bound.programme_consumption is bound_product.programme_consumption
+    twin = attach(committed)
+    assert twin is not consumed
+    with pytest.raises(ValueError, match="does not join the product programme"):
+        FinlandCheckedActualEnactedFixedDatePlan(
+            closed_input=closed,
+            product=bound_product,
+            agreement=bound_agreement,
+            programme_consumption=twin,
+        )
+    with pytest.raises(ValueError, match="does not join the product programme"):
+        FinlandCheckedActualEnactedFixedDatePlan(
+            closed_input=closed,
+            product=produced,
+            agreement=agreement,
+            programme_consumption=consumed,
+        )
+
+
 def test_phase_b_wall_negative_meta_test_rejects_unregistered_rich_helper() -> None:
     fixture = """
 # _FIXED_DATE_PHASE_B_SENTINEL

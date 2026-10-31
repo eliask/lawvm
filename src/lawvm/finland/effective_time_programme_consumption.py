@@ -19,6 +19,7 @@ from enum import StrEnum
 from typing import ClassVar
 
 from lawvm.core.timeline_results import (
+    ExactInfluenceScope,
     KnownEffectiveInstant,
     TimelineBenignNoWriteInput,
     TimelineCheckedTransitionHistoryInputAccount,
@@ -299,6 +300,55 @@ def _same_identity(
     )
 
 
+def _known_legal_instant(terminal: TimelineHistoryInputTerminal) -> str | None:
+    """Instant already stored on this terminal. No instant is not a date."""
+
+    if type(terminal) is TimelineCommittedVersionInput or type(terminal) is (
+        TimelineBenignNoWriteInput
+    ):
+        return terminal.transition_instant
+    if type(terminal) is TimelineRequiredEffectUnresolvedInput and type(
+        terminal.activation
+    ) is KnownEffectiveInstant:
+        return terminal.activation.value
+    return None
+
+
+def _plan_effective_date(plan_result: Produced) -> str | None:
+    waves = plan_result.plan.waves
+    if not waves:
+        return None
+    return waves[0].effective_dates[0]
+
+
+def _member_date_and_subject_join(
+    terminal: TimelineHistoryInputTerminal,
+    member: FinlandActualEnactedFixedDatePlanMember,
+) -> bool:
+    if type(terminal) is TimelineCommittedVersionInput or type(terminal) is (
+        TimelineBenignNoWriteInput
+    ):
+        affecting = terminal.affecting_work_id
+    elif type(terminal) is TimelineRequiredEffectUnresolvedInput:
+        affecting = terminal.affecting_work_id
+    else:
+        return False
+    return (
+        affecting == member.affecting_work_id
+        and _known_legal_instant(terminal) == member.effective_date
+    )
+
+
+def _exact_scope_joins_member(
+    terminal: TimelineRequiredEffectUnresolvedInput,
+    member: FinlandActualEnactedFixedDatePlanMember,
+) -> bool:
+    scope = terminal.scope
+    if type(scope) is not ExactInfluenceScope:
+        return False
+    return scope.write_region == tuple(member.write_region.address.path)
+
+
 def _terminal_joins_row(
     row: FinlandActualEnactedFixedDateInputCrosswalkRow,
     terminal: TimelineHistoryInputTerminal,
@@ -327,6 +377,8 @@ def _terminal_joins_row(
                 return False
             if terminal.source_member_order != member.source_member_order:
                 return False
+            if not _member_date_and_subject_join(terminal, member):
+                return False
             if type(terminal) is TimelineCommittedVersionInput or type(terminal) is (
                 TimelineBenignNoWriteInput
             ):
@@ -337,6 +389,7 @@ def _terminal_joins_row(
             return (
                 type(terminal) is TimelineRequiredEffectUnresolvedInput
                 and terminal.plan_member_ref == member.member_ref
+                and _exact_scope_joins_member(terminal, member)
             )
         if terminal_kind in _EXCLUDED_TERMINALS:
             return (
@@ -391,8 +444,20 @@ def _history_attachment(
         type(roots) is not TimelineCheckedTransitionSourceAccountRoots
         or roots.checked_plan_account_root != plan_result.account.account_root
         or roots.plan_value_root != plan_result.plan.plan_value_root
+        or roots.checked_closure_root != plan_result.account.closed_input_root
     ):
         return EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
+    plan_members = plan_result.plan.members
+    if plan_members and {
+        member.affecting_work_id for member in plan_members
+    } != {history_account.affecting_work_id}:
+        return EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
+    plan_date = _plan_effective_date(plan_result)
+    if plan_date is not None:
+        for terminal in history_account.member_terminals:
+            instant = _known_legal_instant(terminal)
+            if instant is not None and instant != plan_date:
+                return EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
     relations = {
         (relation.terminal.occurrence_id, relation.terminal.replace_action_root): relation
         for relation in plan_result.account.relations
