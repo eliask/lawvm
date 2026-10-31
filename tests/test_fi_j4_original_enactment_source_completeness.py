@@ -96,6 +96,7 @@ from lawvm.finland.original_enactment_source_completeness.pins import (
     OPEN_STOPS,
     ORIGINAL_ENACTMENT_BYTE_LENGTH,
     ORIGINAL_ENACTMENT_DIGEST,
+    ORIGINAL_ENACTMENT_EXACT_REVISION_SET_ID,
     ORIGINAL_ENACTMENT_LOCATOR,
     ORIGINAL_ENACTMENT_REVISION_ID,
     ORIGINAL_ENACTMENT_WORK_ID,
@@ -109,17 +110,21 @@ from lawvm.finland.original_enactment_source_completeness.pins import (
     SECTION_IDS,
     TRACK_B_CITE_CHECK_ROOT,
 )
-from lawvm.finland.original_enactment_source_completeness.requirement import (
-    OriginalEnactmentRequirementVariant,
-    fi_original_enactment_source_w3a_primary_v0,
-)
 from lawvm.finland.original_enactment_source_completeness.selected_read import (
     OriginalEnactmentReadAttempt,
 )
+from lawvm.finland.original_enactment_source_completeness.requirement import (
+    OriginalEnactmentRequirementVariant,
+    fi_original_enactment_source_w3a_primary_v0,
+    original_enactment_requirements_for_work,
+)
 from lawvm.finland.original_enactment_source_completeness.selection import (
+    OriginalEnactmentSelectionOutcome,
     select_original_enactment_sources,
 )
 from lawvm.finland.original_enactment_source_completeness.universe import (
+    OriginalEnactmentUniverseMember,
+    observed_original_enactment_universe,
     original_enactment_universe,
 )
 from lawvm.finland.source_model import content_digest_witness
@@ -513,6 +518,53 @@ def test_sibling_requirement_does_not_widen_amendment_selection() -> None:
         source = inspect.getsource(helper)
         assert "return False" in source
         assert "return True" not in source
+
+
+def test_exact_revision_requirements_name_a_work_outside_the_pin() -> None:
+    """The same selector names another work. The pinned universe stays one member."""
+    pinned = fi_original_enactment_source_w3a_primary_v0()
+    pinned_universe = original_enactment_universe(pinned)
+    same_member = observed_original_enactment_universe(
+        pinned,
+        pinned_universe.members,
+    )
+    assert same_member.population_root == pinned_universe.population_root
+    other = original_enactment_requirements_for_work("2010/373")
+    assert other.set_id == ORIGINAL_ENACTMENT_EXACT_REVISION_SET_ID
+    assert tuple(row.work_id for row in other.requirements) == ("2010/373",) * 3
+    assert tuple(row.requirement_id for row in other.requirements) != (
+        CANONICAL_REQUIREMENT_IDS
+    )
+    member = OriginalEnactmentUniverseMember(
+        work_id="2010/373",
+        revision_id="rev:candidate:2010/373",
+        content_digest="digest-a",
+        expression_language="fi",
+        locator_witness="witness://2010/373",
+    )
+    rival = OriginalEnactmentUniverseMember(
+        work_id="2010/373",
+        revision_id="rev:candidate:2010/373:other",
+        content_digest="digest-b",
+        expression_language="fi",
+        locator_witness="witness://2010/373/other",
+    )
+    selected = select_original_enactment_sources(
+        observed_original_enactment_universe(other, (member,))
+    )
+    assert selected.outcome is OriginalEnactmentSelectionOutcome.PRODUCED
+    assert {row.work_id for row in selected.selected} == {"2010/373"}
+    assert {row.content_digest for row in selected.selected} == {"digest-a"}
+    refused = select_original_enactment_sources(
+        observed_original_enactment_universe(other, (member, rival))
+    )
+    assert refused.outcome is OriginalEnactmentSelectionOutcome.CONTRADICTED
+    assert refused.selected == ()
+    missed = select_original_enactment_sources(
+        observed_original_enactment_universe(other, pinned_universe.members)
+    )
+    assert missed.outcome is OriginalEnactmentSelectionOutcome.UNAVAILABLE
+    assert missed.selected == ()
 
 
 def test_happy_original_enactment_account_stays_open(spans: dict[str, bytes]) -> None:

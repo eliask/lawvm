@@ -11,6 +11,9 @@ from lawvm.finland.compiler_source_selection.universe import (
 )
 
 ORIGINAL_ENACTMENT_REQUIREMENT_SET_ID = "fi_original_enactment_source_w3a_primary_v0"
+ORIGINAL_ENACTMENT_EXACT_REVISION_SET_ID = (
+    "fi_original_enactment_source_exact_revision_v1"
+)
 ORIGINAL_ENACTMENT_SELECTION_POLICY_ID = (
     "fi_original_enactment_w3a_select_exact_revision_v1"
 )

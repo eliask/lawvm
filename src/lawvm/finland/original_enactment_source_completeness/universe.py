@@ -69,3 +69,30 @@ def original_enactment_universe(
             {"members": [_member_leaf(member)]},
         ),
     )
+
+
+def observed_original_enactment_universe(
+    requirement_set: OriginalEnactmentSourceRequirementSet,
+    members: tuple[OriginalEnactmentUniverseMember, ...],
+) -> OriginalEnactmentUniverse:
+    """One universe from supplied members. Member order is not the selection."""
+    ordered = tuple(
+        sorted(
+            members,
+            key=lambda member: (
+                member.work_id,
+                member.revision_id,
+                member.content_digest,
+                member.expression_language,
+                member.locator_witness,
+            ),
+        )
+    )
+    return OriginalEnactmentUniverse(
+        requirement_set=requirement_set,
+        members=ordered,
+        population_root=leaf_hash(
+            "fi.j4.original_enactment.universe",
+            {"members": [_member_leaf(member) for member in ordered]},
+        ),
+    )

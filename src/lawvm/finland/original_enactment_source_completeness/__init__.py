@@ -49,6 +49,7 @@ from lawvm.finland.original_enactment_source_completeness.requirement import (
     OriginalEnactmentSourceRequirement,
     OriginalEnactmentSourceRequirementSet,
     fi_original_enactment_source_w3a_primary_v0,
+    original_enactment_requirements_for_work,
 )
 from lawvm.finland.original_enactment_source_completeness.selected_read import (
     OriginalEnactmentReadAccount,
@@ -62,6 +63,7 @@ from lawvm.finland.original_enactment_source_completeness.selection import (
 from lawvm.finland.original_enactment_source_completeness.universe import (
     OriginalEnactmentUniverse,
     OriginalEnactmentUniverseMember,
+    observed_original_enactment_universe,
     original_enactment_universe,
 )
 
@@ -101,7 +103,9 @@ __all__ = (
     "check_original_enactment_source_completeness",
     "compute_original_enactment_source_completeness",
     "fi_original_enactment_source_w3a_primary_v0",
+    "observed_original_enactment_universe",
     "offered_revision_identity_is_prefix",
+    "original_enactment_requirements_for_work",
     "original_enactment_universe",
     "select_original_enactment_sources",
 )

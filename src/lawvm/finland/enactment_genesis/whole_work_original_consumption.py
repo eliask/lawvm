@@ -6,8 +6,10 @@ withholds the original. It does not change ``OBSERVATION_ONLY``, set
 ``full_work_checked_origin``, or mint ``CheckedFinlandBaseOrigin``.
 
 Owned bytes are not original-enactment source selection. The join leaves
-the base-source-set horizon unresolved unless the caller supplies a
-selection digest equal to the payload digest.
+the base-source-set horizon unresolved unless
+``select_original_enactment_sources`` produces one revision for this work
+and that revision's digest equals the payload digest. A bare digest does
+not name the horizon. Process does not supply a universe.
 
 A checked inline, list, or table contribution stays on the section. The
 joined string is the reading witness. Completeness is the source's own
@@ -28,6 +30,9 @@ from enum import StrEnum
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.finland.base_source_set.compartments import BaseCompartmentKind
 from lawvm.finland.base_source_set.roles import BaseSourceRole
+from lawvm.finland.original_enactment_source_completeness.universe import (
+    OriginalEnactmentUniverse,
+)
 from lawvm.finland.enactment_genesis.account import (
     EnactmentGenesisFullWorkClaim,
     EnactmentGenesisOutcome,
@@ -515,17 +520,19 @@ def compose_owned_whole_work_original(
     *,
     work_id: str,
     payload: bytes,
-    selected_content_digest: str | None = None,
+    source_universe: OriginalEnactmentUniverse | None = None,
 ) -> WholeWorkOriginalConsumption:
     """Receive one original from owned bytes through the programme join.
 
-    The work id and bytes are inputs. A supplied selection digest labels
-    the base-source-set horizon as original enactment only when it equals
-    the payload digest, and only that path mints selected uses. Any other
-    digest, including none, stays unresolved, keeps an owned-byte binding,
-    and does not mint ``FinlandSelectedBaseSourceUse``. This does not
-    register a statute and does not mint a checked origin. An unresolved
-    horizon does not withhold section consumption.
+    The work id and bytes are inputs. A universe is a candidate population
+    for ``select_original_enactment_sources``. The horizon is original
+    enactment only when that selector produces one revision for this work
+    and the selected digest equals the payload digest. That is the only
+    path that mints selected uses. No universe, a refused selection, or a
+    different digest stays unresolved, keeps an owned-byte binding, and
+    does not mint ``FinlandSelectedBaseSourceUse``. This does not register
+    a statute and does not mint a checked origin. An unresolved horizon
+    does not withhold section consumption.
     """
 
     from lawvm.finland.base_source_set import (
@@ -544,45 +551,60 @@ def compose_owned_whole_work_original(
         compute_finland_exact_source_topology,
         make_exact_source_topology_request,
     )
+    from lawvm.finland.original_enactment_source_completeness.selection import (
+        OriginalEnactmentSelectionOutcome,
+        select_original_enactment_sources,
+    )
     from lawvm.finland.source_model import content_digest_witness
 
     if type(work_id) is not str or not work_id:
         raise ValueError("owned original requires a work id")
     if type(payload) is not bytes or not payload:
         raise ValueError("owned original requires source bytes")
-    if selected_content_digest is not None and type(selected_content_digest) is not str:
-        raise ValueError("owned original selection digest must be a string")
+    if source_universe is not None and type(source_universe) is not OriginalEnactmentUniverse:
+        raise ValueError("owned original universe must be an original-enactment universe")
     digest = content_digest_witness(payload).digest
-    # Source-selection fact, not a property of the admitted body. Only an
-    # already-selected digest of these bytes may name original enactment.
-    source_horizon = BaseSourceHorizon.UNRESOLVED
-    if selected_content_digest is not None and selected_content_digest == digest:
-        source_horizon = BaseSourceHorizon.ORIGINAL_ENACTMENT
-    revision_id = f"rev:owned:{work_id}"
     roles = (
         BaseSourceRole.METADATA_EXPRESSION,
         BaseSourceRole.BODY_STRUCTURE_EXPRESSION,
         BaseSourceRole.BODY_TEXT_EXPRESSION,
     )
-    # A matching selection digest is the only path that mints selected uses.
-    # Unresolved owned bytes keep the byte key for topology admission and do
-    # not present those bytes as a compiler-source selection.
-    if source_horizon is BaseSourceHorizon.ORIGINAL_ENACTMENT:
-        uses = tuple(
-            make_selected_base_source_use(
-                role=role,
-                work_id=work_id,
-                revision_id=revision_id,
-                content_digest=digest,
+    # Source-selection fact, not a property of the admitted body. The
+    # selector names the revision. These bytes join it only when the digest
+    # matches. Unresolved owned bytes keep a byte key and are not a selected use.
+    source_horizon = BaseSourceHorizon.UNRESOLVED
+    revision_id = f"rev:owned:{work_id}"
+    uses = ()
+    unresolved_owned_digest = digest
+    unresolved_owned_revision_id = revision_id
+    if source_universe is not None:
+        selection = select_original_enactment_sources(source_universe)
+        drafts = selection.selected
+        selected_roles = {BaseSourceRole(draft.base_role) for draft in drafts}
+        selected_digests = {draft.content_digest for draft in drafts}
+        selected_revisions = {draft.revision_id for draft in drafts}
+        selected_works = {draft.work_id for draft in drafts}
+        if (
+            selection.outcome is OriginalEnactmentSelectionOutcome.PRODUCED
+            and len(drafts) == 3
+            and selected_roles == set(roles)
+            and selected_digests == {digest}
+            and len(selected_revisions) == 1
+            and selected_works == {work_id}
+        ):
+            source_horizon = BaseSourceHorizon.ORIGINAL_ENACTMENT
+            revision_id = next(iter(selected_revisions))
+            uses = tuple(
+                make_selected_base_source_use(
+                    role=role,
+                    work_id=work_id,
+                    revision_id=revision_id,
+                    content_digest=digest,
+                )
+                for role in roles
             )
-            for role in roles
-        )
-        unresolved_owned_digest = None
-        unresolved_owned_revision_id = None
-    else:
-        uses = ()
-        unresolved_owned_digest = digest
-        unresolved_owned_revision_id = revision_id
+            unresolved_owned_digest = None
+            unresolved_owned_revision_id = None
     bindings = tuple(
         FinlandBaseSourceReadBinding(
             role=role,

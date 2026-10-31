@@ -6728,12 +6728,13 @@ def test_whole_work_programme_consumes_checked_original_content_and_placement() 
 def test_owned_bytes_join_leaves_source_horizon_unresolved_without_a_matching_digest(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Owned bytes are not original-enactment selection without a matching digest.
+    """Owned bytes are not original-enactment selection without a produced selection.
 
-    Sections stay consumed when the horizon is unresolved. A digest of these
-    bytes may name original enactment. A different digest stays unresolved and
-    is not the account digest. An incomplete original stays withheld. The
-    receipt does not mint a checked origin.
+    Sections stay consumed when the horizon is unresolved. The original-enactment
+    selector names the horizon when its one revision digest equals these bytes.
+    A bare digest is not an argument. A different selected digest, an ambiguous
+    universe, and the pinned universe on another work stay unresolved. An
+    incomplete original stays withheld. The receipt does not mint a checked origin.
     """
 
     import inspect
@@ -6745,6 +6746,20 @@ def test_owned_bytes_join_leaves_source_horizon_unresolved_without_a_matching_di
         WholeWorkOriginalConsumptionStatus,
         WholeWorkOriginalWithholdReason,
         compose_owned_whole_work_original,
+    )
+    from lawvm.finland.original_enactment_source_completeness.pins import (
+        ORIGINAL_ENACTMENT_DIGEST,
+        ORIGINAL_ENACTMENT_REVISION_ID,
+    )
+    from lawvm.finland.original_enactment_source_completeness.requirement import (
+        fi_original_enactment_source_w3a_primary_v0,
+        original_enactment_requirements_for_work,
+    )
+    from lawvm.finland.original_enactment_source_completeness.universe import (
+        OriginalEnactmentUniverse,
+        OriginalEnactmentUniverseMember,
+        observed_original_enactment_universe,
+        original_enactment_universe,
     )
     from tests.test_fi_parser_denominator_eligibility import _farchive_available
 
@@ -6768,12 +6783,32 @@ def test_owned_bytes_join_leaves_source_horizon_unresolved_without_a_matching_di
         _record_base_source_set,
     )
 
-    def _join(work_id: str, payload: bytes, selected_content_digest: str | None = None):
+    def _universe(work_id: str, *digests: str) -> OriginalEnactmentUniverse:
+        members = tuple(
+            OriginalEnactmentUniverseMember(
+                work_id=work_id,
+                revision_id=f"rev:candidate:{work_id}:{index}",
+                content_digest=digest,
+                expression_language="fi",
+                locator_witness=f"witness://{work_id}/{index}",
+            )
+            for index, digest in enumerate(digests)
+        )
+        return observed_original_enactment_universe(
+            original_enactment_requirements_for_work(work_id),
+            members,
+        )
+
+    def _join(
+        work_id: str,
+        payload: bytes,
+        source_universe: OriginalEnactmentUniverse | None = None,
+    ):
         recorded.clear()
         received = compose_owned_whole_work_original(
             work_id=work_id,
             payload=payload,
-            selected_content_digest=selected_content_digest,
+            source_universe=source_universe,
         )
         assert len(recorded) == 1
         return received, recorded[0]
@@ -6821,7 +6856,7 @@ def test_owned_bytes_join_leaves_source_horizon_unresolved_without_a_matching_di
     matched, matched_computation = _join(
         "2023/127",
         payload,
-        payload_digest,
+        _universe("2023/127", payload_digest),
     )
     assert matched.status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert matched_computation.account.source_horizon is (
@@ -6829,12 +6864,29 @@ def test_owned_bytes_join_leaves_source_horizon_unresolved_without_a_matching_di
     )
     assert tuple(row.content_text for row in matched.sections) == section_texts["2023/127"]
     assert [row.section_eid for row in matched.sections] == ["sec_1"]
+    assert {
+        use.revision_id for use in matched_computation.request.selected_uses
+    } == {"rev:candidate:2023/127:0"}
     _assert_unminted(matched, payload_digest, selected=True)
+
+    other_work, other_work_computation = _join(
+        "2010/373",
+        payload,
+        _universe("2010/373", payload_digest),
+    )
+    assert other_work.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert other_work_computation.account.source_horizon is (
+        BaseSourceHorizon.ORIGINAL_ENACTMENT
+    )
+    assert tuple(row.content_text for row in other_work.sections) == (
+        section_texts["2010/373"]
+    )
+    _assert_unminted(other_work, payload_digest, selected=True)
 
     mismatched, mismatched_computation = _join(
         "2023/127",
         payload,
-        foreign,
+        _universe("2023/127", foreign),
     )
     assert mismatched.status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert mismatched_computation.account.source_horizon is BaseSourceHorizon.UNRESOLVED
@@ -6851,6 +6903,26 @@ def test_owned_bytes_join_leaves_source_horizon_unresolved_without_a_matching_di
         for binding in mismatched_computation.request.read_bindings
     )
     _assert_unminted(mismatched, payload_digest, selected=False)
+
+    ambiguous, ambiguous_computation = _join(
+        "2010/373",
+        payload,
+        _universe("2010/373", payload_digest, foreign),
+    )
+    assert ambiguous.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert ambiguous_computation.account.source_horizon is BaseSourceHorizon.UNRESOLVED
+    assert tuple(row.content_text for row in ambiguous.sections) == (
+        section_texts["2010/373"]
+    )
+    _assert_unminted(ambiguous, payload_digest, selected=False)
+
+    pinned = original_enactment_universe(fi_original_enactment_source_w3a_primary_v0())
+    pinned_on_other, pinned_on_other_computation = _join("2010/373", payload, pinned)
+    assert pinned_on_other.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert pinned_on_other_computation.account.source_horizon is (
+        BaseSourceHorizon.UNRESOLVED
+    )
+    _assert_unminted(pinned_on_other, payload_digest, selected=False)
 
     incomplete = _akn_act(
         '<hcontainer name="statuteProvisionsWrapper">'
@@ -6895,6 +6967,46 @@ def test_owned_bytes_join_leaves_source_horizon_unresolved_without_a_matching_di
             content_digest_witness(archive_payload).digest,
             selected=False,
         )
+    pinned = original_enactment_universe(fi_original_enactment_source_w3a_primary_v0())
+    archive_2023 = corpus.read_source("2023/127")
+    archive_2010 = corpus.read_source("2010/373")
+    assert archive_2023 is not None and archive_2010 is not None
+    assert content_digest_witness(archive_2023).digest == ORIGINAL_ENACTMENT_DIGEST
+    pinned_received, pinned_computation = _join("2023/127", archive_2023, pinned)
+    assert pinned_received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert len(pinned_received.sections) == 9
+    assert pinned_computation.account.source_horizon is (
+        BaseSourceHorizon.ORIGINAL_ENACTMENT
+    )
+    assert {
+        use.revision_id for use in pinned_computation.request.selected_uses
+    } == {ORIGINAL_ENACTMENT_REVISION_ID}
+    _assert_unminted(
+        pinned_received,
+        ORIGINAL_ENACTMENT_DIGEST,
+        selected=True,
+    )
+    held, held_computation = _join("2010/373", archive_2010, pinned)
+    assert held.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert len(held.sections) == 5
+    assert held_computation.account.source_horizon is BaseSourceHorizon.UNRESOLVED
+    _assert_unminted(
+        held,
+        content_digest_witness(archive_2010).digest,
+        selected=False,
+    )
+    own_digest = content_digest_witness(archive_2010).digest
+    own_received, own_computation = _join(
+        "2010/373",
+        archive_2010,
+        _universe("2010/373", own_digest),
+    )
+    assert own_received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert len(own_received.sections) == 5
+    assert own_computation.account.source_horizon is (
+        BaseSourceHorizon.ORIGINAL_ENACTMENT
+    )
+    _assert_unminted(own_received, own_digest, selected=True)
 
 
 def test_whole_work_programme_withholds_a_missing_required_contribution() -> None:
