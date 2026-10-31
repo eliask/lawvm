@@ -220,6 +220,77 @@ def test_unique_suffix_under_duplicate_hcontainer_names_one_occurrence() -> None
     assert synthesized.post_hashes[address] == structural_subtree_hash(new_content)
 
 
+def _colliding_sections(eid: str) -> IRNode:
+    return _hcontainer(eid, _section("3", "LEFT"), _section("3.", "RIGHT"))
+
+
+def _unrelated_section(eid: str) -> IRNode:
+    return _hcontainer(eid, _section("1", "OTHER"))
+
+
+def _wrapper_snapshot(
+    tree: IRNode,
+) -> tuple[tuple[str, tuple[tuple[str | None, str], ...]], ...]:
+    return tuple(
+        (
+            str(child.attrs["eId"]),
+            tuple((section.label, section.text) for section in child.children),
+        )
+        for child in tree.children
+    )
+
+
+def test_selected_anonymous_wrapper_raw_collision_is_refused_before_write() -> None:
+    path = (("hcontainer", ""), ("section", "3"))
+    replacement = _section("3", "NEW")
+    only = _body(_colliding_sections("target"))
+    first = _body(_colliding_sections("target"), _unrelated_section("other"))
+    later = _body(_unrelated_section("other"), _colliding_sections("target"))
+    assert later.children[0].attrs["eId"] != later.children[1].attrs["eId"]
+    assert first.children[0].attrs["eId"] != first.children[1].attrs["eId"]
+
+    for tree in (only, first, later):
+        snapshot = _wrapper_snapshot(tree)
+        with pytest.raises(
+            AmbiguousLookupError,
+            match="raw label is not the unique normalized match",
+        ):
+            replace_at_witnessed(tree, path, replacement, op_id="collide")
+        assert _wrapper_snapshot(tree) == snapshot
+
+    unique_later = _body(_unrelated_section("other"), _hcontainer("target", _section("3", "OLD")))
+    unique_snapshot = _wrapper_snapshot(unique_later)
+    outcome = replace_at_witnessed(unique_later, path, replacement, op_id="later-unique")
+    assert outcome.audit.audit_status == "clean"
+    assert outcome.receipt.bound_target_path == path
+    assert outcome.tree.children[0] is unique_later.children[0]
+    assert unique_later.children[1].children[0].text == "OLD"
+    assert [(child.label, child.text) for child in outcome.tree.children[1].children] == [
+        ("3", "NEW")
+    ]
+    assert _wrapper_snapshot(unique_later) == unique_snapshot
+
+    selected_before_unused = _body(
+        _hcontainer("target", _section("3", "OLD")),
+        _colliding_sections("unused"),
+    )
+    selected = replace_at_witnessed(
+        selected_before_unused,
+        path,
+        replacement,
+        op_id="selected-unique",
+    )
+    assert selected.audit.audit_status == "clean"
+    assert [(child.label, child.text) for child in selected.tree.children[0].children] == [
+        ("3", "NEW")
+    ]
+    assert selected.tree.children[1] is selected_before_unused.children[1]
+    assert _wrapper_snapshot(selected_before_unused) == (
+        ("target", (("3", "OLD"),)),
+        ("unused", (("3", "LEFT"), ("3.", "RIGHT"))),
+    )
+
+
 def test_two_raw_walks_stay_ambiguous_when_resolve_returns_the_first() -> None:
     before = _body(
         _hcontainer("left", _deep_section("3", "LEFT")),

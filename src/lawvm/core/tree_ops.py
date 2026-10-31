@@ -1682,12 +1682,16 @@ def _reject_colliding_bound_raw_labels(tree: IRNode, path: Sequence[PathStep]) -
     Exact duplicate labels (every normalized match spells the same raw label)
     stay on first-match, as ``find`` does. Distinct spellings that normalize
     together (``1`` and ``1.``) are :class:`AmbiguousLookupError` before any
-    write. A removal diffs as the parent, and a clean audit of that parent is
-    not a landing of the bound raw path. A missing step is left to the caller.
+    write. The parent at each step is the first normalized match whose
+    remaining path resolves — the same chain ``replace_at`` writes — not an
+    earlier match that merely shares the step. A removal diffs as the parent,
+    and a clean audit of that parent is not a landing of the bound raw path.
+    A missing step is left to the caller.
     """
 
     node = tree
-    for step_kind, step_label in path:
+    steps = tuple(path)
+    for index, (step_kind, step_label) in enumerate(steps):
         matches = [
             child
             for child in node.children
@@ -1702,7 +1706,19 @@ def _reject_colliding_bound_raw_labels(tree: IRNode, path: Sequence[PathStep]) -
                 f"({_kind_str(step_kind)!r}, {step_label!r}): "
                 "raw label is not the unique normalized match"
             )
-        node = matches[0]
+        rest = steps[index + 1 :]
+        if not rest:
+            return
+        if len(matches) == 1:
+            node = matches[0]
+            continue
+        selected = next(
+            (child for child in matches if resolve(child, rest) is not None),
+            None,
+        )
+        if selected is None:
+            return
+        node = selected
 
 
 def _witnessed_outcome(
