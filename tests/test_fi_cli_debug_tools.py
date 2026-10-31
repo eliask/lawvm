@@ -1523,6 +1523,19 @@ def test_trace_section_main_prints_paths_and_context(capsys, monkeypatch) -> Non
     assert "Oracle:" in out
 
 
+def test_replay_debug_target_is_a_whole_address_segment() -> None:
+    section = {"target": {"path": [("chapter", "2"), ("section", "7")], "special": None}}
+    section_70 = {"target": {"path": [("section", "70")], "special": None}}
+    section_7a = {"target": {"path": [("section", "7a")], "special": None}}
+    chapter = {"target": {"path": [("chapter", "7")], "special": None}}
+
+    assert replay_debug._matches_replay_target(section, "section:7")
+    assert replay_debug._matches_replay_target(section, "chapter:2")
+    assert not replay_debug._matches_replay_target(section_70, "section:7")
+    assert not replay_debug._matches_replay_target(section_7a, "section:7")
+    assert not replay_debug._matches_replay_target(chapter, "section:7")
+
+
 def test_replay_debug_main_prints_clause_text_and_filtered_ops(capsys, monkeypatch) -> None:
     def fake_replay_xml(*args, **kwargs):
         compiled_ops_out = _replay_sink(kwargs, "compiled_ops_out")

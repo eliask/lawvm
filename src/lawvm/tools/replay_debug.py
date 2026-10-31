@@ -60,12 +60,24 @@ def _serialize_replay_op(op: _ReplayOpLike) -> dict[str, Any]:
 
 
 def _matches_replay_target(op: dict[str, Any], target: str) -> bool:
-    haystack = " / ".join(
-        f"{kind}:{label}" for kind, label in (op.get("target", {}) or {}).get("path", [])
-    )
-    special = (op.get("target", {}) or {}).get("special") or ""
+    """A requested address is one whole path segment.
+
+    ``section:7`` matches a path that contains that section. It does not match
+    section 70, section 7a, or a chapter labeled 7.
+    """
+
     target_norm = (target or "").strip().lower()
-    return target_norm in haystack.lower() or target_norm == special.lower()
+    if not target_norm:
+        return False
+    target_record = op.get("target") or {}
+    if not isinstance(target_record, dict):
+        return False
+    segments = {
+        f"{kind}:{label}".strip().lower()
+        for kind, label in target_record.get("path") or ()
+    }
+    special = str(target_record.get("special") or "").strip().lower()
+    return target_norm in segments or target_norm == special
 
 
 def _matches_contains(payload: dict[str, Any], needle: str) -> bool:
