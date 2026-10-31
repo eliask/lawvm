@@ -175,6 +175,157 @@ def test_unproven_character_reference_does_not_guess_a_consolidated_date() -> No
     assert identity.date_consolidated is None
 
 
+_LIVE_FRBR = """
+        <FRBRWork>
+          <FRBRthis value="/akn/fi/act/statute-consolidated/2014/1429/fin@20241219/!main"/>
+        </FRBRWork>
+        <FRBRExpression>
+          <FRBRlanguage language="fin"/>
+          <FRBRversionNumber value="20241219"/>
+        </FRBRExpression>
+        <FRBRManifestation>
+          <FRBRdate name="dateConsolidated" date="2024-12-19"/>
+        </FRBRManifestation>
+"""
+
+
+def _xml_with_markup(markup: str) -> bytes:
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0" xmlns:finlex="urn:finlex">
+  <act finlex:origin="statute">
+    <meta>
+      <identification>
+        {markup}
+      </identification>
+    </meta>
+  </act>
+</akomaNtoso>
+""".encode()
+
+
+def test_comment_cdata_and_pi_text_are_not_live_consolidated_metadata(monkeypatch) -> None:
+    older = (
+        '<FRBRthis value="/akn/fi/act/statute-consolidated/2014/1429/fin@20100101/!main"/>'
+    )
+    payloads = [
+        _xml_with_markup(f"<!-- {older} -->{_LIVE_FRBR}"),
+        _xml_with_markup(f"<note><![CDATA[{older}]]></note>{_LIVE_FRBR}"),
+        _xml_with_markup(f"<?old {older} ?>{_LIVE_FRBR}"),
+        _xml_with_markup(
+            """
+            <FRBRWork><FRBRthis value="not-a-version"/></FRBRWork>
+            <FRBRExpression>
+              <FRBRlanguage language="fin"/>
+              <!-- </FRBRExpression><FRBRversionNumber value="19990101"/> -->
+              <FRBRversionNumber value="20241219"/>
+            </FRBRExpression>
+            <FRBRManifestation>
+              <FRBRdate name="dateConsolidated" date="2024-12-19"/>
+            </FRBRManifestation>
+            """
+        ),
+        _xml_with_markup(
+            """
+            <FRBRWork>
+              <FRBRthis note="a>b" value="/akn/fi/act/statute-consolidated/2014/1429/fin@20241219/!main"/>
+            </FRBRWork>
+            <FRBRExpression>
+              <FRBRlanguage language="fin"/>
+              <FRBRversionNumber value="19990101"/>
+            </FRBRExpression>
+            <FRBRManifestation>
+              <FRBRdate name="dateConsolidated" date="2024-12-19"/>
+            </FRBRManifestation>
+            """
+        ),
+        _xml_with_markup(
+            f"<!-- {older} -->"
+            + _LIVE_FRBR.replace("fin@20241219", "fin@202412&#49;9")
+            .replace('value="20241219"', 'value="202412&#x31;9"', 1)
+            .replace('date="2024-12-19"', 'date="2024-12-&#49;9"')
+        ),
+    ]
+    parses: list[bytes] = []
+    original = consolidated_artifacts.parse_corpus_xml
+
+    def counting(xml_bytes: bytes, **kwargs: object) -> etree._Element:
+        parses.append(xml_bytes)
+        return original(xml_bytes)
+
+    monkeypatch.setattr(consolidated_artifacts, "parse_corpus_xml", counting)
+    identities = [extract_consolidated_xml_identity(payload) for payload in payloads]
+
+    assert parses == []
+    for identity in identities:
+        assert identity.embedded_version_tag == "20241219"
+        assert identity.date_consolidated == dt.date(2024, 12, 19)
+    assert identities[0].embedded_frbrthis.endswith("/fin@20241219/!main")
+    assert identities[3].embedded_frbrthis == ""
+    assert "20100101" not in identities[0].embedded_frbrthis
+
+    commented_only = _xml_with_markup(f"<!-- {older} -->")
+    doctype = f"""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE akomaNtoso [
+  <!ENTITY old '{older}'>
+]>
+<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+  <FRBRthis value="/akn/fi/act/statute-consolidated/2014/1429/fin@20241219/!main"/>
+</akomaNtoso>
+""".encode()
+    unbound = f"""<!-- {older} -->
+<finlex:note><FRBRthis value="/akn/fi/act/statute-consolidated/2014/1429/fin@20241219/!main"/></finlex:note>
+""".encode()
+    assert extract_consolidated_xml_identity(commented_only) == consolidated_artifacts.ConsolidatedXmlIdentity()
+    assert extract_consolidated_xml_identity(doctype).embedded_version_tag == "20241219"
+    assert extract_consolidated_xml_identity(unbound) == consolidated_artifacts.ConsolidatedXmlIdentity()
+
+    monkeypatch.setattr(
+        consolidated_artifacts,
+        "_fast_consolidated_xml_identity",
+        lambda xml_bytes, preferred_lang=None: None,
+    )
+    assert [extract_consolidated_xml_identity(payload) for payload in payloads] == identities
+    assert extract_consolidated_xml_identity(doctype).embedded_version_tag == "20241219"
+
+
+def test_commented_consolidation_date_does_not_pass_an_earlier_cutoff() -> None:
+    later = _xml_with_markup(
+        '<!-- <FRBRdate name="dateConsolidated" date="2020-06-01"/> -->' + _LIVE_FRBR
+    )
+    earlier = _xml(
+        frbrthis_version="20190101",
+        frbrversion_number="20190101",
+        date_consolidated="2020-01-01",
+    )
+
+    later_identity = extract_consolidated_xml_identity(later)
+    assert later_identity.embedded_version_tag == "20241219"
+    assert later_identity.date_consolidated == dt.date(2024, 12, 19)
+
+    class DummyArchive:
+        def locators(self, pattern: str = "%") -> list[str]:
+            assert pattern == "finlex://sd-cons/2014/1429/fin@%/main.xml"
+            return [
+                "finlex://sd-cons/2014/1429/fin@20241219/main.xml",
+                "finlex://sd-cons/2014/1429/fin@20190101/main.xml",
+            ]
+
+        def get(self, url: str) -> bytes | None:
+            if url.endswith("20241219/main.xml"):
+                return later
+            return earlier
+
+    artifact = consolidated_store.select_cached_consolidated_artifact(
+        DummyArchive(),
+        "2014/1429",
+        selector=ConsolidatedArtifactSelector.date_consolidated_at_or_before(dt.date(2021, 1, 1)),
+    )
+
+    assert artifact is not None
+    assert artifact.version_tag == "20190101"
+    assert artifact.date_consolidated == dt.date(2020, 1, 1)
+
+
 def test_extract_consolidated_xml_identity_prefers_frbrthis_version() -> None:
     identity = extract_consolidated_xml_identity(
         _xml(

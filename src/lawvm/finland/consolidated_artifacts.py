@@ -24,15 +24,13 @@ _CONSOLIDATED_LOCATOR_RE = re.compile(
     r"(?:@(?P<version>[^/]+))?/(?P<rest>.+)$"
 )
 _FRBRTHIS_VERSION_RE = re.compile(r"/(?P<lang>[a-z]{3})@(?P<version>\d{8})/")
-_FRBRTHIS_TAG_RE = re.compile(rb"<(?:[A-Za-z_][\w.-]*:)?FRBRthis\b[^>]{0,1000}>", re.DOTALL)
-_FRBRDATE_TAG_RE = re.compile(rb"<(?:[A-Za-z_][\w.-]*:)?FRBRdate\b[^>]{0,1000}>", re.DOTALL)
-_FRBREXPRESSION_OPEN_RE = re.compile(rb"<(?:[A-Za-z_][\w.-]*:)?FRBRExpression\b[^>]{0,1000}>", re.DOTALL)
-_FRBREXPRESSION_CLOSE_RE = re.compile(rb"</(?:[A-Za-z_][\w.-]*:)?FRBRExpression\s*>", re.DOTALL)
-_FRBREXPRESSION_IDENTITY_TAG_RE = re.compile(
-    rb"<(?:[A-Za-z_][\w.-]*:)?(?:FRBRlanguage|FRBRversionNumber)\b[^>]{0,1000}>",
-    re.DOTALL,
-)
-_TAG_ATTR_RE = re.compile(rb"([A-Za-z_][\w:.-]*)\s*=\s*(['\"])([^'\"]{0,2000})\2", re.DOTALL)
+_WS_BYTES = b" \t\r\n"
+_NAME_START_BYTES = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_"
+_NAME_CONTINUE_BYTES = _NAME_START_BYTES + b"0123456789.-:"
+_UTF8_BOM = b"\xef\xbb\xbf"
+# XML 1.0 Char, restricted to bytes. Non-ASCII bytes still need a UTF-8 check.
+_PERMITTED_XML_BYTES = bytes(byte for byte in range(256) if byte in (9, 10, 13) or byte >= 32)
+_UTF_FAMILY_ENCODINGS = frozenset({"utf-8", "utf8", "us-ascii", "ascii"})
 
 
 @dataclass(frozen=True)
@@ -244,23 +242,6 @@ def _decode_xml_attribute(raw: str) -> str | None:
     return "".join(parts)
 
 
-def _tag_attr(tag: bytes, attr_name: str) -> str | None:
-    """Return a decoded attribute, ``""`` when absent, or None to abandon the fast path."""
-    for match in _TAG_ATTR_RE.finditer(tag):
-        raw_name = match.group(1).decode("ascii", errors="ignore")
-        if raw_name.rsplit(":", 1)[-1] != attr_name:
-            continue
-        try:
-            raw_value = match.group(3).decode("utf-8")
-        except UnicodeDecodeError:
-            return None
-        decoded = _decode_xml_attribute(raw_value)
-        if decoded is None:
-            return None
-        return decoded.strip()
-    return ""
-
-
 def _select_version_from_candidates(
     candidates: list[tuple[str, str, str]],
     preferred_langs: tuple[str, ...],
@@ -275,60 +256,371 @@ def _select_version_from_candidates(
     return "", ""
 
 
-def _frbr_expression_candidates(
-    xml_bytes: bytes,
-) -> list[tuple[str, str, str]] | None:
-    candidates: list[tuple[str, str, str]] = []
-    in_expression = False
-    lang = ""
-    version = ""
-    tag_matches = sorted(
-        (
-            ("open", match.start(), match.group(0))
-            for match in _FRBREXPRESSION_OPEN_RE.finditer(xml_bytes)
-        ),
-        key=lambda item: item[1],
-    )
-    tag_matches += sorted(
-        (
-            ("close", match.start(), match.group(0))
-            for match in _FRBREXPRESSION_CLOSE_RE.finditer(xml_bytes)
-        ),
-        key=lambda item: item[1],
-    )
-    tag_matches += sorted(
-        (
-            ("identity", match.start(), match.group(0))
-            for match in _FRBREXPRESSION_IDENTITY_TAG_RE.finditer(xml_bytes)
-        ),
-        key=lambda item: item[1],
-    )
-    for kind, _position, tag in sorted(tag_matches, key=lambda item: item[1]):
-        if kind == "open":
-            in_expression = True
-            lang = ""
-            version = ""
-            continue
-        if kind == "close":
-            if lang and version.isdigit() and len(version) == 8:
-                candidates.append((lang, version, ""))
-            in_expression = False
-            lang = ""
-            version = ""
-            continue
-        if not in_expression:
-            continue
-        if b"FRBRlanguage" in tag:
-            decoded_lang = _tag_attr(tag, "language")
-            if decoded_lang is None:
+@dataclass
+class _ExpressionVersion:
+    """First descendant language and version inside one FRBRExpression."""
+
+    lang: str | None = None
+    version: str | None = None
+
+
+@dataclass(frozen=True)
+class _ScannedConsolidatedMetadata:
+    """FRBR fields read from element markup, not from comment or CDATA text."""
+
+    frbrthis_values: tuple[str, ...]
+    expression_versions: tuple[tuple[str, str], ...]
+    date_consolidated: dt.date | None
+
+
+def _xml_bytes_are_proven(xml_bytes: bytes) -> bool:
+    """Return whether these bytes can be read as UTF-8 XML 1.0 character data."""
+    if xml_bytes.translate(None, _PERMITTED_XML_BYTES):
+        return False
+    # U+FFFE and U+FFFF are valid UTF-8 and illegal XML characters.
+    if b"\xef\xbf\xbe" in xml_bytes or b"\xef\xbf\xbf" in xml_bytes:
+        return False
+    try:
+        xml_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return True
+
+
+def _split_qname(qname: str) -> tuple[str, str]:
+    if ":" not in qname:
+        return "", qname
+    prefix, local = qname.split(":", 1)
+    return prefix, local
+
+
+def _read_name(data: bytes, index: int) -> tuple[str, int] | None:
+    """Return one ASCII XML Name, or None when the name is not proven."""
+    limit = len(data)
+    if index >= limit or data[index] not in _NAME_START_BYTES:
+        return None
+    end = index + 1
+    while end < limit and data[end] in _NAME_CONTINUE_BYTES:
+        end += 1
+    if end < limit and data[end] >= 128:
+        return None
+    token = data[index:end].decode("ascii")
+    if token.startswith(":") or token.endswith(":") or token.count(":") > 1:
+        return None
+    return token, end
+
+
+def _read_start_tag(
+    data: bytes,
+    index: int,
+) -> tuple[str, list[tuple[str, str]], int, bool] | None:
+    """Return the start tag's name, decoded attributes, end index, and emptiness.
+
+    Attribute values keep quoted ``>`` and character references. ``<`` inside a
+    value, an unknown reference, or a duplicate name is not proven equal to
+    ``parse_corpus_xml``.
+    """
+    named = _read_name(data, index + 1)
+    if named is None:
+        return None
+    name, cursor = named
+    attrs: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    limit = len(data)
+    while True:
+        while cursor < limit and data[cursor] in _WS_BYTES:
+            cursor += 1
+        if cursor >= limit:
+            return None
+        if data.startswith(b"/>", cursor):
+            return name, attrs, cursor + 2, True
+        if data[cursor] == ord(">"):
+            return name, attrs, cursor + 1, False
+        attr_named = _read_name(data, cursor)
+        if attr_named is None:
+            return None
+        attr_name, cursor = attr_named
+        if attr_name in seen:
+            return None
+        seen.add(attr_name)
+        while cursor < limit and data[cursor] in _WS_BYTES:
+            cursor += 1
+        if cursor >= limit or data[cursor] != ord("="):
+            return None
+        cursor += 1
+        while cursor < limit and data[cursor] in _WS_BYTES:
+            cursor += 1
+        if cursor >= limit or data[cursor] not in (ord('"'), ord("'")):
+            return None
+        quote = data[cursor]
+        cursor += 1
+        value_start = cursor
+        while cursor < limit and data[cursor] != quote:
+            if data[cursor] == ord("<"):
                 return None
-            lang = decoded_lang
-        elif b"FRBRversionNumber" in tag:
-            decoded_version = _tag_attr(tag, "value")
-            if decoded_version is None:
+            cursor += 1
+        if cursor >= limit:
+            return None
+        try:
+            raw_value = data[value_start:cursor].decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+        decoded = _decode_xml_attribute(raw_value)
+        if decoded is None:
+            return None
+        attrs.append((attr_name, decoded))
+        cursor += 1
+
+
+def _read_end_tag(data: bytes, index: int) -> tuple[str, int] | None:
+    named = _read_name(data, index + 2)
+    if named is None:
+        return None
+    name, cursor = named
+    limit = len(data)
+    while cursor < limit and data[cursor] in _WS_BYTES:
+        cursor += 1
+    if cursor >= limit or data[cursor] != ord(">"):
+        return None
+    return name, cursor + 1
+
+
+def _skip_comment(data: bytes, index: int) -> int | None:
+    end = data.find(b"-->", index + 4)
+    if end < 0 or b"--" in data[index + 4 : end]:
+        return None
+    return end + 3
+
+
+def _skip_cdata(data: bytes, index: int) -> int | None:
+    end = data.find(b"]]>", index + 9)
+    if end < 0:
+        return None
+    return end + 3
+
+
+def _skip_pi(data: bytes, index: int) -> tuple[bytes, int] | None:
+    end = data.find(b"?>", index + 2)
+    if end < 0:
+        return None
+    return data[index + 2 : end], end + 2
+
+
+def _skip_text_reference(data: bytes, index: int) -> int | None:
+    semicolon = data.find(b";", index + 1)
+    if semicolon < 0:
+        return None
+    try:
+        token = data[index + 1 : semicolon].decode("ascii")
+    except UnicodeDecodeError:
+        return None
+    if _expand_xml_reference(token) is None:
+        return None
+    return semicolon + 1
+
+
+def _next_markup(data: bytes, index: int) -> int:
+    tag = data.find(b"<", index)
+    reference = data.find(b"&", index)
+    if tag < 0:
+        return reference if reference >= 0 else len(data)
+    if reference < 0 or tag < reference:
+        return tag
+    return reference
+
+
+def _declaration_encoding_unproved(body: bytes) -> bool:
+    parsed = _read_start_tag(b"<x" + body[3:] + b">", 0)
+    if parsed is None:
+        return True
+    _name, attrs, _end, _empty = parsed
+    encoding = ""
+    for name, value in attrs:
+        if name == "encoding":
+            encoding = value.strip().lower()
+    if not encoding:
+        return False
+    return encoding not in _UTF_FAMILY_ENCODINGS
+
+
+def _pi_blocks_fast_path(body: bytes, *, at_document_start: bool) -> bool:
+    is_declaration = body.startswith(b"xml") and (len(body) == 3 or body[3] in _WS_BYTES)
+    if not is_declaration:
+        return False
+    if not at_document_start:
+        return True
+    return _declaration_encoding_unproved(body)
+
+
+def _bindings_for(parent: set[str], attrs: list[tuple[str, str]]) -> set[str] | None:
+    bound = set(parent)
+    for name, value in attrs:
+        if not name.startswith("xmlns:"):
+            continue
+        prefix = name[6:]
+        if not prefix or prefix in {"xml", "xmlns"} or not value:
+            return None
+        bound.add(prefix)
+    return bound
+
+
+def _prefixes_are_bound(qname: str, attrs: list[tuple[str, str]], bound: set[str]) -> bool:
+    prefix, _local = _split_qname(qname)
+    if prefix == "xmlns" or (prefix and prefix not in bound):
+        return False
+    for name, _value in attrs:
+        if name == "xmlns" or name.startswith("xmlns:"):
+            continue
+        attr_prefix, _attr_local = _split_qname(name)
+        if attr_prefix == "xmlns" or (attr_prefix and attr_prefix not in bound):
+            return False
+    return True
+
+
+def _plain_attributes(attrs: list[tuple[str, str]]) -> dict[str, str]:
+    return {name: value for name, value in attrs if ":" not in name}
+
+
+def _outside_text_ok(segment: bytes) -> bool:
+    return not segment.strip(_WS_BYTES) and b"]]>" not in segment
+
+
+def _scan_consolidated_markup(xml_bytes: bytes) -> _ScannedConsolidatedMetadata | None:
+    """Read live FRBR elements, skipping comment, CDATA, and PI text.
+
+    None means the byte scan is not proven equivalent to ``parse_corpus_xml``.
+    Callers then parse. Comment and CDATA text are never returned as elements.
+    """
+    if xml_bytes.startswith((b"\xff\xfe", b"\xfe\xff")) or not _xml_bytes_are_proven(xml_bytes):
+        return None
+    data = xml_bytes
+    limit = len(data)
+    index = len(_UTF8_BOM) if data.startswith(_UTF8_BOM) else 0
+    document_start = index
+    stack: list[str] = []
+    bound_stack: list[set[str]] = [{"xml"}]
+    expr_open: list[_ExpressionVersion] = []
+    expr_slots: list[_ExpressionVersion] = []
+    frbrthis_values: list[str] = []
+    date_consolidated: dt.date | None = None
+    seen_consolidated_date = False
+    root_done = False
+
+    while index < limit:
+        if data[index] not in (ord("<"), ord("&")):
+            markup = _next_markup(data, index)
+            segment = data[index:markup]
+            if stack:
+                if b"]]>" in segment:
+                    return None
+            elif not _outside_text_ok(segment):
                 return None
-            version = decoded_version
-    return candidates
+            index = markup
+            continue
+        if data[index] == ord("&"):
+            if not stack:
+                return None
+            reference_end = _skip_text_reference(data, index)
+            if reference_end is None:
+                return None
+            index = reference_end
+            continue
+        if data.startswith(b"<!--", index):
+            comment_end = _skip_comment(data, index)
+            if comment_end is None:
+                return None
+            index = comment_end
+            continue
+        if data.startswith(b"<![CDATA[", index):
+            cdata_end = _skip_cdata(data, index)
+            if cdata_end is None:
+                return None
+            index = cdata_end
+            continue
+        if data.startswith(b"<!", index):
+            return None
+        if data.startswith(b"<?", index):
+            skipped = _skip_pi(data, index)
+            if skipped is None:
+                return None
+            body, pi_end = skipped
+            if _pi_blocks_fast_path(body, at_document_start=index == document_start):
+                return None
+            index = pi_end
+            continue
+        if data.startswith(b"</", index):
+            ended = _read_end_tag(data, index)
+            if ended is None or not stack or stack[-1] != ended[0]:
+                return None
+            qname, index = ended
+            stack.pop()
+            bound_stack.pop()
+            if _split_qname(qname)[1] == "FRBRExpression":
+                if not expr_open:
+                    return None
+                expr_open.pop()
+            if not stack:
+                root_done = True
+            continue
+
+        started = _read_start_tag(data, index)
+        if started is None:
+            return None
+        qname, attrs, index, self_closing = started
+        bound = _bindings_for(bound_stack[-1], attrs)
+        if bound is None or not _prefixes_are_bound(qname, attrs, bound):
+            return None
+        if self_closing:
+            if not stack:
+                if root_done:
+                    return None
+                root_done = True
+        else:
+            if not stack and root_done:
+                return None
+            stack.append(qname)
+            bound_stack.append(bound)
+
+        local = _split_qname(qname)[1]
+        plain = _plain_attributes(attrs)
+        if local == "FRBRExpression" and not self_closing:
+            frame = _ExpressionVersion()
+            expr_slots.append(frame)
+            expr_open.append(frame)
+        elif local == "FRBRlanguage":
+            lang = (plain.get("language") or "").strip()
+            for frame in expr_open:
+                if frame.lang is None:
+                    frame.lang = lang
+        elif local == "FRBRversionNumber":
+            version = (plain.get("value") or "").strip()
+            for frame in expr_open:
+                if frame.version is None:
+                    frame.version = version
+        elif local == "FRBRthis":
+            value = (plain.get("value") or "").strip()
+            if value:
+                frbrthis_values.append(value)
+        elif (
+            local == "FRBRdate"
+            and not seen_consolidated_date
+            and plain.get("name") == "dateConsolidated"
+        ):
+            seen_consolidated_date = True
+            date_consolidated = _parse_iso_date(plain.get("date"))
+
+    if stack:
+        return None
+    expression_versions = tuple(
+        (frame.lang, frame.version)
+        for frame in expr_slots
+        if frame.lang and frame.version is not None and frame.version.isdigit() and len(frame.version) == 8
+    )
+    return _ScannedConsolidatedMetadata(
+        frbrthis_values=tuple(frbrthis_values),
+        expression_versions=expression_versions,
+        date_consolidated=date_consolidated,
+    )
 
 
 def _fast_consolidated_xml_identity(
@@ -336,14 +628,14 @@ def _fast_consolidated_xml_identity(
     *,
     preferred_lang: str | None = None,
 ) -> ConsolidatedXmlIdentity | None:
+    # Every attribute is decoded by the scan, including version fields that do
+    # not win selection, so an unproved reference cannot be skipped.
+    scanned = _scan_consolidated_markup(xml_bytes)
+    if scanned is None:
+        return None
     preferred_langs = _preferred_langs(preferred_lang)
     frbrthis_candidates: list[tuple[str, str, str]] = []
-    for tag in _FRBRTHIS_TAG_RE.finditer(xml_bytes):
-        value = _tag_attr(tag.group(0), "value")
-        if value is None:
-            return None
-        if not value:
-            continue
+    for value in scanned.frbrthis_values:
         match = _FRBRTHIS_VERSION_RE.search(value)
         if match is None:
             continue
@@ -352,39 +644,20 @@ def _fast_consolidated_xml_identity(
         frbrthis_candidates,
         preferred_langs,
     )
-
-    # Version fields are decoded even when FRBRthis already matched, so a
-    # numeric character reference in the other version cannot be skipped.
-    expression_candidates = _frbr_expression_candidates(xml_bytes)
-    if expression_candidates is None:
-        return None
     if not embedded_version_tag:
+        expression_candidates = [
+            (lang, version, "") for lang, version in scanned.expression_versions
+        ]
         _frbrthis, embedded_version_tag = _select_version_from_candidates(
             expression_candidates,
             preferred_langs,
         )
-
-    date_consolidated: dt.date | None = None
-    seen_consolidated_date = False
-    for tag in _FRBRDATE_TAG_RE.finditer(xml_bytes):
-        tag_bytes = tag.group(0)
-        name = _tag_attr(tag_bytes, "name")
-        if name is None:
-            return None
-        date_text = _tag_attr(tag_bytes, "date")
-        if date_text is None:
-            return None
-        if seen_consolidated_date or name != "dateConsolidated":
-            continue
-        seen_consolidated_date = True
-        date_consolidated = _parse_iso_date(date_text)
-
-    if not (embedded_frbrthis or embedded_version_tag or date_consolidated):
+    if not (embedded_frbrthis or embedded_version_tag or scanned.date_consolidated):
         return None
     return ConsolidatedXmlIdentity(
         embedded_frbrthis=embedded_frbrthis,
         embedded_version_tag=embedded_version_tag,
-        date_consolidated=date_consolidated,
+        date_consolidated=scanned.date_consolidated,
     )
 
 
