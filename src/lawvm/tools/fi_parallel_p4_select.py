@@ -30,6 +30,8 @@ from pathlib import Path
 from typing import Any
 
 from lawvm.corpus_store import resolve_data_path
+from lawvm.finland.helpers import canonical_structural_label
+from lawvm.finland.section_keys import norm_section_label, normalize_address_filter
 from lawvm.tools.export_persistence import write_jsonl
 from lawvm.tools.fi_parallel_snapshot_events import (
     _compile_event_proof,
@@ -92,16 +94,62 @@ def _normalize_for_binding(text: str) -> str:
     return collapsed
 
 
-def _akn_section_text(payload: bytes, target_label: str) -> str:
-    """Return the flat text of the first section whose num matches ``target_label``.
+def _direct_num_text(element: Any) -> str:
+    """Text of this element's own ``num``, not a nested momentti number."""
+    num = element.find("{*}num")
+    if num is None:
+        return ""
+    return "".join(str(part) for part in num.itertext()).strip()
 
-    Returns ``""`` when the section is absent. The comparison is a payload-bound
-    check only (never replay authority): exact flat-text equality between the
-    amender payload and the observed post-state section is the Silver binding
-    evidence.
+
+def _flat_section_text(section: Any) -> str:
+    return " ".join(" ".join(str(part) for part in section.itertext()).split())
+
+
+def _ancestor_structural_label(element: Any, kind: str) -> str:
+    parent = element.getparent()
+    while parent is not None:
+        tag = parent.tag.split("}")[-1] if isinstance(parent.tag, str) else ""
+        if tag == kind:
+            raw = _direct_num_text(parent)
+            if not raw:
+                return ""
+            return canonical_structural_label(kind, norm_section_label(raw))
+        parent = parent.getparent()
+    return ""
+
+
+def _address_scope(target: str) -> tuple[str, str, str]:
+    """Return ``(part, chapter, section)`` norms named by ``target``."""
+    if ":" not in target:
+        return "", "", norm_section_label(target)
+    part = chapter = section = ""
+    for chunk in normalize_address_filter(target).split("/"):
+        kind, _, label = chunk.partition(":")
+        if kind == "part":
+            part = label
+        elif kind == "chapter":
+            chapter = label
+        elif kind == "section":
+            section = label
+    return part, chapter, section
+
+
+def _akn_section_text(payload: bytes, target_label: str) -> str:
+    """Return the flat text of the section ``target_label`` names.
+
+    ``chapter:2/section:12`` stays that chapter. A bare label matches only when
+    one section has that number. ``12`` does not match section 120 or section
+    12a, and a subsection number is not the section number. Several homes for
+    the same label return ``""``. A flat document with one matching section
+    still matches a chapter-qualified address. The comparison is a
+    payload-bound check only (never replay authority).
     """
     import lxml.etree as etree
 
+    wanted_part, wanted_chapter, wanted_section = _address_scope(target_label)
+    if not wanted_section:
+        return ""
     try:
         tree = etree.fromstring(payload)
     except etree.XMLSyntaxError:
@@ -109,12 +157,37 @@ def _akn_section_text(payload: bytes, target_label: str) -> str:
     body = tree.find(".//{*}body")
     if body is None:
         body = tree
+    qualified: list[str] = []
+    flat: list[str] = []
+    saw_container = False
     for sec in body.iter("{http://docs.oasis-open.org/legaldocml/ns/akn/3.0}section"):
-        num = sec.find(".//{*}num")
-        if num is None or num.text is None:
+        if norm_section_label(_direct_num_text(sec)) != wanted_section:
             continue
-        if num.text.strip().split()[0] == target_label:
-            return " ".join(" ".join(str(t) for t in sec.itertext()).split())
+        part = _ancestor_structural_label(sec, "part")
+        chapter = _ancestor_structural_label(sec, "chapter")
+        text = _flat_section_text(sec)
+        if part or chapter:
+            saw_container = True
+            if wanted_part and part != wanted_part:
+                continue
+            if wanted_chapter and chapter != wanted_chapter:
+                continue
+            if wanted_part or wanted_chapter:
+                qualified.append(text)
+            else:
+                flat.append(text)
+        else:
+            flat.append(text)
+    if wanted_part or wanted_chapter:
+        if len(qualified) == 1:
+            return qualified[0]
+        if qualified or saw_container:
+            return ""
+        if len(flat) == 1:
+            return flat[0]
+        return ""
+    if len(flat) == 1:
+        return flat[0]
     return ""
 
 
@@ -155,7 +228,6 @@ def select_fixture(
 ) -> P4FixtureSelection:
     """Select and prove the P4-0 fixture grade for one candidate event."""
     year, _, num = affecting_work.partition("/")
-    target_label = target_address.rsplit(":", 1)[-1]
     target_tag = _amendment_id_to_tag(affecting_work)
 
     parent_index = _load_amendment_parents()
@@ -182,12 +254,12 @@ def select_fixture(
     if target_tag and target_tag in {str(v) for v in swe_versions}:
         gold_pre = _snapshot_locator(affected_work, "swe", _prev_tag(swe_versions, target_tag))
         if gold_pre:
-            pre_state = _state_record("sv_pit_pre", gold_pre, archive.get(gold_pre), target_label)
+            pre_state = _state_record("sv_pit_pre", gold_pre, archive.get(gold_pre), target_address)
             post_state = _state_record(
                 "sv_pit_post",
                 _snapshot_locator(affected_work, "swe", target_tag),
                 archive.get(_snapshot_locator(affected_work, "swe", target_tag)),
-                target_label,
+                target_address,
             )
             if pre_state.get("present") and post_state.get("present"):
                 grade = "gold"
@@ -203,13 +275,13 @@ def select_fixture(
             "original_sv_source",
             f"finlex://sd/{affected_work}/swe/main.xml",
             original_sv,
-            target_label,
+            target_address,
         )
         post_state = _state_record(
             "sv_pit_earliest",
             post_locator,
             archive.get(post_locator),
-            target_label,
+            target_address,
         )
         if post_state.get("present"):
             for event_id, event_info in compiled.items():
@@ -240,7 +312,7 @@ def select_fixture(
 
     # Payload-binding proof: amender SV payload section == post-state section.
     amender_sv = archive.get(f"finlex://sd/{affecting_work}/swe/main.xml")
-    payload_text = _akn_section_text(amender_sv, target_label) if amender_sv is not None else ""
+    payload_text = _akn_section_text(amender_sv, target_address) if amender_sv is not None else ""
     post_text = post_state.get("target_section_text", "")
     pre_text = pre_state.get("target_section_text", "")
     payload_matches_post = bool(payload_text) and _normalize_for_binding(

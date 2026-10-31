@@ -79,6 +79,56 @@ def test_akn_section_text() -> None:
     payload = _sv_source("unique payload text")
     assert fp4._akn_section_text(payload, "38") == "38 unique payload text"
     assert fp4._akn_section_text(payload, "99") == ""
+    assert fp4._akn_section_text(payload, "chapter:5/section:38") == "38 unique payload text"
+
+
+def _akn_body(body: str) -> bytes:
+    return (
+        '<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
+        f"<body>{body}</body></akomaNtoso>"
+    ).encode()
+
+
+def test_akn_section_text_keeps_the_named_chapter() -> None:
+    payload = _akn_body(
+        "<chapter><num>1 luku</num>"
+        "<section><num>12</num><content><p>WRONGCHAPTER</p></content></section>"
+        "<section><num>12 a §</num><content><p>LETTERSECTION</p></content></section>"
+        "<section><num>120</num><content><p>HUNDREDSECTION</p></content></section>"
+        "</chapter>"
+        "<chapter><num>2 luku</num>"
+        "<section><subsection><num>12</num><content><p>DESCENDANT</p></content></subsection>"
+        "<content><p>NOTASECTION</p></content></section>"
+        "<section><num>12</num><content><p>NAMEDCHAPTER</p></content></section>"
+        "</chapter>"
+    )
+    named = fp4._akn_section_text(payload, "chapter:2/section:12")
+    assert "NAMEDCHAPTER" in named
+    assert "WRONGCHAPTER" not in named
+    assert "LETTERSECTION" not in named
+    assert "HUNDREDSECTION" not in named
+    assert "DESCENDANT" not in named
+    assert "NOTASECTION" not in named
+    assert fp4._akn_section_text(payload, "section:12") == ""
+    assert fp4._akn_section_text(payload, "12") == ""
+    assert fp4._akn_section_text(payload, "chapter:9/section:12") == ""
+    assert "LETTERSECTION" in fp4._akn_section_text(payload, "chapter:1/section:12a")
+    assert "HUNDREDSECTION" in fp4._akn_section_text(payload, "section:120")
+
+
+def test_akn_section_text_same_chapter_under_two_parts_stays_unread() -> None:
+    payload = _akn_body(
+        "<part><num>1 osa</num><chapter><num>2 luku</num>"
+        "<section><num>12</num><content><p>PARTONE</p></content></section>"
+        "</chapter></part>"
+        "<part><num>2 osa</num><chapter><num>2 luku</num>"
+        "<section><num>12</num><content><p>PARTTWO</p></content></section>"
+        "</chapter></part>"
+    )
+    assert fp4._akn_section_text(payload, "chapter:2/section:12") == ""
+    one = fp4._akn_section_text(payload, "part:1/chapter:2/section:12")
+    assert "PARTONE" in one
+    assert "PARTTWO" not in one
 
 
 # ---------------------------------------------------------------------------
