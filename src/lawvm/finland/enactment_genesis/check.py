@@ -2,19 +2,29 @@
 
 Verifies occurrence/contribution conservation, elaboration→programme
 dependency, multiplicity, BSS binding, exact BSS↔topology content
-correspondence, structural terminal totality, predecessor-delta totality, and
-roots from frozen request + computation fields. Invokes the independent
+correspondence, role-occurrence population totality against the frozen
+source-role rows and compartment facts, structural terminal totality,
+predecessor-delta totality, and roots from frozen request + computation
+fields. Invokes the independent
 ``check_finland_exact_source_topology`` and re-admits bound syntax over
 request-owned bytes. Does **not** import or call elaboration/genesis
 producers, topology compute/partition helpers, BSS compute, chapter seed,
 replay, timeline, PIT, or oracle.
 """
 
+from collections import Counter
 from enum import StrEnum
 
-from lawvm.finland.base_source_set.account import BaseSourceSetOutcome
-from lawvm.finland.base_source_set.compartments import BaseCompartmentKind
+from lawvm.finland.base_source_set.account import (
+    BaseSourceSetFrontierTerminal,
+    BaseSourceSetOutcome,
+)
+from lawvm.finland.base_source_set.compartments import (
+    BaseCompartmentDisposition,
+    BaseCompartmentKind,
+)
 from lawvm.finland.base_source_set.request import BaseSourceSetClaimedScope
+from lawvm.finland.base_source_set.roles import BaseSourceRole, BaseSourceRoleTerminal
 from lawvm.finland.enactment_genesis.account import (
     EnactmentGenesisFrontierTerminal,
     EnactmentGenesisFullWorkClaim,
@@ -102,6 +112,7 @@ class EnactmentGenesisCheckViolation(StrEnum):
     CROSSWALK_MISMATCH = "crosswalk_mismatch"
     CROSSWALK_DANGLING = "crosswalk_dangling"
     SELECTED_READ_PAYLOAD_MISMATCH = "selected_read_payload_mismatch"
+    ROLE_OCCURRENCE_POPULATION_MISMATCH = "role_occurrence_population_mismatch"
     MEMBER_ROOT_MISMATCH = "member_root_mismatch"
     OCCURRENCE_ROOT_MISMATCH = "occurrence_root_mismatch"
     LATER_AMENDMENT_RETROJECTION = "later_amendment_retrojection"
@@ -309,10 +320,17 @@ def check_finland_base_elaboration(
                 EnactmentGenesisCheckViolation.DUPLICATE_COLLAPSE_WITHOUT_PROOF
             )
 
-    # Selected-read → occurrence payload: digest/revision/use-root must match
-    # frozen BSS uses/role rows (BSS itself is not re-selected here).
+    # Selected-read → occurrence payload, and the complete role-occurrence
+    # population derived from frozen role rows + compartment facts. A subset
+    # that is internally consistent is still a violation.
     violations.extend(
         _check_selected_read_payload_correspondence(
+            request=request,
+            source_occurrence_rows=account.source_occurrence_rows,
+        )
+    )
+    violations.extend(
+        _check_role_occurrence_population(
             request=request,
             source_occurrence_rows=account.source_occurrence_rows,
         )
@@ -1154,6 +1172,200 @@ def _check_structural_terminal_ledger(
         violations.append(EnactmentGenesisCheckViolation.ROLE_PROVISION_MULTIPLICITY)
 
     return violations
+
+
+# Independent role→compartment reading. Not the elaboration producer's map.
+_ROLE_COMPARTMENT: dict[BaseSourceRole, BaseCompartmentKind] = {
+    BaseSourceRole.METADATA_EXPRESSION: BaseCompartmentKind.BODY,
+    BaseSourceRole.BODY_STRUCTURE_EXPRESSION: BaseCompartmentKind.BODY,
+    BaseSourceRole.BODY_TEXT_EXPRESSION: BaseCompartmentKind.BODY,
+    BaseSourceRole.ATTACHMENT_SOURCE: BaseCompartmentKind.ATTACHMENT,
+    BaseSourceRole.EVIDENCE_ONLY_SOURCE: BaseCompartmentKind.SUPPLEMENT,
+}
+
+
+def _occurrence_id_for_role(
+    role: BaseSourceRole, selected_use_root: str | None
+) -> str:
+    return f"{role.value}:{selected_use_root or 'unbound'}"
+
+
+def _classified_source_occurrence(
+    *,
+    occurrence_id: str,
+    role: BaseSourceRole,
+    compartment: BaseCompartmentKind,
+    content_digest: str | None,
+    revision_id: str | None,
+    selected_use_root: str | None,
+    terminal: SourceOccurrenceTerminal,
+) -> SourceOccurrenceRow:
+    return SourceOccurrenceRow(
+        occurrence_id=occurrence_id,
+        role=role,
+        compartment=compartment,
+        content_digest=content_digest,
+        revision_id=revision_id,
+        selected_use_root=selected_use_root,
+        terminal=terminal,
+        collapse_rule_id=None,
+        occurrence_root=occurrence_root_for(
+            occurrence_id=occurrence_id,
+            role=role,
+            compartment=compartment,
+            content_digest=content_digest,
+            revision_id=revision_id,
+            selected_use_root=selected_use_root,
+            terminal=terminal,
+            collapse_rule_id=None,
+        ),
+    )
+
+
+def _terminal_for_frozen_role(
+    *,
+    role_terminal: BaseSourceRoleTerminal,
+    disposition: BaseCompartmentDisposition | None,
+    produced: bool,
+    gap: bool,
+    compartment: BaseCompartmentKind,
+) -> SourceOccurrenceTerminal:
+    """Allowed occurrence terminal for one frozen role row and its compartment."""
+    if not produced:
+        if role_terminal is BaseSourceRoleTerminal.CONTRADICTED:
+            return SourceOccurrenceTerminal.CONTRADICTED_SOURCE_OCCURRENCE
+        if gap and compartment is BaseCompartmentKind.BODY:
+            return SourceOccurrenceTerminal.SOURCE_GAP_OCCURRENCE
+        return SourceOccurrenceTerminal.UNAVAILABLE_SOURCE_OCCURRENCE
+    if role_terminal is BaseSourceRoleTerminal.NOT_APPLICABLE:
+        if disposition is BaseCompartmentDisposition.EVIDENCE_ONLY:
+            return SourceOccurrenceTerminal.EVIDENCE_ONLY_SOURCE_OCCURRENCE
+        if disposition is BaseCompartmentDisposition.PUBLICATION_ONLY:
+            return SourceOccurrenceTerminal.PUBLICATION_ONLY_SOURCE_OCCURRENCE
+        return SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE
+    if role_terminal is BaseSourceRoleTerminal.BOUND:
+        if disposition is BaseCompartmentDisposition.INCLUDED_LEGAL_CONTENT:
+            return SourceOccurrenceTerminal.EMITTED_LEGAL_OCCURRENCE
+        if disposition is BaseCompartmentDisposition.EVIDENCE_ONLY:
+            return SourceOccurrenceTerminal.EVIDENCE_ONLY_SOURCE_OCCURRENCE
+        if disposition is BaseCompartmentDisposition.PUBLICATION_ONLY:
+            return SourceOccurrenceTerminal.PUBLICATION_ONLY_SOURCE_OCCURRENCE
+        if disposition is BaseCompartmentDisposition.OUTSIDE_EXPLICIT_SCOPED_PRODUCT:
+            return SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE
+        if disposition is BaseCompartmentDisposition.UNAVAILABLE:
+            return SourceOccurrenceTerminal.SOURCE_GAP_OCCURRENCE
+        if disposition is BaseCompartmentDisposition.CONTRADICTED:
+            return SourceOccurrenceTerminal.CONTRADICTED_SOURCE_OCCURRENCE
+        return SourceOccurrenceTerminal.UNAVAILABLE_SOURCE_OCCURRENCE
+    if role_terminal is BaseSourceRoleTerminal.CONTRADICTED:
+        return SourceOccurrenceTerminal.CONTRADICTED_SOURCE_OCCURRENCE
+    if role_terminal is BaseSourceRoleTerminal.AMBIGUOUS:
+        return SourceOccurrenceTerminal.REJECTED_SOURCE_OCCURRENCE
+    return SourceOccurrenceTerminal.UNAVAILABLE_SOURCE_OCCURRENCE
+
+
+def _expected_source_occurrence_rows(
+    request: FinlandEnactmentGenesisRequest,
+) -> tuple[SourceOccurrenceRow, ...]:
+    """Occurrence population required by the frozen role rows and compartments.
+
+    One row per frozen role row, in that order, plus the publication-media
+    row when that compartment is publication-only on a produced source set.
+    Duplicate role rows stay duplicate occurrences. This does not call the
+    elaboration producer.
+    """
+    bss = request.base_source_set
+    account = bss.account
+    disposition_by_compartment: dict[
+        BaseCompartmentKind, BaseCompartmentDisposition
+    ] = {}
+    for row in account.compartment_rows:
+        disposition_by_compartment[row.compartment] = row.disposition
+    produced = bss.outcome is BaseSourceSetOutcome.PRODUCED
+    gap = (
+        account.frontier_terminal is BaseSourceSetFrontierTerminal.SOURCE_GAP_OCCURRENCE
+        or any(
+            binding.abridged_gap_marker_present
+            for binding in bss.request.read_bindings
+        )
+    )
+    rows: list[SourceOccurrenceRow] = []
+    for role_row in account.role_rows:
+        compartment = _ROLE_COMPARTMENT.get(role_row.role, BaseCompartmentKind.BODY)
+        rows.append(
+            _classified_source_occurrence(
+                occurrence_id=_occurrence_id_for_role(
+                    role_row.role, role_row.selected_use_root
+                ),
+                role=role_row.role,
+                compartment=compartment,
+                content_digest=role_row.content_digest,
+                revision_id=role_row.revision_id,
+                selected_use_root=role_row.selected_use_root,
+                terminal=_terminal_for_frozen_role(
+                    role_terminal=role_row.terminal,
+                    disposition=disposition_by_compartment.get(compartment),
+                    produced=produced,
+                    gap=gap,
+                    compartment=compartment,
+                ),
+            )
+        )
+    if (
+        produced
+        and disposition_by_compartment.get(BaseCompartmentKind.PUBLICATION_MEDIA)
+        is BaseCompartmentDisposition.PUBLICATION_ONLY
+    ):
+        rows.append(
+            _classified_source_occurrence(
+                occurrence_id="publication_media:declared",
+                role=BaseSourceRole.METADATA_EXPRESSION,
+                compartment=BaseCompartmentKind.PUBLICATION_MEDIA,
+                content_digest=None,
+                revision_id=None,
+                selected_use_root=None,
+                terminal=SourceOccurrenceTerminal.PUBLICATION_ONLY_SOURCE_OCCURRENCE,
+            )
+        )
+    return tuple(rows)
+
+
+def _role_occurrence_population_key(
+    row: SourceOccurrenceRow,
+) -> tuple[object, ...]:
+    """Identity, selected use, compartment, and terminal, with multiplicity."""
+    return (
+        row.occurrence_id,
+        row.role,
+        row.compartment,
+        row.content_digest,
+        row.revision_id,
+        row.selected_use_root,
+        row.terminal,
+        row.collapse_rule_id,
+        row.occurrence_root,
+    )
+
+
+def _check_role_occurrence_population(
+    *,
+    request: FinlandEnactmentGenesisRequest,
+    source_occurrence_rows: tuple[SourceOccurrenceRow, ...],
+) -> list[EnactmentGenesisCheckViolation]:
+    """Reject a candidate ledger that is not the frozen role population.
+
+    Internal count consistency is not enough. Omitting a selected role,
+    dropping the ledger, duplicating a selected use, or reclassifying a
+    selected legal role is a named violation.
+    """
+    expected = _expected_source_occurrence_rows(request)
+    actual = Counter(
+        _role_occurrence_population_key(row) for row in source_occurrence_rows
+    )
+    required = Counter(_role_occurrence_population_key(row) for row in expected)
+    if actual != required:
+        return [EnactmentGenesisCheckViolation.ROLE_OCCURRENCE_POPULATION_MISMATCH]
+    return []
 
 
 def _check_selected_read_payload_correspondence(

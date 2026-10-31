@@ -6641,3 +6641,318 @@ def test_later_amendment_digest_does_not_supply_original_content_membership() ->
         is None
     )
     assert check_finland_enactment_genesis(request, computation) == ()
+
+
+def _occurrence_with_root(row):
+    return replace(
+        row,
+        occurrence_root=occurrence_root_for(
+            **{
+                field.name: getattr(row, field.name)
+                for field in fields(row)
+                if field.name != "occurrence_root"
+            }
+        ),
+    )
+
+
+def _legal_rows_for_occurrences(rows):
+    contributors: dict = {}
+    for row in rows:
+        if row.terminal is SourceOccurrenceTerminal.EMITTED_LEGAL_OCCURRENCE:
+            contributors.setdefault(row.compartment, []).append(row.occurrence_id)
+    return tuple(
+        LegalContentContributionRow(
+            compartment=compartment,
+            contributor_occurrence_ids=tuple(ids),
+            contribution_root=contribution_root_for(
+                compartment=compartment,
+                contributor_occurrence_ids=tuple(ids),
+            ),
+        )
+        for compartment, ids in sorted(
+            contributors.items(), key=lambda item: str(item[0])
+        )
+    )
+
+
+def _members_and_crosswalk_for_occurrences(rows):
+    """Compiled members only for emitted rows; one crosswalk edge per occurrence."""
+    from lawvm.finland.enactment_genesis.account import (
+        GenesisMemberRow,
+        GenesisMemberTerminal,
+        SourceToGenesisCrosswalkRow,
+    )
+
+    members = []
+    for row in rows:
+        if row.terminal is not SourceOccurrenceTerminal.EMITTED_LEGAL_OCCURRENCE:
+            continue
+        if (
+            row.content_digest is None
+            or row.revision_id is None
+            or row.selected_use_root is None
+        ):
+            raise AssertionError("emitted occurrence missing selected-use payload")
+        member_id = f"member:{row.occurrence_id}"
+        terminal = GenesisMemberTerminal.COMPILED_GENESIS_OCCURRENCE
+        members.append(
+            GenesisMemberRow(
+                member_id=member_id,
+                occurrence_id=row.occurrence_id,
+                role=row.role,
+                compartment=row.compartment,
+                content_digest=row.content_digest,
+                revision_id=row.revision_id,
+                selected_use_root=row.selected_use_root,
+                terminal=terminal,
+                render_equality_key=row.content_digest,
+                member_root=member_root_for(
+                    member_id=member_id,
+                    occurrence_id=row.occurrence_id,
+                    role=row.role,
+                    compartment=row.compartment,
+                    content_digest=row.content_digest,
+                    revision_id=row.revision_id,
+                    selected_use_root=row.selected_use_root,
+                    terminal=terminal,
+                    render_equality_key=row.content_digest,
+                ),
+            )
+        )
+    member_ids = {member.occurrence_id: member.member_id for member in members}
+    crosswalk = tuple(
+        SourceToGenesisCrosswalkRow(
+            source_occurrence_id=row.occurrence_id,
+            genesis_member_id=member_ids.get(row.occurrence_id),
+            terminal=row.terminal,
+            crosswalk_root=crosswalk_root_for(
+                source_occurrence_id=row.occurrence_id,
+                genesis_member_id=member_ids.get(row.occurrence_id),
+                terminal=row.terminal,
+            ),
+        )
+        for row in rows
+    )
+    return tuple(members), crosswalk
+
+
+def _request_for_members(base_request, members):
+    return make_enactment_genesis_request(
+        tip_pin=base_request.tip_pin,
+        base_source_set=base_request.base_source_set,
+        exact_source_topology=base_request.exact_source_topology,
+        predecessor_observations=_matching_predecessors(members),
+        exact_negative_absence_rule_ids=base_request.exact_negative_absence_rule_ids,
+        allow_collapse_rule_ids=base_request.allow_collapse_rule_ids,
+        profile_id=base_request.profile_id,
+        interpretation_observation_policy_id=(
+            base_request.interpretation_observation_policy_id
+        ),
+        plain_direct_section_content_profile_id=(
+            base_request.plain_direct_section_content_profile_id
+        ),
+        revision_syntax_bindings=base_request.revision_syntax_bindings,
+    )
+
+
+def _seal_internally_consistent_occurrence_ledger(computation, rows):
+    """Reseal counts, members, crosswalk, and predecessors for ``rows``.
+
+    The frozen base-source-set role rows stay on the request. Dependent
+    member counts follow the mutated ledger, so a population miss is not an
+    incidental count mismatch.
+    """
+    from lawvm.finland.enactment_genesis.account import (
+        GenesisMemberTerminal,
+        PredecessorDeltaClass,
+    )
+    from lawvm.finland.enactment_genesis.compare import classify_predecessor_deltas
+
+    members, crosswalk = _members_and_crosswalk_for_occurrences(rows)
+    request = _request_for_members(computation.request, members)
+    bound = replace(
+        computation,
+        request=request,
+        elaboration=replace(computation.elaboration, request=request),
+    )
+
+    def _count(terminal: SourceOccurrenceTerminal) -> int:
+        return sum(1 for row in rows if row.terminal is terminal)
+
+    resealed = _rehash_elaboration(
+        bound,
+        source_occurrence_rows=tuple(rows),
+        legal_content_rows=_legal_rows_for_occurrences(rows),
+        declared_occurrence_count=len(rows),
+        emitted_legal_count=_count(SourceOccurrenceTerminal.EMITTED_LEGAL_OCCURRENCE),
+        collapsed_count=_count(
+            SourceOccurrenceTerminal.COLLAPSED_INTO_LEGAL_OCCURRENCE
+        ),
+        evidence_only_count=_count(
+            SourceOccurrenceTerminal.EVIDENCE_ONLY_SOURCE_OCCURRENCE
+        ),
+        publication_only_count=_count(
+            SourceOccurrenceTerminal.PUBLICATION_ONLY_SOURCE_OCCURRENCE
+        ),
+        proved_absence_count=_count(SourceOccurrenceTerminal.PROVED_LEGAL_ABSENCE),
+        source_gap_count=_count(SourceOccurrenceTerminal.SOURCE_GAP_OCCURRENCE),
+        unsupported_count=_count(SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE),
+        rejected_count=_count(SourceOccurrenceTerminal.REJECTED_SOURCE_OCCURRENCE),
+        unavailable_count=_count(
+            SourceOccurrenceTerminal.UNAVAILABLE_SOURCE_OCCURRENCE
+        ),
+        contradicted_count=_count(
+            SourceOccurrenceTerminal.CONTRADICTED_SOURCE_OCCURRENCE
+        ),
+    )
+    deltas = classify_predecessor_deltas(request, members)
+    unexplained = sum(
+        1
+        for row in deltas
+        if row.delta_class is PredecessorDeltaClass.UNEXPLAINED
+    )
+    compiled = sum(
+        1
+        for member in members
+        if member.terminal is GenesisMemberTerminal.COMPILED_GENESIS_OCCURRENCE
+    )
+    sealed = _rehash_genesis(
+        resealed,
+        request=request,
+        members=members,
+        crosswalk=crosswalk,
+        predecessor_deltas=deltas,
+        declared_member_count=len(members),
+        compiled_member_count=compiled,
+        nonpositive_member_count=len(members) - compiled,
+        unexplained_delta_count=unexplained,
+    )
+    assert sealed.outcome is EnactmentGenesisOutcome.PRODUCED
+    assert unexplained == 0
+    assert (
+        sealed.account.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
+    )
+    return request, sealed
+
+
+def _hostile_role_occurrence_rows(attack: str, rows: tuple):
+    emitted = [
+        row
+        for row in rows
+        if row.terminal is SourceOccurrenceTerminal.EMITTED_LEGAL_OCCURRENCE
+        and row.selected_use_root is not None
+    ]
+    assert emitted, "fixture has no selected legal role"
+    if attack == "omit_one_selected_role":
+        drop_id = emitted[0].occurrence_id
+        return tuple(row for row in rows if row.occurrence_id != drop_id)
+    if attack == "omit_all_role_occurrences":
+        return ()
+    if attack == "duplicate_selected_use":
+        original = emitted[0]
+        duplicated = _occurrence_with_root(
+            replace(original, occurrence_id=f"{original.occurrence_id}:duplicate-use")
+        )
+        assert duplicated.selected_use_root == original.selected_use_root
+        assert duplicated.occurrence_id != original.occurrence_id
+        return (*rows, duplicated)
+    if attack == "reclassify_selected_role_evidence_only":
+        target_id = emitted[0].occurrence_id
+        reclassified = []
+        for row in rows:
+            if row.occurrence_id != target_id:
+                reclassified.append(row)
+                continue
+            reclassified.append(
+                _occurrence_with_root(
+                    replace(
+                        row,
+                        terminal=SourceOccurrenceTerminal.EVIDENCE_ONLY_SOURCE_OCCURRENCE,
+                    )
+                )
+            )
+        return tuple(reclassified)
+    raise AssertionError(attack)
+
+
+@pytest.mark.parametrize(
+    "attack",
+    (
+        "omit_one_selected_role",
+        "omit_all_role_occurrences",
+        "duplicate_selected_use",
+        "reclassify_selected_role_evidence_only",
+    ),
+)
+def test_role_occurrence_population_must_match_frozen_source_set(attack: str) -> None:
+    """Internally resealed ledgers still fail when they are not the frozen set.
+
+    The composition join consumes the genesis checker, so the same candidate
+    fails there as an upstream violation. No checked origin or programme
+    closure is minted.
+    """
+    from lawvm.finland.base_source_set.compartments import (
+        BaseCompartmentDisposition,
+        BaseCompartmentKind,
+    )
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionCheckViolation,
+        ProgrammeClosureOutcome,
+        check_finland_body_fragment_composition,
+        compute_finland_body_fragment_composition,
+    )
+
+    request, genesis, composition = _plain_section_composition_pair()
+    assert check_finland_enactment_genesis(request, genesis) == ()
+    assert check_finland_body_fragment_composition(request, composition) == ()
+    assert composition.cut4.outcome is ProgrammeClosureOutcome.WITHHELD
+    assert composition.account.checked_fragment_reference is None
+    assert composition.account.checked_finland_base_origin is None
+    body_disposition = next(
+        row.disposition
+        for row in request.base_source_set.account.compartment_rows
+        if row.compartment is BaseCompartmentKind.BODY
+    )
+    assert body_disposition is BaseCompartmentDisposition.INCLUDED_LEGAL_CONTENT
+
+    hostile_rows = _hostile_role_occurrence_rows(
+        attack, genesis.elaboration.account.source_occurrence_rows
+    )
+    hostile_request, forged = _seal_internally_consistent_occurrence_ledger(
+        genesis, hostile_rows
+    )
+    if attack == "omit_all_role_occurrences":
+        assert forged.account.members == ()
+        assert forged.elaboration.account.source_occurrence_rows == ()
+    elif attack == "omit_one_selected_role":
+        assert len(forged.account.members) == len(genesis.account.members) - 1
+    elif attack == "duplicate_selected_use":
+        assert len(forged.account.members) == len(genesis.account.members) + 1
+    else:
+        assert len(forged.account.members) == len(genesis.account.members) - 1
+        assert any(
+            row.terminal is SourceOccurrenceTerminal.EVIDENCE_ONLY_SOURCE_OCCURRENCE
+            and row.selected_use_root is not None
+            for row in forged.elaboration.account.source_occurrence_rows
+        )
+
+    violations = check_finland_enactment_genesis(hostile_request, forged)
+    assert (
+        EnactmentGenesisCheckViolation.ROLE_OCCURRENCE_POPULATION_MISMATCH
+        in violations
+    )
+    joined = compute_finland_body_fragment_composition(
+        hostile_request, observation_genesis=forged
+    )
+    join_violations = check_finland_body_fragment_composition(
+        hostile_request, joined
+    )
+    assert FragmentCompositionCheckViolation.UPSTREAM_CHECK_FAILED in join_violations
+    assert joined.cut4.outcome is not ProgrammeClosureOutcome.PRODUCED
+    assert joined.composition_root is None
+    assert joined.account.checked_fragment_reference is None
+    assert joined.account.checked_finland_base_origin is None
+    assert forged.account.full_work_claim is (
+        EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
+    )
