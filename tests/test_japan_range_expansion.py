@@ -3,8 +3,6 @@
 from dataclasses import replace
 from typing import cast
 
-import pytest
-
 from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation, OperationSource
 from lawvm.core.observed_write_audit import build_observed_write_audit
 from lawvm.core.range_migration import (
@@ -16,7 +14,7 @@ from lawvm.core.statute_tree_paths import STATUTE_BODY_ROOT_LABEL, STATUTE_ROOT_
 from lawvm.core import tree_ops
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.semantic_types import IRNodeKind
-from lawvm.core.timeline import compile_timelines, materialize_pit
+from lawvm.core.timeline import compile_timelines_ex, materialize_pit
 from lawvm.core.timeline_results import MaterializationLineagePlan
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
@@ -225,15 +223,6 @@ def test_core_range_migration_keeps_ordinal_duplicate_siblings_distinct() -> Non
     ]
 
 
-@pytest.mark.xfail(
-    strict=False,
-    reason=(
-        "tip-preexisting on origin/master (772600f9d): range-migration "
-        "timeline wave vacates sources under authority-scoped commence but "
-        "rekeyed_only PIT still retains the vacated source label; banked until "
-        "range renumber materialization is re-bound"
-    ),
-)
 def test_range_migration_compiles_as_one_atomic_timeline_wave() -> None:
     statute = _statute(("8", "9", "10"))
     source = OperationSource(
@@ -294,13 +283,15 @@ def test_range_migration_compiles_as_one_atomic_timeline_wave() -> None:
             zip(source_addresses, destination_addresses, strict=True)
         )
     )
-    timelines = compile_timelines(
+    compiled = compile_timelines_ex(
         statute,
         [operation],
         base_date="2020-01-01",
         temporal_events=(temporal_event,),
         migration_events=events,
     )
+    timelines = compiled.timelines
+    assert compiled.absence_admission_context is not None
     assert timelines[source_addresses[0]].versions[-1].content is None
     assert timelines[destination_addresses[-1]].versions[-1].content is not None
     pit = materialize_pit(
@@ -311,12 +302,11 @@ def test_range_migration_compiles_as_one_atomic_timeline_wave() -> None:
             mode="rekeyed_only",
             migration_events=events,
         ),
+        admission_context=compiled.absence_admission_context,
     )
-    assert [child.label for child in pit.body.children[0].children] == [
-        "9",
-        "10",
-        "11",
-    ]
+    children = pit.body.children[0].children
+    assert [child.label for child in children] == ["9", "10", "11"]
+    assert [child.text for child in children] == ["第8条", "第9条", "第10条"]
 
 
 def test_range_expansion_rejects_destination_occupied_outside_source_interval() -> None:
