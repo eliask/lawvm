@@ -4,6 +4,7 @@ import re
 import lawvm.finland.vts as vts
 from lawvm.corpus_store import get_corpus_store
 from lawvm.core.observation_registry import get_finding_spec
+from lawvm.core.semantic_types import StructuralAction
 from lawvm.finland.vts import (
     VTS_PARAGRAPHIZED_FRAGMENT_UNPARSED_RULE_ID,
     VTS_SOURCE_DIAGNOSTIC_RULE_ID,
@@ -16,6 +17,8 @@ from lawvm.finland.vts import (
     _vts_parent_citation_re,
     _vts_target_path,
     extract_voimaantulo_repeals,
+    extract_voimaantulo_repeals_partition,
+    extract_vts_repeals_fallback,
 )
 from lawvm.finland.ops import AmendmentOp
 
@@ -476,7 +479,7 @@ def test_extract_voimaantulo_repeals_skips_fragment_extraction_without_repeal_tr
         raise AssertionError("VTS fragment extraction should be skipped without repeal trigger text")
 
     monkeypatch.setattr(vts, "_voimaantulo_repeal_fragment_for_parent", _fail_fragment_extraction)
-    monkeypatch.setattr(vts, "_voimaantulo_force_except_fragment_for_parent", _fail_fragment_extraction)
+    monkeypatch.setattr(vts, "_force_except_fragments_from_clause", _fail_fragment_extraction)
     diagnostics: list[VtsSourceDiagnostic] = []
     xml = (
         f'<act xmlns="{_AKN_NS}">'
@@ -1253,3 +1256,157 @@ def test_extract_voimaantulo_repeals_still_repeals_units_excluded_from_remaining
     ).encode()
     ops = extract_voimaantulo_repeals(xml, "1986/506", parent_title="Haastemiesasetus")
     assert {_target_section(op) for op in ops} == {"2", "3"}
+
+
+def _vts_section(*subsections: str, section_id: str = "sec_14", num: str = "14 §") -> str:
+    return f'<section eId="{section_id}"><num>{num}</num>{"".join(subsections)}</section>'
+
+
+def _vts_act(*sections: str) -> bytes:
+    return (
+        f'<act xmlns="{_AKN_NS}"><body>{"".join(sections)}</body></act>'
+    ).encode()
+
+
+def _inline_subsection(text: str) -> str:
+    return f"<subsection><content><p>{text}</p></content></subsection>"
+
+
+def _repeal_list_subsection(item: str) -> str:
+    return (
+        "<subsection><intro><p>Tällä lailla kumotaan:</p></intro>"
+        f'<paragraph><num>1)</num><content><p>{item}</p></content></paragraph>'
+        "</subsection>"
+    )
+
+
+def _marker_list_subsections(item: str) -> str:
+    return (
+        "<subsection><content><p>Tämä laki kumoaa:</p></content></subsection>"
+        "<subsection>"
+        f'<paragraph><num>1)</num><content><p>{item}</p></content></paragraph>'
+        "</subsection>"
+    )
+
+
+def _paragraph_subsection(text: str) -> str:
+    return (
+        "<subsection>"
+        f'<paragraph><num>1)</num><content><p>{text}</p></content></paragraph>'
+        "</subsection>"
+    )
+
+
+def _precompile_history_sections(
+    xml: bytes,
+    parent_id: str,
+    parent_title: str = "",
+) -> dict[str, str]:
+    """Return section label to history raw text via the precompile VTS receiver."""
+    ops = extract_vts_repeals_fallback(
+        "säädetään seuraavasti:",
+        xml,
+        parent_id,
+        parent_title,
+        None,
+    )
+    assert ops is not None
+    found: dict[str, str] = {}
+    for op in ops:
+        assert op.lo is not None
+        assert op.lo.action is StructuralAction.REPEAL
+        assert op.lo.source is not None
+        section = next(label for kind, label in op.lo.target.path if kind == "section")
+        found[section] = op.lo.source.raw_text
+    return found
+
+
+def test_mixed_inline_and_list_repeals_reach_precompile_history() -> None:
+    """An inline repeal and a list item in one section both survive every order."""
+    cite = "(925/1979)"
+    inline = _inline_subsection(f"Tällä lailla kumotaan lain {cite} 2 §.")
+    active = _inline_subsection(f"Tämä laki kumoaa lain {cite} 2 §.")
+    listed = _repeal_list_subsection(f"saman lain {cite} 3 §.")
+    marker = _marker_list_subsections(f"saman lain {cite} 3 §.")
+    shapes = (
+        (inline, listed),
+        (listed, inline),
+        (active, listed),
+        (listed, active),
+        (inline, marker),
+        (marker, inline),
+    )
+    for parts in shapes:
+        history = _precompile_history_sections(_vts_act(_vts_section(*parts)), "1979/925")
+        assert set(history) == {"2", "3"}
+        assert "3" not in history["2"]
+        assert "2" not in history["3"]
+
+
+def test_ordinary_repeal_does_not_suppress_retain_except_clause() -> None:
+    """Retain-except stays in the clause population beside an ordinary repeal."""
+    ordinary = "Tällä lailla kumotaan (506/1986) 4 §."
+    retain = "Haastemiesasetus (506/1986) jää sen 2 §:ää lukuun ottamatta voimaan."
+    shapes = (
+        _vts_act(_vts_section(_inline_subsection(ordinary), _inline_subsection(retain))),
+        _vts_act(_vts_section(_inline_subsection(retain), _inline_subsection(ordinary))),
+        _vts_act(
+            _vts_section(
+                f"<subsection><content><p>{ordinary}</p><p>{retain}</p></content></subsection>"
+            )
+        ),
+        _vts_act(
+            _vts_section(
+                f"<subsection><content><p>{retain}</p><p>{ordinary}</p></content></subsection>"
+            )
+        ),
+        _vts_act(
+            _vts_section(_inline_subsection(ordinary), section_id="sec_a"),
+            _vts_section(_inline_subsection(retain), section_id="sec_b", num="15 §"),
+        ),
+        _vts_act(
+            _vts_section(_inline_subsection(retain), section_id="sec_a"),
+            _vts_section(_inline_subsection(ordinary), section_id="sec_b", num="15 §"),
+        ),
+        _vts_act(_vts_section(_paragraph_subsection(ordinary), _inline_subsection(retain))),
+        _vts_act(_vts_section(_inline_subsection(retain), _paragraph_subsection(ordinary))),
+        _vts_act(_vts_section(_paragraph_subsection(retain), _inline_subsection(ordinary))),
+        _vts_act(_vts_section(_inline_subsection(ordinary), _paragraph_subsection(retain))),
+    )
+    for xml in shapes:
+        history = _precompile_history_sections(xml, "1986/506", "Haastemiesasetus")
+        assert set(history) == {"2", "4"}
+        assert "4" not in history["2"]
+        assert "2" not in history["4"]
+
+
+def test_mixed_list_does_not_authorize_a_sibling_subordinate_clause() -> None:
+    application = _inline_subsection(
+        "etu- ja sukunimilain (946/2017) 28 §:n 2 momentin 4 kohtaa sovelletaan myös, "
+        "jos äitiys kumotaan tämän lain nojalla."
+    )
+    listed = _repeal_list_subsection("saman lain (925/1979) 3 §.")
+    for parts in ((application, listed), (listed, application)):
+        xml = _vts_act(_vts_section(*parts))
+        assert _precompile_history_sections(xml, "2017/946", "etu- ja sukunimilaki") == {}
+        assert set(_precompile_history_sections(xml, "1979/925")) == {"3"}
+
+
+def test_mixed_unresolved_clause_is_explicit_beside_a_list_item() -> None:
+    unresolved = _inline_subsection("Tällä lailla kumotaan (925/1979) jotain jota ei voi jäsentää.")
+    listed = _repeal_list_subsection("saman lain (925/1979) 3 §.")
+    whole_law = _inline_subsection("Tällä lailla kumotaan (925/1979) lukuun ottamatta sen 5 §:ää.")
+    for kept, dropped, reason in (
+        (listed, unresolved, "operative_repeal_clause_unaccounted"),
+        (unresolved, listed, "operative_repeal_clause_unaccounted"),
+        (listed, whole_law, "whole_law_repeal_complement_unresolved"),
+        (whole_law, listed, "whole_law_repeal_complement_unresolved"),
+    ):
+        xml = _vts_act(_vts_section(kept, dropped))
+        history = _precompile_history_sections(xml, "1979/925")
+        assert set(history) == {"3"}
+        partition = extract_voimaantulo_repeals_partition(xml, "1979/925")
+        assert {_target_section(op) for op in partition.accepted} == {"3"}
+        assert [record.reason_code for record in partition.source_diagnostics] == [reason]
+        assert partition.skipped_targets == ()
+        assert partition.residuals

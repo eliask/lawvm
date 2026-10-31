@@ -621,6 +621,158 @@ def _vts_take_fragment(fragment: str, positive: list[str], exceptions: list[str]
     positive.append(cleaned)
 
 
+def _xml_local_name(element: etree._Element) -> str:
+    tag = element.tag
+    if not isinstance(tag, str):
+        return ""
+    return tag.rsplit("}", 1)[-1]
+
+
+def _vts_clause_regions(section: etree._Element) -> list[tuple[str, bool, bool]]:
+    """List locally owned clauses before list-versus-inline dispatch.
+
+    Each structural ``paragraph`` is its own clause. Its repeal-list authority
+    is only the list parent that owns that paragraph. Text outside those
+    paragraphs stays a separate clause, including another subsection of the
+    same section. A list therefore cannot consume the rest of the section.
+    """
+
+    list_parents = _vts_repeal_list_parents(section)
+    regions: list[tuple[str, bool, bool]] = []
+
+    def add(text: str, under_list: bool, is_paragraph: bool) -> None:
+        if text and text.strip():
+            regions.append((text, under_list, is_paragraph))
+
+    def walk(element: etree._Element) -> None:
+        if not isinstance(element.tag, str):
+            return
+        if _xml_local_name(element) == "paragraph":
+            parent = element.getparent()
+            add(
+                etree.tostring(element, method="text", encoding="unicode"),
+                parent in list_parents,
+                True,
+            )
+            return
+        if element.find(".//{*}paragraph") is not None:
+            if element.text:
+                add(element.text, False, False)
+            for child in element:
+                walk(child)
+                if child.tail:
+                    add(child.tail, False, False)
+            return
+        add(etree.tostring(element, method="text", encoding="unicode"), False, False)
+
+    walk(section)
+    return regions
+
+
+def _fragment_is_force_except(fragment: str) -> bool:
+    """True when *fragment* is the retain-except family, not a whole-law exception."""
+    lowered = fragment.lower()
+    return (
+        "lukuun ottamatta" in lowered
+        and "voimaan" in lowered
+        and re.search(r"\bjää", lowered) is not None
+    )
+
+
+def _force_except_fragments_from_clause(
+    text: str,
+    citation_re: "re.Pattern[str]",
+    title_variants: list[str],
+) -> tuple[str, ...]:
+    """Return excluded-target fragments from one ``jää ... lukuun ottamatta voimaan`` clause.
+
+    The clause keeps its own citation or title. An ordinary repeal elsewhere
+    in the same statute does not decide whether this clause is extracted.
+    """
+    if "lukuun ottamatta" not in text.lower() or "voimaan" not in text.lower():
+        return ()
+    has_citation = bool(citation_re.search(text))
+    title_start, title_end = _find_parent_title_span(text, title_variants)
+    if not has_citation and title_start < 0:
+        return ()
+
+    after = text
+    if has_citation:
+        match = citation_re.search(text)
+        if match is None:
+            return ()
+        after = text[match.end() :]
+    elif title_start >= 0:
+        after = text[title_end:]
+
+    fragments: list[str] = []
+    for match in re.finditer(
+        r"\bjää(?:vät)?\s+(?:sen|niiden|lain|asetuksen|päätöksen)?\s*(.+?)\s+lukuun\s+ottamatta\s+voimaan\b",
+        after,
+        flags=re.IGNORECASE,
+    ):
+        fragment = match.group(1).strip(" ,;")
+        fragment = re.sub(r"\bmomenttia\b", "momentti", fragment, flags=re.IGNORECASE)
+        fragment = re.sub(r"§:ää\b", "§", fragment)
+        cleaned = re.sub(r"\s+", " ", fragment).strip()
+        if cleaned:
+            fragments.append(cleaned)
+    return tuple(fragments)
+
+
+def _account_vts_clause(
+    text: str,
+    *,
+    under_repeal_list: bool,
+    is_paragraph: bool,
+    citation_re: "re.Pattern[str]",
+    title_variants: list[str],
+    positive: list[str],
+    exceptions: list[str],
+    unaccounted: list[str],
+) -> None:
+    """Account one clause: targets, a whole-law exception, or an explicit miss."""
+    plain = re.sub(r"\s+", " ", text).strip()
+    if is_paragraph:
+        plain = re.sub(r"^\d+\)\s*", "", plain)
+    if not plain:
+        return
+
+    before = len(positive) + len(exceptions)
+    governed = False
+    retain_fragments = _force_except_fragments_from_clause(plain, citation_re, title_variants)
+    if retain_fragments:
+        governed = True
+        positive.extend(retain_fragments)
+
+    cite_matches = list(citation_re.finditer(plain))
+    if is_paragraph:
+        cite_matches = cite_matches[:1]
+    citation_governed = False
+    for cite_match in cite_matches:
+        if not (under_repeal_list or _has_repeal_enactment_before(plain, cite_match.start())):
+            continue
+        citation_governed = True
+        governed = True
+        fragment = _vts_extract_after_offset(plain, cite_match.end())
+        if retain_fragments and _fragment_is_force_except(fragment):
+            continue
+        _vts_take_fragment(fragment, positive, exceptions)
+
+    if not citation_governed:
+        title_pos, _title_end = _find_parent_title_span(plain, title_variants)
+        if title_pos >= 0 and (under_repeal_list or _has_repeal_enactment_before(plain, title_pos)):
+            governed = True
+            fragment = _vts_extract_after_parent_title(plain, title_variants)
+            if not (retain_fragments and _fragment_is_force_except(fragment)):
+                _vts_take_fragment(fragment, positive, exceptions)
+
+    if governed and len(positive) + len(exceptions) == before:
+        excerpt = plain[:240]
+        if excerpt:
+            unaccounted.append(excerpt)
+
+
 def _voimaantulo_repeal_fragment_for_parent(
     xml_bytes: bytes,
     parent_id: str,
@@ -630,9 +782,11 @@ def _voimaantulo_repeal_fragment_for_parent(
 ) -> _VtsFragmentAccount:
     """Return every repeal clause fragment that targets *parent_id*.
 
-    Searches candidate containers in document order. Each numbered item and
-    each inline citation keeps its own verb, citation, and list parent.
-    Paragraphs are not stitched together. A governed clause that yields no
+    The governed clause population is fixed before list or inline dispatch.
+    Each numbered item keeps its own list parent. Inline prose in another
+    subsection of the same section keeps its own verb and citation. A
+    retain-except clause is part of that population, not a fallback that runs
+    only when every other clause missed. A governed clause that yields no
     fragment is returned in ``unaccounted`` instead of being dropped.
     """
     empty = _VtsFragmentAccount()
@@ -656,80 +810,28 @@ def _voimaantulo_repeal_fragment_for_parent(
     exceptions: list[str] = []
     unaccounted: list[str] = []
 
-    def _note_unaccounted(text: str) -> None:
-        excerpt = re.sub(r"\s+", " ", text).strip()[:240]
-        if excerpt:
-            unaccounted.append(excerpt)
-
     for sec in all_sections:
         full_text = etree.tostring(sec, method="text", encoding="unicode")
-        if not finlex_repeal_has_operative_cue(full_text):
+        lowered = full_text.lower()
+        has_repeal_cue = finlex_repeal_has_operative_cue(full_text)
+        has_retain_except = "lukuun ottamatta" in lowered and "voimaan" in lowered
+        if not has_repeal_cue and not has_retain_except:
             continue
         has_citation = bool(citation_re.search(full_text))
         title_start, _title_end = _find_parent_title_span(full_text, title_variants)
-        has_title = title_start >= 0
-        if not has_citation and not has_title:
+        if not has_citation and title_start < 0:
             continue
-
-        paragraphs = sec.findall(".//{*}paragraph")
-        if paragraphs:
-            repeal_list_parents = _vts_repeal_list_parents(sec)
-            for para in paragraphs:
-                para_text = etree.tostring(para, method="text", encoding="unicode")
-                para_plain = re.sub(r"\s+", " ", para_text).strip()
-                para_lower = para_plain.lower()
-                para_parent = para.getparent()
-                under_repeal_list_marker = para_parent in repeal_list_parents
-                if not under_repeal_list_marker:
-                    if not finlex_repeal_has_operative_cue(para_plain) and "lukuun ottamatta" not in para_lower:
-                        continue
-                para_plain = re.sub(r"^\d+\)\s*", "", para_plain)
-                cite_match = citation_re.search(para_plain)
-                citation_has_repeal_authority = bool(
-                    cite_match
-                    and (
-                        under_repeal_list_marker
-                        or _has_repeal_enactment_before(para_plain, cite_match.start())
-                    )
-                )
-                governed = False
-                before = len(positive) + len(exceptions)
-                if cite_match and citation_has_repeal_authority:
-                    governed = True
-                    fragment = _vts_extract_after_offset(para_plain, cite_match.end())
-                    _vts_take_fragment(fragment, positive, exceptions)
-                if has_title and not (cite_match and citation_has_repeal_authority):
-                    title_pos, _title_end = _find_parent_title_span(para_plain, title_variants)
-                    title_has_repeal_authority = title_pos >= 0 and (
-                        under_repeal_list_marker
-                        or _has_repeal_enactment_before(para_plain, title_pos)
-                    )
-                    if title_has_repeal_authority:
-                        governed = True
-                        fragment = _vts_extract_after_parent_title(para_plain, title_variants)
-                        _vts_take_fragment(fragment, positive, exceptions)
-                if governed and len(positive) + len(exceptions) == before:
-                    _note_unaccounted(para_plain)
-            continue
-
-        sec_plain = re.sub(r"\s+", " ", full_text).strip()
-        governed_inline = False
-        before_inline = len(positive) + len(exceptions)
-        if has_citation:
-            for cite_match in citation_re.finditer(sec_plain):
-                if not _has_repeal_enactment_before(sec_plain, cite_match.start()):
-                    continue
-                governed_inline = True
-                fragment = _vts_extract_after_offset(sec_plain, cite_match.end())
-                _vts_take_fragment(fragment, positive, exceptions)
-        if has_title and not governed_inline:
-            title_pos, _title_end = _find_parent_title_span(sec_plain, title_variants)
-            if title_pos >= 0 and _has_repeal_enactment_before(sec_plain, title_pos):
-                governed_inline = True
-                fragment = _vts_extract_after_parent_title(sec_plain, title_variants)
-                _vts_take_fragment(fragment, positive, exceptions)
-        if governed_inline and len(positive) + len(exceptions) == before_inline:
-            _note_unaccounted(sec_plain)
+        for clause_text, under_list, is_paragraph in _vts_clause_regions(sec):
+            _account_vts_clause(
+                clause_text,
+                under_repeal_list=under_list,
+                is_paragraph=is_paragraph,
+                citation_re=citation_re,
+                title_variants=title_variants,
+                positive=positive,
+                exceptions=exceptions,
+                unaccounted=unaccounted,
+            )
 
     return _VtsFragmentAccount(
         fragments=tuple(positive),
@@ -876,72 +978,6 @@ def _vts_extract_after_parent_title(text: str, title_variants: list[str]) -> str
     if ja_statute_transition:
         cut_pos = min(cut_pos, ja_statute_transition.start())
     return after[:cut_pos].strip()
-
-
-def _voimaantulo_force_except_fragment_for_parent(
-    xml_bytes: bytes,
-    parent_id: str,
-    parent_title: str = "",
-    *,
-    parsed_source: Callable[[], _VtsParsedSource] | None = None,
-) -> tuple[str, ...]:
-    """Return every excluded-target fragment from ``jää ... lukuun ottamatta voimaan`` prose.
-
-    Cross-statute voimaantulo clauses sometimes keep another statute in force
-    except for specific provisions, e.g.:
-
-      "Haastemiesasetus (506/1986) jää sen 2 §:ää lukuun ottamatta voimaan ..."
-
-    For replay this means the named provisions are repealed in the cited parent
-    statute when the amendment enters into force.
-    """
-    if not parent_id:
-        return ()
-    citation_re = _vts_parent_citation_re(parent_id)
-    if citation_re is None:
-        return ()
-    title_variants = _parent_title_variants(parent_title)
-    tree = _resolve_vts_parsed_source(xml_bytes, parsed_source).tree
-    if tree is None:
-        return ()
-
-    all_sections = _vts_candidate_containers(tree)
-    if not all_sections:
-        return ()
-
-    fragments: list[str] = []
-    for sec in all_sections:
-        full_text = re.sub(r"\s+", " ", etree.tostring(sec, method="text", encoding="unicode")).strip()
-        if "lukuun ottamatta" not in full_text.lower() or "voimaan" not in full_text.lower():
-            continue
-        has_citation = bool(citation_re.search(full_text))
-        title_start, title_end = _find_parent_title_span(full_text, title_variants)
-        has_title = title_start >= 0
-        if not has_citation and not has_title:
-            continue
-
-        after = full_text
-        if has_citation:
-            match = citation_re.search(full_text)
-            assert match is not None
-            after = full_text[match.end():]
-        elif has_title:
-            after = full_text[title_end:]
-
-        m = re.search(
-            r"\bjää(?:vät)?\s+(?:sen|niiden|lain|asetuksen|päätöksen)?\s*(.+?)\s+lukuun\s+ottamatta\s+voimaan\b",
-            after,
-            flags=re.IGNORECASE,
-        )
-        if not m:
-            continue
-        fragment = m.group(1).strip(" ,;")
-        fragment = re.sub(r"\bmomenttia\b", "momentti", fragment, flags=re.IGNORECASE)
-        fragment = re.sub(r"§:ää\b", "§", fragment)
-        cleaned = re.sub(r"\s+", " ", fragment).strip()
-        if cleaned:
-            fragments.append(cleaned)
-    return tuple(fragments)
 
 
 def _expand_section_range_vts(start: str, end: str) -> list[str]:
@@ -1216,19 +1252,6 @@ def extract_voimaantulo_repeals_partition(
             )
         )
     positive_fragments = list(account.fragments)
-    if (
-        not positive_fragments
-        and not account.exception_clauses
-        and not account.unaccounted
-    ):
-        positive_fragments.extend(
-            _voimaantulo_force_except_fragment_for_parent(
-                xml_bytes,
-                parent_id,
-                parent_title=parent_title,
-                parsed_source=_parsed_source,
-            )
-        )
     if not positive_fragments and not source_diagnostics:
         diagnostic = _classify_vts_source_diagnostic(
             xml_bytes,
