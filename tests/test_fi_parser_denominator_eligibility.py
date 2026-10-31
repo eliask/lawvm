@@ -3926,13 +3926,22 @@ def test_verified_maintained_subject_activates_without_an_observation_request(
     """Observation request and sinks do not decide production execution.
 
     No request, a matching request, and a request that does not name the
-    route share one source, prestate, and maintained handoff. Terminals,
-    state revision, and unresolved influence stay the same. The selected
-    Replace stays out of both compile calls. An outside-family Insert still
-    compiles.
+    route share one source, prestate, and maintained handoff. Each installs
+    the amendment's sections 3 and 4: the committed text differs from the
+    parent, matches the amendment source, and is the successor on 2026-01-26.
+    The selected Replace stays out of both compile calls. An outside-family
+    Insert still compiles.
     """
 
+    from lawvm.core.ir_helpers import irnode_to_text
     from lawvm.core.semantic_types import StructuralAction
+    from lawvm.core.timeline_results import TimelineCommittedVersionInput
+    from lawvm.finland.effective_time_programme_consumption import (
+        EffectiveTimeProgrammeStatus,
+        OwnedHistorySelectionStatus,
+        select_owned_history_point_in_time,
+    )
+    from lawvm.finland.section_keys import extract_ir_sections
     from lawvm.finland.parser_operation_partition_check import (
         ParserOperationOutsideFamilyAgreement,
         ParserOperationPartitionAgreement,
@@ -3952,6 +3961,35 @@ def test_verified_maintained_subject_activates_without_an_observation_request(
     corpus = get_corpus()
     parent_xml = corpus.read_source(parent_id)
     assert type(parent_xml) is bytes and parent_xml
+    amendment_xml = corpus.read_source(amendment_id)
+    assert type(amendment_xml) is bytes and amendment_xml
+    assert b"2026-01-26" in amendment_xml
+    effective = "2026-01-26"
+    added_phrase = "vuosittaisen hakemuksen viimeisestä jättämispäivästä"
+    removed_phrase = "Edellä mainitussa osuudessa ei oteta huomioon"
+    assert added_phrase.encode("utf-8") in amendment_xml
+    assert removed_phrase.encode("utf-8") in parent_xml
+
+    def _section_text(root: Any, label: str) -> str:
+        node = extract_ir_sections(root)[f"section:{label}"]
+        return irnode_to_text(node)
+
+    parent_ir = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor).base_ir
+    parent_sections = {
+        label: _section_text(parent_ir, label) for label in ("3", "4")
+    }
+    amendment_sections = {
+        label: _section_text(
+            StatuteContext.from_xml(amendment_xml, _fi_label_postprocessor).base_ir,
+            label,
+        )
+        for label in ("3", "4")
+    }
+    assert parent_sections != amendment_sections
+    assert added_phrase in amendment_sections["3"]
+    assert added_phrase not in parent_sections["3"]
+    assert removed_phrase in parent_sections["4"]
+    assert removed_phrase not in amendment_sections["4"]
     matching = _formula_request(amendment_id, parent_id)
     nonmatching = FinlandSourceFormulaOccurrenceRequest.exact_whole_section_replace(
         affecting_work_id=amendment_id,
@@ -4029,17 +4067,56 @@ def test_verified_maintained_subject_activates_without_an_observation_request(
             )
         return result
 
-    executions = [
-        _execution_observation(run_case(request, sinks_present=sinks_present))
+    results = [
+        run_case(request, sinks_present=sinks_present)
         for request in (None, matching, nonmatching)
         for sinks_present in (False, True)
     ]
+    executions = [_execution_observation(result) for result in results]
     assert len(executions) == 6
     assert len({execution for execution in executions}) == 1
     revision, checked_rows, _source_rows = executions[0]
-    assert type(revision) is int
+    assert revision == 1
     assert checked_rows
     assert checked_rows[0][0]
+    for result in results:
+        evidence = result.checked_transition_history_evidence
+        assert len(evidence) == 1
+        account = evidence[0].account
+        committed = tuple(
+            terminal
+            for terminal in account.member_terminals
+            if type(terminal) is TimelineCommittedVersionInput
+        )
+        assert len(committed) == 2
+        assert evidence[0].wave_evidence.process_pre_revision == 0
+        assert evidence[0].wave_evidence.process_post_revision == 1
+        consumption = evidence[0].programme_consumption
+        assert consumption is not None
+        assert consumption.status is EffectiveTimeProgrammeStatus.CONSUMED
+        output_sections = extract_ir_sections(result.output.ir)
+        for terminal in committed:
+            assert terminal.resolved_target_path[-1][0] == "section"
+            label = terminal.resolved_target_path[-1][1]
+            assert label in amendment_sections
+            landed = irnode_to_text(terminal.landed_section.to_ir_node())
+            assert landed == amendment_sections[label]
+            assert landed != parent_sections[label]
+            assert irnode_to_text(output_sections[f"section:{label}"]) == landed
+            assert terminal.transition_instant == effective
+            successor = select_owned_history_point_in_time(
+                consumption,
+                as_of=effective,
+                occurrence_id=terminal.compiled_occurrence_root,
+            )
+            assert successor.status is OwnedHistorySelectionStatus.TRANSITION_SUCCESSOR
+            assert successor.terminal_root == terminal.terminal_root
+            prior = select_owned_history_point_in_time(
+                consumption,
+                as_of="2026-01-25",
+                occurrence_id=terminal.compiled_occurrence_root,
+            )
+            assert prior.status is OwnedHistorySelectionStatus.NOT_YET
 
     compiled_inputs.clear()
     selected_run = _run_process(
