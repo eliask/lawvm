@@ -5054,17 +5054,18 @@ def _process_muutoslaki_resolved_body(
                             )
                         )
                     else:
-                        # Sealed Replace spine activates on a verified
-                        # formula account that matches the original acquired
-                        # physical reconstruction. A maintained claim still
-                        # needs the caller route request. A supported exact
-                        # whole-section Replace with no maintained claim
-                        # enters from that verified subject. The claim list
-                        # is not extended.
-                        if (
-                            source_formula_request_for_route is not None
-                            or maintained_requirement is None
-                        ):
+                        # Verified producer-owned eligible subject. Production
+                        # follows that subject when the required handoff is
+                        # complete. An observation request may change the
+                        # published account. It does not decide execution.
+                        # The claim list is not extended.
+                        required_handoff_complete = (
+                            maintained_requirement is None
+                            or _complete_maintained_selected_family_handoff(
+                                process_call.compiler_source_handoff
+                            )
+                        )
+                        if required_handoff_complete:
                             member_effect_inputs = compile_inputs
                         route_publication = (
                             compile_inputs.formula_account
@@ -5122,16 +5123,14 @@ def _process_muutoslaki_resolved_body(
             )
             route_publication = sink_account
             result_builder.source_formula_construction_accounts = (sink_account,)
-            # Caller near-miss: publish mismatch to the sink only; do not
-            # activate the sealed Replace spine on the owned eligible subject.
-            member_effect_inputs = None
+            # Caller near-miss changes the published observation only.
+            # Production keeps the verified producer-owned subject.
         if (
             source_formula_request is not None
             and source_formula_request_for_route is None
         ):
-            # Validated caller request does not name this amendment route;
-            # keep the ordinary path and leave member-effect custody empty.
-            member_effect_inputs = None
+            # The caller request does not name this route. That changes the
+            # published observation. It does not clear production custody.
             if (
                 route_publication.disposition
                 is FinlandPhysicalOccurrenceDisposition.VERIFIED
@@ -5152,29 +5151,6 @@ def _process_muutoslaki_resolved_body(
                     route_publication,
                 )
                 sink_account = route_publication
-        if (
-            source_formula_request is None
-            and member_effect_inputs is None
-            and route_publication.disposition
-            is FinlandPhysicalOccurrenceDisposition.VERIFIED
-        ):
-            # Without an explicit caller request, withhold the sealed
-            # Replace spine but keep a typed construction refusal so
-            # selected-family partition custody can retain source-compilation
-            # history instead of widening the ordinary op stream.
-            route_publication = build_finland_source_formula_occurrence_terminal_account(
-                disposition=(
-                    FinlandPhysicalOccurrenceDisposition.SOURCE_OCCURRENCE_WITHHELD
-                ),
-                detail=(
-                    "eligible whole-section Replace subject verified without "
-                    "an explicit matching source-formula request for this edge"
-                ),
-            )
-            result_builder.source_formula_construction_accounts = (
-                route_publication,
-            )
-            sink_account = route_publication
         if (
             source_formula_sink is not None
             and sink_request is not None

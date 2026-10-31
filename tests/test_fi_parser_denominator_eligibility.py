@@ -3369,9 +3369,9 @@ def test_requested_process_caller_label_mismatch_is_profile_mismatch(
         formula_results[0].account.detail
     )
     assert formula_results[0].account.occurrence is None
-    # A member-effect population is the sealed Replace spine entry.
-    # Caller near-miss publishes the formula refusal and leaves it empty.
-    assert member_populations == []
+    # The near-miss is an observation. The verified subject still enters
+    # the sealed Replace spine.
+    assert len(member_populations) == 1
 
 
 def test_requested_process_receiving_disagreement_withholds_without_checked_helper(
@@ -3876,3 +3876,199 @@ def test_requested_process_retains_checked_helper_after_producer_alias_rebind(
         is FinlandPhysicalOccurrenceDisposition.VERIFIED
     )
     assert len(run.member_effect_populations) == 1
+
+
+def _execution_observation(result: FinlandProcessPhaseResult) -> tuple[object, ...]:
+    """Terminals, state revision, and unresolved influence. Not the observation account."""
+
+    checked_rows: list[tuple[object, ...]] = []
+    for evidence in result.checked_transition_history_evidence:
+        account = evidence.account
+        terminals = tuple(
+            (
+                type(terminal).__name__,
+                getattr(terminal, "reason_codes", ()),
+                getattr(terminal, "resolved_target_path", None),
+                getattr(terminal, "source_terminal_kind", None),
+            )
+            for terminal in account.member_terminals
+        )
+        influences = tuple(
+            influence.influence_root
+            for influence in account.influence_account.influences
+        )
+        checked_rows.append((terminals, account.influence_count, influences))
+    source_rows: list[tuple[object, ...]] = []
+    for account in result.source_compilation_history_accounts:
+        terminals = tuple(
+            (
+                type(terminal).__name__,
+                getattr(terminal, "reason_codes", ()),
+                getattr(terminal, "source_terminal_kind", None),
+            )
+            for terminal in account.member_terminals
+        )
+        influences = tuple(
+            influence.influence_root
+            for influence in account.influence_account.influences
+        )
+        source_rows.append((terminals, account.influence_count, influences))
+    return (
+        result.output.revision,
+        tuple(checked_rows),
+        tuple(source_rows),
+    )
+
+
+def test_verified_maintained_subject_activates_without_an_observation_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Observation request and sinks do not decide production execution.
+
+    No request, a matching request, and a request that does not name the
+    route share one source, prestate, and maintained handoff. Terminals,
+    state revision, and unresolved influence stay the same. The selected
+    Replace stays out of both compile calls. An outside-family Insert still
+    compiles.
+    """
+
+    from lawvm.core.semantic_types import StructuralAction
+    from lawvm.finland.parser_operation_partition_check import (
+        ParserOperationOutsideFamilyAgreement,
+        ParserOperationPartitionAgreement,
+    )
+    from lawvm.finland.source_formula_carriage import (
+        FinlandSourceFormulaOccurrenceRequest,
+    )
+    from lawvm.finland.source_revision_physical_occurrence import (
+        FinlandPhysicalOccurrenceDisposition,
+    )
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping production activation")
+
+    amendment_id = "2026/87"
+    parent_id = "2023/127"
+    corpus = get_corpus()
+    parent_xml = corpus.read_source(parent_id)
+    assert type(parent_xml) is bytes and parent_xml
+    matching = _formula_request(amendment_id, parent_id)
+    nonmatching = FinlandSourceFormulaOccurrenceRequest.exact_whole_section_replace(
+        affecting_work_id=amendment_id,
+        affected_work_id="1999/1",
+        labels=("3", "4"),
+    )
+    assert matching.matches_route(amendment_id=amendment_id, parent_id=parent_id)
+    assert not nonmatching.matches_route(
+        amendment_id=amendment_id,
+        parent_id=parent_id,
+    )
+    real_compile = process_pipeline.compile_amendment_ops
+    compiled_inputs: list[tuple[Any, ...]] = []
+
+    def observe_compile(state: Any, ops: list[Any], *args: Any, **kwargs: Any) -> Any:
+        compiled_inputs.append(tuple(ops))
+        return real_compile(state, ops, *args, **kwargs)
+
+    monkeypatch.setattr(process_pipeline, "compile_amendment_ops", observe_compile)
+
+    def run_case(
+        request: FinlandSourceFormulaOccurrenceRequest | None,
+        *,
+        sinks_present: bool,
+    ) -> FinlandProcessPhaseResult:
+        compiled_inputs.clear()
+        context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+        prestate = copy.deepcopy(context.base_ir)
+        formula_rows: list[Any] | None = [] if request is not None else None
+        member_rows: list[Any] | None = [] if sinks_present else None
+        process_call = resolve_process_amendment_call(
+            ProcessAmendmentRequest(
+                amendment_id=amendment_id,
+                state=ReplayState(ir=copy.deepcopy(prestate)),
+                ctx=context,
+                replay_mode="legal_pit",
+                parent_id=parent_id,
+                corpus=corpus,
+                strict_profile=default_finland_strict_profile(),
+                source_formula_occurrence_request=request,
+                compiler_source_handoff=_maintained_process_handoff(
+                    amendment_id,
+                    parent_id,
+                ),
+                explicit_outside_selected_family_compatibility=False,
+            ),
+            ProcessAmendmentSinks(
+                source_formula_occurrence_results_out=formula_rows,
+                member_effect_populations_out=member_rows,
+            ),
+        )
+        result = process_pipeline.process_muutoslaki_resolved(
+            process_call,
+            parser_denominator_eligibility_observer=(
+                FinlandParserDenominatorEligibilityObserver()
+                if sinks_present
+                else None
+            ),
+        )
+        assert type(result) is FinlandProcessPhaseResult
+        assert compiled_inputs == []
+        if member_rows is not None:
+            assert len(member_rows) == 1
+        if formula_rows is not None and request is matching:
+            assert len(formula_rows) == 1
+            assert (
+                formula_rows[0].account.disposition
+                is FinlandPhysicalOccurrenceDisposition.VERIFIED
+            )
+        if formula_rows is not None and request is nonmatching:
+            assert len(formula_rows) == 1
+            assert (
+                formula_rows[0].account.disposition
+                is not FinlandPhysicalOccurrenceDisposition.VERIFIED
+            )
+        return result
+
+    executions = [
+        _execution_observation(run_case(request, sinks_present=sinks_present))
+        for request in (None, matching, nonmatching)
+        for sinks_present in (False, True)
+    ]
+    assert len(executions) == 6
+    assert len({execution for execution in executions}) == 1
+    revision, checked_rows, _source_rows = executions[0]
+    assert type(revision) is int
+    assert checked_rows
+    assert checked_rows[0][0]
+
+    compiled_inputs.clear()
+    selected_run = _run_process(
+        "2000/1021",
+        "1995/283",
+        request_present=False,
+        sinks_out={"draft_candidate_accounts_out": []},
+    )
+    assert type(selected_run.result) is FinlandProcessPhaseResult
+    assert len(selected_run.result.parser_operation_partition_results) == 1
+    partition = selected_run.result.parser_operation_partition_results[0]
+    assert type(partition) is ParserOperationPartitionAgreement
+    assert partition.selected_operations
+    assert len(compiled_inputs) == 2
+    assert all(
+        all(selected is not compiled for compiled in compiled_ops)
+        for compiled_ops in compiled_inputs
+        for selected in partition.selected_operations
+    )
+
+    compiled_inputs.clear()
+    outside = _run_process("2020/326", "2020/87", request_present=False)
+    assert type(outside.result) is FinlandProcessPhaseResult
+    outside_partition = outside.result.parser_operation_partition_results[0]
+    assert type(outside_partition) is ParserOperationOutsideFamilyAgreement
+    compiled_actions = [
+        operation.lo.action
+        for compiled_ops in compiled_inputs
+        for operation in compiled_ops
+        if operation.lo is not None
+    ]
+    assert StructuralAction.INSERT in compiled_actions
