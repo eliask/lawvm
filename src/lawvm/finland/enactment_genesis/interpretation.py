@@ -1203,20 +1203,58 @@ def _qualify_content_wrapper(
     return all(_is_section_element(child) for child in element_children)
 
 
-def _try_build_plain_section(
+@dataclass(frozen=True, slots=True)
+class DirectSectionFrame:
+    """Number and heading qualified by the plain-section leaf rules.
+
+    The body is not part of this frame. A rich inline, list, or table
+    section can carry the same frame without becoming a plain paragraph.
+    """
+
+    source_eid: str
+    number: int
+    number_text: str
+    heading_text: str
+    num_occurrence_id: str
+    heading_occurrence_id: str
+    num_raw: str
+    heading_raw: str
+
+
+def qualify_direct_section_frame(
     *,
     section_occ: FinlandSourceStructuralOccurrence,
     section_unit: FinlandFrozenSyntaxUnit,
     by_id: dict[str, FinlandSourceStructuralOccurrence],
     units: dict[str, FinlandFrozenSyntaxUnit],
-    work_id: str,
-    profile_id: str,
-    duplicate_blocked: set[str],
-    structural_by_key: dict[tuple[str, str], StructuralSourceOccurrenceRow],
-) -> PlainSectionBuildPackage | None:
-    """Return contribution package or None when the section is unsupported."""
-    if section_occ.occurrence_id in duplicate_blocked:
+) -> DirectSectionFrame | None:
+    """Return the qualified frame, or None when the leaf rules fail.
+
+    This is the plain-section owner's frame decision. It does not admit
+    the section body.
+    """
+
+    read = _read_direct_section_frame(
+        section_occ=section_occ,
+        section_unit=section_unit,
+        by_id=by_id,
+        units=units,
+    )
+    if read is None:
         return None
+    frame, _subsection_pairs = read
+    return frame
+
+
+def _read_direct_section_frame(
+    *,
+    section_occ: FinlandSourceStructuralOccurrence,
+    section_unit: FinlandFrozenSyntaxUnit,
+    by_id: dict[str, FinlandSourceStructuralOccurrence],
+    units: dict[str, FinlandFrozenSyntaxUnit],
+) -> tuple[DirectSectionFrame, tuple[tuple[FinlandSourceStructuralOccurrence, FinlandFrozenSyntaxUnit], ...]] | None:
+    """Frame plus the element children that follow the heading."""
+
     if not _is_akn_element(section_unit, SECTION_LOCAL_NAME):
         return None
     if not _unit_has_only_eid_attr(section_unit):
@@ -1225,7 +1263,6 @@ def _try_build_plain_section(
         return None
     if not is_xml_boundary_whitespace_only(section_unit.tail):
         return None
-
     eid = exact_attr_value(section_unit, SECTION_EID_ATTR)
     if eid is None:
         return None
@@ -1248,12 +1285,11 @@ def _try_build_plain_section(
         if not is_xml_boundary_whitespace_only(child_unit.tail):
             return None
         element_children.append((child, child_unit))
-
     if len(element_children) < 3:
         return None
     num_occ, num_unit = element_children[0]
     heading_occ, heading_unit = element_children[1]
-    subsection_pairs = element_children[2:]
+    subsection_pairs = tuple(element_children[2:])
     if not subsection_pairs:
         return None
     if not _is_akn_element(num_unit, NUM_LOCAL_NAME):
@@ -1268,52 +1304,100 @@ def _try_build_plain_section(
         return None
     if not is_xml_boundary_whitespace_only(heading_unit.tail):
         return None
+    num_raw = num_unit.text or ""
+    number_text, _num_changed = trim_xml_boundary_whitespace(num_raw)
+    if number_text == "":
+        return None
+    number = parse_section_num_leaf(number_text)
+    if number is None or number != section_n:
+        return None
+    heading_raw = heading_unit.text or ""
+    heading_text, _heading_changed = trim_xml_boundary_whitespace(heading_raw)
+    if heading_text == "":
+        return None
+    frame = DirectSectionFrame(
+        source_eid=eid,
+        number=number,
+        number_text=number_text,
+        heading_text=heading_text,
+        num_occurrence_id=num_occ.occurrence_id,
+        heading_occurrence_id=heading_occ.occurrence_id,
+        num_raw=num_raw,
+        heading_raw=heading_raw,
+    )
+    return frame, subsection_pairs
+
+
+def _try_build_plain_section(
+    *,
+    section_occ: FinlandSourceStructuralOccurrence,
+    section_unit: FinlandFrozenSyntaxUnit,
+    by_id: dict[str, FinlandSourceStructuralOccurrence],
+    units: dict[str, FinlandFrozenSyntaxUnit],
+    work_id: str,
+    profile_id: str,
+    duplicate_blocked: set[str],
+    structural_by_key: dict[tuple[str, str], StructuralSourceOccurrenceRow],
+) -> PlainSectionBuildPackage | None:
+    """Return contribution package or None when the section is unsupported."""
+    if section_occ.occurrence_id in duplicate_blocked:
+        return None
+    read = _read_direct_section_frame(
+        section_occ=section_occ,
+        section_unit=section_unit,
+        by_id=by_id,
+        units=units,
+    )
+    if read is None:
+        return None
+    frame, subsection_pairs = read
+    eid = frame.source_eid
+    section_n = frame.number
+    num_occ = by_id[frame.num_occurrence_id]
+    heading_occ = by_id[frame.heading_occurrence_id]
+    num_text = frame.number_text
+    heading_text = frame.heading_text
 
     normalizations: list[PlainSectionNormalizationWitness] = []
     owned_occurrence_ids: set[str] = {section_occ.occurrence_id}
 
-    def _normalize_leaf(
-        occ: FinlandSourceStructuralOccurrence, raw: str
-    ) -> str | None:
-        trimmed, changed = trim_xml_boundary_whitespace(raw)
-        if trimmed == "":
-            return None
-        if changed:
-            root = plain_section_normalization_witness_root_for(
+    def _record_trim(
+        occ: FinlandSourceStructuralOccurrence, raw: str, trimmed: str
+    ) -> None:
+        if raw == trimmed:
+            return
+        root = plain_section_normalization_witness_root_for(
+            rule_id=PlainSectionNormalizationRuleId.XML_BOUNDARY_WHITESPACE,
+            source_occurrence_id=occ.occurrence_id,
+            revision_id=occ.revision_id,
+            before_text=raw,
+            after_text=trimmed,
+            profile_id=profile_id,
+        )
+        normalizations.append(
+            PlainSectionNormalizationWitness(
                 rule_id=PlainSectionNormalizationRuleId.XML_BOUNDARY_WHITESPACE,
                 source_occurrence_id=occ.occurrence_id,
                 revision_id=occ.revision_id,
                 before_text=raw,
                 after_text=trimmed,
-                profile_id=profile_id,
+                witness_root=root,
             )
-            normalizations.append(
-                PlainSectionNormalizationWitness(
-                    rule_id=PlainSectionNormalizationRuleId.XML_BOUNDARY_WHITESPACE,
-                    source_occurrence_id=occ.occurrence_id,
-                    revision_id=occ.revision_id,
-                    before_text=raw,
-                    after_text=trimmed,
-                    witness_root=root,
-                )
-            )
-        return trimmed
+        )
 
-    num_raw = num_unit.text or ""
-    num_text = _normalize_leaf(num_occ, num_raw)
-    if num_text is None:
-        return None
-    num_n = parse_section_num_leaf(num_text)
-    if num_n is None or num_n != section_n:
-        return None
-
-    heading_raw = heading_unit.text or ""
-    heading_text = _normalize_leaf(heading_occ, heading_raw)
-    if heading_text is None:
-        return None
-
+    _record_trim(num_occ, frame.num_raw, num_text)
+    _record_trim(heading_occ, frame.heading_raw, heading_text)
     owned_occurrence_ids.add(num_occ.occurrence_id)
     owned_occurrence_ids.add(heading_occ.occurrence_id)
+
+    def _normalize_leaf(
+        occ: FinlandSourceStructuralOccurrence, raw: str
+    ) -> str | None:
+        trimmed, _changed = trim_xml_boundary_whitespace(raw)
+        if trimmed == "":
+            return None
+        _record_trim(occ, raw, trimmed)
+        return trimmed
 
     subsection_nodes: list[IRNode] = []
     mappings: list[PlainSectionMappingRow] = []

@@ -11,11 +11,20 @@ the base-source-set horizon unresolved unless
 and that revision's digest equals the payload digest. A bare digest does
 not name the horizon. Process does not supply a universe.
 
-A checked inline, list, or table contribution stays on the section. The
-joined string is the reading witness. Completeness is the source's own
-plain and unsupported sections. A source that lacks one content family is
-not incomplete for that reason alone. A section that the existing
-projectors cannot check is a missing contribution.
+A checked inline, list, or table contribution stays on the section. A
+plain section keeps the typed section value the plain-section owner
+already built: frame, number, heading, and subsection content. The joined
+string is only the reading projection of that value or of the rich
+contribution. Completeness is the source's own plain and unsupported
+sections. A source that lacks one content family is not incomplete for
+that reason alone. A section that the existing projectors cannot check
+is a missing contribution.
+
+Legal parent and order come from the interpretation support edge. The
+edge's carrier is a transparent wrapper, so the legal parent is that
+carrier's source parent, and the order is the edge ordinal. The receipt
+is not sorted by eId. Several roles on one revision are one read: the
+section population is the revision's occurrences, not one copy per role.
 
 Original sections are admitted only from a revision whose elaborated
 source occurrence is already legal content for that role, compartment,
@@ -27,7 +36,9 @@ body role on its own revision still is.
 from dataclasses import dataclass
 from enum import StrEnum
 
+from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.base_source_set.compartments import BaseCompartmentKind
 from lawvm.finland.base_source_set.roles import BaseSourceRole
 from lawvm.finland.original_enactment_source_completeness.universe import (
@@ -37,8 +48,10 @@ from lawvm.finland.enactment_genesis.account import (
     EnactmentGenesisFullWorkClaim,
     EnactmentGenesisOutcome,
     FinlandEnactmentGenesisComputation,
+    InterpretationObservationFacet,
     PlainSectionContentDispositionKind,
     SourceOccurrenceTerminal,
+    plain_section_ir_value_root,
 )
 from lawvm.finland.enactment_genesis.plain_section_content_syntax import (
     POSITIVE_ELEMENT_NAMESPACES,
@@ -79,6 +92,7 @@ class WholeWorkOriginalWithholdReason(StrEnum):
     EMPTY_CONTENT = "empty_content"
     DUPLICATE_SECTION = "duplicate_section"
     NO_ORIGINAL_SECTIONS = "no_original_sections"
+    SOURCE_PLACEMENT_UNRESOLVED = "source_placement_unresolved"
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,9 +100,13 @@ class ConsumedOriginalSection:
     """One original section the programme received.
 
     ``contribution`` is the checked inline, list, or table. A plain section
-    has none. ``content_text`` repeats that contribution as a reading
-    witness and is not a second structure. A table witness follows the
-    prose siblings' content-child order around the cells.
+    has none of those; its meaning is ``section_value``. ``number_text`` and
+    ``heading_text`` are the qualified frame leaves. ``content_text`` is the
+    reading projection of ``section_value`` or of the rich contribution, not
+    a second structure. ``placement_parent_occurrence_id`` is the legal
+    parent from the source relation, and ``source_order`` is that relation's
+    ordinal. A table witness follows the prose siblings' content-child
+    order around the cells.
     """
 
     revision_id: str
@@ -99,13 +117,33 @@ class ConsumedOriginalSection:
     content_text: str
     contribution: OriginalSectionContribution | None
     content_root: str
+    section_value: IRNode | None = None
+    number_text: str | None = None
+    heading_text: str | None = None
+    source_order: int | None = None
 
     def __post_init__(self) -> None:
         witness = _reading_witness(self.contribution)
+        if self.contribution is not None and self.section_value is not None:
+            raise ValueError("a plain section is not also an inline, list, or table")
         if self.contribution is not None and self.family_id != self.contribution.family_id:
             raise ValueError("original section family does not join its contribution")
         if witness is not None and witness != self.content_text:
             raise ValueError("original section text does not join its contribution")
+        if self.section_value is not None:
+            plain_witness = _plain_reading_witness(self.section_value)
+            if plain_witness != self.content_text:
+                raise ValueError("original section text does not join its plain value")
+            number_text, heading_text = _frame_texts(self.section_value)
+            if self.number_text != number_text or self.heading_text != heading_text:
+                raise ValueError("original section frame does not join its plain value")
+        if self.section_value is not None or self.contribution is not None:
+            if type(self.number_text) is not str or not self.number_text:
+                raise ValueError("original section frame has no number")
+            if type(self.heading_text) is not str or not self.heading_text:
+                raise ValueError("original section frame has no heading")
+            if type(self.source_order) is not int or self.source_order < 0:
+                raise ValueError("original section has no source order")
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,14 +231,14 @@ def consume_whole_work_original(
     later_digests = set(request.base_source_set.request.later_amendment_digests)
     original_revisions = _revisions_admitted_for_original_content(computation)
     bindings = {binding.revision_id: binding for binding in request.revision_syntax_bindings}
-    collected: list[ConsumedOriginalSection] = []
+    facet = computation.elaboration.account.interpretation_observation
+    collected: list[tuple[tuple[int, int], ConsumedOriginalSection]] = []
     seen: set[tuple[str, str]] = set()
     admitted_eids: set[str] = set()
+    used_orders: set[tuple[int, int]] = set()
 
-    for attempt in sorted(
-        request.exact_source_topology.account.attempts,
-        key=lambda row: row.revision_id,
-    ):
+    # Topology attempt order is selected-revision order. It is not an eId sort.
+    for attempt_index, attempt in enumerate(request.exact_source_topology.account.attempts):
         if attempt.revision_id not in original_revisions:
             continue
         binding = bindings.get(attempt.revision_id)
@@ -220,16 +258,33 @@ def consume_whole_work_original(
                     claim,
                     WholeWorkOriginalWithholdReason.DUPLICATE_SECTION,
                 )
+            placement = _legal_placement(
+                facet,
+                revision_id=attempt.revision_id,
+                section_occurrence_id=occurrence.occurrence_id,
+                by_id=by_id,
+            )
             plain_row = plain_by_occurrence.get(key)
             if plain_row is not None:
-                text = " ".join(irnode_to_text(plain_row.section_value).split())
+                if placement is None:
+                    return _withheld(
+                        request.work_id,
+                        claim,
+                        WholeWorkOriginalWithholdReason.SOURCE_PLACEMENT_UNRESOLVED,
+                    )
+                number_text, heading_text = _frame_texts(plain_row.section_value)
+                text = _plain_reading_witness(plain_row.section_value)
                 section = _section(
                     revision_id=attempt.revision_id,
                     section_eid=plain_row.source_section_eid,
                     section_occurrence_id=occurrence.occurrence_id,
-                    parent_occurrence_id=occurrence.parent_occurrence_id,
+                    parent_occurrence_id=placement[0],
+                    source_order=placement[1],
                     family_id=plain_row.profile_id,
                     content_text=text,
+                    number_text=number_text,
+                    heading_text=heading_text,
+                    section_value=plain_row.section_value,
                 )
             elif key in unsupported:
                 if (
@@ -250,12 +305,24 @@ def consume_whole_work_original(
                     units=units,
                     blocked=False,
                 )
+                section_unit = units.get(occurrence.syntax_unit_id)
+                if placement is None or section_unit is None:
+                    return _withheld(
+                        request.work_id,
+                        claim,
+                        WholeWorkOriginalWithholdReason.SOURCE_PLACEMENT_UNRESOLVED,
+                    )
                 projected = _projected_section(
                     revision_id=attempt.revision_id,
                     section_eid=occurrence.source_eid,
                     section_occurrence_id=occurrence.occurrence_id,
-                    parent_occurrence_id=occurrence.parent_occurrence_id,
+                    parent_occurrence_id=placement[0],
+                    source_order=placement[1],
                     projection=projection,
+                    section_occ=occurrence,
+                    section_unit=section_unit,
+                    by_id=by_id,
+                    units=units,
                 )
                 if projected is None:
                     return _withheld(
@@ -266,6 +333,13 @@ def consume_whole_work_original(
                 section = projected
             else:
                 continue
+            order_key = (attempt_index, section.source_order)
+            if section.source_order is None or order_key in used_orders:
+                return _withheld(
+                    request.work_id,
+                    claim,
+                    WholeWorkOriginalWithholdReason.SOURCE_PLACEMENT_UNRESOLVED,
+                )
             if not section.content_text:
                 return _withheld(
                     request.work_id,
@@ -280,7 +354,8 @@ def consume_whole_work_original(
                 )
             seen.add(key)
             admitted_eids.add(section.section_eid)
-            collected.append(section)
+            used_orders.add(order_key)
+            collected.append((order_key, section))
 
     if not collected:
         return _withheld(
@@ -288,12 +363,7 @@ def consume_whole_work_original(
             claim,
             WholeWorkOriginalWithholdReason.NO_ORIGINAL_SECTIONS,
         )
-    ordered = tuple(
-        sorted(
-            collected,
-            key=lambda row: (row.revision_id, row.section_eid, row.section_occurrence_id),
-        )
-    )
+    ordered = tuple(section for _order, section in sorted(collected, key=lambda item: item[0]))
     return WholeWorkOriginalConsumption(
         status=WholeWorkOriginalConsumptionStatus.CONSUMED,
         work_id=request.work_id,
@@ -412,16 +482,24 @@ def _contribution_wire(contribution: OriginalSectionContribution | None) -> obje
     raise TypeError("original section contribution is outside the closed families")
 
 
+_SECTION_CONTENT_DOMAIN = "fi.whole_work_original.section_content.v3"
+
+
 def _section(
     *,
     revision_id: str,
     section_eid: str,
     section_occurrence_id: str,
     parent_occurrence_id: str | None,
+    source_order: int,
     family_id: str,
     content_text: str,
+    number_text: str,
+    heading_text: str,
     contribution: OriginalSectionContribution | None = None,
+    section_value: IRNode | None = None,
 ) -> ConsumedOriginalSection:
+    plain_root = None if section_value is None else plain_section_ir_value_root(section_value)
     return ConsumedOriginalSection(
         revision_id=revision_id,
         section_eid=section_eid,
@@ -431,17 +509,25 @@ def _section(
         content_text=content_text,
         contribution=contribution,
         content_root=leaf_hash(
-            "fi.whole_work_original.section_content.v2",
+            _SECTION_CONTENT_DOMAIN,
             {
                 "revision_id": revision_id,
                 "section_eid": section_eid,
                 "section_occurrence_id": section_occurrence_id,
                 "placement_parent_occurrence_id": parent_occurrence_id,
+                "source_order": source_order,
                 "family_id": family_id,
+                "number_text": number_text,
+                "heading_text": heading_text,
+                "plain_section_root": plain_root,
                 "content_text": content_text,
                 "contribution": _contribution_wire(contribution),
             },
         ),
+        section_value=section_value,
+        number_text=number_text,
+        heading_text=heading_text,
+        source_order=source_order,
     )
 
 
@@ -451,8 +537,16 @@ def _projected_section(
     section_eid: str,
     section_occurrence_id: str,
     parent_occurrence_id: str | None,
+    source_order: int,
     projection,
+    section_occ,
+    section_unit,
+    by_id,
+    units,
 ) -> ConsumedOriginalSection | None:
+    from lawvm.finland.enactment_genesis.interpretation import (
+        qualify_direct_section_frame,
+    )
     from lawvm.finland.original_enactment_source_completeness.content_families import (
         ProjectedSectionTerminal,
         exclusion_contribution_is_checked,
@@ -460,6 +554,14 @@ def _projected_section(
         table_contribution_is_checked,
     )
 
+    frame = qualify_direct_section_frame(
+        section_occ=section_occ,
+        section_unit=section_unit,
+        by_id=by_id,
+        units=units,
+    )
+    if frame is None or frame.source_eid != section_eid:
+        return None
     inline = projection.inline
     if (
         projection.terminal is ProjectedSectionTerminal.INLINE
@@ -471,8 +573,11 @@ def _projected_section(
             section_eid=section_eid,
             section_occurrence_id=section_occurrence_id,
             parent_occurrence_id=parent_occurrence_id,
+            source_order=source_order,
             family_id=inline.family_id,
             content_text="".join(span.text for span in inline.spans),
+            number_text=frame.number_text,
+            heading_text=frame.heading_text,
             contribution=inline,
         )
     exclusion = projection.exclusion
@@ -488,8 +593,11 @@ def _projected_section(
             section_eid=section_eid,
             section_occurrence_id=section_occurrence_id,
             parent_occurrence_id=parent_occurrence_id,
+            source_order=source_order,
             family_id=exclusion.family_id,
             content_text="\n".join(parts),
+            number_text=frame.number_text,
+            heading_text=frame.heading_text,
             contribution=exclusion,
         )
     table = projection.table
@@ -506,11 +614,74 @@ def _projected_section(
             section_eid=section_eid,
             section_occurrence_id=section_occurrence_id,
             parent_occurrence_id=parent_occurrence_id,
+            source_order=source_order,
             family_id=table.family_id,
             content_text=content_text,
+            number_text=frame.number_text,
+            heading_text=frame.heading_text,
             contribution=table,
         )
     return None
+
+
+def _legal_placement(
+    facet: InterpretationObservationFacet,
+    *,
+    revision_id: str,
+    section_occurrence_id: str,
+    by_id,
+) -> tuple[str, int] | None:
+    """Legal parent and ordinal from one support edge.
+
+    The edge parent is the transparent provisions carrier. That carrier is
+    not a legal node, so the section's legal parent is the carrier's source
+    parent. The ordinal is the edge's source order, not an eId sort.
+    """
+
+    edges = tuple(
+        edge
+        for edge in facet.support_edges
+        if edge.revision_id == revision_id
+        and edge.child_source_occurrence_id == section_occurrence_id
+    )
+    if len(edges) != 1:
+        return None
+    edge = edges[0]
+    carriers = tuple(
+        row
+        for row in facet.transparent_carriers
+        if row.candidate_id == edge.parent_candidate_id and row.revision_id == revision_id
+    )
+    if len(carriers) != 1:
+        return None
+    wrapper = by_id.get(carriers[0].source_occurrence_id)
+    if wrapper is None or wrapper.parent_occurrence_id is None:
+        return None
+    if type(edge.ordinal) is not int or edge.ordinal < 0:
+        return None
+    return wrapper.parent_occurrence_id, edge.ordinal
+
+
+def _frame_texts(section_value: IRNode) -> tuple[str, str]:
+    """Number and heading leaves already stored on the plain section value."""
+
+    if section_value.kind is not IRNodeKind.SECTION:
+        raise ValueError("plain section value is not a section frame")
+    numbers = tuple(child for child in section_value.children if child.kind is IRNodeKind.NUM)
+    headings = tuple(
+        child for child in section_value.children if child.kind is IRNodeKind.HEADING
+    )
+    if len(numbers) != 1 or len(headings) != 1:
+        raise ValueError("plain section value has no single number and heading")
+    if not numbers[0].text or not headings[0].text:
+        raise ValueError("plain section value has an empty number or heading")
+    return numbers[0].text, headings[0].text
+
+
+def _plain_reading_witness(section_value: IRNode) -> str:
+    """Reading projection of a typed plain section. Not the section meaning."""
+
+    return " ".join(irnode_to_text(section_value).split())
 
 
 _OWNED_ORIGINAL_TIP_PIN = "fi.whole_work_original.owned_bytes.v1"

@@ -6709,11 +6709,66 @@ def test_whole_work_programme_consumes_checked_original_content_and_placement() 
     assert by_eid["sec_6"].contribution.cells
     assert type(by_eid["sec_7"].contribution) is OperativeTableContribution
     assert by_eid["sec_7"].contribution.cells
+    from lawvm.core.semantic_types import IRNodeKind
+    from lawvm.finland.exact_source_topology.population import SourceCarrierMarker
+
+    plain_values = {
+        row.source_section_occurrence_id: row.section_value
+        for row in composition.observation_genesis.elaboration.account.plain_section_content.contributions
+    }
+    for index in (2, 3, 4, 8, 9):
+        plain = by_eid[f"sec_{index}"]
+        assert plain.contribution is None
+        assert plain.section_value is plain_values[plain.section_occurrence_id]
+        assert plain.section_value is not None
+        assert plain.section_value.kind is IRNodeKind.SECTION
+        assert plain.section_value.label == str(index)
+        number, heading = (
+            child
+            for child in plain.section_value.children
+            if child.kind in (IRNodeKind.NUM, IRNodeKind.HEADING)
+        )
+        assert plain.number_text == number.text
+        assert plain.heading_text == heading.text
+        assert plain.number_text
+        assert plain.heading_text
+        assert plain.content_text != plain.heading_text
+        assert plain.heading_text in plain.content_text
+    for index in (1, 5, 6, 7):
+        rich = by_eid[f"sec_{index}"]
+        assert rich.section_value is None
+        assert rich.contribution is not None
+        assert rich.number_text == f"{index} §"
+        assert rich.heading_text
+        assert rich.content_text
+    attempt = request.exact_source_topology.account.attempts
+    assert len(attempt) == 1
+    assert len(attempt[0].role_use_roots) == 3
+    occurrences = {row.occurrence_id: row for row in attempt[0].occurrences}
+    bodies = [
+        row
+        for row in attempt[0].occurrences
+        if row.carrier_marker is SourceCarrierMarker.PRIMARY_BODY
+    ]
+    assert len(bodies) == 1
+    section_parents = {
+        occurrences[row.section_occurrence_id].parent_occurrence_id
+        for row in received.sections
+    }
+    assert len(section_parents) == 1
+    wrapper = occurrences[next(iter(section_parents))]
+    assert wrapper.local_name == "hcontainer"
+    assert wrapper.parent_occurrence_id == bodies[0].occurrence_id
+    source_section_ids = [
+        child_id
+        for child_id in wrapper.ordered_child_ids
+        if occurrences[child_id].local_name == "section"
+    ]
+    assert [row.section_occurrence_id for row in received.sections] == source_section_ids
+    assert [row.source_order for row in received.sections] == list(range(len(source_section_ids)))
     assert all(
-        by_eid[f"sec_{index}"].contribution is None for index in (2, 3, 4, 8, 9)
-    )
-    assert all(
-        row.placement_parent_occurrence_id
+        row.placement_parent_occurrence_id == bodies[0].occurrence_id
+        and row.placement_parent_occurrence_id != wrapper.occurrence_id
         and row.placement_parent_occurrence_id != row.section_occurrence_id
         and revision_id in row.placement_parent_occurrence_id
         and row.content_text
@@ -6723,6 +6778,107 @@ def test_whole_work_programme_consumes_checked_original_content_and_placement() 
     assert FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH not in (
         check_finland_body_fragment_composition(request, composition)
     )
+
+
+def test_receiver_keeps_source_order_when_eid_order_differs() -> None:
+    """Legal order is the source child order. eId order and role count are not.
+
+    sec_2 is the first source child and sec_1 is the second. Three roles share
+    that one revision, so the receipt has two sections, not six. A later
+    selected revision is not pulled forward by its revision id or by eId.
+    """
+
+    from lawvm.core.semantic_types import IRNodeKind
+    from lawvm.finland.base_source_set.roles import BaseSourceRole
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        WholeWorkOriginalConsumptionStatus,
+        consume_whole_work_original,
+    )
+    from lawvm.finland.exact_source_topology.population import SourceCarrierMarker
+
+    payload = _akn_act(
+        '<hcontainer name="statuteProvisionsWrapper">'
+        '<section eId="sec_2"><num>2 §</num><heading>Jälki</heading>'
+        '<subsection eId="sec_2__subsec_1"><content><p>myöhempi tunnus</p></content>'
+        "</subsection></section>"
+        '<section eId="sec_1"><num>1 §</num><heading>Alku</heading>'
+        '<subsection eId="sec_1__subsec_1"><content><p>aiempi tunnus</p></content>'
+        "</subsection></section>"
+        "</hcontainer>"
+    )
+    bss, raw, revision_id = _closed_bss(payload=payload, revision_id="rev:z-source")
+    request = _genesis_request(bss, raw, revision_id)
+    computation = compute_finland_enactment_genesis(request)
+    received = consume_whole_work_original(computation)
+    assert received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert received.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
+    assert not hasattr(received, "full_work_checked_origin")
+    assert computation.account.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
+    attempt = request.exact_source_topology.account.attempts
+    assert len(attempt) == 1
+    assert len(attempt[0].role_use_roots) == 3
+    assert [row.section_eid for row in received.sections] == ["sec_2", "sec_1"]
+    assert [row.section_eid for row in received.sections] != ["sec_1", "sec_2"]
+    assert [row.source_order for row in received.sections] == [0, 1]
+    assert [row.number_text for row in received.sections] == ["2 §", "1 §"]
+    assert [row.heading_text for row in received.sections] == ["Jälki", "Alku"]
+    first, second = received.sections
+    assert first.contribution is None and second.contribution is None
+    assert first.section_value is not None and second.section_value is not None
+    assert first.section_value.kind is IRNodeKind.SECTION
+    assert first.section_value.label == "2"
+    assert first.section_value.children[-1].children[0].text == "myöhempi tunnus"
+    assert second.section_value.children[-1].children[0].text == "aiempi tunnus"
+    assert first.content_text == "2 § Jälki myöhempi tunnus"
+    assert first.content_text != first.section_value.children[-1].children[0].text
+    plain = {
+        row.source_section_occurrence_id: row.section_value
+        for row in computation.elaboration.account.plain_section_content.contributions
+    }
+    assert first.section_value == plain[first.section_occurrence_id]
+    assert second.section_value == plain[second.section_occurrence_id]
+    occurrences = {row.occurrence_id: row for row in attempt[0].occurrences}
+    body = next(
+        row
+        for row in attempt[0].occurrences
+        if row.carrier_marker is SourceCarrierMarker.PRIMARY_BODY
+    )
+    wrapper = next(
+        occurrences[child_id]
+        for child_id in body.ordered_child_ids
+        if occurrences[child_id].local_name == "hcontainer"
+    )
+    assert [row.placement_parent_occurrence_id for row in received.sections] == [
+        body.occurrence_id,
+        body.occurrence_id,
+    ]
+    assert wrapper.occurrence_id != body.occurrence_id
+    assert all(
+        row.placement_parent_occurrence_id != wrapper.occurrence_id
+        for row in received.sections
+    )
+
+    annex = _numbered_section_act("sec_3", "3", "liite")
+    _request, later_revision = _genesis_from_role_offers(
+        tuple(
+            (role, "rev:z-body", payload) for role in (
+                BaseSourceRole.METADATA_EXPRESSION,
+                BaseSourceRole.BODY_STRUCTURE_EXPRESSION,
+                BaseSourceRole.BODY_TEXT_EXPRESSION,
+            )
+        )
+        + ((BaseSourceRole.ATTACHMENT_SOURCE, "rev:a-annex", annex),)
+    )
+    placed = consume_whole_work_original(later_revision)
+    assert placed.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert [row.section_eid for row in placed.sections] == ["sec_2", "sec_1", "sec_3"]
+    assert [row.revision_id for row in placed.sections] == [
+        "rev:z-body",
+        "rev:z-body",
+        "rev:a-annex",
+    ]
+    assert [row.source_order for row in placed.sections] == [0, 1, 0]
+    assert len(placed.sections) == 3
 
 
 def test_owned_bytes_join_leaves_source_horizon_unresolved_without_a_matching_digest(
@@ -7217,9 +7373,10 @@ def test_operative_table_reading_witness_follows_content_child_order() -> None:
 def test_table_header_and_data_cells_keep_distinct_section_roots() -> None:
     """A th table and a td table with the same text are different content.
 
-    The section content root is fi.whole_work_original.section_content.v2.
-    Each cell carries its local name, so the section roots and the public
-    planner projection roots differ. The reading witness stays the same text.
+    The section content root is fi.whole_work_original.section_content.v3.
+    The frame, source order, and cell local name are part of that root.
+    Dropping the frame or the cell local name changes it. The reading
+    witness stays the same text and is not the only stored meaning.
     """
 
     from lawvm.finland.actual_enacted_fixed_date_plan import (
@@ -7239,7 +7396,7 @@ def test_table_header_and_data_cells_keep_distinct_section_roots() -> None:
     from lawvm.substrate.roots import leaf_hash
     from tests.test_fi_actual_enacted_fixed_date_plan import _excluded_programme_plan
 
-    domain = "fi.whole_work_original.section_content.v2"
+    domain = "fi.whole_work_original.section_content.v3"
     text = "nimi"
     payloads = {
         "th": _akn_act(
@@ -7276,6 +7433,11 @@ def test_table_header_and_data_cells_keep_distinct_section_roots() -> None:
         assert [cell.local_name for cell in contribution.cells] == [role]
         assert [cell.raw_text for cell in contribution.cells] == [text]
         assert section.content_text == text
+        assert section.section_value is None
+        assert section.number_text == "1 §"
+        assert section.heading_text == "Otsikko"
+        assert section.source_order == 0
+        assert section.heading_text not in section.content_text
         expected = leaf_hash(
             domain,
             {
@@ -7283,8 +7445,12 @@ def test_table_header_and_data_cells_keep_distinct_section_roots() -> None:
                 "section_eid": section.section_eid,
                 "section_occurrence_id": section.section_occurrence_id,
                 "placement_parent_occurrence_id": section.placement_parent_occurrence_id,
+                "source_order": 0,
                 "family_id": section.family_id,
-                "content_text": section.content_text,
+                "number_text": "1 §",
+                "heading_text": "Otsikko",
+                "plain_section_root": None,
+                "content_text": text,
                 "contribution": {
                     "kind": "table",
                     "table_occurrence_id": contribution.table_occurrence_id,
@@ -7306,8 +7472,12 @@ def test_table_header_and_data_cells_keep_distinct_section_roots() -> None:
                 "section_eid": section.section_eid,
                 "section_occurrence_id": section.section_occurrence_id,
                 "placement_parent_occurrence_id": section.placement_parent_occurrence_id,
+                "source_order": 0,
                 "family_id": section.family_id,
-                "content_text": section.content_text,
+                "number_text": "1 §",
+                "heading_text": "Otsikko",
+                "plain_section_root": None,
+                "content_text": text,
                 "contribution": {
                     "kind": "table",
                     "table_occurrence_id": contribution.table_occurrence_id,
@@ -7322,8 +7492,32 @@ def test_table_header_and_data_cells_keep_distinct_section_roots() -> None:
                 },
             },
         )
+        dropped_frame = leaf_hash(
+            "fi.whole_work_original.section_content.v2",
+            {
+                "revision_id": section.revision_id,
+                "section_eid": section.section_eid,
+                "section_occurrence_id": section.section_occurrence_id,
+                "placement_parent_occurrence_id": section.placement_parent_occurrence_id,
+                "family_id": section.family_id,
+                "content_text": text,
+                "contribution": {
+                    "kind": "table",
+                    "table_occurrence_id": contribution.table_occurrence_id,
+                    "prose": [
+                        [sibling.order, sibling.raw_text]
+                        for sibling in contribution.prose_siblings
+                    ],
+                    "cells": [
+                        [cell.row_index, cell.col_index, cell.local_name, cell.raw_text]
+                        for cell in contribution.cells
+                    ],
+                },
+            },
+        )
         assert section.content_root == expected
         assert section.content_root != dropped_role
+        assert section.content_root != dropped_frame
         assert section.content_root != leaf_hash(
             "fi.whole_work_original.section_content.v1",
             {
