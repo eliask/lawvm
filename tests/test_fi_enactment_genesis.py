@@ -8245,3 +8245,234 @@ def test_archive_statute_repeats_programme_history_and_planner_consumers(
         "lxml",
     )
     assert all(name not in forbidden for name in imported)
+
+
+_BODY_SOURCE_ROLES = (
+    BaseSourceRole.METADATA_EXPRESSION,
+    BaseSourceRole.BODY_STRUCTURE_EXPRESSION,
+    BaseSourceRole.BODY_TEXT_EXPRESSION,
+)
+
+
+def _numbered_section_act(eid: str, number: str, text: str) -> bytes:
+    return _akn_act(
+        '<hcontainer name="statuteProvisionsWrapper">'
+        f'<section eId="{eid}"><num>{number} §</num><heading>H</heading>'
+        f'<subsection eId="{eid}__subsec_1"><content><p>{text}</p></content>'
+        "</subsection></section></hcontainer>"
+    )
+
+
+def _genesis_from_role_offers(
+    offers: tuple[tuple[BaseSourceRole, str, bytes], ...],
+    *,
+    work_id: str = "1999/1",
+):
+    """One genesis over explicit role revisions and their owned bytes."""
+    owned: dict[str, bytes] = {}
+    uses = []
+    bindings = []
+    for role, revision_id, payload in offers:
+        previous = owned.get(revision_id)
+        if previous is not None and previous != payload:
+            raise AssertionError(f"{revision_id} has two payloads")
+        owned[revision_id] = payload
+        digest = content_digest_witness(payload).digest
+        uses.append(
+            make_selected_base_source_use(
+                role=role,
+                work_id=work_id,
+                revision_id=revision_id,
+                content_digest=digest,
+            )
+        )
+        bindings.append(
+            FinlandBaseSourceReadBinding(
+                role=role,
+                expected_digest=digest,
+                observed_digest=digest,
+                abridged_gap_marker_present=False,
+                pairing_group="consolidated_akn",
+            )
+        )
+    bss = compute_finland_base_source_set(
+        make_base_source_set_request(
+            work_id=work_id,
+            tip_pin=_TIP,
+            selected_uses=tuple(uses),
+            read_bindings=tuple(bindings),
+        )
+    )
+    topology = compute_finland_exact_source_topology(
+        make_exact_source_topology_request(
+            tip_pin=_TIP,
+            bss_computation=bss,
+            owned_bytes_by_revision=owned,
+        )
+    )
+    request = make_enactment_genesis_request(
+        tip_pin=_TIP,
+        base_source_set=bss,
+        exact_source_topology=topology,
+    )
+    return request, compute_finland_enactment_genesis(request)
+
+
+def test_evidence_only_revision_stays_out_of_original_and_planner_projection() -> None:
+    """Evidence-only section text is accounted, not admitted as original.
+
+    A matching evidence digest does not make that revision original content.
+    Body-only input, a legal attachment, and a separate body-text revision
+    still contribute. Duplicate eIds withhold the original.
+    """
+    from lawvm.finland.actual_enacted_fixed_date_plan import (
+        FinlandPlanComputationStatus,
+    )
+    from lawvm.finland.base_source_set.compartments import BaseCompartmentKind
+    from lawvm.finland.effective_time_programme_consumption import (
+        EffectiveTimeProgrammeStatus,
+        ProgrammeHistoryProjection,
+        assemble_effective_time_programme_consumption,
+    )
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        WholeWorkOriginalConsumptionStatus,
+        WholeWorkOriginalWithholdReason,
+        consume_whole_work_original,
+    )
+    from tests.test_fi_actual_enacted_fixed_date_plan import _excluded_programme_plan
+
+    body = _numbered_section_act("sec_1", "1", "alku")
+    evidence = _numbered_section_act("sec_99", "99", "vain todiste")
+    request, computation = _genesis_from_role_offers(
+        tuple((role, "rev:body", body) for role in _BODY_SOURCE_ROLES)
+        + ((BaseSourceRole.EVIDENCE_ONLY_SOURCE, "rev:evidence", evidence),)
+    )
+    evidence_digest = content_digest_witness(evidence).digest
+    evidence_binding = next(
+        row
+        for row in request.base_source_set.request.read_bindings
+        if row.role is BaseSourceRole.EVIDENCE_ONLY_SOURCE
+    )
+    assert evidence_binding.expected_digest == evidence_binding.observed_digest
+    assert evidence_binding.expected_digest == evidence_digest
+    assert computation.outcome is EnactmentGenesisOutcome.PRODUCED
+    assert (
+        computation.account.full_work_claim
+        is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
+    )
+    assert check_finland_enactment_genesis(request, computation) == ()
+    evidence_row = next(
+        row
+        for row in computation.elaboration.account.source_occurrence_rows
+        if row.role is BaseSourceRole.EVIDENCE_ONLY_SOURCE
+    )
+    assert evidence_row.revision_id == "rev:evidence"
+    assert evidence_row.compartment is BaseCompartmentKind.SUPPLEMENT
+    assert (
+        evidence_row.terminal
+        is SourceOccurrenceTerminal.EVIDENCE_ONLY_SOURCE_OCCURRENCE
+    )
+    assert evidence_row.content_digest == evidence_digest
+    assert computation.elaboration.account.evidence_only_count >= 1
+    crosswalk = next(
+        row
+        for row in computation.account.crosswalk
+        if row.source_occurrence_id == evidence_row.occurrence_id
+    )
+    assert (
+        crosswalk.terminal
+        is SourceOccurrenceTerminal.EVIDENCE_ONLY_SOURCE_OCCURRENCE
+    )
+    assert crosswalk.genesis_member_id is None
+
+    received = consume_whole_work_original(computation)
+    assert received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert received.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
+    assert not hasattr(received, "full_work_checked_origin")
+    assert [row.section_eid for row in received.sections] == ["sec_1"]
+    assert "vain todiste" not in received.sections[0].content_text
+    assert all(row.revision_id == "rev:body" for row in received.sections)
+
+    _programme, produced, history, _assemble = _excluded_programme_plan()
+    planned = assemble_effective_time_programme_consumption(
+        programme=received,
+        plan_result=produced,
+        history_account=history,
+    )
+    assert planned is not None
+    assert planned.status is EffectiveTimeProgrammeStatus.CONSUMED
+    assert planned.claims_legal_state is False
+    projection = planned.history_projection
+    assert type(projection) is ProgrammeHistoryProjection
+    assert projection.claims_legal_state is False
+    assert projection.claims_negative_occupancy is False
+    assert (
+        projection.whole_work_programme is FinlandPlanComputationStatus.NOT_COMPUTED
+    )
+    assert projection.base_origin is FinlandPlanComputationStatus.NOT_COMPUTED
+    assert [row.section_eid for row in projection.sections] == ["sec_1"]
+    assert "vain todiste" not in projection.sections[0].content_text
+    assert "sec_99" not in {row.section_eid for row in projection.sections}
+
+    _body_request, body_only = _genesis_from_role_offers(
+        tuple((role, "rev:body", body) for role in _BODY_SOURCE_ROLES)
+    )
+    assert body_only.outcome is EnactmentGenesisOutcome.PRODUCED
+    body_received = consume_whole_work_original(body_only)
+    assert body_received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert [row.section_eid for row in body_received.sections] == ["sec_1"]
+
+    annex = _numbered_section_act("sec_2", "2", "liite")
+    _attachment_request, attachment = _genesis_from_role_offers(
+        tuple((role, "rev:body", body) for role in _BODY_SOURCE_ROLES)
+        + ((BaseSourceRole.ATTACHMENT_SOURCE, "rev:annex", annex),)
+    )
+    assert attachment.outcome is EnactmentGenesisOutcome.PRODUCED
+    attachment_received = consume_whole_work_original(attachment)
+    assert attachment_received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    attachment_by_eid = {row.section_eid: row for row in attachment_received.sections}
+    assert set(attachment_by_eid) == {"sec_1", "sec_2"}
+    assert attachment_by_eid["sec_1"].revision_id == "rev:body"
+    assert attachment_by_eid["sec_2"].revision_id == "rev:annex"
+    assert "liite" in attachment_by_eid["sec_2"].content_text
+
+    other_body = _numbered_section_act("sec_3", "3", "toinen runko")
+    _composite_request, composite = _genesis_from_role_offers(
+        (
+            (BaseSourceRole.METADATA_EXPRESSION, "rev:structure", body),
+            (BaseSourceRole.BODY_STRUCTURE_EXPRESSION, "rev:structure", body),
+            (BaseSourceRole.BODY_TEXT_EXPRESSION, "rev:text", other_body),
+        )
+    )
+    assert composite.outcome is EnactmentGenesisOutcome.PRODUCED
+    composite_received = consume_whole_work_original(composite)
+    assert composite_received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert [row.section_eid for row in composite_received.sections] == [
+        "sec_1",
+        "sec_3",
+    ]
+    assert "toinen runko" in composite_received.sections[1].content_text
+
+    duplicate = _akn_act(
+        '<hcontainer name="statuteProvisionsWrapper">'
+        '<section eId="sec_1"><num>1 §</num><heading>H</heading>'
+        '<subsection eId="sec_1__subsec_1"><content><p>yksi</p></content>'
+        "</subsection></section>"
+        '<section eId="sec_1"><num>1 §</num><heading>H</heading>'
+        '<subsection eId="sec_1__subsec_2"><content><p>kaksi</p></content>'
+        "</subsection></section>"
+        '<section eId="sec_2"><num>2 §</num><heading>H</heading>'
+        '<subsection eId="sec_2__subsec_1"><content><p>jaa</p></content>'
+        "</subsection></section>"
+        "</hcontainer>"
+    )
+    _duplicate_request, duplicated = _genesis_from_role_offers(
+        tuple((role, "rev:body", duplicate) for role in _BODY_SOURCE_ROLES)
+    )
+    assert duplicated.outcome is EnactmentGenesisOutcome.PRODUCED
+    withheld = consume_whole_work_original(duplicated)
+    assert withheld.status is WholeWorkOriginalConsumptionStatus.WITHHELD
+    assert (
+        withheld.withhold_reason is WholeWorkOriginalWithholdReason.DUPLICATE_SECTION
+    )
+    assert withheld.sections == ()

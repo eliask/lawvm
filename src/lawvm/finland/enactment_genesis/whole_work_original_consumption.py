@@ -10,17 +10,26 @@ joined string is the reading witness. Completeness is the source's own
 plain and unsupported sections. A source that lacks one content family is
 not incomplete for that reason alone. A section that the existing
 projectors cannot check is a missing contribution.
+
+Original sections are admitted only from a revision whose elaborated
+source occurrence is already legal content for that role, compartment,
+and occurrence. An evidence-only revision stays on the ledger. Its
+section text is not original content. A legal attachment or another
+body role on its own revision still is.
 """
 
 from dataclasses import dataclass
 from enum import StrEnum
 
 from lawvm.core.ir_helpers import irnode_to_text
+from lawvm.finland.base_source_set.compartments import BaseCompartmentKind
+from lawvm.finland.base_source_set.roles import BaseSourceRole
 from lawvm.finland.enactment_genesis.account import (
     EnactmentGenesisFullWorkClaim,
     EnactmentGenesisOutcome,
     FinlandEnactmentGenesisComputation,
     PlainSectionContentDispositionKind,
+    SourceOccurrenceTerminal,
 )
 from lawvm.finland.enactment_genesis.plain_section_content_syntax import (
     POSITIVE_ELEMENT_NAMESPACES,
@@ -39,6 +48,14 @@ OriginalSectionContribution = (
     | ExclusionListContribution
     | OperativeTableContribution
 )
+
+# Legal-content roles only. Evidence-only stays a supplement occurrence.
+_ORIGINAL_CONTENT_ROLE_COMPARTMENT = {
+    BaseSourceRole.METADATA_EXPRESSION: BaseCompartmentKind.BODY,
+    BaseSourceRole.BODY_STRUCTURE_EXPRESSION: BaseCompartmentKind.BODY,
+    BaseSourceRole.BODY_TEXT_EXPRESSION: BaseCompartmentKind.BODY,
+    BaseSourceRole.ATTACHMENT_SOURCE: BaseCompartmentKind.ATTACHMENT,
+}
 
 
 class WholeWorkOriginalConsumptionStatus(StrEnum):
@@ -102,6 +119,30 @@ class WholeWorkOriginalConsumption:
             raise ValueError("a withheld original has a reason and no sections")
 
 
+def _revisions_admitted_for_original_content(
+    computation: FinlandEnactmentGenesisComputation,
+) -> frozenset[str]:
+    """Revisions elaboration already emitted as original legal content.
+
+    The role, compartment, terminal, and occurrence id are the row genesis
+    stored. This does not reclassify a source role.
+    """
+
+    admitted: set[str] = set()
+    for row in computation.elaboration.account.source_occurrence_rows:
+        compartment = _ORIGINAL_CONTENT_ROLE_COMPARTMENT.get(row.role)
+        if (
+            compartment is None
+            or row.compartment is not compartment
+            or row.terminal is not SourceOccurrenceTerminal.EMITTED_LEGAL_OCCURRENCE
+            or row.revision_id is None
+            or not row.occurrence_id
+        ):
+            continue
+        admitted.add(row.revision_id)
+    return frozenset(admitted)
+
+
 def consume_whole_work_original(
     computation: FinlandEnactmentGenesisComputation,
 ) -> WholeWorkOriginalConsumption:
@@ -109,6 +150,7 @@ def consume_whole_work_original(
 
     The observation claim is copied and left unchanged. A produced
     observation with a missing section contribution is withheld here.
+    Evidence-only revisions remain accounted and are not admitted.
     """
 
     from lawvm.finland.enactment_genesis.check import check_finland_enactment_genesis
@@ -129,19 +171,29 @@ def consume_whole_work_original(
         for row in plain.dispositions
         if row.disposition_kind is PlainSectionContentDispositionKind.UNSUPPORTED_SHAPE
     }
+    duplicate_blocked = {
+        (row.revision_id, row.occurrence_id)
+        for row in plain.dispositions
+        if row.disposition_kind
+        is PlainSectionContentDispositionKind.DUPLICATE_IDENTIFIER_BLOCKED
+    }
     plain_by_occurrence = {
         (row.revision_id, row.source_section_occurrence_id): row
         for row in plain.contributions
     }
     later_digests = set(request.base_source_set.request.later_amendment_digests)
+    original_revisions = _revisions_admitted_for_original_content(computation)
     bindings = {binding.revision_id: binding for binding in request.revision_syntax_bindings}
     collected: list[ConsumedOriginalSection] = []
     seen: set[tuple[str, str]] = set()
+    admitted_eids: set[str] = set()
 
     for attempt in sorted(
         request.exact_source_topology.account.attempts,
         key=lambda row: row.revision_id,
     ):
+        if attempt.revision_id not in original_revisions:
+            continue
         binding = bindings.get(attempt.revision_id)
         if binding is not None and binding.owned_bytes_digest in later_digests:
             continue
@@ -153,7 +205,7 @@ def consume_whole_work_original(
             if occurrence.namespace_uri not in POSITIVE_ELEMENT_NAMESPACES:
                 continue
             key = (attempt.revision_id, occurrence.occurrence_id)
-            if key in seen:
+            if key in seen or key in duplicate_blocked:
                 return _withheld(
                     request.work_id,
                     claim,
@@ -211,7 +263,14 @@ def consume_whole_work_original(
                     claim,
                     WholeWorkOriginalWithholdReason.EMPTY_CONTENT,
                 )
+            if section.section_eid in admitted_eids:
+                return _withheld(
+                    request.work_id,
+                    claim,
+                    WholeWorkOriginalWithholdReason.DUPLICATE_SECTION,
+                )
             seen.add(key)
+            admitted_eids.add(section.section_eid)
             collected.append(section)
 
     if not collected:
