@@ -592,7 +592,7 @@ class GenesisMemberRow:
     compartment: BaseCompartmentKind
     content_digest: str
     revision_id: str
-    selected_use_root: str
+    selected_use_root: str | None
     terminal: GenesisMemberTerminal
     render_equality_key: str
     member_root: str
@@ -1436,7 +1436,7 @@ def member_root_for(
     compartment: BaseCompartmentKind,
     content_digest: str,
     revision_id: str,
-    selected_use_root: str,
+    selected_use_root: str | None,
     terminal: GenesisMemberTerminal,
     render_equality_key: str,
 ) -> str:

@@ -242,7 +242,10 @@ def compute_finland_base_elaboration(
                 terminal = SourceOccurrenceTerminal.EVIDENCE_ONLY_SOURCE_OCCURRENCE
             elif disposition is BaseCompartmentDisposition.PUBLICATION_ONLY:
                 terminal = SourceOccurrenceTerminal.PUBLICATION_ONLY_SOURCE_OCCURRENCE
-        elif role_row.terminal is BaseSourceRoleTerminal.BOUND:
+        elif role_row.terminal in (
+            BaseSourceRoleTerminal.BOUND,
+            BaseSourceRoleTerminal.UNRESOLVED_OWNED,
+        ):
             if disposition is BaseCompartmentDisposition.INCLUDED_LEGAL_CONTENT:
                 terminal = SourceOccurrenceTerminal.EMITTED_LEGAL_OCCURRENCE
             elif disposition is BaseCompartmentDisposition.EVIDENCE_ONLY:

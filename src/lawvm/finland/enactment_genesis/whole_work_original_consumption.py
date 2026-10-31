@@ -521,10 +521,11 @@ def compose_owned_whole_work_original(
 
     The work id and bytes are inputs. A supplied selection digest labels
     the base-source-set horizon as original enactment only when it equals
-    the payload digest. Any other digest, including none, stays unresolved
-    and is not written as the account digest. This does not register a
-    statute and does not mint a checked origin. An unresolved horizon does
-    not withhold section consumption.
+    the payload digest, and only that path mints selected uses. Any other
+    digest, including none, stays unresolved, keeps an owned-byte binding,
+    and does not mint ``FinlandSelectedBaseSourceUse``. This does not
+    register a statute and does not mint a checked origin. An unresolved
+    horizon does not withhold section consumption.
     """
 
     from lawvm.finland.base_source_set import (
@@ -563,15 +564,25 @@ def compose_owned_whole_work_original(
         BaseSourceRole.BODY_STRUCTURE_EXPRESSION,
         BaseSourceRole.BODY_TEXT_EXPRESSION,
     )
-    uses = tuple(
-        make_selected_base_source_use(
-            role=role,
-            work_id=work_id,
-            revision_id=revision_id,
-            content_digest=digest,
+    # A matching selection digest is the only path that mints selected uses.
+    # Unresolved owned bytes keep the byte key for topology admission and do
+    # not present those bytes as a compiler-source selection.
+    if source_horizon is BaseSourceHorizon.ORIGINAL_ENACTMENT:
+        uses = tuple(
+            make_selected_base_source_use(
+                role=role,
+                work_id=work_id,
+                revision_id=revision_id,
+                content_digest=digest,
+            )
+            for role in roles
         )
-        for role in roles
-    )
+        unresolved_owned_digest = None
+        unresolved_owned_revision_id = None
+    else:
+        uses = ()
+        unresolved_owned_digest = digest
+        unresolved_owned_revision_id = revision_id
     bindings = tuple(
         FinlandBaseSourceReadBinding(
             role=role,
@@ -588,6 +599,8 @@ def compose_owned_whole_work_original(
         selected_uses=uses,
         read_bindings=bindings,
         source_horizon=source_horizon,
+        unresolved_owned_digest=unresolved_owned_digest,
+        unresolved_owned_revision_id=unresolved_owned_revision_id,
     )
     base_source_set = compute_finland_base_source_set(base_request)
     topology = compute_finland_exact_source_topology(

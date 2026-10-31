@@ -60,10 +60,18 @@ def compute_finland_enactment_genesis(
     for occ in elaboration.account.source_occurrence_rows:
         member_id: str | None = None
         if occ.terminal is SourceOccurrenceTerminal.EMITTED_LEGAL_OCCURRENCE:
+            unresolved_owned_member = (
+                occ.selected_use_root is None
+                and occ.content_digest is not None
+                and occ.revision_id is not None
+                and not bss.request.selected_uses
+                and bss.request.unresolved_owned_digest == occ.content_digest
+                and bss.request.unresolved_owned_revision_id == occ.revision_id
+            )
             if (
                 occ.content_digest is None
                 or occ.revision_id is None
-                or occ.selected_use_root is None
+                or (occ.selected_use_root is None and not unresolved_owned_member)
             ):
                 terminal = GenesisMemberTerminal.CONTRADICTED
                 # Still emit a non-positive accounting row? Prefer crosswalk-only.

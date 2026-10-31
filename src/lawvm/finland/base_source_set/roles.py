@@ -16,6 +16,7 @@ class BaseSourceRole(StrEnum):
 
 class BaseSourceRoleTerminal(StrEnum):
     BOUND = "Bound"
+    UNRESOLVED_OWNED = "UnresolvedOwned"
     NOT_APPLICABLE = "NotApplicable"
     UNAVAILABLE = "Unavailable"
     AMBIGUOUS = "Ambiguous"

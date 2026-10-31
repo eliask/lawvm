@@ -226,6 +226,27 @@ def make_exact_source_topology_request(
                 selected_use_roots=tuple(use.selected_use_root for use in uses),
             )
         )
+    unresolved_digest = bss_request.unresolved_owned_digest
+    unresolved_revision = bss_request.unresolved_owned_revision_id
+    if (
+        not selected_uses
+        and unresolved_digest is not None
+        and unresolved_revision is not None
+        and len(owned_bytes_by_revision) == 1
+    ):
+        revision_id, raw = next(iter(owned_bytes_by_revision.items()))
+        if (
+            revision_id == unresolved_revision
+            and content_digest_witness(raw).digest == unresolved_digest
+        ):
+            rows.append(
+                make_owned_byte_row(
+                    revision_id=revision_id,
+                    owned_bytes=raw,
+                    expected_content_digest=unresolved_digest,
+                    selected_use_roots=(),
+                )
+            )
 
     inherited_bss_gap = (
         bss_computation.outcome is not BaseSourceSetOutcome.PRODUCED

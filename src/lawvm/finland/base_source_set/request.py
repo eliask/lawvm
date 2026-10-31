@@ -74,6 +74,8 @@ class FinlandBaseSourceSetRequest:
     read_bindings: tuple[FinlandBaseSourceReadBinding, ...]
     later_amendment_digests: tuple[str, ...]
     request_root: str
+    unresolved_owned_digest: str | None = None
+    unresolved_owned_revision_id: str | None = None
 
 
 def selected_base_source_use_root(
@@ -133,6 +135,8 @@ def base_source_set_request_root(
     selected_uses: tuple[FinlandSelectedBaseSourceUse, ...],
     read_bindings: tuple[FinlandBaseSourceReadBinding, ...],
     later_amendment_digests: tuple[str, ...],
+    unresolved_owned_digest: str | None = None,
+    unresolved_owned_revision_id: str | None = None,
 ) -> str:
     binding_leaves = [
         leaf_hash(
@@ -147,38 +151,38 @@ def base_source_set_request_root(
         )
         for binding in read_bindings
     ]
-    return leaf_hash(
-        "fi.base_source_set.request",
-        {
-            "profile_id": profile_id,
-            "tip_pin": tip_pin,
-            "work_id": work_id,
-            "claimed_scope": str(claimed_scope),
-            "source_horizon": str(source_horizon),
-            "declared_roles": [str(role) for role in declared_roles],
-            "declared_compartments": [
-                str(kind) for kind in declared_compartments
-            ],
-            "selected_uses_root": set_root(
-                "fi.base_source_set.request.uses",
-                (use.selected_use_root for use in selected_uses),
+    payload: dict[str, object] = {
+        "profile_id": profile_id,
+        "tip_pin": tip_pin,
+        "work_id": work_id,
+        "claimed_scope": str(claimed_scope),
+        "source_horizon": str(source_horizon),
+        "declared_roles": [str(role) for role in declared_roles],
+        "declared_compartments": [str(kind) for kind in declared_compartments],
+        "selected_uses_root": set_root(
+            "fi.base_source_set.request.uses",
+            (use.selected_use_root for use in selected_uses),
+        ),
+        "read_bindings_root": set_root(
+            "fi.base_source_set.request.reads",
+            binding_leaves,
+        ),
+        "later_amendment_digests_root": set_root(
+            "fi.base_source_set.request.later_amendments",
+            (
+                leaf_hash(
+                    "fi.base_source_set.later_amendment_digest",
+                    {"digest": digest},
+                )
+                for digest in later_amendment_digests
             ),
-            "read_bindings_root": set_root(
-                "fi.base_source_set.request.reads",
-                binding_leaves,
-            ),
-            "later_amendment_digests_root": set_root(
-                "fi.base_source_set.request.later_amendments",
-                (
-                    leaf_hash(
-                        "fi.base_source_set.later_amendment_digest",
-                        {"digest": digest},
-                    )
-                    for digest in later_amendment_digests
-                ),
-            ),
-        },
-    )
+        ),
+    }
+    if unresolved_owned_digest is not None or unresolved_owned_revision_id is not None:
+        # Omitted when absent so an existing selected-use request root stays put.
+        payload["unresolved_owned_digest"] = unresolved_owned_digest
+        payload["unresolved_owned_revision_id"] = unresolved_owned_revision_id
+    return leaf_hash("fi.base_source_set.request", payload)
 
 
 def make_base_source_set_request(
@@ -195,6 +199,8 @@ def make_base_source_set_request(
     ] = DEFAULT_DECLARED_BASE_COMPARTMENTS,
     later_amendment_digests: tuple[str, ...] = (),
     profile_id: str = FI_BASE_SOURCE_SET_ORIGINAL_ENACTMENT_PROFILE_V0,
+    unresolved_owned_digest: str | None = None,
+    unresolved_owned_revision_id: str | None = None,
 ) -> FinlandBaseSourceSetRequest:
     request_root = base_source_set_request_root(
         profile_id=profile_id,
@@ -207,6 +213,8 @@ def make_base_source_set_request(
         selected_uses=selected_uses,
         read_bindings=read_bindings,
         later_amendment_digests=later_amendment_digests,
+        unresolved_owned_digest=unresolved_owned_digest,
+        unresolved_owned_revision_id=unresolved_owned_revision_id,
     )
     return FinlandBaseSourceSetRequest(
         profile_id=profile_id,
@@ -220,4 +228,6 @@ def make_base_source_set_request(
         read_bindings=read_bindings,
         later_amendment_digests=later_amendment_digests,
         request_root=request_root,
+        unresolved_owned_digest=unresolved_owned_digest,
+        unresolved_owned_revision_id=unresolved_owned_revision_id,
     )

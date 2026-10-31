@@ -6778,7 +6778,7 @@ def test_owned_bytes_join_leaves_source_horizon_unresolved_without_a_matching_di
         assert len(recorded) == 1
         return received, recorded[0]
 
-    def _assert_unminted(received, account_digest: str) -> None:
+    def _assert_unminted(received, account_digest: str, *, selected: bool) -> None:
         computation = recorded[0]
         account = computation.account
         assert received.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
@@ -6789,9 +6789,18 @@ def test_owned_bytes_join_leaves_source_horizon_unresolved_without_a_matching_di
             if row.content_digest is not None
         }
         assert digests == {account_digest}
-        assert {
-            use.content_digest for use in computation.request.selected_uses
-        } == {account_digest}
+        if selected:
+            assert {
+                use.content_digest for use in computation.request.selected_uses
+            } == {account_digest}
+            assert computation.request.unresolved_owned_digest is None
+        else:
+            assert computation.request.selected_uses == ()
+            assert computation.request.unresolved_owned_digest == account_digest
+            assert any(
+                row.terminal is base_source_set.BaseSourceRoleTerminal.UNRESOLVED_OWNED
+                for row in account.role_rows
+            )
         assert account.source_horizon is computation.request.source_horizon
 
     payload = _numbered_section_act("sec_1", "1", "Sama teksti.")
@@ -6806,7 +6815,7 @@ def test_owned_bytes_join_leaves_source_horizon_unresolved_without_a_matching_di
         assert [row.section_eid for row in received.sections] == ["sec_1"]
         assert received.sections[0].content_text
         assert computation.account.source_horizon is BaseSourceHorizon.UNRESOLVED
-        _assert_unminted(received, payload_digest)
+        _assert_unminted(received, payload_digest, selected=False)
         section_texts[work_id] = tuple(row.content_text for row in received.sections)
 
     matched, matched_computation = _join(
@@ -6820,7 +6829,7 @@ def test_owned_bytes_join_leaves_source_horizon_unresolved_without_a_matching_di
     )
     assert tuple(row.content_text for row in matched.sections) == section_texts["2023/127"]
     assert [row.section_eid for row in matched.sections] == ["sec_1"]
-    _assert_unminted(matched, payload_digest)
+    _assert_unminted(matched, payload_digest, selected=True)
 
     mismatched, mismatched_computation = _join(
         "2023/127",
@@ -6841,7 +6850,7 @@ def test_owned_bytes_join_leaves_source_horizon_unresolved_without_a_matching_di
         and binding.observed_digest == payload_digest
         for binding in mismatched_computation.request.read_bindings
     )
-    _assert_unminted(mismatched, payload_digest)
+    _assert_unminted(mismatched, payload_digest, selected=False)
 
     incomplete = _akn_act(
         '<hcontainer name="statuteProvisionsWrapper">'
@@ -6859,7 +6868,7 @@ def test_owned_bytes_join_leaves_source_horizon_unresolved_without_a_matching_di
     )
     assert withheld.sections == ()
     assert withheld_computation.account.source_horizon is BaseSourceHorizon.UNRESOLVED
-    _assert_unminted(withheld, content_digest_witness(incomplete).digest)
+    _assert_unminted(withheld, content_digest_witness(incomplete).digest, selected=False)
 
     if not _farchive_available():
         return
@@ -6881,7 +6890,11 @@ def test_owned_bytes_join_leaves_source_horizon_unresolved_without_a_matching_di
         assert archive_computation.account.source_horizon is (
             BaseSourceHorizon.UNRESOLVED
         )
-        _assert_unminted(archive_received, content_digest_witness(archive_payload).digest)
+        _assert_unminted(
+            archive_received,
+            content_digest_witness(archive_payload).digest,
+            selected=False,
+        )
 
 
 def test_whole_work_programme_withholds_a_missing_required_contribution() -> None:

@@ -19,6 +19,7 @@ from lawvm.finland.base_source_set.account import (
 from lawvm.finland.base_source_set.compartments import BaseCompartmentDisposition
 from lawvm.finland.base_source_set.compartments import BaseCompartmentKind
 from lawvm.finland.base_source_set.request import (
+    BaseSourceHorizon,
     BaseSourceSetClaimedScope,
     FinlandBaseSourceSetRequest,
     base_source_set_request_root,
@@ -91,6 +92,8 @@ def check_finland_base_source_set(
         selected_uses=request.selected_uses,
         read_bindings=request.read_bindings,
         later_amendment_digests=request.later_amendment_digests,
+        unresolved_owned_digest=request.unresolved_owned_digest,
+        unresolved_owned_revision_id=request.unresolved_owned_revision_id,
     )
     if request.request_root != recomputed_request_root:
         violations.append(BaseSourceSetCheckViolation.REQUEST_ROOT_MISMATCH)
@@ -133,6 +136,22 @@ def check_finland_base_source_set(
 
     if account.source_horizon is not request.source_horizon:
         violations.append(BaseSourceSetCheckViolation.SOURCE_HORIZON_MISMATCH)
+    selection_contradiction = (
+        (request.unresolved_owned_digest is None)
+        != (request.unresolved_owned_revision_id is None)
+        or (
+            request.unresolved_owned_digest is not None
+            and (
+                bool(request.selected_uses)
+                or request.source_horizon is not BaseSourceHorizon.UNRESOLVED
+            )
+        )
+    )
+    if (
+        selection_contradiction
+        and computation.outcome is not BaseSourceSetOutcome.CONTRADICTED
+    ):
+        violations.append(BaseSourceSetCheckViolation.OUTCOME_INCONSISTENT)
 
     bound = sum(
         1
@@ -159,8 +178,18 @@ def check_finland_base_source_set(
         for row in account.role_rows
         if row.terminal is BaseSourceRoleTerminal.CONTRADICTED
     )
+    unresolved_owned = sum(
+        1
+        for row in account.role_rows
+        if row.terminal is BaseSourceRoleTerminal.UNRESOLVED_OWNED
+    )
     if (
-        bound + not_applicable + unavailable + ambiguous + contradicted
+        bound
+        + not_applicable
+        + unavailable
+        + ambiguous
+        + contradicted
+        + unresolved_owned
         != account.declared_role_count
     ):
         violations.append(BaseSourceSetCheckViolation.ROLE_CONSERVATION_BROKEN)
@@ -336,6 +365,23 @@ def check_finland_base_source_set(
                 )
             if row.selected_use_root is not None:
                 bound_use_roots.append(row.selected_use_root)
+        elif row.terminal is BaseSourceRoleTerminal.UNRESOLVED_OWNED:
+            uses = uses_for_role.get(row.role, [])
+            bindings = bindings_for_role.get(row.role, [])
+            if (
+                request.unresolved_owned_digest is None
+                or request.unresolved_owned_revision_id is None
+                or request.selected_uses
+                or request.source_horizon is not BaseSourceHorizon.UNRESOLVED
+                or uses
+                or row.selected_use_root is not None
+                or row.revision_id != request.unresolved_owned_revision_id
+                or row.content_digest != request.unresolved_owned_digest
+                or len(bindings) != 1
+                or bindings[0].expected_digest != request.unresolved_owned_digest
+                or bindings[0].observed_digest != request.unresolved_owned_digest
+            ):
+                violations.append(BaseSourceSetCheckViolation.BOUND_USE_MISMATCH)
         elif row.terminal is BaseSourceRoleTerminal.NOT_APPLICABLE:
             if row.role not in OPTIONAL_BASE_SOURCE_ROLES:
                 violations.append(BaseSourceSetCheckViolation.OUTCOME_INCONSISTENT)
@@ -389,11 +435,15 @@ def check_finland_base_source_set(
         elif kind is BaseCompartmentKind.BODY:
             body_structure = roles_by_id.get(BaseSourceRole.BODY_STRUCTURE_EXPRESSION)
             body_text = roles_by_id.get(BaseSourceRole.BODY_TEXT_EXPRESSION)
+            closed_body = (
+                BaseSourceRoleTerminal.BOUND,
+                BaseSourceRoleTerminal.UNRESOLVED_OWNED,
+            )
             if disposition is BaseCompartmentDisposition.INCLUDED_LEGAL_CONTENT and (
                 body_structure is None
                 or body_text is None
-                or body_structure.terminal is not BaseSourceRoleTerminal.BOUND
-                or body_text.terminal is not BaseSourceRoleTerminal.BOUND
+                or body_structure.terminal not in closed_body
+                or body_text.terminal is not body_structure.terminal
             ):
                 violations.append(
                     BaseSourceSetCheckViolation.COMPARTMENT_DISPOSITION_MISMATCH
@@ -452,10 +502,17 @@ def check_finland_base_source_set(
         if compartment_unavailable > 0 or compartment_contradicted > 0:
             violations.append(BaseSourceSetCheckViolation.OUTCOME_INCONSISTENT)
         for row in account.role_rows:
+            unresolved_role_closed = (
+                row.terminal is BaseSourceRoleTerminal.UNRESOLVED_OWNED
+                and request.unresolved_owned_digest is not None
+                and not request.selected_uses
+                and request.source_horizon is BaseSourceHorizon.UNRESOLVED
+            )
             if (
                 row.role in REQUIRED_BASE_SOURCE_ROLES
                 and row.role in declared_role_set
                 and row.terminal is not BaseSourceRoleTerminal.BOUND
+                and not unresolved_role_closed
             ):
                 violations.append(BaseSourceSetCheckViolation.OUTCOME_INCONSISTENT)
                 break

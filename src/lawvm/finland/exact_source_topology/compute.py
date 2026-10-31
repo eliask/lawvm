@@ -430,7 +430,9 @@ def _attempt_for_selected_revision(
 
     residuals: list[str] = []
     observed = content_digest_witness(row.owned_bytes).digest
-    expected_digest = uses[0].content_digest
+    expected_digest = (
+        uses[0].content_digest if uses else row.expected_content_digest
+    )
     if observed != row.observed_content_digest:
         residuals.append("owned_digest_field_mismatch")
     if row.revision_id != revision_id:
@@ -642,8 +644,16 @@ def compute_finland_exact_source_topology(
     request: FinlandExactSourceTopologyRequest,
 ) -> FinlandExactSourceTopologyComputation:
     """Produce an observation-only exact source-topology computation."""
-    selected_revisions = selected_revisions_from_uses(request.selected_uses)
-    empty_selection = len(request.selected_uses) == 0
+    if request.selected_uses:
+        selected_revisions = selected_revisions_from_uses(request.selected_uses)
+    else:
+        selected_revisions = tuple(
+            row.revision_id for row in request.owned_byte_rows
+        )
+    unresolved_owned_bytes = (
+        not request.selected_uses and bool(request.owned_byte_rows)
+    )
+    empty_selection = not request.selected_uses and not unresolved_owned_bytes
     no_revision_to_attempt = empty_selection or (
         request.bss_source_set_root is None and len(request.owned_byte_rows) == 0
     )

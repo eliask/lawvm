@@ -1243,7 +1243,10 @@ def _terminal_for_frozen_role(
         if disposition is BaseCompartmentDisposition.PUBLICATION_ONLY:
             return SourceOccurrenceTerminal.PUBLICATION_ONLY_SOURCE_OCCURRENCE
         return SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE
-    if role_terminal is BaseSourceRoleTerminal.BOUND:
+    if role_terminal in (
+        BaseSourceRoleTerminal.BOUND,
+        BaseSourceRoleTerminal.UNRESOLVED_OWNED,
+    ):
         if disposition is BaseCompartmentDisposition.INCLUDED_LEGAL_CONTENT:
             return SourceOccurrenceTerminal.EMITTED_LEGAL_OCCURRENCE
         if disposition is BaseCompartmentDisposition.EVIDENCE_ONLY:

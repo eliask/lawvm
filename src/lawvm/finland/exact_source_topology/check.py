@@ -516,7 +516,9 @@ def _derive_expected_attempt(
 
     residuals: list[str] = []
     observed = content_digest_witness(row.owned_bytes).digest
-    expected_digest = uses[0].content_digest
+    expected_digest = (
+        uses[0].content_digest if uses else row.expected_content_digest
+    )
     if observed != row.observed_content_digest:
         residuals.append("owned_digest_field_mismatch")
     if row.revision_id != revision_id:
@@ -794,6 +796,16 @@ def _verify_selected_use_correspondence(
                 ExactSourceTopologyCheckViolation.SELECTED_USE_CORRESPONDENCE
             )
         owned_revisions.add(row.revision_id)
+        if not request.selected_uses:
+            if row.selected_use_roots or request.selected_use_roots:
+                violations.append(
+                    ExactSourceTopologyCheckViolation.SELECTED_USE_CORRESPONDENCE
+                )
+            if row.expected_content_digest != row.observed_content_digest:
+                violations.append(
+                    ExactSourceTopologyCheckViolation.SELECTED_USE_CORRESPONDENCE
+                )
+            continue
         if row.revision_id not in selected_revisions:
             violations.append(
                 ExactSourceTopologyCheckViolation.SELECTED_USE_CORRESPONDENCE
@@ -870,7 +882,10 @@ def check_finland_exact_source_topology(
 
     _verify_selected_use_correspondence(request, violations)
 
-    empty_selection = len(request.selected_uses) == 0
+    unresolved_owned_bytes = (
+        not request.selected_uses and bool(request.owned_byte_rows)
+    )
+    empty_selection = not request.selected_uses and not unresolved_owned_bytes
     no_revision_to_attempt = empty_selection or (
         request.bss_source_set_root is None and len(request.owned_byte_rows) == 0
     )
@@ -908,7 +923,12 @@ def check_finland_exact_source_topology(
     if len(attempt_revision_ids) != len(set(attempt_revision_ids)):
         violations.append(ExactSourceTopologyCheckViolation.DUPLICATE_ATTEMPT_REVISION)
 
-    expected_revisions = _checker_selected_revisions(request.selected_uses)
+    if request.selected_uses:
+        expected_revisions = _checker_selected_revisions(request.selected_uses)
+    else:
+        expected_revisions = tuple(
+            row.revision_id for row in request.owned_byte_rows
+        )
     if not no_revision_to_attempt:
         if tuple(sorted(attempt_revision_ids)) != tuple(sorted(expected_revisions)):
             violations.append(ExactSourceTopologyCheckViolation.ATTEMPT_SET_MISMATCH)

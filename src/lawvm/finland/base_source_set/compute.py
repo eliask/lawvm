@@ -58,6 +58,41 @@ def _terminal_for_role(
     bindings = _bindings_for_role(request.read_bindings, role)
 
     if not uses:
+        # Owned bytes under an unresolved horizon are not a selected use.
+        if (
+            request.unresolved_owned_digest is not None
+            and request.unresolved_owned_revision_id is not None
+            and request.source_horizon is BaseSourceHorizon.UNRESOLVED
+            and role not in OPTIONAL_BASE_SOURCE_ROLES
+        ):
+            digest = request.unresolved_owned_digest
+            if len(bindings) != 1:
+                return BaseSourceRoleRow(
+                    role=role,
+                    terminal=BaseSourceRoleTerminal.CONTRADICTED,
+                    selected_use_root=None,
+                    content_digest=None,
+                    revision_id=None,
+                )
+            binding = bindings[0]
+            if (
+                binding.expected_digest != digest
+                or binding.observed_digest != digest
+            ):
+                return BaseSourceRoleRow(
+                    role=role,
+                    terminal=BaseSourceRoleTerminal.CONTRADICTED,
+                    selected_use_root=None,
+                    content_digest=None,
+                    revision_id=None,
+                )
+            return BaseSourceRoleRow(
+                role=role,
+                terminal=BaseSourceRoleTerminal.UNRESOLVED_OWNED,
+                selected_use_root=None,
+                content_digest=digest,
+                revision_id=request.unresolved_owned_revision_id,
+            )
         # Orphan / conflicting reads for a declared role (including optional
         # NotApplicable candidates) must not close as silent Produced.
         if bindings:
@@ -168,8 +203,12 @@ def _compartment_rows(
             elif (
                 body_structure is not None
                 and body_text is not None
-                and body_structure.terminal is BaseSourceRoleTerminal.BOUND
-                and body_text.terminal is BaseSourceRoleTerminal.BOUND
+                and body_structure.terminal
+                in (
+                    BaseSourceRoleTerminal.BOUND,
+                    BaseSourceRoleTerminal.UNRESOLVED_OWNED,
+                )
+                and body_text.terminal is body_structure.terminal
             ):
                 disposition = BaseCompartmentDisposition.INCLUDED_LEGAL_CONTENT
             elif (
@@ -256,7 +295,11 @@ def _bound_pairing_groups(
     bound_roles = {
         row.role
         for row in role_rows
-        if row.terminal is BaseSourceRoleTerminal.BOUND
+        if row.terminal
+        in (
+            BaseSourceRoleTerminal.BOUND,
+            BaseSourceRoleTerminal.UNRESOLVED_OWNED,
+        )
     }
     return {
         binding.pairing_group
@@ -313,6 +356,17 @@ def compute_finland_base_source_set(
     )
 
     undeclared_input = _undeclared_inputs(request)
+    selection_contradiction = (
+        (request.unresolved_owned_digest is None)
+        != (request.unresolved_owned_revision_id is None)
+        or (
+            request.unresolved_owned_digest is not None
+            and (
+                bool(request.selected_uses)
+                or request.source_horizon is not BaseSourceHorizon.UNRESOLVED
+            )
+        )
+    )
     pairing_groups = _bound_pairing_groups(request, role_rows)
     pairing_conflict = len(pairing_groups) > 1
     incomplete_full_work_denominator = (
@@ -325,6 +379,7 @@ def compute_finland_base_source_set(
         or compartment_contradicted_count > 0
         or undeclared_input
         or pairing_conflict
+        or selection_contradiction
     ):
         outcome = BaseSourceSetOutcome.CONTRADICTED
         frontier = BaseSourceSetFrontierTerminal.ROLE_CONTRADICTED
