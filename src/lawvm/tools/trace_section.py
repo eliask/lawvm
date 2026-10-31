@@ -15,6 +15,12 @@ from lawvm.tools._section_debug import (
 from lawvm.tools.section_keys import extract_ir_sections, extract_oracle_sections
 
 def _resolve_side_section_key(section_filter: str, *candidate_sections: dict[str, Any]) -> str:
+    """Resolve one section filter against the first map that contains it.
+
+    A named chapter stays on that chapter. ``chapter:2/section:12`` does not
+    become chapter 1's section 12 when chapter 2 is absent, and section 120
+    stays out. A later map can still supply the named path.
+    """
     last_error: ValueError | None = None
     for sections in candidate_sections:
         if not sections:
@@ -23,18 +29,6 @@ def _resolve_side_section_key(section_filter: str, *candidate_sections: dict[str
             return resolve_section_key(sections, section_filter)
         except ValueError as exc:
             last_error = exc
-            if ":" not in section_filter:
-                continue
-            leaf = section_filter.rsplit("/", 1)[-1]
-            if leaf.startswith("section:"):
-                leaf = leaf[len("section:") :]
-            if not leaf:
-                continue
-            try:
-                return resolve_section_key(sections, leaf)
-            except ValueError as leaf_exc:
-                last_error = leaf_exc
-                continue
     if last_error is not None:
         raise last_error
     raise ValueError("no sections available")

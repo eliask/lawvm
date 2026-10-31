@@ -2198,7 +2198,10 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
         "--section",
         required=True,
         metavar="SECTION",
-        help="section filter, e.g. '63 §' or 'chapter:5/section:63'",
+        help=(
+            "section filter, e.g. '63 §' or 'chapter:5/section:63'. "
+            "A named chapter stays on that chapter, and section 12 is not section 120"
+        ),
     )
     trace_section_p.add_argument(
         "--mode",

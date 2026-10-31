@@ -1441,6 +1441,45 @@ def test_inspect_amendment_main_stage_source_omits_group_details(capsys, monkeyp
     assert "Group 1: P 4" not in out
 
 
+def test_trace_section_keeps_the_named_chapter() -> None:
+    sections = {
+        "chapter:1/section:12": "chapter-one",
+        "chapter:1/section:120": "chapter-one-twenty",
+        "chapter:1/section:12a": "chapter-one-letter",
+        "chapter:2/section:12": "chapter-two",
+    }
+    assert (
+        trace_section._resolve_side_section_key("chapter:2/section:12", sections)
+        == "chapter:2/section:12"
+    )
+    assert (
+        trace_section._resolve_side_section_key("chapter:1/section:120", sections)
+        == "chapter:1/section:120"
+    )
+    assert (
+        trace_section._resolve_side_section_key(
+            "12",
+            {"chapter:2/section:12": "chapter-two", "chapter:2/section:120": "no"},
+        )
+        == "chapter:2/section:12"
+    )
+    with pytest.raises(ValueError, match="section not found"):
+        trace_section._resolve_side_section_key(
+            "chapter:2/section:12",
+            {"chapter:1/section:12": "chapter-one"},
+        )
+    assert (
+        trace_section._resolve_side_section_key(
+            "chapter:2/section:12",
+            {"chapter:1/section:12": "chapter-one"},
+            {"chapter:2/section:12": "chapter-two"},
+        )
+        == "chapter:2/section:12"
+    )
+    with pytest.raises(ValueError, match="ambiguous"):
+        trace_section._resolve_side_section_key("section:12", sections)
+
+
 def test_trace_section_build_trace_bundle_exposes_paths_and_oracle_context(monkeypatch) -> None:
     class _Master:
         def __init__(self, ir: str) -> None:
