@@ -7964,6 +7964,50 @@ def test_older_base_plural_lydelse_list_keeps_a_missing_earlier_member() -> None
     assert skipped_labels(both) == []
 
 
+def test_unparenthesized_sfs_serial_is_not_a_lydelse_section() -> None:
+    """``2015:284 2 §`` names section 2. The serial is not another section."""
+
+    base_ir = build_se_official_base_statute(
+        {
+            "sfs_id": "2015:284",
+            "title": "Förordning (2015:284) om något",
+            "act_type": "förordning",
+            "is_amending_act": False,
+            "published_date": "2015-01-01",
+            "issued_date": "2015-01-01",
+            "provisions": [
+                {"label": "1", "text": "Bas 1 §."},
+                {"label": "2", "text": "Bas 2 §."},
+            ],
+            "inserted_headings": [],
+            "appendices": [],
+        }
+    )
+    clause = "Regeringen föreskriver att 2015:284 2 § ska ha följande lydelse."
+    act = _se_chain_act("2016:13", clause, [{"label": "2", "text": "Ny 2 §."}])
+    archive = _FakeArchive(
+        stored={
+            se_official_base_ir_locator("2015:284"): json.dumps(
+                base_ir.to_jsonable_dict(), ensure_ascii=False
+            ).encode("utf-8"),
+            se_official_act_locator("2016:13"): json.dumps(act, ensure_ascii=False).encode("utf-8"),
+        }
+    )
+    ready = {
+        "rebuild_ready": True,
+        "seed_ready": True,
+        "base_sfs_id": "2015:284",
+        "pre_date": "2018-07-31",
+        "chain": [{"sfs_id": "2016:13", "ops_status": "compiled"}],
+    }
+    rebuilt = rebuild_se_older_base_from_official_chain(archive, "2018:1381", plan=ready)
+    text = se_section_text_map(rebuilt.statute)
+    assert rebuilt.complete is True
+    assert text["1"] == "Bas 1 §."
+    assert text["2"] == "Ny 2 §."
+    assert "284" not in text
+
+
 def test_older_base_supported_zero_effect_step_stays_complete() -> None:
     non_amending = {
         "sfs_id": "2016:13",

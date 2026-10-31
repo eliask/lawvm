@@ -182,6 +182,24 @@ def test_se_replace_labels_positive() -> None:
     assert result == ("2",)
 
 
+def test_se_replace_labels_skip_unparenthesized_sfs_serial() -> None:
+    assert _extract_replace_section_labels_from_clause(
+        "att 2015:284 2 § ska ha följande lydelse"
+    ) == ("2",)
+    assert _extract_replace_section_labels_from_clause(
+        "att 2015:284 2 och 3 §§ ska ha följande lydelse"
+    ) == ("2", "3")
+    assert _extract_replace_section_labels_from_clause(
+        "att 284 § ska ha följande lydelse"
+    ) == ("284",)
+    assert _extract_replace_section_labels_from_clause(
+        "att 2 § förordning (2015:284) ska ha följande lydelse"
+    ) == ("2",)
+    assert _extract_repealed_section_labels_from_clause(
+        "att 2015:284 2 § ska upphöra att gälla"
+    ) == ("2",)
+
+
 def test_se_replace_labels_no_terminal_returns_empty() -> None:
     assert _extract_replace_section_labels_from_clause("dels att 2 § ska upphöra") == ()
 

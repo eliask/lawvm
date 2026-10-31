@@ -847,6 +847,17 @@ _SE_RENUMBER_CLAUSE_RE = re.compile(
     r"nuvarande\s{1,50}(.{1,200}?)\s{0,10}§{1,2}\s{0,10}ska(?:ll)? betecknas\s{1,50}(.{1,200}?)\s{0,10}§{1,2}",
     re.IGNORECASE | re.DOTALL,
 )
+# A colon binds the number to an SFS serial (``2015:284``). The lookbehind
+# also rejects a digit so ``284`` cannot shrink to ``84``. ``284 §`` still is.
+_SE_SECTION_LABEL_LIST = r"((?:(?<![:\d])\d+\s*[a-z]?\s*(?:,|\s+och\s+)?\s*)+)"
+_SE_REPLACE_SECTION_LABELS_RE = re.compile(
+    rf"(?:den\s+nya\s+)?{_SE_SECTION_LABEL_LIST}\s*§{{1,2}}",
+    re.IGNORECASE,
+)
+_SE_REPEAL_SECTION_LABELS_RE = re.compile(
+    rf"{_SE_SECTION_LABEL_LIST}\s*§{{1,2}}",
+    re.IGNORECASE,
+)
 
 
 def _extract_replace_section_labels_from_clause(clause: str) -> tuple[str, ...]:
@@ -856,11 +867,7 @@ def _extract_replace_section_labels_from_clause(clause: str) -> tuple[str, ...]:
     out: list[str] = []
     for match in _SE_REPLACE_CLAUSE_RE.finditer(clause):
         segment = match.group(1)
-        for section_match in re.finditer(
-            r"(?:den\s+nya\s+)?((?:\d+\s*[a-z]?\s*(?:,|\s+och\s+)?\s*)+)\s*§{1,2}",
-            segment,
-            re.IGNORECASE,
-        ):
+        for section_match in _SE_REPLACE_SECTION_LABELS_RE.finditer(segment):
             for label in _extract_labels_from_label_list(section_match.group(1)):
                 if label not in out:
                     out.append(label)
@@ -874,11 +881,7 @@ def _extract_repealed_section_labels_from_clause(clause: str) -> tuple[str, ...]
     out: list[str] = []
     for match in _SE_REPEAL_CLAUSE_RE.finditer(clause):
         segment = match.group(1)
-        for section_match in re.finditer(
-            r"((?:\d+\s*[a-z]?\s*(?:,|\s+och\s+)?\s*)+)\s*§{1,2}",
-            segment,
-            re.IGNORECASE,
-        ):
+        for section_match in _SE_REPEAL_SECTION_LABELS_RE.finditer(segment):
             for label in _extract_labels_from_label_list(section_match.group(1)):
                 if label not in out:
                     out.append(label)
