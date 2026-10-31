@@ -4434,3 +4434,96 @@ def test_strip_editorial_note_containers_catches_block_form_noteAuthorial_in_ora
     # Note text gone
     full_text = etree.tostring(root, method="text", encoding="unicode")
     assert "kumoutunut" not in full_text
+
+
+def _patch_raw_master(monkeypatch, xml: str) -> None:
+    from lawvm.finland import oracle_classify_impl as impl
+
+    payload = xml.encode("utf-8")
+
+    class _Corpus:
+        def read_locator(self, locator: str) -> bytes:
+            assert locator == "finlex://sd/1999/1/fin/main.xml"
+            return payload
+
+    monkeypatch.setattr(impl, "get_corpus", lambda: _Corpus())
+
+
+def test_raw_master_section_keeps_the_named_chapter(monkeypatch) -> None:
+    from lawvm.finland import oracle_classify_impl as impl
+
+    _patch_raw_master(
+        monkeypatch,
+        """<act><body>
+          <chapter><num>1 luku</num>
+            <section><num>12 §</num><content><p>WRONGCHAPTER short</p></content></section>
+            <section><num>12 a §</num><content><p>LETTERSECTION</p></content></section>
+          </chapter>
+          <chapter><num>2 luku</num>
+            <section><num>12 §</num><content><p>NAMEDCHAPTER source shell</p></content></section>
+            <section><num>120 §</num><content><p>HUNDREDSECTION</p></content></section>
+          </chapter>
+        </body></act>""",
+    )
+    assert impl._raw_master_source_lacks_section("1999/1", "chapter:2/section:12") is False
+    assert impl._raw_master_source_lacks_section("1999/1", "chapter:3/section:12") is True
+    named = impl._raw_master_source_section_clean_text("1999/1", "chapter:2/section:12")
+    assert "namedchapter" in named
+    assert "wrongchapter" not in named
+    hundred = impl._raw_master_source_section_clean_text("1999/1", "section:120")
+    assert "hundredsection" in hundred
+    letter = impl._raw_master_source_section_clean_text("1999/1", "section:12a")
+    assert "lettersection" in letter
+    assert "namedchapter" not in letter
+    assert impl._raw_master_source_section_clean_text("1999/1", "section:12") == ""
+    assert impl._raw_master_source_lacks_section("1999/1", "section:12") is False
+    wrong = "WRONGCHAPTER short"
+    long_oracle = wrong + (" extra consolidated sentence." * 8)
+    assert (
+        impl._raw_master_source_section_matches_replay_but_not_oracle(
+            "1999/1",
+            "chapter:2/section:12",
+            wrong,
+            long_oracle,
+        )
+        is False
+    )
+    oracle = named + (" extra consolidated sentence." * 8)
+    assert (
+        impl._raw_master_source_section_matches_replay_but_not_oracle(
+            "1999/1",
+            "chapter:2/section:12",
+            named,
+            oracle,
+        )
+        is True
+    )
+
+
+def test_raw_master_section_stays_unread_under_two_parts(monkeypatch) -> None:
+    from lawvm.finland import oracle_classify_impl as impl
+
+    _patch_raw_master(
+        monkeypatch,
+        """<act><body>
+          <part><num>1 osa</num>
+            <chapter><num>2 luku</num>
+              <section><num>12 §</num><content><p>PARTONE</p></content></section>
+            </chapter>
+          </part>
+          <part><num>2 osa</num>
+            <chapter><num>2 luku</num>
+              <section><num>12 §</num><content><p>PARTTWO</p></content></section>
+            </chapter>
+          </part>
+        </body></act>""",
+    )
+    assert impl._raw_master_source_lacks_section("1999/1", "chapter:2/section:12") is False
+    assert impl._raw_master_source_section_clean_text("1999/1", "chapter:2/section:12") == ""
+    part_one = impl._raw_master_source_section_clean_text(
+        "1999/1",
+        "part:1/chapter:2/section:12",
+    )
+    assert "partone" in part_one
+    assert "parttwo" not in part_one
+    assert impl._raw_master_source_lacks_section("1999/1", "part:9/chapter:2/section:12") is True

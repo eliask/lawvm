@@ -63,12 +63,13 @@ from lawvm.finland.divergence_heuristics import replay_section_has_future_effect
 from lawvm.finland.divergence_core import has_inline_editorial_residue_marker
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.replay_entrypoint import replay_xml
-from lawvm.finland.helpers import fi_label_norm
+from lawvm.finland.helpers import canonical_structural_label, fi_label_norm
 from lawvm.finland.section_keys import (
     chapter_key_from_compiled_scope_row,
     extract_ir_sections,
     extract_oracle_sections,
     norm_section_label,
+    normalize_address_filter,
     reconcile_unique_unscoped_aliases,
     section_key_from_compile_failure,
     section_key_from_compiled_scope_row,
@@ -437,6 +438,67 @@ def _blame_section_points_to_empty_body_origin(
     return False
 
 
+def _own_num_comparison_text(el: etree._Element) -> str:
+    for child in el:
+        if etree.QName(child).localname == "num":
+            return " ".join(str(child.xpath("string(.)")).split())
+    return ""
+
+
+def _ancestor_structural_label(el: etree._Element, kind: str) -> str:
+    parent = el.getparent()
+    while parent is not None:
+        if etree.QName(parent).localname == kind:
+            raw = _own_num_comparison_text(parent)
+            if not raw:
+                return ""
+            return canonical_structural_label(kind, raw)
+        parent = parent.getparent()
+    return ""
+
+
+def _raw_master_sections_named_by_key(
+    source_tree: etree._Element,
+    section_key: str,
+) -> list[etree._Element]:
+    """Return source sections the key names.
+
+    A named chapter or part must be that container. Several homes stay in the
+    list so the caller can refuse a first-match choice.
+    """
+    raw = section_key.strip()
+    containers: list[tuple[str, str]] = []
+    section_label = ""
+    normalized = normalize_address_filter(raw)
+    if normalized:
+        for chunk in normalized.split("/"):
+            kind, label = chunk.split(":", 1)
+            if kind == "section":
+                section_label = label
+            else:
+                containers.append((kind, label))
+    elif ":" not in raw and "/" not in raw:
+        section_label = norm_section_label(raw)
+    if not section_label:
+        return []
+
+    matches: list[etree._Element] = []
+    section_els = cast(
+        list[etree._Element],
+        source_tree.xpath('.//*[local-name()="section"]'),
+    )
+    for section_el in section_els:
+        if norm_section_label(_own_num_comparison_text(section_el)) != section_label:
+            continue
+        if any(
+            _ancestor_structural_label(section_el, kind) != label
+            for kind, label in containers
+        ):
+            continue
+        matches.append(section_el)
+    return matches
+
+
 def _raw_master_source_lacks_section(
     statute_id: str,
     section_key: str,
@@ -453,15 +515,7 @@ def _raw_master_source_lacks_section(
     except etree.XMLSyntaxError:
         return False
 
-    target_label = norm_section_label(_section_label_text_from_key(section_key))
-    section_els = cast(list[etree._Element], source_tree.xpath('.//*[local-name()="section"]'))
-    for section_el in section_els:
-        num_el = section_el.find('{*}num')
-        if num_el is None:
-            continue
-        if norm_section_label(" ".join(str(num_el.xpath("string(.)")).split())) == target_label:
-            return False
-    return True
+    return not _raw_master_sections_named_by_key(source_tree, section_key)
 
 
 def _raw_master_source_section_matches_replay_but_not_oracle(
@@ -504,15 +558,10 @@ def _raw_master_source_section_clean_text(
     except etree.XMLSyntaxError:
         return ""
 
-    target_label = norm_section_label(_section_label_text_from_key(section_key))
-    section_els = cast(list[etree._Element], source_tree.xpath('.//*[local-name()="section"]'))
-    for section_el in section_els:
-        num_el = section_el.find("{*}num")
-        if num_el is None:
-            continue
-        if norm_section_label(" ".join(str(num_el.xpath("string(.)")).split())) == target_label:
-            return _clean(_el_text(section_el))
-    return ""
+    matches = _raw_master_sections_named_by_key(source_tree, section_key)
+    if len(matches) != 1:
+        return ""
+    return _clean(_el_text(matches[0]))
 
 
 def _extract_attachment_info(root: etree._Element) -> tuple[int, list[str]]:
