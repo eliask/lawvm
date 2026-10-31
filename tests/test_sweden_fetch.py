@@ -1199,6 +1199,26 @@ def test_parse_rk_issue_date_and_guess_pdf_url() -> None:
     )
 
 
+def test_parse_se_official_act_text_ignores_unparenthesized_sfs_serial() -> None:
+    text = (
+        "Svensk författningssamling\n"
+        "Förordning\n"
+        "om ändring i förordningen (2015:284) om något\n\n"
+        "Publicerad\n"
+        "den 10 februari 2016\n\n"
+        "Utfärdad den 5 februari 2016\n"
+        "Regeringen föreskriver att 2015:284 2 § ska ha följande lydelse.\n"
+        "2 § Ny 2 §.\n\n"
+        "Denna förordning träder i kraft den 1 mars 2016.\n"
+    )
+
+    act = parse_se_official_act_text(text, sfs_id="2016:13")
+
+    assert act.affected_section_labels == ("2",)
+    assert [provision.label for provision in act.provisions] == ["2"]
+    assert act.amended_act_sfs_id == "2015:284"
+
+
 def test_parse_se_official_act_text_extracts_amendment_surface() -> None:
     text = (
         "Svensk författningssamling\n"

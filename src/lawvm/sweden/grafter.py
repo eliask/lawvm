@@ -785,6 +785,9 @@ def _split_se_current_raw_blocks(text: str) -> list[list[str]]:
     return blocks
 
 
+_SE_SFS_ID_RE = re.compile(r"\b\d{4}:\d+\b")
+
+
 def _extract_section_labels_from_clause(clause: str) -> tuple[str, ...]:
     point_labels = _extract_point_labels_from_clause(clause)
     if point_labels:
@@ -792,7 +795,9 @@ def _extract_section_labels_from_clause(clause: str) -> tuple[str, ...]:
     match = re.search(r"\batt\s+(.+?)\s+§{1,2}(?:\s|$)", clause, re.IGNORECASE)
     if not match:
         return ()
-    head = match.group(1)
+    # ``2015:284`` is the act serial. Remove it before reading section numbers
+    # so the year and the serial are not affected-section labels.
+    head = _SE_SFS_ID_RE.sub(" ", match.group(1))
     labels = re.findall(r"\b(\d+\s*[a-z]?)\b", head, re.IGNORECASE)
     out: list[str] = []
     for label in labels:
