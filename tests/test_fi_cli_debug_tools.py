@@ -681,6 +681,56 @@ def test_phase_witness_main_writes_json_artifact(monkeypatch, tmp_path, capsys) 
     assert json.loads(output_path.read_text(encoding="utf-8"))["schema"] == "lawvm.phase_witness.v1"
 
 
+def test_phase_witness_target_uses_whole_scope_segments() -> None:
+    rows = [
+        {
+            "source_statute": "2020/1",
+            "action": "replace",
+            "target_unit_kind": "section",
+            "target_norm": "7",
+            "target_chapter": "2",
+        },
+        {
+            "source_statute": "2020/1",
+            "action": "seed",
+            "target_unit_kind": "chapter",
+            "target_norm": "7",
+        },
+        {
+            "source_statute": "2020/1",
+            "action": "replace",
+            "target_unit_kind": "section",
+            "target_norm": "70",
+            "target_chapter": "2",
+        },
+        {
+            "source_statute": "2020/1",
+            "action": "replace",
+            "target_unit_kind": "section",
+            "target_norm": "7a",
+        },
+        {
+            "source_statute": "2020/1",
+            "action": "replace",
+            "target": {"container": "section", "section": "7"},
+        },
+        {
+            "source_statute": "1999/1",
+            "action": "repeal",
+            "target_unit_kind": "section",
+            "target_norm": "7",
+            "target_chapter": "2",
+        },
+    ]
+
+    matched = phase_witness._filter_compiled_ops(rows, source_id="2020/1", target_path="section:7")
+    assert [row["action"] for row in matched] == ["replace"]
+    assert matched[0]["target_chapter"] == "2"
+    assert phase_witness._group_matches_target(rows[0], "chapter:2/section:7")
+    assert not phase_witness._group_matches_target(rows[0], "chapter:1/section:7")
+    assert not phase_witness._group_matches_target(rows[1], "section:7")
+
+
 def test_residual_ledger_main_validate_and_row(monkeypatch, tmp_path, capsys) -> None:
     ledger_path = tmp_path / "ledger.csv"
     ledger_path.write_text(

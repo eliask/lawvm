@@ -124,12 +124,28 @@ def _scope_text_for_group(group: dict[str, Any]) -> str:
     return "/".join(bits)
 
 
+def _scope_segments(scope: str) -> tuple[str, ...]:
+    return tuple(part.strip().lower() for part in scope.split("/") if part.strip())
+
+
 def _group_matches_target(group: dict[str, Any], target_path: str) -> bool:
+    """Each requested segment is a whole scope segment.
+
+    ``section:7`` matches ``chapter:2/section:7``. It does not match
+    ``section:70``, ``section:7a``, or ``chapter:7``. An empty scope does not
+    match a requested path.
+    """
+
     if not target_path:
         return True
-    target_norm = target_path.strip().lower()
-    scope = _scope_text_for_group(group).lower()
-    return target_norm in scope or scope in target_norm
+    scope = _scope_text_for_group(group)
+    if not scope:
+        return False
+    scope_parts = set(_scope_segments(scope))
+    target_parts = _scope_segments(target_path)
+    if not target_parts:
+        return False
+    return all(part in scope_parts for part in target_parts)
 
 
 def _serialize_payload_groups(groups: Iterable[dict[str, Any]], target_path: str = "") -> list[dict[str, Any]]:
@@ -171,7 +187,7 @@ def _filter_compiled_ops(
     for op in compiled_ops:
         if str(op.get("source_statute") or "") != source_id:
             continue
-        if target_path and not _matches_target_text(str(op.get("target_text") or op.get("target") or ""), target_path):
+        if target_path and not _group_matches_target(op, target_path):
             continue
         filtered.append(dict(op))
     return filtered
