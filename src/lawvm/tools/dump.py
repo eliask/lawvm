@@ -22,6 +22,7 @@ from typing import cast
 from lxml import etree
 
 from lawvm.finland.corpus import get_corpus
+from lawvm.finland.helpers import canonical_structural_label
 from lawvm.finland.metadata import _normalize_johtolause_verbs, get_johtolause
 from lawvm.finland.normalize import parse_ops_fallback_heuristic
 from lawvm.finland.ops import AmendmentOp
@@ -138,24 +139,27 @@ def dump_parse(
         print("(no body element found)")
         return
 
-    addr_filter = _parse_address(address) if address else None
+    addr_parts = _parse_address(address) if address else []
 
-    def _walk(node, indent=""):
+    def _walk(node, indent="", ancestors=()):
         tag = _tag(node)
         if tag in ("chapter", "part"):
             num = _num_text(node)
+            if addr_parts and not _container_can_hold(addr_parts, ancestors, tag, num):
+                return
             heading = _heading_text(node)
             # num already contains "1 luku" / "2 osa" in Finnish AKN
             label = num if num else _kind_label(tag)
             print(f"{indent}[{label}] {heading}")
+            next_ancestors = ancestors + ((tag, num),)
             for child in node:
-                _walk(child, indent + "  ")
+                _walk(child, indent + "  ", next_ancestors)
         elif tag == "section":
-            _print_section(node, indent=indent, addr_filter=addr_filter)
+            _print_section(node, indent=indent, addr_parts=addr_parts, ancestors=ancestors)
         elif tag == "hcontainer":
             # wrapper — recurse without extra indent
             for child in node:
-                _walk(child, indent)
+                _walk(child, indent, ancestors)
         # ignore other elements (num, heading already consumed by parent)
 
     for child in body:
@@ -172,12 +176,18 @@ def _kind_label(tag: str) -> str:
     return {"chapter": "luku", "part": "osa", "hcontainer": "hcontainer"}.get(tag, tag)
 
 
-def _print_section(sec: etree._Element, indent: str = "", addr_filter=None) -> None:
+def _print_section(
+    sec: etree._Element,
+    indent: str = "",
+    addr_parts: list[tuple[str, str]] | None = None,
+    ancestors: tuple[tuple[str, str], ...] = (),
+) -> None:
     num = _num_text(sec)
     heading = _heading_text(sec)
-    # Match both "12" and "12 §"
+    # Match both "12" and "12 §". "120" and "12a" stay different labels.
     num_norm = num.replace("§", "").strip()
-    if addr_filter and addr_filter[0] == "section" and addr_filter[1] != num_norm:
+    parts = addr_parts or []
+    if parts and not _section_matches_address(num_norm, parts, ancestors):
         return
     subsecs = sec.findall("{*}subsection")
     if not subsecs:
@@ -195,19 +205,148 @@ def _print_section(sec: etree._Element, indent: str = "", addr_filter=None) -> N
     elif paras:
         detail = f"  [{len(paras)} kohta]"
     print(f"{indent}{label}  {heading}{detail}")
-    if addr_filter:
+    if parts:
         content = "".join(str(_t) for _t in sec.itertext()).strip()
         print(f"{indent}  CONTENT: {content[:500]}...")
 
 
-def _parse_address(address: str):
-    """Parse 'section:12' or 'chapter:3/section:9a' → list of (kind, num) pairs."""
-    parts = []
+def _parse_address(address: str) -> list[tuple[str, str]]:
+    """Parse ``section:12`` or ``chapter:3/section:12`` into ``(kind, label)`` pairs.
+
+    Every segment is kept. ``chapter:2/section:12`` is not the same request
+    as the first section 12.
+    """
+    parts: list[tuple[str, str]] = []
     for seg in address.split("/"):
-        if ":" in seg:
-            kind, num = seg.split(":", 1)
-            parts.append((kind.strip(), num.strip()))
-    return parts[-1] if parts else None  # use last segment as filter
+        if ":" not in seg:
+            continue
+        kind, num = seg.split(":", 1)
+        kind = kind.strip()
+        num = num.strip()
+        if kind and num:
+            parts.append((kind, num))
+    return parts
+
+
+def _compact_num(raw: str) -> str:
+    return re.sub(r"\s+", "", raw or "").lower()
+
+
+def _container_label_matches(kind: str, raw_num: str, wanted: str) -> bool:
+    """Match a chapter or part ``<num>`` to an address label.
+
+    ``3 luku`` and ``3`` are the same chapter. ``30`` and ``3a`` are not.
+    """
+    return canonical_structural_label(kind, _compact_num(raw_num)) == canonical_structural_label(
+        kind, _compact_num(wanted)
+    )
+
+
+def _prefix_len(parts: list[tuple[str, str]], ancestors: tuple[tuple[str, str], ...]) -> int:
+    cursor = 0
+    count = 0
+    for kind, label in parts:
+        found_at: int | None = None
+        scan = cursor
+        while scan < len(ancestors):
+            ancestor_kind, ancestor_num = ancestors[scan]
+            scan += 1
+            if ancestor_kind == kind and _container_label_matches(kind, ancestor_num, label):
+                found_at = scan
+                break
+        if found_at is None:
+            break
+        cursor = found_at
+        count += 1
+    return count
+
+
+def _container_can_hold(
+    parts: list[tuple[str, str]],
+    ancestors: tuple[tuple[str, str], ...],
+    tag: str,
+    num: str,
+) -> bool:
+    containers = [(kind, label) for kind, label in parts if kind in {"chapter", "part"}]
+    remaining = containers[_prefix_len(containers, ancestors) :]
+    if not remaining:
+        return True
+    kind, label = remaining[0]
+    if kind == tag:
+        return _container_label_matches(tag, num, label)
+    # An unnamed part can hold the chapter the address still names.
+    # A chapter does not hold a part the address has not reached.
+    return tag == "part" and kind == "chapter"
+
+
+def _section_matches_address(
+    num_norm: str,
+    parts: list[tuple[str, str]],
+    ancestors: tuple[tuple[str, str], ...],
+) -> bool:
+    section_labels = [label for kind, label in parts if kind == "section"]
+    if section_labels and section_labels[-1] != num_norm:
+        return False
+    containers = [(kind, label) for kind, label in parts if kind in {"chapter", "part"}]
+    return _prefix_len(containers, ancestors) == len(containers)
+
+
+def _ir_path_covers(path: tuple[tuple[str, str], ...], parts: list[tuple[str, str]]) -> bool:
+    from lawvm.core.tree_ops import normalized_label_key
+
+    cursor = 0
+    for kind, label in parts:
+        wanted = normalized_label_key(label)
+        found = False
+        while cursor < len(path):
+            step_kind, step_label = path[cursor]
+            cursor += 1
+            if step_kind == kind and normalized_label_key(step_label) == wanted:
+                found = True
+                break
+        if not found:
+            return False
+    return True
+
+
+def _find_dump_ir(tree, parts: list[tuple[str, str]]):
+    """Return the first IR path whose steps cover the address.
+
+    ``section:12`` stays the first section 12. ``chapter:2/section:12`` keeps
+    that chapter's section 12. Section 120 is a different label.
+    """
+    from lawvm.core import tree_ops as _tops
+
+    leaf_kind, leaf_label = parts[-1]
+    for path in _tops.find_all(tree, leaf_kind, leaf_label):
+        if _ir_path_covers(path, parts):
+            return path
+    return None
+
+
+def _nearest_xml_kind(node: etree._Element, kind: str) -> etree._Element | None:
+    current = node.getparent()
+    while current is not None:
+        if _tag(current) == kind:
+            return current
+        current = current.getparent()
+    return None
+
+
+def _xml_parents_match(node: etree._Element, parents: list[tuple[str, str]]) -> bool:
+    for kind, label in parents:
+        if kind not in {"chapter", "part"}:
+            ancestor = _nearest_xml_kind(node, kind)
+            if ancestor is None:
+                return False
+            ancestor_num = _compact_num(_num_text(ancestor)).replace("§", "")
+            if ancestor_num != _compact_num(label).replace("§", ""):
+                return False
+            continue
+        ancestor = _nearest_xml_kind(node, kind)
+        if ancestor is None or not _container_label_matches(kind, _num_text(ancestor), label):
+            return False
+    return True
 
 
 def _matches_container(addr_filter, tag: str, num: str) -> bool:
@@ -361,22 +500,22 @@ def _dump_apply(
         return
 
     # Filter to address
-    addr_filter = _parse_address(address)
+    addr_parts = _parse_address(address)
     print(f"Statute : {sid}")
     print("Stage   : APPLY (full replay)")
     print(f"Address : {address}")
     print()
 
-    if addr_filter is None:
+    if not addr_parts:
         print("ERROR: could not parse address", file=sys.stderr)
         return
 
-    kind, num = addr_filter
+    kind, num = addr_parts[-1]
     # Search the materialized PIT tree by label when --as-of is supplied.
     from lawvm.core.ir_helpers import irnode_to_text
     from lawvm.core import tree_ops as _tops
     replay_ir = _comparison_ir(master) if as_of else master.ir
-    found_path = _tops.find(replay_ir, kind, num)
+    found_path = _find_dump_ir(replay_ir, addr_parts)
     found = _tops.resolve(replay_ir, found_path) if found_path else None
 
     if found is not None:
@@ -386,13 +525,14 @@ def _dump_apply(
     # Fallback: search by eId in lxml base (may be stale for replayed)
     body = master.tree.find(".//{*}body")
     search_root = body if body is not None else master.tree
+    parents = addr_parts[:-1]
     for sec in search_root.xpath(f".//*[local-name()='{kind}']"):
         num_el = sec.find("{*}num")
         if num_el is None: num_el = sec.find("num")
         if num_el is not None:
             sec_num = re.sub(r'\s+', '', (num_el.text or "")).lower()
             target = re.sub(r'\s+', '', num).lower()
-            if sec_num == target or sec_num == target + "§":
+            if (sec_num == target or sec_num == target + "§") and _xml_parents_match(sec, parents):
                 found = sec
                 break
 

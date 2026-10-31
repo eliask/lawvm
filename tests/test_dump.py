@@ -526,6 +526,160 @@ def test_source_dump_main_routes_j_uk_to_farchive(monkeypatch, tmp_path, capsys)
     assert "Main source dump reads farchive." in out
 
 
+def _dump_namespace(address: str | None, after: str) -> Namespace:
+    return Namespace(
+        statute_id="1991/1",
+        after=after,
+        source=None,
+        address=address,
+        before="",
+        jurisdiction="fi",
+        db=None,
+        json=False,
+        hashes=False,
+        as_of=None,
+    )
+
+
+_PARSE_ADDRESS_XML = b"""<act>
+  <body>
+    <chapter><num>1 luku</num>
+      <section><num>12 \xc2\xa7</num><content><p>alpha-twelve</p></content></section>
+      <section><num>120 \xc2\xa7</num><content><p>alpha-onetwenty</p></content></section>
+      <section><num>12a \xc2\xa7</num><content><p>alpha-letter</p></content></section>
+    </chapter>
+    <part><num>1 osa</num>
+      <chapter><num>2 luku</num>
+        <section><num>12 \xc2\xa7</num><content><p>beta-twelve</p></content></section>
+      </chapter>
+    </part>
+    <part><num>2 osa</num>
+      <chapter><num>2 luku</num>
+        <section><num>12 \xc2\xa7</num><content><p>gamma-twelve</p></content></section>
+      </chapter>
+    </part>
+  </body>
+</act>
+"""
+
+
+class _AddressCorpus:
+    def read_source(self, sid: str) -> bytes | None:
+        return _PARSE_ADDRESS_XML if sid == "1991/1" else None
+
+
+def test_dump_parse_address_keeps_the_named_chapter(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(dump, "get_corpus", lambda: _AddressCorpus())
+
+    dump.main(_dump_namespace("chapter:2/section:12", "parse"))
+    chapter_out = capsys.readouterr().out
+    assert "beta-twelve" in chapter_out
+    assert "gamma-twelve" in chapter_out
+    assert "alpha-twelve" not in chapter_out
+    assert "alpha-onetwenty" not in chapter_out
+    assert "alpha-letter" not in chapter_out
+    assert "[1 luku]" not in chapter_out
+
+    dump.main(_dump_namespace("part:2/chapter:2/section:12", "parse"))
+    part_out = capsys.readouterr().out
+    assert "gamma-twelve" in part_out
+    assert "beta-twelve" not in part_out
+    assert "alpha-twelve" not in part_out
+
+    dump.main(_dump_namespace("section:12", "parse"))
+    bare_out = capsys.readouterr().out
+    assert "alpha-twelve" in bare_out
+    assert "beta-twelve" in bare_out
+    assert "gamma-twelve" in bare_out
+    assert "alpha-onetwenty" not in bare_out
+    assert "alpha-letter" not in bare_out
+
+
+def test_dump_apply_address_keeps_the_named_chapter(monkeypatch, capsys) -> None:
+    from lawvm.core.ir import IRNode
+    from lawvm.core.semantic_types import IRNodeKind
+
+    def section(label: str, text: str) -> IRNode:
+        return IRNode(kind=IRNodeKind.SECTION, label=label, text=text)
+
+    def chapter(label: str, *children: IRNode) -> IRNode:
+        return IRNode(kind=IRNodeKind.CHAPTER, label=label, children=children)
+
+    def part(label: str, *children: IRNode) -> IRNode:
+        return IRNode(kind=IRNodeKind.PART, label=label, children=children)
+
+    body = IRNode(
+        kind=IRNodeKind.BODY,
+        text="",
+        children=(
+            chapter(
+                "1",
+                section("12", "alpha-twelve"),
+                section("120", "alpha-onetwenty"),
+                section("12a", "alpha-letter"),
+            ),
+            part("1", chapter("2", section("12", "beta-twelve"))),
+            part("2", chapter("2", section("12", "gamma-twelve"))),
+        ),
+    )
+
+    def fake_replay_xml(statute_id: str, *, stop_before: str = "", quiet: bool = False):
+        return SimpleNamespace(
+            ir=body,
+            tree=None,
+            title="address dump",
+            ctx=SimpleNamespace(attachment_supplements=()),
+        )
+
+    monkeypatch.setattr(dump, "replay_xml", fake_replay_xml)
+
+    expected = {
+        "section:12": "alpha-twelve",
+        "section:120": "alpha-onetwenty",
+        "section:12a": "alpha-letter",
+        "chapter:2/section:12": "beta-twelve",
+        "part:2/chapter:2/section:12": "gamma-twelve",
+    }
+    for address, text in expected.items():
+        dump.main(_dump_namespace(address, "apply"))
+        out = capsys.readouterr().out
+        assert text in out
+        for other in expected.values():
+            if other != text:
+                assert other not in out
+
+
+def test_dump_apply_xml_fallback_keeps_the_named_chapter(monkeypatch, capsys) -> None:
+    from lxml import etree
+
+    from lawvm.core.ir import IRNode
+    from lawvm.core.semantic_types import IRNodeKind
+
+    tree = etree.fromstring(_PARSE_ADDRESS_XML)
+    empty = IRNode(kind=IRNodeKind.BODY, text="", children=())
+
+    def fake_replay_xml(statute_id: str, *, stop_before: str = "", quiet: bool = False):
+        return SimpleNamespace(
+            ir=empty,
+            tree=tree,
+            title="stale xml",
+            ctx=SimpleNamespace(attachment_supplements=()),
+        )
+
+    monkeypatch.setattr(dump, "replay_xml", fake_replay_xml)
+
+    dump.main(_dump_namespace("chapter:2/section:12", "apply"))
+    out = capsys.readouterr().out
+    assert "beta-twelve" in out
+    assert "alpha-twelve" not in out
+    assert "alpha-onetwenty" not in out
+
+    dump.main(_dump_namespace("part:2/chapter:2/section:12", "apply"))
+    part_out = capsys.readouterr().out
+    assert "gamma-twelve" in part_out
+    assert "beta-twelve" not in part_out
+
+
 def test_dump_uk_extract_error_routes_to_effect_tools(capsys) -> None:
     with pytest.raises(SystemExit) as exc_info:
         dump.main(
