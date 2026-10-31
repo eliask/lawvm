@@ -13,8 +13,6 @@ import datetime as dt
 import re
 from enum import StrEnum
 from collections.abc import Iterable
-from xml.sax.saxutils import unescape as _xml_unescape
-
 from lxml import etree
 
 from lawvm.core.named_swallow import build_named_swallow_finding, log_emitter
@@ -167,13 +165,99 @@ def _preferred_langs(preferred_lang: str | None) -> tuple[str, ...]:
     return tuple(ordered)
 
 
-def _tag_attr(tag: bytes, attr_name: str) -> str:
+_PREDEFINED_XML_ENTITIES = {
+    "amp": "&",
+    "lt": "<",
+    "gt": ">",
+    "quot": '"',
+    "apos": "'",
+}
+_DECIMAL_DIGITS = "0123456789"
+_HEX_DIGITS = "0123456789abcdefABCDEF"
+
+
+def _xml_char_text(code: int) -> str | None:
+    """Return one XML 1.0 Char, or None when libxml rejects the reference."""
+    if (
+        code in (0x9, 0xA, 0xD)
+        or 0x20 <= code <= 0xD7FF
+        or 0xE000 <= code <= 0xFFFD
+        or 0x10000 <= code <= 0x10FFFF
+    ):
+        return chr(code)
+    return None
+
+
+def _expand_xml_reference(token: str) -> str | None:
+    """Expand one predefined entity or numeric character reference.
+
+    ``&#x`` is hex only with a lowercase ``x``; ``&#X`` is not a character
+    reference. None means this token is not proven equal to ``parse_corpus_xml``.
+    """
+    if not token:
+        return None
+    if token[0] != "#":
+        return _PREDEFINED_XML_ENTITIES.get(token)
+    if len(token) < 2:
+        return None
+    if token[1] == "x":
+        digits = token[2:]
+        alphabet = _HEX_DIGITS
+        base = 16
+    elif token[1] in _DECIMAL_DIGITS:
+        digits = token[1:]
+        alphabet = _DECIMAL_DIGITS
+        base = 10
+    else:
+        return None
+    if not digits or any(char not in alphabet for char in digits):
+        return None
+    return _xml_char_text(int(digits, base))
+
+
+def _decode_xml_attribute(raw: str) -> str | None:
+    """Decode an attribute value the way ``parse_corpus_xml`` does.
+
+    Literal tab, CR, and LF are normalized by the parser and are not decoded
+    here. An unproved reference returns None so the caller parses the document
+    instead of guessing the identity text.
+    """
+    parts: list[str] = []
+    index = 0
+    limit = len(raw)
+    while index < limit:
+        char = raw[index]
+        if char in "\t\r\n":
+            return None
+        if char != "&":
+            parts.append(char)
+            index += 1
+            continue
+        semicolon = raw.find(";", index + 1)
+        if semicolon < 0:
+            return None
+        expanded = _expand_xml_reference(raw[index + 1 : semicolon])
+        if expanded is None:
+            return None
+        parts.append(expanded)
+        index = semicolon + 1
+    return "".join(parts)
+
+
+def _tag_attr(tag: bytes, attr_name: str) -> str | None:
+    """Return a decoded attribute, ``""`` when absent, or None to abandon the fast path."""
     for match in _TAG_ATTR_RE.finditer(tag):
         raw_name = match.group(1).decode("ascii", errors="ignore")
         if raw_name.rsplit(":", 1)[-1] != attr_name:
             continue
-        raw_value = match.group(3).decode("utf-8", errors="replace")
-        return _xml_unescape(raw_value, {"&quot;": '"', "&apos;": "'"}).strip()
+        try:
+            raw_value = match.group(3).decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+        decoded = _decode_xml_attribute(raw_value)
+        if decoded is None:
+            return None
+        return decoded.strip()
     return ""
 
 
@@ -191,7 +275,9 @@ def _select_version_from_candidates(
     return "", ""
 
 
-def _frbr_expression_candidates(xml_bytes: bytes) -> list[tuple[str, str, str]]:
+def _frbr_expression_candidates(
+    xml_bytes: bytes,
+) -> list[tuple[str, str, str]] | None:
     candidates: list[tuple[str, str, str]] = []
     in_expression = False
     lang = ""
@@ -233,9 +319,15 @@ def _frbr_expression_candidates(xml_bytes: bytes) -> list[tuple[str, str, str]]:
         if not in_expression:
             continue
         if b"FRBRlanguage" in tag:
-            lang = _tag_attr(tag, "language")
+            decoded_lang = _tag_attr(tag, "language")
+            if decoded_lang is None:
+                return None
+            lang = decoded_lang
         elif b"FRBRversionNumber" in tag:
-            version = _tag_attr(tag, "value")
+            decoded_version = _tag_attr(tag, "value")
+            if decoded_version is None:
+                return None
+            version = decoded_version
     return candidates
 
 
@@ -248,6 +340,8 @@ def _fast_consolidated_xml_identity(
     frbrthis_candidates: list[tuple[str, str, str]] = []
     for tag in _FRBRTHIS_TAG_RE.finditer(xml_bytes):
         value = _tag_attr(tag.group(0), "value")
+        if value is None:
+            return None
         if not value:
             continue
         match = _FRBRTHIS_VERSION_RE.search(value)
@@ -259,20 +353,31 @@ def _fast_consolidated_xml_identity(
         preferred_langs,
     )
 
+    # Version fields are decoded even when FRBRthis already matched, so a
+    # numeric character reference in the other version cannot be skipped.
+    expression_candidates = _frbr_expression_candidates(xml_bytes)
+    if expression_candidates is None:
+        return None
     if not embedded_version_tag:
-        expression_candidates = _frbr_expression_candidates(xml_bytes)
         _frbrthis, embedded_version_tag = _select_version_from_candidates(
             expression_candidates,
             preferred_langs,
         )
 
     date_consolidated: dt.date | None = None
+    seen_consolidated_date = False
     for tag in _FRBRDATE_TAG_RE.finditer(xml_bytes):
         tag_bytes = tag.group(0)
-        if _tag_attr(tag_bytes, "name") != "dateConsolidated":
+        name = _tag_attr(tag_bytes, "name")
+        if name is None:
+            return None
+        date_text = _tag_attr(tag_bytes, "date")
+        if date_text is None:
+            return None
+        if seen_consolidated_date or name != "dateConsolidated":
             continue
-        date_consolidated = _parse_iso_date(_tag_attr(tag_bytes, "date"))
-        break
+        seen_consolidated_date = True
+        date_consolidated = _parse_iso_date(date_text)
 
     if not (embedded_frbrthis or embedded_version_tag or date_consolidated):
         return None

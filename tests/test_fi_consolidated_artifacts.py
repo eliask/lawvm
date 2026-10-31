@@ -4,6 +4,7 @@ from typing import cast
 from lxml import etree
 
 from lawvm.corpus_store import CorpusStore
+from lawvm.finland import consolidated_artifacts
 from lawvm.finland import consolidated_store
 from lawvm.finland import corpus as fi_corpus
 from lawvm.finland.consolidated_artifacts import (
@@ -117,6 +118,60 @@ def test_strip_editorial_notes_removes_prior_wording_sibling() -> None:
     assert "Current second subsection." in text
     assert "Aiempi sanamuoto" not in text
     assert "Prior first subsection." not in text
+
+
+def test_numeric_character_reference_keeps_consolidated_identity(monkeypatch) -> None:
+    version_ref = _xml(
+        frbrthis_version="202412&#49;9",
+        frbrversion_number="202412&#x31;9",
+        date_consolidated="2024-12-&#49;9",
+    )
+    expression_ref = _xml(
+        frbrthis_version="not-a-version",
+        frbrversion_number="202412&#49;9",
+        date_consolidated="2024-12-19",
+    )
+    parses: list[bytes] = []
+    original = consolidated_artifacts.parse_corpus_xml
+
+    def counting(xml_bytes: bytes, **kwargs: object) -> etree._Element:
+        parses.append(xml_bytes)
+        return original(xml_bytes)
+
+    monkeypatch.setattr(consolidated_artifacts, "parse_corpus_xml", counting)
+
+    identity = extract_consolidated_xml_identity(version_ref)
+    expression_identity = extract_consolidated_xml_identity(expression_ref)
+
+    assert parses == []
+    assert identity.embedded_version_tag == "20241219"
+    assert identity.embedded_frbrthis.endswith("/fin@20241219/!main")
+    assert identity.date_consolidated == dt.date(2024, 12, 19)
+    assert expression_identity.embedded_version_tag == "20241219"
+    assert expression_identity.date_consolidated == dt.date(2024, 12, 19)
+
+    monkeypatch.setattr(
+        consolidated_artifacts,
+        "_fast_consolidated_xml_identity",
+        lambda xml_bytes, preferred_lang=None: None,
+    )
+    assert extract_consolidated_xml_identity(version_ref) == identity
+    assert extract_consolidated_xml_identity(expression_ref) == expression_identity
+    assert parses == [version_ref, expression_ref]
+
+
+def test_unproven_character_reference_does_not_guess_a_consolidated_date() -> None:
+    payload = _xml(
+        frbrthis_version="20241219",
+        frbrversion_number="20241219",
+        date_consolidated="2024-12-&#X31;9",
+    )
+
+    identity = extract_consolidated_xml_identity(payload)
+
+    assert identity.embedded_version_tag == ""
+    assert identity.embedded_frbrthis == ""
+    assert identity.date_consolidated is None
 
 
 def test_extract_consolidated_xml_identity_prefers_frbrthis_version() -> None:
