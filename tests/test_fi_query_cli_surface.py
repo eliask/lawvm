@@ -807,7 +807,7 @@ class TestPitDiffIntegration:
     def test_pit_diff_include_text(self, tmp_proj_dir, capsys):
         from lawvm.tools.cmd_pit_diff import run_pit_diff
         run_pit_diff(
-            provision="711/2022",
+            provision="711/2022/7",
             t1="2015",
             t2="2025",
             include_text=True,
@@ -815,8 +815,8 @@ class TestPitDiffIntegration:
             output_format="table",
         )
         out = capsys.readouterr().out
-        # Should include section text output
-        assert "replay_text" in out or "Current section text" in out or out.strip()
+        assert "Ruokavirasto valvoo" in out
+        assert "tarkoituksena" not in out
 
     @duckdb_required
     def test_pit_diff_include_refs(self, tmp_proj_dir, capsys):

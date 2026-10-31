@@ -736,8 +736,10 @@ def test_include_text_matches_section_key_exactly_and_labels_projection(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     where = cmd_pit_diff._include_text_section_where("1992/734/7")
-    assert "section_key = '7'" in where
-    assert "LIKE" not in where
+    assert "section_key = 'section:7'" in where
+    assert "section_key LIKE '%/section:7' ESCAPE '\\'" in where
+    assert "section_key = '7'" not in where
+    assert "LIKE '%7%'" not in where
 
     queries: list[str] = []
 
@@ -793,9 +795,48 @@ def test_include_text_matches_section_key_exactly_and_labels_projection(
         data_dir="unused",
     )
     out = capsys.readouterr().out
-    assert any("section_key = '7'" in query and "LIKE" not in query for query in queries)
+    assert any(
+        "section_key = 'section:7'" in query and "LIKE '%/section:7'" in query
+        for query in queries
+    )
     assert "Current projection section text (not the t1/t2 state)" in out
     assert "current_projection" in out
+
+
+def test_include_text_section_leaf_keeps_chapter_paths_and_drops_neighbors() -> None:
+    """``7`` reads ``section:7`` and ``chapter:1/section:7``, not ``section:70``."""
+    duckdb = pytest.importorskip("duckdb")
+    where = cmd_pit_diff._include_text_section_where("1992/734/7_1")
+    assert r"LIKE '%/section:7\_1' ESCAPE '\'" in where
+    con = duckdb.connect()
+    con.execute(
+        """
+        CREATE TABLE sections AS SELECT * FROM (VALUES
+            ('1992/734', 'section:7', 'SEVEN'),
+            ('1992/734', 'chapter:1/section:7', 'CH7'),
+            ('1992/734', 'chapter:2/section:7', 'CH2'),
+            ('1992/734', 'section:70', 'SEVENTY'),
+            ('1992/734', 'chapter:1/section:70', 'CH70'),
+            ('1992/734', 'section:7a', 'SEVENA'),
+            ('1992/734', 'section:17', 'SEVENTEEN'),
+            ('1992/734', 'section:7_1', 'UNDERSCORE'),
+            ('1992/734', 'chapter:1/section:7_1', 'CH_UNDERSCORE'),
+            ('1992/734', 'section:7X1', 'WILDCARD'),
+            ('2001/1', 'section:7', 'OTHER')
+        ) t(statute_id, section_key, replay_text)
+        """
+    )
+    seven = cmd_pit_diff._include_text_section_where("1992/734/7")
+    underscore = cmd_pit_diff._include_text_section_where("1992/734/7_1")
+    seven_rows = con.execute(
+        f"SELECT replay_text FROM sections WHERE {seven} ORDER BY 1"
+    ).fetchall()
+    underscore_rows = con.execute(
+        f"SELECT replay_text FROM sections WHERE {underscore} ORDER BY 1"
+    ).fetchall()
+    con.close()
+    assert seven_rows == [("CH2",), ("CH7",), ("SEVEN",)]
+    assert underscore_rows == [("CH_UNDERSCORE",), ("UNDERSCORE",)]
 
 
 def test_topic_and_telos_as_of_exit_2(capsys: pytest.CaptureFixture[str]) -> None:

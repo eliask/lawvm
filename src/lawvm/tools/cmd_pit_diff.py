@@ -3,7 +3,7 @@
 Ops rows store an amendment id (YYYY/NNN), not a month or day. ``--t1`` and
 ``--t2`` are year prefixes. A value that includes a month or day exits 2
 because that precision is not applied. ``--include-text`` is the current
-sections projection, matched on ``section_key`` exactly, not text at t1 or t2.
+sections projection, matched on the canonical section leaf, not text at t1 or t2.
 
 The name 'pit-diff' disambiguates from the existing 'lawvm diff' command
 (which does per-provision replay-vs-oracle similarity scoring).
@@ -36,6 +36,7 @@ import sys
 from typing import Any
 
 from lawvm.finland.provision_ref_locator import parse_provision_ref_serialized
+from lawvm.finland.section_keys import norm_section_label
 from lawvm.tools._cli_duckdb import (
     find_source_file,
     require_duckdb,
@@ -81,17 +82,31 @@ def _reject_ignored_date_precision(t1: str, t2: str) -> None:
 
 
 def _include_text_section_where(provision_ref: str) -> str:
-    """Exact statute and section_key predicate. Do not widen with LIKE."""
+    """Statute predicate, plus the canonical section leaf when one was requested.
 
-    safe_ref = provision_ref.replace("'", "''")
-    parts = safe_ref.split("/")
+    Projection keys are ``section:7`` or ``chapter:1/section:7``. Token ``7``
+    matches that leaf in every chapter. It does not match ``section:70`` or
+    ``section:7a``. ``_`` and ``%`` in the token stay literal. A whole-statute
+    request adds no section predicate.
+    """
+
+    parts = provision_ref.split("/")
     if len(parts) >= 2:
         statute_id = "/".join(parts[:2])
-        sec_where = f"statute_id = '{statute_id}'"
+        sec_where = f"statute_id = '{sql_quote(statute_id)}'"
         if len(parts) >= 3:
-            sec_where += f" AND section_key = '{parts[2]}'"
+            label = norm_section_label(parts[2])
+            if not label:
+                return f"{sec_where} AND section_key = ''"
+            leaf = f"section:{label}"
+            sec_where += (
+                " AND ("
+                f"section_key = '{sql_quote(leaf)}' OR "
+                f"section_key LIKE '%/{sql_like_literal(leaf)}' ESCAPE '\\'"
+                ")"
+            )
         return sec_where
-    return f"statute_id = '{safe_ref}'"
+    return f"statute_id = '{sql_quote(provision_ref)}'"
 
 
 def _build_ops_diff_query(
