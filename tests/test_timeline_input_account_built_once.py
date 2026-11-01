@@ -35,7 +35,6 @@ def test_compile_attempt_builds_the_input_account_once(
         return account
 
     for function in (
-        timeline_module.compile_timelines,
         timeline_module.compile_timelines_ex,
         timeline_module._compile_timelines_owner,
     ):

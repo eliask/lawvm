@@ -5708,67 +5708,9 @@ def compile_timelines(
     label_normalization_policy_id: str | None = None,
     *,
     ordinary_history_original_custody: TimelineOrdinaryHistoryOriginalCustody | None = None,
-    _iter_seed_nodes: Callable[
-        [IRStatute], tuple[tuple[LegalAddress, IRNode], ...]
-    ] = _iter_timeline_base_seed_nodes,
-    _project_base_seed: Callable[..., JsonValue] = (
-        _timeline_base_seed_identity_projection
-    ),
-    _project_operation: Callable[[LegalOperation], JsonValue] = (
-        closed_legal_operation_projection
-    ),
-    _plan_identity_type: type[TimelinePlanOperationIdentity] = (
-        TimelinePlanOperationIdentity
-    ),
-    _project_temporal_event: Callable[[TemporalEvent], JsonValue] = (
-        _timeline_input_temporal_event_projection
-    ),
-    _project_migration_event: Callable[[MigrationEvent], JsonValue] = (
-        _timeline_input_migration_projection
-    ),
-    _ordered_event_root: Callable[[tuple[TemporalEvent, ...]], str] = (
-        _ordered_temporal_event_population_root
-    ),
-    _build_input_account: Callable[..., TimelineCompilationInputAccount] = (
-        _build_timeline_compilation_input_account
-    ),
     _complete_history_builder: Callable[
         ..., TimelineCompleteHistoryInputAccount
     ] = _timeline_complete_history_input_account_from_legacy,
-    _complete_history_type: type[TimelineCompleteHistoryInputAccount] = (
-        TimelineCompleteHistoryInputAccount
-    ),
-    _assemble_version_index: Callable[..., TimelineVersionIndexAccount] = (
-        assemble_timeline_version_index
-    ),
-    _input_account_root: Callable[[TimelineCompilationInputAccount], str] = (
-        TimelineCompilationInputAccount.account_root.fget
-    ),
-    _complete_history_account_root: Callable[
-        [TimelineCompleteHistoryInputAccount], str
-    ] = TimelineCompleteHistoryInputAccount.account_root.fget,
-    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
-    _temporal_event_occurrence_root: Callable[..., str] = (
-        timeline_temporal_event_occurrence_root
-    ),
-    _project_intrinsic_temporal_event: Callable[[TemporalEvent], JsonValue] = (
-        _timeline_intrinsic_temporal_event_projection
-    ),
-    _renumber_payload_matches_root: Callable[..., bool] = (
-        _renumber_destination_payload_matches_root
-    ),
-    _require_execution_issue_kind: Callable[[str], TimelineIssueKind] = (
-        _require_version_execution_issue_kind
-    ),
-    _absence_operation_root: Callable[[tuple[LegalOperation, ...]], str] = (
-        _absence_operation_population_root
-    ),
-    _select_temporal_event_authority: Callable[
-        ..., StandaloneEventAuthoritySelection
-    ] = _temporal_event_authority_binding,
-    _standalone_event_planner: Callable[
-        [StandaloneEventPlanningRequest], StandaloneEventPlanningOutcome
-    ] = plan_standalone_temporal_event,
     parent_composition_receiving_input: (
         TimelineParentCompositionReceivingInput | None
     ) = None,
@@ -5806,27 +5748,7 @@ def compile_timelines(
         ordinary_history_composition_expectation=ordinary_history_composition_expectation,
         label_normalization_policy_id=label_normalization_policy_id,
         ordinary_history_original_custody=ordinary_history_original_custody,
-        _iter_seed_nodes=_iter_seed_nodes,
-        _project_base_seed=_project_base_seed,
-        _project_operation=_project_operation,
-        _plan_identity_type=_plan_identity_type,
-        _project_temporal_event=_project_temporal_event,
-        _project_migration_event=_project_migration_event,
-        _ordered_event_root=_ordered_event_root,
-        _build_input_account=_build_input_account,
         _complete_history_builder=_complete_history_builder,
-        _complete_history_type=_complete_history_type,
-        _assemble_version_index=_assemble_version_index,
-        _input_account_root=_input_account_root,
-        _complete_history_account_root=_complete_history_account_root,
-        _identity_hash=_identity_hash,
-        _temporal_event_occurrence_root=_temporal_event_occurrence_root,
-        _project_intrinsic_temporal_event=_project_intrinsic_temporal_event,
-        _renumber_payload_matches_root=_renumber_payload_matches_root,
-        _require_execution_issue_kind=_require_execution_issue_kind,
-        _absence_operation_root=_absence_operation_root,
-        _select_temporal_event_authority=_select_temporal_event_authority,
-        _standalone_event_planner=_standalone_event_planner,
         parent_composition_receiving_input=parent_composition_receiving_input,
     )
     if type(owned) is not _TimelineCompileOwnerReturn:
