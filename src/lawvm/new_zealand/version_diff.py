@@ -114,12 +114,16 @@ class NZVersionDiff:
     before_xml_locator: str
     after_xml_locator: str
     changes: tuple[NZNodeChange, ...]
+    # Identity-pair order conflict. Separate from known content changes.
+    order_inverted: bool = False
+    # False when a duplicate path still has an unmatched population on both sides.
+    correspondence_complete: bool = True
 
     def summary(self) -> dict[str, Any]:
         counts: dict[str, int] = {}
         for change in self.changes:
             counts[change.change_type] = counts.get(change.change_type, 0) + 1
-        return {
+        payload: dict[str, Any] = {
             "before_version_id": self.before_version_id,
             "after_version_id": self.after_version_id,
             "before_xml_locator": self.before_xml_locator,
@@ -127,6 +131,14 @@ class NZVersionDiff:
             "changes": len(self.changes),
             "change_counts": counts,
         }
+        # Defaults stay omitted so a complete, order-preserving diff keeps its
+        # existing evidence bytes. A caller must not treat a missing key as a
+        # reason to ignore the fields on the diff object.
+        if self.order_inverted:
+            payload["order_inverted"] = True
+        if not self.correspondence_complete:
+            payload["correspondence_complete"] = False
+        return payload
 
     def to_jsonable(self) -> dict[str, Any]:
         return {
@@ -139,8 +151,9 @@ def diff_source_documents(
     before: NZSourceDocument,
     after: NZSourceDocument,
 ) -> NZVersionDiff:
+    correspondences = correspond_nz_source_documents(before, after)
     changes: list[NZNodeChange] = []
-    for correspondence in correspond_nz_source_documents(before, after):
+    for correspondence in correspondences:
         change = _diff_change(correspondence)
         if change is not None:
             changes.append(change)
@@ -150,6 +163,8 @@ def diff_source_documents(
         before_xml_locator=before.xml_locator,
         after_xml_locator=after.xml_locator,
         changes=tuple(changes),
+        order_inverted=any(item.order_inverted for item in correspondences),
+        correspondence_complete=all(item.pairing != "ambiguous" for item in correspondences),
     )
 
 
@@ -466,7 +481,9 @@ def main(args: Any) -> None:
     summary = diff.summary()
     print(
         f"before={summary['before_version_id']} after={summary['after_version_id']} "
-        f"changes={summary['changes']} change_counts={summary['change_counts']}"
+        f"changes={summary['changes']} change_counts={summary['change_counts']} "
+        f"correspondence_complete={diff.correspondence_complete} "
+        f"order_inverted={diff.order_inverted}"
     )
     for change in diff.changes[: args.limit]:
         print(

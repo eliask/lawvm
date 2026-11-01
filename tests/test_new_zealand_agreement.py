@@ -1,6 +1,10 @@
 from lawvm.new_zealand.agreement import compare_source_documents
+from lawvm.new_zealand.benchmark import _diff_snapshot_account
+from lawvm.new_zealand.source_history_adapter import _delta_relation
+from lawvm.new_zealand.source_history_qualification import qualify_nz_source_history
 from lawvm.new_zealand.source_tree import parse_nz_source_document
 from lawvm.new_zealand.version_diff import diff_source_documents
+from lawvm.substrate.source_history import UnitDeltaRelation
 from lawvm.tools.cli import _build_parser
 
 def test_compare_source_documents_reports_candidate_oracle_agreement_partitions() -> None:
@@ -211,24 +215,34 @@ def test_duplicate_xml_id_collision_keeps_every_occurrence() -> None:
     diff = diff_source_documents(before, after)
 
     assert report.to_jsonable()["replay_claims"] is False
-    assert report.summary()["rows"] == 3
-    assert report.summary()["status_counts"] == {"changed": 1, "exact": 2}
-    assert report.summary()["exact_ratio"] == 2 / 3
-    assert sorted(row.candidate_heading for row in report.rows) == ["Alpha", "Beta", "Gamma"]
-    assert sorted(row.oracle_heading for row in report.rows) == ["Alpha changed", "Beta", "Gamma"]
+    assert report.summary()["rows"] == 5
+    assert report.summary()["status_counts"] == {"ambiguous": 4, "changed": 1}
+    assert report.summary()["exact_ratio"] == 0.0
+    assert report.summary()["agreement_status"] != "exact"
     changed = [row for row in report.rows if row.agreement_status == "changed"]
     assert len(changed) == 1
+    assert changed[0].candidate_heading == "Alpha"
+    assert changed[0].oracle_heading == "Alpha changed"
     assert changed[0].candidate_xml_id == "x:occurrence:2"
     assert changed[0].oracle_xml_id == "x:occurrence:2"
     assert changed[0].candidate_xml_id == before.nodes[0].xml_id
+    ambiguous = [row for row in report.rows if row.agreement_status == "ambiguous"]
+    assert len(ambiguous) == 4
+    assert sorted(row.candidate_heading for row in ambiguous if row.candidate_heading) == ["Beta", "Gamma"]
+    assert sorted(row.oracle_heading for row in ambiguous if row.oracle_heading) == ["Beta", "Gamma"]
+    assert all((row.candidate_heading == "") ^ (row.oracle_heading == "") for row in ambiguous)
     residual_ids = [residual.residual_id for residual in report.agreement_residuals()]
-    assert len(set(residual_ids)) == len(residual_ids) == 3
-    assert diff.summary()["changes"] == 1
-    assert diff.changes[0].change_type == "changed"
-    assert diff.changes[0].before_xml_id == "x:occurrence:2"
-    assert diff.changes[0].after_xml_id == "x:occurrence:2"
-    assert diff.changes[0].before_heading == "Alpha"
-    assert diff.changes[0].after_heading == "Alpha changed"
+    assert len(set(residual_ids)) == len(residual_ids) == 5
+    assert diff.summary()["change_counts"] == {"ambiguous": 4, "changed": 1}
+    assert diff.correspondence_complete is False
+    changed_diff = [change for change in diff.changes if change.change_type == "changed"]
+    assert len(changed_diff) == 1
+    assert changed_diff[0].before_xml_id == "x:occurrence:2"
+    assert changed_diff[0].after_xml_id == "x:occurrence:2"
+    assert changed_diff[0].before_heading == "Alpha"
+    assert changed_diff[0].after_heading == "Alpha changed"
+    assert _delta_relation(diff) is UnitDeltaRelation.UNCLASSIFIED
+    assert _diff_snapshot_account(diff) == (1, "unresolved")
 
 
 def test_duplicate_xml_ids_do_not_pair_by_snapshot_order() -> None:
@@ -252,15 +266,20 @@ def test_duplicate_xml_ids_do_not_pair_by_snapshot_order() -> None:
     report = compare_source_documents(before, after)
     diff = diff_source_documents(before, after)
 
-    assert report.summary()["status_counts"] == {"changed": 1, "exact": 2}
-    assert report.summary()["exact_ratio"] != 1.0
+    assert report.summary()["status_counts"] == {"ambiguous": 4, "changed": 1}
+    assert report.summary()["exact_ratio"] == 0.0
+    assert report.summary()["agreement_status"] != "exact"
     changed = [row for row in report.rows if row.agreement_status == "changed"]
+    assert len(changed) == 1
     assert changed[0].candidate_heading == "Alpha"
     assert changed[0].oracle_heading == "Alpha changed"
     assert changed[0].candidate_xml_id == "x:occurrence:2"
-    assert diff.summary()["change_counts"] == {"changed": 1}
-    assert diff.changes[0].before_heading == "Alpha"
-    assert diff.changes[0].after_heading == "Alpha changed"
+    assert diff.summary()["change_counts"] == {"ambiguous": 4, "changed": 1}
+    assert diff.correspondence_complete is False
+    changed_diff = [change for change in diff.changes if change.change_type == "changed"]
+    assert changed_diff[0].before_heading == "Alpha"
+    assert changed_diff[0].after_heading == "Alpha changed"
+    assert _delta_relation(diff) is UnitDeltaRelation.UNCLASSIFIED
 
 
 def test_undetermined_duplicate_xml_ids_stay_unmatched() -> None:
@@ -287,6 +306,120 @@ def test_undetermined_duplicate_xml_ids_stay_unmatched() -> None:
     assert diff.summary()["change_counts"] == {"ambiguous": 4}
     assert {change.before_heading for change in diff.changes if change.before_heading} == {"Alpha", "Beta"}
     assert {change.after_heading for change in diff.changes if change.after_heading} == {"Gamma", "Delta"}
+    assert diff.correspondence_complete is False
+    assert _delta_relation(diff) is UnitDeltaRelation.UNCLASSIFIED
+    assert _diff_snapshot_account(diff) == (0, "unresolved")
+
+
+def test_repeated_xml_id_text_swap_stays_ambiguous() -> None:
+    before = parse_nz_source_document(
+        _duplicate_path_act(("x", "Alpha"), ("x", "Beta")),
+        xml_locator="before.xml",
+        version_id="act_example_en_2020-01-01",
+    )
+    after = parse_nz_source_document(
+        _duplicate_path_act(("x", "Beta"), ("x", "Alpha")),
+        xml_locator="after.xml",
+        version_id="act_example_en_2021-01-01",
+    )
+
+    report = compare_source_documents(before, after)
+    diff = diff_source_documents(before, after)
+
+    assert report.summary()["rows"] == 4
+    assert report.summary()["status_counts"] == {"ambiguous": 4}
+    assert report.summary()["exact_ratio"] == 0.0
+    assert report.summary()["agreement_status"] != "exact"
+    assert diff.summary()["changes"] == 4
+    assert diff.order_inverted is False
+    assert _delta_relation(diff) is not UnitDeltaRelation.EQUIVALENT
+    assert _delta_relation(diff) is UnitDeltaRelation.UNCLASSIFIED
+    qualified = qualify_nz_source_history(work_id="act_example", before=before, after=after, diff=diff)
+    assert qualified.source_facts.correspondence_complete is False
+    assert {item.change_kind.value for item in qualified.source_facts.changes} == {"ambiguous"}
+
+
+def test_unique_xml_id_order_inversion_is_not_exact_or_equivalent() -> None:
+    before = parse_nz_source_document(
+        _duplicate_path_act(("x", "Alpha"), ("y", "Beta")),
+        version_id="before",
+    )
+    after = parse_nz_source_document(
+        _duplicate_path_act(("y", "Beta"), ("x", "Alpha")),
+        version_id="after",
+    )
+
+    report = compare_source_documents(before, after)
+    diff = diff_source_documents(before, after)
+
+    assert report.summary()["rows"] == 2
+    assert report.summary()["status_counts"] == {"exact": 2}
+    assert report.summary()["agreement_status"] == "order_inverted"
+    assert report.summary()["exact_ratio"] is None
+    assert report.summary()["order_inverted"] is True
+    assert all(row.order_inverted for row in report.rows)
+    assert {row.candidate_xml_id for row in report.rows} == {"x", "y"}
+    assert diff.summary()["changes"] == 0
+    assert diff.order_inverted is True
+    assert diff.correspondence_complete is True
+    assert diff.summary()["order_inverted"] is True
+    assert "correspondence_complete" not in diff.summary()
+    assert _delta_relation(diff) is UnitDeltaRelation.UNCLASSIFIED
+    assert _diff_snapshot_account(diff) == (0, "order_inverted")
+
+
+def test_residual_one_to_one_is_not_paired_by_text() -> None:
+    before = parse_nz_source_document(
+        _duplicate_path_act(("x", "Alpha"), ("x", "Beta")),
+        version_id="before",
+    )
+    after = parse_nz_source_document(
+        _duplicate_path_act(("x", "Alpha"), ("x", "Gamma")),
+        version_id="after",
+    )
+
+    report = compare_source_documents(before, after)
+    diff = diff_source_documents(before, after)
+
+    assert report.summary()["status_counts"] == {"ambiguous": 4}
+    assert "changed" not in report.summary()["status_counts"]
+    assert "exact" not in report.summary()["status_counts"]
+    assert diff.summary()["change_counts"] == {"ambiguous": 4}
+    assert _delta_relation(diff) is UnitDeltaRelation.UNCLASSIFIED
+
+
+def test_one_sided_duplicate_remainder_stays_added_or_removed() -> None:
+    before = parse_nz_source_document(
+        _duplicate_path_act(("x", "Alpha"), ("y", "Beta")),
+        version_id="before",
+    )
+    after = parse_nz_source_document(
+        _duplicate_path_act(("x", "Alpha")),
+        version_id="after",
+    )
+
+    report = compare_source_documents(before, after)
+    diff = diff_source_documents(before, after)
+
+    assert report.summary()["status_counts"] == {"candidate_only": 1, "exact": 1}
+    assert report.summary()["exact_ratio"] == 0.5
+    assert diff.correspondence_complete is True
+    assert diff.summary()["change_counts"] == {"removed": 1}
+    assert _delta_relation(diff) is UnitDeltaRelation.DELETED
+
+
+def test_empty_source_population_does_not_claim_exact_ratio() -> None:
+    empty = parse_nz_source_document(b"<act></act>", xml_locator="empty.xml", version_id="empty")
+    report = compare_source_documents(empty, empty)
+    diff = diff_source_documents(empty, empty)
+
+    assert report.summary()["rows"] == 0
+    assert report.summary()["exact_ratio"] is None
+    assert report.summary()["agreement_status"] == "empty"
+    assert report.agreement_surface().exact_ratio is None
+    assert diff.summary()["changes"] == 0
+    assert diff.correspondence_complete is True
+    assert _delta_relation(diff) is UnitDeltaRelation.EQUIVALENT
 
 
 def test_nz_agreement_cli_parse_defaults() -> None:

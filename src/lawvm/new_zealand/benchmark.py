@@ -28,7 +28,11 @@ from lawvm.new_zealand.instruction_workqueue import build_instruction_workqueue
 from lawvm.new_zealand.operation_surface import build_operation_surface, classify_operation_family
 from lawvm.new_zealand.payload_surface import build_payload_surface
 from lawvm.new_zealand.source_tree import parse_nz_source_document
-from lawvm.new_zealand.version_diff import diff_source_documents, previous_archived_xml_version_for_work
+from lawvm.new_zealand.version_diff import (
+    NZVersionDiff,
+    diff_source_documents,
+    previous_archived_xml_version_for_work,
+)
 from lawvm.core.quirks_disposition import QuirksDisposition
 
 NZ_REPLAY_BLOCKED_RULE_ID = "nz_replay_canonical_effects_not_implemented"
@@ -1151,6 +1155,24 @@ def _replay_status_fields(
     }
 
 
+def _diff_snapshot_account(diff: NZVersionDiff) -> tuple[int, str]:
+    """Known-change count plus complete/unresolved/order status.
+
+    Ambiguous side rows are not known changes. An identity-pair order
+    inversion with no known content change is not a clean diff.
+    """
+
+    known_changes = sum(1 for change in diff.changes if change.change_type != "ambiguous")
+    unresolved = (not diff.correspondence_complete) or any(
+        change.change_type == "ambiguous" for change in diff.changes
+    )
+    if unresolved:
+        return known_changes, "unresolved"
+    if diff.order_inverted and known_changes == 0:
+        return known_changes, "order_inverted"
+    return known_changes, "diffed"
+
+
 def _snapshot_diff_summary(
     archive: ArchiveReader,
     *,
@@ -1179,7 +1201,8 @@ def _snapshot_diff_summary(
     except etree.XMLSyntaxError:
         return previous_version_id, previous_locator, 0, "previous_parse_error"
     diff = diff_source_documents(previous_document, latest_document)
-    return previous_version_id, previous_locator, len(diff.changes), "diffed"
+    known_changes, diff_status = _diff_snapshot_account(diff)
+    return previous_version_id, previous_locator, known_changes, diff_status
 
 
 def _archived_work_ids(archive: ArchiveReader) -> tuple[str, ...]:

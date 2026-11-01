@@ -62,11 +62,16 @@ class NZSourceHistoryRequirementCode(StrEnum):
 
 
 class NZObservedChangeKind(StrEnum):
-    """The three change labels emitted by the existing structural diff."""
+    """Change labels emitted by the structural diff.
+
+    ``ambiguous`` is an unresolved correspondence side, not a known
+    added, removed, or changed identity pair.
+    """
 
     ADDED = "added"
     REMOVED = "removed"
     CHANGED = "changed"
+    AMBIGUOUS = "ambiguous"
 
 
 def _text(value: object, field_name: str) -> str:
@@ -218,6 +223,8 @@ class NZSourceHistoryFacts:
     after: NZSourceVersionFacts
     changes: tuple[NZSourceChangeFacts, ...]
     change_counts: tuple[NZSourceChangeCount, ...]
+    correspondence_complete: bool = True
+    order_inverted: bool = False
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -244,6 +251,14 @@ class NZSourceHistoryFacts:
             raise NZSourceHistoryQualificationError(
                 "facts.change_counts must be tuple[NZSourceChangeCount, ...]"
             )
+        if type(self.correspondence_complete) is not bool:
+            raise NZSourceHistoryQualificationError(
+                "facts.correspondence_complete must be bool"
+            )
+        if type(self.order_inverted) is not bool:
+            raise NZSourceHistoryQualificationError(
+                "facts.order_inverted must be bool"
+            )
 
     def to_canonical_dict(self) -> dict[str, JsonValue]:
         return {
@@ -255,6 +270,8 @@ class NZSourceHistoryFacts:
             "change_counts": [
                 count.to_canonical_dict() for count in self.change_counts
             ],
+            "correspondence_complete": self.correspondence_complete,
+            "order_inverted": self.order_inverted,
             "authorizes_mutation": False,
             "replay_authorized": False,
         }
@@ -498,6 +515,8 @@ def qualify_nz_source_history(
         after=after_facts,
         changes=changes,
         change_counts=_change_counts(changes),
+        correspondence_complete=selected_diff.correspondence_complete,
+        order_inverted=selected_diff.order_inverted,
     )
     requirements = tuple(
         _requirement(
@@ -526,7 +545,7 @@ def qualify_nz_source_history(
             ),
             (
                 NZSourceHistoryRequirementCode.TOTAL_DELTA_OWNER_MISSING,
-                "NZVersionDiff reports added/removed/changed paths only; it does not prove exactly-once old/new populations or the seven total delta relations.",
+                "NZVersionDiff reports known added/removed/changed paths and a correspondence frontier. Ambiguous correspondence and identity-pair order conflicts are not equivalence. The diff does not prove exactly-once old/new populations or the seven total delta relations.",
             ),
             (
                 NZSourceHistoryRequirementCode.CORRECTION_EVENT_OWNER_MISSING,

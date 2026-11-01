@@ -235,6 +235,15 @@ class NZSourceHistoryTransitionCodec:
         return payload
 
     @classmethod
+    def _bool_field(cls, value: object, *, field_name: str) -> bool:
+        if type(value) is not bool:
+            raise NZSourceHistoryAdapterError(
+                f"NZ source-history codec field {field_name!r} must be bool; "
+                f"rule_id={NZ_SOURCE_HISTORY_CODEC_SHAPE_RULE_ID}"
+            )
+        return value
+
+    @classmethod
     def _text(
         cls, value: object, *, field_name: str, allow_empty: bool = False
     ) -> str:
@@ -348,6 +357,13 @@ class NZSourceHistoryTransitionCodec:
                 typed_summary.get("after_xml_locator"), field_name="after_xml_locator"
             ),
             changes=tuple(parsed_changes),
+            order_inverted=cls._bool_field(
+                typed_summary.get("order_inverted", False), field_name="order_inverted"
+            ),
+            correspondence_complete=cls._bool_field(
+                typed_summary.get("correspondence_complete", True),
+                field_name="correspondence_complete",
+            ),
         )
         if diff.to_jsonable() != dict(typed_diff):
             raise ValueError(
@@ -604,11 +620,20 @@ def _version_sort_key(version: NZArchivedVersion) -> tuple[str, str]:
 
 
 def _delta_relation(diff: NZVersionDiff) -> UnitDeltaRelation:
-    """Classify one whole-work old/new relation from the typed diff only."""
+    """Classify one whole-work old/new relation from the typed diff only.
 
-    if not diff.changes:
-        return UnitDeltaRelation.EQUIVALENT
+    An empty known-change list is equivalence only when every occurrence was
+    identity-paired and no identity-pair order conflict remains. Ambiguous
+    correspondence is unclassified, not a positive replace/insert/delete.
+    """
+
     change_kinds = {item.change_type for item in diff.changes}
+    if not diff.correspondence_complete or "ambiguous" in change_kinds:
+        return UnitDeltaRelation.UNCLASSIFIED
+    if diff.order_inverted and not change_kinds:
+        return UnitDeltaRelation.UNCLASSIFIED
+    if not change_kinds:
+        return UnitDeltaRelation.EQUIVALENT
     if change_kinds == {"added"}:
         return UnitDeltaRelation.INSERTED
     if change_kinds == {"removed"}:

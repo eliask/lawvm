@@ -8,7 +8,7 @@ blocked rather than treating source-vs-source comparison as replay success.
 """
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -58,6 +58,9 @@ class NZAgreementRow:
     # Distinguishes occurrences in residual identity. Not a cross-version
     # identity and not an xml id.
     account_key: str = ""
+    # This identity pair participates in an order inversion. Text status is
+    # separate and is not a pairing key.
+    order_inverted: bool = False
 
     def to_jsonable(self) -> dict[str, Any]:
         return {
@@ -70,6 +73,7 @@ class NZAgreementRow:
             "candidate_history_count": self.candidate_history_count,
             "oracle_history_count": self.oracle_history_count,
             "account_key": self.account_key,
+            "order_inverted": self.order_inverted,
         }
 
 
@@ -87,6 +91,22 @@ class NZAgreementReport:
             counts[row.agreement_status] = counts.get(row.agreement_status, 0) + 1
         total = len(self.rows)
         exact = counts.get("exact", 0)
+        order_inverted = any(row.order_inverted for row in self.rows)
+        content_exact = total > 0 and exact == total
+        if total == 0:
+            exact_ratio = None
+            agreement_status = "empty"
+        elif order_inverted and content_exact:
+            # Content agreement is not an exact comparison while identity
+            # order conflicts. None is no exact-ratio claim.
+            exact_ratio = None
+            agreement_status = "order_inverted"
+        elif content_exact:
+            exact_ratio = exact / total
+            agreement_status = "exact"
+        else:
+            exact_ratio = exact / total
+            agreement_status = "mismatch"
         return {
             "candidate_version_id": self.candidate_version_id,
             "oracle_version_id": self.oracle_version_id,
@@ -94,8 +114,9 @@ class NZAgreementReport:
             "oracle_xml_locator": self.oracle_xml_locator,
             "rows": total,
             "status_counts": counts,
-            "exact_ratio": exact / total if total else 1.0,
-            "agreement_status": "exact" if exact == total else "mismatch",
+            "exact_ratio": exact_ratio,
+            "order_inverted": order_inverted,
+            "agreement_status": agreement_status,
         }
 
     def agreement_residuals(self, *, agreement_surface: str = "nz_candidate_oracle_source_tree") -> tuple[AgreementResidual, ...]:
@@ -409,12 +430,12 @@ NZCorrespondencePairing = Literal["paired", "ambiguous"]
 class NZSourceNodeCorrespondence:
     """One accounted occurrence between two parsed NZ source documents.
 
-    A path that is unique on each side pairs by that path. Xml id is data on
-    the node, not the match key. Inside a duplicate path, an xml id that
-    occurs once on each side may pair across sides. Copies that share an xml
-    id stay a multiset: identical text pairs without inventing an id. When no
-    unique pair is determined, each remaining node is ``ambiguous`` rather
-    than dropped or matched by snapshot order.
+    A path that is unique on each side pairs by that path. Inside a duplicate
+    path, a nonempty xml id that occurs once in both original groups may pair.
+    Text is not a pairing key. A remainder that is still nonempty on both
+    sides is one ambiguous group, including a residual one-to-one. ``order_inverted``
+    marks an identity pair whose relative document order conflicts with another
+    identity pair. It is not itself a match.
     """
 
     path: tuple[str, ...]
@@ -422,6 +443,7 @@ class NZSourceNodeCorrespondence:
     right: NZSourceNode | None
     pairing: NZCorrespondencePairing
     account_key: str
+    order_inverted: bool = False
 
 
 def correspond_nz_source_documents(
@@ -441,7 +463,7 @@ def correspond_nz_source_documents(
                 right_by_path.get(path, ()),
             )
         )
-    return tuple(correspondences)
+    return _annotate_identity_order(left, right, tuple(correspondences))
 
 
 def _agreement_row(correspondence: NZSourceNodeCorrespondence) -> NZAgreementRow:
@@ -467,6 +489,7 @@ def _agreement_row(correspondence: NZSourceNodeCorrespondence) -> NZAgreementRow
         candidate_history_count=len(left.history) if left is not None else 0,
         oracle_history_count=len(right.history) if right is not None else 0,
         account_key=correspondence.account_key,
+        order_inverted=correspondence.order_inverted,
     )
 
 
@@ -511,16 +534,9 @@ def _correspond_source_path(
         used_left.add(left_item[0])
         used_right.add(right_item[0])
 
-    remaining_left = _group_unused(left_items, used_left)
-    remaining_right = _group_unused(right_items, used_right)
-    for xml_id in sorted(set(remaining_left) | set(remaining_right)):
-        rows_list.extend(
-            _correspond_shared_xml_id(
-                path,
-                remaining_left.get(xml_id, ()),
-                remaining_right.get(xml_id, ()),
-            )
-        )
+    remaining_left = tuple(item for item in left_items if item[0] not in used_left)
+    remaining_right = tuple(item for item in right_items if item[0] not in used_right)
+    rows_list.extend(_correspond_unresolved_remainder(path, remaining_left, remaining_right))
     _require_accounted(path, left_items, right_items, rows_list)
     rows_list.sort(key=lambda row: row.account_key)
     return tuple(rows_list)
@@ -540,65 +556,61 @@ def _singleton_xml_ids(
     return {xml_id: item for xml_id, item in first.items() if counts[xml_id] == 1}
 
 
-def _group_unused(
-    items: tuple[_IndexedSourceNode, ...],
-    used: set[int],
-) -> dict[str, tuple[_IndexedSourceNode, ...]]:
-    grouped: dict[str, list[_IndexedSourceNode]] = {}
-    for item in items:
-        if item[0] in used:
-            continue
-        grouped.setdefault(item[1].xml_id, []).append(item)
-    return {xml_id: tuple(group) for xml_id, group in grouped.items()}
-
-
-def _correspond_shared_xml_id(
+def _correspond_unresolved_remainder(
     path: tuple[str, ...],
     left_items: tuple[_IndexedSourceNode, ...],
     right_items: tuple[_IndexedSourceNode, ...],
 ) -> tuple[NZSourceNodeCorrespondence, ...]:
-    left_by_text: dict[tuple[str, ...], list[_IndexedSourceNode]] = {}
-    right_by_text: dict[tuple[str, ...], list[_IndexedSourceNode]] = {}
-    for item in left_items:
-        left_by_text.setdefault(_node_text_signature(item[1]), []).append(item)
-    for item in right_items:
-        right_by_text.setdefault(_node_text_signature(item[1]), []).append(item)
+    """Account the duplicate-path remainder without using text as a key.
 
-    consumed_left: set[int] = set()
-    consumed_right: set[int] = set()
+    Both sides nonempty is one ambiguous group, even when one node remains
+    on each side. A one-sided remainder stays added or removed.
+    """
+
     rows: list[NZSourceNodeCorrespondence] = []
-    for signature in sorted(set(left_by_text) & set(right_by_text)):
-        pair_count = min(len(left_by_text[signature]), len(right_by_text[signature]))
-        for index in range(pair_count):
-            left_item = left_by_text[signature][index]
-            right_item = right_by_text[signature][index]
-            rows.append(_correspondence(path, left_item, right_item, "paired"))
-            consumed_left.add(left_item[0])
-            consumed_right.add(right_item[0])
-
-    left_rest = tuple(item for item in left_items if item[0] not in consumed_left)
-    right_rest = tuple(item for item in right_items if item[0] not in consumed_right)
-    if len(left_rest) == 1 and len(right_rest) == 1:
-        rows.append(_correspondence(path, left_rest[0], right_rest[0], "paired"))
-    elif not left_rest or not right_rest:
-        for item in left_rest:
-            rows.append(_correspondence(path, item, None, "paired"))
-        for item in right_rest:
-            rows.append(_correspondence(path, None, item, "paired"))
-    else:
-        for item in left_rest:
+    if left_items and right_items:
+        for item in left_items:
             rows.append(_correspondence(path, item, None, "ambiguous"))
-        for item in right_rest:
+        for item in right_items:
             rows.append(_correspondence(path, None, item, "ambiguous"))
+        return tuple(rows)
+    for item in left_items:
+        rows.append(_correspondence(path, item, None, "paired"))
+    for item in right_items:
+        rows.append(_correspondence(path, None, item, "paired"))
     return tuple(rows)
 
 
-def _node_text_signature(node: NZSourceNode) -> tuple[str, ...]:
-    return (
-        node.heading,
-        node.deletion_status,
-        node.text,
-        *(witness.text for witness in node.history),
+def _annotate_identity_order(
+    left: NZSourceDocument,
+    right: NZSourceDocument,
+    rows: tuple[NZSourceNodeCorrespondence, ...],
+) -> tuple[NZSourceNodeCorrespondence, ...]:
+    """Mark identity pairs whose relative document order is inverted.
+
+    Pairs are ordered by the before document ordinal. A descent in the after
+    ordinal is an order conflict for that adjacent pair of pairs. Ambiguous
+    and one-sided rows are not pairs, so they do not invent a reordering.
+    """
+
+    left_ordinal = {id(node): index for index, node in enumerate(left.nodes)}
+    right_ordinal = {id(node): index for index, node in enumerate(right.nodes)}
+    paired: list[tuple[int, int, int]] = []
+    for index, row in enumerate(rows):
+        if row.pairing != "paired" or row.left is None or row.right is None:
+            continue
+        paired.append((left_ordinal[id(row.left)], right_ordinal[id(row.right)], index))
+    paired.sort()
+    inverted: set[int] = set()
+    for earlier, later in zip(paired, paired[1:]):
+        if earlier[1] > later[1]:
+            inverted.add(earlier[2])
+            inverted.add(later[2])
+    if not inverted:
+        return rows
+    return tuple(
+        replace(row, order_inverted=True) if index in inverted else row
+        for index, row in enumerate(rows)
     )
 
 
@@ -646,6 +658,12 @@ def _require_accounted(
         raise RuntimeError(f"NZ source correspondence dropped a right node at {path!r}")
 
 
+def _format_exact_ratio(value: object) -> str:
+    if type(value) is not float:
+        return "none"
+    return f"{value:.6f}"
+
+
 def _counts(values: Any) -> dict[str, int]:
     counts: dict[str, int] = {}
     for value in values:
@@ -678,7 +696,8 @@ def main(args: Any) -> None:
     summary = report.summary()
     print(
         f"agreement_status={summary['agreement_status']} rows={summary['rows']} "
-        f"exact_ratio={summary['exact_ratio']:.6f} status_counts={summary['status_counts']}"
+        f"exact_ratio={_format_exact_ratio(summary['exact_ratio'])} "
+        f"order_inverted={summary['order_inverted']} status_counts={summary['status_counts']}"
     )
     print(
         "residual_family_counts="
@@ -719,6 +738,7 @@ def _main_from_actual_replay(args: Any) -> None:
             f"TRANSITION\t{transition.amendment_date_iso}\t"
             f"before={transition.before_version_id}\toracle={transition.oracle_version_id}\t"
             f"agreement_status={trans_summary['agreement_status']}\t"
-            f"exact_ratio={trans_summary['exact_ratio']:.6f}\t"
+            f"exact_ratio={_format_exact_ratio(trans_summary['exact_ratio'])}\t"
+            f"order_inverted={trans_summary['order_inverted']}\t"
             f"family_counts={_counts(r.family for r in transition.report.agreement_residuals())}"
         )
