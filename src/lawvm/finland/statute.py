@@ -1729,9 +1729,9 @@ class ReplayResult:
 
         The returned tree reflects the *original body source*, not the amended
         state.  In a paired expression lane this is the payload expression,
-        while metadata/identity remain on ``ctx.base_xml_bytes``.  Only used
-        by dump.py as a last-resort fallback when IRNode search fails.  Parses
-        once and caches the result.
+        while metadata/identity remain on ``ctx.base_xml_bytes``.  Dump apply
+        does not serve this tree when the PIT node is missing.  Parses once
+        and caches the result.
         """
         # Use object.__getattribute__ to avoid triggering dataclass machinery
         try:

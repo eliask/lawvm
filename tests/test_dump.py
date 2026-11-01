@@ -652,32 +652,86 @@ def test_dump_apply_address_keeps_the_named_chapter(monkeypatch, capsys) -> None
 def test_dump_apply_xml_fallback_keeps_the_named_chapter(monkeypatch, capsys) -> None:
     from lxml import etree
 
-    from lawvm.core.ir import IRNode
+    from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
     from lawvm.core.semantic_types import IRNodeKind
 
     tree = etree.fromstring(_PARSE_ADDRESS_XML)
     empty = IRNode(kind=IRNodeKind.BODY, text="", children=())
+    master = SimpleNamespace(
+        ir=empty,
+        tree=tree,
+        title="stale xml",
+        ctx=SimpleNamespace(attachment_supplements=()),
+    )
 
     def fake_replay_xml(statute_id: str, *, stop_before: str = "", quiet: bool = False):
-        return SimpleNamespace(
-            ir=empty,
-            tree=tree,
-            title="stale xml",
-            ctx=SimpleNamespace(attachment_supplements=()),
-        )
+        return master
 
     monkeypatch.setattr(dump, "replay_xml", fake_replay_xml)
 
+    # The predecessor XML route still names the chapter. Production apply
+    # does not call it, so the same missing PIT node stays nonpositive.
+    predecessor = dump._original_xml_provision_text(master, "chapter:2/section:12")
+    assert predecessor is not None
+    assert "beta-twelve" in predecessor
+    assert "alpha-twelve" not in predecessor
+    part_predecessor = dump._original_xml_provision_text(master, "part:2/chapter:2/section:12")
+    assert part_predecessor is not None
+    assert "gamma-twelve" in part_predecessor
+    assert "beta-twelve" not in part_predecessor
+
     dump.main(_dump_namespace("chapter:2/section:12", "apply"))
     out = capsys.readouterr().out
-    assert "beta-twelve" in out
+    assert "not found in replay output" in out
+    assert "beta-twelve" not in out
     assert "alpha-twelve" not in out
     assert "alpha-onetwenty" not in out
 
     dump.main(_dump_namespace("part:2/chapter:2/section:12", "apply"))
     part_out = capsys.readouterr().out
-    assert "gamma-twelve" in part_out
+    assert "not found in replay output" in part_out
+    assert "gamma-twelve" not in part_out
     assert "beta-twelve" not in part_out
+
+    repealed = IRNode(kind=IRNodeKind.SECTION, label="12", text="pit-repealed-text")
+    body = IRNode(kind=IRNodeKind.BODY, text="", children=(repealed,))
+    address = LegalAddress(path=(("section", "12"),))
+    placeholder = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="12",
+        attrs={"lawvm_repeal_placeholder": "1"},
+    )
+    repealed_master = SimpleNamespace(
+        ir=body,
+        tree=tree,
+        title="repealed",
+        timelines={
+            address: ProvisionTimeline(
+                address=address,
+                versions=[
+                    ProvisionVersion(
+                        effective="2020-01-01",
+                        enacted="2020-01-01",
+                        content=placeholder,
+                    )
+                ],
+            )
+        },
+        ctx=SimpleNamespace(attachment_supplements=()),
+    )
+
+    def fake_repealed(statute_id: str, *, stop_before: str = "", quiet: bool = False):
+        return repealed_master
+
+    monkeypatch.setattr(dump, "replay_xml", fake_repealed)
+    repealed_namespace = _dump_namespace("section:12", "apply")
+    repealed_namespace.as_of = "2024-01-01"
+    dump.main(repealed_namespace)
+    repealed_out = capsys.readouterr().out
+    assert "not found in replay output" in repealed_out
+    assert "pit-repealed-text" not in repealed_out
+    assert "alpha-twelve" not in repealed_out
+    assert dump._original_xml_provision_text(repealed_master, "section:12") is not None
 
 
 def test_dump_uk_extract_error_routes_to_effect_tools(capsys) -> None:

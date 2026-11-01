@@ -462,8 +462,138 @@ def dump_extract(sid: str, source_mid: str, after_normalize: bool = False,
 # Stage: APPLY — final replayed text (or a single provision)
 # ---------------------------------------------------------------------------
 
-def _comparison_ir(master):
-    return comparison_ir_for_pit(master, query_type="in_force")
+def _comparison_ir(master, as_of: str = ""):
+    return comparison_ir_for_pit(master, as_of=as_of, query_type="in_force")
+
+
+def _dump_materialization_inputs(master, statute_id: str) -> dict[str, object]:
+    """Base and compile-produced influence carried by a replay master.
+
+    ``base`` matches the provision-state construction when the replay context
+    still has the original body. An explicit ``IRStatute`` on ``master.base``
+    is used when the caller already built one.
+    """
+
+    from lawvm.core.ir import IRNode, IRStatute
+
+    products = getattr(master, "products", None)
+    account = None
+    admission = None
+    if products is not None:
+        account = getattr(products, "required_effect_influence_account", None)
+        admission = getattr(products, "absence_admission_context", None)
+    base = getattr(master, "base", None)
+    if type(base) is not IRStatute:
+        ctx = getattr(master, "ctx", None)
+        body = getattr(ctx, "base_ir", None) if ctx is not None else None
+        if type(body) is IRNode:
+            base = IRStatute(
+                statute_id=statute_id,
+                title=str(getattr(master, "title", "") or ""),
+                body=body,
+            )
+        else:
+            base = None
+    return {
+        "base": base,
+        "admission_context": admission,
+        "required_effect_influence_account": account,
+    }
+
+
+def _print_dump_influence_disposition(disposition: dict[str, object]) -> None:
+    text = disposition["text"]
+    rendered = ""
+    available = False
+    if isinstance(text, dict):
+        rendered = str(text.get("rendered") or "")
+        available = bool(text.get("available"))
+    print(f"provision_status: {disposition['provision_status']}")
+    print(f"rule_id: {disposition['rule_id']}")
+    print(f"version: {disposition['version']}")
+    print(f"text.available: {available}")
+    print(f"text.rendered: {rendered}")
+
+
+def _addressed_influence_disposition(
+    master,
+    statute_id: str,
+    address: str,
+    as_of: str,
+    *,
+    enforce: bool,
+):
+    from collections.abc import Mapping
+
+    from lawvm.core.ir import IRStatute, LegalAddress
+    from lawvm.core.timeline_results import (
+        TimelineAbsenceAdmissionContext,
+        TimelineRequiredEffectInfluenceAccount,
+    )
+    from lawvm.provision_state_response import dump_subject_influence_disposition
+
+    inputs = _dump_materialization_inputs(master, statute_id)
+    account = inputs["required_effect_influence_account"]
+    if type(account) is not TimelineRequiredEffectInfluenceAccount or not enforce:
+        return None
+    admission = inputs["admission_context"]
+    if admission is not None and type(admission) is not TimelineAbsenceAdmissionContext:
+        raise TypeError(
+            "dump admission_context must be an exact TimelineAbsenceAdmissionContext"
+        )
+    parts = _parse_address(address)
+    if not parts:
+        return None
+    timelines = getattr(master, "timelines", None)
+    if not isinstance(timelines, Mapping):
+        timelines = {}
+    base = inputs["base"]
+    return dump_subject_influence_disposition(
+        timelines=timelines,
+        address=LegalAddress(path=tuple(parts)),
+        as_of=as_of or _DUMP_DEFAULT_AS_OF,
+        query_type="governing",
+        territory=None,
+        base=base if type(base) is IRStatute else None,
+        statute_id=statute_id,
+        admission_context=admission,
+        required_effect_influence_account=account,
+        enforce=enforce,
+    )
+
+
+def _original_xml_provision_text(master, address: str) -> str | None:
+    """Predecessor route: original body XML for one address.
+
+    Production apply does not call this. A missing, repealed, withheld, or
+    unavailable PIT node stays nonpositive even when this text exists.
+    """
+
+    addr_parts = _parse_address(address)
+    if not addr_parts:
+        return None
+    kind, num = addr_parts[-1]
+    parents = addr_parts[:-1]
+    tree = getattr(master, "tree", None)
+    if tree is None:
+        return None
+    body = tree.find(".//{*}body")
+    search_root = body if body is not None else tree
+    found = None
+    for sec in search_root.xpath(f".//*[local-name()='{kind}']"):
+        num_el = sec.find("{*}num")
+        if num_el is None:
+            num_el = sec.find("num")
+        if num_el is None:
+            continue
+        sec_num = re.sub(r"\s+", "", (num_el.text or "")).lower()
+        target = re.sub(r"\s+", "", num).lower()
+        if (sec_num == target or sec_num == target + "§") and _xml_parents_match(sec, parents):
+            found = sec
+            break
+    if found is None:
+        return None
+    return etree.tostring(found, method="text", encoding="unicode").strip()
 
 
 def _dump_apply(
@@ -471,6 +601,8 @@ def _dump_apply(
     address: str | None,
     stop_before: str = "",
     as_of: str = "",
+    *,
+    influence_check: bool = True,
 ) -> None:
     master = call_replay_xml(
         replay_xml,
@@ -485,7 +617,7 @@ def _dump_apply(
         # — the pretty human-readable projection is ``lawvm show``'s job. The
         # dump CLI is an IR-inspection tool, not a statute reader.
         from lawvm.finland.ir_tree_dump import format_ir_tree
-        replay_ir = _comparison_ir(master) if as_of else master.ir
+        replay_ir = _comparison_ir(master, as_of) if as_of else master.ir
         att_supps = getattr(getattr(master, "ctx", None), "attachment_supplements", ())
         # Sourced-repeal tombstones: surface each dropped address inline at its
         # label-sorted position so a reviewer can see what was repealed and why
@@ -510,11 +642,21 @@ def _dump_apply(
         print("ERROR: could not parse address", file=sys.stderr)
         return
 
-    kind, num = addr_parts[-1]
+    disposition = _addressed_influence_disposition(
+        master,
+        sid,
+        address,
+        as_of,
+        enforce=influence_check,
+    )
+    if disposition is not None:
+        _print_dump_influence_disposition(disposition)
+        return
+
     # Search the materialized PIT tree by label when --as-of is supplied.
     from lawvm.core.ir_helpers import irnode_to_text
     from lawvm.core import tree_ops as _tops
-    replay_ir = _comparison_ir(master) if as_of else master.ir
+    replay_ir = _comparison_ir(master, as_of) if as_of else master.ir
     found_path = _find_dump_ir(replay_ir, addr_parts)
     found = _tops.resolve(replay_ir, found_path) if found_path else None
 
@@ -522,26 +664,7 @@ def _dump_apply(
         print(irnode_to_text(found))
         return
 
-    # Fallback: search by eId in lxml base (may be stale for replayed)
-    body = master.tree.find(".//{*}body")
-    search_root = body if body is not None else master.tree
-    parents = addr_parts[:-1]
-    for sec in search_root.xpath(f".//*[local-name()='{kind}']"):
-        num_el = sec.find("{*}num")
-        if num_el is None: num_el = sec.find("num")
-        if num_el is not None:
-            sec_num = re.sub(r'\s+', '', (num_el.text or "")).lower()
-            target = re.sub(r'\s+', '', num).lower()
-            if (sec_num == target or sec_num == target + "§") and _xml_parents_match(sec, parents):
-                found = sec
-                break
-
-    if found is None:
-        print(f"(provision {address} not found in replay output)")
-        return
-
-    text = etree.tostring(found, method="text", encoding="unicode").strip()
-    print(text)
+    print(f"(provision {address} not found in replay output)")
 
 
 def dump_apply(
@@ -587,6 +710,7 @@ def _dump_apply_json(
             "address": address,
             "as_of_defaulted": not as_of,
         },
+        **_dump_materialization_inputs(master, sid),
     )
     print(_json.dumps(payload, ensure_ascii=False, sort_keys=True, indent=2))
 
@@ -612,12 +736,18 @@ def _dump_apply_hashes(
         as_of=as_of or _DUMP_DEFAULT_AS_OF,
         title=getattr(master, "title", "") or "",
         address_filter=address,
+        **_dump_materialization_inputs(master, sid),
     )
     print(f"Statute: {sid}")
     print("Stage  : APPLY (full replay, per-section content hashes)")
     if address:
         print(f"Address: {address}")
     print()
+    for refusal in payload.get("refusals", ()):
+        print(
+            f"{refusal['provision_status']}  {refusal['rule_id']}  "
+            f"{refusal['address']['text']}"
+        )
     for section in payload["sections"]:
         addr_text = section["address"]["text"]
         short = section["content_hash"][:12] if section["content_hash"] else "(empty)"

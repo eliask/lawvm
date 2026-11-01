@@ -1022,6 +1022,17 @@ def _fixed_term_overlay(
     )
 
 
+def _dump_influence_query_type(query_type: str) -> Literal["governing", "in_force"]:
+    if query_type == "governing":
+        return "governing"
+    if query_type == "in_force":
+        return "in_force"
+    raise ValueError(
+        "statute dump influence classification requires query_type "
+        f"'governing' or 'in_force', got {query_type!r}"
+    )
+
+
 def build_statute_dump_response(
     *,
     timelines: Mapping[LegalAddress, ProvisionTimeline],
@@ -1033,6 +1044,10 @@ def build_statute_dump_response(
     territory: str | None = None,
     address_filter: str | None = None,
     flags: Mapping[str, Any] | None = None,
+    base: IRStatute | None = None,
+    admission_context: TimelineAbsenceAdmissionContext | None = None,
+    required_effect_influence_account: TimelineRequiredEffectInfluenceAccount | None = None,
+    enforce_required_effect_influence: bool = True,
 ) -> dict[str, Any]:
     """Return a full-statute text-state read with per-section content hashes.
 
@@ -1042,11 +1057,25 @@ def build_statute_dump_response(
     Source attribution is read off ``ProvisionVersion.source`` (the amending act),
     never re-derived from johtolause text. Engine identity is excluded from any
     hash, matching the seam discipline.
+
+    A compile-produced required-effect influence that is active for a section
+    at this instant is omitted from ``sections`` and recorded under ``refusals``
+    with the same nonpositive disposition as the provision response. The
+    ``refusals`` member is absent when nothing is withheld.
+    ``enforce_required_effect_influence=False`` keeps the predecessor route:
+    the selected text stays visible.
     """
 
     selected: list[dict[str, Any]] = []
+    refusals: list[dict[str, Any]] = []
     filter_addr = _parse_addr(address_filter) if address_filter else None
     filter_suffix = filter_addr.path if filter_addr is not None else None
+    influence_query = (
+        _dump_influence_query_type(query_type)
+        if required_effect_influence_account is not None
+        and enforce_required_effect_influence
+        else None
+    )
     for address in sorted(timelines, key=str):
         if filter_suffix is not None and address.path[-len(filter_suffix):] != filter_suffix:
             continue
@@ -1063,6 +1092,21 @@ def build_statute_dump_response(
         if version.content is None or content_is_repeal_placeholder(version.content):
             # Tombstoned at as_of: the provision is not part of the text-state read.
             continue
+        if influence_query is not None:
+            disposition = dump_subject_influence_disposition(
+                timelines=timelines,
+                address=address,
+                as_of=as_of,
+                query_type=influence_query,
+                territory=territory,
+                base=base,
+                statute_id=statute_id,
+                admission_context=admission_context,
+                required_effect_influence_account=required_effect_influence_account,
+            )
+            if disposition is not None:
+                refusals.append(disposition)
+                continue
         selected.append(
             _dump_section_payload(
                 address=address,
@@ -1070,7 +1114,7 @@ def build_statute_dump_response(
             )
         )
 
-    return {
+    payload: dict[str, Any] = {
         "schema": DUMP_SCHEMA,
         "jurisdiction": jurisdiction,
         "statute_id": statute_id,
@@ -1086,6 +1130,9 @@ def build_statute_dump_response(
         "sections": selected,
         "engine": _engine_payload(),
     }
+    if refusals:
+        payload["refusals"] = refusals
+    return payload
 
 
 def _dump_section_payload(
@@ -1266,6 +1313,73 @@ def _guard_resolved_public_selection(
     if integrity is None:
         return resolution
     return replace(resolution, materialization_integrity=integrity)
+
+
+_DUMP_INFLUENCE_STATUS = "materialization_unverified"
+_DUMP_INFLUENCE_RULE = "timeline.required_effect_influence_active"
+
+
+def dump_subject_influence_disposition(
+    *,
+    timelines: Mapping[LegalAddress, ProvisionTimeline],
+    address: LegalAddress,
+    as_of: str,
+    query_type: Literal["governing", "in_force"],
+    territory: str | None,
+    base: IRStatute | None,
+    statute_id: str,
+    admission_context: TimelineAbsenceAdmissionContext | None,
+    required_effect_influence_account: TimelineRequiredEffectInfluenceAccount | None,
+    enforce: bool = True,
+) -> dict[str, Any] | None:
+    """Return the shared nonpositive for one address, or None when it may be served.
+
+    Uses the provision-response influence guard. ``enforce=False`` is the
+    predecessor route: the caller may still emit the selected text.
+    """
+
+    if not enforce or required_effect_influence_account is None:
+        return None
+    # A facet timeline has no body path. Classify a non-intersecting probe so
+    # an exact section scope does not withhold it, while an unknown whole-work
+    # scope still does. The wire address stays the facet.
+    subject = address
+    if not address.path or address.root is not None or address.special is not None:
+        subject = LegalAddress(path=(("section", ""),))
+    resolution = AddressResolution(
+        resolution_status="resolved",
+        requested=str(subject),
+        address=subject,
+        timeline=timelines.get(subject),
+        mode="exact",
+    )
+    integrity = _public_selection_influence_integrity(
+        timelines=timelines,
+        resolution=resolution,
+        as_of=as_of,
+        query_type=query_type,
+        territory=territory,
+        base=base,
+        statute_id=statute_id,
+        admission_context=admission_context,
+        required_effect_influence_account=required_effect_influence_account,
+    )
+    if integrity is None:
+        return None
+    rule_ids = tuple(cause.rule_id for cause in integrity.projection.blocking_causes)
+    if _DUMP_INFLUENCE_RULE in rule_ids:
+        rule_id = _DUMP_INFLUENCE_RULE
+    elif rule_ids:
+        rule_id = rule_ids[0]
+    else:
+        rule_id = _DUMP_INFLUENCE_RULE
+    return {
+        "address": _address_wire(address),
+        "provision_status": _DUMP_INFLUENCE_STATUS,
+        "rule_id": rule_id,
+        "version": None,
+        "text": {"rendered": "", "available": False},
+    }
 
 
 def resolve_address(
