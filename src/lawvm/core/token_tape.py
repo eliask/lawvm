@@ -22,9 +22,10 @@ TOKEN_ANNOTATION_DETAIL_RULE_ID = "token_tape.annotation_detail_mapping"
 class VisibleIndexSelection(Enum):
     """Whether ``AnnotatedTokenView`` was given an explicit index tuple.
 
-    ``OMITTED`` is the constructor default: annotations are applied over the
-    whole tape. An explicit tuple, including the empty tuple, is a selection
-    and is not this mode. ``None`` is not a mode.
+    ``OMITTED`` is the constructor default and the stored ``visible_indices``
+    value when the caller did not pass a selection. An explicit tuple,
+    including the empty tuple, is a selection and is not this mode. ``None``
+    is not a mode.
     """
 
     OMITTED = "omitted"
@@ -205,16 +206,17 @@ class TokenAnnotation:
 class AnnotatedTokenView:
     """A parser-visible view over an immutable token tape.
 
-    Omitting ``visible_indices`` selects ``VisibleIndexSelection.OMITTED`` and
+    Omitting ``visible_indices`` stores ``VisibleIndexSelection.OMITTED`` and
     keeps the annotation structural stream. Passing a tuple, including ``()``,
-    is an explicit selection: the empty tuple shows no lexemes.
+    is an explicit selection: the empty tuple shows no lexemes. The omitted
+    mode stays on ``visible_indices`` so reconstruction sees it; an empty
+    tuple is not that mode.
     """
 
     tape: TokenTape
     annotations: tuple[TokenAnnotation, ...] = ()
     visible_indices: tuple[int, ...] | VisibleIndexSelection = VisibleIndexSelection.OMITTED
     view_schema: str = "lawvm.annotated_token_view.v1"
-    index_selection: VisibleIndexSelection = field(init=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.tape, TokenTape):
@@ -225,31 +227,41 @@ class AnnotatedTokenView:
         object.__setattr__(self, "annotations", annotations)
         requested = self.visible_indices
         if requested is VisibleIndexSelection.OMITTED:
-            visible_indices: tuple[int, ...] = ()
-            selection = VisibleIndexSelection.OMITTED
+            # Empty tuple is an explicit selection. Keep the enum on this
+            # init field so replace reconstructs the omitted selection.
+            pass
         elif isinstance(requested, VisibleIndexSelection):
             raise ValueError(
                 "AnnotatedTokenView.visible_indices must be omitted or an explicit index tuple"
             )
         else:
             visible_indices = tuple(requested)
-            selection = VisibleIndexSelection.EXPLICIT
             for index in visible_indices:
                 if type(index) is not int:
                     raise ValueError("AnnotatedTokenView.visible_indices must contain integers")
                 if index < 0 or index >= self.tape.lexeme_count:
                     raise ValueError("AnnotatedTokenView.visible_indices must reference tape lexemes")
-        object.__setattr__(self, "visible_indices", visible_indices)
-        object.__setattr__(self, "index_selection", selection)
+            object.__setattr__(self, "visible_indices", visible_indices)
         object.__setattr__(
             self,
             "view_schema",
             _required_string("AnnotatedTokenView.view_schema", self.view_schema),
         )
 
-    def _stored_indices(self) -> tuple[int, ...]:
+    @property
+    def index_selection(self) -> VisibleIndexSelection:
+        """Selection mode stored by ``visible_indices``."""
+
         indices = self.visible_indices
-        if isinstance(indices, VisibleIndexSelection):
+        if indices is VisibleIndexSelection.OMITTED:
+            return VisibleIndexSelection.OMITTED
+        if type(indices) is tuple:
+            return VisibleIndexSelection.EXPLICIT
+        raise ValueError("AnnotatedTokenView index selection was not normalized")
+
+    def _explicit_indices(self) -> tuple[int, ...]:
+        indices = self.visible_indices
+        if type(indices) is not tuple:
             raise ValueError("AnnotatedTokenView index selection was not normalized")
         return indices
 
@@ -258,7 +270,7 @@ class AnnotatedTokenView:
         """Named population size; prefer this over protocol ``len(self)``."""
         if self.index_selection is VisibleIndexSelection.OMITTED:
             return 0
-        return len(self._stored_indices())
+        return len(self._explicit_indices())
 
     def structural_view(self) -> tuple[TokenLexeme, ...]:
         """Return the parser-visible lexeme stream without mutating the tape.
@@ -277,11 +289,13 @@ class AnnotatedTokenView:
         """Return structural lexemes plus their raw tape span map."""
 
         if self.index_selection is VisibleIndexSelection.EXPLICIT:
-            indices = self._stored_indices()
+            indices = self._explicit_indices()
             return (
                 tuple(self.tape.lexemes[index] for index in indices),
                 tuple((index, index + 1) for index in indices),
             )
+        if self.index_selection is not VisibleIndexSelection.OMITTED:
+            raise ValueError("AnnotatedTokenView index selection was not normalized")
 
         covered = self._annotation_cover()
         lexemes: list[TokenLexeme] = []
@@ -319,7 +333,11 @@ class AnnotatedTokenView:
             "visible_count": self.visible_count,
             "structural_count": len(structural),
             "annotation_count": len(self.annotations),
-            "visible_indices": list(self._stored_indices()),
+            "visible_indices": (
+                []
+                if self.index_selection is VisibleIndexSelection.OMITTED
+                else list(self._explicit_indices())
+            ),
             "structural_view_to_raw": [list(span) for span in view_to_raw],
             "annotations": [annotation.to_dict() for annotation in self.annotations],
         }
