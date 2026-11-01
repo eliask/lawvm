@@ -4900,15 +4900,16 @@ def _fragmentary_section_shell_delta_is_proved(
     the full before/after tree, not from rendered text or a guessed canonical
     payload.
 
-    This proof is intentionally narrower than a general section merge:
-    source children must be the exact leading prefix of the landed section,
-    the preserved tail must be the unique unchanged suffix, and every tail
-    node must be a labelled subsection.  A subsection carrying the typed
-    ``lawvm_repeal_placeholder`` marker is also admissible: a same-group
-    descendant repeal may have converted an omitted live tail into a
-    tombstone before the fragmentary section shell lands.  The full
-    before/after snapshots still have to prove that this marker-bearing tail
-    was already present and unchanged; a fabricated or newly introduced
+    This proof is intentionally narrower than a general section merge.
+    The preserved population is the prestate semantic children after the
+    source-child prefix.  Landed semantic children must be exactly the
+    source children plus that full population, and every preserved node
+    must be a labelled subsection.  A shorter, gapped, or candidate-chosen
+    suffix is not proved.  A subsection carrying the typed
+    ``lawvm_repeal_placeholder`` marker is also admissible when that same
+    marker is already the preserved child: a same-group descendant repeal
+    may have converted an omitted live tail into a tombstone before the
+    fragmentary section shell lands.  A fabricated or newly introduced
     tombstone remains unresolved.  Other fragmentary shapes continue to emit
     the existing authority finding.
     """
@@ -5045,10 +5046,11 @@ def _fragmentary_section_shell_delta_is_proved(
 
     source_children = source_semantic.children
     landed_children = landed_semantic.children
-    if landed_children == source_children:
-        # A fragmentary witness may be conservative when the live section has
-        # no unstated descendants left to carry.  Exact equality is still a
-        # source-owned payload proof; it does not need the suffix branch.
+    preserved = before_semantic.children[len(source_children) :]
+    if landed_children != source_children + preserved:
+        return False
+    if not preserved:
+        # Candidate-equals-source is proved only when nothing remains to carry.
         return bool(
             tuple(
                 child
@@ -5056,12 +5058,8 @@ def _fragmentary_section_shell_delta_is_proved(
                 if child.kind is IRNodeKind.SUBSECTION
             )
         )
-    if len(landed_children) <= len(source_children):
-        return False
-    if landed_children[: len(source_children)] != source_children:
-        return False
-    tail = landed_children[len(source_children) :]
-    if not tail or any(
+    tail = preserved
+    if any(
         child.kind is not IRNodeKind.SUBSECTION
         or not child.label
         or child.attrs.get("lawvm_repeal_placeholder") not in {None, "1"}
@@ -5102,20 +5100,7 @@ def _fragmentary_section_shell_delta_is_proved(
         or set(source_labels) & set(tail_labels)
     ):
         return False
-
-    before_children = before_semantic.children
-    tail_length = len(tail)
-    if len(before_children) < tail_length:
-        return False
-    tail_start = len(before_children) - tail_length
-    if before_children[tail_start:] != tail:
-        return False
-    suffix_matches = tuple(
-        index
-        for index in range(len(before_children) - tail_length + 1)
-        if before_children[index : index + tail_length] == tail
-    )
-    return suffix_matches == (tail_start,)
+    return True
 
 
 def _part_rebound_fragmentary_section_projection_proof(

@@ -6925,6 +6925,195 @@ def test_exact_export_proves_fragmentary_section_tombstone_tail() -> None:
     )
 
 
+def test_exact_export_fragmentary_section_shell_requires_full_preserved_tail() -> None:
+    """A fragmentary shell carries the whole prestate suffix after its source.
+
+    Prestate subsections 1, 2, and 3 with a source replacement of subsection 1
+    prove only ``new 1 + old 2 + old 3``.  Dropping the middle child, or
+    dropping the preserved tail because the landed children equal the source,
+    is not that section.  An empty suffix still proves when the landed
+    section is the source and the source has a subsection.
+    """
+
+    target = (("chapter", "4"), ("section", "12"))
+    source = OperationSource(
+        statute_id="2099/fragmentary-tail",
+        effective="2099-04-01",
+        raw_text="12 § muutetaan osittain",
+    )
+    completeness = PayloadCompletenessWitness(
+        kind="fragmentary",
+        reasons=("same_group_descendant_scoped_single_subsection_shell",),
+        tail_policy="preserve_unstated_tail",
+    )
+    source_payload = _section(
+        "12",
+        IRNode(kind=IRNodeKind.NUM, text="12 §"),
+        IRNode(kind=IRNodeKind.HEADING, text="heading"),
+        _subsection("1", _content("new 1")),
+    )
+
+    def section_with(*subsections: IRNode) -> IRNode:
+        return _section(
+            "12",
+            IRNode(kind=IRNodeKind.NUM, text="12 §"),
+            IRNode(kind=IRNodeKind.HEADING, text="heading"),
+            *subsections,
+        )
+
+    def emit(
+        before_section: IRNode,
+        landed: IRNode,
+    ) -> tuple[list[LegalOperation], list[SourcePathology], frozenset[str]]:
+        before_tree = _body(
+            IRNode(kind=IRNodeKind.CHAPTER, label="4", children=(before_section,))
+        )
+        after_tree = _body(
+            IRNode(kind=IRNodeKind.CHAPTER, label="4", children=(landed,))
+        )
+        op = AmendmentOp(
+            op_id="fragmentary-full-tail",
+            op_type=OpType.REPLACE,
+            target_unit_kind="section",
+            target_section="12",
+            target_chapter="4",
+            source_statute=source.statute_id,
+        )
+        op.lo = LegalOperation(
+            op_id=op.op_id,
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=target),
+            payload=None,
+            source=source,
+            parse_witness=ParseWitness(rule_id="fi.fragmentary_section_shell"),
+            witness_rule_id="fi.fragmentary_section_shell",
+        )
+        rop = ResolvedOp.from_amendment_op(
+            op,
+            muutos_ir=source_payload,
+            cross_ir=None,
+            target_unit_kind="section",
+            target_norm="12",
+            target_chapter="4",
+            target_address=LegalAddress(path=target),
+            op_source=source,
+            payload_completeness=completeness,
+        )
+        receipt = WriteReceipt(
+            op_id=op.op_id,
+            helper="fi.apply.resolved_op_write",
+            action="replace",
+            bound_target_path=target,
+            landed_primary_path=target,
+            replaced_paths=(target,),
+            pre_hashes={
+                receipt_address_string(target): structural_subtree_hash(before_section)
+            },
+            post_hashes={
+                receipt_address_string(target): structural_subtree_hash(landed)
+            },
+            divergence_kind=DivergenceKind.EXACT_MATCH,
+        )
+        evidence = AppliedGroupMemberEvidence(
+            rop=rop,
+            disposition="APPLIED",
+            boundary_account=_CLEAR_BOUNDARY,
+            write_receipt=receipt,
+            write_audit=ObservedWriteAudit(
+                op_id=op.op_id,
+                observed_changed_paths=(target,),
+                receipt_declared_paths=(target,),
+                undeclared_paths=(),
+                unobserved_declared_paths=(),
+                matched_rule_ids=(),
+                audit_status="clean",
+            ),
+            path_states=(AppliedPathState(target, before_section, landed),),
+            exact_target_state=AppliedPathState(target, before_section, landed),
+            apply_sequence=1,
+            full_tree_before=before_tree,
+            full_tree_after=after_tree,
+        )
+        rows: list[LegalOperation] = []
+        pathologies: list[SourcePathology] = []
+        owned = emit_landed_exact_timeline_ops(
+            [rop],
+            (evidence,),
+            rows,
+            source.statute_id,
+            "Amendment",
+            None,
+            dt.date(2099, 4, 1),
+            pathologies,
+        )
+        return rows, pathologies, owned
+
+    before = section_with(
+        _subsection("1", _content("old 1")),
+        _subsection("2", _content("old 2")),
+        _subsection("3", _content("old 3")),
+    )
+    full_tail = section_with(
+        _subsection("1", _content("new 1")),
+        _subsection("2", _content("old 2")),
+        _subsection("3", _content("old 3")),
+    )
+    expected_full_tail = section_with(
+        _subsection("1", _content("new 1")),
+        _subsection("2", _content("old 2")),
+        _subsection("3", _content("old 3")),
+    )
+    rows, pathologies, owned = emit(before, full_tail)
+    assert owned == {"fragmentary-full-tail"}
+    assert pathologies == []
+    assert len(rows) == 1
+    assert rows[0].target.path == target
+    assert rows[0].payload == expected_full_tail
+    assert rows[0].payload != source_payload
+    assert FI_FRAGMENTARY_SECTION_SHELL_PROJECTION_RULE_ID in rows[0].provenance_tags
+
+    empty_before = section_with(_subsection("1", _content("old 1")))
+    empty_landed = section_with(_subsection("1", _content("new 1")))
+    expected_empty = section_with(_subsection("1", _content("new 1")))
+    rows, pathologies, owned = emit(empty_before, empty_landed)
+    assert owned == {"fragmentary-full-tail"}
+    assert pathologies == []
+    assert len(rows) == 1
+    assert rows[0].payload == expected_empty
+    assert FI_FRAGMENTARY_SECTION_SHELL_PROJECTION_RULE_ID in rows[0].provenance_tags
+
+    rejected = (
+        section_with(
+            _subsection("1", _content("new 1")),
+            _subsection("3", _content("old 3")),
+        ),
+        section_with(_subsection("1", _content("new 1"))),
+        section_with(
+            _subsection("1", _content("new 1")),
+            _subsection("3", _content("old 3")),
+            _subsection("2", _content("old 2")),
+        ),
+        section_with(
+            _subsection("1", _content("new 1")),
+            _subsection("2", _content("changed 2")),
+            _subsection("3", _content("old 3")),
+        ),
+        section_with(
+            _subsection("1", _content("new 1")),
+            _subsection("2", _content("old 2")),
+            _subsection("3", _content("invented 3")),
+        ),
+    )
+    for landed in rejected:
+        rows, pathologies, owned = emit(before, landed)
+        assert owned == {"fragmentary-full-tail"}
+        assert rows == []
+        assert [
+            pathology.detail["reason_code"] for pathology in pathologies
+        ] == ["landed_exact_payload_not_canonical_source"]
+
+
 def test_landed_recovery_export_preserves_exact_repeal_action() -> None:
     target = (("chapter", "3"), ("section", "27a"))
     before = _section("27a", _subsection("1", _content("old text")))
