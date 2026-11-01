@@ -1850,6 +1850,22 @@ def _grouping_dependency_evidence_available(
     )
 
 
+def _readiness_opt_in_account(
+    fpcp: "FragmentProgrammeClaimComputation | None",
+) -> bool:
+    """True for the readiness profile. It does not re-project this closure."""
+    if fpcp is None:
+        return False
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
+    )
+
+    return (
+        fpcp.profile_id
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
+    )
+
+
 def _withheld_source_owned_closure() -> SourceOwnedProgrammeClosure:
     return SourceOwnedProgrammeClosure(
         closed=False,
@@ -1869,6 +1885,11 @@ def _withheld_source_owned_closure() -> SourceOwnedProgrammeClosure:
 # Source-construction completeness recomputes this composition. The
 # re-entered call does not ask the owner again.
 _source_owned_close_depth = 0
+# Compositions already on the stack, and compositions entered from a close.
+_composition_depth = 0
+# The default composition's own check. Re-entered checks are not that check.
+_owner_check = False
+_check_depth = 0
 
 
 def close_source_owned_programme(
@@ -2705,6 +2726,34 @@ def compute_finland_body_fragment_composition(
 ) -> FinlandBaseBodyFragmentComputation:
     """Compute the connected fragment composition candidate for ``request``.
 
+    A completeness re-entry keeps the withheld source-owned closure and does
+    not cite a programme. The readiness opt-in does not project that closure
+    either: doing so would re-enter this composition from the owner it cites.
+    The default composition carries the projection.
+    """
+    global _composition_depth
+    nested = _composition_depth > 0 or _source_owned_close_depth > 0
+    _composition_depth += 1
+    try:
+        return _compute_finland_body_fragment_composition(
+            request,
+            observation_genesis=observation_genesis,
+            checked_account_profile_id=checked_account_profile_id,
+            nested=nested,
+        )
+    finally:
+        _composition_depth -= 1
+
+
+def _compute_finland_body_fragment_composition(
+    request: FinlandEnactmentGenesisRequest,
+    *,
+    observation_genesis: FinlandEnactmentGenesisComputation | None = None,
+    checked_account_profile_id: str | None = None,
+    nested: bool = False,
+) -> FinlandBaseBodyFragmentComputation:
+    """Compute the connected fragment composition candidate for ``request``.
+
     ``checked_account_profile_id`` defaults to ``None``. Only the successor
     profile id, compared by full string equality, forwards that id into the
     claim wrapper and projects cut-4 from the checked account. Every other
@@ -2716,6 +2765,7 @@ def compute_finland_body_fragment_composition(
     that owner produces it. It does not flip the cut-4 helpers or project
     non-missing claim kinds onto cut-4, and it does not state an effective date.
     """
+    global _owner_check
     if observation_genesis is None:
         # Lazy import: compute.py re-exports this entry and would cycle at
         # module import time if genesis compute were a top-level dependency.
@@ -2895,10 +2945,17 @@ def compute_finland_body_fragment_composition(
         )
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
         consume_whole_work_original,
+        whole_work_receipt_for_composition,
     )
 
-    whole_work_original = consume_whole_work_original(genesis)
-    source_owned_closure = close_source_owned_programme(request, genesis, cut2)
+    if nested or _readiness_opt_in_account(fpcp):
+        whole_work_original = consume_whole_work_original(genesis)
+        source_owned_closure = _withheld_source_owned_closure()
+    else:
+        whole_work_original = whole_work_receipt_for_composition(
+            request, genesis, fpcp
+        )
+        source_owned_closure = close_source_owned_programme(request, genesis, cut2)
     # Provisional result root (empty violations) so claim binding can be checked
     # after the independent join checker returns.
     provisional_result = cut_check_result_root_for(
@@ -2931,7 +2988,14 @@ def compute_finland_body_fragment_composition(
         whole_work_original=whole_work_original,
         source_owned_closure=source_owned_closure,
     )
-    violations = check_finland_body_fragment_composition(request, provisional)
+    owner_check = not nested and not _readiness_opt_in_account(fpcp)
+    if owner_check:
+        _owner_check = True
+    try:
+        violations = check_finland_body_fragment_composition(request, provisional)
+    finally:
+        if owner_check:
+            _owner_check = False
     if violations and outcome is FragmentCompositionOutcome.PRODUCED:
         outcome = FragmentCompositionOutcome.CONTRADICTED
         composition_root = None
@@ -3025,6 +3089,33 @@ def _successor_profile_account(
 def check_finland_body_fragment_composition(
     request: FinlandEnactmentGenesisRequest,
     computation: FinlandBaseBodyFragmentComputation,
+) -> tuple[FragmentCompositionCheckViolation, ...]:
+    """Independent composition join checker.
+
+    A re-entered call, or the readiness opt-in, keeps the withheld
+    source-owned closure. The default composition's own check projects it.
+    """
+    global _check_depth
+    reentered = _check_depth > 0 or (
+        not _owner_check
+        and (_composition_depth > 0 or _source_owned_close_depth > 0)
+    )
+    _check_depth += 1
+    try:
+        return _check_finland_body_fragment_composition(
+            request,
+            computation,
+            reentered=reentered,
+        )
+    finally:
+        _check_depth -= 1
+
+
+def _check_finland_body_fragment_composition(
+    request: FinlandEnactmentGenesisRequest,
+    computation: FinlandBaseBodyFragmentComputation,
+    *,
+    reentered: bool,
 ) -> tuple[FragmentCompositionCheckViolation, ...]:
     """Independent composition join checker.
 
@@ -3368,21 +3459,45 @@ def check_finland_body_fragment_composition(
     ):
         violations.append(FragmentCompositionCheckViolation.COMMITMENT_CYCLE)
 
+    from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import (
+        FragmentProgrammeCitationOutcome,
+    )
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
         WholeWorkOriginalConsumption,
         consume_whole_work_original,
     )
 
     received = computation.whole_work_original
-    if type(received) is not WholeWorkOriginalConsumption or (
-        received != consume_whole_work_original(genesis)
-    ):
+    if reentered or _readiness_opt_in_account(computation.fpcp):
+        expected_work = consume_whole_work_original(genesis)
+        expected_closure = _withheld_source_owned_closure()
+    else:
+        # The citation stays on the receipt the producer checked. Rebuilding it
+        # here would re-enter the cut candidate builders.
+        expected_closure = close_source_owned_programme(
+            request, genesis, computation.cut2
+        )
+        expected_work = consume_whole_work_original(genesis)
+        programme = received.checked_programme
+        dates = tuple(row.calendar_date for row in expected_closure.fixed_dates)
+        if (
+            programme is not None
+            and expected_closure.closed
+            and programme.outcome is FragmentProgrammeCitationOutcome.CITED
+            and programme.calendar_dates == dates
+            and programme.grouping_dependency_disposition
+            == expected_closure.grouping_disposition
+            and programme.full_work_checked_origin is None
+            and programme.authorizes_mutation is False
+        ):
+            from dataclasses import replace
+
+            expected_work = replace(expected_work, checked_programme=programme)
+    if type(received) is not WholeWorkOriginalConsumption or received != expected_work:
         violations.append(
             FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH
         )
-    if computation.source_owned_closure != close_source_owned_programme(
-        request, genesis, computation.cut2
-    ):
+    if computation.source_owned_closure != expected_closure:
         violations.append(
             FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
         )

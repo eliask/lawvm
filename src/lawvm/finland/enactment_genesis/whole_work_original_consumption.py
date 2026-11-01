@@ -31,10 +31,26 @@ source occurrence is already legal content for that role, compartment,
 and occurrence. An evidence-only revision stays on the ledger. Its
 section text is not original content. A legal attachment or another
 body role on its own revision still is.
+
+When the readiness citation is cited and its checker accepts it, the
+receipt keeps that programme. The citation does not mint a checked
+origin and does not make the original effective on its retained date.
 """
 
-from dataclasses import dataclass
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
 from enum import StrEnum
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import (
+        FragmentProgrammeCheckedReference,
+    )
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FragmentProgrammeClaimComputation,
+    )
+    from lawvm.finland.enactment_genesis.request import FinlandEnactmentGenesisRequest
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
@@ -155,6 +171,7 @@ class WholeWorkOriginalConsumption:
     full_work_claim: EnactmentGenesisFullWorkClaim
     sections: tuple[ConsumedOriginalSection, ...]
     withhold_reason: WholeWorkOriginalWithholdReason | None
+    checked_programme: FragmentProgrammeCheckedReference | None = None
 
     def __post_init__(self) -> None:
         if hasattr(self, "full_work_checked_origin"):
@@ -164,6 +181,87 @@ class WholeWorkOriginalConsumption:
                 raise ValueError("a consumed original has sections and no withhold reason")
         elif self.sections or self.withhold_reason is None:
             raise ValueError("a withheld original has a reason and no sections")
+        if self.checked_programme is None:
+            return
+        from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import (
+            FragmentProgrammeCheckedReference,
+            FragmentProgrammeCitationOutcome,
+        )
+
+        programme = self.checked_programme
+        if (
+            type(programme) is not FragmentProgrammeCheckedReference
+            or self.status is not WholeWorkOriginalConsumptionStatus.CONSUMED
+            or programme.outcome is not FragmentProgrammeCitationOutcome.CITED
+            or programme.full_work_checked_origin is not None
+            or programme.authorizes_mutation
+            or programme.work_id != self.work_id
+        ):
+            raise ValueError("checked programme is not an independently cited receipt")
+
+
+# A citation in progress does not cite again. Completeness re-enters composition.
+_checked_programme_depth = 0
+
+
+def attach_independently_checked_programme(
+    request: FinlandEnactmentGenesisRequest,
+    received: WholeWorkOriginalConsumption,
+) -> WholeWorkOriginalConsumption:
+    """Keep a cited programme only when its checker accepts that same request.
+
+    A withheld citation, a minted origin, or a re-entered call leaves the
+    receipt without a programme. This does not set an effective date.
+    """
+    global _checked_programme_depth
+    if (
+        _checked_programme_depth
+        or received.status is not WholeWorkOriginalConsumptionStatus.CONSUMED
+    ):
+        return received
+    from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import (
+        FragmentProgrammeCitationOutcome,
+        check_fragment_programme_checked_reference,
+        cite_fragment_programme_checked_reference,
+    )
+
+    _checked_programme_depth += 1
+    try:
+        reference = cite_fragment_programme_checked_reference(request)
+        if (
+            reference.outcome is not FragmentProgrammeCitationOutcome.CITED
+            or reference.full_work_checked_origin is not None
+            or reference.authorizes_mutation
+            or reference.work_id != received.work_id
+            or check_fragment_programme_checked_reference(request, reference)
+        ):
+            return received
+        return replace(received, checked_programme=reference)
+    finally:
+        _checked_programme_depth -= 1
+
+
+def whole_work_receipt_for_composition(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    fpcp: FragmentProgrammeClaimComputation | None,
+) -> WholeWorkOriginalConsumption:
+    """Receipt for this composition. The readiness profile does not cite itself."""
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
+    )
+
+    received = consume_whole_work_original(genesis)
+    if fpcp is None or fpcp.profile_id != FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST:
+        return received
+    # Source-construction re-enters composition. That nested receipt does not cite.
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        _source_owned_close_depth,
+    )
+
+    if _source_owned_close_depth:
+        return received
+    return attach_independently_checked_programme(request, received)
 
 
 def _revisions_admitted_for_original_content(

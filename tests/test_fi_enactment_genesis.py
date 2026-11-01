@@ -6497,6 +6497,7 @@ def test_honest_composition_banks_missing_temporal_grouping_owners() -> None:
     assert honest.source_owned_closure.closed is False
     assert honest.source_owned_closure.fixed_dates == ()
     assert honest.source_owned_closure.represented_conditions == ()
+    assert honest.whole_work_original.checked_programme is None
     assert honest.cut4.commitment is not None
     assert all(
         row.claim_kind is FragmentTemporalClaimKind.MISSING_SEMANTICS
@@ -6788,7 +6789,8 @@ def test_whole_work_programme_consumes_checked_original_content_and_placement() 
         check_finland_body_fragment_composition(request, composition)
     )
     # Short revision is not the source-construction binding. The admitted
-    # surface date stays off this closure.
+    # surface date stays off this closure, and the readiness citation
+    # does not attach.
     closure = composition.source_owned_closure
     assert closure.closed is False
     assert closure.fixed_dates == ()
@@ -6796,6 +6798,7 @@ def test_whole_work_programme_consumes_checked_original_content_and_placement() 
     assert closure.claims_effective_state is False
     assert closure.checked_finland_base_origin is None
     assert closure.value_query_withheld is True
+    assert received.checked_programme is None
 
 
 def test_receiver_keeps_source_order_when_eid_order_differs() -> None:
@@ -7607,6 +7610,7 @@ def test_whole_work_programme_withholds_substituted_later_amendment_bytes() -> N
     assert composition.source_owned_closure.closed is False
     assert composition.source_owned_closure.represented_conditions == ()
     assert composition.source_owned_closure.claims_effective_state is False
+    assert received.checked_programme is None
 
 
 def test_whole_work_programme_accepts_a_source_that_lacks_one_family() -> None:
@@ -9025,6 +9029,7 @@ def test_evidence_only_revision_stays_out_of_original_and_planner_projection() -
     assert evidence_composition.source_owned_closure.represented_conditions == ()
     assert evidence_composition.source_owned_closure.fixed_dates == ()
     assert evidence_composition.source_owned_closure.claims_effective_state is False
+    assert evidence_composition.whole_work_original.checked_programme is None
     assert "vain todiste" not in evidence_composition.whole_work_original.sections[0].content_text
     assert "vain todiste" not in received.sections[0].content_text
     assert all(row.revision_id == "rev:body" for row in received.sections)
@@ -9118,13 +9123,17 @@ def test_source_owned_closure_retains_owner_dispositions_for_pinned_original() -
     """Pinned 2023/127 keeps the source-construction date and conditions.
 
     Cut-4 stays missing. The contribution flag stays unresolved. The closure
-    does not claim an effective state or a checked origin.
+    does not claim an effective state or a checked origin. The whole-work
+    consumer keeps the cited programme, which mints no origin.
     """
     from lawvm.finland.enactment_genesis import (
         FragmentCompositionCheckViolation,
         FragmentTemporalClaimKind,
         check_finland_body_fragment_composition,
         compute_finland_body_fragment_composition,
+    )
+    from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import (
+        FragmentProgrammeCitationOutcome,
     )
     from lawvm.finland.enactment_genesis.body_fragment_composition import (
         GROUPING_DEPENDENCY_EVIDENCED_EMPTY_NA,
@@ -9241,6 +9250,17 @@ def test_source_owned_closure_retains_owner_dispositions_for_pinned_original() -
         == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION
     )
     assert closure.owner_account_root
+    programme = received.checked_programme
+    assert programme is not None
+    assert programme.outcome is FragmentProgrammeCitationOutcome.CITED
+    assert programme.full_work_checked_origin is None
+    assert programme.authorizes_mutation is False
+    assert programme.calendar_dates == ("2023-01-31",)
+    assert {row.claim_kind for row in programme.temporal_projections} == {
+        "source_fixed_date_retained"
+    }
+    assert programme.grouping_dependency_disposition == "evidenced_empty_na"
+    assert not hasattr(received, "full_work_checked_origin")
     assert check_finland_body_fragment_composition(request, composition) == ()
     forged = replace(
         composition,
@@ -9290,3 +9310,4 @@ def test_abridged_1990_1295_does_not_close_source_owned_programme() -> None:
     assert closure.claims_effective_state is False
     assert closure.checked_finland_base_origin is None
     assert closure.value_query_withheld is True
+    assert composition.whole_work_original.checked_programme is None
