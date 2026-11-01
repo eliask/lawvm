@@ -16,8 +16,10 @@ An optional source-owned closure is copied onto that consumption. A retained
 calendar date is not commencement, an effective state, or a legal-state value.
 A missing closure is not a proved vacancy and does not withhold history.
 A closure that is not closed may carry an admitted date, represented
-conditions, and retained grouping classifications. A represented condition
-carries no calendar date. A grouping fact is not a date.
+conditions, retained grouping classifications, and named residuals the
+account already keeps. A represented condition carries no calendar date.
+A grouping fact is not a date. A residual is not a calendar date, a
+commencement, an effective state, or a proved vacancy.
 """
 
 from dataclasses import dataclass
@@ -55,6 +57,7 @@ from lawvm.finland.actual_enacted_fixed_date_plan import (
 from lawvm.finland.enactment_genesis.body_fragment_composition import (
     FragmentTemporalClaimKind,
     SourceOwnedGroupingFact,
+    SourceOwnedNamedResidual,
     SourceOwnedProgrammeClosure,
     SourceOwnedTemporalFact,
 )
@@ -170,20 +173,22 @@ class ProgrammeHistoryProjection:
 
 @dataclass(frozen=True, slots=True)
 class SourceOwnedClosureProjection:
-    """Copied retained dates, represented conditions, and grouping facts.
+    """Copied retained dates, represented conditions, grouping facts, and residuals.
 
     A retained calendar date is not commencement, an effective state, or a
     legal-state value. ``None`` on the consumption is a missing closure, not
     a proved vacancy. A closure that is not closed may still carry an
-    admitted date, represented conditions, and grouping facts. A represented
-    condition has no calendar date. A grouping fact is not a date. No date
-    is not a proved vacancy.
+    admitted date, represented conditions, grouping facts, and named
+    residuals. A represented condition has no calendar date. A grouping fact
+    is not a date. A residual is not a calendar date, a commencement, an
+    effective state, or a proved vacancy. No date is not a proved vacancy.
     """
 
     closed: bool
     fixed_dates: tuple[SourceOwnedTemporalFact, ...]
     represented_conditions: tuple[SourceOwnedTemporalFact, ...]
     grouping_facts: tuple[SourceOwnedGroupingFact, ...]
+    named_residuals: tuple[SourceOwnedNamedResidual, ...]
 
     claims_effective_state: ClassVar[bool] = False
     claims_commencement: ClassVar[bool] = False
@@ -206,6 +211,8 @@ class SourceOwnedClosureProjection:
                 raise ValueError("represented condition contributes a date")
             if any(type(fact) is not SourceOwnedGroupingFact for fact in self.grouping_facts):
                 raise ValueError("source-owned grouping fact has the wrong species")
+            if any(type(row) is not SourceOwnedNamedResidual for row in self.named_residuals):
+                raise ValueError("source-owned named residual has the wrong species")
             return
         if any(
             type(fact) is not SourceOwnedTemporalFact or fact.calendar_date is not None
@@ -214,6 +221,8 @@ class SourceOwnedClosureProjection:
             raise ValueError("represented condition contributes a date")
         if any(type(fact) is not SourceOwnedGroupingFact for fact in self.grouping_facts):
             raise ValueError("source-owned grouping fact has the wrong species")
+        if any(type(row) is not SourceOwnedNamedResidual for row in self.named_residuals):
+            raise ValueError("source-owned named residual has the wrong species")
         for fact in self.fixed_dates:
             if (
                 type(fact) is not SourceOwnedTemporalFact
@@ -270,6 +279,31 @@ def _copy_grouping_fact(fact: object) -> SourceOwnedGroupingFact:
     )
 
 
+def _copy_named_residual(row: object) -> SourceOwnedNamedResidual:
+    if type(row) is not SourceOwnedNamedResidual:
+        raise TypeError("source-owned named residual has the wrong species")
+    if (
+        type(row.residual_id) is not str
+        or not row.residual_id
+        or type(row.residual_root) is not str
+        or not row.residual_root
+    ):
+        raise ValueError("source-owned named residual is incomplete")
+    if row.locus_section_eid is not None and type(row.locus_section_eid) is not str:
+        raise ValueError("source-owned named residual is incomplete")
+    if (
+        row.claims_effective_state is not False
+        or row.claims_commencement is not False
+        or row.proved_vacancy is not False
+    ):
+        raise ValueError("source-owned named residual is not a date")
+    return SourceOwnedNamedResidual(
+        residual_id=row.residual_id,
+        locus_section_eid=row.locus_section_eid,
+        residual_root=row.residual_root,
+    )
+
+
 def _copy_represented_condition(fact: object) -> SourceOwnedTemporalFact:
     if type(fact) is not SourceOwnedTemporalFact:
         raise TypeError("source-owned temporal fact has the wrong species")
@@ -300,10 +334,12 @@ def _project_source_owned_closure(
 
     A closure marked as an effective state, or a closure whose admitted date
     was dropped, fails closed. A closure that is not closed copies an admitted
-    date, any represented condition that carries no calendar date, and any
-    retained grouping fact. It does not become a vacancy or an effective
-    state. No admitted date copies no date. A represented condition that
-    carries a date fails. A grouping fact is not copied as a date.
+    date, any represented condition that carries no calendar date, any
+    retained grouping fact, and any named residual the closure already
+    carries. It does not become a vacancy or an effective state. No admitted
+    date copies no date. A represented condition that carries a date fails.
+    A grouping fact is not copied as a date. A residual is not copied as a
+    date, a commencement, an effective state, or a proved vacancy.
     """
 
     if closure is None:
@@ -325,6 +361,8 @@ def _project_source_owned_closure(
             raise TypeError("source-owned represented conditions have the wrong species")
         if type(closure.grouping_facts) is not tuple:
             raise TypeError("source-owned grouping facts have the wrong species")
+        if type(closure.named_residuals) is not tuple:
+            raise TypeError("source-owned named residuals have the wrong species")
         return SourceOwnedClosureProjection(
             closed=False,
             fixed_dates=tuple(_copy_fixed_date(fact) for fact in closure.fixed_dates),
@@ -332,6 +370,7 @@ def _project_source_owned_closure(
                 _copy_represented_condition(fact) for fact in closure.represented_conditions
             ),
             grouping_facts=tuple(_copy_grouping_fact(fact) for fact in closure.grouping_facts),
+            named_residuals=tuple(_copy_named_residual(row) for row in closure.named_residuals),
         )
     if type(closure.fixed_dates) is not tuple or not closure.fixed_dates:
         raise ValueError("closed source-owned closure dropped its retained date")
@@ -339,6 +378,8 @@ def _project_source_owned_closure(
         raise TypeError("source-owned represented conditions have the wrong species")
     if type(closure.grouping_facts) is not tuple:
         raise TypeError("source-owned grouping facts have the wrong species")
+    if type(closure.named_residuals) is not tuple:
+        raise TypeError("source-owned named residuals have the wrong species")
     return SourceOwnedClosureProjection(
         closed=True,
         fixed_dates=tuple(_copy_fixed_date(fact) for fact in closure.fixed_dates),
@@ -346,6 +387,7 @@ def _project_source_owned_closure(
             _copy_represented_condition(fact) for fact in closure.represented_conditions
         ),
         grouping_facts=tuple(_copy_grouping_fact(fact) for fact in closure.grouping_facts),
+        named_residuals=tuple(_copy_named_residual(row) for row in closure.named_residuals),
     )
 
 

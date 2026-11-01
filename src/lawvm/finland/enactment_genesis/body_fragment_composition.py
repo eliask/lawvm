@@ -410,17 +410,43 @@ class SourceOwnedGroupingFact:
 
 
 @dataclass(frozen=True, slots=True)
+class SourceOwnedNamedResidual:
+    """One named residual already kept on the source-construction account.
+
+    Not a calendar date, a commencement, an effective state, or a proved
+    vacancy. It is not a represented condition and it is not a grouping fact.
+    """
+
+    residual_id: str
+    locus_section_eid: str | None
+    residual_root: str
+
+    claims_effective_state: ClassVar[bool] = False
+    claims_commencement: ClassVar[bool] = False
+    proved_vacancy: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.residual_id) is not str or not self.residual_id:
+            raise ValueError("source-owned named residual is incomplete")
+        if type(self.residual_root) is not str or not self.residual_root:
+            raise ValueError("source-owned named residual is incomplete")
+        if self.locus_section_eid is not None and type(self.locus_section_eid) is not str:
+            raise ValueError("source-owned named residual is incomplete")
+
+
+@dataclass(frozen=True, slots=True)
 class SourceOwnedProgrammeClosure:
     """Side projection of a source-construction account.
 
     ``closed`` records that the owner produced the population with no
     residual. An account that is not produced may still carry an admitted
-    fixed date, represented conditions, and retained grouping classifications.
-    Those conditions and grouping facts have no calendar date.
-    ``claims_effective_state`` stays false. The checked origin stays
+    fixed date, represented conditions, retained grouping classifications,
+    and the named residuals that account already keeps. Those conditions
+    and grouping facts have no calendar date. A residual is not a calendar
+    date. ``claims_effective_state`` stays false. The checked origin stays
     unset. The value query stays withheld. A residual stays visible as a
-    closure that is not closed. An unclosed closure does not keep the
-    grouping-arm owner rows.
+    closure that is not closed, and as its own named row. An unclosed
+    closure does not keep the grouping-arm owner rows.
     """
 
     closed: bool
@@ -430,6 +456,7 @@ class SourceOwnedProgrammeClosure:
     fixed_dates: tuple[SourceOwnedTemporalFact, ...]
     represented_conditions: tuple[SourceOwnedTemporalFact, ...]
     grouping_facts: tuple[SourceOwnedGroupingFact, ...]
+    named_residuals: tuple[SourceOwnedNamedResidual, ...]
     applicability_relation_id: str
     grouping_disposition: str
     grouping_evidence_root: str | None
@@ -447,6 +474,10 @@ class SourceOwnedProgrammeClosure:
             type(fact) is not SourceOwnedGroupingFact for fact in self.grouping_facts
         ):
             raise ValueError("source-owned grouping facts have the wrong species")
+        if type(self.named_residuals) is not tuple or any(
+            type(row) is not SourceOwnedNamedResidual for row in self.named_residuals
+        ):
+            raise ValueError("source-owned named residuals have the wrong species")
         if self.closed:
             if (
                 not self.fixed_dates
@@ -1912,6 +1943,7 @@ def _withheld_source_owned_closure() -> SourceOwnedProgrammeClosure:
         fixed_dates=(),
         represented_conditions=(),
         grouping_facts=(),
+        named_residuals=(),
         applicability_relation_id=MISSING_SOURCE_OWNED_TEMPORAL_CLAIM_RELATION,
         grouping_disposition=GROUPING_DEPENDENCY_MISSING_SEMANTICS,
         grouping_evidence_root=None,
@@ -1940,13 +1972,15 @@ def close_source_owned_programme(
     A fully produced account closes and keeps its admitted dates and
     represented conditions. An account that is not produced keeps an
     admitted fixed date already on that account, the represented
-    conditions that account already carries, and the retained grouping
-    classifications that account already carries. Those conditions and
-    grouping facts have no calendar date. A grouping row the account
+    conditions that account already carries, the retained grouping
+    classifications that account already carries, and the named residuals
+    that account already carries. Those conditions and grouping facts have
+    no calendar date. A residual is not a date. A grouping row the account
     already has, with no witness, withholds the closure, including the
-    date. The residual stays visible because the closure is not closed.
-    Unread source contributes no date. A re-entered call, made while this
-    projection is already running, stays withheld.
+    date. A residual row the account already has, with no residual root,
+    withholds the closure, including the date. The residual stays on the
+    account. Unread source contributes no date. A re-entered call, made
+    while this projection is already running, stays withheld.
     """
     global _source_owned_close_depth
     if _source_owned_close_depth:
@@ -1969,6 +2003,7 @@ def _project_source_owned_programme(
         TEMPORAL_APPLICABILITY_POPULATION,
         FragmentProgrammeClaimOutcome,
         GroupingArmDisposition,
+        NamedResidualRow,
         OccurrenceDisposition,
         _source_bytes_from_request,
         compute_fragment_programme_claims,
@@ -2108,12 +2143,39 @@ def _project_source_owned_programme(
             )
         return tuple(retained)
 
+    def named_residuals() -> tuple[SourceOwnedNamedResidual, ...] | None:
+        copied: list[SourceOwnedNamedResidual] = []
+        for row in account.named_residuals:
+            if (
+                type(row) is not NamedResidualRow
+                or type(row.residual_id) is not str
+                or not row.residual_id
+                or type(row.residual_root) is not str
+                or not row.residual_root
+            ):
+                return None
+            if row.locus_section_eid is not None and type(row.locus_section_eid) is not str:
+                return None
+            copied.append(
+                SourceOwnedNamedResidual(
+                    residual_id=row.residual_id,
+                    locus_section_eid=row.locus_section_eid,
+                    residual_root=row.residual_root,
+                )
+            )
+        return tuple(copied)
+
     if not produced:
         if not fixed_dates:
             return _withheld_source_owned_closure()
         unclosed_conditions = represented_conditions()
         unclosed_grouping = grouping_facts()
-        if unclosed_conditions is None or unclosed_grouping is None:
+        unclosed_residuals = named_residuals()
+        if (
+            unclosed_conditions is None
+            or unclosed_grouping is None
+            or unclosed_residuals is None
+        ):
             return _withheld_source_owned_closure()
         return SourceOwnedProgrammeClosure(
             closed=False,
@@ -2123,6 +2185,7 @@ def _project_source_owned_programme(
             fixed_dates=tuple(fixed_dates),
             represented_conditions=unclosed_conditions,
             grouping_facts=unclosed_grouping,
+            named_residuals=unclosed_residuals,
             applicability_relation_id=TEMPORAL_APPLICABILITY_POPULATION,
             grouping_disposition=GROUPING_DEPENDENCY_MISSING_SEMANTICS,
             grouping_evidence_root=None,
@@ -2140,6 +2203,7 @@ def _project_source_owned_programme(
         fixed_dates=tuple(fixed_dates),
         represented_conditions=tuple(represented),
         grouping_facts=(),
+        named_residuals=(),
         applicability_relation_id=TEMPORAL_APPLICABILITY_POPULATION,
         grouping_disposition=GROUPING_DEPENDENCY_EVIDENCED_EMPTY_NA,
         grouping_evidence_root=account.grouping.grouping_evidence_root,
