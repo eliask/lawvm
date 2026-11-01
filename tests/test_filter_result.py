@@ -8,6 +8,9 @@ from lawvm.core.filter_result import (
     FilterResult,
     PendingItem,
     RejectedItem,
+    assert_filter_conservation_report_matches_result,
+    assert_filter_result_conservation,
+    check_filter_result_conservation,
     compose_filter_results,
     filter_result_from_parts,
 )
@@ -103,6 +106,44 @@ def test_compose_filter_results_preserves_both_residual_ledgers() -> None:
     assert result.accepted_items == (first,)
     assert result.rejected_payloads == (second,)
     assert result.pending_payloads == (third,)
+
+
+def test_conservation_attachment_rejects_same_cardinality_substitution() -> None:
+    """Same-cardinality substitution is not the report's original population."""
+
+    original, substituted = object(), object()
+    assert original is not substituted
+    good = FilterResult(accepted_items=(original,))
+    proof = assert_filter_result_conservation((original,), good)
+    assert proof.original_occurrences[0] is original
+    assert proof.accepted_occurrences[0] is original
+    assert_filter_conservation_report_matches_result(good, proof)
+    bad = FilterResult(accepted_items=(substituted,))
+    with pytest.raises(FilterConservationError, match="ordered-occurrence binding"):
+        assert_filter_conservation_report_matches_result(bad, proof)
+    rechecked = check_filter_result_conservation((original,), bad)
+    assert rechecked.conservation_status == "violated"
+    assert rechecked.missing_count == 1
+    assert rechecked.duplicated_or_foreign_count == 1
+
+    def _same(label: str) -> tuple[str, ...]:
+        return (label,)
+
+    left, right = _same("same"), _same("same")
+    assert left == right and left is not right
+    ordered = FilterResult(accepted_items=(left, right))
+    ordered_proof = assert_filter_result_conservation((left, right), ordered)
+    assert_filter_conservation_report_matches_result(ordered, ordered_proof)
+    with pytest.raises(FilterConservationError, match="ordered-occurrence binding"):
+        assert_filter_conservation_report_matches_result(
+            FilterResult(accepted_items=(right, left)),
+            ordered_proof,
+        )
+    with pytest.raises(FilterConservationError, match="ordered-occurrence binding"):
+        assert_filter_conservation_report_matches_result(
+            FilterResult(accepted_items=(right,)),
+            assert_filter_result_conservation((left,), FilterResult(accepted_items=(left,))),
+        )
 
 
 def test_compose_filter_results_rejects_downstream_reach_back() -> None:
