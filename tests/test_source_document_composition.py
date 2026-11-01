@@ -133,6 +133,89 @@ def test_terminated_paragraph_is_not_stitched() -> None:
     assert len(paras) == 2
 
 
+def test_continued_table_keeps_nested_note_and_paragraph_keeps_rich_children() -> None:
+    def anchor(page: int) -> SourceAnchor:
+        return SourceAnchor(artifact_digest="a" * 64, locator=f"page:{page}", page_num=page)
+
+    def node(
+        kind: SourceDocumentNodeKind,
+        page: int,
+        *,
+        text: str = "",
+        children: tuple[SourceDocumentNode, ...] = (),
+    ) -> SourceDocumentNode:
+        return SourceDocumentNode(
+            kind=kind,
+            assurance_tier=AssuranceTier.HUMAN_CONFIRMED,
+            anchor=anchor(page),
+            text=text,
+            children=children,
+        )
+
+    row1 = node(
+        SourceDocumentNodeKind.TABLE_ROW,
+        1,
+        children=(node(SourceDocumentNodeKind.TABLE_CELL, 1, text="first"),),
+    )
+    row2 = node(
+        SourceDocumentNodeKind.TABLE_ROW,
+        2,
+        children=(node(SourceDocumentNodeKind.TABLE_CELL, 2, text="second"),),
+    )
+    note = node(SourceDocumentNodeKind.FOOTNOTE, 2, text="NOTE THAT MUST SURVIVE")
+    table = compose_pages(
+        (
+            (node(SourceDocumentNodeKind.TABLE, 1, children=(row1,)),),
+            (node(SourceDocumentNodeKind.TABLE, 2, children=(row2, note)),),
+        ),
+        anchor(0),
+    )
+
+    def walk(current: SourceDocumentNode):
+        yield current
+        for child in current.children:
+            yield from walk(child)
+
+    assert any(item.text == "NOTE THAT MUST SURVIVE" for item in walk(table.root))
+    assert sum(item.kind is SourceDocumentNodeKind.TABLE_ROW for item in walk(table.root)) == 2
+
+    paragraph = compose_pages(
+        (
+            (
+                node(
+                    SourceDocumentNodeKind.PARAGRAPH,
+                    1,
+                    text="A sentence",
+                    children=(node(SourceDocumentNodeKind.MATH_REGION, 1, text="x = y"),),
+                ),
+            ),
+            (
+                node(
+                    SourceDocumentNodeKind.PARAGRAPH,
+                    2,
+                    text="continues here.",
+                    children=(node(SourceDocumentNodeKind.IMAGE_REGION, 2, text="image content"),),
+                ),
+            ),
+        ),
+        anchor(0),
+    )
+    kinds = [
+        item.kind
+        for item in walk(paragraph.root)
+        if item.kind in (SourceDocumentNodeKind.MATH_REGION, SourceDocumentNodeKind.IMAGE_REGION)
+    ]
+    assert kinds == [
+        SourceDocumentNodeKind.MATH_REGION,
+        SourceDocumentNodeKind.IMAGE_REGION,
+    ]
+    joined = paragraph.root.children[0]
+    assert joined.kind is SourceDocumentNodeKind.PARAGRAPH
+    assert joined.assurance_tier is AssuranceTier.SINGLE_WITNESS
+    assert joined.assurance_tier is not AssuranceTier.HUMAN_CONFIRMED
+    assert "A sentence continues here." == joined.text
+
+
 def test_composed_table_takes_the_weakest_assurance() -> None:
     # A single-witness page-2 fragment drags a multi-witness open table down.
     page1 = [_table((_row(("a", "b")),), page=1, tier=AssuranceTier.MULTI_WITNESS_ADJUDICATED)]
