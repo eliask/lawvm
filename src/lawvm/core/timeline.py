@@ -5708,67 +5708,9 @@ def compile_timelines(
     label_normalization_policy_id: str | None = None,
     *,
     ordinary_history_original_custody: TimelineOrdinaryHistoryOriginalCustody | None = None,
-    _iter_seed_nodes: Callable[
-        [IRStatute], tuple[tuple[LegalAddress, IRNode], ...]
-    ] = _iter_timeline_base_seed_nodes,
-    _project_base_seed: Callable[..., JsonValue] = (
-        _timeline_base_seed_identity_projection
-    ),
-    _project_operation: Callable[[LegalOperation], JsonValue] = (
-        closed_legal_operation_projection
-    ),
-    _plan_identity_type: type[TimelinePlanOperationIdentity] = (
-        TimelinePlanOperationIdentity
-    ),
-    _project_temporal_event: Callable[[TemporalEvent], JsonValue] = (
-        _timeline_input_temporal_event_projection
-    ),
-    _project_migration_event: Callable[[MigrationEvent], JsonValue] = (
-        _timeline_input_migration_projection
-    ),
-    _ordered_event_root: Callable[[tuple[TemporalEvent, ...]], str] = (
-        _ordered_temporal_event_population_root
-    ),
-    _build_input_account: Callable[..., TimelineCompilationInputAccount] = (
-        _build_timeline_compilation_input_account
-    ),
     _complete_history_builder: Callable[
         ..., TimelineCompleteHistoryInputAccount
     ] = _timeline_complete_history_input_account_from_legacy,
-    _complete_history_type: type[TimelineCompleteHistoryInputAccount] = (
-        TimelineCompleteHistoryInputAccount
-    ),
-    _assemble_version_index: Callable[..., TimelineVersionIndexAccount] = (
-        assemble_timeline_version_index
-    ),
-    _input_account_root: Callable[[TimelineCompilationInputAccount], str] = (
-        TimelineCompilationInputAccount.account_root.fget
-    ),
-    _complete_history_account_root: Callable[
-        [TimelineCompleteHistoryInputAccount], str
-    ] = TimelineCompleteHistoryInputAccount.account_root.fget,
-    _identity_hash: Callable[[JsonValue], str] = timeline_identity_hash,
-    _temporal_event_occurrence_root: Callable[..., str] = (
-        timeline_temporal_event_occurrence_root
-    ),
-    _project_intrinsic_temporal_event: Callable[[TemporalEvent], JsonValue] = (
-        _timeline_intrinsic_temporal_event_projection
-    ),
-    _renumber_payload_matches_root: Callable[..., bool] = (
-        _renumber_destination_payload_matches_root
-    ),
-    _require_execution_issue_kind: Callable[[str], TimelineIssueKind] = (
-        _require_version_execution_issue_kind
-    ),
-    _absence_operation_root: Callable[[tuple[LegalOperation, ...]], str] = (
-        _absence_operation_population_root
-    ),
-    _select_temporal_event_authority: Callable[
-        ..., StandaloneEventAuthoritySelection
-    ] = _temporal_event_authority_binding,
-    _standalone_event_planner: Callable[
-        [StandaloneEventPlanningRequest], StandaloneEventPlanningOutcome
-    ] = plan_standalone_temporal_event,
     parent_composition_receiving_input: (
         TimelineParentCompositionReceivingInput | None
     ) = None,
@@ -5806,27 +5748,7 @@ def compile_timelines(
         ordinary_history_composition_expectation=ordinary_history_composition_expectation,
         label_normalization_policy_id=label_normalization_policy_id,
         ordinary_history_original_custody=ordinary_history_original_custody,
-        _iter_seed_nodes=_iter_seed_nodes,
-        _project_base_seed=_project_base_seed,
-        _project_operation=_project_operation,
-        _plan_identity_type=_plan_identity_type,
-        _project_temporal_event=_project_temporal_event,
-        _project_migration_event=_project_migration_event,
-        _ordered_event_root=_ordered_event_root,
-        _build_input_account=_build_input_account,
         _complete_history_builder=_complete_history_builder,
-        _complete_history_type=_complete_history_type,
-        _assemble_version_index=_assemble_version_index,
-        _input_account_root=_input_account_root,
-        _complete_history_account_root=_complete_history_account_root,
-        _identity_hash=_identity_hash,
-        _temporal_event_occurrence_root=_temporal_event_occurrence_root,
-        _project_intrinsic_temporal_event=_project_intrinsic_temporal_event,
-        _renumber_payload_matches_root=_renumber_payload_matches_root,
-        _require_execution_issue_kind=_require_execution_issue_kind,
-        _absence_operation_root=_absence_operation_root,
-        _select_temporal_event_authority=_select_temporal_event_authority,
-        _standalone_event_planner=_standalone_event_planner,
         parent_composition_receiving_input=parent_composition_receiving_input,
     )
     if type(owned) is not _TimelineCompileOwnerReturn:
@@ -6380,7 +6302,7 @@ class TimelineCheckedHistoryCompositionRefusal(ValueError):
         )
 
 
-def compile_timelines_ex(
+def _compile_timelines_ex_captured(
     base: IRStatute,
     ops: list[LegalOperation],
     base_date: str = "",
@@ -6438,22 +6360,10 @@ def compile_timelines_ex(
         TimelineParentCompositionReceivingInput | None
     ) = None,
 ) -> TimelineCompilationResult:
-    """Explicit compile_timelines result with typed issues.
+    """Captured body of ``compile_timelines_ex``.
 
-    ``include_plan`` attaches the already-built pre-write compilation plan to
-    the result.  It does not reconstruct a second post-write plan.
-    The binding, seed, execution, and version-index accounts are owned by the
-    returned ``version_index_account`` chain. None of them authorize mutation.
-
-    The canonical complete history-input account and positively verified
-    frozen output are built unconditionally on every call, independent of
-    ``include_plan``. They are attached to the returned
-    ``TimelineCompilationResult``.
-    The default compile still supplies the proved-empty contribution
-    population. A CORE-1-agreed ``checked_transition_history_input`` retains
-    the single-wave private route. A checked composition retains intact
-    per-wave accounts and one ordered producer union through the same writer
-    and finish. Omitting both keeps the maintained empty route.
+    The underscore defaults bind closed helpers when the function is defined.
+    The public entry does not accept substitutes for them.
     """
     operation_population = tuple(ops)
     temporal_event_population = tuple(temporal_events)
@@ -7244,6 +7154,79 @@ def compile_timelines_ex(
     )
 
 
+def compile_timelines_ex(
+    base: IRStatute,
+    ops: list[LegalOperation],
+    base_date: str = "",
+    label_norm: Callable[[str], str] | None = None,
+    temporal_events: tuple[TemporalEvent, ...] = (),
+    authority_context: BranchContext = DEFAULT_ENACTED_CONTEXT,
+    authorizations: tuple[ExecutionAuthorization, ...] = (),
+    migration_events: tuple[MigrationEvent, ...] = (),
+    include_plan: bool = False,
+    base_enacted_date: str = "",
+    label_normalization_policy_id: str | None = None,
+    checked_transition_history_input: (
+        TimelineCheckedTransitionHistoryInputAccount | None
+    ) = None,
+    checked_history_composition: TimelineCheckedHistoryComposition | None = None,
+    checked_history_composition_expected_population: (
+        TimelineCheckedHistoryCompositionExpectedPopulation | None
+    ) = None,
+    ordinary_history_composition: TimelineOrdinaryHistoryComposition | None = None,
+    ordinary_history_composition_expected_population: (
+        TimelineOrdinaryHistoryCompositionExpectedPopulation | None
+    ) = None,
+    *,
+    ordinary_history_original_custody: TimelineOrdinaryHistoryOriginalCustody | None = None,
+    parent_composition_receiving_input: (
+        TimelineParentCompositionReceivingInput | None
+    ) = None,
+) -> TimelineCompilationResult:
+    """Explicit compile_timelines result with typed issues.
+
+    ``include_plan`` attaches the already-built pre-write compilation plan to
+    the result.  It does not reconstruct a second post-write plan.
+    The binding, seed, execution, and version-index accounts are owned by the
+    returned ``version_index_account`` chain. None of them authorize mutation.
+
+    The canonical complete history-input account and positively verified
+    frozen output are built unconditionally on every call, independent of
+    ``include_plan``. They are attached to the returned
+    ``TimelineCompilationResult``.
+    The default compile still supplies the proved-empty contribution
+    population. A CORE-1-agreed ``checked_transition_history_input`` retains
+    the single-wave private route. A checked composition retains intact
+    per-wave accounts and one ordered producer union through the same writer
+    and finish. Omitting both keeps the maintained empty route.
+    """
+
+    return _compile_timelines_ex_captured(
+        base,
+        ops,
+        base_date=base_date,
+        label_norm=label_norm,
+        temporal_events=temporal_events,
+        authority_context=authority_context,
+        authorizations=authorizations,
+        migration_events=migration_events,
+        include_plan=include_plan,
+        base_enacted_date=base_enacted_date,
+        label_normalization_policy_id=label_normalization_policy_id,
+        checked_transition_history_input=checked_transition_history_input,
+        checked_history_composition=checked_history_composition,
+        checked_history_composition_expected_population=(
+            checked_history_composition_expected_population
+        ),
+        ordinary_history_composition=ordinary_history_composition,
+        ordinary_history_composition_expected_population=(
+            ordinary_history_composition_expected_population
+        ),
+        ordinary_history_original_custody=ordinary_history_original_custody,
+        parent_composition_receiving_input=parent_composition_receiving_input,
+    )
+
+
 def materialize_pit(
     timelines: Timelines,
     as_of: str,
@@ -7321,6 +7304,44 @@ def materialize_pit_staged(
 
 
 def materialize_pit_ex(
+    timelines: Timelines,
+    as_of: str,
+    base: IRStatute | None = None,
+    territory: str | None = None,
+    query_type: Literal["governing", "in_force"] = "governing",
+    label_norm: Callable[[str], str] | None = None,
+    expires_as_of: str = "",
+    migration_events: tuple[MigrationEvent, ...] = (),
+    lineage_plan: MaterializationLineagePlan | None = None,
+    admission_context: TimelineAbsenceAdmissionContext | None = None,
+    version_index_account: TimelineVersionIndexAccount | None = None,
+    required_effect_influence_account: (
+        TimelineRequiredEffectInfluenceAccount | None
+    ) = None,
+) -> MaterializationResult:
+    """Reconstruct an IRStatute at one point in time.
+
+    Seed iteration and absence admission stay on the captured implementation.
+    This entry does not accept substitutes for them.
+    """
+
+    return _materialize_pit_ex_captured(
+        timelines,
+        as_of,
+        base=base,
+        territory=territory,
+        query_type=query_type,
+        label_norm=label_norm,
+        expires_as_of=expires_as_of,
+        migration_events=migration_events,
+        lineage_plan=lineage_plan,
+        admission_context=admission_context,
+        version_index_account=version_index_account,
+        required_effect_influence_account=required_effect_influence_account,
+    )
+
+
+def _materialize_pit_ex_captured(
     timelines: Timelines,
     as_of: str,
     base: IRStatute | None = None,
