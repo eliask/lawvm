@@ -30,7 +30,7 @@ from itertools import pairwise
 from dataclasses import dataclass, field
 from enum import Enum, StrEnum
 from types import MappingProxyType
-from typing import TYPE_CHECKING, ClassVar, Literal, Protocol, assert_never, final, get_args
+from typing import TYPE_CHECKING, ClassVar, Literal, assert_never, final, get_args
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_occurrence import TimelineMapWorkspaceFinishBundle
@@ -1077,7 +1077,6 @@ from lawvm.core.timeline_occurrence import (  # noqa: E402
     TimelineInputPopulationKind,
     TimelineVersionIndexAccount,
     _ordered_temporal_event_population_root as _ordered_temporal_event_population_root,
-    _require_timeline_finish_bundle_frozen_consistency,
     _require_timeline_map_key_address_join,
     timeline_temporal_event_occurrence_root,
 )
@@ -3990,9 +3989,6 @@ class TimelineCompilationResult:
         _history_binding_agreement_type: type[
             TimelineCheckedHistoryOutputBindingAgreement
         ] = TimelineCheckedHistoryOutputBindingAgreement,
-        _require_finish_bundle_consistency: Callable[
-            ["TimelineMapWorkspaceFinishBundle"], None
-        ] = _require_timeline_finish_bundle_frozen_consistency,
     ) -> None:
         object.__setattr__(self, "timelines", _normalize(self.timelines))
         object.__setattr__(self, "issues", tuple(self.issues))
@@ -4112,7 +4108,6 @@ class TimelineCompilationResult:
                 raise ValueError(
                     "TimelineCompilationResult frozen product differs from its actual finish bundle"
                 )
-            _require_finish_bundle_consistency(self.finish_bundle)
         if self.checked_history_output_binding_agreement is not None and (
             type(self.checked_history_output_binding_agreement)
             is not _history_binding_agreement_type
@@ -9583,66 +9578,159 @@ class TimelineParentProcessSharedCustody:
             raise ValueError("parent process source_compilation_history_account requires provenance")
 
 
-class _ParentProcessOutcomeView(Protocol):
-    """Structural view used while binding one outcome's derived projections."""
+class _ParentProcessTerminalReads:
+    """Flat names read custody and wave. This is not a carrier and stores nothing."""
+
+    __slots__ = ()
 
     custody: TimelineParentProcessSharedCustody
     wave: TimelineParentCheckedWaveCustody | None
 
+    @property
+    def source_work_id(self) -> str:
+        return self.custody.identity.source_work_id
 
-def _bind_parent_process_terminal_projection(terminal: _ParentProcessOutcomeView) -> None:
-    """Project closed custody onto the names consumers already read.
+    @property
+    def order_index(self) -> int:
+        return self.custody.identity.order_index
 
-    The projections are derived. They are not constructor inputs, not a second
-    presence matrix, and not authority.
-    """
+    @property
+    def source_formula_request_present(self) -> bool:
+        return self.custody.identity.source_formula_request_present
 
-    custody = terminal.custody
-    identity = custody.identity
-    returned = custody.returned
-    process = custody.process_evidence
-    rails = custody.rails
-    wave = terminal.wave
-    values = {
-        "source_work_id": identity.source_work_id,
-        "order_index": identity.order_index,
-        "source_formula_request_present": identity.source_formula_request_present,
-        "input_state": custody.input_state,
-        "input_revision": custody.input_revision,
-        "returned_state": None if returned is None else returned.state,
-        "returned_revision": None if returned is None else returned.revision,
-        "process_evidence_present": process is not None,
-        "process_initial_state": None if process is None else process.initial_state,
-        "process_before_apply_state": None if process is None else process.before_apply_state,
-        "process_before_apply_revision": None if process is None else process.before_apply_revision,
-        "process_attempted_state": None if process is None else process.attempted_state,
-        "process_attempted_revision": None if process is None else process.attempted_revision,
-        "process_returned_state": None if process is None else process.returned_state,
-        "process_returned_revision": None if process is None else process.returned_revision,
-        "execution_evidence": None if process is None else process.execution,
-        "expected_source_wave": None if wave is None else wave.expected_source_wave,
-        "checked_wave_evidence": None if wave is None else wave.checked_wave_evidence,
-        "operations": rails.operations,
-        "write_receipts": rails.write_receipts,
-        "temporal_events": rails.temporal_events,
-        "migration_events": rails.migration_events,
-        "rollback_present": rails.rollback_present,
-        "unresolved_detail": rails.unresolved_detail,
-        "attempted_write_receipts": rails.attempted_write_receipts,
-        "attempted_temporal_events": rails.attempted_temporal_events,
-        "attempted_migration_events": rails.attempted_migration_events,
-        "mutation_events": rails.mutation_events,
-        "attempted_mutation_events": rails.attempted_mutation_events,
-        "write_audits": rails.write_audits,
-        "attempted_write_audits": rails.attempted_write_audits,
-        "source_compilation_history_account": custody.source_compilation_history_account,
-    }
-    for name, value in values.items():
-        object.__setattr__(terminal, name, value)
+    @property
+    def input_state(self) -> ImmutableIRStateSnapshot:
+        return self.custody.input_state
+
+    @property
+    def input_revision(self) -> int:
+        return self.custody.input_revision
+
+    @property
+    def returned_state(self) -> ImmutableIRStateSnapshot | None:
+        returned = self.custody.returned
+        return None if returned is None else returned.state
+
+    @property
+    def returned_revision(self) -> int | None:
+        returned = self.custody.returned
+        return None if returned is None else returned.revision
+
+    @property
+    def process_evidence_present(self) -> bool:
+        return self.custody.process_evidence is not None
+
+    @property
+    def process_initial_state(self) -> ImmutableIRStateSnapshot | None:
+        process = self.custody.process_evidence
+        return None if process is None else process.initial_state
+
+    @property
+    def process_before_apply_state(self) -> ImmutableIRStateSnapshot | None:
+        process = self.custody.process_evidence
+        return None if process is None else process.before_apply_state
+
+    @property
+    def process_before_apply_revision(self) -> int | None:
+        process = self.custody.process_evidence
+        return None if process is None else process.before_apply_revision
+
+    @property
+    def process_attempted_state(self) -> ImmutableIRStateSnapshot | None:
+        process = self.custody.process_evidence
+        return None if process is None else process.attempted_state
+
+    @property
+    def process_attempted_revision(self) -> int | None:
+        process = self.custody.process_evidence
+        return None if process is None else process.attempted_revision
+
+    @property
+    def process_returned_state(self) -> ImmutableIRStateSnapshot | None:
+        process = self.custody.process_evidence
+        return None if process is None else process.returned_state
+
+    @property
+    def process_returned_revision(self) -> int | None:
+        process = self.custody.process_evidence
+        return None if process is None else process.returned_revision
+
+    @property
+    def execution_evidence(self) -> TimelineParentProcessExecutionEvidence | None:
+        process = self.custody.process_evidence
+        return None if process is None else process.execution
+
+    @property
+    def expected_source_wave(self) -> TimelineHistoryCompositionExpectedWave | None:
+        wave = self.wave
+        return None if wave is None else wave.expected_source_wave
+
+    @property
+    def checked_wave_evidence(self) -> TimelineHistoryCompositionWaveEvidence | None:
+        wave = self.wave
+        return None if wave is None else wave.checked_wave_evidence
+
+    @property
+    def operations(self) -> tuple[LegalOperation, ...]:
+        return self.custody.rails.operations
+
+    @property
+    def write_receipts(self) -> tuple[WriteReceipt, ...]:
+        return self.custody.rails.write_receipts
+
+    @property
+    def temporal_events(self) -> tuple[TemporalEvent, ...]:
+        return self.custody.rails.temporal_events
+
+    @property
+    def migration_events(self) -> tuple[MigrationEvent, ...]:
+        return self.custody.rails.migration_events
+
+    @property
+    def rollback_present(self) -> bool:
+        return self.custody.rails.rollback_present
+
+    @property
+    def unresolved_detail(self) -> str:
+        return self.custody.rails.unresolved_detail
+
+    @property
+    def attempted_write_receipts(self) -> tuple[WriteReceipt, ...]:
+        return self.custody.rails.attempted_write_receipts
+
+    @property
+    def attempted_temporal_events(self) -> tuple[TemporalEvent, ...]:
+        return self.custody.rails.attempted_temporal_events
+
+    @property
+    def attempted_migration_events(self) -> tuple[MigrationEvent, ...]:
+        return self.custody.rails.attempted_migration_events
+
+    @property
+    def mutation_events(self) -> tuple[MutationEvent, ...]:
+        return self.custody.rails.mutation_events
+
+    @property
+    def attempted_mutation_events(self) -> tuple[MutationEvent, ...]:
+        return self.custody.rails.attempted_mutation_events
+
+    @property
+    def write_audits(self) -> tuple[ObservedWriteAudit, ...]:
+        return self.custody.rails.write_audits
+
+    @property
+    def attempted_write_audits(self) -> tuple[ObservedWriteAudit, ...]:
+        return self.custody.rails.attempted_write_audits
+
+    @property
+    def source_compilation_history_account(
+        self,
+    ) -> TimelineCheckedTransitionHistoryInputAccount | None:
+        return self.custody.source_compilation_history_account
 
 
 def _require_parent_process_outcome(
-    terminal: _ParentProcessOutcomeView,
+    terminal: _ParentProcessTerminalReads,
     *,
     wave_required: bool,
 ) -> None:
@@ -9655,52 +9743,17 @@ def _require_parent_process_outcome(
             raise TypeError("checked parent process terminal requires its wave custody")
     elif wave is not None and type(wave) is not TimelineParentCheckedWaveCustody:
         raise TypeError("parent process wave custody must be exact")
-    _bind_parent_process_terminal_projection(terminal)
+
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
-class TimelineParentCheckedProcessTerminal:
+class TimelineParentCheckedProcessTerminal(_ParentProcessTerminalReads):
     """Checked wave custody is required. Process evidence stays on the shared custody and may be absent."""
 
     custody: TimelineParentProcessSharedCustody
     wave: TimelineParentCheckedWaveCustody
 
     disposition_token: ClassVar[str] = "checked"
-
-    source_work_id: str = field(init=False)
-    order_index: int = field(init=False)
-    source_formula_request_present: bool = field(init=False)
-    input_state: ImmutableIRStateSnapshot = field(init=False)
-    input_revision: int = field(init=False)
-    returned_state: ImmutableIRStateSnapshot | None = field(init=False)
-    returned_revision: int | None = field(init=False)
-    process_evidence_present: bool = field(init=False)
-    process_initial_state: ImmutableIRStateSnapshot | None = field(init=False)
-    process_before_apply_state: ImmutableIRStateSnapshot | None = field(init=False)
-    process_before_apply_revision: int | None = field(init=False)
-    process_attempted_state: ImmutableIRStateSnapshot | None = field(init=False)
-    process_attempted_revision: int | None = field(init=False)
-    process_returned_state: ImmutableIRStateSnapshot | None = field(init=False)
-    process_returned_revision: int | None = field(init=False)
-    execution_evidence: TimelineParentProcessExecutionEvidence | None = field(init=False)
-    expected_source_wave: TimelineHistoryCompositionExpectedWave | None = field(init=False)
-    checked_wave_evidence: TimelineHistoryCompositionWaveEvidence | None = field(init=False)
-    operations: tuple[LegalOperation, ...] = field(init=False)
-    write_receipts: tuple[WriteReceipt, ...] = field(init=False)
-    temporal_events: tuple[TemporalEvent, ...] = field(init=False)
-    migration_events: tuple[MigrationEvent, ...] = field(init=False)
-    rollback_present: bool = field(init=False)
-    unresolved_detail: str = field(init=False)
-    attempted_write_receipts: tuple[WriteReceipt, ...] = field(init=False)
-    attempted_temporal_events: tuple[TemporalEvent, ...] = field(init=False)
-    attempted_migration_events: tuple[MigrationEvent, ...] = field(init=False)
-    mutation_events: tuple[MutationEvent, ...] = field(init=False)
-    attempted_mutation_events: tuple[MutationEvent, ...] = field(init=False)
-    write_audits: tuple[ObservedWriteAudit, ...] = field(init=False)
-    attempted_write_audits: tuple[ObservedWriteAudit, ...] = field(init=False)
-    source_compilation_history_account: (
-        TimelineCheckedTransitionHistoryInputAccount | None
-    ) = field(init=False)
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -9713,7 +9766,7 @@ class TimelineParentCheckedProcessTerminal:
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
-class TimelineParentOrdinaryProcessTerminal:
+class TimelineParentOrdinaryProcessTerminal(_ParentProcessTerminalReads):
     """Ordinary disposition. A checked wave, when retained, is a hostile or demoted witness, not this outcome's authority."""
 
     custody: TimelineParentProcessSharedCustody
@@ -9721,41 +9774,6 @@ class TimelineParentOrdinaryProcessTerminal:
 
     disposition_token: ClassVar[str] = "ordinary"
 
-    source_work_id: str = field(init=False)
-    order_index: int = field(init=False)
-    source_formula_request_present: bool = field(init=False)
-    input_state: ImmutableIRStateSnapshot = field(init=False)
-    input_revision: int = field(init=False)
-    returned_state: ImmutableIRStateSnapshot | None = field(init=False)
-    returned_revision: int | None = field(init=False)
-    process_evidence_present: bool = field(init=False)
-    process_initial_state: ImmutableIRStateSnapshot | None = field(init=False)
-    process_before_apply_state: ImmutableIRStateSnapshot | None = field(init=False)
-    process_before_apply_revision: int | None = field(init=False)
-    process_attempted_state: ImmutableIRStateSnapshot | None = field(init=False)
-    process_attempted_revision: int | None = field(init=False)
-    process_returned_state: ImmutableIRStateSnapshot | None = field(init=False)
-    process_returned_revision: int | None = field(init=False)
-    execution_evidence: TimelineParentProcessExecutionEvidence | None = field(init=False)
-    expected_source_wave: TimelineHistoryCompositionExpectedWave | None = field(init=False)
-    checked_wave_evidence: TimelineHistoryCompositionWaveEvidence | None = field(init=False)
-    operations: tuple[LegalOperation, ...] = field(init=False)
-    write_receipts: tuple[WriteReceipt, ...] = field(init=False)
-    temporal_events: tuple[TemporalEvent, ...] = field(init=False)
-    migration_events: tuple[MigrationEvent, ...] = field(init=False)
-    rollback_present: bool = field(init=False)
-    unresolved_detail: str = field(init=False)
-    attempted_write_receipts: tuple[WriteReceipt, ...] = field(init=False)
-    attempted_temporal_events: tuple[TemporalEvent, ...] = field(init=False)
-    attempted_migration_events: tuple[MigrationEvent, ...] = field(init=False)
-    mutation_events: tuple[MutationEvent, ...] = field(init=False)
-    attempted_mutation_events: tuple[MutationEvent, ...] = field(init=False)
-    write_audits: tuple[ObservedWriteAudit, ...] = field(init=False)
-    attempted_write_audits: tuple[ObservedWriteAudit, ...] = field(init=False)
-    source_compilation_history_account: (
-        TimelineCheckedTransitionHistoryInputAccount | None
-    ) = field(init=False)
-
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
     grants_execution_permit: ClassVar[bool] = False
@@ -9767,7 +9785,7 @@ class TimelineParentOrdinaryProcessTerminal:
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
-class TimelineParentZeroOutputProcessTerminal:
+class TimelineParentZeroOutputProcessTerminal(_ParentProcessTerminalReads):
     """Zero-output disposition. Emptiness is checked later; it is not a constructor flag."""
 
     custody: TimelineParentProcessSharedCustody
@@ -9775,41 +9793,6 @@ class TimelineParentZeroOutputProcessTerminal:
 
     disposition_token: ClassVar[str] = "zero_output"
 
-    source_work_id: str = field(init=False)
-    order_index: int = field(init=False)
-    source_formula_request_present: bool = field(init=False)
-    input_state: ImmutableIRStateSnapshot = field(init=False)
-    input_revision: int = field(init=False)
-    returned_state: ImmutableIRStateSnapshot | None = field(init=False)
-    returned_revision: int | None = field(init=False)
-    process_evidence_present: bool = field(init=False)
-    process_initial_state: ImmutableIRStateSnapshot | None = field(init=False)
-    process_before_apply_state: ImmutableIRStateSnapshot | None = field(init=False)
-    process_before_apply_revision: int | None = field(init=False)
-    process_attempted_state: ImmutableIRStateSnapshot | None = field(init=False)
-    process_attempted_revision: int | None = field(init=False)
-    process_returned_state: ImmutableIRStateSnapshot | None = field(init=False)
-    process_returned_revision: int | None = field(init=False)
-    execution_evidence: TimelineParentProcessExecutionEvidence | None = field(init=False)
-    expected_source_wave: TimelineHistoryCompositionExpectedWave | None = field(init=False)
-    checked_wave_evidence: TimelineHistoryCompositionWaveEvidence | None = field(init=False)
-    operations: tuple[LegalOperation, ...] = field(init=False)
-    write_receipts: tuple[WriteReceipt, ...] = field(init=False)
-    temporal_events: tuple[TemporalEvent, ...] = field(init=False)
-    migration_events: tuple[MigrationEvent, ...] = field(init=False)
-    rollback_present: bool = field(init=False)
-    unresolved_detail: str = field(init=False)
-    attempted_write_receipts: tuple[WriteReceipt, ...] = field(init=False)
-    attempted_temporal_events: tuple[TemporalEvent, ...] = field(init=False)
-    attempted_migration_events: tuple[MigrationEvent, ...] = field(init=False)
-    mutation_events: tuple[MutationEvent, ...] = field(init=False)
-    attempted_mutation_events: tuple[MutationEvent, ...] = field(init=False)
-    write_audits: tuple[ObservedWriteAudit, ...] = field(init=False)
-    attempted_write_audits: tuple[ObservedWriteAudit, ...] = field(init=False)
-    source_compilation_history_account: (
-        TimelineCheckedTransitionHistoryInputAccount | None
-    ) = field(init=False)
-
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
     grants_execution_permit: ClassVar[bool] = False
@@ -9821,7 +9804,7 @@ class TimelineParentZeroOutputProcessTerminal:
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
-class TimelineParentUnavailableProcessTerminal:
+class TimelineParentUnavailableProcessTerminal(_ParentProcessTerminalReads):
     """Unavailable source disposition."""
 
     custody: TimelineParentProcessSharedCustody
@@ -9829,41 +9812,6 @@ class TimelineParentUnavailableProcessTerminal:
 
     disposition_token: ClassVar[str] = "unavailable"
 
-    source_work_id: str = field(init=False)
-    order_index: int = field(init=False)
-    source_formula_request_present: bool = field(init=False)
-    input_state: ImmutableIRStateSnapshot = field(init=False)
-    input_revision: int = field(init=False)
-    returned_state: ImmutableIRStateSnapshot | None = field(init=False)
-    returned_revision: int | None = field(init=False)
-    process_evidence_present: bool = field(init=False)
-    process_initial_state: ImmutableIRStateSnapshot | None = field(init=False)
-    process_before_apply_state: ImmutableIRStateSnapshot | None = field(init=False)
-    process_before_apply_revision: int | None = field(init=False)
-    process_attempted_state: ImmutableIRStateSnapshot | None = field(init=False)
-    process_attempted_revision: int | None = field(init=False)
-    process_returned_state: ImmutableIRStateSnapshot | None = field(init=False)
-    process_returned_revision: int | None = field(init=False)
-    execution_evidence: TimelineParentProcessExecutionEvidence | None = field(init=False)
-    expected_source_wave: TimelineHistoryCompositionExpectedWave | None = field(init=False)
-    checked_wave_evidence: TimelineHistoryCompositionWaveEvidence | None = field(init=False)
-    operations: tuple[LegalOperation, ...] = field(init=False)
-    write_receipts: tuple[WriteReceipt, ...] = field(init=False)
-    temporal_events: tuple[TemporalEvent, ...] = field(init=False)
-    migration_events: tuple[MigrationEvent, ...] = field(init=False)
-    rollback_present: bool = field(init=False)
-    unresolved_detail: str = field(init=False)
-    attempted_write_receipts: tuple[WriteReceipt, ...] = field(init=False)
-    attempted_temporal_events: tuple[TemporalEvent, ...] = field(init=False)
-    attempted_migration_events: tuple[MigrationEvent, ...] = field(init=False)
-    mutation_events: tuple[MutationEvent, ...] = field(init=False)
-    attempted_mutation_events: tuple[MutationEvent, ...] = field(init=False)
-    write_audits: tuple[ObservedWriteAudit, ...] = field(init=False)
-    attempted_write_audits: tuple[ObservedWriteAudit, ...] = field(init=False)
-    source_compilation_history_account: (
-        TimelineCheckedTransitionHistoryInputAccount | None
-    ) = field(init=False)
-
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
     grants_execution_permit: ClassVar[bool] = False
@@ -9875,7 +9823,7 @@ class TimelineParentUnavailableProcessTerminal:
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
-class TimelineParentRejectedProcessTerminal:
+class TimelineParentRejectedProcessTerminal(_ParentProcessTerminalReads):
     """Rejected source disposition."""
 
     custody: TimelineParentProcessSharedCustody
@@ -9883,41 +9831,6 @@ class TimelineParentRejectedProcessTerminal:
 
     disposition_token: ClassVar[str] = "rejected"
 
-    source_work_id: str = field(init=False)
-    order_index: int = field(init=False)
-    source_formula_request_present: bool = field(init=False)
-    input_state: ImmutableIRStateSnapshot = field(init=False)
-    input_revision: int = field(init=False)
-    returned_state: ImmutableIRStateSnapshot | None = field(init=False)
-    returned_revision: int | None = field(init=False)
-    process_evidence_present: bool = field(init=False)
-    process_initial_state: ImmutableIRStateSnapshot | None = field(init=False)
-    process_before_apply_state: ImmutableIRStateSnapshot | None = field(init=False)
-    process_before_apply_revision: int | None = field(init=False)
-    process_attempted_state: ImmutableIRStateSnapshot | None = field(init=False)
-    process_attempted_revision: int | None = field(init=False)
-    process_returned_state: ImmutableIRStateSnapshot | None = field(init=False)
-    process_returned_revision: int | None = field(init=False)
-    execution_evidence: TimelineParentProcessExecutionEvidence | None = field(init=False)
-    expected_source_wave: TimelineHistoryCompositionExpectedWave | None = field(init=False)
-    checked_wave_evidence: TimelineHistoryCompositionWaveEvidence | None = field(init=False)
-    operations: tuple[LegalOperation, ...] = field(init=False)
-    write_receipts: tuple[WriteReceipt, ...] = field(init=False)
-    temporal_events: tuple[TemporalEvent, ...] = field(init=False)
-    migration_events: tuple[MigrationEvent, ...] = field(init=False)
-    rollback_present: bool = field(init=False)
-    unresolved_detail: str = field(init=False)
-    attempted_write_receipts: tuple[WriteReceipt, ...] = field(init=False)
-    attempted_temporal_events: tuple[TemporalEvent, ...] = field(init=False)
-    attempted_migration_events: tuple[MigrationEvent, ...] = field(init=False)
-    mutation_events: tuple[MutationEvent, ...] = field(init=False)
-    attempted_mutation_events: tuple[MutationEvent, ...] = field(init=False)
-    write_audits: tuple[ObservedWriteAudit, ...] = field(init=False)
-    attempted_write_audits: tuple[ObservedWriteAudit, ...] = field(init=False)
-    source_compilation_history_account: (
-        TimelineCheckedTransitionHistoryInputAccount | None
-    ) = field(init=False)
-
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
     grants_execution_permit: ClassVar[bool] = False
@@ -9929,48 +9842,13 @@ class TimelineParentRejectedProcessTerminal:
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
-class TimelineParentUnresolvedProcessTerminal:
+class TimelineParentUnresolvedProcessTerminal(_ParentProcessTerminalReads):
     """Unresolved source disposition, including an influence-only source negative."""
 
     custody: TimelineParentProcessSharedCustody
     wave: TimelineParentCheckedWaveCustody | None = None
 
     disposition_token: ClassVar[str] = "unresolved"
-
-    source_work_id: str = field(init=False)
-    order_index: int = field(init=False)
-    source_formula_request_present: bool = field(init=False)
-    input_state: ImmutableIRStateSnapshot = field(init=False)
-    input_revision: int = field(init=False)
-    returned_state: ImmutableIRStateSnapshot | None = field(init=False)
-    returned_revision: int | None = field(init=False)
-    process_evidence_present: bool = field(init=False)
-    process_initial_state: ImmutableIRStateSnapshot | None = field(init=False)
-    process_before_apply_state: ImmutableIRStateSnapshot | None = field(init=False)
-    process_before_apply_revision: int | None = field(init=False)
-    process_attempted_state: ImmutableIRStateSnapshot | None = field(init=False)
-    process_attempted_revision: int | None = field(init=False)
-    process_returned_state: ImmutableIRStateSnapshot | None = field(init=False)
-    process_returned_revision: int | None = field(init=False)
-    execution_evidence: TimelineParentProcessExecutionEvidence | None = field(init=False)
-    expected_source_wave: TimelineHistoryCompositionExpectedWave | None = field(init=False)
-    checked_wave_evidence: TimelineHistoryCompositionWaveEvidence | None = field(init=False)
-    operations: tuple[LegalOperation, ...] = field(init=False)
-    write_receipts: tuple[WriteReceipt, ...] = field(init=False)
-    temporal_events: tuple[TemporalEvent, ...] = field(init=False)
-    migration_events: tuple[MigrationEvent, ...] = field(init=False)
-    rollback_present: bool = field(init=False)
-    unresolved_detail: str = field(init=False)
-    attempted_write_receipts: tuple[WriteReceipt, ...] = field(init=False)
-    attempted_temporal_events: tuple[TemporalEvent, ...] = field(init=False)
-    attempted_migration_events: tuple[MigrationEvent, ...] = field(init=False)
-    mutation_events: tuple[MutationEvent, ...] = field(init=False)
-    attempted_mutation_events: tuple[MutationEvent, ...] = field(init=False)
-    write_audits: tuple[ObservedWriteAudit, ...] = field(init=False)
-    attempted_write_audits: tuple[ObservedWriteAudit, ...] = field(init=False)
-    source_compilation_history_account: (
-        TimelineCheckedTransitionHistoryInputAccount | None
-    ) = field(init=False)
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -10507,12 +10385,7 @@ class TimelineParentCompositionOutputBindingAgreement:
     grants_execution_permit: ClassVar[bool] = False
     executes_operations: ClassVar[bool] = False
 
-    def __post_init__(
-        self,
-        _require_finish_bundle_consistency: Callable[
-            ["TimelineMapWorkspaceFinishBundle"], None
-        ] = _require_timeline_finish_bundle_frozen_consistency,
-    ) -> None:
+    def __post_init__(self) -> None:
         if type(self.parent_agreement) is not TimelineParentCompositionAgreement:
             raise TypeError("parent output binding requires its Core input agreement")
         if type(self.input_account) is not TimelineCompilationInputAccount:
@@ -10596,7 +10469,6 @@ class TimelineParentCompositionOutputBindingAgreement:
             raise ValueError("parent output binding changed the original composition subject")
         if self.finish_bundle.frozen_product is not self.finished_product:
             raise ValueError("parent output binding changed the product returned by finish")
-        _require_finish_bundle_consistency(self.finish_bundle)
         if len(self.returned_timelines) != len(self.finish_bundle.timelines) or any(
             address not in self.returned_timelines
             or self.returned_timelines[address] is not timeline
@@ -10670,9 +10542,6 @@ def bind_timeline_parent_composition_to_frozen_output(
     output_composition: TimelineParentOutputComposition,
     finish_bundle: "TimelineMapWorkspaceFinishBundle",  # pep649-forward-ref: TimelineMapWorkspaceFinishBundle owned in timeline_occurrence
     returned_timelines: Mapping[LegalAddress, ProvisionTimeline],
-    _require_finish_bundle_consistency: Callable[
-        ["TimelineMapWorkspaceFinishBundle"], None
-    ] = _require_timeline_finish_bundle_frozen_consistency,
 ) -> TimelineParentCompositionOutputBindingResult:
     """Bind one checked parent input relation to the exact verified finish."""
 
@@ -10728,14 +10597,6 @@ def bind_timeline_parent_composition_to_frozen_output(
             TimelineParentOutputBindingDisagreementCode.FOREIGN_PRODUCT,
             "finish_bundle.frozen_product",
             "the submitted product differs from the product emitted by the actual finish bundle",
-        )
-    try:
-        _require_finish_bundle_consistency(finish_bundle)
-    except (TypeError, ValueError):
-        return disagreement(
-            TimelineParentOutputBindingDisagreementCode.SERVING_OUTPUT,
-            "finish_bundle.serving_map",
-            "the actual finish bundle serving rows do not reproduce its frozen serving projection",
         )
     if len(returned_timelines) != len(finish_bundle.timelines) or any(
         address not in returned_timelines
