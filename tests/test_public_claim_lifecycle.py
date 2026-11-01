@@ -27,6 +27,7 @@ from lawvm.core.public_claim_lifecycle import (
     derive_event_root,
     make_lifecycle_event,
     project_lifecycle,
+    project_public_claim_historical_account,
     public_claim_account_id,
     publish_public_claim_events,
     query_public_claim_current,
@@ -306,6 +307,77 @@ def test_publication_does_not_repair_non_dense_history_into_current() -> None:
     assert dense_current.claims_current is True
     assert not dense_current.residuals
     assert tuple(event.sequence for event in dense_current.events) == (0, 1)
+    assert not evaluation.authorizes_mutation
+
+
+def test_invalid_family_history_is_refused_before_query_translation() -> None:
+    """A replaced family root must not translate into a clean current account.
+
+    The protocol query residual channel cannot carry status_head_root_mismatch,
+    so current and historical adapters raise PublicClaimPublicationRefusal with
+    the family validator's residuals. A valid sequence-0 history still publishes
+    and is current; a second publication and a non-dense sequence still refuse.
+    """
+
+    evaluation = _evaluation()
+    valid = register_lifecycle_event(evaluation)
+    bad_predecessor = replace(valid, predecessor_root=_root("bad-predecessor"))
+    bad_head = replace(valid, status_head_root=_root("bad-head"))
+    non_dense = replace(valid, sequence=7)
+    assert non_dense.sequence == 7
+    assert not evaluation.authorizes_mutation
+
+    store = ArtifactLifecycleStore()
+    account_id = public_claim_account_id((evaluation,))
+    refused = (
+        ((non_dense,), LifecycleResidualCode.NON_DENSE_SEQUENCE),
+        ((bad_predecessor,), LifecycleResidualCode.PREDECESSOR_ROOT_MISMATCH),
+        ((bad_head,), LifecycleResidualCode.STATUS_HEAD_ROOT_MISMATCH),
+        ((valid, valid), LifecycleResidualCode.DUPLICATE_SEQUENCE),
+    )
+    for events, code in refused:
+        with pytest.raises(PublicClaimPublicationRefusal) as caught:
+            publish_public_claim_events(store, (evaluation,), events)
+        assert any(item.code is code for item in caught.value.residuals)
+        assert caught.value.authorizes_mutation is False
+        assert store.get(PUBLIC_CLAIM_LIFECYCLE_FAMILY, account_id) is None
+    assert non_dense.sequence == 7
+
+    published = publish_public_claim_events(store, (evaluation,), (valid,))
+    assert published.head_sequence == 0
+    live = query_public_claim_current(store, (evaluation,))
+    assert live.claims_current is True
+    assert not live.residuals
+
+    with pytest.raises(PublicClaimLifecycleError, match="already has store-backed"):
+        publish_public_claim_events(store, (evaluation,), (valid,))
+    assert query_public_claim_current(store, (evaluation,)).claims_current is True
+
+    for bad, code in (
+        (bad_predecessor, LifecycleResidualCode.PREDECESSOR_ROOT_MISMATCH),
+        (bad_head, LifecycleResidualCode.STATUS_HEAD_ROOT_MISMATCH),
+    ):
+        family = project_lifecycle((evaluation,), (bad,))
+        assert any(item.code is code for item in family.residuals)
+        with pytest.raises(PublicClaimPublicationRefusal) as current:
+            query_public_claim_current(store, (evaluation,), (bad,))
+        assert {item.code for item in current.value.residuals} == {
+            item.code for item in family.residuals
+        }
+        assert current.value.authorizes_mutation is False
+        with pytest.raises(PublicClaimPublicationRefusal) as historical:
+            project_public_claim_historical_account((evaluation,), (bad,))
+        assert {item.code for item in historical.value.residuals} == {
+            item.code for item in family.residuals
+        }
+        assert historical.value.authorizes_mutation is False
+
+    still_live = query_public_claim_current(store, (evaluation,))
+    assert still_live.claims_current is True
+    assert not still_live.residuals
+    valid_history = project_public_claim_historical_account((evaluation,), (valid,))
+    assert valid_history.claims_current is False
+    assert not valid_history.residuals
     assert not evaluation.authorizes_mutation
 
 
