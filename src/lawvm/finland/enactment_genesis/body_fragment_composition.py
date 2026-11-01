@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         FragmentProgrammeClaimAccount,
         FragmentProgrammeClaimComputation,
+        SpanSupersessionRecord,
     )
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
         WholeWorkOriginalConsumption,
@@ -561,6 +562,10 @@ class FinlandBaseBodyFragmentComputation:
     # stays /first). None when the projection returned before the account
     # existed. Not an input of composition, claim, check, or plan roots.
     source_construction_account: "FragmentProgrammeClaimAccount | None"
+    # Recomputed sentence-3 supersession of the expiry residual. Observation
+    # only: the residual stays on the account and the closure, and closed
+    # stays false. Not an input of composition, claim, check, or plan roots.
+    sentence3_supersession_observation: "SpanSupersessionRecord | None" = None
 
 
 # --- Root constructors (shared by producer + independent checker) ------------
@@ -2495,6 +2500,27 @@ def _source_owned_classification_reread_disagrees(
 # The residual reread calls the span resolver. That resolver's completeness
 # path re-enters composition. The re-entered read is not a second opinion.
 _expiry_residual_reread_depth = 0
+# Set inside that same reread, taken by the composition that entered it.
+_sentence3_supersession_observation: "SpanSupersessionRecord | None" = None
+
+
+def _clear_sentence3_supersession_observation() -> None:
+    global _sentence3_supersession_observation
+    _sentence3_supersession_observation = None
+
+
+def _store_sentence3_supersession_observation(
+    record: "SpanSupersessionRecord",
+) -> None:
+    global _sentence3_supersession_observation
+    _sentence3_supersession_observation = record
+
+
+def _take_sentence3_supersession_observation() -> "SpanSupersessionRecord | None":
+    global _sentence3_supersession_observation
+    record = _sentence3_supersession_observation
+    _sentence3_supersession_observation = None
+    return record
 
 
 def _source_owned_expiry_residual_reread_disagrees(
@@ -2509,15 +2535,19 @@ def _source_owned_expiry_residual_reread_disagrees(
     that residual. The account projector copies stored rows, so dropping
     the residual from the closure and the account still agrees with it.
     A checked rebind requires the unclosed closure to name that residual.
-    No binding is not that requirement. A closed closure is the produced
-    projection and does not carry named residuals. ``None`` is not an
-    account to reread. This does not call the claims computer.
+    That same rebind result is passed once to the sentence-3 supersession
+    recomputation. A record is stored for the composition being built and
+    does not remove the residual or close the programme. No binding is not
+    that requirement. A closed closure is the produced projection and does
+    not carry named residuals. ``None`` is not an account to reread. This
+    does not call ``compute_fragment_programme_claims``.
     """
     global _expiry_residual_reread_depth
     if _expiry_residual_reread_depth or account is None or closure.closed:
         return False
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1,
+        _recompute_sentence3_supersession,
         _resolve_span_binding,
         rebind_inline_source_condition,
     )
@@ -2532,8 +2562,16 @@ def _source_owned_expiry_residual_reread_disagrees(
         if resolved is None:
             return False
         binding, source_bytes = resolved
-        if rebind_inline_source_condition(binding, source_bytes) is None:
+        rebound = rebind_inline_source_condition(binding, source_bytes)
+        if rebound is None:
             return False
+        record = _recompute_sentence3_supersession(
+            binding=binding,
+            source_bytes=source_bytes,
+            ravc_result=rebound,
+        )
+        if record is not None:
+            _store_sentence3_supersession_observation(record)
         return RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 not in {
             row.residual_id for row in closure.named_residuals
         }
@@ -3270,6 +3308,7 @@ def _compute_finland_body_fragment_composition(
     non-missing claim kinds onto cut-4, and it does not state an effective date.
     """
     global _owner_check
+    _clear_sentence3_supersession_observation()
     if observation_genesis is None:
         # Lazy import: compute.py re-exports this entry and would cycle at
         # module import time if genesis compute were a top-level dependency.
@@ -3495,6 +3534,7 @@ def _compute_finland_body_fragment_composition(
         whole_work_original=whole_work_original,
         source_owned_closure=source_owned_closure,
         source_construction_account=source_construction_account,
+        sentence3_supersession_observation=None,
     )
     owner_check = not nested and not _readiness_opt_in_account(fpcp)
     if owner_check:
@@ -3504,6 +3544,9 @@ def _compute_finland_body_fragment_composition(
     finally:
         if owner_check:
             _owner_check = False
+        sentence3_supersession_observation = (
+            _take_sentence3_supersession_observation()
+        )
     if violations and outcome is FragmentCompositionOutcome.PRODUCED:
         outcome = FragmentCompositionOutcome.CONTRADICTED
         composition_root = None
@@ -3537,6 +3580,7 @@ def _compute_finland_body_fragment_composition(
         whole_work_original=whole_work_original,
         source_owned_closure=source_owned_closure,
         source_construction_account=source_construction_account,
+        sentence3_supersession_observation=sentence3_supersession_observation,
     )
 
 

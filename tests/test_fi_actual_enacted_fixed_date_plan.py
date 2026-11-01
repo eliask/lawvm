@@ -4217,7 +4217,12 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     both the closure and the stored account still agrees with the account
     projector. The date reread does not read it. A checked rebind of this
     compose request still requires the closure to name it, and that drop is
-    refused. ``close_source_owned_programme``
+    refused. That same rebind also recomputes the sentence-3 supersession.
+    The record stays on the composition as an observation. Its superseded
+    residual is the residual that remains on the closure and on the
+    account. The observation does not close the programme, remove the
+    residual, or enter a composition, claim, check, or plan root.
+    ``close_source_owned_programme``
     still returns that same closure. Forging one operative classification onto
     both that closure and the stored dispositions still agrees with the account
     projector. The source reread refuses that classification. Forging one other
@@ -4440,6 +4445,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1,
         OccurrenceDisposition,
+        SpanSupersessionRecord,
     )
     from lawvm.finland.enactment_genesis.furniture_source_construction import (
         DOCUMENT_NUMBER_RETAINED,
@@ -4701,6 +4707,18 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
         row.residual_id for row in composed_closure.named_residuals
     }
+    observation = outer.sentence3_supersession_observation
+    assert type(observation) is SpanSupersessionRecord
+    assert observation.superseded_residual_id == (
+        RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
+    )
+    assert observation.superseded_residual_id in {
+        row.residual_id for row in composed_closure.named_residuals
+    }
+    assert observation.superseded_residual_id in {
+        row.residual_id for row in stored_account.named_residuals
+    }
+    assert composed_closure.closed is False
     assert composed_closure.owner_profile_id is None
     assert composed_closure.owner_account_root is None
     assert all(
