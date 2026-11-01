@@ -2492,6 +2492,55 @@ def _source_owned_classification_reread_disagrees(
     return False
 
 
+# The residual reread calls the span resolver. That resolver's completeness
+# path re-enters composition. The re-entered read is not a second opinion.
+_expiry_residual_reread_depth = 0
+
+
+def _source_owned_expiry_residual_reread_disagrees(
+    request: FinlandEnactmentGenesisRequest,
+    closure: SourceOwnedProgrammeClosure,
+    account: "FragmentProgrammeClaimAccount | None",
+) -> bool:
+    """True when a checked regulated-action condition lost its residual.
+
+    ``rebind_inline_source_condition`` does not delete
+    ``expiry_strategy_plan_validity_sec_1``. The date reread does not read
+    that residual. The account projector copies stored rows, so dropping
+    the residual from the closure and the account still agrees with it.
+    A checked rebind requires the unclosed closure to name that residual.
+    No binding is not that requirement. A closed closure is the produced
+    projection and does not carry named residuals. ``None`` is not an
+    account to reread. This does not call the claims computer.
+    """
+    global _expiry_residual_reread_depth
+    if _expiry_residual_reread_depth or account is None or closure.closed:
+        return False
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1,
+        _resolve_span_binding,
+        rebind_inline_source_condition,
+    )
+
+    _expiry_residual_reread_depth += 1
+    try:
+        resolved = _resolve_span_binding(
+            request,
+            completeness_account=None,
+            source_bytes=None,
+        )
+        if resolved is None:
+            return False
+        binding, source_bytes = resolved
+        if rebind_inline_source_condition(binding, source_bytes) is None:
+            return False
+        return RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 not in {
+            row.residual_id for row in closure.named_residuals
+        }
+    finally:
+        _expiry_residual_reread_depth -= 1
+
+
 def _build_expected_cut4_commitment(
     request: FinlandEnactmentGenesisRequest,
     genesis: FinlandEnactmentGenesisComputation,
@@ -3969,6 +4018,14 @@ def _check_finland_body_fragment_composition(
             FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
         )
     if _source_owned_classification_reread_disagrees(
+        request,
+        computation.source_owned_closure,
+        computation.source_construction_account,
+    ):
+        violations.append(
+            FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
+        )
+    if not reentered and _source_owned_expiry_residual_reread_disagrees(
         request,
         computation.source_owned_closure,
         computation.source_construction_account,

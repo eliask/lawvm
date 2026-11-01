@@ -4213,7 +4213,11 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     closed-input, plan, or account roots. Both plan receipts take that same
     closure object. The composition stores that projecting account. Dropping
     ``expiry_strategy_plan_validity_sec_1`` from only that stored account
-    leaves the closure unchanged and is refused. ``close_source_owned_programme``
+    leaves the closure unchanged and is refused. Dropping that residual from
+    both the closure and the stored account still agrees with the account
+    projector. The date reread does not read it. A checked rebind of this
+    compose request still requires the closure to name it, and that drop is
+    refused. ``close_source_owned_programme``
     still returns that same closure. Forging one operative classification onto
     both that closure and the stored dispositions still agrees with the account
     projector. The source reread refuses that classification. Forging one other
@@ -4428,6 +4432,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
         SourceOwnedGroupingFact,
         SourceOwnedNamedResidual,
         _source_owned_classification_reread_disagrees,
+        _source_owned_expiry_residual_reread_disagrees,
         _stored_source_construction_account_disagrees,
         _withheld_source_owned_closure,
         close_source_owned_programme,
@@ -4866,6 +4871,77 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
         FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
         in date_reread_violations
     )
+    both_dropped_residuals = tuple(
+        row
+        for row in composed_closure.named_residuals
+        if row.residual_id != RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
+    )
+    both_dropped_closure = dataclasses.replace(
+        composed_closure,
+        named_residuals=both_dropped_residuals,
+    )
+    both_dropped_account = dataclasses.replace(
+        stored_account,
+        named_residuals=tuple(
+            row
+            for row in stored_account.named_residuals
+            if row.residual_id != RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
+        ),
+    )
+    assert both_dropped_closure.closed is False
+    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 not in {
+        row.residual_id for row in both_dropped_closure.named_residuals
+    }
+    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 not in {
+        row.residual_id for row in both_dropped_account.named_residuals
+    }
+    assert _stored_source_construction_account_disagrees(
+        both_dropped_closure,
+        both_dropped_account,
+    ) is False
+    assert _source_owned_classification_reread_disagrees(
+        outer.request,
+        both_dropped_closure,
+        both_dropped_account,
+    ) is False
+    assert _source_owned_expiry_residual_reread_disagrees(
+        outer.request,
+        composed_closure,
+        stored_account,
+    ) is False
+    assert _source_owned_expiry_residual_reread_disagrees(
+        outer.request,
+        both_dropped_closure,
+        both_dropped_account,
+    ) is True
+    both_dropped_read = dataclasses.replace(
+        outer,
+        source_owned_closure=both_dropped_closure,
+        source_construction_account=both_dropped_account,
+    )
+
+    def _close_returns_dropped_residual(*_args, **_kwargs):
+        return both_dropped_closure
+
+    body_mod.close_source_owned_programme = _close_returns_dropped_residual
+    try:
+        residual_reread_violations = check_finland_body_fragment_composition(
+            outer.request,
+            both_dropped_read,
+        )
+    finally:
+        body_mod.close_source_owned_programme = real_close
+    assert (
+        FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
+        in residual_reread_violations
+    )
+    assert composed_closure.closed is False
+    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
+        row.residual_id for row in composed_closure.named_residuals
+    }
+    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
+        row.residual_id for row in stored_account.named_residuals
+    }
     assert [
         (row.section_eid, row.calendar_date) for row in composed_closure.fixed_dates
     ] == [("sec_9", "2023-01-31")]
