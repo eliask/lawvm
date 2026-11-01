@@ -78,7 +78,8 @@ def check_finland_source_compilation_plan(
 
     Reconstructs dependency/exclusion evidence rather than trusting supplied
     inter-source roots alone. Positive plans require Ready; refusal plans must
-    not invent a policy-bound input.
+    not invent a policy-bound input. A produced plan's every row disposition
+    must be compile-amendment-source.
     """
     violations: list[str] = []
     computation = bundle.selection_computation
@@ -278,11 +279,14 @@ def check_finland_source_compilation_plan(
                 violations.append(
                     f"compile_row_input_root_vs_subject:{row.requirement_id}"
                 )
-        elif plan_account.outcome is not FinlandAmendmentVerticalPlanOutcome.PRODUCED:
-            if row.compiler_input_root is not None:
-                violations.append(
-                    f"non_compile_row_invented_input:{row.requirement_id}"
-                )
+        elif plan_account.outcome is FinlandAmendmentVerticalPlanOutcome.PRODUCED:
+            violations.append(
+                f"produced_plan_noncompile_row:{row.requirement_id}"
+            )
+        elif row.compiler_input_root is not None:
+            violations.append(
+                f"non_compile_row_invented_input:{row.requirement_id}"
+            )
 
     row_pop = compute_plan_row_population_root(plan_account.rows)
     if row_pop != plan_account.checked_plan_row_population_root:
