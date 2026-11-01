@@ -21,7 +21,10 @@ furniture classifications the account already keeps. A represented
 condition carries no calendar date. A grouping fact is not a date. A
 furniture fact is not a date, and signing is issuance rather than
 commencement. A residual is not a calendar date, a commencement, an
-effective state, or a proved vacancy.
+effective state, or a proved vacancy. A sentence-3 supersession
+observation already on the receipt is copied onto that closure
+projection. It is not a date, commencement, or effective state, and a
+missing observation is not a proved vacancy.
 """
 
 from dataclasses import dataclass
@@ -186,7 +189,10 @@ class SourceOwnedClosureProjection:
     grouping fact is not a date. A furniture fact is not a date, and signing
     is issuance rather than commencement. A residual is not a calendar date,
     a commencement, an effective state, or a proved vacancy. No date is not
-    a proved vacancy.
+    a proved vacancy. ``sentence3_supersession_observation`` is a copy of
+    the receipt's record, or none. None is missing, not a proved vacancy.
+    The observation is not a date, commencement, or effective state, and
+    it does not remove a residual.
     """
 
     closed: bool
@@ -195,6 +201,7 @@ class SourceOwnedClosureProjection:
     grouping_facts: tuple[SourceOwnedGroupingFact, ...]
     named_residuals: tuple[SourceOwnedNamedResidual, ...]
     furniture_facts: tuple[SourceOwnedFurnitureFact, ...]
+    sentence3_supersession_observation: object | None = None
 
     claims_effective_state: ClassVar[bool] = False
     claims_commencement: ClassVar[bool] = False
@@ -202,6 +209,12 @@ class SourceOwnedClosureProjection:
     proved_vacancy: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
+        if self.sentence3_supersession_observation is not None:
+            copied = _copy_sentence3_supersession_observation(
+                self.sentence3_supersession_observation
+            )
+            if copied != self.sentence3_supersession_observation:
+                raise ValueError("sentence-3 supersession observation is incomplete")
         if self.closed:
             if not self.fixed_dates or any(
                 type(fact) is not SourceOwnedTemporalFact
@@ -358,8 +371,49 @@ def _copy_represented_condition(fact: object) -> SourceOwnedTemporalFact:
     )
 
 
+def _copy_sentence3_supersession_observation(record: object) -> object:
+    """Copy one sentence-3 supersession observation. Not a date."""
+
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        SpanSupersessionRecord,
+    )
+
+    if type(record) is not SpanSupersessionRecord:
+        raise TypeError("sentence-3 supersession observation has the wrong species")
+    if (
+        type(record.superseded_residual_id) is not str
+        or not record.superseded_residual_id
+        or type(record.relation_id) is not str
+        or not record.relation_id
+        or type(record.atom_id) is not str
+        or not record.atom_id
+        or type(record.start) is not int
+        or type(record.end) is not int
+        or record.start < 0
+        or record.end <= record.start
+        or type(record.grammar_id) is not str
+        or not record.grammar_id
+        or type(record.terminal_id) is not str
+        or not record.terminal_id
+        or type(record.retained_classification) is not str
+        or not record.retained_classification
+    ):
+        raise ValueError("sentence-3 supersession observation is incomplete")
+    return SpanSupersessionRecord(
+        superseded_residual_id=record.superseded_residual_id,
+        relation_id=record.relation_id,
+        atom_id=record.atom_id,
+        start=record.start,
+        end=record.end,
+        grammar_id=record.grammar_id,
+        terminal_id=record.terminal_id,
+        retained_classification=record.retained_classification,
+    )
+
+
 def _project_source_owned_closure(
     closure: object | None,
+    sentence3_supersession_observation: object | None = None,
 ) -> SourceOwnedClosureProjection | None:
     """Copy one source-owned closure. None stays missing, not vacant.
 
@@ -372,11 +426,17 @@ def _project_source_owned_closure(
     carries a date fails. A grouping fact is not copied as a date. A
     furniture fact is not copied as a date or as commencement. A residual
     is not copied as a date, a commencement, an effective state, or a
-    proved vacancy.
+    proved vacancy. A sentence-3 observation is copied with that projection.
+    None stays missing, not a proved vacancy, and does not remove a residual.
     """
 
     if closure is None:
         return None
+    observation = (
+        None
+        if sentence3_supersession_observation is None
+        else _copy_sentence3_supersession_observation(sentence3_supersession_observation)
+    )
     if type(closure) is not SourceOwnedProgrammeClosure:
         raise TypeError("planner source-owned closure has the wrong species")
     if closure.claims_effective_state is not False:
@@ -407,6 +467,7 @@ def _project_source_owned_closure(
             grouping_facts=tuple(_copy_grouping_fact(fact) for fact in closure.grouping_facts),
             named_residuals=tuple(_copy_named_residual(row) for row in closure.named_residuals),
             furniture_facts=tuple(_copy_furniture_fact(row) for row in closure.furniture_facts),
+            sentence3_supersession_observation=observation,
         )
     if type(closure.fixed_dates) is not tuple or not closure.fixed_dates:
         raise ValueError("closed source-owned closure dropped its retained date")
@@ -427,6 +488,7 @@ def _project_source_owned_closure(
         grouping_facts=tuple(_copy_grouping_fact(fact) for fact in closure.grouping_facts),
         named_residuals=tuple(_copy_named_residual(row) for row in closure.named_residuals),
         furniture_facts=tuple(_copy_furniture_fact(row) for row in closure.furniture_facts),
+        sentence3_supersession_observation=observation,
     )
 
 
@@ -797,6 +859,7 @@ def assemble_effective_time_programme_consumption(
     plan_result: FinlandActualEnactedFixedDatePlanResult,
     history_account: object | None,
     source_owned_closure: object | None = None,
+    sentence3_supersession_observation: object | None = None,
 ) -> EffectiveTimeProgrammeConsumption | None:
     """Attach one programme to a plan the fixed-date planner already produced.
 
@@ -816,7 +879,10 @@ def assemble_effective_time_programme_consumption(
         and type(history_account) is not TimelineCheckedTransitionHistoryInputAccount
     ):
         raise TypeError("planner history account has the wrong species")
-    closure_projection = _project_source_owned_closure(source_owned_closure)
+    closure_projection = _project_source_owned_closure(
+        source_owned_closure,
+        sentence3_supersession_observation,
+    )
 
     def consumption(
         *,

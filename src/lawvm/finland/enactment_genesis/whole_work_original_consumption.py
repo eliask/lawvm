@@ -167,7 +167,10 @@ class WholeWorkOriginalConsumption:
     """Programme receipt of one original. Not a checked-origin mint.
 
     ``source_owned_closure`` is present only when the one composition already
-    admitted a fixed date. That date is not an effective state.
+    admitted a fixed date. That date is not an effective state. The
+    sentence-3 supersession observation is the record already on that
+    composition. It is not a date, commencement, or effective state. None
+    is a missing observation, not a proved vacancy.
     """
 
     status: WholeWorkOriginalConsumptionStatus
@@ -179,6 +182,8 @@ class WholeWorkOriginalConsumption:
     # Admitted source-owned dates from the one composition. Not an effective
     # state. Absent when that closure has no admitted date.
     source_owned_closure: object | None = None
+    # Composition observation. Not hashed and not removal of a residual.
+    sentence3_supersession_observation: object | None = None
 
     def __post_init__(self) -> None:
         if hasattr(self, "full_work_checked_origin"):
@@ -191,6 +196,13 @@ class WholeWorkOriginalConsumption:
             closure = self.source_owned_closure
             if type(closure) is not SourceOwnedProgrammeClosure or not closure.fixed_dates:
                 raise ValueError("owned original carries no admitted source-owned date")
+        if self.sentence3_supersession_observation is not None:
+            from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+                SpanSupersessionRecord,
+            )
+
+            if type(self.sentence3_supersession_observation) is not SpanSupersessionRecord:
+                raise TypeError("sentence-3 supersession observation has the wrong species")
         if self.status is WholeWorkOriginalConsumptionStatus.CONSUMED:
             if self.withhold_reason is not None or not self.sections:
                 raise ValueError("a consumed original has sections and no withhold reason")
@@ -924,6 +936,13 @@ def compose_owned_whole_work_original(
     composition = compute_finland_body_fragment_composition(genesis_request)
     received = composition.whole_work_original
     closure = composition.source_owned_closure
+    observation = composition.sentence3_supersession_observation
     if closure.fixed_dates:
-        return replace(received, source_owned_closure=closure)
+        return replace(
+            received,
+            source_owned_closure=closure,
+            sentence3_supersession_observation=observation,
+        )
+    if observation is not None:
+        return replace(received, sentence3_supersession_observation=observation)
     return received

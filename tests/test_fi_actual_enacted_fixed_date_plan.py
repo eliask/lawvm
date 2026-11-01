@@ -4222,6 +4222,11 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     residual is the residual that remains on the closure and on the
     account. The observation does not close the programme, remove the
     residual, or enter a composition, claim, check, or plan root.
+    ``compose_owned_whole_work_original`` carries that same observation
+    onto the receipt. The plan receipt passes it, and the closure
+    projection copies it. The copy is not the composition record. It is
+    not a date, commencement, or effective state. A missing observation
+    is not a proved vacancy. Abridged 1990/1295 contributes no observation.
     ``close_source_owned_programme``
     still returns that same closure. Forging one operative classification onto
     both that closure and the stored dispositions still agrees with the account
@@ -4335,6 +4340,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     assert projection.claims_commencement is False
     assert projection.claims_legal_state is False
     assert projection.proved_vacancy is False
+    assert projection.sentence3_supersession_observation is None
     assert [(row.section_eid, row.calendar_date) for row in projection.fixed_dates] == [
         ("sec_9", "2023-01-31")
     ]
@@ -4365,9 +4371,11 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     abridged_request, abridged_genesis = _genesis_for_produced_bss(
         abridged_bss, abridged_payload, abridged_revision
     )
-    abridged_closure = compute_finland_body_fragment_composition(
+    abridged_composition = compute_finland_body_fragment_composition(
         abridged_request, observation_genesis=abridged_genesis
-    ).source_owned_closure
+    )
+    abridged_closure = abridged_composition.source_owned_closure
+    assert abridged_composition.sentence3_supersession_observation is None
     assert abridged_closure.closed is False
     assert abridged_closure.fixed_dates == ()
     assert abridged_closure.represented_conditions == ()
@@ -4399,6 +4407,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     assert abridged_projection.furniture_facts == ()
     assert abridged_projection.proved_vacancy is False
     assert abridged_projection.claims_effective_state is False
+    assert abridged_projection.sentence3_supersession_observation is None
 
     dropped = copy.deepcopy(closure)
     object.__setattr__(dropped.fixed_dates[0], "calendar_date", None)
@@ -4709,6 +4718,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     }
     observation = outer.sentence3_supersession_observation
     assert type(observation) is SpanSupersessionRecord
+    assert composed.sentence3_supersession_observation is observation
     assert observation.superseded_residual_id == (
         RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
     )
@@ -4996,6 +5006,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
             programme=composed,
             history_account=history,
             source_owned_closure=composed_closure,
+            sentence3_supersession_observation=observation,
         ),
     )
     assert type(open_result) is Produced
@@ -5077,6 +5088,22 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
         )
     )
     assert all(type(row) is SourceOwnedNamedResidual for row in open_projection.named_residuals)
+    projected_observation = open_projection.sentence3_supersession_observation
+    assert type(projected_observation) is SpanSupersessionRecord
+    assert projected_observation == observation
+    assert projected_observation is not observation
+    assert projected_observation.superseded_residual_id == (
+        RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
+    )
+    assert projected_observation.superseded_residual_id in {
+        row.residual_id for row in open_projection.named_residuals
+    }
+    assert projected_observation.superseded_residual_id in {
+        row.residual_id for row in composed_closure.named_residuals
+    }
+    assert "calendar_date" not in SpanSupersessionRecord.__dataclass_fields__
+    assert open_projection.closed is False
+    assert open_projection.proved_vacancy is False
     assert all(row.claims_effective_state is False for row in open_projection.named_residuals)
     assert all(row.claims_commencement is False for row in open_projection.named_residuals)
     assert all(row.proved_vacancy is False for row in open_projection.named_residuals)
@@ -5282,6 +5309,8 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     assert loss_projection.named_residuals == ()
     assert loss_projection.furniture_facts == ()
     assert loss_projection.claims_effective_state is False
+    assert loss_projection.sentence3_supersession_observation is None
+    assert loss_projection.proved_vacancy is False
     root_blanked = False
     root_depth = 0
 
@@ -5444,5 +5473,27 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
         _build_checked_transition_history_process_evidence
     )
     threaded = "source_owned_closure=whole_work_programme.source_owned_closure"
+    observed = (
+        "sentence3_supersession_observation="
+        "whole_work_programme.sentence3_supersession_observation"
+    )
     assert threaded in plan_source
     assert threaded in history_source
+    assert observed in plan_source
+    assert observed in history_source
+    assert observed in inspect.getsource(produce_finland_actual_enacted_fixed_date_plan)
+    with pytest.raises(TypeError, match="supersession observation"):
+        produce_finland_actual_enacted_fixed_date_plan(
+            closed,
+            whole_work_programme=FinlandActualEnactedFixedDateProgrammeReceipt(
+                programme=composed,
+                history_account=history,
+                source_owned_closure=composed_closure,
+                sentence3_supersession_observation="2023-01-31",
+            ),
+        )
+    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
+        row.residual_id for row in composed_closure.named_residuals
+    }
+    assert composed_closure.closed is False
+    assert tuple(member.name for member in FinlandPlanComputationStatus) == ("NOT_COMPUTED",)

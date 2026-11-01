@@ -3234,11 +3234,15 @@ class FinlandActualEnactedFixedDateProgrammeReceipt:
     is a ``SourceOwnedProgrammeClosure`` or none. Its retained date is copied
     onto the programme consumption. It is not commencement, an effective
     state, or a legal-state value, and its absence is not a proved vacancy.
+    ``sentence3_supersession_observation`` is the record the whole-work
+    receipt already carries. It is not a date, commencement, or effective
+    state, and a missing observation is not a proved vacancy.
     """
 
     programme: object
     history_account: object | None = None
     source_owned_closure: object | None = None
+    sentence3_supersession_observation: object | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -3294,6 +3298,7 @@ def produce_finland_actual_enacted_fixed_date_plan(
         plan_result=product,
         history_account=whole_work_programme.history_account,
         source_owned_closure=whole_work_programme.source_owned_closure,
+        sentence3_supersession_observation=whole_work_programme.sentence3_supersession_observation,
     )
     if consumption is None:
         return product

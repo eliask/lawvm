@@ -1494,6 +1494,7 @@ def _build_checked_transition_history_process_evidence(
                 programme=whole_work_programme,
                 history_account=account,
                 source_owned_closure=whole_work_programme.source_owned_closure,
+                sentence3_supersession_observation=whole_work_programme.sentence3_supersession_observation,
             ),
         )
         if planned.account.account_root != checked_plan.product.account.account_root:
@@ -1621,6 +1622,7 @@ def _build_checked_fixed_date_plan(
             programme=whole_work_programme,
             history_account=history_account,
             source_owned_closure=whole_work_programme.source_owned_closure,
+            sentence3_supersession_observation=whole_work_programme.sentence3_supersession_observation,
         )
     product = produce_finland_actual_enacted_fixed_date_plan(
         closed_input,
