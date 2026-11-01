@@ -223,25 +223,17 @@ def query_state(
 ) -> AuthorizationResult:
     """Compute AuthorizationResult for ``subject_id`` under ``policy`` + ``profile``.
 
-    Builds assertion_index and attestation_index from the graph, then
-    delegates to evidence_kernel.authorize().  Pure; no side effects.
+    This entry does not own assertion or attestation objects. A graph that
+    contains those nodes cannot be evaluated here, because an empty index
+    would be a different evidence population from the graph. Use
+    ``query_state_from_store`` for that graph. An empty evidence population
+    still delegates to ``authorize``.
     """
-    assertion_index: dict[str, ProvenanceAssertion] = {}
-    attestation_index: dict[str, ProvenanceAttestation] = {}
-
-    for node in graph.nodes:
-        if node.node_type == "assertion":
-            # The assertion object is not embedded in GraphNode; use store.
-            # Here we reconstruct a lightweight ref — callers with real store
-            # should pass pre-built indexes for efficiency.
-            pass
-        elif node.node_type == "attestation":
-            pass
-
-    # Build indexes from nodes carrying embedded payloads if available
-    # (GraphNode only carries payload_hash; full objects must come from store)
-    # For pure-graph queries without a store, we can only produce partial results.
-    # Callers needing full authorization should use query_state_from_store().
+    if any(node.node_type in {"assertion", "attestation"} for node in graph.nodes):
+        raise ValueError(
+            "query_state cannot evaluate a graph whose assertion or attestation "
+            "objects it does not own; use query_state_from_store"
+        )
     subject_ref = ArtifactRef(
         artifact_type="assertion",
         artifact_id=subject_id,
@@ -252,8 +244,8 @@ def query_state(
         profile=profile,
         policy=policy,
         graph=graph,
-        assertion_index=assertion_index,
-        attestation_index=attestation_index,
+        assertion_index={},
+        attestation_index={},
         at=at,
     )
 

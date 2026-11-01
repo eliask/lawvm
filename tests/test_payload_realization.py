@@ -15,6 +15,32 @@ from lawvm.core.payload_realization import (
 )
 from lawvm.core.phase_result import Finding, OBSERVATION_ROLE
 
+def test_audit_payload_realization_reports_gap_for_empty_output() -> None:
+    chunk = "This substantive source text must remain visible after compilation."
+    units = (
+        PayloadRealizationUnit(
+            unit_id="audit:unit",
+            unit_kind="section",
+            observed_label="1",
+            text_chunks=(chunk,),
+        ),
+    )
+
+    identical = audit_payload_realization(units=units, after_text=chunk)
+    unrelated = audit_payload_realization(
+        units=units,
+        after_text="Unrelated nonempty content.",
+    )
+    empty = audit_payload_realization(units=units, after_text="")
+    blank = audit_payload_realization(units=units, after_text="   ")
+
+    assert identical == ()
+    assert len(unrelated) == 1
+    assert len(empty) == 1
+    assert empty[0].chunk_text == chunk
+    assert len(blank) == 1
+
+
 def test_audit_payload_realization_reports_missing_substantive_chunk() -> None:
     units = (
         PayloadRealizationUnit(

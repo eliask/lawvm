@@ -59,6 +59,7 @@ __all__ = [
     "PublicClaimLifecycleProjection",
     "PublicClaimLifecycleQuery",
     "PublicClaimLifecycleRebuild",
+    "PublicClaimPublicationRefusal",
     "PublicClaimLifecycleResidual",
     "PublicClaimLifecycleStatusEvent",
     "PublicClaimStatusEvent",
@@ -222,6 +223,33 @@ class LifecycleResidual:
 
 
 PublicClaimLifecycleResidual = LifecycleResidual
+
+
+class PublicClaimPublicationRefusal(PublicClaimLifecycleError):
+    """Family history was not admitted as a current account.
+
+    The residual tuple is the refusal. No current-head commitment is built,
+    and the source sequence is not rewritten to manufacture density.
+    """
+
+    def __init__(self, residuals: tuple[LifecycleResidual, ...]) -> None:
+        if (
+            type(residuals) is not tuple
+            or not residuals
+            or not all(isinstance(item, LifecycleResidual) for item in residuals)
+        ):
+            raise PublicClaimLifecycleError(
+                "PublicClaimPublicationRefusal requires a non-empty residual tuple"
+            )
+        self.residuals = residuals
+        super().__init__(
+            "refusing to publish a public-claim lifecycle with residuals: "
+            + ", ".join(item.code.value for item in residuals)
+        )
+
+    @property
+    def authorizes_mutation(self) -> bool:
+        return False
 
 
 @dataclass(frozen=True, slots=True, match_args=False)
@@ -1370,7 +1398,7 @@ def _translate_public_claim_events(
     translated: list[ArtifactLifecycleEventRecord] = []
     states: dict[str, tuple[LifecycleEventKind, str]] = {}
     predecessor = EMPTY_ACCOUNT_HEAD_ROOT
-    for index, event in enumerate(ordered):
+    for event in ordered:
         kind = public_claim_event_kind(event.status)
         if (
             kind is LifecycleEventKind.PUBLICATION
@@ -1393,7 +1421,7 @@ def _translate_public_claim_events(
                 family_id=PUBLIC_CLAIM_LIFECYCLE_FAMILY,
                 account_id=account_id,
                 subject_id=event.evaluation_id,
-                sequence=index,
+                sequence=event.sequence,
                 event_kind=kind,
                 reason_code=event.reason_code,
                 witness_root=event.witness_root,
@@ -1420,16 +1448,22 @@ def publish_public_claim_events(
     actor: LifecycleActorBinding | None = None,
     times: LifecycleTimeBinding | None = None,
 ) -> CurrentHeadCommitment:
-    """Publish family events into the shared store as the current head.
+    """Publish a valid family history into the shared store as the current head.
 
-    Existing family-local events are translated into shared protocol records
-    and written as the account's durable current head.
+    The family projection is checked before translation. Residuals, including
+    a non-dense sequence, refuse publication. Source sequences are not
+    renumbered, and no current-head commitment is stored for a refused history.
     """
 
     if type(store) is not ArtifactLifecycleStore:
         raise PublicClaimLifecycleError("store must ArtifactLifecycleStore")
     if type(evaluations) is not tuple:
         evaluations = tuple(evaluations)
+    if type(events) is not tuple:
+        events = tuple(events)
+    projection = project_lifecycle(evaluations, events)
+    if projection.residuals:
+        raise PublicClaimPublicationRefusal(projection.residuals)
     account_id, translated = _translate_public_claim_events(evaluations, events)
     existing = store.get(PUBLIC_CLAIM_LIFECYCLE_FAMILY, account_id)
     if existing is not None and existing.events:

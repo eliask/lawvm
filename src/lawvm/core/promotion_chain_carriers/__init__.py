@@ -62,23 +62,10 @@ from .source_account_dependency import (
     SourceAccountPromotionDependency,
     adapt_source_account_to_promotion,
 )
-from .transition_account_validation import (
-    AccountLocalLandedEvidence,
-    AccountLocalMutationBoundaryEvidence,
-    AccountLocalResolverEvidence,
-    CoreTransitionAccountChecksPassed,
-    CoreTransitionAccountPreflightOutcome,
-    TRANSITION_ACCOUNT_PREFLIGHT_PROFILE_ID,
-    TransitionAccountPreflightRejection,
-    TransitionAccountPreflightRejectionCode,
-    TransitionAccountPreflightResult,
-    AccountLocalSubjectPopulation,
-    LandedWriteValidationFrame,
-    MutationBoundaryValidationFrame,
-    TransitionSelectionCoordinates,
-    preflight_transition_account_inputs,
-    transition_occurrence_pending_detail_hash,
-)
+
+# Not imported here: transition_account and transition_account_validation.
+# `from lawvm.core.promotion_chain_carriers import <submodule>` still loads
+# them. An eager re-export would pull that graph into hashing.
 from .permit import (
     LEGACY_EXECUTION_PERMIT_SCHEMA,
     LegacyExecutionPermitRejected,
@@ -147,21 +134,6 @@ __all__ = [
     "SourceWitnessSet",
     "SourceAccountPromotionDependency",
     "adapt_source_account_to_promotion",
-    "TransitionSelectionCoordinates",
-    "AccountLocalLandedEvidence",
-    "AccountLocalMutationBoundaryEvidence",
-    "AccountLocalResolverEvidence",
-    "CoreTransitionAccountChecksPassed",
-    "CoreTransitionAccountPreflightOutcome",
-    "TRANSITION_ACCOUNT_PREFLIGHT_PROFILE_ID",
-    "AccountLocalSubjectPopulation",
-    "LandedWriteValidationFrame",
-    "MutationBoundaryValidationFrame",
-    "TransitionAccountPreflightRejectionCode",
-    "TransitionAccountPreflightRejection",
-    "TransitionAccountPreflightResult",
-    "preflight_transition_account_inputs",
-    "transition_occurrence_pending_detail_hash",
     "CandidateRecord",
     "CandidateSet",
     "PinnedCheckpoint",

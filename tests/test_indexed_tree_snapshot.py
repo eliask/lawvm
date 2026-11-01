@@ -63,6 +63,49 @@ def test_snapshot_ordinal_resolves_only_the_requested_duplicate() -> None:
     assert snapshot.hash_at(second) == snapshot.subtree_hashes[lookup.entry.address]
 
 
+def test_explicit_ordinal_one_on_unique_child_is_that_child() -> None:
+    first = IRNode(kind=IRNodeKind.SECTION, label="1", text="first")
+    root = IRNode(kind=IRNodeKind.HCONTAINER, children=(first,))
+    snapshot = IndexedTreeSnapshot.build(root)
+    explicit_first = LegalAddress(
+        path=(("section", "1"),),
+        ordinals=((0, 1),),
+    )
+
+    lookup = snapshot.lookup(explicit_first)
+    assert lookup.status == "unique"
+    assert lookup.entry.node.text == "first"
+    assert snapshot.lookup(
+        LegalAddress(path=(("section", "1"),), ordinals=((0, 2),))
+    ).status == "missing"
+    # The stored chapter address omits ordinal 1.  The query still names it.
+    nested = IndexedTreeSnapshot.build(_tree_with_duplicates())
+    qualified = LegalAddress(
+        path=(("chapter", "1"), ("section", "2")),
+        ordinals=((0, 1), (1, 2)),
+    )
+    nested_lookup = nested.lookup(qualified)
+    assert nested_lookup.status == "unique"
+    assert nested_lookup.entry.node.text == "second"
+
+
+def test_unordinaled_duplicate_labels_stay_ambiguous() -> None:
+    first = IRNode(kind=IRNodeKind.SECTION, label="1", text="first")
+    second = IRNode(kind=IRNodeKind.SECTION, label="1", text="second")
+    root = IRNode(kind=IRNodeKind.HCONTAINER, children=(first, second))
+    snapshot = IndexedTreeSnapshot.build(root)
+    plain = LegalAddress(path=(("section", "1"),))
+
+    lookup = snapshot.lookup(plain)
+    assert lookup.status == "ambiguous"
+    assert [entry.node.text for entry in lookup.candidates] == ["first", "second"]
+    second_lookup = snapshot.lookup(
+        LegalAddress(path=(("section", "1"),), ordinals=((0, 2),))
+    )
+    assert second_lookup.status == "unique"
+    assert second_lookup.entry.node.text == "second"
+
+
 def test_snapshot_missing_lookup_is_typed_and_does_not_broaden() -> None:
     snapshot = IndexedTreeSnapshot.build(_tree_with_duplicates())
     missing = LegalAddress(path=(("chapter", "99"), ("section", "2")))

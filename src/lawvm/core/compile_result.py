@@ -23,6 +23,7 @@ from collections.abc import Callable, Iterable, Mapping
 from lawvm.core.frozen_values import (
     FrozenDiagnosticValue,
     FrozenDict,
+    freeze_mapping,
     require_frozen_diagnostic_mapping,
 )
 from lawvm.core.ir import (
@@ -781,6 +782,24 @@ def _validate_bundle_purity(
     return violations
 
 
+def _owned_sequence(values: Iterable[object]) -> tuple[object, ...]:
+    """Copy caller sequence storage. An exact tuple is already immutable."""
+
+    if type(values) is tuple:
+        return values
+    return tuple(values)
+
+
+def _owned_source(
+    value: OperationSource | Mapping[str, JsonValue] | None,
+) -> OperationSource | FrozenDict | None:
+    """Copy a caller mapping. ``OperationSource`` is already an owned record."""
+
+    if isinstance(value, Mapping):
+        return freeze_mapping(value, path="CanonicalBundle.source")
+    return value
+
+
 def _merge_executable_temporal_events(
     direct_events: tuple[TemporalEvent, ...],
     lifecycle_events: tuple[EffectLifecycleEvent, ...],
@@ -808,7 +827,8 @@ class CanonicalBundle:
 
     Construction raises ``TypeError`` if any ``structural_ops`` element is not
     a shared-kernel ``LegalOperation``.  Frontend-local types must be lowered
-    before reaching this boundary.
+    before reaching this boundary. Sequence and mapping inputs are copied
+    here; the bundle does not retain caller storage.
     """
 
     source_statute: str = ""  # the amendment act
@@ -824,20 +844,34 @@ class CanonicalBundle:
     source: OperationSource | None = None
 
     def __post_init__(self) -> None:
-        violations = _validate_bundle_purity(self.structural_ops)
+        structural_ops = _owned_sequence(self.structural_ops)
+        temporal_events = _owned_sequence(self.temporal_events)
+        migration_events = _owned_sequence(self.migration_events)
+        source_effects = _owned_sequence(self.source_effects)
+        effect_relations = _owned_sequence(self.effect_relations)
+        effect_lifecycle_events = _owned_sequence(self.effect_lifecycle_events)
+        effects = _owned_sequence(self.effects)
+        groups = _owned_sequence(self.groups)
+        source = _owned_source(self.source)
+        object.__setattr__(self, "structural_ops", structural_ops)
+        object.__setattr__(self, "temporal_events", temporal_events)
+        object.__setattr__(self, "migration_events", migration_events)
+        object.__setattr__(self, "source_effects", source_effects)
+        object.__setattr__(self, "effect_relations", effect_relations)
+        object.__setattr__(self, "effect_lifecycle_events", effect_lifecycle_events)
+        object.__setattr__(self, "effects", effects)
+        object.__setattr__(self, "groups", groups)
+        object.__setattr__(self, "source", source)
+        violations = _validate_bundle_purity(structural_ops)
         if violations:
             raise TypeError(
                 "CanonicalBundle received non-LegalOperation items in structural_ops; "
                 "frontend-local types must be lowered before the shared canonical "
                 "boundary. Violations:\n" + "\n".join(f"  - {v}" for v in violations)
             )
-        canonical_migration_events = _canonical_migration_events(self.migration_events)
-        if canonical_migration_events != self.migration_events:
+        canonical_migration_events = _canonical_migration_events(migration_events)
+        if canonical_migration_events != migration_events:
             object.__setattr__(self, "migration_events", canonical_migration_events)
-        object.__setattr__(self, "temporal_events", tuple(self.temporal_events))
-        object.__setattr__(self, "source_effects", tuple(self.source_effects))
-        object.__setattr__(self, "effect_relations", tuple(self.effect_relations))
-        object.__setattr__(self, "effect_lifecycle_events", tuple(self.effect_lifecycle_events))
         if not all(isinstance(event, TemporalEvent) for event in self.temporal_events):
             raise TypeError("CanonicalBundle.temporal_events must contain TemporalEvent records")
         if not all(isinstance(effect, EffectRef) for effect in self.source_effects):

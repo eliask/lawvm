@@ -6,12 +6,17 @@ Piece 3 of Step 2 (UNIFIED_PROVENANCE_GRAPH_DESIGN_v3.md §5 + §13).
   same (subject, profile, policy, graph, assertion_index, attestation_index, at)
   → identical AuthorizationResult, bit-for-bit.
 
+The graph is the evidence population.  Supplied indexes are that snapshot's
+assertion and attestation nodes, content-addressed by each node payload hash.
+A different index is rejected.  Policy satisfaction is not a mutation permit.
+
 Design constraints (§12 anti-patterns)
 ---------------------------------------
   - NO mutation of graph nodes or edges.
   - NO arbitrary Python predicates — evaluator interprets declarative DSL only.
   - Unknown ``PolicyExpr.op`` raises ValueError immediately (§12.3).
-  - ``evidence_bundle_hash`` covers only the reachable subgraph consulted.
+  - ``evidence_bundle_hash`` commits ``graph.snapshot_hash`` and the consulted
+    subgraph of that same snapshot, not a side population.
   - NO producer-kind precedence rules (§12.4).
 
 AGENTS.md §1.10: no broad try/except.
@@ -38,6 +43,8 @@ from lawvm.core.provenance_graph import (
     ProvenanceAttestation,
     ProvenanceGraph,
     SourceRef,
+    assertion_canonical_payload,
+    attestation_canonical_payload,
 )
 
 # Recursive structural JSON type for proof-verdict inputs. Constraining this
@@ -75,6 +82,7 @@ EVIDENCE_KERNEL_OPERATOR_ARGUMENTS_RULE_ID = "evidence_kernel.operator_arguments
 EVIDENCE_KERNEL_EDGE_PAYLOAD_RULE_ID = (
     "evidence_kernel.consumed_by_build_edge_payload"
 )
+EVIDENCE_KERNEL_SNAPSHOT_RULE_ID = "evidence_kernel.evidence_snapshot"
 
 
 # ---------------------------------------------------------------------------
@@ -99,6 +107,125 @@ class AuthorizationResult:
     unsatisfied_clauses: tuple[str, ...]
     forbidden_present: tuple[str, ...]
     evidence_bundle_hash: str
+
+
+# ---------------------------------------------------------------------------
+# One evidence snapshot
+# ---------------------------------------------------------------------------
+
+
+def _snapshot_error(reason: str, *, type_error: bool = False) -> ValueError | TypeError:
+    message = (
+        "EvidenceKernel: evidence index is not the graph population; "
+        f"{reason}; rule_id={EVIDENCE_KERNEL_SNAPSHOT_RULE_ID}"
+    )
+    if type_error:
+        return TypeError(message)
+    return ValueError(message)
+
+
+def _content_digest(canonical_payload: str) -> str:
+    return hashlib.sha256(canonical_payload.encode("utf-8")).hexdigest()
+
+
+def _require_unique_node_ids(graph: ProvenanceGraph) -> None:
+    seen: set[str] = set()
+    for node in graph.nodes:
+        if node.node_id in seen:
+            raise _snapshot_error(
+                f"graph has duplicate node_id {node.node_id!r}"
+            )
+        seen.add(node.node_id)
+
+
+def _reject_non_mapping_index(index: object, name: str) -> None:
+    if not isinstance(index, Mapping) or isinstance(index, (str, bytes)):
+        raise _snapshot_error(
+            f"{name} must be a mapping",
+            type_error=True,
+        )
+
+
+def _bind_evidence_snapshot(
+    graph: ProvenanceGraph,
+    assertion_index: Mapping[str, ProvenanceAssertion],
+    attestation_index: Mapping[str, ProvenanceAttestation],
+) -> tuple[
+    dict[str, ProvenanceAssertion],
+    dict[str, ProvenanceAttestation],
+]:
+    """Own the graph's assertion and attestation population.
+
+    Indexes are a lookup of that population, not a second evidence source.
+    A missing, foreign, or differently committed entry is rejected.
+    """
+
+    _require_unique_node_ids(graph)
+    _reject_non_mapping_index(assertion_index, "assertion_index")
+    _reject_non_mapping_index(attestation_index, "attestation_index")
+    assertion_nodes = {
+        node.node_id: node
+        for node in graph.nodes
+        if node.node_type == "assertion"
+    }
+    attestation_nodes = {
+        node.node_id: node
+        for node in graph.nodes
+        if node.node_type == "attestation"
+    }
+    if set(assertion_index) != set(assertion_nodes):
+        raise _snapshot_error(
+            "assertion_index keys "
+            f"{sorted(str(key) for key in assertion_index)!r} are not the graph "
+            f"assertion nodes {sorted(assertion_nodes)!r}"
+        )
+    if set(attestation_index) != set(attestation_nodes):
+        raise _snapshot_error(
+            "attestation_index keys "
+            f"{sorted(str(key) for key in attestation_index)!r} are not the graph "
+            f"attestation nodes {sorted(attestation_nodes)!r}"
+        )
+    owned_assertions: dict[str, ProvenanceAssertion] = {}
+    for node_id, node in assertion_nodes.items():
+        assertion = assertion_index[node_id]
+        if type(assertion) is not ProvenanceAssertion:
+            raise _snapshot_error(
+                f"assertion_index[{node_id!r}] must be a ProvenanceAssertion",
+                type_error=True,
+            )
+        if assertion.assertion_id != node.node_id:
+            raise _snapshot_error(
+                f"assertion {assertion.assertion_id!r} does not match "
+                f"graph node {node.node_id!r}"
+            )
+        digest = _content_digest(assertion_canonical_payload(assertion))
+        if node.payload_hash != digest:
+            raise _snapshot_error(
+                f"assertion node {node.node_id!r} payload_hash does not commit "
+                "the indexed assertion"
+            )
+        owned_assertions[node_id] = assertion
+    owned_attestations: dict[str, ProvenanceAttestation] = {}
+    for node_id, node in attestation_nodes.items():
+        attestation = attestation_index[node_id]
+        if type(attestation) is not ProvenanceAttestation:
+            raise _snapshot_error(
+                f"attestation_index[{node_id!r}] must be a ProvenanceAttestation",
+                type_error=True,
+            )
+        if attestation.attestation_id != node.node_id:
+            raise _snapshot_error(
+                f"attestation {attestation.attestation_id!r} does not match "
+                f"graph node {node.node_id!r}"
+            )
+        digest = _content_digest(attestation_canonical_payload(attestation))
+        if node.payload_hash != digest:
+            raise _snapshot_error(
+                f"attestation node {node.node_id!r} payload_hash does not commit "
+                "the indexed attestation"
+            )
+        owned_attestations[node_id] = attestation
+    return owned_assertions, owned_attestations
 
 
 # ---------------------------------------------------------------------------
@@ -138,12 +265,22 @@ def authorize(
     Returns
     -------
     AuthorizationResult — pure, deterministic, no side effects.
+
+    ``authorized`` reports policy satisfaction only.  It does not permit
+    mutation.  ``assertion_index`` and ``attestation_index`` must be the
+    graph's own assertion and attestation nodes; any other population is
+    rejected before evaluation.
     """
+    owned_assertions, owned_attestations = _bind_evidence_snapshot(
+        graph,
+        assertion_index,
+        attestation_index,
+    )
     ctx = _EvalContext(
         subject=subject,
         graph=graph,
-        assertion_index=assertion_index,
-        attestation_index=attestation_index,
+        assertion_index=owned_assertions,
+        attestation_index=owned_attestations,
         at=at,
         consulted_node_ids=set(),
         consulted_edge_ids=set(),
@@ -307,21 +444,9 @@ def _filter_attestations(
                 if actual != v:
                     match = False
                     break
-            # Check payload fields (dot notation for nested)
-            elif "." in k:
-                parts = k.split(".", 1)
-                sub = a.payload.get(parts[0])
-                if isinstance(sub, dict):
-                    actual = sub.get(parts[1])
-                else:
-                    actual = None
-                if actual != v:
-                    match = False
-                    break
-            else:
-                if a.payload.get(k) != v:
-                    match = False
-                    break
+            elif _payload_path_value(a.payload, k) != v:
+                match = False
+                break
         if match:
             out.append(a)
     return out
@@ -433,17 +558,33 @@ def _int_arg(args: Mapping[str, JsonValue], op: str, name: str) -> int:
     return raw
 
 
+def _as_json_mapping(value: JsonValue) -> Mapping[str, JsonValue] | None:
+    """Return an immutable JSON object, including ``FrozenDict``.
+
+    Policy paths must not require a builtin ``dict``.  ``str`` is not a
+    mapping.  Sequences are not descended into as objects.
+    """
+
+    if isinstance(value, Mapping):
+        return value
+    return None
+
+
+def _payload_path_value(payload: Mapping[str, JsonValue], path: str) -> JsonValue | None:
+    current: JsonValue = payload
+    for part in path.split("."):
+        mapping = _as_json_mapping(current)
+        if mapping is None or part not in mapping:
+            return None
+        current = mapping[part]
+    return current
+
+
 def _extract_path_value(a: ProvenanceAttestation, path: str) -> JsonValue | None:
     if path.startswith("producer."):
         field = path[len("producer."):]
         return _producer_field_value(a.producer, field)
-    parts = path.split(".", 1)
-    if len(parts) == 1:
-        return a.payload.get(path)
-    sub = a.payload.get(parts[0])
-    if isinstance(sub, dict):
-        return sub.get(parts[1])
-    return None
+    return _payload_path_value(a.payload, path)
 
 
 def _eval_all(args: Mapping[str, JsonValue], ctx: _EvalContext) -> bool:
@@ -602,6 +743,7 @@ def _compute_bundle_hash(
         key=lambda e: e.edge_id,
     )
     payload: dict[str, JsonValue] = {
+        "snapshot_hash": graph.snapshot_hash,
         "nodes": [
             {
                 "node_id": n.node_id,

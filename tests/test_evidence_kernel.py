@@ -7,12 +7,16 @@ Required by spec:
   test_no_arbitrary_python_in_policy
   test_profile_tag_enum_deleted (via primitive.py deprecation)
 """
+import hashlib
+from dataclasses import replace
+
 import pytest
 from datetime import date, datetime, timezone
 from typing import Any, cast
 
 from lawvm.core.compile_result import StrictProfile
 from lawvm.core.evidence_kernel import (
+    EVIDENCE_KERNEL_SNAPSHOT_RULE_ID,
     authorize,
     query_retraction_taint,
 )
@@ -20,7 +24,9 @@ from lawvm.substrate.canonical_json import JsonValue as Json
 from lawvm.core.evidence_policy import (
     EvidenceGraphPredicate,
     PolicyExpr,
+    count_distinct_at_least,
     exists,
+    none,
 )
 from lawvm.core.provenance_graph import (
     ArtifactRef,
@@ -517,6 +523,163 @@ def test_retraction_taint_rejects_missing_build_id() -> None:
 # ---------------------------------------------------------------------------
 # AuthorizationResult fields
 # ---------------------------------------------------------------------------
+
+
+def test_nested_frozen_payload_and_index_are_one_snapshot() -> None:
+    """Policy traversal and the evidence commitment share one graph population.
+
+    Flat and nested payload filters see the same attestation.  The nested
+    value is a FrozenDict.  An attestation supplied only on a side index
+    cannot satisfy a policy over the empty graph that commitment hashes.
+    """
+
+    moment = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    subject = ArtifactRef("assertion", "fixture-subject", "fixture-content")
+    seed = ProvenanceAttestation(
+        attestation_id="pending-id",
+        attestation_kind="reviewed",
+        subject=subject,
+        materials=(),
+        producer=_make_producer("fixture-reviewer", "script"),
+        produced_at=moment,
+        payload={"detail": {"verdict": "accept"}, "flat_verdict": "accept"},
+    )
+    attestation = replace(
+        seed,
+        attestation_id=hashlib.sha256(
+            attestation_canonical_payload(seed).encode("utf-8")
+        ).hexdigest(),
+    )
+    assert type(attestation.payload["detail"]).__name__ == "FrozenDict"
+    assert attestation.payload["detail"]["verdict"] == "accept"
+
+    builder = GraphBuilder(attestation_kind_registry_hash_val=_reg_hash())
+    builder.add_attestation(attestation)
+    graph = builder.finalize()
+    derived_index = {attestation.attestation_id: attestation}
+    profile = StrictProfile(name="synthetic-policy-probe")
+    empty_graph = GraphBuilder(attestation_kind_registry_hash_val=_reg_hash()).finalize()
+
+    def evaluate(expr: PolicyExpr, *, selected_graph: ProvenanceGraph, index: dict):
+        return authorize(
+            subject,
+            profile,
+            EvidenceGraphPredicate("fixture-policy", "fixture-claim", (expr,)),
+            selected_graph,
+            assertion_index={},
+            attestation_index=index,
+            at=moment,
+        )
+
+    flat = evaluate(
+        exists("reviewed", flat_verdict="accept"),
+        selected_graph=graph,
+        index=derived_index,
+    )
+    nested = evaluate(
+        exists("reviewed", **{"detail.verdict": "accept"}),
+        selected_graph=graph,
+        index=derived_index,
+    )
+    flat_count = evaluate(
+        count_distinct_at_least("reviewed", "flat_verdict", 1),
+        selected_graph=graph,
+        index=derived_index,
+    )
+    nested_count = evaluate(
+        count_distinct_at_least("reviewed", "detail.verdict", 1),
+        selected_graph=graph,
+        index=derived_index,
+    )
+    assert flat.authorized is True
+    assert nested.authorized is True
+    assert flat_count.authorized is True
+    assert nested_count.authorized is True
+    assert flat.evidence_bundle_hash == nested.evidence_bundle_hash
+
+    empty = evaluate(exists("reviewed"), selected_graph=empty_graph, index={})
+    assert empty.authorized is False
+    with pytest.raises(ValueError, match=EVIDENCE_KERNEL_SNAPSHOT_RULE_ID):
+        evaluate(
+            exists("reviewed"),
+            selected_graph=empty_graph,
+            index=derived_index,
+        )
+    assert empty.evidence_bundle_hash != flat.evidence_bundle_hash
+
+
+def test_index_payload_that_graph_node_does_not_commit_is_rejected() -> None:
+    """A reused attestation id with a different payload is not that node."""
+
+    moment = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    subject = ArtifactRef("assertion", "fixture-subject", "fixture-content")
+    committed = _reviewed_attestation(subject, moment, verdict="accept")
+    builder = GraphBuilder(attestation_kind_registry_hash_val=_reg_hash())
+    builder.add_attestation(committed)
+    graph = builder.finalize()
+    swapped = replace(
+        committed,
+        payload={"detail": {"verdict": "reject"}, "flat_verdict": "reject"},
+    )
+    assert swapped.attestation_id == committed.attestation_id
+    with pytest.raises(ValueError, match=EVIDENCE_KERNEL_SNAPSHOT_RULE_ID):
+        authorize(
+            subject,
+            StrictProfile(name="synthetic-policy-probe"),
+            EvidenceGraphPredicate(
+                "fixture-policy",
+                "fixture-claim",
+                (exists("reviewed", flat_verdict="reject"),),
+            ),
+            graph,
+            assertion_index={},
+            attestation_index={swapped.attestation_id: swapped},
+            at=moment,
+        )
+
+
+def test_omitted_attestation_cannot_satisfy_absence() -> None:
+    """Dropping a graph attestation from the index is not a searched absence."""
+
+    moment = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    subject = ArtifactRef("assertion", "fixture-subject", "fixture-content")
+    attestation = _reviewed_attestation(subject, moment, verdict="accept")
+    builder = GraphBuilder(attestation_kind_registry_hash_val=_reg_hash())
+    builder.add_attestation(attestation)
+    graph = builder.finalize()
+    with pytest.raises(ValueError, match=EVIDENCE_KERNEL_SNAPSHOT_RULE_ID):
+        authorize(
+            subject,
+            StrictProfile(name="synthetic-policy-probe"),
+            EvidenceGraphPredicate("fixture-policy", "fixture-claim", (none("reviewed"),)),
+            graph,
+            assertion_index={},
+            attestation_index={},
+            at=moment,
+        )
+
+
+def _reviewed_attestation(
+    subject: ArtifactRef,
+    moment: datetime,
+    *,
+    verdict: str,
+) -> ProvenanceAttestation:
+    seed = ProvenanceAttestation(
+        attestation_id="pending-id",
+        attestation_kind="reviewed",
+        subject=subject,
+        materials=(),
+        producer=_make_producer("fixture-reviewer", "script"),
+        produced_at=moment,
+        payload={"detail": {"verdict": verdict}, "flat_verdict": verdict},
+    )
+    return replace(
+        seed,
+        attestation_id=hashlib.sha256(
+            attestation_canonical_payload(seed).encode("utf-8")
+        ).hexdigest(),
+    )
 
 
 def test_authorization_result_has_evidence_bundle_hash():

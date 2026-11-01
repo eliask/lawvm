@@ -43,16 +43,54 @@ FILTER_RESULT_CARRIER_SHAPE_RULE_ID: str = "filter_result.carrier_shape"
 FilterConservationStatus = Literal["proved", "violated"]
 
 
+def _filter_lane_identity_difference(
+    original: tuple[object, ...],
+    accepted: tuple[object, ...],
+    rejected: tuple[object, ...],
+    pending: tuple[object, ...],
+) -> tuple[int, int]:
+    """Missing and foreign counts for this filter partition only.
+
+    Occurrence identity is Python object identity, so equal values and duplicate
+    inputs stay distinct. This multiset difference is not an ordered comparison
+    and it is not a denominator for any other conservation law.
+    """
+
+    input_counts = Counter(id(item) for item in original)
+    output_counts = Counter(id(item) for item in (*accepted, *rejected, *pending))
+    missing_count = sum((input_counts - output_counts).values())
+    duplicated_or_foreign_count = sum((output_counts - input_counts).values())
+    return missing_count, duplicated_or_foreign_count
+
+
+def _require_occurrence_tuple(value: object, *, field_name: str) -> tuple[object, ...]:
+    if type(value) is not tuple:
+        raise TypeError(
+            f"FilterConservationReport.{field_name} must be a tuple of occurrences"
+        )
+    return value
+
+
+def _ordered_occurrences_match(
+    bound: tuple[object, ...],
+    actual: Sequence[object],
+) -> bool:
+    """True when both sequences are the same occurrences in the same order."""
+
+    if len(bound) != len(actual):
+        return False
+    return all(left is right for left, right in zip(bound, actual, strict=True))
+
+
 @dataclass(frozen=True, slots=True, match_args=False)
 class FilterConservationReport:
-    """Exact-instance conservation report for one typed partition.
+    """Conservation report bound to one original population and its terminals.
 
-    This report proves a local transport property only: every input Python
-    carrier appears in exactly one accepted/rejected/pending lane and no foreign
-    carrier appears.  Runtime object identity is used transiently by the checker
-    to distinguish duplicate/equal inputs; it is never serialized or presented
-    as legal/provision identity (AGENTS.md §2.8).  Semantic identity remains the
-    owning phase's separate obligation.
+    Counts are a projection of that binding, not a substitute for it. The
+    ordered occurrence tuples retain each input carrier and each terminal lane
+    member. Python object identity distinguishes duplicate or equal carriers; it
+    is not legal or provision identity (AGENTS.md §2.8). Semantic identity
+    remains the owning phase's separate obligation.
     """
 
     input_count: int
@@ -62,6 +100,10 @@ class FilterConservationReport:
     missing_count: int
     duplicated_or_foreign_count: int
     conservation_status: FilterConservationStatus
+    original_occurrences: tuple[object, ...] = ()
+    accepted_occurrences: tuple[object, ...] = ()
+    rejected_occurrences: tuple[object, ...] = ()
+    pending_occurrences: tuple[object, ...] = ()
 
     def __post_init__(self) -> None:
         counts = (
@@ -100,6 +142,38 @@ class FilterConservationReport:
         if self.conservation_status != expected:
             raise ValueError(
                 "FilterConservationReport status contradicts missing/duplicate counts"
+            )
+        original = _require_occurrence_tuple(
+            self.original_occurrences, field_name="original_occurrences"
+        )
+        accepted = _require_occurrence_tuple(
+            self.accepted_occurrences, field_name="accepted_occurrences"
+        )
+        rejected = _require_occurrence_tuple(
+            self.rejected_occurrences, field_name="rejected_occurrences"
+        )
+        pending = _require_occurrence_tuple(
+            self.pending_occurrences, field_name="pending_occurrences"
+        )
+        if (
+            len(original) != self.input_count
+            or len(accepted) != self.accepted_count
+            or len(rejected) != self.rejected_count
+            or len(pending) != self.pending_count
+        ):
+            raise ValueError(
+                "FilterConservationReport occurrence tuples contradict its lane counts"
+            )
+        missing_count, duplicated_or_foreign_count = _filter_lane_identity_difference(
+            original, accepted, rejected, pending
+        )
+        if (
+            missing_count != self.missing_count
+            or duplicated_or_foreign_count != self.duplicated_or_foreign_count
+        ):
+            raise ValueError(
+                "FilterConservationReport occurrence binding contradicts its "
+                "missing/duplicate counts"
             )
 
     @property
@@ -248,23 +322,25 @@ def check_filter_result_conservation[T](
 
     Equal-looking and duplicate inputs are counted independently.  This avoids
     relying on ``op_id`` (which may itself be blank/duplicated) or equality
-    (which could collapse two distinct source units).  The ``id`` tokens exist
-    only inside this call and never cross the phase boundary.
+    (which could collapse two distinct source units).  The returned report
+    retains the ordered original population and the ordered terminal members;
+    ``id`` tokens used to count them do not leave this call.
     """
-    input_counts = Counter(id(item) for item in input_items)
-    output_items = (
-        *result.accepted_items,
-        *result.rejected_payloads,
-        *result.pending_payloads,
+    original_occurrences = tuple(input_items)
+    accepted_occurrences = result.accepted_items
+    rejected_occurrences = result.rejected_payloads
+    pending_occurrences = result.pending_payloads
+    missing_count, duplicated_or_foreign_count = _filter_lane_identity_difference(
+        original_occurrences,
+        accepted_occurrences,
+        rejected_occurrences,
+        pending_occurrences,
     )
-    output_counts = Counter(id(item) for item in output_items)
-    missing_count = sum((input_counts - output_counts).values())
-    duplicated_or_foreign_count = sum((output_counts - input_counts).values())
     return FilterConservationReport(
-        input_count=len(input_items),
-        accepted_count=len(result.accepted_items),
-        rejected_count=len(result.rejected_items),
-        pending_count=len(result.pending_items),
+        input_count=len(original_occurrences),
+        accepted_count=len(accepted_occurrences),
+        rejected_count=len(rejected_occurrences),
+        pending_count=len(pending_occurrences),
         missing_count=missing_count,
         duplicated_or_foreign_count=duplicated_or_foreign_count,
         conservation_status=(
@@ -272,6 +348,10 @@ def check_filter_result_conservation[T](
             if missing_count == 0 and duplicated_or_foreign_count == 0
             else "violated"
         ),
+        original_occurrences=original_occurrences,
+        accepted_occurrences=accepted_occurrences,
+        rejected_occurrences=rejected_occurrences,
+        pending_occurrences=pending_occurrences,
     )
 
 
@@ -296,28 +376,26 @@ def assert_filter_conservation_report_matches_result[T](
     result: FilterResult[T],
     report: FilterConservationReport,
 ) -> None:
-    """Fail if a stored conservation proof does not describe ``result``.
+    """Fail unless ``report`` binds this result's exact terminal members.
 
-    The exact-instance check happens while the input sequence is still in
-    scope.  This boundary check prevents a carrier from later pairing that
-    proof with a different accepted/rejected/pending partition.
+    The report is the account of one original occurrence population. Equal lane
+    counts are not that account. Each accepted, rejected, and pending member
+    must be the same object in the same order as the occurrence tuple recorded
+    for that population.
     """
-    actual_counts = (
-        len(result.accepted_items),
-        len(result.rejected_items),
-        len(result.pending_items),
+    if (
+        report.is_conserved
+        and _ordered_occurrences_match(report.accepted_occurrences, result.accepted_items)
+        and _ordered_occurrences_match(report.rejected_occurrences, result.rejected_payloads)
+        and _ordered_occurrences_match(report.pending_occurrences, result.pending_payloads)
+    ):
+        return
+    raise FilterConservationError(
+        "FilterConservationReport ordered-occurrence binding does not match "
+        "the attached FilterResult terminal members "
+        "(equal lane counts are not that match); "
+        f"status={report.conservation_status}"
     )
-    reported_counts = (
-        report.accepted_count,
-        report.rejected_count,
-        report.pending_count,
-    )
-    if not report.is_conserved or actual_counts != reported_counts:
-        raise FilterConservationError(
-            "FilterConservationReport does not prove the attached FilterResult: "
-            f"actual_lanes={actual_counts}, reported_lanes={reported_counts}, "
-            f"status={report.conservation_status}"
-        )
 
 
 def filter_result_from_parts[T](

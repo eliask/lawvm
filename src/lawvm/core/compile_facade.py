@@ -45,7 +45,7 @@ top-level tool products only.
 from dataclasses import dataclass
 from datetime import datetime
 import json
-from typing import Literal
+from typing import Literal, final
 from collections.abc import Callable, Mapping
 
 from lawvm.contracts import TransportEnvelope, ProcessingStatus, to_wire_jsonable, WireValue
@@ -137,6 +137,35 @@ def _absent_output_unavailable_finding() -> Finding:
         },
         blocking=True,
     )
+
+
+@final
+class CompileValueUnavailable(Exception):
+    """The dossier has no executable programme.
+
+    CompilerService raises this before timeline execution. Findings accompany
+    the refusal; they are not a materialization of the placeholder bundle.
+    ``bundle`` on an unavailable dossier remains phase residue, not this
+    programme.
+    """
+
+    reason: str
+    findings: tuple[Finding, ...]
+
+    def __init__(self, findings: tuple[Finding, ...]) -> None:
+        if type(findings) is not tuple or any(type(finding) is not Finding for finding in findings):
+            raise TypeError("CompileValueUnavailable.findings must be a tuple of Finding")
+        if not any(
+            finding.kind == COMPILE_VALUE_UNAVAILABLE_KIND and finding.blocking
+            for finding in findings
+        ):
+            raise ValueError(
+                "CompileValueUnavailable requires a blocking "
+                f"{COMPILE_VALUE_UNAVAILABLE_KIND!r} finding"
+            )
+        self.reason = COMPILE_VALUE_UNAVAILABLE_KIND
+        self.findings = findings
+        super().__init__(COMPILE_VALUE_UNAVAILABLE_KIND)
 
 
 # ---------------------------------------------------------------------------
@@ -231,6 +260,16 @@ class CompileDossier:
                     "CompileDossier(value_availability='unavailable') requires a blocking "
                     f"{COMPILE_VALUE_UNAVAILABLE_KIND!r} finding"
                 )
+
+    def executable_programme(self) -> CanonicalBundle:
+        """Programme admitted for execution.
+
+        An unavailable compilation has no programme. Its ``bundle`` is phase
+        residue and must not be executed as an empty programme.
+        """
+        if self.value_availability == "unavailable":
+            raise CompileValueUnavailable(self.finding_ledger)
+        return self.bundle
 
     # ------------------------------------------------------------------
     # Epistemic convenience views / narrow projections
@@ -599,16 +638,22 @@ class CompilerService:
 
         ``checked_transition_history_input`` is the private non-serving
         opt-in; omitting it keeps the maintained empty-contribution route.
+
+        An unavailable dossier has no executable programme. This raises
+        ``CompileValueUnavailable`` instead of compiling the placeholder
+        bundle. An available empty ``CanonicalBundle`` is a programme and
+        compiles.
         """
+        programme = self.dossier.executable_programme()
         return _compile_timelines_ex(
             base,
-            list(self.dossier.bundle.structural_ops),
+            list(programme.structural_ops),
             base_date=base_date,
             base_enacted_date=base_enacted_date,
             label_norm=label_norm,
             label_normalization_policy_id=label_normalization_policy_id,
-            temporal_events=self.dossier.bundle.executable_temporal_events,
-            migration_events=self.dossier.bundle.migration_events,
+            temporal_events=programme.executable_temporal_events,
+            migration_events=programme.migration_events,
             authority_context=authority_context or DEFAULT_ENACTED_CONTEXT,
             checked_transition_history_input=checked_transition_history_input,
         )
@@ -661,7 +706,15 @@ class CompilerService:
 
         Uses the compile→PIT join so a compile-produced influence account
         is preserved, not dropped. Default compile still carries none.
+
+        An unavailable compilation is not a programme. This raises
+        ``CompileValueUnavailable`` before timeline execution, so the
+        placeholder bundle is not materialized as the supplied baseline.
+        An available empty ``CanonicalBundle`` still materializes.
         """
+        # Refuse before compile_timelines_ex. The placeholder bundle is not
+        # an executable programme, and a diagnostic is not that refusal.
+        self.dossier.executable_programme()
         compiled = self.compile_timelines_ex(
             base,
             base_date=base_date,

@@ -132,11 +132,12 @@ class ComposedDocument:
 
 
 def _merge_table(open_table: SourceDocumentNode, next_table: SourceDocumentNode) -> SourceDocumentNode:
-    """Grow ``open_table`` by appending ``next_table``'s rows (skip a repeated header)."""
-    add_rows = tuple(
-        r for r in next_table.children if r.kind is SourceDocumentNodeKind.TABLE_ROW
-    )
-    merged_children = open_table.children + add_rows
+    """Grow ``open_table`` by appending every child of ``next_table``.
+
+    Rows continue the grid. A nested footnote or other non-row child is an
+    explicit source occurrence and stays with the table; it is not dropped
+    because it is not a ``TABLE_ROW``.
+    """
     tiers = [open_table.assurance_tier, next_table.assurance_tier]
     return SourceDocumentNode(
         kind=SourceDocumentNodeKind.TABLE,
@@ -144,20 +145,35 @@ def _merge_table(open_table: SourceDocumentNode, next_table: SourceDocumentNode)
         anchor=open_table.anchor,
         label=open_table.label,
         text=open_table.text,
-        children=merged_children,
+        children=open_table.children + next_table.children,
         attrs=open_table.attrs,
     )
 
 
-def _merge_paragraph(open_para: SourceDocumentNode, next_para: SourceDocumentNode) -> SourceDocumentNode:
-    """Stitch two paragraph fragments split by a page break into one."""
+def _merge_paragraph(
+    open_para: SourceDocumentNode,
+    next_para: SourceDocumentNode,
+    *,
+    heuristic: bool,
+) -> SourceDocumentNode:
+    """Stitch two paragraph fragments split by a page break into one.
+
+    A mechanical continuation join is derived text. Its assurance cannot stay
+    above ``SINGLE_WITNESS``, the tier this module already uses for one
+    mechanical witness, and it cannot rise above a weaker part. The join is
+    not a legal placement decision.
+    """
     joined = f"{open_para.text.rstrip()} {next_para.text.lstrip()}".strip()
+    tiers = [open_para.assurance_tier, next_para.assurance_tier]
+    if heuristic:
+        tiers.append(AssuranceTier.SINGLE_WITNESS)
     return SourceDocumentNode(
         kind=SourceDocumentNodeKind.PARAGRAPH,
-        assurance_tier=_weakest([open_para.assurance_tier, next_para.assurance_tier]),
+        assurance_tier=_weakest(tiers),
         anchor=open_para.anchor,
         label=open_para.label,
         text=joined,
+        children=open_para.children + next_para.children,
         attrs=open_para.attrs,
     )
 
@@ -176,6 +192,7 @@ def compose_pages(
     that cross a page break are merged when ``judge`` says they continue.
     """
     judge = judge or DefaultContinuationJudge()
+    heuristic_paragraph_join = isinstance(judge, DefaultContinuationJudge)
     body: list[SourceDocumentNode] = []
     footnotes: list[SourceDocumentNode] = []
     findings: list[str] = []
@@ -212,7 +229,11 @@ def compose_pages(
                 and node.kind is SourceDocumentNodeKind.PARAGRAPH
                 and judge.continues_paragraph(open_node, node)
             ):
-                body[-1] = _merge_paragraph(open_node, node)
+                body[-1] = _merge_paragraph(
+                    open_node,
+                    node,
+                    heuristic=heuristic_paragraph_join,
+                )
                 findings.append(f"stitched paragraph across page {page_idx}→{page_idx + 1}")
                 continue
             body.append(node)

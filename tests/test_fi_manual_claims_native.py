@@ -288,17 +288,14 @@ def test_query_state_returns_auth_result(tmp_path):
         required=(exists("span_verified"),),
     )
     profile = StrictProfile(name="test")
-    result = query_state(
-        graph=graph,
-        subject_id=assertion_id,
-        policy=policy,
-        profile=profile,
-        at=datetime.now(tz=timezone.utc),
-    )
-    # query_state without indexes can't see the attestation (indexes not built)
-    # But it should return an AuthorizationResult without erroring
-    assert hasattr(result, "authorized")
-    assert hasattr(result, "evidence_bundle_hash")
+    with pytest.raises(ValueError, match="does not own"):
+        query_state(
+            graph=graph,
+            subject_id=assertion_id,
+            policy=policy,
+            profile=profile,
+            at=datetime.now(tz=timezone.utc),
+        )
 
 
 def test_query_state_from_store_loads_full_authorization_indexes(tmp_path):
