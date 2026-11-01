@@ -15,8 +15,10 @@ import pytest
 from lawvm.contracts import TransportEnvelope, ProcessingStatus
 from lawvm.core.compile_facade import (
     CompileDossier,
+    CompileValueUnavailable,
     CompilerService,
 )
+from lawvm.core.timeline_results import MaterializationResult
 from lawvm.core.effect_lifecycle import (
     EffectLifecycleEvent,
     EffectRef,
@@ -178,6 +180,75 @@ class TestFromPhaseResult:
         )["dossier_identity"]
         assert not hasattr(facade, "compile_timelines_ex")
         assert not hasattr(facade, "materialize_pit_ex")
+
+    def test_unavailable_dossier_is_not_materialized_as_the_baseline(self, monkeypatch: pytest.MonkeyPatch):
+        """Absent compiler output must not execute as an empty programme."""
+        base = IRStatute(
+            statute_id="audit:base",
+            title="Audit Base",
+            body=IRNode(
+                kind=IRNodeKind.BODY,
+                children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="Baseline source text."),),
+            ),
+        )
+        dossier = CompileDossier.from_phase_result(
+            PhaseResult(output=None),
+            replay_mode="audit",
+        )
+        assert dossier.value_availability == "unavailable"
+        assert dossier.has_blocking is True
+        assert dossier.processing_status().kind == "blocked"
+
+        def programme_must_not_run(*_args: object, **_kwargs: object) -> None:
+            raise AssertionError("unavailable placeholder programme was executed")
+
+        monkeypatch.setattr(
+            "lawvm.core.compile_facade._compile_timelines_ex",
+            programme_must_not_run,
+        )
+        with pytest.raises(CompileValueUnavailable) as caught:
+            CompilerService(dossier=dossier).materialize_pit_ex(
+                base,
+                "2020-01-02",
+                base_date="2020-01-01",
+                base_enacted_date="2020-01-01",
+            )
+        refusal = caught.value
+        assert type(refusal) is CompileValueUnavailable
+        assert refusal.reason == "COMPILE.VALUE_UNAVAILABLE"
+        assert any(
+            finding.kind == "COMPILE.VALUE_UNAVAILABLE" and finding.blocking
+            for finding in refusal.findings
+        )
+        assert not hasattr(refusal, "statute")
+
+    def test_available_empty_programme_still_materializes_baseline(self):
+        """An explicit empty CanonicalBundle remains an available programme."""
+        base = IRStatute(
+            statute_id="audit:base",
+            title="Audit Base",
+            body=IRNode(
+                kind=IRNodeKind.BODY,
+                children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="Baseline source text."),),
+            ),
+        )
+        dossier = CompileDossier.from_phase_result(
+            PhaseResult(output=CanonicalBundle()),
+            replay_mode="audit",
+        )
+        assert dossier.value_availability == "available"
+        assert dossier.has_blocking is False
+        result = CompilerService(dossier=dossier).materialize_pit_ex(
+            base,
+            "2020-01-02",
+            base_date="2020-01-01",
+            base_enacted_date="2020-01-01",
+        )
+        assert type(result) is MaterializationResult
+        assert result.materialization_status == "materialized"
+        assert result.issues == ()
+        assert result.statute.statute_id == "audit:base"
+        assert result.statute.body.children[0].text == "Baseline source text."
 
     def test_replay_mode_and_profile_name_stored(self):
         pr = _pr(output=CanonicalBundle())
