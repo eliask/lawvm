@@ -21,6 +21,7 @@ from lawvm.finland.exact_source_topology.syntax import (
 )
 from lawvm.finland.original_enactment_source_completeness.pins import (
     ABSENCE_SEARCH_RULE_ID,
+    ORIGINAL_ENACTMENT_WORK_ID,
 )
 
 _ATTACHMENT_LOCAL_NAMES = frozenset({"attachment", "attachments", "schedules"})
@@ -157,6 +158,41 @@ def _classify_locator(locator: str, work_id: str) -> str:
     return "other"
 
 
+def _queries_support_closed_absence(
+    work_id: str,
+    queries: tuple[AbsenceQueryRecord, ...],
+) -> bool:
+    """Required patterns were queried and the selected Finnish main was read."""
+    try:
+        required = required_absence_patterns(work_id)
+    except ValueError:
+        return False
+    if len(queries) != len(required):
+        return False
+    by_id: dict[str, AbsenceQueryRecord] = {}
+    for query in queries:
+        if query.query_id in by_id:
+            return False
+        by_id[query.query_id] = query
+    main = f"finlex://sd/{work_id}/fin/main.xml"
+    saw_main = False
+    for query_id, pattern in required:
+        query = by_id.get(query_id)
+        if (
+            query is None
+            or query.pattern != pattern
+            or not query.enumeration_closed
+            or query.unreadable_locators
+        ):
+            return False
+        prefix = pattern[:-1]
+        if any(not locator.startswith(prefix) for locator in query.locators):
+            return False
+        if main in query.locators:
+            saw_main = True
+    return saw_main
+
+
 def _not_run(work_id: str) -> AbsenceAssessment:
     return AbsenceAssessment(
         rule_id=ABSENCE_SEARCH_RULE_ID,
@@ -200,16 +236,18 @@ def assess_absence_from_units(
         located = tuple(source.locators(pattern))
         readable: list[str] = []
         unreadable: list[str] = []
+        prefix = pattern[:-1]
         for locator in located:
-            if source.read_locator(locator) is None:
+            payload = source.read_locator(locator)
+            kind = _classify_locator(locator, work_id)
+            if not payload:
                 unreadable.append(locator)
                 unresolved.append(f"unreadable:{locator}")
             else:
                 readable.append(locator)
-            kind = _classify_locator(locator, work_id)
-            if kind == "main_fi":
-                saw_selected_main = True
-            elif kind == "media":
+                if kind == "main_fi":
+                    saw_selected_main = True
+            if kind == "media":
                 hits.append(
                     AbsenceHit(
                         compartment="attachment",
@@ -226,11 +264,12 @@ def assess_absence_from_units(
                     )
                 )
                 unresolved.append(f"unclassified_locator:{locator}")
+        in_pattern = all(locator.startswith(prefix) for locator in located)
         queries.append(
             AbsenceQueryRecord(
                 query_id=query_id,
                 pattern=pattern,
-                enumeration_closed=True,
+                enumeration_closed=in_pattern and not unreadable,
                 locators=tuple(readable),
                 unreadable_locators=tuple(unreadable),
             )
@@ -247,11 +286,7 @@ def assess_absence_from_units(
     supplement_blocked = any(
         hit.compartment in {"supplement", "both"} for hit in hits
     )
-    closed = (
-        not unresolved
-        and all(query.enumeration_closed for query in queries)
-        and bool(queries)
-    )
+    closed = _queries_support_closed_absence(work_id, tuple(queries)) and not unresolved
     return AbsenceAssessment(
         rule_id=ABSENCE_SEARCH_RULE_ID,
         work_id=work_id,
@@ -293,11 +328,13 @@ def absence_compartment_is_checked(
         return False
     if assessment.rule_id != ABSENCE_SEARCH_RULE_ID:
         return False
+    if assessment.work_id != ORIGINAL_ENACTMENT_WORK_ID:
+        return False
     if assessment.unresolved_obligations:
         return False
-    if not assessment.queries or any(
-        not query.enumeration_closed for query in assessment.queries
-    ):
+    if any(query.unreadable_locators for query in assessment.queries):
+        return False
+    if not _queries_support_closed_absence(assessment.work_id, assessment.queries):
         return False
     status = (
         assessment.attachment_status

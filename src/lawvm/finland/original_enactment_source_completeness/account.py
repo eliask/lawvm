@@ -34,6 +34,7 @@ from lawvm.finland.original_enactment_source_completeness.pins import (
     DENOMINATOR_MEMBER_IDS,
     ORIGINAL_ENACTMENT_DIGEST,
     ORIGINAL_ENACTMENT_REVISION_ID,
+    ORIGINAL_ENACTMENT_WORK_ID,
     RECORDING_INCLUDED_LEGAL_CONTENT,
     RECORDING_PUBLICATION_WITNESS,
 )
@@ -320,9 +321,13 @@ def absence_rows_match(account: OriginalEnactmentSourceCompletenessAccount) -> b
         ("compartment:attachment", "attachment"),
         ("compartment:supplement", "supplement"),
     )
+    assessment = account.absence_assessment
+    account_work = (
+        assessment is not None and assessment.work_id == ORIGINAL_ENACTMENT_WORK_ID
+    )
     for row_id, compartment in compartments:
         row = by_id.get(row_id)
-        checked = absence_compartment_is_checked(account.absence_assessment, compartment)
+        checked = account_work and absence_compartment_is_checked(assessment, compartment)
         if row is None:
             if checked:
                 return False
