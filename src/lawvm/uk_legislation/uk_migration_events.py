@@ -47,11 +47,14 @@ DERIVATION DISCIPLINE (what becomes a MigrationEvent, what doesn't)
 EVENT_ID DETERMINISM
 Mirrors FI's ``MigrationLedger._make_event_id`` shape
 (``f"mig:{source_statute}:{from_address}→{to_address}"``), with a ``uk:``
-prefix to mark the carrier origin. The id is a pure function of (source, from,
-to, kind) so the same renumber pair always yields the same event_id across
-runs — making cycle witnesses stable. Per §2.8 the event_id MUST be non-empty
-(the MigrationEvent ``__post_init__`` raises otherwise); the prefix guarantees
-that even for empty ``source_statute``.
+prefix and a trailing ``:{kind}``. When the mutation event carries an
+operation id (``intrinsic_operation_id`` if set, otherwise ``op_id``) and/or
+``source_effective``, that occurrence is appended after ``kind``. The same
+source, addresses, kind, and occurrence yield the same event_id; a different
+occurrence does not. The identity ledger still refuses two events that share
+an id — this emitter does not drop either occurrence. Per §2.8 the event_id
+MUST be non-empty (the MigrationEvent ``__post_init__`` raises otherwise);
+the prefix guarantees that even for empty ``source_statute``.
 
 WHAT THIS DOES NOT PROMISE (honesty boundary):
 * It does NOT authorise replay — emit-only. The structural MutationEvent
@@ -122,21 +125,42 @@ def _address_from_mutation_path(
     return LegalAddress(path=address_path, ordinals=valid_ordinals, root=root)
 
 
+def _occurrence_discriminator(event: MutationEvent) -> str:
+    """Operation id and effective date already stored on ``event``.
+
+    ``intrinsic_operation_id`` distinguishes the occurrence when the producer
+    stamped one. Otherwise ``op_id`` is that operation id. ``source_effective``
+    is included with it so two events that share an operation id but not a
+    date do not share an event id. Both empty preserves the historical id.
+    """
+    operation_id = event.intrinsic_operation_id or event.op_id
+    effective = event.source_effective
+    if operation_id and effective:
+        return f"{operation_id}@{effective}"
+    return operation_id or effective
+
+
 def _make_event_id(
     *,
     source_statute: str,
     from_address: LegalAddress,
     to_address: LegalAddress,
     kind: str,
+    occurrence: str = "",
 ) -> str:
     """Deterministic event id mirroring FI's ``MigrationLedger._make_event_id``.
 
     The ``uk:`` prefix marks the carrier origin so a future cross-jurisdiction
     audit can distinguish UK-derived events from FI-derived ones (the FI
     pattern is ``mig:{source}:{from}→{to}`` — ``uk:mig:...`` distinguishes the
-    UK emitter from a direct FI ledger emission).
+    UK emitter from a direct FI ledger emission). ``occurrence`` is appended
+    in one stable position after ``kind`` when the mutation event carries an
+    operation id and/or effective date.
     """
-    return f"uk:mig:{source_statute or '_'}:{from_address!s}\u2192{to_address!s}:{kind}"
+    base = f"uk:mig:{source_statute or '_'}:{from_address!s}\u2192{to_address!s}:{kind}"
+    if occurrence:
+        return f"{base}:{occurrence}"
+    return base
 
 
 def _classify_pair_kind(old_path: tuple, new_path: tuple) -> MigrationKind:
@@ -212,6 +236,7 @@ def derive_uk_migration_events(
                         from_address=from_address,
                         to_address=to_address,
                         kind=kind,
+                        occurrence=_occurrence_discriminator(event),
                     ),
                     kind=kind,
                     from_address=from_address,
@@ -254,6 +279,7 @@ def derive_uk_migration_events(
                             from_address=from_address,
                             to_address=to_address,
                             kind=kind,
+                            occurrence=_occurrence_discriminator(event),
                         ),
                         kind=kind,  # type: ignore[arg-type]
                         from_address=from_address,

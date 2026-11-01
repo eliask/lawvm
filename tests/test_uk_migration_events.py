@@ -354,7 +354,7 @@ def test_in_place_content_replace_emits_nothing() -> None:
 
 
 def test_event_id_is_deterministic() -> None:
-    """Same (source_statute, from, to, kind) → same event_id across runs.
+    """Same (source_statute, from, to, kind, occurrence) → same event_id across runs.
 
     Determinism is load-bearing: a future cycle check (``check_lineage_
     acyclic``) returns the witnessed cycle as an ordered address list, and
@@ -364,14 +364,17 @@ def test_event_id_is_deterministic() -> None:
         from_address=LegalAddress(path=_SECTION_1),
         to_address=LegalAddress(path=_SECTION_2),
         kind="renumber",
+        occurrence="intr-1@2020-01-01",
     )
     b = _make_event_id(
         source_statute="ukpga/2020/1",
         from_address=LegalAddress(path=_SECTION_1),
         to_address=LegalAddress(path=_SECTION_2),
         kind="renumber",
+        occurrence="intr-1@2020-01-01",
     )
     assert a == b
+    assert a == "uk:mig:ukpga/2020/1:section:1\u2192section:2:renumber:intr-1@2020-01-01"
 
 
 def test_event_id_distinguishes_source_statute() -> None:
@@ -383,14 +386,18 @@ def test_event_id_distinguishes_source_statute() -> None:
         from_address=LegalAddress(path=_SECTION_1),
         to_address=LegalAddress(path=_SECTION_2),
         kind="renumber",
+        occurrence="intr-1@2020-01-01",
     )
     id_b = _make_event_id(
         source_statute="ukpga/2020/2",
         from_address=LegalAddress(path=_SECTION_1),
         to_address=LegalAddress(path=_SECTION_2),
         kind="renumber",
+        occurrence="intr-1@2020-01-01",
     )
     assert id_a != id_b
+    assert id_a.endswith(":intr-1@2020-01-01")
+    assert id_b.endswith(":intr-1@2020-01-01")
 
 
 def test_classify_pair_kind_returns_renumber_for_same_parent() -> None:
