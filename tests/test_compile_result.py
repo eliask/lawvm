@@ -38,6 +38,7 @@ from lawvm.core.compile_result import (
     StrictProfile,
     CompileFailure,
     CompileVerdict,
+    EffectGroup,
     SectionStrictVerdict,
     SourceCompletenessInfo,
     SourcePathology,
@@ -1693,6 +1694,97 @@ class TestCanonicalBundleConstructionPurity:
         bad = _FrontendLocalOp()
         with pytest.raises(TypeError, match="non-LegalOperation"):
             CanonicalBundle(structural_ops=_runtime_structural_ops(op, bad))
+
+    def test_caller_list_is_not_bundle_storage(self) -> None:
+        op = _legal_op()
+        caller_list = [op]
+        bundle = CanonicalBundle(structural_ops=_runtime_input(caller_list))
+        caller_list.append(_legal_op("op-2", "2"))
+
+        assert bundle.structural_ops is not caller_list
+        assert bundle.structural_ops == (op,)
+        assert bundle.validate_purity() == []
+
+        assert CanonicalBundle(structural_ops=()).structural_ops == ()
+        held = (_legal_op("op-3", "3"),)
+        from_tuple = CanonicalBundle(structural_ops=held)
+        assert from_tuple.structural_ops is held
+        assert from_tuple.validate_purity() == []
+
+        temporal = TemporalEvent(
+            event_id="temporal:owned",
+            kind="commence",
+            scope=TemporalScope(),
+            effective="2020-01-01",
+        )
+        migration = MigrationEvent(
+            event_id="mig:owned",
+            kind="renumber",
+            from_address=LegalAddress(path=(("section", "1"),)),
+            to_address=LegalAddress(path=(("section", "1a"),)),
+            effective="2020-01-01",
+        )
+        instrument = SourceInstrumentRef(instrument_id="2020/1")
+        witness = SourceProvisionRef(instrument=instrument, path=("1",))
+        effect_ref = EffectRef(effect_id="effect:owned", source_instrument=instrument)
+        relation = EffectRelation(
+            relation_id="relation:owned",
+            kind="modifies_effect",
+            source_provision=witness,
+            target_effect=effect_ref,
+        )
+        lifecycle = EffectLifecycleEvent(
+            lifecycle_event_id="lifecycle:owned",
+            kind="unresolved_effect_target",
+            source_provision=witness,
+            executable=False,
+        )
+        effect = CanonicalEffect(
+            effect_id="eff:owned",
+            family="structural",
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=(("section", "1"),)),
+        )
+        group = EffectGroup(group_id="grp:owned")
+        caller_events = [temporal]
+        caller_migrations = [migration]
+        caller_source_effects = [effect_ref]
+        caller_relations = [relation]
+        caller_lifecycles = [lifecycle]
+        caller_effects = [effect]
+        caller_groups = [group]
+        caller_source = {"note": "owned"}
+        owned = CanonicalBundle(
+            temporal_events=_runtime_input(caller_events),
+            migration_events=_runtime_input(caller_migrations),
+            source_effects=_runtime_input(caller_source_effects),
+            effect_relations=_runtime_input(caller_relations),
+            effect_lifecycle_events=_runtime_input(caller_lifecycles),
+            effects=_runtime_input(caller_effects),
+            groups=_runtime_input(caller_groups),
+            source=_runtime_input(caller_source),
+        )
+        caller_events.clear()
+        caller_migrations.clear()
+        caller_source_effects.clear()
+        caller_relations.clear()
+        caller_lifecycles.clear()
+        caller_effects.clear()
+        caller_groups.clear()
+        caller_source["note"] = "mutated"
+
+        assert owned.temporal_events == (temporal,)
+        assert owned.migration_events == (migration,)
+        assert owned.source_effects == (effect_ref,)
+        assert owned.effect_relations == (relation,)
+        assert owned.effect_lifecycle_events == (lifecycle,)
+        assert owned.effects == (effect,)
+        assert owned.groups == (group,)
+        assert owned.source is not caller_source
+        assert owned.source["note"] == "owned"
+        assert owned.temporal_events is not caller_events
+        assert owned.effects is not caller_effects
+        assert owned.groups is not caller_groups
 
 
 class TestCanonicalEffectContracts:
