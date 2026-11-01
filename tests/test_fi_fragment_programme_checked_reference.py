@@ -176,6 +176,21 @@ def test_checker_does_not_call_the_citer(monkeypatch: pytest.MonkeyPatch) -> Non
         ".cite_fragment_programme_checked_reference",
         _boom,
     )
+    monkeypatch.setattr(
+        "lawvm.finland.enactment_genesis.fragment_programme_checked_reference"
+        "._cite_from_request",
+        _boom,
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.enactment_genesis.fragment_programme_checked_reference"
+        ".compute_finland_body_fragment_composition",
+        _boom,
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.enactment_genesis.body_fragment_composition"
+        ".compute_finland_body_fragment_composition",
+        _boom,
+    )
     assert cite_entry is not _boom
     assert check_fragment_programme_checked_reference(request, reference) == ()
 

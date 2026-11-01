@@ -13,13 +13,12 @@ population root already bound into the observation programme. When that
 root is the admitted inline, list, and table membership, those section
 occurrence ids leave this reference's unsupported report. A missing root
 leaves them reported. The consumed root is not a second receipt and is not
-``full_work_checked_origin``. The checker recomputes this projection from
-the request through the same construction as the citer. That is
-reproducibility, not an independent reading of the statute. No downstream
-consumer reads this reference yet, so it is not the checked-origin boundary.
+``full_work_checked_origin``. The checker hashes the payload already stored
+on the reference. It does not recompute the statute. No downstream consumer
+reads this reference yet, so it is not the checked-origin boundary.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 
 from lawvm.finland.enactment_genesis.account import (
@@ -275,6 +274,43 @@ def _reference_root(payload: dict) -> str:
     return leaf_hash("fi.fragment_programme.checked_reference.v1", payload)
 
 
+def _stored_reference_payload(reference: FragmentProgrammeCheckedReference) -> dict:
+    """Payload ``assemble`` hashes into ``reference_root``. Not a statute reread."""
+    return {
+        "profile_id": reference.profile_id,
+        "work_id": reference.work_id,
+        "outcome": reference.outcome.value,
+        "blockers": [row.value for row in reference.blockers],
+        "full_work_checked_origin": reference.full_work_checked_origin,
+        "authorizes_mutation": reference.authorizes_mutation,
+        "unsupported_plain_section_occurrence_ids": list(
+            reference.unsupported_plain_section_occurrence_ids
+        ),
+        "temporal_projections": [
+            {
+                "member_id": row.member_id,
+                "claim_kind": row.claim_kind,
+                "claim_root": row.claim_root,
+                "evidence_root": row.evidence_root,
+            }
+            for row in reference.temporal_projections
+        ],
+        "calendar_dates": list(reference.calendar_dates),
+        "grouping_dependency_disposition": reference.grouping_dependency_disposition,
+        "grouping_dependency_evidence_root": reference.grouping_dependency_evidence_root,
+        "composition_claim_root": reference.composition_claim_root,
+        "composition_root": reference.composition_root,
+        "cut4_closure_root": reference.cut4_closure_root,
+        "fpcp_profile_id": reference.fpcp_profile_id,
+        "fpcp_account_root": reference.fpcp_account_root,
+        "observation_programme_root": reference.observation_programme_root,
+        "observation_full_work_claim": reference.observation_full_work_claim,
+        "consumed_original_content_population_root": (
+            reference.consumed_original_content_population_root
+        ),
+    }
+
+
 def assemble_fragment_programme_checked_reference(
     request: FinlandEnactmentGenesisRequest,
     genesis,
@@ -307,38 +343,7 @@ def assemble_fragment_programme_checked_reference(
         genesis,
         consumed_population_root=consumed_population_root,
     )
-    payload = {
-        "profile_id": FI_FRAGMENT_PROGRAMME_CHECKED_REFERENCE_V1,
-        "work_id": request.work_id,
-        "outcome": (
-            FragmentProgrammeCitationOutcome.CITED if cited else FragmentProgrammeCitationOutcome.WITHHELD
-        ).value,
-        "blockers": [row.value for row in blockers],
-        "full_work_checked_origin": None,
-        "authorizes_mutation": False,
-        "unsupported_plain_section_occurrence_ids": list(unsupported),
-        "temporal_projections": [
-            {
-                "member_id": row.member_id,
-                "claim_kind": row.claim_kind,
-                "claim_root": row.claim_root,
-                "evidence_root": row.evidence_root,
-            }
-            for row in projections
-        ],
-        "calendar_dates": list(calendar_dates),
-        "grouping_dependency_disposition": grouping_disposition,
-        "grouping_dependency_evidence_root": grouping_evidence,
-        "composition_claim_root": composition.claim_root,
-        "composition_root": composition.composition_root,
-        "cut4_closure_root": composition.cut4.closure_root,
-        "fpcp_profile_id": None if fpcp is None else fpcp.account.profile_id,
-        "fpcp_account_root": None if fpcp is None else fpcp.account.account_root,
-        "observation_programme_root": genesis.programme_root,
-        "observation_full_work_claim": str(genesis.account.full_work_claim),
-        "consumed_original_content_population_root": consumed_population_root,
-    }
-    return FragmentProgrammeCheckedReference(
+    cited_reference = FragmentProgrammeCheckedReference(
         profile_id=FI_FRAGMENT_PROGRAMME_CHECKED_REFERENCE_V1,
         work_id=request.work_id,
         outcome=(FragmentProgrammeCitationOutcome.CITED if cited else FragmentProgrammeCitationOutcome.WITHHELD),
@@ -358,24 +363,42 @@ def assemble_fragment_programme_checked_reference(
         observation_programme_root=genesis.programme_root,
         observation_full_work_claim=str(genesis.account.full_work_claim),
         consumed_original_content_population_root=consumed_population_root,
-        reference_root=_reference_root(payload),
+        reference_root="",
+    )
+    return replace(
+        cited_reference,
+        reference_root=_reference_root(_stored_reference_payload(cited_reference)),
     )
 
 
 def _cite_from_request(
     request: FinlandEnactmentGenesisRequest,
 ) -> FragmentProgrammeCheckedReference:
+    """External citation. Body-fragment composition does not call this.
+
+    The depth guard is held across this build so a completeness re-entry does
+    not assemble another citation.
+    """
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
     )
-
-    genesis = compute_finland_enactment_genesis(request)
-    composition = compute_finland_body_fragment_composition(
-        request,
-        observation_genesis=genesis,
-        checked_account_profile_id=(FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY),
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        _checked_programme_depth,
     )
-    return assemble_fragment_programme_checked_reference(request, genesis, composition)
+
+    token = _checked_programme_depth.set(_checked_programme_depth.get() + 1)
+    try:
+        genesis = compute_finland_enactment_genesis(request)
+        composition = compute_finland_body_fragment_composition(
+            request,
+            observation_genesis=genesis,
+            checked_account_profile_id=(
+                FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
+            ),
+        )
+        return assemble_fragment_programme_checked_reference(request, genesis, composition)
+    finally:
+        _checked_programme_depth.reset(token)
 
 
 def cite_fragment_programme_checked_reference(
@@ -389,16 +412,17 @@ def check_fragment_programme_checked_reference(
     request: FinlandEnactmentGenesisRequest,
     reference: FragmentProgrammeCheckedReference,
 ) -> tuple[FragmentProgrammeReferenceCheckViolation, ...]:
-    """Recompute the projection from the request. Does not call the citer.
+    """Hash the payload stored on ``reference``. Does not recompute the statute.
 
-    This uses the same construction as the citer. It checks reproducibility.
-    It does not independently interpret the statute.
+    ``request`` is the caller's subject and is not read. Mutation authorization
+    and a minted full-work origin are refused. ``REFERENCE_MISMATCH`` is a
+    ``reference_root`` that is not ``_reference_root`` of that stored payload.
     """
     violations: list[FragmentProgrammeReferenceCheckViolation] = []
     if reference.authorizes_mutation:
         violations.append(FragmentProgrammeReferenceCheckViolation.MUTATION_AUTHORIZED)
     if reference.full_work_checked_origin is not None:
         violations.append(FragmentProgrammeReferenceCheckViolation.FULL_WORK_ORIGIN_MINTED)
-    if _cite_from_request(request) != reference:
+    if reference.reference_root != _reference_root(_stored_reference_payload(reference)):
         violations.append(FragmentProgrammeReferenceCheckViolation.REFERENCE_MISMATCH)
     return tuple(violations)

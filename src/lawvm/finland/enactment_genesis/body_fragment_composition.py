@@ -12,6 +12,7 @@ checked fragment reference, timeless ``LegalStateValue``, or dated
 tuple is never sufficient for a positive composition arm.
 """
 
+import contextvars
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, ClassVar
@@ -1960,6 +1961,24 @@ def _grouping_dependency_evidence_available(
     )
 
 
+def _fragment_claims_checker_is_open() -> bool:
+    """True when this composition was entered from the claims checker.
+
+    A citation assembled there asks that checker again. The receipt keeps no
+    programme, the same as a re-entered composition.
+    """
+    import traceback
+
+    return any(
+        frame.name
+        in {
+            "check_fragment_programme_claims",
+            "shared_exact_checked_account_ready",
+        }
+        for frame in traceback.extract_stack()
+    )
+
+
 def _readiness_opt_in_account(
     fpcp: "FragmentProgrammeClaimComputation | None",
 ) -> bool:
@@ -1996,13 +2015,26 @@ def _withheld_source_owned_closure() -> SourceOwnedProgrammeClosure:
 
 
 # Source-construction completeness recomputes this composition. The
-# re-entered call does not ask the owner again.
-_source_owned_close_depth = 0
+# re-entered call does not ask the owner again. Depth is per context: one
+# request's re-entry must not withhold a different context.
+_source_owned_close_depth: contextvars.ContextVar[int] = contextvars.ContextVar(
+    "fi_source_owned_close_depth",
+    default=0,
+)
 # Compositions already on the stack, and compositions entered from a close.
-_composition_depth = 0
+_composition_depth: contextvars.ContextVar[int] = contextvars.ContextVar(
+    "fi_composition_depth",
+    default=0,
+)
 # The default composition's own check. Re-entered checks are not that check.
-_owner_check = False
-_check_depth = 0
+_owner_check: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "fi_composition_owner_check",
+    default=False,
+)
+_check_depth: contextvars.ContextVar[int] = contextvars.ContextVar(
+    "fi_composition_check_depth",
+    default=0,
+)
 
 
 def close_source_owned_programme(
@@ -2044,14 +2076,13 @@ def _source_owned_programme_projection(
     returned. This does not call that computer again. The account is
     ``None`` when the projection returns before that call.
     """
-    global _source_owned_close_depth
-    if _source_owned_close_depth:
+    if _source_owned_close_depth.get():
         return _withheld_source_owned_closure(), None
-    _source_owned_close_depth += 1
+    token = _source_owned_close_depth.set(_source_owned_close_depth.get() + 1)
     try:
         return _project_source_owned_programme(request, genesis, cut2)
     finally:
-        _source_owned_close_depth -= 1
+        _source_owned_close_depth.reset(token)
 
 
 def _source_owned_closure_from_account(
@@ -2499,27 +2530,32 @@ def _source_owned_classification_reread_disagrees(
 
 # The residual reread calls the span resolver. That resolver's completeness
 # path re-enters composition. The re-entered read is not a second opinion.
-_expiry_residual_reread_depth = 0
+# Depth is per context, same as the other composition re-entry guards.
+_expiry_residual_reread_depth: contextvars.ContextVar[int] = contextvars.ContextVar(
+    "fi_expiry_residual_reread_depth",
+    default=0,
+)
 # Set inside that same reread, taken by the composition that entered it.
-_sentence3_supersession_observation: "SpanSupersessionRecord | None" = None
+# One request must not clear or take another request's record.
+_sentence3_supersession_observation: contextvars.ContextVar = contextvars.ContextVar(
+    "fi_sentence3_supersession_observation",
+    default=None,
+)
 
 
 def _clear_sentence3_supersession_observation() -> None:
-    global _sentence3_supersession_observation
-    _sentence3_supersession_observation = None
+    _sentence3_supersession_observation.set(None)
 
 
 def _store_sentence3_supersession_observation(
     record: "SpanSupersessionRecord",
 ) -> None:
-    global _sentence3_supersession_observation
-    _sentence3_supersession_observation = record
+    _sentence3_supersession_observation.set(record)
 
 
 def _take_sentence3_supersession_observation() -> "SpanSupersessionRecord | None":
-    global _sentence3_supersession_observation
-    record = _sentence3_supersession_observation
-    _sentence3_supersession_observation = None
+    record = _sentence3_supersession_observation.get()
+    _sentence3_supersession_observation.set(None)
     return record
 
 
@@ -2542,8 +2578,7 @@ def _source_owned_expiry_residual_reread_disagrees(
     not carry named residuals. ``None`` is not an account to reread. This
     does not call ``compute_fragment_programme_claims``.
     """
-    global _expiry_residual_reread_depth
-    if _expiry_residual_reread_depth or account is None or closure.closed:
+    if _expiry_residual_reread_depth.get() or account is None or closure.closed:
         return False
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1,
@@ -2552,7 +2587,7 @@ def _source_owned_expiry_residual_reread_disagrees(
         rebind_inline_source_condition,
     )
 
-    _expiry_residual_reread_depth += 1
+    token = _expiry_residual_reread_depth.set(_expiry_residual_reread_depth.get() + 1)
     try:
         resolved = _resolve_span_binding(
             request,
@@ -2576,7 +2611,7 @@ def _source_owned_expiry_residual_reread_disagrees(
             row.residual_id for row in closure.named_residuals
         }
     finally:
-        _expiry_residual_reread_depth -= 1
+        _expiry_residual_reread_depth.reset(token)
 
 
 def _build_expected_cut4_commitment(
@@ -3273,9 +3308,8 @@ def compute_finland_body_fragment_composition(
     either: doing so would re-enter this composition from the owner it cites.
     The default composition carries the projection.
     """
-    global _composition_depth
-    nested = _composition_depth > 0 or _source_owned_close_depth > 0
-    _composition_depth += 1
+    nested = _composition_depth.get() > 0 or _source_owned_close_depth.get() > 0
+    token = _composition_depth.set(_composition_depth.get() + 1)
     try:
         return _compute_finland_body_fragment_composition(
             request,
@@ -3284,7 +3318,7 @@ def compute_finland_body_fragment_composition(
             nested=nested,
         )
     finally:
-        _composition_depth -= 1
+        _composition_depth.reset(token)
 
 
 def _compute_finland_body_fragment_composition(
@@ -3307,7 +3341,6 @@ def _compute_finland_body_fragment_composition(
     that owner produces it. It does not flip the cut-4 helpers or project
     non-missing claim kinds onto cut-4, and it does not state an effective date.
     """
-    global _owner_check
     _clear_sentence3_supersession_observation()
     if observation_genesis is None:
         # Lazy import: compute.py re-exports this entry and would cycle at
@@ -3486,7 +3519,12 @@ def _compute_finland_body_fragment_composition(
             cut3_check_result_root=cut3.check_result_root,
             cut4_check_result_root=cut4.check_result_root,
         )
+    from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import (
+        assemble_fragment_programme_checked_reference,
+    )
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        _checked_programme_can_attach,
+        _checked_programme_depth,
         consume_whole_work_original,
         whole_work_receipt_for_composition,
     )
@@ -3496,8 +3534,35 @@ def _compute_finland_body_fragment_composition(
         source_owned_closure = _withheld_source_owned_closure()
         source_construction_account = None
     else:
+        # Assemble only when the receipt would keep the citation. Hold the
+        # depth guard across that build so it does not assemble again. The
+        # readiness profile does not cite.
+        reference = None
+        if (
+            _checked_programme_can_attach(consume_whole_work_original(genesis), fpcp)
+            and not _fragment_claims_checker_is_open()
+        ):
+            token = _checked_programme_depth.set(_checked_programme_depth.get() + 1)
+            try:
+                readiness_composition = _compute_finland_body_fragment_composition(
+                    request,
+                    observation_genesis=genesis,
+                    checked_account_profile_id=(
+                        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
+                    ),
+                )
+                reference = assemble_fragment_programme_checked_reference(
+                    request,
+                    genesis,
+                    readiness_composition,
+                )
+            finally:
+                _checked_programme_depth.reset(token)
         whole_work_original = whole_work_receipt_for_composition(
-            request, genesis, fpcp
+            request,
+            genesis,
+            fpcp,
+            reference,
         )
         source_owned_closure, source_construction_account = (
             _source_owned_programme_projection(request, genesis, cut2)
@@ -3537,13 +3602,12 @@ def _compute_finland_body_fragment_composition(
         sentence3_supersession_observation=None,
     )
     owner_check = not nested and not _readiness_opt_in_account(fpcp)
-    if owner_check:
-        _owner_check = True
+    owner_token = _owner_check.set(True) if owner_check else None
     try:
         violations = check_finland_body_fragment_composition(request, provisional)
     finally:
-        if owner_check:
-            _owner_check = False
+        if owner_token is not None:
+            _owner_check.reset(owner_token)
         sentence3_supersession_observation = (
             _take_sentence3_supersession_observation()
         )
@@ -3639,6 +3703,57 @@ def _successor_profile_account(
     return None
 
 
+def _checked_programme_reference_payload(programme):
+    """Citation payload whose hash is ``reference_root``. Not a cut rebuild."""
+    from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import (
+        _stored_reference_payload,
+    )
+
+    return _stored_reference_payload(programme)
+
+
+def _cited_programme_roots_match(
+    programme,
+    *,
+    closure: SourceOwnedProgrammeClosure,
+    request: FinlandEnactmentGenesisRequest,
+    fpcp: "FragmentProgrammeClaimComputation | None",
+    genesis: FinlandEnactmentGenesisComputation,
+) -> bool:
+    """True when the citation roots are already on the closure, request, or fpcp.
+
+    ``reference_root`` is the payload hash, not a second stored copy. One
+    changed composition, FPCP, programme, population, or grouping root leaves
+    that hash unless it is rewritten. Rewritten programme, population, and
+    grouping roots still have to equal the observation and the closure.
+    A rewritten FPCP account root has to equal this fpcp when the profiles
+    are the same. This does not copy the candidate citation.
+    """
+    from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import (
+        _reference_root,
+    )
+
+    membership = genesis.original_content_membership
+    population = None if membership is None else membership.population_root
+    if programme.work_id != request.work_id:
+        return False
+    if programme.observation_programme_root != genesis.programme_root:
+        return False
+    if programme.consumed_original_content_population_root != population:
+        return False
+    if programme.grouping_dependency_evidence_root != closure.grouping_evidence_root:
+        return False
+    if (
+        fpcp is not None
+        and programme.fpcp_profile_id == fpcp.account.profile_id
+        and programme.fpcp_account_root != fpcp.account.account_root
+    ):
+        return False
+    return programme.reference_root == _reference_root(
+        _checked_programme_reference_payload(programme)
+    )
+
+
 def check_finland_body_fragment_composition(
     request: FinlandEnactmentGenesisRequest,
     computation: FinlandBaseBodyFragmentComputation,
@@ -3648,12 +3763,11 @@ def check_finland_body_fragment_composition(
     A re-entered call, or the readiness opt-in, keeps the withheld
     source-owned closure. The default composition's own check projects it.
     """
-    global _check_depth
-    reentered = _check_depth > 0 or (
-        not _owner_check
-        and (_composition_depth > 0 or _source_owned_close_depth > 0)
+    reentered = _check_depth.get() > 0 or (
+        not _owner_check.get()
+        and (_composition_depth.get() > 0 or _source_owned_close_depth.get() > 0)
     )
-    _check_depth += 1
+    token = _check_depth.set(_check_depth.get() + 1)
     try:
         return _check_finland_body_fragment_composition(
             request,
@@ -3661,7 +3775,7 @@ def check_finland_body_fragment_composition(
             reentered=reentered,
         )
     finally:
-        _check_depth -= 1
+        _check_depth.reset(token)
 
 
 def _check_finland_body_fragment_composition(
@@ -4031,22 +4145,44 @@ def _check_finland_body_fragment_composition(
             request, genesis, computation.cut2
         )
         expected_work = consume_whole_work_original(genesis)
+    # The candidate citation is not the expectation. A cited programme agrees
+    # only when its roots match the closure, request, or fpcp already in hand
+    # and the rest of the receipt is the consumed original.
+    compare_received = received
+    citation_rejected = False
+    if not (reentered or _readiness_opt_in_account(computation.fpcp)) and (
+        type(received) is WholeWorkOriginalConsumption
+        and received.checked_programme is not None
+    ):
         programme = received.checked_programme
         dates = tuple(row.calendar_date for row in expected_closure.fixed_dates)
-        if (
-            programme is not None
-            and expected_closure.closed
+        cited_roots_match = (
+            expected_closure.closed
             and programme.outcome is FragmentProgrammeCitationOutcome.CITED
             and programme.calendar_dates == dates
             and programme.grouping_dependency_disposition
             == expected_closure.grouping_disposition
             and programme.full_work_checked_origin is None
             and programme.authorizes_mutation is False
-        ):
+            and _cited_programme_roots_match(
+                programme,
+                closure=expected_closure,
+                request=request,
+                fpcp=computation.fpcp,
+                genesis=genesis,
+            )
+        )
+        if cited_roots_match:
             from dataclasses import replace
 
-            expected_work = replace(expected_work, checked_programme=programme)
-    if type(received) is not WholeWorkOriginalConsumption or received != expected_work:
+            compare_received = replace(received, checked_programme=None)
+        else:
+            citation_rejected = True
+    if (
+        citation_rejected
+        or type(received) is not WholeWorkOriginalConsumption
+        or compare_received != expected_work
+    ):
         violations.append(
             FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH
         )

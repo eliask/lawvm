@@ -6280,20 +6280,15 @@ def _process_muutoslaki_resolved_body(
             if type(owned_original) is bytes and owned_original:
                 from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
                     compose_owned_whole_work_original,
-                )
-                from lawvm.finland.original_enactment_source_completeness import (
-                    fi_original_enactment_source_w3a_primary_v0,
-                    original_enactment_universe,
+                    owned_original_source_universe,
                 )
 
-                # The pinned universe is a candidate population. It is not a
-                # digest of these bytes and it does not mint a checked origin.
+                # The 2023/127 candidate population is not a source for another
+                # parent. It does not mint a checked origin.
                 whole_work_programme = compose_owned_whole_work_original(
                     work_id=parent_id,
                     payload=owned_original,
-                    source_universe=original_enactment_universe(
-                        fi_original_enactment_source_w3a_primary_v0()
-                    ),
+                    source_universe=owned_original_source_universe(parent_id),
                 )
             checked_plan = _build_checked_fixed_date_plan(
                 checked_handoff=checked_handoff,
