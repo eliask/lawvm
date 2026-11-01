@@ -28,7 +28,11 @@ from lawvm.finland.compiler_source_selection.check_compiler_source_input import 
 )
 from lawvm.finland.compiler_source_selection.compiler_source_input import (
     CompilerSourceInputComputation,
+    SelectedCompilerSourceInput,
     bind_effective_policy_on_selected_compiler_source_input,
+)
+from lawvm.finland.compiler_source_selection.selection import (
+    FinlandSelectedCompilerSourceUse,
 )
 from lawvm.finland.compiler_source_selection.process_handoff import SelectedHandoffReady
 from lawvm.finland.johtolause.source_expression_denominator import (
@@ -216,6 +220,63 @@ def _policy_bind_ok(
     if derived.effective_policy_fingerprint != ready.selected_input.effective_policy_fingerprint:
         violations.append("policy_fingerprint_mismatch")
     return violations
+
+
+def _sha256_identity(value: str) -> str | None:
+    """Bare sha256 hex carried by a digest or revision id, when that is its form."""
+    if value.startswith("sha256:"):
+        body = value[len("sha256:") :]
+    elif value.startswith("fi_farchive_content:"):
+        body = value[len("fi_farchive_content:") :]
+    else:
+        body = value
+    if len(body) == 64 and all(char in "0123456789abcdef" for char in body):
+        return body
+    return None
+
+
+def _same_sha256_identity(left: str, right: str) -> bool:
+    left_id = _sha256_identity(left)
+    right_id = _sha256_identity(right)
+    if left_id is not None and right_id is not None:
+        return left_id == right_id
+    return left == right
+
+
+def _selected_revision_digest_violations(
+    *,
+    selected_use: FinlandSelectedCompilerSourceUse,
+    selected_input: SelectedCompilerSourceInput,
+    closed_evidence: FinlandAmendmentUnitClosedEvidence,
+) -> list[str]:
+    """Require selected digest/revision to match receiving hash and formula revision.
+
+    A missing digest or revision on either side is not invented and is not a
+    contradiction. Present values must be the same sha256 identity.
+    """
+    digest = selected_use.content_digest
+    if not digest:
+        digest = (
+            selected_input.observed_content_digest
+            or selected_input.expected_content_digest
+        )
+    revision = selected_use.selected_revision_id
+    if not digest or not revision:
+        return []
+    receiving = closed_evidence.receiving_agreement
+    formula = closed_evidence.formula_account
+    if receiving is None or formula is None:
+        return []
+    source_hash = receiving.relation.source_xml_hash
+    occurrence = formula.occurrence
+    if not source_hash or occurrence is None or not occurrence.source_revision_id:
+        return []
+    if (
+        not _same_sha256_identity(digest, source_hash)
+        or not _same_sha256_identity(revision, occurrence.source_revision_id)
+    ):
+        return ["selected_revision_digest_mismatch"]
+    return []
 
 
 def _expression_labels(expression) -> tuple[str, ...]:
@@ -567,6 +628,14 @@ def check_finland_amendment_whole_section_replace_compilation(
             violations.append("eligibility_affecting_work_vs_ready")
         if terminal.subject.affected_work_id != selected_use.work_binding_affected:
             violations.append("eligibility_affected_work_vs_ready")
+
+    violations.extend(
+        _selected_revision_digest_violations(
+            selected_use=selected_use,
+            selected_input=ready.selected_input,
+            closed_evidence=closed_evidence,
+        )
+    )
 
     if not population.members:
         violations.append("empty_member_population_forbidden")
