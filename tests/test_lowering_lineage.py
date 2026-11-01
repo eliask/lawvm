@@ -130,6 +130,39 @@ class TestSerializationRoundTrip:
         with pytest.raises(ValueError):
             LineageIndependent.from_record(dependent.to_record())
 
+    def test_overlapping_or_empty_independent_records_are_refused(self) -> None:
+        source = LoweringLineage(
+            path_label="source",
+            components=frozenset(
+                {LineageComponent(LineageComponentKind.LOWERING_ENGINE, "engine:a")}
+            ),
+        )
+        other = LoweringLineage(
+            path_label="reference",
+            components=frozenset(
+                {LineageComponent(LineageComponentKind.LOWERING_ENGINE, "engine:b")}
+            ),
+        )
+        overlap = {
+            "verdict": "independent",
+            "source_components": ["lowering_engine=engine:a"],
+            "reference_components": ["lowering_engine=engine:a"],
+        }
+        empty = {
+            "verdict": "independent",
+            "source_components": [],
+            "reference_components": [],
+        }
+
+        assert isinstance(lineage_independent(source, source), LineageDependent)
+        with pytest.raises(ValueError, match="would not certify"):
+            LineageIndependent.from_record(overlap)
+        with pytest.raises(ValueError, match="empty component set"):
+            LineageIndependent.from_record(empty)
+        disjoint = lineage_independent(source, other)
+        assert isinstance(disjoint, LineageIndependent)
+        assert LineageIndependent.from_record(disjoint.to_record()) == disjoint
+
     def test_malformed_record_is_refused(self) -> None:
         with pytest.raises(ValueError):
             LoweringLineage.from_record({"path_label": "x", "components": ["no-equals-sign"]})

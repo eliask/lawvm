@@ -160,6 +160,23 @@ class LineageIndependent:
     source_component_tokens: frozenset[str]
     reference_component_tokens: frozenset[str]
 
+    def __post_init__(self) -> None:
+        source = self.source_component_tokens
+        reference = self.reference_component_tokens
+        if not isinstance(source, frozenset) or not isinstance(reference, frozenset):
+            raise TypeError("LineageIndependent component tokens must be frozensets")
+        if not source or not reference:
+            raise ValueError(
+                "LineageIndependent requires a non-empty component set on each path; "
+                "an empty lineage cannot certify independence"
+            )
+        shared = source & reference
+        if shared:
+            raise ValueError(
+                "LineageIndependent requires disjoint component sets; "
+                f"shared {sorted(shared)}"
+            )
+
     def to_record(self) -> LineageIndependentRecord:
         """A record-safe, order-stable serialization for evidence measurements."""
         return {
@@ -184,9 +201,24 @@ class LineageIndependent:
         reference = record.get("reference_components")
         if not isinstance(source, (list, tuple)) or not isinstance(reference, (list, tuple)):
             raise ValueError("malformed LineageIndependent record")
+        source_tokens = frozenset(str(s) for s in source)
+        reference_tokens = frozenset(str(r) for r in reference)
+        # Overlap matches lineage_independent: shared tokens are not independent.
+        # Empty sets are disjoint as sets but cannot certify, the same refusal
+        # as an empty LoweringLineage. Do not mint LineageIndependent for either.
+        if not source_tokens or not reference_tokens:
+            raise ValueError(
+                "cannot reconstruct a LineageIndependent from an empty component set; "
+                "an empty lineage cannot certify independence"
+            )
+        if source_tokens & reference_tokens:
+            raise ValueError(
+                "cannot reconstruct a LineageIndependent from overlapping component sets "
+                "that lineage_independent would not certify"
+            )
         return cls(
-            source_component_tokens=frozenset(str(s) for s in source),
-            reference_component_tokens=frozenset(str(r) for r in reference),
+            source_component_tokens=source_tokens,
+            reference_component_tokens=reference_tokens,
         )
 
 
