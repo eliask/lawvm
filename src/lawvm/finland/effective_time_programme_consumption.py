@@ -171,7 +171,8 @@ class SourceOwnedClosureProjection:
 
     A retained calendar date is not commencement, an effective state, or a
     legal-state value. ``None`` on the consumption is a missing closure, not
-    a proved vacancy. A closure that is not closed has no dates.
+    a proved vacancy. A closure that is not closed may still carry an
+    admitted date. No date is not a proved vacancy.
     """
 
     closed: bool
@@ -198,8 +199,15 @@ class SourceOwnedClosureProjection:
             ):
                 raise ValueError("represented condition contributes a date")
             return
-        if self.fixed_dates or self.represented_conditions:
+        if self.represented_conditions:
             raise ValueError("source-owned closure that is not closed contributes a date")
+        for fact in self.fixed_dates:
+            if (
+                type(fact) is not SourceOwnedTemporalFact
+                or type(fact.calendar_date) is not str
+                or not fact.calendar_date
+            ):
+                raise ValueError("source-owned closure dropped its retained date")
 
 
 def _exact_retained_date(value: object) -> str:
@@ -258,8 +266,10 @@ def _project_source_owned_closure(
 ) -> SourceOwnedClosureProjection | None:
     """Copy one source-owned closure. None stays missing, not vacant.
 
-    A closure marked as an effective state, or a closed closure whose retained
-    date was dropped, fails closed. A closure that is not closed copies no date.
+    A closure marked as an effective state, or a closure whose admitted date
+    was dropped, fails closed. A closure that is not closed copies an admitted
+    date and does not become a vacancy or an effective state. No admitted date
+    copies no date.
     """
 
     if closure is None:
@@ -275,11 +285,13 @@ def _project_source_owned_closure(
     if closure.closed is not True:
         if closure.closed is not False:
             raise ValueError("source-owned closure is not an exact closed flag")
-        if closure.fixed_dates or closure.represented_conditions:
+        if closure.represented_conditions:
             raise ValueError("source-owned closure that is not closed contributes a date")
+        if type(closure.fixed_dates) is not tuple:
+            raise TypeError("source-owned fixed dates have the wrong species")
         return SourceOwnedClosureProjection(
             closed=False,
-            fixed_dates=(),
+            fixed_dates=tuple(_copy_fixed_date(fact) for fact in closure.fixed_dates),
             represented_conditions=(),
         )
     if type(closure.fixed_dates) is not tuple or not closure.fixed_dates:

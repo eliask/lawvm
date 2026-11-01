@@ -387,11 +387,13 @@ class SourceOwnedTemporalFact:
 
 @dataclass(frozen=True, slots=True)
 class SourceOwnedProgrammeClosure:
-    """Side projection of an already produced source-construction account.
+    """Side projection of a source-construction account.
 
-    ``closed`` records that the existing owner produced the population.
-    ``claims_effective_state`` stays false. The checked origin stays unset.
-    The value query stays withheld.
+    ``closed`` records that the owner produced the population with no
+    residual. An account that is not produced may still carry an admitted
+    fixed date. ``claims_effective_state`` stays false. The checked origin
+    stays unset. The value query stays withheld. A residual stays visible
+    as a closure that is not closed.
     """
 
     closed: bool
@@ -423,8 +425,7 @@ class SourceOwnedProgrammeClosure:
                 raise ValueError("closed source-owned programme lacks owner evidence")
             return
         if (
-            self.fixed_dates
-            or self.represented_conditions
+            self.represented_conditions
             or self.owner_profile_id is not None
             or self.owner_account_root is not None
             or self.grouping_evidence_root is not None
@@ -1899,10 +1900,12 @@ def close_source_owned_programme(
 ) -> SourceOwnedProgrammeClosure:
     """Project the source-construction account. Do not read cut-4 helpers.
 
-    A withheld or wrong-revision account contributes no date and no
-    represented condition. Unread source is not an external condition.
-    A re-entered call, made while this projection is already running,
-    stays withheld.
+    A fully produced account closes and keeps its admitted dates and
+    represented conditions. An account that is not produced keeps an
+    admitted fixed date already on that account and no represented
+    condition. The residual stays visible because the closure is not
+    closed. Unread source contributes no date. A re-entered call, made
+    while this projection is already running, stays withheld.
     """
     global _source_owned_close_depth
     if _source_owned_close_depth:
@@ -1961,34 +1964,55 @@ def _project_source_owned_programme(
         for occ in account.temporal_occurrences
         if occ.disposition is OccurrenceDisposition.ADMITTED_FIXED_DATE
     )
-    produced = (
+    profile_read = (
         computation.check_violations == ()
-        and account.outcome is FragmentProgrammeClaimOutcome.PRODUCED
         and computation.profile_id == owner_profile
         and account.profile_id == owner_profile
+    )
+    produced = (
+        profile_read
+        and account.outcome is FragmentProgrammeClaimOutcome.PRODUCED
         and account.named_residuals == ()
         and account.grouping.disposition is GroupingArmDisposition.EVIDENCED_EMPTY_NA
         and account.grouping.grouping_evidence_root is not None
         and account.grouping.empty_coverage is not None
         and bool(admitted_dates)
     )
-    if not produced:
-        return _withheld_source_owned_closure()
-
     atoms = {atom.atom_id: atom for atom in account.coverage_atoms}
     fixed_dates: list[SourceOwnedTemporalFact] = []
-    for occ in admitted_dates:
-        atom = atoms.get(occ.syntax_witness.coverage_atom_id)
-        if atom is None or not occ.occurrence_evidence_root or not occ.payload.calendar_date:
-            return _withheld_source_owned_closure()
-        fixed_dates.append(
-            SourceOwnedTemporalFact(
-                claim_kind=FragmentTemporalClaimKind.SOURCE_FIXED_DATE_RETAINED,
-                evidence_root=occ.occurrence_evidence_root,
-                section_eid=atom.section_eid,
-                retained_classification=None,
-                calendar_date=occ.payload.calendar_date,
+    if profile_read and admitted_dates:
+        for occ in admitted_dates:
+            atom = atoms.get(occ.syntax_witness.coverage_atom_id)
+            if (
+                atom is None
+                or not occ.occurrence_evidence_root
+                or not occ.payload.calendar_date
+            ):
+                return _withheld_source_owned_closure()
+            fixed_dates.append(
+                SourceOwnedTemporalFact(
+                    claim_kind=FragmentTemporalClaimKind.SOURCE_FIXED_DATE_RETAINED,
+                    evidence_root=occ.occurrence_evidence_root,
+                    section_eid=atom.section_eid,
+                    retained_classification=None,
+                    calendar_date=occ.payload.calendar_date,
+                )
             )
+    if not produced:
+        if not fixed_dates:
+            return _withheld_source_owned_closure()
+        return SourceOwnedProgrammeClosure(
+            closed=False,
+            claims_effective_state=False,
+            checked_finland_base_origin=None,
+            value_query_withheld=True,
+            fixed_dates=tuple(fixed_dates),
+            represented_conditions=(),
+            applicability_relation_id=TEMPORAL_APPLICABILITY_POPULATION,
+            grouping_disposition=GROUPING_DEPENDENCY_MISSING_SEMANTICS,
+            grouping_evidence_root=None,
+            owner_profile_id=None,
+            owner_account_root=None,
         )
     operative_ids = {
         SEC2_TEMPORAL_RETAINED,

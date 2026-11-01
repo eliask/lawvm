@@ -4190,6 +4190,11 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     A missing closure does not withhold history. Abridged 1990/1295 contributes
     no date. A dropped retained date, or a closure marked as an effective
     state, is refused. The closure is not hashed into the closed-input root.
+
+    ``compose_owned_whole_work_original`` on the same archive keeps that
+    admitted date while ``expiry_strategy_plan_validity_sec_1`` stays on the
+    source-construction account. The closure is not closed and is not an
+    effective state. Both plan receipts take that same closure object.
     """
 
     from lawvm.finland.effective_time_programme_consumption import (
@@ -4373,3 +4378,180 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
         )
     assert closed.whole_work_programme is FinlandPlanComputationStatus.NOT_COMPUTED
     assert closed.base_origin is FinlandPlanComputationStatus.NOT_COMPUTED
+
+    import lawvm.finland.enactment_genesis.body_fragment_composition as body_mod
+    import lawvm.finland.enactment_genesis.fragment_programme_claims as claims
+    from lawvm.finland.corpus import get_corpus
+    from lawvm.finland.enactment_genesis import (
+        FragmentCompositionCheckViolation,
+        check_finland_body_fragment_composition,
+    )
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        _withheld_source_owned_closure,
+    )
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1,
+        OccurrenceDisposition,
+    )
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        compose_owned_whole_work_original,
+    )
+    from lawvm.finland.original_enactment_source_completeness import (
+        fi_original_enactment_source_w3a_primary_v0,
+        original_enactment_universe,
+    )
+    from lawvm.finland.process_pipeline import (
+        _build_checked_fixed_date_plan,
+        _build_checked_transition_history_process_evidence,
+    )
+
+    archive_payload = get_corpus().read_source("2023/127")
+    assert archive_payload is not None
+    source_accounts: list[object] = []
+    compositions: list[object] = []
+    real_claims = claims.compute_fragment_programme_claims
+    real_compose_compute = body_mod.compute_finland_body_fragment_composition
+
+    def _record_claims(*args, **kwargs):
+        result = real_claims(*args, **kwargs)
+        if (
+            result.account.profile_id
+            == claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION
+        ):
+            source_accounts.append(result.account)
+        return result
+
+    def _record_composition(*args, **kwargs):
+        result = real_compose_compute(*args, **kwargs)
+        compositions.append(result)
+        return result
+
+    claims.compute_fragment_programme_claims = _record_claims
+    body_mod.compute_finland_body_fragment_composition = _record_composition
+    try:
+        composed = compose_owned_whole_work_original(
+            work_id="2023/127",
+            payload=archive_payload,
+            source_universe=original_enactment_universe(
+                fi_original_enactment_source_w3a_primary_v0()
+            ),
+        )
+    finally:
+        claims.compute_fragment_programme_claims = real_claims
+        body_mod.compute_finland_body_fragment_composition = real_compose_compute
+
+    composed_closure = composed.source_owned_closure
+    assert composed_closure is not None
+    assert composed_closure.closed is False
+    assert composed_closure.claims_effective_state is False
+    assert composed_closure.value_query_withheld is True
+    assert composed_closure.grouping_disposition == "missing_semantics"
+    assert composed_closure.represented_conditions == ()
+    assert [
+        (row.section_eid, row.calendar_date) for row in composed_closure.fixed_dates
+    ] == [("sec_9", "2023-01-31")]
+    assert source_accounts
+    assert all(
+        RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
+        in {row.residual_id for row in account.named_residuals}
+        for account in source_accounts
+    )
+    assert all(
+        any(
+            occ.disposition is OccurrenceDisposition.ADMITTED_FIXED_DATE
+            and occ.payload.calendar_date == "2023-01-31"
+            for occ in account.temporal_occurrences
+        )
+        for account in source_accounts
+    )
+    outer = next(
+        row for row in compositions if row.source_owned_closure is composed_closure
+    )
+    assert outer.check_violations == ()
+    forged_composition = dataclasses.replace(
+        outer,
+        whole_work_original=dataclasses.replace(
+            outer.whole_work_original,
+            work_id="not-the-work",
+        ),
+        source_owned_closure=_withheld_source_owned_closure(),
+    )
+    forged_violations = check_finland_body_fragment_composition(
+        outer.request,
+        forged_composition,
+    )
+    assert (
+        FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH
+        in forged_violations
+    )
+    assert (
+        FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
+        in forged_violations
+    )
+
+    open_result = produce_finland_actual_enacted_fixed_date_plan(
+        closed,
+        whole_work_programme=FinlandActualEnactedFixedDateProgrammeReceipt(
+            programme=composed,
+            history_account=history,
+            source_owned_closure=composed_closure,
+        ),
+    )
+    assert type(open_result) is Produced
+    assert open_result.account.whole_work_programme is (
+        FinlandPlanComputationStatus.NOT_COMPUTED
+    )
+    assert open_result.account.closed_input_root == closed.closed_input_root
+    assert open_result.plan.waves[0].effective_dates == ("2026-03-01",)
+    assert "2023-01-31" not in open_result.plan.waves[0].effective_dates
+    open_consumption = open_result.programme_consumption
+    assert open_consumption is not None
+    assert open_consumption.status is EffectiveTimeProgrammeStatus.CONSUMED
+    open_projection = open_consumption.source_owned_closure_projection
+    assert type(open_projection) is SourceOwnedClosureProjection
+    assert open_projection.closed is False
+    assert open_projection.claims_effective_state is False
+    assert open_projection.claims_commencement is False
+    assert open_projection.claims_legal_state is False
+    assert open_projection.proved_vacancy is False
+    assert [
+        (row.section_eid, row.calendar_date) for row in open_projection.fixed_dates
+    ] == [("sec_9", "2023-01-31")]
+    assert open_projection.represented_conditions == ()
+    assert all(
+        copied is not original
+        for copied, original in zip(
+            open_projection.fixed_dates,
+            composed_closure.fixed_dates,
+            strict=True,
+        )
+    )
+    dropped_open = copy.deepcopy(composed_closure)
+    object.__setattr__(dropped_open.fixed_dates[0], "calendar_date", None)
+    with pytest.raises(ValueError, match="retained date"):
+        produce_finland_actual_enacted_fixed_date_plan(
+            closed,
+            whole_work_programme=FinlandActualEnactedFixedDateProgrammeReceipt(
+                programme=composed,
+                history_account=history,
+                source_owned_closure=dropped_open,
+            ),
+        )
+    forged_open = copy.deepcopy(composed_closure)
+    object.__setattr__(forged_open, "claims_effective_state", True)
+    with pytest.raises(ValueError, match="effective state"):
+        produce_finland_actual_enacted_fixed_date_plan(
+            closed,
+            whole_work_programme=FinlandActualEnactedFixedDateProgrammeReceipt(
+                programme=composed,
+                history_account=history,
+                source_owned_closure=forged_open,
+            ),
+        )
+    plan_source = inspect.getsource(_build_checked_fixed_date_plan)
+    history_source = inspect.getsource(
+        _build_checked_transition_history_process_evidence
+    )
+    threaded = "source_owned_closure=whole_work_programme.source_owned_closure"
+    assert threaded in plan_source
+    assert threaded in history_source

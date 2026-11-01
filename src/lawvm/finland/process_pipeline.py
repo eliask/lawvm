@@ -1493,6 +1493,7 @@ def _build_checked_transition_history_process_evidence(
             whole_work_programme=FinlandActualEnactedFixedDateProgrammeReceipt(
                 programme=whole_work_programme,
                 history_account=account,
+                source_owned_closure=whole_work_programme.source_owned_closure,
             ),
         )
         if planned.account.account_root != checked_plan.product.account.account_root:
@@ -1619,6 +1620,7 @@ def _build_checked_fixed_date_plan(
         programme_receipt = FinlandActualEnactedFixedDateProgrammeReceipt(
             programme=whole_work_programme,
             history_account=history_account,
+            source_owned_closure=whole_work_programme.source_owned_closure,
         )
     product = produce_finland_actual_enacted_fixed_date_plan(
         closed_input,

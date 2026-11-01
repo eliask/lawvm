@@ -164,7 +164,11 @@ class ConsumedOriginalSection:
 
 @dataclass(frozen=True, slots=True)
 class WholeWorkOriginalConsumption:
-    """Programme receipt of one original. Not a checked-origin mint."""
+    """Programme receipt of one original. Not a checked-origin mint.
+
+    ``source_owned_closure`` is present only when the one composition already
+    admitted a fixed date. That date is not an effective state.
+    """
 
     status: WholeWorkOriginalConsumptionStatus
     work_id: str
@@ -172,10 +176,21 @@ class WholeWorkOriginalConsumption:
     sections: tuple[ConsumedOriginalSection, ...]
     withhold_reason: WholeWorkOriginalWithholdReason | None
     checked_programme: FragmentProgrammeCheckedReference | None = None
+    # Admitted source-owned dates from the one composition. Not an effective
+    # state. Absent when that closure has no admitted date.
+    source_owned_closure: object | None = None
 
     def __post_init__(self) -> None:
         if hasattr(self, "full_work_checked_origin"):
             raise ValueError("full_work_checked_origin is not this receipt")
+        if self.source_owned_closure is not None:
+            from lawvm.finland.enactment_genesis.body_fragment_composition import (
+                SourceOwnedProgrammeClosure,
+            )
+
+            closure = self.source_owned_closure
+            if type(closure) is not SourceOwnedProgrammeClosure or not closure.fixed_dates:
+                raise ValueError("owned original carries no admitted source-owned date")
         if self.status is WholeWorkOriginalConsumptionStatus.CONSUMED:
             if self.withhold_reason is not None or not self.sections:
                 raise ValueError("a consumed original has sections and no withhold reason")
@@ -907,4 +922,8 @@ def compose_owned_whole_work_original(
         exact_source_topology=topology,
     )
     composition = compute_finland_body_fragment_composition(genesis_request)
-    return composition.whole_work_original
+    received = composition.whole_work_original
+    closure = composition.source_owned_closure
+    if closure.fixed_dates:
+        return replace(received, source_owned_closure=closure)
+    return received
