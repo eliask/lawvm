@@ -795,6 +795,28 @@ def _move_rider_origin_path(
     return origin
 
 
+def _occupant_slot_identity(
+    address: LegalAddress,
+) -> tuple[
+    str | None,
+    tuple[tuple[str, str], ...],
+    tuple[tuple[int, int], ...],
+]:
+    """Root, normalized path, and ordinal frame of one section slot.
+
+    Path text alone is not the slot. A different compartment root or ordinal
+    is a different address, even when the normalized labels coincide.
+    """
+
+    return (
+        address.root,
+        tuple(
+            (kind, normalized_label_key(label)) for kind, label in address.path
+        ),
+        address.ordinals,
+    )
+
+
 def _occupant_installer_effective(
     replay_history_ops,
     target_address: LegalAddress | None,
@@ -809,14 +831,15 @@ def _occupant_installer_effective(
     family, place an EARLIER already-expired temporary occupant in the slot
     before a later-window re-insert is applied. ``expires`` (the kernel's
     EXCLUSIVE cutoff, may be "") is returned so the disjoint-window check can
-    reason about the occupant's window END, not just its start.
+    reason about the occupant's window END, not just its start. A later row
+    in another root, ordinal, or chapter is not this slot and cannot supply
+    the expiry. The returned expiry is the observed source value; an empty
+    string is the only checked non-expiry.
     """
     if not replay_history_ops or target_address is None:
         return None
-    target_key = tuple(
-        (kind, normalized_label_key(label)) for kind, label in target_address.path
-    )
-    if not target_key or target_key[-1][0] != "section":
+    target_key = _occupant_slot_identity(target_address)
+    if not target_key[1] or target_key[1][-1][0] != "section":
         return None
     for lo in reversed(replay_history_ops):
         action = lo.action.value
@@ -826,10 +849,7 @@ def _occupant_installer_effective(
             continue
         if lo.target.special is not None:
             continue
-        lo_key = tuple(
-            (kind, normalized_label_key(label)) for kind, label in lo.target.path
-        )
-        if lo_key != target_key:
+        if _occupant_slot_identity(lo.target) != target_key:
             continue
         source = lo.source
         if source is None or not source.effective:
@@ -1134,6 +1154,45 @@ def _canonical_iso_date_or_none(value: str) -> date | None:
         return None
 
 
+def _temporal_exception_kind(
+    incoming_effective: str,
+    incoming_expires: str,
+    occupant_effective: str,
+    occupant_expires: str,
+) -> FiTemporalOccupancyExceptionKind | None:
+    """Return a named temporal kind only when its full constructor predicate holds.
+
+    Empty ``occupant_expires`` is the checked non-expiry those predicates
+    require. A finite canonical expiry stays on the serial predicate only.
+    Any other observed expiry, including an unknown non-canonical value, is
+    not blanked into non-expiry.
+    """
+
+    incoming_start = _canonical_iso_date_or_none(incoming_effective)
+    incoming_end = _canonical_iso_date_or_none(incoming_expires)
+    occupant_start = _canonical_iso_date_or_none(occupant_effective)
+    if (
+        incoming_start is None
+        or incoming_end is None
+        or occupant_start is None
+        or not incoming_start < incoming_end
+    ):
+        return None
+    if occupant_expires == "":
+        if incoming_start == occupant_start:
+            return FiTemporalOccupancyExceptionKind.BOUNDED_OVERLAY
+        if incoming_end <= occupant_start:
+            return FiTemporalOccupancyExceptionKind.FORWARD_TWIN
+        return None
+    occupant_end = _canonical_iso_date_or_none(occupant_expires)
+    if (
+        occupant_end is not None
+        and occupant_start < occupant_end <= incoming_start < incoming_end
+    ):
+        return FiTemporalOccupancyExceptionKind.SERIAL_REENACTMENT
+    return None
+
+
 def evaluate_fi_occupancy_policy(
     state: "ReplayState",
     rop: ResolvedOp,
@@ -1247,28 +1306,12 @@ def evaluate_fi_occupancy_policy(
         )
         temporal_kind: FiTemporalOccupancyExceptionKind | None = None
         if incoming is not None and occupant is not None:
-            incoming_effective = _canonical_iso_date_or_none(incoming.effective)
-            incoming_expires = _canonical_iso_date_or_none(incoming.expires)
-            occupant_effective = _canonical_iso_date_or_none(occupant[0])
-            occupant_expires = _canonical_iso_date_or_none(occupant[2])
-            if (
-                incoming_effective is not None
-                and incoming_expires is not None
-                and occupant_effective is not None
-                and incoming_effective < incoming_expires
-            ):
-                if incoming_effective == occupant_effective:
-                    temporal_kind = FiTemporalOccupancyExceptionKind.BOUNDED_OVERLAY
-                elif incoming_expires <= occupant_effective:
-                    temporal_kind = FiTemporalOccupancyExceptionKind.FORWARD_TWIN
-                elif (
-                    occupant_expires is not None
-                    and occupant_effective
-                    < occupant_expires
-                    <= incoming_effective
-                    < incoming_expires
-                ):
-                    temporal_kind = FiTemporalOccupancyExceptionKind.SERIAL_REENACTMENT
+            temporal_kind = _temporal_exception_kind(
+                incoming.effective,
+                incoming.expires,
+                occupant[0],
+                occupant[2],
+            )
         if temporal_kind is not None and incoming is not None and occupant is not None:
             rule_id = (
                 "temporally_bounded_overlay_insert"
@@ -1283,12 +1326,7 @@ def evaluate_fi_occupancy_policy(
                 incoming_effective=incoming.effective,
                 incoming_expires=incoming.expires,
                 occupant_effective=occupant[0],
-                occupant_expires=(
-                    occupant[2]
-                    if temporal_kind
-                    is FiTemporalOccupancyExceptionKind.SERIAL_REENACTMENT
-                    else ""
-                ),
+                occupant_expires=occupant[2],
                 occupant_statute=occupant[1],
                 temporal_exception_kind=temporal_kind,
             )
