@@ -53,6 +53,33 @@ def test_compile_timelines_preserves_singular_composition_refusal() -> None:
     )
 
 
+def test_direct_entry_checked_and_ordinary_stays_on_the_checked_type_error() -> None:
+    sentinel = _CompositionSentinel()
+    with pytest.raises(TypeError) as caught:
+        compile_timelines(
+            _statute(),
+            [],
+            checked_history_composition=sentinel,  # type: ignore[arg-type]
+            checked_history_composition_expected_population=sentinel,  # type: ignore[arg-type]
+            ordinary_history_composition=sentinel,  # type: ignore[arg-type]
+            ordinary_history_composition_expected_population=sentinel,  # type: ignore[arg-type]
+        )
+    assert str(caught.value) == "checked-history composition must be exact"
+
+
+def test_direct_entry_singular_and_ordinary_stays_on_the_ordinary_type_error() -> None:
+    sentinel = _CompositionSentinel()
+    with pytest.raises(TypeError) as caught:
+        compile_timelines(
+            _statute(),
+            [],
+            checked_transition_history_input=sentinel,  # type: ignore[arg-type]
+            ordinary_history_composition=sentinel,  # type: ignore[arg-type]
+            ordinary_history_composition_expected_population=sentinel,  # type: ignore[arg-type]
+        )
+    assert str(caught.value) == "ordinary-history composition must be exact"
+
+
 def test_compile_timelines_preserves_projection_without_composition_refusal() -> None:
     with pytest.raises(ValueError) as caught:
         compile_timelines(

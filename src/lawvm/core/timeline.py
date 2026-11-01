@@ -1584,21 +1584,10 @@ def admit_history_compile_input(
             raise ValueError(
                 "ordinary-history composition projection requires its typed composition"
             )
-        if (
-            checked_history_composition is not None
-            and ordinary_history_composition is not None
-        ):
-            raise ValueError(
-                "compile_timelines cannot combine checked-history and ordinary-history composition"
-            )
-        if (
-            checked_transition_history_input is not None
-            and ordinary_history_composition is not None
-        ):
-            raise ValueError(
-                "compile_timelines cannot combine a singular checked-history input "
-                "with an ordinary-history composition"
-            )
+        # The direct entry's existing branches prefer a checked composition,
+        # then an ordinary composition, then a singular checked input. A
+        # second family stays on that branch. ``compile_timelines_ex`` is
+        # the entry that already refuses those mixes.
     elif entry == "compile_timelines_ex":
         if (
             checked_transition_history_input is not None
@@ -1645,7 +1634,7 @@ def admit_history_compile_input(
     else:
         raise ValueError("history admission entry is not a compile entry")
 
-    if checked_transition_history_input is not None:
+    def admit_singular() -> TimelineCheckedTransitionHistoryInputAccount:
         if entry == "compile_timelines_ex" and (
             type(checked_transition_history_input)
             is not TimelineCheckedTransitionHistoryInputAccount
@@ -1654,8 +1643,13 @@ def admit_history_compile_input(
                 "checked_transition_history_input must be an exact "
                 "TimelineCheckedTransitionHistoryInputAccount"
             )
+        if checked_transition_history_input is None:
+            raise RuntimeError("singular checked history admission lost its input")
         return checked_transition_history_input
-    if checked_history_composition is not None:
+
+    def admit_checked() -> TimelineParentCheckedCompositionRelation:
+        if checked_history_composition is None:
+            raise RuntimeError("checked composition admission lost its composition")
         if entry == "compile_timelines":
             if type(checked_history_composition) is not TimelineCheckedHistoryComposition:
                 raise TypeError("checked-history composition must be exact")
@@ -1686,7 +1680,10 @@ def admit_history_compile_input(
             composition=checked_history_composition,
             expected_population=owned_expected,
         )
-    if ordinary_history_composition is not None:
+
+    def admit_ordinary() -> OrdinaryCompositionCompileInput:
+        if ordinary_history_composition is None:
+            raise RuntimeError("ordinary composition admission lost its composition")
         if entry == "compile_timelines":
             if type(ordinary_history_composition) is not TimelineOrdinaryHistoryComposition:
                 raise TypeError("ordinary-history composition must be exact")
@@ -1727,6 +1724,22 @@ def admit_history_compile_input(
             ),
             original_custody=resolved_custody,
         )
+
+    if entry == "compile_timelines":
+        selected = (
+            (checked_history_composition, admit_checked),
+            (ordinary_history_composition, admit_ordinary),
+            (checked_transition_history_input, admit_singular),
+        )
+    else:
+        selected = (
+            (checked_transition_history_input, admit_singular),
+            (checked_history_composition, admit_checked),
+            (ordinary_history_composition, admit_ordinary),
+        )
+    for supplied, admit_one in selected:
+        if supplied is not None:
+            return admit_one()
     return NoContributionHistory()
 
 
