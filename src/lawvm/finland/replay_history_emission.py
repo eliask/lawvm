@@ -4926,6 +4926,62 @@ def _preserved_shell_children(
     return tuple(preserved)
 
 
+def _expected_shell_landing(
+    before_children: tuple[IRNode, ...],
+    source_children: tuple[IRNode, ...],
+    preserved: tuple[IRNode, ...],
+) -> tuple[IRNode, ...] | None:
+    """Landing apply builds for this shell: source headers, then live order.
+
+    Non-subsection source children stay in source order.  Subsections follow
+    the prestate sequence, and a written label uses the source node.  A
+    source subsection whose label is absent from the prestate is appended.
+    An empty preserved population is the source children themselves: nothing
+    was carried, so there is no merge to reorder.
+    """
+
+    if not preserved:
+        return source_children
+    prefix = tuple(
+        child
+        for child in source_children
+        if child.kind is not IRNodeKind.SUBSECTION
+    )
+    source_subsections = tuple(
+        child
+        for child in source_children
+        if child.kind is IRNodeKind.SUBSECTION
+    )
+    before_subsections = tuple(
+        child
+        for child in before_children
+        if child.kind is IRNodeKind.SUBSECTION
+    )
+    by_label: dict[str, IRNode] = {}
+    for child in source_subsections:
+        label = normalized_label_key(child.label) if child.label else ""
+        if not label or label in by_label:
+            return None
+        by_label[label] = child
+    merged: list[IRNode] = []
+    used: set[str] = set()
+    for child in before_subsections:
+        label = normalized_label_key(child.label) if child.label else ""
+        if not label:
+            return None
+        replacement = by_label.get(label)
+        if replacement is not None:
+            merged.append(replacement)
+            used.add(label)
+        else:
+            merged.append(child)
+    for child in source_subsections:
+        label = normalized_label_key(child.label) if child.label else ""
+        if label not in used:
+            merged.append(child)
+    return prefix + tuple(merged)
+
+
 def _fragmentary_section_shell_delta_is_proved(
     rop: ResolvedOp,
     evidence: AppliedGroupMemberEvidence,
@@ -4951,16 +5007,18 @@ def _fragmentary_section_shell_delta_is_proved(
     label for every other child.  A repeated or unlabelled identity is
     not proved.  Source-child count is not that correspondence: a new
     heading can make the counts equal while an old subsection remains.
-    Landed semantic children must be exactly the source children plus
-    that full population, and every preserved node must be a labelled
-    subsection.  A shorter, gapped, or candidate-chosen suffix is not
+    Landed semantic children must be the source's non-subsection children
+    followed by the prestate subsection order, with a written label taking
+    the source node.  Gluing every preserved child after the whole source
+    block is not that order: an unwritten earlier subsection would move
+    behind a later written sibling.  Every preserved node must be a
+    labelled subsection.  A shorter, gapped, or reordered landing is not
     proved.  A subsection carrying the typed
-    ``lawvm_repeal_placeholder`` marker is also admissible when that same
-    marker is already the preserved child: a same-group descendant repeal
-    may have converted an omitted live tail into a tombstone before the
-    fragmentary section shell lands.  A fabricated or newly introduced
-    tombstone remains unresolved.  Other fragmentary shapes continue to emit
-    the existing authority finding.
+    ``lawvm_repeal_placeholder`` marker is admissible only when that same
+    preserved child already carries the marker at its identity position.
+    A marker inside the source block, or a tombstone moved off that
+    position, remains unresolved.  Other fragmentary shapes continue to
+    emit the existing authority finding.
     """
 
     template = rop.op.lo
@@ -5096,7 +5154,16 @@ def _fragmentary_section_shell_delta_is_proved(
     source_children = source_semantic.children
     landed_children = landed_semantic.children
     preserved = _preserved_shell_children(before_semantic.children, source_children)
-    if preserved is None or landed_children != source_children + preserved:
+    expected = (
+        None
+        if preserved is None
+        else _expected_shell_landing(
+            before_semantic.children,
+            source_children,
+            preserved,
+        )
+    )
+    if preserved is None or expected is None or landed_children != expected:
         return False
     if not preserved:
         # Candidate-equals-source is proved only when nothing remains to carry.
@@ -5115,15 +5182,26 @@ def _fragmentary_section_shell_delta_is_proved(
         for child in tail
     ):
         return False
-    for index, child in enumerate(landed_payload.children):
+    preserved_by_key: dict[tuple[str, str], IRNode] = {}
+    for preserved_child in preserved:
+        preserved_key = _shell_child_occurrence_key(preserved_child)
+        if preserved_key is None:
+            return False
+        preserved_by_key[preserved_key] = preserved_child
+    for child in landed_children:
         marker = child.attrs.get("lawvm_repeal_placeholder")
         if marker is None:
             continue
+        child_key = _shell_child_occurrence_key(child)
+        preserved_child = (
+            preserved_by_key.get(child_key) if child_key is not None else None
+        )
         if (
-            index < len(source_children)
+            preserved_child is None
             or marker != "1"
             or child.kind is not IRNodeKind.SUBSECTION
             or child.label is None
+            or preserved_child.attrs.get("lawvm_repeal_placeholder") != "1"
             or any(
                 "lawvm_repeal_placeholder" in descendant.attrs
                 for descendant in _walk_ir_nodes(child)

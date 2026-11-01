@@ -13,11 +13,9 @@ from lawvm.core.elaboration_context import TargetContext, TargetUnitKind
 from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.ir import (
     IRNode,
-    IRStatute,
     LegalAddress,
     LegalOperation,
     OperationSource,
-    ProvisionVersion,
 )
 from lawvm.core.ir_helpers import irnode_to_text, structural_subtree_hash
 from lawvm.core.operation_calculus import project_operation_identity
@@ -26,9 +24,6 @@ from lawvm.core.temporal import (
     TemporalOperationSelector,
     TemporalScope,
 )
-from lawvm.core.timeline_materialization import materialize_body
-from lawvm.core.timeline_occurrence import TimelineSnapshotOwnership
-from lawvm.core.timeline_results import TimelineIssue
 from lawvm.core.timeline_temporal_events import (
     TemporalOperationSelectionInput,
     build_temporal_event_selection_account,
@@ -7130,8 +7125,8 @@ def test_fragmentary_shell_keeps_subsection_omitted_by_a_new_heading() -> None:
     Prestate is NUM, old subsection 1, old subsection 2.  The source is
     NUM, a new HEADING, and new subsection 1.  Equal child counts would
     keep an empty suffix and drop subsection 2.  The frame is the prestate
-    occurrences outside the source identities.  The emitted successor and
-    the materialized body both keep old subsection 2.
+    occurrences outside the source identities.  The emitted payload keeps
+    old subsection 2.  This test does not select snapshot ownership.
     """
 
     target = (("chapter", "4"), ("section", "12"))
@@ -7262,6 +7257,8 @@ def test_fragmentary_shell_keeps_subsection_omitted_by_a_new_heading() -> None:
     assert len(rows) == 1
     assert rows[0].payload == kept
     assert rows[0].payload != source_payload
+    assert "old 2" in irnode_to_text(rows[0].payload)
+    assert "new 1" in irnode_to_text(rows[0].payload)
     assert FI_FRAGMENTARY_SECTION_SHELL_PROJECTION_RULE_ID in rows[0].provenance_tags
 
     dropped_rows, dropped_pathologies, dropped_owned = emit(dropped)
@@ -7271,41 +7268,204 @@ def test_fragmentary_shell_keeps_subsection_omitted_by_a_new_heading() -> None:
         pathology.detail["reason_code"] for pathology in dropped_pathologies
     ] == ["landed_exact_payload_not_canonical_source"]
 
-    section_address = LegalAddress(path=(("section", "12"),))
-    version = ProvisionVersion(
+
+def test_fragmentary_shell_keeps_an_earlier_unwritten_subsection_in_place() -> None:
+    """An unwritten earlier subsection stays before the written sibling.
+
+    Prestate is NUM, subsections 1, 2, and 3.  The source writes subsection
+    2 and adds a heading.  Apply's tail merge lands old 1, new 2, old 3.
+    Gluing the preserved children after the source block would move old 1
+    behind new 2.  That reordered landing is not the shell projection.
+    """
+
+    target = (("chapter", "4"), ("section", "12"))
+    source = OperationSource(
+        statute_id="2099/fragmentary-order",
         effective="2099-04-01",
-        enacted="2099-04-01",
-        content=rows[0].payload,
-        operation_sequence=1,
-        content_hash="fragmentary-heading-frame",
-        snapshot_ownership="complete_subtree",
+        raw_text="12 §:n 2 momentti muutetaan",
     )
-    issues: list[TimelineIssue] = []
-
-    def _record(sink: list[TimelineIssue] | None, **kwargs: object) -> None:
-        if sink is None:
-            return
-        kwargs.pop("emit_warnings", None)
-        issues.append(TimelineIssue(**cast(dict[str, object], kwargs)))
-
-    body = materialize_body(
-        {section_address: rows[0].payload},
-        {section_address: version},
-        IRStatute(
-            statute_id="2099/fragmentary-heading",
-            title="frame",
-            body=_body(before),
-        ),
-        emit_warnings=False,
-        record_issue=_record,
-        snapshot_ownership={
-            section_address: TimelineSnapshotOwnership.COMPLETE_SUBTREE,
-        },
+    completeness = PayloadCompletenessWitness(
+        kind="fragmentary",
+        reasons=("same_group_descendant_scoped_single_subsection_shell",),
+        tail_policy="preserve_unstated_tail",
     )
-    rendered = irnode_to_text(body)
-    assert "old 2" in rendered
-    assert "new 1" in rendered
-    assert issues == []
+    source_payload = _section(
+        "12",
+        IRNode(kind=IRNodeKind.NUM, text="12 §"),
+        IRNode(kind=IRNodeKind.HEADING, text="new"),
+        _subsection("2", _content("new 2")),
+    )
+    before = _section(
+        "12",
+        IRNode(kind=IRNodeKind.NUM, text="12 §"),
+        _subsection("1", _content("old 1")),
+        _subsection("2", _content("old 2")),
+        _subsection("3", _content("old 3")),
+    )
+    in_place = _section(
+        "12",
+        IRNode(kind=IRNodeKind.NUM, text="12 §"),
+        IRNode(kind=IRNodeKind.HEADING, text="new"),
+        _subsection("1", _content("old 1")),
+        _subsection("2", _content("new 2")),
+        _subsection("3", _content("old 3")),
+    )
+    reordered = _section(
+        "12",
+        IRNode(kind=IRNodeKind.NUM, text="12 §"),
+        IRNode(kind=IRNodeKind.HEADING, text="new"),
+        _subsection("2", _content("new 2")),
+        _subsection("1", _content("old 1")),
+        _subsection("3", _content("old 3")),
+    )
+    tombstone = dc_replace(
+        _subsection("1", _content("old 1")),
+        attrs={"lawvm_repeal_placeholder": "1"},
+    )
+    before_tombstone = _section(
+        "12",
+        IRNode(kind=IRNodeKind.NUM, text="12 §"),
+        tombstone,
+        _subsection("2", _content("old 2")),
+        _subsection("3", _content("old 3")),
+    )
+    in_place_tombstone = _section(
+        "12",
+        IRNode(kind=IRNodeKind.NUM, text="12 §"),
+        IRNode(kind=IRNodeKind.HEADING, text="new"),
+        tombstone,
+        _subsection("2", _content("new 2")),
+        _subsection("3", _content("old 3")),
+    )
+    moved_tombstone = _section(
+        "12",
+        IRNode(kind=IRNodeKind.NUM, text="12 §"),
+        IRNode(kind=IRNodeKind.HEADING, text="new"),
+        _subsection("2", _content("new 2")),
+        tombstone,
+        _subsection("3", _content("old 3")),
+    )
+
+    def emit(
+        landed: IRNode,
+        *,
+        prestate: IRNode = before,
+    ) -> tuple[list[LegalOperation], list[SourcePathology], frozenset[str]]:
+        before_tree = _body(
+            IRNode(kind=IRNodeKind.CHAPTER, label="4", children=(prestate,))
+        )
+        after_tree = _body(
+            IRNode(kind=IRNodeKind.CHAPTER, label="4", children=(landed,))
+        )
+        op = AmendmentOp(
+            op_id="fragmentary-order-frame",
+            op_type=OpType.REPLACE,
+            target_unit_kind="section",
+            target_section="12",
+            target_chapter="4",
+            source_statute=source.statute_id,
+        )
+        op.lo = LegalOperation(
+            op_id=op.op_id,
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=target),
+            payload=None,
+            source=source,
+            parse_witness=ParseWitness(rule_id="fi.fragmentary_section_shell"),
+            witness_rule_id="fi.fragmentary_section_shell",
+        )
+        rop = ResolvedOp.from_amendment_op(
+            op,
+            muutos_ir=source_payload,
+            cross_ir=None,
+            target_unit_kind="section",
+            target_norm="12",
+            target_chapter="4",
+            target_address=LegalAddress(path=target),
+            op_source=source,
+            payload_completeness=completeness,
+        )
+        receipt = WriteReceipt(
+            op_id=op.op_id,
+            helper="fi.apply.resolved_op_write",
+            action="replace",
+            bound_target_path=target,
+            landed_primary_path=target,
+            replaced_paths=(target,),
+            pre_hashes={
+                receipt_address_string(target): structural_subtree_hash(prestate)
+            },
+            post_hashes={
+                receipt_address_string(target): structural_subtree_hash(landed)
+            },
+            divergence_kind=DivergenceKind.EXACT_MATCH,
+        )
+        evidence = AppliedGroupMemberEvidence(
+            rop=rop,
+            disposition="APPLIED",
+            boundary_account=_CLEAR_BOUNDARY,
+            write_receipt=receipt,
+            write_audit=ObservedWriteAudit(
+                op_id=op.op_id,
+                observed_changed_paths=(target,),
+                receipt_declared_paths=(target,),
+                undeclared_paths=(),
+                unobserved_declared_paths=(),
+                matched_rule_ids=(),
+                audit_status="clean",
+            ),
+            path_states=(AppliedPathState(target, prestate, landed),),
+            exact_target_state=AppliedPathState(target, prestate, landed),
+            apply_sequence=1,
+            full_tree_before=before_tree,
+            full_tree_after=after_tree,
+        )
+        rows: list[LegalOperation] = []
+        pathologies: list[SourcePathology] = []
+        owned = emit_landed_exact_timeline_ops(
+            [rop],
+            (evidence,),
+            rows,
+            source.statute_id,
+            "Amendment",
+            None,
+            dt.date(2099, 4, 1),
+            pathologies,
+        )
+        return rows, pathologies, owned
+
+    rows, pathologies, owned = emit(in_place)
+    assert owned == {"fragmentary-order-frame"}
+    assert pathologies == []
+    assert len(rows) == 1
+    assert rows[0].payload == in_place
+    assert FI_FRAGMENTARY_SECTION_SHELL_PROJECTION_RULE_ID in rows[0].provenance_tags
+
+    moved_rows, moved_pathologies, moved_owned = emit(reordered)
+    assert moved_owned == {"fragmentary-order-frame"}
+    assert moved_rows == []
+    assert [
+        pathology.detail["reason_code"] for pathology in moved_pathologies
+    ] == ["landed_exact_payload_not_canonical_source"]
+
+    tombstone_rows, tombstone_pathologies, tombstone_owned = emit(
+        in_place_tombstone,
+        prestate=before_tombstone,
+    )
+    assert tombstone_owned == {"fragmentary-order-frame"}
+    assert tombstone_pathologies == []
+    assert len(tombstone_rows) == 1
+    assert tombstone_rows[0].payload == in_place_tombstone
+
+    moved_tombstone_rows, moved_tombstone_pathologies, _moved_tombstone_owned = emit(
+        moved_tombstone,
+        prestate=before_tombstone,
+    )
+    assert moved_tombstone_rows == []
+    assert [
+        pathology.detail["reason_code"] for pathology in moved_tombstone_pathologies
+    ] == ["landed_exact_payload_not_canonical_source"]
 
 
 def test_landed_recovery_export_preserves_exact_repeal_action() -> None:
