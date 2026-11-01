@@ -3009,6 +3009,18 @@ def test_typed_zero_wave_composition_compiles_freezes_and_verifies_v11() -> None
         compiled.required_effect_influence_account.influence_count
         == retained.influence_count
     )
+    from lawvm.core.timeline_results import VerifiedTimelineCompilation
+
+    verified = compiled.verified_compilation
+    assert type(compiled) is TimelineCompilationResult
+    assert type(verified) is VerifiedTimelineCompilation
+    assert type(verified.history_binding) is TimelineCheckedHistoryOutputBindingAgreement
+    assert verified.timelines is compiled.finish_bundle.timelines
+    assert verified.frozen_output_product is compiled.frozen_output_product
+    assert (
+        verified.required_effect_influence_account
+        is compiled.required_effect_influence_account
+    )
     assert compiled.frozen_output_product is not None
     product = compiled.frozen_output_product
     assert (
