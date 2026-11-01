@@ -2,7 +2,8 @@
 
 This is an oracle/witness comparison layer, not amendment replay. It compares
 two parsed consolidated XML versions and reports which source paths were added,
-removed, or changed. Later replay work can use this to approximate effect
+removed, changed, or left unmatched when a duplicate xml id does not determine
+a pair. Later replay work can use this to approximate effect
 frontiers before lowering amendment Acts.
 """
 
@@ -12,15 +13,15 @@ from pathlib import Path
 from typing import Any
 from collections.abc import Mapping
 
-from lawvm.core.source_path_index import duplicate_preserving_source_path_index
 from lawvm.core.source_version_window import (
     iso_date_prefix,
     select_source_version_change_window,
     select_source_version_date_window,
 )
 from lawvm.new_zealand.acquisition import open_farchive
+from lawvm.new_zealand.agreement import NZSourceNodeCorrespondence, correspond_nz_source_documents
 from lawvm.new_zealand.dependencies import latest_xml_locator_for_work
-from lawvm.new_zealand.source_tree import NZSourceDocument, parse_nz_source_document
+from lawvm.new_zealand.source_tree import NZSourceDocument, NZSourceNode, parse_nz_source_document
 
 @dataclass(frozen=True)
 class NZNodeChange:
@@ -138,41 +139,11 @@ def diff_source_documents(
     before: NZSourceDocument,
     after: NZSourceDocument,
 ) -> NZVersionDiff:
-    before_nodes = _node_index(before)
-    after_nodes = _node_index(after)
     changes: list[NZNodeChange] = []
-    for path, identity in sorted(before_nodes.keys() | after_nodes.keys()):
-        before_node = before_nodes.get((path, identity))
-        after_node = after_nodes.get((path, identity))
-        if before_node is None and after_node is not None:
-            changes.append(
-                NZNodeChange(
-                    path=path,
-                    change_type="added",
-                    after_xml_id=after_node.xml_id,
-                    after_heading=after_node.heading,
-                )
-            )
-        elif before_node is not None and after_node is None:
-            changes.append(
-                NZNodeChange(
-                    path=path,
-                    change_type="removed",
-                    before_xml_id=before_node.xml_id,
-                    before_heading=before_node.heading,
-                )
-            )
-        elif before_node is not None and after_node is not None and _node_changed(before_node, after_node):
-            changes.append(
-                NZNodeChange(
-                    path=path,
-                    change_type="changed",
-                    before_xml_id=before_node.xml_id,
-                    after_xml_id=after_node.xml_id,
-                    before_heading=before_node.heading,
-                    after_heading=after_node.heading,
-                )
-            )
+    for correspondence in correspond_nz_source_documents(before, after):
+        change = _diff_change(correspondence)
+        if change is not None:
+            changes.append(change)
     return NZVersionDiff(
         before_version_id=before.version_id,
         after_version_id=after.version_id,
@@ -217,29 +188,51 @@ def diff_archived_versions(
     )
 
 
-def _node_changed(before: Any, after: Any) -> bool:
+def _node_changed(before: NZSourceNode, after: NZSourceNode) -> bool:
     return (
         before.heading != after.heading
         or before.deletion_status != after.deletion_status
         or before.text != after.text
-        or tuple(w.text for w in before.history) != tuple(w.text for w in after.history)
+        or tuple(witness.text for witness in before.history) != tuple(witness.text for witness in after.history)
     )
 
 
-def _node_index(document: NZSourceDocument) -> dict[tuple[tuple[str, ...], str], Any]:
-    indexed = duplicate_preserving_source_path_index(
-        document.nodes,
-        path_of=lambda node: node.path,
-        duplicate_id_of=lambda node: node.xml_id,
-    )
-    keyed: dict[tuple[tuple[str, ...], str], Any] = {}
-    for key, node in indexed.items():
-        identity = node.xml_id or f"occurrence:{key.occurrence}"
-        match = (key.source_path, identity)
-        if match in keyed:
-            match = (key.source_path, f"{identity}:occurrence:{key.occurrence}")
-        keyed[match] = node
-    return keyed
+def _diff_change(correspondence: NZSourceNodeCorrespondence) -> NZNodeChange | None:
+    before = correspondence.left
+    after = correspondence.right
+    if correspondence.pairing == "ambiguous":
+        return NZNodeChange(
+            path=correspondence.path,
+            change_type="ambiguous",
+            before_xml_id=before.xml_id if before is not None else "",
+            after_xml_id=after.xml_id if after is not None else "",
+            before_heading=before.heading if before is not None else "",
+            after_heading=after.heading if after is not None else "",
+        )
+    if before is None and after is not None:
+        return NZNodeChange(
+            path=correspondence.path,
+            change_type="added",
+            after_xml_id=after.xml_id,
+            after_heading=after.heading,
+        )
+    if before is not None and after is None:
+        return NZNodeChange(
+            path=correspondence.path,
+            change_type="removed",
+            before_xml_id=before.xml_id,
+            before_heading=before.heading,
+        )
+    if before is not None and after is not None and _node_changed(before, after):
+        return NZNodeChange(
+            path=correspondence.path,
+            change_type="changed",
+            before_xml_id=before.xml_id,
+            after_xml_id=after.xml_id,
+            before_heading=before.heading,
+            after_heading=after.heading,
+        )
+    return None
 
 
 def _previous_xml_version_for_work(

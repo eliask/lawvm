@@ -23,6 +23,8 @@ from dataclasses import dataclass
 from typing import Protocol
 from collections.abc import Sequence
 
+from lawvm.core.frozen_values import FrozenDict
+from lawvm.core.source_document.anchors import SourceAnchor
 from lawvm.core.source_document.ir import (
     AssuranceTier,
     SourceDocumentNode,
@@ -118,17 +120,78 @@ class DefaultContinuationJudge:
 
 
 @dataclass(frozen=True, slots=True, match_args=False)
+class TableFragmentContribution:
+    """Root identity of one fragment that joined a continued table.
+
+    The projected table keeps the first fragment's text, attrs, label, and
+    anchor. This record is the ordered account of what each fragment supplied,
+    so a later caption or attr map is not treated as never having been present.
+    """
+
+    text: str
+    attrs: FrozenDict
+    label: str | None
+    anchor: SourceAnchor
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.text, str):
+            raise TypeError("TableFragmentContribution.text must be a string")
+        if self.label is not None and not isinstance(self.label, str):
+            raise TypeError("TableFragmentContribution.label must be a string or None")
+        if not isinstance(self.anchor, SourceAnchor):
+            raise TypeError("TableFragmentContribution.anchor must be a SourceAnchor")
+        if type(self.attrs) is not FrozenDict:
+            raise TypeError("TableFragmentContribution.attrs must be a FrozenDict")
+        for key, value in self.attrs.items():
+            if type(key) is not str or type(value) is not str:
+                raise TypeError("TableFragmentContribution.attrs keys and values must be strings")
+
+
+@dataclass(frozen=True, slots=True, match_args=False)
+class ContinuedTableContribution:
+    """Ordered root contributions of one table that crossed a page break."""
+
+    fragments: tuple[TableFragmentContribution, ...]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.fragments, tuple):
+            raise TypeError("ContinuedTableContribution.fragments must be a tuple")
+        if len(self.fragments) < 2:
+            raise ValueError("a continued table records every joined fragment, at least two")
+        if not all(isinstance(fragment, TableFragmentContribution) for fragment in self.fragments):
+            raise TypeError(
+                "ContinuedTableContribution.fragments must contain TableFragmentContribution values"
+            )
+
+
+@dataclass(frozen=True, slots=True, match_args=False)
 class ComposedDocument:
     """A whole-document SourceDocumentIR composed from per-page block sequences.
 
     ``root`` holds the composed body followed (if any) by one unified FOOTNOTE
     container. ``composition_findings`` records every join the judge made and any
     fragment it could not resolve — nothing is silently merged or dropped.
+    ``continued_table_contributions`` is the ordered root identity of each
+    fragment of each continued table. The projected table node may keep the
+    first fragment's text, attrs, label, and anchor; the contribution is what
+    shows that later fragments were supplied.
     """
 
     root: SourceDocumentNode
     page_count: int
     composition_findings: tuple[str, ...]
+    continued_table_contributions: tuple[ContinuedTableContribution, ...]
+
+
+def _table_fragment(node: SourceDocumentNode) -> TableFragmentContribution:
+    """Capture one table fragment's root identity before projection drops it."""
+    attrs = node.attrs if type(node.attrs) is FrozenDict else FrozenDict(node.attrs)
+    return TableFragmentContribution(
+        text=node.text,
+        attrs=attrs,
+        label=node.label,
+        anchor=node.anchor,
+    )
 
 
 def _merge_table(open_table: SourceDocumentNode, next_table: SourceDocumentNode) -> SourceDocumentNode:
@@ -136,7 +199,9 @@ def _merge_table(open_table: SourceDocumentNode, next_table: SourceDocumentNode)
 
     Rows continue the grid. A nested footnote or other non-row child is an
     explicit source occurrence and stays with the table; it is not dropped
-    because it is not a ``TABLE_ROW``.
+    because it is not a ``TABLE_ROW``. Root text, attrs, label, and anchor stay
+    the first fragment's projection. Later fragments are not concatenated into
+    that text; ``compose_pages`` records them on the composition result.
     """
     tiers = [open_table.assurance_tier, next_table.assurance_tier]
     return SourceDocumentNode(
@@ -190,15 +255,39 @@ def compose_pages(
     pulled out of every page and gathered into ONE trailing FOOTNOTE container
     (the "one giant footnote set" for a multi-page table). Tables and paragraphs
     that cross a page break are merged when ``judge`` says they continue.
+
+    A continued table's projected node keeps the first fragment's root text,
+    attrs, label, and anchor. Each joined fragment is appended, in supply
+    order, to that table's contribution. The contribution cannot be recovered
+    from the projected node: a later merge still carries the first fragment's
+    root fields, so the record is accumulated as fragments are admitted.
     """
     judge = judge or DefaultContinuationJudge()
     heuristic_paragraph_join = isinstance(judge, DefaultContinuationJudge)
     body: list[SourceDocumentNode] = []
     footnotes: list[SourceDocumentNode] = []
     findings: list[str] = []
+    # Parallel to ``body``. A table run accumulates every admitted fragment;
+    # other blocks hold None. Re-reading the projected node would see only the
+    # first fragment's root fields.
+    fragment_runs: list[list[TableFragmentContribution] | None] = []
 
     def _last_open() -> SourceDocumentNode | None:
         return body[-1] if body else None
+
+    def _append_block(node: SourceDocumentNode) -> None:
+        body.append(node)
+        if node.kind is SourceDocumentNodeKind.TABLE:
+            fragment_runs.append([_table_fragment(node)])
+        else:
+            fragment_runs.append(None)
+
+    def _continue_table(open_table: SourceDocumentNode, next_table: SourceDocumentNode) -> None:
+        body[-1] = _merge_table(open_table, next_table)
+        run = fragment_runs[-1]
+        if run is None:
+            raise RuntimeError("a continued table is missing its fragment record")
+        run.append(_table_fragment(next_table))
 
     for page_idx, blocks in enumerate(pages):
         for pos, node in enumerate(blocks):
@@ -218,7 +307,7 @@ def compose_pages(
                 and node.kind is SourceDocumentNodeKind.TABLE
                 and judge.continues_table(open_node, node)
             ):
-                body[-1] = _merge_table(open_node, node)
+                _continue_table(open_node, node)
                 findings.append(f"merged table across page {page_idx}→{page_idx + 1}")
                 continue
             if (
@@ -236,7 +325,7 @@ def compose_pages(
                 )
                 findings.append(f"stitched paragraph across page {page_idx}→{page_idx + 1}")
                 continue
-            body.append(node)
+            _append_block(node)
 
     children = tuple(body)
     if footnotes:
@@ -256,8 +345,14 @@ def compose_pages(
         anchor=root_anchor,
         children=children,
     )
+    continued = tuple(
+        ContinuedTableContribution(fragments=tuple(run))
+        for run in fragment_runs
+        if run is not None and len(run) > 1
+    )
     return ComposedDocument(
         root=root,
         page_count=len(pages),
         composition_findings=tuple(findings),
+        continued_table_contributions=continued,
     )

@@ -164,5 +164,37 @@ class TestSerializationRoundTrip:
         assert LineageIndependent.from_record(disjoint.to_record()) == disjoint
 
     def test_malformed_record_is_refused(self) -> None:
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="malformed lineage component token"):
             LoweringLineage.from_record({"path_label": "x", "components": ["no-equals-sign"]})
+        with pytest.raises(ValueError, match="malformed lineage component token"):
+            LoweringLineage.from_record({"path_label": "x", "components": ["not-a-component"]})
+
+    def test_independent_record_rejects_unparsed_component_tokens(self) -> None:
+        with pytest.raises(ValueError, match="malformed lineage component token"):
+            LineageIndependent.from_record(
+                {
+                    "verdict": "independent",
+                    "source_components": [1],
+                    "reference_components": [2],
+                }
+            )
+        with pytest.raises(ValueError, match="malformed lineage component token"):
+            LineageIndependent.from_record(
+                {
+                    "verdict": "independent",
+                    "source_components": ["not-a-component"],
+                    "reference_components": ["also-not-a-component"],
+                }
+            )
+        with pytest.raises(ValueError):
+            LineageIndependent.from_record(
+                {
+                    "verdict": "independent",
+                    "source_components": ["not-a-kind=engine:a"],
+                    "reference_components": ["lowering_engine=lowerer:y"],
+                }
+            )
+        with pytest.raises(ValueError):
+            LoweringLineage.from_record(
+                {"path_label": "x", "components": ["not-a-kind=engine:a"]}
+            )

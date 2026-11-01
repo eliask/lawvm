@@ -782,6 +782,49 @@ def _validate_bundle_purity(
     return violations
 
 
+def _closed_effect_payload(payload: JsonValue) -> JsonValue:
+    """Copy JSON containers. Typed payloads such as an IR node stay as they are."""
+
+    if type(payload) in {str, int, float, bool} or payload is None:
+        return payload
+    if isinstance(payload, Mapping):
+        return freeze_mapping(payload, path="CanonicalEffect.payload")
+    if isinstance(payload, list | tuple):
+        closed = tuple(_closed_effect_payload(item) for item in payload)
+        if type(payload) is tuple and all(
+            item is original for item, original in zip(closed, payload, strict=True)
+        ):
+            return payload
+        return closed
+    return payload
+
+
+def _effect_with_closed_payload(effect: CanonicalEffect) -> CanonicalEffect:
+    """Return ``effect`` with JSON containers in ``payload`` owned by the effect.
+
+    ``CanonicalEffect`` has no production constructor. The bundle is the
+    admission boundary that still retains one, and a caller mapping or list
+    must not remain reachable from that retained effect.
+    """
+
+    payload = effect.payload
+    if payload is None:
+        return effect
+    closed = _closed_effect_payload(payload)
+    if closed is payload:
+        return effect
+    return CanonicalEffect(
+        effect_id=effect.effect_id,
+        family=effect.family,
+        action=effect.action,
+        target=effect.target,
+        group_id=effect.group_id,
+        payload=closed,
+        witness_ref=effect.witness_ref,
+        source=effect.source,
+    )
+
+
 def _owned_sequence(values: Iterable[object]) -> tuple[object, ...]:
     """Copy caller sequence storage. An exact tuple is already immutable."""
 
@@ -850,7 +893,10 @@ class CanonicalBundle:
         source_effects = _owned_sequence(self.source_effects)
         effect_relations = _owned_sequence(self.effect_relations)
         effect_lifecycle_events = _owned_sequence(self.effect_lifecycle_events)
-        effects = _owned_sequence(self.effects)
+        effects = tuple(
+            _effect_with_closed_payload(effect) if isinstance(effect, CanonicalEffect) else effect
+            for effect in _owned_sequence(self.effects)
+        )
         groups = _owned_sequence(self.groups)
         source = _owned_source(self.source)
         object.__setattr__(self, "structural_ops", structural_ops)

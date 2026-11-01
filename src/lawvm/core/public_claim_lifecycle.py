@@ -226,10 +226,12 @@ PublicClaimLifecycleResidual = LifecycleResidual
 
 
 class PublicClaimPublicationRefusal(PublicClaimLifecycleError):
-    """Family history was not admitted as a current account.
+    """Family history was not admitted as a current or translated account.
 
     The residual tuple is the refusal. No current-head commitment is built,
-    and the source sequence is not rewritten to manufacture density.
+    and the source sequence is not rewritten to manufacture density. Query
+    and historical adapters raise this before translation when the family
+    validator reports residuals their protocol residual channel cannot carry.
     """
 
     def __init__(self, residuals: tuple[LifecycleResidual, ...]) -> None:
@@ -1440,6 +1442,27 @@ def _translate_public_claim_events(
     return account_id, tuple(translated)
 
 
+def _translate_validated_public_claim_events(
+    evaluations: Sequence[PublicClaimEvaluation],
+    events: Sequence[PublicClaimLifecycleEvent],
+) -> tuple[str, tuple[ArtifactLifecycleEventRecord, ...]]:
+    """Validate one family history, then translate it.
+
+    Protocol translation recomputes account roots and would otherwise hide a
+    bad predecessor or status-head root. Family residuals refuse that
+    translation; source sequences are not renumbered.
+    """
+
+    if type(evaluations) is not tuple:
+        evaluations = tuple(evaluations)
+    if type(events) is not tuple:
+        events = tuple(events)
+    projection = project_lifecycle(evaluations, events)
+    if projection.residuals:
+        raise PublicClaimPublicationRefusal(projection.residuals)
+    return _translate_public_claim_events(evaluations, events)
+
+
 def publish_public_claim_events(
     store: ArtifactLifecycleStore,
     evaluations: Sequence[PublicClaimEvaluation],
@@ -1461,10 +1484,7 @@ def publish_public_claim_events(
         evaluations = tuple(evaluations)
     if type(events) is not tuple:
         events = tuple(events)
-    projection = project_lifecycle(evaluations, events)
-    if projection.residuals:
-        raise PublicClaimPublicationRefusal(projection.residuals)
-    account_id, translated = _translate_public_claim_events(evaluations, events)
+    account_id, translated = _translate_validated_public_claim_events(evaluations, events)
     existing = store.get(PUBLIC_CLAIM_LIFECYCLE_FAMILY, account_id)
     if existing is not None and existing.events:
         raise PublicClaimLifecycleError(
@@ -1510,9 +1530,15 @@ def query_public_claim_current(
 ) -> ArtifactLifecycleQuery:
     """Exact current-head query for the public-claim evaluation family.
 
-    Supplying a historical family-local event prefix that omits a later
-    store-backed withdrawal cannot claim currentness: the store head is
-    mandatory and must match the supplied tuple.
+    Family-local events are validated before translation. A residual history,
+    including a replaced predecessor or status-head root, raises
+    :class:`PublicClaimPublicationRefusal` and is not returned as current.
+    The query result's residual channel is the shared protocol vocabulary and
+    cannot carry every family code, so the refusal keeps the family residuals.
+
+    A valid family tuple still cannot claim currentness unless it matches the
+    store head. A historical prefix that omits a later withdrawal stays a
+    store-head mismatch.
     """
 
     if type(store) is not ArtifactLifecycleStore:
@@ -1533,7 +1559,7 @@ def query_public_claim_current(
             raise PublicClaimLifecycleError(
                 "mixed public-claim and protocol event tuples are not supported"
             )
-        _account_id, translated = _translate_public_claim_events(
+        _account_id, translated = _translate_validated_public_claim_events(
             evaluation_tuple,
             family_events,
         )
@@ -1562,9 +1588,15 @@ def project_public_claim_historical_account(
     *,
     at_sequence: int | None = None,
 ) -> ArtifactLifecycleQuery:
-    """Historical shared-protocol projection (never claims currentness)."""
+    """Historical shared-protocol projection (never claims currentness).
 
-    account_id, translated = _translate_public_claim_events(evaluations, events)
+    Family events are validated before translation. Invalid history raises
+    :class:`PublicClaimPublicationRefusal` with the family residuals instead
+    of a clean historical account. A valid projection still reports
+    ``claims_current`` false.
+    """
+
+    account_id, translated = _translate_validated_public_claim_events(evaluations, events)
     return query_artifact_lifecycle(
         translated,
         family_id=PUBLIC_CLAIM_LIFECYCLE_FAMILY,

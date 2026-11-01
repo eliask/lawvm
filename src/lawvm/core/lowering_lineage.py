@@ -86,6 +86,20 @@ class LineageComponent:
         return f"{self.kind.value}={self.class_id}"
 
 
+def _lineage_component_from_token(token: JsonValue) -> LineageComponent:
+    """Admit one component token with the lineage record rule.
+
+    Non-strings and strings that are not ``kind=class_id`` are rejected.
+    Unknown kinds and empty class ids fail in the component constructor.
+    Callers must not stringify a token to make it parse.
+    """
+
+    if not isinstance(token, str) or "=" not in token:
+        raise ValueError(f"malformed lineage component token {token!r}")
+    kind_value, class_id = token.split("=", 1)
+    return LineageComponent(LineageComponentKind(kind_value), class_id)
+
+
 @dataclass(frozen=True, slots=True, match_args=False)
 class LoweringLineage:
     """The typed engine-lineage a single lowering PATH depends on.
@@ -131,13 +145,8 @@ class LoweringLineage:
         tokens = record.get("components")
         if not isinstance(label, str) or not isinstance(tokens, (list, tuple)):
             raise ValueError("malformed LoweringLineage record")
-        components: set[LineageComponent] = set()
-        for tok in tokens:
-            if not isinstance(tok, str) or "=" not in tok:
-                raise ValueError(f"malformed lineage component token {tok!r}")
-            kind_value, class_id = tok.split("=", 1)
-            components.add(LineageComponent(LineageComponentKind(kind_value), class_id))
-        return cls(path_label=label, components=frozenset(components))
+        components = frozenset(_lineage_component_from_token(tok) for tok in tokens)
+        return cls(path_label=label, components=components)
 
 
 class IndependenceFailureReason(Enum):
@@ -201,25 +210,27 @@ class LineageIndependent:
         reference = record.get("reference_components")
         if not isinstance(source, (list, tuple)) or not isinstance(reference, (list, tuple)):
             raise ValueError("malformed LineageIndependent record")
-        source_tokens = frozenset(str(s) for s in source)
-        reference_tokens = frozenset(str(r) for r in reference)
-        # Overlap matches lineage_independent: shared tokens are not independent.
+        source_components = frozenset(_lineage_component_from_token(item) for item in source)
+        reference_components = frozenset(_lineage_component_from_token(item) for item in reference)
         # Empty sets are disjoint as sets but cannot certify, the same refusal
         # as an empty LoweringLineage. Do not mint LineageIndependent for either.
-        if not source_tokens or not reference_tokens:
+        if not source_components or not reference_components:
             raise ValueError(
                 "cannot reconstruct a LineageIndependent from an empty component set; "
                 "an empty lineage cannot certify independence"
             )
-        if source_tokens & reference_tokens:
+        # The verdict record has no path labels. Independence ignores labels
+        # and is the same predicate lineage_independent applies to components.
+        verdict = lineage_independent(
+            LoweringLineage(path_label="source", components=source_components),
+            LoweringLineage(path_label="reference", components=reference_components),
+        )
+        if not isinstance(verdict, LineageIndependent):
             raise ValueError(
                 "cannot reconstruct a LineageIndependent from overlapping component sets "
                 "that lineage_independent would not certify"
             )
-        return cls(
-            source_component_tokens=source_tokens,
-            reference_component_tokens=reference_tokens,
-        )
+        return verdict
 
 
 @dataclass(frozen=True, slots=True, match_args=False)

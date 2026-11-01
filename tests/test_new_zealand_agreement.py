@@ -1,5 +1,6 @@
 from lawvm.new_zealand.agreement import compare_source_documents
 from lawvm.new_zealand.source_tree import parse_nz_source_document
+from lawvm.new_zealand.version_diff import diff_source_documents
 from lawvm.tools.cli import _build_parser
 
 def test_compare_source_documents_reports_candidate_oracle_agreement_partitions() -> None:
@@ -102,10 +103,190 @@ def test_compare_source_documents_preserves_duplicate_source_paths() -> None:
 
     assert report.summary()["rows"] == 2
     assert report.summary()["status_counts"] == {"exact": 2}
-    assert [row.path for row in report.rows] == [
-        ("prov:1", "source-duplicate:S1"),
-        ("prov:1", "source-duplicate:S1A"),
-    ]
+    assert [row.path for row in report.rows] == [("prov:1",), ("prov:1",)]
+    assert [row.candidate_xml_id for row in report.rows] == ["S1", "S1A"]
+    assert [row.oracle_xml_id for row in report.rows] == ["S1", "S1A"]
+    residual_ids = [residual.residual_id for residual in report.agreement_residuals()]
+    assert len(set(residual_ids)) == len(residual_ids) == 2
+
+
+def _duplicate_path_act(*provisions: tuple[str, str]) -> bytes:
+    body = "".join(
+        f'<prov id="{xml_id}"><label>1</label><heading>{heading}</heading></prov>'
+        for xml_id, heading in provisions
+    )
+    return f"<act><body>{body}</body></act>".encode()
+
+
+def test_same_xml_id_and_text_is_exact_and_has_no_version_diff() -> None:
+    xml = b"""\
+<act>
+  <body>
+    <prov id="S1"><label>1</label><heading>Title</heading><prov.body><para><text>Same text</text></para></prov.body></prov>
+  </body>
+</act>
+"""
+    candidate = parse_nz_source_document(xml, xml_locator="candidate", version_id="candidate")
+    oracle = parse_nz_source_document(xml, xml_locator="oracle", version_id="oracle")
+
+    report = compare_source_documents(candidate, oracle)
+    diff = diff_source_documents(candidate, oracle)
+
+    assert report.summary()["status_counts"] == {"exact": 1}
+    assert report.summary()["exact_ratio"] == 1.0
+    assert report.to_jsonable()["replay_claims"] is False
+    assert diff.summary()["changes"] == 0
+
+
+def test_same_xml_id_changed_text_is_reported_by_agreement_and_version_diff() -> None:
+    before = parse_nz_source_document(
+        b"""\
+<act>
+  <body>
+    <prov id="S1"><label>1</label><heading>Before</heading><prov.body><para><text>Old</text></para></prov.body></prov>
+  </body>
+</act>
+""",
+        version_id="before",
+    )
+    after = parse_nz_source_document(
+        b"""\
+<act>
+  <body>
+    <prov id="S1"><label>1</label><heading>After</heading><prov.body><para><text>New</text></para></prov.body></prov>
+  </body>
+</act>
+""",
+        version_id="after",
+    )
+
+    report = compare_source_documents(before, after)
+    diff = diff_source_documents(before, after)
+
+    assert report.summary()["status_counts"] == {"changed": 1}
+    assert report.rows[0].candidate_xml_id == "S1"
+    assert report.rows[0].oracle_xml_id == "S1"
+    assert diff.summary()["change_counts"] == {"changed": 1}
+    assert diff.changes[0].before_xml_id == "S1"
+    assert diff.changes[0].after_xml_id == "S1"
+    assert diff.changes[0].before_heading == "Before"
+    assert diff.changes[0].after_heading == "After"
+
+
+def test_unique_xml_ids_on_one_path_stay_exact_rows() -> None:
+    xml = _duplicate_path_act(("x", "Ex"), ("y", "Why"))
+    document = parse_nz_source_document(xml, version_id="v")
+
+    report = compare_source_documents(document, document)
+    diff = diff_source_documents(document, document)
+
+    assert report.summary()["rows"] == 2
+    assert report.summary()["status_counts"] == {"exact": 2}
+    assert report.summary()["exact_ratio"] == 1.0
+    assert {row.candidate_xml_id for row in report.rows} == {"x", "y"}
+    assert "candidate_only" not in report.summary()["status_counts"]
+    assert "oracle_only" not in report.summary()["status_counts"]
+    assert diff.summary()["changes"] == 0
+    residual_ids = [residual.residual_id for residual in report.agreement_residuals()]
+    assert len(set(residual_ids)) == 2
+
+
+def test_duplicate_xml_id_collision_keeps_every_occurrence() -> None:
+    # The id ``x:occurrence:2`` shares a path with two copies of ``x``.
+    # Rewriting a later copy as ``x:occurrence:2`` would drop the first heading.
+    before_xml = _duplicate_path_act(
+        ("x:occurrence:2", "Alpha"),
+        ("x", "Beta"),
+        ("x", "Gamma"),
+    )
+    after_xml = _duplicate_path_act(
+        ("x:occurrence:2", "Alpha changed"),
+        ("x", "Beta"),
+        ("x", "Gamma"),
+    )
+    before = parse_nz_source_document(before_xml, xml_locator="before", version_id="before")
+    after = parse_nz_source_document(after_xml, xml_locator="after", version_id="after")
+
+    report = compare_source_documents(before, after)
+    diff = diff_source_documents(before, after)
+
+    assert report.to_jsonable()["replay_claims"] is False
+    assert report.summary()["rows"] == 3
+    assert report.summary()["status_counts"] == {"changed": 1, "exact": 2}
+    assert report.summary()["exact_ratio"] == 2 / 3
+    assert sorted(row.candidate_heading for row in report.rows) == ["Alpha", "Beta", "Gamma"]
+    assert sorted(row.oracle_heading for row in report.rows) == ["Alpha changed", "Beta", "Gamma"]
+    changed = [row for row in report.rows if row.agreement_status == "changed"]
+    assert len(changed) == 1
+    assert changed[0].candidate_xml_id == "x:occurrence:2"
+    assert changed[0].oracle_xml_id == "x:occurrence:2"
+    assert changed[0].candidate_xml_id == before.nodes[0].xml_id
+    residual_ids = [residual.residual_id for residual in report.agreement_residuals()]
+    assert len(set(residual_ids)) == len(residual_ids) == 3
+    assert diff.summary()["changes"] == 1
+    assert diff.changes[0].change_type == "changed"
+    assert diff.changes[0].before_xml_id == "x:occurrence:2"
+    assert diff.changes[0].after_xml_id == "x:occurrence:2"
+    assert diff.changes[0].before_heading == "Alpha"
+    assert diff.changes[0].after_heading == "Alpha changed"
+
+
+def test_duplicate_xml_ids_do_not_pair_by_snapshot_order() -> None:
+    before = parse_nz_source_document(
+        _duplicate_path_act(
+            ("x:occurrence:2", "Alpha"),
+            ("x", "Beta"),
+            ("x", "Gamma"),
+        ),
+        version_id="before",
+    )
+    after = parse_nz_source_document(
+        _duplicate_path_act(
+            ("x", "Beta"),
+            ("x", "Gamma"),
+            ("x:occurrence:2", "Alpha changed"),
+        ),
+        version_id="after",
+    )
+
+    report = compare_source_documents(before, after)
+    diff = diff_source_documents(before, after)
+
+    assert report.summary()["status_counts"] == {"changed": 1, "exact": 2}
+    assert report.summary()["exact_ratio"] != 1.0
+    changed = [row for row in report.rows if row.agreement_status == "changed"]
+    assert changed[0].candidate_heading == "Alpha"
+    assert changed[0].oracle_heading == "Alpha changed"
+    assert changed[0].candidate_xml_id == "x:occurrence:2"
+    assert diff.summary()["change_counts"] == {"changed": 1}
+    assert diff.changes[0].before_heading == "Alpha"
+    assert diff.changes[0].after_heading == "Alpha changed"
+
+
+def test_undetermined_duplicate_xml_ids_stay_unmatched() -> None:
+    before = parse_nz_source_document(
+        _duplicate_path_act(("x", "Alpha"), ("x", "Beta")),
+        version_id="before",
+    )
+    after = parse_nz_source_document(
+        _duplicate_path_act(("x", "Gamma"), ("x", "Delta")),
+        version_id="after",
+    )
+
+    report = compare_source_documents(before, after)
+    diff = diff_source_documents(before, after)
+
+    assert report.summary()["rows"] == 4
+    assert report.summary()["status_counts"] == {"ambiguous": 4}
+    assert report.summary()["exact_ratio"] == 0.0
+    assert sorted(row.candidate_heading for row in report.rows if row.candidate_heading) == ["Alpha", "Beta"]
+    assert sorted(row.oracle_heading for row in report.rows if row.oracle_heading) == ["Delta", "Gamma"]
+    assert all((row.candidate_heading == "") ^ (row.oracle_heading == "") for row in report.rows)
+    residual_ids = [residual.residual_id for residual in report.agreement_residuals()]
+    assert len(set(residual_ids)) == 4
+    assert diff.summary()["change_counts"] == {"ambiguous": 4}
+    assert {change.before_heading for change in diff.changes if change.before_heading} == {"Alpha", "Beta"}
+    assert {change.after_heading for change in diff.changes if change.after_heading} == {"Gamma", "Delta"}
 
 
 def test_nz_agreement_cli_parse_defaults() -> None:
