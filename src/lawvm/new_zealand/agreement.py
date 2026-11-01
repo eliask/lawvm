@@ -10,7 +10,7 @@ blocked rather than treating source-vs-source comparison as replay success.
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from lawvm.core.agreement_residual import (
     AgreementResidual,
@@ -20,7 +20,7 @@ from lawvm.core.agreement_residual import (
 )
 from lawvm.core.source_path_index import duplicate_preserving_source_path_index
 from lawvm.new_zealand.acquisition import open_farchive
-from lawvm.new_zealand.source_tree import NZSourceDocument, parse_nz_source_document
+from lawvm.new_zealand.source_tree import NZSourceDocument, NZSourceNode, parse_nz_source_document
 
 # Status -> AgreementResidual status. ``exact`` rows agree; a present/present
 # divergence or a present/absent topology gap is a residual; the text-exact
@@ -33,6 +33,9 @@ _COMPARATOR_RESIDUAL_STATUS: dict[str, AgreementResidualStatus] = {
     "candidate_only": "residual",
     "text_exact_identity_drift": "frontier",
     "text_exact_history_drift": "frontier",
+    # Duplicate copies of one xml id whose cross-version pair is not determined.
+    # Counted, not dropped, and not rewritten into an xml id.
+    "ambiguous": "residual",
 }
 
 _AGREEMENT_FORBIDDEN_SHORTCUTS = (
@@ -52,6 +55,9 @@ class NZAgreementRow:
     oracle_heading: str = ""
     candidate_history_count: int = 0
     oracle_history_count: int = 0
+    # Distinguishes occurrences in residual identity. Not a cross-version
+    # identity and not an xml id.
+    account_key: str = ""
 
     def to_jsonable(self) -> dict[str, Any]:
         return {
@@ -63,6 +69,7 @@ class NZAgreementRow:
             "oracle_heading": self.oracle_heading,
             "candidate_history_count": self.candidate_history_count,
             "oracle_history_count": self.oracle_history_count,
+            "account_key": self.account_key,
         }
 
 
@@ -110,9 +117,13 @@ class NZAgreementReport:
             family = classify_comparator_status_family(row.agreement_status)
             residual_status: AgreementResidualStatus = _COMPARATOR_RESIDUAL_STATUS.get(row.agreement_status, "residual")
             path_key = "/".join(row.path) or f"row_{index}"
+            account_key = row.account_key or f"row-{index}"
             residuals.append(
                 AgreementResidual(
-                    residual_id=f"nz:{self.candidate_version_id or 'candidate'}:{path_key}:{row.agreement_status}",
+                    residual_id=(
+                        f"nz:{self.candidate_version_id or 'candidate'}:"
+                        f"{path_key}:{row.agreement_status}:{account_key}"
+                    ),
                     jurisdiction="nz",
                     agreement_surface=agreement_surface,
                     family=family,
@@ -170,49 +181,16 @@ def compare_source_documents(
     candidate: NZSourceDocument,
     oracle: NZSourceDocument,
 ) -> NZAgreementReport:
-    candidate_nodes = _node_index(candidate)
-    oracle_nodes = _node_index(oracle)
-    rows: list[NZAgreementRow] = []
-    for path, identity in sorted(candidate_nodes.keys() | oracle_nodes.keys()):
-        candidate_node = candidate_nodes.get((path, identity))
-        oracle_node = oracle_nodes.get((path, identity))
-        if candidate_node is None and oracle_node is not None:
-            rows.append(
-                NZAgreementRow(
-                    path=path,
-                    agreement_status="oracle_only",
-                    oracle_xml_id=oracle_node.xml_id,
-                    oracle_heading=oracle_node.heading,
-                )
-            )
-        elif candidate_node is not None and oracle_node is None:
-            rows.append(
-                NZAgreementRow(
-                    path=path,
-                    agreement_status="candidate_only",
-                    candidate_xml_id=candidate_node.xml_id,
-                    candidate_heading=candidate_node.heading,
-                )
-            )
-        elif candidate_node is not None and oracle_node is not None:
-            rows.append(
-                NZAgreementRow(
-                    path=path,
-                    agreement_status=_node_agreement_status(candidate_node, oracle_node),
-                    candidate_xml_id=candidate_node.xml_id,
-                    oracle_xml_id=oracle_node.xml_id,
-                    candidate_heading=candidate_node.heading,
-                    oracle_heading=oracle_node.heading,
-                    candidate_history_count=len(candidate_node.history),
-                    oracle_history_count=len(oracle_node.history),
-                )
-            )
+    rows = tuple(
+        _agreement_row(correspondence)
+        for correspondence in correspond_nz_source_documents(candidate, oracle)
+    )
     return NZAgreementReport(
         candidate_version_id=candidate.version_id,
         oracle_version_id=oracle.version_id,
         candidate_xml_locator=candidate.xml_locator,
         oracle_xml_locator=oracle.xml_locator,
-        rows=tuple(rows),
+        rows=rows,
     )
 
 
@@ -406,7 +384,7 @@ def compare_actual_replay_to_oracle(
     )
 
 
-def _node_agreement_status(candidate: Any, oracle: Any) -> str:
+def _node_agreement_status(candidate: NZSourceNode, oracle: NZSourceNode) -> str:
     legal_text_agrees = (
         candidate.heading == oracle.heading
         and candidate.deletion_status == oracle.deletion_status
@@ -421,20 +399,251 @@ def _node_agreement_status(candidate: Any, oracle: Any) -> str:
     return "exact"
 
 
-def _node_index(document: NZSourceDocument) -> dict[tuple[tuple[str, ...], str], Any]:
+# One parsed node plus its 0-based position among equal source paths.
+# The position distinguishes rows after pairing. It is not the match key.
+_IndexedSourceNode = tuple[int, NZSourceNode]
+NZCorrespondencePairing = Literal["paired", "ambiguous"]
+
+
+@dataclass(frozen=True)
+class NZSourceNodeCorrespondence:
+    """One accounted occurrence between two parsed NZ source documents.
+
+    A path that is unique on each side pairs by that path. Xml id is data on
+    the node, not the match key. Inside a duplicate path, an xml id that
+    occurs once on each side may pair across sides. Copies that share an xml
+    id stay a multiset: identical text pairs without inventing an id. When no
+    unique pair is determined, each remaining node is ``ambiguous`` rather
+    than dropped or matched by snapshot order.
+    """
+
+    path: tuple[str, ...]
+    left: NZSourceNode | None
+    right: NZSourceNode | None
+    pairing: NZCorrespondencePairing
+    account_key: str
+
+
+def correspond_nz_source_documents(
+    left: NZSourceDocument,
+    right: NZSourceDocument,
+) -> tuple[NZSourceNodeCorrespondence, ...]:
+    """Pair parsed nodes without collapsing duplicate source paths or xml ids."""
+
+    left_by_path = _index_source_nodes(left)
+    right_by_path = _index_source_nodes(right)
+    correspondences: list[NZSourceNodeCorrespondence] = []
+    for path in sorted(set(left_by_path) | set(right_by_path)):
+        correspondences.extend(
+            _correspond_source_path(
+                path,
+                left_by_path.get(path, ()),
+                right_by_path.get(path, ()),
+            )
+        )
+    return tuple(correspondences)
+
+
+def _agreement_row(correspondence: NZSourceNodeCorrespondence) -> NZAgreementRow:
+    left = correspondence.left
+    right = correspondence.right
+    if correspondence.pairing == "ambiguous":
+        status = "ambiguous"
+    elif left is None and right is not None:
+        status = "oracle_only"
+    elif left is not None and right is None:
+        status = "candidate_only"
+    elif left is not None and right is not None:
+        status = _node_agreement_status(left, right)
+    else:
+        raise RuntimeError("NZ source correspondence has no parsed node")
+    return NZAgreementRow(
+        path=correspondence.path,
+        agreement_status=status,
+        candidate_xml_id=left.xml_id if left is not None else "",
+        oracle_xml_id=right.xml_id if right is not None else "",
+        candidate_heading=left.heading if left is not None else "",
+        oracle_heading=right.heading if right is not None else "",
+        candidate_history_count=len(left.history) if left is not None else 0,
+        oracle_history_count=len(right.history) if right is not None else 0,
+        account_key=correspondence.account_key,
+    )
+
+
+def _index_source_nodes(
+    document: NZSourceDocument,
+) -> dict[tuple[str, ...], tuple[_IndexedSourceNode, ...]]:
     indexed = duplicate_preserving_source_path_index(
         document.nodes,
         path_of=lambda node: node.path,
-        duplicate_id_of=lambda node: node.xml_id,
     )
-    keyed: dict[tuple[tuple[str, ...], str], Any] = {}
+    grouped: dict[tuple[str, ...], list[_IndexedSourceNode]] = {}
     for key, node in indexed.items():
-        identity = node.xml_id or f"occurrence:{key.occurrence}"
-        match = (key.source_path, identity)
-        if match in keyed:
-            match = (key.source_path, f"{identity}:occurrence:{key.occurrence}")
-        keyed[match] = node
-    return keyed
+        grouped.setdefault(key.source_path, []).append((key.occurrence, node))
+    return {path: tuple(items) for path, items in grouped.items()}
+
+
+def _correspond_source_path(
+    path: tuple[str, ...],
+    left_items: tuple[_IndexedSourceNode, ...],
+    right_items: tuple[_IndexedSourceNode, ...],
+) -> tuple[NZSourceNodeCorrespondence, ...]:
+    if len(left_items) <= 1 and len(right_items) <= 1:
+        rows = (
+            _correspondence(
+                path,
+                left_items[0] if left_items else None,
+                right_items[0] if right_items else None,
+                "paired",
+            ),
+        )
+        return rows
+
+    left_singletons = _singleton_xml_ids(left_items)
+    right_singletons = _singleton_xml_ids(right_items)
+    used_left: set[int] = set()
+    used_right: set[int] = set()
+    rows_list: list[NZSourceNodeCorrespondence] = []
+    for xml_id in sorted(set(left_singletons) & set(right_singletons)):
+        left_item = left_singletons[xml_id]
+        right_item = right_singletons[xml_id]
+        rows_list.append(_correspondence(path, left_item, right_item, "paired"))
+        used_left.add(left_item[0])
+        used_right.add(right_item[0])
+
+    remaining_left = _group_unused(left_items, used_left)
+    remaining_right = _group_unused(right_items, used_right)
+    for xml_id in sorted(set(remaining_left) | set(remaining_right)):
+        rows_list.extend(
+            _correspond_shared_xml_id(
+                path,
+                remaining_left.get(xml_id, ()),
+                remaining_right.get(xml_id, ()),
+            )
+        )
+    _require_accounted(path, left_items, right_items, rows_list)
+    rows_list.sort(key=lambda row: row.account_key)
+    return tuple(rows_list)
+
+
+def _singleton_xml_ids(
+    items: tuple[_IndexedSourceNode, ...],
+) -> dict[str, _IndexedSourceNode]:
+    counts: dict[str, int] = {}
+    first: dict[str, _IndexedSourceNode] = {}
+    for item in items:
+        xml_id = item[1].xml_id
+        if not xml_id:
+            continue
+        counts[xml_id] = counts.get(xml_id, 0) + 1
+        first.setdefault(xml_id, item)
+    return {xml_id: item for xml_id, item in first.items() if counts[xml_id] == 1}
+
+
+def _group_unused(
+    items: tuple[_IndexedSourceNode, ...],
+    used: set[int],
+) -> dict[str, tuple[_IndexedSourceNode, ...]]:
+    grouped: dict[str, list[_IndexedSourceNode]] = {}
+    for item in items:
+        if item[0] in used:
+            continue
+        grouped.setdefault(item[1].xml_id, []).append(item)
+    return {xml_id: tuple(group) for xml_id, group in grouped.items()}
+
+
+def _correspond_shared_xml_id(
+    path: tuple[str, ...],
+    left_items: tuple[_IndexedSourceNode, ...],
+    right_items: tuple[_IndexedSourceNode, ...],
+) -> tuple[NZSourceNodeCorrespondence, ...]:
+    left_by_text: dict[tuple[str, ...], list[_IndexedSourceNode]] = {}
+    right_by_text: dict[tuple[str, ...], list[_IndexedSourceNode]] = {}
+    for item in left_items:
+        left_by_text.setdefault(_node_text_signature(item[1]), []).append(item)
+    for item in right_items:
+        right_by_text.setdefault(_node_text_signature(item[1]), []).append(item)
+
+    consumed_left: set[int] = set()
+    consumed_right: set[int] = set()
+    rows: list[NZSourceNodeCorrespondence] = []
+    for signature in sorted(set(left_by_text) & set(right_by_text)):
+        pair_count = min(len(left_by_text[signature]), len(right_by_text[signature]))
+        for index in range(pair_count):
+            left_item = left_by_text[signature][index]
+            right_item = right_by_text[signature][index]
+            rows.append(_correspondence(path, left_item, right_item, "paired"))
+            consumed_left.add(left_item[0])
+            consumed_right.add(right_item[0])
+
+    left_rest = tuple(item for item in left_items if item[0] not in consumed_left)
+    right_rest = tuple(item for item in right_items if item[0] not in consumed_right)
+    if len(left_rest) == 1 and len(right_rest) == 1:
+        rows.append(_correspondence(path, left_rest[0], right_rest[0], "paired"))
+    elif not left_rest or not right_rest:
+        for item in left_rest:
+            rows.append(_correspondence(path, item, None, "paired"))
+        for item in right_rest:
+            rows.append(_correspondence(path, None, item, "paired"))
+    else:
+        for item in left_rest:
+            rows.append(_correspondence(path, item, None, "ambiguous"))
+        for item in right_rest:
+            rows.append(_correspondence(path, None, item, "ambiguous"))
+    return tuple(rows)
+
+
+def _node_text_signature(node: NZSourceNode) -> tuple[str, ...]:
+    return (
+        node.heading,
+        node.deletion_status,
+        node.text,
+        *(witness.text for witness in node.history),
+    )
+
+
+def _correspondence(
+    path: tuple[str, ...],
+    left: _IndexedSourceNode | None,
+    right: _IndexedSourceNode | None,
+    pairing: NZCorrespondencePairing,
+) -> NZSourceNodeCorrespondence:
+    left_occurrence = None if left is None else left[0]
+    right_occurrence = None if right is None else right[0]
+    if pairing == "ambiguous":
+        if left is not None:
+            account_key = f"ambiguous:left:{left_occurrence}"
+        else:
+            account_key = f"ambiguous:right:{right_occurrence}"
+    else:
+        account_key = f"paired:{_occurrence_token(left_occurrence)}:{_occurrence_token(right_occurrence)}"
+    return NZSourceNodeCorrespondence(
+        path=path,
+        left=None if left is None else left[1],
+        right=None if right is None else right[1],
+        pairing=pairing,
+        account_key=account_key,
+    )
+
+
+def _occurrence_token(occurrence: int | None) -> str:
+    if occurrence is None:
+        return "-"
+    return str(occurrence)
+
+
+def _require_accounted(
+    path: tuple[str, ...],
+    left_items: tuple[_IndexedSourceNode, ...],
+    right_items: tuple[_IndexedSourceNode, ...],
+    rows: list[NZSourceNodeCorrespondence],
+) -> None:
+    left_ids = [id(row.left) for row in rows if row.left is not None]
+    right_ids = [id(row.right) for row in rows if row.right is not None]
+    if len(left_ids) != len(left_items) or len(set(left_ids)) != len(left_items):
+        raise RuntimeError(f"NZ source correspondence dropped a left node at {path!r}")
+    if len(right_ids) != len(right_items) or len(set(right_ids)) != len(right_items):
+        raise RuntimeError(f"NZ source correspondence dropped a right node at {path!r}")
 
 
 def _counts(values: Any) -> dict[str, int]:

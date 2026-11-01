@@ -73,7 +73,11 @@ def test_diff_source_documents_preserves_duplicate_source_paths() -> None:
     )
 
     assert diff.summary()["change_counts"] == {"changed": 1}
-    assert diff.changes[0].path == ("prov:1", "source-duplicate:S1")
+    assert diff.changes[0].path == ("prov:1",)
+    assert diff.changes[0].before_xml_id == "S1"
+    assert diff.changes[0].after_xml_id == "S1"
+    assert diff.changes[0].before_heading == "First duplicate"
+    assert diff.changes[0].after_heading == "First duplicate changed"
 
 
 def test_archived_xml_versions_for_work_lists_xml_witnesses_newest_first() -> None:
