@@ -1797,6 +1797,22 @@ class TestCanonicalEffectContracts:
                 target=LegalAddress(path=(("section", "1"),)),
             )
 
+    def test_bundle_does_not_retain_caller_effect_payload(self) -> None:
+        payload = {"replacement": ["original"]}
+        effect = CanonicalEffect(
+            effect_id="audit:effect",
+            family="text",
+            action="text_patch",
+            target=LegalAddress(path=(("section", "1"),)),
+            payload=payload,
+        )
+        bundle = CanonicalBundle(effects=(effect,))
+        payload["replacement"].append("caller mutation")
+
+        retained = bundle.effects[0].payload
+        assert retained is not payload
+        assert retained["replacement"] == ("original",)
+
     def test_canonical_effect_rejects_untyped_target(self) -> None:
         with pytest.raises(TypeError, match="target"):
             CanonicalEffect(
