@@ -21,7 +21,7 @@ fragments are accounted, never dropped.
 """
 from dataclasses import dataclass
 from typing import Protocol
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 
 from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.source_document.anchors import SourceAnchor
@@ -129,7 +129,7 @@ class TableFragmentContribution:
     """
 
     text: str
-    attrs: Mapping[str, str]
+    attrs: FrozenDict
     label: str | None
     anchor: SourceAnchor
 
@@ -140,12 +140,11 @@ class TableFragmentContribution:
             raise TypeError("TableFragmentContribution.label must be a string or None")
         if not isinstance(self.anchor, SourceAnchor):
             raise TypeError("TableFragmentContribution.anchor must be a SourceAnchor")
-        if not isinstance(self.attrs, Mapping):
-            raise TypeError("TableFragmentContribution.attrs must be a mapping")
+        if type(self.attrs) is not FrozenDict:
+            raise TypeError("TableFragmentContribution.attrs must be a FrozenDict")
         for key, value in self.attrs.items():
-            if not isinstance(key, str) or not isinstance(value, str):
+            if type(key) is not str or type(value) is not str:
                 raise TypeError("TableFragmentContribution.attrs keys and values must be strings")
-        object.__setattr__(self, "attrs", FrozenDict(self.attrs))
 
 
 @dataclass(frozen=True, slots=True, match_args=False)
@@ -186,9 +185,10 @@ class ComposedDocument:
 
 def _table_fragment(node: SourceDocumentNode) -> TableFragmentContribution:
     """Capture one table fragment's root identity before projection drops it."""
+    attrs = node.attrs if type(node.attrs) is FrozenDict else FrozenDict(node.attrs)
     return TableFragmentContribution(
         text=node.text,
-        attrs=node.attrs,
+        attrs=attrs,
         label=node.label,
         anchor=node.anchor,
     )
