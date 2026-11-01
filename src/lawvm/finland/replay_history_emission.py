@@ -4882,6 +4882,50 @@ def _complete_section_facet_noop_member_ids(
     return frozenset(owned)
 
 
+def _shell_child_occurrence_key(child: IRNode) -> tuple[str, str] | None:
+    """Identity of one immediate section child for the shell frame.
+
+    ``NUM`` and ``HEADING`` are singular header kinds.  Every other child
+    needs a normalized label.  ``None`` means the frame cannot name it.
+    """
+
+    if child.kind in {IRNodeKind.NUM, IRNodeKind.HEADING}:
+        return (child.kind.name, "")
+    label = normalized_label_key(child.label) if child.label else ""
+    if not label:
+        return None
+    return (child.kind.name, label)
+
+
+def _preserved_shell_children(
+    before_children: tuple[IRNode, ...],
+    source_children: tuple[IRNode, ...],
+) -> tuple[IRNode, ...] | None:
+    """Prestate children outside the source occurrence footprint.
+
+    Order is the prestate order.  ``None`` means an identity is missing
+    or repeated, so the count of source children is not a substitute.
+    """
+
+    source_keys: list[tuple[str, str]] = []
+    for child in source_children:
+        key = _shell_child_occurrence_key(child)
+        if key is None or key in source_keys:
+            return None
+        source_keys.append(key)
+    written = set(source_keys)
+    preserved: list[IRNode] = []
+    seen: set[tuple[str, str]] = set()
+    for child in before_children:
+        key = _shell_child_occurrence_key(child)
+        if key is None or key in seen:
+            return None
+        seen.add(key)
+        if key not in written:
+            preserved.append(child)
+    return tuple(preserved)
+
+
 def _fragmentary_section_shell_delta_is_proved(
     rop: ResolvedOp,
     evidence: AppliedGroupMemberEvidence,
@@ -4901,11 +4945,16 @@ def _fragmentary_section_shell_delta_is_proved(
     payload.
 
     This proof is intentionally narrower than a general section merge.
-    The preserved population is the prestate semantic children after the
-    source-child prefix.  Landed semantic children must be exactly the
-    source children plus that full population, and every preserved node
-    must be a labelled subsection.  A shorter, gapped, or candidate-chosen
-    suffix is not proved.  A subsection carrying the typed
+    The preserved population is the prestate semantic children whose
+    occurrence identity is not in the source payload.  Identity is the
+    node kind for ``NUM`` and ``HEADING``, and the kind plus normalized
+    label for every other child.  A repeated or unlabelled identity is
+    not proved.  Source-child count is not that correspondence: a new
+    heading can make the counts equal while an old subsection remains.
+    Landed semantic children must be exactly the source children plus
+    that full population, and every preserved node must be a labelled
+    subsection.  A shorter, gapped, or candidate-chosen suffix is not
+    proved.  A subsection carrying the typed
     ``lawvm_repeal_placeholder`` marker is also admissible when that same
     marker is already the preserved child: a same-group descendant repeal
     may have converted an omitted live tail into a tombstone before the
@@ -5046,8 +5095,8 @@ def _fragmentary_section_shell_delta_is_proved(
 
     source_children = source_semantic.children
     landed_children = landed_semantic.children
-    preserved = before_semantic.children[len(source_children) :]
-    if landed_children != source_children + preserved:
+    preserved = _preserved_shell_children(before_semantic.children, source_children)
+    if preserved is None or landed_children != source_children + preserved:
         return False
     if not preserved:
         # Candidate-equals-source is proved only when nothing remains to carry.

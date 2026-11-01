@@ -11,7 +11,14 @@ import lawvm.finland.apply_group_replay as apply_group_replay
 from lawvm.core.compile_result import SourcePathology
 from lawvm.core.elaboration_context import TargetContext, TargetUnitKind
 from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
-from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, OperationSource
+from lawvm.core.ir import (
+    IRNode,
+    IRStatute,
+    LegalAddress,
+    LegalOperation,
+    OperationSource,
+    ProvisionVersion,
+)
 from lawvm.core.ir_helpers import irnode_to_text, structural_subtree_hash
 from lawvm.core.operation_calculus import project_operation_identity
 from lawvm.core.temporal import (
@@ -19,6 +26,9 @@ from lawvm.core.temporal import (
     TemporalOperationSelector,
     TemporalScope,
 )
+from lawvm.core.timeline_materialization import materialize_body
+from lawvm.core.timeline_occurrence import TimelineSnapshotOwnership
+from lawvm.core.timeline_results import TimelineIssue
 from lawvm.core.timeline_temporal_events import (
     TemporalOperationSelectionInput,
     build_temporal_event_selection_account,
@@ -7112,6 +7122,190 @@ def test_exact_export_fragmentary_section_shell_requires_full_preserved_tail() -
         assert [
             pathology.detail["reason_code"] for pathology in pathologies
         ] == ["landed_exact_payload_not_canonical_source"]
+
+
+def test_fragmentary_shell_keeps_subsection_omitted_by_a_new_heading() -> None:
+    """A new heading does not consume the next prestate subsection.
+
+    Prestate is NUM, old subsection 1, old subsection 2.  The source is
+    NUM, a new HEADING, and new subsection 1.  Equal child counts would
+    keep an empty suffix and drop subsection 2.  The frame is the prestate
+    occurrences outside the source identities.  The emitted successor and
+    the materialized body both keep old subsection 2.
+    """
+
+    target = (("chapter", "4"), ("section", "12"))
+    source = OperationSource(
+        statute_id="2099/fragmentary-heading",
+        effective="2099-04-01",
+        raw_text="12 § muutetaan osittain",
+    )
+    completeness = PayloadCompletenessWitness(
+        kind="fragmentary",
+        reasons=("same_group_descendant_scoped_single_subsection_shell",),
+        tail_policy="preserve_unstated_tail",
+    )
+    source_payload = _section(
+        "12",
+        IRNode(kind=IRNodeKind.NUM, text="12 §"),
+        IRNode(kind=IRNodeKind.HEADING, text="new heading"),
+        _subsection("1", _content("new 1")),
+    )
+    before = _section(
+        "12",
+        IRNode(kind=IRNodeKind.NUM, text="12 §"),
+        _subsection("1", _content("old 1")),
+        _subsection("2", _content("old 2")),
+    )
+    kept = _section(
+        "12",
+        IRNode(kind=IRNodeKind.NUM, text="12 §"),
+        IRNode(kind=IRNodeKind.HEADING, text="new heading"),
+        _subsection("1", _content("new 1")),
+        _subsection("2", _content("old 2")),
+    )
+    dropped = _section(
+        "12",
+        IRNode(kind=IRNodeKind.NUM, text="12 §"),
+        IRNode(kind=IRNodeKind.HEADING, text="new heading"),
+        _subsection("1", _content("new 1")),
+    )
+
+    def emit(landed: IRNode) -> tuple[list[LegalOperation], list[SourcePathology], frozenset[str]]:
+        before_tree = _body(
+            IRNode(kind=IRNodeKind.CHAPTER, label="4", children=(before,))
+        )
+        after_tree = _body(
+            IRNode(kind=IRNodeKind.CHAPTER, label="4", children=(landed,))
+        )
+        op = AmendmentOp(
+            op_id="fragmentary-heading-frame",
+            op_type=OpType.REPLACE,
+            target_unit_kind="section",
+            target_section="12",
+            target_chapter="4",
+            source_statute=source.statute_id,
+        )
+        op.lo = LegalOperation(
+            op_id=op.op_id,
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=LegalAddress(path=target),
+            payload=None,
+            source=source,
+            parse_witness=ParseWitness(rule_id="fi.fragmentary_section_shell"),
+            witness_rule_id="fi.fragmentary_section_shell",
+        )
+        rop = ResolvedOp.from_amendment_op(
+            op,
+            muutos_ir=source_payload,
+            cross_ir=None,
+            target_unit_kind="section",
+            target_norm="12",
+            target_chapter="4",
+            target_address=LegalAddress(path=target),
+            op_source=source,
+            payload_completeness=completeness,
+        )
+        receipt = WriteReceipt(
+            op_id=op.op_id,
+            helper="fi.apply.resolved_op_write",
+            action="replace",
+            bound_target_path=target,
+            landed_primary_path=target,
+            replaced_paths=(target,),
+            pre_hashes={
+                receipt_address_string(target): structural_subtree_hash(before)
+            },
+            post_hashes={
+                receipt_address_string(target): structural_subtree_hash(landed)
+            },
+            divergence_kind=DivergenceKind.EXACT_MATCH,
+        )
+        evidence = AppliedGroupMemberEvidence(
+            rop=rop,
+            disposition="APPLIED",
+            boundary_account=_CLEAR_BOUNDARY,
+            write_receipt=receipt,
+            write_audit=ObservedWriteAudit(
+                op_id=op.op_id,
+                observed_changed_paths=(target,),
+                receipt_declared_paths=(target,),
+                undeclared_paths=(),
+                unobserved_declared_paths=(),
+                matched_rule_ids=(),
+                audit_status="clean",
+            ),
+            path_states=(AppliedPathState(target, before, landed),),
+            exact_target_state=AppliedPathState(target, before, landed),
+            apply_sequence=1,
+            full_tree_before=before_tree,
+            full_tree_after=after_tree,
+        )
+        rows: list[LegalOperation] = []
+        pathologies: list[SourcePathology] = []
+        owned = emit_landed_exact_timeline_ops(
+            [rop],
+            (evidence,),
+            rows,
+            source.statute_id,
+            "Amendment",
+            None,
+            dt.date(2099, 4, 1),
+            pathologies,
+        )
+        return rows, pathologies, owned
+
+    rows, pathologies, owned = emit(kept)
+    assert owned == {"fragmentary-heading-frame"}
+    assert pathologies == []
+    assert len(rows) == 1
+    assert rows[0].payload == kept
+    assert rows[0].payload != source_payload
+    assert FI_FRAGMENTARY_SECTION_SHELL_PROJECTION_RULE_ID in rows[0].provenance_tags
+
+    dropped_rows, dropped_pathologies, dropped_owned = emit(dropped)
+    assert dropped_owned == {"fragmentary-heading-frame"}
+    assert dropped_rows == []
+    assert [
+        pathology.detail["reason_code"] for pathology in dropped_pathologies
+    ] == ["landed_exact_payload_not_canonical_source"]
+
+    section_address = LegalAddress(path=(("section", "12"),))
+    version = ProvisionVersion(
+        effective="2099-04-01",
+        enacted="2099-04-01",
+        content=rows[0].payload,
+        operation_sequence=1,
+        content_hash="fragmentary-heading-frame",
+        snapshot_ownership="complete_subtree",
+    )
+    issues: list[TimelineIssue] = []
+
+    def _record(sink: list[TimelineIssue] | None, **kwargs: object) -> None:
+        if sink is None:
+            return
+        kwargs.pop("emit_warnings", None)
+        issues.append(TimelineIssue(**cast(dict[str, object], kwargs)))
+
+    body = materialize_body(
+        {section_address: rows[0].payload},
+        {section_address: version},
+        IRStatute(
+            statute_id="2099/fragmentary-heading",
+            title="frame",
+            body=_body(before),
+        ),
+        emit_warnings=False,
+        record_issue=_record,
+        snapshot_ownership={
+            section_address: TimelineSnapshotOwnership.COMPLETE_SUBTREE,
+        },
+    )
+    rendered = irnode_to_text(body)
+    assert "old 2" in rendered
+    assert "new 1" in rendered
+    assert issues == []
 
 
 def test_landed_recovery_export_preserves_exact_repeal_action() -> None:
