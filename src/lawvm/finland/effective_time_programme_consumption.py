@@ -16,10 +16,12 @@ An optional source-owned closure is copied onto that consumption. A retained
 calendar date is not commencement, an effective state, or a legal-state value.
 A missing closure is not a proved vacancy and does not withhold history.
 A closure that is not closed may carry an admitted date, represented
-conditions, retained grouping classifications, and named residuals the
-account already keeps. A represented condition carries no calendar date.
-A grouping fact is not a date. A residual is not a calendar date, a
-commencement, an effective state, or a proved vacancy.
+conditions, retained grouping classifications, named residuals, and
+furniture classifications the account already keeps. A represented
+condition carries no calendar date. A grouping fact is not a date. A
+furniture fact is not a date, and signing is issuance rather than
+commencement. A residual is not a calendar date, a commencement, an
+effective state, or a proved vacancy.
 """
 
 from dataclasses import dataclass
@@ -56,6 +58,7 @@ from lawvm.finland.actual_enacted_fixed_date_plan import (
 )
 from lawvm.finland.enactment_genesis.body_fragment_composition import (
     FragmentTemporalClaimKind,
+    SourceOwnedFurnitureFact,
     SourceOwnedGroupingFact,
     SourceOwnedNamedResidual,
     SourceOwnedProgrammeClosure,
@@ -173,15 +176,17 @@ class ProgrammeHistoryProjection:
 
 @dataclass(frozen=True, slots=True)
 class SourceOwnedClosureProjection:
-    """Copied retained dates, represented conditions, grouping facts, and residuals.
+    """Copied retained dates, conditions, grouping, residuals, and furniture.
 
     A retained calendar date is not commencement, an effective state, or a
     legal-state value. ``None`` on the consumption is a missing closure, not
     a proved vacancy. A closure that is not closed may still carry an
-    admitted date, represented conditions, grouping facts, and named
-    residuals. A represented condition has no calendar date. A grouping fact
-    is not a date. A residual is not a calendar date, a commencement, an
-    effective state, or a proved vacancy. No date is not a proved vacancy.
+    admitted date, represented conditions, grouping facts, named residuals,
+    and furniture facts. A represented condition has no calendar date. A
+    grouping fact is not a date. A furniture fact is not a date, and signing
+    is issuance rather than commencement. A residual is not a calendar date,
+    a commencement, an effective state, or a proved vacancy. No date is not
+    a proved vacancy.
     """
 
     closed: bool
@@ -189,6 +194,7 @@ class SourceOwnedClosureProjection:
     represented_conditions: tuple[SourceOwnedTemporalFact, ...]
     grouping_facts: tuple[SourceOwnedGroupingFact, ...]
     named_residuals: tuple[SourceOwnedNamedResidual, ...]
+    furniture_facts: tuple[SourceOwnedFurnitureFact, ...]
 
     claims_effective_state: ClassVar[bool] = False
     claims_commencement: ClassVar[bool] = False
@@ -213,6 +219,8 @@ class SourceOwnedClosureProjection:
                 raise ValueError("source-owned grouping fact has the wrong species")
             if any(type(row) is not SourceOwnedNamedResidual for row in self.named_residuals):
                 raise ValueError("source-owned named residual has the wrong species")
+            if any(type(row) is not SourceOwnedFurnitureFact for row in self.furniture_facts):
+                raise ValueError("source-owned furniture fact has the wrong species")
             return
         if any(
             type(fact) is not SourceOwnedTemporalFact or fact.calendar_date is not None
@@ -223,6 +231,8 @@ class SourceOwnedClosureProjection:
             raise ValueError("source-owned grouping fact has the wrong species")
         if any(type(row) is not SourceOwnedNamedResidual for row in self.named_residuals):
             raise ValueError("source-owned named residual has the wrong species")
+        if any(type(row) is not SourceOwnedFurnitureFact for row in self.furniture_facts):
+            raise ValueError("source-owned furniture fact has the wrong species")
         for fact in self.fixed_dates:
             if (
                 type(fact) is not SourceOwnedTemporalFact
@@ -304,6 +314,27 @@ def _copy_named_residual(row: object) -> SourceOwnedNamedResidual:
     )
 
 
+def _copy_furniture_fact(row: object) -> SourceOwnedFurnitureFact:
+    if type(row) is not SourceOwnedFurnitureFact:
+        raise TypeError("source-owned furniture fact has the wrong species")
+    if (
+        type(row.retained_classification) is not str
+        or not row.retained_classification
+        or type(row.evidence_root) is not str
+        or not row.evidence_root
+    ):
+        raise ValueError("source-owned furniture fact is incomplete")
+    if row.section_eid is not None and type(row.section_eid) is not str:
+        raise ValueError("source-owned furniture fact is incomplete")
+    if row.claims_effective_state is not False or row.claims_commencement is not False:
+        raise ValueError("source-owned furniture fact is not a date")
+    return SourceOwnedFurnitureFact(
+        evidence_root=row.evidence_root,
+        section_eid=row.section_eid,
+        retained_classification=row.retained_classification,
+    )
+
+
 def _copy_represented_condition(fact: object) -> SourceOwnedTemporalFact:
     if type(fact) is not SourceOwnedTemporalFact:
         raise TypeError("source-owned temporal fact has the wrong species")
@@ -335,11 +366,13 @@ def _project_source_owned_closure(
     A closure marked as an effective state, or a closure whose admitted date
     was dropped, fails closed. A closure that is not closed copies an admitted
     date, any represented condition that carries no calendar date, any
-    retained grouping fact, and any named residual the closure already
-    carries. It does not become a vacancy or an effective state. No admitted
-    date copies no date. A represented condition that carries a date fails.
-    A grouping fact is not copied as a date. A residual is not copied as a
-    date, a commencement, an effective state, or a proved vacancy.
+    retained grouping fact, any named residual, and any furniture fact the
+    closure already carries. It does not become a vacancy or an effective
+    state. No admitted date copies no date. A represented condition that
+    carries a date fails. A grouping fact is not copied as a date. A
+    furniture fact is not copied as a date or as commencement. A residual
+    is not copied as a date, a commencement, an effective state, or a
+    proved vacancy.
     """
 
     if closure is None:
@@ -363,6 +396,8 @@ def _project_source_owned_closure(
             raise TypeError("source-owned grouping facts have the wrong species")
         if type(closure.named_residuals) is not tuple:
             raise TypeError("source-owned named residuals have the wrong species")
+        if type(closure.furniture_facts) is not tuple:
+            raise TypeError("source-owned furniture facts have the wrong species")
         return SourceOwnedClosureProjection(
             closed=False,
             fixed_dates=tuple(_copy_fixed_date(fact) for fact in closure.fixed_dates),
@@ -371,6 +406,7 @@ def _project_source_owned_closure(
             ),
             grouping_facts=tuple(_copy_grouping_fact(fact) for fact in closure.grouping_facts),
             named_residuals=tuple(_copy_named_residual(row) for row in closure.named_residuals),
+            furniture_facts=tuple(_copy_furniture_fact(row) for row in closure.furniture_facts),
         )
     if type(closure.fixed_dates) is not tuple or not closure.fixed_dates:
         raise ValueError("closed source-owned closure dropped its retained date")
@@ -380,6 +416,8 @@ def _project_source_owned_closure(
         raise TypeError("source-owned grouping facts have the wrong species")
     if type(closure.named_residuals) is not tuple:
         raise TypeError("source-owned named residuals have the wrong species")
+    if type(closure.furniture_facts) is not tuple:
+        raise TypeError("source-owned furniture facts have the wrong species")
     return SourceOwnedClosureProjection(
         closed=True,
         fixed_dates=tuple(_copy_fixed_date(fact) for fact in closure.fixed_dates),
@@ -388,6 +426,7 @@ def _project_source_owned_closure(
         ),
         grouping_facts=tuple(_copy_grouping_fact(fact) for fact in closure.grouping_facts),
         named_residuals=tuple(_copy_named_residual(row) for row in closure.named_residuals),
+        furniture_facts=tuple(_copy_furniture_fact(row) for row in closure.furniture_facts),
     )
 
 

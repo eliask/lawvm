@@ -435,15 +435,42 @@ class SourceOwnedNamedResidual:
 
 
 @dataclass(frozen=True, slots=True)
+class SourceOwnedFurnitureFact:
+    """One retained furniture classification from the source-construction account.
+
+    Not a calendar date, a commencement, or an effective state. The signing
+    classification is issuance. It is not a represented condition, a grouping
+    fact, or a named residual.
+    """
+
+    evidence_root: str
+    section_eid: str | None
+    retained_classification: str
+
+    claims_effective_state: ClassVar[bool] = False
+    claims_commencement: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.evidence_root) is not str or not self.evidence_root:
+            raise ValueError("source-owned furniture fact is incomplete")
+        if type(self.retained_classification) is not str or not self.retained_classification:
+            raise ValueError("source-owned furniture fact is incomplete")
+        if self.section_eid is not None and type(self.section_eid) is not str:
+            raise ValueError("source-owned furniture fact is incomplete")
+
+
+@dataclass(frozen=True, slots=True)
 class SourceOwnedProgrammeClosure:
     """Side projection of a source-construction account.
 
     ``closed`` records that the owner produced the population with no
     residual. An account that is not produced may still carry an admitted
     fixed date, represented conditions, retained grouping classifications,
-    and the named residuals that account already keeps. Those conditions
-    and grouping facts have no calendar date. A residual is not a calendar
-    date. ``claims_effective_state`` stays false. The checked origin stays
+    the named residuals that account already keeps, and the furniture
+    classifications that account already keeps. Those conditions, grouping
+    facts, and furniture facts have no calendar date. A residual is not a
+    calendar date. Signing is issuance, not commencement.
+    ``claims_effective_state`` stays false. The checked origin stays
     unset. The value query stays withheld. A residual stays visible as a
     closure that is not closed, and as its own named row. An unclosed
     closure does not keep the grouping-arm owner rows.
@@ -457,6 +484,7 @@ class SourceOwnedProgrammeClosure:
     represented_conditions: tuple[SourceOwnedTemporalFact, ...]
     grouping_facts: tuple[SourceOwnedGroupingFact, ...]
     named_residuals: tuple[SourceOwnedNamedResidual, ...]
+    furniture_facts: tuple[SourceOwnedFurnitureFact, ...]
     applicability_relation_id: str
     grouping_disposition: str
     grouping_evidence_root: str | None
@@ -478,6 +506,10 @@ class SourceOwnedProgrammeClosure:
             type(row) is not SourceOwnedNamedResidual for row in self.named_residuals
         ):
             raise ValueError("source-owned named residuals have the wrong species")
+        if type(self.furniture_facts) is not tuple or any(
+            type(row) is not SourceOwnedFurnitureFact for row in self.furniture_facts
+        ):
+            raise ValueError("source-owned furniture facts have the wrong species")
         if self.closed:
             if (
                 not self.fixed_dates
@@ -1944,6 +1976,7 @@ def _withheld_source_owned_closure() -> SourceOwnedProgrammeClosure:
         represented_conditions=(),
         grouping_facts=(),
         named_residuals=(),
+        furniture_facts=(),
         applicability_relation_id=MISSING_SOURCE_OWNED_TEMPORAL_CLAIM_RELATION,
         grouping_disposition=GROUPING_DEPENDENCY_MISSING_SEMANTICS,
         grouping_evidence_root=None,
@@ -1973,14 +2006,18 @@ def close_source_owned_programme(
     represented conditions. An account that is not produced keeps an
     admitted fixed date already on that account, the represented
     conditions that account already carries, the retained grouping
-    classifications that account already carries, and the named residuals
-    that account already carries. Those conditions and grouping facts have
-    no calendar date. A residual is not a date. A grouping row the account
+    classifications that account already carries, the named residuals
+    that account already carries, and the furniture classifications that
+    account already carries. Those conditions, grouping facts, and
+    furniture facts have no calendar date. Signing is issuance, not a
+    date. A residual is not a date. A grouping row the account
     already has, with no witness, withholds the closure, including the
     date. A residual row the account already has, with no residual root,
-    withholds the closure, including the date. The residual stays on the
-    account. Unread source contributes no date. A re-entered call, made
-    while this projection is already running, stays withheld.
+    withholds the closure, including the date. A furniture row the account
+    already has, with no witness, withholds the closure, including the
+    date. The residual stays on the account. Unread source contributes no
+    date. A re-entered call, made while this projection is already running,
+    stays withheld.
     """
     global _source_owned_close_depth
     if _source_owned_close_depth:
@@ -2007,6 +2044,15 @@ def _project_source_owned_programme(
         OccurrenceDisposition,
         _source_bytes_from_request,
         compute_fragment_programme_claims,
+    )
+    from lawvm.finland.enactment_genesis.furniture_source_construction import (
+        DOCUMENT_NUMBER_RETAINED,
+        DOCUMENT_YEAR_RETAINED,
+        FORMULA_RETAINED,
+        FPCP_DOCUMENT_IDENTITY_NO_TG_RELATION_V1,
+        FPCP_ENACTING_AUTHORITY_NO_TG_RELATION_V1,
+        FPCP_SIGNING_ISSUANCE_NO_TG_RELATION_V1,
+        SIGNING_RETAINED,
     )
     from lawvm.finland.enactment_genesis.operative_source_construction import (
         FPCP_DOMAIN_CONDITION_NO_TEXT_STATE_COMMENCEMENT_V1,
@@ -2165,16 +2211,44 @@ def _project_source_owned_programme(
             )
         return tuple(copied)
 
+    def furniture_facts() -> tuple[SourceOwnedFurnitureFact, ...] | None:
+        rule_by_retained = {
+            DOCUMENT_YEAR_RETAINED: FPCP_DOCUMENT_IDENTITY_NO_TG_RELATION_V1,
+            DOCUMENT_NUMBER_RETAINED: FPCP_DOCUMENT_IDENTITY_NO_TG_RELATION_V1,
+            SIGNING_RETAINED: FPCP_SIGNING_ISSUANCE_NO_TG_RELATION_V1,
+            FORMULA_RETAINED: FPCP_ENACTING_AUTHORITY_NO_TG_RELATION_V1,
+        }
+        copied: list[SourceOwnedFurnitureFact] = []
+        for row in account.atom_dispositions:
+            classification = row.retained_classification
+            if classification not in rule_by_retained:
+                continue
+            if row.irrelevance_rule_id != rule_by_retained[classification]:
+                continue
+            atom = atoms.get(row.atom_id)
+            if atom is None or not row.witness_root:
+                return None
+            copied.append(
+                SourceOwnedFurnitureFact(
+                    evidence_root=row.witness_root,
+                    section_eid=atom.section_eid,
+                    retained_classification=classification,
+                )
+            )
+        return tuple(copied)
+
     if not produced:
         if not fixed_dates:
             return _withheld_source_owned_closure()
         unclosed_conditions = represented_conditions()
         unclosed_grouping = grouping_facts()
         unclosed_residuals = named_residuals()
+        unclosed_furniture = furniture_facts()
         if (
             unclosed_conditions is None
             or unclosed_grouping is None
             or unclosed_residuals is None
+            or unclosed_furniture is None
         ):
             return _withheld_source_owned_closure()
         return SourceOwnedProgrammeClosure(
@@ -2186,6 +2260,7 @@ def _project_source_owned_programme(
             represented_conditions=unclosed_conditions,
             grouping_facts=unclosed_grouping,
             named_residuals=unclosed_residuals,
+            furniture_facts=unclosed_furniture,
             applicability_relation_id=TEMPORAL_APPLICABILITY_POPULATION,
             grouping_disposition=GROUPING_DEPENDENCY_MISSING_SEMANTICS,
             grouping_evidence_root=None,
@@ -2193,7 +2268,7 @@ def _project_source_owned_programme(
             owner_account_root=None,
         )
     represented = represented_conditions()
-    if represented is None:
+    if represented is None or furniture_facts() is None:
         return _withheld_source_owned_closure()
     return SourceOwnedProgrammeClosure(
         closed=True,
@@ -2204,6 +2279,7 @@ def _project_source_owned_programme(
         represented_conditions=tuple(represented),
         grouping_facts=(),
         named_residuals=(),
+        furniture_facts=(),
         applicability_relation_id=TEMPORAL_APPLICABILITY_POPULATION,
         grouping_disposition=GROUPING_DEPENDENCY_EVIDENCED_EMPTY_NA,
         grouping_evidence_root=account.grouping.grouping_evidence_root,
