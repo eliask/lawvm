@@ -682,6 +682,239 @@ def _reviewed_attestation(
     )
 
 
+def _assertion_subject(assertion: ProvenanceAssertion) -> ArtifactRef:
+    return ArtifactRef(
+        artifact_type="assertion",
+        artifact_id=assertion.assertion_id,
+        content_hash=assertion.assertion_id,
+    )
+
+
+def _authorize_exists(
+    subject: ArtifactRef,
+    graph: ProvenanceGraph,
+    assertions: list[ProvenanceAssertion],
+    attestations: list[ProvenanceAttestation],
+) -> bool:
+    """Policy satisfaction for one reviewed-exists clause. Not a mutation permit."""
+    result = authorize(
+        subject=subject,
+        profile=StrictProfile(name="synthetic-subject-match"),
+        policy=EvidenceGraphPredicate(
+            "fixture-subject-match",
+            "fixture-claim",
+            (exists("reviewed"),),
+        ),
+        graph=graph,
+        assertion_index={item.assertion_id: item for item in assertions},
+        attestation_index={item.attestation_id: item for item in attestations},
+        at=datetime(2026, 11, 1, tzinfo=timezone.utc),
+    )
+    return result.authorized
+
+
+def test_exists_requires_committed_content_hash_and_artifact_type() -> None:
+    """Same artifact id does not satisfy exists for another hash or type.
+
+    The attestation that really committed the queried reference still does,
+    including when that reference is not the assertion node's own hash.
+    A different artifact id stays unsatisfied.
+    """
+
+    moment = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    assertion = _make_assertion(kind="fi.v1.SUBJECT")
+    other = _make_assertion(kind="fi.v1.OTHER")
+    committed = _assertion_subject(assertion)
+    attestation = _reviewed_attestation(committed, moment, verdict="accept")
+    graph = _build_graph([assertion], [attestation])
+    assert _authorize_exists(committed, graph, [assertion], [attestation]) is True
+    assert (
+        _authorize_exists(
+            replace(committed, content_hash="different-revision"),
+            graph,
+            [assertion],
+            [attestation],
+        )
+        is False
+    )
+    assert (
+        _authorize_exists(
+            replace(committed, artifact_type="build"),
+            graph,
+            [assertion],
+            [attestation],
+        )
+        is False
+    )
+    assert (
+        _authorize_exists(
+            _assertion_subject(other),
+            graph,
+            [assertion],
+            [attestation],
+        )
+        is False
+    )
+
+    revised = replace(committed, content_hash="different-revision")
+    revised_attestation = _reviewed_attestation(revised, moment, verdict="accept")
+    revised_graph = _build_graph([assertion], [revised_attestation])
+    assert (
+        _authorize_exists(revised, revised_graph, [assertion], [revised_attestation])
+        is True
+    )
+    assert (
+        _authorize_exists(committed, revised_graph, [assertion], [revised_attestation])
+        is False
+    )
+
+
+def test_exists_rejects_edge_whose_attestation_subject_differs() -> None:
+    """A reviews edge does not select an attestation committed to another subject.
+
+    The subject that attestation actually committed still satisfies exists.
+    """
+
+    moment = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    first = _make_assertion(kind="fi.v1.FIRST")
+    second = _make_assertion(kind="fi.v1.SECOND")
+    subject = _assertion_subject(first)
+    other_subject = _assertion_subject(second)
+    attestation = _reviewed_attestation(other_subject, moment, verdict="accept")
+    builder = GraphBuilder(attestation_kind_registry_hash_val=_reg_hash())
+    builder.add_assertion(first)
+    builder.add_assertion(second)
+    builder.add_attestation(attestation)
+    builder.add_edge(
+        GraphEdge(
+            edge_id="audit-edge",
+            edge_type="reviews",
+            src_node_id=first.assertion_id,
+            dst_node_id=attestation.attestation_id,
+            payload={},
+        )
+    )
+    graph = builder.finalize()
+    population = [first, second]
+    attestations = [attestation]
+    assert _authorize_exists(subject, graph, population, attestations) is False
+    assert _authorize_exists(other_subject, graph, population, attestations) is True
+
+    about_subject = _reviewed_attestation(subject, moment, verdict="accept")
+    matched = GraphBuilder(attestation_kind_registry_hash_val=_reg_hash())
+    matched.add_assertion(first)
+    matched.add_attestation(about_subject)
+    matched.add_edge(
+        GraphEdge(
+            edge_id="audit-edge-matched",
+            edge_type="reviews",
+            src_node_id=first.assertion_id,
+            dst_node_id=about_subject.attestation_id,
+            payload={},
+        )
+    )
+    matched_graph = matched.finalize()
+    assert (
+        _authorize_exists(subject, matched_graph, [first], [about_subject]) is True
+    )
+
+
+def test_exists_accepts_external_artifact_subject_attestation_committed() -> None:
+    """An attestation may name an artifact that is not a local assertion node."""
+
+    moment = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    external = ArtifactRef("build", "external-build", "external-content")
+    attestation = _reviewed_attestation(external, moment, verdict="accept")
+    builder = GraphBuilder(attestation_kind_registry_hash_val=_reg_hash())
+    builder.add_attestation(attestation)
+    graph = builder.finalize()
+    assert not any(node.node_type == "assertion" for node in graph.nodes)
+    assert _authorize_exists(external, graph, [], [attestation]) is True
+    assert (
+        _authorize_exists(
+            replace(external, content_hash="different-revision"),
+            graph,
+            [],
+            [attestation],
+        )
+        is False
+    )
+    assert (
+        _authorize_exists(
+            replace(external, artifact_type="assertion"),
+            graph,
+            [],
+            [attestation],
+        )
+        is False
+    )
+
+
+def test_authorize_refuses_snapshot_hash_from_another_graph() -> None:
+    """A caller-supplied root is not evaluated, even when the policy would pass.
+
+    An honest graph, including one with no nodes, still evaluates under its
+    own hash. Satisfaction of that evaluation is not a mutation permit.
+    """
+
+    assertion = _make_assertion()
+    attestation = _make_attestation_for(assertion, "reviewed")
+    honest = _build_graph([assertion], [])
+    other = _build_graph([assertion], [attestation])
+    assert honest.snapshot_hash != other.snapshot_hash
+    stale = replace(honest, snapshot_hash=other.snapshot_hash)
+    subject = _assertion_subject(assertion)
+    absence = EvidenceGraphPredicate(
+        predicate_id="fixture-snapshot-root",
+        claim_kind="fi.v1.TEST",
+        required=(none("reviewed"),),
+    )
+    at = datetime(2026, 11, 1, tzinfo=timezone.utc)
+    with pytest.raises(
+        ValueError,
+        match=(
+            r"snapshot_hash is not the hash of this graph;.*"
+            rf"rule_id={EVIDENCE_KERNEL_SNAPSHOT_RULE_ID}"
+        ),
+    ):
+        authorize(
+            subject=subject,
+            profile=StrictProfile(name="synthetic-snapshot-root"),
+            policy=absence,
+            graph=stale,
+            assertion_index={assertion.assertion_id: assertion},
+            attestation_index={},
+            at=at,
+        )
+    evaluated = authorize(
+        subject=subject,
+        profile=StrictProfile(name="synthetic-snapshot-root"),
+        policy=absence,
+        graph=honest,
+        assertion_index={assertion.assertion_id: assertion},
+        attestation_index={},
+        at=at,
+    )
+    assert evaluated.authorized is True
+    assert honest.snapshot_hash == _build_graph([assertion], []).snapshot_hash
+
+    empty = GraphBuilder(attestation_kind_registry_hash_val=_reg_hash()).finalize()
+    empty_result = authorize(
+        subject=subject,
+        profile=StrictProfile(name="synthetic-snapshot-root"),
+        policy=EvidenceGraphPredicate(
+            "fixture-empty-graph",
+            "fixture-claim",
+            (exists("reviewed"),),
+        ),
+        graph=empty,
+        assertion_index={},
+        attestation_index={},
+        at=at,
+    )
+    assert empty_result.authorized is False
+
+
 def test_authorization_result_has_evidence_bundle_hash():
     assertion = _make_assertion()
     attest = _make_attestation_for(assertion, "span_verified")

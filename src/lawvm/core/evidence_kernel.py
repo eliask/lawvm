@@ -17,6 +17,10 @@ Design constraints (§12 anti-patterns)
   - Unknown ``PolicyExpr.op`` raises ValueError immediately (§12.3).
   - ``evidence_bundle_hash`` commits ``graph.snapshot_hash`` and the consulted
     subgraph of that same snapshot, not a side population.
+  - ``graph.snapshot_hash`` must be the hash of that graph. A root copied
+    from another graph is rejected before any bundle is authorized.
+  - An attestation satisfies the queried subject only when the artifact
+    reference it committed equals that subject. An edge does not replace it.
   - NO producer-kind precedence rules (§12.4).
 
 AGENTS.md §1.10: no broad try/except.
@@ -43,6 +47,8 @@ from lawvm.core.provenance_graph import (
     ProvenanceAttestation,
     ProvenanceGraph,
     SourceRef,
+    _graph_snapshot_canonical,
+    _sha256,
     assertion_canonical_payload,
     attestation_canonical_payload,
 )
@@ -126,6 +132,18 @@ def _snapshot_error(reason: str, *, type_error: bool = False) -> ValueError | Ty
 
 def _content_digest(canonical_payload: str) -> str:
     return hashlib.sha256(canonical_payload.encode("utf-8")).hexdigest()
+
+
+def _require_graph_root(graph: ProvenanceGraph) -> None:
+    """Reject a snapshot root that is not the hash of this graph."""
+
+    recomputed = _sha256(_graph_snapshot_canonical(graph.nodes, graph.edges))
+    if recomputed != graph.snapshot_hash:
+        raise ValueError(
+            "EvidenceKernel: graph snapshot_hash is not the hash of this graph; "
+            f"recomputed {recomputed!r}, graph carries {graph.snapshot_hash!r}; "
+            f"rule_id={EVIDENCE_KERNEL_SNAPSHOT_RULE_ID}"
+        )
 
 
 def _require_unique_node_ids(graph: ProvenanceGraph) -> None:
@@ -267,10 +285,12 @@ def authorize(
     AuthorizationResult — pure, deterministic, no side effects.
 
     ``authorized`` reports policy satisfaction only.  It does not permit
-    mutation.  ``assertion_index`` and ``attestation_index`` must be the
-    graph's own assertion and attestation nodes; any other population is
-    rejected before evaluation.
+    mutation.  ``graph.snapshot_hash`` must be the hash of ``graph`` itself.
+    ``assertion_index`` and ``attestation_index`` must be the graph's own
+    assertion and attestation nodes; any other population is rejected
+    before evaluation.
     """
+    _require_graph_root(graph)
     owned_assertions, owned_attestations = _bind_evidence_snapshot(
         graph,
         assertion_index,
@@ -389,28 +409,56 @@ def _eval_expr(expr: PolicyExpr, ctx: _EvalContext) -> bool:
 # ---------------------------------------------------------------------------
 
 
+_SUBJECT_SELECTING_EDGE_TYPES = frozenset({
+    "validates",
+    "reviews",
+    "refutes",
+    "retracts",
+    "supersedes",
+    "disputes",
+})
+
+
+def _committed_subject_matches(committed: ArtifactRef, queried: ArtifactRef) -> bool:
+    """True when both references are the same artifact type, id, and content hash.
+
+    A shared artifact id is not the subject. Content hash and artifact type
+    are part of the reference the attestation committed.
+    """
+
+    return (
+        committed.artifact_type == queried.artifact_type
+        and committed.artifact_id == queried.artifact_id
+        and committed.content_hash == queried.content_hash
+    )
+
+
 def _attestations_for_subject(ctx: _EvalContext) -> list[ProvenanceAttestation]:
-    """Return all attestations whose subject matches ctx.subject."""
-    subject_id = ctx.subject.artifact_id
-    result = []
+    """Return attestations committed to the queried artifact reference.
+
+    An edge can point at an attestation, but it does not supply the subject.
+    The attestation counts only when its committed reference matches.
+    """
+    queried = ctx.subject
+    subject_id = queried.artifact_id
+    result: list[ProvenanceAttestation] = []
     for edge in ctx.graph.edges:
-        if edge.edge_type in (
-            "validates",
-            "reviews",
-            "refutes",
-            "retracts",
-            "supersedes",
-            "disputes",
-        ):
-            if edge.src_node_id == subject_id or edge.payload.get("subject_id") == subject_id:
-                ctx.consulted_edge_ids.add(edge.edge_id)
-                attest = ctx.attestation_index.get(edge.dst_node_id)
-                if attest is not None:
-                    ctx.consulted_node_ids.add(edge.dst_node_id)
-                    result.append(attest)
-    # Also check attestations by direct subject field
+        if edge.edge_type not in _SUBJECT_SELECTING_EDGE_TYPES:
+            continue
+        edge_names_id = (
+            edge.src_node_id == subject_id
+            or edge.payload.get("subject_id") == subject_id
+        )
+        if not edge_names_id:
+            continue
+        attest = ctx.attestation_index.get(edge.dst_node_id)
+        if attest is None or not _committed_subject_matches(attest.subject, queried):
+            continue
+        ctx.consulted_edge_ids.add(edge.edge_id)
+        ctx.consulted_node_ids.add(edge.dst_node_id)
+        result.append(attest)
     for attest in ctx.attestation_index.values():
-        if attest.subject.artifact_id == subject_id:
+        if _committed_subject_matches(attest.subject, queried):
             ctx.consulted_node_ids.add(attest.attestation_id)
             result.append(attest)
     # Deduplicate (subject scan may overlap edge scan)
