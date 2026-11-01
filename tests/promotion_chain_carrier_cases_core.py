@@ -7,35 +7,45 @@ import pytest
 
 from lawvm.core.candidate_set_coverage import CandidateSetCoverage
 from lawvm.core.filter_result import FilterResult
-from lawvm.core.promotion_chain_carriers import (
-    AdjudicationDecision,
-    AdjudicationStatus,
-    AssessmentStatus,
-    AuthorizationAssessment,
-    CandidateClaim,
+from lawvm.core.promotion_chain_carriers.candidate import CandidateClaim
+from lawvm.core.promotion_chain_carriers.candidate_set import (
     CandidateRecord,
     CandidateSet,
-    CanonicalJsonError,
-    DependencyHead,
-    DeterminismStatus,
-    DryRunStatus,
+)
+from lawvm.core.promotion_chain_carriers.dossier import PromotionDossier
+from lawvm.core.promotion_chain_carriers.evidence import (
+    AdjudicationDecision,
+    AuthorizationAssessment,
     DryRunTransitionProof,
-    EffectiveTimeScope,
-    LegacyExecutionPermitV1,
-    PayloadMaterialityKind,
-    PermitMintRejectionCode,
-    PermitMintResult,
-    PermitMintStatus,
-    PromotionDossier,
-    PromotionResidual,
-    ProofCheckStatus,
-    SourceWitnessRecord,
-    SourceWitnessSet,
+)
+from lawvm.core.promotion_chain_carriers.hashing import (
+    CanonicalJsonError,
     canonical_json_bytes,
     canonical_json_hash,
     content_address,
     is_content_hash,
-    mint_execution_permit,
+)
+from lawvm.core.promotion_chain_carriers.mint import mint_execution_permit
+from lawvm.core.promotion_chain_carriers.permit import (
+    LegacyExecutionPermitV1,
+    PermitMintResult,
+)
+from lawvm.core.promotion_chain_carriers.source_set import (
+    SourceWitnessRecord,
+    SourceWitnessSet,
+)
+from lawvm.core.promotion_chain_carriers.types import (
+    AdjudicationStatus,
+    AssessmentStatus,
+    DependencyHead,
+    DeterminismStatus,
+    DryRunStatus,
+    EffectiveTimeScope,
+    PayloadMaterialityKind,
+    PermitMintRejectionCode,
+    PermitMintStatus,
+    PromotionResidual,
+    ProofCheckStatus,
 )
 from lawvm.core.source_lane import SourceLaneAttempt, SourceLaneSelectionEvidence
 from lawvm.substrate.source import (

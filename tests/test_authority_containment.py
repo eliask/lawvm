@@ -44,7 +44,7 @@ These tests pin (Pro §1's seven points):
    strict-consolidated-law string CONSTANT (direct or one-assignment-indirected)
    exists, and no NON-ALLOWLISTED module CALLS the legacy-carrier rejection helper
    or constructs a legacy execution permit (a no-CALL-SITE check — the carrier package
-   IS eagerly re-exported/imported, so this is NOT an import-unreachability proof). A
+   is not re-exported by the package initializer, so this is NOT an import-unreachability proof). A
    NEUTRALLY-NAMED sink writing a FULLY-DYNAMIC or IMPORTED payload is out of scope
    (a mitigated residual, not closed by these scans).
 """
@@ -58,7 +58,7 @@ from typing import Any, cast
 import pytest
 
 import lawvm.core.promotion_chain_carriers as pcc
-from lawvm.core.promotion_chain_carriers import (
+from lawvm.core.promotion_chain_carriers.permit import (
     LEGACY_EXECUTION_PERMIT_SCHEMA,
     LegacyExecutionPermitRejected,
     LegacyExecutionPermitV1,
@@ -83,14 +83,15 @@ def _src(module_relpath: str) -> str:
 
 
 def test_execution_permit_and_permit_status_not_public() -> None:
-    assert "ExecutionPermit" not in pcc.__all__
-    assert "PermitStatus" not in pcc.__all__
-    # The legacy replacement IS exported (loadable), and so is the rejection helper.
-    assert "LegacyExecutionPermitV1" in pcc.__all__
-    assert "reject_legacy_execution_permit" in pcc.__all__
-    # The old public names are not even importable attributes of the package.
+    assert getattr(pcc, "__all__", ()) == ()
+    # The package does not re-export the legacy carrier. It stays loadable
+    # from the permit module, which this test already imported.
     assert not hasattr(pcc, "ExecutionPermit")
     assert not hasattr(pcc, "PermitStatus")
+    assert not hasattr(pcc, "LegacyExecutionPermitV1")
+    assert not hasattr(pcc, "reject_legacy_execution_permit")
+    assert LegacyExecutionPermitV1 is not None
+    assert reject_legacy_execution_permit is not None
 
 
 def test_current_normative_authority_vocabulary_is_non_granting() -> None:
@@ -499,12 +500,11 @@ def test_minter_has_no_mint_path_and_is_verifier_absent() -> None:
 # Point 7 — negative reachability
 # ---------------------------------------------------------------------------
 
-# Modules that legitimately DEFINE / re-export the legacy carrier package. This
-# allowlist scopes the no-CALL-SITE check: no OTHER module may CALL the rejection
-# helper or construct a legacy permit. The package IS eagerly re-exported/imported,
-# so this is NOT an import-graph unreachability fence.
+# Modules that legitimately define the legacy carrier. This allowlist scopes
+# the no-call-site check: no other module may call the rejection helper or
+# construct a legacy permit. The package initializer does not re-export them.
+# This is not an import-graph unreachability fence.
 _CARRIER_PACKAGE_ALLOWLIST = {
-    "core/promotion_chain_carriers/__init__.py",
     "core/promotion_chain_carriers/permit.py",
     "core/promotion_chain_carriers/mint.py",
 }
@@ -525,9 +525,9 @@ def test_no_call_site_of_legacy_permit_helper_or_execution_permit_construction()
     ``reject_legacy_execution_permit(...)``, (b) CONSTRUCTS an ``ExecutionPermit(...)``, or
     (c) even NAMES the legacy carrier type ``LegacyExecutionPermitV1``.
 
-    HONEST SCOPE (why this is NOT an unreachability proof). The carrier package is
-    eagerly imported by its own ``__init__``. What this test establishes is narrower
-    and true: no production module outside the carrier package invokes
+    HONEST SCOPE (why this is NOT an unreachability proof). The carrier package
+    initializer does not re-export the legacy permit. What this test establishes
+    is narrower and true: no production module outside the carrier modules invokes
     the rejection helper,
     constructs a permit, or references the legacy carrier TYPE by name. It does NOT prove
     the carrier is unreachable "from any code that could publish"; that guarantee rests

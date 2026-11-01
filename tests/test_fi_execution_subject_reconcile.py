@@ -471,7 +471,7 @@ def test_presented_action_family_mismatch_blocks():
 def test_unprojectable_op_propagates_typed_block():
     # An op the adapter cannot project (no source statute) fails closed through the fresh
     # extraction — reconciliation never returns a family for an unprojectable op.
-    from lawvm.core.promotion_chain_carriers import UnrepresentableSubjectError
+    from lawvm.core.promotion_chain_carriers.execution_subject import UnrepresentableSubjectError
 
     rop = _replace_rop()
     rop._source_statute_override = ""
@@ -490,7 +490,7 @@ def test_unprojectable_op_propagates_typed_block():
 
 
 def _expect_unrepresentable(rop: ResolvedOp, code=None, **kw):
-    from lawvm.core.promotion_chain_carriers import UnrepresentableSubjectError
+    from lawvm.core.promotion_chain_carriers.execution_subject import UnrepresentableSubjectError
 
     with pytest.raises(UnrepresentableSubjectError) as exc:
         reconcile_action_family(rop, **kw)
@@ -1434,7 +1434,7 @@ def test_int_render_bound_tracks_runtime_digit_limit_change():
     import sys as _sys
 
     from lawvm.finland import execution_subject_adapter as _esa
-    from lawvm.core.promotion_chain_carriers import UnrepresentableSubjectError
+    from lawvm.core.promotion_chain_carriers.execution_subject import UnrepresentableSubjectError
 
     original = _sys.get_int_max_str_digits()
     try:

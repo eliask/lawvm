@@ -5,27 +5,33 @@ from enum import StrEnum
 
 import pytest
 
-from lawvm.core.promotion_chain_carriers import (
-    AdjudicationDecision,
-    AdjudicationStatus,
-    AuthorizationAssessment,
-    CandidateClaim,
+from lawvm.core.promotion_chain_carriers.candidate import CandidateClaim
+from lawvm.core.promotion_chain_carriers.candidate_set import (
     CandidateRecord,
     CandidateSet,
-    DependencyStatus,
+)
+from lawvm.core.promotion_chain_carriers.dossier import (
+    PromotionDossier,
+    validate_first_link_bindings,
+)
+from lawvm.core.promotion_chain_carriers.evidence import (
+    AdjudicationDecision,
+    AuthorizationAssessment,
     DryRunTransitionProof,
+)
+from lawvm.core.promotion_chain_carriers.mint import mint_execution_permit
+from lawvm.core.promotion_chain_carriers.permit import PermitMintResult
+from lawvm.core.promotion_chain_carriers.source_set import SourceWitnessSet
+from lawvm.core.promotion_chain_carriers.types import (
+    AdjudicationStatus,
+    DependencyStatus,
     EffectiveTimeScope,
     PayloadMaterialityKind,
     PermitConsumptionSemantics,
     PermitMintRejectionCode,
-    PermitMintResult,
     PermitMintStatus,
-    PromotionDossier,
     PromotionResidual,
     ProofCheckStatus,
-    SourceWitnessSet,
-    mint_execution_permit,
-    validate_first_link_bindings,
 )
 from lawvm.core.filter_result import FilterResult, PendingItem, RejectedItem
 from lawvm.core.quirks_disposition import QuirksDisposition
