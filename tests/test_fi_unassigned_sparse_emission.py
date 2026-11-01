@@ -3,6 +3,11 @@
 Fixtures exercise the production preparation/transition and receiving owners.
 They make no parent replay qualification or serving claim.
 """
+from tests.test_parent_process_terminal_edits import (
+    make_parent_process_terminal,
+    replace_parent_process_terminal,
+)
+
 
 import json
 from copy import copy
@@ -649,10 +654,10 @@ def test_sparse_unsupported_rider_has_no_complete_profile_fallback():
 
 def _terminal(execution):
     member = execution.applied_members[0]
-    return core.TimelineParentCompositionProcessTerminal(
+    return make_parent_process_terminal(
         source_work_id="2013/910",
         order_index=0,
-        terminal_kind=core.TimelineParentProcessTerminalKind.ORDINARY,
+        terminal_kind=core.TimelineParentOrdinaryProcessTerminal,
         source_formula_request_present=False,
         input_state=member.full_tree_before,
         input_revision=0,
@@ -843,7 +848,7 @@ def test_sparse_population_guard_is_live_at_both_compiler_entries(
     hostile = replace(
         original,
         source_terminals=(
-            replace(original.source_terminals[0], execution_evidence=execution),
+            replace_parent_process_terminal(original.source_terminals[0], execution_evidence=execution),
             *original.source_terminals[1:],
         ),
     )
@@ -1195,7 +1200,7 @@ def test_sparse_original_rows_faithfully_copied_are_independently_checked(sparse
     projection = replace(
         projection,
         receiving_input=replace(neutral_input, source_terminals=(
-            replace(terminal, execution_evidence=execution), *neutral_input.source_terminals[1:]
+            replace_parent_process_terminal(terminal, execution_evidence=execution), *neutral_input.source_terminals[1:]
         )),
         emission_bindings=(ingress.FiNeutralMemberEmissionBinding(original_capture=capture, neutral_emission=relation),),
     )
@@ -1314,7 +1319,7 @@ def test_sparse_coherent_origin_and_row_exchange_is_independently_refused(sparse
     proof = replace(relation.payload_correspondence, rows=rows)
     relation = replace(relation, member=execution.applied_members[0], payload_correspondence=proof)
     execution = replace(execution, member_emission_relations=(relation,), unresolved_member_emission_population=None)
-    forged_terminal = replace(terminal, execution_evidence=execution)
+    forged_terminal = replace_parent_process_terminal(terminal, execution_evidence=execution)
     forged_neutral = replace(
         neutral,
         receiving_input=replace(neutral_input, source_terminals=(
@@ -1861,7 +1866,7 @@ def test_crossed_fi_core_direct_projected_variants_refuse_at_original_copy_and_c
 
     neutral_input = honest_neutral.receiving_input
     terminal = neutral_input.source_terminals[0]
-    forged_terminal = replace(terminal, execution_evidence=forged_execution)
+    forged_terminal = replace_parent_process_terminal(terminal, execution_evidence=forged_execution)
     forged_neutral = replace(
         honest_neutral,
         receiving_input=replace(

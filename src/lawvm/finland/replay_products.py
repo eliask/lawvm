@@ -3646,7 +3646,7 @@ def _sibling_source_negative_candidates(
     later fail the one-wave admission.
     """
 
-    from lawvm.core.timeline_results import TimelineParentProcessTerminalKind
+    from lawvm.core.timeline_results import TimelineParentUnresolvedProcessTerminal
 
     candidates: list[TimelineParentCompositionProcessTerminal] = []
     for terminal in parent_input.source_terminals:
@@ -3656,10 +3656,7 @@ def _sibling_source_negative_candidates(
         if account is not None and account.influence_count >= 1:
             candidates.append(terminal)
             continue
-        if (
-            account is None
-            and terminal.terminal_kind is TimelineParentProcessTerminalKind.UNRESOLVED
-        ):
+        if account is None and type(terminal) is TimelineParentUnresolvedProcessTerminal:
             candidates.append(terminal)
     return tuple(candidates)
 

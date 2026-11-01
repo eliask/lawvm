@@ -407,33 +407,19 @@ def test_compile_timelines_keeps_distinct_occurrence_indexes_and_event_membershi
     events = {item.event_id: item for item in result.timeline_plan.events}
     assert events["t1-event-enacted"].excluded_authority_context is False
     assert events["t1-event-draft"].excluded_authority_context is True
-    binding_seed_inputs: list[TimelineBindingSeedInput] = []
-    binding_work_accounts: list[TimelineBindingWorkAccount] = []
-    target_binding_accounts: list[TimelineTargetBindingAccount] = []
-    version_seed_accounts: list[TimelineBoundVersionSeedAccount] = []
-    version_execution_accounts: list[TimelineVersionExecutionAccount] = []
-    version_index_accounts: list[TimelineVersionIndexAccount] = []
-    compile_timelines_ex(
-        base,
-        [first_op, second_op],
-        temporal_events=(enacted_event, draft_event),
-        binding_seed_input_out=binding_seed_inputs,
-        binding_work_account_out=binding_work_accounts,
-        target_binding_account_out=target_binding_accounts,
-        version_seed_account_out=version_seed_accounts,
-        version_execution_account_out=version_execution_accounts,
-        version_index_account_out=version_index_accounts,
-    )
-    assert len(binding_seed_inputs) == 1
-    seed_input = binding_seed_inputs[0]
+    index_account = result.version_index_account
+    assert type(index_account) is TimelineVersionIndexAccount
+    execution_account = index_account.execution_account
+    seed_account = execution_account.seed_account
+    target_account = seed_account.binding_account
+    work_account = target_account.work_account
+    seed_input = work_account.seed_input
     assert seed_input.binds_targets is False
     assert seed_input.seeds_versions is False
     assert tuple(ref.occurrence_coordinate for ref in seed_input.accepted_operation_refs) == (0, 1)
     assert seed_input.excluded_operation_refs == ()
     assert tuple(ref.occurrence_coordinate for ref in seed_input.executable_event_refs) == (0,)
     assert tuple(ref.occurrence_coordinate for ref in seed_input.excluded_event_refs) == (1,)
-    assert len(binding_work_accounts) == 1
-    work_account = binding_work_accounts[0]
     assert work_account.binds_targets is False
     assert work_account.seeds_versions is False
     assert work_account.authorizes_mutation is False
@@ -446,8 +432,6 @@ def test_compile_timelines_keeps_distinct_occurrence_indexes_and_event_membershi
         TimelineBindingWorkDisposition.REQUIRES_BINDING,
         TimelineBindingWorkDisposition.EXCLUDED,
     ]
-    assert len(target_binding_accounts) == 1
-    target_account = target_binding_accounts[0]
     assert target_account.binds_targets is True
     assert target_account.seeds_versions is False
     assert target_account.authorizes_mutation is False
@@ -467,8 +451,6 @@ def test_compile_timelines_keeps_distinct_occurrence_indexes_and_event_membershi
         TimelineTargetBindingDisposition.NOT_REQUIRED,
         TimelineTargetBindingDisposition.EXCLUDED,
     ]
-    assert len(version_seed_accounts) == 1
-    seed_account = version_seed_accounts[0]
     assert seed_account.seeds_versions is True
     assert seed_account.binds_targets is False
     assert seed_account.authorizes_mutation is False
@@ -494,8 +476,6 @@ def test_compile_timelines_keeps_distinct_occurrence_indexes_and_event_membershi
         TimelineVersionSeedDisposition.NOT_REQUIRED,
         TimelineVersionSeedDisposition.SKIPPED_EXCLUDED,
     ]
-    assert len(version_execution_accounts) == 1
-    execution_account = version_execution_accounts[0]
     assert type(execution_account) is TimelineVersionExecutionAccount
     assert execution_account.executes_versions is True
     assert execution_account.authorizes_mutation is False
@@ -526,8 +506,6 @@ def test_compile_timelines_keeps_distinct_occurrence_indexes_and_event_membershi
         TimelineVersionExecutionDisposition.SKIPPED_NOT_REQUIRED,
         TimelineVersionExecutionDisposition.SKIPPED_EXCLUDED,
     ]
-    assert len(version_index_accounts) == 1
-    index_account = version_index_accounts[0]
     assert type(index_account) is TimelineVersionIndexAccount
     assert index_account.indexes_versions is True
     assert index_account.executes_versions is False
@@ -600,27 +578,23 @@ def test_compile_timelines_records_write_family_payload_failure_on_executor() ->
             effective_date="2024-01-01",
         ),
     )
-    version_execution_accounts: list[TimelineVersionExecutionAccount] = []
-    version_index_accounts: list[TimelineVersionIndexAccount] = []
     compiled = compile_timelines_ex(
         base,
         [operation],
         temporal_events=(event,),
-        version_execution_account_out=version_execution_accounts,
-        version_index_account_out=version_index_accounts,
     )
-    assert len(version_execution_accounts) == 1
-    execution = version_execution_accounts[0].operation_executions[0]
+    index_account = compiled.version_index_account
+    assert type(index_account) is TimelineVersionIndexAccount
+    execution = index_account.execution_account.operation_executions[0]
     assert execution.disposition is TimelineVersionExecutionDisposition.FAILED_MISSING_PAYLOAD
     assert execution.authorizes_mutation is False
     assert execution.deltas == ()
     assert any(issue.kind == "missing_replace_payload" for issue in compiled.issues)
-    assert len(version_index_accounts) == 1
     assert (
-        version_index_accounts[0].operation_items[0].disposition
+        index_account.operation_items[0].disposition
         is TimelineVersionIndexDisposition.SKIPPED_FAILED
     )
-    assert version_index_accounts[0].authorizes_mutation is False
+    assert index_account.authorizes_mutation is False
     latest = compiled.timelines[address].versions[-1].content
     assert latest is not None
     assert latest.text == "old"
@@ -4612,10 +4586,7 @@ class TestDeclaredProducerPopulation:
         import lawvm.core.timeline_temporal_events as event_module
         from lawvm.core.ir import IRNode, IRNodeKind, IRStatute, OperationSource
         from lawvm.core.temporal import TemporalEvent, TemporalScope
-        from lawvm.core.timeline_occurrence import (
-            StandaloneEventAuthoritySelection,
-            StandaloneEventPlanningOutcome,
-        )
+        from lawvm.core.timeline_occurrence import StandaloneEventAuthoritySelection
 
         address = LegalAddress(path=(("section", "1"),))
         section = IRNode(
@@ -4643,14 +4614,18 @@ class TestDeclaredProducerPopulation:
             ),
             source=source,
         )
-        baseline_planning: list[StandaloneEventPlanningOutcome] = []
-        baseline_timelines = timeline_module.compile_timelines(
+        baseline_compiled = timeline_module.compile_timelines_ex(
             base,
             [],
             base_date="1990-01-01",
             temporal_events=(event,),
-            standalone_event_planning_out=baseline_planning,
         )
+        assert baseline_compiled.finish_bundle is not None
+        baseline_planning = tuple(
+            application.planning_outcome
+            for application in baseline_compiled.finish_bundle.standalone_event_applications
+        )
+        baseline_timelines = baseline_compiled.timelines
         planner_replacement_calls = 0
         authority_replacement_calls = 0
 
@@ -4689,14 +4664,18 @@ class TestDeclaredProducerPopulation:
             suppressing_authority_binding,
         )
 
-        observed_planning: list[StandaloneEventPlanningOutcome] = []
-        timelines = timeline_module.compile_timelines(
+        observed_compiled = timeline_module.compile_timelines_ex(
             base,
             [],
             base_date="1990-01-01",
             temporal_events=(event,),
-            standalone_event_planning_out=observed_planning,
         )
+        assert observed_compiled.finish_bundle is not None
+        observed_planning = tuple(
+            application.planning_outcome
+            for application in observed_compiled.finish_bundle.standalone_event_applications
+        )
+        timelines = observed_compiled.timelines
 
         assert planner_replacement_calls == 0
         assert authority_replacement_calls == 0
@@ -4727,7 +4706,6 @@ class TestDeclaredProducerPopulation:
         )
         from lawvm.core.timeline_occurrence import (
             StandaloneEventAuthoritySelection,
-            StandaloneEventPlanningOutcome,
             StandaloneEventSelectedOperationWriterSubject,
             StandaloneEventWriteBatch,
         )
@@ -4792,14 +4770,18 @@ class TestDeclaredProducerPopulation:
                 exact_addresses=(address,),
             ),
         )
-        baseline_planning: list[StandaloneEventPlanningOutcome] = []
-        baseline_timelines = timeline_module.compile_timelines(
+        baseline_compiled = timeline_module.compile_timelines_ex(
             base,
             [operation_a, operation_b],
             base_date="2018-01-01",
             temporal_events=(event,),
-            standalone_event_planning_out=baseline_planning,
         )
+        assert baseline_compiled.finish_bundle is not None
+        baseline_planning = tuple(
+            application.planning_outcome
+            for application in baseline_compiled.finish_bundle.standalone_event_applications
+        )
+        baseline_timelines = baseline_compiled.timelines
         replacement_calls = 0
 
         def redirecting_authority_binding(
@@ -4821,14 +4803,18 @@ class TestDeclaredProducerPopulation:
             "_temporal_event_authority_binding",
             redirecting_authority_binding,
         )
-        observed_planning: list[StandaloneEventPlanningOutcome] = []
-        timelines = timeline_module.compile_timelines(
+        observed_compiled = timeline_module.compile_timelines_ex(
             base,
             [operation_a, operation_b],
             base_date="2018-01-01",
             temporal_events=(event,),
-            standalone_event_planning_out=observed_planning,
         )
+        assert observed_compiled.finish_bundle is not None
+        observed_planning = tuple(
+            application.planning_outcome
+            for application in observed_compiled.finish_bundle.standalone_event_applications
+        )
+        timelines = observed_compiled.timelines
 
         assert replacement_calls == 0
         assert observed_planning == baseline_planning

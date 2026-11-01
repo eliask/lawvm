@@ -16,6 +16,7 @@ from lawvm.core.address_closed_legal_state import (
     AddressClosedProfile,
     AddressClosedProfileCheckProduced,
     AddressClosedProfileCheckRefused,
+    AddressClosedRefusal,
     AddressClosedRefusalFacet,
     AddressClosedRefusalReason,
     AdmittedContentComponent,
@@ -30,6 +31,7 @@ from lawvm.core.address_closed_legal_state import (
     OccurrenceRefusalSubject,
     WorkRefusalSubject,
     check_address_closed_profile,
+    project_address_closed_refusal_reason,
     same_address_closed_state,
 )
 
@@ -106,7 +108,14 @@ def _candidate_for(profile: AddressClosedProfile, **changes: object) -> AddressC
 def _observed(
     result: AddressClosedProfileCheckRefused,
 ) -> set[tuple[object, ...]]:
-    return {(refusal.reason, refusal.facet, refusal.subject) for refusal in result.refusals}
+    return {
+        (
+            project_address_closed_refusal_reason(refusal.facet),
+            refusal.facet,
+            refusal.subject,
+        )
+        for refusal in result.refusals
+    }
 
 
 def test_matching_candidate_keeps_admitted_content_and_excludes_identity() -> None:
@@ -487,3 +496,76 @@ def test_checker_rejects_a_non_candidate_and_does_not_import_forbidden_owners() 
         elif type(node) is ast.ImportFrom and node.module is not None:
             imported.add(node.module)
     assert imported.isdisjoint(_BANNED_IMPORTS)
+
+
+_REASON_BY_FACET = {
+    AddressClosedRefusalFacet.WORK: AddressClosedRefusalReason.WORK,
+    AddressClosedRefusalFacet.EXPRESSION: AddressClosedRefusalReason.EXPRESSION,
+    AddressClosedRefusalFacet.COMPARTMENT_POPULATION: AddressClosedRefusalReason.COMPARTMENT,
+    AddressClosedRefusalFacet.PARENT: AddressClosedRefusalReason.MISPLACED_CONTENT,
+    AddressClosedRefusalFacet.SIBLING_ORDER: AddressClosedRefusalReason.MISPLACED_CONTENT,
+    AddressClosedRefusalFacet.COMPARTMENT: AddressClosedRefusalReason.MISPLACED_CONTENT,
+    AddressClosedRefusalFacet.OCCURRENCE: AddressClosedRefusalReason.MISPLACED_CONTENT,
+    AddressClosedRefusalFacet.CONTENT_ORDER: AddressClosedRefusalReason.MISPLACED_CONTENT,
+    AddressClosedRefusalFacet.ABSENT_LOCUS: AddressClosedRefusalReason.MISSING_CONTENT,
+    AddressClosedRefusalFacet.COMPONENT_ABSENT: AddressClosedRefusalReason.MISSING_CONTENT,
+    AddressClosedRefusalFacet.OUTSIDE_LOCUS: AddressClosedRefusalReason.SURPLUS_CONTENT,
+    AddressClosedRefusalFacet.COMPONENT_OUTSIDE: AddressClosedRefusalReason.SURPLUS_CONTENT,
+    AddressClosedRefusalFacet.REPEATED_LOCUS: AddressClosedRefusalReason.DUPLICATE_CONTENT,
+    AddressClosedRefusalFacet.REPEATED_OCCURRENCE: AddressClosedRefusalReason.DUPLICATE_CONTENT,
+    AddressClosedRefusalFacet.REPEATED_COMPONENT: AddressClosedRefusalReason.DUPLICATE_CONTENT,
+}
+
+_REASON_TEXT = {
+    AddressClosedRefusalReason.WORK: "work",
+    AddressClosedRefusalReason.EXPRESSION: "expression",
+    AddressClosedRefusalReason.COMPARTMENT: "compartment",
+    AddressClosedRefusalReason.MISSING_CONTENT: "missing_content",
+    AddressClosedRefusalReason.SURPLUS_CONTENT: "surplus_content",
+    AddressClosedRefusalReason.DUPLICATE_CONTENT: "duplicate_content",
+    AddressClosedRefusalReason.MISPLACED_CONTENT: "misplaced_content",
+}
+
+
+def test_refusal_reason_is_projected_and_cannot_be_stored() -> None:
+    assert set(_REASON_BY_FACET) == set(AddressClosedRefusalFacet)
+    assert set(_REASON_TEXT) == set(AddressClosedRefusalReason)
+    for facet, reason in _REASON_BY_FACET.items():
+        assert project_address_closed_refusal_reason(facet) is reason
+    for reason, text in _REASON_TEXT.items():
+        assert reason.value == text
+    assert [field.name for field in dataclasses.fields(AddressClosedRefusal)] == [
+        "facet",
+        "subject",
+    ]
+    mismatched: dict[str, object] = {
+        "reason": AddressClosedRefusalReason.SURPLUS_CONTENT,
+        "facet": AddressClosedRefusalFacet.ABSENT_LOCUS,
+        "subject": LocusRefusalSubject("item-1"),
+    }
+    with pytest.raises(TypeError):
+        AddressClosedRefusal(**mismatched)  # type: ignore[arg-type]
+    refusal = AddressClosedRefusal(
+        facet=AddressClosedRefusalFacet.ABSENT_LOCUS,
+        subject=LocusRefusalSubject("item-1"),
+    )
+    assert project_address_closed_refusal_reason(refusal.facet) is (
+        AddressClosedRefusalReason.MISSING_CONTENT
+    )
+    with pytest.raises(AttributeError):
+        object.__setattr__(refusal, "reason", AddressClosedRefusalReason.SURPLUS_CONTENT)
+    assert not hasattr(refusal, "reason")
+    assert project_address_closed_refusal_reason(refusal.facet) is (
+        AddressClosedRefusalReason.MISSING_CONTENT
+    )
+    profile = _profile()
+    refused = check_address_closed_profile(
+        profile, _candidate_for(profile, loci=(profile.loci[0],))
+    )
+    assert type(refused) is AddressClosedProfileCheckRefused
+    produced = refused.refusals[0]
+    assert [field.name for field in dataclasses.fields(produced)] == ["facet", "subject"]
+    assert produced.facet is AddressClosedRefusalFacet.ABSENT_LOCUS
+    assert project_address_closed_refusal_reason(produced.facet) is (
+        AddressClosedRefusalReason.MISSING_CONTENT
+    )

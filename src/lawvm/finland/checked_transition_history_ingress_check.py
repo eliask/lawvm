@@ -33,7 +33,7 @@ the process post pair is checked against the checkpoint expectation only.
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, ClassVar, TypeVar, final
+from typing import TYPE_CHECKING, ClassVar, TypeVar, assert_never, final
 from lawvm.finland.parser_operation_partition_check import (
     ParserOperationPartitionAgreement,
     ParserOperationOutsideFamilyAgreement,
@@ -80,12 +80,24 @@ from lawvm.core.timeline_results import (
     TimelineRequiredEffectUnresolvedInput,
     UnknownEffectiveInstant,
     UnknownInfluenceScope,
+    TimelineParentCheckedProcessTerminal,
+    TimelineParentCheckedWaveCustody,
     TimelineParentCompositionProcessTerminal,
     TimelineParentCompositionReceivingInput,
     TimelineParentCompositionSourcePopulation,
     TimelineParentCompositionSourceSlot,
     TimelineParentFinalizationCustody,
-    TimelineParentProcessTerminalKind,
+    TimelineParentOrdinaryProcessTerminal,
+    TimelineParentProcessEffectRails,
+    TimelineParentProcessEvidenceCustody,
+    TimelineParentProcessReturnCustody,
+    TimelineParentProcessSharedCustody,
+    TimelineParentRejectedProcessTerminal,
+    TimelineParentSourceSlotIdentity,
+    TimelineParentUnavailableProcessTerminal,
+    TimelineParentUnresolvedProcessTerminal,
+    TimelineParentZeroOutputProcessTerminal,
+    is_timeline_parent_process_terminal,
     TimelineParentSelectionResidual,
     TimelineParentCompilerInputRelation,
     TimelineParentInputOccurrenceDisposition,
@@ -3519,7 +3531,7 @@ class FiNeutralSourceCompilationBinding:
             for result in self.original_parser_operation_partition_results
         ):
             raise TypeError("source binding requires exact parser partition results")
-        if type(self.neutral_terminal) is not TimelineParentCompositionProcessTerminal:
+        if not is_timeline_parent_process_terminal(self.neutral_terminal):
             raise TypeError("source binding requires the exact neutral terminal")
         if type(self.original_source_formula_construction_accounts) is not tuple or any(
             type(account) is not FinlandSourceFormulaOccurrenceAccount
@@ -4992,107 +5004,137 @@ def adapt_finland_parent_receiving_to_core_input(
                 unresolved_member_emission_population=unresolved_population,
                 projected_sparse_process_account=neutral_account,
             )
-        neutral_terminal = TimelineParentCompositionProcessTerminal(
-            source_work_id=terminal.source_work_id,
-            order_index=terminal.order_index,
-            terminal_kind=TimelineParentProcessTerminalKind(
-                terminal.terminal_kind.value
-            ),
-            source_formula_request_present=(
-                terminal.source_formula_request_present
+        expected_wave = terminal.expected_source_wave
+        checked_wave = (
+            checked_evidence.wave_evidence
+            if checked_evidence is not None
+            else None
+        )
+        if (expected_wave is None) != (checked_wave is None):
+            raise ValueError(
+                "parent expected and checked source wave evidence must join"
+            )
+        wave = (
+            None
+            if expected_wave is None or checked_wave is None
+            else TimelineParentCheckedWaveCustody(
+                expected_source_wave=expected_wave,
+                checked_wave_evidence=checked_wave,
+            )
+        )
+        if process_evidence is None or neutral_execution_evidence is None:
+            process_custody = None
+        else:
+            process_custody = TimelineParentProcessEvidenceCustody(
+                initial_state=process_evidence.initial_state,
+                before_apply_state=process_evidence.before_apply_state,
+                before_apply_revision=process_evidence.before_apply_revision,
+                attempted_state=process_evidence.attempted_state,
+                attempted_revision=process_evidence.attempted_revision,
+                returned_state=process_evidence.returned_state,
+                returned_revision=process_evidence.returned_revision,
+                execution=neutral_execution_evidence,
+            )
+        returned = (
+            None
+            if terminal.returned_state is None or terminal.returned_revision is None
+            else TimelineParentProcessReturnCustody(
+                state=terminal.returned_state,
+                revision=terminal.returned_revision,
+            )
+        )
+        custody = TimelineParentProcessSharedCustody(
+            identity=TimelineParentSourceSlotIdentity(
+                source_work_id=terminal.source_work_id,
+                order_index=terminal.order_index,
+                source_formula_request_present=terminal.source_formula_request_present,
             ),
             input_state=terminal.input_state,
             input_revision=terminal.input_revision,
-            returned_state=terminal.returned_state,
-            returned_revision=terminal.returned_revision,
-            process_evidence_present=process_evidence is not None,
-            process_initial_state=(
-                process_evidence.initial_state
-                if process_evidence is not None
-                else None
-            ),
-            process_before_apply_state=(
-                process_evidence.before_apply_state
-                if process_evidence is not None
-                else None
-            ),
-            process_before_apply_revision=(
-                process_evidence.before_apply_revision
-                if process_evidence is not None
-                else None
-            ),
-            process_attempted_state=(
-                process_evidence.attempted_state
-                if process_evidence is not None
-                else None
-            ),
-            process_attempted_revision=(
-                process_evidence.attempted_revision
-                if process_evidence is not None
-                else None
-            ),
-            process_returned_state=(
-                process_evidence.returned_state
-                if process_evidence is not None
-                else None
-            ),
-            process_returned_revision=(
-                process_evidence.returned_revision
-                if process_evidence is not None
-                else None
-            ),
-            expected_source_wave=terminal.expected_source_wave,
-            checked_wave_evidence=(
-                checked_evidence.wave_evidence
-                if checked_evidence is not None
-                else None
+            returned=returned,
+            process_evidence=process_custody,
+            rails=TimelineParentProcessEffectRails(
+                rollback_present=(
+                    process_evidence is not None
+                    and process_evidence.rollback is not None
+                ),
+                operations=terminal.operations,
+                write_receipts=terminal.write_receipts,
+                temporal_events=terminal.temporal_events,
+                migration_events=terminal.migration_events,
+                unresolved_detail=terminal.unresolved_detail,
+                attempted_write_receipts=(
+                    process_evidence.attempted_write_receipts
+                    if process_evidence is not None
+                    else terminal.write_receipts
+                ),
+                attempted_temporal_events=(
+                    process_evidence.attempted_temporal_events
+                    if process_evidence is not None
+                    else terminal.temporal_events
+                ),
+                attempted_migration_events=(
+                    process_evidence.attempted_migration_events
+                    if process_evidence is not None
+                    else terminal.migration_events
+                ),
+                mutation_events=tuple(terminal.mutation_events),
+                attempted_mutation_events=(
+                    process_evidence.rollback.mutation_events
+                    if process_evidence is not None
+                    and process_evidence.rollback is not None
+                    else process_evidence.attempted_mutation_events
+                    if process_evidence is not None
+                    else tuple(terminal.mutation_events)
+                ),
+                write_audits=tuple(terminal.write_audits),
+                attempted_write_audits=(
+                    process_evidence.attempted_write_audits
+                    if process_evidence is not None
+                    else tuple(terminal.write_audits)
+                ),
             ),
             source_compilation_history_account=(
                 terminal.source_compilation_history_account
             ),
-            operations=terminal.operations,
-            write_receipts=terminal.write_receipts,
-            temporal_events=terminal.temporal_events,
-            migration_events=terminal.migration_events,
-            rollback_present=(
-                process_evidence is not None
-                and process_evidence.rollback is not None
-            ),
-            unresolved_detail=terminal.unresolved_detail,
-            attempted_write_receipts=(
-                process_evidence.attempted_write_receipts
-                if process_evidence is not None
-                else terminal.write_receipts
-            ),
-            attempted_temporal_events=(
-                process_evidence.attempted_temporal_events
-                if process_evidence is not None
-                else terminal.temporal_events
-            ),
-            attempted_migration_events=(
-                process_evidence.attempted_migration_events
-                if process_evidence is not None
-                else terminal.migration_events
-            ),
-            mutation_events=tuple(
-                terminal.mutation_events
-            ),
-            attempted_mutation_events=(
-                process_evidence.rollback.mutation_events
-                if process_evidence is not None
-                and process_evidence.rollback is not None
-                else process_evidence.attempted_mutation_events
-                if process_evidence is not None
-                else tuple(terminal.mutation_events)
-            ),
-            write_audits=tuple(terminal.write_audits),
-            attempted_write_audits=(
-                process_evidence.attempted_write_audits
-                if process_evidence is not None
-                else tuple(terminal.write_audits)
-            ),
-            execution_evidence=neutral_execution_evidence,
         )
+        match terminal.terminal_kind:
+            case FinlandParentSourceTerminalKind.CHECKED:
+                if wave is None:
+                    raise ValueError(
+                        "checked parent process terminal requires its wave custody"
+                    )
+                neutral_terminal = TimelineParentCheckedProcessTerminal(
+                    custody=custody,
+                    wave=wave,
+                )
+            case FinlandParentSourceTerminalKind.ORDINARY:
+                neutral_terminal = TimelineParentOrdinaryProcessTerminal(
+                    custody=custody,
+                    wave=wave,
+                )
+            case FinlandParentSourceTerminalKind.ZERO_OUTPUT:
+                neutral_terminal = TimelineParentZeroOutputProcessTerminal(
+                    custody=custody,
+                    wave=wave,
+                )
+            case FinlandParentSourceTerminalKind.UNAVAILABLE:
+                neutral_terminal = TimelineParentUnavailableProcessTerminal(
+                    custody=custody,
+                    wave=wave,
+                )
+            case FinlandParentSourceTerminalKind.REJECTED:
+                neutral_terminal = TimelineParentRejectedProcessTerminal(
+                    custody=custody,
+                    wave=wave,
+                )
+            case FinlandParentSourceTerminalKind.UNRESOLVED:
+                neutral_terminal = TimelineParentUnresolvedProcessTerminal(
+                    custody=custody,
+                    wave=wave,
+                )
+            case _:
+                assert_never(terminal.terminal_kind)
         neutral_terminals.append(neutral_terminal)
         source_bindings_acc.append(FiNeutralSourceCompilationBinding(
             original_terminal=terminal,
@@ -5667,7 +5709,7 @@ def check_finland_parent_neutral_original_copy(
 
     joined_terminal_ids: list[str] = []
     for neutral_terminal in proposed_input.source_terminals:
-        if type(neutral_terminal) is not TimelineParentCompositionProcessTerminal:
+        if not is_timeline_parent_process_terminal(neutral_terminal):
             refuse("source_terminals", "the proposed process terminal has an unsupported exact type")
             continue
         matches = tuple(
@@ -5684,7 +5726,7 @@ def check_finland_parent_neutral_original_copy(
         same_value("source_terminals.order_index", neutral_terminal.order_index, original_terminal.order_index)
         same_value(
             "source_terminals.terminal_kind",
-            neutral_terminal.terminal_kind.value,
+            neutral_terminal.disposition_token,
             original_terminal.terminal_kind.value,
         )
         same_value(
@@ -5797,7 +5839,7 @@ def check_finland_parent_neutral_original_copy(
                 )
                 continue
             if (
-                neutral_terminal.terminal_kind is TimelineParentProcessTerminalKind.CHECKED
+                type(neutral_terminal) is TimelineParentCheckedProcessTerminal
                 and execution_evidence.unresolved_member_emission_population is None
                 and not execution_evidence.applied_members
                 and not execution_evidence.coalescence_input_operations

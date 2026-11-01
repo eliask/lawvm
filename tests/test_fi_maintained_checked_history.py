@@ -9,6 +9,10 @@ observables, not independent before/after legal correctness or request neutralit
 Nonclaims: no corpus-wide coverage; no release/public-seam claim; no
 permission-from-evidence.
 """
+from tests.test_parent_process_terminal_edits import (
+    replace_parent_process_terminal,
+)
+
 
 import dataclasses
 import datetime as dt
@@ -45,8 +49,11 @@ from lawvm.core.timeline_results import (
     TimelineCompleteHistoryInputAccount,
     TimelineCompleteHistoryInputAgreement,
     TimelineCompilationResult,
+    TimelineParentCheckedCompositionRelation,
+    TimelineParentCheckedOutputComposition,
+    TimelineParentCheckedProcessTerminal,
     TimelineParentCompositionOutputBindingAgreement,
-    TimelineParentProcessTerminalKind,
+    TimelineParentUnresolvedProcessTerminal,
     check_timeline_complete_history_input_account,
     check_timeline_checked_history_composition,
 )
@@ -462,10 +469,10 @@ def _assert_ordinary_checked_activation(
         if len(influence_terminals) != 1:
             raise AssertionError("ordinary source-negative lost its sole witness terminal")
         witness_terminal = influence_terminals[0]
-        if witness_terminal.terminal_kind is not TimelineParentProcessTerminalKind.UNRESOLVED:
+        if type(witness_terminal) is not TimelineParentUnresolvedProcessTerminal:
             raise AssertionError(
                 "ordinary source-negative terminal kind drift: "
-                f"{witness_terminal.terminal_kind!r}"
+                f"{type(witness_terminal).__name__}"
             )
         if witness_terminal.execution_evidence is not None:
             raise AssertionError(
@@ -630,10 +637,14 @@ def _assert_freeze_and_pit(
     if type(parent_binding) is not TimelineParentCompositionOutputBindingAgreement:
         raise AssertionError("frozen output lost its parent composition binding")
     parent_agreement = parent_binding.parent_agreement
+    output_composition = parent_binding.output_composition
     if (
-        parent_binding.checked_history_output_binding is not binding
-        or parent_agreement.checked_history_composition is not composition
-        or parent_agreement.checked_history_expected_population is not composition.expected_population
+        type(output_composition) is not TimelineParentCheckedOutputComposition
+        or output_composition.output_binding is not binding
+        or output_composition.relation is not parent_agreement.history
+        or type(parent_agreement.history) is not TimelineParentCheckedCompositionRelation
+        or parent_agreement.history.composition is not composition
+        or parent_agreement.history.expected_population is not composition.expected_population
     ):
         raise AssertionError("parent output binding changed the exact composition subject")
     if (
@@ -876,7 +887,7 @@ def test_optional_observer_request_is_neutral_for_checked_parent_receiving(
         if terminal.source_work_id == case.source_work_id
     )
     assert witness.source_formula_request_present is True
-    assert witness.terminal_kind is TimelineParentProcessTerminalKind.CHECKED
+    assert type(witness) is TimelineParentCheckedProcessTerminal
     assert witness.checked_wave_evidence is not None
 
 
@@ -971,7 +982,7 @@ def test_optional_observer_request_is_neutral_for_influence_only_parent_receivin
         if terminal.source_work_id == case.source_work_id
     )
     assert witness.source_formula_request_present is True
-    assert witness.terminal_kind is TimelineParentProcessTerminalKind.UNRESOLVED
+    assert type(witness) is TimelineParentUnresolvedProcessTerminal
     assert witness.checked_wave_evidence is None
     assert witness.process_evidence_present is False
 
@@ -1133,7 +1144,7 @@ def test_fi_parent_zero_wave_composition_activates_v11_retained_influence(
         TimelineHistoryInputSourceTerminalKind,
         TimelineCheckedTransitionHistoryInputAccount,
         TimelineParentCompositionReceivingInput,
-        TimelineParentProcessTerminalKind,
+        TimelineParentUnresolvedProcessTerminal,
         timeline_checked_history_composition_output_projection,
     )
     from lawvm.core import timeline_results as timeline_results_module
@@ -1253,10 +1264,10 @@ def test_fi_parent_zero_wave_composition_activates_v11_retained_influence(
         order_index=0,
         checked_source_formula_requested=False,
     )
-    sole_terminal = dataclasses.replace(
+    sole_terminal = replace_parent_process_terminal(
         witness_terminal,
         order_index=0,
-        terminal_kind=TimelineParentProcessTerminalKind.UNRESOLVED,
+        terminal_kind=TimelineParentUnresolvedProcessTerminal,
         source_formula_request_present=False,
         expected_source_wave=None,
         checked_wave_evidence=None,

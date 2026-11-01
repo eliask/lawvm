@@ -30,7 +30,7 @@ from itertools import pairwise
 from dataclasses import dataclass, field
 from enum import Enum, StrEnum
 from types import MappingProxyType
-from typing import TYPE_CHECKING, ClassVar, Literal, final, get_args
+from typing import TYPE_CHECKING, ClassVar, Literal, Protocol, assert_never, final, get_args
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_occurrence import TimelineMapWorkspaceFinishBundle
@@ -8734,17 +8734,6 @@ class TimelineParentCompositionSourcePopulation:
             raise ValueError("parent source population revision must be non-negative")
 
 
-class TimelineParentProcessTerminalKind(Enum):
-    """Closed actual per-source process dispositions at the parent boundary."""
-
-    CHECKED = "checked"
-    ORDINARY = "ordinary"
-    ZERO_OUTPUT = "zero_output"
-    UNAVAILABLE = "unavailable"
-    REJECTED = "rejected"
-    UNRESOLVED = "unresolved"
-
-
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineParentAppliedPathState:
@@ -9422,32 +9411,104 @@ class TimelineParentProcessExecutionEvidence:
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
-class TimelineParentCompositionProcessTerminal:
-    """Neutral full-body process custody for one selected source slot."""
+class TimelineParentSourceSlotIdentity:
+    """Identity of one selected source slot.
+
+    ``source_formula_request_present`` is observer provenance. It is not
+    legal-value equivalence and it does not authorize a wave or a mutation.
+    """
 
     source_work_id: str
     order_index: int
-    terminal_kind: TimelineParentProcessTerminalKind
     source_formula_request_present: bool
-    input_state: ImmutableIRStateSnapshot
-    input_revision: int
-    returned_state: ImmutableIRStateSnapshot | None
-    returned_revision: int | None
-    process_evidence_present: bool
-    process_initial_state: ImmutableIRStateSnapshot | None
-    process_before_apply_state: ImmutableIRStateSnapshot | None
-    process_before_apply_revision: int | None
-    process_attempted_state: ImmutableIRStateSnapshot | None
-    process_attempted_revision: int | None
-    process_returned_state: ImmutableIRStateSnapshot | None
-    process_returned_revision: int | None
-    expected_source_wave: TimelineHistoryCompositionExpectedWave | None
-    checked_wave_evidence: TimelineHistoryCompositionWaveEvidence | None
-    operations: tuple[LegalOperation, ...]
-    write_receipts: tuple[WriteReceipt, ...]
-    temporal_events: tuple[TemporalEvent, ...]
-    migration_events: tuple[MigrationEvent, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.source_work_id) is not str or not self.source_work_id:
+            raise ValueError("parent process terminal requires its source id")
+        if type(self.order_index) is not int or self.order_index < 0:
+            raise ValueError("parent process order index must be non-negative")
+        if type(self.source_formula_request_present) is not bool:
+            raise TypeError("parent process source request marker must be exact bool")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentProcessReturnCustody:
+    """One joined process return. Absence of this record is an absent return."""
+
+    state: ImmutableIRStateSnapshot
+    revision: int
+
+    def __post_init__(self) -> None:
+        if type(self.state) is not ImmutableIRStateSnapshot:
+            raise TypeError("parent process return body must be an exact snapshot")
+        if type(self.revision) is not int or self.revision < 0:
+            raise ValueError("parent process returned revision must be non-negative")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentProcessEvidenceCustody:
+    """Complete process observation, including its execution custody.
+
+    Snapshots, revisions, and execution are one record. There is no separate
+    presence flag that can disagree with them.
+    """
+
+    initial_state: ImmutableIRStateSnapshot
+    before_apply_state: ImmutableIRStateSnapshot
+    before_apply_revision: int
+    attempted_state: ImmutableIRStateSnapshot
+    attempted_revision: int
+    returned_state: ImmutableIRStateSnapshot
+    returned_revision: int
+    execution: TimelineParentProcessExecutionEvidence
+
+    def __post_init__(self) -> None:
+        for name, snapshot in (
+            ("initial_state", self.initial_state),
+            ("before_apply_state", self.before_apply_state),
+            ("attempted_state", self.attempted_state),
+            ("returned_state", self.returned_state),
+        ):
+            if type(snapshot) is not ImmutableIRStateSnapshot:
+                raise TypeError(f"parent process evidence {name} must be an exact snapshot")
+        for name, revision in (
+            ("before_apply_revision", self.before_apply_revision),
+            ("attempted_revision", self.attempted_revision),
+            ("returned_revision", self.returned_revision),
+        ):
+            if type(revision) is not int or revision < 0:
+                raise ValueError(f"parent process evidence {name} must be non-negative")
+        if type(self.execution) is not TimelineParentProcessExecutionEvidence:
+            raise TypeError("parent process execution projection must be exact")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentCheckedWaveCustody:
+    """One expected source wave joined to its checked wave evidence."""
+
+    expected_source_wave: TimelineHistoryCompositionExpectedWave
+    checked_wave_evidence: TimelineHistoryCompositionWaveEvidence
+
+    def __post_init__(self) -> None:
+        if type(self.expected_source_wave) is not TimelineHistoryCompositionExpectedWave:
+            raise TypeError("parent expected source wave must be exact Core evidence")
+        if type(self.checked_wave_evidence) is not TimelineHistoryCompositionWaveEvidence:
+            raise TypeError("parent checked wave must be exact Core evidence")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentProcessEffectRails:
+    """Effect rows retained for one source, whether or not process evidence exists."""
+
     rollback_present: bool
+    operations: tuple[LegalOperation, ...] = ()
+    write_receipts: tuple[WriteReceipt, ...] = ()
+    temporal_events: tuple[TemporalEvent, ...] = ()
+    migration_events: tuple[MigrationEvent, ...] = ()
     unresolved_detail: str = ""
     attempted_write_receipts: tuple[WriteReceipt, ...] = ()
     attempted_temporal_events: tuple[TemporalEvent, ...] = ()
@@ -9456,70 +9517,8 @@ class TimelineParentCompositionProcessTerminal:
     attempted_mutation_events: tuple[MutationEvent, ...] = ()
     write_audits: tuple[ObservedWriteAudit, ...] = ()
     attempted_write_audits: tuple[ObservedWriteAudit, ...] = ()
-    execution_evidence: TimelineParentProcessExecutionEvidence | None = None
-    source_compilation_history_account: (
-        TimelineCheckedTransitionHistoryInputAccount | None
-    ) = None
-
-    authorizes_mutation: ClassVar[bool] = False
-    replay_authorized: ClassVar[bool] = False
-    grants_execution_permit: ClassVar[bool] = False
-    executes_operations: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
-        if type(self.source_work_id) is not str or not self.source_work_id:
-            raise ValueError("parent process terminal requires its source id")
-        if type(self.order_index) is not int or self.order_index < 0:
-            raise ValueError("parent process order index must be non-negative")
-        if type(self.terminal_kind) is not TimelineParentProcessTerminalKind:
-            raise TypeError("parent process terminal kind is unsupported")
-        if type(self.source_formula_request_present) is not bool:
-            raise TypeError("parent process source request marker must be exact bool")
-        if type(self.input_state) is not ImmutableIRStateSnapshot:
-            raise TypeError("parent process terminal requires its full input body")
-        if type(self.input_revision) is not int or self.input_revision < 0:
-            raise ValueError("parent process input revision must be non-negative")
-        if (self.returned_state is None) != (self.returned_revision is None):
-            raise ValueError("parent process return body and revision must join")
-        if self.returned_state is not None and type(self.returned_state) is not ImmutableIRStateSnapshot:
-            raise TypeError("parent process return body must be an exact snapshot")
-        if self.returned_revision is not None and (
-            type(self.returned_revision) is not int or self.returned_revision < 0
-        ):
-            raise ValueError("parent process returned revision must be non-negative")
-        if type(self.process_evidence_present) is not bool:
-            raise TypeError("parent process evidence marker must be exact bool")
-        process_snapshots = (
-            self.process_initial_state,
-            self.process_before_apply_state,
-            self.process_attempted_state,
-            self.process_returned_state,
-        )
-        if self.process_evidence_present != all(
-            type(snapshot) is ImmutableIRStateSnapshot for snapshot in process_snapshots
-        ):
-            raise ValueError("parent process full evidence snapshots are incomplete")
-        process_revisions = (
-            self.process_before_apply_revision,
-            self.process_attempted_revision,
-            self.process_returned_revision,
-        )
-        if self.process_evidence_present != all(
-            type(revision) is int and revision >= 0 for revision in process_revisions
-        ):
-            raise ValueError("parent process full evidence revisions are incomplete")
-        if self.expected_source_wave is not None and type(
-            self.expected_source_wave
-        ) is not TimelineHistoryCompositionExpectedWave:
-            raise TypeError("parent expected source wave must be exact Core evidence")
-        if self.checked_wave_evidence is not None and type(
-            self.checked_wave_evidence
-        ) is not TimelineHistoryCompositionWaveEvidence:
-            raise TypeError("parent checked wave must be exact Core evidence")
-        if (self.expected_source_wave is None) != (
-            self.checked_wave_evidence is None
-        ):
-            raise ValueError("parent expected and checked source wave evidence must join")
         if type(self.operations) is not tuple or any(
             type(operation) is not LegalOperation for operation in self.operations
         ):
@@ -9540,28 +9539,504 @@ class TimelineParentCompositionProcessTerminal:
                 raise TypeError(f"parent process {name} must be exact typed rows")
         if type(self.rollback_present) is not bool:
             raise TypeError("parent process rollback marker must be exact bool")
-        if self.execution_evidence is not None and type(
-            self.execution_evidence
-        ) is not TimelineParentProcessExecutionEvidence:
-            raise TypeError("parent process execution projection must be exact")
-        if self.source_compilation_history_account is not None and type(
-            self.source_compilation_history_account
-        ) is not TimelineCheckedTransitionHistoryInputAccount:
-            raise TypeError(
-                "parent process source_compilation_history_account must be exact"
-            )
-        if (
-            self.source_compilation_history_account is not None
-            and self.source_compilation_history_account.source_compilation_provenance
-            is None
-        ):
-            raise ValueError(
-                "parent process source_compilation_history_account requires provenance"
-            )
-        if self.process_evidence_present != (self.execution_evidence is not None):
-            raise ValueError("parent process evidence marker and member custody must join")
         if type(self.unresolved_detail) is not str or len(self.unresolved_detail) > 400:
             raise ValueError("parent process unresolved detail must be bounded text")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentProcessSharedCustody:
+    """Input, return, process evidence, and effect rails for one source slot.
+
+    Return and process evidence are closed subrecords. ``None`` is absence of
+    that observation, not a second disposition flag.
+    """
+
+    identity: TimelineParentSourceSlotIdentity
+    input_state: ImmutableIRStateSnapshot
+    input_revision: int
+    returned: TimelineParentProcessReturnCustody | None
+    process_evidence: TimelineParentProcessEvidenceCustody | None
+    rails: TimelineParentProcessEffectRails
+    source_compilation_history_account: TimelineCheckedTransitionHistoryInputAccount | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.identity) is not TimelineParentSourceSlotIdentity:
+            raise TypeError("parent process custody requires its source-slot identity")
+        if type(self.input_state) is not ImmutableIRStateSnapshot:
+            raise TypeError("parent process terminal requires its full input body")
+        if type(self.input_revision) is not int or self.input_revision < 0:
+            raise ValueError("parent process input revision must be non-negative")
+        if self.returned is not None and type(self.returned) is not TimelineParentProcessReturnCustody:
+            raise TypeError("parent process return custody must be exact")
+        if (
+            self.process_evidence is not None
+            and type(self.process_evidence) is not TimelineParentProcessEvidenceCustody
+        ):
+            raise TypeError("parent process evidence custody must be exact")
+        if type(self.rails) is not TimelineParentProcessEffectRails:
+            raise TypeError("parent process effect rails must be exact")
+        account = self.source_compilation_history_account
+        if account is not None and type(account) is not TimelineCheckedTransitionHistoryInputAccount:
+            raise TypeError("parent process source_compilation_history_account must be exact")
+        if account is not None and account.source_compilation_provenance is None:
+            raise ValueError("parent process source_compilation_history_account requires provenance")
+
+
+class _ParentProcessOutcomeView(Protocol):
+    """Structural view used while binding one outcome's derived projections."""
+
+    custody: TimelineParentProcessSharedCustody
+    wave: TimelineParentCheckedWaveCustody | None
+
+
+def _bind_parent_process_terminal_projection(terminal: _ParentProcessOutcomeView) -> None:
+    """Project closed custody onto the names consumers already read.
+
+    The projections are derived. They are not constructor inputs, not a second
+    presence matrix, and not authority.
+    """
+
+    custody = terminal.custody
+    identity = custody.identity
+    returned = custody.returned
+    process = custody.process_evidence
+    rails = custody.rails
+    wave = terminal.wave
+    values = {
+        "source_work_id": identity.source_work_id,
+        "order_index": identity.order_index,
+        "source_formula_request_present": identity.source_formula_request_present,
+        "input_state": custody.input_state,
+        "input_revision": custody.input_revision,
+        "returned_state": None if returned is None else returned.state,
+        "returned_revision": None if returned is None else returned.revision,
+        "process_evidence_present": process is not None,
+        "process_initial_state": None if process is None else process.initial_state,
+        "process_before_apply_state": None if process is None else process.before_apply_state,
+        "process_before_apply_revision": None if process is None else process.before_apply_revision,
+        "process_attempted_state": None if process is None else process.attempted_state,
+        "process_attempted_revision": None if process is None else process.attempted_revision,
+        "process_returned_state": None if process is None else process.returned_state,
+        "process_returned_revision": None if process is None else process.returned_revision,
+        "execution_evidence": None if process is None else process.execution,
+        "expected_source_wave": None if wave is None else wave.expected_source_wave,
+        "checked_wave_evidence": None if wave is None else wave.checked_wave_evidence,
+        "operations": rails.operations,
+        "write_receipts": rails.write_receipts,
+        "temporal_events": rails.temporal_events,
+        "migration_events": rails.migration_events,
+        "rollback_present": rails.rollback_present,
+        "unresolved_detail": rails.unresolved_detail,
+        "attempted_write_receipts": rails.attempted_write_receipts,
+        "attempted_temporal_events": rails.attempted_temporal_events,
+        "attempted_migration_events": rails.attempted_migration_events,
+        "mutation_events": rails.mutation_events,
+        "attempted_mutation_events": rails.attempted_mutation_events,
+        "write_audits": rails.write_audits,
+        "attempted_write_audits": rails.attempted_write_audits,
+        "source_compilation_history_account": custody.source_compilation_history_account,
+    }
+    for name, value in values.items():
+        object.__setattr__(terminal, name, value)
+
+
+def _require_parent_process_outcome(
+    terminal: _ParentProcessOutcomeView,
+    *,
+    wave_required: bool,
+) -> None:
+    custody = terminal.custody
+    wave = terminal.wave
+    if type(custody) is not TimelineParentProcessSharedCustody:
+        raise TypeError("parent process terminal requires its shared custody")
+    if wave_required:
+        if type(wave) is not TimelineParentCheckedWaveCustody:
+            raise TypeError("checked parent process terminal requires its wave custody")
+    elif wave is not None and type(wave) is not TimelineParentCheckedWaveCustody:
+        raise TypeError("parent process wave custody must be exact")
+    _bind_parent_process_terminal_projection(terminal)
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentCheckedProcessTerminal:
+    """Checked wave custody is required. Process evidence stays on the shared custody and may be absent."""
+
+    custody: TimelineParentProcessSharedCustody
+    wave: TimelineParentCheckedWaveCustody
+
+    disposition_token: ClassVar[str] = "checked"
+
+    source_work_id: str = field(init=False)
+    order_index: int = field(init=False)
+    source_formula_request_present: bool = field(init=False)
+    input_state: ImmutableIRStateSnapshot = field(init=False)
+    input_revision: int = field(init=False)
+    returned_state: ImmutableIRStateSnapshot | None = field(init=False)
+    returned_revision: int | None = field(init=False)
+    process_evidence_present: bool = field(init=False)
+    process_initial_state: ImmutableIRStateSnapshot | None = field(init=False)
+    process_before_apply_state: ImmutableIRStateSnapshot | None = field(init=False)
+    process_before_apply_revision: int | None = field(init=False)
+    process_attempted_state: ImmutableIRStateSnapshot | None = field(init=False)
+    process_attempted_revision: int | None = field(init=False)
+    process_returned_state: ImmutableIRStateSnapshot | None = field(init=False)
+    process_returned_revision: int | None = field(init=False)
+    execution_evidence: TimelineParentProcessExecutionEvidence | None = field(init=False)
+    expected_source_wave: TimelineHistoryCompositionExpectedWave | None = field(init=False)
+    checked_wave_evidence: TimelineHistoryCompositionWaveEvidence | None = field(init=False)
+    operations: tuple[LegalOperation, ...] = field(init=False)
+    write_receipts: tuple[WriteReceipt, ...] = field(init=False)
+    temporal_events: tuple[TemporalEvent, ...] = field(init=False)
+    migration_events: tuple[MigrationEvent, ...] = field(init=False)
+    rollback_present: bool = field(init=False)
+    unresolved_detail: str = field(init=False)
+    attempted_write_receipts: tuple[WriteReceipt, ...] = field(init=False)
+    attempted_temporal_events: tuple[TemporalEvent, ...] = field(init=False)
+    attempted_migration_events: tuple[MigrationEvent, ...] = field(init=False)
+    mutation_events: tuple[MutationEvent, ...] = field(init=False)
+    attempted_mutation_events: tuple[MutationEvent, ...] = field(init=False)
+    write_audits: tuple[ObservedWriteAudit, ...] = field(init=False)
+    attempted_write_audits: tuple[ObservedWriteAudit, ...] = field(init=False)
+    source_compilation_history_account: (
+        TimelineCheckedTransitionHistoryInputAccount | None
+    ) = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        _require_parent_process_outcome(self, wave_required=True)
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentOrdinaryProcessTerminal:
+    """Ordinary disposition. A checked wave, when retained, is a hostile or demoted witness, not this outcome's authority."""
+
+    custody: TimelineParentProcessSharedCustody
+    wave: TimelineParentCheckedWaveCustody | None = None
+
+    disposition_token: ClassVar[str] = "ordinary"
+
+    source_work_id: str = field(init=False)
+    order_index: int = field(init=False)
+    source_formula_request_present: bool = field(init=False)
+    input_state: ImmutableIRStateSnapshot = field(init=False)
+    input_revision: int = field(init=False)
+    returned_state: ImmutableIRStateSnapshot | None = field(init=False)
+    returned_revision: int | None = field(init=False)
+    process_evidence_present: bool = field(init=False)
+    process_initial_state: ImmutableIRStateSnapshot | None = field(init=False)
+    process_before_apply_state: ImmutableIRStateSnapshot | None = field(init=False)
+    process_before_apply_revision: int | None = field(init=False)
+    process_attempted_state: ImmutableIRStateSnapshot | None = field(init=False)
+    process_attempted_revision: int | None = field(init=False)
+    process_returned_state: ImmutableIRStateSnapshot | None = field(init=False)
+    process_returned_revision: int | None = field(init=False)
+    execution_evidence: TimelineParentProcessExecutionEvidence | None = field(init=False)
+    expected_source_wave: TimelineHistoryCompositionExpectedWave | None = field(init=False)
+    checked_wave_evidence: TimelineHistoryCompositionWaveEvidence | None = field(init=False)
+    operations: tuple[LegalOperation, ...] = field(init=False)
+    write_receipts: tuple[WriteReceipt, ...] = field(init=False)
+    temporal_events: tuple[TemporalEvent, ...] = field(init=False)
+    migration_events: tuple[MigrationEvent, ...] = field(init=False)
+    rollback_present: bool = field(init=False)
+    unresolved_detail: str = field(init=False)
+    attempted_write_receipts: tuple[WriteReceipt, ...] = field(init=False)
+    attempted_temporal_events: tuple[TemporalEvent, ...] = field(init=False)
+    attempted_migration_events: tuple[MigrationEvent, ...] = field(init=False)
+    mutation_events: tuple[MutationEvent, ...] = field(init=False)
+    attempted_mutation_events: tuple[MutationEvent, ...] = field(init=False)
+    write_audits: tuple[ObservedWriteAudit, ...] = field(init=False)
+    attempted_write_audits: tuple[ObservedWriteAudit, ...] = field(init=False)
+    source_compilation_history_account: (
+        TimelineCheckedTransitionHistoryInputAccount | None
+    ) = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        _require_parent_process_outcome(self, wave_required=False)
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentZeroOutputProcessTerminal:
+    """Zero-output disposition. Emptiness is checked later; it is not a constructor flag."""
+
+    custody: TimelineParentProcessSharedCustody
+    wave: TimelineParentCheckedWaveCustody | None = None
+
+    disposition_token: ClassVar[str] = "zero_output"
+
+    source_work_id: str = field(init=False)
+    order_index: int = field(init=False)
+    source_formula_request_present: bool = field(init=False)
+    input_state: ImmutableIRStateSnapshot = field(init=False)
+    input_revision: int = field(init=False)
+    returned_state: ImmutableIRStateSnapshot | None = field(init=False)
+    returned_revision: int | None = field(init=False)
+    process_evidence_present: bool = field(init=False)
+    process_initial_state: ImmutableIRStateSnapshot | None = field(init=False)
+    process_before_apply_state: ImmutableIRStateSnapshot | None = field(init=False)
+    process_before_apply_revision: int | None = field(init=False)
+    process_attempted_state: ImmutableIRStateSnapshot | None = field(init=False)
+    process_attempted_revision: int | None = field(init=False)
+    process_returned_state: ImmutableIRStateSnapshot | None = field(init=False)
+    process_returned_revision: int | None = field(init=False)
+    execution_evidence: TimelineParentProcessExecutionEvidence | None = field(init=False)
+    expected_source_wave: TimelineHistoryCompositionExpectedWave | None = field(init=False)
+    checked_wave_evidence: TimelineHistoryCompositionWaveEvidence | None = field(init=False)
+    operations: tuple[LegalOperation, ...] = field(init=False)
+    write_receipts: tuple[WriteReceipt, ...] = field(init=False)
+    temporal_events: tuple[TemporalEvent, ...] = field(init=False)
+    migration_events: tuple[MigrationEvent, ...] = field(init=False)
+    rollback_present: bool = field(init=False)
+    unresolved_detail: str = field(init=False)
+    attempted_write_receipts: tuple[WriteReceipt, ...] = field(init=False)
+    attempted_temporal_events: tuple[TemporalEvent, ...] = field(init=False)
+    attempted_migration_events: tuple[MigrationEvent, ...] = field(init=False)
+    mutation_events: tuple[MutationEvent, ...] = field(init=False)
+    attempted_mutation_events: tuple[MutationEvent, ...] = field(init=False)
+    write_audits: tuple[ObservedWriteAudit, ...] = field(init=False)
+    attempted_write_audits: tuple[ObservedWriteAudit, ...] = field(init=False)
+    source_compilation_history_account: (
+        TimelineCheckedTransitionHistoryInputAccount | None
+    ) = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        _require_parent_process_outcome(self, wave_required=False)
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentUnavailableProcessTerminal:
+    """Unavailable source disposition."""
+
+    custody: TimelineParentProcessSharedCustody
+    wave: TimelineParentCheckedWaveCustody | None = None
+
+    disposition_token: ClassVar[str] = "unavailable"
+
+    source_work_id: str = field(init=False)
+    order_index: int = field(init=False)
+    source_formula_request_present: bool = field(init=False)
+    input_state: ImmutableIRStateSnapshot = field(init=False)
+    input_revision: int = field(init=False)
+    returned_state: ImmutableIRStateSnapshot | None = field(init=False)
+    returned_revision: int | None = field(init=False)
+    process_evidence_present: bool = field(init=False)
+    process_initial_state: ImmutableIRStateSnapshot | None = field(init=False)
+    process_before_apply_state: ImmutableIRStateSnapshot | None = field(init=False)
+    process_before_apply_revision: int | None = field(init=False)
+    process_attempted_state: ImmutableIRStateSnapshot | None = field(init=False)
+    process_attempted_revision: int | None = field(init=False)
+    process_returned_state: ImmutableIRStateSnapshot | None = field(init=False)
+    process_returned_revision: int | None = field(init=False)
+    execution_evidence: TimelineParentProcessExecutionEvidence | None = field(init=False)
+    expected_source_wave: TimelineHistoryCompositionExpectedWave | None = field(init=False)
+    checked_wave_evidence: TimelineHistoryCompositionWaveEvidence | None = field(init=False)
+    operations: tuple[LegalOperation, ...] = field(init=False)
+    write_receipts: tuple[WriteReceipt, ...] = field(init=False)
+    temporal_events: tuple[TemporalEvent, ...] = field(init=False)
+    migration_events: tuple[MigrationEvent, ...] = field(init=False)
+    rollback_present: bool = field(init=False)
+    unresolved_detail: str = field(init=False)
+    attempted_write_receipts: tuple[WriteReceipt, ...] = field(init=False)
+    attempted_temporal_events: tuple[TemporalEvent, ...] = field(init=False)
+    attempted_migration_events: tuple[MigrationEvent, ...] = field(init=False)
+    mutation_events: tuple[MutationEvent, ...] = field(init=False)
+    attempted_mutation_events: tuple[MutationEvent, ...] = field(init=False)
+    write_audits: tuple[ObservedWriteAudit, ...] = field(init=False)
+    attempted_write_audits: tuple[ObservedWriteAudit, ...] = field(init=False)
+    source_compilation_history_account: (
+        TimelineCheckedTransitionHistoryInputAccount | None
+    ) = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        _require_parent_process_outcome(self, wave_required=False)
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentRejectedProcessTerminal:
+    """Rejected source disposition."""
+
+    custody: TimelineParentProcessSharedCustody
+    wave: TimelineParentCheckedWaveCustody | None = None
+
+    disposition_token: ClassVar[str] = "rejected"
+
+    source_work_id: str = field(init=False)
+    order_index: int = field(init=False)
+    source_formula_request_present: bool = field(init=False)
+    input_state: ImmutableIRStateSnapshot = field(init=False)
+    input_revision: int = field(init=False)
+    returned_state: ImmutableIRStateSnapshot | None = field(init=False)
+    returned_revision: int | None = field(init=False)
+    process_evidence_present: bool = field(init=False)
+    process_initial_state: ImmutableIRStateSnapshot | None = field(init=False)
+    process_before_apply_state: ImmutableIRStateSnapshot | None = field(init=False)
+    process_before_apply_revision: int | None = field(init=False)
+    process_attempted_state: ImmutableIRStateSnapshot | None = field(init=False)
+    process_attempted_revision: int | None = field(init=False)
+    process_returned_state: ImmutableIRStateSnapshot | None = field(init=False)
+    process_returned_revision: int | None = field(init=False)
+    execution_evidence: TimelineParentProcessExecutionEvidence | None = field(init=False)
+    expected_source_wave: TimelineHistoryCompositionExpectedWave | None = field(init=False)
+    checked_wave_evidence: TimelineHistoryCompositionWaveEvidence | None = field(init=False)
+    operations: tuple[LegalOperation, ...] = field(init=False)
+    write_receipts: tuple[WriteReceipt, ...] = field(init=False)
+    temporal_events: tuple[TemporalEvent, ...] = field(init=False)
+    migration_events: tuple[MigrationEvent, ...] = field(init=False)
+    rollback_present: bool = field(init=False)
+    unresolved_detail: str = field(init=False)
+    attempted_write_receipts: tuple[WriteReceipt, ...] = field(init=False)
+    attempted_temporal_events: tuple[TemporalEvent, ...] = field(init=False)
+    attempted_migration_events: tuple[MigrationEvent, ...] = field(init=False)
+    mutation_events: tuple[MutationEvent, ...] = field(init=False)
+    attempted_mutation_events: tuple[MutationEvent, ...] = field(init=False)
+    write_audits: tuple[ObservedWriteAudit, ...] = field(init=False)
+    attempted_write_audits: tuple[ObservedWriteAudit, ...] = field(init=False)
+    source_compilation_history_account: (
+        TimelineCheckedTransitionHistoryInputAccount | None
+    ) = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        _require_parent_process_outcome(self, wave_required=False)
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentUnresolvedProcessTerminal:
+    """Unresolved source disposition, including an influence-only source negative."""
+
+    custody: TimelineParentProcessSharedCustody
+    wave: TimelineParentCheckedWaveCustody | None = None
+
+    disposition_token: ClassVar[str] = "unresolved"
+
+    source_work_id: str = field(init=False)
+    order_index: int = field(init=False)
+    source_formula_request_present: bool = field(init=False)
+    input_state: ImmutableIRStateSnapshot = field(init=False)
+    input_revision: int = field(init=False)
+    returned_state: ImmutableIRStateSnapshot | None = field(init=False)
+    returned_revision: int | None = field(init=False)
+    process_evidence_present: bool = field(init=False)
+    process_initial_state: ImmutableIRStateSnapshot | None = field(init=False)
+    process_before_apply_state: ImmutableIRStateSnapshot | None = field(init=False)
+    process_before_apply_revision: int | None = field(init=False)
+    process_attempted_state: ImmutableIRStateSnapshot | None = field(init=False)
+    process_attempted_revision: int | None = field(init=False)
+    process_returned_state: ImmutableIRStateSnapshot | None = field(init=False)
+    process_returned_revision: int | None = field(init=False)
+    execution_evidence: TimelineParentProcessExecutionEvidence | None = field(init=False)
+    expected_source_wave: TimelineHistoryCompositionExpectedWave | None = field(init=False)
+    checked_wave_evidence: TimelineHistoryCompositionWaveEvidence | None = field(init=False)
+    operations: tuple[LegalOperation, ...] = field(init=False)
+    write_receipts: tuple[WriteReceipt, ...] = field(init=False)
+    temporal_events: tuple[TemporalEvent, ...] = field(init=False)
+    migration_events: tuple[MigrationEvent, ...] = field(init=False)
+    rollback_present: bool = field(init=False)
+    unresolved_detail: str = field(init=False)
+    attempted_write_receipts: tuple[WriteReceipt, ...] = field(init=False)
+    attempted_temporal_events: tuple[TemporalEvent, ...] = field(init=False)
+    attempted_migration_events: tuple[MigrationEvent, ...] = field(init=False)
+    mutation_events: tuple[MutationEvent, ...] = field(init=False)
+    attempted_mutation_events: tuple[MutationEvent, ...] = field(init=False)
+    write_audits: tuple[ObservedWriteAudit, ...] = field(init=False)
+    attempted_write_audits: tuple[ObservedWriteAudit, ...] = field(init=False)
+    source_compilation_history_account: (
+        TimelineCheckedTransitionHistoryInputAccount | None
+    ) = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        _require_parent_process_outcome(self, wave_required=False)
+
+TimelineParentCompositionProcessTerminal = (
+    TimelineParentCheckedProcessTerminal
+    | TimelineParentOrdinaryProcessTerminal
+    | TimelineParentZeroOutputProcessTerminal
+    | TimelineParentUnavailableProcessTerminal
+    | TimelineParentRejectedProcessTerminal
+    | TimelineParentUnresolvedProcessTerminal
+)
+
+
+def is_timeline_parent_process_terminal(
+    value: object,
+) -> bool:
+    """Exact admission of one parent-process outcome variant."""
+
+    return type(value) in {
+        TimelineParentCheckedProcessTerminal,
+        TimelineParentOrdinaryProcessTerminal,
+        TimelineParentZeroOutputProcessTerminal,
+        TimelineParentUnavailableProcessTerminal,
+        TimelineParentRejectedProcessTerminal,
+        TimelineParentUnresolvedProcessTerminal,
+    }
+
+
+def parent_process_terminal_disposition(
+    terminal: TimelineParentCompositionProcessTerminal,
+) -> str:
+    """Closed disposition token. The strings are the historical terminal-kind roots."""
+
+    match terminal:
+        case TimelineParentCheckedProcessTerminal() if (
+            type(terminal) is TimelineParentCheckedProcessTerminal
+        ):
+            return terminal.disposition_token
+        case TimelineParentOrdinaryProcessTerminal() if (
+            type(terminal) is TimelineParentOrdinaryProcessTerminal
+        ):
+            return terminal.disposition_token
+        case TimelineParentZeroOutputProcessTerminal() if (
+            type(terminal) is TimelineParentZeroOutputProcessTerminal
+        ):
+            return terminal.disposition_token
+        case TimelineParentUnavailableProcessTerminal() if (
+            type(terminal) is TimelineParentUnavailableProcessTerminal
+        ):
+            return terminal.disposition_token
+        case TimelineParentRejectedProcessTerminal() if (
+            type(terminal) is TimelineParentRejectedProcessTerminal
+        ):
+            return terminal.disposition_token
+        case TimelineParentUnresolvedProcessTerminal() if (
+            type(terminal) is TimelineParentUnresolvedProcessTerminal
+        ):
+            return terminal.disposition_token
+        case _:
+            assert_never(terminal)
 
 
 class TimelineParentInputOccurrenceDisposition(Enum):
@@ -9844,7 +10319,7 @@ class TimelineParentCompositionReceivingInput:
         if type(self.expected_population) is not TimelineParentCompositionSourcePopulation:
             raise TypeError("parent receiving input requires the separate source population")
         if type(self.source_terminals) is not tuple or not all(
-            type(terminal) is TimelineParentCompositionProcessTerminal
+            is_timeline_parent_process_terminal(terminal)
             for terminal in self.source_terminals
         ):
             raise TypeError("parent receiving input requires exact source terminals")
@@ -9863,6 +10338,82 @@ class TimelineParentCompositionReceivingInput:
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentCheckedCompositionRelation:
+    """One checked composition and the expectation that composition owns."""
+
+    composition: TimelineCheckedHistoryComposition
+    expected_population: TimelineCheckedHistoryCompositionExpectedPopulation
+
+    def __post_init__(self) -> None:
+        if type(self.composition) is not TimelineCheckedHistoryComposition:
+            raise TypeError("checked parent composition must be exact")
+        if type(self.expected_population) is not TimelineCheckedHistoryCompositionExpectedPopulation:
+            raise TypeError("checked parent expectation must be exact")
+        if self.expected_population is not self.composition.expected_population:
+            raise ValueError(
+                "checked parent composition does not own the supplied expectation"
+            )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentOrdinaryCompositionRelation:
+    """One ordinary composition and the expectation that composition owns."""
+
+    composition: TimelineOrdinaryHistoryComposition
+    expected_population: TimelineOrdinaryHistoryCompositionExpectedPopulation
+
+    def __post_init__(self) -> None:
+        if type(self.composition) is not TimelineOrdinaryHistoryComposition:
+            raise TypeError("ordinary parent composition must be exact")
+        if type(self.expected_population) is not TimelineOrdinaryHistoryCompositionExpectedPopulation:
+            raise TypeError("ordinary parent expectation must be exact")
+        if self.expected_population is not self.composition.expected_population:
+            raise ValueError(
+                "ordinary parent composition does not own the supplied expectation"
+            )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentCheckedOutputComposition:
+    """Checked parent history joined to its verified output binding."""
+
+    relation: TimelineParentCheckedCompositionRelation
+    output_binding: TimelineCheckedHistoryOutputBindingAgreement
+
+    def __post_init__(self) -> None:
+        if type(self.relation) is not TimelineParentCheckedCompositionRelation:
+            raise TypeError("checked parent output requires its checked relation")
+        if type(self.output_binding) is not TimelineCheckedHistoryOutputBindingAgreement:
+            raise TypeError("checked parent output requires its checked output binding")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineParentOrdinaryOutputComposition:
+    """Ordinary parent history joined to its verified output binding."""
+
+    relation: TimelineParentOrdinaryCompositionRelation
+    output_binding: TimelineOrdinaryHistoryOutputBindingAgreement
+
+    def __post_init__(self) -> None:
+        if type(self.relation) is not TimelineParentOrdinaryCompositionRelation:
+            raise TypeError("ordinary parent output requires its ordinary relation")
+        if type(self.output_binding) is not TimelineOrdinaryHistoryOutputBindingAgreement:
+            raise TypeError("ordinary parent output requires its ordinary output binding")
+
+
+TimelineParentCompositionHistory = (
+    TimelineParentCheckedCompositionRelation | TimelineParentOrdinaryCompositionRelation
+)
+TimelineParentOutputComposition = (
+    TimelineParentCheckedOutputComposition | TimelineParentOrdinaryOutputComposition
+)
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineParentCompositionAgreement:
     """Independent Core agreement over the actual compiler input tuples."""
 
@@ -9871,14 +10422,7 @@ class TimelineParentCompositionAgreement:
     operation_occurrence_refs: tuple[TimelineInputOccurrenceRef, ...]
     temporal_event_occurrence_refs: tuple[TimelineInputOccurrenceRef, ...]
     migration_occurrence_refs: tuple[TimelineInputOccurrenceRef, ...]
-    checked_history_composition: TimelineCheckedHistoryComposition | None = None
-    checked_history_expected_population: (
-        TimelineCheckedHistoryCompositionExpectedPopulation | None
-    ) = None
-    ordinary_history_composition: TimelineOrdinaryHistoryComposition | None = None
-    ordinary_history_expected_population: (
-        TimelineOrdinaryHistoryCompositionExpectedPopulation | None
-    ) = None
+    history: TimelineParentCompositionHistory
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -9899,60 +10443,44 @@ class TimelineParentCompositionAgreement:
                 type(row) is not TimelineInputOccurrenceRef for row in rows
             ):
                 raise TypeError(f"Core parent agreement {name} must be exact refs")
-        if (self.checked_history_composition is None) != (
-            self.checked_history_expected_population is None
-        ):
-            raise ValueError("Core parent agreement composition and population must join")
-        if (self.ordinary_history_composition is None) != (
-            self.ordinary_history_expected_population is None
-        ):
-            raise ValueError("Core parent agreement ordinary composition and population must join")
-        if self.checked_history_composition is not None and self.ordinary_history_composition is not None:
-            raise ValueError("Core parent agreement cannot join checked and ordinary composition")
-        if self.checked_history_composition is not None and type(
-            self.checked_history_composition
-        ) is not TimelineCheckedHistoryComposition:
-            raise TypeError("Core parent agreement composition must be exact")
-        if self.checked_history_expected_population is not None and type(
-            self.checked_history_expected_population
-        ) is not TimelineCheckedHistoryCompositionExpectedPopulation:
-            raise TypeError("Core parent agreement population must be exact")
-        if self.checked_history_composition is not None:
-            if (
-                self.checked_history_composition.parent_receiving_input
-                is not self.parent_receiving_input
+        history = self.history
+        match history:
+            case TimelineParentCheckedCompositionRelation() if (
+                type(history) is TimelineParentCheckedCompositionRelation
             ):
-                raise ValueError(
-                    "Core parent agreement composition changed the exact original input"
-                )
-            if (
-                self.checked_history_expected_population
-                is not self.checked_history_composition.expected_population
+                composition = history.composition
+                expected_population = history.expected_population
+                if type(composition) is not TimelineCheckedHistoryComposition:
+                    raise TypeError("Core parent agreement composition must be exact")
+                if type(expected_population) is not TimelineCheckedHistoryCompositionExpectedPopulation:
+                    raise TypeError("Core parent agreement population must be exact")
+                if composition.parent_receiving_input is not self.parent_receiving_input:
+                    raise ValueError(
+                        "Core parent agreement composition changed the exact original input"
+                    )
+                if expected_population is not composition.expected_population:
+                    raise ValueError(
+                        "Core parent agreement changed the separate history expectation"
+                    )
+            case TimelineParentOrdinaryCompositionRelation() if (
+                type(history) is TimelineParentOrdinaryCompositionRelation
             ):
-                raise ValueError(
-                    "Core parent agreement changed the separate history expectation"
-                )
-        if self.ordinary_history_composition is not None:
-            if type(self.ordinary_history_composition) is not TimelineOrdinaryHistoryComposition:
-                raise TypeError("Core parent agreement ordinary composition must be exact")
-            if type(self.ordinary_history_expected_population) is not (
-                TimelineOrdinaryHistoryCompositionExpectedPopulation
-            ):
-                raise TypeError("Core parent agreement ordinary population must be exact")
-            if (
-                self.ordinary_history_composition.parent_receiving_input
-                is not self.parent_receiving_input
-            ):
-                raise ValueError(
-                    "Core parent agreement ordinary composition changed the exact original input"
-                )
-            if (
-                self.ordinary_history_expected_population
-                is not self.ordinary_history_composition.expected_population
-            ):
-                raise ValueError(
-                    "Core parent agreement changed the separate ordinary expectation"
-                )
+                ordinary_composition = history.composition
+                ordinary_expected = history.expected_population
+                if type(ordinary_composition) is not TimelineOrdinaryHistoryComposition:
+                    raise TypeError("Core parent agreement ordinary composition must be exact")
+                if type(ordinary_expected) is not TimelineOrdinaryHistoryCompositionExpectedPopulation:
+                    raise TypeError("Core parent agreement ordinary population must be exact")
+                if ordinary_composition.parent_receiving_input is not self.parent_receiving_input:
+                    raise ValueError(
+                        "Core parent agreement ordinary composition changed the exact original input"
+                    )
+                if ordinary_expected is not ordinary_composition.expected_population:
+                    raise ValueError(
+                        "Core parent agreement changed the separate ordinary expectation"
+                    )
+            case _:
+                raise TypeError("Core parent agreement history must be one closed composition")
 class TimelineParentOutputBindingDisagreementCode(Enum):
     FOREIGN_PRODUCT = "parent_output_foreign_product"
     OUTPUT_VERIFICATION = "parent_output_verification_mismatch"
@@ -9970,8 +10498,7 @@ class TimelineParentCompositionOutputBindingAgreement:
     finished_product: TimelineFrozenOutputProduct
     bound_product: TimelineFrozenOutputProduct
     output_verification: TimelineOutputVerificationAgreement
-    checked_history_output_binding: TimelineCheckedHistoryOutputBindingAgreement | None
-    ordinary_history_output_binding: TimelineOrdinaryHistoryOutputBindingAgreement | None = None
+    output_composition: TimelineParentOutputComposition
     finish_bundle: "TimelineMapWorkspaceFinishBundle"  # pep649-forward-ref: TimelineMapWorkspaceFinishBundle owned in timeline_occurrence
     returned_timelines: Mapping[LegalAddress, ProvisionTimeline]
 
@@ -10006,52 +10533,67 @@ class TimelineParentCompositionOutputBindingAgreement:
             raise TypeError("parent output binding requires the actual one-finish bundle")
         if type(self.returned_timelines) not in (dict, MappingProxyType):
             raise TypeError("parent output binding requires the actual returned serving map")
-        checked_composition = self.parent_agreement.checked_history_composition
-        checked_expected = self.parent_agreement.checked_history_expected_population
-        ordinary_composition = self.parent_agreement.ordinary_history_composition
-        ordinary_expected = self.parent_agreement.ordinary_history_expected_population
-        if (checked_composition is None) == (ordinary_composition is None):
-            raise ValueError(
-                "parent output binding requires exactly one retained composition alternative"
-            )
-        if checked_composition is not None:
-            composition = checked_composition
-            expected_population = checked_expected
-        else:
-            composition = ordinary_composition
-            expected_population = ordinary_expected
-        if composition is None or expected_population is None:
-            raise ValueError("parent output binding requires the retained composition")
+        output_composition = self.output_composition
+        history = self.parent_agreement.history
+        match output_composition:
+            case TimelineParentCheckedOutputComposition() if (
+                type(output_composition) is TimelineParentCheckedOutputComposition
+            ):
+                if type(history) is not TimelineParentCheckedCompositionRelation or (
+                    output_composition.relation is not history
+                ):
+                    raise ValueError(
+                        "parent output binding changed the original composition subject"
+                    )
+                composition = output_composition.relation.composition
+                expected_population = output_composition.relation.expected_population
+                verified_binding = output_composition.output_binding
+                if type(verified_binding) is not TimelineCheckedHistoryOutputBindingAgreement:
+                    raise TypeError(
+                        "parent output binding requires the verified checked-history relation"
+                    )
+                if (
+                    verified_binding.expected_history_composition_root
+                    != composition.composition_root
+                    or verified_binding.output_account_root
+                    != self.finished_product.root_inventory.output_account.baseline_root
+                ):
+                    raise ValueError(
+                        "parent output binding does not join the checked composition to the finished product"
+                    )
+            case TimelineParentOrdinaryOutputComposition() if (
+                type(output_composition) is TimelineParentOrdinaryOutputComposition
+            ):
+                if type(history) is not TimelineParentOrdinaryCompositionRelation or (
+                    output_composition.relation is not history
+                ):
+                    raise ValueError(
+                        "parent output binding changed the original composition subject"
+                    )
+                composition = output_composition.relation.composition
+                expected_population = output_composition.relation.expected_population
+                ordinary_binding = output_composition.output_binding
+                if type(ordinary_binding) is not TimelineOrdinaryHistoryOutputBindingAgreement:
+                    raise TypeError(
+                        "parent output binding requires the verified ordinary-history relation"
+                    )
+                if (
+                    ordinary_binding.expected_history_composition_root
+                    != composition.composition_root
+                    or ordinary_binding.output_account_root
+                    != self.finished_product.root_inventory.output_account.baseline_root
+                ):
+                    raise ValueError(
+                        "parent output binding does not join the ordinary composition to the finished product"
+                    )
+            case _:
+                raise TypeError("parent output binding requires one closed composition")
         if (
             composition.parent_receiving_input
             is not self.parent_agreement.parent_receiving_input
             or composition.expected_population is not expected_population
         ):
             raise ValueError("parent output binding changed the original composition subject")
-        if checked_composition is not None:
-            if type(self.checked_history_output_binding) is not TimelineCheckedHistoryOutputBindingAgreement:
-                raise TypeError("parent output binding requires the verified checked-history relation")
-            if (
-                self.checked_history_output_binding.expected_history_composition_root
-                != composition.composition_root
-                or self.checked_history_output_binding.output_account_root
-                != self.finished_product.root_inventory.output_account.baseline_root
-            ):
-                raise ValueError(
-                    "parent output binding does not join the checked composition to the finished product"
-                )
-        else:
-            if type(self.ordinary_history_output_binding) is not TimelineOrdinaryHistoryOutputBindingAgreement:
-                raise TypeError("parent output binding requires the verified ordinary-history relation")
-            if (
-                self.ordinary_history_output_binding.expected_history_composition_root
-                != composition.composition_root
-                or self.ordinary_history_output_binding.output_account_root
-                != self.finished_product.root_inventory.output_account.baseline_root
-            ):
-                raise ValueError(
-                    "parent output binding does not join the ordinary composition to the finished product"
-                )
         if self.finish_bundle.frozen_product is not self.finished_product:
             raise ValueError("parent output binding changed the product returned by finish")
         _require_finish_bundle_consistency(self.finish_bundle)
@@ -10070,10 +10612,7 @@ class TimelineParentCompositionOutputBindingAgreement:
             != self.finished_product.root_inventory.occurrence_mapping.baseline_root
         ):
             raise ValueError("parent output binding does not join the verified product")
-        if self.checked_history_output_binding is not None and type(
-            self.checked_history_output_binding
-        ) is not TimelineCheckedHistoryOutputBindingAgreement:
-            raise TypeError("parent output binding history receipt must be exact")
+
 
 
 @final
@@ -10128,8 +10667,7 @@ def bind_timeline_parent_composition_to_frozen_output(
     finished_product: TimelineFrozenOutputProduct,
     submitted_product: TimelineFrozenOutputProduct,
     output_verification: TimelineOutputVerificationAgreement,
-    checked_history_output_binding: TimelineCheckedHistoryOutputBindingAgreement | None,
-    ordinary_history_output_binding: TimelineOrdinaryHistoryOutputBindingAgreement | None = None,
+    output_composition: TimelineParentOutputComposition,
     finish_bundle: "TimelineMapWorkspaceFinishBundle",  # pep649-forward-ref: TimelineMapWorkspaceFinishBundle owned in timeline_occurrence
     returned_timelines: Mapping[LegalAddress, ProvisionTimeline],
     _require_finish_bundle_consistency: Callable[
@@ -10228,8 +10766,7 @@ def bind_timeline_parent_composition_to_frozen_output(
         finished_product=finished_product,
         bound_product=submitted_product,
         output_verification=output_verification,
-        checked_history_output_binding=checked_history_output_binding,
-        ordinary_history_output_binding=ordinary_history_output_binding,
+        output_composition=output_composition,
         finish_bundle=finish_bundle,
         returned_timelines=returned_timelines,
     )
@@ -12286,9 +12823,7 @@ def _parent_influence_only_source_negative_is_proven(
     accounts as a successful ordinary relation.
     """
 
-    if type(terminal) is not TimelineParentCompositionProcessTerminal:
-        return False
-    if terminal.terminal_kind is not TimelineParentProcessTerminalKind.UNRESOLVED:
+    if type(terminal) is not TimelineParentUnresolvedProcessTerminal:
         return False
     account = terminal.source_compilation_history_account
     if (
@@ -12341,7 +12876,7 @@ def _parent_empty_ordinary_process_rails_are_proven(
     """Prove empty ordinary process/apply/admission rails for one terminal."""
 
     if (
-        type(terminal) is not TimelineParentCompositionProcessTerminal
+        not is_timeline_parent_process_terminal(terminal)
         or type(execution) is not TimelineParentProcessExecutionEvidence
         or not terminal.process_evidence_present
         or terminal.process_initial_state is None
@@ -12406,8 +12941,7 @@ def _parent_checked_empty_ordinary_interval_is_proven(
 
     if (
         terminal is None
-        or type(terminal) is not TimelineParentCompositionProcessTerminal
-        or terminal.terminal_kind is not TimelineParentProcessTerminalKind.CHECKED
+        or type(terminal) is not TimelineParentCheckedProcessTerminal
         or terminal.expected_source_wave is None
         or terminal.checked_wave_evidence is None
     ):
@@ -12444,8 +12978,7 @@ def _parent_zero_output_empty_ordinary_interval_is_proven(
 
     if (
         terminal is None
-        or type(terminal) is not TimelineParentCompositionProcessTerminal
-        or terminal.terminal_kind is not TimelineParentProcessTerminalKind.ZERO_OUTPUT
+        or type(terminal) is not TimelineParentZeroOutputProcessTerminal
         or terminal.expected_source_wave is not None
         or terminal.checked_wave_evidence is not None
     ):
@@ -13188,13 +13721,12 @@ def check_timeline_parent_composition_receiving(
             parent_id=population.parent_id,
         )
         if (
-            terminal.terminal_kind
-            in {
-                TimelineParentProcessTerminalKind.UNAVAILABLE,
-                TimelineParentProcessTerminalKind.REJECTED,
+            type(terminal) in {
+                TimelineParentUnavailableProcessTerminal,
+                TimelineParentRejectedProcessTerminal,
             }
             or (
-                terminal.terminal_kind is TimelineParentProcessTerminalKind.UNRESOLVED
+                type(terminal) is TimelineParentUnresolvedProcessTerminal
                 and not influence_only
             )
             or terminal.returned_state is None
@@ -13202,7 +13734,8 @@ def check_timeline_parent_composition_receiving(
             refuse(
                 TimelineParentCompositionRefusalCode.SOURCE_TERMINAL,
                 f"{path}.terminal_kind",
-                f"selected source has no complete returned process terminal ({terminal.terminal_kind.value})",
+                "selected source has no complete returned process terminal "
+                f"({parent_process_terminal_disposition(terminal)})",
             )
             continue
         if influence_only:
@@ -13220,7 +13753,7 @@ def check_timeline_parent_composition_receiving(
             previous_revision = terminal.returned_revision
             continue
         if (
-            terminal.terminal_kind is TimelineParentProcessTerminalKind.CHECKED
+            type(terminal) is TimelineParentCheckedProcessTerminal
             and terminal.checked_wave_evidence is None
         ):
             refuse(
@@ -14020,16 +14553,16 @@ def check_timeline_parent_composition_receiving(
                         f"{path}.execution_evidence.attempted_state",
                         "attempted body or revision changed without any captured apply member",
                     )
-        elif terminal.terminal_kind in {
-            TimelineParentProcessTerminalKind.ORDINARY,
-            TimelineParentProcessTerminalKind.ZERO_OUTPUT,
+        elif type(terminal) in {
+            TimelineParentOrdinaryProcessTerminal,
+            TimelineParentZeroOutputProcessTerminal,
         }:
             refuse(
                 TimelineParentCompositionRefusalCode.PROCESS_JOIN,
                 f"{path}.process_evidence",
                 "ordinary source terminal lacks its complete original process, apply, and admission evidence",
             )
-        elif terminal.terminal_kind is TimelineParentProcessTerminalKind.CHECKED:
+        elif type(terminal) is TimelineParentCheckedProcessTerminal:
             refuse(
                 TimelineParentCompositionRefusalCode.SOURCE_TERMINAL,
                 f"{path}.process_evidence",
@@ -14054,10 +14587,10 @@ def check_timeline_parent_composition_receiving(
                 unchanged_body and unchanged_revision and not has_neutral_output
             )
             if (
-                terminal.terminal_kind is TimelineParentProcessTerminalKind.ZERO_OUTPUT
+                type(terminal) is TimelineParentZeroOutputProcessTerminal
                 and not observed_zero_output
             ) or (
-                terminal.terminal_kind is TimelineParentProcessTerminalKind.ORDINARY
+                type(terminal) is TimelineParentOrdinaryProcessTerminal
                 and observed_zero_output
             ):
                 refuse(
@@ -14870,16 +15403,48 @@ def check_timeline_parent_composition_receiving(
             "finalizer changed an operation, event, migration, or write-receipt population",
         )
     if not findings:
+        checked_complete = checked_composition is not None and checked_expected is not None
+        ordinary_complete = ordinary_composition is not None and ordinary_expected is not None
+        if (checked_composition is None) != (checked_expected is None):
+            raise ValueError("Core parent agreement composition and population must join")
+        if (ordinary_composition is None) != (ordinary_expected is None):
+            raise ValueError(
+                "Core parent agreement ordinary composition and population must join"
+            )
+        if checked_complete and ordinary_complete:
+            raise ValueError(
+                "Core parent agreement cannot join checked and ordinary composition"
+            )
+        if checked_complete:
+            if (
+                type(checked_composition) is not TimelineCheckedHistoryComposition
+                or type(checked_expected) is not TimelineCheckedHistoryCompositionExpectedPopulation
+            ):
+                raise TypeError("Core parent agreement composition must be exact")
+            history: TimelineParentCompositionHistory = TimelineParentCheckedCompositionRelation(
+                composition=checked_composition,
+                expected_population=checked_expected,
+            )
+        elif ordinary_complete:
+            if (
+                type(ordinary_composition) is not TimelineOrdinaryHistoryComposition
+                or type(ordinary_expected)
+                is not TimelineOrdinaryHistoryCompositionExpectedPopulation
+            ):
+                raise TypeError("Core parent agreement ordinary composition must be exact")
+            history = TimelineParentOrdinaryCompositionRelation(
+                composition=ordinary_composition,
+                expected_population=ordinary_expected,
+            )
+        else:
+            raise ValueError("Core parent agreement composition and population must join")
         return TimelineParentCompositionAgreement(
             parent_receiving_input=receiving_input,
             actual_input_account=actual_input_account,
             operation_occurrence_refs=operation_refs,
             temporal_event_occurrence_refs=event_refs,
             migration_occurrence_refs=migration_refs,
-            checked_history_composition=checked_composition,
-            checked_history_expected_population=checked_expected,
-            ordinary_history_composition=ordinary_composition,
-            ordinary_history_expected_population=ordinary_expected,
+            history=history,
         )
     return TimelineParentCompositionDisagreement(
         code=findings[0].code,
@@ -16708,7 +17273,7 @@ def _ordinary_receiving_terminal_root(
             "schema": _ORDINARY_HISTORY_RECEIVING_TERMINAL_SCHEMA,
             "source_work_id": terminal.source_work_id,
             "order_index": terminal.order_index,
-            "terminal_kind": terminal.terminal_kind.value,
+            "terminal_kind": parent_process_terminal_disposition(terminal),
             "source_formula_request_present": terminal.source_formula_request_present,
             "input_state_root": _commit_snapshot(terminal.input_state),
             "input_revision": terminal.input_revision,
@@ -16995,7 +17560,7 @@ def timeline_ordinary_history_original_custody_from_receiving(
                 effective_date=slot.effective_date,
                 edge_kind=slot.edge_kind,
                 checked_source_formula_requested=slot.checked_source_formula_requested,
-                terminal_kind=terminal.terminal_kind.value,
+                terminal_kind=parent_process_terminal_disposition(terminal),
                 source_formula_request_present=terminal.source_formula_request_present,
                 input_state_root=terminal.input_state.snapshot_root,
                 input_revision=terminal.input_revision,

@@ -61,8 +61,6 @@ from lawvm.core.timeline_occurrence import (
     StandaloneEventPlanningOutcome,
     StandaloneEventSelectedOperationWriterSubject,
     StandaloneEventWriteBatch,
-    TimelineBindingSeedInput,
-    TimelineBindingWorkAccount,
     TimelineBindingWorkDisposition,
     TimelineSnapshotOwnership,
 )
@@ -11749,18 +11747,18 @@ def test_compile_timelines_withholds_competing_target_version_writers() -> None:
             ),
         ],
     )
-    issues: list[TimelineIssue] = []
-    binding_seed_inputs: list[TimelineBindingSeedInput] = []
-    binding_work_accounts: list[TimelineBindingWorkAccount] = []
-    timelines = compile_timelines(
+    compiled = core_compile_timelines_ex(
         base,
         ops,
         base_date="2000-01-01",
         temporal_events=events,
-        issue_sink=cast(Any, issues),
-        binding_seed_input_out=binding_seed_inputs,
-        binding_work_account_out=binding_work_accounts,
     )
+    issues = compiled.issues
+    timelines = compiled.timelines
+    index_account = compiled.version_index_account
+    assert index_account is not None
+    seed_input = index_account.execution_account.seed_account.binding_account.work_account.seed_input
+    work_account = index_account.execution_account.seed_account.binding_account.work_account
 
     assert any(
         issue.kind == "same_moment_target_version_dependency_ambiguous"
@@ -11772,14 +11770,10 @@ def test_compile_timelines_withholds_competing_target_version_writers() -> None:
         and issue.blocking
         for issue in issues
     ) == 2
-    assert len(binding_seed_inputs) == 1
-    seed_input = binding_seed_inputs[0]
     assert seed_input.binds_targets is False
     assert seed_input.seeds_versions is False
     assert len(seed_input.withheld_operation_refs) == 2
     assert seed_input.accepted_operation_refs == ()
-    assert len(binding_work_accounts) == 1
-    work_account = binding_work_accounts[0]
     assert work_account.binds_targets is False
     assert work_account.seeds_versions is False
     assert [
@@ -15053,15 +15047,18 @@ def test_serving_standalone_event_binds_exact_selected_operation_occurrence() ->
         group_id="group:provenance",
         binding_mode=TemporalEventBindingMode.SCOPE_STANDALONE,
     )
-    planning_outcomes: list[StandaloneEventPlanningOutcome] = []
-
-    timelines = compile_timelines(
+    compiled = core_compile_timelines_ex(
         base,
         [operation],
         base_date="2018-01-01",
         temporal_events=(commencement, standalone_expiry),
-        standalone_event_planning_out=planning_outcomes,
     )
+    assert compiled.finish_bundle is not None
+    planning_outcomes = tuple(
+        application.planning_outcome
+        for application in compiled.finish_bundle.standalone_event_applications
+    )
+    timelines = compiled.timelines
 
     assert len(planning_outcomes) == 1
     outcome = planning_outcomes[0]
@@ -15164,7 +15161,6 @@ def test_serving_standalone_event_preflight_failure_is_side_effect_free(
         contradict_preflight,
     )
     issues: list[TimelineIssue] = []
-    planning_outcomes: list[StandaloneEventPlanningOutcome] = []
 
     with pytest.raises(RuntimeError, match="contradicted during workspace preflight"):
         compile_timelines(
@@ -15173,13 +15169,11 @@ def test_serving_standalone_event_preflight_failure_is_side_effect_free(
             base_date="2020-01-01",
             temporal_events=(event,),
             issue_sink=issues,
-            standalone_event_planning_out=planning_outcomes,
         )
 
     assert len(observed_states) == 1
     assert observed_states[0][1] == observed_states[0][0]
     assert issues == []
-    assert planning_outcomes == []
 
 
 def test_exact_temporal_selector_rejects_false_group_supersession_claim() -> None:

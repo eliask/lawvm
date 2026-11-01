@@ -7,6 +7,11 @@ PIT without changing selected history. Wrappers that own compile and PIT
 preserve that account through ``materialize_compiled_pit_ex``. Not serving,
 not maintained-route activation.
 """
+from tests.test_parent_process_terminal_edits import (
+    make_parent_process_terminal,
+    replace_parent_process_terminal,
+)
+
 
 import dataclasses
 import json
@@ -264,9 +269,7 @@ def test_mixed_parent_member_emission_hostile_claim_refuses_at_both_core_entries
                 finished_product=output_binding.finished_product,
                 submitted_product=output_binding.bound_product,
                 output_verification=output_binding.output_verification,
-                checked_history_output_binding=(
-                    output_binding.checked_history_output_binding
-                ),
+                output_composition=output_binding.output_composition,
                 finish_bundle=finish_bundle,
                 returned_timelines=output_binding.returned_timelines,
             )
@@ -360,7 +363,7 @@ def test_mixed_parent_member_emission_hostile_claim_refuses_at_both_core_entries
     relations[relation_index] = _relation_with_invalid_carried_heading_claim(
         original_relation
     )
-    terminal_rows[terminal_index] = dataclasses.replace(
+    terminal_rows[terminal_index] = replace_parent_process_terminal(
         terminal,
         execution_evidence=dataclasses.replace(
             execution,
@@ -3678,9 +3681,9 @@ def test_single_wave_sibling_source_negative_reaches_v13_consumers() -> None:
     )
     from lawvm.core.timeline_results import (
         TimelineCheckedHistorySiblingSourceNegative,
-        TimelineParentCompositionProcessTerminal,
+        TimelineParentCheckedProcessTerminal,
         TimelineParentCompositionSourceSlot,
-        TimelineParentProcessTerminalKind,
+        TimelineParentUnresolvedProcessTerminal,
     )
     from lawvm.finland.replay_products import (
         _ParentSiblingSourceNegativeBesideWavesRefusal,
@@ -3827,10 +3830,10 @@ def test_single_wave_sibling_source_negative_reaches_v13_consumers() -> None:
         )
 
     def checked_terminal() -> TimelineParentCompositionProcessTerminal:
-        return TimelineParentCompositionProcessTerminal(
+        return make_parent_process_terminal(
             source_work_id=_AFFECTING,
             order_index=0,
-            terminal_kind=TimelineParentProcessTerminalKind.CHECKED,
+            terminal_kind=TimelineParentCheckedProcessTerminal,
             source_formula_request_present=False,
             input_state=_parent_body(),
             input_revision=0,
@@ -3860,10 +3863,10 @@ def test_single_wave_sibling_source_negative_reaches_v13_consumers() -> None:
         account: TimelineCheckedTransitionHistoryInputAccount | None,
     ) -> TimelineParentCompositionProcessTerminal:
         body = _parent_body()
-        return TimelineParentCompositionProcessTerminal(
+        return make_parent_process_terminal(
             source_work_id=work_id,
             order_index=order_index,
-            terminal_kind=TimelineParentProcessTerminalKind.UNRESOLVED,
+            terminal_kind=TimelineParentUnresolvedProcessTerminal,
             source_formula_request_present=False,
             input_state=body,
             input_revision=0,
