@@ -95,8 +95,60 @@ def run_fi_transition_graph_replay(
     )
 
 
+class FiRematerializationSubjectRefusal(ValueError):
+    """A retained influence-bearing subject must not be rebuilt or projected."""
+
+
+def fi_replay_subject_for_instant(bundle: ReplayBundle, as_of: str):
+    """Return the carried products for this instant, or None if a rebuild is allowed.
+
+    ``None`` keeps the caller's existing ``build_replay_products`` arguments.
+    A retained required-effect influence account is not rebuilt for a different
+    instant or for a missing materialized-timeline population.
+    """
+    from lawvm.finland.replay_products import ReplayProducts
+
+    products = bundle.result.products
+    if type(products) is not ReplayProducts:
+        raise TypeError(
+            "fi replay subject requires an exact ReplayProducts "
+            f"(got {type(products).__name__})"
+        )
+    population = products.materialized_timeline_population
+    influence = products.required_effect_influence_account
+    if population is not None and population.as_of == as_of:
+        return products
+    if influence is not None:
+        raise FiRematerializationSubjectRefusal(
+            "the rematerialization will not rebuild a different subject while "
+            "required-effect influence is retained"
+        )
+    return None
+
+
 def materialize_fi_transition_graph_tree(bundle: ReplayBundle, as_of: str):
-    """Materialize the Finnish replay products at one point in time."""
+    """Materialize the Finnish replay products at one point in time.
+
+    The same instant reuses the carried tree. A nonpositive influence-bearing
+    materialization is not projected as the legal tree. A different subject is
+    rebuilt only when no required-effect influence account is retained.
+    """
+    subject = fi_replay_subject_for_instant(bundle, as_of)
+    if subject is not None:
+        if subject.required_effect_influence_account is None:
+            return subject.materialized_state.ir
+        stage = subject.materialization_stage
+        if (
+            stage is not None
+            and stage.coverage.violation == 0
+            and not stage.has_blocking_residual
+        ):
+            return subject.materialized_state.ir
+        raise FiRematerializationSubjectRefusal(
+            "the transition-graph tree will not project a nonpositive "
+            "influence-bearing materialization as the legal tree"
+        )
+
     from lawvm.finland.replay_products import build_replay_products
 
     result = bundle.result

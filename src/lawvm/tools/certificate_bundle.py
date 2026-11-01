@@ -554,8 +554,29 @@ def _fi_materialization_stage(bundle: Any, as_of: str) -> "StageResult[Any]":
     reaches the dossier instead of being discarded with everything-but-`.ir`. The
     coverage is the FI replay's own account (same materialization the rest of the
     bundle is built from) — no independent re-materialization that could diverge.
+    The same instant returns that carried stage object. A retained required-effect
+    influence account refuses a rebuild of a different subject.
     """
     from lawvm.finland.fi_product_construction import build_replay_products
+    from lawvm.finland.transition_graph_replay import (
+        FiRematerializationSubjectRefusal,
+        fi_replay_subject_for_instant,
+    )
+
+    try:
+        subject = fi_replay_subject_for_instant(bundle, as_of)
+    except FiRematerializationSubjectRefusal as exc:
+        raise BundleSpecError(str(exc)) from exc
+    if subject is not None:
+        stage = subject.materialization_stage
+        if stage is None:
+            raise BundleSpecError(
+                "FI replay produced no materialization StageResult account for the "
+                f"certificate date {as_of!r}; the materialization coverage cannot be "
+                "routed into the dossier (the experimental writer requires the "
+                "StageResult-carried materialization, not the discarding path)"
+            )
+        return stage
 
     result = bundle.result
     products = build_replay_products(
