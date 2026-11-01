@@ -2,16 +2,24 @@
 
 from enum import StrEnum
 
+from lawvm.finland.compiler_source_selection.check_universe import (
+    check_pinned_candidate_universe,
+)
 from lawvm.finland.compiler_source_selection.requirement import (
     CompilerSourceRequirement,
+    CompilerSourceRequirementSet,
 )
 from lawvm.finland.compiler_source_selection.selection import (
     FinlandCompilerSourceSelectionComputation,
+    RequirementSelectionRow,
     RequirementSelectionTerminal,
     SelectionSetOutcome,
 )
-from lawvm.finland.compiler_source_selection.universe import PinnedCandidateUniverse
-from lawvm.substrate.roots import leaf_hash, set_root
+from lawvm.finland.compiler_source_selection.universe import (
+    PinnedCandidateUniverse,
+    PinnedUniverseMember,
+)
+from lawvm.substrate.roots import RootError, leaf_hash, set_root
 
 
 class SelectionCheckViolation(StrEnum):
@@ -38,6 +46,8 @@ class SelectionCheckViolation(StrEnum):
 
 
 _SELECTION_POLICY_ID = "fi_amendment_instruction_w3a_select_exact_revision_v1"
+
+_SUPPORTED_SOURCE_UNIT_SCOPES = frozenset({"amendment_instruction_xml"})
 
 _NON_SELECTING_TERMINALS = (
     RequirementSelectionTerminal.NO_ELIGIBLE,
@@ -92,6 +102,173 @@ def _recomputed_selected_set_root(
             "policy": _SELECTION_POLICY_ID,
         },
     )
+
+
+def _relation_refused(requirement_set: CompilerSourceRequirementSet) -> bool:
+    """Unsupported claim/requirement relation for the closed v0 profile.
+
+    This is the checker's own predicate. It does not call
+    ``select_compiler_sources``.
+    """
+    claim = requirement_set.claim
+    if claim.currentness_required:
+        return True
+    for requirement in requirement_set.requirements:
+        if requirement.source_unit_scope not in _SUPPORTED_SOURCE_UNIT_SCOPES:
+            return True
+        if requirement.work_binding_affected != claim.affected_work_id:
+            return True
+        if requirement.work_binding_amending != claim.amending_work_id:
+            return True
+        if requirement.expression_language != "fi":
+            return True
+        if requirement.role != "amendment_instruction_source":
+            return True
+    return False
+
+
+def _eligible_members(
+    universe: PinnedCandidateUniverse,
+    requirement: CompilerSourceRequirement,
+) -> tuple[PinnedUniverseMember, ...]:
+    return tuple(
+        member
+        for member in universe.members
+        if member.amendment_id == requirement.work_binding_amending
+        and member.expression_language == requirement.expression_language
+    )
+
+
+def _expected_row(
+    universe: PinnedCandidateUniverse,
+    requirement: CompilerSourceRequirement,
+    *,
+    universe_refused: bool,
+) -> RequirementSelectionRow:
+    if universe_refused:
+        return RequirementSelectionRow(
+            requirement_id=requirement.requirement_id,
+            terminal=RequirementSelectionTerminal.UNIVERSE_REFUSED,
+            eligible_revision_keys=(),
+            selected_amendment_id=None,
+            selected_revision_id=None,
+            content_digest=None,
+        )
+    eligible = _eligible_members(universe, requirement)
+    keys = tuple(
+        sorted(
+            (
+                member.amendment_id,
+                member.revision_id,
+                member.content_digest,
+                member.expression_language,
+            )
+            for member in eligible
+        )
+    )
+    distinct = {
+        (member.revision_id, member.content_digest, member.expression_language)
+        for member in eligible
+    }
+    if len(eligible) == 0:
+        return RequirementSelectionRow(
+            requirement_id=requirement.requirement_id,
+            terminal=RequirementSelectionTerminal.NO_ELIGIBLE,
+            eligible_revision_keys=keys,
+            selected_amendment_id=None,
+            selected_revision_id=None,
+            content_digest=None,
+        )
+    if len(distinct) > 1:
+        return RequirementSelectionRow(
+            requirement_id=requirement.requirement_id,
+            terminal=RequirementSelectionTerminal.AMBIGUOUS,
+            eligible_revision_keys=keys,
+            selected_amendment_id=None,
+            selected_revision_id=None,
+            content_digest=None,
+        )
+    chosen = eligible[0]
+    return RequirementSelectionRow(
+        requirement_id=requirement.requirement_id,
+        terminal=RequirementSelectionTerminal.SELECTED,
+        eligible_revision_keys=keys,
+        selected_amendment_id=chosen.amendment_id,
+        selected_revision_id=chosen.revision_id,
+        content_digest=chosen.content_digest,
+    )
+
+
+def _selection_decision_root(
+    claim_profile_id: str,
+    universe_population_root: str,
+    rows: tuple[RequirementSelectionRow, ...],
+) -> str:
+    row_leaves = [
+        leaf_hash(
+            "fi.w3a.requirement_row",
+            {
+                "requirement_id": row.requirement_id,
+                "terminal": str(row.terminal),
+                "eligible": [list(key) for key in row.eligible_revision_keys],
+                "selected_amendment_id": row.selected_amendment_id,
+                "selected_revision_id": row.selected_revision_id,
+                "content_digest": row.content_digest,
+            },
+        )
+        for row in rows
+    ]
+    return leaf_hash(
+        "fi.w3a.selection_decision",
+        {
+            "profile_id": claim_profile_id,
+            "universe_population_root": universe_population_root,
+            "policy": _SELECTION_POLICY_ID,
+            "rows": row_leaves,
+        },
+    )
+
+
+def _outcome_for_rows(
+    rows: tuple[RequirementSelectionRow, ...],
+    *,
+    universe_refused: bool,
+) -> SelectionSetOutcome:
+    selected_count = sum(
+        1 for row in rows if row.terminal is RequirementSelectionTerminal.SELECTED
+    )
+    no_eligible_count = sum(
+        1 for row in rows if row.terminal is RequirementSelectionTerminal.NO_ELIGIBLE
+    )
+    ambiguous_count = sum(
+        1 for row in rows if row.terminal is RequirementSelectionTerminal.AMBIGUOUS
+    )
+    contradicted_count = sum(
+        1 for row in rows if row.terminal is RequirementSelectionTerminal.CONTRADICTED
+    )
+    if universe_refused or ambiguous_count or contradicted_count:
+        return SelectionSetOutcome.CONTRADICTED
+    if no_eligible_count:
+        return SelectionSetOutcome.UNAVAILABLE
+    if selected_count == len(rows):
+        return SelectionSetOutcome.PRODUCED
+    return SelectionSetOutcome.WITHHELD
+
+
+def _row_disagrees(
+    candidate: RequirementSelectionRow,
+    expected: RequirementSelectionRow,
+    violations: list[SelectionCheckViolation],
+) -> None:
+    if (
+        candidate.terminal is not expected.terminal
+        or candidate.selected_amendment_id != expected.selected_amendment_id
+        or candidate.selected_revision_id != expected.selected_revision_id
+        or candidate.content_digest != expected.content_digest
+    ):
+        violations.append(SelectionCheckViolation.ROW_TERMINAL_MISMATCH)
+    if candidate.eligible_revision_keys != expected.eligible_revision_keys:
+        violations.append(SelectionCheckViolation.ROW_POPULATION_MISMATCH)
 
 
 def check_compiler_source_selection(
@@ -159,6 +336,43 @@ def check_compiler_source_selection(
         requirement.requirement_id: requirement
         for requirement in universe.requirement_set.requirements
     }
+    universe_refused = bool(check_pinned_candidate_universe(universe)) or (
+        _relation_refused(universe.requirement_set)
+    )
+    expected_rows = tuple(
+        _expected_row(universe, requirement, universe_refused=universe_refused)
+        for requirement in universe.requirement_set.requirements
+    )
+    expected_by_id = {row.requirement_id: row for row in expected_rows}
+    if [row.requirement_id for row in account.requirement_rows] == [
+        row.requirement_id for row in expected_rows
+    ]:
+        for candidate, expected in zip(
+            account.requirement_rows, expected_rows, strict=True
+        ):
+            _row_disagrees(candidate, expected, violations)
+    else:
+        for candidate in account.requirement_rows:
+            expected = expected_by_id.get(candidate.requirement_id)
+            if expected is not None:
+                _row_disagrees(candidate, expected, violations)
+    expected_decision = _selection_decision_root(
+        universe.requirement_set.claim.profile_id,
+        universe.population_root,
+        expected_rows,
+    )
+    if account.selection_decision_root != expected_decision:
+        violations.append(SelectionCheckViolation.DECISION_ROOT_MISMATCH)
+    expected_outcome = _outcome_for_rows(
+        expected_rows, universe_refused=universe_refused
+    )
+    if computation.outcome is not expected_outcome:
+        violations.append(SelectionCheckViolation.OUTCOME_MISMATCH)
+    selected_ids = [
+        row.requirement_id
+        for row in expected_rows
+        if row.terminal is RequirementSelectionTerminal.SELECTED
+    ]
 
     if computation.outcome is SelectionSetOutcome.PRODUCED:
         if computation.selected_set is None:
@@ -179,15 +393,25 @@ def check_compiler_source_selection(
                 violations.append(SelectionCheckViolation.SELECTED_SET_DECISION_MISMATCH)
             if account.selected_set_root != selected_set.selected_set_root:
                 violations.append(SelectionCheckViolation.ACCOUNT_SET_ROOT_MISMATCH)
-            recomputed_set_root = _recomputed_selected_set_root(
-                profile_id=selected_set.profile_id,
-                tip_pin=selected_set.tip_pin,
-                universe_population_root=computation.universe_population_root,
-                selection_decision_root=selected_set.selection_decision_root,
-                uses=selected_set.selected_uses,
-            )
-            if selected_set.selected_set_root != recomputed_set_root:
+            use_ids = [use.requirement_id for use in selected_set.selected_uses]
+            use_roots = [use.selected_use_root for use in selected_set.selected_uses]
+            if use_ids != selected_ids or len(use_roots) != len(set(use_roots)):
+                violations.append(SelectionCheckViolation.ROW_POPULATION_MISMATCH)
+            try:
+                recomputed_set_root = _recomputed_selected_set_root(
+                    profile_id=selected_set.profile_id,
+                    tip_pin=selected_set.tip_pin,
+                    universe_population_root=computation.universe_population_root,
+                    selection_decision_root=selected_set.selection_decision_root,
+                    uses=selected_set.selected_uses,
+                )
+            except RootError:
                 violations.append(SelectionCheckViolation.SELECTED_SET_ROOT_MISMATCH)
+            else:
+                if selected_set.selected_set_root != recomputed_set_root:
+                    violations.append(
+                        SelectionCheckViolation.SELECTED_SET_ROOT_MISMATCH
+                    )
             for use in selected_set.selected_uses:
                 req = requirements_by_id.get(use.requirement_id)
                 if req is None or use.expression_language != req.expression_language:
@@ -204,6 +428,8 @@ def check_compiler_source_selection(
                 if req is not None and (
                     use.source_unit_scope != req.source_unit_scope
                     or use.role != req.role
+                    or use.work_binding_amending != req.work_binding_amending
+                    or use.work_binding_affected != req.work_binding_affected
                 ):
                     violations.append(
                         SelectionCheckViolation.SELECTED_USE_FIELD_MISMATCH
@@ -244,6 +470,8 @@ def check_compiler_source_selection(
         violations.append(SelectionCheckViolation.SELECTED_SET_UNEXPECTED)
     elif account.selected_set_root is not None:
         violations.append(SelectionCheckViolation.ACCOUNT_SET_ROOT_MISMATCH)
+    elif expected_outcome is SelectionSetOutcome.PRODUCED:
+        violations.append(SelectionCheckViolation.SELECTED_SET_ABSENT)
 
     for row in computation.account.requirement_rows:
         if row.terminal in _NON_SELECTING_TERMINALS:
