@@ -602,7 +602,7 @@ def _annotate_identity_order(
         paired.append((left_ordinal[id(row.left)], right_ordinal[id(row.right)], index))
     paired.sort()
     inverted: set[int] = set()
-    for earlier, later in zip(paired, paired[1:]):
+    for earlier, later in zip(paired, paired[1:], strict=False):
         if earlier[1] > later[1]:
             inverted.add(earlier[2])
             inverted.add(later[2])
