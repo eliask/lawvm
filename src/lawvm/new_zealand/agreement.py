@@ -162,6 +162,7 @@ class NZAgreementReport:
                         "oracle_xml_id": row.oracle_xml_id,
                         "candidate_heading": row.candidate_heading,
                         "oracle_heading": row.oracle_heading,
+                        "order_inverted": row.order_inverted,
                     },
                 )
             )

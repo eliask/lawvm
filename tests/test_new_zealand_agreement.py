@@ -366,6 +366,11 @@ def test_unique_xml_id_order_inversion_is_not_exact_or_equivalent() -> None:
     assert "correspondence_complete" not in diff.summary()
     assert _delta_relation(diff) is UnitDeltaRelation.UNCLASSIFIED
     assert _diff_snapshot_account(diff) == (0, "order_inverted")
+    residuals = report.agreement_residuals()
+    assert residuals
+    assert all(residual.detail["order_inverted"] is True for residual in residuals)
+    surface = report.agreement_surface()
+    assert surface.exact_ratio is None
 
 
 def test_residual_one_to_one_is_not_paired_by_text() -> None:
