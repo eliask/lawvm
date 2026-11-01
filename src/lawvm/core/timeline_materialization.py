@@ -1343,9 +1343,29 @@ def apply_overlays(
                 address=parent_address,
                 emit_warnings=emit_warnings,
             )
+    def _closed_complete_at(address: LegalAddress) -> bool:
+        return _address_is_complete_snapshot_owner(
+            address
+        ) or _address_is_complete_snapshot_owner(parent_address)
+
+    def _refuse_unproved_anchor(address: LegalAddress) -> None:
+        record_issue(
+            issue_sink,
+            kind="missing_replace_target",
+            message=(
+                "apply_overlays: refused to install "
+                f"{address} without an independently proved relative anchor"
+            ),
+            address=address,
+            emit_warnings=emit_warnings,
+        )
+
     for key, override in child_overrides.items():
         if key not in seen_overrides and override is not None and key not in dup_norm_keys:
             child_addr = _child_address(parent_address, key)
+            if _closed_complete_at(child_addr):
+                _refuse_unproved_anchor(child_addr)
+                continue
             node = apply_overlays(
                 override,
                 child_addr,
@@ -1371,6 +1391,22 @@ def apply_overlays(
         key=lambda item: (_sort_label_key(item[0].path[-1][1]), legal_address_sort_key(item[0])),
     ):
         if address in matched_ordinal_overrides or override is None:
+            continue
+        kind_name, label = address.path[-1]
+        ordinal = address.ordinal_at(parent_len)
+        existing_count = 0
+        for child in content.children:
+            if (
+                child.label is not None
+                and _kind_str(child.kind) == kind_name
+                and child.label == label
+            ):
+                existing_count += 1
+        next_omitted_sibling = (
+            ordinal == existing_count + 1 and not _closed_complete_at(address)
+        )
+        if not next_omitted_sibling:
+            _refuse_unproved_anchor(address)
             continue
         node = apply_overlays(
             override,
