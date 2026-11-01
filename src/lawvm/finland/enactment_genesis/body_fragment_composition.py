@@ -2356,6 +2356,119 @@ def _stored_source_construction_account_disagrees(
     return closure != projected
 
 
+def _source_owned_classification_reread_disagrees(
+    request: FinlandEnactmentGenesisRequest,
+    closure: SourceOwnedProgrammeClosure,
+    account: "FragmentProgrammeClaimAccount | None",
+) -> bool:
+    """True when a fresh operative or furniture read disagrees with the closure.
+
+    The stored account supplies the atoms. ``operative_relation_id`` and
+    ``furniture_relation_id`` read those atoms from frozen syntax. This does
+    not call the claims computer. ``None`` is not an account to reread.
+    A represented condition these recognizers do not own is not this read.
+    """
+    if account is None:
+        return False
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FragmentProgrammeClaimAccount,
+        furniture_relation_id,
+        operative_relation_id,
+    )
+    from lawvm.finland.enactment_genesis.furniture_source_construction import (
+        DOCUMENT_NUMBER_RETAINED,
+        DOCUMENT_YEAR_RETAINED,
+        FORMULA_RETAINED,
+        SIGNING_RETAINED,
+    )
+    from lawvm.finland.enactment_genesis.operative_source_construction import (
+        SEC2_GROUPING_RETAINED,
+        SEC2_TEMPORAL_RETAINED,
+        SEC3_GROUPING_RETAINED,
+        SEC3_TEMPORAL_RETAINED,
+        SEC4_GROUPING_RETAINED,
+        SEC4_TEMPORAL_RETAINED,
+        SEC8_GROUPING_RETAINED,
+        SEC8_TEMPORAL_RETAINED,
+    )
+
+    if type(account) is not FragmentProgrammeClaimAccount:
+        return True
+    temporal_ids = {
+        SEC2_TEMPORAL_RETAINED,
+        SEC3_TEMPORAL_RETAINED,
+        SEC4_TEMPORAL_RETAINED,
+        SEC8_TEMPORAL_RETAINED,
+    }
+    grouping_ids = {
+        SEC2_GROUPING_RETAINED,
+        SEC3_GROUPING_RETAINED,
+        SEC4_GROUPING_RETAINED,
+        SEC8_GROUPING_RETAINED,
+    }
+    furniture_ids = {
+        DOCUMENT_YEAR_RETAINED,
+        DOCUMENT_NUMBER_RETAINED,
+        SIGNING_RETAINED,
+        FORMULA_RETAINED,
+    }
+    atoms = {atom.atom_id: atom for atom in account.coverage_atoms}
+
+    def atom_for(evidence_root: str):
+        found = {}
+        for row in account.atom_dispositions:
+            if row.witness_root != evidence_root:
+                continue
+            atom = atoms.get(row.atom_id)
+            if atom is None:
+                return None
+            found[atom.atom_id] = atom
+        if len(found) != 1:
+            return None
+        return next(iter(found.values()))
+
+    def retained(atom) -> tuple[str | None, str | None, str | None]:
+        furniture = furniture_relation_id(request, atom)
+        operative = operative_relation_id(request, atom)
+        return (
+            None if furniture is None else furniture.retained_id,
+            None if operative is None else operative.temporal_retained_id,
+            None if operative is None else operative.grouping_retained_id,
+        )
+
+    for fact in closure.represented_conditions:
+        classification = fact.retained_classification
+        if classification not in temporal_ids:
+            continue
+        atom = atom_for(fact.evidence_root)
+        if atom is None:
+            return True
+        furniture_id, temporal_id, grouping_id = retained(atom)
+        if temporal_id != classification or furniture_id is not None or grouping_id is None:
+            return True
+    for fact in closure.grouping_facts:
+        classification = fact.retained_classification
+        if classification not in grouping_ids:
+            return True
+        atom = atom_for(fact.evidence_root)
+        if atom is None:
+            return True
+        furniture_id, temporal_id, grouping_id = retained(atom)
+        if grouping_id != classification or furniture_id is not None or temporal_id is None:
+            return True
+    for fact in closure.furniture_facts:
+        classification = fact.retained_classification
+        if classification not in furniture_ids:
+            return True
+        atom = atom_for(fact.evidence_root)
+        if atom is None:
+            return True
+        furniture_id, temporal_id, grouping_id = retained(atom)
+        if furniture_id != classification or temporal_id is not None or grouping_id is not None:
+            return True
+    return False
+
+
 def _build_expected_cut4_commitment(
     request: FinlandEnactmentGenesisRequest,
     genesis: FinlandEnactmentGenesisComputation,
@@ -3826,6 +3939,14 @@ def _check_finland_body_fragment_composition(
             FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
         )
     if _stored_source_construction_account_disagrees(
+        computation.source_owned_closure,
+        computation.source_construction_account,
+    ):
+        violations.append(
+            FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
+        )
+    if _source_owned_classification_reread_disagrees(
+        request,
         computation.source_owned_closure,
         computation.source_construction_account,
     ):

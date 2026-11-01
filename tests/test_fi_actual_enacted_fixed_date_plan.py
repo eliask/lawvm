@@ -4214,7 +4214,9 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     closure object. The composition stores that projecting account. Dropping
     ``expiry_strategy_plan_validity_sec_1`` from only that stored account
     leaves the closure unchanged and is refused. ``close_source_owned_programme``
-    still returns that same closure.
+    still returns that same closure. Forging one operative classification onto
+    both that closure and the stored dispositions still agrees with the account
+    projector. The source reread refuses that classification.
     """
 
     from lawvm.finland.effective_time_programme_consumption import (
@@ -4422,6 +4424,8 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
         SourceOwnedFurnitureFact,
         SourceOwnedGroupingFact,
         SourceOwnedNamedResidual,
+        _source_owned_classification_reread_disagrees,
+        _stored_source_construction_account_disagrees,
         _withheld_source_owned_closure,
         close_source_owned_programme,
     )
@@ -4719,6 +4723,77 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
         FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
         in check_finland_body_fragment_composition(outer.request, replaced_account)
     )
+    forged_classification = SEC3_TEMPORAL_RETAINED
+    assert forged_classification != SEC2_TEMPORAL_RETAINED
+    forged_closure = dataclasses.replace(
+        composed_closure,
+        represented_conditions=tuple(
+            dataclasses.replace(row, retained_classification=forged_classification)
+            if row.retained_classification == SEC2_TEMPORAL_RETAINED
+            else row
+            for row in composed_closure.represented_conditions
+        ),
+    )
+    forged_account = dataclasses.replace(
+        stored_account,
+        atom_dispositions=tuple(
+            dataclasses.replace(row, retained_classification=forged_classification)
+            if row.retained_classification == SEC2_TEMPORAL_RETAINED
+            else row
+            for row in stored_account.atom_dispositions
+        ),
+    )
+    assert forged_closure.closed is False
+    assert forged_closure.owner_profile_id is None
+    assert forged_closure.owner_account_root is None
+    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
+        row.residual_id for row in forged_closure.named_residuals
+    }
+    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
+        row.residual_id for row in forged_account.named_residuals
+    }
+    assert _stored_source_construction_account_disagrees(
+        forged_closure,
+        forged_account,
+    ) is False
+    assert _source_owned_classification_reread_disagrees(
+        outer.request,
+        composed_closure,
+        stored_account,
+    ) is False
+    assert _source_owned_classification_reread_disagrees(
+        outer.request,
+        forged_closure,
+        forged_account,
+    ) is True
+    forged_read = dataclasses.replace(
+        outer,
+        source_owned_closure=forged_closure,
+        source_construction_account=forged_account,
+    )
+    real_close = body_mod.close_source_owned_programme
+
+    def _close_returns_forged(*_args, **_kwargs):
+        return forged_closure
+
+    body_mod.close_source_owned_programme = _close_returns_forged
+    try:
+        reread_violations = check_finland_body_fragment_composition(
+            outer.request,
+            forged_read,
+        )
+    finally:
+        body_mod.close_source_owned_programme = real_close
+    assert (
+        FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
+        in reread_violations
+    )
+    assert composed_closure.closed is False
+    assert close_source_owned_programme(
+        outer.request,
+        outer.observation_genesis,
+        outer.cut2,
+    ) == composed_closure
     forged_composition = dataclasses.replace(
         outer,
         whole_work_original=dataclasses.replace(
