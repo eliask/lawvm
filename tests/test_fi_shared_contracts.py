@@ -1969,6 +1969,23 @@ def test_token_tape_detail_defaults_are_frozen_dicts() -> None:
         cast(Any, annotation.detail)["injected"] = True
 
 
+def test_annotated_token_view_explicit_empty_selection_is_not_the_full_tape() -> None:
+    tape = TokenTape(
+        source_text="one",
+        lexemes=(TokenLexeme(text="one", lemma="one", category="word"),),
+    )
+    omitted = AnnotatedTokenView(tape=tape)
+    explicit_empty = AnnotatedTokenView(tape=tape, visible_indices=())
+    explicit_one = AnnotatedTokenView(tape=tape, visible_indices=(0,))
+
+    assert omitted.visible_count == 0
+    assert [lexeme.text for lexeme in omitted.structural_view()] == ["one"]
+    assert explicit_empty.visible_count == 0
+    assert explicit_empty.structural_view() == ()
+    assert explicit_empty.index_selection is not omitted.index_selection
+    assert [lexeme.text for lexeme in explicit_one.structural_view()] == ["one"]
+
+
 def test_annotated_token_view_builds_structural_view_without_mutating_tape() -> None:
     tape = TokenTape(
         source_text="a b c d",
