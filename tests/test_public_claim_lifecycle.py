@@ -1,13 +1,15 @@
 """Focused PC4 lifecycle tests.
 
-The tests exercise only the in-memory lifecycle algebra.  They deliberately
-do not invoke replay, a store, or any authority/admission seam.
+Projection tests exercise the in-memory lifecycle algebra and do not use a
+store. The publication test drives the store entry: an invalid family history
+is refused before it can become a current account.
 """
 
 from dataclasses import replace
 
 import pytest
 
+from lawvm.core.artifact_lifecycle.store import ArtifactLifecycleStore
 from lawvm.core.claim_surface_manifest import ClaimSpec, ClaimSurfaceManifest
 from lawvm.core.public_claim_evaluation import (
     EvaluationVerdict,
@@ -16,13 +18,18 @@ from lawvm.core.public_claim_evaluation import (
     manifest_rules,
 )
 from lawvm.core.public_claim_lifecycle import (
+    PUBLIC_CLAIM_LIFECYCLE_FAMILY,
     LifecycleResidualCode,
     PublicClaimLifecycleError,
     PublicClaimLifecycleEvent,
     PublicClaimLifecycleLedger,
+    PublicClaimPublicationRefusal,
     derive_event_root,
     make_lifecycle_event,
     project_lifecycle,
+    public_claim_account_id,
+    publish_public_claim_events,
+    query_public_claim_current,
     register_lifecycle_event,
 )
 from lawvm.substrate.roots import leaf_hash
@@ -227,6 +234,79 @@ def test_unknown_event_reference_is_preserved() -> None:
     )
     projection = project_lifecycle((known,), (event,))
     assert any(item.code is LifecycleResidualCode.UNKNOWN_EVALUATION for item in projection.residuals)
+
+
+def test_publication_does_not_repair_non_dense_history_into_current() -> None:
+    """Probe: a rehashed sequence-7 event is not stored as a current head.
+
+    A dense history starting at sequence 0, including a gap-free successor,
+    still publishes and can be current. The evaluation does not authorize
+    mutation.
+    """
+
+    evaluation = PublicClaimEvaluation(
+        manifest_root="sha256:" + "1" * 64,
+        claim_id="synthetic-lifecycle-probe",
+        claim_body_hash="sha256:" + "2" * 64,
+        context_id="sha256:" + "3" * 64,
+        policy_root="sha256:" + "4" * 64,
+        evaluator_verdict=EvaluationVerdict.NOT_COMPUTED,
+    )
+    valid_event = register_lifecycle_event(evaluation)
+    non_dense_event = replace(valid_event, sequence=7)
+    family_projection = project_lifecycle((evaluation,), (non_dense_event,))
+    assert non_dense_event.sequence == 7
+    assert any(
+        item.code is LifecycleResidualCode.NON_DENSE_SEQUENCE
+        for item in family_projection.residuals
+    )
+    assert family_projection.events[0].sequence == 7
+
+    store = ArtifactLifecycleStore()
+    account_id = public_claim_account_id((evaluation,))
+    with pytest.raises(PublicClaimPublicationRefusal, match="non_dense_sequence") as caught:
+        publish_public_claim_events(store, (evaluation,), (non_dense_event,))
+    assert any(
+        item.code is LifecycleResidualCode.NON_DENSE_SEQUENCE
+        for item in caught.value.residuals
+    )
+    assert caught.value.authorizes_mutation is False
+    assert store.get(PUBLIC_CLAIM_LIFECYCLE_FAMILY, account_id) is None
+    assert store.current_head(PUBLIC_CLAIM_LIFECYCLE_FAMILY, account_id) is None
+
+    current = query_public_claim_current(store, (evaluation,))
+    assert current.claims_current is False
+    assert current.residuals
+    assert current.head_sequence != 0
+    assert not evaluation.authorizes_mutation
+
+    published = publish_public_claim_events(store, (evaluation,), (valid_event,))
+    assert published.head_sequence == 0
+    live = query_public_claim_current(store, (evaluation,))
+    assert live.claims_current is True
+    assert not live.residuals
+    assert tuple(event.sequence for event in live.events) == (0,)
+
+    withdrawn = make_lifecycle_event(
+        evaluation,
+        PublicClaimLifecycleStatus.WITHDRAWN,
+        prior_events=(valid_event,),
+        evaluations=(evaluation,),
+        reason_code="source_retracted",
+    )
+    assert (valid_event.sequence, withdrawn.sequence) == (0, 1)
+    dense_store = ArtifactLifecycleStore()
+    dense_head = publish_public_claim_events(
+        dense_store,
+        (evaluation,),
+        (valid_event, withdrawn),
+    )
+    assert dense_head.head_sequence == 1
+    dense_current = query_public_claim_current(dense_store, (evaluation,))
+    assert dense_current.claims_current is True
+    assert not dense_current.residuals
+    assert tuple(event.sequence for event in dense_current.events) == (0, 1)
+    assert not evaluation.authorizes_mutation
 
 
 def test_strict_event_shape_rejects_conflicting_aliases() -> None:
