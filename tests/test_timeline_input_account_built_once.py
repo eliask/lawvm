@@ -35,7 +35,7 @@ def test_compile_attempt_builds_the_input_account_once(
         return account
 
     for function in (
-        timeline_module.compile_timelines_ex,
+        timeline_module._compile_timelines_ex_captured,
         timeline_module._compile_timelines_owner,
     ):
         defaults = function.__kwdefaults__
@@ -53,10 +53,3 @@ def test_compile_attempt_builds_the_input_account_once(
     assert built[0] is extended.input_account
     assert extended.complete_history_input_account.legacy_input_account is built[0]
     assert dict(extended.timelines) == supported
-
-    calls = 0
-    built.clear()
-    hooked = compile_timelines_ex(base, [], _build_input_account=counting)
-    assert calls == 1
-    assert hooked.input_account is built[0]
-    assert dict(hooked.timelines) == supported
