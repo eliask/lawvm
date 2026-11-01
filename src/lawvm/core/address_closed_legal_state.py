@@ -282,13 +282,22 @@ class AddressClosedLegalState:
             raise ValueError("profile_id is not the address-closed profile")
         if type(self.identity) is not IdentityOutsideProfile:
             raise TypeError("identity must be IdentityOutsideProfile")
-        # Re-close the population so a hand-built value cannot skip the profile.
-        AddressClosedProfile(
+        # Stored fields must already be the profile's normalized fields.
+        # A hand-built value cannot keep a population the profile rewrote.
+        profile = AddressClosedProfile(
             work_reference=self.work_reference,
             expression_reference=self.expression_reference,
             compartments=self.compartments,
             loci=self.loci,
         )
+        if self.work_reference != profile.work_reference:
+            raise ValueError("work_reference is not the normalized address-closed field")
+        if self.expression_reference != profile.expression_reference:
+            raise ValueError("expression_reference is not the normalized address-closed field")
+        if self.compartments != profile.compartments:
+            raise ValueError("compartments is not the normalized address-closed field")
+        if self.loci != profile.loci:
+            raise ValueError("loci is not the normalized address-closed field")
         expected = _value_root(
             self.work_reference,
             self.expression_reference,
