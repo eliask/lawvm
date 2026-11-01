@@ -15,8 +15,9 @@ source, execute an operation, infer lineage, or repair topology.
 An optional source-owned closure is copied onto that consumption. A retained
 calendar date is not commencement, an effective state, or a legal-state value.
 A missing closure is not a proved vacancy and does not withhold history.
-A closure that is not closed may carry an admitted date and represented
-conditions. A represented condition carries no calendar date.
+A closure that is not closed may carry an admitted date, represented
+conditions, and retained grouping classifications. A represented condition
+carries no calendar date. A grouping fact is not a date.
 """
 
 from dataclasses import dataclass
@@ -53,6 +54,7 @@ from lawvm.finland.actual_enacted_fixed_date_plan import (
 )
 from lawvm.finland.enactment_genesis.body_fragment_composition import (
     FragmentTemporalClaimKind,
+    SourceOwnedGroupingFact,
     SourceOwnedProgrammeClosure,
     SourceOwnedTemporalFact,
 )
@@ -168,18 +170,20 @@ class ProgrammeHistoryProjection:
 
 @dataclass(frozen=True, slots=True)
 class SourceOwnedClosureProjection:
-    """Copied retained dates and represented conditions.
+    """Copied retained dates, represented conditions, and grouping facts.
 
     A retained calendar date is not commencement, an effective state, or a
     legal-state value. ``None`` on the consumption is a missing closure, not
     a proved vacancy. A closure that is not closed may still carry an
-    admitted date and represented conditions. A represented condition has
-    no calendar date. No date is not a proved vacancy.
+    admitted date, represented conditions, and grouping facts. A represented
+    condition has no calendar date. A grouping fact is not a date. No date
+    is not a proved vacancy.
     """
 
     closed: bool
     fixed_dates: tuple[SourceOwnedTemporalFact, ...]
     represented_conditions: tuple[SourceOwnedTemporalFact, ...]
+    grouping_facts: tuple[SourceOwnedGroupingFact, ...]
 
     claims_effective_state: ClassVar[bool] = False
     claims_commencement: ClassVar[bool] = False
@@ -200,12 +204,16 @@ class SourceOwnedClosureProjection:
                 for fact in self.represented_conditions
             ):
                 raise ValueError("represented condition contributes a date")
+            if any(type(fact) is not SourceOwnedGroupingFact for fact in self.grouping_facts):
+                raise ValueError("source-owned grouping fact has the wrong species")
             return
         if any(
             type(fact) is not SourceOwnedTemporalFact or fact.calendar_date is not None
             for fact in self.represented_conditions
         ):
             raise ValueError("represented condition contributes a date")
+        if any(type(fact) is not SourceOwnedGroupingFact for fact in self.grouping_facts):
+            raise ValueError("source-owned grouping fact has the wrong species")
         for fact in self.fixed_dates:
             if (
                 type(fact) is not SourceOwnedTemporalFact
@@ -243,6 +251,25 @@ def _copy_fixed_date(fact: object) -> SourceOwnedTemporalFact:
     )
 
 
+def _copy_grouping_fact(fact: object) -> SourceOwnedGroupingFact:
+    if type(fact) is not SourceOwnedGroupingFact:
+        raise TypeError("source-owned grouping fact has the wrong species")
+    if (
+        type(fact.retained_classification) is not str
+        or not fact.retained_classification
+        or type(fact.evidence_root) is not str
+        or not fact.evidence_root
+    ):
+        raise ValueError("source-owned grouping fact is incomplete")
+    if fact.claims_effective_state is not False or fact.claims_commencement is not False:
+        raise ValueError("source-owned grouping fact is not a date")
+    return SourceOwnedGroupingFact(
+        evidence_root=fact.evidence_root,
+        section_eid=fact.section_eid,
+        retained_classification=fact.retained_classification,
+    )
+
+
 def _copy_represented_condition(fact: object) -> SourceOwnedTemporalFact:
     if type(fact) is not SourceOwnedTemporalFact:
         raise TypeError("source-owned temporal fact has the wrong species")
@@ -273,9 +300,10 @@ def _project_source_owned_closure(
 
     A closure marked as an effective state, or a closure whose admitted date
     was dropped, fails closed. A closure that is not closed copies an admitted
-    date and any represented condition that carries no calendar date. It does
-    not become a vacancy or an effective state. No admitted date copies no
-    date. A represented condition that carries a date fails.
+    date, any represented condition that carries no calendar date, and any
+    retained grouping fact. It does not become a vacancy or an effective
+    state. No admitted date copies no date. A represented condition that
+    carries a date fails. A grouping fact is not copied as a date.
     """
 
     if closure is None:
@@ -295,23 +323,29 @@ def _project_source_owned_closure(
             raise TypeError("source-owned fixed dates have the wrong species")
         if type(closure.represented_conditions) is not tuple:
             raise TypeError("source-owned represented conditions have the wrong species")
+        if type(closure.grouping_facts) is not tuple:
+            raise TypeError("source-owned grouping facts have the wrong species")
         return SourceOwnedClosureProjection(
             closed=False,
             fixed_dates=tuple(_copy_fixed_date(fact) for fact in closure.fixed_dates),
             represented_conditions=tuple(
                 _copy_represented_condition(fact) for fact in closure.represented_conditions
             ),
+            grouping_facts=tuple(_copy_grouping_fact(fact) for fact in closure.grouping_facts),
         )
     if type(closure.fixed_dates) is not tuple or not closure.fixed_dates:
         raise ValueError("closed source-owned closure dropped its retained date")
     if type(closure.represented_conditions) is not tuple:
         raise TypeError("source-owned represented conditions have the wrong species")
+    if type(closure.grouping_facts) is not tuple:
+        raise TypeError("source-owned grouping facts have the wrong species")
     return SourceOwnedClosureProjection(
         closed=True,
         fixed_dates=tuple(_copy_fixed_date(fact) for fact in closure.fixed_dates),
         represented_conditions=tuple(
             _copy_represented_condition(fact) for fact in closure.represented_conditions
         ),
+        grouping_facts=tuple(_copy_grouping_fact(fact) for fact in closure.grouping_facts),
     )
 
 

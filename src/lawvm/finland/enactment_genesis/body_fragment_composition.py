@@ -14,7 +14,7 @@ tuple is never sufficient for a positive composition arm.
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from lawvm.finland.base_source_set.account import BaseSourceSetOutcome
 from lawvm.finland.base_source_set.compartments import BaseCompartmentKind
@@ -386,15 +386,41 @@ class SourceOwnedTemporalFact:
 
 
 @dataclass(frozen=True, slots=True)
+class SourceOwnedGroupingFact:
+    """One retained grouping classification from the source-construction account.
+
+    Not a calendar date, a commencement, or an effective state. It is not a
+    represented condition and it does not close the grouping arm.
+    """
+
+    evidence_root: str
+    section_eid: str | None
+    retained_classification: str
+
+    claims_effective_state: ClassVar[bool] = False
+    claims_commencement: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.evidence_root) is not str or not self.evidence_root:
+            raise ValueError("source-owned grouping fact is incomplete")
+        if type(self.retained_classification) is not str or not self.retained_classification:
+            raise ValueError("source-owned grouping fact is incomplete")
+        if self.section_eid is not None and type(self.section_eid) is not str:
+            raise ValueError("source-owned grouping fact is incomplete")
+
+
+@dataclass(frozen=True, slots=True)
 class SourceOwnedProgrammeClosure:
     """Side projection of a source-construction account.
 
     ``closed`` records that the owner produced the population with no
     residual. An account that is not produced may still carry an admitted
-    fixed date and represented conditions. Those conditions have no calendar
-    date. ``claims_effective_state`` stays false. The checked origin stays
+    fixed date, represented conditions, and retained grouping classifications.
+    Those conditions and grouping facts have no calendar date.
+    ``claims_effective_state`` stays false. The checked origin stays
     unset. The value query stays withheld. A residual stays visible as a
-    closure that is not closed.
+    closure that is not closed. An unclosed closure does not keep the
+    grouping-arm owner rows.
     """
 
     closed: bool
@@ -403,6 +429,7 @@ class SourceOwnedProgrammeClosure:
     value_query_withheld: bool
     fixed_dates: tuple[SourceOwnedTemporalFact, ...]
     represented_conditions: tuple[SourceOwnedTemporalFact, ...]
+    grouping_facts: tuple[SourceOwnedGroupingFact, ...]
     applicability_relation_id: str
     grouping_disposition: str
     grouping_evidence_root: str | None
@@ -416,6 +443,10 @@ class SourceOwnedProgrammeClosure:
             raise ValueError("source-owned closure does not mint a checked origin")
         if self.value_query_withheld is not True:
             raise ValueError("source-owned value query stays withheld")
+        if type(self.grouping_facts) is not tuple or any(
+            type(fact) is not SourceOwnedGroupingFact for fact in self.grouping_facts
+        ):
+            raise ValueError("source-owned grouping facts have the wrong species")
         if self.closed:
             if (
                 not self.fixed_dates
@@ -1880,6 +1911,7 @@ def _withheld_source_owned_closure() -> SourceOwnedProgrammeClosure:
         value_query_withheld=True,
         fixed_dates=(),
         represented_conditions=(),
+        grouping_facts=(),
         applicability_relation_id=MISSING_SOURCE_OWNED_TEMPORAL_CLAIM_RELATION,
         grouping_disposition=GROUPING_DEPENDENCY_MISSING_SEMANTICS,
         grouping_evidence_root=None,
@@ -1907,11 +1939,14 @@ def close_source_owned_programme(
 
     A fully produced account closes and keeps its admitted dates and
     represented conditions. An account that is not produced keeps an
-    admitted fixed date already on that account and the represented
-    conditions that account already carries. Those conditions have no
-    calendar date. The residual stays visible because the closure is not
-    closed. Unread source contributes no date. A re-entered call, made
-    while this projection is already running, stays withheld.
+    admitted fixed date already on that account, the represented
+    conditions that account already carries, and the retained grouping
+    classifications that account already carries. Those conditions and
+    grouping facts have no calendar date. A grouping row the account
+    already has, with no witness, withholds the closure, including the
+    date. The residual stays visible because the closure is not closed.
+    Unread source contributes no date. A re-entered call, made while this
+    projection is already running, stays withheld.
     """
     global _source_owned_close_depth
     if _source_owned_close_depth:
@@ -1930,6 +1965,7 @@ def _project_source_owned_programme(
 ) -> SourceOwnedProgrammeClosure:
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION,
+        GENESIS_GROUPING_DEPENDENCY_POPULATION,
         TEMPORAL_APPLICABILITY_POPULATION,
         FragmentProgrammeClaimOutcome,
         GroupingArmDisposition,
@@ -1939,9 +1975,14 @@ def _project_source_owned_programme(
     )
     from lawvm.finland.enactment_genesis.operative_source_construction import (
         FPCP_DOMAIN_CONDITION_NO_TEXT_STATE_COMMENCEMENT_V1,
+        FPCP_OPERATIVE_NO_GENESIS_MEMBER_EDGE_V1,
+        SEC2_GROUPING_RETAINED,
         SEC2_TEMPORAL_RETAINED,
+        SEC3_GROUPING_RETAINED,
         SEC3_TEMPORAL_RETAINED,
+        SEC4_GROUPING_RETAINED,
         SEC4_TEMPORAL_RETAINED,
+        SEC8_GROUPING_RETAINED,
         SEC8_TEMPORAL_RETAINED,
     )
     from lawvm.finland.regulated_action_validity.types import (
@@ -2039,11 +2080,40 @@ def _project_source_owned_programme(
             )
         return tuple(represented)
 
+    def grouping_facts() -> tuple[SourceOwnedGroupingFact, ...] | None:
+        grouping_ids = {
+            SEC2_GROUPING_RETAINED,
+            SEC3_GROUPING_RETAINED,
+            SEC4_GROUPING_RETAINED,
+            SEC8_GROUPING_RETAINED,
+        }
+        retained: list[SourceOwnedGroupingFact] = []
+        for row in account.atom_dispositions:
+            if row.relation_id != GENESIS_GROUPING_DEPENDENCY_POPULATION:
+                continue
+            classification = row.retained_classification
+            if classification not in grouping_ids:
+                continue
+            if row.irrelevance_rule_id != FPCP_OPERATIVE_NO_GENESIS_MEMBER_EDGE_V1:
+                continue
+            atom = atoms.get(row.atom_id)
+            if atom is None or not row.witness_root:
+                return None
+            retained.append(
+                SourceOwnedGroupingFact(
+                    evidence_root=row.witness_root,
+                    section_eid=atom.section_eid,
+                    retained_classification=classification,
+                )
+            )
+        return tuple(retained)
+
     if not produced:
         if not fixed_dates:
             return _withheld_source_owned_closure()
         unclosed_conditions = represented_conditions()
-        if unclosed_conditions is None:
+        unclosed_grouping = grouping_facts()
+        if unclosed_conditions is None or unclosed_grouping is None:
             return _withheld_source_owned_closure()
         return SourceOwnedProgrammeClosure(
             closed=False,
@@ -2052,6 +2122,7 @@ def _project_source_owned_programme(
             value_query_withheld=True,
             fixed_dates=tuple(fixed_dates),
             represented_conditions=unclosed_conditions,
+            grouping_facts=unclosed_grouping,
             applicability_relation_id=TEMPORAL_APPLICABILITY_POPULATION,
             grouping_disposition=GROUPING_DEPENDENCY_MISSING_SEMANTICS,
             grouping_evidence_root=None,
@@ -2068,6 +2139,7 @@ def _project_source_owned_programme(
         value_query_withheld=True,
         fixed_dates=tuple(fixed_dates),
         represented_conditions=tuple(represented),
+        grouping_facts=(),
         applicability_relation_id=TEMPORAL_APPLICABILITY_POPULATION,
         grouping_disposition=GROUPING_DEPENDENCY_EVIDENCED_EMPTY_NA,
         grouping_evidence_root=account.grouping.grouping_evidence_root,

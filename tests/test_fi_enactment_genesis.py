@@ -9271,6 +9271,7 @@ def test_source_owned_closure_retains_owner_dispositions_for_pinned_original() -
             value_query_withheld=True,
             fixed_dates=(),
             represented_conditions=(),
+            grouping_facts=(),
             applicability_relation_id=MISSING_SOURCE_OWNED_TEMPORAL_CLAIM_RELATION,
             grouping_disposition=GROUPING_DEPENDENCY_MISSING_SEMANTICS,
             grouping_evidence_root=None,
@@ -9307,6 +9308,7 @@ def test_abridged_1990_1295_does_not_close_source_owned_programme() -> None:
     assert closure.closed is False
     assert closure.fixed_dates == ()
     assert closure.represented_conditions == ()
+    assert closure.grouping_facts == ()
     assert closure.claims_effective_state is False
     assert closure.checked_finland_base_origin is None
     assert closure.value_query_withheld is True
