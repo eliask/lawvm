@@ -391,9 +391,10 @@ class SourceOwnedProgrammeClosure:
 
     ``closed`` records that the owner produced the population with no
     residual. An account that is not produced may still carry an admitted
-    fixed date. ``claims_effective_state`` stays false. The checked origin
-    stays unset. The value query stays withheld. A residual stays visible
-    as a closure that is not closed.
+    fixed date and represented conditions. Those conditions have no calendar
+    date. ``claims_effective_state`` stays false. The checked origin stays
+    unset. The value query stays withheld. A residual stays visible as a
+    closure that is not closed.
     """
 
     closed: bool
@@ -425,12 +426,16 @@ class SourceOwnedProgrammeClosure:
                 raise ValueError("closed source-owned programme lacks owner evidence")
             return
         if (
-            self.represented_conditions
-            or self.owner_profile_id is not None
+            self.owner_profile_id is not None
             or self.owner_account_root is not None
             or self.grouping_evidence_root is not None
         ):
             raise ValueError("withheld source-owned programme retains owner rows")
+        if any(
+            type(fact) is not SourceOwnedTemporalFact or fact.calendar_date is not None
+            for fact in self.represented_conditions
+        ):
+            raise ValueError("represented condition contributes a date")
 
 
 @dataclass(frozen=True, slots=True)
@@ -1902,8 +1907,9 @@ def close_source_owned_programme(
 
     A fully produced account closes and keeps its admitted dates and
     represented conditions. An account that is not produced keeps an
-    admitted fixed date already on that account and no represented
-    condition. The residual stays visible because the closure is not
+    admitted fixed date already on that account and the represented
+    conditions that account already carries. Those conditions have no
+    calendar date. The residual stays visible because the closure is not
     closed. Unread source contributes no date. A re-entered call, made
     while this projection is already running, stays withheld.
     """
@@ -1998,8 +2004,46 @@ def _project_source_owned_programme(
                     calendar_date=occ.payload.calendar_date,
                 )
             )
+    def represented_conditions() -> tuple[SourceOwnedTemporalFact, ...] | None:
+        operative_ids = {
+            SEC2_TEMPORAL_RETAINED,
+            SEC3_TEMPORAL_RETAINED,
+            SEC4_TEMPORAL_RETAINED,
+            SEC8_TEMPORAL_RETAINED,
+        }
+        represented_ids = operative_ids | {RETAINED_REGULATED_ACTION_CONDITION}
+        represented: list[SourceOwnedTemporalFact] = []
+        for row in account.atom_dispositions:
+            if row.relation_id != TEMPORAL_APPLICABILITY_POPULATION:
+                continue
+            classification = row.retained_classification
+            if classification not in represented_ids:
+                continue
+            if (
+                classification in operative_ids
+                and row.irrelevance_rule_id
+                != FPCP_DOMAIN_CONDITION_NO_TEXT_STATE_COMMENCEMENT_V1
+            ):
+                continue
+            atom = atoms.get(row.atom_id)
+            if atom is None or not row.witness_root:
+                return None
+            represented.append(
+                SourceOwnedTemporalFact(
+                    claim_kind=FragmentTemporalClaimKind.REPRESENTED_UNRESOLVED,
+                    evidence_root=row.witness_root,
+                    section_eid=atom.section_eid,
+                    retained_classification=classification,
+                    calendar_date=None,
+                )
+            )
+        return tuple(represented)
+
     if not produced:
         if not fixed_dates:
+            return _withheld_source_owned_closure()
+        unclosed_conditions = represented_conditions()
+        if unclosed_conditions is None:
             return _withheld_source_owned_closure()
         return SourceOwnedProgrammeClosure(
             closed=False,
@@ -2007,45 +2051,16 @@ def _project_source_owned_programme(
             checked_finland_base_origin=None,
             value_query_withheld=True,
             fixed_dates=tuple(fixed_dates),
-            represented_conditions=(),
+            represented_conditions=unclosed_conditions,
             applicability_relation_id=TEMPORAL_APPLICABILITY_POPULATION,
             grouping_disposition=GROUPING_DEPENDENCY_MISSING_SEMANTICS,
             grouping_evidence_root=None,
             owner_profile_id=None,
             owner_account_root=None,
         )
-    operative_ids = {
-        SEC2_TEMPORAL_RETAINED,
-        SEC3_TEMPORAL_RETAINED,
-        SEC4_TEMPORAL_RETAINED,
-        SEC8_TEMPORAL_RETAINED,
-    }
-    represented_ids = operative_ids | {RETAINED_REGULATED_ACTION_CONDITION}
-    represented: list[SourceOwnedTemporalFact] = []
-    for row in account.atom_dispositions:
-        if row.relation_id != TEMPORAL_APPLICABILITY_POPULATION:
-            continue
-        classification = row.retained_classification
-        if classification not in represented_ids:
-            continue
-        if (
-            classification in operative_ids
-            and row.irrelevance_rule_id
-            != FPCP_DOMAIN_CONDITION_NO_TEXT_STATE_COMMENCEMENT_V1
-        ):
-            continue
-        atom = atoms.get(row.atom_id)
-        if atom is None or not row.witness_root:
-            return _withheld_source_owned_closure()
-        represented.append(
-            SourceOwnedTemporalFact(
-                claim_kind=FragmentTemporalClaimKind.REPRESENTED_UNRESOLVED,
-                evidence_root=row.witness_root,
-                section_eid=atom.section_eid,
-                retained_classification=classification,
-                calendar_date=None,
-            )
-        )
+    represented = represented_conditions()
+    if represented is None:
+        return _withheld_source_owned_closure()
     return SourceOwnedProgrammeClosure(
         closed=True,
         claims_effective_state=False,

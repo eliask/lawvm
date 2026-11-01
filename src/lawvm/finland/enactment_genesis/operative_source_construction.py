@@ -340,6 +340,23 @@ def _relations(temporal_retained: str, grouping_retained: str) -> OperativeRelat
     )
 
 
+def _admits_original_source(work_id: str, revision_id: str) -> bool:
+    """Exact work and either exact revision id. Not a prefix or another digest.
+
+    The content-revision pin is imported here. Importing it at module scope
+    cycles through source completeness back into enactment genesis.
+    """
+
+    from lawvm.finland.original_enactment_source_completeness.pins import (
+        ORIGINAL_ENACTMENT_REVISION_ID,
+    )
+
+    return work_id == ORIGINAL_WORK_ID and revision_id in {
+        ORIGINAL_REVISION_ID,
+        ORIGINAL_ENACTMENT_REVISION_ID,
+    }
+
+
 def operative_relations_in_units(
     units: dict[str, FinlandFrozenSyntaxUnit],
     *,
@@ -352,12 +369,14 @@ def operative_relations_in_units(
 ) -> OperativeRelations | None:
     """Both relation witnesses for one operative leaf, or None.
 
-    The gate is the original 2023/127 work and revision. Another work is
-    refused before any paragraph constant is consulted. The two retained ids
-    differ. A miss does not classify the paragraph as having no legal content.
+    The gate is the original 2023/127 work and one of the two exact revision
+    ids for that source. Another work, another content id, or a shortened
+    prefix is refused before any paragraph constant is consulted. The two
+    retained ids differ. A miss does not classify the paragraph as having
+    no legal content.
     """
 
-    if revision_id != ORIGINAL_REVISION_ID or work_id != ORIGINAL_WORK_ID:
+    if not _admits_original_source(work_id, revision_id):
         return None
     if channel != "element_text" or section_eid is None:
         return None

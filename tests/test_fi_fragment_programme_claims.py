@@ -9790,6 +9790,46 @@ def test_document_identity_agrees_with_the_work_and_is_not_a_date():
     assert year.rule_id == number.rule_id == FPCP_DOCUMENT_IDENTITY_NO_TG_RELATION_V1
     assert _furniture_id(units, DOCUMENT_YEAR_TEXT, DOCUMENT_YEAR_UNIT, work_id="2024/127") is None
     assert _furniture_id(units, DOCUMENT_NUMBER_TEXT, DOCUMENT_NUMBER_UNIT, revision_id="rev:other") is None
+    from lawvm.finland.original_enactment_source_completeness.pins import (
+        ORIGINAL_ENACTMENT_REVISION_ID,
+    )
+
+    canonical = _furniture_id(
+        units,
+        DOCUMENT_YEAR_TEXT,
+        DOCUMENT_YEAR_UNIT,
+        revision_id=ORIGINAL_ENACTMENT_REVISION_ID,
+    )
+    assert canonical is not None
+    assert canonical.retained_id == DOCUMENT_YEAR_RETAINED
+    assert (
+        _furniture_id(
+            units,
+            DOCUMENT_YEAR_TEXT,
+            DOCUMENT_YEAR_UNIT,
+            revision_id="fi_farchive_content:" + ("0" * 64),
+        )
+        is None
+    )
+    assert (
+        _furniture_id(
+            units,
+            DOCUMENT_YEAR_TEXT,
+            DOCUMENT_YEAR_UNIT,
+            revision_id="fi_farchive_content:7e63b4f72a67c558",
+        )
+        is None
+    )
+    assert (
+        _furniture_id(
+            units,
+            DOCUMENT_YEAR_TEXT,
+            DOCUMENT_YEAR_UNIT,
+            revision_id=ORIGINAL_ENACTMENT_REVISION_ID,
+            work_id="2024/1",
+        )
+        is None
+    )
     assert _furniture_id(_identity_units(year_text="2024"), "2024", DOCUMENT_YEAR_UNIT) is None
     assert _furniture_id(_identity_units(number_text="128/2023"), "128/2023", DOCUMENT_NUMBER_UNIT) is None
     assert f._GRID_REVISION == ORIGINAL_REVISION_ID

@@ -4194,7 +4194,8 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     ``compose_owned_whole_work_original`` on the same archive keeps that
     admitted date while ``expiry_strategy_plan_validity_sec_1`` stays on the
     source-construction account. The closure is not closed and is not an
-    effective state. Both plan receipts take that same closure object.
+    effective state. It copies the operative domain conditions with no
+    calendar date. Both plan receipts take that same closure object.
     """
 
     from lawvm.finland.effective_time_programme_consumption import (
@@ -4393,6 +4394,26 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
         RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1,
         OccurrenceDisposition,
     )
+    from lawvm.finland.enactment_genesis.furniture_source_construction import (
+        DOCUMENT_NUMBER_RETAINED,
+        DOCUMENT_YEAR_RETAINED,
+        FORMULA_RETAINED,
+        SIGNING_RETAINED,
+    )
+    from lawvm.finland.enactment_genesis.operative_source_construction import (
+        SEC2_EID,
+        SEC2_GROUPING_RETAINED,
+        SEC2_TEMPORAL_RETAINED,
+        SEC3_EID,
+        SEC3_GROUPING_RETAINED,
+        SEC3_TEMPORAL_RETAINED,
+        SEC4_EID,
+        SEC4_GROUPING_RETAINED,
+        SEC4_TEMPORAL_RETAINED,
+        SEC8_EID,
+        SEC8_GROUPING_RETAINED,
+        SEC8_TEMPORAL_RETAINED,
+    )
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
         compose_owned_whole_work_original,
     )
@@ -4446,11 +4467,48 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     assert composed_closure.claims_effective_state is False
     assert composed_closure.value_query_withheld is True
     assert composed_closure.grouping_disposition == "missing_semantics"
-    assert composed_closure.represented_conditions == ()
+    assert [
+        (row.section_eid, row.retained_classification, row.calendar_date)
+        for row in composed_closure.represented_conditions
+    ] == [
+        ("sec_2", SEC2_TEMPORAL_RETAINED, None),
+        ("sec_3", SEC3_TEMPORAL_RETAINED, None),
+        ("sec_4", SEC4_TEMPORAL_RETAINED, None),
+        ("sec_8", SEC8_TEMPORAL_RETAINED, None),
+    ]
     assert [
         (row.section_eid, row.calendar_date) for row in composed_closure.fixed_dates
     ] == [("sec_9", "2023-01-31")]
+    operative_kept = {
+        SEC2_EID: {SEC2_TEMPORAL_RETAINED, SEC2_GROUPING_RETAINED},
+        SEC3_EID: {SEC3_TEMPORAL_RETAINED, SEC3_GROUPING_RETAINED},
+        SEC4_EID: {SEC4_TEMPORAL_RETAINED, SEC4_GROUPING_RETAINED},
+        SEC8_EID: {SEC8_TEMPORAL_RETAINED, SEC8_GROUPING_RETAINED},
+    }
+    furniture_kept = {
+        DOCUMENT_YEAR_RETAINED,
+        DOCUMENT_NUMBER_RETAINED,
+        SIGNING_RETAINED,
+        FORMULA_RETAINED,
+    }
     assert source_accounts
+    for account in source_accounts:
+        atoms = {atom.atom_id: atom for atom in account.coverage_atoms}
+        kept: dict[str, set[str]] = {}
+        for row in account.atom_dispositions:
+            atom = atoms.get(row.atom_id)
+            if atom is None or atom.section_eid not in operative_kept:
+                continue
+            if row.retained_classification is None:
+                continue
+            kept.setdefault(atom.section_eid, set()).add(row.retained_classification)
+        assert operative_kept.keys() <= kept.keys()
+        assert all(operative_kept[eid] <= kept[eid] for eid in operative_kept)
+        assert furniture_kept <= {
+            row.retained_classification
+            for row in account.atom_dispositions
+            if row.retained_classification in furniture_kept
+        }
     assert all(
         RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
         in {row.residual_id for row in account.named_residuals}
@@ -4517,7 +4575,21 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     assert [
         (row.section_eid, row.calendar_date) for row in open_projection.fixed_dates
     ] == [("sec_9", "2023-01-31")]
-    assert open_projection.represented_conditions == ()
+    assert [
+        (row.section_eid, row.retained_classification, row.evidence_root, row.calendar_date)
+        for row in open_projection.represented_conditions
+    ] == [
+        (row.section_eid, row.retained_classification, row.evidence_root, None)
+        for row in composed_closure.represented_conditions
+    ]
+    assert all(
+        copied is not original
+        for copied, original in zip(
+            open_projection.represented_conditions,
+            composed_closure.represented_conditions,
+            strict=True,
+        )
+    )
     assert all(
         copied is not original
         for copied, original in zip(
@@ -4546,6 +4618,17 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
                 programme=composed,
                 history_account=history,
                 source_owned_closure=forged_open,
+            ),
+        )
+    dated_condition = copy.deepcopy(composed_closure)
+    object.__setattr__(dated_condition.represented_conditions[0], "calendar_date", "2023-01-31")
+    with pytest.raises(ValueError, match="represented condition"):
+        produce_finland_actual_enacted_fixed_date_plan(
+            closed,
+            whole_work_programme=FinlandActualEnactedFixedDateProgrammeReceipt(
+                programme=composed,
+                history_account=history,
+                source_owned_closure=dated_condition,
             ),
         )
     plan_source = inspect.getsource(_build_checked_fixed_date_plan)

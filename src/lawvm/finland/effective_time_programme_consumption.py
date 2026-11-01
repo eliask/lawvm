@@ -15,7 +15,8 @@ source, execute an operation, infer lineage, or repair topology.
 An optional source-owned closure is copied onto that consumption. A retained
 calendar date is not commencement, an effective state, or a legal-state value.
 A missing closure is not a proved vacancy and does not withhold history.
-A closure that is not closed contributes no date.
+A closure that is not closed may carry an admitted date and represented
+conditions. A represented condition carries no calendar date.
 """
 
 from dataclasses import dataclass
@@ -172,7 +173,8 @@ class SourceOwnedClosureProjection:
     A retained calendar date is not commencement, an effective state, or a
     legal-state value. ``None`` on the consumption is a missing closure, not
     a proved vacancy. A closure that is not closed may still carry an
-    admitted date. No date is not a proved vacancy.
+    admitted date and represented conditions. A represented condition has
+    no calendar date. No date is not a proved vacancy.
     """
 
     closed: bool
@@ -199,8 +201,11 @@ class SourceOwnedClosureProjection:
             ):
                 raise ValueError("represented condition contributes a date")
             return
-        if self.represented_conditions:
-            raise ValueError("source-owned closure that is not closed contributes a date")
+        if any(
+            type(fact) is not SourceOwnedTemporalFact or fact.calendar_date is not None
+            for fact in self.represented_conditions
+        ):
+            raise ValueError("represented condition contributes a date")
         for fact in self.fixed_dates:
             if (
                 type(fact) is not SourceOwnedTemporalFact
@@ -268,8 +273,9 @@ def _project_source_owned_closure(
 
     A closure marked as an effective state, or a closure whose admitted date
     was dropped, fails closed. A closure that is not closed copies an admitted
-    date and does not become a vacancy or an effective state. No admitted date
-    copies no date.
+    date and any represented condition that carries no calendar date. It does
+    not become a vacancy or an effective state. No admitted date copies no
+    date. A represented condition that carries a date fails.
     """
 
     if closure is None:
@@ -285,14 +291,16 @@ def _project_source_owned_closure(
     if closure.closed is not True:
         if closure.closed is not False:
             raise ValueError("source-owned closure is not an exact closed flag")
-        if closure.represented_conditions:
-            raise ValueError("source-owned closure that is not closed contributes a date")
         if type(closure.fixed_dates) is not tuple:
             raise TypeError("source-owned fixed dates have the wrong species")
+        if type(closure.represented_conditions) is not tuple:
+            raise TypeError("source-owned represented conditions have the wrong species")
         return SourceOwnedClosureProjection(
             closed=False,
             fixed_dates=tuple(_copy_fixed_date(fact) for fact in closure.fixed_dates),
-            represented_conditions=(),
+            represented_conditions=tuple(
+                _copy_represented_condition(fact) for fact in closure.represented_conditions
+            ),
         )
     if type(closure.fixed_dates) is not tuple or not closure.fixed_dates:
         raise ValueError("closed source-owned closure dropped its retained date")

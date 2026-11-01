@@ -236,6 +236,76 @@ def test_native_operative_paragraphs_match_the_constructions():
         assert relation.grouping_retained_id == grouping_id
 
 
+def test_reviewed_content_revision_is_admitted_exactly():
+    """The reviewed content id is the same source. A prefix is not."""
+    from lawvm.finland.original_enactment_source_completeness.pins import (
+        ORIGINAL_ENACTMENT_DIGEST,
+        ORIGINAL_ENACTMENT_REVISION_ID,
+    )
+
+    pins = (
+        (SEC2_UNIT, SEC2_EID, SEC2_TEXT, SEC2_TEMPORAL_RETAINED, SEC2_GROUPING_RETAINED),
+        (SEC3_UNIT, SEC3_EID, SEC3_TEXT, SEC3_TEMPORAL_RETAINED, SEC3_GROUPING_RETAINED),
+        (SEC4_UNIT, SEC4_EID, SEC4_TEXT, SEC4_TEMPORAL_RETAINED, SEC4_GROUPING_RETAINED),
+        (SEC8_UNIT, SEC8_EID, SEC8_TEXT, SEC8_TEMPORAL_RETAINED, SEC8_GROUPING_RETAINED),
+    )
+    for unit_id, eid, text, temporal_id, grouping_id in pins:
+        relation = _relations(
+            _tree(unit_id, text, eid),
+            text,
+            unit_id,
+            eid,
+            revision_id=ORIGINAL_ENACTMENT_REVISION_ID,
+        )
+        assert relation is not None
+        assert relation.temporal_retained_id == temporal_id
+        assert relation.grouping_retained_id == grouping_id
+    foreign_digest = "0" * 64
+    assert foreign_digest != ORIGINAL_ENACTMENT_DIGEST
+    units = _tree(SEC2_UNIT, SEC2_TEXT, SEC2_EID)
+    assert (
+        _relations(
+            units,
+            SEC2_TEXT,
+            SEC2_UNIT,
+            SEC2_EID,
+            revision_id=f"fi_farchive_content:{foreign_digest}",
+        )
+        is None
+    )
+    assert (
+        _relations(
+            units,
+            SEC2_TEXT,
+            SEC2_UNIT,
+            SEC2_EID,
+            revision_id="fi_farchive_content:7e63b4f72a67c558",
+        )
+        is None
+    )
+    assert (
+        _relations(
+            units,
+            SEC2_TEXT,
+            SEC2_UNIT,
+            SEC2_EID,
+            revision_id=ORIGINAL_ENACTMENT_REVISION_ID[:-1],
+        )
+        is None
+    )
+    assert (
+        _relations(
+            units,
+            SEC2_TEXT,
+            SEC2_UNIT,
+            SEC2_EID,
+            revision_id=ORIGINAL_ENACTMENT_REVISION_ID,
+            work_id="2024/1",
+        )
+        is None
+    )
+
+
 def test_exact_source_qualification_does_not_admit_2024_716():
     """2024/716 is a different real statute and is not admitted.
 

@@ -416,6 +416,23 @@ def _enacting_authority(
     )
 
 
+def _admits_original_source(work_id: str, revision_id: str) -> bool:
+    """Exact work and either exact revision id. Not a prefix or another digest.
+
+    The content-revision pin is imported here. Importing it at module scope
+    cycles through source completeness back into enactment genesis.
+    """
+
+    from lawvm.finland.original_enactment_source_completeness.pins import (
+        ORIGINAL_ENACTMENT_REVISION_ID,
+    )
+
+    return work_id == ORIGINAL_WORK_ID and revision_id in {
+        ORIGINAL_REVISION_ID,
+        ORIGINAL_ENACTMENT_REVISION_ID,
+    }
+
+
 def furniture_relation_in_units(
     units: dict[str, FinlandFrozenSyntaxUnit],
     *,
@@ -429,10 +446,11 @@ def furniture_relation_in_units(
     """The one furniture relation of this leaf, or None when the leaf is not furniture.
 
     Two constructions on one leaf are an overlap and qualify nothing. A wrong
-    work or revision is a stale binding and qualifies nothing.
+    work, another content id, or a shortened prefix is a stale binding and
+    qualifies nothing. The two exact revision ids of this source both qualify.
     """
 
-    if revision_id != ORIGINAL_REVISION_ID or work_id != ORIGINAL_WORK_ID:
+    if not _admits_original_source(work_id, revision_id):
         return None
     if section_eid is not None or channel != "element_text":
         return None
