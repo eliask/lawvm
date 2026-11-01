@@ -2254,6 +2254,10 @@ def _compile_timelines_owner(
                     ),
                 )
             )
+        # The caller bytes already equal this retained projection. The writer
+        # binds that retained projection rather than a second profile argument.
+        checked_history_composition_projection = retained_projection
+        checked_history_composition_expectation = retained_projection_bytes
     elif ordinary_history_composition is not None:
         if type(ordinary_history_composition) is not TimelineOrdinaryHistoryComposition:
             raise TypeError("ordinary-history composition must be exact")
@@ -2315,6 +2319,8 @@ def _compile_timelines_owner(
                 "ordinary-history composition output projection differs from "
                 "its retained prewrite input"
             )
+        ordinary_history_composition_projection = retained_projection
+        ordinary_history_composition_expectation = retained_projection_bytes
     plan_issue_start = len(issue_sink) if issue_sink is not None else 0
     map_workspace = TimelineMapWorkspace(base_statute_id=base.statute_id)
     temporal_event_authority_bindings: tuple[
