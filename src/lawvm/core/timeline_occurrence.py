@@ -14185,7 +14185,7 @@ def selected_timeline_snapshot_ownership(
     )
     facts: dict[tuple[object, ...], TimelineSnapshotOwnership] = {}
     collisions: set[tuple[object, ...]] = set()
-    retained: set[tuple[object, ...]] = set()
+    retained = set()
 
     def _remember(
         key: tuple[object, ...],
