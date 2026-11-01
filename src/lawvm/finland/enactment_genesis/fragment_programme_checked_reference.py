@@ -13,12 +13,13 @@ population root already bound into the observation programme. When that
 root is the admitted inline, list, and table membership, those section
 occurrence ids leave this reference's unsupported report. A missing root
 leaves them reported. The consumed root is not a second receipt and is not
-``full_work_checked_origin``. The checker compares a stored reference with
-the citation subject the caller already derived for that request. A
-``reference_root`` that matches the stored payload is envelope integrity,
-not that join. The checker does not recompute the statute and does not
-call the citer. No downstream consumer reads this reference yet, so it is
-not the checked-origin boundary.
+``full_work_checked_origin``. The checker derives the citation subject
+from the request, the genesis, and the composition. A caller-supplied
+subject is not that derivation. A ``reference_root`` that matches the
+stored payload is envelope integrity, not that join. The checker does not
+recompute the statute and does not call the citer. The composition checker
+reads the cited programme on the whole-work receipt. That read is not the
+checked-origin boundary.
 """
 
 from dataclasses import dataclass, replace
