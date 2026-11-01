@@ -1008,9 +1008,6 @@ def check_finland_exact_prestate_binding(
         and expected.eligibility_terminal is FinlandExactPrestateEligibilityTerminal.UNAVAILABLE
         for expected in expected_rows
     )
-    expected_selected_root = (
-        expected_eligible[0].candidate_root if len(expected_eligible) == 1 else None
-    )
     expected_terminal = (
         FinlandExactPrestateBindingTerminal.BINDING_UNAVAILABLE
         if blocking_unavailable
@@ -1021,6 +1018,12 @@ def check_finland_exact_prestate_binding(
             if not expected_eligible
             else FinlandExactPrestateBindingTerminal.BINDING_WITHHELD_AMBIGUOUS
         )
+    )
+    expected_selected_root = (
+        expected_eligible[0].candidate_root
+        if expected_terminal
+        is FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE
+        else None
     )
     if binding.terminal is not expected_terminal:
         raise ValueError("binding terminal differs from independent denominator selection")

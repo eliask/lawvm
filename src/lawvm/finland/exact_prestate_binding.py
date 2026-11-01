@@ -1624,7 +1624,8 @@ def bind_finland_exact_prestate(
         for row in candidate_population
         if row.eligibility_terminal is FinlandExactPrestateEligibilityTerminal.ELIGIBLE
     )
-    selected = eligible_rows[0] if len(eligible_rows) == 1 else None
+    # A relevant unavailable row is a binding terminal, not a row the eligible
+    # count may skip.  Select only after that terminal is exactly one.
     blocking_unavailable = any(
         row.source_target_predicate_disposition
         in {
@@ -1634,25 +1635,23 @@ def bind_finland_exact_prestate(
         and row.eligibility_terminal is FinlandExactPrestateEligibilityTerminal.UNAVAILABLE
         for row in candidate_population
     )
-    terminal = (
-        FinlandExactPrestateBindingTerminal.BINDING_UNAVAILABLE
-        if blocking_unavailable
-        else (
-            FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE
-            if len(eligible_rows) == 1
-            else FinlandExactPrestateBindingTerminal.BINDING_NO_ELIGIBLE_CANDIDATE
-            if not eligible_rows
-            else FinlandExactPrestateBindingTerminal.BINDING_WITHHELD_AMBIGUOUS
-        )
-    )
     if blocking_unavailable:
+        terminal = FinlandExactPrestateBindingTerminal.BINDING_UNAVAILABLE
         detail = "exact target row unavailable; complete section denominator retained"
     elif len(eligible_rows) == 1:
+        terminal = FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE
         detail = "exact prestate bound; one eligible row selected from complete denominator"
     elif not eligible_rows:
+        terminal = FinlandExactPrestateBindingTerminal.BINDING_NO_ELIGIBLE_CANDIDATE
         detail = "no eligible exact target row; complete section denominator retained"
     else:
+        terminal = FinlandExactPrestateBindingTerminal.BINDING_WITHHELD_AMBIGUOUS
         detail = "ambiguous exact target rows; complete section denominator retained"
+    selected = (
+        eligible_rows[0]
+        if terminal is FinlandExactPrestateBindingTerminal.BINDING_EXACTLY_ONE
+        else None
+    )
     if selected is None:
         selected_occupancy_root = _ZERO_HASH
     else:
