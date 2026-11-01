@@ -3960,7 +3960,7 @@ class TimelineCompilationResult:
     required_effect_influence_account: "TimelineRequiredEffectInfluenceAccount | None" = None  # pep649-forward-ref: same-module class defined later
     # Present only when this compile already had every fact the verified
     # route requires. Absence is not a checked empty influence account.
-    verified_compilation: "VerifiedTimelineCompilation | None" = None  # pep649-forward-ref: same-module class defined later
+    verified_compilation: VerifiedTimelineCompilation | None = None
 
     def __post_init__(
         self,
@@ -4319,6 +4319,7 @@ from lawvm.core.timeline_occurrence import (  # noqa: E402
     _provision_version_root,
     CommittedContributionVersionProducer,
     OutputKey,
+    TimelineMapWorkspaceFinishBundle,
     TimelineCommittedContributionPrimaryOutputSubject,
     TimelineProducedVersionOutputRole,
     TimelineProducedVersionOutputSubject,
@@ -5825,7 +5826,7 @@ class VerifiedTimelineCompilation:
 
     input_account: TimelineCompilationInputAccount
     complete_history_input_account: TimelineCompleteHistoryInputAccount
-    finish_bundle: "TimelineMapWorkspaceFinishBundle"  # pep649-forward-ref: TimelineMapWorkspaceFinishBundle owned in timeline_occurrence
+    finish_bundle: TimelineMapWorkspaceFinishBundle
     output_verification: TimelineOutputVerificationAgreement
     history_binding: (
         TimelineCheckedHistoryOutputBindingAgreement
