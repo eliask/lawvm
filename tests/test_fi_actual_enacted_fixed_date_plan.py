@@ -4211,7 +4211,10 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     removed, withholds the closure, including the date. Grouping facts,
     named residuals, and furniture facts are not hashed into the
     closed-input, plan, or account roots. Both plan receipts take that same
-    closure object.
+    closure object. The composition stores that projecting account. Dropping
+    ``expiry_strategy_plan_validity_sec_1`` from only that stored account
+    leaves the closure unchanged and is refused. ``close_source_owned_programme``
+    still returns that same closure.
     """
 
     from lawvm.finland.effective_time_programme_consumption import (
@@ -4672,6 +4675,50 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
         row for row in compositions if row.source_owned_closure is composed_closure
     )
     assert outer.check_violations == ()
+    assert outer.fpcp is not None
+    assert outer.fpcp.profile_id == claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
+    stored_account = outer.source_construction_account
+    assert stored_account is not None
+    assert stored_account.profile_id == (
+        claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION
+    )
+    assert any(stored_account is account for account in source_accounts)
+    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
+        row.residual_id for row in stored_account.named_residuals
+    }
+    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
+        row.residual_id for row in composed_closure.named_residuals
+    }
+    assert composed_closure.owner_profile_id is None
+    assert composed_closure.owner_account_root is None
+    assert all(
+        row.retained_classification != SIGNING_RETAINED
+        for row in composed_closure.fixed_dates
+    )
+    assert "2023-01-26" not in {row.calendar_date for row in composed_closure.fixed_dates}
+    residual_dropped = dataclasses.replace(
+        stored_account,
+        named_residuals=tuple(
+            row
+            for row in stored_account.named_residuals
+            if row.residual_id != RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
+        ),
+    )
+    replaced_account = dataclasses.replace(
+        outer,
+        source_construction_account=residual_dropped,
+    )
+    assert replaced_account.source_owned_closure == composed_closure
+    assert replaced_account.source_owned_closure.closed is False
+    assert close_source_owned_programme(
+        outer.request,
+        outer.observation_genesis,
+        outer.cut2,
+    ) == composed_closure
+    assert (
+        FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
+        in check_finland_body_fragment_composition(outer.request, replaced_account)
+    )
     forged_composition = dataclasses.replace(
         outer,
         whole_work_original=dataclasses.replace(

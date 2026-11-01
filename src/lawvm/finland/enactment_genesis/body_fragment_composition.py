@@ -40,6 +40,7 @@ from lawvm.substrate.roots import RootError, leaf_hash, set_root
 
 if TYPE_CHECKING:
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FragmentProgrammeClaimAccount,
         FragmentProgrammeClaimComputation,
     )
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
@@ -556,6 +557,10 @@ class FinlandBaseBodyFragmentComputation:
     whole_work_original: "WholeWorkOriginalConsumption"
     # Source-construction dispositions. Not cut-4 authority and not an origin.
     source_owned_closure: SourceOwnedProgrammeClosure
+    # Account this same projection already built. Not ``fpcp`` (that profile
+    # stays /first). None when the projection returned before the account
+    # existed. Not an input of composition, claim, check, or plan roots.
+    source_construction_account: "FragmentProgrammeClaimAccount | None"
 
 
 # --- Root constructors (shared by producer + independent checker) ------------
@@ -2019,9 +2024,24 @@ def close_source_owned_programme(
     date. A re-entered call, made while this projection is already running,
     stays withheld.
     """
+    closure, _account = _source_owned_programme_projection(request, genesis, cut2)
+    return closure
+
+
+def _source_owned_programme_projection(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    cut2: FragmentElaborationComputation,
+) -> tuple[SourceOwnedProgrammeClosure, "FragmentProgrammeClaimAccount | None"]:
+    """Same projection as ``close_source_owned_programme``, plus its account.
+
+    The account is the one ``compute_fragment_programme_claims`` already
+    returned. This does not call that computer again. The account is
+    ``None`` when the projection returns before that call.
+    """
     global _source_owned_close_depth
     if _source_owned_close_depth:
-        return _withheld_source_owned_closure()
+        return _withheld_source_owned_closure(), None
     _source_owned_close_depth += 1
     try:
         return _project_source_owned_programme(request, genesis, cut2)
@@ -2029,21 +2049,23 @@ def close_source_owned_programme(
         _source_owned_close_depth -= 1
 
 
-def _project_source_owned_programme(
-    request: FinlandEnactmentGenesisRequest,
-    genesis: FinlandEnactmentGenesisComputation,
-    cut2: FragmentElaborationComputation,
+def _source_owned_closure_from_account(
+    account: "FragmentProgrammeClaimAccount",
+    *,
+    profile_read: bool,
 ) -> SourceOwnedProgrammeClosure:
+    """Project a source-owned closure from an account already built.
+
+    Does not call the claims computer. ``profile_read`` is the projection's
+    own read of that account, not a second computation.
+    """
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
-        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION,
         GENESIS_GROUPING_DEPENDENCY_POPULATION,
         TEMPORAL_APPLICABILITY_POPULATION,
         FragmentProgrammeClaimOutcome,
         GroupingArmDisposition,
         NamedResidualRow,
         OccurrenceDisposition,
-        _source_bytes_from_request,
-        compute_fragment_programme_claims,
     )
     from lawvm.finland.enactment_genesis.furniture_source_construction import (
         DOCUMENT_NUMBER_RETAINED,
@@ -2070,32 +2092,10 @@ def _project_source_owned_programme(
         RETAINED_REGULATED_ACTION_CONDITION,
     )
 
-    owner_profile = (
-        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION
-    )
-    source_bytes = _source_bytes_from_request(request)
-    # The source-construction chain requires the pinned enactment bytes.
-    # Any other payload is unread by that owner and stays withheld.
-    if source_bytes is None:
-        return _withheld_source_owned_closure()
-    computation = compute_fragment_programme_claims(
-        request,
-        genesis,
-        cut2_account_root=cut2.account.account_root,
-        ordered_contribution_keys=cut2.account.ordered_contribution_keys,
-        profile_id=owner_profile,
-        source_bytes=source_bytes,
-    )
-    account = computation.account
     admitted_dates = tuple(
         occ
         for occ in account.temporal_occurrences
         if occ.disposition is OccurrenceDisposition.ADMITTED_FIXED_DATE
-    )
-    profile_read = (
-        computation.check_violations == ()
-        and computation.profile_id == owner_profile
-        and account.profile_id == owner_profile
     )
     produced = (
         profile_read
@@ -2286,6 +2286,74 @@ def _project_source_owned_programme(
         owner_profile_id=account.profile_id,
         owner_account_root=account.account_root,
     )
+
+
+def _project_source_owned_programme(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    cut2: FragmentElaborationComputation,
+) -> tuple[SourceOwnedProgrammeClosure, "FragmentProgrammeClaimAccount | None"]:
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION,
+        _source_bytes_from_request,
+        compute_fragment_programme_claims,
+    )
+
+    owner_profile = (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION
+    )
+    source_bytes = _source_bytes_from_request(request)
+    # The source-construction chain requires the pinned enactment bytes.
+    # Any other payload is unread by that owner and stays withheld.
+    if source_bytes is None:
+        return _withheld_source_owned_closure(), None
+    computation = compute_fragment_programme_claims(
+        request,
+        genesis,
+        cut2_account_root=cut2.account.account_root,
+        ordered_contribution_keys=cut2.account.ordered_contribution_keys,
+        profile_id=owner_profile,
+        source_bytes=source_bytes,
+    )
+    account = computation.account
+    profile_read = (
+        computation.check_violations == ()
+        and computation.profile_id == owner_profile
+        and account.profile_id == owner_profile
+    )
+    return (
+        _source_owned_closure_from_account(account, profile_read=profile_read),
+        account,
+    )
+
+
+def _stored_source_construction_account_disagrees(
+    closure: SourceOwnedProgrammeClosure,
+    account: "FragmentProgrammeClaimAccount | None",
+) -> bool:
+    """True when the closure is not the projection of this stored account.
+
+    ``None`` agrees only with the closure returned before an account exists.
+    A profile match uses that account's own rows. This does not call the
+    claims computer.
+    """
+    if account is None:
+        return closure != _withheld_source_owned_closure()
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION,
+        FragmentProgrammeClaimAccount,
+    )
+
+    if type(account) is not FragmentProgrammeClaimAccount:
+        return True
+    projected = _source_owned_closure_from_account(
+        account,
+        profile_read=(
+            account.profile_id
+            == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION
+        ),
+    )
+    return closure != projected
 
 
 def _build_expected_cut4_commitment(
@@ -3202,11 +3270,14 @@ def _compute_finland_body_fragment_composition(
     if nested or _readiness_opt_in_account(fpcp):
         whole_work_original = consume_whole_work_original(genesis)
         source_owned_closure = _withheld_source_owned_closure()
+        source_construction_account = None
     else:
         whole_work_original = whole_work_receipt_for_composition(
             request, genesis, fpcp
         )
-        source_owned_closure = close_source_owned_programme(request, genesis, cut2)
+        source_owned_closure, source_construction_account = (
+            _source_owned_programme_projection(request, genesis, cut2)
+        )
     # Provisional result root (empty violations) so claim binding can be checked
     # after the independent join checker returns.
     provisional_result = cut_check_result_root_for(
@@ -3238,6 +3309,7 @@ def _compute_finland_body_fragment_composition(
         fpcp=fpcp,
         whole_work_original=whole_work_original,
         source_owned_closure=source_owned_closure,
+        source_construction_account=source_construction_account,
     )
     owner_check = not nested and not _readiness_opt_in_account(fpcp)
     if owner_check:
@@ -3279,6 +3351,7 @@ def _compute_finland_body_fragment_composition(
         fpcp=fpcp,
         whole_work_original=whole_work_original,
         source_owned_closure=source_owned_closure,
+        source_construction_account=source_construction_account,
     )
 
 
@@ -3749,6 +3822,13 @@ def _check_finland_body_fragment_composition(
             FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH
         )
     if computation.source_owned_closure != expected_closure:
+        violations.append(
+            FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
+        )
+    if _stored_source_construction_account_disagrees(
+        computation.source_owned_closure,
+        computation.source_construction_account,
+    ):
         violations.append(
             FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
         )
