@@ -3230,11 +3230,15 @@ class FinlandActualEnactedFixedDateProgrammeReceipt:
     """Whole-work programme and checked history supplied to the planner.
 
     The closed input still carries ``NOT_COMPUTED``. This receipt is not
-    hashed into the closed-input, plan, or account roots.
+    hashed into the closed-input, plan, or account roots. ``source_owned_closure``
+    is a ``SourceOwnedProgrammeClosure`` or none. Its retained date is copied
+    onto the programme consumption. It is not commencement, an effective
+    state, or a legal-state value, and its absence is not a proved vacancy.
     """
 
     programme: object
     history_account: object | None = None
+    source_owned_closure: object | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
@@ -3268,8 +3272,9 @@ def produce_finland_actual_enacted_fixed_date_plan(
 
     With a programme receipt and its checked history, the result carries one
     programme/history projection. That projection is not a legal-state value.
-    Without that history, the result stays the closed plan and does not
-    publish a missing-history withhold.
+    An optional source-owned closure is copied onto that consumption. Without
+    that history, the result stays the closed plan and does not publish a
+    missing-history withhold.
     """
 
     if type(closed_input) is not FinlandActualEnactedFixedDateClosedInput:
@@ -3288,6 +3293,7 @@ def produce_finland_actual_enacted_fixed_date_plan(
         programme=whole_work_programme.programme,
         plan_result=product,
         history_account=whole_work_programme.history_account,
+        source_owned_closure=whole_work_programme.source_owned_closure,
     )
     if consumption is None:
         return product

@@ -11,6 +11,11 @@ unresolved. Committed-version text is not copied into the programme sections.
 
 Point-in-time selection reads that history account. It does not interpret
 source, execute an operation, infer lineage, or repair topology.
+
+An optional source-owned closure is copied onto that consumption. A retained
+calendar date is not commencement, an effective state, or a legal-state value.
+A missing closure is not a proved vacancy and does not withhold history.
+A closure that is not closed contributes no date.
 """
 
 from dataclasses import dataclass
@@ -44,6 +49,11 @@ from lawvm.finland.actual_enacted_fixed_date_plan import (
     InvalidBoundaryInput,
     Produced,
     UnavailableFixedDateFact,
+)
+from lawvm.finland.enactment_genesis.body_fragment_composition import (
+    FragmentTemporalClaimKind,
+    SourceOwnedProgrammeClosure,
+    SourceOwnedTemporalFact,
 )
 from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
     OriginalSectionContribution,
@@ -156,6 +166,136 @@ class ProgrammeHistoryProjection:
 
 
 @dataclass(frozen=True, slots=True)
+class SourceOwnedClosureProjection:
+    """Copied retained dates and represented conditions.
+
+    A retained calendar date is not commencement, an effective state, or a
+    legal-state value. ``None`` on the consumption is a missing closure, not
+    a proved vacancy. A closure that is not closed has no dates.
+    """
+
+    closed: bool
+    fixed_dates: tuple[SourceOwnedTemporalFact, ...]
+    represented_conditions: tuple[SourceOwnedTemporalFact, ...]
+
+    claims_effective_state: ClassVar[bool] = False
+    claims_commencement: ClassVar[bool] = False
+    claims_legal_state: ClassVar[bool] = False
+    proved_vacancy: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if self.closed:
+            if not self.fixed_dates or any(
+                type(fact) is not SourceOwnedTemporalFact
+                or type(fact.calendar_date) is not str
+                or not fact.calendar_date
+                for fact in self.fixed_dates
+            ):
+                raise ValueError("closed source-owned closure dropped its retained date")
+            if any(
+                type(fact) is not SourceOwnedTemporalFact or fact.calendar_date is not None
+                for fact in self.represented_conditions
+            ):
+                raise ValueError("represented condition contributes a date")
+            return
+        if self.fixed_dates or self.represented_conditions:
+            raise ValueError("source-owned closure that is not closed contributes a date")
+
+
+def _exact_retained_date(value: object) -> str:
+    if type(value) is not str or len(value) != 10:
+        raise ValueError("closed source-owned closure dropped its retained date")
+    try:
+        parsed = date.fromisoformat(value)
+    except ValueError as error:
+        raise ValueError("closed source-owned closure dropped its retained date") from error
+    if parsed.isoformat() != value:
+        raise ValueError("closed source-owned closure dropped its retained date")
+    return value
+
+
+def _copy_fixed_date(fact: object) -> SourceOwnedTemporalFact:
+    if type(fact) is not SourceOwnedTemporalFact:
+        raise TypeError("source-owned temporal fact has the wrong species")
+    if fact.claim_kind is not FragmentTemporalClaimKind.SOURCE_FIXED_DATE_RETAINED:
+        raise ValueError("retained date fact has the wrong kind")
+    if fact.retained_classification is not None or type(fact.evidence_root) is not str:
+        raise ValueError("closed source-owned closure dropped its retained date")
+    return SourceOwnedTemporalFact(
+        claim_kind=fact.claim_kind,
+        evidence_root=fact.evidence_root,
+        section_eid=fact.section_eid,
+        retained_classification=None,
+        calendar_date=_exact_retained_date(fact.calendar_date),
+    )
+
+
+def _copy_represented_condition(fact: object) -> SourceOwnedTemporalFact:
+    if type(fact) is not SourceOwnedTemporalFact:
+        raise TypeError("source-owned temporal fact has the wrong species")
+    if fact.claim_kind is not FragmentTemporalClaimKind.REPRESENTED_UNRESOLVED:
+        raise ValueError("represented condition has the wrong kind")
+    if fact.calendar_date is not None:
+        raise ValueError("represented condition contributes a date")
+    if (
+        type(fact.retained_classification) is not str
+        or not fact.retained_classification
+        or type(fact.evidence_root) is not str
+        or not fact.evidence_root
+    ):
+        raise ValueError("represented condition fact is incomplete")
+    return SourceOwnedTemporalFact(
+        claim_kind=fact.claim_kind,
+        evidence_root=fact.evidence_root,
+        section_eid=fact.section_eid,
+        retained_classification=fact.retained_classification,
+        calendar_date=None,
+    )
+
+
+def _project_source_owned_closure(
+    closure: object | None,
+) -> SourceOwnedClosureProjection | None:
+    """Copy one source-owned closure. None stays missing, not vacant.
+
+    A closure marked as an effective state, or a closed closure whose retained
+    date was dropped, fails closed. A closure that is not closed copies no date.
+    """
+
+    if closure is None:
+        return None
+    if type(closure) is not SourceOwnedProgrammeClosure:
+        raise TypeError("planner source-owned closure has the wrong species")
+    if closure.claims_effective_state is not False:
+        raise ValueError("source-owned closure does not claim an effective state")
+    if closure.checked_finland_base_origin is not None:
+        raise ValueError("source-owned closure does not mint a checked origin")
+    if closure.value_query_withheld is not True:
+        raise ValueError("source-owned value query stays withheld")
+    if closure.closed is not True:
+        if closure.closed is not False:
+            raise ValueError("source-owned closure is not an exact closed flag")
+        if closure.fixed_dates or closure.represented_conditions:
+            raise ValueError("source-owned closure that is not closed contributes a date")
+        return SourceOwnedClosureProjection(
+            closed=False,
+            fixed_dates=(),
+            represented_conditions=(),
+        )
+    if type(closure.fixed_dates) is not tuple or not closure.fixed_dates:
+        raise ValueError("closed source-owned closure dropped its retained date")
+    if type(closure.represented_conditions) is not tuple:
+        raise TypeError("source-owned represented conditions have the wrong species")
+    return SourceOwnedClosureProjection(
+        closed=True,
+        fixed_dates=tuple(_copy_fixed_date(fact) for fact in closure.fixed_dates),
+        represented_conditions=tuple(
+            _copy_represented_condition(fact) for fact in closure.represented_conditions
+        ),
+    )
+
+
+@dataclass(frozen=True, slots=True)
 class EffectiveTimeProgrammeConsumption:
     """Planner receipt. One history projection, or a withhold with none."""
 
@@ -165,6 +305,7 @@ class EffectiveTimeProgrammeConsumption:
     history_account: TimelineCheckedTransitionHistoryInputAccount | None
     history_projection: ProgrammeHistoryProjection | None
     withhold_reason: EffectiveTimeProgrammeWithholdReason | None
+    source_owned_closure_projection: SourceOwnedClosureProjection | None = None
 
     authorizes_mutation: ClassVar[bool] = False
     executes_operations: ClassVar[bool] = False
@@ -172,6 +313,11 @@ class EffectiveTimeProgrammeConsumption:
     claims_legal_state: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
+        if (
+            self.source_owned_closure_projection is not None
+            and type(self.source_owned_closure_projection) is not SourceOwnedClosureProjection
+        ):
+            raise TypeError("source-owned closure projection has the wrong species")
         if self.status is EffectiveTimeProgrammeStatus.CONSUMED:
             if self.history_projection is None or self.withhold_reason is not None:
                 raise ValueError("a consumed programme plan has one history projection")
@@ -515,6 +661,7 @@ def assemble_effective_time_programme_consumption(
     programme: object,
     plan_result: FinlandActualEnactedFixedDatePlanResult,
     history_account: object | None,
+    source_owned_closure: object | None = None,
 ) -> EffectiveTimeProgrammeConsumption | None:
     """Attach one programme to a plan the fixed-date planner already produced.
 
@@ -523,7 +670,8 @@ def assemble_effective_time_programme_consumption(
     this plan, this account, and every required member-stage row. Exclusion
     stays an excluded history input, not legal vacancy. Returns None when the
     programme is consumed and the checked history account is not available
-    yet. That is not a missing-history withhold.
+    yet. That is not a missing-history withhold. A missing source-owned
+    closure is not a proved vacancy and does not change that history result.
     """
 
     if type(programme) is not WholeWorkOriginalConsumption:
@@ -533,21 +681,33 @@ def assemble_effective_time_programme_consumption(
         and type(history_account) is not TimelineCheckedTransitionHistoryInputAccount
     ):
         raise TypeError("planner history account has the wrong species")
-    if programme.status is not WholeWorkOriginalConsumptionStatus.CONSUMED:
+    closure_projection = _project_source_owned_closure(source_owned_closure)
+
+    def consumption(
+        *,
+        status: EffectiveTimeProgrammeStatus,
+        history_projection: ProgrammeHistoryProjection | None,
+        withhold_reason: EffectiveTimeProgrammeWithholdReason | None,
+    ) -> EffectiveTimeProgrammeConsumption:
         return EffectiveTimeProgrammeConsumption(
-            status=EffectiveTimeProgrammeStatus.WITHHELD,
+            status=status,
             programme=programme,
             plan_result=plan_result,
             history_account=history_account,
+            history_projection=history_projection,
+            withhold_reason=withhold_reason,
+            source_owned_closure_projection=closure_projection,
+        )
+
+    if programme.status is not WholeWorkOriginalConsumptionStatus.CONSUMED:
+        return consumption(
+            status=EffectiveTimeProgrammeStatus.WITHHELD,
             history_projection=None,
             withhold_reason=EffectiveTimeProgrammeWithholdReason.PROGRAMME_WITHHELD,
         )
     if type(plan_result) is not Produced:
-        return EffectiveTimeProgrammeConsumption(
+        return consumption(
             status=EffectiveTimeProgrammeStatus.WITHHELD,
-            programme=programme,
-            plan_result=plan_result,
-            history_account=history_account,
             history_projection=None,
             withhold_reason=EffectiveTimeProgrammeWithholdReason.PLAN_NOT_PRODUCED,
         )
@@ -559,11 +719,8 @@ def assemble_effective_time_programme_consumption(
     # no members; the checked history account keeps the affected-work anchor.
     member_works = {member.affected_work_id for member in plan_result.plan.members}
     if member_works and member_works != {programme.work_id}:
-        return EffectiveTimeProgrammeConsumption(
+        return consumption(
             status=EffectiveTimeProgrammeStatus.WITHHELD,
-            programme=programme,
-            plan_result=plan_result,
-            history_account=history_account,
             history_projection=None,
             withhold_reason=EffectiveTimeProgrammeWithholdReason.WORK_MISMATCH,
         )
@@ -575,21 +732,15 @@ def assemble_effective_time_programme_consumption(
         work_id=programme.work_id,
     )
     if attachment is not None:
-        return EffectiveTimeProgrammeConsumption(
+        return consumption(
             status=EffectiveTimeProgrammeStatus.WITHHELD,
-            programme=programme,
-            plan_result=plan_result,
-            history_account=history_account,
             history_projection=None,
             withhold_reason=attachment,
         )
     facts = _history_facts(history_account, work_id=programme.work_id)
     if type(facts) is not tuple:
-        return EffectiveTimeProgrammeConsumption(
+        return consumption(
             status=EffectiveTimeProgrammeStatus.WITHHELD,
-            programme=programme,
-            plan_result=plan_result,
-            history_account=history_account,
             history_projection=None,
             withhold_reason=facts,
         )
@@ -642,11 +793,8 @@ def assemble_effective_time_programme_consumption(
         unresolved=unresolved,
         projection_root=projection_root,
     )
-    return EffectiveTimeProgrammeConsumption(
+    return consumption(
         status=EffectiveTimeProgrammeStatus.CONSUMED,
-        programme=programme,
-        plan_result=plan_result,
-        history_account=history_account,
         history_projection=history_projection,
         withhold_reason=None,
     )

@@ -3548,7 +3548,7 @@ def test_programme_history_refuses_omitted_member_and_foreign_work() -> None:
     assert foreign_work_result.history_projection is None
 
 
-def _included_programme_on_plan_date():
+def _included_programme_on_plan_date(work_id: str = "1999/1"):
     """One included member effective 2026-03-01, and its planner assembler."""
 
     from lawvm.core.ir import IRNode
@@ -3625,7 +3625,7 @@ def _included_programme_on_plan_date():
         occurrence_id=occurrence_id,
         replace_action_root=action_root,
         affecting_work_id="2026/1",
-        affected_work_id="1999/1",
+        affected_work_id=work_id,
         write_region=FinlandActualEnactedFixedDateWholeSectionWriteRegion(
             address=LegalAddress(path=(("section", "1"),)),
         ),
@@ -3677,7 +3677,7 @@ def _included_programme_on_plan_date():
     member = produced.plan.members[0]
     programme = WholeWorkOriginalConsumption(
         status=WholeWorkOriginalConsumptionStatus.CONSUMED,
-        work_id="1999/1",
+        work_id=work_id,
         full_work_claim=EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY,
         sections=(
             ConsumedOriginalSection(
@@ -4178,3 +4178,198 @@ print(closed[0].closed_input_root, results[0].account.account_root)
         )
         outputs.append(completed.stdout.strip())
     assert len(set(outputs)) == 1
+
+
+def test_source_owned_closure_projects_retained_date_without_flipping_not_computed() -> None:
+    """Copy an archive source-owned closure onto the fixed-date plan consumption.
+
+    Exact-source qualification for archive 2023/127: the composition owner
+    retains 2023-01-31, and ``produce_finland_actual_enacted_fixed_date_plan``
+    copies that date and the represented conditions. The date is not the
+    plan effective date. ``NOT_COMPUTED`` stays the only programme status.
+    A missing closure does not withhold history. Abridged 1990/1295 contributes
+    no date. A dropped retained date, or a closure marked as an effective
+    state, is refused. The closure is not hashed into the closed-input root.
+    """
+
+    from lawvm.finland.effective_time_programme_consumption import (
+        EffectiveTimeProgrammeStatus,
+        SourceOwnedClosureProjection,
+    )
+    from lawvm.finland.enactment_genesis import compute_finland_body_fragment_composition
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        WholeWorkOriginalConsumptionStatus,
+    )
+    from tests.test_fi_enactment_genesis_witnesses import (
+        _bss_and_bytes_for_work,
+        _genesis_for_produced_bss,
+    )
+    from tests.test_fi_parser_denominator_eligibility import _farchive_available
+
+    if not _farchive_available():
+        pytest.skip("data/finlex.farchive not present; skipping source-owned closure projection")
+
+    bss, payload, revision_id = _bss_and_bytes_for_work("2023/127")
+    request, genesis = _genesis_for_produced_bss(bss, payload, revision_id)
+    composition = compute_finland_body_fragment_composition(
+        request, observation_genesis=genesis
+    )
+    received = composition.whole_work_original
+    closure = composition.source_owned_closure
+    assert received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert closure.closed is True
+    assert closure.claims_effective_state is False
+    assert closure.value_query_withheld is True
+    assert [(row.section_eid, row.calendar_date) for row in closure.fixed_dates] == [
+        ("sec_9", "2023-01-31")
+    ]
+    assert closure.represented_conditions
+    assert all(row.calendar_date is None for row in closure.represented_conditions)
+
+    (
+        _synthetic,
+        produced,
+        closed,
+        committed,
+        _rejected,
+        history_for,
+        _assemble,
+    ) = _included_programme_on_plan_date(work_id=received.work_id)
+    history = history_for(
+        committed,
+        affecting_work_id=committed.affecting_work_id,
+        closure_root=produced.account.closed_input_root,
+    )
+    missing = produce_finland_actual_enacted_fixed_date_plan(
+        closed,
+        whole_work_programme=FinlandActualEnactedFixedDateProgrammeReceipt(
+            programme=received,
+            history_account=history,
+        ),
+    )
+    assert type(missing) is Produced
+    assert missing.programme_consumption is not None
+    assert missing.programme_consumption.status is EffectiveTimeProgrammeStatus.CONSUMED
+    assert missing.programme_consumption.source_owned_closure_projection is None
+    assert missing.programme_consumption.history_projection is not None
+    assert missing.programme_consumption.source_owned_closure_projection is not (
+        missing.programme_consumption.history_projection
+    )
+
+    projected_result = produce_finland_actual_enacted_fixed_date_plan(
+        closed,
+        whole_work_programme=FinlandActualEnactedFixedDateProgrammeReceipt(
+            programme=received,
+            history_account=history,
+            source_owned_closure=closure,
+        ),
+    )
+    assert type(projected_result) is Produced
+    assert projected_result.account.closed_input_root == closed.closed_input_root
+    assert projected_result.account.closed_input_root == missing.account.closed_input_root
+    assert projected_result.account.account_root == missing.account.account_root
+    assert projected_result.plan.plan_value_root == missing.plan.plan_value_root
+    assert tuple(member.name for member in FinlandPlanComputationStatus) == ("NOT_COMPUTED",)
+    assert projected_result.account.whole_work_programme is FinlandPlanComputationStatus.NOT_COMPUTED
+    assert projected_result.account.base_origin is FinlandPlanComputationStatus.NOT_COMPUTED
+    assert closed.whole_work_programme is FinlandPlanComputationStatus.NOT_COMPUTED
+    assert closed.base_origin is FinlandPlanComputationStatus.NOT_COMPUTED
+    assert projected_result.plan.waves[0].effective_dates == ("2026-03-01",)
+    assert "2023-01-31" not in projected_result.plan.waves[0].effective_dates
+    consumption = projected_result.programme_consumption
+    assert consumption is not None
+    assert consumption.status is EffectiveTimeProgrammeStatus.CONSUMED
+    assert consumption.history_projection is not None
+    assert consumption.history_projection.whole_work_programme is FinlandPlanComputationStatus.NOT_COMPUTED
+    assert consumption.history_projection.base_origin is FinlandPlanComputationStatus.NOT_COMPUTED
+    assert (
+        consumption.history_projection.projection_root
+        == missing.programme_consumption.history_projection.projection_root
+    )
+    projection = consumption.source_owned_closure_projection
+    assert type(projection) is SourceOwnedClosureProjection
+    assert projection.closed is True
+    assert projection.claims_effective_state is False
+    assert projection.claims_commencement is False
+    assert projection.claims_legal_state is False
+    assert projection.proved_vacancy is False
+    assert [(row.section_eid, row.calendar_date) for row in projection.fixed_dates] == [
+        ("sec_9", "2023-01-31")
+    ]
+    assert all(
+        copied is not original
+        for copied, original in zip(projection.fixed_dates, closure.fixed_dates, strict=True)
+    )
+    assert [
+        (row.section_eid, row.retained_classification, row.evidence_root, row.calendar_date)
+        for row in projection.represented_conditions
+    ] == [
+        (row.section_eid, row.retained_classification, row.evidence_root, None)
+        for row in closure.represented_conditions
+    ]
+    assert all(
+        copied is not original
+        for copied, original in zip(
+            projection.represented_conditions,
+            closure.represented_conditions,
+            strict=True,
+        )
+    )
+
+    abridged_bss, abridged_payload, abridged_revision = _bss_and_bytes_for_work("1990/1295")
+    abridged_request, abridged_genesis = _genesis_for_produced_bss(
+        abridged_bss, abridged_payload, abridged_revision
+    )
+    abridged_closure = compute_finland_body_fragment_composition(
+        abridged_request, observation_genesis=abridged_genesis
+    ).source_owned_closure
+    assert abridged_closure.closed is False
+    assert abridged_closure.fixed_dates == ()
+    assert abridged_closure.represented_conditions == ()
+    abridged_result = produce_finland_actual_enacted_fixed_date_plan(
+        closed,
+        whole_work_programme=FinlandActualEnactedFixedDateProgrammeReceipt(
+            programme=received,
+            history_account=history,
+            source_owned_closure=abridged_closure,
+        ),
+    )
+    assert type(abridged_result) is Produced
+    assert abridged_result.account.whole_work_programme is FinlandPlanComputationStatus.NOT_COMPUTED
+    assert abridged_result.account.closed_input_root == closed.closed_input_root
+    abridged_consumption = abridged_result.programme_consumption
+    assert abridged_consumption is not None
+    assert abridged_consumption.status is EffectiveTimeProgrammeStatus.CONSUMED
+    assert abridged_consumption.history_projection is not None
+    abridged_projection = abridged_consumption.source_owned_closure_projection
+    assert type(abridged_projection) is SourceOwnedClosureProjection
+    assert abridged_projection.closed is False
+    assert abridged_projection.fixed_dates == ()
+    assert abridged_projection.represented_conditions == ()
+    assert abridged_projection.proved_vacancy is False
+    assert abridged_projection.claims_effective_state is False
+
+    dropped = copy.deepcopy(closure)
+    object.__setattr__(dropped.fixed_dates[0], "calendar_date", None)
+    with pytest.raises(ValueError, match="retained date"):
+        produce_finland_actual_enacted_fixed_date_plan(
+            closed,
+            whole_work_programme=FinlandActualEnactedFixedDateProgrammeReceipt(
+                programme=received,
+                history_account=history,
+                source_owned_closure=dropped,
+            ),
+        )
+    forged = copy.deepcopy(closure)
+    object.__setattr__(forged, "claims_effective_state", True)
+    with pytest.raises(ValueError, match="effective state"):
+        produce_finland_actual_enacted_fixed_date_plan(
+            closed,
+            whole_work_programme=FinlandActualEnactedFixedDateProgrammeReceipt(
+                programme=received,
+                history_account=history,
+                source_owned_closure=forged,
+            ),
+        )
+    assert closed.whole_work_programme is FinlandPlanComputationStatus.NOT_COMPUTED
+    assert closed.base_origin is FinlandPlanComputationStatus.NOT_COMPUTED
