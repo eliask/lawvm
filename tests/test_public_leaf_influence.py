@@ -7,6 +7,7 @@ An inactive or proved-disjoint account still serves. Composite and missing
 subjects keep the existing materialization refusal.
 """
 
+import inspect
 import json
 from types import SimpleNamespace
 
@@ -376,3 +377,121 @@ def test_dump_readers_keep_disjoint_and_preactivation_text(monkeypatch, capsys) 
     activated = capsys.readouterr().out
     assert _RULE in activated
     assert "Retained base text" not in activated
+
+
+def _nested_influenced_statute(*, disjoint: bool = False) -> IRStatute:
+    """Chapter 1 section 1 carries the suffix-bound text the IR finder serves."""
+
+    nodes = [
+        IRNode(kind=IRNodeKind.SECTION, label="1", text="Nested section text"),
+    ]
+    chapter = IRNode(kind=IRNodeKind.CHAPTER, label="1", children=tuple(nodes))
+    body: list[IRNode] = [chapter]
+    if disjoint:
+        body.append(IRNode(kind=IRNodeKind.SECTION, label="2", text="Disjoint section text"))
+    return IRStatute(
+        statute_id=_AFFECTED,
+        title="Nested influence",
+        body=IRNode(kind=IRNodeKind.BODY, children=tuple(body)),
+    )
+
+
+def _chapter_section_influence(activation: str = "2020-01-01"):
+    terminal = _unresolved(
+        TimelineHistoryInputSourceTerminalKind.REPLACE_ATTEMPT_WITHHELD,
+        tag=f"chapter-section-{activation}",
+        overrides={
+            "scope": ExactInfluenceScope(
+                write_region=(("chapter", "1"), ("section", "1")),
+                dependency_paths=(),
+            ),
+            "activation": KnownEffectiveInstant(value=activation),
+        },
+    )
+    return _account((terminal,), ())
+
+
+def _assert_apply_refusal(text: str) -> None:
+    assert "provision_status: materialization_unverified" in text
+    assert f"rule_id: {_RULE}" in text
+    assert "version: None" in text
+    assert "text.available: False" in text
+    assert "text.rendered:" in text
+    rendered = text.split("text.rendered:", 1)[1].strip()
+    assert rendered == ""
+    assert "Nested section text" not in text
+
+
+def test_addressed_apply_refuses_the_suffix_the_ir_finder_serves(monkeypatch, capsys) -> None:
+    """``section:1`` is the suffix of ``chapter:1/section:1`` and must not print."""
+
+    base = _nested_influenced_statute(disjoint=True)
+    compiled = _compile(base, _chapter_section_influence())
+    stale = (
+        "<act><body><section><num>1 §</num>"
+        "<content><p>ORIGINAL-XML-STALE</p></content></section></body></act>"
+    ).encode()
+    monkeypatch.setattr(
+        dump,
+        "replay_xml",
+        lambda *args, **kwargs: _dump_master(base, compiled, stale_xml=stale),
+    )
+
+    dump._dump_apply(base.statute_id, "section:1", as_of=_AS_OF)
+    _assert_apply_refusal(capsys.readouterr().out)
+
+    dump._dump_apply(base.statute_id, "chapter:1/section:1", as_of=_AS_OF)
+    _assert_apply_refusal(capsys.readouterr().out)
+
+    dump._dump_apply(base.statute_id, "section:2", as_of=_AS_OF)
+    disjoint = capsys.readouterr().out
+    assert "Disjoint section text" in disjoint
+    assert "materialization_unverified" not in disjoint
+    assert "ORIGINAL-XML-STALE" not in disjoint
+
+    early = _compile(base, _chapter_section_influence("2027-01-01"))
+    monkeypatch.setattr(
+        dump,
+        "replay_xml",
+        lambda *args, **kwargs: _dump_master(base, early, stale_xml=stale),
+    )
+    dump._dump_apply(base.statute_id, "section:1", as_of=_AS_OF)
+    before = capsys.readouterr().out
+    assert "Nested section text" in before
+    assert "materialization_unverified" not in before
+    assert "ORIGINAL-XML-STALE" not in before
+
+
+def test_no_address_apply_tree_omits_influenced_section_text(monkeypatch, capsys) -> None:
+    """The full apply tree does not print a section with active influence."""
+
+    base = _nested_influenced_statute(disjoint=True)
+    compiled = _compile(base, _chapter_section_influence())
+    stale = b"<act/>"
+    monkeypatch.setattr(
+        dump,
+        "replay_xml",
+        lambda *args, **kwargs: _dump_master(base, compiled, stale_xml=stale),
+    )
+    dump._dump_apply(base.statute_id, None, as_of=_AS_OF)
+    withheld = capsys.readouterr().out
+    assert "Nested section text" not in withheld
+    assert "Disjoint section text" in withheld
+    assert "ORIGINAL-XML-STALE" not in withheld
+
+    early = _compile(base, _chapter_section_influence("2027-01-01"))
+    monkeypatch.setattr(
+        dump,
+        "replay_xml",
+        lambda *args, **kwargs: _dump_master(base, early, stale_xml=stale),
+    )
+    dump._dump_apply(base.statute_id, None, as_of=_AS_OF)
+    before = capsys.readouterr().out
+    assert "Nested section text" in before
+    assert "Disjoint section text" in before
+
+    influence_check = inspect.signature(dump._dump_apply).parameters["influence_check"]
+    assert influence_check.default is True
+    assert "influence_check=False" not in inspect.getsource(dump.dump_apply)
+    assert "influence_check=False" not in inspect.getsource(dump.main)
+    assert "enforce_required_effect_influence=False" not in inspect.getsource(dump.main)

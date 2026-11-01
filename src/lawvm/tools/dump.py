@@ -515,14 +515,27 @@ def _print_dump_influence_disposition(disposition: dict[str, object]) -> None:
     print(f"text.rendered: {rendered}")
 
 
-def _addressed_influence_disposition(
+def _labeled_dump_path(path: tuple[tuple[str, str], ...] | list[tuple[str, str]] | None):
+    """Keep labeled steps. Blank IR carriers are not influence subjects."""
+
+    if not path:
+        return ()
+    return tuple((kind, label) for kind, label in path if kind and label)
+
+
+def _influence_disposition_for_paths(
     master,
     statute_id: str,
-    address: str,
+    paths: tuple[tuple[tuple[str, str], ...], ...],
     as_of: str,
     *,
     enforce: bool,
 ):
+    """Classify each subject with the provision dump disposition.
+
+    The first active subject wins. This is not a second influence predicate.
+    """
+
     from collections.abc import Mapping
 
     from lawvm.core.ir import IRStatute, LegalAddress
@@ -541,25 +554,106 @@ def _addressed_influence_disposition(
         raise TypeError(
             "dump admission_context must be an exact TimelineAbsenceAdmissionContext"
         )
-    parts = _parse_address(address)
-    if not parts:
-        return None
     timelines = getattr(master, "timelines", None)
     if not isinstance(timelines, Mapping):
         timelines = {}
     base = inputs["base"]
-    return dump_subject_influence_disposition(
-        timelines=timelines,
-        address=LegalAddress(path=tuple(parts)),
-        as_of=as_of or _DUMP_DEFAULT_AS_OF,
-        query_type="governing",
-        territory=None,
-        base=base if type(base) is IRStatute else None,
-        statute_id=statute_id,
-        admission_context=admission,
-        required_effect_influence_account=account,
+    base_statute = base if type(base) is IRStatute else None
+    seen: set[tuple[tuple[str, str], ...]] = set()
+    for path in paths:
+        labeled = _labeled_dump_path(path)
+        if not labeled or labeled in seen:
+            continue
+        seen.add(labeled)
+        disposition = dump_subject_influence_disposition(
+            timelines=timelines,
+            address=LegalAddress(path=labeled),
+            as_of=as_of or _DUMP_DEFAULT_AS_OF,
+            query_type="governing",
+            territory=None,
+            base=base_statute,
+            statute_id=statute_id,
+            admission_context=admission,
+            required_effect_influence_account=account,
+            enforce=enforce,
+        )
+        if disposition is not None:
+            return disposition
+    return None
+
+
+def _addressed_influence_disposition(
+    master,
+    statute_id: str,
+    address: str,
+    as_of: str,
+    *,
+    enforce: bool,
+    bound_path: tuple[tuple[str, str], ...] | None = None,
+):
+    """Classify the request and, when the IR finder bound a suffix, that path.
+
+    The bound path is the address whose text would be printed. It is classified
+    before that print. ``dump_subject_influence_disposition`` remains the owner.
+    """
+
+    parts = _parse_address(address)
+    if not parts and not bound_path:
+        return None
+    subjects: list[tuple[tuple[str, str], ...]] = []
+    labeled_bound = _labeled_dump_path(bound_path)
+    if labeled_bound:
+        subjects.append(labeled_bound)
+    if parts:
+        subjects.append(tuple(parts))
+    return _influence_disposition_for_paths(
+        master,
+        statute_id,
+        tuple(subjects),
+        as_of,
         enforce=enforce,
     )
+
+
+def _redact_influenced_apply_tree(node, master, statute_id: str, as_of: str):
+    """Drop text on a node whose own address the dump disposition refuses.
+
+    A refused ancestor stays in the tree so a disjoint descendant can still
+    print. Unlabeled carriers inherit the refused address and lose their text.
+    """
+
+    from lawvm.core.ir import IRNode
+    from lawvm.core.ir_helpers import _kind_str
+
+    def redact(current, path: tuple[tuple[str, str], ...]):
+        step = path
+        if current.label:
+            step = path + ((_kind_str(current.kind), current.label),)
+        refused = (
+            _influence_disposition_for_paths(
+                master,
+                statute_id,
+                (step,),
+                as_of,
+                enforce=True,
+            )
+            is not None
+            if step
+            else False
+        )
+        children = tuple(redact(child, step) for child in current.children)
+        text = "" if refused else current.text
+        if text == current.text and children == current.children:
+            return current
+        return IRNode(
+            kind=current.kind,
+            label=current.label,
+            text=text,
+            attrs=dict(current.attrs),
+            children=children,
+        )
+
+    return redact(node, ())
 
 
 def _original_xml_provision_text(master, address: str) -> str | None:
@@ -625,6 +719,8 @@ def _dump_apply(
         # evidence — the IR tree itself is unchanged.
         products = getattr(master, "products", None)
         tombstones = tuple(getattr(products, "tombstones", ()) or ()) if products is not None else ()
+        if influence_check:
+            replay_ir = _redact_influenced_apply_tree(replay_ir, master, sid, as_of)
         print(format_ir_tree(replay_ir, tombstones=tombstones))
         for supp in att_supps:
             print(f"\n[Attachment: {supp.pdf_name}]")
@@ -642,22 +738,24 @@ def _dump_apply(
         print("ERROR: could not parse address", file=sys.stderr)
         return
 
+    # Bind the suffix the IR finder would serve, then classify that address
+    # before any text print. The request path is classified with it.
+    from lawvm.core.ir_helpers import irnode_to_text
+    from lawvm.core import tree_ops as _tops
+    replay_ir = _comparison_ir(master, as_of) if as_of else master.ir
+    found_path = _find_dump_ir(replay_ir, addr_parts)
     disposition = _addressed_influence_disposition(
         master,
         sid,
         address,
         as_of,
         enforce=influence_check,
+        bound_path=found_path,
     )
     if disposition is not None:
         _print_dump_influence_disposition(disposition)
         return
 
-    # Search the materialized PIT tree by label when --as-of is supplied.
-    from lawvm.core.ir_helpers import irnode_to_text
-    from lawvm.core import tree_ops as _tops
-    replay_ir = _comparison_ir(master, as_of) if as_of else master.ir
-    found_path = _find_dump_ir(replay_ir, addr_parts)
     found = _tops.resolve(replay_ir, found_path) if found_path else None
 
     if found is not None:
