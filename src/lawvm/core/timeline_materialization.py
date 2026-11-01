@@ -2364,9 +2364,6 @@ def admit_replay_bound_absences(
     migration_events: Sequence[MigrationEvent] = (),
     admission_context: TimelineAbsenceAdmissionContext | None = None,
     timeline_issue_sink: list[TimelineIssue] | None = None,
-    _without_scope_confidence: Callable[[LegalOperation], LegalOperation] = (
-        build_legal_operation_without_scope_confidence
-    ),
     _project_operation: Callable[[LegalOperation], dict[str, JsonValue]] = (
         closed_legal_operation_projection
     ),
@@ -2530,7 +2527,7 @@ def admit_replay_bound_absences(
             core_sealed_operation = (
                 None
                 if sealed_operation is None
-                else _without_scope_confidence(sealed_operation)
+                else build_legal_operation_without_scope_confidence(sealed_operation)
             )
             matching_operations = tuple(
                 operation
@@ -2538,7 +2535,9 @@ def admit_replay_bound_absences(
                 if (
                     core_sealed_operation is not None
                     and
-                    _project_operation(_without_scope_confidence(operation))
+                    _project_operation(
+                        build_legal_operation_without_scope_confidence(operation)
+                    )
                     == _project_operation(core_sealed_operation)
                 )
             )
