@@ -41,6 +41,7 @@ from lawvm.core.timeline import compile_timelines_ex, materialize_pit, materiali
 from lawvm.core.timeline_results import (
     TimelineCheckedTransitionHistoryInputAccount,
     TimelineCompilationResult,
+    require_materialized_statute,
 )
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]  # LawVM/
@@ -83,13 +84,19 @@ def materialize_uk_ops_first_pit(
             base=base,
             admission_context=compiled.absence_admission_context,
         )
-    return materialize_pit_ex(
+    result = materialize_pit_ex(
         timelines,
         pit_date,
         base=base,
         admission_context=compiled.absence_admission_context,
         required_effect_influence_account=influence,
-    ).statute
+    )
+    return require_materialized_statute(
+        result,
+        consumer="materialize_uk_ops_first_pit",
+        as_of=pit_date,
+        statute_id=base.statute_id,
+    )
 _DEFAULT_DB = _REPO_ROOT / "data" / "uk_legislation.farchive"
 _LEG_BASE = "https://www.legislation.gov.uk"
 

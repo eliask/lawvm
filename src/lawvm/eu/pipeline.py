@@ -46,6 +46,7 @@ from lawvm.core.timeline import (
 from lawvm.core.timeline_results import (
     TimelineCheckedTransitionHistoryInputAccount,
     TimelineCompilationResult,
+    require_materialized_statute,
 )
 
 def _compile_eu_timelines(
@@ -2168,7 +2169,12 @@ class EUReplayPipeline:
                 admission_context=absence_admission_context,
                 required_effect_influence_account=influence,
             )
-            pit = pit_result.statute
+            pit = require_materialized_statute(
+                pit_result,
+                consumer="eu.replay_statute",
+                as_of=as_of,
+                statute_id=baseline.statute_id,
+            )
 
         # Use PIT body as the canonical replayed body (timeline-primary,
         # same pattern as Finnish pipeline)
