@@ -7,8 +7,10 @@ changes mutation semantics.
 
 The important distinction from the legacy ``tree_ops.find`` helpers is that an
 unordinaled address lookup never silently chooses a duplicate.  It returns a
-typed ``missing``/``unique``/``ambiguous`` result; an ordinal-bearing
-``LegalAddress`` identifies one candidate only when that ordinal exists.
+typed ``missing``/``unique``/``ambiguous`` result.  An ordinal-bearing
+``LegalAddress`` selects the sibling with that label ordinal, including
+ordinal 1 on a unique child.  The match uses the entry's label ordinal, not
+whether the stored address omitted that ordinal because the sibling was unique.
 """
 
 from dataclasses import dataclass
@@ -645,19 +647,53 @@ class IndexedTreeSnapshot:
             )
 
     def lookup(self, address: LegalAddress) -> SnapshotLookup:
-        """Resolve an address without broadening or duplicate collapsing."""
+        """Resolve an address without broadening or duplicate collapsing.
+
+        Requested ordinals are sibling label positions.  A unique child is
+        ordinal 1 even when its stored address left that ordinal out.  A path
+        with no ordinals keeps every duplicate candidate.
+        """
 
         # Snapshot entries represent structural nodes, not facet projections.
         # A caller carrying a facet must use the facet-aware owner rather than
         # having this index silently discard that semantic dimension.
         if address.root != self.root_selector or address.special is not None:
             return SnapshotLookup("missing")
-        if address.ordinals:
-            entry = self.by_address.get(address)
-            return SnapshotLookup("missing" if entry is None else "unique", () if entry is None else (entry,))
+        candidates = self.by_path[address.path] if address.path in self.by_path else ()
+        if not address.ordinals:
+            return SnapshotLookup.from_candidates(candidates)
+        wanted = dict(address.ordinals)
         return SnapshotLookup.from_candidates(
-            self.by_path[address.path] if address.path in self.by_path else ()
+            entry for entry in candidates if self._satisfies_query_ordinals(entry, wanted)
         )
+
+    def _satisfies_query_ordinals(
+        self,
+        entry: SnapshotEntry,
+        wanted: Mapping[int, int],
+    ) -> bool:
+        """Match query ordinals against this entry's label-ordinal chain.
+
+        Depths the query does not name stay unconstrained, so duplicate labels
+        at those depths remain separate candidates.  A requested depth that
+        this chain does not reach is not a match.
+        """
+
+        pending = dict(wanted)
+        current = entry
+        while pending and current.address.path:
+            depth = len(current.address.path) - 1
+            required = pending.pop(depth, None)
+            if required is not None and current.label_ordinal != required:
+                return False
+            parent = current.parent
+            if parent is None:
+                break
+            parent_entry = self.by_address.get(parent)
+            if parent_entry is None:
+                return False
+            current = parent_entry
+        return not pending
 
     def find_all(
         self,
