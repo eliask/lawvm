@@ -507,20 +507,26 @@ def cite_fragment_programme_checked_reference(
 def check_fragment_programme_checked_reference(
     request: FinlandEnactmentGenesisRequest,
     reference: FragmentProgrammeCheckedReference,
-    citation_subject: FragmentProgrammeCitationSubject,
+    genesis,
+    composition: FinlandBaseBodyFragmentComputation,
 ) -> tuple[FragmentProgrammeReferenceCheckViolation, ...]:
-    """Join ``reference`` to ``citation_subject`` for this request.
+    """Join ``reference`` to the subject of this request's composition.
 
-    The caller passes the subject it derived from the request, genesis, and
-    readiness composition it already holds. This does not cite, does not
-    compute a composition, and does not reread the statute. A
-    ``reference_root`` that matches the stored payload is envelope integrity.
-    ``REFERENCE_MISMATCH`` is that envelope failing, or any stored field
-    differing from the subject, or a subject that does not name
-    ``request.work_id``. Rewriting a field and the root together still
-    mismatches unless those fields are the admitted subject. Mutation
-    authorization and a minted full-work origin are refused.
+    The subject is derived here from ``request``, ``genesis``, and
+    ``composition``. A caller-supplied subject is not an argument. This
+    does not cite, does not compute another composition, and does not
+    reread the statute. A ``reference_root`` that matches the stored
+    payload is envelope integrity. ``REFERENCE_MISMATCH`` is that envelope
+    failing, or any stored field differing from the derived subject, or a
+    derived subject that does not name ``request.work_id``. Rewriting a
+    field and the root together still mismatches. Mutation authorization
+    and a minted full-work origin are refused.
     """
+    citation_subject = fragment_programme_citation_subject(
+        request,
+        genesis,
+        composition,
+    )
     violations: list[FragmentProgrammeReferenceCheckViolation] = []
     if reference.authorizes_mutation:
         violations.append(FragmentProgrammeReferenceCheckViolation.MUTATION_AUTHORIZED)

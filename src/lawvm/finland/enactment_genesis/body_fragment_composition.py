@@ -3540,7 +3540,7 @@ def _compute_finland_body_fragment_composition(
         # readiness profile does not cite. The subject is the readiness
         # composition just built. The reference is checked against it.
         reference = None
-        citation_subject = None
+        readiness_composition = None
         if (
             _checked_programme_can_attach(consume_whole_work_original(genesis), fpcp)
             and not _fragment_claims_checker_is_open()
@@ -3554,12 +3554,13 @@ def _compute_finland_body_fragment_composition(
                         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
                     ),
                 )
-                citation_subject = fragment_programme_citation_subject(
-                    request,
-                    genesis,
-                    readiness_composition,
+                reference = _reference_from_subject(
+                    fragment_programme_citation_subject(
+                        request,
+                        genesis,
+                        readiness_composition,
+                    )
                 )
-                reference = _reference_from_subject(citation_subject)
             finally:
                 _checked_programme_depth.reset(token)
         whole_work_original = whole_work_receipt_for_composition(
@@ -3567,7 +3568,7 @@ def _compute_finland_body_fragment_composition(
             genesis,
             fpcp,
             reference,
-            citation_subject,
+            readiness_composition,
         )
         source_owned_closure, source_construction_account = (
             _source_owned_programme_projection(request, genesis, cut2)

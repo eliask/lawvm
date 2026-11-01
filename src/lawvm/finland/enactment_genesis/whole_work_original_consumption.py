@@ -47,9 +47,11 @@ from enum import StrEnum
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        FinlandBaseBodyFragmentComputation,
+    )
     from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import (
         FragmentProgrammeCheckedReference,
-        FragmentProgrammeCitationSubject,
     )
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         FragmentProgrammeClaimComputation,
@@ -272,15 +274,16 @@ def attach_independently_checked_programme(
     request: FinlandEnactmentGenesisRequest,
     received: WholeWorkOriginalConsumption,
     reference: FragmentProgrammeCheckedReference,
-    citation_subject: FragmentProgrammeCitationSubject,
+    genesis: FinlandEnactmentGenesisComputation,
+    composition: FinlandBaseBodyFragmentComputation,
 ) -> WholeWorkOriginalConsumption:
-    """Keep a cited programme only when it joins the admitted subject.
+    """Keep a cited programme only when the checker derives a join.
 
-    ``citation_subject`` is the facts this computation already derived.
-    The reference is untrusted until the checker compares it with that
-    subject. A matching hash alone, a withheld citation, a minted origin,
-    or a re-entered call leaves the receipt without a programme. This does
-    not set an effective date and does not compute another reference.
+    The checker reads ``composition``. A matching hash, or a subject built
+    beside that composition, is not acceptance. A withheld citation, a
+    minted origin, or a re-entered call leaves the receipt without a
+    programme. This does not set an effective date and does not compute
+    another composition.
     """
     if (
         _checked_programme_depth.get()
@@ -300,7 +303,7 @@ def attach_independently_checked_programme(
             or reference.authorizes_mutation
             or reference.work_id != received.work_id
             or check_fragment_programme_checked_reference(
-                request, reference, citation_subject
+                request, reference, genesis, composition
             )
         ):
             return received
@@ -314,22 +317,23 @@ def whole_work_receipt_for_composition(
     genesis: FinlandEnactmentGenesisComputation,
     fpcp: FragmentProgrammeClaimComputation | None,
     reference: FragmentProgrammeCheckedReference | None = None,
-    citation_subject: FragmentProgrammeCitationSubject | None = None,
+    readiness_composition: FinlandBaseBodyFragmentComputation | None = None,
 ) -> WholeWorkOriginalConsumption:
     """Receipt for this composition. The readiness profile does not cite itself.
 
-    A reference without the subject just derived for this request is not
-    attached. The hash on the reference is not that subject.
+    A reference without the readiness composition is not attached. The
+    checker derives the subject from that composition. The hash on the
+    reference is not that subject.
     """
     received = consume_whole_work_original(genesis)
     if (
         reference is None
-        or citation_subject is None
+        or readiness_composition is None
         or not _checked_programme_can_attach(received, fpcp)
     ):
         return received
     return attach_independently_checked_programme(
-        request, received, reference, citation_subject
+        request, received, reference, genesis, readiness_composition
     )
 
 
