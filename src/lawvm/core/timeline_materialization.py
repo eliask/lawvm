@@ -274,7 +274,7 @@ def _record_unresolved_snapshot_ownership(
     emit_warnings: bool,
     record_issue: Callable[..., None],
 ) -> None:
-    """Withhold one address before node-only append or sparse assembly."""
+    """Record one withheld address. A second path for the same address is a no-op."""
 
     if issue_sink is not None and any(
         issue.kind == "unresolved_snapshot_ownership" and issue.address == address
@@ -292,6 +292,13 @@ def _record_unresolved_snapshot_ownership(
         address=address,
         emit_warnings=emit_warnings,
     )
+
+
+def _append_emitted(children: list[IRNode], node: IRNode | None) -> None:
+    """Append a node that assembly emitted. ``None`` means do not emit that address."""
+
+    if node is not None:
+        children.append(node)
 
 
 @dataclass(frozen=True, slots=True, match_args=False)
@@ -480,7 +487,8 @@ def _merge_sparse_overlay_over_base(
             if override is not None:
                 seen_labeled.add(key)
                 child_addr = _child_address(parent_address, key)
-                children.append(
+                _append_emitted(
+                    children,
                     apply_overlays(
                         override,
                         child_addr,
@@ -491,7 +499,7 @@ def _merge_sparse_overlay_over_base(
                         emit_warnings=emit_warnings,
                         record_issue=record_issue,
                         active_child_overrides=active_child_overrides,
-                    )
+                    ),
                 )
             else:
                 seen_labeled.add(key)
@@ -499,19 +507,22 @@ def _merge_sparse_overlay_over_base(
                 if key in active_direct_child_overrides:
                     active_child = active_direct_child_overrides[key]
                     if active_child is not None:
-                        children.append(
-                            apply_overlays(
-                                active_child,
-                                child_addr,
-                                active,
-                                label_norm,
-                                active_prefixes,
-                                issue_sink=issue_sink,
-                                emit_warnings=emit_warnings,
-                                record_issue=record_issue,
-                                active_child_overrides=active_child_overrides,
-                            )
+                        assembled = apply_overlays(
+                            active_child,
+                            child_addr,
+                            active,
+                            label_norm,
+                            active_prefixes,
+                            issue_sink=issue_sink,
+                            emit_warnings=emit_warnings,
+                            record_issue=record_issue,
+                            active_child_overrides=active_child_overrides,
                         )
+                        # An unresolved child is not an overlay. Keep the base tail.
+                        if assembled is None:
+                            children.append(_mark_sparse_preserved_tail(base_child))
+                        else:
+                            children.append(assembled)
                 else:
                     children.append(_mark_sparse_preserved_tail(base_child))
             continue
@@ -548,6 +559,8 @@ def _merge_sparse_overlay_over_base(
                 record_issue=record_issue,
                 active_child_overrides=active_child_overrides,
             )
+            if node is None:
+                continue
             insert_key = _sort_label_key(key[1])
             insert_idx = len(children)
             for idx, existing in enumerate(children):
@@ -1049,8 +1062,11 @@ def apply_overlays(
     *,
     record_issue: Callable[..., None],
     active_child_overrides: _ActiveChildOverrides | None = None,
-) -> IRNode:
-    """Apply child-level active version overrides to content (overlay semantics)."""
+) -> IRNode | None:
+    """Apply child-level active version overrides to content (overlay semantics).
+
+    ``None`` means this address is withheld and must not be appended.
+    """
     parent_len = len(parent_address.path)
     if _snapshot_ownership_is_unresolved(parent_address):
         _record_unresolved_snapshot_ownership(
@@ -1059,7 +1075,7 @@ def apply_overlays(
             emit_warnings=emit_warnings,
             record_issue=record_issue,
         )
-        return content
+        return None
     if _content_is_whole_node_repeal_tombstone(content):
         # A repeal placeholder is an explicit tombstone for this address.  Older
         # descendant timelines may still be active independently, but they must
@@ -1138,7 +1154,8 @@ def apply_overlays(
                 seen_overrides.add(unlabeled_key)
                 override = child_overrides[unlabeled_key]
                 if override is not None:
-                    new_children.append(
+                    _append_emitted(
+                        new_children,
                         apply_overlays(
                             override,
                             unlabeled_addr,
@@ -1149,13 +1166,14 @@ def apply_overlays(
                             emit_warnings=emit_warnings,
                             record_issue=record_issue,
                             active_child_overrides=active_child_overrides,
-                        )
+                        ),
                     )
             elif (
                 active_prefixes is not None
                 and unlabeled_addr.path in active_prefixes
             ):
-                new_children.append(
+                _append_emitted(
+                    new_children,
                     apply_overlays(
                         normalize_base_node(child),
                         unlabeled_addr,
@@ -1166,7 +1184,7 @@ def apply_overlays(
                         emit_warnings=emit_warnings,
                         record_issue=record_issue,
                         active_child_overrides=active_child_overrides,
-                    )
+                    ),
                 )
             else:
                 transparent_active = _active_for_transparent_carrier(
@@ -1240,7 +1258,8 @@ def apply_overlays(
         if ordinal_override_address is not None:
             matched_ordinal_overrides.add(ordinal_override_address)
             if ordinal_override is not None:
-                new_children.append(
+                _append_emitted(
+                    new_children,
                     apply_overlays(
                         ordinal_override,
                         ordinal_override_address,
@@ -1251,7 +1270,7 @@ def apply_overlays(
                         emit_warnings=emit_warnings,
                         record_issue=record_issue,
                         active_child_overrides=active_child_overrides,
-                    )
+                    ),
                 )
             continue
 
@@ -1276,7 +1295,8 @@ def apply_overlays(
                     address=child_addr,
                     emit_warnings=emit_warnings,
                 )
-                new_children.append(
+                _append_emitted(
+                    new_children,
                     apply_overlays(
                         override,
                         child_addr,
@@ -1287,7 +1307,7 @@ def apply_overlays(
                         emit_warnings=emit_warnings,
                         record_issue=record_issue,
                         active_child_overrides=active_child_overrides,
-                    )
+                    ),
                 )
                 continue
             seen_overrides.add(key)
@@ -1318,7 +1338,8 @@ def apply_overlays(
                 active_child_overrides=active_child_overrides,
             )
             if child_active:
-                new_children.append(
+                _append_emitted(
+                    new_children,
                     apply_overlays(
                         normalized,
                         raw_addr,
@@ -1329,7 +1350,7 @@ def apply_overlays(
                         emit_warnings=emit_warnings,
                         record_issue=record_issue,
                         active_child_overrides=active_child_overrides,
-                    )
+                    ),
                 )
             else:
                 new_children.append(normalized)
@@ -1339,7 +1360,8 @@ def apply_overlays(
             seen_overrides.add(key)
             override = child_overrides[key]
             if override is not None:
-                new_children.append(
+                _append_emitted(
+                    new_children,
                     apply_overlays(
                         override,
                         child_addr,
@@ -1350,11 +1372,12 @@ def apply_overlays(
                         emit_warnings=emit_warnings,
                         record_issue=record_issue,
                         active_child_overrides=active_child_overrides,
-                    )
+                    ),
                 )
         elif active_prefixes is not None and child_addr.path in active_prefixes:
             normalized = normalize_base_node(child)
-            new_children.append(
+            _append_emitted(
+                new_children,
                 apply_overlays(
                     normalized,
                     child_addr,
@@ -1365,7 +1388,7 @@ def apply_overlays(
                     emit_warnings=emit_warnings,
                     record_issue=record_issue,
                     active_child_overrides=active_child_overrides,
-                )
+                ),
             )
         else:
             new_children.append(child)
@@ -1425,6 +1448,8 @@ def apply_overlays(
                 record_issue=record_issue,
                 active_child_overrides=active_child_overrides,
             )
+            if node is None:
+                continue
             insert_key = _sort_label_key(key[1])
             insert_idx = len(new_children)
             for idx, existing in enumerate(new_children):
@@ -1475,6 +1500,8 @@ def apply_overlays(
             record_issue=record_issue,
             active_child_overrides=active_child_overrides,
         )
+        if node is None:
+            continue
         insert_key = _sort_label_key(address.path[-1][1])
         insert_idx = len(new_children)
         for idx, existing in enumerate(new_children):
@@ -1614,7 +1641,8 @@ def overlay_on_container(
                             )
                         )
                     else:
-                        children.append(
+                        _append_emitted(
+                            children,
                             apply_overlays(
                                 content,
                                 exact_ordinal_addr,
@@ -1625,7 +1653,7 @@ def overlay_on_container(
                                 emit_warnings=emit_warnings,
                                 record_issue=record_issue,
                                 active_child_overrides=active_child_overrides,
-                            )
+                            ),
                         )
                     continue
                 normalized = normalize_base_node(c)
@@ -1776,7 +1804,8 @@ def overlay_on_container(
                         )
                     )
                     continue
-                children.append(
+                _append_emitted(
+                    children,
                     apply_overlays(
                         content,
                         addr,
@@ -1787,7 +1816,7 @@ def overlay_on_container(
                         emit_warnings=emit_warnings,
                         record_issue=record_issue,
                         active_child_overrides=active_child_overrides,
-                    )
+                    ),
                 )
             elif active_prefixes is not None and addr.path in active_prefixes:
                 normalized = normalize_base_node(c)
@@ -1929,6 +1958,8 @@ def overlay_on_container(
             record_issue=record_issue,
             active_child_overrides=active_child_overrides,
         )
+        if node is None:
+            continue
         insert_key = _sort_label_key(addr.path[-1][1])
         insert_idx = len(children)
         for idx, existing in enumerate(children):
@@ -2080,7 +2111,8 @@ def _materialize_body_with_ownership(
                     record_issue=record_issue,
                 )
                 continue
-            children.append(
+            _append_emitted(
+                children,
                 apply_overlays(
                     content,
                     addr,
@@ -2210,7 +2242,8 @@ def _materialize_root_nodes_with_ownership(
             content = active.get(addr)
             if content is None:
                 continue
-            materialized.append(
+            _append_emitted(
+                materialized,
                 apply_overlays(
                     content,
                     addr,
