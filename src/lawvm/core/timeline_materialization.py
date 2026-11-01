@@ -262,6 +262,38 @@ def _address_preserves_unstated_tail(address: LegalAddress) -> bool:
     return _ownership_at(address) is TimelineSnapshotOwnership.SPARSE_OVERLAY
 
 
+def _snapshot_ownership_is_unresolved(address: LegalAddress) -> bool:
+    """Return whether selected ownership at address is an unresolved collision."""
+    return _ownership_at(address) is TimelineSnapshotOwnership.UNRESOLVED
+
+
+def _record_unresolved_snapshot_ownership(
+    address: LegalAddress,
+    *,
+    issue_sink: list[TimelineIssue] | None,
+    emit_warnings: bool,
+    record_issue: Callable[..., None],
+) -> None:
+    """Withhold one address before node-only append or sparse assembly."""
+
+    if issue_sink is not None and any(
+        issue.kind == "unresolved_snapshot_ownership" and issue.address == address
+        for issue in issue_sink
+    ):
+        return
+    record_issue(
+        issue_sink,
+        kind="unresolved_snapshot_ownership",
+        message=(
+            "materialize_body: unresolved snapshot ownership at "
+            f"{address} withholds assembly; the address is not materialized "
+            "as node-only or sparse-overlay"
+        ),
+        address=address,
+        emit_warnings=emit_warnings,
+    )
+
+
 @dataclass(frozen=True, slots=True, match_args=False)
 class _SparseOverlayChildSelection:
     """Classify sparse labeled children without collapsing duplicate candidates.
@@ -1020,6 +1052,14 @@ def apply_overlays(
 ) -> IRNode:
     """Apply child-level active version overrides to content (overlay semantics)."""
     parent_len = len(parent_address.path)
+    if _snapshot_ownership_is_unresolved(parent_address):
+        _record_unresolved_snapshot_ownership(
+            parent_address,
+            issue_sink=issue_sink,
+            emit_warnings=emit_warnings,
+            record_issue=record_issue,
+        )
+        return content
     if _content_is_whole_node_repeal_tombstone(content):
         # A repeal placeholder is an explicit tombstone for this address.  Older
         # descendant timelines may still be active independently, but they must
@@ -1363,6 +1403,14 @@ def apply_overlays(
     for key, override in child_overrides.items():
         if key not in seen_overrides and override is not None and key not in dup_norm_keys:
             child_addr = _child_address(parent_address, key)
+            if _snapshot_ownership_is_unresolved(child_addr):
+                _record_unresolved_snapshot_ownership(
+                    child_addr,
+                    issue_sink=issue_sink,
+                    emit_warnings=emit_warnings,
+                    record_issue=record_issue,
+                )
+                continue
             if _closed_complete_at(child_addr):
                 _refuse_unproved_anchor(child_addr)
                 continue
@@ -1391,6 +1439,14 @@ def apply_overlays(
         key=lambda item: (_sort_label_key(item[0].path[-1][1]), legal_address_sort_key(item[0])),
     ):
         if address in matched_ordinal_overrides or override is None:
+            continue
+        if _snapshot_ownership_is_unresolved(address):
+            _record_unresolved_snapshot_ownership(
+                address,
+                issue_sink=issue_sink,
+                emit_warnings=emit_warnings,
+                record_issue=record_issue,
+            )
             continue
         kind_name, label = address.path[-1]
         ordinal = address.ordinal_at(parent_len)
@@ -1533,6 +1589,14 @@ def overlay_on_container(
                 if exact_ordinal_addr in active:
                     content = active[exact_ordinal_addr]
                     if content is None:
+                        continue
+                    if _snapshot_ownership_is_unresolved(exact_ordinal_addr):
+                        _record_unresolved_snapshot_ownership(
+                            exact_ordinal_addr,
+                            issue_sink=issue_sink,
+                            emit_warnings=emit_warnings,
+                            record_issue=record_issue,
+                        )
                         continue
                     if _address_preserves_unstated_tail(exact_ordinal_addr):
                         children.append(
@@ -1688,6 +1752,14 @@ def overlay_on_container(
                 content = active[addr]
                 if content is None:
                     continue
+                if _snapshot_ownership_is_unresolved(addr):
+                    _record_unresolved_snapshot_ownership(
+                        addr,
+                        issue_sink=issue_sink,
+                        emit_warnings=emit_warnings,
+                        record_issue=record_issue,
+                    )
+                    continue
                 if _address_preserves_unstated_tail(addr):
                     children.append(
                         _merge_sparse_overlay_over_base(
@@ -1838,6 +1910,14 @@ def overlay_on_container(
         if content is None:
             continue
         seen.add(addr)
+        if _snapshot_ownership_is_unresolved(addr):
+            _record_unresolved_snapshot_ownership(
+                addr,
+                issue_sink=issue_sink,
+                emit_warnings=emit_warnings,
+                record_issue=record_issue,
+            )
+            continue
         node = apply_overlays(
             content,
             addr,
@@ -1991,6 +2071,14 @@ def _materialize_body_with_ownership(
         for addr in top_level:
             content = active[addr]
             if content is None:
+                continue
+            if _snapshot_ownership_is_unresolved(addr):
+                _record_unresolved_snapshot_ownership(
+                    addr,
+                    issue_sink=issue_sink,
+                    emit_warnings=emit_warnings,
+                    record_issue=record_issue,
+                )
                 continue
             children.append(
                 apply_overlays(

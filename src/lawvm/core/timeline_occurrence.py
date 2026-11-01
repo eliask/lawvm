@@ -14168,12 +14168,14 @@ def selected_timeline_snapshot_ownership(
     ]
     | None = None,
 ) -> dict[LegalAddress, TimelineSnapshotOwnership]:
-    """Resolve selected-address ownership from the index, then remaining versions.
+    """Resolve selected-address ownership from retained facts, then unclassified keys.
 
-    Explicit address facts win.  A retained index fact is selected without
-    reclassification.  A conflict between that fact and a different
-    classification is unresolved, not a fresh class.  Materialization consumes
-    this map; it does not reread ``lawvm_*`` attrs.
+    A retained indexed or explicit fact is selected without calling the
+    classifier for that key, including when a timeline also carries the
+    version. Two retained facts that disagree for one key stay unresolved
+    and are not replaced by a fresh class. Keys with no retained fact may
+    still be classified from timeline versions; that path does not delete a
+    retained fact. Materialization consumes this map.
     """
 
     classify_snapshot = (
@@ -14183,16 +14185,25 @@ def selected_timeline_snapshot_ownership(
     )
     facts: dict[tuple[object, ...], TimelineSnapshotOwnership] = {}
     collisions: set[tuple[object, ...]] = set()
+    retained: set[tuple[object, ...]] = set()
 
-    def _remember(key: tuple[object, ...], ownership: TimelineSnapshotOwnership) -> None:
+    def _remember(
+        key: tuple[object, ...],
+        ownership: TimelineSnapshotOwnership,
+        *,
+        retain: bool,
+    ) -> None:
         if key in collisions:
             return
         current = facts.get(key)
         if current is None:
             facts[key] = ownership
+            if retain:
+                retained.add(key)
             return
         if current != ownership:
-            del facts[key]
+            facts.pop(key, None)
+            retained.discard(key)
             collisions.add(key)
 
     if version_index_account is not None:
@@ -14213,31 +14224,39 @@ def selected_timeline_snapshot_ownership(
                 _remember(
                     _snapshot_key(item.address, item.version),
                     item.snapshot_ownership,
+                    retain=True,
                 )
-    if timelines is not None:
-        for address, timeline in timelines.items():
-            if type(timeline) is not ProvisionTimeline:
-                raise TypeError("timelines must contain exact ProvisionTimeline values")
-            for version in timeline.versions:
-                _remember(
-                    _snapshot_key(address, version),
-                    classify_snapshot(version),
-                )
-    selected: dict[LegalAddress, TimelineSnapshotOwnership] = {}
     if explicit is not None:
         for address, ownership in explicit.items():
             if type(address) is not LegalAddress:
                 raise TypeError("explicit ownership keys must be LegalAddress")
             if type(ownership) is not TimelineSnapshotOwnership:
                 raise TypeError("explicit ownership values must be TimelineSnapshotOwnership")
+            version = active_versions.get(address)
+            if version is None:
+                continue
+            _remember(_snapshot_key(address, version), ownership, retain=True)
+    if timelines is not None:
+        for address, timeline in timelines.items():
+            if type(timeline) is not ProvisionTimeline:
+                raise TypeError("timelines must contain exact ProvisionTimeline values")
+            for version in timeline.versions:
+                key = _snapshot_key(address, version)
+                if key in retained or key in collisions:
+                    continue
+                _remember(key, classify_snapshot(version), retain=False)
+    selected: dict[LegalAddress, TimelineSnapshotOwnership] = {}
+    if explicit is not None:
+        for address, ownership in explicit.items():
+            if address in active_versions:
+                continue
             selected[address] = ownership
     for address, version in active_versions.items():
         if address in selected:
             continue
         key = _snapshot_key(address, version)
-        # ``dict.get(key, classify(...))`` evaluates the classifier on a hit.
-        # A retained fact is the selection.  A collision is not reclassified
-        # into whichever class the selected version happens to name.
+        # A retained fact is the selection. A collision of retained facts is
+        # not reclassified into whichever class the selected version names.
         if key in collisions:
             selected[address] = TimelineSnapshotOwnership.UNRESOLVED
         elif key in facts:

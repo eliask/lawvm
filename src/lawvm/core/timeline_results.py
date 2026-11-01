@@ -2127,6 +2127,9 @@ TimelineIssueKind = Literal[
     # influence. Never changes selected history; degrades the PIT result.
     "required_effect_influence_active",
     "required_effect_influence_missing_base",
+    # Retained snapshot-ownership facts disagree for one selected key.
+    # Materialization withholds the address instead of choosing a fresh class.
+    "unresolved_snapshot_ownership",
 ]
 
 

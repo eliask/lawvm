@@ -6,14 +6,40 @@ import pytest
 
 import lawvm.core.timeline_results  # noqa: F401  # results-first load; occurrence import is cyclic otherwise
 
-from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
-from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.ir import (
+    IRNode,
+    IRStatute,
+    LegalAddress,
+    LegalOperation,
+    ProvisionTimeline,
+    ProvisionVersion,
+)
+from lawvm.core.provenance import OperationSource
+from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+from lawvm.core.timeline import materialize_pit_ex
+from lawvm.core.timeline_materialization import materialize_body
 from lawvm.core.timeline_occurrence import (
+    TimelineBindingSeedInput,
+    TimelineInputOccurrenceRef,
+    TimelineInputPopulationKind,
     TimelineSnapshotOwnership,
+    TimelineVersionIndexAccount,
     TimelineVersionIndexDisposition,
+    assemble_timeline_version_execution_account,
+    assemble_timeline_version_index,
+    bind_timeline_binding_work_account,
     classify_timeline_snapshot_ownership,
+    consume_timeline_binding_seed_input,
+    execute_timeline_bound_version_seed,
+    seed_timeline_target_binding_account,
     selected_timeline_snapshot_ownership,
 )
+from lawvm.core.timeline_plan import (
+    TimelineCompilationPlan,
+    TimelinePlanOperation,
+    TimelinePlanOperationRef,
+)
+from lawvm.core.timeline_results import TimelineIssue
 
 
 class _IndexItem:
@@ -88,7 +114,7 @@ def test_indexed_hit_does_not_call_the_classifier(monkeypatch: pytest.MonkeyPatc
 
 
 def test_ownership_collision_does_not_become_the_fresh_class() -> None:
-    """Indexed COMPLETE plus a timeline SPARSE classification stays unresolved."""
+    """A retained index fact stays put when the timeline would classify differently."""
 
     address = LegalAddress(path=(("section", "1"),))
     sparse = _version("sparse_overlay")
@@ -116,6 +142,425 @@ def test_ownership_collision_does_not_become_the_fresh_class() -> None:
         _index_account_type=cast(Any, _IndexAccount),
     )
 
+    assert owned[address] is TimelineSnapshotOwnership.COMPLETE_SUBTREE
+    assert owned[address] is not TimelineSnapshotOwnership.SPARSE_OVERLAY
+    assert owned[address] is not TimelineSnapshotOwnership.UNRESOLVED
+
+
+def test_two_retained_facts_stay_unresolved_and_are_not_reclassified() -> None:
+    """Two retained facts that disagree stay unresolved, not the fresh class."""
+
+    address = LegalAddress(path=(("section", "1"),))
+    sparse = _version("sparse_overlay")
+    owned = selected_timeline_snapshot_ownership(
+        {address: sparse},
+        version_index_account=cast(
+            Any,
+            _IndexAccount(
+                (
+                    _IndexItem(
+                        address,
+                        sparse,
+                        TimelineSnapshotOwnership.COMPLETE_SUBTREE,
+                    ),
+                    _IndexItem(
+                        address,
+                        sparse,
+                        TimelineSnapshotOwnership.NODE_ONLY,
+                    ),
+                )
+            ),
+        ),
+        timelines={
+            address: ProvisionTimeline(address=address, versions=(sparse,)),
+        },
+        _index_account_type=cast(Any, _IndexAccount),
+    )
+
     assert owned[address] is TimelineSnapshotOwnership.UNRESOLVED
     assert owned[address] is not TimelineSnapshotOwnership.SPARSE_OVERLAY
-    assert owned[address] is not TimelineSnapshotOwnership.COMPLETE_SUBTREE
+    assert owned[address] is not TimelineSnapshotOwnership.NODE_ONLY
+
+
+_ROOT = "sha256:" + ("ab" * 32)
+
+
+def _record_issue(sink: list[TimelineIssue] | None, **kwargs: object) -> None:
+    if sink is None:
+        return
+    kwargs.pop("emit_warnings", None)
+    sink.append(TimelineIssue(**cast(Any, kwargs)))
+
+
+def _walk_text(node: IRNode) -> list[str]:
+    found: list[str] = []
+    if node.text:
+        found.append(node.text)
+    for child in node.children:
+        found.extend(_walk_text(child))
+    return found
+
+
+def _production_index(
+    ownerships: tuple[str, ...],
+) -> tuple[LegalAddress, tuple[ProvisionVersion, ...], TimelineVersionIndexAccount]:
+    """Build a real index through the production assembler, not a duck-typed fake.
+
+    A full ``compile_timelines`` is not required. The writes share one version
+    key. One ownership is a retained fact; two different ownerships collide.
+    """
+
+    address = LegalAddress(path=(("section", "1"),))
+    payload = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="payload child"),),
+    )
+    source = OperationSource(statute_id="2024/own", effective="2024-01-01")
+    refs = tuple(
+        TimelinePlanOperationRef(
+            source_statute="2024/own",
+            operation_id=f"own-{index}",
+            sequence=1,
+            target=address,
+            occurrence_index=index,
+        )
+        for index in range(len(ownerships))
+    )
+    plan = TimelineCompilationPlan(
+        input_account_root=_ROOT,
+        observation_status="complete",
+        declared_population_status="complete",
+        identity_capture_status="complete",
+        execution_observation_status="not_observed",
+        operations=tuple(
+            TimelinePlanOperation(
+                reference=ref,
+                action="replace",
+                effective="2024-01-01",
+                disposition="planned",
+            )
+            for ref in refs
+        ),
+        events=(),
+        migrations=(),
+        selected_operation_order=refs,
+        standalone_event_ids=(),
+        dependencies=(),
+    )
+    seed_input = TimelineBindingSeedInput(
+        prewrite_plan=plan,
+        input_account_root=_ROOT,
+        accepted_operation_refs=tuple(
+            TimelineInputOccurrenceRef(
+                input_account_root=_ROOT,
+                population_kind=TimelineInputPopulationKind.OPERATION_ROW,
+                occurrence_coordinate=index,
+            )
+            for index in range(len(ownerships))
+        ),
+        withheld_operation_refs=(),
+        excluded_operation_refs=(),
+        executable_event_refs=(),
+        excluded_event_refs=(),
+    )
+    work = consume_timeline_binding_seed_input(seed_input)
+    bound = bind_timeline_binding_work_account(
+        work,
+        owned_addresses=cast(Any, {address: object()}),
+    )
+    seed_version = ProvisionVersion(
+        effective="2000-01-01",
+        enacted="2000-01-01",
+        content=None,
+    )
+    seeded = seed_timeline_target_binding_account(
+        bound,
+        versions_by_address={address: (seed_version,)},
+    )
+    executions = []
+    versions: list[ProvisionVersion] = []
+    for index, ownership in enumerate(ownerships):
+        operation = LegalOperation(
+            op_id=f"own-{index}",
+            sequence=1,
+            action=StructuralAction.REPLACE,
+            target=address,
+            payload=payload,
+            source=source,
+            snapshot_ownership=ownership,
+        )
+        executed = execute_timeline_bound_version_seed(
+            seeded.operation_seeds[index],
+            operation,
+            write_address=address,
+            effective="2024-01-01",
+            enacted="2024-01-01",
+            temporal_expires="",
+            temporal_applicability=(),
+            operation_applicability=(),
+            replay_origin=None,
+        )
+        executions.append(executed)
+        versions.append(executed.deltas[0].version)
+    assembled = assemble_timeline_version_execution_account(
+        seeded,
+        operation_executions=tuple(executions),
+    )
+    indexed = assemble_timeline_version_index(
+        assembled,
+        versions_by_address={address: tuple(versions)},
+    )
+    assert type(indexed) is TimelineVersionIndexAccount
+    return address, tuple(versions), indexed
+
+
+def test_real_index_is_not_reclassified_when_the_timeline_disagrees(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Retained COMPLETE stays selected when the timeline copy would be SPARSE."""
+
+    from dataclasses import replace
+
+    address, versions, indexed = _production_index(("complete_subtree",))
+    complete = versions[0]
+    sparse_copy = replace(complete, snapshot_ownership="sparse_overlay")
+    assert (
+        classify_timeline_snapshot_ownership(sparse_copy)
+        is TimelineSnapshotOwnership.SPARSE_OVERLAY
+    )
+    calls: list[ProvisionVersion] = []
+    real_classify = classify_timeline_snapshot_ownership
+
+    def _spy(version: ProvisionVersion) -> TimelineSnapshotOwnership:
+        calls.append(version)
+        return real_classify(version)
+
+    monkeypatch.setattr(
+        "lawvm.core.timeline_occurrence.classify_timeline_snapshot_ownership",
+        _spy,
+    )
+    timelines = {
+        address: ProvisionTimeline(address=address, versions=(sparse_copy,)),
+    }
+    owned = selected_timeline_snapshot_ownership(
+        {address: sparse_copy},
+        version_index_account=indexed,
+        timelines=timelines,
+    )
+
+    assert owned[address] is TimelineSnapshotOwnership.COMPLETE_SUBTREE
+    assert sparse_copy not in calls
+    assert complete not in calls
+
+    base = IRStatute(
+        statute_id="test/retained-ownership",
+        title="Retained ownership",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    children=(
+                        IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="base tail"),
+                        IRNode(kind=IRNodeKind.SUBSECTION, label="2", text="base other"),
+                    ),
+                ),
+            ),
+        ),
+    )
+    result = materialize_pit_ex(
+        timelines,
+        "2024-06-01",
+        base=base,
+        version_index_account=indexed,
+    )
+    texts = _walk_text(result.statute.body)
+    assert "payload child" in texts
+    assert "base other" not in texts
+    assert result.materialization_status == "materialized"
+    assert not any(
+        issue.kind == "unresolved_snapshot_ownership" for issue in result.issues
+    )
+
+
+def test_real_index_collision_is_withheld_before_assembly() -> None:
+    """Two retained facts stay unresolved at the PIT consumer."""
+
+    address, versions, indexed = _production_index(("complete_subtree", "sparse_overlay"))
+    assert indexed.operation_items[0].snapshot_ownership is (
+        TimelineSnapshotOwnership.COMPLETE_SUBTREE
+    )
+    assert indexed.operation_items[1].snapshot_ownership is (
+        TimelineSnapshotOwnership.SPARSE_OVERLAY
+    )
+    section_version = versions[1]
+    assert (
+        classify_timeline_snapshot_ownership(section_version)
+        is TimelineSnapshotOwnership.SPARSE_OVERLAY
+    )
+    sibling = LegalAddress(path=(("section", "2"),))
+    sibling_version = ProvisionVersion(
+        effective="2024-01-01",
+        enacted="2024-01-01",
+        content=IRNode(kind=IRNodeKind.SECTION, label="2", text="kept sibling"),
+        snapshot_ownership="complete_subtree",
+    )
+    graft = LegalAddress(path=(("section", "1"), ("subsection", "9")))
+    graft_version = ProvisionVersion(
+        effective="2024-01-01",
+        enacted="2024-01-01",
+        content=IRNode(kind=IRNodeKind.SUBSECTION, label="9", text="unmatched graft"),
+        operation_sequence=4,
+        snapshot_ownership="node_only",
+    )
+    timelines = {
+        address: ProvisionTimeline(address=address, versions=(section_version,)),
+        sibling: ProvisionTimeline(address=sibling, versions=(sibling_version,)),
+        graft: ProvisionTimeline(address=graft, versions=(graft_version,)),
+    }
+    owned = selected_timeline_snapshot_ownership(
+        {
+            address: section_version,
+            sibling: sibling_version,
+            graft: graft_version,
+        },
+        version_index_account=indexed,
+        timelines=timelines,
+    )
+    assert owned[address] is TimelineSnapshotOwnership.UNRESOLVED
+    assert owned[address] is not TimelineSnapshotOwnership.SPARSE_OVERLAY
+    assert owned[sibling] is TimelineSnapshotOwnership.COMPLETE_SUBTREE
+
+    base = IRStatute(
+        statute_id="test/unresolved-ownership",
+        title="Unresolved ownership",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    children=(
+                        IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="base tail"),
+                    ),
+                ),
+                IRNode(kind=IRNodeKind.SECTION, label="2", text="base sibling"),
+            ),
+        ),
+    )
+    issues: list[TimelineIssue] = []
+    body = materialize_body(
+        {
+            address: section_version.content,
+            sibling: sibling_version.content,
+            graft: graft_version.content,
+        },
+        {
+            address: section_version,
+            sibling: sibling_version,
+            graft: graft_version,
+        },
+        base,
+        issue_sink=issues,
+        emit_warnings=False,
+        record_issue=_record_issue,
+        snapshot_ownership=owned,
+    )
+    body_text = _walk_text(body)
+    assert "unmatched graft" not in body_text
+    assert "payload child" not in body_text
+    assert "kept sibling" in body_text
+    assert any(
+        issue.kind == "unresolved_snapshot_ownership" and issue.address == address
+        for issue in issues
+    )
+    assert not any(
+        issue.kind == "missing_replace_target" and issue.address == graft
+        for issue in issues
+    )
+
+    result = materialize_pit_ex(
+        timelines,
+        "2024-06-01",
+        base=base,
+        version_index_account=indexed,
+    )
+    pit_text = _walk_text(result.statute.body)
+    assert "unmatched graft" not in pit_text
+    assert "payload child" not in pit_text
+    assert "kept sibling" in pit_text
+    assert result.materialization_status == "degraded_timeline_issues"
+    assert any(
+        issue.kind == "unresolved_snapshot_ownership" and issue.address == address
+        for issue in result.issues
+    )
+
+
+def test_node_only_appends_and_sparse_keeps_the_tail() -> None:
+    """Honest node-only and sparse positives stay distinct from unresolved."""
+
+    section = LegalAddress(path=(("section", "1"),))
+    extra = LegalAddress(path=(("section", "1"), ("subsection", "9")))
+    base = IRStatute(
+        statute_id="test/ownership-positives",
+        title="Ownership positives",
+        body=IRNode(
+            kind=IRNodeKind.BODY,
+            children=(
+                IRNode(
+                    kind=IRNodeKind.SECTION,
+                    label="1",
+                    children=(
+                        IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="base tail"),
+                    ),
+                ),
+            ),
+        ),
+    )
+    node_only = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="node text"),),
+    )
+    extra_node = IRNode(kind=IRNodeKind.SUBSECTION, label="9", text="extra child")
+    node_issues: list[TimelineIssue] = []
+    node_body = materialize_body(
+        {section: node_only, extra: extra_node},
+        {
+            section: _version("node_only"),
+            extra: _version("node_only"),
+        },
+        base,
+        issue_sink=node_issues,
+        emit_warnings=False,
+        record_issue=_record_issue,
+        snapshot_ownership={
+            section: TimelineSnapshotOwnership.NODE_ONLY,
+            extra: TimelineSnapshotOwnership.NODE_ONLY,
+        },
+    )
+    assert "extra child" in _walk_text(node_body)
+    assert "node text" in _walk_text(node_body)
+    assert node_issues == []
+
+    sparse_node = IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        children=(IRNode(kind=IRNodeKind.HEADING, text="new heading"),),
+    )
+    sparse_issues: list[TimelineIssue] = []
+    sparse_body = materialize_body(
+        {section: sparse_node},
+        {section: _version("sparse_overlay")},
+        base,
+        issue_sink=sparse_issues,
+        emit_warnings=False,
+        record_issue=_record_issue,
+        snapshot_ownership={section: TimelineSnapshotOwnership.SPARSE_OVERLAY},
+    )
+    sparse_text = _walk_text(sparse_body)
+    assert "new heading" in sparse_text
+    assert "base tail" in sparse_text
+    assert sparse_issues == []
