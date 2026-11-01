@@ -7,10 +7,15 @@ import pytest
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.timeline import admit_history_compile_input, compile_timelines, compile_timelines_ex
+from lawvm.core.timeline_output_verification import (
+    TimelineOrdinaryHistoryOutputBindingAgreement,
+)
 from lawvm.core.timeline_results import (
     NoContributionHistory,
     TimelineCompilationResult,
     TimelineOrdinaryHistoryCompositionDisagreement,
+    TimelineRequiredEffectInfluenceAccount,
+    VerifiedTimelineCompilation,
     check_timeline_ordinary_history_composition,
 )
 from tests.test_timeline_ordinary_history_composition import _build_two_source_fixture
@@ -115,3 +120,29 @@ def test_no_contribution_compile_returns_timeline_compilation_result() -> None:
     assert type(result) is TimelineCompilationResult
     assert result.required_effect_influence_account is None
     assert result.verified_compilation is None
+    assert result.input_account is not None
+    assert result.complete_history_input_account is not None
+    assert result.finish_bundle is not None
+    assert result.output_verification_agreement is not None
+    assert result.version_index_account is not None
+    empty_influence = TimelineRequiredEffectInfluenceAccount(
+        affected_work_id=result.input_account.base_statute_id,
+        influences=(),
+    )
+    output_root = result.output_verification_agreement.output_account_root
+    ordinary_binding = TimelineOrdinaryHistoryOutputBindingAgreement(
+        expected_history_composition_root=output_root,
+        output_account_root=output_root,
+    )
+    verified = VerifiedTimelineCompilation(
+        input_account=result.input_account,
+        complete_history_input_account=result.complete_history_input_account,
+        finish_bundle=result.finish_bundle,
+        output_verification=result.output_verification_agreement,
+        history_binding=ordinary_binding,
+        version_index=result.version_index_account,
+        required_effect_influence_account=empty_influence,
+    )
+    assert type(verified.history_binding) is TimelineOrdinaryHistoryOutputBindingAgreement
+    assert verified.timelines is result.finish_bundle.timelines
+    assert verified.frozen_output_product is result.finish_bundle.frozen_product

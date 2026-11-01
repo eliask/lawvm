@@ -223,6 +223,7 @@ from lawvm.core.timeline_results import (
     TimelineOrdinaryHistoryOriginalCustody,
     NoContributionHistory,
     OrdinaryCompositionCompileInput,
+    VerifiedTimelineCompilation,
     timeline_ordinary_history_original_custody_from_receiving,
     derive_committed_contribution_write_origin,
     TimelineInfluenceActivation,
@@ -2254,8 +2255,7 @@ def _compile_timelines_owner(
                     ),
                 )
             )
-        # The caller bytes already equal this retained projection. The writer
-        # binds that retained projection rather than a second profile argument.
+        # Caller bytes already equal this retained projection.
         checked_history_composition_projection = retained_projection
         checked_history_composition_expectation = retained_projection_bytes
     elif ordinary_history_composition is not None:
@@ -7397,6 +7397,27 @@ def _compile_timelines_ex_captured(
         if type(parent_binding_result) is not TimelineParentCompositionOutputBindingAgreement:
             raise TypeError("Core parent output binder returned an unknown result")
         parent_output_binding = parent_binding_result
+    verified_compilation = None
+    if (
+        required_effect_influence_account is not None
+        and output_verification_agreement is not None
+        and version_index_account is not None
+        and finish_bundle is not None
+    ):
+        nominal_history_binding = (
+            ordinary_output_binding
+            if ordinary_output_binding is not None
+            else output_binding
+        )
+        verified_compilation = VerifiedTimelineCompilation(
+            input_account=input_account,
+            complete_history_input_account=complete_history_input_account,
+            finish_bundle=finish_bundle,
+            output_verification=output_verification_agreement,
+            history_binding=nominal_history_binding,
+            version_index=version_index_account,
+            required_effect_influence_account=required_effect_influence_account,
+        )
     return _result_type(
         timelines=timelines,
         issues=tuple(issues),
@@ -7415,6 +7436,7 @@ def _compile_timelines_ex_captured(
         ordinary_history_composition=ordinary_history_composition,
         parent_composition_output_binding_agreement=parent_output_binding,
         required_effect_influence_account=required_effect_influence_account,
+        verified_compilation=verified_compilation,
     )
 
 
