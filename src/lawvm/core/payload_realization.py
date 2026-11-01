@@ -145,10 +145,11 @@ def audit_payload_realization(
 
     if _all_chunks_exactly_realized(units, after_text):
         return ()
+    # Empty or non-textual output is not a realized payload. A substantive
+    # chunk that is absent, including when the folded text normalizes to
+    # nothing, is a gap.
     normalized_after = _normalized_text(after_text)
-    if not normalized_after:
-        return ()
-    after_tokens = tuple(normalized_after.split())
+    after_tokens = tuple(normalized_after.split()) if normalized_after else ()
     chunk_count = sum(len(unit.text_chunks) for unit in units)
     after_token_positions = (
         _token_positions(after_tokens)
