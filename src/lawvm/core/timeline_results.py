@@ -15661,6 +15661,23 @@ def check_timeline_checked_history_composition(
                 "retained_unresolved_influence_account.influence_count",
                 "zero-wave retained influence requires positive unresolved influence",
             )
+        # Equality with the retained interval is not endpoint continuity.
+        # With no waves the sole interval is the suffix: its previous source
+        # is absent, and its state and revision must join the retained pair.
+        sole = composition.ordinary_intervals[0]
+        if (
+            sole.before_source_subject_root is not None
+            or sole.after_source_subject_root is not None
+            or sole.before_state_root != expected.base_snapshot_root
+            or sole.after_state_root != expected.final_snapshot_root
+            or sole.before_revision != expected.base_revision
+            or sole.after_revision != expected.final_revision
+        ):
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.ORDINARY_INTERVAL,
+                "ordinary_intervals[0]",
+                "ordinary suffix does not join the retained base and final pair",
+            )
         return TimelineCheckedHistoryCompositionAgreement(
             composition_root=composition.composition_root,
             checked_wave_count=0,
@@ -16287,6 +16304,143 @@ def check_timeline_checked_history_composition(
         checked_committed_count=committed_count,
         checked_influence_count=influence_count + sibling_influence_count,
     )
+
+
+def check_standalone_checked_history_ordinary_interval_occurrence_join(
+    composition: TimelineCheckedHistoryComposition,
+    *,
+    operations: tuple[LegalOperation, ...],
+    temporal_events: tuple[TemporalEvent, ...],
+    migration_events: tuple[MigrationEvent, ...],
+    expected_population: TimelineCheckedHistoryCompositionExpectedPopulation | None = None,
+) -> TimelineCheckedHistoryCompositionDisagreement | None:
+    """Join standalone ordinary-interval roots to the pre-filter compiler tuples.
+
+    Placement stays the retained intervals. This is ordered equality per family,
+    not a date or source-slot assignment. A parent receiving input is not this
+    relation. Excluded-authority and unbound members stay in the original tuples.
+    """
+
+    if type(composition) is not TimelineCheckedHistoryComposition:
+        raise TypeError("standalone occurrence join requires an exact composition")
+    if composition.parent_receiving_input is not None:
+        raise ValueError(
+            "standalone ordinary-interval occurrence join refuses a parent receiving input"
+        )
+    if expected_population is not None and (
+        type(expected_population) is not TimelineCheckedHistoryCompositionExpectedPopulation
+    ):
+        raise TypeError("standalone occurrence join requires an exact optional expectation")
+    if type(operations) is not tuple or any(
+        type(operation) is not LegalOperation for operation in operations
+    ):
+        raise TypeError("standalone occurrence join requires an exact operation tuple")
+    if type(temporal_events) is not tuple or any(
+        type(event) is not TemporalEvent for event in temporal_events
+    ):
+        raise TypeError("standalone occurrence join requires an exact temporal-event tuple")
+    if type(migration_events) is not tuple or any(
+        type(event) is not MigrationEvent for event in migration_events
+    ):
+        raise TypeError("standalone occurrence join requires an exact migration-event tuple")
+
+    def disagreement(
+        code: TimelineCheckedHistoryCompositionDisagreementCode,
+        path: str,
+        detail: str,
+    ) -> TimelineCheckedHistoryCompositionDisagreement:
+        return TimelineCheckedHistoryCompositionDisagreement(
+            code=code,
+            path=path,
+            detail=detail[:400],
+            composition_root=composition.composition_root,
+            composition=composition,
+            supplied_expected_population=expected_population,
+        )
+
+    interval_roots_by_family = (
+        (
+            "operation_occurrence_roots",
+            tuple(
+                root
+                for interval in composition.ordinary_intervals
+                for root in interval.operation_occurrence_roots
+            ),
+        ),
+        (
+            "temporal_event_occurrence_roots",
+            tuple(
+                root
+                for interval in composition.ordinary_intervals
+                for root in interval.temporal_event_occurrence_roots
+            ),
+        ),
+        (
+            "migration_event_occurrence_roots",
+            tuple(
+                root
+                for interval in composition.ordinary_intervals
+                for root in interval.migration_event_occurrence_roots
+            ),
+        ),
+    )
+    for field_name, interval_roots in interval_roots_by_family:
+        if len(interval_roots) != len(set(interval_roots)):
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.ORDINARY_INTERVAL,
+                f"ordinary_intervals.{field_name}",
+                "an ordinary interval repeats an occurrence root",
+            )
+
+    from lawvm.core.operation_calculus import project_operation_identity_population
+
+    core_operations = tuple(
+        build_legal_operation_without_scope_confidence(operation)
+        for operation in operations
+    )
+    identity_rows = project_operation_identity_population(core_operations).rows
+    if len(identity_rows) != len(operations):
+        return disagreement(
+            TimelineCheckedHistoryCompositionDisagreementCode.COMPILER_INPUT,
+            "ordinary_intervals.operation_occurrence_roots",
+            "operation identity rows do not join the original compiler tuple",
+        )
+    compiler_roots_by_family = (
+        (
+            "operation_occurrence_roots",
+            tuple(
+                row.producer_identity.producer_occurrence_root for row in identity_rows
+            ),
+        ),
+        (
+            "temporal_event_occurrence_roots",
+            tuple(
+                timeline_temporal_event_occurrence_root(event)
+                for event in temporal_events
+            ),
+        ),
+        (
+            "migration_event_occurrence_roots",
+            tuple(
+                _timeline_ordinary_migration_event_occurrence_root(event)
+                for event in migration_events
+            ),
+        ),
+    )
+    for (field_name, interval_roots), (compiler_field, compiler_roots) in zip(
+        interval_roots_by_family,
+        compiler_roots_by_family,
+        strict=True,
+    ):
+        if field_name != compiler_field:
+            raise RuntimeError("ordinary interval occurrence families are misaligned")
+        if interval_roots != compiler_roots:
+            return disagreement(
+                TimelineCheckedHistoryCompositionDisagreementCode.COMPILER_INPUT,
+                f"ordinary_intervals.{field_name}",
+                "ordinary interval occurrences do not join the original compiler tuple",
+            )
+    return None
 
 
 def _frozen_required_effect_unresolved_terminal_wire(

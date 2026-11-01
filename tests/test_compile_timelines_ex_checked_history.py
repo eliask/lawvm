@@ -3035,6 +3035,125 @@ def test_typed_zero_wave_composition_compiles_freezes_and_verifies_v11() -> None
     assert type(verification) is TimelineOutputVerificationAgreement
 
 
+def test_zero_wave_locally_unchanged_interval_disagrees_when_revision_leaves_base_final_pair() -> None:
+    """A zero-wave interval equal to its expectation still must join base and final."""
+
+    from lawvm.core.branch_authority import DEFAULT_ENACTED_CONTEXT
+    from lawvm.core.timeline_results import (
+        TimelineCheckedHistoryCompositionAgreement,
+        TimelineCheckedHistoryCompositionDisagreement,
+        TimelineCheckedHistoryCompositionDisagreementCode,
+        TimelineHistoryCompositionOrdinaryInterval,
+        check_timeline_checked_history_composition,
+    )
+
+    kind = TimelineHistoryInputSourceTerminalKind.SOURCE_COMPILATION_UNIT_UNRESOLVED
+    terminal = _unresolved(kind, tag="typedzw-endpoint")
+    provenance = _compilation_roots(terminal=terminal)
+    retained = TimelineCheckedTransitionHistoryInputAccount.from_terminals(
+        profile_id=_PROFILE,
+        affecting_work_id=_AFFECTING,
+        affected_work_id=_AFFECTED,
+        member_terminals=(terminal,),
+        account_residual_terminals=(),
+        source_account_roots=None,
+        source_compilation_provenance=provenance,
+        schema=(
+            _timeline_results_for_schema._TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA_V2
+        ),
+    )
+    base = _statute(statute_id=_AFFECTED)
+    legacy = timeline_module._build_timeline_compilation_input_account(
+        base,
+        (),
+        base_date="",
+        base_enacted_date="",
+        label_norm=None,
+        label_normalization_policy_id=None,
+        temporal_events=(),
+        authority_context=DEFAULT_ENACTED_CONTEXT,
+        authorizations=(),
+        migration_events=(),
+    )
+    base_snapshot = legacy.base_root
+    source_run_root = timeline_identity_hash(
+        {
+            "schema": "timeline.checked_history_composition_source_run.v1",
+            "selected_source_work_ids": [],
+            "source_subject_roots": [],
+        }
+    )
+
+    def population(
+        interval: TimelineHistoryCompositionOrdinaryInterval,
+    ) -> tuple[
+        TimelineCheckedHistoryComposition,
+        TimelineCheckedHistoryCompositionExpectedPopulation,
+    ]:
+        expected = TimelineCheckedHistoryCompositionExpectedPopulation(
+            affected_work_id=_AFFECTED,
+            source_run_root=source_run_root,
+            compiler_input_account_root=legacy.account_root,
+            base_value_root=legacy.base_root,
+            base_snapshot_root=base_snapshot,
+            base_revision=0,
+            final_snapshot_root=base_snapshot,
+            final_revision=0,
+            waves=(),
+            ordinary_intervals=(interval,),
+            retained_unresolved_influence_account=retained,
+        )
+        composition = TimelineCheckedHistoryComposition(
+            expected_population=expected,
+            waves=(),
+            ordinary_intervals=(interval,),
+            retained_unresolved_influence_account=retained,
+        )
+        return composition, expected
+
+    honest_interval = TimelineHistoryCompositionOrdinaryInterval(
+        before_source_subject_root=None,
+        after_source_subject_root=None,
+        before_state_root=base_snapshot,
+        after_state_root=base_snapshot,
+        before_revision=0,
+        after_revision=0,
+        operation_occurrence_roots=(),
+        temporal_event_occurrence_roots=(),
+        migration_event_occurrence_roots=(),
+    )
+    honest_composition, honest_expected = population(honest_interval)
+    honest = check_timeline_checked_history_composition(
+        honest_composition,
+        expected_population=honest_expected,
+    )
+    assert type(honest) is TimelineCheckedHistoryCompositionAgreement
+
+    shifted_interval = TimelineHistoryCompositionOrdinaryInterval(
+        before_source_subject_root=None,
+        after_source_subject_root=None,
+        before_state_root=base_snapshot,
+        after_state_root=base_snapshot,
+        before_revision=1,
+        after_revision=1,
+        operation_occurrence_roots=(),
+        temporal_event_occurrence_roots=(),
+        migration_event_occurrence_roots=(),
+    )
+    shifted_composition, shifted_expected = population(shifted_interval)
+    assert shifted_composition.ordinary_intervals == shifted_expected.ordinary_intervals
+    assert shifted_interval.before_state_root == shifted_expected.base_snapshot_root
+    assert shifted_interval.after_state_root == shifted_expected.final_snapshot_root
+    assert shifted_interval.before_revision != shifted_expected.base_revision
+    refused = check_timeline_checked_history_composition(
+        shifted_composition,
+        expected_population=shifted_expected,
+    )
+    assert type(refused) is TimelineCheckedHistoryCompositionDisagreement
+    assert refused.code is TimelineCheckedHistoryCompositionDisagreementCode.ORDINARY_INTERVAL
+    assert refused.path == "ordinary_intervals[0]"
+
+
 def _forged_unresolved_only_source_history_root(
     terminals: tuple[TimelineRequiredEffectUnresolvedInput, ...],
     *,
@@ -3616,6 +3735,320 @@ def _compile_checked_waves(
     projection = json.loads(raw)
     assert type(projection) is dict
     return compiled, composition, projection
+
+
+def _authority_excluded_operation() -> LegalOperation:
+    """One proposal-lane operation. Default enacted compile excludes it."""
+
+    from lawvm.core.ir import LegalAddress
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import StructuralAction
+
+    return LegalOperation(
+        op_id="hc4-excluded-proposal",
+        sequence=1,
+        action=StructuralAction.INSERT,
+        target=LegalAddress(path=(("section", "1"),)),
+        payload=IRNode(kind=IRNodeKind.SECTION, label="1"),
+        source=OperationSource(
+            statute_id="test/hc4-proposal-source",
+            authority_layer="proposal",
+            legal_status="unknown",
+            branch_id="hc4-proposal",
+        ),
+    )
+
+
+def _operation_occurrence_root(operation: LegalOperation) -> str:
+    from lawvm.core.ir import build_legal_operation_without_scope_confidence
+    from lawvm.core.operation_calculus import project_operation_identity_population
+
+    core = build_legal_operation_without_scope_confidence(operation)
+    rows = project_operation_identity_population((core,)).rows
+    assert len(rows) == 1
+    return rows[0].producer_identity.producer_occurrence_root
+
+
+def _zero_wave_with_operation_roots(
+    *,
+    tag: str,
+    operations: tuple[LegalOperation, ...],
+    operation_occurrence_roots: tuple[str, ...],
+) -> tuple[
+    IRStatute,
+    TimelineCheckedHistoryComposition,
+    TimelineCheckedHistoryCompositionExpectedPopulation,
+]:
+    from lawvm.core.branch_authority import DEFAULT_ENACTED_CONTEXT
+    from lawvm.core.timeline_results import TimelineHistoryCompositionOrdinaryInterval
+
+    kind = TimelineHistoryInputSourceTerminalKind.SOURCE_COMPILATION_UNIT_UNRESOLVED
+    terminal = _unresolved(kind, tag=tag)
+    provenance = _compilation_roots(terminal=terminal)
+    retained = TimelineCheckedTransitionHistoryInputAccount.from_terminals(
+        profile_id=_PROFILE,
+        affecting_work_id=_AFFECTING,
+        affected_work_id=_AFFECTED,
+        member_terminals=(terminal,),
+        account_residual_terminals=(),
+        source_account_roots=None,
+        source_compilation_provenance=provenance,
+        schema=(
+            _timeline_results_for_schema._TIMELINE_CHECKED_TRANSITION_HISTORY_INPUT_ACCOUNT_SCHEMA_V2
+        ),
+    )
+    base = _statute(statute_id=_AFFECTED)
+    legacy = timeline_module._build_timeline_compilation_input_account(
+        base,
+        operations,
+        base_date="",
+        base_enacted_date="",
+        label_norm=None,
+        label_normalization_policy_id=None,
+        temporal_events=(),
+        authority_context=DEFAULT_ENACTED_CONTEXT,
+        authorizations=(),
+        migration_events=(),
+    )
+    base_snapshot = legacy.base_root
+    sole_interval = TimelineHistoryCompositionOrdinaryInterval(
+        before_source_subject_root=None,
+        after_source_subject_root=None,
+        before_state_root=base_snapshot,
+        after_state_root=base_snapshot,
+        before_revision=0,
+        after_revision=0,
+        operation_occurrence_roots=operation_occurrence_roots,
+        temporal_event_occurrence_roots=(),
+        migration_event_occurrence_roots=(),
+    )
+    source_run_root = timeline_identity_hash(
+        {
+            "schema": "timeline.checked_history_composition_source_run.v1",
+            "selected_source_work_ids": [],
+            "source_subject_roots": [],
+        }
+    )
+    expected = TimelineCheckedHistoryCompositionExpectedPopulation(
+        affected_work_id=_AFFECTED,
+        source_run_root=source_run_root,
+        compiler_input_account_root=legacy.account_root,
+        base_value_root=legacy.base_root,
+        base_snapshot_root=base_snapshot,
+        base_revision=0,
+        final_snapshot_root=base_snapshot,
+        final_revision=0,
+        waves=(),
+        ordinary_intervals=(sole_interval,),
+        retained_unresolved_influence_account=retained,
+    )
+    composition = TimelineCheckedHistoryComposition(
+        expected_population=expected,
+        waves=(),
+        ordinary_intervals=(sole_interval,),
+        retained_unresolved_influence_account=retained,
+    )
+    return base, composition, expected
+
+
+def _forbid_frozen_verifier(monkeypatch: pytest.MonkeyPatch) -> None:
+    def verifier_must_not_run(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("frozen verifier must not run on a refused occurrence join")
+
+    monkeypatch.setattr(
+        timeline_module,
+        "verify_timeline_frozen_output",
+        verifier_must_not_run,
+    )
+
+
+def test_phantom_operation_occurrence_root_refuses_compiler_input(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An interval root absent from the empty operation tuple never freezes."""
+
+    from lawvm.core.timeline_results import (
+        TimelineCheckedHistoryCompositionDisagreement,
+        TimelineCheckedHistoryCompositionDisagreementCode,
+    )
+
+    _forbid_frozen_verifier(monkeypatch)
+    phantom = "sha256:" + ("cd" * 32)
+    base, composition, expected = _zero_wave_with_operation_roots(
+        tag="hc4-phantom",
+        operations=(),
+        operation_occurrence_roots=(phantom,),
+    )
+    with pytest.raises(TimelineCheckedHistoryCompositionRefusal) as caught:
+        compile_timelines_ex(
+            base,
+            [],
+            checked_history_composition=composition,
+            checked_history_composition_expected_population=expected,
+        )
+    disagreement = caught.value.evidence.disagreement
+    assert type(disagreement) is TimelineCheckedHistoryCompositionDisagreement
+    assert disagreement.code is (
+        TimelineCheckedHistoryCompositionDisagreementCode.COMPILER_INPUT
+    )
+    assert disagreement.path == "ordinary_intervals.operation_occurrence_roots"
+    assert "do not join the original compiler tuple" in disagreement.detail
+
+
+def test_omitted_operation_occurrence_root_refuses_compiler_input(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A real pre-filter operation missing from every interval never freezes."""
+
+    from lawvm.core.timeline_results import (
+        TimelineCheckedHistoryCompositionDisagreement,
+        TimelineCheckedHistoryCompositionDisagreementCode,
+    )
+
+    _forbid_frozen_verifier(monkeypatch)
+    operation = _authority_excluded_operation()
+    assert _operation_occurrence_root(operation)
+    base, composition, expected = _zero_wave_with_operation_roots(
+        tag="hc4-omitted",
+        operations=(operation,),
+        operation_occurrence_roots=(),
+    )
+    assert composition.ordinary_intervals[0].operation_occurrence_roots == ()
+    with pytest.raises(TimelineCheckedHistoryCompositionRefusal) as caught:
+        compile_timelines_ex(
+            base,
+            [operation],
+            checked_history_composition=composition,
+            checked_history_composition_expected_population=expected,
+        )
+    disagreement = caught.value.evidence.disagreement
+    assert type(disagreement) is TimelineCheckedHistoryCompositionDisagreement
+    assert disagreement.code is (
+        TimelineCheckedHistoryCompositionDisagreementCode.COMPILER_INPUT
+    )
+    assert disagreement.path == "ordinary_intervals.operation_occurrence_roots"
+    assert "do not join the original compiler tuple" in disagreement.detail
+
+
+def test_duplicate_operation_occurrence_root_across_intervals_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One root placed on two v10 ordinary intervals is not a compiler-tuple miss."""
+
+    from lawvm.core.branch_authority import DEFAULT_ENACTED_CONTEXT
+    from lawvm.core.timeline_results import (
+        TimelineCheckedHistoryCompositionDisagreement,
+        TimelineCheckedHistoryCompositionDisagreementCode,
+        TimelineCheckedHistoryCompositionRunInput,
+        TimelineHistoryCompositionOrdinaryInterval,
+    )
+
+    _forbid_frozen_verifier(monkeypatch)
+    operation = _authority_excluded_operation()
+    root = _operation_occurrence_root(operation)
+    state_root = "sha256:" + ("ab" * 32)
+    expected_wave, wave = _unchanged_checked_wave(
+        tag="hc4-duplicate",
+        affecting_work_id=_AFFECTING,
+        effective_date="2026-01-26",
+        state_root=state_root,
+    )
+    run = TimelineCheckedHistoryCompositionRunInput(
+        selected_source_work_ids=(expected_wave.affecting_work_id,),
+        expected_waves=(expected_wave,),
+        waves=(wave,),
+        initial_state_root=state_root,
+        initial_revision=0,
+        final_state_root=state_root,
+        final_revision=0,
+    )
+    intervals = tuple(
+        TimelineHistoryCompositionOrdinaryInterval(
+            before_source_subject_root=before,
+            after_source_subject_root=after,
+            before_state_root=state_root,
+            after_state_root=state_root,
+            before_revision=0,
+            after_revision=0,
+            operation_occurrence_roots=(root,),
+            temporal_event_occurrence_roots=(),
+            migration_event_occurrence_roots=(),
+        )
+        for before, after in (
+            (None, wave.source_subject_root),
+            (wave.source_subject_root, None),
+        )
+    )
+    assert intervals[0].operation_occurrence_roots == intervals[1].operation_occurrence_roots
+    base = _statute(statute_id=_AFFECTED)
+    compiler = timeline_module._build_timeline_compilation_input_account(
+        base,
+        (operation,),
+        base_date="",
+        base_enacted_date="",
+        label_norm=None,
+        label_normalization_policy_id=None,
+        temporal_events=(),
+        authority_context=DEFAULT_ENACTED_CONTEXT,
+        authorizations=(),
+        migration_events=(),
+    )
+    expected = TimelineCheckedHistoryCompositionExpectedPopulation(
+        affected_work_id=_AFFECTED,
+        source_run_root=run.source_run_root,
+        compiler_input_account_root=compiler.account_root,
+        base_value_root=compiler.base_root,
+        base_snapshot_root=state_root,
+        base_revision=0,
+        final_snapshot_root=state_root,
+        final_revision=0,
+        waves=(expected_wave,),
+        ordinary_intervals=intervals,
+    )
+    composition = TimelineCheckedHistoryComposition(
+        expected_population=expected,
+        waves=(wave,),
+        ordinary_intervals=intervals,
+    )
+    with pytest.raises(TimelineCheckedHistoryCompositionRefusal) as caught:
+        compile_timelines_ex(
+            base,
+            [operation],
+            checked_history_composition=composition,
+            checked_history_composition_expected_population=expected,
+        )
+    disagreement = caught.value.evidence.disagreement
+    assert type(disagreement) is TimelineCheckedHistoryCompositionDisagreement
+    assert disagreement.code is (
+        TimelineCheckedHistoryCompositionDisagreementCode.ORDINARY_INTERVAL
+    )
+    assert disagreement.path == "ordinary_intervals.operation_occurrence_roots"
+
+
+def test_authority_excluded_operation_occurrence_root_still_compiles() -> None:
+    """An excluded proposal operation remains an original interval occurrence."""
+
+    operation = _authority_excluded_operation()
+    root = _operation_occurrence_root(operation)
+    base, composition, expected = _zero_wave_with_operation_roots(
+        tag="hc4-excluded",
+        operations=(operation,),
+        operation_occurrence_roots=(root,),
+    )
+    compiled = compile_timelines_ex(
+        base,
+        [operation],
+        checked_history_composition=composition,
+        checked_history_composition_expected_population=expected,
+    )
+    assert type(compiled) is TimelineCompilationResult
+    assert composition.ordinary_intervals[0].operation_occurrence_roots == (root,)
+    assert any(issue.kind == "excluded_authority_context" for issue in compiled.issues)
+    assert type(compiled.output_verification_agreement) is TimelineOutputVerificationAgreement
+    product = compiled.frozen_output_product
+    assert product is not None
+    verification = verify_timeline_frozen_output(product)
+    assert type(verification) is TimelineOutputVerificationAgreement
 
 
 def _parent_receiving_input(

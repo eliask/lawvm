@@ -215,6 +215,7 @@ from lawvm.core.timeline_results import (
     derive_committed_contribution_version_producers,
     timeline_checked_history_composition_output_projection,
     timeline_ordinary_history_composition_output_projection,
+    check_standalone_checked_history_ordinary_interval_occurrence_join,
     check_timeline_checked_history_composition,
     check_timeline_ordinary_history_composition,
     TimelineOrdinaryHistoryComposition,
@@ -2172,6 +2173,23 @@ def _compile_timelines_owner(
         )
         if type(composition_check) is not TimelineCheckedHistoryCompositionAgreement:
             refuse_composition(composition_check)
+        # Standalone only. Parent receiving input keeps slot and date reconstruction.
+        # These tuples are the pre-filter compiler inputs, including excluded authority.
+        if (
+            parent_composition_receiving_input is None
+            and checked_history_composition.parent_receiving_input is None
+        ):
+            occurrence_join = (
+                check_standalone_checked_history_ordinary_interval_occurrence_join(
+                    checked_history_composition,
+                    operations=operation_population,
+                    temporal_events=temporal_event_population,
+                    migration_events=migration_event_population,
+                    expected_population=checked_history_composition_expected_population,
+                )
+            )
+            if occurrence_join is not None:
+                refuse_composition(occurrence_join)
         expected_population = checked_history_composition_expected_population
         if (
             expected_population.compiler_input_account_root != plan_input_account_root
@@ -6942,6 +6960,23 @@ def _compile_timelines_ex_captured(
             refuse_composition(
                 composition_check
             )
+        # Standalone only. Parent receiving input keeps slot and date reconstruction.
+        # These tuples are the pre-filter compiler inputs, including excluded authority.
+        if (
+            parent_composition_receiving_input is None
+            and checked_history_composition.parent_receiving_input is None
+        ):
+            occurrence_join = (
+                check_standalone_checked_history_ordinary_interval_occurrence_join(
+                    checked_history_composition,
+                    operations=operation_population,
+                    temporal_events=temporal_event_population,
+                    migration_events=migration_event_population,
+                    expected_population=checked_history_composition_expected_population,
+                )
+            )
+            if occurrence_join is not None:
+                refuse_composition(occurrence_join)
         retained_influence_account = (
             checked_history_composition.retained_unresolved_influence_account
         )
