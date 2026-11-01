@@ -12,6 +12,10 @@ from lawvm.core.source_document import (
     SourceDocumentNodeKind,
     compose_pages,
 )
+from lawvm.core.source_document.composition import (
+    ContinuedTableContribution,
+    TableFragmentContribution,
+)
 
 _DIGEST = "a" * 64
 
@@ -214,6 +218,191 @@ def test_continued_table_keeps_nested_note_and_paragraph_keeps_rich_children() -
     assert joined.assurance_tier is AssuranceTier.SINGLE_WITNESS
     assert joined.assurance_tier is not AssuranceTier.HUMAN_CONFIRMED
     assert "A sentence continues here." == joined.text
+
+
+def test_continued_table_records_every_fragment_root() -> None:
+    """A continued table keeps every fragment's root text, attrs, label, and anchor.
+
+    The projected node may keep the first caption. A bare concatenation, or a
+    finding string alone, does not record the second fragment.
+    """
+
+    def anchor(page: int) -> SourceAnchor:
+        return SourceAnchor(
+            artifact_digest="sha256:" + "a" * 64,
+            locator=f"page:{page}",
+            page_num=page,
+        )
+
+    def node(
+        kind: SourceDocumentNodeKind,
+        page: int,
+        *,
+        text: str = "",
+        attrs: dict[str, str] | None = None,
+        label: str | None = None,
+        children: tuple[SourceDocumentNode, ...] = (),
+    ) -> SourceDocumentNode:
+        return SourceDocumentNode(
+            kind=kind,
+            assurance_tier=AssuranceTier.HUMAN_CONFIRMED,
+            anchor=anchor(page),
+            text=text,
+            attrs={} if attrs is None else attrs,
+            label=label,
+            children=children,
+        )
+
+    row1 = node(
+        SourceDocumentNodeKind.TABLE_ROW,
+        1,
+        children=(node(SourceDocumentNodeKind.TABLE_CELL, 1, text="first"),),
+    )
+    row2 = node(
+        SourceDocumentNodeKind.TABLE_ROW,
+        2,
+        children=(node(SourceDocumentNodeKind.TABLE_CELL, 2, text="second"),),
+    )
+    note = node(SourceDocumentNodeKind.FOOTNOTE, 2, text="NOTE MUST SURVIVE")
+    second_attrs = {"part": "second"}
+    first = node(
+        SourceDocumentNodeKind.TABLE,
+        1,
+        text="first table caption",
+        attrs={"part": "first"},
+        label="first-label",
+        children=(row1,),
+    )
+    second = node(
+        SourceDocumentNodeKind.TABLE,
+        2,
+        text="second table caption",
+        attrs=second_attrs,
+        label="second-label",
+        children=(row2, note),
+    )
+    doc = compose_pages(((first,), (second,)), anchor(0))
+
+    table = doc.root.children[0]
+    assert [child.kind for child in table.children] == [
+        SourceDocumentNodeKind.TABLE_ROW,
+        SourceDocumentNodeKind.TABLE_ROW,
+        SourceDocumentNodeKind.FOOTNOTE,
+    ]
+    assert table.children[2].text == "NOTE MUST SURVIVE"
+    assert table.text == "first table caption"
+    assert table.attrs == {"part": "first"}
+    assert "second table caption" not in table.text
+
+    assert len(doc.continued_table_contributions) == 1
+    record = doc.continued_table_contributions[0]
+    assert isinstance(record, ContinuedTableContribution)
+    assert len(record.fragments) == 2
+    assert all(isinstance(fragment, TableFragmentContribution) for fragment in record.fragments)
+    assert [(fragment.text, fragment.label, dict(fragment.attrs)) for fragment in record.fragments] == [
+        ("first table caption", "first-label", {"part": "first"}),
+        ("second table caption", "second-label", {"part": "second"}),
+    ]
+    assert record.fragments[0].anchor == first.anchor
+    assert record.fragments[1].anchor == second.anchor
+    second_attrs["part"] = "mutated"
+    assert record.fragments[1].attrs == {"part": "second"}
+
+
+def test_successive_continuations_keep_each_fragment_in_order() -> None:
+    def anchor(page: int) -> SourceAnchor:
+        return SourceAnchor(artifact_digest="b" * 64, locator=f"page:{page}", page_num=page)
+
+    def table(page: int, caption: str, part: str, width: int) -> SourceDocumentNode:
+        cells = tuple(
+            SourceDocumentNode(
+                kind=SourceDocumentNodeKind.TABLE_CELL,
+                assurance_tier=AssuranceTier.SINGLE_WITNESS,
+                anchor=anchor(page),
+                text=f"{caption}-{index}",
+            )
+            for index in range(width)
+        )
+        row = SourceDocumentNode(
+            kind=SourceDocumentNodeKind.TABLE_ROW,
+            assurance_tier=AssuranceTier.SINGLE_WITNESS,
+            anchor=anchor(page),
+            children=cells,
+        )
+        return SourceDocumentNode(
+            kind=SourceDocumentNodeKind.TABLE,
+            assurance_tier=AssuranceTier.SINGLE_WITNESS,
+            anchor=anchor(page),
+            text=caption,
+            label=part,
+            attrs={"part": part},
+            children=(row,),
+        )
+
+    pages = (
+        (table(1, "first table caption", "first", 1),),
+        (table(2, "middle table caption", "middle", 1),),
+        (table(3, "last table caption", "last", 1),),
+        (table(4, "other first caption", "other-first", 2),),
+        (table(5, "other second caption", "other-second", 2),),
+    )
+    doc = compose_pages(pages, anchor(0))
+    tables = [child for child in doc.root.children if child.kind is SourceDocumentNodeKind.TABLE]
+    assert [item.text for item in tables] == ["first table caption", "other first caption"]
+    assert len(doc.continued_table_contributions) == 2
+    first_run, second_run = doc.continued_table_contributions
+    assert [fragment.text for fragment in first_run.fragments] == [
+        "first table caption",
+        "middle table caption",
+        "last table caption",
+    ]
+    assert [dict(fragment.attrs) for fragment in first_run.fragments] == [
+        {"part": "first"},
+        {"part": "middle"},
+        {"part": "last"},
+    ]
+    assert [fragment.label for fragment in first_run.fragments] == ["first", "middle", "last"]
+    assert [fragment.anchor.page_num for fragment in first_run.fragments] == [1, 2, 3]
+    assert [fragment.text for fragment in second_run.fragments] == [
+        "other first caption",
+        "other second caption",
+    ]
+    assert [dict(fragment.attrs) for fragment in second_run.fragments] == [
+        {"part": "other-first"},
+        {"part": "other-second"},
+    ]
+
+
+def test_unjoined_tables_record_no_continued_contribution() -> None:
+    page1 = [
+        SourceDocumentNode(
+            kind=SourceDocumentNodeKind.TABLE,
+            assurance_tier=AssuranceTier.SINGLE_WITNESS,
+            anchor=_anchor(1),
+            text="only first",
+            attrs={"part": "first"},
+            label="keep-first",
+            children=(_row(("a", "b")),),
+        )
+    ]
+    page2 = [
+        SourceDocumentNode(
+            kind=SourceDocumentNodeKind.TABLE,
+            assurance_tier=AssuranceTier.SINGLE_WITNESS,
+            anchor=_anchor(2),
+            text="only second",
+            attrs={"part": "second"},
+            label="keep-second",
+            children=(_row(("x", "y", "z"), page=2),),
+        )
+    ]
+    doc = compose_pages([page1, page2], _anchor(0))
+    tables = [child for child in doc.root.children if child.kind is SourceDocumentNodeKind.TABLE]
+    assert doc.continued_table_contributions == ()
+    assert [(table.text, table.label, dict(table.attrs)) for table in tables] == [
+        ("only first", "keep-first", {"part": "first"}),
+        ("only second", "keep-second", {"part": "second"}),
+    ]
 
 
 def test_composed_table_takes_the_weakest_assurance() -> None:
