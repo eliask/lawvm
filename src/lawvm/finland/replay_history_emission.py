@@ -4934,19 +4934,15 @@ def _expected_shell_landing(
     """Landing apply builds for this shell: source headers, then live order.
 
     Non-subsection source children stay in source order.  Subsections follow
-    the prestate sequence, and a written label uses the source node.  A
-    source subsection whose label is absent from the prestate is appended.
-    An empty preserved population is the source children themselves: nothing
-    was carried, so there is no merge to reorder.
+    the prestate sequence, and a written label uses the source node, only
+    when the source subsection list is strictly shorter than the prestate
+    list.  Otherwise apply returns the source unchanged and drops the
+    unstated children.  An empty preserved population is the source
+    children themselves.
     """
 
     if not preserved:
         return source_children
-    prefix = tuple(
-        child
-        for child in source_children
-        if child.kind is not IRNodeKind.SUBSECTION
-    )
     source_subsections = tuple(
         child
         for child in source_children
@@ -4956,6 +4952,18 @@ def _expected_shell_landing(
         child
         for child in before_children
         if child.kind is IRNodeKind.SUBSECTION
+    )
+    # Apply returns the source unchanged unless the shell is a strictly
+    # shorter subsection list. A new label is not a carried tail.
+    if (
+        not source_subsections
+        or len(source_subsections) >= len(before_subsections)
+    ):
+        return source_children
+    prefix = tuple(
+        child
+        for child in source_children
+        if child.kind is not IRNodeKind.SUBSECTION
     )
     by_label: dict[str, IRNode] = {}
     for child in source_subsections:
