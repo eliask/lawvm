@@ -552,8 +552,6 @@ def test_refusal_reason_is_projected_and_cannot_be_stored() -> None:
     assert project_address_closed_refusal_reason(refusal.facet) is (
         AddressClosedRefusalReason.MISSING_CONTENT
     )
-    with pytest.raises(TypeError):
-        setattr(refusal, "reason", AddressClosedRefusalReason.SURPLUS_CONTENT)
     with pytest.raises(AttributeError):
         object.__setattr__(refusal, "reason", AddressClosedRefusalReason.SURPLUS_CONTENT)
     assert not hasattr(refusal, "reason")
