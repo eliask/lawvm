@@ -678,11 +678,13 @@ def _eval_within_time(args: Mapping[str, JsonValue], ctx: _EvalContext) -> bool:
 
 
 def _eval_signed_by(args: Mapping[str, JsonValue], ctx: _EvalContext) -> bool:
-    keyring = _string_argument(args, "signed_by", "keyring")
-    attestations = _attestations_for_subject(ctx)
-    for a in attestations:
-        if a.signature is not None and a.signature.public_key == keyring:
-            return True
+    """Refuse authorization from signature metadata.
+
+    A public-key string equal to the requested keyring is not a verified
+    signature. No signer-verification owner is admitted on this predicate.
+    """
+    _string_argument(args, "signed_by", "keyring")
+    del ctx
     return False
 
 

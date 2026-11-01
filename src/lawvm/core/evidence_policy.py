@@ -492,7 +492,7 @@ def within_time(interval_start: str, interval_end: str | None = None) -> PolicyE
 
 
 def signed_by(keyring: str) -> PolicyExpr:
-    """Require attestation to carry a valid signature from the given keyring."""
+    """Name a keyring. This does not verify a signature or authorize from key metadata."""
     return PolicyExpr(op="signed_by", args={"keyring": keyring})
 
 
