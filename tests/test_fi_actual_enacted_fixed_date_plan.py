@@ -4216,7 +4216,10 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     leaves the closure unchanged and is refused. ``close_source_owned_programme``
     still returns that same closure. Forging one operative classification onto
     both that closure and the stored dispositions still agrees with the account
-    projector. The source reread refuses that classification.
+    projector. The source reread refuses that classification. Forging one other
+    calendar date onto both that closure's fixed date and the stored account's
+    admitted occurrence still agrees with the account projector. The source
+    reread refuses that date. The signing line is not the fixed date.
     """
 
     from lawvm.finland.effective_time_programme_consumption import (
@@ -4788,6 +4791,84 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
         FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
         in reread_violations
     )
+    forged_fixed_date = "2020-05-04"
+    assert forged_fixed_date not in {"2023-01-31", "2023-01-26"}
+    date_forged_closure = dataclasses.replace(
+        composed_closure,
+        fixed_dates=tuple(
+            dataclasses.replace(row, calendar_date=forged_fixed_date)
+            for row in composed_closure.fixed_dates
+        ),
+    )
+    fixed_date_roots = {row.evidence_root for row in composed_closure.fixed_dates}
+    date_forged_account = dataclasses.replace(
+        stored_account,
+        temporal_occurrences=tuple(
+            dataclasses.replace(
+                occ,
+                payload=dataclasses.replace(
+                    occ.payload,
+                    calendar_date=forged_fixed_date,
+                ),
+            )
+            if (
+                occ.disposition is OccurrenceDisposition.ADMITTED_FIXED_DATE
+                and occ.occurrence_evidence_root in fixed_date_roots
+            )
+            else occ
+            for occ in stored_account.temporal_occurrences
+        ),
+    )
+    assert date_forged_closure.closed is False
+    assert date_forged_closure.owner_profile_id is None
+    assert date_forged_closure.owner_account_root is None
+    assert date_forged_closure.grouping_evidence_root is None
+    assert date_forged_closure.grouping_disposition == "missing_semantics"
+    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
+        row.residual_id for row in date_forged_closure.named_residuals
+    }
+    assert [
+        (row.section_eid, row.calendar_date) for row in date_forged_closure.fixed_dates
+    ] == [("sec_9", forged_fixed_date)]
+    assert any(
+        occ.disposition is OccurrenceDisposition.ADMITTED_FIXED_DATE
+        and occ.payload.calendar_date == forged_fixed_date
+        and occ.occurrence_evidence_root in fixed_date_roots
+        for occ in date_forged_account.temporal_occurrences
+    )
+    assert _stored_source_construction_account_disagrees(
+        date_forged_closure,
+        date_forged_account,
+    ) is False
+    assert _source_owned_classification_reread_disagrees(
+        outer.request,
+        date_forged_closure,
+        date_forged_account,
+    ) is True
+    date_forged_read = dataclasses.replace(
+        outer,
+        source_owned_closure=date_forged_closure,
+        source_construction_account=date_forged_account,
+    )
+
+    def _close_returns_forged_date(*_args, **_kwargs):
+        return date_forged_closure
+
+    body_mod.close_source_owned_programme = _close_returns_forged_date
+    try:
+        date_reread_violations = check_finland_body_fragment_composition(
+            outer.request,
+            date_forged_read,
+        )
+    finally:
+        body_mod.close_source_owned_programme = real_close
+    assert (
+        FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
+        in date_reread_violations
+    )
+    assert [
+        (row.section_eid, row.calendar_date) for row in composed_closure.fixed_dates
+    ] == [("sec_9", "2023-01-31")]
     assert composed_closure.closed is False
     assert close_source_owned_programme(
         outer.request,

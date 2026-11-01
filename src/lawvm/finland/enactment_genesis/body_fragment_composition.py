@@ -2361,17 +2361,22 @@ def _source_owned_classification_reread_disagrees(
     closure: SourceOwnedProgrammeClosure,
     account: "FragmentProgrammeClaimAccount | None",
 ) -> bool:
-    """True when a fresh operative or furniture read disagrees with the closure.
+    """True when a fresh operative, furniture, or fixed-date read disagrees.
 
     The stored account supplies the atoms. ``operative_relation_id`` and
-    ``furniture_relation_id`` read those atoms from frozen syntax. This does
-    not call the claims computer. ``None`` is not an account to reread.
-    A represented condition these recognizers do not own is not this read.
+    ``furniture_relation_id`` read those atoms from frozen syntax. The fixed
+    date is the date admitted from the stored account's section 9 atom by
+    ``extract_meta_surface_clauses`` and ``_admit_fixed_date_commencement``.
+    This does not call the claims computer. ``None`` is not an account to
+    reread. A represented condition these recognizers do not own is not this
+    read. Signing is not this date.
     """
     if account is None:
         return False
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         FragmentProgrammeClaimAccount,
+        _admit_fixed_date_commencement,
+        _atom_text,
         furniture_relation_id,
         operative_relation_id,
     )
@@ -2391,6 +2396,7 @@ def _source_owned_classification_reread_disagrees(
         SEC8_GROUPING_RETAINED,
         SEC8_TEMPORAL_RETAINED,
     )
+    from lawvm.finland.johtolause.meta_parse import extract_meta_surface_clauses
 
     if type(account) is not FragmentProgrammeClaimAccount:
         return True
@@ -2466,6 +2472,23 @@ def _source_owned_classification_reread_disagrees(
         furniture_id, temporal_id, grouping_id = retained(atom)
         if furniture_id != classification or temporal_id is not None or grouping_id is not None:
             return True
+    # The closure date is not the stored occurrence date. Section 9 text is
+    # read again. Signing text is not a section 9 atom.
+    admitted_fixed_dates: list[tuple[str | None, str]] = []
+    for atom in account.coverage_atoms:
+        if atom.section_eid != "sec_9":
+            continue
+        text = _atom_text(request, atom)
+        for clause in extract_meta_surface_clauses(text):
+            admitted = _admit_fixed_date_commencement(clause, atom=atom, text=text)
+            if admitted is None:
+                continue
+            admitted_fixed_dates.append(("sec_9", admitted.payload.calendar_date))
+    closure_fixed_dates = tuple(
+        (fact.section_eid, fact.calendar_date) for fact in closure.fixed_dates
+    )
+    if closure_fixed_dates != tuple(admitted_fixed_dates):
+        return True
     return False
 
 
