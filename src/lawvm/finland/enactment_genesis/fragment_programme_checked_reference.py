@@ -13,9 +13,12 @@ population root already bound into the observation programme. When that
 root is the admitted inline, list, and table membership, those section
 occurrence ids leave this reference's unsupported report. A missing root
 leaves them reported. The consumed root is not a second receipt and is not
-``full_work_checked_origin``. The checker hashes the payload already stored
-on the reference. It does not recompute the statute. No downstream consumer
-reads this reference yet, so it is not the checked-origin boundary.
+``full_work_checked_origin``. The checker compares a stored reference with
+the citation subject the caller already derived for that request. A
+``reference_root`` that matches the stored payload is envelope integrity,
+not that join. The checker does not recompute the statute and does not
+call the citer. No downstream consumer reads this reference yet, so it is
+not the checked-origin boundary.
 """
 
 from dataclasses import dataclass, replace
@@ -75,6 +78,45 @@ class FragmentProgrammeTemporalProjection:
     claim_kind: str
     claim_root: str
     evidence_root: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class FragmentProgrammeCitationSubject:
+    """Admitted programme facts for one request. Not a stored reference.
+
+    The caller derives this from the request, genesis, and readiness
+    composition it already holds. ``reference_root`` is not a field. A
+    reference agrees only when its stored fields equal this subject and
+    the request is the one this subject names.
+    """
+
+    profile_id: str
+    work_id: str
+    outcome: FragmentProgrammeCitationOutcome
+    blockers: tuple[FragmentProgrammeCitationBlocker, ...]
+    full_work_checked_origin: None
+    authorizes_mutation: bool
+    unsupported_plain_section_occurrence_ids: tuple[str, ...]
+    temporal_projections: tuple[FragmentProgrammeTemporalProjection, ...]
+    calendar_dates: tuple[str, ...]
+    grouping_dependency_disposition: str | None
+    grouping_dependency_evidence_root: str | None
+    composition_claim_root: str | None
+    composition_root: str | None
+    cut4_closure_root: str | None
+    fpcp_profile_id: str | None
+    fpcp_account_root: str | None
+    observation_programme_root: str | None
+    observation_full_work_claim: str
+    consumed_original_content_population_root: str | None
+
+    def __post_init__(self) -> None:
+        if self.full_work_checked_origin is not None:
+            raise ValueError("full_work_checked_origin_minted")
+        if self.authorizes_mutation:
+            raise ValueError("mutation_not_authorized")
+        if self.profile_id != FI_FRAGMENT_PROGRAMME_CHECKED_REFERENCE_V1:
+            raise ValueError("fragment_programme_reference_profile")
 
 
 @dataclass(frozen=True, slots=True)
@@ -274,7 +316,9 @@ def _reference_root(payload: dict) -> str:
     return leaf_hash("fi.fragment_programme.checked_reference.v1", payload)
 
 
-def _stored_reference_payload(reference: FragmentProgrammeCheckedReference) -> dict:
+def _stored_reference_payload(
+    reference: FragmentProgrammeCheckedReference | FragmentProgrammeCitationSubject,
+) -> dict:
     """Payload ``assemble`` hashes into ``reference_root``. Not a statute reread."""
     return {
         "profile_id": reference.profile_id,
@@ -311,12 +355,16 @@ def _stored_reference_payload(reference: FragmentProgrammeCheckedReference) -> d
     }
 
 
-def assemble_fragment_programme_checked_reference(
+def fragment_programme_citation_subject(
     request: FinlandEnactmentGenesisRequest,
     genesis,
     composition: FinlandBaseBodyFragmentComputation,
-) -> FragmentProgrammeCheckedReference:
-    """Build the reference from frozen upstream computations. Does not mint origin."""
+) -> FragmentProgrammeCitationSubject:
+    """Read the citation subject off facts the caller already built.
+
+    One blocker pass decides the outcome. This does not cite and does not
+    build a second composition. The returned subject carries no reference hash.
+    """
     blockers = citation_blockers(request, genesis, composition)
     cited = not blockers
     commitment = composition.cut4.commitment
@@ -335,7 +383,9 @@ def assemble_fragment_programme_checked_reference(
             )
             for row in commitment.temporal_claims
         )
-        calendar_dates = tuple(row.payload.calendar_date for row in fpcp.account.temporal_occurrences)
+        calendar_dates = tuple(
+            row.payload.calendar_date for row in fpcp.account.temporal_occurrences
+        )
         grouping_disposition = commitment.grouping_dependency_disposition
         grouping_evidence = commitment.grouping_dependency_evidence_root
     consumed_population_root = bound_original_content_population_root(genesis)
@@ -343,10 +393,14 @@ def assemble_fragment_programme_checked_reference(
         genesis,
         consumed_population_root=consumed_population_root,
     )
-    cited_reference = FragmentProgrammeCheckedReference(
+    return FragmentProgrammeCitationSubject(
         profile_id=FI_FRAGMENT_PROGRAMME_CHECKED_REFERENCE_V1,
         work_id=request.work_id,
-        outcome=(FragmentProgrammeCitationOutcome.CITED if cited else FragmentProgrammeCitationOutcome.WITHHELD),
+        outcome=(
+            FragmentProgrammeCitationOutcome.CITED
+            if cited
+            else FragmentProgrammeCitationOutcome.WITHHELD
+        ),
         blockers=blockers,
         full_work_checked_origin=None,
         authorizes_mutation=False,
@@ -363,11 +417,53 @@ def assemble_fragment_programme_checked_reference(
         observation_programme_root=genesis.programme_root,
         observation_full_work_claim=str(genesis.account.full_work_claim),
         consumed_original_content_population_root=consumed_population_root,
+    )
+
+
+def _reference_from_subject(
+    subject: FragmentProgrammeCitationSubject,
+) -> FragmentProgrammeCheckedReference:
+    """Stamp ``reference_root`` on a subject. Does not reread the statute."""
+    cited_reference = FragmentProgrammeCheckedReference(
+        profile_id=subject.profile_id,
+        work_id=subject.work_id,
+        outcome=subject.outcome,
+        blockers=subject.blockers,
+        full_work_checked_origin=None,
+        authorizes_mutation=False,
+        unsupported_plain_section_occurrence_ids=(
+            subject.unsupported_plain_section_occurrence_ids
+        ),
+        temporal_projections=subject.temporal_projections,
+        calendar_dates=subject.calendar_dates,
+        grouping_dependency_disposition=subject.grouping_dependency_disposition,
+        grouping_dependency_evidence_root=subject.grouping_dependency_evidence_root,
+        composition_claim_root=subject.composition_claim_root,
+        composition_root=subject.composition_root,
+        cut4_closure_root=subject.cut4_closure_root,
+        fpcp_profile_id=subject.fpcp_profile_id,
+        fpcp_account_root=subject.fpcp_account_root,
+        observation_programme_root=subject.observation_programme_root,
+        observation_full_work_claim=subject.observation_full_work_claim,
+        consumed_original_content_population_root=(
+            subject.consumed_original_content_population_root
+        ),
         reference_root="",
     )
     return replace(
         cited_reference,
         reference_root=_reference_root(_stored_reference_payload(cited_reference)),
+    )
+
+
+def assemble_fragment_programme_checked_reference(
+    request: FinlandEnactmentGenesisRequest,
+    genesis,
+    composition: FinlandBaseBodyFragmentComputation,
+) -> FragmentProgrammeCheckedReference:
+    """Build the reference from frozen upstream computations. Does not mint origin."""
+    return _reference_from_subject(
+        fragment_programme_citation_subject(request, genesis, composition)
     )
 
 
@@ -411,18 +507,34 @@ def cite_fragment_programme_checked_reference(
 def check_fragment_programme_checked_reference(
     request: FinlandEnactmentGenesisRequest,
     reference: FragmentProgrammeCheckedReference,
+    citation_subject: FragmentProgrammeCitationSubject,
 ) -> tuple[FragmentProgrammeReferenceCheckViolation, ...]:
-    """Hash the payload stored on ``reference``. Does not recompute the statute.
+    """Join ``reference`` to ``citation_subject`` for this request.
 
-    ``request`` is the caller's subject and is not read. Mutation authorization
-    and a minted full-work origin are refused. ``REFERENCE_MISMATCH`` is a
-    ``reference_root`` that is not ``_reference_root`` of that stored payload.
+    The caller passes the subject it derived from the request, genesis, and
+    readiness composition it already holds. This does not cite, does not
+    compute a composition, and does not reread the statute. A
+    ``reference_root`` that matches the stored payload is envelope integrity.
+    ``REFERENCE_MISMATCH`` is that envelope failing, or any stored field
+    differing from the subject, or a subject that does not name
+    ``request.work_id``. Rewriting a field and the root together still
+    mismatches unless those fields are the admitted subject. Mutation
+    authorization and a minted full-work origin are refused.
     """
     violations: list[FragmentProgrammeReferenceCheckViolation] = []
     if reference.authorizes_mutation:
         violations.append(FragmentProgrammeReferenceCheckViolation.MUTATION_AUTHORIZED)
     if reference.full_work_checked_origin is not None:
-        violations.append(FragmentProgrammeReferenceCheckViolation.FULL_WORK_ORIGIN_MINTED)
-    if reference.reference_root != _reference_root(_stored_reference_payload(reference)):
+        violations.append(
+            FragmentProgrammeReferenceCheckViolation.FULL_WORK_ORIGIN_MINTED
+        )
+    payload_matches = _stored_reference_payload(reference) == _stored_reference_payload(
+        citation_subject
+    )
+    if (
+        reference.reference_root != _reference_root(_stored_reference_payload(reference))
+        or citation_subject.work_id != request.work_id
+        or not payload_matches
+    ):
         violations.append(FragmentProgrammeReferenceCheckViolation.REFERENCE_MISMATCH)
     return tuple(violations)

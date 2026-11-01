@@ -13,6 +13,7 @@ from lawvm.finland.enactment_genesis import (
     FragmentCompositionOutcome,
     FragmentProgrammeCitationBlocker,
     FragmentProgrammeCitationOutcome,
+    FragmentProgrammeReferenceCheckViolation,
     check_fragment_programme_checked_reference,
     cite_fragment_programme_checked_reference,
     compute_finland_body_fragment_composition,
@@ -21,7 +22,10 @@ from lawvm.finland.enactment_genesis.body_fragment_composition import (
     ProgrammeClosureOutcome,
 )
 from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import (
+    _reference_root,
+    _stored_reference_payload,
     cite_fragment_programme_checked_reference as cite_entry,
+    fragment_programme_citation_subject,
 )
 from lawvm.finland.enactment_genesis.fragment_programme_claims import (
     FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
@@ -50,6 +54,27 @@ def _request_for(work_id: str):
     bss, payload, revision_id = _bss_and_bytes_for_work(work_id)
     request, genesis = _genesis_for_produced_bss(bss, payload, revision_id)
     return request, genesis
+
+
+def _citation_subject(request, genesis, composition=None):
+    """Subject from the readiness composition, not from a stored reference."""
+    if composition is None:
+        composition = compute_finland_body_fragment_composition(
+            request,
+            observation_genesis=genesis,
+            checked_account_profile_id=(
+                FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
+            ),
+        )
+    return fragment_programme_citation_subject(request, genesis, composition)
+
+
+def _with_rehashed_root(reference, **changes):
+    rewritten = replace(reference, **changes)
+    return replace(
+        rewritten,
+        reference_root=_reference_root(_stored_reference_payload(rewritten)),
+    )
 
 
 def _section_eids(request, occurrence_ids: tuple[str, ...]) -> tuple[str, ...]:
@@ -138,7 +163,7 @@ def test_native_2023_127_fragment_is_cited_and_full_work_origin_stays_unset() ->
         row.source_section_eid for row in genesis.bounded_plain_section_content_bank.contributions
     ) == _PLAIN_BANK_EIDS
     assert reference.observation_full_work_claim == "FullWorkGenesisObservationOnly"
-    assert check_fragment_programme_checked_reference(request, reference) == ()
+    assert "2023-01-26" not in reference.calendar_dates
     assert all(
         row.unresolved_temporal_applicability for row in genesis.bounded_plain_section_content_bank.contributions
     )
@@ -148,6 +173,8 @@ def test_native_2023_127_fragment_is_cited_and_full_work_origin_stays_unset() ->
         observation_genesis=genesis,
         checked_account_profile_id=(FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY),
     )
+    subject = fragment_programme_citation_subject(request, genesis, opted)
+    assert check_fragment_programme_checked_reference(request, reference, subject) == ()
     plain = compute_finland_body_fragment_composition(request, observation_genesis=genesis)
     assert opted.outcome is FragmentCompositionOutcome.PRODUCED
     assert opted.cut4.outcome is ProgrammeClosureOutcome.PRODUCED
@@ -157,16 +184,73 @@ def test_native_2023_127_fragment_is_cited_and_full_work_origin_stays_unset() ->
     assert opted.account.base_history_origin is None
     assert opted.fpcp is not None
     assert reference.fpcp_account_root == opted.fpcp.account.account_root
+    assert opted.source_owned_closure.closed is False
+    assert opted.source_owned_closure.named_residuals == ()
     assert plain.outcome is FragmentCompositionOutcome.WITHHELD
     assert plain.account.checked_finland_base_origin is None
+    assert plain.source_owned_closure.checked_finland_base_origin is None
+    assert plain.source_owned_closure.claims_effective_state is False
 
     forged = replace(reference, reference_root="sha256:" + "0" * 64)
-    assert check_fragment_programme_checked_reference(request, forged) != ()
+    assert check_fragment_programme_checked_reference(request, forged, subject) != ()
+
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        attach_independently_checked_programme,
+        consume_whole_work_original,
+    )
+
+    received = consume_whole_work_original(genesis)
+    assert attach_independently_checked_programme(
+        request, received, reference, subject
+    ).checked_programme == reference
+    rewritten_grouping = _with_rehashed_root(
+        reference,
+        grouping_dependency_evidence_root="sha256:" + "cd" * 32,
+    )
+    assert rewritten_grouping.reference_root != reference.reference_root
+    assert check_fragment_programme_checked_reference(
+        request, rewritten_grouping, subject
+    ) == (FragmentProgrammeReferenceCheckViolation.REFERENCE_MISMATCH,)
+    assert (
+        attach_independently_checked_programme(
+            request, received, rewritten_grouping, subject
+        ).checked_programme
+        is None
+    )
+    admitted_grouping = replace(
+        subject,
+        grouping_dependency_evidence_root="sha256:" + "cd" * 32,
+    )
+    assert check_fragment_programme_checked_reference(
+        request, rewritten_grouping, admitted_grouping
+    ) == ()
+    wrong_work = _with_rehashed_root(reference, work_id="2024/716")
+    assert check_fragment_programme_checked_reference(
+        request, wrong_work, subject
+    ) == (FragmentProgrammeReferenceCheckViolation.REFERENCE_MISMATCH,)
+    rewritten_fpcp = _with_rehashed_root(
+        reference,
+        fpcp_account_root="sha256:" + "ab" * 32,
+    )
+    assert check_fragment_programme_checked_reference(
+        request, rewritten_fpcp, subject
+    ) == (FragmentProgrammeReferenceCheckViolation.REFERENCE_MISMATCH,)
+    minted = replace(reference)
+    object.__setattr__(minted, "full_work_checked_origin", "minted")
+    object.__setattr__(
+        minted,
+        "reference_root",
+        _reference_root(_stored_reference_payload(minted)),
+    )
+    assert FragmentProgrammeReferenceCheckViolation.FULL_WORK_ORIGIN_MINTED in (
+        check_fragment_programme_checked_reference(request, minted, subject)
+    )
 
 
 def test_checker_does_not_call_the_citer(monkeypatch: pytest.MonkeyPatch) -> None:
-    request, _genesis = _request_for("2023/127")
+    request, genesis = _request_for("2023/127")
     reference = cite_fragment_programme_checked_reference(request)
+    subject = _citation_subject(request, genesis)
 
     def _boom(*_args, **_kwargs):
         raise AssertionError("citer called")
@@ -192,20 +276,21 @@ def test_checker_does_not_call_the_citer(monkeypatch: pytest.MonkeyPatch) -> Non
         _boom,
     )
     assert cite_entry is not _boom
-    assert check_fragment_programme_checked_reference(request, reference) == ()
+    assert check_fragment_programme_checked_reference(request, reference, subject) == ()
 
 
 def test_unready_and_abridged_works_stay_withheld() -> None:
     for work_id in ("2024/716", "1990/1295"):
-        request, _genesis = _request_for(work_id)
+        request, genesis = _request_for(work_id)
         reference = cite_fragment_programme_checked_reference(request)
+        subject = _citation_subject(request, genesis)
         assert reference.outcome is FragmentProgrammeCitationOutcome.WITHHELD
         assert reference.full_work_checked_origin is None
         assert reference.authorizes_mutation is False
         assert reference.calendar_dates == ()
         assert reference.temporal_projections == ()
         assert FragmentProgrammeCitationBlocker.COMPOSITION_NOT_PRODUCED in (reference.blockers)
-        assert check_fragment_programme_checked_reference(request, reference) == ()
+        assert check_fragment_programme_checked_reference(request, reference, subject) == ()
 
 
 def test_one_citation_checks_the_ready_account_once() -> None:
@@ -288,7 +373,9 @@ def test_missing_content_family_stays_withheld_and_unsupported() -> None:
     incomplete = _richer_original_sections_payload(include_exclusion=False)
     bss, raw, revision_id = _closed_bss(payload=incomplete, work_id="2099/1")
     request = _genesis_request(bss, raw, revision_id)
+    incomplete_genesis = compute_finland_enactment_genesis(request)
     reference = cite_fragment_programme_checked_reference(request)
+    incomplete_subject = _citation_subject(request, incomplete_genesis)
     assert reference.outcome is FragmentProgrammeCitationOutcome.WITHHELD
     assert reference.full_work_checked_origin is None
     assert reference.authorizes_mutation is False
@@ -299,7 +386,9 @@ def test_missing_content_family_stays_withheld_and_unsupported() -> None:
         "sec_6",
         "sec_7",
     )
-    assert check_fragment_programme_checked_reference(request, reference) == ()
+    assert check_fragment_programme_checked_reference(
+        request, reference, incomplete_subject
+    ) == ()
 
     complete = _richer_original_sections_payload(include_exclusion=True)
     bss, raw, revision_id = _closed_bss(payload=complete, work_id="2099/1")
@@ -316,7 +405,9 @@ def test_missing_content_family_stays_withheld_and_unsupported() -> None:
     assert cited.consumed_original_content_population_root != (
         reference.consumed_original_content_population_root
     )
-    assert check_fragment_programme_checked_reference(request, cited) == ()
+    assert check_fragment_programme_checked_reference(
+        request, cited, _citation_subject(request, genesis)
+    ) == ()
 
     member_roots = tuple(
         row.member_root

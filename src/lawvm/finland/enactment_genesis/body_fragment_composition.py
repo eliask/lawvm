@@ -3520,7 +3520,8 @@ def _compute_finland_body_fragment_composition(
             cut4_check_result_root=cut4.check_result_root,
         )
     from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import (
-        assemble_fragment_programme_checked_reference,
+        _reference_from_subject,
+        fragment_programme_citation_subject,
     )
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
         _checked_programme_can_attach,
@@ -3536,8 +3537,10 @@ def _compute_finland_body_fragment_composition(
     else:
         # Assemble only when the receipt would keep the citation. Hold the
         # depth guard across that build so it does not assemble again. The
-        # readiness profile does not cite.
+        # readiness profile does not cite. The subject is the readiness
+        # composition just built. The reference is checked against it.
         reference = None
+        citation_subject = None
         if (
             _checked_programme_can_attach(consume_whole_work_original(genesis), fpcp)
             and not _fragment_claims_checker_is_open()
@@ -3551,11 +3554,12 @@ def _compute_finland_body_fragment_composition(
                         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
                     ),
                 )
-                reference = assemble_fragment_programme_checked_reference(
+                citation_subject = fragment_programme_citation_subject(
                     request,
                     genesis,
                     readiness_composition,
                 )
+                reference = _reference_from_subject(citation_subject)
             finally:
                 _checked_programme_depth.reset(token)
         whole_work_original = whole_work_receipt_for_composition(
@@ -3563,6 +3567,7 @@ def _compute_finland_body_fragment_composition(
             genesis,
             fpcp,
             reference,
+            citation_subject,
         )
         source_owned_closure, source_construction_account = (
             _source_owned_programme_projection(request, genesis, cut2)

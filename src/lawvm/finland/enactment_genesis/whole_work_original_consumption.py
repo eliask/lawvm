@@ -32,9 +32,11 @@ and occurrence. An evidence-only revision stays on the ledger. Its
 section text is not original content. A legal attachment or another
 body role on its own revision still is.
 
-When the readiness citation is cited and its checker accepts it, the
-receipt keeps that programme. The citation does not mint a checked
-origin and does not make the original effective on its retained date.
+When the readiness citation is cited and its checker accepts it against
+the citation subject already derived for this request, the receipt keeps
+that programme. A self-consistent reference hash is not that acceptance.
+The citation does not mint a checked origin and does not make the
+original effective on its retained date.
 """
 
 from __future__ import annotations
@@ -47,6 +49,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import (
         FragmentProgrammeCheckedReference,
+        FragmentProgrammeCitationSubject,
     )
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         FragmentProgrammeClaimComputation,
@@ -269,12 +272,15 @@ def attach_independently_checked_programme(
     request: FinlandEnactmentGenesisRequest,
     received: WholeWorkOriginalConsumption,
     reference: FragmentProgrammeCheckedReference,
+    citation_subject: FragmentProgrammeCitationSubject,
 ) -> WholeWorkOriginalConsumption:
-    """Keep a cited programme only when its checker accepts that reference.
+    """Keep a cited programme only when it joins the admitted subject.
 
-    The reference is already built. A withheld citation, a minted origin, or
-    a re-entered call leaves the receipt without a programme. This does not
-    set an effective date and does not compute another reference.
+    ``citation_subject`` is the facts this computation already derived.
+    The reference is untrusted until the checker compares it with that
+    subject. A matching hash alone, a withheld citation, a minted origin,
+    or a re-entered call leaves the receipt without a programme. This does
+    not set an effective date and does not compute another reference.
     """
     if (
         _checked_programme_depth.get()
@@ -293,7 +299,9 @@ def attach_independently_checked_programme(
             or reference.full_work_checked_origin is not None
             or reference.authorizes_mutation
             or reference.work_id != received.work_id
-            or check_fragment_programme_checked_reference(request, reference)
+            or check_fragment_programme_checked_reference(
+                request, reference, citation_subject
+            )
         ):
             return received
         return replace(received, checked_programme=reference)
@@ -306,12 +314,23 @@ def whole_work_receipt_for_composition(
     genesis: FinlandEnactmentGenesisComputation,
     fpcp: FragmentProgrammeClaimComputation | None,
     reference: FragmentProgrammeCheckedReference | None = None,
+    citation_subject: FragmentProgrammeCitationSubject | None = None,
 ) -> WholeWorkOriginalConsumption:
-    """Receipt for this composition. The readiness profile does not cite itself."""
+    """Receipt for this composition. The readiness profile does not cite itself.
+
+    A reference without the subject just derived for this request is not
+    attached. The hash on the reference is not that subject.
+    """
     received = consume_whole_work_original(genesis)
-    if reference is None or not _checked_programme_can_attach(received, fpcp):
+    if (
+        reference is None
+        or citation_subject is None
+        or not _checked_programme_can_attach(received, fpcp)
+    ):
         return received
-    return attach_independently_checked_programme(request, received, reference)
+    return attach_independently_checked_programme(
+        request, received, reference, citation_subject
+    )
 
 
 def _revisions_admitted_for_original_content(
