@@ -18,7 +18,7 @@ Executable temporal authority is carried by explicit temporal events.
 """
 
 from dataclasses import dataclass, replace as dc_replace
-from typing import Literal, NamedTuple, Never, final
+from typing import Literal, NamedTuple, Never, cast, final
 from collections.abc import Callable, Iterable, Sequence
 
 from lawvm.core.ir import (
@@ -221,6 +221,8 @@ from lawvm.core.timeline_results import (
     TimelineOrdinaryHistoryCompositionAgreement,
     TimelineOrdinaryHistoryCompositionExpectedPopulation,
     TimelineOrdinaryHistoryOriginalCustody,
+    NoContributionHistory,
+    OrdinaryCompositionCompileInput,
     timeline_ordinary_history_original_custody_from_receiving,
     derive_committed_contribution_write_origin,
     TimelineInfluenceActivation,
@@ -1486,6 +1488,297 @@ def _refuse_missing_parent_composition_subject(
     )
 
 
+@final
+class _UnownedHistoryPopulation(Exception):
+    """The supplied expectation is not the population its composition owns.
+
+    This is not a public refusal. The compile owner still runs the nominal
+    checker so the existing population disagreement, path, and evidence stay.
+    """
+
+
+@final
+class _OrdinaryCustodyAwaitingChecker(Exception):
+    """Exact custody type is still the ordinary checker's refusal.
+
+    ``compile_timelines_ex`` reports a population disagreement before this
+    type error. Admission must not replace that disagreement.
+    """
+
+
+def _owned_population(supplied: object, owned: object) -> object:
+    if supplied is owned or supplied == owned:
+        return owned
+    raise _UnownedHistoryPopulation()
+
+
+def admit_history_compile_input(
+    *,
+    entry: Literal["compile_timelines", "compile_timelines_ex"],
+    checked_transition_history_input: (
+        TimelineCheckedTransitionHistoryInputAccount | None
+    ) = None,
+    checked_history_composition: TimelineCheckedHistoryComposition | None = None,
+    checked_history_composition_expected_population: (
+        TimelineCheckedHistoryCompositionExpectedPopulation | None
+    ) = None,
+    checked_history_composition_projection: dict[str, JsonValue] | None = None,
+    checked_history_composition_expectation: bytes | None = None,
+    ordinary_history_composition: TimelineOrdinaryHistoryComposition | None = None,
+    ordinary_history_composition_expected_population: (
+        TimelineOrdinaryHistoryCompositionExpectedPopulation | None
+    ) = None,
+    ordinary_history_composition_projection: dict[str, JsonValue] | None = None,
+    ordinary_history_composition_expectation: bytes | None = None,
+    ordinary_history_original_custody: TimelineOrdinaryHistoryOriginalCustody | None = None,
+    parent_composition_receiving_input: (
+        TimelineParentCompositionReceivingInput | None
+    ) = None,
+) -> (
+    NoContributionHistory
+    | TimelineCheckedTransitionHistoryInputAccount
+    | TimelineParentCheckedCompositionRelation
+    | OrdinaryCompositionCompileInput
+):
+    """Admit exactly one history mode from the legacy keyword set.
+
+    ``parent_composition_receiving_input`` stays an invocation anchor. It is
+    not a history mode, and custody is not recovered from a pointer embedded
+    in the candidate.
+    """
+
+    if entry == "compile_timelines":
+        if (
+            checked_transition_history_input is not None
+            and checked_history_composition is not None
+        ):
+            raise ValueError(
+                "compile_timelines cannot combine a singular checked-history input "
+                "with a checked-history composition"
+            )
+        if (checked_history_composition is None) != (
+            checked_history_composition_expected_population is None
+        ):
+            raise ValueError(
+                "checked-history composition requires its independently retained population"
+            )
+        if checked_history_composition is None and (
+            checked_history_composition_projection is not None
+            or checked_history_composition_expectation is not None
+        ):
+            raise ValueError(
+                "checked-history composition projection requires its typed composition"
+            )
+        if (ordinary_history_composition is None) != (
+            ordinary_history_composition_expected_population is None
+        ):
+            raise ValueError(
+                "ordinary-history composition requires its independently retained population"
+            )
+        if ordinary_history_composition is None and (
+            ordinary_history_composition_projection is not None
+            or ordinary_history_composition_expectation is not None
+            or ordinary_history_original_custody is not None
+        ):
+            raise ValueError(
+                "ordinary-history composition projection requires its typed composition"
+            )
+        if (
+            checked_history_composition is not None
+            and ordinary_history_composition is not None
+        ):
+            raise ValueError(
+                "compile_timelines cannot combine checked-history and ordinary-history composition"
+            )
+        if (
+            checked_transition_history_input is not None
+            and ordinary_history_composition is not None
+        ):
+            raise ValueError(
+                "compile_timelines cannot combine a singular checked-history input "
+                "with an ordinary-history composition"
+            )
+    elif entry == "compile_timelines_ex":
+        if (
+            checked_transition_history_input is not None
+            and checked_history_composition is not None
+        ):
+            raise ValueError(
+                "compile_timelines_ex cannot combine a singular checked-history input "
+                "with a checked-history composition"
+            )
+        if (
+            checked_history_composition is not None
+            and ordinary_history_composition is not None
+        ):
+            raise ValueError(
+                "compile_timelines_ex cannot combine checked-history and ordinary-history composition"
+            )
+        if (
+            checked_transition_history_input is not None
+            and ordinary_history_composition is not None
+        ):
+            raise ValueError(
+                "compile_timelines_ex cannot combine a singular checked-history input "
+                "with an ordinary-history composition"
+            )
+        if (ordinary_history_composition is None) != (
+            ordinary_history_composition_expected_population is None
+        ):
+            raise ValueError(
+                "ordinary-history composition requires its independently retained population"
+            )
+        if checked_history_composition is None and (
+            checked_history_composition_expected_population is not None
+        ):
+            raise ValueError(
+                "checked_history_composition_expected_population requires a composition"
+            )
+        if (
+            ordinary_history_composition is None
+            and ordinary_history_original_custody is not None
+        ):
+            raise ValueError(
+                "ordinary-history original custody requires its typed composition"
+            )
+    else:
+        raise ValueError("history admission entry is not a compile entry")
+
+    if checked_transition_history_input is not None:
+        if entry == "compile_timelines_ex" and (
+            type(checked_transition_history_input)
+            is not TimelineCheckedTransitionHistoryInputAccount
+        ):
+            raise TypeError(
+                "checked_transition_history_input must be an exact "
+                "TimelineCheckedTransitionHistoryInputAccount"
+            )
+        return checked_transition_history_input
+    if checked_history_composition is not None:
+        if entry == "compile_timelines":
+            if type(checked_history_composition) is not TimelineCheckedHistoryComposition:
+                raise TypeError("checked-history composition must be exact")
+            if (
+                type(checked_history_composition_expected_population)
+                is not TimelineCheckedHistoryCompositionExpectedPopulation
+            ):
+                raise TypeError("checked-history retained population must be exact")
+        else:
+            if type(checked_history_composition) is not TimelineCheckedHistoryComposition:
+                raise TypeError("checked_history_composition must be an exact composition")
+            if (
+                type(checked_history_composition_expected_population)
+                is not TimelineCheckedHistoryCompositionExpectedPopulation
+            ):
+                raise TypeError(
+                    "checked_history_composition requires its exact retained population"
+                )
+        if checked_history_composition_expected_population is None:
+            raise TypeError("checked_history_composition requires its exact retained population")
+        owned_expected = _owned_population(
+            checked_history_composition_expected_population,
+            checked_history_composition.expected_population,
+        )
+        if type(owned_expected) is not TimelineCheckedHistoryCompositionExpectedPopulation:
+            raise TypeError("checked-history retained population must be exact")
+        return TimelineParentCheckedCompositionRelation(
+            composition=checked_history_composition,
+            expected_population=owned_expected,
+        )
+    if ordinary_history_composition is not None:
+        if entry == "compile_timelines":
+            if type(ordinary_history_composition) is not TimelineOrdinaryHistoryComposition:
+                raise TypeError("ordinary-history composition must be exact")
+            if (
+                type(ordinary_history_composition_expected_population)
+                is not TimelineOrdinaryHistoryCompositionExpectedPopulation
+            ):
+                raise TypeError("ordinary-history retained population must be exact")
+        resolved_custody = _admit_ordinary_original_custody(
+            entry=entry,
+            ordinary_history_original_custody=ordinary_history_original_custody,
+            parent_composition_receiving_input=parent_composition_receiving_input,
+        )
+        if entry == "compile_timelines_ex":
+            if type(ordinary_history_composition) is not TimelineOrdinaryHistoryComposition:
+                raise TypeError("ordinary_history_composition must be exact")
+            if (
+                type(ordinary_history_composition_expected_population)
+                is not TimelineOrdinaryHistoryCompositionExpectedPopulation
+            ):
+                raise TypeError(
+                    "ordinary_history_composition requires its exact retained population"
+                )
+            if type(resolved_custody) is not TimelineOrdinaryHistoryOriginalCustody:
+                raise _OrdinaryCustodyAwaitingChecker()
+        if ordinary_history_composition_expected_population is None:
+            raise TypeError("ordinary_history_composition requires its exact retained population")
+        owned_expected = _owned_population(
+            ordinary_history_composition_expected_population,
+            ordinary_history_composition.expected_population,
+        )
+        if type(owned_expected) is not TimelineOrdinaryHistoryCompositionExpectedPopulation:
+            raise TypeError("ordinary-history retained population must be exact")
+        return OrdinaryCompositionCompileInput(
+            relation=TimelineParentOrdinaryCompositionRelation(
+                composition=ordinary_history_composition,
+                expected_population=owned_expected,
+            ),
+            original_custody=resolved_custody,
+        )
+    return NoContributionHistory()
+
+
+def _admit_ordinary_original_custody(
+    *,
+    entry: Literal["compile_timelines", "compile_timelines_ex"],
+    ordinary_history_original_custody: TimelineOrdinaryHistoryOriginalCustody | None,
+    parent_composition_receiving_input: TimelineParentCompositionReceivingInput | None,
+) -> TimelineOrdinaryHistoryOriginalCustody:
+    if entry == "compile_timelines":
+        if parent_composition_receiving_input is None:
+            raise ValueError(
+                "ordinary-history composition requires the separate exact "
+                "parent receiving input to derive its original custody"
+            )
+        derived = timeline_ordinary_history_original_custody_from_receiving(
+            parent_composition_receiving_input
+        )
+        if ordinary_history_original_custody is not None and (
+            type(ordinary_history_original_custody)
+            is not TimelineOrdinaryHistoryOriginalCustody
+            or ordinary_history_original_custody != derived
+        ):
+            raise ValueError(
+                "ordinary-history original custody differs from the original "
+                "parent receiving custody"
+            )
+        return derived
+    if parent_composition_receiving_input is not None:
+        derived = timeline_ordinary_history_original_custody_from_receiving(
+            parent_composition_receiving_input
+        )
+        if (
+            ordinary_history_original_custody is not None
+            and ordinary_history_original_custody != derived
+        ):
+            raise ValueError(
+                "ordinary-history original custody differs from the original "
+                "parent receiving custody"
+            )
+        resolved: TimelineOrdinaryHistoryOriginalCustody | None = derived
+    else:
+        resolved = ordinary_history_original_custody
+    if resolved is None:
+        raise ValueError(
+            "ordinary-history composition requires retained original selected-source "
+            "and process custody separate from the returned candidate"
+        )
+    # Composition type errors still precede this custody type error. The
+    # compile_timelines_ex caller checks the type after those errors.
+    return cast(TimelineOrdinaryHistoryOriginalCustody, resolved)
+
+
 def _compile_timelines_owner(
     base: IRStatute,
     ops: Sequence[LegalOperation],
@@ -1751,38 +2044,45 @@ def _compile_timelines_owner(
             )
         if type(parent_disagreement) is not TimelineParentCompositionAgreement:
             raise TypeError("Core parent receiver returned an unknown result")
-    if checked_transition_history_input is not None and checked_history_composition is not None:
-        raise ValueError(
-            "compile_timelines cannot combine a singular checked-history input "
-            "with a checked-history composition"
+    try:
+        history_input = admit_history_compile_input(
+            entry="compile_timelines",
+            checked_transition_history_input=checked_transition_history_input,
+            checked_history_composition=checked_history_composition,
+            checked_history_composition_expected_population=(
+                checked_history_composition_expected_population
+            ),
+            checked_history_composition_projection=checked_history_composition_projection,
+            checked_history_composition_expectation=checked_history_composition_expectation,
+            ordinary_history_composition=ordinary_history_composition,
+            ordinary_history_composition_expected_population=(
+                ordinary_history_composition_expected_population
+            ),
+            ordinary_history_composition_projection=ordinary_history_composition_projection,
+            ordinary_history_composition_expectation=ordinary_history_composition_expectation,
+            ordinary_history_original_custody=ordinary_history_original_custody,
+            parent_composition_receiving_input=parent_composition_receiving_input,
         )
-    if (checked_history_composition is None) != (
-        checked_history_composition_expected_population is None
+    except _UnownedHistoryPopulation:
+        history_input = None
+    if type(history_input) is TimelineCheckedTransitionHistoryInputAccount and (
+        history_input is not checked_transition_history_input
     ):
-        raise ValueError(
-            "checked-history composition requires its independently retained population"
-        )
-    if checked_history_composition is None and (
-        checked_history_composition_projection is not None
-        or checked_history_composition_expectation is not None
+        raise RuntimeError("admitted singular checked history is not the invocation input")
+    if type(history_input) is TimelineParentCheckedCompositionRelation and (
+        history_input.composition is not checked_history_composition
     ):
-        raise ValueError(
-            "checked-history composition projection requires its typed composition"
-        )
-    if (ordinary_history_composition is None) != (
-        ordinary_history_composition_expected_population is None
+        raise RuntimeError("admitted checked composition is not the invocation composition")
+    if type(history_input) is OrdinaryCompositionCompileInput and (
+        history_input.relation.composition is not ordinary_history_composition
     ):
-        raise ValueError(
-            "ordinary-history composition requires its independently retained population"
-        )
-    if ordinary_history_composition is None and (
-        ordinary_history_composition_projection is not None
-        or ordinary_history_composition_expectation is not None
-        or ordinary_history_original_custody is not None
+        raise RuntimeError("admitted ordinary composition is not the invocation composition")
+    if type(history_input) is NoContributionHistory and (
+        checked_transition_history_input is not None
+        or checked_history_composition is not None
+        or ordinary_history_composition is not None
     ):
-        raise ValueError(
-            "ordinary-history composition projection requires its typed composition"
-        )
+        raise RuntimeError("admitted empty history dropped a supplied history input")
     composition_accounts: tuple[TimelineCheckedTransitionHistoryInputAccount, ...] = ()
     legacy_input_account_for_roots = input_account
     rebuilt_complete_history_input_account: TimelineCompleteHistoryInputAccount | None = None
@@ -1954,10 +2254,6 @@ def _compile_timelines_owner(
                     ),
                 )
             )
-    elif checked_history_composition_expected_population is not None:
-        raise ValueError(
-            "checked-history retained population requires a typed composition"
-        )
     elif ordinary_history_composition is not None:
         if type(ordinary_history_composition) is not TimelineOrdinaryHistoryComposition:
             raise TypeError("ordinary-history composition must be exact")
@@ -2019,10 +2315,6 @@ def _compile_timelines_owner(
                 "ordinary-history composition output projection differs from "
                 "its retained prewrite input"
             )
-    elif ordinary_history_composition_expected_population is not None:
-        raise ValueError(
-            "ordinary-history retained population requires a typed composition"
-        )
     plan_issue_start = len(issue_sink) if issue_sink is not None else 0
     map_workspace = TimelineMapWorkspace(base_statute_id=base.statute_id)
     temporal_event_authority_bindings: tuple[
@@ -6460,62 +6752,32 @@ def _compile_timelines_ex_captured(
     ) = None
     composition_projection: dict[str, JsonValue] | None = None
     composition_expectation: bytes | None = None
-    if checked_transition_history_input is not None and checked_history_composition is not None:
-        raise ValueError(
-            "compile_timelines_ex cannot combine a singular checked-history input "
-            "with a checked-history composition"
+    try:
+        history_input = admit_history_compile_input(
+            entry="compile_timelines_ex",
+            checked_transition_history_input=checked_transition_history_input,
+            checked_history_composition=checked_history_composition,
+            checked_history_composition_expected_population=(
+                checked_history_composition_expected_population
+            ),
+            ordinary_history_composition=ordinary_history_composition,
+            ordinary_history_composition_expected_population=(
+                ordinary_history_composition_expected_population
+            ),
+            ordinary_history_original_custody=ordinary_history_original_custody,
+            parent_composition_receiving_input=parent_composition_receiving_input,
         )
-    if checked_history_composition is not None and ordinary_history_composition is not None:
-        raise ValueError(
-            "compile_timelines_ex cannot combine checked-history and ordinary-history composition"
-        )
-    if checked_transition_history_input is not None and ordinary_history_composition is not None:
-        raise ValueError(
-            "compile_timelines_ex cannot combine a singular checked-history input "
-            "with an ordinary-history composition"
-        )
-    if (ordinary_history_composition is None) != (
-        ordinary_history_composition_expected_population is None
-    ):
-        raise ValueError(
-            "ordinary-history composition requires its independently retained population"
-        )
-    if checked_history_composition is None and (
-        checked_history_composition_expected_population is not None
-    ):
-        raise ValueError(
-            "checked_history_composition_expected_population requires a composition"
-        )
-    if ordinary_history_composition is None and ordinary_history_original_custody is not None:
-        raise ValueError(
-            "ordinary-history original custody requires its typed composition"
-        )
+    except (_UnownedHistoryPopulation, _OrdinaryCustodyAwaitingChecker):
+        history_input = None
     resolved_original_custody: TimelineOrdinaryHistoryOriginalCustody | None = None
-    if ordinary_history_composition is not None:
-        # Custody is derived only from the separately supplied exact parent
-        # subject; the composition's embedded subject is the candidate's claim
-        # and is never an independent anchor.
-        if parent_composition_receiving_input is not None:
-            resolved_original_custody = (
-                timeline_ordinary_history_original_custody_from_receiving(
-                    parent_composition_receiving_input
-                )
-            )
-            if (
-                ordinary_history_original_custody is not None
-                and ordinary_history_original_custody != resolved_original_custody
-            ):
-                raise ValueError(
-                    "ordinary-history original custody differs from the original "
-                    "parent receiving custody"
-                )
-        else:
-            resolved_original_custody = ordinary_history_original_custody
-        if resolved_original_custody is None:
-            raise ValueError(
-                "ordinary-history composition requires retained original selected-source "
-                "and process custody separate from the returned candidate"
-            )
+    if type(history_input) is OrdinaryCompositionCompileInput:
+        resolved_original_custody = history_input.original_custody
+    elif ordinary_history_composition is not None:
+        resolved_original_custody = _admit_ordinary_original_custody(
+            entry="compile_timelines_ex",
+            ordinary_history_original_custody=ordinary_history_original_custody,
+            parent_composition_receiving_input=parent_composition_receiving_input,
+        )
     required_effect_influence_account: (
         TimelineRequiredEffectInfluenceAccount | None
     ) = None
@@ -6851,10 +7113,6 @@ def _compile_timelines_ex_captured(
         )
         composition_expectation = canonical_json_bytes(composition_projection)
         contribution_producers = ()
-    elif checked_history_composition_expected_population is not None:
-        raise ValueError(
-            "checked_history_composition_expected_population requires a composition"
-        )
     else:
         composition_projection = None
         composition_expectation = None

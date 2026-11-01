@@ -30,7 +30,7 @@ from itertools import pairwise
 from dataclasses import dataclass, field
 from enum import Enum, StrEnum
 from types import MappingProxyType
-from typing import TYPE_CHECKING, ClassVar, Literal, assert_never, final, get_args
+from typing import TYPE_CHECKING, ClassVar, Literal, TypeVar, assert_never, final, get_args
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_occurrence import TimelineMapWorkspaceFinishBundle
@@ -3958,6 +3958,9 @@ class TimelineCompilationResult:
     # Compile-produced required-effect influence for later PIT-1. None on the
     # default empty-contribution compile. Omitted from the durable artifact.
     required_effect_influence_account: "TimelineRequiredEffectInfluenceAccount | None" = None  # pep649-forward-ref: same-module class defined later
+    # Present only when this compile already had every fact the verified
+    # route requires. Absence is not a checked empty influence account.
+    verified_compilation: "VerifiedTimelineCompilation | None" = None  # pep649-forward-ref: same-module class defined later
 
     def __post_init__(
         self,
@@ -4223,6 +4226,48 @@ class TimelineCompilationResult:
                     "TimelineCompilationResult.required_effect_influence_account "
                     "must contain an exact TimelineRequiredEffectInfluenceAccount "
                     "or None"
+                )
+        if self.verified_compilation is not None:
+            if type(self.verified_compilation) is not VerifiedTimelineCompilation:
+                raise TypeError(
+                    "TimelineCompilationResult.verified_compilation must contain "
+                    "an exact VerifiedTimelineCompilation or None"
+                )
+            verified = self.verified_compilation
+            if (
+                self.input_account is None
+                or verified.input_account is not self.input_account
+                or self.complete_history_input_account is None
+                or verified.complete_history_input_account
+                is not self.complete_history_input_account
+                or self.finish_bundle is None
+                or verified.finish_bundle is not self.finish_bundle
+                or self.output_verification_agreement is None
+                or verified.output_verification is not self.output_verification_agreement
+                or self.version_index_account is None
+                or verified.version_index is not self.version_index_account
+                or self.required_effect_influence_account is None
+                or verified.required_effect_influence_account
+                is not self.required_effect_influence_account
+                or verified.frozen_output_product is not self.frozen_output_product
+            ):
+                raise ValueError(
+                    "TimelineCompilationResult.verified_compilation must join "
+                    "the exact result-owned compile facts"
+                )
+            if self.ordinary_history_composition is not None:
+                if type(verified.history_binding) is not (
+                    TimelineOrdinaryHistoryOutputBindingAgreement
+                ):
+                    raise TypeError(
+                        "verified ordinary compilation requires its ordinary "
+                        "history binding"
+                    )
+            elif type(verified.history_binding) is not (
+                TimelineCheckedHistoryOutputBindingAgreement
+            ):
+                raise TypeError(
+                    "verified checked compilation requires its checked history binding"
                 )
 
     def to_wire_artifact(
@@ -5765,6 +5810,93 @@ class TimelineRequiredEffectInfluenceAccount:
                 }
             ),
         )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class VerifiedTimelineCompilation:
+    """Required facts for one verified compile. Timelines are not stored twice.
+
+    ``timelines`` and ``frozen_output_product`` are read from the finish
+    bundle. A missing influence account is not accepted as checked emptiness:
+    the influence field is required, and the no-contribution route keeps
+    returning ``TimelineCompilationResult`` without this carrier.
+    """
+
+    input_account: TimelineCompilationInputAccount
+    complete_history_input_account: TimelineCompleteHistoryInputAccount
+    finish_bundle: "TimelineMapWorkspaceFinishBundle"  # pep649-forward-ref: TimelineMapWorkspaceFinishBundle owned in timeline_occurrence
+    output_verification: TimelineOutputVerificationAgreement
+    history_binding: (
+        TimelineCheckedHistoryOutputBindingAgreement
+        | TimelineOrdinaryHistoryOutputBindingAgreement
+    )
+    version_index: TimelineVersionIndexAccount
+    required_effect_influence_account: TimelineRequiredEffectInfluenceAccount
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    @property
+    def timelines(self) -> Mapping[LegalAddress, ProvisionTimeline]:
+        return self.finish_bundle.timelines
+
+    @property
+    def frozen_output_product(self) -> TimelineFrozenOutputProduct:
+        return self.finish_bundle.frozen_product
+
+    def __post_init__(self) -> None:
+        if type(self.input_account) is not TimelineCompilationInputAccount:
+            raise TypeError("verified compilation requires its exact input account")
+        if type(self.complete_history_input_account) is not TimelineCompleteHistoryInputAccount:
+            raise TypeError("verified compilation requires its exact complete history account")
+        if self.complete_history_input_account.legacy_input_account is not self.input_account:
+            raise ValueError("verified compilation changed the admitted input account")
+        from lawvm.core.timeline_occurrence import TimelineMapWorkspaceFinishBundle
+
+        if type(self.finish_bundle) is not TimelineMapWorkspaceFinishBundle:
+            raise TypeError("verified compilation requires the exact finish bundle")
+        if type(self.output_verification) is not TimelineOutputVerificationAgreement:
+            raise TypeError("verified compilation requires independent output verification")
+        if type(self.version_index) is not TimelineVersionIndexAccount:
+            raise TypeError("verified compilation requires the exact version index")
+        if type(self.required_effect_influence_account) is not TimelineRequiredEffectInfluenceAccount:
+            raise TypeError("verified compilation requires an explicit influence account")
+        if (
+            self.required_effect_influence_account.affected_work_id
+            != self.input_account.base_statute_id
+        ):
+            raise ValueError(
+                "verified compilation influence account names a different affected work"
+            )
+        product = self.finish_bundle.frozen_product
+        if type(product) is not TimelineFrozenOutputProduct:
+            raise TypeError("verified compilation finish bundle lost its frozen product")
+        inventory = product.root_inventory
+        if (
+            self.output_verification.output_account_root
+            != inventory.output_account.baseline_root
+            or self.output_verification.value_map_root
+            != inventory.value_map.baseline_root
+            or self.output_verification.occurrence_mapping_root
+            != inventory.occurrence_mapping.baseline_root
+        ):
+            raise ValueError("verified compilation does not join the three frozen output roots")
+        binding = self.history_binding
+        if type(binding) is TimelineOrdinaryHistoryOutputBindingAgreement:
+            output_account_root = binding.output_account_root
+        elif type(binding) is TimelineCheckedHistoryOutputBindingAgreement:
+            output_account_root = binding.output_account_root
+        else:
+            raise TypeError(
+                "verified compilation history binding must be checked or ordinary"
+            )
+        if output_account_root != inventory.output_account.baseline_root:
+            raise ValueError(
+                "verified compilation history binding does not join the finished output account"
+            )
 
 
 @final
@@ -10250,6 +10382,45 @@ class TimelineParentOrdinaryCompositionRelation:
             raise ValueError(
                 "ordinary parent composition does not own the supplied expectation"
             )
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class NoContributionHistory:
+    """Explicit marker that one compile admits no contribution history."""
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class OrdinaryCompositionCompileInput:
+    """Ordinary composition relation plus the custody the compile admits."""
+
+    relation: TimelineParentOrdinaryCompositionRelation
+    original_custody: TimelineOrdinaryHistoryOriginalCustody
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.relation) is not TimelineParentOrdinaryCompositionRelation:
+            raise TypeError("ordinary compile input requires its ordinary relation")
+        if type(self.original_custody) is not TimelineOrdinaryHistoryOriginalCustody:
+            raise TypeError("ordinary compile input requires exact original custody")
+
+
+type HistoryCompileInput = (
+    NoContributionHistory
+    | TimelineCheckedTransitionHistoryInputAccount
+    | TimelineParentCheckedCompositionRelation
+    | OrdinaryCompositionCompileInput
+)
 
 
 @final
@@ -15321,6 +15492,79 @@ TimelineCheckedHistoryCompositionCheckResult = (
     | TimelineCheckedHistoryCompositionDisagreement
 )
 
+_HistoryFindingT = TypeVar("_HistoryFindingT")
+
+
+def _history_ordered_population_finding(
+    actual: tuple[object, ...],
+    expected: tuple[object, ...],
+    *,
+    path: str,
+    detail: str,
+    refuse: Callable[[str, str], _HistoryFindingT],
+) -> _HistoryFindingT | None:
+    """Exact ordered equality, including repeated occurrences."""
+
+    if actual != expected:
+        return refuse(path, detail)
+    return None
+
+
+def _history_terminal_slot_bijection_finding(
+    actual_keys: tuple[object, ...],
+    expected_keys: tuple[object, ...],
+    *,
+    path: str,
+    detail: str,
+    refuse: Callable[[str, str], _HistoryFindingT],
+) -> _HistoryFindingT | None:
+    """One terminal per expected slot and one expected slot per terminal."""
+
+    actual_counts: dict[object, int] = {}
+    expected_counts: dict[object, int] = {}
+    for key in actual_keys:
+        actual_counts[key] = actual_counts.get(key, 0) + 1
+    for key in expected_keys:
+        expected_counts[key] = expected_counts.get(key, 0) + 1
+    if actual_counts != expected_counts:
+        return refuse(path, detail)
+    return None
+
+
+def _history_endpoint_pair_finding(
+    *,
+    actual_state_root: str,
+    actual_revision: int,
+    expected_state_root: str,
+    expected_revision: int,
+    path: str,
+    detail: str,
+    refuse: Callable[[str, str], _HistoryFindingT],
+) -> _HistoryFindingT | None:
+    """Endpoint equality over one state-root and revision pair."""
+
+    if actual_state_root != expected_state_root or actual_revision != expected_revision:
+        return refuse(path, detail)
+    return None
+
+
+def _history_negative_influence_conservation_finding(
+    *,
+    influence_count: int,
+    expected_influence_count: int,
+    positive_output_count: int,
+    path: str,
+    detail: str,
+    refuse: Callable[[str, str], _HistoryFindingT],
+) -> _HistoryFindingT | None:
+    """Negative influence is conserved independently of positive output count."""
+
+    if type(positive_output_count) is not int:
+        raise TypeError("positive output count must be an exact int")
+    if influence_count != expected_influence_count:
+        return refuse(path, detail)
+    return None
+
 
 def check_timeline_checked_history_composition(
     composition: TimelineCheckedHistoryComposition,
@@ -15361,12 +15605,21 @@ def check_timeline_checked_history_composition(
         if expected_population is None
         else expected_population
     )
-    if composition.expected_population != expected:
-        return disagreement(
+    population_finding = _history_ordered_population_finding(
+        (composition.expected_population,),
+        (expected,),
+        path="expected_population",
+        detail=(
+            "returned composition differs from the separately retained source and interval expectation"
+        ),
+        refuse=lambda path, detail: disagreement(
             TimelineCheckedHistoryCompositionDisagreementCode.POPULATION,
-            "expected_population",
-            "returned composition differs from the separately retained source and interval expectation",
-        )
+            path,
+            detail,
+        ),
+    )
+    if population_finding is not None:
+        return population_finding
     retained_account = composition.retained_unresolved_influence_account
     if retained_account is not None:
         if composition.waves or expected.waves:
@@ -15375,12 +15628,19 @@ def check_timeline_checked_history_composition(
                 "waves",
                 "zero-wave retained influence refuses nonempty waves",
             )
-        if composition.ordinary_intervals != expected.ordinary_intervals:
-            return disagreement(
+        interval_population = _history_ordered_population_finding(
+            composition.ordinary_intervals,
+            expected.ordinary_intervals,
+            path="ordinary_intervals",
+            detail="ordinary bridge population differs from the independently retained intervals",
+            refuse=lambda path, detail: disagreement(
                 TimelineCheckedHistoryCompositionDisagreementCode.ORDINARY_INTERVAL,
-                "ordinary_intervals",
-                "ordinary bridge population differs from the independently retained intervals",
-            )
+                path,
+                detail,
+            ),
+        )
+        if interval_population is not None:
+            return interval_population
         if len(composition.ordinary_intervals) != 1:
             return disagreement(
                 TimelineCheckedHistoryCompositionDisagreementCode.ORDINARY_INTERVAL,
@@ -15588,12 +15848,19 @@ def check_timeline_checked_history_composition(
             "waves.effective_date",
             "checked waves have equal or reversed execution dates",
         )
-    if composition.ordinary_intervals != expected.ordinary_intervals:
-        return disagreement(
+    interval_population = _history_ordered_population_finding(
+        composition.ordinary_intervals,
+        expected.ordinary_intervals,
+        path="ordinary_intervals",
+        detail="ordinary bridge population differs from the independently retained intervals",
+        refuse=lambda path, detail: disagreement(
             TimelineCheckedHistoryCompositionDisagreementCode.ORDINARY_INTERVAL,
-            "ordinary_intervals",
-            "ordinary bridge population differs from the independently retained intervals",
-        )
+            path,
+            detail,
+        ),
+    )
+    if interval_population is not None:
+        return interval_population
     all_terminal_count = 0
     committed_count = 0
     influence_count = 0
@@ -15681,12 +15948,19 @@ def check_timeline_checked_history_composition(
                     "duplicate sequence evidence for a source unit",
                 )
             evidence_by_key[key] = member
-        if set(evidence_by_key) != set(terminal_by_key):
-            return disagreement(
+        terminal_slot_join = _history_terminal_slot_bijection_finding(
+            tuple(evidence_by_key),
+            tuple(terminal_by_key),
+            path=f"{path}.members",
+            detail="sequence rows do not join the exact terminal population",
+            refuse=lambda found_path, found_detail: disagreement(
                 TimelineCheckedHistoryCompositionDisagreementCode.MEMBER,
-                f"{path}.members",
-                "sequence rows do not join the exact terminal population",
-            )
+                found_path,
+                found_detail,
+            ),
+        )
+        if terminal_slot_join is not None:
+            return terminal_slot_join
         source_members_by_order: dict[int, str] = {}
         unpositioned_source_refs: list[str] = []
         member_unit_keys = frozenset(
@@ -15942,21 +16216,46 @@ def check_timeline_checked_history_composition(
             "ordinary_intervals[0].before_revision",
             "ordinary prefix does not begin at the retained initial revision",
         )
+    def refuse_interval(path: str, detail: str) -> TimelineCheckedHistoryCompositionDisagreement:
+        return disagreement(
+            TimelineCheckedHistoryCompositionDisagreementCode.ORDINARY_INTERVAL,
+            path,
+            detail,
+        )
+
     for index, wave in enumerate(composition.waves):
         interval = expected.ordinary_intervals[index]
+        interval_path = f"ordinary_intervals[{index}]"
+        interval_detail = (
+            "ordinary interval endpoints do not join the actual process checkpoint"
+        )
         if (
             interval.before_source_subject_root != previous_source
             or interval.after_source_subject_root != wave.source_subject_root
-            or interval.before_state_root != previous_state
-            or interval.after_state_root != wave.process_pre_state_root
-            or interval.before_revision != previous_revision
-            or interval.after_revision != wave.process_pre_revision
         ):
-            return disagreement(
-                TimelineCheckedHistoryCompositionDisagreementCode.ORDINARY_INTERVAL,
-                f"ordinary_intervals[{index}]",
-                "ordinary interval endpoints do not join the actual process checkpoint",
-            )
+            return refuse_interval(interval_path, interval_detail)
+        before_endpoint = _history_endpoint_pair_finding(
+            actual_state_root=interval.before_state_root,
+            actual_revision=interval.before_revision,
+            expected_state_root=previous_state,
+            expected_revision=previous_revision,
+            path=interval_path,
+            detail=interval_detail,
+            refuse=refuse_interval,
+        )
+        if before_endpoint is not None:
+            return before_endpoint
+        after_endpoint = _history_endpoint_pair_finding(
+            actual_state_root=interval.after_state_root,
+            actual_revision=interval.after_revision,
+            expected_state_root=wave.process_pre_state_root,
+            expected_revision=wave.process_pre_revision,
+            path=interval_path,
+            detail=interval_detail,
+            refuse=refuse_interval,
+        )
+        if after_endpoint is not None:
+            return after_endpoint
         previous_source = wave.source_subject_root
         previous_state = wave.process_post_state_root
         previous_revision = wave.process_post_revision
@@ -17636,18 +17935,32 @@ def check_timeline_ordinary_history_composition(
         if expected_population is None
         else expected_population
     )
-    if composition.expected_population != expected:
-        return disagreement(
+    population_finding = _history_ordered_population_finding(
+        (composition.expected_population,),
+        (expected,),
+        path="expected_population",
+        detail="returned composition differs from the separately retained expectation",
+        refuse=lambda path, detail: disagreement(
             TimelineOrdinaryHistoryCompositionDisagreementCode.POPULATION,
-            "expected_population",
-            "returned composition differs from the separately retained expectation",
-        )
-    if composition.ordinary_intervals != expected.ordinary_intervals:
-        return disagreement(
+            path,
+            detail,
+        ),
+    )
+    if population_finding is not None:
+        return population_finding
+    interval_population = _history_ordered_population_finding(
+        composition.ordinary_intervals,
+        expected.ordinary_intervals,
+        path="ordinary_intervals",
+        detail="ordinary bridge population differs from the independently retained intervals",
+        refuse=lambda path, detail: disagreement(
             TimelineOrdinaryHistoryCompositionDisagreementCode.ORDINARY_INTERVAL,
-            "ordinary_intervals",
-            "ordinary bridge population differs from the independently retained intervals",
-        )
+            path,
+            detail,
+        ),
+    )
+    if interval_population is not None:
+        return interval_population
     if original_custody is not None:
         if type(original_custody) is not TimelineOrdinaryHistoryOriginalCustody:
             raise TypeError("ordinary composition requires exact original custody")
@@ -17748,12 +18061,20 @@ def check_timeline_ordinary_history_composition(
                 f"{path}.account.influence_account_root",
                 "influence account root differs from expectation",
             )
-        if retained.account.influence_count != expected_row.influence_count:
-            return disagreement(
+        influence_conservation = _history_negative_influence_conservation_finding(
+            influence_count=retained.account.influence_count,
+            expected_influence_count=expected_row.influence_count,
+            positive_output_count=retained.account.committed_version_terminal_count,
+            path=f"{path}.account.influence_count",
+            detail="influence count differs from expectation",
+            refuse=lambda found_path, found_detail: disagreement(
                 TimelineOrdinaryHistoryCompositionDisagreementCode.INFLUENCE,
-                f"{path}.account.influence_count",
-                "influence count differs from expectation",
-            )
+                found_path,
+                found_detail,
+            ),
+        )
+        if influence_conservation is not None:
+            return influence_conservation
         influence_count += retained.account.influence_count
         parent_terminal = None
         if composition.parent_receiving_input is not None:
@@ -17832,24 +18153,44 @@ def check_timeline_ordinary_history_composition(
                 migration_event_occurrence_roots,
             ) = reconstructed_assignments[index]
             path = f"ordinary_intervals[{index}]"
-            if interval.operation_occurrence_roots != operation_occurrence_roots:
+
+            def refuse_occurrence(
+                found_path: str,
+                found_detail: str,
+            ) -> TimelineOrdinaryHistoryCompositionDisagreement:
                 return disagreement(
                     TimelineOrdinaryHistoryCompositionDisagreementCode.ORDINARY_INTERVAL,
-                    f"{path}.operation_occurrence_roots",
-                    "operation occurrence population differs from actual compiler input",
+                    found_path,
+                    found_detail,
                 )
-            if interval.temporal_event_occurrence_roots != temporal_event_occurrence_roots:
-                return disagreement(
-                    TimelineOrdinaryHistoryCompositionDisagreementCode.ORDINARY_INTERVAL,
-                    f"{path}.temporal_event_occurrence_roots",
-                    "temporal event occurrence population differs from actual compiler input",
-                )
-            if interval.migration_event_occurrence_roots != migration_event_occurrence_roots:
-                return disagreement(
-                    TimelineOrdinaryHistoryCompositionDisagreementCode.ORDINARY_INTERVAL,
-                    f"{path}.migration_event_occurrence_roots",
-                    "migration occurrence population differs from actual compiler input",
-                )
+
+            operation_population = _history_ordered_population_finding(
+                interval.operation_occurrence_roots,
+                operation_occurrence_roots,
+                path=f"{path}.operation_occurrence_roots",
+                detail="operation occurrence population differs from actual compiler input",
+                refuse=refuse_occurrence,
+            )
+            if operation_population is not None:
+                return operation_population
+            temporal_population = _history_ordered_population_finding(
+                interval.temporal_event_occurrence_roots,
+                temporal_event_occurrence_roots,
+                path=f"{path}.temporal_event_occurrence_roots",
+                detail="temporal event occurrence population differs from actual compiler input",
+                refuse=refuse_occurrence,
+            )
+            if temporal_population is not None:
+                return temporal_population
+            migration_population = _history_ordered_population_finding(
+                interval.migration_event_occurrence_roots,
+                migration_event_occurrence_roots,
+                path=f"{path}.migration_event_occurrence_roots",
+                detail="migration occurrence population differs from actual compiler input",
+                refuse=refuse_occurrence,
+            )
+            if migration_population is not None:
+                return migration_population
     return TimelineOrdinaryHistoryCompositionAgreement(
         composition_root=composition.composition_root,
         retained_source_count=len(expected.selected_source_work_ids),
