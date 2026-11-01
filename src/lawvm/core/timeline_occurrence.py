@@ -14165,15 +14165,22 @@ def selected_timeline_snapshot_ownership(
     ] = timeline_snapshot_ownership_key,
     _classify_snapshot: Callable[
         [ProvisionVersion], TimelineSnapshotOwnership
-    ] = classify_timeline_snapshot_ownership,
+    ]
+    | None = None,
 ) -> dict[LegalAddress, TimelineSnapshotOwnership]:
     """Resolve selected-address ownership from the index, then remaining versions.
 
-    Explicit address facts win.  Indexed facts win over on-the-spot
-    classification.  Materialization consumes this map; it does not reread
-    ``lawvm_*`` attrs.
+    Explicit address facts win.  A retained index fact is selected without
+    reclassification.  A conflict between that fact and a different
+    classification is unresolved, not a fresh class.  Materialization consumes
+    this map; it does not reread ``lawvm_*`` attrs.
     """
 
+    classify_snapshot = (
+        classify_timeline_snapshot_ownership
+        if _classify_snapshot is None
+        else _classify_snapshot
+    )
     facts: dict[tuple[object, ...], TimelineSnapshotOwnership] = {}
     collisions: set[tuple[object, ...]] = set()
 
@@ -14214,7 +14221,7 @@ def selected_timeline_snapshot_ownership(
             for version in timeline.versions:
                 _remember(
                     _snapshot_key(address, version),
-                    _classify_snapshot(version),
+                    classify_snapshot(version),
                 )
     selected: dict[LegalAddress, TimelineSnapshotOwnership] = {}
     if explicit is not None:
@@ -14228,8 +14235,13 @@ def selected_timeline_snapshot_ownership(
         if address in selected:
             continue
         key = _snapshot_key(address, version)
+        # ``dict.get(key, classify(...))`` evaluates the classifier on a hit.
+        # A retained fact is the selection.  A collision is not reclassified
+        # into whichever class the selected version happens to name.
         if key in collisions:
-            selected[address] = _classify_snapshot(version)
+            selected[address] = TimelineSnapshotOwnership.UNRESOLVED
+        elif key in facts:
+            selected[address] = facts[key]
         else:
-            selected[address] = facts.get(key, _classify_snapshot(version))
+            selected[address] = classify_snapshot(version)
     return selected
