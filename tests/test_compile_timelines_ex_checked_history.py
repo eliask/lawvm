@@ -282,11 +282,6 @@ def test_mixed_parent_member_emission_hostile_claim_refuses_at_both_core_entries
             reject_rebound_finish_checker,
         )
         finish_checker_rebinding.setattr(
-            timeline_results_module,
-            "_require_timeline_finish_bundle_frozen_consistency",
-            reject_rebound_finish_checker,
-        )
-        finish_checker_rebinding.setattr(
             TimelineMapWorkspaceFinishBundle,
             "require_frozen_consistency",
             reject_rebound_finish_checker,
