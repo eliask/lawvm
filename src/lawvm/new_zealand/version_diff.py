@@ -141,9 +141,9 @@ def diff_source_documents(
     before_nodes = _node_index(before)
     after_nodes = _node_index(after)
     changes: list[NZNodeChange] = []
-    for path in sorted(before_nodes.keys() | after_nodes.keys()):
-        before_node = before_nodes.get(path)
-        after_node = after_nodes.get(path)
+    for path, identity in sorted(before_nodes.keys() | after_nodes.keys()):
+        before_node = before_nodes.get((path, identity))
+        after_node = after_nodes.get((path, identity))
         if before_node is None and after_node is not None:
             changes.append(
                 NZNodeChange(
@@ -226,12 +226,20 @@ def _node_changed(before: Any, after: Any) -> bool:
     )
 
 
-def _node_index(document: NZSourceDocument) -> dict[tuple[str, ...], Any]:
-    return duplicate_preserving_source_path_index(
+def _node_index(document: NZSourceDocument) -> dict[tuple[tuple[str, ...], str], Any]:
+    indexed = duplicate_preserving_source_path_index(
         document.nodes,
         path_of=lambda node: node.path,
         duplicate_id_of=lambda node: node.xml_id,
     )
+    keyed: dict[tuple[tuple[str, ...], str], Any] = {}
+    for key, node in indexed.items():
+        identity = node.xml_id or f"occurrence:{key.occurrence}"
+        match = (key.source_path, identity)
+        if match in keyed:
+            match = (key.source_path, f"{identity}:occurrence:{key.occurrence}")
+        keyed[match] = node
+    return keyed
 
 
 def _previous_xml_version_for_work(

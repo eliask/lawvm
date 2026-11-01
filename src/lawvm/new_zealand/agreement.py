@@ -173,9 +173,9 @@ def compare_source_documents(
     candidate_nodes = _node_index(candidate)
     oracle_nodes = _node_index(oracle)
     rows: list[NZAgreementRow] = []
-    for path in sorted(candidate_nodes.keys() | oracle_nodes.keys()):
-        candidate_node = candidate_nodes.get(path)
-        oracle_node = oracle_nodes.get(path)
+    for path, identity in sorted(candidate_nodes.keys() | oracle_nodes.keys()):
+        candidate_node = candidate_nodes.get((path, identity))
+        oracle_node = oracle_nodes.get((path, identity))
         if candidate_node is None and oracle_node is not None:
             rows.append(
                 NZAgreementRow(
@@ -421,12 +421,20 @@ def _node_agreement_status(candidate: Any, oracle: Any) -> str:
     return "exact"
 
 
-def _node_index(document: NZSourceDocument) -> dict[tuple[str, ...], Any]:
-    return duplicate_preserving_source_path_index(
+def _node_index(document: NZSourceDocument) -> dict[tuple[tuple[str, ...], str], Any]:
+    indexed = duplicate_preserving_source_path_index(
         document.nodes,
         path_of=lambda node: node.path,
         duplicate_id_of=lambda node: node.xml_id,
     )
+    keyed: dict[tuple[tuple[str, ...], str], Any] = {}
+    for key, node in indexed.items():
+        identity = node.xml_id or f"occurrence:{key.occurrence}"
+        match = (key.source_path, identity)
+        if match in keyed:
+            match = (key.source_path, f"{identity}:occurrence:{key.occurrence}")
+        keyed[match] = node
+    return keyed
 
 
 def _counts(values: Any) -> dict[str, int]:
