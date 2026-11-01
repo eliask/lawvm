@@ -131,13 +131,12 @@ def _statute_title_noop_op(
     sequence: int = 1,
     statute_title: str,
 ) -> LegalOperation:
-    """Construct a LegalOperation that REPLACEs the statute-title address
-    with a payload whose text equals the current statute title.
+    """Construct a statute-title REPLACE in the shape the title branch consumes.
 
-    This triggers the ``ee_replay_statute_title_noop`` blocking emit at
-    ``src/lawvm/estonia/grafter.py:10351``: the dispatcher reaches the
-    ``is_statute_title_address`` branch, applies the title replacement,
-    detects ``new_title == old_title``, and emits the blocking noop.
+    Equal, empty, or whitespace-only payload text is decided as a no-op
+    before replacement: ``ee_replay_statute_title_noop`` is recorded, the
+    statute object stays in place, and heading blame is not written.
+    Different text is a real title replacement.
     """
     from lawvm.core.statute_facets import statute_title_address
 
@@ -858,23 +857,34 @@ def test_ee_fire_drill_replay_statute_title_noop_blocks() -> None:
     """Fire-drill for ``ee_replay_statute_title_noop``:
 
     Drive a REPLACE op targeting the statute-title address with payload
-    text equal to the current statute title. The dispatcher reaches the
-    ``is_statute_title_address`` branch, applies the title replacement,
-    detects ``new_title == old_title``, and emits the blocking noop.
+    text equal to the current statute title. The dispatcher decides the
+    no-op before any title replacement: the returned statute is the input
+    object, ``/heading`` blame is not written, and the blocking noop is
+    emitted.
 
     Pre-drill: ``ee_replay_statute_title_noop`` was a debt row admitted
     in commit ``5e2e972c``. This drill removes it from the debt allowlist
     and moves it into ``EE_FIRE_DRILL_COVERAGE`` (decrementing the ceiling
     by one).
 
-    Source emission: src/lawvm/estonia/grafter.py:10351 (``if not new_title
-    or new_title == old_title:`` arm), via the hard-blocker helper
-    ``_append_ee_replay_adjudication``.
+    Source emission: the ``if not new_title or new_title == old_title``
+    arm in ``apply_ee_ops``, via ``_append_ee_replay_adjudication``.
     """
     statute = _drill_statute()  # title = "Fire Drill Base"
     op = _statute_title_noop_op(statute_title=statute.title)
     adjudications: list[CompileAdjudication] = []
-    apply_ee_ops(statute, [op], adjudications_out=adjudications)
+    blame_map: dict[str, LegalOperation] = {}
+    updated = apply_ee_ops(
+        statute,
+        [op],
+        blame_map=blame_map,
+        adjudications_out=adjudications,
+    )
+    assert updated is statute, (
+        "ee_replay_statute_title_noop must leave the input statute object "
+        "unchanged when the replacement text equals the current title."
+    )
+    assert "/heading" not in blame_map
     matches = [adj for adj in adjudications if adj.kind == "ee_replay_statute_title_noop"]
     assert matches, (
         "Expected a blocking adjudication with kind "
@@ -892,6 +902,57 @@ def test_ee_fire_drill_replay_statute_title_noop_blocks() -> None:
         f"got phase={emit.phase!r}"
     )
     assert emit.op_id == op.op_id
+
+
+def test_ee_replay_statute_title_change_applies() -> None:
+    """A different statute-title payload still replaces the title.
+
+    The no-op decision must not swallow a real change: the returned
+    statute is a new object, ``title`` is the new text, and
+    ``ee_replay_statute_title_noop`` is not emitted.
+    """
+    statute = _drill_statute()
+    op = _statute_title_noop_op(statute_title="Fire Drill Amended")
+    adjudications: list[CompileAdjudication] = []
+    blame_map: dict[str, LegalOperation] = {}
+    updated = apply_ee_ops(
+        statute,
+        [op],
+        blame_map=blame_map,
+        adjudications_out=adjudications,
+    )
+    assert updated is not statute
+    assert updated.title == "Fire Drill Amended"
+    assert statute.title == "Fire Drill Base"
+    assert blame_map["/heading"] is op
+    assert not any(adj.kind == "ee_replay_statute_title_noop" for adj in adjudications)
+
+
+def test_ee_replay_statute_title_empty_whitespace_noop() -> None:
+    """Empty or whitespace title text is a no-op before replacement.
+
+    The original statute object and title stay in place, the same
+    ``ee_replay_statute_title_noop`` adjudication is emitted, and
+    ``/heading`` blame is not written.
+    """
+    for payload_text in ("", " \x01\t "):
+        statute = _drill_statute()
+        op = _statute_title_noop_op(statute_title=payload_text)
+        adjudications: list[CompileAdjudication] = []
+        blame_map: dict[str, LegalOperation] = {}
+        updated = apply_ee_ops(
+            statute,
+            [op],
+            blame_map=blame_map,
+            adjudications_out=adjudications,
+        )
+        assert updated is statute, payload_text
+        assert updated.title == "Fire Drill Base"
+        assert "/heading" not in blame_map
+        matches = [adj for adj in adjudications if adj.kind == "ee_replay_statute_title_noop"]
+        assert matches, payload_text
+        assert matches[0].blocking is True
+        assert matches[0].op_id == op.op_id
 
 
 def test_ee_fire_drill_replay_unsupported_statute_title_action_blocks() -> None:

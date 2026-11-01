@@ -10405,6 +10405,9 @@ def apply_ee_ops(
     # let tree_ops return new nodes for each change.
     replayed = statute
     body = statute.body
+    # Set only when a statute-title no-op left this input object in place.
+    # Other unchanged actions still take the terminal copy below.
+    title_noop_preserved_input = False
     # ``order_ops`` already returns the ops in ascending-sequence order (its
     # stable sort secondary is ``op.sequence``); the explicit re-sort is kept as
     # the byte-stable, idempotent contract the EE text_replace run-grouping below
@@ -10724,13 +10727,10 @@ def apply_ee_ops(
                 continue
             old_title = replayed.title
             new_title = op.payload.text.replace("\x01", "").strip()
-            replayed = replace_statute_title(replayed, new_title)
-            if blame_map is not None:
-                blame_map["/heading"] = op
             if not new_title or new_title == old_title:
-                # θ: (REPLACE, statute_title_unchanged) — a title REPLACE that
-                # landed no title change (empty or content-identical). The
-                # NoopIdempotent conservation cell on the statute-title facet.
+                # θ: (REPLACE, statute_title_unchanged) — empty or identical
+                # title text. Decide before replacement: leave the statute
+                # object in place and do not write heading blame.
                 disposition = EE_TOTALIZATION_TABLE.lookup(
                     StructuralAction.REPLACE, FailureClass.STATUTE_TITLE_UNCHANGED
                 )
@@ -10742,6 +10742,12 @@ def apply_ee_ops(
                     op=op,
                     detail={"action": action, "target": str(op.target)},
                 )
+                title_noop_preserved_input = replayed is statute and body is statute.body
+                continue
+            title_noop_preserved_input = False
+            replayed = replace_statute_title(replayed, new_title)
+            if blame_map is not None:
+                blame_map["/heading"] = op
             continue
         if action not in ("replace", "repeal", "insert", "renumber", "text_replace"):
             # θ: (META, unsupported_action) — the op's action is outside EE's
@@ -11123,6 +11129,8 @@ def apply_ee_ops(
                                 )
                             )
 
+    if title_noop_preserved_input and replayed is statute and body is statute.body:
+        return statute
     return IRStatute(
         statute_id=replayed.statute_id,
         title=replayed.title,
