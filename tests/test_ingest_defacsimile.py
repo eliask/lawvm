@@ -57,11 +57,12 @@ def _node(
     meta: NodeMetadata | None = None,
     children: tuple[SourceDocumentNode, ...] = (),
     label: str | None = None,
+    tier: AssuranceTier = AssuranceTier.SINGLE_WITNESS,
 ) -> SourceDocumentNode:
     attrs = encode_metadata(meta) if meta is not None else {}
     return SourceDocumentNode(
         kind=kind,
-        assurance_tier=AssuranceTier.SINGLE_WITNESS,
+        assurance_tier=tier,
         anchor=_anchor(page),
         text=text,
         children=children,
@@ -377,6 +378,111 @@ def test_adjudicator_truncation_falls_back_per_window() -> None:
 # --------------------------------------------------------------------------- #
 # defacsimile() orchestrator: fallback adapter (Decision 8)                    #
 # --------------------------------------------------------------------------- #
+
+
+def _region_kinds(root: SourceDocumentNode) -> list[SourceDocumentNodeKind]:
+    found: list[SourceDocumentNodeKind] = []
+
+    def walk(node: SourceDocumentNode) -> None:
+        if node.kind in (
+            SourceDocumentNodeKind.MATH_REGION,
+            SourceDocumentNodeKind.IMAGE_REGION,
+        ):
+            found.append(node.kind)
+        for child in node.children:
+            walk(child)
+
+    walk(root)
+    return found
+
+
+def _rich_child_pages(first_text: str) -> list[PageSimulacrum]:
+    """Two paragraphs. The second continues only when ``first_text`` is open."""
+    math = _node(
+        SourceDocumentNodeKind.MATH_REGION,
+        "first formula",
+        1,
+        tier=AssuranceTier.HUMAN_CONFIRMED,
+    )
+    image = _node(
+        SourceDocumentNodeKind.IMAGE_REGION,
+        "second image",
+        2,
+        tier=AssuranceTier.HUMAN_CONFIRMED,
+    )
+    first = _node(
+        SourceDocumentNodeKind.PARAGRAPH,
+        first_text,
+        1,
+        children=(math,),
+        tier=AssuranceTier.HUMAN_CONFIRMED,
+    )
+    second = _node(
+        SourceDocumentNodeKind.PARAGRAPH,
+        "continues here.",
+        2,
+        children=(image,),
+        tier=AssuranceTier.HUMAN_CONFIRMED,
+    )
+    return [_page(1, (first,)), _page(2, (second,))]
+
+
+def test_defacsimile_rejoin_keeps_later_rich_children() -> None:
+    # A continuation join arranges the paragraph containers. It must carry the
+    # later image child, and the content tier stays human-confirmed.
+    pages = _rich_child_pages("A sentence")
+    doc = defacsimile(pages, _ROOT_ANCHOR, adjudicator=None)
+    assert [child.text for child in doc.root.children] == ["A sentence continues here."]
+    assert _region_kinds(doc.root) == [
+        SourceDocumentNodeKind.MATH_REGION,
+        SourceDocumentNodeKind.IMAGE_REGION,
+    ]
+    assert doc.root.children[0].assurance_tier is AssuranceTier.HUMAN_CONFIRMED
+    assert doc.root.assurance_tier is AssuranceTier.HUMAN_CONFIRMED
+    assert verify_ledger(pages, doc.ledger, doc.root) == []
+
+
+def test_verify_ledger_rejects_rejoin_that_omits_later_child() -> None:
+    # The old fold kept only the first part's children. Joined text still
+    # satisfies the word multiset, so the production verifier must reject the
+    # missing image node itself.
+    pages = _rich_child_pages("A sentence")
+    doc = defacsimile(pages, _ROOT_ANCHOR, adjudicator=None)
+    first = pages[0].nodes[0]
+    omitted = SourceDocumentNode(
+        kind=SourceDocumentNodeKind.WORK_ROOT,
+        assurance_tier=AssuranceTier.HUMAN_CONFIRMED,
+        anchor=_ROOT_ANCHOR,
+        children=(
+            SourceDocumentNode(
+                kind=SourceDocumentNodeKind.PARAGRAPH,
+                assurance_tier=AssuranceTier.HUMAN_CONFIRMED,
+                anchor=first.anchor,
+                text="A sentence continues here.",
+                children=first.children,
+                attrs=dict(first.attrs),
+            ),
+        ),
+    )
+    violations = verify_ledger(pages, doc.ledger, omitted)
+    assert violations
+    assert any("omitted-descendant" in item and "image_region" in item for item in violations)
+    assert not any("multiset-violation" in item for item in violations)
+
+
+def test_defacsimile_complete_sentence_does_not_join_rich_children() -> None:
+    pages = _rich_child_pages("Complete sentence.")
+    doc = defacsimile(pages, _ROOT_ANCHOR, adjudicator=None)
+    assert len(doc.root.children) == 2
+    assert doc.ledger.claims == ()
+    assert _region_kinds(doc.root) == [
+        SourceDocumentNodeKind.MATH_REGION,
+        SourceDocumentNodeKind.IMAGE_REGION,
+    ]
+    assert all(
+        child.assurance_tier is AssuranceTier.HUMAN_CONFIRMED for child in doc.root.children
+    )
+    assert verify_ledger(pages, doc.ledger, doc.root) == []
 
 
 def test_defacsimile_none_adjudicator_uses_deterministic_fallback() -> None:

@@ -423,36 +423,29 @@ def _build_rejoined(
     A TABLE REJOIN GROWS the first part with every later part's rows (a multi-page
     table becomes ONE table); its ``absorbed`` header rows are consumed (a repeated
     per-page header is NOT re-emitted). A text REJOIN emits the exact ordered
-    concatenation of its parts' text (``_rejoin_text``). Anchor + label from the
-    first part; tier = the claim's tier.
+    concatenation of its parts' text (``_rejoin_text``) and keeps every part's
+    children in target order. Later rich children are content, not arrangement:
+    joining the containers must not drop them. Anchor + label from the first
+    part; tier = the claim's tier (content assurance is not rewritten here).
     """
     parts = [_resolve(simulacra, t) for t in claim.targets]
     live_parts = [p for p in parts if p is not None]
     first = live_parts[0]
-    if first.kind is SourceDocumentNodeKind.TABLE:
-        absorbed_row_ids = {id(_resolve(simulacra, a)) for a in claim.absorbed}
-        rows: list[SourceDocumentNode] = list(first.children)
-        for part in live_parts[1:]:
-            for row in part.children:
-                if id(row) in absorbed_row_ids:
-                    continue
-                rows.append(row)
-        return SourceDocumentNode(
-            kind=SourceDocumentNodeKind.TABLE,
-            assurance_tier=claim.tier,
-            anchor=first.anchor,
-            label=first.label,
-            text=first.text,
-            children=tuple(rows),
-            attrs=dict(first.attrs),
-        )
+    absorbed_ids = {id(_resolve(simulacra, a)) for a in claim.absorbed}
+    children: list[SourceDocumentNode] = []
+    for part in live_parts:
+        for child in part.children:
+            if id(child) in absorbed_ids:
+                continue
+            children.append(child)
+    text = first.text if first.kind is SourceDocumentNodeKind.TABLE else _rejoin_text(live_parts)
     return SourceDocumentNode(
         kind=first.kind,
         assurance_tier=claim.tier,
         anchor=first.anchor,
         label=first.label,
-        text=_rejoin_text(live_parts),
-        children=first.children,
+        text=text,
+        children=tuple(children),
         attrs=dict(first.attrs),
     )
 
@@ -543,9 +536,12 @@ def verify_ledger(
     3. **REJOIN produced-text == exact concatenation** of its (resolved) parts.
     4. **body-word-multiset containment** — every word in ``reduced`` appears
        (with multiplicity) in the simulacra body (minus dropped furniture) — no
-       invented content.
+       invented content. This is one direction only and is not descendant proof.
     5. **NUMERIC-unchanged** — no §/euro/date/citation token is dropped or altered
        (the reduced numeric multiset ⊆ the simulacra numeric multiset).
+    6. **non-disposed descendants** — every simulacrum node that a DROP, DEDUP,
+       or absorbed span did not dispose, except a REJOIN container itself, occurs
+       in ``reduced`` as a node. The joined container's text is not that account.
     """
     violations: list[str] = []
 
@@ -623,6 +619,10 @@ def verify_ledger(
                 f"(only ×{droppable_num.get(tok, 0)} was droppable furniture)"
             )
 
+    # 6: every non-disposed descendant is a node in ``reduced``. A word multiset
+    # of the joined text does not account a child the fold failed to carry.
+    violations.extend(_omitted_descendant_violations(simulacra, ledger, reduced))
+
     return violations
 
 
@@ -663,6 +663,116 @@ def _dropped_furniture_text(
     simulacra: Sequence[PageSimulacrum], ledger: DeFacsimileLedger
 ) -> str:
     return "\n".join(_all_text(n) for n in _dropped_furniture_nodes(simulacra, ledger))
+
+
+def _node_account_key(node: SourceDocumentNode) -> tuple[object, ...]:
+    """Structural identity of one simulacrum node, independent of joined text."""
+    return (
+        node.kind,
+        node.assurance_tier,
+        node.anchor,
+        node.label,
+        node.text,
+        tuple(sorted(node.attrs.items())),
+        tuple(_node_account_key(child) for child in node.children),
+    )
+
+
+def _path_is_within(path: tuple[int, ...], covered: tuple[int, ...]) -> bool:
+    return len(path) >= len(covered) and path[: len(covered)] == covered
+
+
+def _disposed_paths(
+    ledger: DeFacsimileLedger,
+) -> tuple[tuple[int, tuple[int, ...]], ...]:
+    """Subtrees a DROP, DEDUP, or absorbed span removes from the body."""
+    paths: list[tuple[int, tuple[int, ...]]] = []
+    for claim in ledger.claims:
+        if claim.op in (DeFacsimileOp.DROP_FURNITURE, DeFacsimileOp.DEDUP_SEAM):
+            refs = (*claim.targets, *claim.absorbed)
+        elif claim.op is DeFacsimileOp.REJOIN:
+            refs = claim.absorbed
+        else:
+            continue
+        for ref in refs:
+            if ref.node_path:
+                paths.append((ref.page_num, ref.node_path))
+    return tuple(paths)
+
+
+def _rejoin_container_paths(
+    ledger: DeFacsimileLedger,
+) -> tuple[tuple[int, tuple[int, ...]], ...]:
+    """REJOIN containers are rearranged. Their descendants are not disposed."""
+    paths: list[tuple[int, tuple[int, ...]]] = []
+    for claim in ledger.claims:
+        if claim.op is not DeFacsimileOp.REJOIN:
+            continue
+        for ref in claim.targets:
+            if ref.node_path:
+                paths.append((ref.page_num, ref.node_path))
+    return tuple(paths)
+
+
+def _accountable_nodes(
+    simulacra: Sequence[PageSimulacrum], ledger: DeFacsimileLedger
+) -> tuple[tuple[int, tuple[int, ...], SourceDocumentNode], ...]:
+    disposed = _disposed_paths(ledger)
+    containers = _rejoin_container_paths(ledger)
+    found: list[tuple[int, tuple[int, ...], SourceDocumentNode]] = []
+
+    def walk(page_num: int, nodes: Sequence[SourceDocumentNode], prefix: tuple[int, ...]) -> None:
+        for index, node in enumerate(nodes):
+            path = prefix + (index,)
+            if any(
+                page_num == disposed_page and _path_is_within(path, disposed_path)
+                for disposed_page, disposed_path in disposed
+            ):
+                continue
+            if any(
+                page_num == container_page and path == container_path
+                for container_page, container_path in containers
+            ):
+                walk(page_num, node.children, path)
+                continue
+            found.append((page_num, path, node))
+            walk(page_num, node.children, path)
+
+    for page in simulacra:
+        walk(page.page_num, page.nodes, ())
+    return tuple(found)
+
+
+def _reduced_account_counts(reduced: SourceDocumentNode) -> dict[tuple[object, ...], int]:
+    counts: dict[tuple[object, ...], int] = {}
+
+    def walk(node: SourceDocumentNode) -> None:
+        key = _node_account_key(node)
+        counts[key] = counts.get(key, 0) + 1
+        for child in node.children:
+            walk(child)
+
+    walk(reduced)
+    return counts
+
+
+def _omitted_descendant_violations(
+    simulacra: Sequence[PageSimulacrum],
+    ledger: DeFacsimileLedger,
+    reduced: SourceDocumentNode,
+) -> list[str]:
+    available = _reduced_account_counts(reduced)
+    violations: list[str] = []
+    for page_num, path, node in _accountable_nodes(simulacra, ledger):
+        key = _node_account_key(node)
+        if available.get(key, 0) <= 0:
+            violations.append(
+                f"omitted-descendant: {node.kind.value} page {page_num} path {path} "
+                f"text {node.text[:80]!r} is absent from the reduced tree"
+            )
+            continue
+        available[key] -= 1
+    return violations
 
 
 # --------------------------------------------------------------------------- #
