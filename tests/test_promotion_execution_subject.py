@@ -39,23 +39,27 @@ from lawvm.core.ir import (
 from lawvm.core.range_migration import RangeMigrationSpec, RangeMigrationStep
 from lawvm.core.provenance import OperationSource, SourceAnchor
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
-from lawvm.core.promotion_chain_carriers import (
-    CandidateClaim,
-    EffectiveTimeScope,
+from lawvm.core.promotion_chain_carriers.candidate import CandidateClaim
+from lawvm.core.promotion_chain_carriers.execution_subject import (
     ExecutionSubjectDescriptor,
     ExecutionSubjectMember,
     ExecutionSubjectRejectionCode,
-    PayloadMaterialityKind,
-    SCHEMA_EXECUTION_SUBJECT,
     SubjectKind,
     UnrepresentableSubjectError,
     applicability_extent_commitment,
-    canonical_json_hash,
     closed_address_projection,
     closed_ir_projection,
     closed_legal_operation_projection,
     closed_scope_predicate_projection,
     elaborated_payload_commitment,
+)
+from lawvm.core.promotion_chain_carriers.hashing import (
+    SCHEMA_EXECUTION_SUBJECT,
+    canonical_json_hash,
+)
+from lawvm.core.promotion_chain_carriers.types import (
+    EffectiveTimeScope,
+    PayloadMaterialityKind,
 )
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     execution_subject_root_from_canonical_projection,

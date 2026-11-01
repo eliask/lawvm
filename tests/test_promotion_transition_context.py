@@ -13,19 +13,21 @@ from typing import cast
 import pytest
 
 from lawvm.core.promotion_chain_carriers import commitments as commitments_module
-from lawvm.core.promotion_chain_carriers import (
+from lawvm.core.promotion_chain_carriers.commitments import (
     PinnedCheckpoint,
-    PinnedStateCheckpointV2,
     PinnedStateCheckpointMatchStatus,
+    PinnedStateCheckpointV2,
+    SemanticRegistrySnapshot,
+    StableCaptureBoundary,
+    TransitionContextDescriptor,
+    TransitionContextDescriptorV2,
+    compare_pinned_state_checkpoints_exactly,
+)
+from lawvm.core.promotion_chain_carriers.hashing import (
     SCHEMA_PINNED_STATE_CHECKPOINT_V2,
     SCHEMA_SEMANTIC_REGISTRY_SNAPSHOT,
     SCHEMA_TRANSITION_CONTEXT,
     SCHEMA_TRANSITION_CONTEXT_V2,
-    TransitionContextDescriptor,
-    TransitionContextDescriptorV2,
-    SemanticRegistrySnapshot,
-    StableCaptureBoundary,
-    compare_pinned_state_checkpoints_exactly,
 )
 from lawvm.core.promotion_chain_carriers.state_snapshot import (
     IRStateSnapshotError,

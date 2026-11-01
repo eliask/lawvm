@@ -18,10 +18,12 @@ import pytest
 
 from lawvm.core.candidate_set_coverage import CandidateSetCoverage
 from lawvm.core.filter_result import FilterResult, PendingItem, RejectedItem
-from lawvm.core.promotion_chain_carriers import (
-    CandidateClaim,
+from lawvm.core.promotion_chain_carriers.candidate import CandidateClaim
+from lawvm.core.promotion_chain_carriers.candidate_set import (
     CandidateRecord,
     CandidateSet,
+)
+from lawvm.core.promotion_chain_carriers.source_set import (
     SourceWitnessRecord,
     SourceWitnessSet,
 )

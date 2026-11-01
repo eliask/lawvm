@@ -31,17 +31,19 @@ from lawvm.core.ir import (
 from lawvm.core.compile_result import AdmissibleBindingCoverage
 from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.parse_witness import ParseWitness
-from lawvm.core.promotion_chain_carriers import (
-    CandidateClaim,
-    EffectiveTimeScope,
+from lawvm.core.promotion_chain_carriers.candidate import CandidateClaim
+from lawvm.core.promotion_chain_carriers.execution_subject import (
     ExecutionSubjectMember,
     ExecutionSubjectRejectionCode,
-    PayloadMaterialityKind,
     UnrepresentableSubjectError,
     applicability_extent_commitment,
-    canonical_json_hash,
     closed_legal_operation_projection,
     elaborated_payload_commitment,
+)
+from lawvm.core.promotion_chain_carriers.hashing import canonical_json_hash
+from lawvm.core.promotion_chain_carriers.types import (
+    EffectiveTimeScope,
+    PayloadMaterialityKind,
 )
 from lawvm.core.mutation_boundary_proof import (
     PER_OP_MUTATION_BOUNDARY_VERIFIER_RECIPE_ID,
