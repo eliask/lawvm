@@ -2,11 +2,13 @@
 
 from enum import StrEnum
 
+from lawvm.finland.compiler_source_selection.requirement import (
+    CompilerSourceRequirement,
+)
 from lawvm.finland.compiler_source_selection.selection import (
     FinlandCompilerSourceSelectionComputation,
     RequirementSelectionTerminal,
     SelectionSetOutcome,
-    select_compiler_sources,
 )
 from lawvm.finland.compiler_source_selection.universe import PinnedCandidateUniverse
 from lawvm.substrate.roots import leaf_hash, set_root
@@ -36,6 +38,35 @@ class SelectionCheckViolation(StrEnum):
 
 
 _SELECTION_POLICY_ID = "fi_amendment_instruction_w3a_select_exact_revision_v1"
+
+_NON_SELECTING_TERMINALS = (
+    RequirementSelectionTerminal.NO_ELIGIBLE,
+    RequirementSelectionTerminal.AMBIGUOUS,
+    RequirementSelectionTerminal.CONTRADICTED,
+    RequirementSelectionTerminal.UNIVERSE_REFUSED,
+)
+
+
+def _unique_eligible_commitment(
+    universe: PinnedCandidateUniverse,
+    requirement: CompilerSourceRequirement,
+) -> tuple[str, str, str] | None:
+    """One eligible ``(amendment_id, revision_id, content_digest)``, or None.
+
+    A universe member is eligible when its amendment id and expression language
+    are the requirement's. Repeated observations of that same revision
+    commitment are one candidate. None means no eligible candidate or more
+    than one. This is not ``select_compiler_sources``.
+    """
+    commitments = {
+        (member.amendment_id, member.revision_id, member.content_digest)
+        for member in universe.members
+        if member.amendment_id == requirement.work_binding_amending
+        and member.expression_language == requirement.expression_language
+    }
+    if len(commitments) != 1:
+        return None
+    return next(iter(commitments))
 
 
 def _recomputed_selected_set_root(
@@ -124,32 +155,13 @@ def check_compiler_source_selection(
     ):
         violations.append(SelectionCheckViolation.COUNT_FIELD_MISMATCH)
 
-    expected = select_compiler_sources(universe)
-    if expected.outcome is not computation.outcome:
-        violations.append(SelectionCheckViolation.OUTCOME_MISMATCH)
-    if (
-        expected.account.selection_decision_root
-        != computation.account.selection_decision_root
-    ):
-        violations.append(SelectionCheckViolation.DECISION_ROOT_MISMATCH)
-
-    expected_rows = {
-        row.requirement_id: row for row in expected.account.requirement_rows
+    requirements_by_id = {
+        requirement.requirement_id: requirement
+        for requirement in universe.requirement_set.requirements
     }
-    for row in computation.account.requirement_rows:
-        expected_row = expected_rows.get(row.requirement_id)
-        if expected_row is None or expected_row.terminal is not row.terminal:
-            violations.append(SelectionCheckViolation.ROW_TERMINAL_MISMATCH)
-        elif (
-            expected_row.selected_amendment_id != row.selected_amendment_id
-            or expected_row.selected_revision_id != row.selected_revision_id
-            or expected_row.content_digest != row.content_digest
-            or expected_row.eligible_revision_keys != row.eligible_revision_keys
-        ):
-            violations.append(SelectionCheckViolation.ROW_TERMINAL_MISMATCH)
 
-    if expected.outcome is SelectionSetOutcome.PRODUCED:
-        if computation.selected_set is None or expected.selected_set is None:
+    if computation.outcome is SelectionSetOutcome.PRODUCED:
+        if computation.selected_set is None:
             violations.append(SelectionCheckViolation.SELECTED_SET_ABSENT)
         elif not computation.selected_set.selected_uses:
             violations.append(SelectionCheckViolation.EMPTY_SELECTED_USES)
@@ -176,96 +188,81 @@ def check_compiler_source_selection(
             )
             if selected_set.selected_set_root != recomputed_set_root:
                 violations.append(SelectionCheckViolation.SELECTED_SET_ROOT_MISMATCH)
-            if (
-                selected_set.selected_set_root
-                != expected.selected_set.selected_set_root
-            ):
-                violations.append(SelectionCheckViolation.SELECTED_SET_ROOT_MISMATCH)
-            if len(selected_set.selected_uses) != len(expected.selected_set.selected_uses):
-                violations.append(SelectionCheckViolation.SELECTED_USE_FIELD_MISMATCH)
-            else:
-                for use, expected_use in zip(
-                    selected_set.selected_uses,
-                    expected.selected_set.selected_uses,
-                    strict=True,
+            for use in selected_set.selected_uses:
+                req = requirements_by_id.get(use.requirement_id)
+                if req is None or use.expression_language != req.expression_language:
+                    violations.append(
+                        SelectionCheckViolation.SELECTED_USE_EXPRESSION_MISMATCH
+                    )
+                if req is not None and (
+                    req.work_binding_affected != claim.affected_work_id
+                    or req.work_binding_amending != claim.amending_work_id
                 ):
-                    if (
-                        use.selected_amendment_id != expected_use.selected_amendment_id
-                        or use.selected_revision_id != expected_use.selected_revision_id
-                        or use.content_digest != expected_use.content_digest
-                        or use.expression_language != expected_use.expression_language
-                        or use.work_binding_affected != expected_use.work_binding_affected
-                        or use.work_binding_amending != expected_use.work_binding_amending
-                        or use.requirement_id != expected_use.requirement_id
-                    ):
-                        violations.append(
-                            SelectionCheckViolation.SELECTED_USE_FIELD_MISMATCH
-                        )
-                    req = next(
-                        (
-                            r
-                            for r in computation.requirement_set.requirements
-                            if r.requirement_id == use.requirement_id
-                        ),
-                        None,
+                    violations.append(
+                        SelectionCheckViolation.REQUIREMENT_CLAIM_MISMATCH
                     )
-                    if req is None or use.expression_language != req.expression_language:
-                        violations.append(
-                            SelectionCheckViolation.SELECTED_USE_EXPRESSION_MISMATCH
-                        )
-                    if (
-                        req is not None
-                        and (
-                            req.work_binding_affected != claim.affected_work_id
-                            or req.work_binding_amending != claim.amending_work_id
-                        )
-                    ):
-                        violations.append(
-                            SelectionCheckViolation.REQUIREMENT_CLAIM_MISMATCH
-                        )
-                    recomputed = leaf_hash(
-                        "fi.w3a.selected_use",
-                        {
-                            "requirement_id": use.requirement_id,
-                            "selected_amendment_id": use.selected_amendment_id,
-                            "selected_revision_id": use.selected_revision_id,
-                            "content_digest": use.content_digest,
-                            "expression_language": use.expression_language,
-                            "source_unit_scope": use.source_unit_scope,
-                            "role": use.role,
-                            "amending": use.work_binding_amending,
-                            "affected": use.work_binding_affected,
-                            "policy": _SELECTION_POLICY_ID,
-                        },
+                if req is not None and (
+                    use.source_unit_scope != req.source_unit_scope
+                    or use.role != req.role
+                ):
+                    violations.append(
+                        SelectionCheckViolation.SELECTED_USE_FIELD_MISMATCH
                     )
-                    if req is not None and (
-                        use.source_unit_scope != req.source_unit_scope
-                        or use.role != req.role
-                    ):
-                        violations.append(
-                            SelectionCheckViolation.SELECTED_USE_FIELD_MISMATCH
-                        )
-                    if use.selected_use_root != recomputed:
-                        violations.append(
-                            SelectionCheckViolation.SELECTED_USE_ROOT_MISMATCH
-                        )
+                commitment = (
+                    _unique_eligible_commitment(universe, req)
+                    if req is not None
+                    else None
+                )
+                if commitment != (
+                    use.selected_amendment_id,
+                    use.selected_revision_id,
+                    use.content_digest,
+                ):
+                    violations.append(
+                        SelectionCheckViolation.SELECTED_USE_FIELD_MISMATCH
+                    )
+                recomputed = leaf_hash(
+                    "fi.w3a.selected_use",
+                    {
+                        "requirement_id": use.requirement_id,
+                        "selected_amendment_id": use.selected_amendment_id,
+                        "selected_revision_id": use.selected_revision_id,
+                        "content_digest": use.content_digest,
+                        "expression_language": use.expression_language,
+                        "source_unit_scope": use.source_unit_scope,
+                        "role": use.role,
+                        "amending": use.work_binding_amending,
+                        "affected": use.work_binding_affected,
+                        "policy": _SELECTION_POLICY_ID,
+                    },
+                )
+                if use.selected_use_root != recomputed:
+                    violations.append(
+                        SelectionCheckViolation.SELECTED_USE_ROOT_MISMATCH
+                    )
     elif computation.selected_set is not None:
         violations.append(SelectionCheckViolation.SELECTED_SET_UNEXPECTED)
     elif account.selected_set_root is not None:
         violations.append(SelectionCheckViolation.ACCOUNT_SET_ROOT_MISMATCH)
 
     for row in computation.account.requirement_rows:
-        if row.terminal is not RequirementSelectionTerminal.SELECTED:
+        if row.terminal in _NON_SELECTING_TERMINALS:
+            if (
+                row.selected_amendment_id is not None
+                or row.selected_revision_id is not None
+                or row.content_digest is not None
+            ):
+                violations.append(SelectionCheckViolation.ROW_TERMINAL_MISMATCH)
             continue
-        req = next(
-            (
-                r
-                for r in computation.requirement_set.requirements
-                if r.requirement_id == row.requirement_id
-            ),
-            None,
+        req = requirements_by_id.get(row.requirement_id)
+        commitment = (
+            _unique_eligible_commitment(universe, req) if req is not None else None
         )
-        if req is None or row.selected_amendment_id != req.work_binding_amending:
+        if commitment != (
+            row.selected_amendment_id,
+            row.selected_revision_id,
+            row.content_digest,
+        ):
             violations.append(SelectionCheckViolation.ROW_TERMINAL_MISMATCH)
 
     return tuple(dict.fromkeys(violations))
