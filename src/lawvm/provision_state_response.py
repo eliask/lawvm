@@ -60,8 +60,12 @@ from lawvm.core.timeline_results import (
     MaterializationResult,
     MaterializationStatus,
     TimelineAbsenceAdmissionContext,
+    TimelineInfluenceActivation,
+    TimelineInfluenceQuery,
+    TimelineInfluenceQueryType,
     TimelineIssue,
     TimelineRequiredEffectInfluenceAccount,
+    classify_timeline_required_effect_influence_account,
 )
 from lawvm.core.tree_ops import resolve as resolve_tree
 from lawvm.roman import arabic_to_roman
@@ -287,17 +291,34 @@ def build_provision_state_response(
         query_type=query_type,
         territory=territory,
     )
+    query_type_literal = _query_type_literal(query_type)
     resolution = resolve_address_for_query(
         timelines,
         provision,
         as_of=as_of,
-        query_type=_query_type_literal(query_type),
+        query_type=query_type_literal,
         territory=territory,
         base=base,
         statute_id=statute_id,
         admission_context=admission_context,
         required_effect_influence_account=required_effect_influence_account,
     )
+    if resolution.resolution_status == "resolved":
+        # Route guards run first. This choke point covers a resolved subject
+        # whose route did not already bind a blocking account.
+        existing_integrity = resolution.materialization_integrity
+        if existing_integrity is None or not existing_integrity.account.is_degraded:
+            resolution = _guard_resolved_public_selection(
+                resolution,
+                timelines=timelines,
+                as_of=as_of,
+                query_type=query_type_literal,
+                territory=territory,
+                base=base,
+                statute_id=statute_id,
+                admission_context=admission_context,
+                required_effect_influence_account=required_effect_influence_account,
+            )
     if not _timeline_integrity_enabled():
         timeline_breaks = ()
     relevant_breaks = _relevant_timeline_breaks(
@@ -1094,9 +1115,170 @@ def _heading_text(node: IRNode) -> str | None:
     return None
 
 
+def _public_influence_subject_paths(
+    resolution: AddressResolution,
+) -> tuple[tuple[tuple[str, str], ...], ...]:
+    """Original requested path, then the bound address when it differs.
+
+    Neither path is widened to the whole work. An unparsed request with no
+    bound path cannot be classified and is refused by the caller.
+    """
+
+    subjects: list[tuple[tuple[str, str], ...]] = []
+    requested = _parse_addr(resolution.requested)
+    if (
+        requested is not None
+        and requested.path
+        and requested.root is None
+        and requested.special is None
+    ):
+        subjects.append(requested.path)
+    bound = resolution.address
+    if (
+        bound is not None
+        and bound.path
+        and bound.root is None
+        and bound.special is None
+        and bound.path not in subjects
+    ):
+        subjects.append(bound.path)
+    return tuple(subjects)
+
+
+def _public_selection_influence_integrity(
+    *,
+    timelines: Mapping[LegalAddress, ProvisionTimeline],
+    resolution: AddressResolution,
+    as_of: str | None,
+    query_type: Literal["governing", "in_force"] | None,
+    territory: Any,
+    base: IRStatute | None,
+    statute_id: str | None,
+    admission_context: TimelineAbsenceAdmissionContext | None,
+    required_effect_influence_account: TimelineRequiredEffectInfluenceAccount | None,
+) -> "BoundMaterializationIntegrity | None":
+    """Bind a blocking PIT account when this subject overlaps active influence.
+
+    Empty and inactive accounts return None. The caller keeps the selection.
+    Active overlap consumes ``materialize_pit_ex`` for this same selector;
+    whole-work activation is a superset of a path query, so that result is
+    degraded and the existing withholding contract can carry it.
+    """
+
+    account = required_effect_influence_account
+    if account is None:
+        return None
+    if type(account) is not TimelineRequiredEffectInfluenceAccount:
+        raise TypeError(
+            "required_effect_influence_account must be an exact "
+            "TimelineRequiredEffectInfluenceAccount"
+        )
+    if account.influence_count == 0:
+        return None
+    if as_of is None or query_type is None or statute_id is None:
+        raise ValueError(
+            "public influence classification requires the original query selector"
+        )
+    affected_work_id = base.statute_id if base is not None else statute_id
+    if account.affected_work_id != affected_work_id:
+        raise ValueError(
+            "influence account and materialization base name different affected works"
+        )
+    subjects = _public_influence_subject_paths(resolution)
+    if not subjects:
+        raise ValueError(
+            "public influence classification requires the original query path "
+            "or the bound subject"
+        )
+    influence_query_type = (
+        TimelineInfluenceQueryType.GOVERNING
+        if query_type == "governing"
+        else TimelineInfluenceQueryType.IN_FORCE
+    )
+    active = False
+    for requested_path in subjects:
+        classification = classify_timeline_required_effect_influence_account(
+            account=account,
+            query=TimelineInfluenceQuery(
+                affected_work_id=affected_work_id,
+                instant=as_of,
+                query_type=influence_query_type,
+                requested_path=requested_path,
+            ),
+        )
+        if classification.activation is TimelineInfluenceActivation.ACTIVE:
+            active = True
+            break
+    if not active:
+        return None
+    materialized = materialize_pit_ex(
+        dict(timelines),
+        as_of=as_of,
+        base=base,
+        query_type=query_type,
+        territory=str(territory) if territory is not None else None,
+        admission_context=admission_context,
+        required_effect_influence_account=account,
+    )
+    bound = _bound_materialization_integrity(
+        materialized,
+        statute_id=statute_id,
+        as_of=as_of,
+        query_type=query_type,
+        territory=territory,
+        value_disposition="no_value",
+    )
+    if not bound.account.is_degraded:
+        raise ValueError(
+            "query-local required-effect influence is active but the "
+            "consumed materialization did not degrade"
+        )
+    return bound
+
+
+def _guard_resolved_public_selection(
+    resolution: AddressResolution,
+    *,
+    timelines: Mapping[LegalAddress, ProvisionTimeline],
+    as_of: str | None,
+    query_type: Literal["governing", "in_force"] | None,
+    territory: Any,
+    base: IRStatute | None,
+    statute_id: str | None,
+    admission_context: TimelineAbsenceAdmissionContext | None,
+    required_effect_influence_account: TimelineRequiredEffectInfluenceAccount | None,
+) -> AddressResolution:
+    """Classify scope and time before a resolved exact, descendant, or suffix read."""
+
+    if resolution.resolution_status != "resolved" or resolution.address is None:
+        return resolution
+    integrity = _public_selection_influence_integrity(
+        timelines=timelines,
+        resolution=resolution,
+        as_of=as_of,
+        query_type=query_type,
+        territory=territory,
+        base=base,
+        statute_id=statute_id,
+        admission_context=admission_context,
+        required_effect_influence_account=required_effect_influence_account,
+    )
+    if integrity is None:
+        return resolution
+    return replace(resolution, materialization_integrity=integrity)
+
+
 def resolve_address(
     timelines: Mapping[LegalAddress, ProvisionTimeline],
     provision: str,
+    *,
+    as_of: str | None = None,
+    query_type: Literal["governing", "in_force"] | None = None,
+    territory: Any = None,
+    base: IRStatute | None = None,
+    statute_id: str | None = None,
+    admission_context: TimelineAbsenceAdmissionContext | None = None,
+    required_effect_influence_account: TimelineRequiredEffectInfluenceAccount | None = None,
 ) -> AddressResolution:
     """Resolve an address exactly or by unique suffix, never by arbitrary order."""
 
@@ -1105,23 +1287,43 @@ def resolve_address(
         return AddressResolution(resolution_status="invalid_address", requested=provision)
     timeline = timelines.get(target)
     if timeline is not None:
-        return AddressResolution(
-            resolution_status="resolved",
-            requested=provision,
-            address=target,
-            timeline=timeline,
-            mode="exact",
+        return _guard_resolved_public_selection(
+            AddressResolution(
+                resolution_status="resolved",
+                requested=provision,
+                address=target,
+                timeline=timeline,
+                mode="exact",
+            ),
+            timelines=timelines,
+            as_of=as_of,
+            query_type=query_type,
+            territory=territory,
+            base=base,
+            statute_id=statute_id,
+            admission_context=admission_context,
+            required_effect_influence_account=required_effect_influence_account,
         )
     suffix = target.path
     candidates = tuple(address for address in timelines if address.path[-len(suffix) :] == suffix)
     if len(candidates) == 1:
         address = candidates[0]
-        return AddressResolution(
-            resolution_status="resolved",
-            requested=provision,
-            address=address,
-            timeline=timelines[address],
-            mode="unique_suffix",
+        return _guard_resolved_public_selection(
+            AddressResolution(
+                resolution_status="resolved",
+                requested=provision,
+                address=address,
+                timeline=timelines[address],
+                mode="unique_suffix",
+            ),
+            timelines=timelines,
+            as_of=as_of,
+            query_type=query_type,
+            territory=territory,
+            base=base,
+            statute_id=statute_id,
+            admission_context=admission_context,
+            required_effect_influence_account=required_effect_influence_account,
         )
     if candidates:
         return AddressResolution(
@@ -1159,7 +1361,17 @@ def resolve_address_for_query(
     An empty live-suffix set keeps the exact tombstone.
     """
 
-    resolution = resolve_address(timelines, provision)
+    resolution = resolve_address(
+        timelines,
+        provision,
+        as_of=as_of,
+        query_type=query_type,
+        territory=territory,
+        base=base,
+        statute_id=statute_id,
+        admission_context=admission_context,
+        required_effect_influence_account=required_effect_influence_account,
+    )
     if resolution.resolution_status == "address_not_found" and base is not None:
         if statute_id is None:
             raise ValueError(
@@ -1218,12 +1430,22 @@ def resolve_address_for_query(
             candidates=tuple(sorted(live_candidates, key=str)),
         )
     address = live_candidates[0]
-    return AddressResolution(
-        resolution_status="resolved",
-        requested=provision,
-        address=address,
-        timeline=timelines[address],
-        mode="unique_live_suffix_over_exact_tombstone",
+    return _guard_resolved_public_selection(
+        AddressResolution(
+            resolution_status="resolved",
+            requested=provision,
+            address=address,
+            timeline=timelines[address],
+            mode="unique_live_suffix_over_exact_tombstone",
+        ),
+        timelines=timelines,
+        as_of=as_of,
+        query_type=query_type,
+        territory=territory,
+        base=base,
+        statute_id=statute_id,
+        admission_context=admission_context,
+        required_effect_influence_account=required_effect_influence_account,
     )
 
 
@@ -1374,7 +1596,7 @@ def _resolve_materialized_descendant_for_query(
         territory=territory,
         value_disposition="embedded_projection",
     )
-    return MaterializedDescendantResolution(
+    guarded = _guard_resolved_public_selection(
         AddressResolution(
             resolution_status="resolved",
             requested=provision,
@@ -1385,8 +1607,16 @@ def _resolve_materialized_descendant_for_query(
             projection_metadata_address=metadata_address,
             materialization_integrity=embedded_integrity,
         ),
-        embedded_integrity,
+        timelines=timelines,
+        as_of=as_of,
+        query_type=query_type,
+        territory=territory,
+        base=base,
+        statute_id=statute_id,
+        admission_context=admission_context,
+        required_effect_influence_account=required_effect_influence_account,
     )
+    return MaterializedDescendantResolution(guarded, guarded.materialization_integrity)
 
 
 def _version_rank(version: ProvisionVersion) -> tuple[str, str, int]:
