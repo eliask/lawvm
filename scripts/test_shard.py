@@ -1299,6 +1299,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_w3a_compiler_source_selection_process_handoff.py",
         "test_w3a_compiler_source_selection_maintained_caller.py",
         "test_w3a_compiler_source_selection_checker_regressions.py",
+        # The selection checker does not call the producer as its expected decision.
+        "test_fi_selection_checker_independent.py",
         "test_w3a_isolate_raw_source_correction.py",
         "test_w3a_selected_compilation_account.py",
         "test_w3a_selected_compilation_failure.py",
@@ -1308,6 +1310,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_w3b_source_unit_pure_hostiles.py",
         # Amendment-vertical source-plan + source-unit S0/S1 owners (Finland-local).
         "test_fi_amendment_source_plan_unit_s0.py",
+        # Selected digest and revision join the receiving hash and formula revision.
+        "test_fi_unit_selected_revision_join.py",
+        # A PRODUCED plan cannot carry a noncompile required row.
+        "test_fi_plan_produced_noncompile_row.py",
         "test_fi_amendment_source_plan_unit_owned_redirect.py",
         "test_fi_amendment_source_plan_unit_selected_branch_census.py",
         # W3B post-CLOSE Route B fail-closed maintained-compat obligation.
@@ -1339,6 +1345,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_source_formula_carriage.py",
         "test_fi_amendment_member_effect.py",
         "test_fi_actual_enacted_fixed_date_plan.py",
+        # The 2023/127 candidate universe is not consulted for another parent.
+        "test_fi_owned_original_source_universe.py",
         "test_fi_actual_enacted_fixed_date_plan_boundary.py",
         "test_fi_actual_enacted_fixed_date_plan_verification.py",
         "test_fi_actual_enacted_fixed_date_plan_verification_adversarial.py",
@@ -1348,6 +1356,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_compiled_exact_section_replace_verification_adversarial.py",
         "test_fi_exact_prestate_admission.py",
         "test_fi_structural_replace_transition.py",
+        # One eligible row plus one unavailable row stays unavailable.
+        "test_fi_binder_terminal_first.py",
         "test_fi_structural_replace_consumer.py",
         "test_fi_selected_family_predecessor_absence.py",
         "test_fi_second_eligible_shape.py",
@@ -1416,6 +1426,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # The condition is not decree expiry and does not discharge the residual.
         "test_fi_regulated_action_validity_condition.py",
         "test_fi_j4_original_enactment_source_completeness.py",
+        # Checked absence requires the work, both queries, and a real read.
+        "test_fi_absence_exact_subject.py",
+        # Citation roots are not copied from the candidate; depth is per context.
+        "test_fi_composition_citation_and_depth.py",
         # Transparent direct-section family assembly: route + non-positive
         # refusal only (bounded; no positive assembly / mint / serving).
         "test_transparent_direct_section_family_assembly_refusal.py",
@@ -1741,6 +1755,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_dotted_subprovision.py",
         "test_fi_renumber_destination_payload_recovery.py",
         "test_fi_promotion_occupancy.py",
+        # Occupancy matches root and ordinal, and keeps a finite expiry.
+        "test_fi_occupancy_address_expiry.py",
         # CO5 dependency/group evidence exposed by the real FI closed-batch
         # owner; no atomic-commit or predecessor binding is inferred.
         "test_fi_promotion_dependency.py",
@@ -1897,6 +1913,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # v3 evidence policy + kernel
         "test_evidence_policy.py",
         "test_evidence_kernel.py",
+        # signed_by does not treat key-string equality as verification.
+        "test_evidence_signed_by_metadata.py",
         # Finite evidence/claim-precedence policy-bundle model checking with
         # exact counterexamples (internal schema only; no public ratification).
         "test_policy_bundle_check.py",
@@ -2116,6 +2134,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # rows PROMOTE-02 (authorization scope-match), CHAIN-01/02 (completeness +
         # monotonicity), PROMOTE-01 (retraction down-chain propagation).
         "test_promotion_chain_integrity.py",
+        # Import of promotion-chain hashing must not load transition-account
+        # validation. Same promotion-chain owner as the integrity row above.
+        "test_promotion_chain_hashing_import.py",
         # Authority containment (S0, Pro 2026-07-17 §1): legacy permit is
         # non-authorizing + exact-schema rejected; minter terminally VERIFIER_ABSENT;
         # apply-outcome consistency is evidence-not-authority; negative-reachability
@@ -2226,6 +2247,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
     ),
     "core_ir_contracts": (
         "test_quirks_disposition_enum.py",
+        # Annotated token view keeps omitted and explicit-empty selections apart.
+        "test_annotated_token_view_selection.py",
         "test_text_instruction_scope.py",
         "test_scope_confidence_contract.py",
         # Typed-carrier mirror of ``test_scope_confidence_contract.py`` for the
@@ -2455,6 +2478,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_unit_registry.py",
         # Address-closed profile check. One core value relation, not frontend replay.
         "test_address_closed_legal_state.py",
+        # Hand-built address-closed state must store the normalized profile fields.
+        "test_address_closed_state_normalized_fields.py",
     ),
     "core_tree_apply": (
         # Rooted IRStatute compartment accounting exercises the core apply seam
@@ -2741,6 +2766,13 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_timeline_source_compilation_required_effect.py",
         "test_timeline_parent_storage_path.py",
         "test_compile_timelines_ex_checked_history.py",
+        # History compile admission keeps one mode and the old refusal strings.
+        "test_history_compile_admission.py",
+        # One compile attempt builds one timeline input account.
+        "test_timeline_input_account_built_once.py",
+        # Parent-process terminals project custody and record edits.
+        "test_parent_process_terminal_projection.py",
+        "test_parent_process_terminal_edits.py",
         # Core-neutral projected sparse process-account receiving (FI
         # projects; Core receives the sealed account).
         "test_core_timeline_projected_sparse.py",
@@ -2749,6 +2781,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_checked_history_later_consumers.py",
         "test_timeline_input_occurrence_ref.py",
         "test_timeline_frozen_output_product.py",
+        # Indexed ownership is not reclassified, and anchors do not invent children.
+        "test_timeline_ownership_collision.py",
+        "test_timeline_exact_anchor.py",
         "test_timeline_output_verification.py",
         "test_timeline_occurrence_projection.py",
         "test_timeline_selection_contracts.py",
@@ -2958,6 +2993,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # test_eu_reference_report.py is owned by the `eu` shard's test_eu_* glob.
         "test_reference_integrity_demo_report.py",
         "test_provision_state_window_unmaterialized.py",
+        # Exact, descendant, and suffix reads honor required-effect influence.
+        "test_public_leaf_influence.py",
         "test_read_provision.py",
         "test_reconcile.py",
         "test_explain_snippet.py",
@@ -3014,6 +3051,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_certificate_stage_roots.py",
         "test_fi_export_sql.py",
         "test_fi_export_transition_graph.py",
+        # Same-instant FI rematerialization keeps the carried influence subject.
+        "test_fi_rematerialization_retains_subject.py",
         "test_export_fi_actors_fail_loud.py",
         "test_export_fi_pools_fail_loud.py",
         "test_export_fi_sections_text_fail_loud.py",
