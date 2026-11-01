@@ -558,7 +558,7 @@ def _core_refusals(
     retained terminal object.
     """
 
-    if type(terminal) is not core.TimelineParentCompositionProcessTerminal:
+    if not core.is_timeline_parent_process_terminal(terminal):
         raise TypeError("family Core checks require the actual process terminal")
     refusals: list[tuple[str, str, str]] = []
 

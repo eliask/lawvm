@@ -819,7 +819,10 @@ def test_parent_mixed_outside_insert_plus_checked_completes_checked_arm(
         TimelineOutputVerificationAgreement,
         verify_timeline_frozen_output,
     )
-    from lawvm.core.timeline_results import TimelineParentProcessTerminalKind
+    from lawvm.core.timeline_results import (
+        TimelineParentCheckedProcessTerminal,
+        TimelineParentZeroOutputProcessTerminal,
+    )
     from lawvm.finland import replay_products as product_owner
     from lawvm.finland.parser_operation_partition_check import (
         ParserOperationPartitionAgreement,
@@ -905,9 +908,9 @@ def test_parent_mixed_outside_insert_plus_checked_completes_checked_arm(
     assert type(fi) is FinlandParentCompositionReceivingAgreement
     proj = ingress_check.adapt_finland_parent_receiving_to_core_input(fi)
     parent_input = proj.receiving_input
-    assert tuple(t.terminal_kind for t in parent_input.source_terminals) == (
-        TimelineParentProcessTerminalKind.ZERO_OUTPUT,
-        TimelineParentProcessTerminalKind.CHECKED,
+    assert tuple(type(t) for t in parent_input.source_terminals) == (
+        TimelineParentZeroOutputProcessTerminal,
+        TimelineParentCheckedProcessTerminal,
     )
     assert parent_input.source_terminals[0].execution_evidence is not None
     assert (

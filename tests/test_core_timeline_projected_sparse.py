@@ -1,4 +1,9 @@
 """Core-only falsifiers for the neutral sparse projection carriers."""
+from tests.test_parent_process_terminal_edits import (
+    make_parent_process_terminal,
+    replace_parent_process_terminal,
+)
+
 
 from dataclasses import fields, replace
 import inspect
@@ -278,10 +283,10 @@ def test_identity_only_process_account_retains_direct_population_without_regions
         member_emission_relations=(),
         projected_sparse_process_account=account,
     )
-    terminal = core.TimelineParentCompositionProcessTerminal(
+    terminal = make_parent_process_terminal(
         source_work_id="identity",
         order_index=0,
-        terminal_kind=core.TimelineParentProcessTerminalKind.ORDINARY,
+        terminal_kind=core.TimelineParentOrdinaryProcessTerminal,
         source_formula_request_present=False,
         input_state=snapshot,
         input_revision=0,
@@ -355,10 +360,10 @@ def test_process_account_rechecks_foreign_admission_and_rejected_pair_population
         member_emission_relations=(),
         projected_sparse_process_account=account,
     )
-    terminal = core.TimelineParentCompositionProcessTerminal(
+    terminal = make_parent_process_terminal(
         source_work_id="identity",
         order_index=0,
-        terminal_kind=core.TimelineParentProcessTerminalKind.ORDINARY,
+        terminal_kind=core.TimelineParentOrdinaryProcessTerminal,
         source_formula_request_present=False,
         input_state=snapshot,
         input_revision=0,
@@ -395,7 +400,7 @@ def test_process_account_rechecks_foreign_admission_and_rejected_pair_population
         emitted_operations=(foreign_accepted,),
         projected_sparse_process_account=foreign_account,
     )
-    foreign_terminal = replace(
+    foreign_terminal = replace_parent_process_terminal(
         terminal,
         operations=(foreign_accepted,),
         execution_evidence=foreign_execution,
@@ -437,7 +442,7 @@ def test_process_account_rechecks_foreign_admission_and_rejected_pair_population
         emitted_operations=(rejected,),
         projected_sparse_process_account=rejected_account,
     )
-    rejected_terminal = replace(
+    rejected_terminal = replace_parent_process_terminal(
         terminal,
         operations=(rejected,),
         execution_evidence=rejected_execution,

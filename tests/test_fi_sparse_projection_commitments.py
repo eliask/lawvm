@@ -5,6 +5,10 @@ perturb only retained commitment inputs, then send the forged neutral account
 through the maintained Core member/process checkers. A changed commitment is evidence of
 the changed input; it is not treated as a permit to accept that input.
 """
+from tests.test_parent_process_terminal_edits import (
+    replace_parent_process_terminal,
+)
+
 
 from dataclasses import replace
 
@@ -93,7 +97,7 @@ def _replace_pair_in_account_and_execution(
 
 
 def _terminal_with_execution(terminal, execution):
-    return replace(terminal, execution_evidence=execution)
+    return replace_parent_process_terminal(terminal, execution_evidence=execution)
 
 
 def _core_v2_execution_commitment_root(execution):

@@ -5,6 +5,10 @@ metas qualify the checkpoint, landed-content, and accepted-subcheck cuts only;
 they do not claim an isolated removal witness for every guard.  Frames are
 built by the adapter test module's helpers.
 """
+from tests.test_parent_process_terminal_edits import (
+    replace_parent_process_terminal,
+)
+
 
 import ast
 import copy
@@ -77,7 +81,10 @@ from lawvm.core.timeline_results import (
     TimelineParentCompositionDisagreement,
     TimelineParentCompositionOutputBindingAgreement,
     TimelineParentCompilerInputRelation,
-    TimelineParentProcessTerminalKind,
+    TimelineParentCheckedProcessTerminal,
+    TimelineParentOrdinaryProcessTerminal,
+    TimelineParentZeroOutputProcessTerminal,
+    parent_process_terminal_disposition,
     TimelineParentMemberEmissionRelation,
     TimelineParentAppliedMemberEvidence,
     TimelineParentAppliedPathState,
@@ -1684,7 +1691,7 @@ def _run_parent_receiving_replay(
                 index
                 for index, terminal in enumerate(original_input.source_terminals)
                 if terminal.source_work_id == "2098/125"
-                and terminal.terminal_kind is TimelineParentProcessTerminalKind.ORDINARY
+                and type(terminal) is TimelineParentOrdinaryProcessTerminal
                 and terminal.process_evidence_present
                 and terminal.execution_evidence is not None
                 and terminal.execution_evidence.applied_members
@@ -1702,14 +1709,14 @@ def _run_parent_receiving_replay(
                 suffix_index = len(original_input.source_terminals) - 1
             suffix = original_input.source_terminals[suffix_index]
             if (
-                suffix.terminal_kind is not TimelineParentProcessTerminalKind.ORDINARY
+                type(suffix) is not TimelineParentOrdinaryProcessTerminal
                 or not suffix.process_evidence_present
                 or suffix.execution_evidence is None
                 or not suffix.execution_evidence.applied_members
             ):
                 raise AssertionError("ordinary substitution lacks the real suffix apply evidence")
             if neutral_copy_substitution == "missing_process_evidence":
-                replacement = dataclasses.replace(
+                replacement = replace_parent_process_terminal(
                     suffix,
                     process_evidence_present=False,
                     process_initial_state=None,
@@ -1722,7 +1729,7 @@ def _run_parent_receiving_replay(
                     execution_evidence=None,
                 )
             elif neutral_copy_substitution == "empty_applied_members":
-                replacement = dataclasses.replace(
+                replacement = replace_parent_process_terminal(
                     suffix,
                     execution_evidence=dataclasses.replace(
                         suffix.execution_evidence,
@@ -1730,13 +1737,13 @@ def _run_parent_receiving_replay(
                     ),
                 )
             elif neutral_copy_substitution == "initial_attempted_state":
-                replacement = dataclasses.replace(
+                replacement = replace_parent_process_terminal(
                     suffix,
                     process_attempted_state=original_input.expected_population.initial_state,
                 )
             elif neutral_copy_substitution == "missing_member_semantics":
                 member = suffix.execution_evidence.applied_members[0]
-                replacement = dataclasses.replace(
+                replacement = replace_parent_process_terminal(
                     suffix,
                     execution_evidence=dataclasses.replace(
                         suffix.execution_evidence,
@@ -1775,7 +1782,7 @@ def _run_parent_receiving_replay(
                     else candidate_member
                     for index, candidate_member in enumerate(original_members)
                 )
-                replacement = dataclasses.replace(
+                replacement = replace_parent_process_terminal(
                     suffix,
                     execution_evidence=dataclasses.replace(
                         suffix.execution_evidence,
@@ -1788,7 +1795,7 @@ def _run_parent_receiving_replay(
                     terminal
                     for terminal in original_input.source_terminals
                     if terminal.source_work_id == "2098/126"
-                    and terminal.terminal_kind is TimelineParentProcessTerminalKind.ORDINARY
+                    and type(terminal) is TimelineParentOrdinaryProcessTerminal
                 )
                 if len(donors) != 1 or donors[0].execution_evidence is None:
                     raise AssertionError(
@@ -1809,7 +1816,7 @@ def _run_parent_receiving_replay(
                         normalized_operation=foreign_operation,
                     )
                 )
-                replacement = dataclasses.replace(
+                replacement = replace_parent_process_terminal(
                     suffix,
                     execution_evidence=dataclasses.replace(
                         suffix.execution_evidence,
@@ -1820,7 +1827,7 @@ def _run_parent_receiving_replay(
                 if suffix.process_attempted_state is None or (suffix.process_attempted_revision is None):
                     raise AssertionError("ordinary substitution lost the actual attempted endpoint")
                 member = suffix.execution_evidence.applied_members[0]
-                replacement = dataclasses.replace(
+                replacement = replace_parent_process_terminal(
                     suffix,
                     process_before_apply_state=suffix.process_attempted_state,
                     process_before_apply_revision=suffix.process_attempted_revision,
@@ -1837,7 +1844,7 @@ def _run_parent_receiving_replay(
                 )
             elif neutral_copy_substitution == "foreign_source_terminal":
                 first = original_input.source_terminals[0]
-                replacement = dataclasses.replace(
+                replacement = replace_parent_process_terminal(
                     first,
                     source_work_id="2098/foreign",
                 )
@@ -1863,7 +1870,7 @@ def _run_parent_receiving_replay(
                     terminal
                     for terminal in original_input.source_terminals
                     if terminal.source_work_id == "2098/126"
-                    and terminal.terminal_kind is TimelineParentProcessTerminalKind.ORDINARY
+                    and type(terminal) is TimelineParentOrdinaryProcessTerminal
                 )
                 if len(donors) != 1 or donors[0].execution_evidence is None:
                     raise AssertionError(
@@ -1879,7 +1886,7 @@ def _run_parent_receiving_replay(
                     for relation in donor_execution.member_emission_relations
                 ):
                     raise AssertionError("foreign emission lost its actual member binding")
-                replacement = dataclasses.replace(
+                replacement = replace_parent_process_terminal(
                     suffix,
                     execution_evidence=dataclasses.replace(
                         suffix.execution_evidence,
@@ -1930,7 +1937,7 @@ def _run_parent_receiving_replay(
                 changed_attempted_receipts = tuple(
                     changed_receipt if row is receipt else row for row in suffix.attempted_write_receipts
                 )
-                replacement = dataclasses.replace(
+                replacement = replace_parent_process_terminal(
                     suffix,
                     process_attempted_state=altered_state,
                     write_receipts=changed_receipts,
@@ -1957,7 +1964,7 @@ def _run_parent_receiving_replay(
                     suffix.execution_evidence,
                     applied_members=(changed_member,),
                 )
-                replacement = dataclasses.replace(suffix, execution_evidence=changed_execution)
+                replacement = replace_parent_process_terminal(suffix, execution_evidence=changed_execution)
                 mutated_terminals = list(original_input.source_terminals)
                 mutated_terminals[suffix_index] = replacement
                 refused_input = dataclasses.replace(original_input, source_terminals=tuple(mutated_terminals))
@@ -1966,7 +1973,7 @@ def _run_parent_receiving_replay(
                 parent_adapter_original_results.append(fi_result)
                 return _projection(refused_input)
             elif neutral_copy_substitution == "omitted_member":
-                replacement = dataclasses.replace(
+                replacement = replace_parent_process_terminal(
                     suffix,
                     execution_evidence=dataclasses.replace(
                         suffix.execution_evidence,
@@ -1982,7 +1989,7 @@ def _run_parent_receiving_replay(
                 return _projection(refused_input)
             elif neutral_copy_substitution == "duplicated_member":
                 original_members = suffix.execution_evidence.applied_members
-                replacement = dataclasses.replace(
+                replacement = replace_parent_process_terminal(
                     suffix,
                     execution_evidence=dataclasses.replace(
                         suffix.execution_evidence,
@@ -2026,7 +2033,7 @@ def _run_parent_receiving_replay(
                     suffix.execution_evidence,
                     emitted_operations=(changed_operation,),
                 )
-                replacement = dataclasses.replace(suffix, execution_evidence=changed_execution)
+                replacement = replace_parent_process_terminal(suffix, execution_evidence=changed_execution)
                 mutated_terminals = list(original_input.source_terminals)
                 mutated_terminals[suffix_index] = replacement
                 refused_input = dataclasses.replace(original_input, source_terminals=tuple(mutated_terminals))
@@ -2060,7 +2067,7 @@ def _run_parent_receiving_replay(
                     else candidate_member
                     for index, candidate_member in enumerate(original_members)
                 )
-                replacement = dataclasses.replace(
+                replacement = replace_parent_process_terminal(
                     suffix,
                     execution_evidence=dataclasses.replace(
                         suffix.execution_evidence,
@@ -2103,7 +2110,7 @@ def _run_parent_receiving_replay(
                     else candidate_member
                     for index, candidate_member in enumerate(original_members)
                 )
-                replacement = dataclasses.replace(
+                replacement = replace_parent_process_terminal(
                     suffix,
                     execution_evidence=dataclasses.replace(
                         suffix.execution_evidence,
@@ -2911,7 +2918,7 @@ def _run_parent_receiving_replay(
             process_edges = tuple(
                 (
                     terminal.source_work_id,
-                    terminal.terminal_kind.value,
+                    parent_process_terminal_disposition(terminal),
                     terminal.input_state.snapshot_root,
                     terminal.input_revision,
                     (None if terminal.returned_state is None else terminal.returned_state.snapshot_root),
@@ -3175,7 +3182,7 @@ def _run_parent_receiving_replay(
                 terminal_edges = tuple(
                     (
                         terminal.source_work_id,
-                        terminal.terminal_kind.value,
+                        parent_process_terminal_disposition(terminal),
                         terminal.input_state.snapshot_root,
                         terminal.input_revision,
                         (
@@ -3537,7 +3544,7 @@ def _run_parent_receiving_replay(
                 neutral_population_rows = tuple(
                     (
                         terminal.source_work_id,
-                        terminal.terminal_kind.value,
+                        parent_process_terminal_disposition(terminal),
                         len(terminal.operations),
                         len(terminal.write_receipts),
                         len(terminal.write_audits),
@@ -4215,7 +4222,7 @@ def _assert_chapter_ordinary_prefix_ready_for_adversarial(
         terminal
         for terminal in original_neutral_input.source_terminals
         if terminal.source_work_id == "2098/125"
-        and terminal.terminal_kind is TimelineParentProcessTerminalKind.ORDINARY
+        and type(terminal) is TimelineParentOrdinaryProcessTerminal
     )
     assert len(ordinary) == 1
     execution = ordinary[0].execution_evidence
@@ -4250,7 +4257,7 @@ def _assert_chapter_ordinary_bridge_ready_for_adversarial(
         terminal
         for terminal in original_neutral_input.source_terminals
         if terminal.source_work_id == "2098/126"
-        and terminal.terminal_kind is TimelineParentProcessTerminalKind.ORDINARY
+        and type(terminal) is TimelineParentOrdinaryProcessTerminal
     )
     execution = bridge.execution_evidence
     assert execution is not None
@@ -5741,7 +5748,7 @@ def test_parent_actual_mixed_five_duplicate_prefix_hostiles_refuse_named_occupan
         new_execution: TimelineParentProcessExecutionEvidence,
     ) -> TimelineParentCompositionReceivingInput:
         terminals = base_input.source_terminals
-        changed_terminal = dataclasses.replace(
+        changed_terminal = replace_parent_process_terminal(
             terminals[terminal_index],
             execution_evidence=new_execution,
         )
@@ -6714,10 +6721,10 @@ def test_parent_receiving_zero_output_with_single_checked_wave_keeps_source_cust
         terminal.source_work_id for terminal in neutral_input.source_terminals
     ) == ("2098/124", "2026/87")
     assert tuple(
-        terminal.terminal_kind for terminal in neutral_input.source_terminals
+        type(terminal) for terminal in neutral_input.source_terminals
     ) == (
-        TimelineParentProcessTerminalKind.ZERO_OUTPUT,
-        TimelineParentProcessTerminalKind.CHECKED,
+        TimelineParentZeroOutputProcessTerminal,
+        TimelineParentCheckedProcessTerminal,
     )
     assert tuple(
         terminal.source_formula_request_present
@@ -7294,9 +7301,9 @@ def test_parent_receiving_zero_output_retains_population_before_named_core_refus
             ),
         )
 
-    core_mismarked = dataclasses.replace(
+    core_mismarked = replace_parent_process_terminal(
         core_input.source_terminals[0],
-        terminal_kind=TimelineParentProcessTerminalKind.ORDINARY,
+        terminal_kind=TimelineParentOrdinaryProcessTerminal,
     )
     core_mismarked_input = dataclasses.replace(
         core_input,
@@ -7309,9 +7316,9 @@ def test_parent_receiving_zero_output_retains_population_before_named_core_refus
         for finding in core_mismarked_disagreement.findings
     )
     core_nonzero_terminal = core_input.source_terminals[1]
-    core_mislabeled_nonzero_terminal = dataclasses.replace(
+    core_mislabeled_nonzero_terminal = replace_parent_process_terminal(
         core_nonzero_terminal,
-        terminal_kind=TimelineParentProcessTerminalKind.ZERO_OUTPUT,
+        terminal_kind=TimelineParentZeroOutputProcessTerminal,
     )
     core_mislabeled_nonzero_input = dataclasses.replace(
         core_input,
@@ -7773,7 +7780,7 @@ def test_parent_process_continues_blocked_checked_source_with_unresolved_influen
     blocked_terminal = next(
         terminal for terminal in terminals if terminal.source_work_id == "2099/17"
     )
-    assert blocked_terminal.terminal_kind is TimelineParentProcessTerminalKind.CHECKED
+    assert type(blocked_terminal) is TimelineParentCheckedProcessTerminal
     assert blocked_terminal.checked_wave_evidence is not None
     assert (
         blocked_terminal.checked_wave_evidence.consumer_disposition
@@ -10250,10 +10257,10 @@ def test_parent_all_checked_empty_ordinary_suffix_uses_pre_finalizer_endpoints(
     assert witness.selected_source_ids == ("2026/87", "2099/17")
     receiving = witness.core_inputs[0]
     assert tuple(
-        terminal.terminal_kind for terminal in receiving.source_terminals
+        type(terminal) for terminal in receiving.source_terminals
     ) == (
-        TimelineParentProcessTerminalKind.CHECKED,
-        TimelineParentProcessTerminalKind.CHECKED,
+        TimelineParentCheckedProcessTerminal,
+        TimelineParentCheckedProcessTerminal,
     )
     call = witness.core_receiver_originals[0]
     composition = call.actual_checked_history_composition
@@ -10586,7 +10593,7 @@ def test_complete_section_replace_audit_refinement_hostiles_both_compile_entries
     missing_input = dataclasses.replace(
         original,
         source_terminals=tuple(
-            dataclasses.replace(terminal, execution_evidence=missing_execution)
+            replace_parent_process_terminal(terminal, execution_evidence=missing_execution)
             if row is terminal
             else row
             for row in original.source_terminals
@@ -10623,7 +10630,7 @@ def test_complete_section_replace_audit_refinement_hostiles_both_compile_entries
     altered_input = dataclasses.replace(
         original,
         source_terminals=tuple(
-            dataclasses.replace(terminal, execution_evidence=altered_execution)
+            replace_parent_process_terminal(terminal, execution_evidence=altered_execution)
             if row is terminal
             else row
             for row in original.source_terminals
@@ -10665,7 +10672,7 @@ def test_complete_section_replace_audit_refinement_hostiles_both_compile_entries
                 for row in execution.member_emission_relations
             ),
         )
-        proposed_terminal = dataclasses.replace(
+        proposed_terminal = replace_parent_process_terminal(
             terminal,
             execution_evidence=proposed_execution,
             write_receipts=tuple(
@@ -11189,7 +11196,7 @@ def test_complete_section_replace_audit_refinement_wrapped_physical_forge_refuse
     forged_input = dataclasses.replace(
         original,
         source_terminals=tuple(
-            dataclasses.replace(terminal, execution_evidence=forged_execution)
+            replace_parent_process_terminal(terminal, execution_evidence=forged_execution)
             if row is terminal
             else row
             for row in original.source_terminals
@@ -11298,7 +11305,7 @@ def test_complete_section_replace_audit_refinement_fi_missing_and_foreign_refuse
     neutral_ordinary = tuple(
         terminal for terminal in witness.original_neutral_input.source_terminals
         if terminal.source_work_id == "2098/125"
-        and terminal.terminal_kind is TimelineParentProcessTerminalKind.ORDINARY
+        and type(terminal) is TimelineParentOrdinaryProcessTerminal
     )
     assert len(neutral_ordinary) == 1
     execution = neutral_ordinary[0].execution_evidence
@@ -18600,7 +18607,7 @@ def test_parent_member_emission_omitted_relation_refuses_at_both_core_entries(
             continue
         omitted_relation_count += len(execution.member_emission_relations)
         terminals.append(
-            dataclasses.replace(
+            replace_parent_process_terminal(
                 terminal,
                 execution_evidence=dataclasses.replace(
                     execution,
@@ -18673,7 +18680,7 @@ def test_parent_member_emission_heading_position_fault_refuses_at_both_core_entr
     wrong_relation = _relation_with_invalid_carried_heading_claim(relation)
     relations = list(execution.member_emission_relations)
     relations[relation_index] = wrong_relation
-    corrupted_terminal = dataclasses.replace(
+    corrupted_terminal = replace_parent_process_terminal(
         terminal,
         execution_evidence=dataclasses.replace(
             execution,
@@ -18729,7 +18736,7 @@ def test_parent_member_emission_equal_valued_distinct_emission_refuses_at_both_c
         equal_distinct = dataclasses.replace(relation.emitted_operation)
         if equal_distinct is relation.emitted_operation or equal_distinct != relation.emitted_operation:
             raise AssertionError("equal-distinct emission probe failed to build a distinct equal operation")
-        terminals[index] = dataclasses.replace(
+        terminals[index] = replace_parent_process_terminal(
             terminal,
             execution_evidence=dataclasses.replace(
                 execution,
@@ -19379,7 +19386,7 @@ def test_parent_checked_empty_interval_attempted_event_refuses_before_core(
     checked_neutral = next(
         terminal
         for terminal in witness.proposed_neutral_input.source_terminals
-        if terminal.terminal_kind is TimelineParentProcessTerminalKind.CHECKED
+        if type(terminal) is TimelineParentCheckedProcessTerminal
         and terminal.source_formula_request_present
     )
     assert checked_neutral.attempted_mutation_events == ()
@@ -19408,7 +19415,7 @@ def test_parent_checked_process_checkpoint_faults_refuse_both_compile_entries(
     checked_index = next(
         index
         for index, terminal in enumerate(original.source_terminals)
-        if terminal.terminal_kind is TimelineParentProcessTerminalKind.CHECKED
+        if type(terminal) is TimelineParentCheckedProcessTerminal
     )
     checked_terminal = original.source_terminals[checked_index]
     checked_wave = checked_terminal.checked_wave_evidence
@@ -19437,7 +19444,7 @@ def test_parent_checked_process_checkpoint_faults_refuse_both_compile_entries(
 
     private_revision_substitution = replace_terminal(
         checked_index,
-        dataclasses.replace(
+        replace_parent_process_terminal(
             checked_terminal,
             process_before_apply_revision=private_revisions[0],
         ),
@@ -19448,19 +19455,20 @@ def test_parent_checked_process_checkpoint_faults_refuse_both_compile_entries(
     )
     bad_pre_revision = replace_terminal(
         checked_index,
-        dataclasses.replace(
+        replace_parent_process_terminal(
             checked_terminal,
             checked_wave_evidence=bad_pre_revision_wave,
         ),
     )
-    missing_wave = replace_terminal(
-        checked_index,
-        dataclasses.replace(
+    with pytest.raises(
+        TypeError,
+        match="checked parent process terminal requires its wave custody",
+    ):
+        replace_parent_process_terminal(
             checked_terminal,
             expected_source_wave=None,
             checked_wave_evidence=None,
-        ),
-    )
+        )
     foreign_checked_terminal = next(
         terminal
         for index, terminal in enumerate(original.source_terminals)
@@ -19469,7 +19477,7 @@ def test_parent_checked_process_checkpoint_faults_refuse_both_compile_entries(
     assert foreign_checked_terminal.checked_wave_evidence is not None
     foreign_wave = replace_terminal(
         checked_index,
-        dataclasses.replace(
+        replace_parent_process_terminal(
             checked_terminal,
             checked_wave_evidence=foreign_checked_terminal.checked_wave_evidence,
         ),
@@ -19488,7 +19496,7 @@ def test_parent_checked_process_checkpoint_faults_refuse_both_compile_entries(
     )
     hidden_pre_apply_write = replace_terminal(
         checked_index,
-        dataclasses.replace(
+        replace_parent_process_terminal(
             checked_terminal,
             process_before_apply_state=hidden_before_apply,
         ),
@@ -19502,7 +19510,7 @@ def test_parent_checked_process_checkpoint_faults_refuse_both_compile_entries(
     unmatched_emission = unmatched_relation.emitted_operation
     emitted_without_member = replace_terminal(
         checked_index,
-        dataclasses.replace(
+        replace_parent_process_terminal(
             checked_terminal,
             operations=(unmatched_emission,),
             execution_evidence=dataclasses.replace(
@@ -19523,12 +19531,6 @@ def test_parent_checked_process_checkpoint_faults_refuse_both_compile_entries(
             bad_pre_revision,
             TimelineParentCompositionRefusalCode.PROCESS_JOIN,
             f"source_terminals[{checked_index}].checked_wave_evidence.process_pre_revision",
-        ),
-        (
-            "missing_wave",
-            missing_wave,
-            TimelineParentCompositionRefusalCode.SOURCE_TERMINAL,
-            f"source_terminals[{checked_index}].checked_wave_evidence",
         ),
         (
             "foreign_wave",
@@ -20009,7 +20011,7 @@ def test_parent_member_emission_unsupported_account_blocks_both_core_entries(
     corrupted = dataclasses.replace(
         original_input,
         source_terminals=(
-            dataclasses.replace(terminal, execution_evidence=erased),
+            replace_parent_process_terminal(terminal, execution_evidence=erased),
             *original_input.source_terminals[1:],
         ),
     )
@@ -20101,7 +20103,7 @@ def test_parent_member_emission_both_compile_entries_refuse_before_workspace(
     wrong_input = dataclasses.replace(
         original,
         source_terminals=tuple(
-            dataclasses.replace(
+            replace_parent_process_terminal(
                 row,
                 execution_evidence=dataclasses.replace(
                     row.execution_evidence,
@@ -20116,7 +20118,7 @@ def test_parent_member_emission_both_compile_entries_refuse_before_workspace(
     missing_prefix_input = dataclasses.replace(
         original,
         source_terminals=tuple(
-            dataclasses.replace(
+            replace_parent_process_terminal(
                 row,
                 execution_evidence=dataclasses.replace(
                     execution,
@@ -20136,7 +20138,7 @@ def test_parent_member_emission_both_compile_entries_refuse_before_workspace(
     wrong_prefix_input = dataclasses.replace(
         original,
         source_terminals=tuple(
-            dataclasses.replace(
+            replace_parent_process_terminal(
                 row,
                 execution_evidence=dataclasses.replace(
                     execution,
@@ -20201,7 +20203,7 @@ def test_parent_member_emission_both_compile_entries_refuse_before_workspace(
         changed_receipt = changed_member.write_receipt
         changed_audit = changed_member.write_audit
         assert changed_receipt is not None and changed_audit is not None
-        changed_terminal = dataclasses.replace(
+        changed_terminal = replace_parent_process_terminal(
             selected_terminal,
             execution_evidence=changed_execution,
             write_receipts=tuple(
@@ -20631,7 +20633,7 @@ def test_parent_member_emission_population_hostiles_both_compile_entries(
     original = call.receiving_input
     terminal = original.source_terminals[0]
     assert terminal.source_work_id == "2098/125"
-    assert terminal.terminal_kind is TimelineParentProcessTerminalKind.ORDINARY
+    assert type(terminal) is TimelineParentOrdinaryProcessTerminal
     execution = terminal.execution_evidence
     assert execution is not None and execution.member_emission_relations
     relation = _require_direct_member_emission_relation(
@@ -20705,7 +20707,7 @@ def test_parent_member_emission_population_hostiles_both_compile_entries(
         return dataclasses.replace(
             original,
             source_terminals=(
-                dataclasses.replace(terminal, execution_evidence=ex),
+                replace_parent_process_terminal(terminal, execution_evidence=ex),
                 *original.source_terminals[1:],
             ),
         )
@@ -21320,7 +21322,7 @@ def test_parent_source_produced_unchanged_checked_consumer_empty_ordinary_accoun
         for terminal in witness.proposed_neutral_input.source_terminals
         if terminal.source_work_id == "2100/18"
     )
-    assert unchanged.terminal_kind is TimelineParentProcessTerminalKind.CHECKED
+    assert type(unchanged) is TimelineParentCheckedProcessTerminal
     wave = unchanged.checked_wave_evidence
     execution = unchanged.execution_evidence
     assert wave is not None and execution is not None
@@ -21392,7 +21394,7 @@ def test_parent_source_produced_unchanged_checked_consumer_empty_ordinary_accoun
     assert tuple(
         terminal.source_work_id
         for terminal in witness.proposed_neutral_input.source_terminals
-        if terminal.terminal_kind is TimelineParentProcessTerminalKind.ORDINARY
+        if type(terminal) is TimelineParentOrdinaryProcessTerminal
     ) == ("2098/125",)
     assert witness.core_inputs[0] is witness.proposed_neutral_input
     assert witness.core_inputs[1] is witness.proposed_neutral_input
@@ -21500,7 +21502,7 @@ def test_parent_same_date_checked_waves_refuse_at_core_date_order_guard(
     assert tuple(
         terminal.source_work_id
         for terminal in parent_input.source_terminals
-        if terminal.terminal_kind is TimelineParentProcessTerminalKind.ORDINARY
+        if type(terminal) is TimelineParentOrdinaryProcessTerminal
     ) == ()
 
 
@@ -22501,7 +22503,7 @@ def test_nonzero_wave_conserves_checked_wave_and_parser_origin_accounts(
     assert frozen_product is not None
     frozen_verify = verify_timeline_frozen_output(frozen_product)
     assert type(frozen_verify) is TimelineOutputVerificationAgreement
-    assert tuple(t.terminal_kind for t in parent_input.source_terminals) == (
-        TimelineParentProcessTerminalKind.ZERO_OUTPUT,
-        TimelineParentProcessTerminalKind.CHECKED,
+    assert tuple(type(t) for t in parent_input.source_terminals) == (
+        TimelineParentZeroOutputProcessTerminal,
+        TimelineParentCheckedProcessTerminal,
     )
