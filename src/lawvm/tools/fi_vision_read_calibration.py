@@ -1007,7 +1007,7 @@ def load_corpus_items(
     pdf_by_page: dict[int, bytes] = {}
     page_heights: dict[int, float] = {}
     gp = 0  # global page index
-    fa = Farchive(farchive)
+    fa = Farchive(farchive, readonly=True)
     try:
         for unit in units:
             base = f"{_AKN_PATH_PREFIX}{unit.he_year}/{unit.he_number}/fin@/"

@@ -103,7 +103,7 @@ def enumerate_corpus(
     """
     from farchive import Farchive
 
-    fa = Farchive(finlex_path)
+    fa = Farchive(finlex_path, readonly=True)
     try:
         all_locs = list(fa.locators())
     finally:
@@ -262,7 +262,7 @@ def _process_one(
         )
 
     # Full A/B: read the sibling XML gold, build both reconstructions, adjudicate.
-    fa = Farchive(finlex_path)
+    fa = Farchive(finlex_path, readonly=True)
     try:
         span = fa.resolve(member.xml_locator)
         gold_digest = span.digest if span is not None else ""

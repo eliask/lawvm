@@ -79,13 +79,13 @@ def load_manifestation_from_farchive(
     """
     if _farchive_mod is None:
         raise RuntimeError("farchive not available; cannot load by locator")
-    fa = _farchive_mod.Farchive(farchive_path)
-    span = fa.resolve(locator)
-    if span is None:
-        raise ValueError(f"locator not resolvable in farchive: {locator}")
-    b = fa.read(span.digest)
-    if not b:
-        raise ValueError(f"empty bytes for {locator}")
+    with _farchive_mod.Farchive(farchive_path, readonly=True) as fa:
+        span = fa.resolve(locator)
+        if span is None:
+            raise ValueError(f"locator not resolvable in farchive: {locator}")
+        b = fa.read(span.digest)
+        if not b:
+            raise ValueError(f"empty bytes for {locator}")
     dig = hashlib.sha256(b).hexdigest()
     return SourceManifestation(
         artifact_digest=dig,

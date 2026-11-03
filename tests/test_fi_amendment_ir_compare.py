@@ -329,6 +329,7 @@ def test_compare_statute_returns_typed_status_never_raises(tmp_path) -> None:
     )
     assert result.compare_status in {"error", "pdf_annex_only", "xml_frame_only"}
     assert isinstance(result, CompareResult)
+    assert not (tmp_path / "no.farchive").exists()
 
 
 def test_result_to_json_shape() -> None:

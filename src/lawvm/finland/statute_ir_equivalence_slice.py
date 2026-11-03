@@ -133,7 +133,7 @@ def enumerate_slice_from_farchive(farchive_path: str) -> tuple[tuple[int, int], 
     """
     from farchive import Farchive
 
-    fa = Farchive(farchive_path)
+    fa = Farchive(farchive_path, readonly=True)
     try:
         pdfs = fa.locators(f"{_PDF_PREFIX}/%/%/{SLICE_LANG}@/main.pdf")
         xmls = fa.locators(f"{_XML_PREFIX}/%/%/{SLICE_LANG}/main.xml")

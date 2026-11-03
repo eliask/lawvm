@@ -1107,7 +1107,7 @@ def score_uk_real_corpus(
 
     corpus_sids = tuple(sids) if sids is not None else REAL_ANCHOR_UK_CORPUS_SIDS
     # Open ONE archive handle for the whole corpus so each act's replay reuses it.
-    archive = Farchive(str(_uk_default_db()))
+    archive = Farchive(str(_uk_default_db()), readonly=True)
     try:
         out: dict[str, dict[str, int]] = {}
         for sid in corpus_sids:

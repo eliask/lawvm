@@ -281,7 +281,7 @@ def run_from_farchive(
 
     from lawvm.finland.he_proposed_effect_reading import _pdfium_text_layer
 
-    fa = Farchive(farchive_path)
+    fa = Farchive(farchive_path, readonly=True)
     try:
         pdf_bytes = fa.get(pdf_locator)
         xml_bytes = fa.get(xml_locator)

@@ -128,7 +128,7 @@ def enumerate_slice_from_farchive(farchive_path: str) -> tuple[int, ...]:
     """
     from farchive import Farchive
 
-    fa = Farchive(farchive_path)
+    fa = Farchive(farchive_path, readonly=True)
     try:
         pdfs = fa.locators(
             f"akn/fi/doc/government-proposal/{SLICE_YEAR}/%/{SLICE_LANG}@/main.pdf"

@@ -421,7 +421,7 @@ def validate_manual_frontier_rows(
     effects_cache: dict[str, tuple[Any, ...]] = {}
     context_cache: dict[str, Any] = {}
     work_item_id_conflicts = _conflicting_work_item_id_issues_by_index(rows)
-    with farchive.Farchive(db_path) as archive:
+    with farchive.Farchive(db_path, readonly=True) as archive:
         for index, row in enumerate(rows):
             if str(row.get("validator_status") or "") == "input_error":
                 output.append(

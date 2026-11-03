@@ -501,7 +501,7 @@ def enumerate_he_units(
     """
     from farchive import Farchive
 
-    fa = Farchive(farchive)
+    fa = Farchive(farchive, readonly=True)
     try:
         locs = [
             loc

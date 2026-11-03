@@ -329,7 +329,7 @@ def build_manifest(statute_ids: list[str], *, archive: Any = None) -> dict[str, 
 
     close_after = False
     if archive is None:
-        archive = Farchive(str(_default_db()))
+        archive = Farchive(str(_default_db()), readonly=True)
         close_after = True
     try:
         statutes = {
@@ -649,7 +649,7 @@ def attribute_statute(statute_id: str, *, archive: Any = None) -> StatuteAttribu
 
     close_after = False
     if archive is None:
-        archive = Farchive(str(_default_db()))
+        archive = Farchive(str(_default_db()), readonly=True)
         close_after = True
     try:
         anchors = score_uk_anchors(statute_id, archive=archive)

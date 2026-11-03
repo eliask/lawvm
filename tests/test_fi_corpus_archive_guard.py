@@ -9,7 +9,9 @@ CorpusArchiveMissingError and must never create a file on disk.
 
 import ast
 import os
+import sqlite3
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -106,6 +108,100 @@ def test_read_open_never_creates_file(tmp_path, monkeypatch):
     assert not missing.exists()
     # No sidecar SQLite/WAL/lock files either.
     assert list(tmp_path.iterdir()) == []
+
+
+def test_schema_read_access_error_is_not_reported_as_version_zero(tmp_path, monkeypatch):
+    path = tmp_path / "populated.farchive"
+    _make_populated_archive(path)
+    monkeypatch.setenv("LAWVM_FARCHIVE_DB", str(path))
+    denied = sqlite3.OperationalError("unable to open database file")
+    connection = Mock(spec=sqlite3.Connection)
+    connection.execute.side_effect = denied
+    connect = Mock(return_value=connection)
+    monkeypatch.setattr(sqlite3, "connect", connect)
+
+    with pytest.raises(sqlite3.OperationalError) as caught:
+        get_corpus_store()
+
+    assert caught.value is denied
+    assert "SCHEMA_VERSION" not in str(caught.value)
+    assert any(str(path.resolve()) in note for note in caught.value.__notes__)
+    connect.assert_called_once_with(path.resolve().as_uri() + "?mode=ro", uri=True)
+    connection.close.assert_called_once_with()
+
+
+def test_readable_incompatible_schema_keeps_farchive_version_refusal(tmp_path, monkeypatch):
+    path = tmp_path / "old.farchive"
+    connection = sqlite3.connect(path)
+    try:
+        connection.execute("CREATE TABLE schema_info (version INTEGER)")
+        connection.execute("INSERT INTO schema_info VALUES (99)")
+        connection.execute("CREATE TABLE padding (payload BLOB)")
+        connection.execute("INSERT INTO padding VALUES (zeroblob(1100000))")
+        connection.commit()
+    finally:
+        connection.close()
+    monkeypatch.setenv("LAWVM_FARCHIVE_DB", str(path))
+
+    with pytest.raises(RuntimeError, match="version 99 is incompatible"):
+        get_corpus_store()
+
+
+@pytest.mark.parametrize("reader", ["slice", "pdf", "parallel", "parse", "census", "assessment"])
+def test_pure_source_reader_never_creates_missing_archive(tmp_path, reader):
+    missing = str(tmp_path / "missing.farchive")
+
+    with pytest.raises(sqlite3.OperationalError, match="unable to open database file"):
+        if reader == "slice":
+            from lawvm.finland.statute_ir_equivalence_slice import enumerate_slice_from_farchive
+
+            enumerate_slice_from_farchive(missing)
+        elif reader == "pdf":
+            from lawvm.finland.source_document.pdf_profiles import load_manifestation_from_farchive
+
+            load_manifestation_from_farchive("test://source", farchive_path=missing)
+        elif reader == "parallel":
+            from lawvm.tools.fi_parallel_witness import SOURCE_STATUTE, _read_text
+
+            _read_text(missing, "test://source", source=SOURCE_STATUTE)
+        elif reader == "parse":
+            from lawvm.tools.fi_parse_corpus import enumerate_corpus
+
+            enumerate_corpus(missing)
+        elif reader == "census":
+            from lawvm.tools.fi_statute_ir_census import assess_slice
+
+            assess_slice(missing, members=((2018, 1121),))
+        else:
+            from lawvm.finland.statute_disposition_adapter import run_from_farchive
+
+            run_from_farchive(
+                farchive_path=missing,
+                pdf_locator="test://source.pdf",
+                xml_locator="test://source.xml",
+                year=2018,
+                number=1121,
+            )
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_readonly_source_readers_preserve_existing_source_bytes(tmp_path):
+    from farchive import Farchive
+    from lawvm.finland.source_document.pdf_profiles import load_manifestation_from_farchive
+    from lawvm.finland.statute_ir_equivalence_slice import enumerate_slice_from_farchive
+    from lawvm.tools.fi_parallel_witness import SOURCE_STATUTE, _read_text
+    from lawvm.tools.fi_parse_corpus import enumerate_corpus
+
+    path = tmp_path / "source.farchive"
+    locator = "finlex://sd/2018/1121/fin/main.xml"
+    source = b"<statute><p>source text</p></statute>"
+    with Farchive(path) as archive:
+        archive.store(locator, source)
+    assert _read_text(str(path), locator, source=SOURCE_STATUTE) == "source text"
+    assert load_manifestation_from_farchive(locator, farchive_path=str(path)).source_bytes == source
+    assert enumerate_slice_from_farchive(str(path)) == ()
+    assert enumerate_corpus(str(path)) == []
 
 
 # ---------------------------------------------------------------------------

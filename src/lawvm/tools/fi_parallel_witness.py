@@ -98,7 +98,7 @@ def _read_text(archive_path: str, locator: str, *, source: str) -> str:
     """Read one locator into text via the appropriate reading lane."""
     from farchive import Farchive
 
-    fa = Farchive(archive_path)
+    fa = Farchive(archive_path, readonly=True)
     try:
         span = fa.resolve(locator)
         if span is None:
@@ -135,7 +135,7 @@ def _pair_by_marker(
     """Generic fin/swe pairing by locator marker substitution (deterministic)."""
     from farchive import Farchive
 
-    fa = Farchive(archive_path)
+    fa = Farchive(archive_path, readonly=True)
     try:
         locs = [
             loc

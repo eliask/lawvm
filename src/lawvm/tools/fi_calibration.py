@@ -1502,7 +1502,7 @@ def _doc_gold_for(pdf_locator: str, finlex_path: str) -> str | None:
 
         from lawvm.tools.fi_parse_compare import xml_body_text
 
-        fa = Farchive(finlex_path)
+        fa = Farchive(finlex_path, readonly=True)
         try:
             span = fa.resolve(xml_locator)
             xml_bytes = fa.read(span.digest) if span is not None else b""

@@ -1755,7 +1755,7 @@ def he_pdf_reading_text(
     from lawvm.core.source_document.extraction import SourceManifestation
     from lawvm.tools.fi_producer_compare import GeomProducer, _load_pages
 
-    fa = Farchive(farchive)
+    fa = Farchive(farchive, readonly=True)
     try:
         data = fa.get(pdf_locator)
     finally:
@@ -1892,7 +1892,7 @@ def compare_he_from_farchive(
     base = f"{_AKN_PATH_PREFIX}{he_year}/{he_number}/{lang}@/"
     hid = he_id or f"HE {he_number}/{he_year} vp"
     branch_id = f"fi/he/{he_year}/{he_number}"
-    fa = Farchive(farchive)
+    fa = Farchive(farchive, readonly=True)
     try:
         xml_bytes = fa.get(base + "main.xml")
         pdf_bytes = fa.get(base + "main.pdf")
@@ -2210,7 +2210,7 @@ def make_he_page_vision_reader(
             return hit
         from farchive import Farchive
 
-        fa = Farchive(farchive)
+        fa = Farchive(farchive, readonly=True)
         try:
             data = fa.get(locator)
         finally:

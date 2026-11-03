@@ -51,7 +51,7 @@ def iter_finlex_pdf_locators(
     """Yield ``(locator, source_role)`` for finlex PDF attachments, filtered by kind."""
     from farchive import Farchive
 
-    fa = Farchive(finlex_path)
+    fa = Farchive(finlex_path, readonly=True)
     try:
         for loc in fa.locators():
             if not loc.endswith(".pdf"):

@@ -125,7 +125,7 @@ def run_from_farchive(
     )
     from lawvm.tools.fi_he_ir_compare import PARSER_ID, he_pdf_reading_text
 
-    fa = Farchive(farchive_path)
+    fa = Farchive(farchive_path, readonly=True)
     try:
         pdf_bytes = fa.get(pdf_locator)
         xml_bytes = fa.get(xml_locator)

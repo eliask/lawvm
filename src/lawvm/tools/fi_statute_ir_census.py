@@ -112,7 +112,7 @@ def assess_slice(
         xml_loc = slice_mod.xml_locator(year, number)
         sid = slice_mod.statute_id(year, number)
 
-        fa = Farchive(farchive_path)
+        fa = Farchive(farchive_path, readonly=True)
         try:
             pdf_bytes = fa.get(pdf_loc)
         finally:

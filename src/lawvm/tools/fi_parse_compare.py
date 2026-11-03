@@ -694,7 +694,7 @@ def _load_manifestation(
 ) -> SourceManifestation:
     from farchive import Farchive
 
-    fa = Farchive(farchive)
+    fa = Farchive(farchive, readonly=True)
     try:
         span = fa.resolve(locator)
         if span is None:
@@ -720,7 +720,7 @@ def _xml_gold_text(gov_farchive: str, year: int, number: int, lang: str) -> str 
 
     from lawvm.finland.he_acquisition import he_locator
 
-    fa = Farchive(gov_farchive)
+    fa = Farchive(gov_farchive, readonly=True)
     try:
         span = fa.resolve(he_locator(year, number, lang, "main.xml"))
         if span is None:

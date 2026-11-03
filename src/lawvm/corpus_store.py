@@ -11,7 +11,9 @@ names for backward compatibility so existing import sites remain unchanged
 
 import hashlib
 import os
+import sqlite3
 from abc import ABC, abstractmethod
+from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, TypedDict, Unpack
 
@@ -579,6 +581,25 @@ def open_corpus_archive(
 
     if not _archive_is_populated(path):
         raise CorpusArchiveMissingError(_missing_corpus_message(name, path, rule))
+
+    if not writable:
+        # The pinned Farchive schema detector turns every OperationalError
+        # into version 0, including denied WAL/SHM access. Check readability
+        # without interpreting its schema so an access failure stays an access
+        # failure. mode=ro never creates the main database; immutable=1 would
+        # hide a live WAL and is not an interchangeable read mode.
+        try:
+            with closing(
+                sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
+            ) as connection:
+                connection.execute("SELECT name FROM sqlite_schema LIMIT 1").fetchone()
+        except sqlite3.Error as exc:
+            exc.add_note(
+                f"FARCHIVE_READ_FAILED: {name}; resolved path: {path.resolve()}; "
+                f"precedence: {rule}. SQLite read-only access may require WAL/SHM "
+                "sidecars in the archive directory."
+            )
+            raise
 
     return Farchive(path, readonly=not writable), path, rule
 

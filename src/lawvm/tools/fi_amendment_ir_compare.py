@@ -97,6 +97,7 @@ extractable operative clause) — it is never the headline; the headline is the
 exact op-set diff.
 """
 import argparse
+import sqlite3
 import hashlib
 import json
 import re
@@ -755,7 +756,7 @@ def parse_statute_locator(spec: str, *, lang: str = "fin") -> StatuteLocator:
 def _read_farchive(farchive: str, locator: str) -> bytes | None:
     from farchive import Farchive
 
-    fa = Farchive(farchive)
+    fa = Farchive(farchive, readonly=True)
     try:
         return fa.get(locator)
     finally:
@@ -766,7 +767,7 @@ def resolve_media_locator(loc: StatuteLocator, farchive: str) -> str:
     """Return the (first) media PDF locator for this statute/language, or raise."""
     from farchive import Farchive
 
-    fa = Farchive(farchive)
+    fa = Farchive(farchive, readonly=True)
     try:
         hits = sorted(fa.locators(loc.media_glob()))
     finally:
@@ -1220,7 +1221,7 @@ def compare_statute(
         xml_ast = _xml_ast_from_bytes(xml_data, loc.sid)
     except XmlIncompleteError as exc:
         return CompareResult(loc.sid, loc.lang, "xml_frame_only", (), 0, 0, str(exc))
-    except AmendmentIrCompareError as exc:
+    except (AmendmentIrCompareError, sqlite3.Error) as exc:
         return CompareResult(loc.sid, loc.lang, "error", (), 0, 0, str(exc))
 
     xml_flat = flatten_clause_ast(xml_ast)

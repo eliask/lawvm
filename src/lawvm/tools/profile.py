@@ -247,7 +247,7 @@ def _run_profiled_uk_statute_replay(
     db_path, _rule = resolve_farchive_path(
         "uk_legislation.farchive", explicit_env="LAWVM_UK_LEGISLATION_FARCHIVE_DB"
     )
-    archive = Farchive(db_path)
+    archive = Farchive(db_path, readonly=True)
     try:
         enacted_url = _resolve_uk_enacted_url(archive, sid)
         enacted_bytes = archive.get(enacted_url)

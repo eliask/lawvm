@@ -324,7 +324,7 @@ def _project_from_he_farchive(
         )
         return 0
 
-    farchive = Farchive(he_farchive_path)
+    farchive = Farchive(he_farchive_path, readonly=True)
     prefix = "akn/fi/doc/government-proposal/"
     lang_suffix = "/fin@/main.xml"  # Finnish language suffix (not "fi@")
 

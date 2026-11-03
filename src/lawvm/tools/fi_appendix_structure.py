@@ -3614,7 +3614,7 @@ def _measure_one(
     from farchive import Farchive
 
     diagnostics: list[AppendixFailure] = []
-    fa = Farchive(finlex_path)
+    fa = Farchive(finlex_path, readonly=True)
     try:
         span = fa.resolve(locator)
         if span is None:
@@ -3693,7 +3693,7 @@ def media_pdf_locators(statute: str, *, lang: str, finlex_path: str) -> list[str
 
     year, _, num = statute.partition("/")
     prefix = f"finlex://sd/{year}/{num}/{lang}/media/"
-    fa = Farchive(finlex_path)
+    fa = Farchive(finlex_path, readonly=True)
     try:
         locs = [
             loc
@@ -3909,7 +3909,7 @@ def run_mineru_lane(
     n_bbox_deferred = 0
     try:
         for locator in locators:
-            fa = Farchive(finlex_path)
+            fa = Farchive(finlex_path, readonly=True)
             try:
                 span = fa.resolve(locator)
                 if span is None:

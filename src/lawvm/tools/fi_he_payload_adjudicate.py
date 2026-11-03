@@ -90,7 +90,7 @@ def _residual_body_pairs(
     pairs: list[tuple[str, int, tuple[str, str], str, str]] = []
     for unit in units:
         base = f"{_AKN_PATH_PREFIX}{unit.he_year}/{unit.he_number}/fin@/"
-        fa = Farchive(farchive)
+        fa = Farchive(farchive, readonly=True)
         try:
             try:
                 xml_bytes = fa.get(base + "main.xml")

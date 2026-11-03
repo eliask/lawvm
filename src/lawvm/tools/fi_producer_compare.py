@@ -178,7 +178,7 @@ def enumerate_he_pairs(
     """
     from farchive import Farchive
 
-    fa = Farchive(he_farchive)
+    fa = Farchive(he_farchive, readonly=True)
     try:
         locs = list(fa.locators())
         present = frozenset(locs)
@@ -712,7 +712,7 @@ def compare_pdf(
             detail=f"load: {type(exc).__name__}: {exc}",
         )
 
-    fa = Farchive(pair.xml_farchive)
+    fa = Farchive(pair.xml_farchive, readonly=True)
     try:
         span = fa.resolve(pair.xml_locator)
         xml_bytes = fa.read(span.digest) if span is not None else b""

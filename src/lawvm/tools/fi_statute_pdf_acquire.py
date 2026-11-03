@@ -122,7 +122,7 @@ def enumerate_sd_universe(finlex_path: str) -> tuple[tuple[int, int], ...]:
     """
     from farchive import Farchive
 
-    fa = Farchive(finlex_path)
+    fa = Farchive(finlex_path, readonly=True)
     try:
         locs = fa.locators(f"{slice_mod._XML_PREFIX}/%/%/{slice_mod.SLICE_LANG}/main.xml")
     finally:
@@ -447,7 +447,7 @@ def run_acquisition(
     )
 
     Path(acquired_path).parent.mkdir(parents=True, exist_ok=True)
-    finlex_fa = Farchive(finlex_path)
+    finlex_fa = Farchive(finlex_path, readonly=True)
     acquired_fa = Farchive(acquired_path)
     timer: list[float] = [0.0]
     try:

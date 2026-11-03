@@ -617,7 +617,7 @@ def generate_packets(
         pdf_loc = slice_mod.pdf_locator(n)
         xml_loc = slice_mod.xml_locator(n)
         he_id = slice_mod.he_id(n)
-        fa = Farchive(farchive_path)
+        fa = Farchive(farchive_path, readonly=True)
         try:
             pdf_bytes = fa.get(pdf_loc)
         finally:

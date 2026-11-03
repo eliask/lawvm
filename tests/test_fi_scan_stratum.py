@@ -56,7 +56,8 @@ def _wire_counts(monkeypatch, per_loc: dict[str, list[int]]) -> None:
             self.digest = digest
 
     class _FakeFarchive:
-        def __init__(self, path: str) -> None:
+        def __init__(self, path: str, *, readonly: bool) -> None:
+            assert readonly
             self.path = path
 
         def resolve(self, loc: str):
@@ -118,8 +119,8 @@ def test_census_is_content_key_sorted_and_strata_correct(monkeypatch) -> None:
 
 def test_unreadable_pdf_is_typed_not_a_crash(monkeypatch) -> None:
     class _FakeFarchive:
-        def __init__(self, path: str) -> None:
-            pass
+        def __init__(self, path: str, *, readonly: bool) -> None:
+            assert readonly
 
         def resolve(self, loc: str):
             return None  # not resolvable → typed unreadable

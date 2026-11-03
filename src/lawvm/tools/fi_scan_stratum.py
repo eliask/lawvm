@@ -89,7 +89,7 @@ def iter_finlex_pdf_locators(finlex_path: str = _FINLEX_DEFAULT) -> Iterator[str
     """
     from farchive import Farchive
 
-    fa = Farchive(finlex_path)
+    fa = Farchive(finlex_path, readonly=True)
     try:
         locs = [
             loc
@@ -199,8 +199,9 @@ def _measure_one(locator: str, *, finlex_path: str) -> PdfStratumRecord:
     """
     from farchive import Farchive
 
-    fa = Farchive(finlex_path)
+    fa = None
     try:
+        fa = Farchive(finlex_path, readonly=True)
         span = fa.resolve(locator)
         if span is None:
             raise ValueError("locator not resolvable")
@@ -218,7 +219,8 @@ def _measure_one(locator: str, *, finlex_path: str) -> PdfStratumRecord:
             stratum=STRATUM_UNREADABLE,
         )
     finally:
-        fa.close()
+        if fa is not None:
+            fa.close()
 
 
 @dataclass(frozen=True, slots=True)
