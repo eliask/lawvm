@@ -4456,6 +4456,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
         OccurrenceDisposition,
         SpanSupersessionRecord,
     )
+    from lawvm.finland.regulated_action_validity import RETAINED_REGULATED_ACTION_CONDITION
     from lawvm.finland.enactment_genesis.furniture_source_construction import (
         DOCUMENT_NUMBER_RETAINED,
         DOCUMENT_YEAR_RETAINED,
@@ -4502,7 +4503,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
         result = real_claims(*args, **kwargs)
         if (
             result.account.profile_id
-            == claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION
+            == claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2
         ):
             source_accounts.append(result.account)
         return result
@@ -4539,6 +4540,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
         (row.section_eid, row.retained_classification, row.calendar_date)
         for row in composed_closure.represented_conditions
     ] == [
+        ("sec_1", RETAINED_REGULATED_ACTION_CONDITION, None),
         ("sec_2", SEC2_TEMPORAL_RETAINED, None),
         ("sec_3", SEC3_TEMPORAL_RETAINED, None),
         ("sec_4", SEC4_TEMPORAL_RETAINED, None),
@@ -4707,7 +4709,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     stored_account = outer.source_construction_account
     assert stored_account is not None
     assert stored_account.profile_id == (
-        claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION
+        claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2
     )
     assert any(stored_account is account for account in source_accounts)
     assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
@@ -5246,7 +5248,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
             return result
         if (
             result.account.profile_id
-            != claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION
+            != claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2
         ):
             return result
         rows = []
@@ -5325,7 +5327,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
             return result
         if (
             result.account.profile_id
-            != claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION
+            != claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2
         ):
             return result
         rows = []
@@ -5402,7 +5404,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
             return result
         if (
             result.account.profile_id
-            != claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION
+            != claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2
         ):
             return result
         rows = []

@@ -242,6 +242,11 @@ _PRELIMINARY_CITATION_HEAD = "Euroopan parlamentin ja neuvoston asetus "
 FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION = (
     "fi_fragment_programme_claim_population_v1/span_table_list_source_construction_v1"
 )
+# Exact-source successor: the canonical RAVC clause can be retained under the
+# request's own revision coordinates. No span, residual or readiness promotion.
+FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2 = (
+    "fi_fragment_programme_claim_population_v1/span_table_list_source_construction_v2"
+)
 FI_FRAGMENT_COMMENCEMENT_SURFACE_OBSERVATION_V1 = "fi_fragment_commencement_surface_observation_v1"
 FPCP_IRREL_EMPTY_CHANNEL_V1 = "fpcp_irrel_empty_channel_v1"
 FPCP_IRREL_TEMPORAL_SECTION_LABEL_LEAF_V1 = "fpcp_irrel_temporal_section_label_leaf_v1"
@@ -1110,6 +1115,7 @@ def fragment_programme_claim_account_root_for(
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_WORK_TITLE,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_PRELIMINARY_CITATION,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2,
     )
     # Readiness keeps its own root domain. It is not an entry of the evidence
     # allowlist, and one extension family still fails closed below.
@@ -1182,6 +1188,7 @@ def fragment_programme_claim_account_root_for(
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_WORK_TITLE,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_PRELIMINARY_CITATION,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2,
     ):
         payload["span_disposition_records_root"] = leaf_hash(
             "fi.fpcp.span_disposition_records.table_list.v1",
@@ -1223,6 +1230,9 @@ def fragment_programme_claim_account_root_for(
         if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION:
             payload["source_construction_root"] = _source_construction_evidence_root(heading_construction_rows)
             return leaf_hash("fi.fpcp.account.source_construction.v1", payload)
+        if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2:
+            payload["source_construction_root"] = _source_construction_evidence_root(heading_construction_rows)
+            return leaf_hash("fi.fpcp.account.source_construction.v2", payload)
         return leaf_hash("fi.fpcp.account.table_list_evidence.v1", payload)
     return leaf_hash("fi.fpcp.account", payload)
 
@@ -2411,6 +2421,90 @@ def _retained_regulated_action_classification(
     return decision.retained_classification
 
 
+def source_revision_inline_condition_atom(
+    request: FinlandEnactmentGenesisRequest,
+) -> CoverageAtom | None:
+    """Check the existing RAVC clause against this request's exact source slot.
+
+    This is exact-source qualification of the pinned clause, not a new parser
+    or source-selection decision. The complete 332-character tail is rebound;
+    only the canonical owner's [161, 303) clause is classified. No completeness
+    computer, body composition, or producer is called here.
+    """
+    from lawvm.finland.enactment_genesis.request import admit_revision_syntax_bindings
+    from lawvm.finland.exact_source_topology.population import (
+        SourcePopulationChannel,
+        SourceRegionKind,
+    )
+    from lawvm.finland.original_enactment_source_completeness.pins import ORIGINAL_ENACTMENT_WORK_ID
+    from lawvm.finland.regulated_action_validity import (
+        NATIVE_ATOM_ID, NATIVE_CHANNEL, NATIVE_ELEMENT_TEXT, NATIVE_REVISION_ID,
+        NATIVE_SOURCE_SHA256, NATIVE_UNIT_ID, SENTENCE_3, CheckStatus, TerminalId,
+        check_regulated_action_validity_condition,
+    )
+    from lawvm.finland.source_model import content_digest_witness
+
+    owned = request.exact_source_topology.request.owned_byte_rows
+    bindings = request.revision_syntax_bindings
+    attempts = request.exact_source_topology.account.attempts
+    if request.work_id != ORIGINAL_ENACTMENT_WORK_ID or len(owned) != 1 or len(bindings) != 1 or len(attempts) != 1:
+        return None
+    row = owned[0]
+    binding = bindings[0]
+    attempt = attempts[0]
+    if (
+        row.observed_content_digest != NATIVE_SOURCE_SHA256
+        or content_digest_witness(row.owned_bytes).digest != NATIVE_SOURCE_SHA256
+        or binding.revision_id != row.revision_id
+        or attempt.revision_id != row.revision_id
+        or attempt.owned_bytes_digest != NATIVE_SOURCE_SHA256
+        or bindings != admit_revision_syntax_bindings(request.exact_source_topology.request)
+        or binding.syntax is None
+    ):
+        return None
+    if attempt.syntax_root != binding.syntax.syntax_root:
+        return None
+    units = index_syntax_units(binding.syntax)
+    unit = units.get(NATIVE_UNIT_ID)
+    occurrences = tuple(o for o in attempt.occurrences if o.syntax_unit_id == NATIVE_UNIT_ID)
+    if unit is None or len(occurrences) != 1:
+        return None
+    occurrence = occurrences[0]
+    if (
+        unit.namespace_uri != AKN_NS or unit.local_name != "i"
+        or unit.text != NATIVE_ELEMENT_TEXT or len(unit.tail or "") != 332
+        or occurrence.revision_id != row.revision_id
+        or occurrence.channel is not SourcePopulationChannel.IN_POPULATION
+        or occurrence.region is not SourceRegionKind.BODY
+        or occurrence.namespace_uri != unit.namespace_uri
+        or occurrence.local_name != unit.local_name
+        or occurrence.source_path != unit.source_path
+        or occurrence.occurrence_id != f"{row.revision_id}:{NATIVE_UNIT_ID}"
+    ):
+        return None
+    checked = check_regulated_action_validity_condition(
+        tail_text=unit.tail or "", revision_id=NATIVE_REVISION_ID,
+        atom_id=NATIVE_ATOM_ID, channel=NATIVE_CHANNEL,
+        source_sha256=NATIVE_SOURCE_SHA256, source_bytes=row.owned_bytes,
+    )
+    if (
+        checked.check_status is not CheckStatus.CHECK_OK
+        or checked.terminal_id is not TerminalId.T_RAV_CHECKED
+        or checked.violations or checked.provenance is None
+        or len(checked.provenance.consumed_spans) != 1
+    ):
+        return None
+    consumed = checked.provenance.consumed_spans[0]
+    if consumed.start != 161 or consumed.end != 303 or consumed.text != SENTENCE_3:
+        return None
+    atoms = tuple(
+        atom for atom in reconstruct_coverage_atoms(request)
+        if atom.revision_id == row.revision_id and atom.unit_id == NATIVE_UNIT_ID
+        and atom.channel is CoverageChannel.ELEMENT_TAIL
+    )
+    return atoms[0] if len(atoms) == 1 else None
+
+
 def _dispose_atom_relations(
     *,
     atom: CoverageAtom,
@@ -3357,7 +3451,9 @@ def produce_fragment_programme_claims(
     ``span_table_list_signatory_identity_v1``,
     ``span_table_list_work_title_v1``,
     ``span_table_list_preliminary_citation_v1``, and
-    ``span_table_list_source_construction_v1`` are explicit opt-in profiles.
+    ``span_table_list_source_construction_v1`` and its exact-source revision
+    correspondence successor ``span_table_list_source_construction_v2`` are
+    explicit opt-in profiles.
     Any other id is stored as ``/first``. On the native ``2023/127`` grid,
     the readiness id assembles the source-construction evidence under that
     id. Every other readiness subject, the conjunction, and the span profile
@@ -3436,7 +3532,10 @@ def produce_fragment_programme_claims(
             completeness_account=completeness_account,
             source_bytes=source_bytes,
         )
-    if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION:
+    if profile_id in (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2,
+    ):
         return _produce_source_construction_account(
             request,
             genesis,
@@ -3444,6 +3543,7 @@ def produce_fragment_programme_claims(
             ordered_contribution_keys=ordered_contribution_keys,
             completeness_account=completeness_account,
             source_bytes=source_bytes,
+            active_profile=profile_id,
         )
     if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY:
         dependencies = _grid_dependencies(request, source_bytes, completeness_account)
@@ -3873,7 +3973,10 @@ def check_fragment_programme_claims(
             completeness_account=completeness_account,
             source_bytes=source_bytes,
         )
-    if account.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION:
+    if account.profile_id in (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2,
+    ):
         return _check_source_construction_account(
             request,
             genesis,
@@ -4519,6 +4622,7 @@ def _recomputed_account_root(account: FragmentProgrammeClaimAccount) -> str:
         _work_title,
         _preliminary_citation,
         _source_construction,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2,
     )
     _received_readiness = (
         account.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
@@ -11275,6 +11379,7 @@ def _produce_source_construction_account(
     ordered_contribution_keys: tuple[str, ...],
     completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
     source_bytes: bytes | None,
+    active_profile: str = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION,
 ) -> FragmentProgrammeClaimAccount:
     """Citation rows plus furniture and operative source-construction rows.
 
@@ -11292,12 +11397,25 @@ def _produce_source_construction_account(
     )
     atoms = {atom.atom_id: atom for atom in citation.coverage_atoms}
     dispositions = tuple(_mark_source_construction(request, atoms, row) for row in citation.atom_dispositions)
+    if active_profile == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2:
+        # Proposal only. The receiver independently binds the actual source and
+        # checks the canonical clause before accepting this classification.
+        from lawvm.finland.regulated_action_validity import NATIVE_UNIT_ID, RETAINED_REGULATED_ACTION_CONDITION
+
+        dispositions = tuple(
+            replace(row, retained_classification=RETAINED_REGULATED_ACTION_CONDITION)
+            if row.relation_id == TEMPORAL_APPLICABILITY_POPULATION
+            and atoms[row.atom_id].unit_id == NATIVE_UNIT_ID
+            and atoms[row.atom_id].channel is CoverageChannel.ELEMENT_TAIL
+            else row
+            for row in dispositions
+        )
     return _assemble_fpcp_account(
         request,
         genesis,
         cut2_account_root=cut2_account_root,
         ordered_contribution_keys=ordered_contribution_keys,
-        active_profile=(FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION),
+        active_profile=active_profile,
         atoms=citation.coverage_atoms,
         occurrences=list(citation.temporal_occurrences),
         dispositions=list(dispositions),
@@ -11335,12 +11453,25 @@ def _check_source_construction_account(
         source_bytes=source_bytes,
     )
     disposition_tuple = _source_construction_disposition_rows(request, citation)
+    if account.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2:
+        from lawvm.finland.regulated_action_validity import RETAINED_REGULATED_ACTION_CONDITION
+
+        checked_atom = source_revision_inline_condition_atom(request)
+        disposition_tuple = tuple(
+            replace(row, retained_classification=RETAINED_REGULATED_ACTION_CONDITION)
+            if checked_atom is not None and row.atom_id == checked_atom.atom_id
+            and row.relation_id == TEMPORAL_APPLICABILITY_POPULATION
+            else replace(row, retained_classification=None)
+            if row.retained_classification == RETAINED_REGULATED_ACTION_CONDITION
+            else row
+            for row in disposition_tuple
+        )
     expected = _assemble_fpcp_account(
         request,
         genesis,
         cut2_account_root=cut2_account_root,
         ordered_contribution_keys=ordered_contribution_keys,
-        active_profile=(FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION),
+        active_profile=account.profile_id,
         atoms=citation.coverage_atoms,
         occurrences=list(citation.temporal_occurrences),
         dispositions=list(disposition_tuple),

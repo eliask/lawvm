@@ -9145,7 +9145,7 @@ def test_source_owned_closure_retains_owner_dispositions_for_pinned_original() -
     )
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
-        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2,
         TEMPORAL_APPLICABILITY_POPULATION,
         FragmentProgrammeClaimOutcome,
     )
@@ -9247,7 +9247,7 @@ def test_source_owned_closure_retains_owner_dispositions_for_pinned_original() -
     assert closure.grouping_evidence_root
     assert (
         closure.owner_profile_id
-        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2
     )
     assert closure.owner_account_root
     programme = received.checked_programme

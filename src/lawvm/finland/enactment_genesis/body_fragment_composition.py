@@ -2330,13 +2330,13 @@ def _project_source_owned_programme(
     cut2: FragmentElaborationComputation,
 ) -> tuple[SourceOwnedProgrammeClosure, "FragmentProgrammeClaimAccount | None"]:
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
-        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2,
         _source_bytes_from_request,
         compute_fragment_programme_claims,
     )
 
     owner_profile = (
-        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2
     )
     source_bytes = _source_bytes_from_request(request)
     # The source-construction chain requires the pinned enactment bytes.
@@ -2376,7 +2376,7 @@ def _stored_source_construction_account_disagrees(
     if account is None:
         return closure != _withheld_source_owned_closure()
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
-        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2,
         FragmentProgrammeClaimAccount,
     )
 
@@ -2386,7 +2386,7 @@ def _stored_source_construction_account_disagrees(
         account,
         profile_read=(
             account.profile_id
-            == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION
+            == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2
         ),
     )
     return closure != projected
@@ -2397,15 +2397,15 @@ def _source_owned_classification_reread_disagrees(
     closure: SourceOwnedProgrammeClosure,
     account: "FragmentProgrammeClaimAccount | None",
 ) -> bool:
-    """True when a fresh operative, furniture, or fixed-date read disagrees.
+    """True when a fresh source-owned classification or date read disagrees.
 
     The stored account supplies the atoms. ``operative_relation_id`` and
     ``furniture_relation_id`` read those atoms from frozen syntax. The fixed
     date is the date admitted from the stored account's section 9 atom by
     ``extract_meta_surface_clauses`` and ``_admit_fixed_date_commencement``.
     This does not call the claims computer. ``None`` is not an account to
-    reread. A represented condition these recognizers do not own is not this
-    read. Signing is not this date.
+    reread. The revision-bound RAVC successor checks its exact clause row and
+    represented-fact population too. Signing is not this date.
     """
     if account is None:
         return False
@@ -2415,6 +2415,11 @@ def _source_owned_classification_reread_disagrees(
         _atom_text,
         furniture_relation_id,
         operative_relation_id,
+        source_revision_inline_condition_atom,
+        AtomDispositionKind,
+        atom_disposition_witness_root_for,
+        RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2,
     )
     from lawvm.finland.enactment_genesis.furniture_source_construction import (
         DOCUMENT_NUMBER_RETAINED,
@@ -2433,9 +2438,54 @@ def _source_owned_classification_reread_disagrees(
         SEC8_TEMPORAL_RETAINED,
     )
     from lawvm.finland.johtolause.meta_parse import extract_meta_surface_clauses
+    from lawvm.finland.regulated_action_validity import NATIVE_ATOM_ID, RETAINED_REGULATED_ACTION_CONDITION
 
     if type(account) is not FragmentProgrammeClaimAccount:
         return True
+    if account.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2:
+        expected_inline_atom = source_revision_inline_condition_atom(request)
+        inline_rows = tuple(
+            row for row in account.atom_dispositions
+            if row.retained_classification == RETAINED_REGULATED_ACTION_CONDITION
+        )
+        inline_facts = tuple(
+            fact for fact in closure.represented_conditions
+            if fact.retained_classification == RETAINED_REGULATED_ACTION_CONDITION
+        )
+        if expected_inline_atom is None:
+            if inline_rows or inline_facts:
+                return True
+        elif (
+            len(inline_rows) != 1 or len(inline_facts) != 1
+            or inline_rows[0].atom_id != expected_inline_atom.atom_id
+            or inline_rows[0].relation_id != closure.applicability_relation_id
+            or inline_facts[0].evidence_root != inline_rows[0].witness_root
+            or inline_facts[0].calendar_date is not None
+        ):
+            return True
+        else:
+            submitted_atoms = tuple(atom for atom in account.coverage_atoms if atom.atom_id == expected_inline_atom.atom_id)
+            if submitted_atoms != (expected_inline_atom,):
+                return True
+            row = inline_rows[0]
+            if row.witness_root != atom_disposition_witness_root_for(
+                atom_id=row.atom_id, relation_id=row.relation_id,
+                disposition=row.disposition, irrelevance_rule_id=row.irrelevance_rule_id,
+                residual_id=row.residual_id, consumed_span_start=row.consumed_span_start,
+                consumed_span_end=row.consumed_span_end,
+            ):
+                return True
+            # Historical canonical-revision span profiles have their own
+            # checked consumption. The new coordinate correspondence retains
+            # the alias row's blocking facts and never consumes its tail.
+            if expected_inline_atom.atom_id != NATIVE_ATOM_ID and (
+                row.disposition is not AtomDispositionKind.RESIDUAL_OUTSIDE_PROFILE
+                or row.residual_id != RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
+                or row.irrelevance_rule_id is not None
+                or row.consumed_span_start is not None
+                or row.consumed_span_end is not None
+            ):
+                return True
     temporal_ids = {
         SEC2_TEMPORAL_RETAINED,
         SEC3_TEMPORAL_RETAINED,
