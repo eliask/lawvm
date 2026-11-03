@@ -46,6 +46,13 @@ admitted history, complete influence, actual execution history, compile-owned
 absence context, issues, optional observation plan, and original-to-finish binding. Its
 map and frozen product are projections of that finish.
 
+The required ordinary-parent entry checks its original/compiler history at the
+prewrite boundary and passes that exact admitted mode, canonical projection,
+input account and freshly derived complete account directly to the writer.
+It does not re-enter the optional-keyword compatibility adapter to repeat that
+admission. Direct and legacy entries retain their own compatibility boundary.
+This local reuse does not change the independent query receiving checks below.
+
 The execution history retains the independently captured input account and
 operation/event tuples, one actual consumed plan, and one flat returned outcome
 per original occurrence. Each outcome directly retains its input reference,

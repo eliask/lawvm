@@ -318,3 +318,109 @@ def test_adjusted_legacy_parent_keeps_its_compatibility_mapping(
     assert binding is not None
     assert type(binding.returned_timelines) is dict
     assert dict(binding.returned_timelines) == dict(compiled.timelines)
+
+
+def test_required_parent_uses_admitted_writer_with_captured_adapter_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _permit_synthetic_parent_query_setup(monkeypatch)
+    defaults = timeline._compile_timelines_ex_captured.__kwdefaults__
+    assert defaults is not None
+
+    def forbidden(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("captured compatibility adapter unavailable")
+
+    monkeypatch.setitem(defaults, "_compile", forbidden)
+    real_writer = timeline._write_admitted_timelines
+    observed: list[OrdinaryCompositionCompileInput] = []
+
+    def writer(**kwargs: Any) -> Any:
+        mode = kwargs["history_input"]
+        assert type(mode) is OrdinaryCompositionCompileInput
+        assert kwargs["rebuilt_complete_history_input_account"] is kwargs["complete_history_input_account"]
+        assert kwargs["complete_history_input_account"].legacy_input_account is kwargs["input_account"]
+        observed.append(mode)
+        return real_writer(**kwargs)
+
+    monkeypatch.setattr(timeline, "_write_admitted_timelines", writer)
+    run, _kwargs, args, original = _honest_ordinary_run(monkeypatch, mode="legal_pit")
+    assert len(observed) == 1
+    assert observed[0].relation.composition.parent_receiving_input is original
+    assert run.replay_result.products.materialization_stage is not None
+    assert run.compilation_results[0].required_effect_influence_account.influence_count == 2
+    # The poison is the actual captured dispatch and remains live for legacy
+    # entries; patching only the global adapter name would not establish this.
+    with pytest.raises(RuntimeError, match="captured compatibility adapter unavailable"):
+        timeline.compile_timelines_ex(args[0], [])
+
+
+@pytest.mark.parametrize("tied", (False, True))
+def test_required_parent_matches_compatibility_frozen_history_and_query(
+    monkeypatch: pytest.MonkeyPatch, tied: bool
+) -> None:
+    from tests import test_fi_checked_transition_history_ingress_check as fixtures
+
+    _permit_synthetic_parent_query_setup(monkeypatch)
+    if tied:
+        monkeypatch.setattr(
+            fixtures,
+            "SYNTHETIC_PARENT_CHAPTER_BRIDGE_SOURCE_BYTES",
+            fixtures.SYNTHETIC_PARENT_CHAPTER_BRIDGE_SOURCE_BYTES.replace(b"tammikuuta 2027", b"tammikuuta 2024"),
+        )
+    real_query = timeline.materialize_verified_parent_pit_ex
+    queries: list[tuple[str, dict[str, Any]]] = []
+    actual_results: list[Any] = []
+
+    def query(compiled: VerifiedTimelineCompilation, original: Any, as_of: str, **kwargs: Any) -> Any:
+        result = real_query(compiled, original, as_of, **kwargs)
+        queries.append((as_of, kwargs))
+        actual_results.append(result)
+        return result
+
+    monkeypatch.setattr(timeline, "materialize_verified_parent_pit_ex", query)
+    run, kwargs, args, _original = _honest_ordinary_run(monkeypatch, mode="legal_pit")
+    modern = run.compilation_results[0]
+    legacy = timeline.compile_timelines_ex(*args, **kwargs)
+    assert type(modern) is VerifiedTimelineCompilation
+    assert type(legacy) is TimelineCompilationResult
+    # These products contain all three complete canonical preimages and their
+    # inventories, not merely matching selected roots or final text.
+    assert modern.frozen_output_product == legacy.frozen_output_product
+    assert modern.timelines == legacy.timelines
+    assert modern.issues == legacy.issues
+    assert modern.complete_history_input_account == legacy.complete_history_input_account
+    assert modern.required_effect_influence_account == legacy.required_effect_influence_account
+    assert legacy.version_index_account is not None
+    assert modern.execution_account == legacy.version_index_account.execution_account
+    assert len(modern.execution_account.event_executions) > 0
+    assert all(not row.deltas for row in modern.execution_account.event_executions)
+    assert [row.deltas[0].version.effective for row in modern.execution_account.operation_executions] == (
+        ["2024-01-01", "2024-01-01"] if tied else ["2024-01-01", "2027-01-01"]
+    )
+    assert len(queries) == 1
+    as_of, query_kwargs = queries[0]
+    compatibility_result = timeline.materialize_compiled_pit_ex(legacy, as_of, **query_kwargs)
+    assert actual_results == [compatibility_result]
+
+
+@pytest.mark.parametrize("attack", ("omit", "duplicate"))
+def test_required_parent_rejects_changed_original_denominator_before_writer(
+    monkeypatch: pytest.MonkeyPatch, attack: str
+) -> None:
+    _permit_synthetic_parent_query_setup(monkeypatch)
+    real_compile = timeline.compile_verified_parent_timelines
+    writer_reached: list[bool] = []
+
+    def compile_changed(base: Any, operations: Any, **kwargs: Any) -> Any:
+        changed = operations[:-1] if attack == "omit" else (*operations, operations[0])
+        return real_compile(base, changed, **kwargs)
+
+    def forbidden_writer(**kwargs: Any) -> Any:
+        writer_reached.append(True)
+        pytest.fail("changed original denominator reached the writer")
+
+    monkeypatch.setattr(timeline, "compile_verified_parent_timelines", compile_changed)
+    monkeypatch.setattr(timeline, "_write_admitted_timelines", forbidden_writer)
+    with pytest.raises(timeline.TimelineCheckedHistoryCompositionRefusal):
+        _honest_ordinary_run(monkeypatch, mode="legal_pit")
+    assert writer_reached == []

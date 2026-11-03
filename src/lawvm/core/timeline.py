@@ -7539,50 +7539,82 @@ def _compile_timelines_ex_captured(
         ordered_temporal_event_root=_ordered_event_root(temporal_event_population),
     )
     issues: list[TimelineIssue] = []
-    owned = _compile(
-        base,
-        operation_population,
-        base_date=base_date,
-        base_enacted_date=base_enacted_date,
-        label_norm=label_norm,
-        temporal_events=temporal_event_population,
-        issue_sink=issues,
-        authority_context=authority_context,
-        authorizations=authorization_population,
-        migration_events=migration_event_population,
-        plan_input_account_root=_input_account_root(input_account),
-        complete_history_input_root=_complete_history_account_root(
-            complete_history_input_account
-        ),
-        complete_history_input_account=complete_history_input_account,
-        compilation_input_account=input_account,
-        committed_contribution_producers=contribution_producers,
-        checked_transition_history_input=checked_transition_history_input,
-        parent_composition_receiving_input=parent_composition_receiving_input,
-        checked_history_composition=checked_history_composition,
-        checked_history_composition_expected_population=(
-            checked_history_composition_expected_population
-        ),
-        label_normalization_policy_id=label_normalization_policy_id,
-        _complete_history_builder=complete_history_builder,
-        checked_history_composition_projection=(
-            composition_projection if checked_history_composition is not None else None
-        ),
-        checked_history_composition_expectation=(
-            composition_expectation if checked_history_composition is not None else None
-        ),
-        ordinary_history_composition=ordinary_history_composition,
-        ordinary_history_composition_expected_population=(
-            ordinary_history_composition_expected_population
-        ),
-        ordinary_history_composition_projection=(
-            composition_projection if ordinary_history_composition is not None else None
-        ),
-        ordinary_history_composition_expectation=(
-            composition_expectation if ordinary_history_composition is not None else None
-        ),
-        ordinary_history_original_custody=resolved_original_custody,
-    )
+    if _return_verified_parent:
+        # This entry already admitted the exact original parent and derived its
+        # canonical prewrite projection. The compatibility adapter remains the
+        # admission boundary for the other entries, not a second boundary here.
+        if (
+            type(history_input) is not OrdinaryCompositionCompileInput
+            or parent_composition_agreement is None
+        ):
+            raise ValueError("verified parent compile requires one admitted ordinary parent history")
+        owned = _write_admitted_timelines(
+            history_input=history_input,
+            history_composition_projection=composition_projection,
+            history_composition_expectation=composition_expectation,
+            base=base,
+            ops=operation_population,
+            base_date=base_date,
+            base_enacted_date=base_enacted_date,
+            label_norm=label_norm,
+            temporal_events=temporal_event_population,
+            issue_sink=issues,
+            authority_context=authority_context,
+            authorizations=authorization_population,
+            migration_events=migration_event_population,
+            plan_input_account_root=_input_account_root(input_account),
+            complete_history_input_root=_complete_history_account_root(complete_history_input_account),
+            complete_history_input_account=complete_history_input_account,
+            committed_contribution_producers=contribution_producers,
+            _complete_history_builder=complete_history_builder,
+            input_account=input_account,
+            rebuilt_complete_history_input_account=complete_history_input_account,
+        )
+    else:
+        owned = _compile(
+            base,
+            operation_population,
+            base_date=base_date,
+            base_enacted_date=base_enacted_date,
+            label_norm=label_norm,
+            temporal_events=temporal_event_population,
+            issue_sink=issues,
+            authority_context=authority_context,
+            authorizations=authorization_population,
+            migration_events=migration_event_population,
+            plan_input_account_root=_input_account_root(input_account),
+            complete_history_input_root=_complete_history_account_root(
+                complete_history_input_account
+            ),
+            complete_history_input_account=complete_history_input_account,
+            compilation_input_account=input_account,
+            committed_contribution_producers=contribution_producers,
+            checked_transition_history_input=checked_transition_history_input,
+            parent_composition_receiving_input=parent_composition_receiving_input,
+            checked_history_composition=checked_history_composition,
+            checked_history_composition_expected_population=(
+                checked_history_composition_expected_population
+            ),
+            label_normalization_policy_id=label_normalization_policy_id,
+            _complete_history_builder=complete_history_builder,
+            checked_history_composition_projection=(
+                composition_projection if checked_history_composition is not None else None
+            ),
+            checked_history_composition_expectation=(
+                composition_expectation if checked_history_composition is not None else None
+            ),
+            ordinary_history_composition=ordinary_history_composition,
+            ordinary_history_composition_expected_population=(
+                ordinary_history_composition_expected_population
+            ),
+            ordinary_history_composition_projection=(
+                composition_projection if ordinary_history_composition is not None else None
+            ),
+            ordinary_history_composition_expectation=(
+                composition_expectation if ordinary_history_composition is not None else None
+            ),
+            ordinary_history_original_custody=resolved_original_custody,
+        )
     if type(owned) is not _TimelineCompileOwnerReturn:
         raise TypeError("timeline compile owner returned an unknown carrier")
     timelines = dict(owned.finish_bundle.timelines)
