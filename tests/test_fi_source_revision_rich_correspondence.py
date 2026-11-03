@@ -17,6 +17,7 @@ native = native_source_fixture
 
 V2 = f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2
 V3 = f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3
+V4 = f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4
 
 
 def _check(native: NativeOriginal, account, *, request=None, completeness_account=None):
@@ -70,8 +71,8 @@ def _list_extension(extension, candidate):
     return f.seal_payment_list_evidence_extension(candidate, receipt)
 
 
-def test_actual_source_receives_rich_claims_and_preserves_unrelated_population(native: NativeOriginal):
-    account = native.composition.source_construction_account
+def test_explicit_source3_preserves_rich_claims_and_unrelated_population(native: NativeOriginal):
+    account = native.source3.account
     assert account is not None and account.profile_id == V3
     baseline = _baseline(native)
     assert baseline.profile_id == V2
@@ -104,7 +105,7 @@ def test_actual_source_receives_rich_claims_and_preserves_unrelated_population(n
         assert extension.candidate.subject.baseline_profile_id == f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_DISPOSITION
         assert all(b.revision_id == revision for b in extension.candidate.bindings)
     assert _check(native, account) == ()
-    closure = native.receipt.source_owned_closure
+    closure = body._source_owned_closure_from_account(account, profile_read=True)
     assert closure is not None and not closure.closed
     assert [r.residual_id for r in closure.named_residuals] == ["expiry_strategy_plan_validity_sec_1"]
     assert native.receipt.checked_programme is None
@@ -114,7 +115,7 @@ def test_actual_source_receives_rich_claims_and_preserves_unrelated_population(n
 @pytest.mark.parametrize("family", ["grid", "list"])
 @pytest.mark.parametrize("mutation", ["revision", "occurrence", "baseline", "bindings", "ledger", "decisions"])
 def test_resealed_positive_evidence_is_rechecked_against_actual_source(native: NativeOriginal, family, mutation):
-    account = native.composition.source_construction_account
+    account = native.source3.account
     assert account is not None
     extension = account.table_extensions[0] if family == "grid" else account.payment_list_extensions[0]
     candidate = extension.candidate
@@ -150,7 +151,7 @@ def test_resealed_positive_evidence_is_rechecked_against_actual_source(native: N
 
 
 def test_missing_proof_is_honest_only_with_baseline_blocking_rows(native: NativeOriginal):
-    account = native.composition.source_construction_account
+    account = native.source3.account
     assert account is not None
     assert _check(native, _reseal(account, table_extensions=(), payment_list_extensions=()))
     baseline = _baseline(native)
@@ -164,7 +165,7 @@ def test_missing_proof_is_honest_only_with_baseline_blocking_rows(native: Native
 def test_original_source_population_cannot_be_substituted(native: NativeOriginal, mutation):
     from lawvm.finland.exact_source_topology.population import SourceRegionKind
 
-    account = native.composition.source_construction_account
+    account = native.source3.account
     assert account is not None
     request = native.request
     if mutation == "revision":
@@ -185,7 +186,7 @@ def test_original_source_population_cannot_be_substituted(native: NativeOriginal
 
 
 def test_supplied_completeness_cannot_replace_actual_source(native: NativeOriginal):
-    account = native.composition.source_construction_account
+    account = native.source3.account
     assert account is not None and native.dependencies.j4 is not None
     supplied = replace(native.dependencies.j4, account_root="a" * 64)
     assert _check(native, account, completeness_account=supplied) == (f.FpcpCheckViolation.SUBJECT_MISMATCH,)
@@ -242,9 +243,15 @@ def test_coherent_source_coordinate_transfer_preserves_rich_meanings(native: Nat
     composition = body.compute_finland_body_fragment_composition(request)
     assert composition.check_violations == ()
     account = composition.source_construction_account
-    assert account is not None and account.profile_id == V3
+    assert account is not None and account.profile_id == V4
     assert request.source_horizon is horizon
-    native_account = native.composition.source_construction_account
+    assert account.span_supersession is not None
+    assert account.span_supersession.atom_id == f"{actual_revision}|{NATIVE_UNIT_ID}|element_tail"
+    inline_roles = {"inline_definition_host", "inline_defined_term", "definition_continuation", "plan_membership_antecedent", "regulated_action_condition", "layout_whitespace"}
+    inline_records = tuple(row for row in account.span_disposition_records if row.role in inline_roles)
+    assert len(inline_records) == 16
+    assert all(row.atom_id.startswith(actual_revision + "|") and not row.blocks_relation for row in inline_records)
+    native_account = native.source3.account
     assert native_account is not None
     assert len(account.table_extensions) == 2 and len(account.payment_list_extensions) == 1
     for extension, reference in zip(
@@ -280,7 +287,7 @@ def test_coherent_source_coordinate_transfer_preserves_rich_meanings(native: Nat
         ) == ()
         assert replace(account, profile_id=V2, account_root=old.account_root) == old
         assert body._source_owned_closure_from_account(account, profile_read=True).closed
-        assert composition.sentence3_supersession_observation is None
+        assert composition.sentence3_supersession_observation is account.span_supersession
         dropped = replace(account, table_extensions=(), account_root="")
         dropped = replace(dropped, account_root=f._recomputed_account_root(dropped))
         assert f.check_fragment_programme_claims(
@@ -291,11 +298,12 @@ def test_coherent_source_coordinate_transfer_preserves_rich_meanings(native: Nat
         )
 
 
-def test_combined_producer_and_real_receiver_share_bounded_dependency_passes(native: NativeOriginal, monkeypatch):
+def test_current_producer_and_real_receiver_share_bounded_dependency_passes(native: NativeOriginal, monkeypatch):
     from lxml import etree
     from lawvm.finland import original_enactment_source_completeness as completeness
 
-    counts = {key: 0 for key in ("j4", "span_population", "coverage_population", "v2_check", "source3_check", "grid_check", "list_check", "body", "source_parse", "j4_source_parse", "owner_source_parse")}
+    span_widths = []
+    counts = {key: 0 for key in ("j4", "span_population", "coverage_population", "v2_check", "owning_check", "grid_check", "list_check", "body", "source_parse", "j4_source_parse", "owner_source_parse", "inline_slot_check", "inline_rebind")}
 
     def count(module, name, key, predicate=None):
         real = getattr(module, name)
@@ -321,12 +329,22 @@ def test_combined_producer_and_real_receiver_share_bounded_dependency_passes(nat
             inside_j4 = previous
 
     monkeypatch.setattr(completeness, "compute_original_enactment_source_completeness", measured_j4)
-    count(f, "_span_table_baseline", "span_population")
+    count(f, "_span_table_baseline_and_residuals", "span_population")
     count(f, "reconstruct_coverage_atoms", "coverage_population", lambda args, kwargs: args[0] is native.request)
     count(f, "_check_source_construction_account", "v2_check")
-    count(f, "check_fragment_programme_claims", "source3_check", lambda args, kwargs: args[2].profile_id == V3)
+    count(f, "check_fragment_programme_claims", "owning_check", lambda args, kwargs: args[2].profile_id == V4)
     count(f, "_check_grid_candidate", "grid_check")
     count(f, "_check_list_candidate", "list_check")
+    count(f, "_source_revision_inline_atom_ids", "inline_slot_check")
+    count(f, "rebind_inline_source_condition", "inline_rebind")
+    real_span = f._apply_span_disposition_v1
+
+    def measured_span(*args, **kwargs):
+        if args[0] is native.request:
+            span_widths.append(len(args[1]))
+        return real_span(*args, **kwargs)
+
+    monkeypatch.setattr(f, "_apply_span_disposition_v1", measured_span)
     real_body = body._compute_finland_body_fragment_composition
 
     def nested_body(*args, **kwargs):
@@ -350,7 +368,7 @@ def test_combined_producer_and_real_receiver_share_bounded_dependency_passes(nat
         native.request, native.composition.observation_genesis,
         cut2_account_root=native.composition.cut2.account.account_root,
         ordered_contribution_keys=native.composition.cut2.account.ordered_contribution_keys,
-        profile_id=V3, source_bytes=native.payload,
+        profile_id=V4, source_bytes=native.payload,
     )
     assert computation.check_violations == ()
     assert computation.account == native.composition.source_construction_account
@@ -359,12 +377,14 @@ def test_combined_producer_and_real_receiver_share_bounded_dependency_passes(nat
         native.composition.cut2, computation.account,
     )
     assert not rejected and closure == native.composition.source_owned_closure
-    print("source3 producer+receiver counts:", counts)
-    assert counts["source3_check"] == 2  # computation and real receiving boundary
+    print("source4 producer+receiver counts:", counts, "span widths:", span_widths)
+    assert counts["owning_check"] == 2  # computation and real receiving boundary
     assert counts["j4"] == counts["span_population"] == counts["v2_check"] == 3
     assert counts["body"] == 6  # two existing WITHHELD compositions inside each canonical J4
     assert counts["grid_check"] == 6 and counts["list_check"] == 3
+    assert counts["inline_slot_check"] == counts["inline_rebind"] == 3
+    assert span_widths == [396, 3] * 3  # original population, then only its declared inline family
     assert counts["coverage_population"] == 6  # one span and one exact-clause atom admission per boundary
     assert counts["source_parse"] == counts["j4_source_parse"] + counts["owner_source_parse"]
-    assert 0 < counts["owner_source_parse"] <= 18  # six bounded source parses per admission, shared by all rich families
+    assert 0 < counts["owner_source_parse"] <= 30  # one fresh inline rebind per admission; qualified supersession projection does not repeat it
     assert 0 < counts["j4_source_parse"] <= 180  # unchanged J4 dependency work, counted separately

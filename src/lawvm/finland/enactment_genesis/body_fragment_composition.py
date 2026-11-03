@@ -2330,13 +2330,13 @@ def _project_source_owned_programme(
     cut2: FragmentElaborationComputation,
 ) -> tuple[SourceOwnedProgrammeClosure, "FragmentProgrammeClaimAccount | None"]:
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
-        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
         _source_bytes_from_request,
         compute_fragment_programme_claims,
     )
 
     owner_profile = (
-        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4
     )
     source_bytes = _source_bytes_from_request(request)
     # The source-construction chain requires the pinned enactment bytes.
@@ -2376,7 +2376,7 @@ def _receive_source_owned_programme(
     qualify the supplied account or replace this boundary's fresh checker.
     """
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
-        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
         FragmentProgrammeClaimAccount,
         _source_bytes_from_request,
         check_fragment_programme_claims,
@@ -2387,7 +2387,7 @@ def _receive_source_owned_programme(
         return _withheld_source_owned_closure(), source_bytes is not None
     if (
         type(account) is not FragmentProgrammeClaimAccount
-        or account.profile_id != FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3
+        or account.profile_id != FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4
         or source_bytes is None
     ):
         return _withheld_source_owned_closure(), True
@@ -2402,42 +2402,16 @@ def _receive_source_owned_programme(
     finally:
         _source_owned_close_depth.reset(token)
     closure = _source_owned_closure_from_account(account, profile_read=not violations)
-    if not violations and not closure.closed:
-        from lawvm.finland.enactment_genesis.fragment_programme_claims import (
-            CoverageChannel,
-            RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1,
-            TEMPORAL_APPLICABILITY_POPULATION,
-            _sentence3_supersession_record,
-        )
-        from lawvm.finland.regulated_action_validity import (
-            NATIVE_UNIT_ID,
-            RETAINED_REGULATED_ACTION_CONDITION,
-        )
-
-        # The checker just established the complete actual atom, its exact
-        # canonical [161,303) RAVC clause and this residual occurrence. Consume
-        # that typed proposition, not a caller classification/violation tuple.
-        # The existing observation intentionally retains the historical owner
-        # coordinates of the same pinned bytes; it grants no actual-row rewrite.
-        atoms = {atom.atom_id: atom for atom in account.coverage_atoms}
-        retained = tuple(
-            row for row in account.atom_dispositions
-            if row.relation_id == TEMPORAL_APPLICABILITY_POPULATION
-            and row.retained_classification == RETAINED_REGULATED_ACTION_CONDITION
-            and row.residual_id == RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
-            and atoms[row.atom_id].unit_id == NATIVE_UNIT_ID
-            and atoms[row.atom_id].channel is CoverageChannel.ELEMENT_TAIL
-        )
-        if len(retained) == 1 and any(
-            residual.atom_id == retained[0].atom_id
-            and residual.residual_id == RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
-            for residual in account.named_residuals
-        ):
-            _store_sentence3_supersession_observation(_sentence3_supersession_record())
+    if not violations and account.span_supersession is not None:
+        # The owning checker established this exact actual atom/relation
+        # discharge before residual-family dedup. Keep that owned fact;
+        # do not rebuild a historical-coordinate observation from a string.
+        _store_sentence3_supersession_observation(account.span_supersession)
     return closure, bool(violations)
 
 # Set only after the modern source account was independently checked. Taken
-# by the composition that entered that boundary; never a residual discharge.
+# by the composition that entered that boundary. This view creates no further
+# discharge; its exact fact is owned by the checked source account.
 _sentence3_supersession_observation: contextvars.ContextVar = contextvars.ContextVar(
     "fi_sentence3_supersession_observation",
     default=None,

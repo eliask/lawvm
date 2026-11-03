@@ -1417,9 +1417,10 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # source-construction account. Same FPCP owner. No checked-origin mint.
         "test_fi_operative_source_construction.py",
         "test_fi_source_construction_j3_fail_closed.py",
-        # The source-revision join retains only the checked RAVC clause;
+        # Versioned exact-source clause, rich and complete inline accounting;
         # whole-work readiness and origin stay withheld.
         "test_fi_source_revision_inline_condition.py",
+        "test_fi_source_revision_inline_spans.py",
         "test_fi_source_revision_rich_correspondence.py",
         # Composition checker on the 2023/127 readiness opt-in. No origin mint.
         "test_fi_j3_composition_check.py",

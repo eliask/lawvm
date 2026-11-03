@@ -4181,59 +4181,14 @@ print(closed[0].closed_input_root, results[0].account.account_root)
 
 
 def test_source_owned_closure_projects_retained_date_without_flipping_not_computed() -> None:
-    """Copy an archive source-owned closure onto the fixed-date plan consumption.
+    """Exact-source closure evidence never becomes an executable plan or origin.
 
-    Exact-source qualification for archive 2023/127: the composition owner
-    retains 2023-01-31, and ``produce_finland_actual_enacted_fixed_date_plan``
-    copies that date and the represented conditions. The date is not the
-    plan effective date. ``NOT_COMPUTED`` stays the only programme status.
-    A missing closure does not withhold history. Abridged 1990/1295 contributes
-    no date, no represented condition, no grouping fact, no residual, and no
-    furniture fact. A dropped retained date, or a closure marked as an
-    effective state, is refused. The closure is not hashed into the
-    closed-input root.
-
-    ``compose_owned_whole_work_original`` on the same archive keeps that
-    admitted date while ``expiry_strategy_plan_validity_sec_1`` stays on the
-    source-construction account. The closure is not closed and is not an
-    effective state. It copies the operative domain conditions with no
-    calendar date, the four retained grouping classifications as grouping
-    facts with no calendar date, the named residuals that account already
-    keeps, and the furniture classifications that account already keeps.
-    A residual is not a calendar date, a commencement, an effective
-    state, or a proved vacancy. A furniture fact has no calendar date.
-    Signing is issuance, not commencement, and 2023-01-26 is not a fixed
-    date. ``grouping_disposition`` stays ``missing_semantics``. A grouping
-    row that account already has, once its witness is removed, withholds
-    the closure, including the date. A residual row that account already
-    has, once its residual root is removed, withholds the closure, including
-    the date. A furniture row that account already has, once its witness is
-    removed, withholds the closure, including the date. Grouping facts,
-    named residuals, and furniture facts are not hashed into the
-    closed-input, plan, or account roots. Both plan receipts take that same
-    closure object. The composition stores that projecting account. Dropping
-    ``expiry_strategy_plan_validity_sec_1`` from only that stored account
-    leaves the closure unchanged and is refused. Dropping that residual from
-    both the closure and the stored account still agrees with the account
-    projector. The date reread does not read it. A checked rebind of this
-    compose request still requires the closure to name it, and that drop is
-    refused. That same rebind also recomputes the sentence-3 supersession.
-    The record stays on the composition as an observation. Its superseded
-    residual is the residual that remains on the closure and on the
-    account. The observation does not close the programme, remove the
-    residual, or enter a composition, claim, check, or plan root.
-    ``compose_owned_whole_work_original`` carries that same observation
-    onto the receipt. The plan receipt passes it, and the closure
-    projection copies it. The copy is not the composition record. It is
-    not a date, commencement, or effective state. A missing observation
-    is not a proved vacancy. Abridged 1990/1295 contributes no observation.
-    ``close_source_owned_programme``
-    still returns that same closure. Forging one operative classification onto
-    both that closure and the stored dispositions still agrees with the account
-    projector. The source reread refuses that classification. Forging one other
-    calendar date onto both that closure's fixed date and the stored account's
-    admitted occurrence still agrees with the account projector. The source
-    reread refuses that date. The signing line is not the fixed date.
+    The native 2023/127 source4 account closes with its actual-coordinate
+    inline supersession proof. Its fixed date and represented conditions project
+    without changing NOT_COMPUTED, the synthetic plan date, or any plan root.
+    Signing remains issuance. Explicit source3 keeps its residual frontier.
+    Mutated classifications, dates, witnesses and expiry proofs are rejected
+    by the production body receiver even with an empty supplied issue tuple.
     """
 
     from lawvm.finland.effective_time_programme_consumption import (
@@ -4255,18 +4210,14 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
 
     bss, payload, revision_id = _bss_and_bytes_for_work("2023/127")
     request, genesis = _genesis_for_produced_bss(bss, payload, revision_id)
-    composition = compute_finland_body_fragment_composition(
-        request, observation_genesis=genesis
-    )
+    composition = compute_finland_body_fragment_composition(request, observation_genesis=genesis)
     received = composition.whole_work_original
     closure = composition.source_owned_closure
     assert received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert closure.closed is True
     assert closure.claims_effective_state is False
     assert closure.value_query_withheld is True
-    assert [(row.section_eid, row.calendar_date) for row in closure.fixed_dates] == [
-        ("sec_9", "2023-01-31")
-    ]
+    assert [(row.section_eid, row.calendar_date) for row in closure.fixed_dates] == [("sec_9", "2023-01-31")]
     assert closure.represented_conditions
     assert all(row.calendar_date is None for row in closure.represented_conditions)
     assert closure.grouping_facts == ()
@@ -4341,12 +4292,9 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     assert projection.claims_legal_state is False
     assert projection.proved_vacancy is False
     assert projection.sentence3_supersession_observation is None
-    assert [(row.section_eid, row.calendar_date) for row in projection.fixed_dates] == [
-        ("sec_9", "2023-01-31")
-    ]
+    assert [(row.section_eid, row.calendar_date) for row in projection.fixed_dates] == [("sec_9", "2023-01-31")]
     assert all(
-        copied is not original
-        for copied, original in zip(projection.fixed_dates, closure.fixed_dates, strict=True)
+        copied is not original for copied, original in zip(projection.fixed_dates, closure.fixed_dates, strict=True)
     )
     assert [
         (row.section_eid, row.retained_classification, row.evidence_root, row.calendar_date)
@@ -4368,9 +4316,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     assert projection.furniture_facts == ()
 
     abridged_bss, abridged_payload, abridged_revision = _bss_and_bytes_for_work("1990/1295")
-    abridged_request, abridged_genesis = _genesis_for_produced_bss(
-        abridged_bss, abridged_payload, abridged_revision
-    )
+    abridged_request, abridged_genesis = _genesis_for_produced_bss(abridged_bss, abridged_payload, abridged_revision)
     abridged_composition = compute_finland_body_fragment_composition(
         abridged_request, observation_genesis=abridged_genesis
     )
@@ -4445,17 +4391,19 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
         SourceOwnedFurnitureFact,
         SourceOwnedGroupingFact,
         SourceOwnedNamedResidual,
-        _withheld_source_owned_closure,
         _receive_source_owned_programme,
         _source_owned_closure_from_account,
+        _withheld_source_owned_closure,
         close_source_owned_programme,
     )
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1,
+        AtomDispositionKind,
+        FragmentProgrammeClaimOutcome,
         OccurrenceDisposition,
         SpanSupersessionRecord,
+        TEMPORAL_APPLICABILITY_POPULATION,
     )
-    from lawvm.finland.regulated_action_validity import RETAINED_REGULATED_ACTION_CONDITION
     from lawvm.finland.enactment_genesis.furniture_source_construction import (
         DOCUMENT_NUMBER_RETAINED,
         DOCUMENT_YEAR_RETAINED,
@@ -4466,16 +4414,12 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
         SIGNING_RETAINED,
     )
     from lawvm.finland.enactment_genesis.operative_source_construction import (
-        SEC2_EID,
         SEC2_GROUPING_RETAINED,
         SEC2_TEMPORAL_RETAINED,
-        SEC3_EID,
         SEC3_GROUPING_RETAINED,
         SEC3_TEMPORAL_RETAINED,
-        SEC4_EID,
         SEC4_GROUPING_RETAINED,
         SEC4_TEMPORAL_RETAINED,
-        SEC8_EID,
         SEC8_GROUPING_RETAINED,
         SEC8_TEMPORAL_RETAINED,
     )
@@ -4490,20 +4434,19 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
         _build_checked_fixed_date_plan,
         _build_checked_transition_history_process_evidence,
     )
+    from lawvm.finland.regulated_action_validity import RETAINED_REGULATED_ACTION_CONDITION
 
+    owner_profile = claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4
     archive_payload = get_corpus().read_source("2023/127")
     assert archive_payload is not None
-    source_accounts: list[object] = []
-    compositions: list[object] = []
+    source_accounts = []
+    compositions = []
     real_claims = claims.compute_fragment_programme_claims
     real_compose_compute = body_mod.compute_finland_body_fragment_composition
 
     def _record_claims(*args, **kwargs):
         result = real_claims(*args, **kwargs)
-        if (
-            result.account.profile_id
-            == claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3
-        ):
+        if result.account.profile_id == owner_profile:
             source_accounts.append(result.account)
         return result
 
@@ -4518,9 +4461,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
         composed = compose_owned_whole_work_original(
             work_id="2023/127",
             payload=archive_payload,
-            source_universe=original_enactment_universe(
-                fi_original_enactment_source_w3a_primary_v0()
-            ),
+            source_universe=original_enactment_universe(fi_original_enactment_source_w3a_primary_v0()),
         )
     finally:
         claims.compute_fragment_programme_claims = real_claims
@@ -4528,13 +4469,14 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
 
     composed_closure = composed.source_owned_closure
     assert composed_closure is not None
-    assert composed_closure.closed is False
+    assert composed_closure.closed is True
     assert composed_closure.claims_effective_state is False
+    assert composed_closure.checked_finland_base_origin is None
     assert composed_closure.value_query_withheld is True
-    assert composed_closure.grouping_disposition == "missing_semantics"
-    assert composed_closure.grouping_evidence_root is None
-    assert composed_closure.owner_profile_id is None
-    assert composed_closure.owner_account_root is None
+    assert composed.checked_programme is None
+    assert composed_closure.owner_profile_id == owner_profile
+    assert composed_closure.grouping_evidence_root
+    assert composed_closure.grouping_disposition == "evidenced_empty_na"
     assert [
         (row.section_eid, row.retained_classification, row.calendar_date)
         for row in composed_closure.represented_conditions
@@ -4545,221 +4487,200 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
         ("sec_4", SEC4_TEMPORAL_RETAINED, None),
         ("sec_8", SEC8_TEMPORAL_RETAINED, None),
     ]
-    assert [
-        (row.section_eid, row.retained_classification)
-        for row in composed_closure.grouping_facts
-    ] == [
-        ("sec_2", SEC2_GROUPING_RETAINED),
-        ("sec_3", SEC3_GROUPING_RETAINED),
-        ("sec_4", SEC4_GROUPING_RETAINED),
-        ("sec_8", SEC8_GROUPING_RETAINED),
-    ]
-    assert all(type(row) is SourceOwnedGroupingFact for row in composed_closure.grouping_facts)
-    assert all(row.evidence_root for row in composed_closure.grouping_facts)
-    assert all(row.claims_effective_state is False for row in composed_closure.grouping_facts)
-    assert all(row.claims_commencement is False for row in composed_closure.grouping_facts)
-    assert "calendar_date" not in SourceOwnedGroupingFact.__dataclass_fields__
-    assert {
-        row.retained_classification for row in composed_closure.grouping_facts
-    }.isdisjoint(
-        {row.retained_classification for row in composed_closure.represented_conditions}
-    )
-    assert [
-        (row.section_eid, row.calendar_date) for row in composed_closure.fixed_dates
-    ] == [("sec_9", "2023-01-31")]
-    operative_kept = {
-        SEC2_EID: {SEC2_TEMPORAL_RETAINED, SEC2_GROUPING_RETAINED},
-        SEC3_EID: {SEC3_TEMPORAL_RETAINED, SEC3_GROUPING_RETAINED},
-        SEC4_EID: {SEC4_TEMPORAL_RETAINED, SEC4_GROUPING_RETAINED},
-        SEC8_EID: {SEC8_TEMPORAL_RETAINED, SEC8_GROUPING_RETAINED},
-    }
-    furniture_kept = {
-        DOCUMENT_YEAR_RETAINED,
-        DOCUMENT_NUMBER_RETAINED,
-        SIGNING_RETAINED,
-        FORMULA_RETAINED,
-    }
+    assert [(row.section_eid, row.calendar_date) for row in composed_closure.fixed_dates] == [("sec_9", "2023-01-31")]
+    assert composed_closure.grouping_facts == ()
+    assert composed_closure.named_residuals == ()
+    assert composed_closure.furniture_facts == ()
+    assert "2023-01-26" not in {row.calendar_date for row in composed_closure.fixed_dates}
     assert source_accounts
-    for account in source_accounts:
-        atoms = {atom.atom_id: atom for atom in account.coverage_atoms}
-        kept: dict[str, set[str]] = {}
-        for row in account.atom_dispositions:
-            atom = atoms.get(row.atom_id)
-            if atom is None or atom.section_eid not in operative_kept:
-                continue
-            if row.retained_classification is None:
-                continue
-            kept.setdefault(atom.section_eid, set()).add(row.retained_classification)
-        assert operative_kept.keys() <= kept.keys()
-        assert all(operative_kept[eid] <= kept[eid] for eid in operative_kept)
-        assert furniture_kept <= {
-            row.retained_classification
-            for row in account.atom_dispositions
-            if row.retained_classification in furniture_kept
-        }
-    assert furniture_kept.isdisjoint(
-        {
-            row.retained_classification
-            for row in composed_closure.represented_conditions
-        }
-        | {row.retained_classification for row in composed_closure.grouping_facts}
-    )
+    outer = next(row for row in compositions if row.source_owned_closure is composed_closure)
+    assert outer.check_violations == ()
+    assert outer.account.checked_finland_base_origin is None
+    assert outer.fpcp is not None
+    assert outer.fpcp.profile_id == claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
+    stored_account = outer.source_construction_account
+    assert stored_account is not None
+    assert stored_account.profile_id == owner_profile
+    assert any(stored_account is account for account in source_accounts)
+    assert composed_closure.owner_account_root == stored_account.account_root
+    operative_kept = {
+        "sec_2": {SEC2_TEMPORAL_RETAINED, SEC2_GROUPING_RETAINED},
+        "sec_3": {SEC3_TEMPORAL_RETAINED, SEC3_GROUPING_RETAINED},
+        "sec_4": {SEC4_TEMPORAL_RETAINED, SEC4_GROUPING_RETAINED},
+        "sec_8": {SEC8_TEMPORAL_RETAINED, SEC8_GROUPING_RETAINED},
+    }
     rule_by_retained = {
         DOCUMENT_YEAR_RETAINED: FPCP_DOCUMENT_IDENTITY_NO_TG_RELATION_V1,
         DOCUMENT_NUMBER_RETAINED: FPCP_DOCUMENT_IDENTITY_NO_TG_RELATION_V1,
         SIGNING_RETAINED: FPCP_SIGNING_ISSUANCE_NO_TG_RELATION_V1,
         FORMULA_RETAINED: FPCP_ENACTING_AUTHORITY_NO_TG_RELATION_V1,
     }
-    assert {
-        row.retained_classification for row in composed_closure.furniture_facts
-    } == furniture_kept
-    assert all(type(row) is SourceOwnedFurnitureFact for row in composed_closure.furniture_facts)
-    assert all(row.evidence_root for row in composed_closure.furniture_facts)
-    assert all(row.claims_effective_state is False for row in composed_closure.furniture_facts)
-    assert all(row.claims_commencement is False for row in composed_closure.furniture_facts)
-    assert "calendar_date" not in SourceOwnedFurnitureFact.__dataclass_fields__
-    assert {field.name for field in dataclasses.fields(SourceOwnedFurnitureFact)} == {
-        "evidence_root",
-        "section_eid",
-        "retained_classification",
-    }
-    assert any(
-        row.retained_classification == SIGNING_RETAINED
-        for row in composed_closure.furniture_facts
-    )
-    assert all(
-        "2023-01-26" not in row.retained_classification
-        for row in composed_closure.furniture_facts
-    )
-    assert "2023-01-26" not in {
-        row.calendar_date for row in composed_closure.fixed_dates
-    }
-    assert furniture_kept.isdisjoint(
-        {row.residual_id for row in composed_closure.named_residuals}
-    )
     for account in source_accounts:
-        account_atoms = {atom.atom_id: atom for atom in account.coverage_atoms}
-        expected_furniture = []
-        for row in account.atom_dispositions:
-            classification = row.retained_classification
-            if classification not in rule_by_retained:
-                continue
-            if row.irrelevance_rule_id != rule_by_retained[classification]:
-                continue
-            atom = account_atoms.get(row.atom_id)
-            assert atom is not None and row.witness_root
-            expected_furniture.append(
-                (atom.section_eid, classification, row.witness_root)
-            )
-        assert [
-            (row.section_eid, row.retained_classification, row.evidence_root)
-            for row in composed_closure.furniture_facts
-        ] == expected_furniture
-    assert all(
-        RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
-        in {row.residual_id for row in account.named_residuals}
-        for account in source_accounts
-    )
-    closure_residuals = [
-        (row.residual_id, row.locus_section_eid, row.residual_root)
-        for row in composed_closure.named_residuals
-    ]
-    assert closure_residuals
-    assert all(type(row) is SourceOwnedNamedResidual for row in composed_closure.named_residuals)
-    assert all(row.residual_root for row in composed_closure.named_residuals)
-    assert all(row.claims_effective_state is False for row in composed_closure.named_residuals)
-    assert all(row.claims_commencement is False for row in composed_closure.named_residuals)
-    assert all(row.proved_vacancy is False for row in composed_closure.named_residuals)
-    assert "calendar_date" not in SourceOwnedNamedResidual.__dataclass_fields__
-    assert {field.name for field in dataclasses.fields(SourceOwnedNamedResidual)} == {
-        "residual_id",
-        "locus_section_eid",
-        "residual_root",
-    }
-    assert {
-        row.residual_id for row in composed_closure.named_residuals
-    }.isdisjoint(
-        {row.calendar_date for row in composed_closure.fixed_dates}
-        | {
-            row.retained_classification
-            for row in composed_closure.represented_conditions
-        }
-        | {row.retained_classification for row in composed_closure.grouping_facts}
-    )
-    for account in source_accounts:
-        assert closure_residuals == [
-            (row.residual_id, row.locus_section_eid, row.residual_root)
-            for row in account.named_residuals
-        ]
-    assert all(
-        any(
-            occ.disposition is OccurrenceDisposition.ADMITTED_FIXED_DATE
-            and occ.payload.calendar_date == "2023-01-31"
-            for occ in account.temporal_occurrences
+        assert account.outcome is FragmentProgrammeClaimOutcome.PRODUCED
+        assert account.named_residuals == ()
+        assert not any(
+            row.disposition
+            in {
+                AtomDispositionKind.RESIDUAL_UNCONSUMED,
+                AtomDispositionKind.RESIDUAL_OUTSIDE_PROFILE,
+                AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE,
+            }
+            for row in account.atom_dispositions
         )
-        for account in source_accounts
-    )
-    outer = next(
-        row for row in compositions if row.source_owned_closure is composed_closure
-    )
-    assert outer.check_violations == ()
-    assert outer.fpcp is not None
-    assert outer.fpcp.profile_id == claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
-    stored_account = outer.source_construction_account
-    assert stored_account is not None
-    assert stored_account.profile_id == (
-        claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3
-    )
-    assert any(stored_account is account for account in source_accounts)
-    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
-        row.residual_id for row in stored_account.named_residuals
-    }
-    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
-        row.residual_id for row in composed_closure.named_residuals
-    }
+        atoms = {atom.atom_id: atom for atom in account.coverage_atoms}
+        for eid, classifications in operative_kept.items():
+            retained = {
+                row.retained_classification
+                for row in account.atom_dispositions
+                if atoms[row.atom_id].section_eid == eid and row.witness_root
+            }
+            assert classifications <= retained
+        for classification, rule in rule_by_retained.items():
+            assert any(
+                row.retained_classification == classification and row.irrelevance_rule_id == rule and row.witness_root
+                for row in account.atom_dispositions
+            )
     observation = outer.sentence3_supersession_observation
     assert type(observation) is SpanSupersessionRecord
+    assert observation is stored_account.span_supersession
     assert composed.sentence3_supersession_observation is observation
-    assert observation.superseded_residual_id == (
-        RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
+    assert observation.superseded_residual_id == RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
+    assert observation.relation_id == TEMPORAL_APPLICABILITY_POPULATION
+    assert (observation.start, observation.end) == (161, 303)
+    actual_tail = next(atom for atom in stored_account.coverage_atoms if atom.atom_id == observation.atom_id)
+    assert actual_tail.revision_id == (
+        "fi_farchive_content:7e63b4f72a67c55813208b51cb6af4e232a79d90d6e41188aa5f692957163c39"
     )
-    assert observation.superseded_residual_id in {
-        row.residual_id for row in composed_closure.named_residuals
-    }
-    assert observation.superseded_residual_id in {
-        row.residual_id for row in stored_account.named_residuals
-    }
-    assert composed_closure.closed is False
-    assert composed_closure.owner_profile_id is None
-    assert composed_closure.owner_account_root is None
-    assert all(
-        row.retained_classification != SIGNING_RETAINED
-        for row in composed_closure.fixed_dates
+    assert actual_tail.section_eid == "sec_1"
+    assert "calendar_date" not in SpanSupersessionRecord.__dataclass_fields__
+    assert close_source_owned_programme(outer.request, outer.observation_genesis, outer.cut2) == composed_closure
+    assert _receive_source_owned_programme(outer.request, outer.observation_genesis, outer.cut2, stored_account) == (
+        composed_closure,
+        False,
     )
-    assert "2023-01-26" not in {row.calendar_date for row in composed_closure.fixed_dates}
-    residual_dropped = dataclasses.replace(
-        stored_account,
-        named_residuals=tuple(
-            row
-            for row in stored_account.named_residuals
-            if row.residual_id != RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
-        ),
-    )
-    replaced_account = dataclasses.replace(
-        outer,
-        source_construction_account=residual_dropped,
-    )
-    assert replaced_account.source_owned_closure == composed_closure
-    assert replaced_account.source_owned_closure.closed is False
-    assert close_source_owned_programme(
+
+    # The explicit source3 route remains a meaningful residual-frontier control.
+    previous = real_claims(
         outer.request,
         outer.observation_genesis,
-        outer.cut2,
-    ) == composed_closure
-    assert (
-        FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
-        in check_finland_body_fragment_composition(outer.request, replaced_account)
+        cut2_account_root=outer.cut2.account.account_root,
+        ordered_contribution_keys=outer.cut2.account.ordered_contribution_keys,
+        profile_id=claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3,
+        source_bytes=archive_payload,
     )
+    assert previous.check_violations == ()
+    assert previous.account.outcome is not FragmentProgrammeClaimOutcome.PRODUCED
+    assert (
+        sum(
+            row.disposition
+            in {
+                AtomDispositionKind.RESIDUAL_UNCONSUMED,
+                AtomDispositionKind.RESIDUAL_OUTSIDE_PROFILE,
+                AtomDispositionKind.RESIDUAL_UNKNOWN_RELEVANCE,
+            }
+            for row in previous.account.atom_dispositions
+        )
+        == 6
+    )
+    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {row.residual_id for row in previous.account.named_residuals}
+    previous_closure = _source_owned_closure_from_account(previous.account, profile_read=True)
+    assert previous_closure.closed is False
+    assert previous_closure.owner_profile_id is None
+    assert previous_closure.owner_account_root is None
+    assert previous_closure.grouping_disposition == "missing_semantics"
+    assert [(row.section_eid, row.calendar_date) for row in previous_closure.fixed_dates] == [("sec_9", "2023-01-31")]
+    assert [(row.section_eid, row.retained_classification) for row in previous_closure.grouping_facts] == [
+        ("sec_2", SEC2_GROUPING_RETAINED),
+        ("sec_3", SEC3_GROUPING_RETAINED),
+        ("sec_4", SEC4_GROUPING_RETAINED),
+        ("sec_8", SEC8_GROUPING_RETAINED),
+    ]
+    assert {row.retained_classification for row in previous_closure.furniture_facts} == set(rule_by_retained)
+    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {row.residual_id for row in previous_closure.named_residuals}
+    for rows, row_type in (
+        (previous_closure.grouping_facts, SourceOwnedGroupingFact),
+        (previous_closure.furniture_facts, SourceOwnedFurnitureFact),
+        (previous_closure.named_residuals, SourceOwnedNamedResidual),
+    ):
+        assert rows
+        assert all(type(row) is row_type for row in rows)
+        assert "calendar_date" not in row_type.__dataclass_fields__
+        assert all(row.claims_effective_state is False for row in rows)
+        assert all(row.claims_commencement is False for row in rows)
+    assert all(row.residual_root for row in previous_closure.named_residuals)
+    assert all(row.evidence_root for row in previous_closure.grouping_facts)
+    assert all(row.evidence_root for row in previous_closure.furniture_facts)
+    assert all(row.proved_vacancy is False for row in previous_closure.named_residuals)
+
+    def _project_on_plan(source_closure, *, supersession=None):
+        return produce_finland_actual_enacted_fixed_date_plan(
+            closed,
+            whole_work_programme=FinlandActualEnactedFixedDateProgrammeReceipt(
+                programme=composed,
+                history_account=history,
+                source_owned_closure=source_closure,
+                sentence3_supersession_observation=supersession,
+            ),
+        )
+
+    owned_result = _project_on_plan(composed_closure, supersession=observation)
+    without = _project_on_plan(None)
+    assert type(owned_result) is Produced
+    assert type(without) is Produced
+    assert owned_result.account.closed_input_root == without.account.closed_input_root == closed.closed_input_root
+    assert owned_result.account.account_root == without.account.account_root
+    assert owned_result.plan.plan_value_root == without.plan.plan_value_root
+    assert owned_result.account.whole_work_programme is FinlandPlanComputationStatus.NOT_COMPUTED
+    assert owned_result.account.base_origin is FinlandPlanComputationStatus.NOT_COMPUTED
+    assert owned_result.plan.waves[0].effective_dates == ("2026-03-01",)
+    assert all("2023-01-31" not in wave.effective_dates for wave in owned_result.plan.waves)
+    assert all("2023-01-26" not in wave.effective_dates for wave in owned_result.plan.waves)
+    owned_consumption = owned_result.programme_consumption
+    assert owned_consumption is not None
+    assert owned_consumption.status is EffectiveTimeProgrammeStatus.CONSUMED
+    assert without.programme_consumption is not None
+    assert owned_consumption.history_projection is not None
+    assert without.programme_consumption.history_projection is not None
+    assert (
+        owned_consumption.history_projection.projection_root
+        == without.programme_consumption.history_projection.projection_root
+    )
+    owned_projection = owned_consumption.source_owned_closure_projection
+    assert type(owned_projection) is SourceOwnedClosureProjection
+    assert owned_projection.closed is True
+    assert owned_projection.claims_effective_state is False
+    assert owned_projection.claims_commencement is False
+    assert owned_projection.claims_legal_state is False
+    assert owned_projection.proved_vacancy is False
+    assert owned_projection.grouping_facts == ()
+    assert owned_projection.furniture_facts == ()
+    assert owned_projection.named_residuals == ()
+    for projected_rows, original_rows in (
+        (owned_projection.fixed_dates, composed_closure.fixed_dates),
+        (owned_projection.represented_conditions, composed_closure.represented_conditions),
+    ):
+        assert projected_rows == original_rows
+        assert all(copied is not original for copied, original in zip(projected_rows, original_rows, strict=True))
+    assert owned_projection.sentence3_supersession_observation == observation
+    assert owned_projection.sentence3_supersession_observation is not observation
+
+    previous_result = _project_on_plan(previous_closure)
+    assert type(previous_result) is Produced
+    assert previous_result.account.whole_work_programme is FinlandPlanComputationStatus.NOT_COMPUTED
+    assert previous_result.account.base_origin is FinlandPlanComputationStatus.NOT_COMPUTED
+    assert previous_result.account.account_root == without.account.account_root
+    assert previous_result.plan.plan_value_root == without.plan.plan_value_root
+    previous_projection = previous_result.programme_consumption.source_owned_closure_projection
+    assert type(previous_projection) is SourceOwnedClosureProjection
+    assert previous_projection.closed is False
+    for name in ("grouping_facts", "furniture_facts", "named_residuals"):
+        original_rows = getattr(previous_closure, name)
+        projected_rows = getattr(previous_projection, name)
+        assert original_rows
+        assert original_rows == projected_rows
+        assert all(copied is not original for copied, original in zip(projected_rows, original_rows, strict=True))
+
+    # An account and its lossy projection can agree while the source rejects both.
     forged_classification = SEC3_TEMPORAL_RETAINED
     assert forged_classification != SEC2_TEMPORAL_RETAINED
     forged_closure = dataclasses.replace(
@@ -4780,694 +4701,192 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
             for row in stored_account.atom_dispositions
         ),
     )
-    assert forged_closure.closed is False
-    assert forged_closure.owner_profile_id is None
-    assert forged_closure.owner_account_root is None
-    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
-        row.residual_id for row in forged_closure.named_residuals
-    }
-    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
-        row.residual_id for row in forged_account.named_residuals
-    }
     assert _source_owned_closure_from_account(forged_account, profile_read=True) == forged_closure
-    assert _receive_source_owned_programme(
-        outer.request, outer.observation_genesis, outer.cut2, stored_account,
-    ) == (composed_closure, False)
-    assert _receive_source_owned_programme(
-        outer.request, outer.observation_genesis, outer.cut2, forged_account,
-    )[1] is True
-    forged_read = dataclasses.replace(
-        outer,
-        source_owned_closure=forged_closure,
-        source_construction_account=forged_account,
-    )
-    real_close = body_mod.close_source_owned_programme
-
-    def _close_returns_forged(*_args, **_kwargs):
-        return forged_closure
-
-    body_mod.close_source_owned_programme = _close_returns_forged
-    try:
-        reread_violations = check_finland_body_fragment_composition(
-            outer.request,
-            forged_read,
-        )
-    finally:
-        body_mod.close_source_owned_programme = real_close
-    assert (
-        FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
-        in reread_violations
-    )
-    forged_fixed_date = "2020-05-04"
-    assert forged_fixed_date not in {"2023-01-31", "2023-01-26"}
-    date_forged_closure = dataclasses.replace(
+    forged_date = "2020-05-04"
+    date_closure = dataclasses.replace(
         composed_closure,
-        fixed_dates=tuple(
-            dataclasses.replace(row, calendar_date=forged_fixed_date)
-            for row in composed_closure.fixed_dates
-        ),
+        fixed_dates=tuple(dataclasses.replace(row, calendar_date=forged_date) for row in composed_closure.fixed_dates),
     )
     fixed_date_roots = {row.evidence_root for row in composed_closure.fixed_dates}
-    date_forged_account = dataclasses.replace(
+    date_account = dataclasses.replace(
         stored_account,
         temporal_occurrences=tuple(
-            dataclasses.replace(
-                occ,
-                payload=dataclasses.replace(
-                    occ.payload,
-                    calendar_date=forged_fixed_date,
-                ),
-            )
-            if (
-                occ.disposition is OccurrenceDisposition.ADMITTED_FIXED_DATE
-                and occ.occurrence_evidence_root in fixed_date_roots
-            )
+            dataclasses.replace(occ, payload=dataclasses.replace(occ.payload, calendar_date=forged_date))
+            if occ.disposition is OccurrenceDisposition.ADMITTED_FIXED_DATE
+            and occ.occurrence_evidence_root in fixed_date_roots
             else occ
             for occ in stored_account.temporal_occurrences
         ),
     )
-    assert date_forged_closure.closed is False
-    assert date_forged_closure.owner_profile_id is None
-    assert date_forged_closure.owner_account_root is None
-    assert date_forged_closure.grouping_evidence_root is None
-    assert date_forged_closure.grouping_disposition == "missing_semantics"
-    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
-        row.residual_id for row in date_forged_closure.named_residuals
-    }
-    assert [
-        (row.section_eid, row.calendar_date) for row in date_forged_closure.fixed_dates
-    ] == [("sec_9", forged_fixed_date)]
-    assert any(
-        occ.disposition is OccurrenceDisposition.ADMITTED_FIXED_DATE
-        and occ.payload.calendar_date == forged_fixed_date
-        and occ.occurrence_evidence_root in fixed_date_roots
-        for occ in date_forged_account.temporal_occurrences
-    )
-    assert _source_owned_closure_from_account(date_forged_account, profile_read=True) == date_forged_closure
-    assert _receive_source_owned_programme(
-        outer.request, outer.observation_genesis, outer.cut2, date_forged_account,
-    )[1] is True
-    date_forged_read = dataclasses.replace(
-        outer,
-        source_owned_closure=date_forged_closure,
-        source_construction_account=date_forged_account,
-    )
-
-    def _close_returns_forged_date(*_args, **_kwargs):
-        return date_forged_closure
-
-    body_mod.close_source_owned_programme = _close_returns_forged_date
-    try:
-        date_reread_violations = check_finland_body_fragment_composition(
-            outer.request,
-            date_forged_read,
+    assert _source_owned_closure_from_account(date_account, profile_read=True) == date_closure
+    for bad_account, bad_closure in ((forged_account, forged_closure), (date_account, date_closure)):
+        refused, failed = _receive_source_owned_programme(
+            outer.request, outer.observation_genesis, outer.cut2, bad_account
         )
-    finally:
-        body_mod.close_source_owned_programme = real_close
-    assert (
-        FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
-        in date_reread_violations
-    )
-    both_dropped_residuals = tuple(
-        row
-        for row in composed_closure.named_residuals
-        if row.residual_id != RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
-    )
-    both_dropped_closure = dataclasses.replace(
-        composed_closure,
-        named_residuals=both_dropped_residuals,
-    )
-    both_dropped_account = dataclasses.replace(
-        stored_account,
-        named_residuals=tuple(
-            row
-            for row in stored_account.named_residuals
-            if row.residual_id != RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
-        ),
-    )
-    assert both_dropped_closure.closed is False
-    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 not in {
-        row.residual_id for row in both_dropped_closure.named_residuals
-    }
-    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 not in {
-        row.residual_id for row in both_dropped_account.named_residuals
-    }
-    assert _source_owned_closure_from_account(both_dropped_account, profile_read=True) == both_dropped_closure
-    assert _receive_source_owned_programme(
-        outer.request, outer.observation_genesis, outer.cut2, both_dropped_account,
-    )[1] is True
-    both_dropped_read = dataclasses.replace(
-        outer,
-        source_owned_closure=both_dropped_closure,
-        source_construction_account=both_dropped_account,
-    )
-
-    def _close_returns_dropped_residual(*_args, **_kwargs):
-        return both_dropped_closure
-
-    body_mod.close_source_owned_programme = _close_returns_dropped_residual
-    try:
-        residual_reread_violations = check_finland_body_fragment_composition(
-            outer.request,
-            both_dropped_read,
+        assert failed is True
+        assert refused == _withheld_source_owned_closure()
+        bad_read = dataclasses.replace(outer, source_construction_account=bad_account, source_owned_closure=bad_closure)
+        assert (
+            FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
+            in check_finland_body_fragment_composition(outer.request, bad_read)
         )
-    finally:
-        body_mod.close_source_owned_programme = real_close
-    assert (
-        FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
-        in residual_reread_violations
-    )
-    assert composed_closure.closed is False
-    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
-        row.residual_id for row in composed_closure.named_residuals
-    }
-    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
-        row.residual_id for row in stored_account.named_residuals
-    }
-    assert [
-        (row.section_eid, row.calendar_date) for row in composed_closure.fixed_dates
-    ] == [("sec_9", "2023-01-31")]
-    assert composed_closure.closed is False
-    assert close_source_owned_programme(
-        outer.request,
-        outer.observation_genesis,
-        outer.cut2,
-    ) == composed_closure
+
     forged_composition = dataclasses.replace(
         outer,
-        whole_work_original=dataclasses.replace(
-            outer.whole_work_original,
-            work_id="not-the-work",
-        ),
+        whole_work_original=dataclasses.replace(outer.whole_work_original, work_id="not-the-work"),
         source_owned_closure=_withheld_source_owned_closure(),
     )
-    forged_violations = check_finland_body_fragment_composition(
-        outer.request,
-        forged_composition,
-    )
-    assert (
-        FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH
-        in forged_violations
-    )
-    assert (
-        FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
-        in forged_violations
-    )
+    forged_violations = check_finland_body_fragment_composition(outer.request, forged_composition)
+    assert FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH in forged_violations
+    assert FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH in forged_violations
 
-    open_result = produce_finland_actual_enacted_fixed_date_plan(
-        closed,
-        whole_work_programme=FinlandActualEnactedFixedDateProgrammeReceipt(
-            programme=composed,
-            history_account=history,
-            source_owned_closure=composed_closure,
-            sentence3_supersession_observation=observation,
-        ),
-    )
-    assert type(open_result) is Produced
-    assert open_result.account.whole_work_programme is (
-        FinlandPlanComputationStatus.NOT_COMPUTED
-    )
-    assert open_result.account.closed_input_root == closed.closed_input_root
-    assert open_result.plan.waves[0].effective_dates == ("2026-03-01",)
-    assert "2023-01-31" not in open_result.plan.waves[0].effective_dates
-    assert "2023-01-26" not in open_result.plan.waves[0].effective_dates
-    open_consumption = open_result.programme_consumption
-    assert open_consumption is not None
-    assert open_consumption.status is EffectiveTimeProgrammeStatus.CONSUMED
-    open_projection = open_consumption.source_owned_closure_projection
-    assert type(open_projection) is SourceOwnedClosureProjection
-    assert open_projection.closed is False
-    assert open_projection.claims_effective_state is False
-    assert open_projection.claims_commencement is False
-    assert open_projection.claims_legal_state is False
-    assert open_projection.proved_vacancy is False
-    assert [
-        (row.section_eid, row.calendar_date) for row in open_projection.fixed_dates
-    ] == [("sec_9", "2023-01-31")]
-    assert [
-        (row.section_eid, row.retained_classification, row.evidence_root, row.calendar_date)
-        for row in open_projection.represented_conditions
-    ] == [
-        (row.section_eid, row.retained_classification, row.evidence_root, None)
-        for row in composed_closure.represented_conditions
-    ]
-    assert all(
-        copied is not original
-        for copied, original in zip(
-            open_projection.represented_conditions,
-            composed_closure.represented_conditions,
-            strict=True,
-        )
-    )
-    assert all(
-        copied is not original
-        for copied, original in zip(
-            open_projection.fixed_dates,
-            composed_closure.fixed_dates,
-            strict=True,
-        )
-    )
-    assert [
-        (row.section_eid, row.retained_classification, row.evidence_root)
-        for row in open_projection.grouping_facts
-    ] == [
-        (row.section_eid, row.retained_classification, row.evidence_root)
-        for row in composed_closure.grouping_facts
-    ]
-    assert all(
-        copied is not original
-        for copied, original in zip(
-            open_projection.grouping_facts,
-            composed_closure.grouping_facts,
-            strict=True,
-        )
-    )
-    assert all(type(row) is SourceOwnedGroupingFact for row in open_projection.grouping_facts)
-    assert "2023-01-31" not in {
-        row.retained_classification for row in open_projection.grouping_facts
-    }
-    assert [
-        (row.residual_id, row.locus_section_eid, row.residual_root)
-        for row in open_projection.named_residuals
-    ] == [
-        (row.residual_id, row.locus_section_eid, row.residual_root)
-        for row in composed_closure.named_residuals
-    ]
-    assert all(
-        copied is not original
-        for copied, original in zip(
-            open_projection.named_residuals,
-            composed_closure.named_residuals,
-            strict=True,
-        )
-    )
-    assert all(type(row) is SourceOwnedNamedResidual for row in open_projection.named_residuals)
-    projected_observation = open_projection.sentence3_supersession_observation
-    assert type(projected_observation) is SpanSupersessionRecord
-    assert projected_observation == observation
-    assert projected_observation is not observation
-    assert projected_observation.superseded_residual_id == (
-        RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
-    )
-    assert projected_observation.superseded_residual_id in {
-        row.residual_id for row in open_projection.named_residuals
-    }
-    assert projected_observation.superseded_residual_id in {
-        row.residual_id for row in composed_closure.named_residuals
-    }
-    assert "calendar_date" not in SpanSupersessionRecord.__dataclass_fields__
-    assert open_projection.closed is False
-    assert open_projection.proved_vacancy is False
-    assert all(row.claims_effective_state is False for row in open_projection.named_residuals)
-    assert all(row.claims_commencement is False for row in open_projection.named_residuals)
-    assert all(row.proved_vacancy is False for row in open_projection.named_residuals)
-    assert "2023-01-31" not in {
-        row.residual_id for row in open_projection.named_residuals
-    }
-    assert [
-        (row.section_eid, row.retained_classification, row.evidence_root)
-        for row in open_projection.furniture_facts
-    ] == [
-        (row.section_eid, row.retained_classification, row.evidence_root)
-        for row in composed_closure.furniture_facts
-    ]
-    assert all(
-        copied is not original
-        for copied, original in zip(
-            open_projection.furniture_facts,
-            composed_closure.furniture_facts,
-            strict=True,
-        )
-    )
-    assert all(type(row) is SourceOwnedFurnitureFact for row in open_projection.furniture_facts)
-    assert all(row.claims_effective_state is False for row in open_projection.furniture_facts)
-    assert all(row.claims_commencement is False for row in open_projection.furniture_facts)
-    assert "calendar_date" not in SourceOwnedFurnitureFact.__dataclass_fields__
-    assert "2023-01-26" not in {
-        row.retained_classification for row in open_projection.furniture_facts
-    }
-    assert any(
-        row.retained_classification == SIGNING_RETAINED
-        for row in open_projection.furniture_facts
-    )
-    open_without = produce_finland_actual_enacted_fixed_date_plan(
-        closed,
-        whole_work_programme=FinlandActualEnactedFixedDateProgrammeReceipt(
-            programme=composed,
-            history_account=history,
-        ),
-    )
-    assert type(open_without) is Produced
-    assert open_without.programme_consumption is not None
-    assert open_result.account.closed_input_root == open_without.account.closed_input_root
-    assert open_result.account.account_root == open_without.account.account_root
-    assert open_result.plan.plan_value_root == open_without.plan.plan_value_root
-    assert open_consumption.history_projection is not None
-    assert open_without.programme_consumption.history_projection is not None
-    assert (
-        open_consumption.history_projection.projection_root
-        == open_without.programme_consumption.history_projection.projection_root
-    )
-    assert open_result.account.whole_work_programme is FinlandPlanComputationStatus.NOT_COMPUTED
-    dropped_open = copy.deepcopy(composed_closure)
-    object.__setattr__(dropped_open.fixed_dates[0], "calendar_date", None)
+    # Keep type-crossing negatives populated after the closed projection emptied
+    # the grouping/furniture/residual slots.
+    malformed = copy.deepcopy(composed_closure)
+    object.__setattr__(malformed.fixed_dates[0], "calendar_date", None)
     with pytest.raises(ValueError, match="retained date"):
-        produce_finland_actual_enacted_fixed_date_plan(
-            closed,
-            whole_work_programme=FinlandActualEnactedFixedDateProgrammeReceipt(
-                programme=composed,
-                history_account=history,
-                source_owned_closure=dropped_open,
-            ),
-        )
-    forged_open = copy.deepcopy(composed_closure)
-    object.__setattr__(forged_open, "claims_effective_state", True)
+        _project_on_plan(malformed)
+    malformed = copy.deepcopy(composed_closure)
+    object.__setattr__(malformed, "claims_effective_state", True)
     with pytest.raises(ValueError, match="effective state"):
-        produce_finland_actual_enacted_fixed_date_plan(
-            closed,
-            whole_work_programme=FinlandActualEnactedFixedDateProgrammeReceipt(
-                programme=composed,
-                history_account=history,
-                source_owned_closure=forged_open,
-            ),
-        )
-    dated_condition = copy.deepcopy(composed_closure)
-    object.__setattr__(dated_condition.represented_conditions[0], "calendar_date", "2023-01-31")
+        _project_on_plan(malformed)
+    malformed = copy.deepcopy(composed_closure)
+    object.__setattr__(malformed.represented_conditions[0], "calendar_date", "2023-01-31")
     with pytest.raises(ValueError, match="represented condition"):
-        produce_finland_actual_enacted_fixed_date_plan(
-            closed,
-            whole_work_programme=FinlandActualEnactedFixedDateProgrammeReceipt(
-                programme=composed,
-                history_account=history,
-                source_owned_closure=dated_condition,
-            ),
-        )
-    mis_slotted = copy.deepcopy(composed_closure)
-    object.__setattr__(mis_slotted, "grouping_facts", mis_slotted.represented_conditions)
-    with pytest.raises(TypeError, match="grouping fact"):
-        produce_finland_actual_enacted_fixed_date_plan(
-            closed,
-            whole_work_programme=FinlandActualEnactedFixedDateProgrammeReceipt(
-                programme=composed,
-                history_account=history,
-                source_owned_closure=mis_slotted,
-            ),
-        )
-    residual_as_date = copy.deepcopy(composed_closure)
-    object.__setattr__(residual_as_date, "fixed_dates", residual_as_date.named_residuals)
-    with pytest.raises(TypeError, match="temporal fact"):
-        produce_finland_actual_enacted_fixed_date_plan(
-            closed,
-            whole_work_programme=FinlandActualEnactedFixedDateProgrammeReceipt(
-                programme=composed,
-                history_account=history,
-                source_owned_closure=residual_as_date,
-            ),
-        )
-    furniture_as_date = copy.deepcopy(composed_closure)
-    object.__setattr__(furniture_as_date, "fixed_dates", furniture_as_date.furniture_facts)
-    with pytest.raises(TypeError, match="temporal fact"):
-        produce_finland_actual_enacted_fixed_date_plan(
-            closed,
-            whole_work_programme=FinlandActualEnactedFixedDateProgrammeReceipt(
-                programme=composed,
-                history_account=history,
-                source_owned_closure=furniture_as_date,
-            ),
-        )
-    date_as_furniture = copy.deepcopy(composed_closure)
-    object.__setattr__(date_as_furniture, "furniture_facts", date_as_furniture.fixed_dates)
-    with pytest.raises(TypeError, match="furniture fact"):
-        produce_finland_actual_enacted_fixed_date_plan(
-            closed,
-            whole_work_programme=FinlandActualEnactedFixedDateProgrammeReceipt(
-                programme=composed,
-                history_account=history,
-                source_owned_closure=date_as_furniture,
-            ),
-        )
-    blanked = False
-    call_depth = 0
+        _project_on_plan(malformed)
+    for field, wrong_rows, message in (
+        ("grouping_facts", composed_closure.represented_conditions, "grouping fact"),
+        ("fixed_dates", previous_closure.named_residuals, "temporal fact"),
+        ("fixed_dates", previous_closure.furniture_facts, "temporal fact"),
+        ("furniture_facts", composed_closure.fixed_dates, "furniture fact"),
+    ):
+        assert wrong_rows
+        malformed = copy.deepcopy(composed_closure)
+        object.__setattr__(malformed, field, wrong_rows)
+        with pytest.raises(TypeError, match=message):
+            _project_on_plan(malformed)
 
-    def _drop_grouping_witness(*args, **kwargs):
-        nonlocal blanked, call_depth
-        call_depth += 1
-        try:
-            result = real_claims(*args, **kwargs)
-        finally:
-            call_depth -= 1
-        if call_depth != 0:
-            return result
-        if (
-            result.account.profile_id
-            != claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3
-        ):
-            return result
-        rows = []
-        for row in result.account.atom_dispositions:
-            if (
-                not blanked
-                and row.retained_classification == SEC2_GROUPING_RETAINED
-                and row.witness_root
-            ):
-                rows.append(dataclasses.replace(row, witness_root=""))
-                blanked = True
-            else:
-                rows.append(row)
+    # Inject each hostile account on the current default compute route; its
+    # empty carried violation tuple cannot qualify a corrupted source account.
+    def _missing_grouping_witness(account):
+        assert any(
+            row.retained_classification == SEC2_GROUPING_RETAINED and row.witness_root
+            for row in account.atom_dispositions
+        )
         return dataclasses.replace(
-            result,
-            account=dataclasses.replace(result.account, atom_dispositions=tuple(rows)),
+            account,
+            atom_dispositions=tuple(
+                dataclasses.replace(row, witness_root="")
+                if row.retained_classification == SEC2_GROUPING_RETAINED
+                else row
+                for row in account.atom_dispositions
+            ),
         )
 
-    claims.compute_fragment_programme_claims = _drop_grouping_witness
-    try:
-        withheld = close_source_owned_programme(
-            outer.request,
-            outer.observation_genesis,
-            outer.cut2,
+    def _missing_furniture_witness(account):
+        assert any(
+            row.retained_classification == SIGNING_RETAINED and row.witness_root for row in account.atom_dispositions
         )
-    finally:
-        claims.compute_fragment_programme_claims = real_claims
-    assert blanked is True
-    assert withheld.closed is False
-    assert withheld.fixed_dates == ()
-    assert withheld.represented_conditions == ()
-    assert withheld.grouping_facts == ()
-    assert withheld.named_residuals == ()
-    assert withheld.furniture_facts == ()
-    assert withheld.grouping_disposition == "missing_semantics"
-    assert withheld.grouping_evidence_root is None
-    assert withheld.claims_effective_state is False
-    assert withheld.value_query_withheld is True
-    witness_loss = produce_finland_actual_enacted_fixed_date_plan(
-        closed,
-        whole_work_programme=FinlandActualEnactedFixedDateProgrammeReceipt(
-            programme=composed,
-            history_account=history,
-            source_owned_closure=withheld,
-        ),
-    )
-    assert type(witness_loss) is Produced
-    assert witness_loss.programme_consumption is not None
-    assert witness_loss.account.whole_work_programme is FinlandPlanComputationStatus.NOT_COMPUTED
-    assert witness_loss.account.closed_input_root == open_without.account.closed_input_root
-    assert witness_loss.account.account_root == open_without.account.account_root
-    assert witness_loss.plan.plan_value_root == open_without.plan.plan_value_root
-    assert "2023-01-31" not in witness_loss.plan.waves[0].effective_dates
-    loss_projection = witness_loss.programme_consumption.source_owned_closure_projection
-    assert type(loss_projection) is SourceOwnedClosureProjection
-    assert loss_projection.closed is False
-    assert loss_projection.fixed_dates == ()
-    assert loss_projection.represented_conditions == ()
-    assert loss_projection.grouping_facts == ()
-    assert loss_projection.named_residuals == ()
-    assert loss_projection.furniture_facts == ()
-    assert loss_projection.claims_effective_state is False
-    assert loss_projection.sentence3_supersession_observation is None
-    assert loss_projection.proved_vacancy is False
-    root_blanked = False
-    root_depth = 0
-
-    def _drop_residual_root(*args, **kwargs):
-        nonlocal root_blanked, root_depth
-        root_depth += 1
-        try:
-            result = real_claims(*args, **kwargs)
-        finally:
-            root_depth -= 1
-        if root_depth != 0:
-            return result
-        if (
-            result.account.profile_id
-            != claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3
-        ):
-            return result
-        rows = []
-        for row in result.account.named_residuals:
-            if (
-                not root_blanked
-                and row.residual_id == RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
-                and row.residual_root
-            ):
-                rows.append(dataclasses.replace(row, residual_root=""))
-                root_blanked = True
-            else:
-                rows.append(row)
         return dataclasses.replace(
-            result,
-            account=dataclasses.replace(result.account, named_residuals=tuple(rows)),
+            account,
+            atom_dispositions=tuple(
+                dataclasses.replace(row, witness_root="") if row.retained_classification == SIGNING_RETAINED else row
+                for row in account.atom_dispositions
+            ),
         )
 
-    claims.compute_fragment_programme_claims = _drop_residual_root
-    try:
-        rootless = close_source_owned_programme(
-            outer.request,
-            outer.observation_genesis,
-            outer.cut2,
-        )
-    finally:
-        claims.compute_fragment_programme_claims = real_claims
-    assert root_blanked is True
-    assert rootless.closed is False
-    assert rootless.fixed_dates == ()
-    assert rootless.represented_conditions == ()
-    assert rootless.grouping_facts == ()
-    assert rootless.named_residuals == ()
-    assert rootless.furniture_facts == ()
-    assert rootless.grouping_disposition == "missing_semantics"
-    assert rootless.claims_effective_state is False
-    assert rootless.value_query_withheld is True
-    root_loss = produce_finland_actual_enacted_fixed_date_plan(
-        closed,
-        whole_work_programme=FinlandActualEnactedFixedDateProgrammeReceipt(
-            programme=composed,
-            history_account=history,
-            source_owned_closure=rootless,
-        ),
-    )
-    assert type(root_loss) is Produced
-    assert root_loss.programme_consumption is not None
-    assert root_loss.account.whole_work_programme is FinlandPlanComputationStatus.NOT_COMPUTED
-    assert root_loss.account.closed_input_root == open_without.account.closed_input_root
-    assert root_loss.account.account_root == open_without.account.account_root
-    assert root_loss.plan.plan_value_root == open_without.plan.plan_value_root
-    assert "2023-01-31" not in root_loss.plan.waves[0].effective_dates
-    root_projection = root_loss.programme_consumption.source_owned_closure_projection
-    assert type(root_projection) is SourceOwnedClosureProjection
-    assert root_projection.closed is False
-    assert root_projection.fixed_dates == ()
-    assert root_projection.represented_conditions == ()
-    assert root_projection.grouping_facts == ()
-    assert root_projection.named_residuals == ()
-    assert root_projection.furniture_facts == ()
-    assert root_projection.claims_effective_state is False
-    assert root_projection.proved_vacancy is False
-    furniture_blanked = False
-    furniture_depth = 0
+    def _missing_supersession(account):
+        assert account.span_supersession is not None
+        return dataclasses.replace(account, span_supersession=None)
 
-    def _drop_furniture_witness(*args, **kwargs):
-        nonlocal furniture_blanked, furniture_depth
-        furniture_depth += 1
-        try:
-            result = real_claims(*args, **kwargs)
-        finally:
-            furniture_depth -= 1
-        if furniture_depth != 0:
-            return result
-        if (
-            result.account.profile_id
-            != claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3
-        ):
-            return result
-        rows = []
-        for row in result.account.atom_dispositions:
-            if (
-                not furniture_blanked
-                and row.retained_classification == SIGNING_RETAINED
-                and row.irrelevance_rule_id == FPCP_SIGNING_ISSUANCE_NO_TG_RELATION_V1
-                and row.witness_root
-            ):
-                rows.append(dataclasses.replace(row, witness_root=""))
-                furniture_blanked = True
-            else:
-                rows.append(row)
+    def _wide_supersession(account):
+        assert account.span_supersession is not None
+        return dataclasses.replace(account, span_supersession=dataclasses.replace(account.span_supersession, start=0))
+
+    def _foreign_supersession(account):
+        assert account.span_supersession is not None
+        foreign_atom = next(
+            atom.atom_id for atom in account.coverage_atoms if atom.atom_id != account.span_supersession.atom_id
+        )
         return dataclasses.replace(
-            result,
-            account=dataclasses.replace(result.account, atom_dispositions=tuple(rows)),
+            account, span_supersession=dataclasses.replace(account.span_supersession, atom_id=foreign_atom)
         )
 
-    claims.compute_fragment_programme_claims = _drop_furniture_witness
-    try:
-        unsigned = close_source_owned_programme(
-            outer.request,
-            outer.observation_genesis,
-            outer.cut2,
+    for mutate in (
+        _missing_grouping_witness,
+        _missing_furniture_witness,
+        _missing_supersession,
+        _wide_supersession,
+        _foreign_supersession,
+    ):
+        injected = []
+        call_depth = 0
+
+        def _inject(*args, _mutate=mutate, _injected=injected, **kwargs):
+            nonlocal call_depth
+            call_depth += 1
+            try:
+                result = real_claims(*args, **kwargs)
+            finally:
+                call_depth -= 1
+            if call_depth or result.account.profile_id != owner_profile:
+                return result
+            bad_account = _mutate(result.account)
+            assert bad_account != result.account
+            assert bad_account.outcome is FragmentProgrammeClaimOutcome.PRODUCED
+            assert bad_account.named_residuals == ()
+            _injected.append(bad_account)
+            return dataclasses.replace(result, account=bad_account, check_violations=())
+
+        claims.compute_fragment_programme_claims = _inject
+        try:
+            attacked = real_compose_compute(outer.request, observation_genesis=outer.observation_genesis)
+        finally:
+            claims.compute_fragment_programme_claims = real_claims
+        assert injected, mutate.__name__
+        assert any(attacked.source_construction_account is account for account in injected)
+        assert FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH in attacked.check_violations
+        assert attacked.account.checked_finland_base_origin is None
+        assert attacked.whole_work_original.checked_programme is None
+        assert attacked.sentence3_supersession_observation is None
+        withheld, failed = _receive_source_owned_programme(
+            attacked.request, attacked.observation_genesis, attacked.cut2, attacked.source_construction_account
         )
-    finally:
-        claims.compute_fragment_programme_claims = real_claims
-    assert furniture_blanked is True
-    assert unsigned.closed is False
-    assert unsigned.fixed_dates == ()
-    assert unsigned.represented_conditions == ()
-    assert unsigned.grouping_facts == ()
-    assert unsigned.named_residuals == ()
-    assert unsigned.furniture_facts == ()
-    assert unsigned.grouping_disposition == "missing_semantics"
-    assert unsigned.claims_effective_state is False
-    assert unsigned.value_query_withheld is True
-    assert "2023-01-26" not in {row.calendar_date for row in unsigned.fixed_dates}
-    furniture_loss = produce_finland_actual_enacted_fixed_date_plan(
-        closed,
-        whole_work_programme=FinlandActualEnactedFixedDateProgrammeReceipt(
-            programme=composed,
-            history_account=history,
-            source_owned_closure=unsigned,
-        ),
-    )
-    assert type(furniture_loss) is Produced
-    assert furniture_loss.programme_consumption is not None
-    assert furniture_loss.account.whole_work_programme is FinlandPlanComputationStatus.NOT_COMPUTED
-    assert furniture_loss.account.closed_input_root == open_without.account.closed_input_root
-    assert furniture_loss.account.account_root == open_without.account.account_root
-    assert furniture_loss.plan.plan_value_root == open_without.plan.plan_value_root
-    assert "2023-01-31" not in furniture_loss.plan.waves[0].effective_dates
-    assert "2023-01-26" not in furniture_loss.plan.waves[0].effective_dates
-    furniture_projection = furniture_loss.programme_consumption.source_owned_closure_projection
-    assert type(furniture_projection) is SourceOwnedClosureProjection
-    assert furniture_projection.closed is False
-    assert furniture_projection.fixed_dates == ()
-    assert furniture_projection.represented_conditions == ()
-    assert furniture_projection.grouping_facts == ()
-    assert furniture_projection.named_residuals == ()
-    assert furniture_projection.furniture_facts == ()
-    assert furniture_projection.claims_effective_state is False
-    assert furniture_projection.claims_commencement is False
+        assert failed is True
+        assert withheld == _withheld_source_owned_closure()
+        loss_result = _project_on_plan(withheld)
+        assert type(loss_result) is Produced
+        assert loss_result.account.whole_work_programme is FinlandPlanComputationStatus.NOT_COMPUTED
+        assert loss_result.account.base_origin is FinlandPlanComputationStatus.NOT_COMPUTED
+        assert loss_result.account.account_root == without.account.account_root
+        assert loss_result.plan.plan_value_root == without.plan.plan_value_root
+        assert all("2023-01-31" not in wave.effective_dates for wave in loss_result.plan.waves)
+        assert all("2023-01-26" not in wave.effective_dates for wave in loss_result.plan.waves)
+        loss_projection = loss_result.programme_consumption.source_owned_closure_projection
+        assert type(loss_projection) is SourceOwnedClosureProjection
+        assert loss_projection.closed is False
+        assert loss_projection.fixed_dates == ()
+        assert loss_projection.represented_conditions == ()
+        assert loss_projection.grouping_facts == ()
+        assert loss_projection.furniture_facts == ()
+        assert loss_projection.named_residuals == ()
+        assert loss_projection.sentence3_supersession_observation is None
+        assert loss_projection.claims_effective_state is False
+        assert loss_projection.proved_vacancy is False
+
     plan_source = inspect.getsource(_build_checked_fixed_date_plan)
-    history_source = inspect.getsource(
-        _build_checked_transition_history_process_evidence
-    )
+    history_source = inspect.getsource(_build_checked_transition_history_process_evidence)
     threaded = "source_owned_closure=whole_work_programme.source_owned_closure"
-    observed = (
-        "sentence3_supersession_observation="
-        "whole_work_programme.sentence3_supersession_observation"
-    )
+    observed = "sentence3_supersession_observation=whole_work_programme.sentence3_supersession_observation"
     assert threaded in plan_source
     assert threaded in history_source
     assert observed in plan_source
     assert observed in history_source
     assert observed in inspect.getsource(produce_finland_actual_enacted_fixed_date_plan)
     with pytest.raises(TypeError, match="supersession observation"):
-        produce_finland_actual_enacted_fixed_date_plan(
-            closed,
-            whole_work_programme=FinlandActualEnactedFixedDateProgrammeReceipt(
-                programme=composed,
-                history_account=history,
-                source_owned_closure=composed_closure,
-                sentence3_supersession_observation="2023-01-31",
-            ),
-        )
-    assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
-        row.residual_id for row in composed_closure.named_residuals
-    }
-    assert composed_closure.closed is False
+        _project_on_plan(composed_closure, supersession="2023-01-31")
+    assert composed_closure.closed is True
+    assert composed_closure.named_residuals == ()
+    assert composed.checked_programme is None
+    assert composed_closure.checked_finland_base_origin is None
     assert tuple(member.name for member in FinlandPlanComputationStatus) == ("NOT_COMPUTED",)

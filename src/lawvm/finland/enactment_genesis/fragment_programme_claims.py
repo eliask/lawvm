@@ -251,6 +251,10 @@ FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2
 FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3 = (
     "fi_fragment_programme_claim_population_v1/span_table_list_source_construction_v3"
 )
+FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4 = (
+    "fi_fragment_programme_claim_population_v1/span_table_list_source_construction_v4"
+)
+
 
 FI_FRAGMENT_COMMENCEMENT_SURFACE_OBSERVATION_V1 = "fi_fragment_commencement_surface_observation_v1"
 FPCP_IRREL_EMPTY_CHANNEL_V1 = "fpcp_irrel_empty_channel_v1"
@@ -1122,6 +1126,7 @@ def fragment_programme_claim_account_root_for(
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
     )
     # Readiness keeps its own root domain. It is not an entry of the evidence
     # allowlist, and one extension family still fails closed below.
@@ -1196,6 +1201,7 @@ def fragment_programme_claim_account_root_for(
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
     ):
         payload["span_disposition_records_root"] = leaf_hash(
             "fi.fpcp.span_disposition_records.table_list.v1",
@@ -1237,6 +1243,9 @@ def fragment_programme_claim_account_root_for(
         if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION:
             payload["source_construction_root"] = _source_construction_evidence_root(heading_construction_rows)
             return leaf_hash("fi.fpcp.account.source_construction.v1", payload)
+        if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4:
+            payload["source_construction_root"] = _source_construction_evidence_root(heading_construction_rows)
+            return leaf_hash("fi.fpcp.account.source_construction.v4", payload)
         if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3:
             payload["source_construction_root"] = _source_construction_evidence_root(heading_construction_rows)
             return leaf_hash("fi.fpcp.account.source_construction.v3", payload)
@@ -2843,6 +2852,24 @@ def _recompute_sentence3_supersession(
     source_bytes: bytes,
     ravc_result: "CheckResult",
 ) -> SpanSupersessionRecord | None:
+    """Receive supplied clause evidence only after a fresh exact-byte rebind."""
+    record = _sentence3_supersession_from_qualified_condition(binding=binding, ravc_result=ravc_result)
+    if record is None or rebind_inline_source_condition(binding, source_bytes) is None:
+        return None
+    return record
+
+
+def _sentence3_supersession_from_qualified_condition(
+    *,
+    binding: InlineSourceSpanBinding,
+    ravc_result: "CheckResult",
+) -> SpanSupersessionRecord | None:
+    """Project canonical span semantics inside the immutable owning computation.
+
+    Its caller just obtained this result from the canonical byte rebind for
+    this same binding. External/default receiving retains the fresh check in
+    `_recompute_sentence3_supersession`; no supplied status is a qualification.
+    """
     from lawvm.finland.regulated_action_validity import (
         SENTENCE_3,
         CalendarBounds,
@@ -2877,9 +2904,6 @@ def _recompute_sentence3_supersession(
     if located != 161 or located + len(expiry[0].text) != 303:
         return None
     if binding.contribution.spans[2].text[161:303] != SENTENCE_3:
-        return None
-    # Source bytes must rebind; forged wide/stored supersession is ignored.
-    if rebind_inline_source_condition(binding, source_bytes) is None:
         return None
     return _sentence3_supersession_record()
 
@@ -3079,6 +3103,77 @@ def _inline_span_record_traversal(
     return sorted(by_relation, key=lambda r: (roles.get(r.role, len(roles)), r.start))
 
 
+
+def _source_revision_inline_atom_ids(
+    request: FinlandEnactmentGenesisRequest,
+    atoms: tuple[CoverageAtom, ...],
+    source_binding: FinlandRevisionSyntaxBinding,
+    inline: InlineSourceSpanBinding,
+) -> frozenset[str] | None:
+    """Exact-source correspondence for existing host/term/tail occurrences.
+
+    The actual source binding was independently admitted at this boundary.
+    J4 coordinates remain evidence; no source/request identity is rewritten.
+    """
+    from lawvm.finland.exact_source_topology.population import SourcePopulationChannel, SourceRegionKind
+
+    syntax = source_binding.syntax
+    if syntax is None:
+        return None
+    attempts = tuple(a for a in request.exact_source_topology.account.attempts if a.revision_id == source_binding.revision_id)
+    if len(attempts) != 1:
+        return None
+    host, term, tail = inline.contribution.spans
+    units = index_syntax_units(syntax)
+    host_unit, term_unit = units.get(host.syntax_unit_id), units.get(term.syntax_unit_id)
+    if (
+        host_unit is None or term_unit is None
+        or host_unit.local_name != "p" or term_unit.local_name != "i"
+        or host_unit.namespace_uri != AKN_NS or term_unit.namespace_uri != AKN_NS
+        or tuple(child.unit_id for child in host_unit.children) != (term_unit.unit_id,)
+        or term_unit.children or tail.syntax_unit_id != term.syntax_unit_id
+        or (host_unit.text or "") != host.text or len(host.text) != 582
+        or (term_unit.text or "") != term.text or len(term.text) != 20
+        or (term_unit.tail or "") != tail.text or len(tail.text) != 332
+    ):
+        return None
+    host_occurrences = tuple(o for o in attempts[0].occurrences if o.syntax_unit_id == host_unit.unit_id)
+    term_occurrences = tuple(o for o in attempts[0].occurrences if o.syntax_unit_id == term_unit.unit_id)
+    if len(host_occurrences) != 1 or len(term_occurrences) != 1:
+        return None
+    host_occurrence, term_occurrence = host_occurrences[0], term_occurrences[0]
+    if (
+        term_occurrence.parent_occurrence_id != host_occurrence.occurrence_id
+        or host_occurrence.ordered_child_ids != (term_occurrence.occurrence_id,)
+    ):
+        return None
+    for unit, occurrence in ((host_unit, host_occurrence), (term_unit, term_occurrence)):
+        if (
+            occurrence.revision_id != source_binding.revision_id
+            or occurrence.occurrence_id != f"{source_binding.revision_id}:{unit.unit_id}"
+            or occurrence.region is not SourceRegionKind.BODY
+            or occurrence.channel is not SourcePopulationChannel.IN_POPULATION
+            or occurrence.source_path != unit.source_path
+            or occurrence.namespace_uri != unit.namespace_uri
+            or occurrence.local_name != unit.local_name
+        ):
+            return None
+    expected = (
+        (host_unit.unit_id, CoverageChannel.ELEMENT_TEXT, host.text),
+        (term_unit.unit_id, CoverageChannel.ELEMENT_TEXT, term.text),
+        (term_unit.unit_id, CoverageChannel.ELEMENT_TAIL, tail.text),
+    )
+    atoms_by_slot: dict[tuple[str, str, CoverageChannel], list[CoverageAtom]] = {}
+    for atom in atoms:
+        atoms_by_slot.setdefault((atom.revision_id, atom.unit_id, atom.channel), []).append(atom)
+    bound: list[CoverageAtom] = []
+    for unit_id, channel, text in expected:
+        matches = atoms_by_slot.get((source_binding.revision_id, unit_id, channel), ())
+        if len(matches) != 1 or matches[0].section_eid != "sec_1" or _atom_text(request, matches[0]) != text:
+            return None
+        bound.append(matches[0])
+    return frozenset(a.atom_id for a in bound)
+
 def _apply_span_disposition_v1(
     request: FinlandEnactmentGenesisRequest,
     atoms: tuple[CoverageAtom, ...],
@@ -3087,6 +3182,7 @@ def _apply_span_disposition_v1(
     *,
     completeness_account: "OriginalEnactmentSourceCompletenessAccount | None" = None,
     source_bytes: bytes | None = None,
+    source_binding: FinlandRevisionSyntaxBinding | None = None,
 ) -> SpanDispositionOverlayResult:
     """Successor overlay after F9 then J2. Does not edit F9/J2 rule bodies.
 
@@ -3139,18 +3235,21 @@ def _apply_span_disposition_v1(
             supersession=None,
         )
 
-    host_atom_id = f"{NATIVE_REVISION_ID}|{host.syntax_unit_id}|{CoverageChannel.ELEMENT_TEXT}"
-    term_atom_id = f"{NATIVE_REVISION_ID}|{term.syntax_unit_id}|{CoverageChannel.ELEMENT_TEXT}"
+    revision_id = NATIVE_REVISION_ID if source_binding is None else source_binding.revision_id
+    host_atom_id = f"{revision_id}|{host.syntax_unit_id}|{CoverageChannel.ELEMENT_TEXT}"
+    term_atom_id = f"{revision_id}|{term.syntax_unit_id}|{CoverageChannel.ELEMENT_TEXT}"
+    tail_atom_id = NATIVE_ATOM_ID if source_binding is None else f"{revision_id}|{tail_span.syntax_unit_id}|{CoverageChannel.ELEMENT_TAIL}"
+    actual_binding_ok = source_binding is None or _source_revision_inline_atom_ids(request, atoms, source_binding, binding) == frozenset((host_atom_id, term_atom_id, tail_atom_id))
     atoms_by_id = {atom.atom_id: atom for atom in atoms}
     channels_rebound = all(
         atom_id in atoms_by_id and _atom_text(request, atoms_by_id[atom_id]) == text
         for atom_id, text in (
             (host_atom_id, host.text),
             (term_atom_id, term.text),
-            (NATIVE_ATOM_ID, tail_span.text),
+            (tail_atom_id, tail_span.text),
         )
     )
-    if not channels_rebound:
+    if not channels_rebound or not actual_binding_ok:
         return _finish_span_dispositions(
             atoms,
             _apply_commencement_grouping_lemma(request, atoms, dispositions, occurrences),
@@ -3191,14 +3290,14 @@ def _apply_span_disposition_v1(
         for atom_id, text in (
             (host_atom_id, host.text),
             (term_atom_id, term.text),
-            (NATIVE_ATOM_ID, continuation.text),
+            (tail_atom_id, continuation.text),
         )
     )
     for atom_id, role, start, end, text in (
         (host_atom_id, "inline_definition_host", 0, len(host.text), host.text),
         (term_atom_id, "inline_defined_term", 0, len(term.text), term.text),
         (
-            NATIVE_ATOM_ID,
+            tail_atom_id,
             "definition_continuation",
             continuation.start,
             continuation.end,
@@ -3249,7 +3348,7 @@ def _apply_span_disposition_v1(
             and referent.instrument_id is None
             and ravc_result.value.temporal_relation.calendar_bounds is CalendarBounds.ABSENT
         )
-    plan_grouping_ok = plan_ok and _cues_all_absent(NATIVE_ATOM_ID, plan_span.text)
+    plan_grouping_ok = plan_ok and _cues_all_absent(tail_atom_id, plan_span.text)
     for relation in (
         TEMPORAL_APPLICABILITY_POPULATION,
         GENESIS_GROUPING_DEPENDENCY_POPULATION,
@@ -3264,7 +3363,7 @@ def _apply_span_disposition_v1(
             )
         span_records.append(
             _span_record(
-                atom_id=NATIVE_ATOM_ID,
+                atom_id=tail_atom_id,
                 relation_id=relation,
                 start=plan_span.start,
                 end=plan_span.end,
@@ -3296,7 +3395,7 @@ def _apply_span_disposition_v1(
         grouping_ravc_ok = (
             temporal_ravc_ok
             and ravc_result.value.affected_scope is AffectedScope.REGULATED_ACTIONS_IN_CLAUSE
-            and _cues_all_absent(NATIVE_ATOM_ID, SENTENCE_3)
+            and _cues_all_absent(tail_atom_id, SENTENCE_3)
         )
         # Grouping ReceiveDecision flags alone do not authorize the token;
         # require the same check_ok premises and refuse when grouping receive
@@ -3320,7 +3419,7 @@ def _apply_span_disposition_v1(
     if temporal_ravc_ok:
         span_records.append(
             _span_record(
-                atom_id=NATIVE_ATOM_ID,
+                atom_id=tail_atom_id,
                 relation_id=TEMPORAL_APPLICABILITY_POPULATION,
                 start=161,
                 end=303,
@@ -3334,7 +3433,7 @@ def _apply_span_disposition_v1(
     else:
         span_records.append(
             _span_record(
-                atom_id=NATIVE_ATOM_ID,
+                atom_id=tail_atom_id,
                 relation_id=TEMPORAL_APPLICABILITY_POPULATION,
                 start=s3.start,
                 end=s3.end,
@@ -3347,7 +3446,7 @@ def _apply_span_disposition_v1(
     if grouping_ravc_ok:
         span_records.append(
             _span_record(
-                atom_id=NATIVE_ATOM_ID,
+                atom_id=tail_atom_id,
                 relation_id=GENESIS_GROUPING_DEPENDENCY_POPULATION,
                 start=161,
                 end=303,
@@ -3360,7 +3459,7 @@ def _apply_span_disposition_v1(
     else:
         span_records.append(
             _span_record(
-                atom_id=NATIVE_ATOM_ID,
+                atom_id=tail_atom_id,
                 relation_id=GENESIS_GROUPING_DEPENDENCY_POPULATION,
                 start=s3.start,
                 end=s3.end,
@@ -3378,7 +3477,7 @@ def _apply_span_disposition_v1(
         if not span.text.isspace():
             span_records.append(
                 _span_record(
-                    atom_id=NATIVE_ATOM_ID,
+                    atom_id=tail_atom_id,
                     relation_id=TEMPORAL_APPLICABILITY_POPULATION,
                     start=span.start,
                     end=span.end,
@@ -3390,7 +3489,7 @@ def _apply_span_disposition_v1(
             )
             span_records.append(
                 _span_record(
-                    atom_id=NATIVE_ATOM_ID,
+                    atom_id=tail_atom_id,
                     relation_id=GENESIS_GROUPING_DEPENDENCY_POPULATION,
                     start=span.start,
                     end=span.end,
@@ -3407,7 +3506,7 @@ def _apply_span_disposition_v1(
         ):
             span_records.append(
                 _span_record(
-                    atom_id=NATIVE_ATOM_ID,
+                    atom_id=tail_atom_id,
                     relation_id=relation,
                     start=span.start,
                     end=span.end,
@@ -3420,11 +3519,17 @@ def _apply_span_disposition_v1(
 
     supersession = None
     if ravc_result is not None:
-        supersession = _recompute_sentence3_supersession(
+        # The canonical result was freshly rebound above to this exact
+        # immutable source/binding. Reuse its qualification within this one
+        # computation; the public/default helper still checks supplied evidence.
+        supersession = _sentence3_supersession_from_qualified_condition(
             binding=binding,
-            source_bytes=resolved_bytes,
             ravc_result=ravc_result,
         )
+        if supersession is not None and source_binding is not None:
+            # Exact source admission + three-channel custody above binds the
+            # existing canonical clause conclusion to this actual obligation.
+            supersession = replace(supersession, atom_id=tail_atom_id)
     if supersession is not None:
         # Triggering atom only: clear the named residual id; siblings may still
         # block, so the temporal kind becomes residual_unknown_relevance.
@@ -3501,7 +3606,8 @@ def produce_fragment_programme_claims(
     ``span_table_list_preliminary_citation_v1``, and
     ``span_table_list_source_construction_v1`` and its exact-source revision
     correspondence successors ``span_table_list_source_construction_v2`` and
-    ``span_table_list_source_construction_v3`` are
+    ``span_table_list_source_construction_v3`` and its complete inline
+    correspondence successor ``span_table_list_source_construction_v4`` are
     explicit opt-in profiles.
     Any other id is stored as ``/first``. On the native ``2023/127`` grid,
     the readiness id assembles the source-construction evidence under that
@@ -3509,13 +3615,14 @@ def produce_fragment_programme_claims(
     call F9 then J2. The span profile then applies span dispositions and the
     commencement lemma. None of those is the ``else`` branch.
     """
-    if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3:
+    if profile_id in (FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3, FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4):
         return _produce_source_revision_rich_account(
             request, genesis,
             cut2_account_root=cut2_account_root,
             ordered_contribution_keys=ordered_contribution_keys,
             completeness_account=completeness_account,
             source_bytes=source_bytes,
+            active_profile=profile_id,
         )
     if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_EVIDENCE:
         return _produce_table_evidence_account(
@@ -3950,7 +4057,7 @@ def check_fragment_programme_claims(
     source_bytes: bytes | None = None,
 ) -> tuple[FpcpCheckViolation, ...]:
     """Re-derive horizon/atoms/payloads/bindings/certs; refuse forgeries."""
-    if account.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3:
+    if account.profile_id in (FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3, FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4):
         return _check_source_revision_rich_account(
             request, genesis, account,
             cut2_account_root=cut2_account_root,
@@ -4689,6 +4796,7 @@ def _recomputed_account_root(account: FragmentProgrammeClaimAccount) -> str:
         _source_construction,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
     )
     _received_readiness = (
         account.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
@@ -6071,6 +6179,7 @@ class _GridDependenciesV1:
     diagnostics: tuple[GridDiagnosticV1, ...]
     source_binding: FinlandRevisionSyntaxBinding | None = None
     span_baseline: FragmentProgrammeClaimAccount | None = None
+    residual_obligations: tuple[NamedResidualRow, ...] = ()
 
 
 def _grid_dependencies(
@@ -6982,6 +7091,24 @@ def _span_table_baseline(
     ordered_contribution_keys: tuple[str, ...],
     dependencies: _GridDependenciesV1,
 ) -> FragmentProgrammeClaimAccount:
+    """Historical span account view; no new retained representation."""
+    account, _residuals = _span_table_baseline_and_residuals(
+        request, genesis,
+        cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+        dependencies=dependencies,
+    )
+    return account
+
+
+def _span_table_baseline_and_residuals(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+    dependencies: _GridDependenciesV1,
+) -> tuple[FragmentProgrammeClaimAccount, tuple[NamedResidualRow, ...]]:
     """Canonical pre-extension span account, without producer re-entry.
 
     Shares the existing baseline recognizers/rollup, not any grid meaning or
@@ -7013,7 +7140,7 @@ def _span_table_baseline(
         completeness_account=dependencies.j4,
         source_bytes=dependencies.source_bytes,
     )
-    return _assemble_fpcp_account(
+    account = _assemble_fpcp_account(
         request,
         genesis,
         cut2_account_root=cut2_account_root,
@@ -7026,6 +7153,7 @@ def _span_table_baseline(
         span_records=span.span_records,
         span_supersession=span.supersession,
     )
+    return account, tuple(residuals)
 
 
 def _table_successor_account(
@@ -10210,6 +10338,8 @@ def _table_list_successor_account(
     list_decisions: tuple[ListDecisionV1, ...],
     *,
     active_profile: str = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_EVIDENCE,
+    inline: tuple[frozenset[str], SpanDispositionOverlayResult] | None = None,
+    residual_obligations: tuple[NamedResidualRow, ...] | None = None,
 ) -> FragmentProgrammeClaimAccount:
     """Merge verified table and list records onto one span baseline."""
     table_accepted = {(r.atom_id, r.relation_id): r for d in table_decisions for r in d.records}
@@ -10219,6 +10349,8 @@ def _table_list_successor_account(
         table_accepted = {}
         list_accepted = {}
     accepted = {**table_accepted, **list_accepted}
+    inline_rows: dict[tuple[str, str], AtomDispositionRow] = {} if inline is None else {(row.atom_id, row.relation_id): row for row in inline[1].dispositions}
+    source_rows = baseline.atom_dispositions if inline is None else (inline_rows.get((row.atom_id, row.relation_id), row) for row in baseline.atom_dispositions)
     rows = [
         _rewrite_disposition_row(
             row,
@@ -10231,9 +10363,15 @@ def _table_list_successor_account(
         )
         if (row.atom_id, row.relation_id) in accepted
         else row
-        for row in baseline.atom_dispositions
+        for row in source_rows
     ]
-    records = tuple(accepted.get((r.atom_id, r.relation_id), r) for r in baseline.span_disposition_records)
+    span_records = baseline.span_disposition_records
+    supersession = baseline.span_supersession
+    if inline is not None:
+        atom_ids, overlay = inline
+        span_records = tuple(r for r in overlay.span_records if r.atom_id in atom_ids) + tuple(r for r in span_records if r.atom_id not in atom_ids)
+        supersession = overlay.supersession
+    records = tuple(accepted.get((r.atom_id, r.relation_id), r) for r in span_records)
     return _assemble_fpcp_account(
         request,
         genesis,
@@ -10243,9 +10381,9 @@ def _table_list_successor_account(
         atoms=baseline.coverage_atoms,
         occurrences=list(baseline.temporal_occurrences),
         dispositions=rows,
-        residuals=list(baseline.named_residuals),
+        residuals=list(baseline.named_residuals if residual_obligations is None else residual_obligations),
         span_records=records,
-        span_supersession=baseline.span_supersession,
+        span_supersession=supersession,
         table_extensions=table_extensions,
         payment_list_extensions=payment_list_extensions,
         heading_construction_rows=_heading_construction_projection(tuple(rows)),
@@ -10262,6 +10400,9 @@ def _produce_table_list_evidence_account(
     source_bytes: bytes | None,
     dependencies: _GridDependenciesV1 | None = None,
     composition_baseline: FragmentProgrammeClaimAccount | None = None,
+    composition_profile: str = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3,
+    inline: tuple[frozenset[str], SpanDispositionOverlayResult] | None = None,
+    residual_obligations: tuple[NamedResidualRow, ...] | None = None,
 ) -> FragmentProgrammeClaimAccount:
     """Combined successor: reuse family producers' extension loops on one baseline."""
     dependencies = dependencies or _grid_dependencies(request, source_bytes, completeness_account)
@@ -10335,8 +10476,9 @@ def _produce_table_list_evidence_account(
         list_accepted,
         active_profile=(
             FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_EVIDENCE
-            if composition_baseline is None else FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3
+            if composition_baseline is None else composition_profile
         ),
+        inline=inline, residual_obligations=residual_obligations,
     )
 
 
@@ -11620,13 +11762,13 @@ def _source_revision_rich_dependencies(
         _source_owned_close_depth.reset(token)
     if dependencies.diagnostics or dependencies.source_binding is None or dependencies.j4 is None:
         return dependencies
-    span = _span_table_baseline(
+    span, residuals = _span_table_baseline_and_residuals(
         request, genesis,
         cut2_account_root=cut2_account_root,
         ordered_contribution_keys=ordered_contribution_keys,
         dependencies=dependencies,
     )
-    return replace(dependencies, span_baseline=span)
+    return replace(dependencies, span_baseline=span, residual_obligations=residuals)
 
 
 def _source_revision_rich_baseline(
@@ -11667,6 +11809,36 @@ def _source_revision_rich_baseline(
     return baseline
 
 
+
+def _source_revision_inline_overlay(
+    request: FinlandEnactmentGenesisRequest,
+    baseline: FragmentProgrammeClaimAccount,
+    dependencies: _GridDependenciesV1,
+) -> tuple[frozenset[str], SpanDispositionOverlayResult] | None:
+    source = dependencies.source_binding
+    inline = None if dependencies.j4 is None else bind_inline_source_spans(dependencies.j4)
+    if source is None or inline is None:
+        return None
+    # Declare the source family's complete target population before its
+    # construction check. The canonical span owner below admits these exact
+    # slots once; a failed proof leaves their baseline rows unchanged.
+    host, term, tail = inline.contribution.spans
+    atom_ids = frozenset((
+        f"{source.revision_id}|{host.syntax_unit_id}|{CoverageChannel.ELEMENT_TEXT}",
+        f"{source.revision_id}|{term.syntax_unit_id}|{CoverageChannel.ELEMENT_TEXT}",
+        f"{source.revision_id}|{tail.syntax_unit_id}|{CoverageChannel.ELEMENT_TAIL}",
+    ))
+    overlay = _apply_span_disposition_v1(
+        request,
+        tuple(atom for atom in baseline.coverage_atoms if atom.atom_id in atom_ids),
+        tuple(row for row in baseline.atom_dispositions if row.atom_id in atom_ids),
+        baseline.temporal_occurrences,
+        completeness_account=dependencies.j4,
+        source_bytes=dependencies.source_bytes,
+        source_binding=source,
+    )
+    return atom_ids, overlay
+
 def _produce_source_revision_rich_account(
     request: FinlandEnactmentGenesisRequest,
     genesis: FinlandEnactmentGenesisComputation,
@@ -11675,11 +11847,14 @@ def _produce_source_revision_rich_account(
     ordered_contribution_keys: tuple[str, ...],
     completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
     source_bytes: bytes | None,
+    active_profile: str = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3,
 ) -> FragmentProgrammeClaimAccount:
-    """Exact-source coordinate successor; only existing Grid/List owners decide.
+    """Exact-source successors using the existing semantic family owners.
 
-    Missing family proofs retain the corresponding v2 blocking rows and
-    residuals. No inline, expiry, readiness, origin or source selection claim.
+    V3 transfers rich source coordinates only; V4 also transfers the complete
+    canonical inline walk and its exact temporal supersession. Missing family
+    proof preserves its blocking rows. Neither profile selects a source or
+    grants readiness, origin, effective state or legal-value query authority.
     """
     dependencies = _source_revision_rich_dependencies(
         request, genesis,
@@ -11700,6 +11875,9 @@ def _produce_source_revision_rich_account(
         ordered_contribution_keys=ordered_contribution_keys,
         completeness_account=dependencies.j4, source_bytes=dependencies.source_bytes,
         dependencies=dependencies, composition_baseline=baseline,
+        composition_profile=active_profile,
+        inline=_source_revision_inline_overlay(request, baseline, dependencies) if active_profile == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4 else None,
+        residual_obligations=dependencies.residual_obligations if active_profile == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4 else None,
     )
 
 
@@ -11740,6 +11918,9 @@ def _check_source_revision_rich_account(
         source_bytes=dependencies.source_bytes,
         dependencies=dependencies,
         composition_baseline=baseline,
+        composition_profile=account.profile_id,
+        inline=_source_revision_inline_overlay(request, baseline, dependencies) if account.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4 else None,
+        residual_obligations=dependencies.residual_obligations if account.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4 else None,
     )
 
 
@@ -11842,6 +12023,9 @@ def _check_table_list_evidence_account(
     source_bytes: bytes | None,
     dependencies: _GridDependenciesV1 | None = None,
     composition_baseline: FragmentProgrammeClaimAccount | None = None,
+    composition_profile: str = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3,
+    inline: tuple[frozenset[str], SpanDispositionOverlayResult] | None = None,
+    residual_obligations: tuple[NamedResidualRow, ...] | None = None,
 ) -> tuple[FpcpCheckViolation, ...]:
     """Canonical combined family receiver and complete enclosing-account check.
 
@@ -12004,8 +12188,9 @@ def _check_table_list_evidence_account(
         active_profile=(
             FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_EVIDENCE
             if composition_baseline is None
-            else FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3
+            else composition_profile
         ),
+        inline=inline, residual_obligations=residual_obligations,
     )
     if account.coverage_atoms != expected.coverage_atoms:
         violations.append(FpcpCheckViolation.HORIZON_MISMATCH)
@@ -12064,7 +12249,13 @@ def _check_table_list_evidence_account(
             violations.append(FpcpCheckViolation.TABLE_FAVORABLE_WITHOUT_PROOF)
         if list_span_without_proof or list_row_without_proof:
             violations.append(FpcpCheckViolation.PAYMENT_LIST_FAVORABLE_WITHOUT_PROOF)
-    if any(r not in account.named_residuals for r in baseline.named_residuals):
+    if (
+        residual_obligations is None and any(r not in account.named_residuals for r in baseline.named_residuals)
+        or residual_obligations is not None and (
+            account.named_residuals != expected.named_residuals
+            or account.span_supersession != expected.span_supersession
+        )
+    ):
         violations.append(FpcpCheckViolation.RESIDUAL_DROPPED)
     if (
         account.work_id,

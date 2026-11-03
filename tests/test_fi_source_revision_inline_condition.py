@@ -34,6 +34,7 @@ class NativeOriginal:
     payload: bytes
     citation: f.FragmentProgrammeClaimAccount
     dependencies: f._GridDependenciesV1
+    source3: f.FragmentProgrammeClaimComputation
 
 
 @pytest.fixture(scope="module")
@@ -99,11 +100,19 @@ def native() -> NativeOriginal:
     assert citations
     assert all(citation == citations[0] for citation in citations)
     assert dependencies
-    return NativeOriginal(composition.request, composition, receipt, payload, citations[0], dependencies[0])
+    source3 = f.compute_fragment_programme_claims(
+        composition.request, composition.observation_genesis,
+        cut2_account_root=composition.cut2.account.account_root,
+        ordered_contribution_keys=composition.cut2.account.ordered_contribution_keys,
+        profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3,
+        source_bytes=payload,
+    )
+    assert source3.check_violations == ()
+    return NativeOriginal(composition.request, composition, receipt, payload, citations[0], dependencies[0], source3)
 
 
-def test_actual_original_receives_clause_classification_and_keeps_frontier(native: NativeOriginal) -> None:
-    account = native.composition.source_construction_account
+def test_explicit_source3_retains_clause_classification_and_its_frontier(native: NativeOriginal) -> None:
+    account = native.source3.account
     assert account is not None
     assert account.profile_id == f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3
     atom = f.source_revision_inline_condition_atom(native.request)
@@ -116,7 +125,7 @@ def test_actual_original_receives_clause_classification_and_keeps_frontier(nativ
     assert rows[0].relation_id == f.TEMPORAL_APPLICABILITY_POPULATION
     assert rows[0].disposition is f.AtomDispositionKind.RESIDUAL_OUTSIDE_PROFILE
     assert rows[0].residual_id == "expiry_strategy_plan_validity_sec_1"
-    closure = native.receipt.source_owned_closure
+    closure = body._source_owned_closure_from_account(account, profile_read=True)
     assert closure is not None
     represented = tuple(fact for fact in closure.represented_conditions if fact.retained_classification == RETAINED_REGULATED_ACTION_CONDITION)
     assert len(represented) == 1
