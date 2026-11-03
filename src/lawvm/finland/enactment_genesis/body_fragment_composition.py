@@ -3472,8 +3472,15 @@ def _compute_finland_body_fragment_composition(
             cut4_check_result_root=cut4.check_result_root,
         )
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import consume_whole_work_original
+    from lawvm.finland.enactment_genesis.original_section_construction import (
+        FI_ORIGINAL_SECTION_LEGAL_CONTRIBUTION_V1,
+        FI_ORIGINAL_SECTION_SOURCE_PROJECTION_V3,
+    )
 
-    whole_work_original = consume_whole_work_original(genesis)
+    whole_work_original = consume_whole_work_original(
+        genesis,
+        content_profile_id=FI_ORIGINAL_SECTION_LEGAL_CONTRIBUTION_V1 if modern else FI_ORIGINAL_SECTION_SOURCE_PROJECTION_V3,
+    )
     # Provisional result root (empty violations) so claim binding can be checked
     # after the independent join checker returns.
     provisional_result = cut_check_result_root_for(
@@ -4008,20 +4015,42 @@ def _check_finland_body_fragment_composition(
 
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
         WholeWorkOriginalConsumption,
+        _modern_original_receipt_holds,
+        _original_receipt_header_species_holds,
+        _withheld_original_receipt_holds,
         consume_whole_work_original,
     )
 
     received = computation.whole_work_original
-    expected_work = consume_whole_work_original(genesis)
-    if modern and ready_account is not None and not violations and type(received) is WholeWorkOriginalConsumption:
+    from lawvm.finland.enactment_genesis.original_section_construction import (
+        FI_ORIGINAL_SECTION_SOURCE_PROJECTION_V3,
+    )
+    expected_reference = None
+    if modern and ready_account is not None and not violations and _original_receipt_header_species_holds(received):
         from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import _citation_subject_from_received_composition, _reference_from_subject
         from lawvm.finland.enactment_genesis.whole_work_original_consumption import WholeWorkOriginalConsumptionStatus
 
-        if expected_work.status is WholeWorkOriginalConsumptionStatus.CONSUMED and computation.outcome is FragmentCompositionOutcome.PRODUCED:
+        if received.status is WholeWorkOriginalConsumptionStatus.CONSUMED and computation.outcome is FragmentCompositionOutcome.PRODUCED:
             expected_reference = _reference_from_subject(_citation_subject_from_received_composition(request, genesis, computation, blockers=()))
-            expected_work = replace(expected_work, checked_programme=expected_reference)
-    if type(received) is not WholeWorkOriginalConsumption or received != expected_work:
-        violations.append(FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH)
+    if modern:
+        # Genesis was freshly checked in this boundary. Directly receive the
+        # submitted rich IR; do not run its converter or repeat that ancestor.
+        if genesis.outcome is not EnactmentGenesisOutcome.PRODUCED or genesis_violations:
+            from lawvm.finland.enactment_genesis.whole_work_original_consumption import WholeWorkOriginalWithholdReason
+
+            reason = (
+                WholeWorkOriginalWithholdReason.OUTCOME_NOT_PRODUCED if genesis.outcome is not EnactmentGenesisOutcome.PRODUCED
+                else WholeWorkOriginalWithholdReason.CHECK_REFUSED
+            )
+            original_holds = _withheld_original_receipt_holds(genesis, received, reason=reason)
+        else:
+            original_holds = _modern_original_receipt_holds(genesis, received, expected_programme=expected_reference)
+        if not original_holds:
+            violations.append(FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH)
+    else:
+        expected_work = consume_whole_work_original(genesis, content_profile_id=FI_ORIGINAL_SECTION_SOURCE_PROJECTION_V3)
+        if type(received) is not WholeWorkOriginalConsumption or received != expected_work:
+            violations.append(FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH)
 
     return tuple(dict.fromkeys(violations))
 

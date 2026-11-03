@@ -11,14 +11,19 @@ the base-source-set horizon unresolved unless
 and that revision's digest equals the payload digest. A bare digest does
 not name the horizon. Process does not supply a universe.
 
-A checked inline, list, or table contribution stays on the section. A
-plain section keeps the typed section value the plain-section owner
-already built: frame, number, heading, and subsection content. The joined
-string is only the reading projection of that value or of the rich
-contribution. Completeness is the source's own plain and unsupported
-sections. A source that lacks one content family is not incomplete for
-that reason alone. A section that the existing projectors cannot check
-is a missing contribution.
+On the admitted exact-source family, rich inline, list and table sections
+retain one checked source construction application. Legal IR, reading text
+and frame views derive from that immutable application; caller IR is not
+stored or cached. The actual derived mapping is independently checked.
+Plain sections share the typed section value their existing owner built.
+The body-section population comes from original topology before content
+family filtering. This scoped construction does not widen the existing
+five-member fragment programme or establish a full-work legal state.
+
+The explicit source-projection-v3 route retains its earlier rich source-only
+rows and roots. Other sources keep that unqualified source-reading route.
+A source that lacks one content family is not incomplete for that reason
+alone. A scoped section that cannot contribute is withheld, not dropped.
 
 Legal parent and order come from the interpretation support edge. The
 edge's carrier is a transparent wrapper, so the legal parent is that
@@ -72,6 +77,7 @@ from lawvm.finland.enactment_genesis.account import (
     FinlandEnactmentGenesisComputation,
     InterpretationObservationFacet,
     PlainSectionContentDispositionKind,
+    PlainSectionContentContribution,
     SourceOccurrenceTerminal,
     plain_section_ir_value_root,
 )
@@ -84,6 +90,20 @@ from lawvm.finland.original_enactment_source_completeness.content_families impor
     ExclusionListContribution,
     InlinePreservedParagraphContribution,
     OperativeTableContribution,
+)
+from lawvm.finland.enactment_genesis.original_section_construction import (
+    FI_ORIGINAL_SECTION_LEGAL_CONTRIBUTION_V1,
+    FI_ORIGINAL_SECTION_SOURCE_PROJECTION_V3,
+    ConstructedOriginalSection,
+    RichSectionSource,
+    check_constructed_original_section,
+    construct_original_section,
+    read_rich_section_source,
+)
+from lawvm.finland.exact_source_topology.population import (
+    FinlandSourceStructuralOccurrence,
+    SourcePopulationChannel,
+    SourceRegionKind,
 )
 from lawvm.substrate.roots import leaf_hash
 
@@ -115,6 +135,7 @@ class WholeWorkOriginalWithholdReason(StrEnum):
     DUPLICATE_SECTION = "duplicate_section"
     NO_ORIGINAL_SECTIONS = "no_original_sections"
     SOURCE_PLACEMENT_UNRESOLVED = "source_placement_unresolved"
+    CONTRIBUTION_PROFILE_UNAVAILABLE = "contribution_profile_unavailable"
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,7 +203,7 @@ class WholeWorkOriginalConsumption:
     status: WholeWorkOriginalConsumptionStatus
     work_id: str
     full_work_claim: EnactmentGenesisFullWorkClaim
-    sections: tuple[ConsumedOriginalSection, ...]
+    sections: tuple[ConsumedOriginalSection | ConstructedOriginalSection, ...]
     withhold_reason: WholeWorkOriginalWithholdReason | None
     checked_programme: FragmentProgrammeCheckedReference | None = None
     # Admitted source-owned dates from the one composition. Not an effective
@@ -330,7 +351,10 @@ def whole_work_receipt_for_composition(
     checker derives the subject from that composition. The hash on the
     reference is not that subject.
     """
-    received = consume_whole_work_original(genesis)
+    received = consume_whole_work_original(
+        genesis,
+        content_profile_id=None if checked_account_profile_id is None else FI_ORIGINAL_SECTION_SOURCE_PROJECTION_V3,
+    )
     if (
         reference is None
         or readiness_composition is None
@@ -369,6 +393,8 @@ def _revisions_admitted_for_original_content(
 
 def consume_whole_work_original(
     computation: FinlandEnactmentGenesisComputation,
+    *,
+    content_profile_id: str | None = None,
 ) -> WholeWorkOriginalConsumption:
     """Receive the original the genesis programme names.
 
@@ -378,16 +404,279 @@ def consume_whole_work_original(
     """
 
     from lawvm.finland.enactment_genesis.check import check_finland_enactment_genesis
-    from lawvm.finland.original_enactment_source_completeness.content_families import (
-        project_unsupported_section,
-    )
-
     request = computation.request
     claim = computation.account.full_work_claim
     if computation.outcome is not EnactmentGenesisOutcome.PRODUCED:
         return _withheld(request.work_id, claim, WholeWorkOriginalWithholdReason.OUTCOME_NOT_PRODUCED)
     if check_finland_enactment_genesis(request, computation):
         return _withheld(request.work_id, claim, WholeWorkOriginalWithholdReason.CHECK_REFUSED)
+    return _consume_original_from_qualified_genesis(computation, content_profile_id=content_profile_id)
+
+
+def _original_content_profile(
+    request: FinlandEnactmentGenesisRequest,
+    content_profile_id: str | None,
+) -> str:
+    from lawvm.finland.enactment_genesis.body_fragment_composition import _source4_family_requested
+
+    if content_profile_id not in (
+        None, FI_ORIGINAL_SECTION_SOURCE_PROJECTION_V3, FI_ORIGINAL_SECTION_LEGAL_CONTRIBUTION_V1
+    ):
+        raise ValueError("unsupported original-section content profile")
+    if content_profile_id is not None:
+        return content_profile_id
+    return (
+        FI_ORIGINAL_SECTION_LEGAL_CONTRIBUTION_V1 if _source4_family_requested(request)
+        else FI_ORIGINAL_SECTION_SOURCE_PROJECTION_V3
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _OriginalSectionInput:
+    """Source-owned population member, local to one immutable evaluation."""
+
+    revision_id: str
+    occurrence: FinlandSourceStructuralOccurrence
+    placement_parent_occurrence_id: str | None
+    source_order: int
+    plain: PlainSectionContentContribution | None
+    rich: RichSectionSource | None
+
+
+def _modern_original_source_inputs(
+    computation: FinlandEnactmentGenesisComputation,
+) -> tuple[tuple[_OriginalSectionInput, ...], WholeWorkOriginalWithholdReason | None]:
+    """Declare original BODY sections before any contribution-family filter."""
+    from lawvm.finland.enactment_genesis.body_fragment_composition import _source4_family_requested
+
+    request = computation.request
+    if not _source4_family_requested(request):
+        return (), WholeWorkOriginalWithholdReason.CONTRIBUTION_PROFILE_UNAVAILABLE
+    plain = computation.elaboration.account.plain_section_content
+    plain_by_occurrence = {(row.revision_id, row.source_section_occurrence_id): row for row in plain.contributions}
+    blocked = {
+        (row.revision_id, row.occurrence_id) for row in plain.dispositions
+        if row.disposition_kind is PlainSectionContentDispositionKind.DUPLICATE_IDENTIFIER_BLOCKED
+    }
+    original_revisions = _revisions_admitted_for_original_content(computation)
+    bindings = {binding.revision_id: binding for binding in request.revision_syntax_bindings}
+    later_digests = set(request.base_source_set.request.later_amendment_digests)
+    ordered: list[tuple[tuple[int, int], _OriginalSectionInput]] = []
+    seen: set[tuple[str, str]] = set()
+    seen_eids: set[str] = set()
+    seen_orders: set[tuple[int, int]] = set()
+    for attempt_order, attempt in enumerate(request.exact_source_topology.account.attempts):
+        if attempt.revision_id not in original_revisions:
+            continue
+        binding = bindings.get(attempt.revision_id)
+        if binding is not None and binding.owned_bytes_digest in later_digests:
+            continue
+        by_id = {row.occurrence_id: row for row in attempt.occurrences}
+        units = None if binding is None or binding.syntax is None else index_syntax_units(binding.syntax)
+        # This population comes from the source, not plain dispositions or
+        # the candidate's surviving rows. All scoped sections must contribute.
+        for occurrence in attempt.occurrences:
+            if occurrence.local_name != SECTION_LOCAL_NAME or occurrence.namespace_uri not in POSITIVE_ELEMENT_NAMESPACES:
+                continue
+            if occurrence.region is not SourceRegionKind.BODY or occurrence.channel is not SourcePopulationChannel.IN_POPULATION:
+                continue
+            key = (attempt.revision_id, occurrence.occurrence_id)
+            if key in seen or key in blocked or occurrence.source_eid in seen_eids:
+                return (), WholeWorkOriginalWithholdReason.DUPLICATE_SECTION
+            placement = _legal_placement(
+                computation.elaboration.account.interpretation_observation,
+                revision_id=attempt.revision_id, section_occurrence_id=occurrence.occurrence_id, by_id=by_id,
+            )
+            if placement is None:
+                return (), WholeWorkOriginalWithholdReason.SOURCE_PLACEMENT_UNRESOLVED
+            order = (attempt_order, placement[1])
+            if order in seen_orders:
+                return (), WholeWorkOriginalWithholdReason.SOURCE_PLACEMENT_UNRESOLVED
+            plain_row = plain_by_occurrence.get(key)
+            rich = None
+            if plain_row is None:
+                if units is None:
+                    return (), WholeWorkOriginalWithholdReason.MISSING_REQUIRED_CONTRIBUTION
+                rich = read_rich_section_source(section=occurrence, by_id=by_id, units=units)
+                if rich is None:
+                    return (), WholeWorkOriginalWithholdReason.MISSING_REQUIRED_CONTRIBUTION
+            seen.add(key)
+            if occurrence.source_eid is not None:
+                seen_eids.add(occurrence.source_eid)
+            seen_orders.add(order)
+            ordered.append((order, _OriginalSectionInput(
+                attempt.revision_id, occurrence, placement[0], placement[1], plain_row, rich
+            )))
+    if not ordered:
+        return (), WholeWorkOriginalWithholdReason.NO_ORIGINAL_SECTIONS
+    return tuple(row for _order, row in sorted(ordered, key=lambda item: item[0])), None
+
+
+def _plain_original_section(source: _OriginalSectionInput) -> ConsumedOriginalSection:
+    plain = source.plain
+    if plain is None:
+        raise ValueError("plain contribution required")
+    number_text, heading_text = _frame_texts(plain.section_value)
+    return _section(
+        revision_id=source.revision_id, section_eid=plain.source_section_eid,
+        section_occurrence_id=source.occurrence.occurrence_id,
+        parent_occurrence_id=source.placement_parent_occurrence_id, source_order=source.source_order,
+        family_id=plain.profile_id, content_text=_plain_reading_witness(plain.section_value),
+        number_text=number_text, heading_text=heading_text, section_value=plain.section_value,
+        plain_value_root=plain.content_value_root,
+    )
+
+
+def _construct_modern_original(
+    computation: FinlandEnactmentGenesisComputation,
+) -> WholeWorkOriginalConsumption:
+    sources, reason = _modern_original_source_inputs(computation)
+    if reason is not None:
+        return _withheld(computation.request.work_id, computation.account.full_work_claim, reason)
+    sections: list[ConsumedOriginalSection | ConstructedOriginalSection] = []
+    for source in sources:
+        if source.plain is not None:
+            sections.append(_plain_original_section(source))
+            continue
+        rich = source.rich
+        if rich is None:
+            raise ValueError("declared section has neither a plain nor rich source")
+        proposed = construct_original_section(
+            rich, revision_id=source.revision_id,
+            parent_occurrence_id=source.placement_parent_occurrence_id, source_order=source.source_order,
+            source_subject_root=computation.request.request_root,
+        )
+        if not check_constructed_original_section(
+            rich, proposed, revision_id=source.revision_id, section_occurrence_id=source.occurrence.occurrence_id,
+            parent_occurrence_id=source.placement_parent_occurrence_id, source_order=source.source_order,
+            source_subject_root=computation.request.request_root,
+        ):
+            return _withheld(computation.request.work_id, computation.account.full_work_claim, WholeWorkOriginalWithholdReason.CHECK_REFUSED)
+        sections.append(proposed)
+    return WholeWorkOriginalConsumption(
+        status=WholeWorkOriginalConsumptionStatus.CONSUMED,
+        work_id=computation.request.work_id, full_work_claim=computation.account.full_work_claim,
+        sections=tuple(sections), withhold_reason=None,
+    )
+
+
+def _plain_received_section_holds(candidate: ConsumedOriginalSection, source: _OriginalSectionInput) -> bool:
+    """Consume the exact plain value freshly admitted in this invocation.
+
+    This binds computational custody, not legal provision identity. The
+    explicit historical source-v3 route retains semantic equality checking.
+    """
+    if type(candidate) is not ConsumedOriginalSection:
+        return False
+    try:
+        if candidate.contribution is not None or not all(type(value) is str for value in (
+            candidate.revision_id, candidate.section_eid, candidate.section_occurrence_id,
+            candidate.family_id, candidate.content_text, candidate.content_root,
+            candidate.number_text, candidate.heading_text,
+        )) or type(candidate.source_order) is not int:
+            return False
+        if candidate.placement_parent_occurrence_id is not None and type(candidate.placement_parent_occurrence_id) is not str:
+            return False
+        value = candidate.section_value
+    except AttributeError:
+        return False
+    if source.plain is None or value is not source.plain.section_value:
+        return False
+    expected = _plain_original_section(source)
+    # Metadata/root must still match. The value reference above is already
+    # owned by the fresh ancestor check; do not re-walk a caller IR graph.
+    return candidate == expected
+
+
+def _original_receipt_header_species_holds(candidate: WholeWorkOriginalConsumption) -> bool:
+    from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import FragmentProgrammeCheckedReference
+
+    if type(candidate) is not WholeWorkOriginalConsumption:
+        return False
+    try:
+        return (
+            type(candidate.work_id) is str
+            and type(candidate.full_work_claim) is EnactmentGenesisFullWorkClaim
+            and type(candidate.status) is WholeWorkOriginalConsumptionStatus
+            and type(candidate.sections) is tuple
+            and (candidate.withhold_reason is None or type(candidate.withhold_reason) is WholeWorkOriginalWithholdReason)
+            and candidate.source_owned_closure is None
+            and candidate.sentence3_supersession_observation is None
+            and (candidate.checked_programme is None or type(candidate.checked_programme) is FragmentProgrammeCheckedReference)
+        )
+    except AttributeError:
+        return False
+
+
+def _withheld_original_receipt_holds(
+    computation: FinlandEnactmentGenesisComputation,
+    candidate: WholeWorkOriginalConsumption,
+    *,
+    reason: WholeWorkOriginalWithholdReason,
+) -> bool:
+    """Pure original rejection law after an independently observed failure."""
+    return (
+        _original_receipt_header_species_holds(candidate)
+        and candidate.work_id == computation.request.work_id
+        and candidate.full_work_claim is computation.account.full_work_claim
+        and candidate.status is WholeWorkOriginalConsumptionStatus.WITHHELD
+        and candidate.withhold_reason is reason
+        and not candidate.sections
+        and candidate.checked_programme is None
+    )
+
+
+def _modern_original_receipt_holds(
+    computation: FinlandEnactmentGenesisComputation,
+    candidate: WholeWorkOriginalConsumption,
+    *,
+    expected_programme: FragmentProgrammeCheckedReference | None = None,
+) -> bool:
+    """Direct receiving relation inside the freshly checked genesis boundary."""
+    if not _original_receipt_header_species_holds(candidate):
+        return False
+    if (
+        candidate.work_id != computation.request.work_id
+        or candidate.full_work_claim is not computation.account.full_work_claim
+    ):
+        return False
+    if expected_programme is None:
+        if candidate.checked_programme is not None:
+            return False
+    elif type(candidate.checked_programme) is not type(expected_programme) or candidate.checked_programme != expected_programme:
+        return False
+    sources, reason = _modern_original_source_inputs(computation)
+    if reason is not None:
+        return candidate.status is WholeWorkOriginalConsumptionStatus.WITHHELD and candidate.withhold_reason is reason and not candidate.sections
+    if candidate.status is not WholeWorkOriginalConsumptionStatus.CONSUMED or candidate.withhold_reason is not None or len(candidate.sections) != len(sources):
+        return False
+    for source, section in zip(sources, candidate.sections, strict=True):
+        if source.plain is not None:
+            if type(section) is not ConsumedOriginalSection or not _plain_received_section_holds(section, source):
+                return False
+        elif type(section) is not ConstructedOriginalSection or source.rich is None or not check_constructed_original_section(
+            source.rich, section, revision_id=source.revision_id,
+            section_occurrence_id=source.occurrence.occurrence_id,
+            parent_occurrence_id=source.placement_parent_occurrence_id,
+            source_order=source.source_order, source_subject_root=computation.request.request_root,
+        ):
+            return False
+    return True
+
+
+def _consume_original_from_qualified_genesis(
+    computation: FinlandEnactmentGenesisComputation,
+    *,
+    content_profile_id: str | None = None,
+) -> WholeWorkOriginalConsumption:
+    """Construct inside the exact immutable boundary that checked genesis."""
+    from lawvm.finland.original_enactment_source_completeness.content_families import project_unsupported_section
+
+    request = computation.request
+    claim = computation.account.full_work_claim
+    modern = _original_content_profile(request, content_profile_id) == FI_ORIGINAL_SECTION_LEGAL_CONTRIBUTION_V1
+    if modern:
+        return _construct_modern_original(computation)
 
     plain = computation.elaboration.account.plain_section_content
     unsupported = {
@@ -409,7 +698,7 @@ def consume_whole_work_original(
     original_revisions = _revisions_admitted_for_original_content(computation)
     bindings = {binding.revision_id: binding for binding in request.revision_syntax_bindings}
     facet = computation.elaboration.account.interpretation_observation
-    collected: list[tuple[tuple[int, int], ConsumedOriginalSection]] = []
+    collected: list[tuple[tuple[int, int], ConsumedOriginalSection | ConstructedOriginalSection]] = []
     seen: set[tuple[str, str]] = set()
     admitted_eids: set[str] = set()
     used_orders: set[tuple[int, int]] = set()
@@ -475,13 +764,6 @@ def consume_whole_work_original(
                         claim,
                         WholeWorkOriginalWithholdReason.MISSING_REQUIRED_CONTRIBUTION,
                     )
-                projection = project_unsupported_section(
-                    section_eid=occurrence.source_eid,
-                    section=occurrence,
-                    by_id=by_id,
-                    units=units,
-                    blocked=False,
-                )
                 section_unit = units.get(occurrence.syntax_unit_id)
                 if placement is None or section_unit is None:
                     return _withheld(
@@ -489,17 +771,18 @@ def consume_whole_work_original(
                         claim,
                         WholeWorkOriginalWithholdReason.SOURCE_PLACEMENT_UNRESOLVED,
                     )
+                projection = project_unsupported_section(
+                    section_eid=occurrence.source_eid, section=occurrence,
+                    by_id=by_id, units=units, blocked=False,
+                )
                 projected = _projected_section(
                     revision_id=attempt.revision_id,
                     section_eid=occurrence.source_eid,
                     section_occurrence_id=occurrence.occurrence_id,
                     parent_occurrence_id=placement[0],
-                    source_order=placement[1],
-                    projection=projection,
-                    section_occ=occurrence,
-                    section_unit=section_unit,
-                    by_id=by_id,
-                    units=units,
+                    source_order=placement[1], projection=projection,
+                    section_occ=occurrence, section_unit=section_unit,
+                    by_id=by_id, units=units,
                 )
                 if projected is None:
                     return _withheld(
@@ -510,8 +793,10 @@ def consume_whole_work_original(
                 section = projected
             else:
                 continue
+            if section.source_order is None:
+                return _withheld(request.work_id, claim, WholeWorkOriginalWithholdReason.SOURCE_PLACEMENT_UNRESOLVED)
             order_key = (attempt_index, section.source_order)
-            if section.source_order is None or order_key in used_orders:
+            if order_key in used_orders:
                 return _withheld(
                     request.work_id,
                     claim,
@@ -675,8 +960,11 @@ def _section(
     heading_text: str,
     contribution: OriginalSectionContribution | None = None,
     section_value: IRNode | None = None,
+    plain_value_root: str | None = None,
 ) -> ConsumedOriginalSection:
-    plain_root = None if section_value is None else plain_section_ir_value_root(section_value)
+    plain_root = plain_value_root
+    if section_value is not None and plain_root is None:
+        plain_root = plain_section_ir_value_root(section_value)
     return ConsumedOriginalSection(
         revision_id=revision_id,
         section_eid=section_eid,

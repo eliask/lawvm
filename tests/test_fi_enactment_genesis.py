@@ -6746,7 +6746,9 @@ def test_whole_work_programme_consumes_checked_original_content_and_placement() 
         assert plain.heading_text in plain.content_text
     for index in (1, 5, 6, 7):
         rich = by_eid[f"sec_{index}"]
-        assert rich.section_value is None
+        assert rich.section_value is not None
+        assert rich.section_value.kind is IRNodeKind.SECTION
+        assert rich.section_value.label == str(index)
         assert rich.contribution is not None
         assert rich.number_text == f"{index} §"
         assert rich.heading_text
@@ -6788,13 +6790,17 @@ def test_whole_work_programme_consumes_checked_original_content_and_placement() 
     assert FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH not in (
         check_finland_body_fragment_composition(request, composition)
     )
-    # Short revision is not the source-construction binding. The admitted
-    # surface date stays off this closure, and the readiness citation
-    # does not attach.
+    # Short revision does not close the source-construction programme. The
+    # checked surface date remains a retained fact on the unclosed view;
+    # it does not attach a readiness citation or an effective state.
     closure = composition.source_owned_closure
     assert closure.closed is False
-    assert closure.fixed_dates == ()
-    assert closure.represented_conditions == ()
+    assert [(row.section_eid, row.calendar_date) for row in closure.fixed_dates] == [("sec_9", "2023-01-31")]
+    from lawvm.finland.regulated_action_validity import RETAINED_REGULATED_ACTION_CONDITION
+
+    assert [(row.section_eid, row.retained_classification, row.calendar_date) for row in closure.represented_conditions] == [
+        ("sec_1", RETAINED_REGULATED_ACTION_CONDITION, None)
+    ]
     assert closure.claims_effective_state is False
     assert closure.checked_finland_base_origin is None
     assert closure.value_query_withheld is True
