@@ -260,17 +260,19 @@ def test_candidate_record_materiality_equals_claim_materiality() -> None:
     claim = _ClaimCtor(
         source_witness_set_id=_FINGERPRINT,
         candidate_set_hash=_candidate_set().candidate_set_hash,
-        candidate_id="cand-1",
-        action_family="replace",
-        target_address=(("section", "1"),),
-        target_region=("xx:act:301/2004:sec-1",),
-        payload_materiality_kind=PayloadMaterialityKind.PAYLOAD,
-        payload_materiality_commitment=_PAYLOAD,
-        effective_time_scope=EffectiveTimeScope(valid_from="2020-01-01"),
-        extent_commitment=_EXTENT,
-        branch_id="main",
-        authority_regime="fi.consolidation",
-        jurisdiction="fi",
+        candidate=CandidateRecord(
+            candidate_id="cand-1",
+            action_family="replace",
+            target_address=(("section", "1"),),
+            target_region=("xx:act:301/2004:sec-1",),
+            payload_materiality_kind=PayloadMaterialityKind.PAYLOAD,
+            payload_materiality_commitment=_PAYLOAD,
+            effective_time_scope=EffectiveTimeScope(valid_from="2020-01-01"),
+            extent_commitment=_EXTENT,
+            branch_id="main",
+            authority_regime="fi.consolidation",
+            jurisdiction="fi",
+        ),
         parser_lineage_id="p",
         elaborator_lineage_id="e",
         lowerer_lineage_id="l",
@@ -753,3 +755,88 @@ def test_candidate_record_rejects_empty_target_region() -> None:
             authority_regime="fi.consolidation",
             jurisdiction="fi",
         )
+
+
+def test_factored_claim_keeps_exact_flattened_v1_bytes_and_roots() -> None:
+    import json
+    from pathlib import Path
+    from tests.promotion_chain_carrier_cases_core import _promotion_fixture
+    from lawvm.substrate.canonical_json import canonical_json_bytes
+
+    *_, dossier = _promotion_fixture()
+    claim = dossier.candidate_claim
+    expected = json.loads((Path(__file__).parent / "data" / "promotion_candidate_claim_v1.json").read_text())
+    assert canonical_json_bytes(claim.to_canonical_dict()) == canonical_json_bytes(expected)
+    assert claim.candidate_claim_id == "sha256:1b64a9d5e0e5c914d07d71cd3cfea975b720a9bc004d607c38d64f509bf03066"
+    assert (
+        claim.operation_materiality_commitment
+        == "sha256:19f275f212a4322f952f848ae30105c4874ac80d75c365d683feda33a4922dbb"
+    )
+    assert "candidate" not in expected and "candidate_record_leaf_hash" not in expected
+
+
+def test_claim_storage_uses_one_record_and_preserves_read_properties() -> None:
+    from dataclasses import fields
+    from tests.promotion_chain_carrier_cases_core import _promotion_fixture
+
+    *_, dossier = _promotion_fixture()
+    claim = dossier.candidate_claim
+    record = claim.candidate
+    names = {field.name for field in fields(CandidateClaim)}
+    assert names == {
+        "source_witness_set_id",
+        "candidate_set_hash",
+        "candidate",
+        "parser_lineage_id",
+        "elaborator_lineage_id",
+        "lowerer_lineage_id",
+        "residual_ids",
+        "forbidden_shortcuts",
+        "candidate_claim_id",
+    }
+    assert claim.target_address is record.target_address
+    assert claim.effective_time_scope is record.effective_time_scope
+    assert claim.target_region_commitment == record.target_region_commitment
+    assert claim.operation_materiality_commitment == record.operation_materiality_commitment
+    with pytest.raises(TypeError, match="candidate_id"):
+        CandidateClaim(
+            source_witness_set_id=claim.source_witness_set_id,
+            candidate_set_hash=claim.candidate_set_hash,
+            candidate=record,
+            parser_lineage_id="p",
+            elaborator_lineage_id="e",
+            lowerer_lineage_id="l",
+            candidate_id=record.candidate_id,  # ty: ignore[unknown-argument]
+        )
+
+
+def test_factoring_preserves_legacy_downstream_roots_and_canonical_preimages() -> None:
+    import hashlib
+    import json
+    from pathlib import Path
+    from tests.promotion_chain_carrier_cases_core import _promotion_fixture
+    from tests.test_promotion_transition_account import _account
+    from tests.test_fi_ordinary_candidate_population import _build
+    from lawvm.substrate.canonical_json import canonical_json_bytes
+
+    expected = json.loads((Path(__file__).parent / "data" / "promotion_materiality_v1_roots.json").read_text())
+    *_, dossier = _promotion_fixture()
+    account = _account()
+    ordinary = _build()
+    assert {
+        "candidate_record_leaf": dossier.candidate_set.candidates.accepted_items[0].candidate_record_leaf_hash,
+        "candidate_set_hash": dossier.candidate_set.candidate_set_hash,
+        "claim_id": dossier.candidate_claim.candidate_claim_id,
+        "proof_id": dossier.dry_run_transition_proof.dry_run_proof_id,
+        "dossier_root": dossier.promotion_dossier_root,
+        "execution_subject_root": account.execution_subject.recompute_root(),
+        "execution_subject_canonical_sha256": hashlib.sha256(
+            canonical_json_bytes(account.execution_subject.to_canonical_dict())
+        ).hexdigest(),
+        "transition_account_root": account.recompute_root(),
+        "transition_account_canonical_sha256": hashlib.sha256(
+            canonical_json_bytes(account.to_canonical_dict())
+        ).hexdigest(),
+        "ordinary_population_root": ordinary.outer_population_root,
+        "ordinary_canonical_sha256": hashlib.sha256(canonical_json_bytes(ordinary.to_canonical_dict())).hexdigest(),
+    } == expected

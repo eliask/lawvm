@@ -34,6 +34,7 @@ from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.mutation_boundary import TreePath
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.promotion_chain_carriers.candidate import CandidateClaim
+from lawvm.core.promotion_chain_carriers.candidate_set import CandidateRecord
 from lawvm.core.promotion_chain_carriers.commitments import (
     PinnedStateCheckpointV2,
     SemanticRegistrySnapshot,
@@ -384,19 +385,19 @@ def _promotion_input(
     claim = CandidateClaim(
         source_witness_set_id=canonical_json_hash({"fixture": "source"}),
         candidate_set_hash=canonical_json_hash({"fixture": "candidates"}),
-        candidate_id="candidate:fi:occupancy:1",
-        action_family=family.value,
-        target_address=target_path,
-        target_region=(f"section:{target_label}",),
-        payload_materiality_kind=materiality,
-        payload_materiality_commitment=elaborated_payload_commitment(
-            closed["elaboration_bundle"]
+        candidate=CandidateRecord(
+            candidate_id="candidate:fi:occupancy:1",
+            action_family=family.value,
+            target_address=target_path,
+            target_region=(f"section:{target_label}",),
+            payload_materiality_kind=materiality,
+            payload_materiality_commitment=elaborated_payload_commitment(closed["elaboration_bundle"]),
+            effective_time_scope=EffectiveTimeScope(valid_from="2020-02-01"),
+            extent_commitment=applicability_extent_commitment(closed["applicability"]),
+            branch_id="actual",
+            authority_regime="enacted",
+            jurisdiction="fi",
         ),
-        effective_time_scope=EffectiveTimeScope(valid_from="2020-02-01"),
-        extent_commitment=applicability_extent_commitment(closed["applicability"]),
-        branch_id="actual",
-        authority_regime="enacted",
-        jurisdiction="fi",
         parser_lineage_id="parser:fi:test",
         elaborator_lineage_id="elaborator:fi:test",
         lowerer_lineage_id="lowerer:fi:test",
@@ -6233,3 +6234,34 @@ def test_dropping_list_subclass_is_rejected_before_apply(
             ),
         )
     assert applied is False
+
+
+def test_factored_nested_claim_action_is_reconciled_at_actual_fi_receiver(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Coherently resealed candidate/member/resolver still disagrees with live op."""
+    import lawvm.finland.promotion_occupancy as owner
+
+    rop = _replace_rop()
+    original = _promotion_input(rop, FiClaimActionFamily.REPLACE)
+    claim = dc_replace(
+        original.member.candidate_claim,
+        candidate=dc_replace(original.member.candidate_claim.candidate, action_family=FiClaimActionFamily.REPEAL.value),
+    )
+    member = dc_replace(
+        original.member, candidate_claim=claim, closed_executable_operation=original.member._parsed_operation()
+    )
+    resolver = dc_replace(original.resolver_record, subject_leaf_hash=member.member_leaf_hash)
+
+    def invocation() -> FiPromotionPreApplyOccupancyInput:
+        return FiPromotionPreApplyOccupancyInput(
+            member=member,
+            resolver_record=resolver,
+            sequencer=FiPromotionApplySequencer(ExecutionSubjectDescriptor(kind=SubjectKind.SINGLE, members=(member,))),
+        )
+
+    rejected = assess_fi_promotion_preapply_occupancy(_state(occupancy=OccupancyClass.SUBSTANTIVE), rop, invocation())
+    assert type(rejected) is FiPreApplyOccupancyUnresolved
+    assert rejected.reason is FiPreApplyOccupancyUnresolvedReason.ACTION_RECONCILIATION_FAILED
+    monkeypatch.setattr(owner, "reconcile_action_family", lambda *args, **kwargs: FiClaimActionFamily.REPLACE)
+    unchecked = assess_fi_promotion_preapply_occupancy(_state(occupancy=OccupancyClass.SUBSTANTIVE), rop, invocation())
+    assert type(unchecked) is FiPreApplyOccupancyAssessed
+    assert unchecked.action_family is FiClaimActionFamily.REPLACE

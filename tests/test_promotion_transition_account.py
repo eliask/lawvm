@@ -73,6 +73,7 @@ from lawvm.core.ir_helpers import structural_subtree_hash
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
 
 from lawvm.core.promotion_chain_carriers.candidate import CandidateClaim
+from lawvm.core.promotion_chain_carriers.candidate_set import CandidateRecord
 from lawvm.core.promotion_chain_carriers.commitments import (
     PinnedCheckpoint,
     PinnedStateCheckpointV2,
@@ -286,17 +287,19 @@ def _claim(closed: dict, *, candidate_id: str = "candidate:fi:1") -> CandidateCl
     return CandidateClaim(
         source_witness_set_id=_hash("source-witness-set"),
         candidate_set_hash=_hash("candidate-set"),
-        candidate_id=candidate_id,
-        action_family="replace",
-        target_address=(("section", "1"),),
-        target_region=("section:1",),
-        payload_materiality_kind=PayloadMaterialityKind.PAYLOAD,
-        payload_materiality_commitment=elaborated_payload_commitment(closed["elaboration_bundle"]),
-        effective_time_scope=EffectiveTimeScope(valid_from="2026-01-01"),
-        extent_commitment=applicability_extent_commitment(closed["applicability"]),
-        branch_id="actual",
-        authority_regime="enacted",
-        jurisdiction="fi",
+        candidate=CandidateRecord(
+            candidate_id=candidate_id,
+            action_family="replace",
+            target_address=(("section", "1"),),
+            target_region=("section:1",),
+            payload_materiality_kind=PayloadMaterialityKind.PAYLOAD,
+            payload_materiality_commitment=elaborated_payload_commitment(closed["elaboration_bundle"]),
+            effective_time_scope=EffectiveTimeScope(valid_from="2026-01-01"),
+            extent_commitment=applicability_extent_commitment(closed["applicability"]),
+            branch_id="actual",
+            authority_regime="enacted",
+            jurisdiction="fi",
+        ),
         parser_lineage_id="parser:fi:v1",
         elaborator_lineage_id="elaborator:fi:v1",
         lowerer_lineage_id="lowerer:fi:v1",
@@ -1657,7 +1660,7 @@ def test_live_root_reruns_top_descriptor_local_grammar() -> None:
 
     invalid_claim_account = _account()
     claim = invalid_claim_account.execution_subject.members[0].candidate_claim
-    object.__setattr__(claim, "jurisdiction", 7)
+    object.__setattr__(claim.candidate, "jurisdiction", 7)
     object.__setattr__(claim, "candidate_claim_id", claim.recompute_id())
     with pytest.raises(TypeError, match="jurisdiction must be exactly a string"):
         invalid_claim_account.recompute_root()
@@ -4142,7 +4145,7 @@ def test_v2_preflight_blocks_string_form_declared_mutation_paths() -> None:
     base_member = _subject().members[0]
     claim = dc_replace(
         base_member.candidate_claim,
-        expected_migration_paths=("section:1",),
+        candidate=dc_replace(base_member.candidate_claim.candidate, expected_migration_paths=("section:1",)),
     )
     member = ExecutionSubjectMember(
         member_ordinal=0,
@@ -4478,11 +4481,7 @@ def test_v2_checked_content_is_detached_and_emits_rc_account_value(
     assert owned_resolver.recompute_leaf_hash() == owned_resolver_leaf
 
     owned_subject_root = content.execution_subject.recompute_root()
-    object.__setattr__(
-        subject.members[0].candidate_claim,
-        "branch_id",
-        "caller-tampered-branch",
-    )
+    object.__setattr__(subject.members[0].candidate_claim.candidate, "branch_id", "caller-tampered-branch")
     assert content.execution_subject.recompute_root() == owned_subject_root
 
     owned_before_root = content.before_state.recompute_root()
@@ -6256,9 +6255,7 @@ def test_v2_preflight_rejects_stale_claim_target_region_commitment() -> None:
     context = _preflight_context(before)
     subject = _subject()
     object.__setattr__(
-        subject.members[0].candidate_claim,
-        "target_region_commitment",
-        _hash("wrong-target-region"),
+        subject.members[0].candidate_claim.candidate, "target_region_commitment", _hash("wrong-target-region")
     )
     result = preflight_transition_account_inputs(
         execution_subject=subject,
@@ -6521,3 +6518,36 @@ def test_preflight_rejection_carrier_itself_bounds_every_diagnostic_field(
     values[field_name] = "x" * 401
     with pytest.raises(ValueError, match="bounded diagnostic length"):
         TransitionAccountPreflightRejection(**values)
+
+
+def test_both_claim_reconstruction_boundaries_detach_candidate_and_scope() -> None:
+    from lawvm.core.promotion_chain_carriers.transition_account import _validated_candidate_claim
+    from lawvm.core.promotion_chain_carriers.transition_account_validation import _owned_claim
+
+    original = _subject().members[0].candidate_claim
+    for reconstruct in (_validated_candidate_claim, _owned_claim):
+        source = dc_replace(
+            original,
+            candidate=dc_replace(original.candidate, effective_time_scope=dc_replace(original.effective_time_scope)),
+        )
+        owned = reconstruct(source, "test.claim")
+        assert owned.candidate is not source.candidate
+        assert owned.effective_time_scope is not source.effective_time_scope
+        expected = owned.to_canonical_dict()
+        object.__setattr__(source.candidate, "branch_id", "foreign-external-branch")
+        object.__setattr__(source.effective_time_scope, "valid_from", "2099-01-01")
+        assert owned.to_canonical_dict() == expected
+
+
+@pytest.mark.parametrize(
+    "field_name", ("target_region_commitment", "operation_materiality_commitment", "candidate_record_leaf_hash")
+)
+def test_both_claim_reconstruction_boundaries_check_nested_record_caches(field_name: str) -> None:
+    from lawvm.core.promotion_chain_carriers.transition_account import _validated_candidate_claim
+    from lawvm.core.promotion_chain_carriers.transition_account_validation import _owned_claim
+
+    for reconstruct in (_validated_candidate_claim, _owned_claim):
+        source = _subject().members[0].candidate_claim
+        object.__setattr__(source.candidate, field_name, _hash(f"foreign-nested-{field_name}"))
+        with pytest.raises((TypeError, ValueError), match="candidate|cached"):
+            reconstruct(source, "test.claim")

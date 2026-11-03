@@ -124,6 +124,17 @@ It binds:
 Two otherwise text-equal claims differ when action, target, time, branch,
 payload semantics, or expected mutation paths differ.
 
+`CandidateRecord` owns the normalized operation materiality. A claim retains
+that existing value plus its source/set binding, lineage, residual and shortcut
+evidence; materiality fields and commitments are read projections rather than
+another independently supplied copy. The v1 canonical claim encoding remains
+flattened and excludes the record's leaf hash. Receiving still validates the
+live nested record and its cached derivations, and independently checks unique
+accepted membership against the complete candidate set. A shared reference is
+neither membership nor authority; a separate equal valid record remains
+semantically equivalent. Transition capture reconstructs its own record and
+effective-time scope from validated primitives.
+
 ### 3.4 `AuthorizationAssessment`
 
 This non-granting carrier answers whether the exact claim may proceed to the

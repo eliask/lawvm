@@ -4,11 +4,10 @@ The second link conserves the *alternatives* a resolver chose among, before any
 one is promoted to a :class:`CandidateClaim`. A claim already carries
 ``candidate_set_hash``, so claims cannot be the candidate-set leaves without a
 circular identity (transition-account design 2026-07-16 §4.2). This module instead
-carries a nested :class:`CandidateRecord` whose materiality is committed through
-the *shared* :func:`~lawvm.core.promotion_chain_carriers.materiality.operation_materiality_body`
-canonicalizer — so a selected candidate's materiality commitment is byte-for-byte
-the one the later claim recomputes, and materiality cannot silently change after
-the set is closed.
+carries a nested :class:`CandidateRecord` which owns materiality through
+:func:`~lawvm.core.promotion_chain_carriers.materiality.operation_materiality_body`.
+A later claim references that value, while receiving independently proves unique
+accepted membership and live materiality against the closed set.
 
 Reuses :class:`~lawvm.core.filter_result.FilterResult` (accepted / rejected /
 pending conservation) and the closed
@@ -64,10 +63,9 @@ _DOMAIN_CANDIDATE_MULTIPLICITY_DETAIL = "promotion_candidate_set_multiplicity_de
 class CandidateRecord:
     """One alternative legal-operation interpretation, pre-claim.
 
-    Carries exactly the materiality inputs a later :class:`CandidateClaim` needs.
-    Normalizes them with the same shared helpers the claim uses, so
-    ``operation_materiality_commitment`` here equals the claim's for identical
-    inputs (the property a verifier relies on).
+    Owns and normalizes the materiality inputs a later :class:`CandidateClaim`
+    references. The claim delegates its materiality reads and commitments to
+    this record; receiving validation checks semantic candidate-set membership.
     """
 
     candidate_id: str

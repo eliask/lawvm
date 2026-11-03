@@ -32,6 +32,7 @@ from lawvm.core.compile_result import AdmissibleBindingCoverage
 from lawvm.core.execution_authorization import AssessmentVerdict, ExecutionAuthorization
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.promotion_chain_carriers.candidate import CandidateClaim
+from lawvm.core.promotion_chain_carriers.candidate_set import CandidateRecord
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     ExecutionSubjectMember,
     ExecutionSubjectRejectionCode,
@@ -172,21 +173,23 @@ def _claim_for(closed) -> CandidateClaim:
     return CandidateClaim(
         source_witness_set_id=canonical_json_hash({"f": "sws"}),
         candidate_set_hash=canonical_json_hash({"f": "cs"}),
-        candidate_id="candidate:fi:1",
-        action_family="replace",
-        target_address=(("section", "1"),),
-        target_region=("section:1",),
-        payload_materiality_kind=PayloadMaterialityKind.PAYLOAD,
-        payload_materiality_commitment=elaborated_payload_commitment(closed["elaboration_bundle"]),
-        effective_time_scope=EffectiveTimeScope(valid_from="2026-01-01"),
-        extent_commitment=applicability_extent_commitment(closed["applicability"]),
-        branch_id="actual",
-        authority_regime="enacted",
-        jurisdiction="fi",
+        candidate=CandidateRecord(
+            candidate_id="candidate:fi:1",
+            action_family="replace",
+            target_address=(("section", "1"),),
+            target_region=("section:1",),
+            payload_materiality_kind=PayloadMaterialityKind.PAYLOAD,
+            payload_materiality_commitment=elaborated_payload_commitment(closed["elaboration_bundle"]),
+            effective_time_scope=EffectiveTimeScope(valid_from="2026-01-01"),
+            extent_commitment=applicability_extent_commitment(closed["applicability"]),
+            branch_id="actual",
+            authority_regime="enacted",
+            jurisdiction="fi",
+            expected_migration_paths=("section:1",),
+        ),
         parser_lineage_id="parser:fi:v1",
         elaborator_lineage_id="elaborator:fi:v1",
         lowerer_lineage_id="lowerer:fi:v1",
-        expected_migration_paths=("section:1",),
     )
 
 

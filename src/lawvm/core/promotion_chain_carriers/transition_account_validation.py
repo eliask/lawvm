@@ -70,6 +70,7 @@ from .commitments import (
     TransitionContextDescriptorV2,
 )
 from .candidate import CandidateClaim
+from .candidate_set import CandidateRecord
 from .execution_subject import (
     ExecutionSubjectDescriptor,
     ExecutionSubjectMember,
@@ -1688,6 +1689,8 @@ def _exact_string_tuple(value: JsonValue, field_name: str) -> tuple[str, ...]:
 
 
 def _owned_claim(claim: CandidateClaim, field_name: str) -> CandidateClaim:
+    if type(claim) is not CandidateClaim or type(claim.candidate) is not CandidateRecord:
+        raise TypeError(f"{field_name} requires an exact claim and nested candidate record")
     if type(claim.target_address) is not tuple or not claim.target_address:
         raise TypeError(f"{field_name}.target_address must be a non-empty exact tuple")
     target_address: list[tuple[str, str]] = []
@@ -1703,75 +1706,57 @@ def _owned_claim(claim: CandidateClaim, field_name: str) -> CandidateClaim:
     scope = claim.effective_time_scope
     if type(scope) is not EffectiveTimeScope:
         raise TypeError(f"{field_name}.effective_time_scope must be exact EffectiveTimeScope")
+    if type(scope.valid_to) is not str or type(scope.recorded_at) is not str:
+        raise TypeError(f"{field_name}.candidate.effective_time_scope optional times must be exact strings")
     owned_scope = EffectiveTimeScope(
         valid_from=_canonical_required(scope.valid_from, f"{field_name}.valid_from"),
-        valid_to=(
-            _canonical_required(scope.valid_to, f"{field_name}.valid_to")
-            if scope.valid_to
-            else ""
-        ),
-        recorded_at=(
-            _canonical_required(scope.recorded_at, f"{field_name}.recorded_at")
-            if scope.recorded_at
-            else ""
-        ),
+        valid_to=(_canonical_required(scope.valid_to, f"{field_name}.valid_to") if scope.valid_to else ""),
+        recorded_at=(_canonical_required(scope.recorded_at, f"{field_name}.recorded_at") if scope.recorded_at else ""),
     )
     if type(claim.payload_materiality_kind) is not PayloadMaterialityKind:
-        raise TypeError(
-            f"{field_name}.payload_materiality_kind must be exact PayloadMaterialityKind"
-        )
+        raise TypeError(f"{field_name}.payload_materiality_kind must be exact PayloadMaterialityKind")
+    kind = claim.payload_materiality_kind
+    if type(kind.value) is not str or PayloadMaterialityKind._value2member_map_.get(kind.value) is not kind:
+        raise ValueError(f"{field_name}.candidate.payload_materiality_kind must be registered")
     owned = CandidateClaim(
-        source_witness_set_id=_canonical_required(
-            claim.source_witness_set_id, f"{field_name}.source_witness_set_id"
+        source_witness_set_id=_canonical_required(claim.source_witness_set_id, f"{field_name}.source_witness_set_id"),
+        candidate_set_hash=_canonical_required(claim.candidate_set_hash, f"{field_name}.candidate_set_hash"),
+        candidate=CandidateRecord(
+            candidate_id=_canonical_required(claim.candidate_id, f"{field_name}.candidate_id"),
+            action_family=_canonical_required(claim.action_family, f"{field_name}.action_family"),
+            target_address=tuple(target_address),
+            target_region=_exact_string_tuple(claim.target_region, f"{field_name}.target_region"),
+            payload_materiality_kind=claim.payload_materiality_kind,
+            payload_materiality_commitment=_canonical_required(
+                claim.payload_materiality_commitment, f"{field_name}.payload_materiality_commitment"
+            ),
+            effective_time_scope=owned_scope,
+            extent_commitment=_canonical_required(claim.extent_commitment, f"{field_name}.extent_commitment"),
+            branch_id=_canonical_required(claim.branch_id, f"{field_name}.branch_id"),
+            authority_regime=_canonical_required(claim.authority_regime, f"{field_name}.authority_regime"),
+            jurisdiction=_canonical_required(claim.jurisdiction, f"{field_name}.jurisdiction"),
+            expected_migration_paths=_exact_string_tuple(
+                claim.expected_migration_paths, f"{field_name}.expected_migration_paths"
+            ),
+            expected_recovery_paths=_exact_string_tuple(
+                claim.expected_recovery_paths, f"{field_name}.expected_recovery_paths"
+            ),
+            expected_editorial_projection_paths=_exact_string_tuple(
+                claim.expected_editorial_projection_paths, f"{field_name}.expected_editorial_projection_paths"
+            ),
         ),
-        candidate_set_hash=_canonical_required(
-            claim.candidate_set_hash, f"{field_name}.candidate_set_hash"
-        ),
-        candidate_id=_canonical_required(claim.candidate_id, f"{field_name}.candidate_id"),
-        action_family=_canonical_required(
-            claim.action_family, f"{field_name}.action_family"
-        ),
-        target_address=tuple(target_address),
-        target_region=_exact_string_tuple(claim.target_region, f"{field_name}.target_region"),
-        payload_materiality_kind=claim.payload_materiality_kind,
-        payload_materiality_commitment=_canonical_required(
-            claim.payload_materiality_commitment,
-            f"{field_name}.payload_materiality_commitment",
-        ),
-        effective_time_scope=owned_scope,
-        extent_commitment=_canonical_required(
-            claim.extent_commitment, f"{field_name}.extent_commitment"
-        ),
-        branch_id=_canonical_required(claim.branch_id, f"{field_name}.branch_id"),
-        authority_regime=_canonical_required(
-            claim.authority_regime, f"{field_name}.authority_regime"
-        ),
-        jurisdiction=_canonical_required(claim.jurisdiction, f"{field_name}.jurisdiction"),
-        parser_lineage_id=_canonical_required(
-            claim.parser_lineage_id, f"{field_name}.parser_lineage_id"
-        ),
-        elaborator_lineage_id=_canonical_required(
-            claim.elaborator_lineage_id, f"{field_name}.elaborator_lineage_id"
-        ),
-        lowerer_lineage_id=_canonical_required(
-            claim.lowerer_lineage_id, f"{field_name}.lowerer_lineage_id"
-        ),
-        expected_migration_paths=_exact_string_tuple(
-            claim.expected_migration_paths, f"{field_name}.expected_migration_paths"
-        ),
-        expected_recovery_paths=_exact_string_tuple(
-            claim.expected_recovery_paths, f"{field_name}.expected_recovery_paths"
-        ),
-        expected_editorial_projection_paths=_exact_string_tuple(
-            claim.expected_editorial_projection_paths,
-            f"{field_name}.expected_editorial_projection_paths",
-        ),
+        parser_lineage_id=_canonical_required(claim.parser_lineage_id, f"{field_name}.parser_lineage_id"),
+        elaborator_lineage_id=_canonical_required(claim.elaborator_lineage_id, f"{field_name}.elaborator_lineage_id"),
+        lowerer_lineage_id=_canonical_required(claim.lowerer_lineage_id, f"{field_name}.lowerer_lineage_id"),
         residual_ids=_exact_string_tuple(claim.residual_ids, f"{field_name}.residual_ids"),
-        forbidden_shortcuts=_exact_string_tuple(
-            claim.forbidden_shortcuts, f"{field_name}.forbidden_shortcuts"
-        ),
+        forbidden_shortcuts=_exact_string_tuple(claim.forbidden_shortcuts, f"{field_name}.forbidden_shortcuts"),
     )
     cached_pairs = (
+        (
+            "candidate.candidate_record_leaf_hash",
+            claim.candidate.candidate_record_leaf_hash,
+            owned.candidate.candidate_record_leaf_hash,
+        ),
         (
             "target_region_commitment",
             claim.target_region_commitment,

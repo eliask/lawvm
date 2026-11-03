@@ -4458,6 +4458,9 @@ SOURCE_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # needs an explicit owner instead of silently treating them as unknown.
     "tests/promotion_chain_carrier_cases_core.py": ("core_discipline_gates",),
     "tests/promotion_chain_carrier_cases_negative.py": ("core_discipline_gates",),
+    # Historical wire/root fixtures are consumed by the first-link carrier tests.
+    "tests/data/promotion_candidate_claim_v1.json": ("core_discipline_gates",),
+    "tests/data/promotion_materiality_v1_roots.json": ("core_discipline_gates",),
     "tests/fixtures/public_reliance_model/__init__.py": ("substrate",),
     "tests/fixtures/public_reliance_model/assumption_expiry.py": ("substrate",),
     "tests/fixtures/public_reliance_model/certificate.py": ("substrate",),

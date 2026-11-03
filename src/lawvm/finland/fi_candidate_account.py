@@ -2168,26 +2168,11 @@ def build_fi_2000_1021_candidate_account(
         claim = CandidateClaim(
             source_witness_set_id=source_set.source_witness_set_id,
             candidate_set_hash=candidate_set.candidate_set_hash,
-            candidate_id=primary.candidate_id,
-            action_family=primary.action_family,
-            target_address=primary.target_address,
-            target_region=primary.target_region,
-            payload_materiality_kind=primary.payload_materiality_kind,
-            payload_materiality_commitment=primary.payload_materiality_commitment,
-            effective_time_scope=primary.effective_time_scope,
-            extent_commitment=primary.extent_commitment,
-            branch_id=primary.branch_id,
-            authority_regime=primary.authority_regime,
-            jurisdiction=primary.jurisdiction,
+            candidate=primary,
             parser_lineage_id="finland.johtolause.parse_clause:grammar_owned",
             elaborator_lineage_id="finland.compile_group.elaborate_group",
             lowerer_lineage_id="finland.compile_group.lower_group",
-            residual_ids=tuple(
-                sorted(
-                    item.residual.residual_id
-                    for item in frontier_residuals
-                )
-            ),
+            residual_ids=tuple(sorted(item.residual.residual_id for item in frontier_residuals)),
             forbidden_shortcuts=_CANDIDATE_FORBIDDEN_SHORTCUTS,
         )
         return FiCandidateAccount(

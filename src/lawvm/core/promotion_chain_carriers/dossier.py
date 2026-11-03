@@ -219,31 +219,11 @@ _DATACLASS_INIT_FIELD_NAMES: dict[type, frozenset[str]] = {
             "expected_editorial_projection_paths",
         }
     ),
-    CandidateClaim: frozenset(
-        {
-            "source_witness_set_id",
-            "candidate_set_hash",
-            "candidate_id",
-            "action_family",
-            "target_address",
-            "target_region",
-            "payload_materiality_kind",
-            "payload_materiality_commitment",
-            "effective_time_scope",
-            "extent_commitment",
-            "branch_id",
-            "authority_regime",
-            "jurisdiction",
-            "parser_lineage_id",
-            "elaborator_lineage_id",
-            "lowerer_lineage_id",
-            "expected_migration_paths",
-            "expected_recovery_paths",
-            "expected_editorial_projection_paths",
-            "residual_ids",
-            "forbidden_shortcuts",
-        }
-    ),
+    CandidateClaim: frozenset({
+        "source_witness_set_id", "candidate_set_hash", "candidate",
+        "parser_lineage_id", "elaborator_lineage_id", "lowerer_lineage_id",
+        "residual_ids", "forbidden_shortcuts",
+    }),
     AuthorizationAssessment: frozenset(
         {
             "candidate_claim_id",
@@ -645,40 +625,14 @@ def _read_dataclass_init_field(value: _CarrierInstance | PromotionDossier, field
             return typed.source_witness_set_id
         if field_name == "candidate_set_hash":
             return typed.candidate_set_hash
-        if field_name == "candidate_id":
-            return typed.candidate_id
-        if field_name == "action_family":
-            return typed.action_family
-        if field_name == "target_address":
-            return typed.target_address
-        if field_name == "target_region":
-            return typed.target_region
-        if field_name == "payload_materiality_kind":
-            return typed.payload_materiality_kind
-        if field_name == "payload_materiality_commitment":
-            return typed.payload_materiality_commitment
-        if field_name == "effective_time_scope":
-            return typed.effective_time_scope
-        if field_name == "extent_commitment":
-            return typed.extent_commitment
-        if field_name == "branch_id":
-            return typed.branch_id
-        if field_name == "authority_regime":
-            return typed.authority_regime
-        if field_name == "jurisdiction":
-            return typed.jurisdiction
+        if field_name == "candidate":
+            return typed.candidate
         if field_name == "parser_lineage_id":
             return typed.parser_lineage_id
         if field_name == "elaborator_lineage_id":
             return typed.elaborator_lineage_id
         if field_name == "lowerer_lineage_id":
             return typed.lowerer_lineage_id
-        if field_name == "expected_migration_paths":
-            return typed.expected_migration_paths
-        if field_name == "expected_recovery_paths":
-            return typed.expected_recovery_paths
-        if field_name == "expected_editorial_projection_paths":
-            return typed.expected_editorial_projection_paths
         if field_name == "residual_ids":
             return typed.residual_ids
         if field_name == "forbidden_shortcuts":
@@ -1203,39 +1157,43 @@ def _first_link_graph_type_mismatch(
     ) -> tuple[str, str, str] | None:
         if type(candidate) is CandidateClaim:
             claim = candidate
-            string_field_pairs: tuple[tuple[str, str], ...] = (
+            found = mismatch(f"{path}.candidate", claim.candidate, CandidateRecord)
+            if found is not None:
+                return found
+            found = _candidate_shape_mismatch(f"{path}.candidate", claim.candidate)
+            if found is not None:
+                return found
+            for name, value in (
                 ("source_witness_set_id", claim.source_witness_set_id),
                 ("candidate_set_hash", claim.candidate_set_hash),
-                ("candidate_id", claim.candidate_id),
-                ("action_family", claim.action_family),
-                ("payload_materiality_commitment", claim.payload_materiality_commitment),
-                ("extent_commitment", claim.extent_commitment),
-                ("branch_id", claim.branch_id),
-                ("authority_regime", claim.authority_regime),
-                ("jurisdiction", claim.jurisdiction),
-                ("target_region_commitment", claim.target_region_commitment),
-                ("operation_materiality_commitment", claim.operation_materiality_commitment),
                 ("parser_lineage_id", claim.parser_lineage_id),
                 ("elaborator_lineage_id", claim.elaborator_lineage_id),
                 ("lowerer_lineage_id", claim.lowerer_lineage_id),
                 ("candidate_claim_id", claim.candidate_claim_id),
-            )
-        else:
-            if type(candidate) is not CandidateRecord:
-                return path, "CandidateClaim_or_CandidateRecord", _UNEXPECTED_RUNTIME_TYPE
-            record = candidate
-            string_field_pairs = (
-                ("candidate_id", record.candidate_id),
-                ("action_family", record.action_family),
-                ("payload_materiality_commitment", record.payload_materiality_commitment),
-                ("extent_commitment", record.extent_commitment),
-                ("branch_id", record.branch_id),
-                ("authority_regime", record.authority_regime),
-                ("jurisdiction", record.jurisdiction),
-                ("target_region_commitment", record.target_region_commitment),
-                ("operation_materiality_commitment", record.operation_materiality_commitment),
-                ("candidate_record_leaf_hash", record.candidate_record_leaf_hash),
-            )
+            ):
+                found = mismatch(f"{path}.{name}", value, str)
+                if found is not None:
+                    return found
+            for name, value in (("residual_ids", claim.residual_ids), ("forbidden_shortcuts", claim.forbidden_shortcuts)):
+                found = string_sequence_mismatch(f"{path}.{name}", value)
+                if found is not None:
+                    return found
+            return None
+        if type(candidate) is not CandidateRecord:
+            return path, "CandidateClaim_or_CandidateRecord", _UNEXPECTED_RUNTIME_TYPE
+        record = candidate
+        string_field_pairs = (
+            ("candidate_id", record.candidate_id),
+            ("action_family", record.action_family),
+            ("payload_materiality_commitment", record.payload_materiality_commitment),
+            ("extent_commitment", record.extent_commitment),
+            ("branch_id", record.branch_id),
+            ("authority_regime", record.authority_regime),
+            ("jurisdiction", record.jurisdiction),
+            ("target_region_commitment", record.target_region_commitment),
+            ("operation_materiality_commitment", record.operation_materiality_commitment),
+            ("candidate_record_leaf_hash", record.candidate_record_leaf_hash),
+        )
         for field_name, field_value in string_field_pairs:
             found = mismatch(
                 f"{path}.{field_name}",
@@ -1253,15 +1211,6 @@ def _first_link_graph_type_mismatch(
             found = string_sequence_mismatch(f"{path}.{field_name}", field_value)
             if found is not None:
                 return found
-        if type(candidate) is CandidateClaim:
-            claim = candidate
-            for field_name, field_value in (
-                ("residual_ids", claim.residual_ids),
-                ("forbidden_shortcuts", claim.forbidden_shortcuts),
-            ):
-                found = string_sequence_mismatch(f"{path}.{field_name}", field_value)
-                if found is not None:
-                    return found
         found = mismatch(f"{path}.target_address", candidate.target_address, tuple)
         if found is not None:
             return found
@@ -1987,6 +1936,7 @@ def _first_link_normalization_mismatch(
         ("rejected_items", tuple(item.item for item in candidate_set.candidates.rejected_items)),
         ("pending_items", tuple(item.item for item in candidate_set.candidates.pending_items)),
     )
+    normalized_records: set[int] = set()
     for lane_name, records in lanes:
         for index, record in enumerate(records):
             scope_path = f"candidate_set.candidates.{lane_name}[{index}].effective_time_scope"
@@ -2004,14 +1954,16 @@ def _first_link_normalization_mismatch(
             )
             if found is not None:
                 return found
-    for path, value, carrier_type in (
-        (
-            "candidate_claim.effective_time_scope",
-            claim.effective_time_scope,
-            EffectiveTimeScope,
-        ),
-        ("candidate_claim", claim, CandidateClaim),
-    ):
+            normalized_records.add(id(record))
+    if id(claim.candidate) not in normalized_records:
+        for path, value, carrier_type in (
+            ("candidate_claim.candidate.effective_time_scope", claim.effective_time_scope, EffectiveTimeScope),
+            ("candidate_claim.candidate", claim.candidate, CandidateRecord),
+        ):
+            found = _normalized_carrier_mismatch(path, value, carrier_type)
+            if found is not None:
+                return found
+    for path, value, carrier_type in (("candidate_claim", claim, CandidateClaim),):
         found = _normalized_carrier_mismatch(path, value, carrier_type)
         if found is not None:
             return found
@@ -2109,6 +2061,96 @@ def _first_bad_residual_shape(
                     exact_type.__name__,
                     type(value).__name__,
                 )
+    return None
+
+
+def _validate_selected_candidate_membership(
+    candidate_set: CandidateSet,
+    claim: CandidateClaim,
+) -> FirstLinkValidationResult | None:
+    """Check selected coverage and unique accepted materiality, never pointer identity.
+
+    The owning first-link boundary has already checked the exact live graph.
+    The candidate set remains the independent declared membership population.
+    """
+    selected_count = candidate_set.coverage.selected_candidate_ids.count(claim.candidate_id)
+    if selected_count == 0:
+        return _first_link_rejection(
+            PermitMintRejectionCode.SELECTED_CANDIDATE_ABSENT,
+            "candidate-set coverage does not select the dossier claim",
+            carrier="candidate_set.coverage.selected_candidate_ids",
+            expected=claim.candidate_id,
+            actual=",".join(candidate_set.coverage.selected_candidate_ids),
+        )
+    if selected_count > 1:
+        return _first_link_rejection(
+            PermitMintRejectionCode.SELECTED_CANDIDATE_DUPLICATE,
+            "candidate-set coverage selects the dossier claim more than once",
+            carrier="candidate_set.coverage.selected_candidate_ids",
+            expected="exactly_one",
+            actual=str(selected_count),
+        )
+    if len(candidate_set.coverage.selected_candidate_ids) != 1:
+        return _first_link_rejection(
+            PermitMintRejectionCode.SELECTION_NOT_SINGLETON,
+            "a single-claim dossier requires exactly one globally selected candidate",
+            carrier="candidate_set.coverage.selected_candidate_ids",
+            expected=claim.candidate_id,
+            actual=",".join(candidate_set.coverage.selected_candidate_ids),
+        )
+
+    matching_records = tuple(
+        record for record in candidate_set.candidates.accepted_items if record.candidate_id == claim.candidate_id
+    )
+    if not matching_records:
+        return _first_link_rejection(
+            PermitMintRejectionCode.CANDIDATE_RECORD_ABSENT,
+            "no accepted candidate record has the selected claim id",
+            carrier="candidate_set.candidates.accepted_items",
+            expected=claim.candidate_id,
+        )
+    if len(matching_records) > 1:
+        return _first_link_rejection(
+            PermitMintRejectionCode.CANDIDATE_RECORD_DUPLICATE,
+            "more than one accepted candidate record has the selected claim id",
+            carrier="candidate_set.candidates.accepted_items",
+            expected="exactly_one",
+            actual=str(len(matching_records)),
+        )
+    record = matching_records[0]
+    live_record_region = record.recompute_target_region_commitment()
+    live_claim_region = live_record_region if claim.candidate is record else claim.recompute_target_region_commitment()
+    if record.target_region_commitment != live_record_region or claim.target_region_commitment != live_claim_region:
+        return _first_link_rejection(
+            PermitMintRejectionCode.CANDIDATE_MATERIALITY_INTEGRITY_MISMATCH,
+            "stored target-region commitment differs from live primitive recomputation",
+            carrier="target_region_commitment",
+            expected=f"record={live_record_region};claim={live_claim_region}",
+            actual=(f"record={record.target_region_commitment};claim={claim.target_region_commitment}"),
+        )
+    live_record_materiality = record.recompute_operation_materiality_commitment()
+    live_claim_materiality = (
+        live_record_materiality if claim.candidate is record else claim.recompute_operation_materiality_commitment()
+    )
+    if (
+        record.operation_materiality_commitment != live_record_materiality
+        or claim.operation_materiality_commitment != live_claim_materiality
+    ):
+        return _first_link_rejection(
+            PermitMintRejectionCode.CANDIDATE_MATERIALITY_INTEGRITY_MISMATCH,
+            "stored operation materiality differs from live primitive recomputation",
+            carrier="operation_materiality_commitment",
+            expected=f"record={live_record_materiality};claim={live_claim_materiality}",
+            actual=(f"record={record.operation_materiality_commitment};claim={claim.operation_materiality_commitment}"),
+        )
+    if live_record_materiality != live_claim_materiality:
+        return _first_link_rejection(
+            PermitMintRejectionCode.CANDIDATE_MATERIALITY_MISMATCH,
+            "selected candidate record and candidate claim differ in operation materiality",
+            carrier="candidate_claim.operation_materiality_commitment",
+            expected=live_record_materiality,
+            actual=live_claim_materiality,
+        )
     return None
 
 
@@ -2355,82 +2397,10 @@ def _validate_first_link_bindings_unchecked(
             actual=",".join(item.residual_id for item in unverified_source_residuals),
         )
 
-    selected_count = candidate_set.coverage.selected_candidate_ids.count(claim.candidate_id)
-    if selected_count == 0:
-        return _first_link_rejection(
-            PermitMintRejectionCode.SELECTED_CANDIDATE_ABSENT,
-            "candidate-set coverage does not select the dossier claim",
-            carrier="candidate_set.coverage.selected_candidate_ids",
-            expected=claim.candidate_id,
-            actual=",".join(candidate_set.coverage.selected_candidate_ids),
-        )
-    if selected_count > 1:
-        return _first_link_rejection(
-            PermitMintRejectionCode.SELECTED_CANDIDATE_DUPLICATE,
-            "candidate-set coverage selects the dossier claim more than once",
-            carrier="candidate_set.coverage.selected_candidate_ids",
-            expected="exactly_one",
-            actual=str(selected_count),
-        )
-    if len(candidate_set.coverage.selected_candidate_ids) != 1:
-        return _first_link_rejection(
-            PermitMintRejectionCode.SELECTION_NOT_SINGLETON,
-            "a single-claim dossier requires exactly one globally selected candidate",
-            carrier="candidate_set.coverage.selected_candidate_ids",
-            expected=claim.candidate_id,
-            actual=",".join(candidate_set.coverage.selected_candidate_ids),
-        )
-
-    matching_records = tuple(
-        record for record in candidate_set.candidates.accepted_items if record.candidate_id == claim.candidate_id
-    )
-    if not matching_records:
-        return _first_link_rejection(
-            PermitMintRejectionCode.CANDIDATE_RECORD_ABSENT,
-            "no accepted candidate record has the selected claim id",
-            carrier="candidate_set.candidates.accepted_items",
-            expected=claim.candidate_id,
-        )
-    if len(matching_records) > 1:
-        return _first_link_rejection(
-            PermitMintRejectionCode.CANDIDATE_RECORD_DUPLICATE,
-            "more than one accepted candidate record has the selected claim id",
-            carrier="candidate_set.candidates.accepted_items",
-            expected="exactly_one",
-            actual=str(len(matching_records)),
-        )
-    record = matching_records[0]
-    live_record_region = record.recompute_target_region_commitment()
-    live_claim_region = claim.recompute_target_region_commitment()
-    if record.target_region_commitment != live_record_region or claim.target_region_commitment != live_claim_region:
-        return _first_link_rejection(
-            PermitMintRejectionCode.CANDIDATE_MATERIALITY_INTEGRITY_MISMATCH,
-            "stored target-region commitment differs from live primitive recomputation",
-            carrier="target_region_commitment",
-            expected=f"record={live_record_region};claim={live_claim_region}",
-            actual=(f"record={record.target_region_commitment};claim={claim.target_region_commitment}"),
-        )
-    live_record_materiality = record.recompute_operation_materiality_commitment()
-    live_claim_materiality = claim.recompute_operation_materiality_commitment()
-    if (
-        record.operation_materiality_commitment != live_record_materiality
-        or claim.operation_materiality_commitment != live_claim_materiality
-    ):
-        return _first_link_rejection(
-            PermitMintRejectionCode.CANDIDATE_MATERIALITY_INTEGRITY_MISMATCH,
-            "stored operation materiality differs from live primitive recomputation",
-            carrier="operation_materiality_commitment",
-            expected=f"record={live_record_materiality};claim={live_claim_materiality}",
-            actual=(f"record={record.operation_materiality_commitment};claim={claim.operation_materiality_commitment}"),
-        )
-    if live_record_materiality != live_claim_materiality:
-        return _first_link_rejection(
-            PermitMintRejectionCode.CANDIDATE_MATERIALITY_MISMATCH,
-            "selected candidate record and candidate claim differ in operation materiality",
-            carrier="candidate_claim.operation_materiality_commitment",
-            expected=live_record_materiality,
-            actual=live_claim_materiality,
-        )
+    membership = _validate_selected_candidate_membership(candidate_set, claim)
+    if membership is not None:
+        return membership
+    claim_record_leaf: str | None = None
     for lane_name, lane_records in (
         ("accepted_items", candidate_set.candidates.accepted_items),
         (
@@ -2444,6 +2414,8 @@ def _validate_first_link_bindings_unchecked(
     ):
         for record_index, lane_record in enumerate(lane_records):
             live_leaf = lane_record.recompute_leaf_hash()
+            if lane_record is claim.candidate:
+                claim_record_leaf = live_leaf
             if lane_record.candidate_record_leaf_hash != live_leaf:
                 return _first_link_rejection(
                     PermitMintRejectionCode.CARRIER_HASH_MISMATCH,
@@ -2452,6 +2424,16 @@ def _validate_first_link_bindings_unchecked(
                     expected=live_leaf,
                     actual=lane_record.candidate_record_leaf_hash,
                 )
+    if claim_record_leaf is None:
+        claim_record_leaf = claim.candidate.recompute_leaf_hash()
+    if claim.candidate.candidate_record_leaf_hash != claim_record_leaf:
+        return _first_link_rejection(
+            PermitMintRejectionCode.CARRIER_HASH_MISMATCH,
+            "claim-owned candidate record leaf differs from live canonical content",
+            carrier="candidate_claim.candidate.candidate_record_leaf_hash",
+            expected=claim_record_leaf,
+            actual=claim.candidate.candidate_record_leaf_hash,
+        )
     live_candidate_residuals = candidate_set.recompute_all_residuals()
     if tuple(item.residual_id for item in candidate_set.all_residuals) != tuple(
         item.residual_id for item in live_candidate_residuals

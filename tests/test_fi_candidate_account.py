@@ -7349,11 +7349,7 @@ def test_post_construction_candidate_or_root_tamper_fails_live_reconciliation() 
     assert not account.supplied_account_reconciled
 
     account, _state = _drive()
-    object.__setattr__(
-        account.selected_claim,
-        "payload_materiality_commitment",
-        "sha256:" + "1" * 64,
-    )
+    object.__setattr__(account.selected_claim.candidate, "payload_materiality_commitment", "sha256:" + "1" * 64)
     assert not account.supplied_account_reconciled
 
     account, _state = _drive()

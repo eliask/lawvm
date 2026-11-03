@@ -122,6 +122,7 @@ from lawvm.substrate.roots import leaf_hash, map_root, seq_root, set_root
 from lawvm.substrate.selection import SelectionProfile
 
 from .candidate import CandidateClaim
+from .candidate_set import CandidateRecord
 from .commitments import (
     PinnedCheckpoint,
     TransitionContextDescriptor,
@@ -2496,6 +2497,8 @@ class MutationBoundaryProofAccountRecord:
 def _validated_candidate_claim(claim: CandidateClaim, field_name: str) -> CandidateClaim:
     if type(claim) is not CandidateClaim:
         raise TypeError(f"{field_name} must be exactly CandidateClaim")
+    if type(claim.candidate) is not CandidateRecord:
+        raise TypeError(f"{field_name}.candidate must be exactly CandidateRecord")
     for hash_field, value in (
         ("source_witness_set_id", claim.source_witness_set_id),
         ("candidate_set_hash", claim.candidate_set_hash),
@@ -2536,6 +2539,9 @@ def _validated_candidate_claim(claim: CandidateClaim, field_name: str) -> Candid
         )
     if type(claim.payload_materiality_kind) is not PayloadMaterialityKind:
         raise TypeError(f"{field_name}.payload_materiality_kind must be exact PayloadMaterialityKind")
+    kind = claim.payload_materiality_kind
+    if type(kind.value) is not str or PayloadMaterialityKind._value2member_map_.get(kind.value) is not kind:
+        raise ValueError(f"{field_name}.candidate.payload_materiality_kind must be registered")
     scope = claim.effective_time_scope
     if type(scope) is not EffectiveTimeScope:
         raise TypeError(f"{field_name}.effective_time_scope must be exactly EffectiveTimeScope")
@@ -2565,29 +2571,53 @@ def _validated_candidate_claim(claim: CandidateClaim, field_name: str) -> Candid
         raise ValueError(f"{field_name}.residual_ids must be canonically sorted")
     for index, residual_id in enumerate(claim.residual_ids):
         _require_hash(residual_id, f"{field_name}.residual_ids[{index}]")
-    return CandidateClaim(
+    owned = CandidateClaim(
         source_witness_set_id=claim.source_witness_set_id,
         candidate_set_hash=claim.candidate_set_hash,
-        candidate_id=claim.candidate_id,
-        action_family=claim.action_family,
-        target_address=claim.target_address,
-        target_region=claim.target_region,
-        payload_materiality_kind=claim.payload_materiality_kind,
-        payload_materiality_commitment=claim.payload_materiality_commitment,
-        effective_time_scope=rebuilt_scope,
-        extent_commitment=claim.extent_commitment,
-        branch_id=claim.branch_id,
-        authority_regime=claim.authority_regime,
-        jurisdiction=claim.jurisdiction,
+        candidate=CandidateRecord(
+            candidate_id=claim.candidate_id,
+            action_family=claim.action_family,
+            target_address=claim.target_address,
+            target_region=claim.target_region,
+            payload_materiality_kind=claim.payload_materiality_kind,
+            payload_materiality_commitment=claim.payload_materiality_commitment,
+            effective_time_scope=rebuilt_scope,
+            extent_commitment=claim.extent_commitment,
+            branch_id=claim.branch_id,
+            authority_regime=claim.authority_regime,
+            jurisdiction=claim.jurisdiction,
+            expected_migration_paths=claim.expected_migration_paths,
+            expected_recovery_paths=claim.expected_recovery_paths,
+            expected_editorial_projection_paths=claim.expected_editorial_projection_paths,
+        ),
         parser_lineage_id=claim.parser_lineage_id,
         elaborator_lineage_id=claim.elaborator_lineage_id,
         lowerer_lineage_id=claim.lowerer_lineage_id,
-        expected_migration_paths=claim.expected_migration_paths,
-        expected_recovery_paths=claim.expected_recovery_paths,
-        expected_editorial_projection_paths=claim.expected_editorial_projection_paths,
         residual_ids=claim.residual_ids,
         forbidden_shortcuts=claim.forbidden_shortcuts,
     )
+
+    for name, cached, rebuilt in (
+        (
+            "target_region_commitment",
+            claim.candidate.target_region_commitment,
+            owned.candidate.target_region_commitment,
+        ),
+        (
+            "operation_materiality_commitment",
+            claim.candidate.operation_materiality_commitment,
+            owned.candidate.operation_materiality_commitment,
+        ),
+        (
+            "candidate_record_leaf_hash",
+            claim.candidate.candidate_record_leaf_hash,
+            owned.candidate.candidate_record_leaf_hash,
+        ),
+    ):
+        _require_canonical_string(cached, f"{field_name}.candidate.{name}", required=True)
+        if cached != rebuilt:
+            raise ValueError(f"{field_name}.candidate.{name} differs from live reconstruction")
+    return owned
 
 
 def _validated_execution_subject_root(subject: ExecutionSubjectDescriptor) -> str:

@@ -1,0 +1,13 @@
+{
+  "candidate_record_leaf": "sha256:dfdbded6e8125c64ef9c3eb890c82e604294be6951f8806a99dfc59e652352d1",
+  "candidate_set_hash": "sha256:ec5c556d74a2ec6b2eab8bfc8d9ca9d0f8dc86f732c0be5b24483f25bfb81ff4",
+  "claim_id": "sha256:1b64a9d5e0e5c914d07d71cd3cfea975b720a9bc004d607c38d64f509bf03066",
+  "dossier_root": "sha256:1423788e5a5875daea02d96171eb063acd77869cd80ffa875150f10a73b02f45",
+  "execution_subject_canonical_sha256": "7055178264a9ce88bca6d635e1d362bc3bc533aaec80a6a1cd3dea5d9598ef82",
+  "execution_subject_root": "sha256:0abc2da3e1c509903eeb7f172adbfece9e9803b0b5fb79d47d9396327f693260",
+  "ordinary_canonical_sha256": "65d63281c0c4e3cdeb1918240e4cc83161bcfafc82cfcecbfecb595be7d2b9f2",
+  "ordinary_population_root": "sha256:47ca61f98625779fec349fc4fc99ef81490e00d5828a8f0102cdb2cc397796cc",
+  "proof_id": "sha256:a33be119bfc68f565c968bb8ed7a017b2e8468b9091498ca0bac250248b1f868",
+  "transition_account_canonical_sha256": "8267c058405529381afa7928e65453a815f85b942d42eb720612163ff6f0ee1d",
+  "transition_account_root": "sha256:af5078f9c4a4f7cd12786f99ba03e6f2f8931a67c42acba5f4da030618936fb9"
+}

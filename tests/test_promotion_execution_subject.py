@@ -40,6 +40,7 @@ from lawvm.core.range_migration import RangeMigrationSpec, RangeMigrationStep
 from lawvm.core.provenance import OperationSource, SourceAnchor
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
 from lawvm.core.promotion_chain_carriers.candidate import CandidateClaim
+from lawvm.core.promotion_chain_carriers.candidate_set import CandidateRecord
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     ExecutionSubjectDescriptor,
     ExecutionSubjectMember,
@@ -197,29 +198,27 @@ def _claim_for(
     return CandidateClaim(
         source_witness_set_id=_hash("source-witness-set"),
         candidate_set_hash=_hash("candidate-set"),
-        candidate_id=candidate_id,
-        action_family=action_family,
-        target_address=target,
-        target_region=("section:1",),
-        payload_materiality_kind=payload_kind,
-        payload_materiality_commitment=(
-            payload_commitment
+        candidate=CandidateRecord(
+            candidate_id=candidate_id,
+            action_family=action_family,
+            target_address=target,
+            target_region=("section:1",),
+            payload_materiality_kind=payload_kind,
+            payload_materiality_commitment=payload_commitment
             if payload_commitment is not None
-            else elaborated_payload_commitment(closed["elaboration_bundle"])
-        ),
-        effective_time_scope=EffectiveTimeScope(valid_from="2026-01-01"),
-        extent_commitment=(
-            extent_commitment
+            else elaborated_payload_commitment(closed["elaboration_bundle"]),
+            effective_time_scope=EffectiveTimeScope(valid_from="2026-01-01"),
+            extent_commitment=extent_commitment
             if extent_commitment is not None
-            else applicability_extent_commitment(closed["applicability"])
+            else applicability_extent_commitment(closed["applicability"]),
+            branch_id="actual",
+            authority_regime="enacted",
+            jurisdiction="fi",
+            expected_migration_paths=("section:1",),
         ),
-        branch_id="actual",
-        authority_regime="enacted",
-        jurisdiction="fi",
         parser_lineage_id="parser:fi:v1",
         elaborator_lineage_id="elaborator:fi:v1",
         lowerer_lineage_id="lowerer:fi:v1",
-        expected_migration_paths=("section:1",),
     )
 
 

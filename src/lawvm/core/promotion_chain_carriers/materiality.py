@@ -1,11 +1,10 @@
 """Shared operation-materiality canonicalizer.
 
-Both :class:`CandidateRecord` (in a pre-claim :class:`CandidateSet`) and
-:class:`CandidateClaim` commit to the *same* operation materiality. This module
-owns the single canonical body so the two carriers cannot drift: a selected
-candidate's materiality commitment is byte-identical to the claim later minted
-from it (sol permit design 2026-07-16 §4.2 — "extract the current
-operation-materiality canonicalizer ... and make both call it").
+The pre-claim :class:`CandidateRecord` owns normalized materiality and calls this
+single canonical encoder. :class:`CandidateClaim` references that existing value
+and projects its body, so the selected candidate and claim share one materiality
+commitment. Candidate-set membership remains an independent receiving check.
+The historical flattened claim encoding and commitment preimages are unchanged.
 
 The body is a pure function of already-normalized primitives. Callers normalize
 their fields with the shared :mod:`hashing` helpers *before* calling in, so equal

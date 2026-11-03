@@ -181,12 +181,10 @@ def test_fully_rebound_duplicate_candidate_paths_are_not_normalized_by_hashing()
     object.__setattr__(record, "candidate_record_leaf_hash", record.recompute_leaf_hash())
     object.__setattr__(candidate_set, "candidate_set_hash", candidate_set.recompute_hash())
     claim = dossier.candidate_claim
-    object.__setattr__(claim, "expected_migration_paths", duplicate_paths)
+    object.__setattr__(claim.candidate, "expected_migration_paths", duplicate_paths)
     object.__setattr__(claim, "candidate_set_hash", candidate_set.candidate_set_hash)
     object.__setattr__(
-        claim,
-        "operation_materiality_commitment",
-        claim.recompute_operation_materiality_commitment(),
+        claim.candidate, "operation_materiality_commitment", claim.recompute_operation_materiality_commitment()
     )
     object.__setattr__(claim, "candidate_claim_id", claim.recompute_id())
     changed = _rebind_downstream(
@@ -221,7 +219,7 @@ def test_hostile_claim_scalar_cannot_raise_through_constructor_rebuild() -> None
 
     *_, dossier = _promotion_fixture()
     assert dossier.candidate_claim is not None
-    object.__setattr__(dossier.candidate_claim, "action_family", RaisingString())
+    object.__setattr__(dossier.candidate_claim.candidate, "action_family", RaisingString())
     assert _mint_rejection(dossier) is PermitMintRejectionCode.CARRIER_FIELD_INVALID
 
 
@@ -390,9 +388,7 @@ def test_fully_rebound_non_normalized_effective_scope_is_rejected() -> None:
     object.__setattr__(candidate_set, "candidate_set_hash", candidate_set.recompute_hash())
     object.__setattr__(claim, "candidate_set_hash", candidate_set.candidate_set_hash)
     object.__setattr__(
-        claim,
-        "operation_materiality_commitment",
-        claim.recompute_operation_materiality_commitment(),
+        claim.candidate, "operation_materiality_commitment", claim.recompute_operation_materiality_commitment()
     )
     object.__setattr__(claim, "candidate_claim_id", claim.recompute_id())
     changed = _rebind_downstream(
@@ -1634,7 +1630,7 @@ def test_unregistered_exact_payload_enum_cannot_reach_verifier_boundary() -> Non
     *_, dossier = _promotion_fixture()
     counterfeit = str.__new__(PayloadMaterialityKind, "payload")
     object.__setattr__(counterfeit, "_value_", "payload")
-    object.__setattr__(dossier.candidate_claim, "payload_materiality_kind", counterfeit)
+    object.__setattr__(dossier.candidate_claim.candidate, "payload_materiality_kind", counterfeit)
     object.__setattr__(
         dossier.candidate_set.candidates.accepted_items[0],
         "payload_materiality_kind",
@@ -1788,7 +1784,7 @@ def test_candidate_string_sequence_is_validated_before_hostile_equality(
     carrier: str,
 ) -> None:
     *_, dossier = _promotion_fixture()
-    target = dossier.candidate_claim if carrier == "claim" else dossier.candidate_set.candidates.accepted_items[0]
+    target = dossier.candidate_claim.candidate if carrier == "claim" else dossier.candidate_set.candidates.accepted_items[0]
     object.__setattr__(target, "target_region", (_CandidateExitEqStr("section:1"),))
     result = mint_execution_permit(
         dossier,
@@ -1905,6 +1901,82 @@ def test_permit_minter_never_returns_none() -> None:
     assert isinstance(bad, PermitMintResult)
     assert good.permit_mint_result_id == good.recompute_id()
     assert bad.permit_mint_result_id == bad.recompute_id()
+
+
+def test_separate_equal_claim_owned_record_satisfies_semantic_membership() -> None:
+    *_, dossier = _promotion_fixture()
+    accepted = dossier.candidate_set.candidates.accepted_items[0]
+    separate = replace(accepted)
+    assert separate is not accepted and separate == accepted
+    claim = replace(dossier.candidate_claim, candidate=separate)
+    changed = _rebind_downstream(dossier, claim=claim)
+    assert validate_first_link_bindings(changed).valid
+
+
+@pytest.mark.parametrize(
+    "field_name", ("target_region_commitment", "operation_materiality_commitment", "candidate_record_leaf_hash")
+)
+def test_separate_claim_owned_record_caches_are_checked_at_first_link(field_name: str) -> None:
+    *_, dossier = _promotion_fixture()
+    separate = replace(dossier.candidate_set.candidates.accepted_items[0])
+    object.__setattr__(separate, field_name, _hash(f"foreign-nested-{field_name}"))
+    claim = replace(dossier.candidate_claim, candidate=separate)
+    if field_name == "candidate_record_leaf_hash":
+        # The record leaf was never part of the historical claim identity.
+        assert claim.candidate_claim_id == dossier.candidate_claim.candidate_claim_id
+    changed = _rebind_downstream(dossier, claim=claim)
+    result = validate_first_link_bindings(changed)
+    assert not result.valid
+    assert result.rejection_code is (
+        PermitMintRejectionCode.CARRIER_HASH_MISMATCH
+        if field_name == "candidate_record_leaf_hash"
+        else PermitMintRejectionCode.CANDIDATE_MATERIALITY_INTEGRITY_MISMATCH
+    )
+
+
+@pytest.mark.parametrize("bad_node", ("wrong_record_type", "record_subclass", "wrong_scope_type"))
+def test_claim_owned_graph_is_typed_before_delegated_methods(bad_node: str) -> None:
+    import copy
+
+    *_, dossier = _promotion_fixture()
+
+    class HostileRecord(CandidateRecord):
+        def _identity_body(self):
+            raise SystemExit("nested record method must not run")
+
+        def recompute_leaf_hash(self):
+            raise SystemExit("nested record method must not run")
+
+    claim = copy.copy(dossier.candidate_claim)
+    if bad_node == "wrong_scope_type":
+        candidate = copy.copy(claim.candidate)
+        object.__setattr__(candidate, "effective_time_scope", object())
+    elif bad_node == "record_subclass":
+        candidate = object.__new__(HostileRecord)
+    else:
+        candidate = object()
+    object.__setattr__(claim, "candidate", candidate)
+    changed = copy.copy(dossier)
+    object.__setattr__(changed, "candidate_claim", claim)
+    result = validate_first_link_bindings(changed)
+    assert not result.valid
+    assert result.carrier.startswith("candidate_claim.candidate")
+
+
+def test_unique_accepted_materiality_check_is_live_at_first_link_consumer(monkeypatch: pytest.MonkeyPatch) -> None:
+    import lawvm.core.promotion_chain_carriers.dossier as owner
+
+    *_, dossier = _promotion_fixture()
+    foreign = replace(
+        dossier.candidate_claim.candidate, payload_materiality_commitment=_hash("foreign-fully-resealed-payload")
+    )
+    claim = replace(dossier.candidate_claim, candidate=foreign)
+    changed = _rebind_downstream(dossier, claim=claim)
+    assert (
+        validate_first_link_bindings(changed).rejection_code is PermitMintRejectionCode.CANDIDATE_MATERIALITY_MISMATCH
+    )
+    monkeypatch.setattr(owner, "_validate_selected_candidate_membership", lambda *args: None)
+    assert validate_first_link_bindings(changed).valid
 
 
 __all__ = [name for name in globals() if name.startswith("test_")]

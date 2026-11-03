@@ -1,0 +1,44 @@
+{
+  "action_family": "replace",
+  "authority_plane": "evidence",
+  "authority_regime": "enacted",
+  "authorizes_mutation": false,
+  "branch_id": "actual",
+  "candidate_claim_id": "sha256:1b64a9d5e0e5c914d07d71cd3cfea975b720a9bc004d607c38d64f509bf03066",
+  "candidate_id": "candidate:fi:1",
+  "candidate_set_hash": "sha256:ec5c556d74a2ec6b2eab8bfc8d9ca9d0f8dc86f732c0be5b24483f25bfb81ff4",
+  "effective_time_scope": {
+    "recorded_at": "2026-07-16T08:00:00Z",
+    "valid_from": "2026-01-01",
+    "valid_to": ""
+  },
+  "elaborator_lineage_id": "elaborator:fi:v1",
+  "expected_editorial_projection_paths": [],
+  "expected_migration_paths": [
+    "section:1"
+  ],
+  "expected_recovery_paths": [],
+  "extent_commitment": "sha256:5169f3ba5cda29edbcc92f60b81e796ea246da46588d105512bd66cb2087a424",
+  "forbidden_shortcuts": [
+    "landed_write_as_authority"
+  ],
+  "jurisdiction": "fi",
+  "lowerer_lineage_id": "lowerer:fi:v1",
+  "operation_materiality_commitment": "sha256:19f275f212a4322f952f848ae30105c4874ac80d75c365d683feda33a4922dbb",
+  "parser_lineage_id": "parser:fi:v1",
+  "payload_materiality_commitment": "sha256:6e7f49a20cb4ea2de7dc1cb879a166572a48ae4e16c38daa6d88aba2cdd337da",
+  "payload_materiality_kind": "payload",
+  "residual_ids": [],
+  "schema": "lawvm.candidate_claim.v1",
+  "source_witness_set_id": "sha256:fe05a3718b06c9a2b7d23f5ca333548ba5f009b72de877f58e8fb2685e199329",
+  "target_address": [
+    [
+      "section",
+      "1"
+    ]
+  ],
+  "target_region": [
+    "section:1"
+  ],
+  "target_region_commitment": "sha256:12cedb44e2d0deda33f398541da0bda6f113660581258d02e026d45baecb3ad3"
+}

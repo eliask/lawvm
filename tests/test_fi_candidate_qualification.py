@@ -408,8 +408,8 @@ def test_coherently_rebuilt_wrong_action_candidate_is_rejected() -> None:
     )
     forged_claim = replace(
         candidate.selected_claim,
+        candidate=replace(candidate.selected_claim.candidate, action_family="repeal"),
         candidate_set_hash=forged_set.candidate_set_hash,
-        action_family="repeal",
     )
     with pytest.raises(
         ValueError,

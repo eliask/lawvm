@@ -12,6 +12,7 @@ from typing import cast
 
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.promotion_chain_carriers.candidate import CandidateClaim
+from lawvm.core.promotion_chain_carriers.candidate_set import CandidateRecord
 from lawvm.core.promotion_chain_carriers.execution_subject import (
     ExecutionSubjectDescriptor,
     ExecutionSubjectMember,
@@ -170,22 +171,20 @@ def build_fi_member_slot_apply_subject_binding(
     claim = CandidateClaim(
         source_witness_set_id=account.account_id,
         candidate_set_hash=_candidate_set_hash(account, canonical_member),
-        candidate_id=_candidate_id(account, canonical_member),
-        action_family=action_family.value,
-        target_address=target_path,
-        target_region=tuple(f"{kind}:{label}" for kind, label in target_path),
-        payload_materiality_kind=payload_kind,
-        payload_materiality_commitment=elaborated_payload_commitment(bundle),
-        effective_time_scope=EffectiveTimeScope(
-            valid_from=source.effective or "not_computed",
-            valid_to=source.expires,
+        candidate=CandidateRecord(
+            candidate_id=_candidate_id(account, canonical_member),
+            action_family=action_family.value,
+            target_address=target_path,
+            target_region=tuple((f"{kind}:{label}" for kind, label in target_path)),
+            payload_materiality_kind=payload_kind,
+            payload_materiality_commitment=elaborated_payload_commitment(bundle),
+            effective_time_scope=EffectiveTimeScope(valid_from=source.effective or "not_computed", valid_to=source.expires),
+            extent_commitment=applicability_extent_commitment(applicability),
+            branch_id=source.branch_id or "not_computed",
+            authority_regime=source.authority_layer or "not_computed",
+            jurisdiction="fi",
         ),
-        extent_commitment=applicability_extent_commitment(applicability),
-        branch_id=source.branch_id or "not_computed",
-        authority_regime=source.authority_layer or "not_computed",
-        jurisdiction="fi",
-        parser_lineage_id=(canonical_member.parse_rule_id or "fi.s2.parser")
-        + ":grammar_owned",
+        parser_lineage_id=(canonical_member.parse_rule_id or "fi.s2.parser") + ":grammar_owned",
         elaborator_lineage_id="fi.s2.apply_subject_observation",
         lowerer_lineage_id="fi.s2.apply_subject_observation",
         forbidden_shortcuts=("s2_apply_subject_is_evidence_only",),

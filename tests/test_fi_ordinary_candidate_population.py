@@ -1911,3 +1911,27 @@ def test_dossier_validity_rechecks_the_exact_source_profile_rule() -> None:
     tampered = replace(dossier, source_population=relabelled_population)
 
     assert not tampered.valid
+
+
+def test_actual_candidate_construction_and_receiving_use_shared_record_without_flat_predecessor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Synthetic source setup through the real FI candidate owner/receiver."""
+    import lawvm.core.promotion_chain_carriers.candidate as claim_owner
+    from lawvm.finland.ordinary_candidate_population import FiOrdinaryCandidateMember
+
+    def forbidden(*args: Any, **kwargs: Any) -> Any:
+        pytest.fail("claim reached the deleted independent materiality encoder/normalizer")
+
+    assert not hasattr(claim_owner.CandidateClaim, "_operation_materiality_body")
+    for name in ("operation_materiality_body", "_normalize_address"):
+        assert not hasattr(claim_owner, name)
+        monkeypatch.setattr(claim_owner, name, forbidden, raising=False)
+    dossier = _build()
+    assert dossier.valid
+    for member in dossier.members:
+        record = member.candidate_set.candidates.accepted_items[0]
+        assert member.selected_claim.candidate is record
+        FiOrdinaryCandidateMember.__post_init__(member)
+        assert member.member_id == member.recompute_member_id()
+        assert member.selected_claim.operation_materiality_commitment == record.operation_materiality_commitment
