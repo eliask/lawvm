@@ -1076,6 +1076,8 @@ from lawvm.core.timeline_occurrence import (  # noqa: E402
     TimelineInputOccurrenceRef,
     TimelineInputPopulationKind,
     TimelineVersionIndexAccount,
+    TimelineVersionExecutionAccount,
+    TimelineServingVersionIndex,
     _ordered_temporal_event_population_root as _ordered_temporal_event_population_root,
     _require_timeline_map_key_address_join,
     timeline_temporal_event_occurrence_root,
@@ -4248,7 +4250,7 @@ class TimelineCompilationResult:
                 or self.output_verification_agreement is None
                 or verified.output_verification is not self.output_verification_agreement
                 or self.version_index_account is None
-                or verified.version_index is not self.version_index_account
+                or verified.execution_account is not self.version_index_account.execution_account
                 or self.required_effect_influence_account is None
                 or verified.required_effect_influence_account
                 is not self.required_effect_influence_account
@@ -4316,13 +4318,13 @@ class TimelineCompilationResult:
 # ``OutputKey``, or receipt, and mints no replay authority.
 # ---------------------------------------------------------------------------
 
+import lawvm.core.timeline_occurrence as _timeline_occurrence  # noqa: E402
 from lawvm.core.timeline_occurrence import (  # noqa: E402
     _COMMITTED_CONTRIBUTION_VERSION_PRODUCER_SCHEMA,
     _closed_output_subject_for_producer,
     _provision_version_root,
     CommittedContributionVersionProducer,
     OutputKey,
-    TimelineMapWorkspaceFinishBundle,
     TimelineCommittedContributionPrimaryOutputSubject,
     TimelineProducedVersionOutputRole,
     TimelineProducedVersionOutputSubject,
@@ -5867,13 +5869,14 @@ class VerifiedTimelineCompilation:
 
     input_account: TimelineCompilationInputAccount
     complete_history_input_account: TimelineCompleteHistoryInputAccount
-    finish_bundle: TimelineMapWorkspaceFinishBundle
+    finish_bundle: _timeline_occurrence.TimelineMapWorkspaceFinishBundle
     output_verification: TimelineOutputVerificationAgreement
     history_binding: (
         TimelineCheckedHistoryOutputBindingAgreement
         | TimelineOrdinaryHistoryOutputBindingAgreement
     )
-    version_index: TimelineVersionIndexAccount
+    execution_account: TimelineVersionExecutionAccount
+    _version_index: TimelineServingVersionIndex = field(init=False, repr=False, compare=False)
     required_effect_influence_account: TimelineRequiredEffectInfluenceAccount
     history_input: HistoryCompileInput
     absence_admission_context: TimelineAbsenceAdmissionContext
@@ -5887,6 +5890,11 @@ class VerifiedTimelineCompilation:
     executes_operations: ClassVar[bool] = False
 
     @property
+    def version_index(self) -> TimelineServingVersionIndex:
+        """Private derived lookup, never a caller-supplied execution account."""
+        return self._version_index
+
+    @property
     def timelines(self) -> Mapping[LegalAddress, ProvisionTimeline]:
         return self.finish_bundle.timelines
 
@@ -5895,28 +5903,33 @@ class VerifiedTimelineCompilation:
         return self.finish_bundle.frozen_product
 
     def __post_init__(self) -> None:
+        from lawvm.core.timeline_occurrence import (
+            TimelineMapWorkspaceFinishBundle,
+            assemble_timeline_serving_version_index,
+        )
+
+        if type(self.execution_account) is not TimelineVersionExecutionAccount:
+            raise TypeError("verified compilation requires its owned execution history")
+        TimelineVersionExecutionAccount.__post_init__(self.execution_account)
+        if self.execution_account.input_account is not self.input_account:
+            raise ValueError("verified compilation execution history changed its original input")
         if type(self.input_account) is not TimelineCompilationInputAccount:
             raise TypeError("verified compilation requires its exact input account")
         if type(self.complete_history_input_account) is not TimelineCompleteHistoryInputAccount:
             raise TypeError("verified compilation requires its exact complete history account")
         if self.complete_history_input_account.legacy_input_account is not self.input_account:
             raise ValueError("verified compilation changed the admitted input account")
-        from lawvm.core.timeline_occurrence import TimelineMapWorkspaceFinishBundle
-
         if type(self.finish_bundle) is not TimelineMapWorkspaceFinishBundle:
             raise TypeError("verified compilation requires the exact finish bundle")
+        object.__setattr__(self, "_version_index", assemble_timeline_serving_version_index(self.execution_account))
         if type(self.output_verification) is not TimelineOutputVerificationAgreement:
             raise TypeError("verified compilation requires independent output verification")
-        if type(self.version_index) is not TimelineVersionIndexAccount:
-            raise TypeError("verified compilation requires the exact version index")
         if type(self.required_effect_influence_account) is not TimelineRequiredEffectInfluenceAccount:
             raise TypeError("verified compilation requires an explicit influence account")
         if type(self.absence_admission_context) is not TimelineAbsenceAdmissionContext:
             raise TypeError("verified compilation requires compile-owned absence evidence")
         if self.absence_admission_context.input_account is not self.input_account:
             raise ValueError("verified compilation absence evidence changed its input account")
-        if self.version_index.input_account_root != self.input_account.account_root:
-            raise ValueError("verified compilation index belongs to another invocation")
         if type(self.issues) is not tuple or any(type(issue) is not TimelineIssue for issue in self.issues):
             raise TypeError("verified compilation requires its exact issue population")
         if (

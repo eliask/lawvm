@@ -15,31 +15,19 @@ from lawvm.core.timeline_occurrence import (
     TimelineSnapshotOwnership,
     classify_timeline_snapshot_ownership,
     name_timeline_snapshot_ownership,
-    TimelineBindingSeedInput,
-    TimelineBindingWorkAccount,
-    TimelineBindingWorkDisposition,
-    TimelineBindingWorkItem,
     TimelineInputOccurrenceRef,
     TimelineInputPopulationKind,
-    TimelineBoundVersionSeedAccount,
-    TimelineTargetBindingAccount,
-    TimelineTargetBindingDisposition,
     TimelineTargetBindingMethod,
     TimelineVersionDescendantPolicy,
     TimelineVersionExecutionAccount,
     TimelineVersionExecutionDisposition,
     TimelineVersionIndexAccount,
     TimelineVersionIndexDisposition,
-    TimelineVersionSeedDisposition,
-    assemble_timeline_version_execution_account,
     assemble_timeline_version_index,
     assign_timeline_input_occurrence_refs,
-    bind_timeline_binding_work_account,
     bind_timeline_input_occurrence,
     bind_timeline_named_source_target,
-    consume_timeline_binding_seed_input,
-    execute_timeline_bound_version_seed,
-    seed_timeline_target_binding_account,
+    execute_timeline_version,
     unique_timeline_input_occurrence_ref,
 )
 
@@ -227,73 +215,21 @@ def test_hash_seed_stable_and_wire_has_no_object_id() -> None:
         )
 
 
-def test_binding_seed_input_does_not_bind_or_seed() -> None:
-    from lawvm.core.timeline_plan import TimelineCompilationPlan
+def test_empty_execution_history_has_no_procedural_account_chain() -> None:
+    from lawvm.core.ir import IRNode, IRStatute
+    from lawvm.core.semantic_types import IRNodeKind
+    from lawvm.core.timeline import compile_timelines_ex
 
-    plan = TimelineCompilationPlan(
-        input_account_root=_ROOT_A,
-        observation_status="complete",
-        declared_population_status="complete",
-        identity_capture_status="complete",
-        execution_observation_status="not_observed",
-        operations=(),
-        events=(),
-        migrations=(),
-        selected_operation_order=(),
-        standalone_event_ids=(),
-        dependencies=(),
+    result = compile_timelines_ex(
+        IRStatute(statute_id="test/empty-history", title="", body=IRNode(kind=IRNodeKind.BODY)), (), include_plan=True
     )
-    seed_input = TimelineBindingSeedInput(
-        prewrite_plan=plan,
-        input_account_root=_ROOT_A,
-        accepted_operation_refs=(),
-        withheld_operation_refs=(),
-        excluded_operation_refs=(),
-        executable_event_refs=(),
-        excluded_event_refs=(),
-    )
-    assert seed_input.authorizes_mutation is False
-    assert seed_input.binds_targets is False
-    assert seed_input.seeds_versions is False
-    with pytest.raises(ValueError, match="fixed false"):
-        TimelineBindingSeedInput(
-            prewrite_plan=plan,
-            input_account_root=_ROOT_A,
-            accepted_operation_refs=(),
-            withheld_operation_refs=(),
-            excluded_operation_refs=(),
-            executable_event_refs=(),
-            excluded_event_refs=(),
-            replay_authorized=True,
-        )
-    work_account = consume_timeline_binding_seed_input(seed_input)
-    assert type(work_account) is TimelineBindingWorkAccount
-    assert work_account.authorizes_mutation is False
-    assert work_account.binds_targets is False
-    assert work_account.seeds_versions is False
-    assert work_account.operation_items == ()
-    assert work_account.event_items == ()
-    binding_account = bind_timeline_binding_work_account(
-        work_account,
-        owned_addresses={},
-    )
-    assert type(binding_account) is TimelineTargetBindingAccount
-    assert binding_account.binds_targets is True
-    assert binding_account.seeds_versions is False
-    assert binding_account.authorizes_mutation is False
-    assert binding_account.operation_bindings == ()
-    assert binding_account.event_bindings == ()
-    seed_account = seed_timeline_target_binding_account(
-        binding_account,
-        versions_by_address={},
-    )
-    assert type(seed_account) is TimelineBoundVersionSeedAccount
-    assert seed_account.seeds_versions is True
-    assert seed_account.binds_targets is False
-    assert seed_account.authorizes_mutation is False
-    assert seed_account.operation_seeds == ()
-    assert seed_account.event_seeds == ()
-
+    history = result.version_index_account.execution_account
+    assert history.original_operations == history.original_temporal_events == ()
+    assert history.operation_executions == history.event_executions == ()
+    assert history.prewrite_plan.input_account_root == result.timeline_plan.input_account_root
+    assert history.prewrite_plan.execution_observation_status == "not_observed"
+    assert not hasattr(history, "seed_account")
+    assert history.authorizes_mutation is False
 
 def test_unique_occurrence_lookup_rejects_repeats_and_copies() -> None:
     row = {"label": "3"}
@@ -410,72 +346,11 @@ def test_compile_timelines_keeps_distinct_occurrence_indexes_and_event_membershi
     index_account = result.version_index_account
     assert type(index_account) is TimelineVersionIndexAccount
     execution_account = index_account.execution_account
-    seed_account = execution_account.seed_account
-    target_account = seed_account.binding_account
-    work_account = target_account.work_account
-    seed_input = work_account.seed_input
-    assert seed_input.binds_targets is False
-    assert seed_input.seeds_versions is False
-    assert tuple(ref.occurrence_coordinate for ref in seed_input.accepted_operation_refs) == (0, 1)
-    assert seed_input.excluded_operation_refs == ()
-    assert tuple(ref.occurrence_coordinate for ref in seed_input.executable_event_refs) == (0,)
-    assert tuple(ref.occurrence_coordinate for ref in seed_input.excluded_event_refs) == (1,)
-    assert work_account.binds_targets is False
-    assert work_account.seeds_versions is False
-    assert work_account.authorizes_mutation is False
-    assert [item.disposition for item in work_account.operation_items] == [
-        TimelineBindingWorkDisposition.REQUIRES_BINDING,
-        TimelineBindingWorkDisposition.REQUIRES_BINDING,
-    ]
-    assert [item.named_source_target for item in work_account.operation_items] == [first_address, second_address]
-    assert [item.disposition for item in work_account.event_items] == [
-        TimelineBindingWorkDisposition.REQUIRES_BINDING,
-        TimelineBindingWorkDisposition.EXCLUDED,
-    ]
-    assert target_account.binds_targets is True
-    assert target_account.seeds_versions is False
-    assert target_account.authorizes_mutation is False
-    assert [
-        item.disposition for item in target_account.operation_bindings
-    ] == [
-        TimelineTargetBindingDisposition.BOUND,
-        TimelineTargetBindingDisposition.BOUND,
-    ]
-    assert [
-        None if item.named_binding is None else item.named_binding.bound_target
-        for item in target_account.operation_bindings
-    ] == [first_address, second_address]
-    assert [
-        item.disposition for item in target_account.event_bindings
-    ] == [
-        TimelineTargetBindingDisposition.NOT_REQUIRED,
-        TimelineTargetBindingDisposition.EXCLUDED,
-    ]
-    assert seed_account.seeds_versions is True
-    assert seed_account.binds_targets is False
-    assert seed_account.authorizes_mutation is False
-    assert [
-        item.disposition for item in seed_account.operation_seeds
-    ] == [
-        TimelineVersionSeedDisposition.SEEDED,
-        TimelineVersionSeedDisposition.SEEDED,
-    ]
-    assert [item.address for item in seed_account.operation_seeds] == [
-        first_address,
-        second_address,
-    ]
-    assert seed_account.operation_seeds[0].version is not None
-    assert seed_account.operation_seeds[0].version.content is not None
-    assert seed_account.operation_seeds[0].version.content.text == "old-1"
-    assert seed_account.operation_seeds[1].version is not None
-    assert seed_account.operation_seeds[1].version.content is not None
-    assert seed_account.operation_seeds[1].version.content.text == "old-2"
-    assert [
-        item.disposition for item in seed_account.event_seeds
-    ] == [
-        TimelineVersionSeedDisposition.NOT_REQUIRED,
-        TimelineVersionSeedDisposition.SKIPPED_EXCLUDED,
-    ]
+    assert execution_account.original_operations == (first_op, second_op)
+    assert execution_account.original_temporal_events == (enacted_event, draft_event)
+    assert [row.occurrence_ref.occurrence_coordinate for row in execution_account.operation_executions] == [0, 1]
+    assert [row.named_binding.bound_target for row in execution_account.operation_executions] == [first_address, second_address]
+    assert [row.prestate.versions[0].content.text for row in execution_account.operation_executions] == ["old-1", "old-2"]
     assert type(execution_account) is TimelineVersionExecutionAccount
     assert execution_account.executes_versions is True
     assert execution_account.authorizes_mutation is False
@@ -497,9 +372,7 @@ def test_compile_timelines_keeps_distinct_occurrence_indexes_and_event_membershi
     assert first_delta.content.text == "new-1"
     assert second_delta.content is not None
     assert second_delta.content.text == "new-2"
-    assert seed_account.operation_seeds[0].version is not None
-    assert seed_account.operation_seeds[0].version.content is not None
-    assert seed_account.operation_seeds[0].version.content.text == "old-1"
+    assert execution_account.operation_executions[0].prestate.versions[0].content.text == "old-1"
     assert [
         item.disposition for item in execution_account.event_executions
     ] == [
@@ -531,7 +404,7 @@ def test_compile_timelines_keeps_distinct_occurrence_indexes_and_event_membershi
         TimelineVersionIndexDisposition.SKIPPED_EXCLUDED,
     ]
     assert tuple(item.occurrence_index for item in result.timeline_plan.selected_operation_order) == tuple(
-        ref.occurrence_coordinate for ref in seed_input.accepted_operation_refs
+        row.occurrence_ref.occurrence_coordinate for row in execution_account.operation_executions
     )
     first_content = result.timelines[first_address].versions[-1].content
     second_content = result.timelines[second_address].versions[-1].content
@@ -943,6 +816,41 @@ def test_occurrence_root_refuses_an_indistinguishable_repeated_input() -> None:
         "SKIPPED_PREWRITE",
     ],
 )
+def _flat_execution_history(*, missing_payload: bool = False) -> TimelineVersionExecutionAccount:
+    from lawvm.core.ir import IRNode, IRStatute, LegalOperation
+    from lawvm.core.provenance import OperationSource
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+    from lawvm.core.temporal import TemporalEvent, TemporalScope
+    from lawvm.core.timeline import compile_timelines_ex
+
+    address = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(
+        statute_id="test/flat-history",
+        title="",
+        body=IRNode(kind=IRNodeKind.BODY, children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="old"),)),
+    )
+    source = OperationSource(statute_id="2024/flat", effective="2024-01-01")
+    operation = LegalOperation(
+        op_id="flat-op",
+        sequence=1,
+        action=StructuralAction.REPLACE,
+        target=address,
+        payload=None if missing_payload else IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
+        source=source,
+        group_id="flat-group",
+    )
+    event = TemporalEvent(
+        event_id="flat-event",
+        kind="commence",
+        effective="2024-01-01",
+        group_id="flat-group",
+        source=source,
+        scope=TemporalScope(target_statute=base.statute_id),
+    )
+    return compile_timelines_ex(
+        base, (operation,), temporal_events=(event,), include_plan=True
+    ).version_index_account.execution_account
+
 def _empty_plan(*, observation_status: Literal["complete", "unavailable"] = "complete"):
     from lawvm.core.timeline_plan import TimelineCompilationPlan
 
@@ -978,265 +886,67 @@ def _event_ref(coordinate: int = 0) -> TimelineInputOccurrenceRef:
     )
 
 
-def test_binding_seed_rejects_overlapping_and_wrong_kind_partitions() -> None:
-    plan = _empty_plan()
-    accepted = _operation_ref(0)
-    with pytest.raises(ValueError, match="disjoint"):
-        TimelineBindingSeedInput(
-            prewrite_plan=plan,
-            input_account_root=_ROOT_A,
-            accepted_operation_refs=(accepted,),
-            withheld_operation_refs=(accepted,),
-            excluded_operation_refs=(),
-            executable_event_refs=(),
-            excluded_event_refs=(),
+def test_execution_history_rejects_missing_duplicate_and_foreign_occurrences() -> None:
+    history = _flat_execution_history()
+    row = history.operation_executions[0]
+    for rows in (
+        (),
+        (row, row),
+        (replace(row, occurrence_ref=replace(row.occurrence_ref, input_account_root=_ROOT_B)),),
+    ):
+        with pytest.raises(ValueError, match="conserve"):
+            replace(history, operation_executions=rows)
+
+def test_named_binding_and_flat_executor_preserve_actual_facts() -> None:
+    from lawvm.core.semantic_types import StructuralAction
+
+    history = _flat_execution_history()
+    returned = history.operation_executions[0]
+    original = history.original_operations[0]
+    address = original.target
+    assert returned.named_binding.method is TimelineTargetBindingMethod.EXACT
+    assert returned.prestate.versions[0].content.text == "old"
+    draft = replace(
+        returned,
+        disposition=TimelineVersionExecutionDisposition.SKIPPED_PREWRITE,
+        deltas=(),
+        descendant_policy=TimelineVersionDescendantPolicy.NONE,
+        issues=(),
+    )
+    arguments = dict(
+        write_address=address,
+        effective="2024-01-01",
+        enacted="2024-01-01",
+        temporal_expires="",
+        temporal_applicability=(),
+        operation_applicability=(),
+        replay_origin=None,
+    )
+    executed = execute_timeline_version(draft, original, **arguments)
+    assert executed.deltas[0].version.content.text == "new"
+    assert executed.prestate is returned.prestate
+    assert executed.occurrence_ref is returned.occurrence_ref
+    failed = execute_timeline_version(draft, replace(original, payload=None), **arguments)
+    assert failed.disposition is TimelineVersionExecutionDisposition.FAILED_MISSING_PAYLOAD
+    assert failed.issues[0].kind == "missing_replace_payload"
+    assert failed.deltas == ()
+    renumber = execute_timeline_version(
+        draft,
+        replace(original, action=StructuralAction.RENUMBER, destination=LegalAddress(path=(("section", "2"),))),
+        **arguments,
+    )
+    assert renumber.disposition is TimelineVersionExecutionDisposition.SKIPPED_RENUMBER_FAMILY
+    with pytest.raises(ValueError, match="bound execution address"):
+        execute_timeline_version(
+            draft, original, **{**arguments, "write_address": LegalAddress(path=(("section", "99"),))}
         )
-    with pytest.raises(ValueError, match="operation_row"):
-        TimelineBindingSeedInput(
-            prewrite_plan=plan,
-            input_account_root=_ROOT_A,
-            accepted_operation_refs=(_event_ref(0),),
-            withheld_operation_refs=(),
-            excluded_operation_refs=(),
-            executable_event_refs=(),
-            excluded_event_refs=(),
-        )
-
-
-def test_binding_work_names_planned_source_target_without_live_binding() -> None:
-    from lawvm.core.ir import LegalAddress
-    from lawvm.core.timeline_plan import (
-        TimelineCompilationPlan,
-        TimelinePlanOperation,
-        TimelinePlanOperationRef,
-    )
-
-    named_target = LegalAddress(path=(("section", "99"),))
-    reference = TimelinePlanOperationRef(
-        source_statute="2026/87",
-        operation_id="op-99",
-        sequence=0,
-        target=named_target,
-        occurrence_index=0,
-    )
-    plan = TimelineCompilationPlan(
-        input_account_root=_ROOT_A,
-        observation_status="complete",
-        declared_population_status="complete",
-        identity_capture_status="complete",
-        execution_observation_status="not_observed",
-        operations=(
-            TimelinePlanOperation(
-                reference=reference,
-                action="replace",
-                effective="2026-01-01",
-                disposition="planned",
-            ),
-        ),
-        events=(),
-        migrations=(),
-        selected_operation_order=(reference,),
-        standalone_event_ids=(),
-        dependencies=(),
-    )
-    seed_input = TimelineBindingSeedInput(
-        prewrite_plan=plan,
-        input_account_root=_ROOT_A,
-        accepted_operation_refs=(_operation_ref(0),),
-        withheld_operation_refs=(),
-        excluded_operation_refs=(),
-        executable_event_refs=(),
-        excluded_event_refs=(),
-    )
-    account = consume_timeline_binding_seed_input(seed_input)
-    assert len(account.operation_items) == 1
-    item = account.operation_items[0]
-    assert type(item) is TimelineBindingWorkItem
-    assert item.disposition is TimelineBindingWorkDisposition.REQUIRES_BINDING
-    assert item.named_source_target == named_target
-    assert item.binds_targets is False
-    assert item.seeds_versions is False
-    assert item.authorizes_mutation is False
-    assert account.binds_targets is False
-    assert account.seeds_versions is False
-    assert account.authorizes_mutation is False
-    owned = {named_target: object()}
-    missing = LegalAddress(path=(("section", "100"),))
-    exact = bind_timeline_named_source_target(
-        named_target,
-        owned_addresses=cast(Any, owned),
-    )
-    assert exact.method is TimelineTargetBindingMethod.EXACT
-    assert exact.bound_target == named_target
-    assert exact.binds_targets is True
-    assert exact.seeds_versions is False
-    assert exact.authorizes_mutation is False
+    with pytest.raises(ValueError, match="not present at the write address"):
+        assemble_timeline_version_index(history, versions_by_address={address: returned.prestate})
     unbound = bind_timeline_named_source_target(
-        missing,
-        owned_addresses=cast(Any, owned),
+        LegalAddress(path=(("section", "99"),)), owned_addresses={address: returned.prestate}
     )
     assert unbound.method is TimelineTargetBindingMethod.NONE
     assert unbound.bound_target is None
-    live = bind_timeline_binding_work_account(
-        account,
-        owned_addresses=cast(Any, owned),
-    )
-    assert live.binds_targets is True
-    assert live.seeds_versions is False
-    assert live.authorizes_mutation is False
-    assert live.operation_bindings[0].disposition is TimelineTargetBindingDisposition.BOUND
-    assert live.operation_bindings[0].named_binding is not None
-    assert live.operation_bindings[0].named_binding.bound_target == named_target
-    missing_live = bind_timeline_binding_work_account(
-        account,
-        owned_addresses={},
-    )
-    assert missing_live.operation_bindings[0].disposition is TimelineTargetBindingDisposition.UNBOUND
-    from lawvm.core.ir import ProvisionVersion
-
-    seed_version = ProvisionVersion(
-        effective="2000-01-01",
-        enacted="2000-01-01",
-        content=None,
-    )
-    seeded = seed_timeline_target_binding_account(
-        live,
-        versions_by_address=cast(Any, {named_target: (seed_version,)}),
-    )
-    assert seeded.seeds_versions is True
-    assert seeded.authorizes_mutation is False
-    assert seeded.operation_seeds[0].disposition is TimelineVersionSeedDisposition.SEEDED
-    assert seeded.operation_seeds[0].address == named_target
-    assert seeded.operation_seeds[0].version is seed_version
-    skipped = seed_timeline_target_binding_account(
-        missing_live,
-        versions_by_address={},
-    )
-    assert skipped.operation_seeds[0].disposition is TimelineVersionSeedDisposition.SKIPPED_UNBOUND
-    assert skipped.operation_seeds[0].version is None
-    with pytest.raises(ValueError, match="no seeded timeline"):
-        seed_timeline_target_binding_account(
-            live,
-            versions_by_address={},
-        )
-    from lawvm.core.ir import IRNode, LegalOperation
-    from lawvm.core.provenance import OperationSource
-    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
-
-    replace_op = LegalOperation(
-        op_id="seed-exec-replace",
-        sequence=0,
-        action=StructuralAction.REPLACE,
-        target=named_target,
-        payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="new"),
-        source=OperationSource(statute_id="2024/exec", effective="2024-01-01"),
-    )
-    executed = execute_timeline_bound_version_seed(
-        seeded.operation_seeds[0],
-        replace_op,
-        write_address=named_target,
-        effective="2024-01-01",
-        enacted="2024-01-01",
-        temporal_expires="",
-        temporal_applicability=(),
-        operation_applicability=(),
-        replay_origin=None,
-    )
-    assert executed.disposition is TimelineVersionExecutionDisposition.EXECUTED
-    assert executed.executes_versions is True
-    assert executed.authorizes_mutation is False
-    assert executed.descendant_policy is TimelineVersionDescendantPolicy.ALL
-    assert executed.deltas[0].version.content is not None
-    assert executed.deltas[0].version.content.text == "new"
-    assert seeded.operation_seeds[0].version is seed_version
-    missing_payload = LegalOperation(
-        op_id="seed-exec-missing",
-        sequence=1,
-        action=StructuralAction.REPLACE,
-        target=named_target,
-        payload=None,
-        source=OperationSource(statute_id="2024/exec", effective="2024-01-01"),
-    )
-    failed = execute_timeline_bound_version_seed(
-        seeded.operation_seeds[0],
-        missing_payload,
-        write_address=named_target,
-        effective="2024-01-01",
-        enacted="2024-01-01",
-        temporal_expires="",
-        temporal_applicability=(),
-        operation_applicability=(),
-        replay_origin=None,
-    )
-    assert failed.disposition is TimelineVersionExecutionDisposition.FAILED_MISSING_PAYLOAD
-    assert failed.executes_versions is False
-    assert failed.authorizes_mutation is False
-    assert failed.deltas == ()
-    assert failed.issues[0].kind == "missing_replace_payload"
-    renumber_op = LegalOperation(
-        op_id="seed-exec-renumber",
-        sequence=2,
-        action=StructuralAction.RENUMBER,
-        target=named_target,
-        destination=LegalAddress(path=(("section", "2"),)),
-        source=OperationSource(statute_id="2024/exec", effective="2024-01-01"),
-    )
-    skipped_renumber = execute_timeline_bound_version_seed(
-        seeded.operation_seeds[0],
-        renumber_op,
-        write_address=named_target,
-        effective="2024-01-01",
-        enacted="2024-01-01",
-        temporal_expires="",
-        temporal_applicability=(),
-        operation_applicability=(),
-        replay_origin=None,
-    )
-    assert skipped_renumber.disposition is TimelineVersionExecutionDisposition.SKIPPED_RENUMBER_FAMILY
-    assert skipped_renumber.executes_versions is False
-    assert skipped_renumber.authorizes_mutation is False
-    assembled = assemble_timeline_version_execution_account(
-        seeded,
-        operation_executions=(executed,),
-    )
-    assert assembled.executes_versions is True
-    assert assembled.authorizes_mutation is False
-    assert assembled.operation_executions[0] is executed
-    indexed = assemble_timeline_version_index(
-        assembled,
-        versions_by_address=cast(Any, {
-            named_target: (seed_version, executed.deltas[0].version),
-        }),
-    )
-    assert indexed.indexes_versions is True
-    assert indexed.executes_versions is False
-    assert indexed.authorizes_mutation is False
-    assert indexed.operation_items[0].disposition is TimelineVersionIndexDisposition.INDEXED
-    assert indexed.operation_items[0].version is executed.deltas[0].version
-    assert (
-        indexed.operation_items[0].snapshot_ownership
-        is TimelineSnapshotOwnership.NODE_ONLY
-    )
-    assert indexed.names_snapshot_ownership is True
-    with pytest.raises(ValueError, match="not present at the write address"):
-        assemble_timeline_version_index(
-            assembled,
-            versions_by_address=cast(Any, {named_target: (seed_version,)}),
-        )
-    other_target = LegalAddress(path=(("section", "9"),))
-    with pytest.raises(ValueError, match="seeded bound address"):
-        execute_timeline_bound_version_seed(
-            seeded.operation_seeds[0],
-            replace_op,
-            write_address=other_target,
-            effective="2024-01-01",
-            enacted="2024-01-01",
-            temporal_expires="",
-            temporal_applicability=(),
-            operation_applicability=(),
-            replay_origin=None,
-        )
-
 
 def test_materialize_pit_ex_consumes_indexed_snapshot_ownership() -> None:
     from dataclasses import replace as dc_replace
@@ -1399,83 +1109,25 @@ def test_indexed_versions_name_snapshot_ownership() -> None:
     assert classify_timeline_snapshot_ownership(repeal) is TimelineSnapshotOwnership.TOMBSTONE
 
 
-def test_binding_work_records_unavailable_plan_without_naming_a_target() -> None:
-    seed_input = TimelineBindingSeedInput(
-        prewrite_plan=_empty_plan(observation_status="unavailable"),
-        input_account_root=_ROOT_A,
-        accepted_operation_refs=(_operation_ref(0),),
-        withheld_operation_refs=(_operation_ref(1),),
-        excluded_operation_refs=(_operation_ref(2),),
-        executable_event_refs=(_event_ref(0),),
-        excluded_event_refs=(_event_ref(1),),
+def test_execution_history_preserves_explicit_unavailable_plan() -> None:
+    history = _flat_execution_history()
+    unavailable = replace(history.prewrite_plan, observation_status="unavailable")
+    retained = replace(
+        history,
+        prewrite_plan=unavailable,
+        operation_executions=tuple(replace(row, plan_occurrence=None) for row in history.operation_executions),
+        event_executions=tuple(replace(row, plan_occurrence=None) for row in history.event_executions),
     )
-    account = consume_timeline_binding_seed_input(seed_input)
-    assert [item.disposition for item in account.operation_items] == [
-        TimelineBindingWorkDisposition.PLAN_UNAVAILABLE,
-        TimelineBindingWorkDisposition.WITHHELD,
-        TimelineBindingWorkDisposition.EXCLUDED,
-    ]
-    assert all(item.named_source_target is None for item in account.operation_items)
-    assert [item.disposition for item in account.event_items] == [
-        TimelineBindingWorkDisposition.PLAN_UNAVAILABLE,
-        TimelineBindingWorkDisposition.EXCLUDED,
-    ]
-    live = bind_timeline_binding_work_account(account, owned_addresses={})
-    assert [item.disposition for item in live.operation_bindings] == [
-        TimelineTargetBindingDisposition.PLAN_UNAVAILABLE,
-        TimelineTargetBindingDisposition.WITHHELD,
-        TimelineTargetBindingDisposition.EXCLUDED,
-    ]
-    assert all(item.named_binding is None for item in live.operation_bindings)
+    assert retained.prewrite_plan.observation_status == "unavailable"
+    assert retained.operation_executions[0].disposition is TimelineVersionExecutionDisposition.EXECUTED
+    assert retained.operation_executions[0].prestate is history.operation_executions[0].prestate
 
-
-def test_binding_work_rejects_plan_seed_disagreement() -> None:
-    from lawvm.core.ir import LegalAddress
-    from lawvm.core.timeline_plan import (
-        TimelineCompilationPlan,
-        TimelinePlanOperation,
-        TimelinePlanOperationRef,
-    )
-
-    reference = TimelinePlanOperationRef(
-        source_statute="2026/87",
-        operation_id="op-1",
-        sequence=0,
-        target=LegalAddress(path=(("section", "1"),)),
-        occurrence_index=0,
-    )
-    plan = TimelineCompilationPlan(
-        input_account_root=_ROOT_A,
-        observation_status="complete",
-        declared_population_status="complete",
-        identity_capture_status="complete",
-        execution_observation_status="not_observed",
-        operations=(
-            TimelinePlanOperation(
-                reference=reference,
-                action="replace",
-                effective="2026-01-01",
-                disposition="withheld",
-            ),
-        ),
-        events=(),
-        migrations=(),
-        selected_operation_order=(),
-        standalone_event_ids=(),
-        dependencies=(),
-    )
-    seed_input = TimelineBindingSeedInput(
-        prewrite_plan=plan,
-        input_account_root=_ROOT_A,
-        accepted_operation_refs=(_operation_ref(0),),
-        withheld_operation_refs=(),
-        excluded_operation_refs=(),
-        executable_event_refs=(),
-        excluded_event_refs=(),
-    )
-    with pytest.raises(ValueError, match="does not match the seed partition"):
-        consume_timeline_binding_seed_input(seed_input)
-
+def test_execution_history_rejects_replacement_of_consumed_plan_witness() -> None:
+    history = _flat_execution_history()
+    original = history.prewrite_plan.operations[0]
+    changed = replace(original, effective="2025-01-01")
+    with pytest.raises(ValueError, match="captured consumed plan"):
+        replace(history, prewrite_plan=replace(history.prewrite_plan, operations=(changed,)))
 
 
 
@@ -5014,6 +4666,8 @@ class TestDeclaredProducerPopulation:
             "apply_standalone_event_plan",
             "bind_standalone_event_input_population",
             "bind_history_composition_projection",
+            "bind_ordinary_history_composition_projection",
+            "bind_named_source_target",
             "build_standalone_event_planning_request",
             "contains_address",
             "declare_producer_population",
@@ -5776,6 +5430,7 @@ class TestDeclaredProducerPopulation:
                 candidate=candidate,
             ),
             "declare_producer_population": lambda: workspace.declare_producer_population(population),
+            "bind_named_source_target": lambda: workspace.bind_named_source_target(address),
             "bind_standalone_event_input_population": lambda: workspace.bind_standalone_event_input_population(
                 cast(Any, None),
                 planner=cast(Any, None),

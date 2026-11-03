@@ -16,7 +16,6 @@ from lawvm.core.timeline_occurrence import (
     OperationVersionProducer,
     TimelineProducedVersionOutputRole,
     TimelineVersionIndexAccount,
-    assemble_timeline_version_execution_account,
     assemble_timeline_version_index,
 )
 from lawvm.core.timeline_results import (
@@ -36,7 +35,7 @@ from tests.test_fi_outside_ordinary_composition import (
 def _swap_same_address_execution_deltas(
     compiled: VerifiedTimelineCompilation,
 ) -> TimelineVersionIndexAccount:
-    account = compiled.version_index.execution_account
+    account = compiled.execution_account
     first, second = account.operation_executions
     assert first.write_address == second.write_address
     swapped = replace(
@@ -85,19 +84,24 @@ def test_fi_raw_parent_query_works_without_legacy_result_or_map_consumer(
     assert compiled.parent_output_binding is not None
     assert compiled.parent_output_binding.parent_agreement.parent_receiving_input is original
     assert compiled.parent_output_binding.returned_timelines is compiled.timelines
-    assert [
-        item.execution.deltas[0].version.effective
-        for item in compiled.version_index.operation_items
-    ] == ["2024-01-01", "2027-01-01"]
+    assert [item.version.effective for item in compiled.version_index.operation_items] == ["2024-01-01", "2027-01-01"]
     assert compiled.required_effect_influence_account.influence_count >= 2
     assert compiled.absence_admission_context.input_account is compiled.input_account
     assert any(
-        issue.kind == "required_effect_influence_active"
-        for issue in run.replay_result.products.materialization_issues
+        issue.kind == "required_effect_influence_active" for issue in run.replay_result.products.materialization_issues
     )
 
 
-@pytest.mark.parametrize("attack", ("empty_influence", "empty_index", "skipped_execution_index", "swapped_same_address_index", "swapped_index_and_unbound_primary_rows"))
+@pytest.mark.parametrize(
+    "attack",
+    (
+        "empty_influence",
+        "empty_index",
+        "skipped_execution_index",
+        "swapped_same_address_index",
+        "swapped_index_and_unbound_primary_rows",
+    ),
+)
 def test_fi_raw_parent_query_refuses_substituted_owned_fact(
     monkeypatch: pytest.MonkeyPatch,
     attack: str,
@@ -122,14 +126,16 @@ def test_fi_raw_parent_query_refuses_substituted_owned_fact(
             empty = copy.copy(compiled.version_index)
             object.__setattr__(empty, "operation_items", ())
             object.__setattr__(empty, "event_items", ())
-            object.__setattr__(candidate, "version_index", empty)
+            empty_history = copy.copy(compiled.execution_account)
+            object.__setattr__(empty_history, "operation_executions", ())
+            object.__setattr__(empty_history, "event_executions", ())
+            object.__setattr__(candidate, "execution_account", empty_history)
         elif attack in {"swapped_same_address_index", "swapped_index_and_unbound_primary_rows"}:
             swapped_index = _swap_same_address_execution_deltas(compiled)
-            object.__setattr__(candidate, "version_index", swapped_index)
+            object.__setattr__(candidate, "execution_account", swapped_index.execution_account)
             if attack == "swapped_index_and_unbound_primary_rows":
                 by_coordinate = {
-                    item.execution.seed.binding.work_item.occurrence_ref.occurrence_coordinate:
-                    item.execution.deltas[0].version
+                    item.execution.occurrence_ref.occurrence_coordinate: item.execution.deltas[0].version
                     for item in swapped_index.operation_items
                 }
                 rows = []
@@ -152,20 +158,16 @@ def test_fi_raw_parent_query_refuses_substituted_owned_fact(
                 object.__setattr__(parent, "finish_bundle", finish)
                 object.__setattr__(candidate, "parent_output_binding", parent)
         else:
-            skipped = assemble_timeline_version_execution_account(
-                compiled.version_index.execution_account.seed_account,
-                operation_executions=(),
-            )
-            index = assemble_timeline_version_index(
-                skipped,
-                versions_by_address=compiled.timelines,
-                enrichment_joins=compiled.finish_bundle.join_populations.enrichment_joins,
-            )
-            object.__setattr__(candidate, "version_index", index)
+            skipped = copy.copy(compiled.execution_account)
+            object.__setattr__(skipped, "operation_executions", ())
+            object.__setattr__(candidate, "execution_account", skipped)
         return real_query(candidate, *args, **kwargs)
 
     monkeypatch.setattr(timeline, "materialize_verified_parent_pit_ex", query)
-    with pytest.raises(ValueError, match="influence differs|index does not conserve|index dropped|own producer's primary value|typed produced output"):
+    with pytest.raises(
+        ValueError,
+        match="influence differs|conserve|index dropped|own producer's primary value|typed produced output|original_metadata|original_origin",
+    ):
         _honest_ordinary_run(monkeypatch, mode="legal_pit")
     assert reached == [attack]
 
@@ -243,15 +245,14 @@ def test_fi_raw_parent_receiver_guard_is_live(
     assert observed == [0]
     assert run.replay_result.products.materialization_stage is not None
     assert not any(
-        issue.kind == "required_effect_influence_active"
-        for issue in run.replay_result.products.materialization_issues
+        issue.kind == "required_effect_influence_active" for issue in run.replay_result.products.materialization_issues
     )
 
 
 def test_fi_raw_parent_primary_output_join_is_live(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Disabling only the own-primary value check exposes the swapped index."""
+    """Disabling original execution admission exposes the swapped derived index."""
     _permit_synthetic_parent_query_setup(monkeypatch)
     real_query = timeline.materialize_verified_parent_pit_ex
     real_materializer = timeline.materialize_pit_ex
@@ -259,18 +260,17 @@ def test_fi_raw_parent_primary_output_join_is_live(
 
     def materializer(*args: Any, **kwargs: Any) -> Any:
         index = kwargs["version_index_account"]
-        observed.append([
-            item.execution.deltas[0].version.effective
-            for item in index.operation_items
-        ])
+        observed.append([item.version.effective for item in index.operation_items])
         return real_materializer(*args, **kwargs)
 
     def query(compiled: VerifiedTimelineCompilation, *args: Any, **kwargs: Any) -> Any:
         candidate = copy.copy(compiled)
-        object.__setattr__(candidate, "version_index", _swap_same_address_execution_deltas(compiled))
+        object.__setattr__(
+            candidate, "execution_account", _swap_same_address_execution_deltas(compiled).execution_account
+        )
         return real_query(candidate, *args, **kwargs)
 
-    monkeypatch.setattr(timeline, "_provision_version_root", lambda version: "disabled-own-primary-value-check")
+    monkeypatch.setattr(timeline, "_require_original_timeline_execution", lambda *args, **kwargs: None)
     monkeypatch.setattr(timeline, "materialize_pit_ex", materializer)
     monkeypatch.setattr(timeline, "materialize_verified_parent_pit_ex", query)
     _honest_ordinary_run(monkeypatch, mode="legal_pit")

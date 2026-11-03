@@ -42,9 +42,41 @@ compatible.
 parent history and separately retained parent receiving input. It returns
 `VerifiedTimelineCompilation` directly from the actual finish, without
 constructing `TimelineCompilationResult`. The required result retains its
-admitted history, complete influence, actual version index, compile-owned
-absence context, issues, optional plan, and original-to-finish binding. Its
+admitted history, complete influence, actual execution history, compile-owned
+absence context, issues, optional observation plan, and original-to-finish binding. Its
 map and frozen product are projections of that finish.
+
+The execution history retains the independently captured input account and
+operation/event tuples, one actual consumed plan, and one flat returned outcome
+per original occurrence. Each outcome directly retains its input reference,
+consumed plan witness, actual named binding and immediate target timeline or
+absence, output deltas, and returned failure/event evidence. Binding work and
+version seeding are private computations; no binding/work/seed account chain is
+retained. The modern result's serving index derives only original occurrence,
+optional landed primary version and retained snapshot ownership. It carries
+no redundant terminal-cause disposition; detailed zero/failure outcomes stay in
+the execution owner. It has no execution-history or diagnostic backlink and is never a separately
+supplied constructor value. The receiver reads the execution owner directly
+when checking original populations, closed outcomes and own-primary joins.
+Legacy result and materializer APIs retain their explicit diagnostic/index
+compatibility projection over that same owner; the modern serving route does
+not construct it.
+
+Fold diagnostic attribution remains raw run-local evidence. The old frozen
+profiles do not commit that diagnostic population or its exact message text,
+and agreement with the result's issue tuple is not independent provenance.
+Importing a required compilation does not promote those raw diagnostics to
+checked actual-returned evidence. They do not enter the modern serving view
+or decide serving eligibility. Constructor-failure records are checked for
+consistency with the original action and payload condition, and with the issue
+kind and source. Outside the qualified append-only family below, the reported
+failure address is checked only for internal consistency with the candidate's
+write address. Its address, prestate and actual early-exit order remain raw
+run-local attribution and do not enter the serving view. Only the qualified
+family independently binds those facts to the original inputs and reconstructed
+trace. Event exclusion is checked against original source authority, and event
+applications against the owning finished application facts, independently of
+diagnostic tokens.
 
 `materialize_verified_parent_pit_ex` receives the separately retained original
 again. It recomputes original-input, frozen-product, parent-receiving,
@@ -53,10 +85,34 @@ landing/enrichment joins. Typed producer, output and enrichment populations
 must match the independently verified frozen sections. Each executed index
 item joins its own producer's unique primary initial value; membership at the
 same address is insufficient. A constructor check alone does not admit the result.
+The receiver also checks full original operation source, sequence and legacy
+operation id, plus the existing compile-origin and absence-context seals. Those
+facts cannot be inferred from the reduced historical intrinsic-version roots.
 The receiving profile accepts no migration placement, scheduler adjustment or
 substitute map. Finland uses it for ordinary parent legal-PIT histories that
 request neither migration nor oracle-reflected temporary adjustment. Other
 projection profiles retain their explicit compatibility route.
+
+Immediate prestates are captured during the actual fold, after preceding
+operations and standalone event applications, rather than from an up-front
+genesis seed. Independent receiving qualification currently covers the closed
+append-only family with canonical base addresses, distinct operation/source-group
+keys, one original whole-work fixed-date group commencement per operation,
+globally distinct effective dates strictly after the base date, exact node
+targets without normalization/alias resolution, no target-version dependency,
+migration, addressable payload descendant, detached horizon, standalone writer,
+enrichment or transformation. Missing replacement targets and unsupported
+facets remain outside this qualification and preserve their actual negative
+serving outcomes. Admission examines the complete original population. The
+checker derives order and complete plan/event witnesses from separately received
+typed originals, then checks exact base and every own-primary value once.
+Each retained prestate is an address and boundary reference into one shared
+immutable actual append-order target history. The receiver checks that shared
+history once and each boundary without expanding older prefixes; it does not
+use a prefix of the final chronological map. Unknown or broader trace families
+retain exact run-local timeline revision values as compatibility evidence and their
+prior serving checks; they do not acquire an imported checked-binding claim.
+No old frozen profile is reinterpreted as a prestate or consumed-order commitment.
 
 This establishes custody of the raw history and preserves unresolved
 influence. It does not establish a checked original source, a source-complete

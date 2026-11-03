@@ -1,18 +1,7 @@
-"""Immutable occurrence coordinates and the binding-work consumer over them.
+"""Original occurrence coordinates, flat execution history and output custody.
 
-``TimelineInputOccurrenceRef`` names one input-account occurrence.
-``TimelineBindingSeedInput`` names the pre-write plan and occurrence
-populations the binding-work consumer must read.  The work-account
-consumer names every occurrence's binding work from that seed.
-``bind_timeline_binding_work_account`` binds those named source targets
-to already-owned timeline keys.  ``seed_timeline_target_binding_account``
-seeds the current ProvisionVersion at each accepted bound address.
-``execute_timeline_bound_version_seed`` constructs write-family
-ProvisionVersion deltas from a seeded bound item, planned row, and
-typed operation.  ``assemble_timeline_version_index`` indexes those
-already-executed bound versions against the completed address map
-and names each indexed version's snapshot ownership.  Authorizing
-mutation remains forbidden.
+Private binding/planning steps do not become retained account chains.
+Mutation and admission stay at their existing semantic owners.
 """
 
 import bisect
@@ -21,10 +10,10 @@ from dataclasses import dataclass, field, replace as dc_replace
 from enum import Enum, StrEnum
 import json
 from types import FunctionType, MappingProxyType
-from typing import TYPE_CHECKING, Literal, NamedTuple, Never, TypeVar, cast, final
+from typing import TYPE_CHECKING, ClassVar, Literal, NamedTuple, Never, TypeVar, cast, final
 
 if TYPE_CHECKING:
-    from lawvm.core.timeline_results import TimelineCompleteHistoryInputAccount
+    from lawvm.core.timeline_results import TimelineCompilationInputAccount, TimelineCompleteHistoryInputAccount, TimelineParentCompilerInputRelation
     from lawvm.core.timeline_results import TimelineIssue
     from lawvm.core.timeline_results import TimelineIssueKind
     from lawvm.core.timeline_results import TimelineIssueSemanticDetail
@@ -57,7 +46,7 @@ from lawvm.core.ir import (
 )
 from lawvm.core.ir_helpers import _kind_str, irnode_content_hash, kind_str
 from lawvm.core.insert_order import InsertOrder
-from lawvm.core.provenance import ExpiryOverride, OperationSource, SourceAnchor
+from lawvm.core.provenance import ExpiryOverride, MigrationEvent, OperationSource, SourceAnchor
 from lawvm.core.semantic_types import (
     FacetKind,
     IRNodeKind,
@@ -90,6 +79,7 @@ from lawvm.core.timeline_addresses import (
 from lawvm.core.timeline_plan import (
     TimelineCompilationPlan,
     TimelinePlanEvent,
+    TimelinePlanOperation,
 )
 from lawvm.core.operation_calculus import (
     OperationIdentityPopulationRow,
@@ -769,425 +759,6 @@ def unique_timeline_input_occurrence_ref(
     )
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
-class TimelineBindingSeedInput:
-    """Input to the typed binding-work consumer over one pre-write plan.
-
-    This carrier names the plan and occurrence populations the consumer must
-    read.  It does not bind targets, seed versions, execute writes, or
-    authorize mutation.
-    """
-
-    prewrite_plan: TimelineCompilationPlan
-    input_account_root: str
-    accepted_operation_refs: tuple[TimelineInputOccurrenceRef, ...]
-    withheld_operation_refs: tuple[TimelineInputOccurrenceRef, ...]
-    excluded_operation_refs: tuple[TimelineInputOccurrenceRef, ...]
-    executable_event_refs: tuple[TimelineInputOccurrenceRef, ...]
-    excluded_event_refs: tuple[TimelineInputOccurrenceRef, ...]
-    replay_authorized: bool = False
-
-    def __post_init__(
-        self,
-        _plan_type: type[TimelineCompilationPlan] = TimelineCompilationPlan,
-        _require_root: Callable[[JsonValue], str] = _require_account_root,
-    ) -> None:
-        if type(self.prewrite_plan) is not _plan_type:
-            raise TypeError("prewrite_plan must be an exact TimelineCompilationPlan")
-        _require_root(self.input_account_root)
-        if (
-            self.prewrite_plan.input_account_root
-            and self.prewrite_plan.input_account_root.startswith("sha256:")
-            and self.prewrite_plan.input_account_root != self.input_account_root
-        ):
-            raise ValueError("binding-seed input must reuse the pre-write plan account root")
-        operation_partitions = (
-            (
-                "accepted_operation_refs",
-                self.accepted_operation_refs,
-                TimelineInputPopulationKind.OPERATION_ROW,
-            ),
-            (
-                "withheld_operation_refs",
-                self.withheld_operation_refs,
-                TimelineInputPopulationKind.OPERATION_ROW,
-            ),
-            (
-                "excluded_operation_refs",
-                self.excluded_operation_refs,
-                TimelineInputPopulationKind.OPERATION_ROW,
-            ),
-        )
-        event_partitions = (
-            (
-                "executable_event_refs",
-                self.executable_event_refs,
-                TimelineInputPopulationKind.TEMPORAL_EVENT,
-            ),
-            (
-                "excluded_event_refs",
-                self.excluded_event_refs,
-                TimelineInputPopulationKind.TEMPORAL_EVENT,
-            ),
-        )
-        seen_operation_coordinates: set[int] = set()
-        seen_event_coordinates: set[int] = set()
-        for name, refs, expected_kind in (*operation_partitions, *event_partitions):
-            if type(refs) is not tuple or any(type(ref) is not TimelineInputOccurrenceRef for ref in refs):
-                raise TypeError(f"{name} must contain exact TimelineInputOccurrenceRef values")
-            if any(ref.input_account_root != self.input_account_root for ref in refs):
-                raise ValueError(f"{name} must bind this input account")
-            if any(ref.population_kind is not expected_kind for ref in refs):
-                raise ValueError(f"{name} must use {expected_kind.value} occurrence refs")
-            coordinates = tuple(ref.occurrence_coordinate for ref in refs)
-            if len(coordinates) != len(set(coordinates)):
-                raise ValueError(f"{name} must not repeat an occurrence coordinate")
-            seen = (
-                seen_operation_coordinates
-                if expected_kind is TimelineInputPopulationKind.OPERATION_ROW
-                else seen_event_coordinates
-            )
-            overlap = seen.intersection(coordinates)
-            if overlap:
-                raise ValueError("binding-seed partitions must be disjoint")
-            seen.update(coordinates)
-        if type(self.replay_authorized) is not bool or self.replay_authorized:
-            raise ValueError("TimelineBindingSeedInput.replay_authorized is fixed false")
-
-    @property
-    def authorizes_mutation(self) -> bool:
-        return False
-
-    @property
-    def binds_targets(self) -> bool:
-        return False
-
-    @property
-    def seeds_versions(self) -> bool:
-        return False
-
-
-class TimelineBindingWorkDisposition(StrEnum):
-    """Named binding work for one seed occurrence.  Not a live binding."""
-
-    REQUIRES_BINDING = "requires_binding"
-    WITHHELD = "withheld"
-    EXCLUDED = "excluded"
-    PLAN_UNAVAILABLE = "plan_unavailable"
-
-
-_PLAN_OPERATION_DISPOSITION_BY_SEED_LANE = {
-    "accepted": "planned",
-    "withheld": "withheld",
-    "excluded": "excluded_authority_context",
-}
-
-
-@dataclass(frozen=True, slots=True, match_args=False)
-class TimelineBindingWorkItem:
-    """One named binding obligation.  It does not bind a live target.
-
-    ``matched_plan_event`` commits, at binding time, the exact
-    :class:`~lawvm.core.timeline_plan.TimelinePlanEvent` this
-    temporal-event occurrence joined against -- before any later
-    reconstruction of the surrounding execution/seed/binding accounts could
-    substitute a different plan. It is the frozen witness the binding account
-    joins a freshly re-read plan event against, so a plan swapped in after
-    binding (same coordinate, altered ``selected``/``standalone``/
-    ``excluded_authority_context``/``authority_context`` facts) cannot seal
-    a receipt by drifting only the plan while leaving this witness behind.
-    """
-
-    occurrence_ref: TimelineInputOccurrenceRef
-    disposition: TimelineBindingWorkDisposition
-    named_source_target: LegalAddress | None = None
-    matched_plan_event: TimelinePlanEvent | None = None
-    replay_authorized: bool = False
-
-    def __post_init__(self) -> None:
-        if type(self.occurrence_ref) is not TimelineInputOccurrenceRef:
-            raise TypeError("occurrence_ref must be an exact TimelineInputOccurrenceRef")
-        if type(self.disposition) is not TimelineBindingWorkDisposition:
-            raise TypeError("disposition must be TimelineBindingWorkDisposition")
-        if self.named_source_target is not None and type(self.named_source_target) is not LegalAddress:
-            raise TypeError("named_source_target must be LegalAddress or None")
-        if (
-            self.matched_plan_event is not None
-            and type(self.matched_plan_event) is not TimelinePlanEvent
-        ):
-            raise TypeError("matched_plan_event must be TimelinePlanEvent or None")
-        if type(self.replay_authorized) is not bool or self.replay_authorized:
-            raise ValueError("TimelineBindingWorkItem.replay_authorized is fixed false")
-        if self.disposition is TimelineBindingWorkDisposition.PLAN_UNAVAILABLE and self.named_source_target is not None:
-            raise ValueError("unavailable plan cannot name a source target")
-        if (
-            self.occurrence_ref.population_kind is TimelineInputPopulationKind.TEMPORAL_EVENT
-            and self.named_source_target is not None
-        ):
-            raise ValueError("event binding work cannot name a source target")
-        if (
-            self.disposition is TimelineBindingWorkDisposition.REQUIRES_BINDING
-            and self.occurrence_ref.population_kind is TimelineInputPopulationKind.OPERATION_ROW
-            and self.named_source_target is None
-        ):
-            raise ValueError("accepted operation binding work must name the planned source target")
-        if (
-            self.matched_plan_event is not None
-            and self.occurrence_ref.population_kind is not TimelineInputPopulationKind.TEMPORAL_EVENT
-        ):
-            raise ValueError("only event binding work may carry a matched plan event")
-        if (
-            self.matched_plan_event is not None
-            and self.matched_plan_event.occurrence_coordinate
-            != self.occurrence_ref.occurrence_coordinate
-        ):
-            raise ValueError(
-                "matched plan event must share this occurrence's coordinate"
-            )
-        if (
-            self.occurrence_ref.population_kind is TimelineInputPopulationKind.TEMPORAL_EVENT
-            and self.disposition is TimelineBindingWorkDisposition.REQUIRES_BINDING
-            and self.matched_plan_event is None
-        ):
-            # `REQUIRES_BINDING` is reachable only when the plan is
-            # available (an unavailable plan produces PLAN_UNAVAILABLE
-            # instead, per ``_event_item``), so this disposition alone
-            # unambiguously requires the witness. ``EXCLUDED`` is reachable
-            # from *either* an available plan's own exclusion *or* an
-            # unavailable plan (`_event_item`'s ``excluded`` branch covers
-            # both), so it cannot carry the same unconditional requirement
-            # at this type-local boundary without misclassifying the
-            # unavailable-plan case; the seed builder's exact-coordinate
-            # ``_event_item`` join independently guards the available-plan
-            # path per occurrence.
-            raise ValueError(
-                "available-plan event binding work must carry its matched "
-                "plan event"
-            )
-
-    @property
-    def authorizes_mutation(self) -> bool:
-        return False
-
-    @property
-    def binds_targets(self) -> bool:
-        return False
-
-    @property
-    def seeds_versions(self) -> bool:
-        return False
-
-
-@dataclass(frozen=True, slots=True, match_args=False)
-class TimelineBindingWorkAccount:
-    """Typed consumer of ``TimelineBindingSeedInput``.
-
-    Names every occurrence's binding work from the pre-write plan.  It does
-    not resolve live targets, seed versions, or authorize mutation.
-    """
-
-    seed_input: TimelineBindingSeedInput
-    input_account_root: str
-    operation_items: tuple[TimelineBindingWorkItem, ...]
-    event_items: tuple[TimelineBindingWorkItem, ...]
-    replay_authorized: bool = False
-
-    def __post_init__(
-        self,
-        _require_root: Callable[[JsonValue], str] = _require_account_root,
-    ) -> None:
-        if type(self.seed_input) is not TimelineBindingSeedInput:
-            raise TypeError("seed_input must be an exact TimelineBindingSeedInput")
-        _require_root(self.input_account_root)
-        if self.input_account_root != self.seed_input.input_account_root:
-            raise ValueError("work account must reuse the seed input account root")
-        if type(self.operation_items) is not tuple or any(
-            type(item) is not TimelineBindingWorkItem for item in self.operation_items
-        ):
-            raise TypeError("operation_items must contain exact TimelineBindingWorkItem values")
-        if type(self.event_items) is not tuple or any(
-            type(item) is not TimelineBindingWorkItem for item in self.event_items
-        ):
-            raise TypeError("event_items must contain exact TimelineBindingWorkItem values")
-        expected_operation_refs = (
-            self.seed_input.accepted_operation_refs
-            + self.seed_input.withheld_operation_refs
-            + self.seed_input.excluded_operation_refs
-        )
-        if tuple(item.occurrence_ref for item in self.operation_items) != expected_operation_refs:
-            raise ValueError("operation items must conserve the seed operation refs in seed order")
-        expected_event_refs = self.seed_input.executable_event_refs + self.seed_input.excluded_event_refs
-        if tuple(item.occurrence_ref for item in self.event_items) != expected_event_refs:
-            raise ValueError("event items must conserve the seed event refs in seed order")
-        accepted_count = len(self.seed_input.accepted_operation_refs)
-        withheld_count = len(self.seed_input.withheld_operation_refs)
-        accepted_dispositions = {
-            TimelineBindingWorkDisposition.REQUIRES_BINDING,
-            TimelineBindingWorkDisposition.PLAN_UNAVAILABLE,
-        }
-        for item in self.operation_items[:accepted_count]:
-            if item.disposition not in accepted_dispositions:
-                raise ValueError("accepted operation work must require binding or record plan unavailability")
-        for item in self.operation_items[accepted_count : accepted_count + withheld_count]:
-            if item.disposition is not TimelineBindingWorkDisposition.WITHHELD:
-                raise ValueError("withheld operation work must stay withheld")
-        for item in self.operation_items[accepted_count + withheld_count :]:
-            if item.disposition is not TimelineBindingWorkDisposition.EXCLUDED:
-                raise ValueError("excluded operation work must stay excluded")
-        executable_count = len(self.seed_input.executable_event_refs)
-        for item in self.event_items[:executable_count]:
-            if item.disposition not in accepted_dispositions:
-                raise ValueError("executable event work must require binding or record plan unavailability")
-        for item in self.event_items[executable_count:]:
-            if item.disposition is not TimelineBindingWorkDisposition.EXCLUDED:
-                raise ValueError("excluded event work must stay excluded")
-        if type(self.replay_authorized) is not bool or self.replay_authorized:
-            raise ValueError("TimelineBindingWorkAccount.replay_authorized is fixed false")
-
-    @property
-    def authorizes_mutation(self) -> bool:
-        return False
-
-    @property
-    def binds_targets(self) -> bool:
-        return False
-
-    @property
-    def seeds_versions(self) -> bool:
-        return False
-
-
-def consume_timeline_binding_seed_input(
-    seed_input: TimelineBindingSeedInput,
-) -> TimelineBindingWorkAccount:
-    """Name every seed occurrence's binding work without binding it."""
-
-    if type(seed_input) is not TimelineBindingSeedInput:
-        raise TypeError("seed_input must be an exact TimelineBindingSeedInput")
-    plan_available = seed_input.prewrite_plan.observation_status != "unavailable"
-    plan_operations = {
-        operation.reference.occurrence_index: operation for operation in seed_input.prewrite_plan.operations
-    }
-    if len(plan_operations) != len(seed_input.prewrite_plan.operations):
-        raise ValueError("pre-write plan has duplicate operation occurrence coordinates")
-    plan_events_by_coordinate = {
-        event.occurrence_coordinate: event for event in seed_input.prewrite_plan.events
-    }
-    if len(plan_events_by_coordinate) != len(seed_input.prewrite_plan.events):
-        raise ValueError("pre-write plan has duplicate event occurrence coordinates")
-
-    def _operation_item(
-        ref: TimelineInputOccurrenceRef,
-        seed_lane: str,
-    ) -> TimelineBindingWorkItem:
-        if not plan_available:
-            disposition = {
-                "accepted": TimelineBindingWorkDisposition.PLAN_UNAVAILABLE,
-                "withheld": TimelineBindingWorkDisposition.WITHHELD,
-                "excluded": TimelineBindingWorkDisposition.EXCLUDED,
-            }[seed_lane]
-            return TimelineBindingWorkItem(
-                occurrence_ref=ref,
-                disposition=disposition,
-            )
-        operation = plan_operations.get(ref.occurrence_coordinate)
-        if operation is None:
-            raise ValueError("pre-write plan is missing this operation occurrence")
-        expected_plan = _PLAN_OPERATION_DISPOSITION_BY_SEED_LANE[seed_lane]
-        if operation.disposition != expected_plan:
-            raise ValueError("pre-write plan disposition does not match the seed partition")
-        disposition = {
-            "accepted": TimelineBindingWorkDisposition.REQUIRES_BINDING,
-            "withheld": TimelineBindingWorkDisposition.WITHHELD,
-            "excluded": TimelineBindingWorkDisposition.EXCLUDED,
-        }[seed_lane]
-        return TimelineBindingWorkItem(
-            occurrence_ref=ref,
-            disposition=disposition,
-            named_source_target=operation.reference.target,
-        )
-
-    def _event_item(
-        ref: TimelineInputOccurrenceRef,
-        *,
-        excluded: bool,
-    ) -> TimelineBindingWorkItem:
-        # TimelinePlanEvent carries its own occurrence coordinate, so event
-        # work is joined to the exact plan row at that coordinate, mirroring
-        # _operation_item, instead of trusting the seed partition alone.
-        if not plan_available:
-            return TimelineBindingWorkItem(
-                occurrence_ref=ref,
-                disposition=(
-                    TimelineBindingWorkDisposition.EXCLUDED
-                    if excluded
-                    else TimelineBindingWorkDisposition.PLAN_UNAVAILABLE
-                ),
-            )
-        matched = plan_events_by_coordinate.get(ref.occurrence_coordinate)
-        if matched is None:
-            raise ValueError(
-                "pre-write plan is missing this event occurrence"
-            )
-        if matched.excluded_authority_context != excluded:
-            raise ValueError(
-                "pre-write plan event disposition does not match the seed "
-                "partition"
-            )
-        return TimelineBindingWorkItem(
-            occurrence_ref=ref,
-            disposition=(
-                TimelineBindingWorkDisposition.EXCLUDED if excluded else TimelineBindingWorkDisposition.REQUIRES_BINDING
-            ),
-            matched_plan_event=matched,
-        )
-
-    operation_items = (
-        tuple(_operation_item(ref, "accepted") for ref in seed_input.accepted_operation_refs)
-        + tuple(_operation_item(ref, "withheld") for ref in seed_input.withheld_operation_refs)
-        + tuple(_operation_item(ref, "excluded") for ref in seed_input.excluded_operation_refs)
-    )
-    event_items = tuple(_event_item(ref, excluded=False) for ref in seed_input.executable_event_refs) + tuple(
-        _event_item(ref, excluded=True) for ref in seed_input.excluded_event_refs
-    )
-    if plan_available:
-        seed_operation_coordinates = {
-            ref.occurrence_coordinate
-            for ref in (
-                seed_input.accepted_operation_refs
-                + seed_input.withheld_operation_refs
-                + seed_input.excluded_operation_refs
-            )
-        }
-        if seed_operation_coordinates != set(plan_operations):
-            raise ValueError("binding work must conserve every pre-write plan operation occurrence")
-        seed_event_coordinates = {
-            ref.occurrence_coordinate
-            for ref in (seed_input.executable_event_refs + seed_input.excluded_event_refs)
-        }
-        if seed_event_coordinates != set(plan_events_by_coordinate):
-            # An equal count on both sides is insufficient: a same-size but
-            # disjoint coordinate set must also be rejected. Every seed event
-            # occurrence coordinate must match the plan's declared event
-            # coordinate set.
-            raise ValueError(
-                "binding work must conserve the exact pre-write plan event "
-                "occurrence-coordinate set"
-            )
-        selected_coordinates = tuple(
-            reference.occurrence_index for reference in seed_input.prewrite_plan.selected_operation_order
-        )
-        accepted_coordinates = tuple(ref.occurrence_coordinate for ref in seed_input.accepted_operation_refs)
-        if selected_coordinates != accepted_coordinates:
-            raise ValueError("accepted operation refs must reuse the pre-write selected order")
-    return TimelineBindingWorkAccount(
-        seed_input=seed_input,
-        input_account_root=seed_input.input_account_root,
-        operation_items=operation_items,
-        event_items=event_items,
-    )
-
-
 class TimelineTargetBindingMethod(StrEnum):
     """How a named source target met one owned timeline key."""
 
@@ -1196,17 +767,6 @@ class TimelineTargetBindingMethod(StrEnum):
     ROOT_COMPATIBLE = "root_compatible"
     SCHEDULE_ROOT_ALIAS = "schedule_root_alias"
     NONE = "none"
-
-
-class TimelineTargetBindingDisposition(StrEnum):
-    """Live-binding outcome for one work item."""
-
-    BOUND = "bound"
-    UNBOUND = "unbound"
-    WITHHELD = "withheld"
-    EXCLUDED = "excluded"
-    PLAN_UNAVAILABLE = "plan_unavailable"
-    NOT_REQUIRED = "not_required"
 
 
 @dataclass(frozen=True, slots=True, match_args=False)
@@ -1250,97 +810,6 @@ class TimelineNamedTargetBinding:
     @property
     def authorizes_mutation(self) -> bool:
         return False
-
-    @property
-    def seeds_versions(self) -> bool:
-        return False
-
-
-@dataclass(frozen=True, slots=True, match_args=False)
-class TimelineWorkTargetBinding:
-    """Live-binding outcome conserved from one work item."""
-
-    work_item: TimelineBindingWorkItem
-    disposition: TimelineTargetBindingDisposition
-    named_binding: TimelineNamedTargetBinding | None = None
-    replay_authorized: bool = False
-
-    def __post_init__(self) -> None:
-        if type(self.work_item) is not TimelineBindingWorkItem:
-            raise TypeError("work_item must be an exact TimelineBindingWorkItem")
-        if type(self.disposition) is not TimelineTargetBindingDisposition:
-            raise TypeError("disposition must be TimelineTargetBindingDisposition")
-        if self.named_binding is not None and type(self.named_binding) is not TimelineNamedTargetBinding:
-            raise TypeError("named_binding must be TimelineNamedTargetBinding or None")
-        if type(self.replay_authorized) is not bool or self.replay_authorized:
-            raise ValueError("TimelineWorkTargetBinding.replay_authorized is fixed false")
-        if self.disposition is TimelineTargetBindingDisposition.BOUND:
-            if self.named_binding is None or not self.named_binding.binds_targets:
-                raise ValueError("bound work must carry a live named-target binding")
-        elif self.disposition is TimelineTargetBindingDisposition.UNBOUND:
-            if self.named_binding is None or self.named_binding.binds_targets:
-                raise ValueError("unbound work must carry a failed named-target lookup")
-        elif self.named_binding is not None:
-            raise ValueError("non-live work cannot carry a named-target binding")
-
-    @property
-    def authorizes_mutation(self) -> bool:
-        return False
-
-    @property
-    def binds_targets(self) -> bool:
-        return self.disposition is TimelineTargetBindingDisposition.BOUND
-
-    @property
-    def seeds_versions(self) -> bool:
-        return False
-
-
-@dataclass(frozen=True, slots=True, match_args=False)
-class TimelineTargetBindingAccount:
-    """Live consumer of ``TimelineBindingWorkAccount``.
-
-    Binds each named source target to an owned timeline key.  It does not
-    seed versions or authorize mutation.
-    """
-
-    work_account: TimelineBindingWorkAccount
-    input_account_root: str
-    operation_bindings: tuple[TimelineWorkTargetBinding, ...]
-    event_bindings: tuple[TimelineWorkTargetBinding, ...]
-    replay_authorized: bool = False
-
-    def __post_init__(
-        self,
-        _require_root: Callable[[JsonValue], str] = _require_account_root,
-    ) -> None:
-        if type(self.work_account) is not TimelineBindingWorkAccount:
-            raise TypeError("work_account must be an exact TimelineBindingWorkAccount")
-        _require_root(self.input_account_root)
-        if self.input_account_root != self.work_account.input_account_root:
-            raise ValueError("target-binding account must reuse the work-account root")
-        if type(self.operation_bindings) is not tuple or any(
-            type(item) is not TimelineWorkTargetBinding for item in self.operation_bindings
-        ):
-            raise TypeError("operation_bindings must contain exact TimelineWorkTargetBinding values")
-        if type(self.event_bindings) is not tuple or any(
-            type(item) is not TimelineWorkTargetBinding for item in self.event_bindings
-        ):
-            raise TypeError("event_bindings must contain exact TimelineWorkTargetBinding values")
-        if tuple(item.work_item for item in self.operation_bindings) != self.work_account.operation_items:
-            raise ValueError("operation bindings must conserve work items in work order")
-        if tuple(item.work_item for item in self.event_bindings) != self.work_account.event_items:
-            raise ValueError("event bindings must conserve work items in work order")
-        if type(self.replay_authorized) is not bool or self.replay_authorized:
-            raise ValueError("TimelineTargetBindingAccount.replay_authorized is fixed false")
-
-    @property
-    def authorizes_mutation(self) -> bool:
-        return False
-
-    @property
-    def binds_targets(self) -> bool:
-        return True
 
     @property
     def seeds_versions(self) -> bool:
@@ -1403,188 +872,6 @@ def bind_timeline_named_source_target[T](
     )
 
 
-def bind_timeline_binding_work_account[T](
-    work_account: TimelineBindingWorkAccount,
-    *,
-    owned_addresses: Mapping[LegalAddress, T],
-    normalize: Callable[[LegalAddress], LegalAddress] | None = None,
-    schedule_root_alias_for: Callable[[LegalAddress], LegalAddress | None] | None = None,
-) -> TimelineTargetBindingAccount:
-    """Bind every work item against the current owned timeline keys."""
-
-    if type(work_account) is not TimelineBindingWorkAccount:
-        raise TypeError("work_account must be an exact TimelineBindingWorkAccount")
-
-    def _live_bind(item: TimelineBindingWorkItem) -> TimelineWorkTargetBinding:
-        named = item.named_source_target
-        if named is None:
-            raise ValueError("live binding requires a named source target")
-        alias = schedule_root_alias_for(named) if schedule_root_alias_for is not None else None
-        named_binding = bind_timeline_named_source_target(
-            named,
-            owned_addresses=owned_addresses,
-            normalize=normalize,
-            schedule_root_alias=alias,
-        )
-        return TimelineWorkTargetBinding(
-            work_item=item,
-            disposition=(
-                TimelineTargetBindingDisposition.BOUND
-                if named_binding.binds_targets
-                else TimelineTargetBindingDisposition.UNBOUND
-            ),
-            named_binding=named_binding,
-        )
-
-    def _operation_binding(item: TimelineBindingWorkItem) -> TimelineWorkTargetBinding:
-        if item.disposition is TimelineBindingWorkDisposition.REQUIRES_BINDING:
-            return _live_bind(item)
-        disposition = {
-            TimelineBindingWorkDisposition.WITHHELD: TimelineTargetBindingDisposition.WITHHELD,
-            TimelineBindingWorkDisposition.EXCLUDED: TimelineTargetBindingDisposition.EXCLUDED,
-            TimelineBindingWorkDisposition.PLAN_UNAVAILABLE: (
-                TimelineTargetBindingDisposition.PLAN_UNAVAILABLE
-            ),
-        }[item.disposition]
-        return TimelineWorkTargetBinding(work_item=item, disposition=disposition)
-
-    def _event_binding(item: TimelineBindingWorkItem) -> TimelineWorkTargetBinding:
-        if item.disposition is TimelineBindingWorkDisposition.EXCLUDED:
-            return TimelineWorkTargetBinding(
-                work_item=item,
-                disposition=TimelineTargetBindingDisposition.EXCLUDED,
-            )
-        return TimelineWorkTargetBinding(
-            work_item=item,
-            disposition=TimelineTargetBindingDisposition.NOT_REQUIRED,
-        )
-
-    return TimelineTargetBindingAccount(
-        work_account=work_account,
-        input_account_root=work_account.input_account_root,
-        operation_bindings=tuple(
-            _operation_binding(item) for item in work_account.operation_items
-        ),
-        event_bindings=tuple(_event_binding(item) for item in work_account.event_items),
-    )
-
-
-class TimelineVersionSeedDisposition(StrEnum):
-    """Whether one bound item seeded a ProvisionVersion."""
-
-    SEEDED = "seeded"
-    SKIPPED_UNBOUND = "skipped_unbound"
-    SKIPPED_WITHHELD = "skipped_withheld"
-    SKIPPED_EXCLUDED = "skipped_excluded"
-    SKIPPED_UNAVAILABLE = "skipped_unavailable"
-    NOT_REQUIRED = "not_required"
-
-
-_SEED_DISPOSITION_BY_BINDING = {
-    TimelineTargetBindingDisposition.UNBOUND: TimelineVersionSeedDisposition.SKIPPED_UNBOUND,
-    TimelineTargetBindingDisposition.WITHHELD: TimelineVersionSeedDisposition.SKIPPED_WITHHELD,
-    TimelineTargetBindingDisposition.EXCLUDED: TimelineVersionSeedDisposition.SKIPPED_EXCLUDED,
-    TimelineTargetBindingDisposition.PLAN_UNAVAILABLE: (
-        TimelineVersionSeedDisposition.SKIPPED_UNAVAILABLE
-    ),
-    TimelineTargetBindingDisposition.NOT_REQUIRED: TimelineVersionSeedDisposition.NOT_REQUIRED,
-}
-
-
-@dataclass(frozen=True, slots=True, match_args=False)
-class TimelineBoundVersionSeed:
-    """One bound item's pre-write ProvisionVersion seed."""
-
-    binding: TimelineWorkTargetBinding
-    disposition: TimelineVersionSeedDisposition
-    address: LegalAddress | None = None
-    version: ProvisionVersion | None = None
-    replay_authorized: bool = False
-
-    def __post_init__(self) -> None:
-        if type(self.binding) is not TimelineWorkTargetBinding:
-            raise TypeError("binding must be an exact TimelineWorkTargetBinding")
-        if type(self.disposition) is not TimelineVersionSeedDisposition:
-            raise TypeError("disposition must be TimelineVersionSeedDisposition")
-        if self.address is not None and type(self.address) is not LegalAddress:
-            raise TypeError("address must be LegalAddress or None")
-        if self.version is not None and type(self.version) is not ProvisionVersion:
-            raise TypeError("version must be ProvisionVersion or None")
-        if type(self.replay_authorized) is not bool or self.replay_authorized:
-            raise ValueError("TimelineBoundVersionSeed.replay_authorized is fixed false")
-        if self.disposition is TimelineVersionSeedDisposition.SEEDED:
-            if self.address is None or self.version is None:
-                raise ValueError("seeded bound item must carry an address and ProvisionVersion")
-            named_binding = self.binding.named_binding
-            if named_binding is None or named_binding.bound_target != self.address:
-                raise ValueError("seeded address must reuse the bound target")
-        elif self.address is not None or self.version is not None:
-            raise ValueError("non-seeded item cannot carry a version assignment")
-
-    @property
-    def authorizes_mutation(self) -> bool:
-        return False
-
-    @property
-    def binds_targets(self) -> bool:
-        return False
-
-    @property
-    def seeds_versions(self) -> bool:
-        return self.disposition is TimelineVersionSeedDisposition.SEEDED
-
-
-@dataclass(frozen=True, slots=True, match_args=False)
-class TimelineBoundVersionSeedAccount:
-    """Pure seeder over ``TimelineTargetBindingAccount``.
-
-    Accepted bound items seed the current ProvisionVersion at the bound
-    address.  The account does not authorize mutation.
-    """
-
-    binding_account: TimelineTargetBindingAccount
-    input_account_root: str
-    operation_seeds: tuple[TimelineBoundVersionSeed, ...]
-    event_seeds: tuple[TimelineBoundVersionSeed, ...]
-    replay_authorized: bool = False
-
-    def __post_init__(
-        self,
-        _require_root: Callable[[JsonValue], str] = _require_account_root,
-    ) -> None:
-        if type(self.binding_account) is not TimelineTargetBindingAccount:
-            raise TypeError("binding_account must be an exact TimelineTargetBindingAccount")
-        _require_root(self.input_account_root)
-        if self.input_account_root != self.binding_account.input_account_root:
-            raise ValueError("version-seed account must reuse the binding-account root")
-        if type(self.operation_seeds) is not tuple or any(
-            type(item) is not TimelineBoundVersionSeed for item in self.operation_seeds
-        ):
-            raise TypeError("operation_seeds must contain exact TimelineBoundVersionSeed values")
-        if type(self.event_seeds) is not tuple or any(
-            type(item) is not TimelineBoundVersionSeed for item in self.event_seeds
-        ):
-            raise TypeError("event_seeds must contain exact TimelineBoundVersionSeed values")
-        if tuple(item.binding for item in self.operation_seeds) != self.binding_account.operation_bindings:
-            raise ValueError("operation seeds must conserve binding items in binding order")
-        if tuple(item.binding for item in self.event_seeds) != self.binding_account.event_bindings:
-            raise ValueError("event seeds must conserve binding items in binding order")
-        if type(self.replay_authorized) is not bool or self.replay_authorized:
-            raise ValueError("TimelineBoundVersionSeedAccount.replay_authorized is fixed false")
-
-    @property
-    def authorizes_mutation(self) -> bool:
-        return False
-
-    @property
-    def binds_targets(self) -> bool:
-        return False
-
-    @property
-    def seeds_versions(self) -> bool:
-        return True
-
-
 def _timeline_versions_at(
     versions_by_address: Mapping[LegalAddress, _OwnedTimelineValue],
     address: LegalAddress,
@@ -1605,56 +892,6 @@ def _timeline_versions_at(
     return versions
 
 
-def seed_timeline_target_binding_account(
-    binding_account: TimelineTargetBindingAccount,
-    *,
-    versions_by_address: Mapping[LegalAddress, _OwnedTimelineValue],
-    _versions_at: Callable[
-        [Mapping[LegalAddress, _OwnedTimelineValue], LegalAddress],
-        tuple[ProvisionVersion, ...],
-    ] = _timeline_versions_at,
-) -> TimelineBoundVersionSeedAccount:
-    """Seed the current ProvisionVersion at each accepted bound address."""
-
-    if type(binding_account) is not TimelineTargetBindingAccount:
-        raise TypeError("binding_account must be an exact TimelineTargetBindingAccount")
-
-    def _operation_seed(binding: TimelineWorkTargetBinding) -> TimelineBoundVersionSeed:
-        if binding.disposition is TimelineTargetBindingDisposition.BOUND:
-            named_binding = binding.named_binding
-            if named_binding is None or named_binding.bound_target is None:
-                raise ValueError("bound item must carry a bound target")
-            versions = _versions_at(
-                versions_by_address,
-                named_binding.bound_target,
-            )
-            return TimelineBoundVersionSeed(
-                binding=binding,
-                disposition=TimelineVersionSeedDisposition.SEEDED,
-                address=named_binding.bound_target,
-                version=versions[-1],
-            )
-        return TimelineBoundVersionSeed(
-            binding=binding,
-            disposition=_SEED_DISPOSITION_BY_BINDING[binding.disposition],
-        )
-
-    def _event_seed(binding: TimelineWorkTargetBinding) -> TimelineBoundVersionSeed:
-        return TimelineBoundVersionSeed(
-            binding=binding,
-            disposition=_SEED_DISPOSITION_BY_BINDING[binding.disposition],
-        )
-
-    return TimelineBoundVersionSeedAccount(
-        binding_account=binding_account,
-        input_account_root=binding_account.input_account_root,
-        operation_seeds=tuple(
-            _operation_seed(binding) for binding in binding_account.operation_bindings
-        ),
-        event_seeds=tuple(_event_seed(binding) for binding in binding_account.event_bindings),
-    )
-
-
 _DETACHED_HORIZON_REPEAL_TAG = "lawvm:materialize_as_absent_under_detached_horizon"
 _DETACHED_HORIZON_REPEAL_ATTR = "lawvm_materialize_as_absent_under_detached_horizon"
 _VERSION_EXECUTION_ISSUE_KINDS = frozenset(
@@ -1667,7 +904,7 @@ _VERSION_EXECUTION_ISSUE_KINDS = frozenset(
 
 
 class TimelineVersionExecutionDisposition(StrEnum):
-    """Whether one seeded bound item produced a write-family version delta."""
+    """The actual returned outcome for one original input occurrence."""
 
     EXECUTED = "executed"
     SKIPPED_UNBOUND = "skipped_unbound"
@@ -1679,25 +916,6 @@ class TimelineVersionExecutionDisposition(StrEnum):
     SKIPPED_PREWRITE = "skipped_prewrite"
     FAILED_MISSING_PAYLOAD = "failed_missing_payload"
     FAILED_UNSUPPORTED_ACTION = "failed_unsupported_action"
-
-
-_SKIP_DISPOSITION_BY_SEED = {
-    TimelineVersionSeedDisposition.SKIPPED_UNBOUND: (
-        TimelineVersionExecutionDisposition.SKIPPED_UNBOUND
-    ),
-    TimelineVersionSeedDisposition.SKIPPED_WITHHELD: (
-        TimelineVersionExecutionDisposition.SKIPPED_WITHHELD
-    ),
-    TimelineVersionSeedDisposition.SKIPPED_EXCLUDED: (
-        TimelineVersionExecutionDisposition.SKIPPED_EXCLUDED
-    ),
-    TimelineVersionSeedDisposition.SKIPPED_UNAVAILABLE: (
-        TimelineVersionExecutionDisposition.SKIPPED_UNAVAILABLE
-    ),
-    TimelineVersionSeedDisposition.NOT_REQUIRED: (
-        TimelineVersionExecutionDisposition.SKIPPED_NOT_REQUIRED
-    ),
-}
 
 
 class TimelineVersionDescendantPolicy(StrEnum):
@@ -1762,173 +980,293 @@ class TimelineVersionExecutionIssue:
         return False
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
-class TimelineVersionExecution:
-    """One seeded item's write-family version-construction outcome."""
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelinePrestatePrefix:
+    """Exact boundary in one shared actual append-order target history.
 
-    seed: TimelineBoundVersionSeed
+    This is a compact observation, not an imported proof. Receiving binds the
+    whole shared history to original base/own outputs once, then each boundary.
+    Broader transformed histories retain their exact run-local timeline value.
+    """
+
+    history: ProvisionTimeline
+    version_count: int
+
+    def __post_init__(self) -> None:
+        if type(self.history) is not ProvisionTimeline:
+            raise TypeError("prestate prefix requires its shared target history")
+        if type(self.version_count) is not int or not 0 <= self.version_count <= len(self.history.versions):
+            raise ValueError("prestate prefix boundary is outside its shared target history")
+
+    @property
+    def address(self) -> LegalAddress:
+        return self.history.address
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineVersionExecution:
+    """Actual outcome against one original occurrence and immediate prestate.
+
+    The plan witness is captured before execution. No procedural work/binding/
+    seed account is retained. Prestate is run-local evidence until its original
+    order and output trace have been independently qualified at receiving.
+    """
+
+    occurrence_ref: TimelineInputOccurrenceRef
+    plan_occurrence: TimelinePlanOperation | TimelinePlanEvent | None
+    named_binding: TimelineNamedTargetBinding | None
+    prestate: ProvisionTimeline | TimelinePrestatePrefix | None
     disposition: TimelineVersionExecutionDisposition
     write_address: LegalAddress | None = None
     deltas: tuple[TimelineVersionDelta, ...] = ()
-    descendant_policy: TimelineVersionDescendantPolicy = (
-        TimelineVersionDescendantPolicy.NONE
-    )
+    descendant_policy: TimelineVersionDescendantPolicy = TimelineVersionDescendantPolicy.NONE
     issues: tuple[TimelineVersionExecutionIssue, ...] = ()
-    replay_authorized: bool = False
+    fold_issues: tuple[TimelineIssue, ...] = ()
+    event_application: StandaloneEventPlanApplied | None = None
+
+    replay_authorized: ClassVar[bool] = False
+    authorizes_mutation: ClassVar[bool] = False
+    binds_targets: ClassVar[bool] = False
+    seeds_versions: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
-        if type(self.seed) is not TimelineBoundVersionSeed:
-            raise TypeError("seed must be an exact TimelineBoundVersionSeed")
-        if type(self.disposition) is not TimelineVersionExecutionDisposition:
-            raise TypeError("disposition must be TimelineVersionExecutionDisposition")
-        if self.write_address is not None and type(self.write_address) is not LegalAddress:
-            raise TypeError("write_address must be LegalAddress or None")
-        if type(self.deltas) is not tuple or any(
-            type(item) is not TimelineVersionDelta for item in self.deltas
-        ):
-            raise TypeError("deltas must contain exact TimelineVersionDelta values")
-        if type(self.descendant_policy) is not TimelineVersionDescendantPolicy:
-            raise TypeError("descendant_policy must be TimelineVersionDescendantPolicy")
-        if type(self.issues) is not tuple or any(
-            type(item) is not TimelineVersionExecutionIssue for item in self.issues
-        ):
-            raise TypeError("issues must contain exact TimelineVersionExecutionIssue values")
-        if type(self.replay_authorized) is not bool or self.replay_authorized:
-            raise ValueError("TimelineVersionExecution.replay_authorized is fixed false")
-        if self.disposition is TimelineVersionExecutionDisposition.EXECUTED:
-            if self.write_address is None:
-                raise ValueError("executed item must name the write address")
-            if len(self.deltas) != 1:
-                raise ValueError("executed item must carry exactly one version delta")
-            if self.deltas[0].address != self.write_address:
-                raise ValueError("executed delta must land at the write address")
-            if self.issues:
-                raise ValueError("executed item cannot carry construction issues")
+        from lawvm.core.timeline_results import TimelineIssue
+
+        if type(self.occurrence_ref) is not TimelineInputOccurrenceRef:
+            raise TypeError("execution requires its original occurrence reference")
+        if self.plan_occurrence is not None:
+            plan = self.plan_occurrence
+            if type(plan) is TimelinePlanOperation:
+                coordinate = plan.reference.occurrence_index
+                kind = TimelineInputPopulationKind.OPERATION_ROW
+            elif type(plan) is TimelinePlanEvent:
+                coordinate = plan.occurrence_coordinate
+                kind = TimelineInputPopulationKind.TEMPORAL_EVENT
+            else:
+                raise TypeError("execution requires an exact consumed plan occurrence")
             if (
-                self.seed.disposition is TimelineVersionSeedDisposition.SEEDED
-                and self.seed.address != self.write_address
+                coordinate != self.occurrence_ref.occurrence_coordinate
+                or kind is not self.occurrence_ref.population_kind
             ):
-                raise ValueError("seeded bound address must be the write address")
-        else:
-            if self.deltas:
-                raise ValueError("non-executed item cannot carry a version delta")
-            if self.descendant_policy is not TimelineVersionDescendantPolicy.NONE:
-                raise ValueError("non-executed item cannot request descendant indexing")
-            if self.disposition in {
-                TimelineVersionExecutionDisposition.FAILED_MISSING_PAYLOAD,
-                TimelineVersionExecutionDisposition.FAILED_UNSUPPORTED_ACTION,
-            }:
-                if not self.issues:
-                    raise ValueError("failed item must carry a construction issue")
-            elif self.issues:
-                raise ValueError("skipped item cannot carry a construction issue")
-
-    @property
-    def authorizes_mutation(self) -> bool:
-        return False
-
-    @property
-    def binds_targets(self) -> bool:
-        return False
-
-    @property
-    def seeds_versions(self) -> bool:
-        return False
+                raise ValueError("consumed plan occurrence differs from the original input reference")
+        if self.named_binding is not None and type(self.named_binding) is not TimelineNamedTargetBinding:
+            raise TypeError("execution named binding must be exact")
+        if self.prestate is not None and type(self.prestate) not in (ProvisionTimeline, TimelinePrestatePrefix):
+            raise TypeError("execution prestate must be an exact timeline or absence")
+        if type(self.prestate) is TimelinePrestatePrefix:
+            TimelinePrestatePrefix.__post_init__(self.prestate)
+        if type(self.disposition) is not TimelineVersionExecutionDisposition:
+            raise TypeError("execution requires a closed returned disposition")
+        if self.write_address is not None and type(self.write_address) is not LegalAddress:
+            raise TypeError("execution write address must be exact")
+        if type(self.deltas) is not tuple or any(type(delta) is not TimelineVersionDelta for delta in self.deltas):
+            raise TypeError("execution deltas must be exact")
+        if type(self.issues) is not tuple or any(
+            type(issue) is not TimelineVersionExecutionIssue for issue in self.issues
+        ):
+            raise TypeError("execution issues must be exact")
+        if type(self.fold_issues) is not tuple or any(type(issue) is not TimelineIssue for issue in self.fold_issues):
+            raise TypeError("execution must retain typed raw fold issue observations")
+        if type(self.descendant_policy) is not TimelineVersionDescendantPolicy:
+            raise TypeError("execution descendant policy must be closed")
+        if self.event_application is not None and type(self.event_application) is not StandaloneEventPlanApplied:
+            raise TypeError("event execution must retain the exact returned application")
+        if self.disposition is TimelineVersionExecutionDisposition.EXECUTED:
+            if (
+                self.write_address is None
+                or len(self.deltas) != 1
+                or self.deltas[0].address != self.write_address
+                or self.issues
+            ):
+                raise ValueError("successful execution requires one own delta and no construction failure")
+        elif self.deltas or self.descendant_policy is not TimelineVersionDescendantPolicy.NONE:
+            raise ValueError("non-executed outcome cannot carry output deltas")
+        if self.disposition in {
+            TimelineVersionExecutionDisposition.FAILED_MISSING_PAYLOAD,
+            TimelineVersionExecutionDisposition.FAILED_UNSUPPORTED_ACTION,
+        }:
+            if not self.issues:
+                raise ValueError("failed execution must retain its construction issue")
+        elif self.issues:
+            raise ValueError("nonfailed execution cannot carry a construction failure")
 
     @property
     def executes_versions(self) -> bool:
         return self.disposition is TimelineVersionExecutionDisposition.EXECUTED
 
-
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TimelineVersionExecutionAccount:
-    """Write-family version executor over ``TimelineBoundVersionSeedAccount``.
+    """One original population, actual consumed plan, and flat outcomes."""
 
-    Accepted seeded items may produce ProvisionVersion deltas.  The
-    account does not authorize mutation, bind targets, or seed versions.
-    """
-
-    seed_account: TimelineBoundVersionSeedAccount
-    input_account_root: str
+    input_account: TimelineCompilationInputAccount
+    original_operations: tuple[LegalOperation, ...]
+    original_temporal_events: tuple[TemporalEvent, ...]
+    prewrite_plan: TimelineCompilationPlan
     operation_executions: tuple[TimelineVersionExecution, ...]
     event_executions: tuple[TimelineVersionExecution, ...]
-    replay_authorized: bool = False
 
-    def __post_init__(
-        self,
-        _require_root: Callable[[JsonValue], str] = _require_account_root,
-    ) -> None:
-        if type(self.seed_account) is not TimelineBoundVersionSeedAccount:
-            raise TypeError("seed_account must be an exact TimelineBoundVersionSeedAccount")
-        _require_root(self.input_account_root)
-        if self.input_account_root != self.seed_account.input_account_root:
-            raise ValueError("version-execution account must reuse the seed-account root")
-        if type(self.operation_executions) is not tuple or any(
-            type(item) is not TimelineVersionExecution for item in self.operation_executions
+    replay_authorized: ClassVar[bool] = False
+    authorizes_mutation: ClassVar[bool] = False
+    binds_targets: ClassVar[bool] = False
+    seeds_versions: ClassVar[bool] = False
+    executes_versions: ClassVar[bool] = True
+
+    @property
+    def input_account_root(self) -> str:
+        return self.input_account.account_root
+
+    def __post_init__(self) -> None:
+        from lawvm.core.timeline_results import TimelineCompilationInputAccount
+
+        if type(self.input_account) is not TimelineCompilationInputAccount:
+            raise TypeError("execution history requires the captured original input account")
+        if (
+            len(self.original_operations) != self.input_account.operation_count
+            or len(self.original_temporal_events) != self.input_account.temporal_event_count
         ):
-            raise TypeError(
-                "operation_executions must contain exact TimelineVersionExecution values"
-            )
-        if type(self.event_executions) is not tuple or any(
-            type(item) is not TimelineVersionExecution for item in self.event_executions
-        ):
-            raise TypeError(
-                "event_executions must contain exact TimelineVersionExecution values"
-            )
-        if tuple(item.seed for item in self.operation_executions) != self.seed_account.operation_seeds:
-            raise ValueError("operation executions must conserve seed items in seed order")
-        if tuple(item.seed for item in self.event_executions) != self.seed_account.event_seeds:
-            raise ValueError("event executions must conserve seed items in seed order")
-        if type(self.replay_authorized) is not bool or self.replay_authorized:
             raise ValueError(
-                "TimelineVersionExecutionAccount.replay_authorized is fixed false"
+                "execution history original population does not match its independently captured input account"
             )
+        if type(self.prewrite_plan) is not TimelineCompilationPlan:
+            raise TypeError("execution history requires its actual consumed plan")
+        input_root = self.input_account_root
+        if self.prewrite_plan.input_account_root != input_root:
+            raise ValueError("execution history plan names another original input")
+        if any(type(operation) is not LegalOperation for operation in self.original_operations) or any(
+            type(event) is not TemporalEvent for event in self.original_temporal_events
+        ):
+            raise TypeError("execution history requires exact original operation/event values")
+        for originals, outcomes, kind in (
+            (self.original_operations, self.operation_executions, TimelineInputPopulationKind.OPERATION_ROW),
+            (self.original_temporal_events, self.event_executions, TimelineInputPopulationKind.TEMPORAL_EVENT),
+        ):
+            if (
+                type(originals) is not tuple
+                or type(outcomes) is not tuple
+                or any(type(row) is not TimelineVersionExecution for row in outcomes)
+            ):
+                raise TypeError("execution history requires exact original and outcome tuples")
+            refs = tuple(row.occurrence_ref for row in outcomes)
+            if (
+                len(refs) != len(originals)
+                or {ref.occurrence_coordinate for ref in refs} != set(range(len(originals)))
+                or any(ref.input_account_root != input_root or ref.population_kind is not kind for ref in refs)
+            ):
+                raise ValueError("execution history does not conserve the original occurrence population")
+        for outcome in (*self.operation_executions, *self.event_executions):
+            TimelineVersionExecution.__post_init__(outcome)
+            plan = outcome.plan_occurrence
+            if type(plan) is TimelinePlanEvent:
+                expected = (
+                    TimelineVersionExecutionDisposition.SKIPPED_EXCLUDED
+                    if plan.excluded_authority_context
+                    else TimelineVersionExecutionDisposition.SKIPPED_NOT_REQUIRED
+                )
+                if (
+                    outcome.disposition is not expected
+                    or outcome.named_binding is not None
+                    or outcome.prestate is not None
+                ):
+                    raise ValueError("event outcome contradicts its consumed plan")
+                if outcome.event_application is not None and (not plan.standalone or plan.excluded_authority_context):
+                    raise ValueError("event application contradicts its consumed standalone plan")
+            elif type(plan) is TimelinePlanOperation:
+                if outcome.event_application is not None:
+                    raise ValueError("operation outcome cannot carry an event application")
+                excluded = TimelineVersionExecutionDisposition.SKIPPED_EXCLUDED
+                withheld = TimelineVersionExecutionDisposition.SKIPPED_WITHHELD
+                expected = (
+                    excluded
+                    if plan.disposition == "excluded_authority_context"
+                    else withheld
+                    if plan.disposition == "withheld"
+                    else None
+                )
+                if (expected is not None and outcome.disposition is not expected) or (
+                    expected is None and outcome.disposition in {excluded, withheld}
+                ):
+                    raise ValueError("operation outcome contradicts its consumed plan")
+            if outcome.occurrence_ref.population_kind is TimelineInputPopulationKind.OPERATION_ROW:
+                operation = self.original_operations[outcome.occurrence_ref.occurrence_coordinate]
+                if outcome.disposition is TimelineVersionExecutionDisposition.FAILED_MISSING_PAYLOAD:
+                    verb = "insert" if operation.action is StructuralAction.INSERT else "replace"
+                    source = operation.source.statute_id if operation.source else "?"
+                    address = outcome.write_address
+                    expected_issue = TimelineVersionExecutionIssue(
+                        kind=f"missing_{verb}_payload",
+                        message=f"compile_timelines: skipping op from {source} — {verb} payload is missing for target {address}",
+                        address=address,
+                        source_statute=source,
+                    )
+                    if (
+                        operation.payload is not None
+                        or not (
+                            operation.action
+                            in {StructuralAction.INSERT, StructuralAction.REPLACE, StructuralAction.HEADING_REPLACE}
+                            or is_text_patch_replace(operation)
+                        )
+                        or outcome.issues != (expected_issue,)
+                    ):
+                        raise ValueError("construction failure differs from its original operation")
+                if outcome.disposition is TimelineVersionExecutionDisposition.FAILED_UNSUPPORTED_ACTION:
+                    source = operation.source.statute_id if operation.source else "?"
+                    expected_issue = TimelineVersionExecutionIssue(
+                        kind="unsupported_text_action",
+                        message=f"compile_timelines: rejecting text-level op from {source} — action {operation.action!r} is not executable in the node timeline lane",
+                        address=outcome.write_address,
+                        source_statute=source,
+                    )
+                    if (
+                        operation.action
+                        in {
+                            StructuralAction.INSERT,
+                            StructuralAction.REPLACE,
+                            StructuralAction.HEADING_REPLACE,
+                            StructuralAction.REPEAL,
+                            StructuralAction.RENUMBER,
+                        }
+                        or is_text_patch_replace(operation)
+                        or outcome.issues != (expected_issue,)
+                    ):
+                        raise ValueError("unsupported-action failure differs from its original operation")
+        operations = {row.reference.occurrence_index: row for row in self.prewrite_plan.operations}
+        events = {row.occurrence_coordinate: row for row in self.prewrite_plan.events}
+        if len(operations) != len(self.prewrite_plan.operations) or len(events) != len(self.prewrite_plan.events):
+            raise ValueError("consumed plan repeats an original occurrence coordinate")
+        if self.prewrite_plan.observation_status != "unavailable":
+            if set(operations) != set(range(len(self.original_operations))) or set(events) != set(
+                range(len(self.original_temporal_events))
+            ):
+                raise ValueError("consumed plan does not conserve the original input population")
+            for outcome in (*self.operation_executions, *self.event_executions):
+                population = (
+                    operations
+                    if outcome.occurrence_ref.population_kind is TimelineInputPopulationKind.OPERATION_ROW
+                    else events
+                )
+                if outcome.plan_occurrence is not population.get(outcome.occurrence_ref.occurrence_coordinate):
+                    raise ValueError("execution outcome changed its captured consumed plan occurrence")
+            planned = tuple(
+                row.occurrence_ref.occurrence_coordinate
+                for row in self.operation_executions
+                if type(row.plan_occurrence) is TimelinePlanOperation and row.plan_occurrence.disposition == "planned"
+            )
+            if planned != tuple(ref.occurrence_index for ref in self.prewrite_plan.selected_operation_order):
+                raise ValueError("execution outcomes do not reuse the actual consumed plan order")
 
-    @property
-    def authorizes_mutation(self) -> bool:
-        return False
-
-    @property
-    def binds_targets(self) -> bool:
-        return False
-
-    @property
-    def seeds_versions(self) -> bool:
-        return False
-
-    @property
-    def executes_versions(self) -> bool:
-        return True
-
-
-def skip_timeline_bound_version_execution(
-    seed: TimelineBoundVersionSeed,
+def skip_timeline_version_execution(
+    execution: TimelineVersionExecution,
     *,
     disposition: TimelineVersionExecutionDisposition,
     write_address: LegalAddress | None = None,
 ) -> TimelineVersionExecution:
-    """Record that a seeded item did not produce a write-family delta."""
-
-    if type(seed) is not TimelineBoundVersionSeed:
-        raise TypeError("seed must be an exact TimelineBoundVersionSeed")
-    if type(disposition) is not TimelineVersionExecutionDisposition:
-        raise TypeError("disposition must be TimelineVersionExecutionDisposition")
+    """Return a closed nonexecuted outcome without losing its original facts."""
     if disposition is TimelineVersionExecutionDisposition.EXECUTED:
         raise ValueError("skip cannot use the executed disposition")
-    if disposition in {
-        TimelineVersionExecutionDisposition.FAILED_MISSING_PAYLOAD,
-        TimelineVersionExecutionDisposition.FAILED_UNSUPPORTED_ACTION,
-    }:
-        raise ValueError("skip cannot use a failed construction disposition")
-    return TimelineVersionExecution(
-        seed=seed,
-        disposition=disposition,
-        write_address=write_address,
-    )
+    return dc_replace(execution, disposition=disposition, write_address=write_address)
 
-
-def execute_timeline_bound_version_seed(
-    seed: TimelineBoundVersionSeed,
+def execute_timeline_version(
+    execution: TimelineVersionExecution,
     operation: LegalOperation,
     *,
     write_address: LegalAddress,
@@ -1947,8 +1285,8 @@ def execute_timeline_bound_version_seed(
     family on its existing write path.
     """
 
-    if type(seed) is not TimelineBoundVersionSeed:
-        raise TypeError("seed must be an exact TimelineBoundVersionSeed")
+    if type(execution) is not TimelineVersionExecution:
+        raise TypeError("execution must be an exact original-bound outcome")
     if type(operation) is not LegalOperation:
         raise TypeError("operation must be an exact LegalOperation")
     if type(write_address) is not LegalAddress:
@@ -1964,13 +1302,15 @@ def execute_timeline_bound_version_seed(
     if replay_origin is not None and type(replay_origin) is not ProvisionWriteOrigin:
         raise TypeError("replay_origin must be ProvisionWriteOrigin or None")
     if (
-        seed.disposition is TimelineVersionSeedDisposition.SEEDED
-        and seed.address != write_address
+        execution.named_binding is not None
+        and execution.named_binding.bound_target is not None
+        and execution.named_binding.bound_target != write_address
     ):
-        raise ValueError("seeded bound address must be the write address")
+        raise ValueError("bound execution address must be the write address")
+
     if operation.action is StructuralAction.RENUMBER:
-        return skip_timeline_bound_version_execution(
-            seed,
+        return skip_timeline_version_execution(
+            execution,
             disposition=TimelineVersionExecutionDisposition.SKIPPED_RENUMBER_FAMILY,
             write_address=write_address,
         )
@@ -1998,8 +1338,8 @@ def execute_timeline_bound_version_seed(
         else:
             content = None
     else:
-        return TimelineVersionExecution(
-            seed=seed,
+        return dc_replace(
+            execution,
             disposition=TimelineVersionExecutionDisposition.FAILED_UNSUPPORTED_ACTION,
             write_address=write_address,
             issues=(
@@ -2017,8 +1357,8 @@ def execute_timeline_bound_version_seed(
         )
 
     if operation.action is StructuralAction.INSERT and content is None:
-        return TimelineVersionExecution(
-            seed=seed,
+        return dc_replace(
+            execution,
             disposition=TimelineVersionExecutionDisposition.FAILED_MISSING_PAYLOAD,
             write_address=write_address,
             issues=(
@@ -2034,14 +1374,11 @@ def execute_timeline_bound_version_seed(
             ),
         )
     if (
-        (
-            operation.action in (StructuralAction.REPLACE, StructuralAction.HEADING_REPLACE)
-            or is_text_patch_replace(operation)
-        )
-        and content is None
-    ):
-        return TimelineVersionExecution(
-            seed=seed,
+        operation.action in (StructuralAction.REPLACE, StructuralAction.HEADING_REPLACE)
+        or is_text_patch_replace(operation)
+    ) and content is None:
+        return dc_replace(
+            execution,
             disposition=TimelineVersionExecutionDisposition.FAILED_MISSING_PAYLOAD,
             write_address=write_address,
             issues=(
@@ -2064,18 +1401,13 @@ def execute_timeline_bound_version_seed(
     if (
         not expires
         and (
-            operation.action in (StructuralAction.REPLACE, StructuralAction.INSERT)
-            or is_text_patch_replace(operation)
+            operation.action in (StructuralAction.REPLACE, StructuralAction.INSERT) or is_text_patch_replace(operation)
         )
         and not repeal_placeholder
     ):
         expires = inherited_expires
     variant_kind = "temporary" if expires else "permanent"
-    applicability = (
-        tuple(temporal_applicability)
-        if temporal_applicability
-        else tuple(operation_applicability)
-    )
+    applicability = tuple(temporal_applicability) if temporal_applicability else tuple(operation_applicability)
     version = ProvisionVersion(
         effective=effective,
         enacted=enacted,
@@ -2098,61 +1430,13 @@ def execute_timeline_bound_version_seed(
         descendant_policy = TimelineVersionDescendantPolicy.REQUESTED
     else:
         descendant_policy = TimelineVersionDescendantPolicy.NONE
-    return TimelineVersionExecution(
-        seed=seed,
+    return dc_replace(
+        execution,
         disposition=TimelineVersionExecutionDisposition.EXECUTED,
         write_address=write_address,
         deltas=(TimelineVersionDelta(address=write_address, version=version),),
         descendant_policy=descendant_policy,
     )
-
-
-def assemble_timeline_version_execution_account(
-    seed_account: TimelineBoundVersionSeedAccount,
-    *,
-    operation_executions: Sequence[TimelineVersionExecution] = (),
-) -> TimelineVersionExecutionAccount:
-    """Conserve every seed item, filling unexecuted rows with typed skips."""
-
-    if type(seed_account) is not TimelineBoundVersionSeedAccount:
-        raise TypeError("seed_account must be an exact TimelineBoundVersionSeedAccount")
-    by_coordinate: dict[int, TimelineVersionExecution] = {}
-    for execution in operation_executions:
-        if type(execution) is not TimelineVersionExecution:
-            raise TypeError("operation_executions must contain exact TimelineVersionExecution values")
-        coordinate = execution.seed.binding.work_item.occurrence_ref.occurrence_coordinate
-        if coordinate in by_coordinate:
-            raise ValueError("duplicate version execution for one seed coordinate")
-        by_coordinate[coordinate] = execution
-
-    def _skip_for(seed: TimelineBoundVersionSeed) -> TimelineVersionExecution:
-        if seed.disposition is TimelineVersionSeedDisposition.SEEDED:
-            disposition = TimelineVersionExecutionDisposition.SKIPPED_PREWRITE
-        else:
-            disposition = _SKIP_DISPOSITION_BY_SEED[seed.disposition]
-        return skip_timeline_bound_version_execution(seed, disposition=disposition)
-
-    assembled_operations: list[TimelineVersionExecution] = []
-    for seed in seed_account.operation_seeds:
-        coordinate = seed.binding.work_item.occurrence_ref.occurrence_coordinate
-        execution = by_coordinate.pop(coordinate, None)
-        if execution is None:
-            assembled_operations.append(_skip_for(seed))
-            continue
-        if execution.seed is not seed:
-            raise ValueError("version execution must reuse the exact seed item")
-        assembled_operations.append(execution)
-    if by_coordinate:
-        raise ValueError("version execution does not belong to this seed account")
-    return TimelineVersionExecutionAccount(
-        seed_account=seed_account,
-        input_account_root=seed_account.input_account_root,
-        operation_executions=tuple(assembled_operations),
-        event_executions=tuple(
-            _skip_for(seed) for seed in seed_account.event_seeds
-        ),
-    )
-
 
 class TimelineSnapshotOwnership(StrEnum):
     """How one indexed version owns its descendant surface."""
@@ -2250,6 +1534,43 @@ _INDEX_DISPOSITION_BY_EXECUTION = {
         TimelineVersionIndexDisposition.SKIPPED_FAILED
     ),
 }
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineServingVersionIndexItem:
+    """Serving occurrence/version/ownership facts, without diagnostic backlinks."""
+
+    occurrence_ref: TimelineInputOccurrenceRef
+    address: LegalAddress | None = None
+    version: ProvisionVersion | None = None
+    snapshot_ownership: TimelineSnapshotOwnership | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.occurrence_ref) is not TimelineInputOccurrenceRef:
+            raise TypeError("serving index requires an original occurrence reference")
+        if self.version is not None:
+            if type(self.address) is not LegalAddress or type(self.version) is not ProvisionVersion:
+                raise TypeError("indexed occurrence requires its exact address/version")
+            if (
+                type(self.snapshot_ownership) is not TimelineSnapshotOwnership
+                or self.snapshot_ownership is TimelineSnapshotOwnership.UNRESOLVED
+            ):
+                raise ValueError("indexed occurrence requires retained snapshot ownership")
+        elif self.address is not None or self.snapshot_ownership is not None:
+            raise ValueError("unassigned serving occurrence cannot carry an address or ownership")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineServingVersionIndex:
+    """Derived serving projection; no execution history or diagnostic provenance."""
+
+    operation_items: tuple[TimelineServingVersionIndexItem, ...]
+    event_items: tuple[TimelineServingVersionIndexItem, ...]
+
+    def __post_init__(self) -> None:
+        for items in (self.operation_items, self.event_items):
+            if type(items) is not tuple or any(type(item) is not TimelineServingVersionIndexItem for item in items):
+                raise TypeError("serving index requires exact immutable item populations")
 
 
 @dataclass(frozen=True, slots=True, match_args=False)
@@ -11786,6 +11107,20 @@ class TimelineMapWorkspace:
     def contains_address(self, address: LegalAddress) -> bool:
         return address in self._state.timelines
 
+    def bind_named_source_target(
+        self,
+        named: LegalAddress,
+        *,
+        normalize: Callable[[LegalAddress], LegalAddress] | None = None,
+        schedule_root_alias: LegalAddress | None = None,
+    ) -> TimelineNamedTargetBinding:
+        """Read the actual immediate owned universe without copying its map."""
+        state = self._writable_state()
+        return bind_timeline_named_source_target(
+            named, owned_addresses=state.timelines,
+            normalize=normalize, schedule_root_alias=schedule_root_alias,
+        )
+
     def get_timeline(self, address: LegalAddress) -> ProvisionTimeline | None:
         return self._state.timelines.get(address)
 
@@ -14091,6 +13426,33 @@ def _indexed_version_joins_enrichment_chain(
     )
 
 
+def assemble_timeline_serving_version_index(
+    execution_account: TimelineVersionExecutionAccount,
+) -> TimelineServingVersionIndex:
+    """Project serving facts only; the receiver admits their own-output joins."""
+
+    def item(execution: TimelineVersionExecution) -> TimelineServingVersionIndexItem:
+        if execution.disposition is not TimelineVersionExecutionDisposition.EXECUTED:
+            return TimelineServingVersionIndexItem(
+                occurrence_ref=execution.occurrence_ref,
+            )
+        address = execution.write_address
+        if address is None:
+            raise ValueError("executed occurrence lost its write address")
+        version = execution.deltas[0].version
+        return TimelineServingVersionIndexItem(
+            occurrence_ref=execution.occurrence_ref,
+            address=address,
+            version=version,
+            snapshot_ownership=classify_timeline_snapshot_ownership(version),
+        )
+
+    return TimelineServingVersionIndex(
+        operation_items=tuple(item(execution) for execution in execution_account.operation_executions),
+        event_items=tuple(item(execution) for execution in execution_account.event_executions),
+    )
+
+
 def assemble_timeline_version_index(
     execution_account: TimelineVersionExecutionAccount,
     *,
@@ -14213,7 +13575,7 @@ def timeline_snapshot_ownership_key(
 def selected_timeline_snapshot_ownership(
     active_versions: Mapping[LegalAddress, ProvisionVersion],
     *,
-    version_index_account: TimelineVersionIndexAccount | None = None,
+    version_index_account: TimelineVersionIndexAccount | TimelineServingVersionIndex | None = None,
     timelines: Mapping[LegalAddress, ProvisionTimeline] | None = None,
     explicit: Mapping[LegalAddress, TimelineSnapshotOwnership] | None = None,
     _index_account_type: type[TimelineVersionIndexAccount] = (
@@ -14266,7 +13628,7 @@ def selected_timeline_snapshot_ownership(
             collisions.add(key)
 
     if version_index_account is not None:
-        if type(version_index_account) is not _index_account_type:
+        if type(version_index_account) not in (_index_account_type, TimelineServingVersionIndex):
             raise TypeError(
                 "version_index_account must be an exact TimelineVersionIndexAccount"
             )
@@ -14275,8 +13637,12 @@ def selected_timeline_snapshot_ownership(
             *version_index_account.event_items,
         ):
             if (
-                item.disposition is TimelineVersionIndexDisposition.INDEXED
-                and item.address is not None
+                type(item) is TimelineVersionIndexItem
+                and item.disposition is not TimelineVersionIndexDisposition.INDEXED
+            ):
+                continue
+            if (
+                item.address is not None
                 and item.version is not None
                 and item.snapshot_ownership is not None
             ):
@@ -14323,3 +13689,437 @@ def selected_timeline_snapshot_ownership(
         else:
             selected[address] = classify_snapshot(version)
     return selected
+
+
+def original_append_only_timeline_order(
+    base: IRStatute,
+    operations: tuple[LegalOperation, ...],
+    events: tuple[TemporalEvent, ...],
+    *,
+    base_date: str,
+    migrations: tuple[MigrationEvent, ...],
+    authority_context: BranchContext,
+    label_norm: Callable[[str], str] | None,
+) -> tuple[int, ...] | None:
+    """Admit the whole original append-only family before inspecting a candidate."""
+    from lawvm.core.branch_authority import DEFAULT_ENACTED_CONTEXT
+    from lawvm.core.temporal import FIXED_DATE_KIND, TemporalEventBindingMode
+    from lawvm.core.timeline_addresses import _iter_nodes_with_address
+
+    if not operations or base.supplements or migrations or authority_context != DEFAULT_ENACTED_CONTEXT:
+        return None
+    addresses = _iter_nodes_with_address(base.body)
+    if label_norm is not None and any(
+        label_norm(label) != label for address, _node in addresses for _kind, label in address.path
+    ):
+        return None
+    if label_norm is not None and any(
+        label_norm(label) != label for operation in operations for _kind, label in operation.target.path
+    ):
+        return None
+    base_addresses = {address for address, _node in addresses}
+    insert_targets = {operation.target for operation in operations if operation.action is StructuralAction.INSERT}
+    operation_keys = []
+    for operation in operations:
+        source = operation.source
+        if (
+            source is None
+            or not source.statute_id
+            or not operation.group_id
+            or branch_context_from_source(source) != DEFAULT_ENACTED_CONTEXT
+            or operation.target.special is not None
+            or operation.target.root is not None
+            or any(kind == "schedule" for kind, _label in operation.target.path)
+            or operation.applicability
+            or operation.target_version_dependency is not None
+            or operation.range_migration is not None
+            or operation.destination is not None
+            or _DETACHED_HORIZON_REPEAL_TAG in operation.provenance_tags
+            or operation.action
+            not in {
+                StructuralAction.REPLACE,
+                StructuralAction.INSERT,
+                StructuralAction.REPEAL,
+                StructuralAction.HEADING_REPLACE,
+            }
+            or (
+                operation.action is not StructuralAction.INSERT
+                and operation.target not in base_addresses
+                and operation.target not in insert_targets
+            )
+            or (operation.payload is not None and len(_iter_nodes_with_address(operation.payload)) > 1)
+        ):
+            return None
+        operation_keys.append((source.statute_id, operation.group_id))
+    if (
+        len(set(operation_keys)) != len(operation_keys)
+        or len(events) != len(operations)
+        or len({event.event_id for event in events}) != len(events)
+    ):
+        return None
+    operation_key_set = set(operation_keys)
+    event_by_key = {}
+    for coordinate, event in enumerate(events):
+        source = event.source
+        activation = event.activation_rule
+        scope = event.scope
+        if (
+            source is None
+            or not event.event_id
+            or branch_context_from_source(source) != DEFAULT_ENACTED_CONTEXT
+            or event.binding_mode is not TemporalEventBindingMode.OPERATION_GROUP
+            or event.kind != "commence"
+            or not event.effective
+            or event.expires
+            or event.target_operation is not None
+            or event.derived_from_effect_intent is not None
+            or activation is None
+            or activation.kind != FIXED_DATE_KIND
+            or activation.effective_date != event.effective
+            or activation.condition_ref
+            or scope.target_statute != base.statute_id
+            or scope.exact_addresses
+            or scope.address_prefixes
+            or scope.predicates
+            or scope.include_future_descendants
+        ):
+            return None
+        key = (source.statute_id, event.group_id)
+        if key not in operation_key_set or key in event_by_key:
+            return None
+        event_by_key[key] = (coordinate, event)
+    if len({event.effective for _coordinate, event in event_by_key.values()}) != len(operations):
+        return None
+    expected_order = tuple(
+        sorted(range(len(operations)), key=lambda coordinate: event_by_key[operation_keys[coordinate]][1].effective)
+    )
+    if (base_date or "0000-00-00") >= min(event.effective for event in events):
+        return None
+    return expected_order
+
+
+def check_original_append_only_timeline_prestates(
+    history: TimelineVersionExecutionAccount,
+    finish: TimelineMapWorkspaceFinishBundle,
+    original: TimelineParentCompilerInputRelation,
+    *,
+    base: IRStatute,
+    label_norm: Callable[[str], str] | None,
+) -> tuple[str, ...] | None:
+    """Check the bounded original-to-plan/prefix relation; None is unsupported.
+
+    Family admission reads originals before candidate plan/output inspection.
+    It does not call the temporal selector, order producer, executor or PIT.
+    Broader histories retain run-local prestates, with no imported proof claim.
+    """
+    from lawvm.core.ir import (
+        IRNode,
+        ProvisionVersion,
+        ProvisionWriteOrigin,
+        build_legal_operation_without_scope_confidence,
+    )
+    from lawvm.core.ir_helpers import irnode_content_hash
+    from lawvm.core.operation_calculus import project_operation_identity_population
+    from lawvm.core.semantic_types import IRNodeKind, StructuralAction
+    from lawvm.core.statute_facets import statute_title_address
+    from lawvm.core.temporal import TemporalEventBindingMode
+    from lawvm.core.timeline_addresses import _iter_nodes_with_address
+    from lawvm.core.timeline_plan import (
+        TimelinePlanDependency,
+        TimelinePlanEvent,
+        TimelinePlanOperation,
+        TimelinePlanOperationIdentity,
+        TimelinePlanOperationRef,
+    )
+
+    prepared = original
+    operations = prepared.prepared_operations
+    events = prepared.prepared_temporal_events
+    expected_order = original_append_only_timeline_order(
+        base,
+        operations,
+        events,
+        base_date=prepared.base_date,
+        migrations=prepared.prepared_migrations,
+        authority_context=prepared.authority_context,
+        label_norm=label_norm,
+    )
+    if expected_order is None:
+        return None
+    addresses = _iter_nodes_with_address(base.body)
+    operation_keys = [
+        (operation.source.statute_id if operation.source is not None else "", operation.group_id)
+        for operation in operations
+    ]
+    event_by_key = {
+        (event.source.statute_id if event.source is not None else "", event.group_id): (coordinate, event)
+        for coordinate, event in enumerate(events)
+    }
+    plan = history.prewrite_plan
+    errors: list[str] = []
+    if history.original_operations != operations or history.original_temporal_events != events:
+        errors.append("original_execution_population")
+    if plan.observation_status == "unavailable" or plan.migrations or plan.standalone_event_ids:
+        errors.append("original_consumed_plan")
+    if tuple(ref.occurrence_index for ref in plan.selected_operation_order) != expected_order:
+        errors.append("original_consumed_order")
+    identities = project_operation_identity_population(
+        tuple(build_legal_operation_without_scope_confidence(operation) for operation in operations)
+    )
+    expected_plan_operations = {}
+    for coordinate, operation in enumerate(operations):
+        identity = identities.row_at(coordinate).identity
+        projected_identity = TimelinePlanOperationIdentity(
+            effect_id=identity.effect_id,
+            occurrence_id=identity.occurrence_id,
+            identity_status="resolved"
+            if identity.effect_id and identity.occurrence_id
+            else "partial"
+            if identity.effect_id
+            else "unresolved",
+            residual_codes=tuple(sorted(str(residual.code) for residual in identity.residuals)),
+        )
+        event = event_by_key[operation_keys[coordinate]][1]
+        expected_plan_operations[coordinate] = TimelinePlanOperation(
+            reference=TimelinePlanOperationRef(
+                source_statute=operation_keys[coordinate][0],
+                operation_id=operation.op_id,
+                sequence=operation.sequence,
+                target=operation.target,
+                occurrence_index=coordinate,
+                identity=projected_identity,
+            ),
+            action=operation.action.value,
+            effective=event.effective,
+            disposition="planned",
+            selected_event_ids=(event.event_id,),
+            claimed_event_ids=(event.event_id,),
+        )
+    if (
+        len(plan.operations) != len(operations)
+        or {row.reference.occurrence_index: row for row in plan.operations} != expected_plan_operations
+        or tuple(plan.selected_operation_order)
+        != tuple(expected_plan_operations[coordinate].reference for coordinate in expected_order)
+    ):
+        errors.append("original_plan_operation_witness")
+    expected_dependencies = {
+        coordinate: TimelinePlanDependency(
+            dependent=row.reference,
+            disposition="none",
+            source_statute=operation_keys[coordinate][0],
+            effective=row.effective,
+        )
+        for coordinate, row in expected_plan_operations.items()
+    }
+    if (
+        len(plan.dependencies) != len(operations)
+        or {row.dependent.occurrence_index: row for row in plan.dependencies} != expected_dependencies
+    ):
+        errors.append("original_plan_dependency_witness")
+    expected_plan_events = {
+        coordinate: TimelinePlanEvent(
+            event_id=event.event_id,
+            kind=event.kind,
+            effective=event.effective,
+            expires=event.expires,
+            source_statute=event.source.statute_id if event.source else "",
+            binding_mode=TemporalEventBindingMode.OPERATION_GROUP.value,
+            selected=True,
+            standalone=False,
+            excluded_authority_context=False,
+            occurrence_coordinate=coordinate,
+        )
+        for coordinate, event in enumerate(events)
+    }
+    if (
+        len(plan.events) != len(events)
+        or {row.occurrence_coordinate: row for row in plan.events} != expected_plan_events
+    ):
+        errors.append("original_plan_event_witness")
+    outcomes = {row.occurrence_ref.occurrence_coordinate: row for row in history.operation_executions}
+    if (
+        len(outcomes) != len(operations)
+        or tuple(row.occurrence_ref.occurrence_coordinate for row in history.operation_executions) != expected_order
+    ):
+        errors.append("actual_execution_order")
+    for row in history.event_executions:
+        if (
+            row.plan_occurrence != expected_plan_events.get(row.occurrence_ref.occurrence_coordinate)
+            or row.disposition is not TimelineVersionExecutionDisposition.SKIPPED_NOT_REQUIRED
+            or row.event_application is not None
+        ):
+            errors.append("original_event_outcome")
+    if finish.join_populations.enrichment_joins or finish.transformation_receipts:
+        errors.append("unexpected_append_only_transform")
+    for join in finish.join_populations.production_joins:
+        producer = join.producer
+        if type(producer) is OperationVersionProducer:
+            coordinate = producer.input_occurrence_ref.occurrence_coordinate
+            if (
+                coordinate >= len(operations)
+                or producer.operation_occurrence_root
+                != identities.row_at(coordinate).producer_identity.producer_occurrence_root
+            ):
+                errors.append("original_operation_producer")
+    base_versions = {
+        address: ProvisionVersion(
+            effective=prepared.base_date or "0000-00-00",
+            enacted=prepared.base_enacted_date or prepared.base_date or "0000-00-00",
+            content=node,
+            content_hash=irnode_content_hash(node),
+        )
+        for address, node in addresses
+    }
+    title_node = IRNode(kind=IRNodeKind.CONTENT, text=base.title, attrs={"facet": "statute_title"})
+    base_versions[statute_title_address()] = ProvisionVersion(
+        effective=prepared.base_date or "0000-00-00",
+        enacted=prepared.base_enacted_date or prepared.base_date or "0000-00-00",
+        content=title_node,
+        content_hash=irnode_content_hash(title_node),
+    )
+    reconstructed = {address: [version] for address, version in base_versions.items()}
+    shared_histories: dict[LegalAddress, ProvisionTimeline] = {}
+    primary = {}
+    base_rows = {}
+    for row in finish.produced_version_population.rows:
+        if type(row.producer) is BaseVersionProducer:
+            if row.address in base_rows:
+                errors.append("original_base_multiplicity")
+            base_rows[row.address] = row
+        elif type(row.producer) is OperationVersionProducer and row.output_role.value == "operation_primary":
+            coordinate = row.producer.input_occurrence_ref.occurrence_coordinate
+            if coordinate in primary:
+                errors.append("own_primary_multiplicity")
+            primary[coordinate] = row
+        else:
+            errors.append("unexpected_append_only_output")
+    for address, row in base_rows.items():
+        if address not in base_versions or type(row.producer) is not BaseVersionProducer:
+            continue
+        expected_root = timeline_identity_hash(
+            {
+                "schema": "timeline.base_seed_occurrence.internal.v2",
+                "address_role": "serving_map_committed_legal_address",
+                "address": closed_address_projection(address),
+                "content_root": base_versions[address].content_hash,
+                "facet": "statute_title" if address == statute_title_address() else None,
+            }
+        )
+        if row.producer.base_occurrence_root != expected_root:
+            errors.append("original_base_producer")
+    if set(base_rows) != set(base_versions) or any(
+        row.initial_version != base_versions[address] or row.final_version != base_versions[address]
+        for address, row in base_rows.items()
+        if address in base_versions
+    ):
+        errors.append("original_base_prefix")
+
+    def same_version(left: ProvisionVersion, right: ProvisionVersion) -> bool:
+        if left != right:
+            return False
+        left_origin, right_origin = left.replay_origin, right.replay_origin
+        if type(left_origin) is ProvisionWriteOrigin and type(right_origin) is ProvisionWriteOrigin:
+            return (
+                left_origin.compile_context_root == right_origin.compile_context_root
+                and left_origin.accepted_operation_root == right_origin.accepted_operation_root
+                and left_origin._seal == right_origin._seal
+            )
+        return type(left_origin) is type(right_origin)
+
+    for coordinate in expected_order:
+        if coordinate not in outcomes:
+            continue
+        outcome = outcomes[coordinate]
+        operation = operations[coordinate]
+        address = operation.target
+        before = reconstructed.get(address)
+        observed = outcome.prestate
+        if before is None:
+            if observed is not None:
+                errors.append("immediate_prestate")
+        elif type(observed) is not TimelinePrestatePrefix:
+            errors.append("immediate_prestate")
+        else:
+            if observed.address != address or observed.version_count != len(before):
+                errors.append("immediate_prestate")
+            previous_history = shared_histories.setdefault(address, observed.history)
+            if previous_history is not observed.history:
+                errors.append("immediate_prestate_history")
+        binding = outcome.named_binding
+        if (
+            binding is None
+            or binding.named_source_target != address
+            or binding.bound_target != (address if before is not None else None)
+            or binding.method
+            is not (TimelineTargetBindingMethod.EXACT if before is not None else TimelineTargetBindingMethod.NONE)
+        ):
+            errors.append("original_target_binding")
+        if outcome.plan_occurrence != expected_plan_operations[coordinate]:
+            errors.append("consumed_operation_witness")
+        if before is None and operation.action not in {StructuralAction.INSERT, StructuralAction.REPEAL}:
+            if outcome.disposition is not TimelineVersionExecutionDisposition.SKIPPED_PREWRITE or coordinate in primary:
+                errors.append("actual_unbound_outcome")
+            continue
+        if (
+            operation.action in {StructuralAction.REPLACE, StructuralAction.HEADING_REPLACE, StructuralAction.INSERT}
+            and operation.payload is None
+        ):
+            source_statute = operation.source.statute_id if operation.source else "?"
+            verb = "insert" if operation.action is StructuralAction.INSERT else "replace"
+            expected_issue = TimelineVersionExecutionIssue(
+                kind=f"missing_{verb}_payload",
+                message=f"compile_timelines: skipping op from {source_statute} — {verb} payload is missing for target {address}",
+                address=address,
+                source_statute=source_statute,
+            )
+            if (
+                outcome.disposition is not TimelineVersionExecutionDisposition.FAILED_MISSING_PAYLOAD
+                or outcome.issues != (expected_issue,)
+                or coordinate in primary
+            ):
+                errors.append("actual_failed_outcome")
+            continue
+        if outcome.disposition is not TimelineVersionExecutionDisposition.EXECUTED or coordinate not in primary:
+            errors.append("actual_primary_outcome")
+            continue
+        row = primary[coordinate]
+        if (
+            row.address != address
+            or type(row.producer) is not OperationVersionProducer
+            or row.producer.input_occurrence_ref != outcome.occurrence_ref
+            or len(outcome.deltas) != 1
+            or not same_version(outcome.deltas[0].version, row.initial_version)
+            or not same_version(row.initial_version, row.final_version)
+        ):
+            errors.append("own_primary_prefix")
+            continue
+        expected_content = None if operation.action is StructuralAction.REPEAL else operation.payload
+        if row.initial_version.content != expected_content:
+            errors.append("original_primary_content")
+        original_event = event_by_key[operation_keys[coordinate]][1]
+        if (
+            row.initial_version.effective != original_event.effective
+            or row.initial_version.enacted != (operation.source.enacted if operation.source is not None else "")
+            or row.initial_version.expires
+            or row.initial_version.variant_kind != "permanent"
+            or row.initial_version.applicability
+        ):
+            errors.append("original_primary_temporal")
+        reconstructed.setdefault(address, []).append(row.initial_version)
+    for address, shared in shared_histories.items():
+        expected = reconstructed.get(address, [])
+        if len(shared.versions) != len(expected) or any(
+            not same_version(left, right) for left, right in zip(shared.versions, expected, strict=True)
+        ):
+            errors.append("immediate_prestate_history")
+    if set(reconstructed) != set(finish.timelines) or any(
+        address not in finish.timelines
+        or len(versions) != len(finish.timelines[address].versions)
+        or any(
+            not same_version(left, right)
+            for left, right in zip(versions, finish.timelines[address].versions, strict=True)
+        )
+        for address, versions in reconstructed.items()
+    ):
+        errors.append("final_prefix_population")
+    return tuple(sorted(set(errors)))

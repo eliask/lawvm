@@ -61,7 +61,6 @@ from lawvm.core.timeline_occurrence import (
     StandaloneEventPlanningOutcome,
     StandaloneEventSelectedOperationWriterSubject,
     StandaloneEventWriteBatch,
-    TimelineBindingWorkDisposition,
     TimelineSnapshotOwnership,
 )
 from lawvm.core.timeline import (
@@ -11757,8 +11756,7 @@ def test_compile_timelines_withholds_competing_target_version_writers() -> None:
     timelines = compiled.timelines
     index_account = compiled.version_index_account
     assert index_account is not None
-    seed_input = index_account.execution_account.seed_account.binding_account.work_account.seed_input
-    work_account = index_account.execution_account.seed_account.binding_account.work_account
+    history = index_account.execution_account
 
     assert any(
         issue.kind == "same_moment_target_version_dependency_ambiguous"
@@ -11770,21 +11768,12 @@ def test_compile_timelines_withholds_competing_target_version_writers() -> None:
         and issue.blocking
         for issue in issues
     ) == 2
-    assert seed_input.binds_targets is False
-    assert seed_input.seeds_versions is False
-    assert len(seed_input.withheld_operation_refs) == 2
-    assert seed_input.accepted_operation_refs == ()
-    assert work_account.binds_targets is False
-    assert work_account.seeds_versions is False
-    assert [
-        item.disposition for item in work_account.operation_items
-    ] == [
-        TimelineBindingWorkDisposition.WITHHELD,
-        TimelineBindingWorkDisposition.WITHHELD,
-    ]
+    assert history.authorizes_mutation is False
+    assert len(history.operation_executions) == 2
+    assert all(row.disposition.value == "skipped_withheld" for row in history.operation_executions)
     withheld_ids = {
         operation.reference.operation_id
-        for operation in seed_input.prewrite_plan.operations
+        for operation in history.prewrite_plan.operations
         if operation.disposition == "withheld"
     }
     assert withheld_ids == {"first", "second"}

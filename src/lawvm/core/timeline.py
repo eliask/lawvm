@@ -106,6 +106,7 @@ from lawvm.core.timeline_occurrence import (
     OperationVersionProducer,
     StandaloneEventOperationlessWriterSubject,
     StandaloneEventPlanApplicationContradicted,
+    StandaloneEventPlanApplied,
     StandaloneEventAuthoritySelection,
     StandaloneEventAuthoritySelectionPopulation,
     StandaloneEventPlanningInputPopulation,
@@ -113,22 +114,19 @@ from lawvm.core.timeline_occurrence import (
     StandaloneEventPlanningRequest,
     StandaloneEventSelectedOperationWriterSubject,
     TemporalEventVersionProducer,
-    TimelineBindingSeedInput,
-    TimelineBindingWorkDisposition,
     TimelineHistoryEventOccurrencePopulation,
     TimelineInputOccurrenceRef,
     TimelineInputPopulationKind,
-    TimelineTargetBindingDisposition,
     TimelineVersionDescendantPolicy,
     TimelineVersionExecution,
+    TimelineVersionExecutionAccount,
     TimelineVersionExecutionDisposition,
     TimelineFrozenOutputProduct,
     TimelineMapWorkspaceFinishBundle,
     TimelineSnapshotOwnership,
     TimelineVersionIndexAccount,
+    TimelineServingVersionIndex,
     selected_timeline_snapshot_ownership,
-    TimelineVersionIndexDisposition,
-    TimelineVersionSeedDisposition,
     TimelineDeclaredProducerPopulation,
     CommittedContributionVersionProducer,
     TimelineProducedVersionOutputRole,
@@ -146,15 +144,11 @@ from lawvm.core.timeline_occurrence import (
     _timeline_input_temporal_event_projection,
     _decode_timeline_canonical_preimage,
     assemble_timeline_version_index,
-    assemble_timeline_version_execution_account,
     assign_timeline_input_occurrence_refs,
-    bind_timeline_binding_work_account,
     bind_timeline_input_occurrence,
     bind_timeline_named_source_target,
-    consume_timeline_binding_seed_input,
-    execute_timeline_bound_version_seed,
-    seed_timeline_target_binding_account,
-    skip_timeline_bound_version_execution,
+    execute_timeline_version,
+    skip_timeline_version_execution,
     timeline_temporal_event_occurrence_root,
     unique_timeline_input_occurrence_ref,
 )
@@ -1042,7 +1036,7 @@ def _build_timeline_compilation_input_account(
 
 def _temporal_event_authority_binding(
     event: TemporalEvent,
-    ops: list[LegalOperation],
+    ops: Sequence[LegalOperation],
     *,
     event_occurrence_coordinate: int = 0,
 ) -> StandaloneEventAuthoritySelection:
@@ -1382,27 +1376,35 @@ def _select_requested_payload_paths(
 class _TimelineCompileOwnerReturn:
     """Facts one compile produces and returns. Callers do not supply sinks."""
 
-    prewrite_plan: TimelineCompilationPlan
     compile_context_root: str
     accepted_operations: tuple[LegalOperation, ...]
-    version_index_account: TimelineVersionIndexAccount
+    execution_account: TimelineVersionExecutionAccount
     frozen_output_product: TimelineFrozenOutputProduct
     output_verification_agreement: TimelineOutputVerificationAgreement
     finish_bundle: TimelineMapWorkspaceFinishBundle
 
+    @property
+    def prewrite_plan(self) -> TimelineCompilationPlan:
+        return self.execution_account.prewrite_plan
+
+    @property
+    def version_index_account(self) -> TimelineVersionIndexAccount:
+        """Explicit compatibility view; modern history owns no supplied index."""
+        return assemble_timeline_version_index(
+            self.execution_account,
+            versions_by_address=self.finish_bundle.timelines,
+            enrichment_joins=self.finish_bundle.join_populations.enrichment_joins,
+        )
+
     def __post_init__(self) -> None:
-        if type(self.prewrite_plan) is not TimelineCompilationPlan:
-            raise TypeError("prewrite_plan must be an exact TimelineCompilationPlan")
-        if type(self.compile_context_root) is not str or not self.compile_context_root.startswith(
-            "sha256:"
-        ):
+        if type(self.compile_context_root) is not str or not self.compile_context_root.startswith("sha256:"):
             raise ValueError("compile_context_root must be a sha256 root")
         if type(self.accepted_operations) is not tuple or any(
             type(operation) is not LegalOperation for operation in self.accepted_operations
         ):
             raise TypeError("accepted_operations must contain exact LegalOperation values")
-        if type(self.version_index_account) is not TimelineVersionIndexAccount:
-            raise TypeError("version_index_account must be exact")
+        if type(self.execution_account) is not TimelineVersionExecutionAccount:
+            raise TypeError("execution_account must be exact")
         if type(self.frozen_output_product) is not TimelineFrozenOutputProduct:
             raise TypeError("frozen_output_product must be exact")
         if type(self.output_verification_agreement) is not TimelineOutputVerificationAgreement:
@@ -1411,7 +1413,6 @@ class _TimelineCompileOwnerReturn:
             raise TypeError("finish_bundle must be exact")
         if self.frozen_output_product is not self.finish_bundle.frozen_product:
             raise ValueError("frozen output must be the finish bundle's product")
-
 
 def _refuse_missing_parent_composition_subject(
     *,
@@ -2405,7 +2406,6 @@ def _write_admitted_timelines(
     _project_migration_event: Callable[[MigrationEvent], JsonValue] = _timeline_input_migration_projection,
     _ordered_event_root: Callable[[tuple[TemporalEvent, ...]], str] = _ordered_temporal_event_population_root,
     _complete_history_type: type[TimelineCompleteHistoryInputAccount] = TimelineCompleteHistoryInputAccount,
-    _assemble_version_index: Callable[..., TimelineVersionIndexAccount] = assemble_timeline_version_index,
     _input_account_root: Callable[
         [TimelineCompilationInputAccount], str
     ] = TimelineCompilationInputAccount.account_root.fget,
@@ -2440,9 +2440,12 @@ def _write_admitted_timelines(
     ):
         raise TypeError("timeline writer requires one exact admitted history mode")
     emit_warnings = False
+    if issue_sink is None:
+        issue_sink = []
     temporal_event_population = temporal_events
     plan_issue_start = len(issue_sink) if issue_sink is not None else 0
     map_workspace = TimelineMapWorkspace(base_statute_id=base.statute_id)
+    applied_event_outcomes: dict[int, StandaloneEventPlanApplied] = {}
     temporal_event_authority_bindings: tuple[
         StandaloneEventAuthoritySelection, ...
     ] = ()
@@ -2637,6 +2640,7 @@ def _write_admitted_timelines(
                 "standalone-event plan was contradicted during workspace preflight: "
                 f"{application.contradiction.kind.value}"
             )
+        applied_event_outcomes[event_coordinate] = application
         canonical_outcome = application.planning_outcome
         if issue_sink is not None:
             issue_sink.extend(canonical_outcome.diagnostics)
@@ -4836,66 +4840,31 @@ def _write_admitted_timelines(
             residual_code="TIMELINE_PLAN_OBSERVER_UNAVAILABLE",
             owned_operations=owned_identity_operations,
         )
-    binding_seed_input = TimelineBindingSeedInput(
-        prewrite_plan=prewrite_plan,
-        input_account_root=occurrence_account_root,
-        accepted_operation_refs=execution_selection.accepted_operation_refs,
-        withheld_operation_refs=execution_selection.withheld_operation_refs,
-        excluded_operation_refs=execution_selection.excluded_operation_refs,
-        executable_event_refs=execution_selection.executable_event_refs,
-        excluded_event_refs=execution_selection.excluded_event_refs,
-    )
-    binding_work_account = consume_timeline_binding_seed_input(binding_seed_input)
-    if (
-        binding_work_account.binds_targets
-        or binding_work_account.seeds_versions
-        or binding_work_account.authorizes_mutation
-    ):
-        raise RuntimeError("timeline binding-work account must not bind, seed, or authorize")
-    target_binding_account = bind_timeline_binding_work_account(
-        binding_work_account,
-        owned_addresses=_owned_timeline_map(),
-        normalize=_norm_addr,
-        schedule_root_alias_for=lambda addr: _schedule_root_alias_target(
-            _norm_addr(addr)
-        ),
-    )
-    if (
-        not target_binding_account.binds_targets
-        or target_binding_account.seeds_versions
-        or target_binding_account.authorizes_mutation
-    ):
-        raise RuntimeError(
-            "timeline target-binding account must bind owned keys without seeding or authorizing"
-        )
-    version_seed_account = seed_timeline_target_binding_account(
-        target_binding_account,
-        versions_by_address=_owned_timeline_map(),
-    )
-    if (
-        not version_seed_account.seeds_versions
-        or version_seed_account.binds_targets
-        or version_seed_account.authorizes_mutation
-    ):
-        raise RuntimeError(
-            "timeline version-seed account must seed versions without binding or authorizing"
-        )
-    if any(
-        seed.binding.disposition is TimelineTargetBindingDisposition.BOUND
-        and seed.disposition is not TimelineVersionSeedDisposition.SEEDED
-        for seed in version_seed_account.operation_seeds
-    ):
-        raise RuntimeError("every accepted bound item must seed a ProvisionVersion")
-    operation_seed_by_coordinate = {
-        seed.binding.work_item.occurrence_ref.occurrence_coordinate: seed
-        for seed in version_seed_account.operation_seeds
-    }
+    from lawvm.core.timeline_occurrence import TimelinePrestatePrefix, original_append_only_timeline_order
+
+    compact_prefixes = not committed_contribution_producers and original_append_only_timeline_order(
+        base, tuple(ops), temporal_events, base_date=base_date, migrations=migration_events,
+        authority_context=authority_context, label_norm=label_norm,
+    ) is not None
+    append_histories: dict[LegalAddress, list[ProvisionVersion]] = {}
+    prestate_boundaries: dict[int, tuple[LegalAddress, int]] = {}
+
+    def capture_prestate(coordinate: int, address: LegalAddress | None) -> ProvisionTimeline | None:
+        actual = _get_timeline(address) if address is not None else None
+        if not compact_prefixes or actual is None:
+            return actual
+        retained = append_histories.get(actual.address)
+        if retained is None:
+            retained = list(actual.versions)
+            append_histories[actual.address] = retained
+        if len(retained) != len(actual.versions) or (retained and retained[-1] is not actual.versions[-1]):
+            raise RuntimeError("append-only prestate disagrees with the actual writer history")
+        prestate_boundaries[coordinate] = (actual.address, len(retained))
+        return None
+
+    plan_operations = {row.reference.occurrence_index: row for row in prewrite_plan.operations}
+    plan_events = {row.occurrence_coordinate: row for row in prewrite_plan.events}
     version_executions: list[TimelineVersionExecution] = []
-    accepted_work_by_coordinate = {
-        item.occurrence_ref.occurrence_coordinate: item
-        for item in binding_work_account.operation_items
-        if item.disposition is TimelineBindingWorkDisposition.REQUIRES_BINDING
-    }
     selected_row_by_ops_index = {
         _ops_occurrence_index_for(row): row
         for row in execution_selection.operation_rows
@@ -4927,347 +4896,638 @@ def _write_admitted_timelines(
             )
             active_selection_cache.clear()
             standalone_index += 1
-        if op.target.special is not None and not is_statute_title_address(op.target):
-            _src_id = op.source.statute_id if op.source else "?"
-            _record_timeline_issue(
-                issue_sink,
-                kind="unsupported_facet_target",
-                message=(
-                    "compile_timelines: rejecting facet-targeted op from "
-                    f"{_src_id} — core timeline execution is node-addressed only "
-                    f"(target={op.target}, action={op.action})"
-                ),
-                address=op.target,
-                source_statute=_src_id,
-                emit_warnings=emit_warnings,
-            )
-            continue
-        work_item = accepted_work_by_coordinate.get(
-            _ops_occurrence_index_for(selection_row)
+        coordinate = _ops_occurrence_index_for(selection_row)
+        execution_record = TimelineVersionExecution(
+            occurrence_ref=_input_operation_ref(coordinate),
+            plan_occurrence=plan_operations.get(coordinate) if prewrite_plan.observation_status != "unavailable" else None,
+            named_binding=None, prestate=None,
+            disposition=TimelineVersionExecutionDisposition.SKIPPED_PREWRITE,
         )
-        named_target = (
-            work_item.named_source_target
-            if work_item is not None and work_item.named_source_target is not None
-            else op.target
-        )
-        target = _bind_named_target(named_target).bound_target
-        if (
-            target is not None
-            and target != named_target
-            and named_target.root == STATUTE_SUPPLEMENTS_ROOT_LABEL
-            and op.target.path
-            and op.target.path[0][0].casefold() == "schedule"
-        ):
-            _record_timeline_issue(
-                issue_sink,
-                kind="schedule_root_presentation_alias_bound",
-                message=(
-                    "compile_timelines: bound an explicit supplements-root "
-                    "schedule target to its unique enacted supplement "
-                    f"address under rule {TIMELINE_SCHEDULE_ROOT_PRESENTATION_ALIAS_RULE_ID!r} "
-                    f"(target={named_target}, bound={target})"
-                ),
-                address=named_target,
-                source_statute=op.source.statute_id if op.source else "",
-                emit_warnings=emit_warnings,
-            )
-        temporal_overrides = selection_row.resolution
-        # Safety: contingent temporal events without a resolved effective date
-        # must NOT be applied.  Falling back to enacted date would silently
-        # apply unresolved deferred-commencement effects.
-        if temporal_overrides.has_contingent and not temporal_overrides.effective:
-            _src_id = op.source.statute_id if op.source else "?"
-            _record_timeline_issue(
-                issue_sink,
-                kind="skipped_contingent_unresolved",
-                message=(
-                    f"compile_timelines: skipping contingent op from {_src_id} — "
-                    f"no resolved effective date for target {target} "
-                    f"(group_id={op.group_id!r})"
-                ),
-                address=target,
-                source_statute=_src_id,
-                emit_warnings=emit_warnings,
-            )
-            continue
-        # Visibility: when temporal_events were provided and op carries a group_id
-        # but no event matched, record the gap so migration remains trackable.
-        if (
-            has_executable_temporal_events
-            and op.group_id
-            and not temporal_overrides.matched
-        ):
-            _src_id = op.source.statute_id if op.source else "?"
-            _record_timeline_issue(
-                issue_sink,
-                kind="temporal_event_not_matched",
-                message=(
-                    f"compile_timelines: no TemporalEvent matched group_id={op.group_id!r} "
-                    f"for op from {_src_id} targeting {target}; "
-                    f"explicit temporal carrier is required"
-                ),
-                address=target,
-                source_statute=_src_id,
-                emit_warnings=emit_warnings,
-            )
-
-        if temporal_overrides.matched:
-            effective = temporal_overrides.effective
-        elif has_executable_temporal_events and op.group_id:
-            effective = ""
-        else:
-            effective = ""
-        enacted = op.source.enacted if op.source else ""
-        if temporal_overrides.unsupported_applicability_dimensions:
-            _src_id = op.source.statute_id if op.source else "?"
-            _record_timeline_issue(
-                issue_sink,
-                kind="unsupported_applicability_dimension",
-                message=(
-                    "compile_timelines: ignoring unsupported applicability "
-                    f"predicates {temporal_overrides.unsupported_applicability_dimensions!r} "
-                    f"for group_id={op.group_id!r} target={target}; only territory "
-                    "applicability is executable in core"
-                ),
-                address=target,
-                source_statute=_src_id,
-                emit_warnings=emit_warnings,
-            )
-        if not effective:
-            _src_id = op.source.statute_id if op.source else "?"
-            _record_timeline_issue(
-                issue_sink,
-                kind="missing_operation_date",
-                message=(
-                    f"compile_timelines: skipping op from {_src_id} — "
-                    f"no explicit temporal carrier date available for target {target}"
-                ),
-                address=target,
-                source_statute=_src_id,
-                emit_warnings=emit_warnings,
-            )
-            continue
-
-        source_id = op.source.statute_id if op.source is not None else ""
-        if target is None and op.action is StructuralAction.RENUMBER:
-            normalized_target = _norm_addr(op.target)
-            exact_migration_witness = any(
-                event.kind in {"renumber", "move"}
-                and _norm_addr(event.from_address) == normalized_target
-                and event.source_statute == source_id
-                and event.effective == effective
-                for event in migration_events
-            )
-            if exact_migration_witness:
-                # A typed migration event may prove an absent source slot.
-                # Keep the exact normalized address here; the source witness
-                # is checked in the RENUMBER branch below rather than
-                # broadening target resolution to a live unique label.
-                target = normalized_target
-        dependency = op.target_version_dependency
-        producer_commitment = same_moment_producer_commitments.get(
-            _ops_occurrence_index_for(selection_row)
-        )
-        independent_new_insert_dependency = (
-            _ops_occurrence_index_for(selection_row)
-            in independent_new_insert_dependencies
-        )
-        if dependency is not None and not independent_new_insert_dependency:
-            dependency_target = _norm_addr(dependency.target)
-            producer_address = (
-                producer_commitment.address
-                if producer_commitment is not None
-                else dependency_target
-            )
-            dependency_timeline = _get_timeline(producer_address)
-            same_effective_versions = (
-                tuple(
-                    version
-                    for version in dependency_timeline.versions
-                    if version.effective == effective
-                )
-                if dependency_timeline is not None
-                else ()
-            )
-            matching_versions = tuple(
-                version
-                for version in same_effective_versions
-                if producer_commitment is not None
-                and version.source is not None
-                and version.source.statute_id == dependency.source_statute_id
-                and version.operation_sequence
-                == producer_commitment.operation_sequence
-                and producer_commitment.payload_hash
-                and version.content is not None
-                and version.content_hash
-                == producer_commitment.payload_hash
-            )
-            exact_same_moment_producer_proved = (
-                len(matching_versions) == 1
-                and len(same_effective_versions) == 1
-            )
-            if (
-                not exact_same_moment_producer_proved
-            ):
-                _record_timeline_issue(
-                    issue_sink,
-                    kind=(
-                        "same_moment_target_version_dependency_producer_unproved"
-                    ),
-                    message=(
-                        "compile_timelines: withheld target-version-dependent op "
-                        f"{op.op_id!r}; exact producer version at "
-                        f"{producer_address} within {dependency_target} on "
-                        f"{effective} does not uniquely match cited producer "
-                        f"{dependency.source_statute_id!r}; expected same-moment "
-                        "sequence="
-                        f"{producer_commitment.operation_sequence if producer_commitment is not None else None!r}, "
-                        f"same-effective versions={len(same_effective_versions)}"
-                    ),
-                    address=dependency_target,
-                    source_statute=source_id,
-                    emit_warnings=emit_warnings,
-                )
-                continue
-            _record_timeline_issue(
-                issue_sink,
-                kind="same_moment_target_version_dependency_applied",
-                message=(
-                    "compile_timelines: proved active cited target-version "
-                    f"{dependency.source_statute_id!r} at {producer_address} "
-                    f"within {dependency_target} "
-                    f"before executing op {op.op_id!r} under "
-                    f"{dependency.rule_id!r} span={dependency.source_span!r}"
-                ),
-                address=dependency_target,
-                source_statute=source_id,
-                emit_warnings=emit_warnings,
-            )
-
-        if target is None and (
-            op.action in (StructuralAction.REPLACE, StructuralAction.HEADING_REPLACE)
-            or is_text_patch_replace(op)
-        ):
-            if _base_target_exists(op.target):
-                # The base forest proves the exact sparse ordinal slot; retain
-                # that identity as a timeline key instead of collapsing it to
-                # the legacy label-only address.
-                target = _norm_addr(op.target)
-            ancestor_binding = _active_target_binding_from_ancestor(
-                op.target,
-                effective,
-            )
-            if ancestor_binding is not None:
-                target = op.target
-                if ancestor_binding.traversed_transparent_carrier:
-                    _record_timeline_issue(
-                        issue_sink,
-                        kind="target_bound_from_active_ancestor",
-                        message=(
-                            "compile_timelines: bound an absent exact target "
-                            f"{op.target} through an active ancestor snapshot "
-                            "across anonymous presentation carriers under rule "
-                            f"{TIMELINE_ACTIVE_ANCESTOR_TARGET_BOUND_RULE_ID!r}"
-                        ),
-                        address=op.target,
-                        source_statute=op.source.statute_id if op.source else "",
-                        emit_warnings=emit_warnings,
-                    )
-            elif op.action is StructuralAction.REPLACE:
-                migration_event = _same_wave_migration_destination_event(
-                    op,
-                    effective,
-                )
-                if migration_event is not None:
-                    target = _norm_addr(op.target)
-                    _record_timeline_issue(
-                        issue_sink,
-                        kind="same_wave_migration_destination_bound",
-                        message=(
-                            "compile_timelines: bound absent exact REPLACE target "
-                            f"{target} to same-wave migration destination using "
-                            f"event_id={migration_event.event_id!r} from "
-                            f"{_norm_addr(migration_event.from_address)}"
-                        ),
-                        address=target,
-                        source_statute=(
-                            op.source.statute_id if op.source is not None else ""
-                        ),
-                        emit_warnings=emit_warnings,
-                    )
-
-        if (
-            target is None
-            and op.action is StructuralAction.RENUMBER
-            and _active_target_version_from_ancestor(op.target, effective)
-            is not None
-        ):
-            target = _norm_addr(op.target)
-
-        if target is None:
-            if op.action in (StructuralAction.INSERT, StructuralAction.REPEAL):
-                target = op.target
-            else:
+        execution_issue_start = len(issue_sink)
+        try:
+            if op.target.special is not None and not is_statute_title_address(op.target):
                 _src_id = op.source.statute_id if op.source else "?"
                 _record_timeline_issue(
                     issue_sink,
-                    kind="missing_replace_target",
+                    kind="unsupported_facet_target",
                     message=(
-                        "compile_timelines: skipping replace-family op from "
-                        f"{_src_id} — target {op.target} is not present in the active timeline"
+                        "compile_timelines: rejecting facet-targeted op from "
+                        f"{_src_id} — core timeline execution is node-addressed only "
+                        f"(target={op.target}, action={op.action})"
                     ),
                     address=op.target,
                     source_statute=_src_id,
                     emit_warnings=emit_warnings,
                 )
                 continue
+            named_target = op.target
+            named_binding = map_workspace.bind_named_source_target(
+                named_target, normalize=_norm_addr,
+                schedule_root_alias=_schedule_root_alias_target(_norm_addr(named_target)),
+            )
+            target = named_binding.bound_target
+            execution_record = dc_replace(
+                execution_record, named_binding=named_binding,
+                prestate=capture_prestate(coordinate, target),
+            )
+            if (
+                target is not None
+                and target != named_target
+                and named_target.root == STATUTE_SUPPLEMENTS_ROOT_LABEL
+                and op.target.path
+                and op.target.path[0][0].casefold() == "schedule"
+            ):
+                _record_timeline_issue(
+                    issue_sink,
+                    kind="schedule_root_presentation_alias_bound",
+                    message=(
+                        "compile_timelines: bound an explicit supplements-root "
+                        "schedule target to its unique enacted supplement "
+                        f"address under rule {TIMELINE_SCHEDULE_ROOT_PRESENTATION_ALIAS_RULE_ID!r} "
+                        f"(target={named_target}, bound={target})"
+                    ),
+                    address=named_target,
+                    source_statute=op.source.statute_id if op.source else "",
+                    emit_warnings=emit_warnings,
+                )
+            temporal_overrides = selection_row.resolution
+            # Safety: contingent temporal events without a resolved effective date
+            # must NOT be applied.  Falling back to enacted date would silently
+            # apply unresolved deferred-commencement effects.
+            if temporal_overrides.has_contingent and not temporal_overrides.effective:
+                _src_id = op.source.statute_id if op.source else "?"
+                _record_timeline_issue(
+                    issue_sink,
+                    kind="skipped_contingent_unresolved",
+                    message=(
+                        f"compile_timelines: skipping contingent op from {_src_id} — "
+                        f"no resolved effective date for target {target} "
+                        f"(group_id={op.group_id!r})"
+                    ),
+                    address=target,
+                    source_statute=_src_id,
+                    emit_warnings=emit_warnings,
+                )
+                continue
+            # Visibility: when temporal_events were provided and op carries a group_id
+            # but no event matched, record the gap so migration remains trackable.
+            if (
+                has_executable_temporal_events
+                and op.group_id
+                and not temporal_overrides.matched
+            ):
+                _src_id = op.source.statute_id if op.source else "?"
+                _record_timeline_issue(
+                    issue_sink,
+                    kind="temporal_event_not_matched",
+                    message=(
+                        f"compile_timelines: no TemporalEvent matched group_id={op.group_id!r} "
+                        f"for op from {_src_id} targeting {target}; "
+                        f"explicit temporal carrier is required"
+                    ),
+                    address=target,
+                    source_statute=_src_id,
+                    emit_warnings=emit_warnings,
+                )
 
-        if op.action is StructuralAction.RENUMBER:
-            renumber_seed = operation_seed_by_coordinate.get(
+            if temporal_overrides.matched:
+                effective = temporal_overrides.effective
+            elif has_executable_temporal_events and op.group_id:
+                effective = ""
+            else:
+                effective = ""
+            enacted = op.source.enacted if op.source else ""
+            if temporal_overrides.unsupported_applicability_dimensions:
+                _src_id = op.source.statute_id if op.source else "?"
+                _record_timeline_issue(
+                    issue_sink,
+                    kind="unsupported_applicability_dimension",
+                    message=(
+                        "compile_timelines: ignoring unsupported applicability "
+                        f"predicates {temporal_overrides.unsupported_applicability_dimensions!r} "
+                        f"for group_id={op.group_id!r} target={target}; only territory "
+                        "applicability is executable in core"
+                    ),
+                    address=target,
+                    source_statute=_src_id,
+                    emit_warnings=emit_warnings,
+                )
+            if not effective:
+                _src_id = op.source.statute_id if op.source else "?"
+                _record_timeline_issue(
+                    issue_sink,
+                    kind="missing_operation_date",
+                    message=(
+                        f"compile_timelines: skipping op from {_src_id} — "
+                        f"no explicit temporal carrier date available for target {target}"
+                    ),
+                    address=target,
+                    source_statute=_src_id,
+                    emit_warnings=emit_warnings,
+                )
+                continue
+
+            source_id = op.source.statute_id if op.source is not None else ""
+            if target is None and op.action is StructuralAction.RENUMBER:
+                normalized_target = _norm_addr(op.target)
+                exact_migration_witness = any(
+                    event.kind in {"renumber", "move"}
+                    and _norm_addr(event.from_address) == normalized_target
+                    and event.source_statute == source_id
+                    and event.effective == effective
+                    for event in migration_events
+                )
+                if exact_migration_witness:
+                    # A typed migration event may prove an absent source slot.
+                    # Keep the exact normalized address here; the source witness
+                    # is checked in the RENUMBER branch below rather than
+                    # broadening target resolution to a live unique label.
+                    target = normalized_target
+            dependency = op.target_version_dependency
+            producer_commitment = same_moment_producer_commitments.get(
                 _ops_occurrence_index_for(selection_row)
             )
-            if renumber_seed is not None:
-                version_executions.append(
-                    skip_timeline_bound_version_execution(
-                        renumber_seed,
-                        disposition=(
-                            TimelineVersionExecutionDisposition.SKIPPED_RENUMBER_FAMILY
-                        ),
-                        write_address=target,
-                    )
+            independent_new_insert_dependency = (
+                _ops_occurrence_index_for(selection_row)
+                in independent_new_insert_dependencies
+            )
+            if dependency is not None and not independent_new_insert_dependency:
+                dependency_target = _norm_addr(dependency.target)
+                producer_address = (
+                    producer_commitment.address
+                    if producer_commitment is not None
+                    else dependency_target
                 )
-            if op.range_migration is not None:
-                range_migration = op.range_migration
-                if type(range_migration) is not RangeMigrationSpec:
-                    # LegalOperation validates this at construction; retain a
-                    # typed, phase-local guard for callers that bypass the
-                    # normal carrier factory through deserialization.
+                dependency_timeline = _get_timeline(producer_address)
+                same_effective_versions = (
+                    tuple(
+                        version
+                        for version in dependency_timeline.versions
+                        if version.effective == effective
+                    )
+                    if dependency_timeline is not None
+                    else ()
+                )
+                matching_versions = tuple(
+                    version
+                    for version in same_effective_versions
+                    if producer_commitment is not None
+                    and version.source is not None
+                    and version.source.statute_id == dependency.source_statute_id
+                    and version.operation_sequence
+                    == producer_commitment.operation_sequence
+                    and producer_commitment.payload_hash
+                    and version.content is not None
+                    and version.content_hash
+                    == producer_commitment.payload_hash
+                )
+                exact_same_moment_producer_proved = (
+                    len(matching_versions) == 1
+                    and len(same_effective_versions) == 1
+                )
+                if (
+                    not exact_same_moment_producer_proved
+                ):
                     _record_timeline_issue(
                         issue_sink,
-                        kind="range_migration_source_missing",
-                        message=(
-                            "compile_timelines: blocked range migration because "
-                            "its typed RangeMigrationSpec carrier is invalid"
+                        kind=(
+                            "same_moment_target_version_dependency_producer_unproved"
                         ),
-                        address=target,
+                        message=(
+                            "compile_timelines: withheld target-version-dependent op "
+                            f"{op.op_id!r}; exact producer version at "
+                            f"{producer_address} within {dependency_target} on "
+                            f"{effective} does not uniquely match cited producer "
+                            f"{dependency.source_statute_id!r}; expected same-moment "
+                            "sequence="
+                            f"{producer_commitment.operation_sequence if producer_commitment is not None else None!r}, "
+                            f"same-effective versions={len(same_effective_versions)}"
+                        ),
+                        address=dependency_target,
                         source_statute=source_id,
                         emit_warnings=emit_warnings,
                     )
                     continue
-                if op.payload is not None or op.text_split is not None:
+                _record_timeline_issue(
+                    issue_sink,
+                    kind="same_moment_target_version_dependency_applied",
+                    message=(
+                        "compile_timelines: proved active cited target-version "
+                        f"{dependency.source_statute_id!r} at {producer_address} "
+                        f"within {dependency_target} "
+                        f"before executing op {op.op_id!r} under "
+                        f"{dependency.rule_id!r} span={dependency.source_span!r}"
+                    ),
+                    address=dependency_target,
+                    source_statute=source_id,
+                    emit_warnings=emit_warnings,
+                )
+
+            if target is None and (
+                op.action in (StructuralAction.REPLACE, StructuralAction.HEADING_REPLACE)
+                or is_text_patch_replace(op)
+            ):
+                if _base_target_exists(op.target):
+                    # The base forest proves the exact sparse ordinal slot; retain
+                    # that identity as a timeline key instead of collapsing it to
+                    # the legacy label-only address.
+                    target = _norm_addr(op.target)
+                ancestor_binding = _active_target_binding_from_ancestor(
+                    op.target,
+                    effective,
+                )
+                if ancestor_binding is not None:
+                    target = op.target
+                    if ancestor_binding.traversed_transparent_carrier:
+                        _record_timeline_issue(
+                            issue_sink,
+                            kind="target_bound_from_active_ancestor",
+                            message=(
+                                "compile_timelines: bound an absent exact target "
+                                f"{op.target} through an active ancestor snapshot "
+                                "across anonymous presentation carriers under rule "
+                                f"{TIMELINE_ACTIVE_ANCESTOR_TARGET_BOUND_RULE_ID!r}"
+                            ),
+                            address=op.target,
+                            source_statute=op.source.statute_id if op.source else "",
+                            emit_warnings=emit_warnings,
+                        )
+                elif op.action is StructuralAction.REPLACE:
+                    migration_event = _same_wave_migration_destination_event(
+                        op,
+                        effective,
+                    )
+                    if migration_event is not None:
+                        target = _norm_addr(op.target)
+                        _record_timeline_issue(
+                            issue_sink,
+                            kind="same_wave_migration_destination_bound",
+                            message=(
+                                "compile_timelines: bound absent exact REPLACE target "
+                                f"{target} to same-wave migration destination using "
+                                f"event_id={migration_event.event_id!r} from "
+                                f"{_norm_addr(migration_event.from_address)}"
+                            ),
+                            address=target,
+                            source_statute=(
+                                op.source.statute_id if op.source is not None else ""
+                            ),
+                            emit_warnings=emit_warnings,
+                        )
+
+            if (
+                target is None
+                and op.action is StructuralAction.RENUMBER
+                and _active_target_version_from_ancestor(op.target, effective)
+                is not None
+            ):
+                target = _norm_addr(op.target)
+
+            if target is None:
+                if op.action in (StructuralAction.INSERT, StructuralAction.REPEAL):
+                    target = op.target
+                else:
+                    _src_id = op.source.statute_id if op.source else "?"
                     _record_timeline_issue(
                         issue_sink,
-                        kind="range_migration_payload_forbidden",
+                        kind="missing_replace_target",
                         message=(
-                            "compile_timelines: blocked atomic range migration "
-                            "with a payload or text split; source content must be "
-                            "carried solely by the typed range steps"
+                            "compile_timelines: skipping replace-family op from "
+                            f"{_src_id} — target {op.target} is not present in the active timeline"
                         ),
-                        address=target,
-                        source_statute=source_id,
+                        address=op.target,
+                        source_statute=_src_id,
                         emit_warnings=emit_warnings,
                     )
                     continue
+
+            if op.action is StructuralAction.RENUMBER:
+                execution_record = skip_timeline_version_execution(
+                    execution_record,
+                    disposition=TimelineVersionExecutionDisposition.SKIPPED_RENUMBER_FAMILY,
+                    write_address=target,
+                )
+                if op.range_migration is not None:
+                    range_migration = op.range_migration
+                    if type(range_migration) is not RangeMigrationSpec:
+                        # LegalOperation validates this at construction; retain a
+                        # typed, phase-local guard for callers that bypass the
+                        # normal carrier factory through deserialization.
+                        _record_timeline_issue(
+                            issue_sink,
+                            kind="range_migration_source_missing",
+                            message=(
+                                "compile_timelines: blocked range migration because "
+                                "its typed RangeMigrationSpec carrier is invalid"
+                            ),
+                            address=target,
+                            source_statute=source_id,
+                            emit_warnings=emit_warnings,
+                        )
+                        continue
+                    if op.payload is not None or op.text_split is not None:
+                        _record_timeline_issue(
+                            issue_sink,
+                            kind="range_migration_payload_forbidden",
+                            message=(
+                                "compile_timelines: blocked atomic range migration "
+                                "with a payload or text split; source content must be "
+                                "carried solely by the typed range steps"
+                            ),
+                            address=target,
+                            source_statute=source_id,
+                            emit_warnings=emit_warnings,
+                        )
+                        continue
+                    wave_key = (
+                        op.source.statute_id if op.source is not None else "",
+                        effective,
+                        enacted,
+                    )
+                    if wave_key not in renumber_wave_source_snapshots:
+                        renumber_wave_source_snapshots[wave_key] = {
+                            address: (
+                                _select_active_cached(timeline, effective).version
+                                if timeline.versions
+                                else None
+                            )
+                            for address, timeline in map_workspace.iter_timeline_items()
+                        }
+                    source_snapshot = renumber_wave_source_snapshots[wave_key]
+                    normalized_steps = tuple(
+                        (
+                            _norm_addr(step.source),
+                            _norm_addr(step.destination),
+                        )
+                        for step in range_migration.steps
+                    )
+                    source_addresses = frozenset(
+                        source_address for source_address, _ in normalized_steps
+                    )
+                    prepared: list[
+                        tuple[LegalAddress, LegalAddress, ProvisionVersion, IRNode]
+                    ] = []
+                    blocked = False
+                    for source_address, destination_address in normalized_steps:
+                        source_active = source_snapshot.get(source_address)
+                        if (
+                            source_active is None
+                            or source_active.content is None
+                            or not _has_timeline(source_address)
+                        ):
+                            _record_timeline_issue(
+                                issue_sink,
+                                kind="range_migration_source_missing",
+                                message=(
+                                    "compile_timelines: blocked atomic range migration "
+                                    f"because source {source_address} has no active "
+                                    "content in the common wave snapshot"
+                                ),
+                                address=source_address,
+                                source_statute=source_id,
+                                emit_warnings=emit_warnings,
+                            )
+                            blocked = True
+                            continue
+                        source_content = source_active.content
+                        if source_content is None:
+                            raise ValueError(
+                                "compile_timelines atomic range migration requires active source content"
+                            )
+                        destination_active = source_snapshot.get(destination_address)
+                        current_destination_timeline = _get_timeline(destination_address)
+                        current_destination_active = (
+                            _select_active_cached(
+                                current_destination_timeline,
+                                effective,
+                            ).version
+                            if current_destination_timeline is not None
+                            and current_destination_timeline.versions
+                            else None
+                        )
+                        if (
+                            destination_address not in source_addresses
+                            and (
+                                (
+                                    destination_active is not None
+                                    and destination_active.content is not None
+                                )
+                                or (
+                                    current_destination_active is not None
+                                    and current_destination_active.content is not None
+                                )
+                            )
+                        ):
+                            _record_timeline_issue(
+                                issue_sink,
+                                kind="range_migration_destination_occupied",
+                                message=(
+                                    "compile_timelines: blocked atomic range migration "
+                                    f"because destination {destination_address} is "
+                                    "occupied outside the declared source set"
+                                ),
+                                address=destination_address,
+                                source_statute=source_id,
+                                emit_warnings=emit_warnings,
+                            )
+                            blocked = True
+                            continue
+                        prepared.append(
+                            (
+                                source_address,
+                                destination_address,
+                                source_active,
+                                source_content,
+                            )
+                        )
+                    if blocked or len(prepared) != len(normalized_steps):
+                        # No timeline writes occur before every source and
+                        # destination has been validated, preserving all-or-nothing
+                        # semantics for a source-proven range.
+                        continue
+
+                    # Vacate every source first.  A shift such as 8→9, 9→10,
+                    # 10→11 overlaps its own destination set; appending tombstones
+                    # after incoming versions would make the incoming slot look
+                    # absent at the same effective date.  The destination writes
+                    # below therefore deliberately come last and carry the typed
+                    # migration event as their lineage witness.
+                    for (
+                        source_address,
+                        _destination_address,
+                        source_active,
+                        _source_content,
+                    ) in prepared:
+                        source_applicability = (
+                            list(temporal_overrides.applicability)
+                            if temporal_overrides.applicability
+                            else list(op.applicability)
+                            if op.applicability
+                            else list(source_active.applicability)
+                        )
+                        source_vacate_version = ProvisionVersion(
+                            effective=effective,
+                            enacted=enacted,
+                            content=None,
+                            source=op.source,
+                            operation_sequence=op.sequence,
+                            applicability=source_applicability,
+                            replay_origin=_replay_origin(
+                                op,
+                                source_address,
+                                original_target=source_address,
+                                declared_destination=_destination_address,
+                                resolved_effective=effective,
+                            ),
+                        )
+                        source_timeline = _get_timeline(source_address)
+                        if source_timeline is None:
+                            raise RuntimeError(
+                                "range migration source timeline missing after validation"
+                            )
+                        _write_timeline_version(
+                            source_timeline,
+                            source_vacate_version,
+                            producer_occurrence_coordinate=_ops_occurrence_index_for(
+                                selection_row
+                            ),
+                            output_role=TimelineProducedVersionOutputRole.RENUMBER_SOURCE,
+                        )
+
+                    for (
+                        _source_address,
+                        destination_address,
+                        source_active,
+                        source_content,
+                    ) in prepared:
+                        migrated_expires = (
+                            temporal_overrides.expires
+                            if temporal_overrides.matched
+                            else source_active.expires
+                        )
+                        migrated_applicability = (
+                            list(temporal_overrides.applicability)
+                            if temporal_overrides.applicability
+                            else list(op.applicability)
+                            if op.applicability
+                            else list(source_active.applicability)
+                        )
+                        migrated_content = _retarget_root_node(
+                            source_content,
+                            destination_address,
+                        )
+                        migrated_content = IRNode(
+                            kind=migrated_content.kind,
+                            label=migrated_content.label,
+                            text=migrated_content.text,
+                            attrs={
+                                **dict(migrated_content.attrs),
+                                STRUCTURAL_RENUMBER_SNAPSHOT_ATTR: "1",
+                            },
+                            children=migrated_content.children,
+                        )
+                        destination_version = ProvisionVersion(
+                            effective=effective,
+                            enacted=enacted,
+                            expires=migrated_expires,
+                            variant_kind=(
+                                "temporary" if migrated_expires else "permanent"
+                            ),
+                            content=migrated_content,
+                            source=op.source,
+                            operation_sequence=op.sequence,
+                            applicability=migrated_applicability,
+                            content_hash=irnode_content_hash(migrated_content),
+                            replay_origin=_replay_origin(
+                                op,
+                                destination_address,
+                                original_target=_source_address,
+                                declared_destination=destination_address,
+                                resolved_effective=effective,
+                            ),
+                        )
+                        destination_timeline = _get_timeline(destination_address)
+                        if destination_timeline is None:
+                            _ensure_empty_timeline(destination_address)
+                            destination_timeline = _get_timeline(destination_address)
+                        if destination_timeline is None:
+                            raise RuntimeError(
+                                "renumber destination timeline could not be installed"
+                            )
+                        _write_timeline_version(
+                            destination_timeline,
+                            destination_version,
+                            producer_occurrence_coordinate=_ops_occurrence_index_for(
+                                selection_row
+                            ),
+                            output_role=TimelineProducedVersionOutputRole.RENUMBER_DESTINATION,
+                        )
+                        requested_paths, requested_roots, blocked_paths = (
+                            _requested_payload_paths(op, destination_address)
+                        )
+                        _seed_payload_descendants(
+                            destination_address,
+                            migrated_content,
+                            effective=effective,
+                            enacted=enacted,
+                            expires=migrated_expires,
+                            variant_kind=(
+                                "temporary" if migrated_expires else "permanent"
+                            ),
+                            source=op.source,
+                            operation_sequence=op.sequence,
+                            applicability=migrated_applicability,
+                            replay_origin=_replay_origin(
+                                op,
+                                destination_address,
+                                original_target=_source_address,
+                                declared_destination=destination_address,
+                                resolved_effective=effective,
+                            ),
+                            producer_occurrence_coordinate=_ops_occurrence_index_for(
+                                selection_row
+                            ),
+                            requested_paths=requested_paths,
+                            requested_roots=requested_roots,
+                            blocked_paths=blocked_paths,
+                        )
+                    continue
+                if op.destination is None:
+                    _src_id = op.source.statute_id if op.source else "?"
+                    _record_timeline_issue(
+                        issue_sink,
+                        kind="missing_renumber_destination",
+                        message=(
+                            f"compile_timelines: skipping renumber from {_src_id} — "
+                            f"no destination available for target {target}"
+                        ),
+                        address=target,
+                        source_statute=_src_id,
+                        emit_warnings=emit_warnings,
+                    )
+                    continue
+                resolved_destination = _bind_named_target(op.destination).bound_target
+                destination = resolved_destination or op.destination
+                if (
+                    resolved_destination is not None
+                    and resolved_destination != op.destination
+                    and op.destination.root == STATUTE_SUPPLEMENTS_ROOT_LABEL
+                    and op.destination.path
+                    and op.destination.path[0][0].casefold() == "schedule"
+                ):
+                    _record_timeline_issue(
+                        issue_sink,
+                        kind="schedule_root_presentation_alias_bound",
+                        message=(
+                            "compile_timelines: bound an explicit supplements-root "
+                            "schedule destination to its unique enacted supplement "
+                            f"address under rule {TIMELINE_SCHEDULE_ROOT_PRESENTATION_ALIAS_RULE_ID!r} "
+                            f"(destination={op.destination}, bound={destination})"
+                        ),
+                        address=op.destination,
+                        source_statute=op.source.statute_id if op.source else "",
+                        emit_warnings=emit_warnings,
+                    )
                 wave_key = (
                     op.source.statute_id if op.source is not None else "",
                     effective,
@@ -5275,730 +5535,445 @@ def _write_admitted_timelines(
                 )
                 if wave_key not in renumber_wave_source_snapshots:
                     renumber_wave_source_snapshots[wave_key] = {
-                        address: (
-                            _select_active_cached(timeline, effective).version
-                            if timeline.versions
-                            else None
-                        )
+                        address: (_select_active_cached(timeline, effective).version if timeline.versions else None)
                         for address, timeline in map_workspace.iter_timeline_items()
                     }
-                source_snapshot = renumber_wave_source_snapshots[wave_key]
-                normalized_steps = tuple(
-                    (
-                        _norm_addr(step.source),
-                        _norm_addr(step.destination),
-                    )
-                    for step in range_migration.steps
-                )
-                source_addresses = frozenset(
-                    source_address for source_address, _ in normalized_steps
-                )
-                prepared: list[
-                    tuple[LegalAddress, LegalAddress, ProvisionVersion, IRNode]
-                ] = []
-                blocked = False
-                for source_address, destination_address in normalized_steps:
-                    source_active = source_snapshot.get(source_address)
-                    if (
-                        source_active is None
-                        or source_active.content is None
-                        or not _has_timeline(source_address)
-                    ):
-                        _record_timeline_issue(
-                            issue_sink,
-                            kind="range_migration_source_missing",
-                            message=(
-                                "compile_timelines: blocked atomic range migration "
-                                f"because source {source_address} has no active "
-                                "content in the common wave snapshot"
-                            ),
-                            address=source_address,
-                            source_statute=source_id,
-                            emit_warnings=emit_warnings,
-                        )
-                        blocked = True
-                        continue
-                    source_content = source_active.content
-                    if source_content is None:
-                        raise ValueError(
-                            "compile_timelines atomic range migration requires active source content"
-                        )
-                    destination_active = source_snapshot.get(destination_address)
-                    current_destination_timeline = _get_timeline(destination_address)
-                    current_destination_active = (
-                        _select_active_cached(
-                            current_destination_timeline,
+                source_active = renumber_wave_source_snapshots[wave_key].get(target)
+                if source_active is None or source_active.content is None:
+                    historical_source, witness_event_ids = (
+                        _migration_history_source_snapshot(
+                            target,
                             effective,
-                        ).version
-                        if current_destination_timeline is not None
-                        and current_destination_timeline.versions
-                        else None
-                    )
-                    if (
-                        destination_address not in source_addresses
-                        and (
-                            (
-                                destination_active is not None
-                                and destination_active.content is not None
-                            )
-                            or (
-                                current_destination_active is not None
-                                and current_destination_active.content is not None
-                            )
+                            source_id,
+                            renumber_wave_source_snapshots[wave_key],
                         )
-                    ):
+                    )
+                    if historical_source is not None:
+                        source_active = historical_source
+                        renumber_wave_source_snapshots[wave_key][target] = (
+                            historical_source
+                        )
                         _record_timeline_issue(
                             issue_sink,
-                            kind="range_migration_destination_occupied",
+                            kind="renumber_source_bound_from_migration_history",
                             message=(
-                                "compile_timelines: blocked atomic range migration "
-                                f"because destination {destination_address} is "
-                                "occupied outside the declared source set"
+                                "compile_timelines: bound absent RENUMBER source "
+                                f"{target} through a unique typed migration-history "
+                                "predecessor chain"
                             ),
-                            address=destination_address,
+                            address=target,
                             source_statute=source_id,
+                            witness_event_ids=witness_event_ids,
+                            witness_source_statutes=tuple(
+                                event.source_statute
+                                for event in migration_events
+                                if event.event_id in witness_event_ids
+                            ),
+                            witness_execution_dates=tuple(
+                                event.effective
+                                for event in migration_events
+                                if event.event_id in witness_event_ids
+                            ),
+                        )
+                ancestor_active = _active_target_version_from_ancestor(
+                    target,
+                    effective,
+                )
+                source_bound_from_absent = (
+                    source_active is None or source_active.content is None
+                )
+                source_shadowed_by_ancestor = (
+                    not source_bound_from_absent
+                    and ancestor_active is not None
+                    and ancestor_active.content is not None
+                    and source_active is not None
+                    and (
+                        ancestor_active.effective,
+                        ancestor_active.operation_sequence,
+                    )
+                    > (
+                        source_active.effective,
+                        source_active.operation_sequence,
+                    )
+                )
+                if source_bound_from_absent or source_shadowed_by_ancestor:
+                    source_active = ancestor_active
+                    if source_active is not None and source_active.content is not None:
+                        renumber_wave_source_snapshots[wave_key][target] = (
+                            source_active
+                        )
+                        issue_kind = (
+                            "renumber_source_bound_from_active_ancestor"
+                            if source_bound_from_absent
+                            else "renumber_source_shadowed_by_active_ancestor"
+                        )
+                        _record_timeline_issue(
+                            issue_sink,
+                            kind=issue_kind,
+                            message=(
+                                "compile_timelines: bound "
+                                f"{'absent exact' if source_bound_from_absent else 'older exact'} "
+                                f"RENUMBER source {target} to one uniquely resolved "
+                                "descendant of its nearest active ancestor snapshot"
+                            ),
+                            address=target,
+                            source_statute=(
+                                op.source.statute_id
+                                if op.source is not None
+                                else ""
+                            ),
                             emit_warnings=emit_warnings,
                         )
-                        blocked = True
-                        continue
-                    prepared.append(
-                        (
-                            source_address,
-                            destination_address,
-                            source_active,
-                            source_content,
-                        )
+                if source_active is None or source_active.content is None:
+                    _src_id = op.source.statute_id if op.source else "?"
+                    _record_timeline_issue(
+                        issue_sink,
+                        kind="missing_renumber_source",
+                        message=(
+                            f"compile_timelines: skipping renumber from {_src_id} — "
+                            f"no active source content available for target {target}"
+                        ),
+                        address=target,
+                        source_statute=_src_id,
+                        emit_warnings=emit_warnings,
                     )
-                if blocked or len(prepared) != len(normalized_steps):
-                    # No timeline writes occur before every source and
-                    # destination has been validated, preserving all-or-nothing
-                    # semantics for a source-proven range.
                     continue
-
-                # Vacate every source first.  A shift such as 8→9, 9→10,
-                # 10→11 overlaps its own destination set; appending tombstones
-                # after incoming versions would make the incoming slot look
-                # absent at the same effective date.  The destination writes
-                # below therefore deliberately come last and carry the typed
-                # migration event as their lineage witness.
-                for (
-                    source_address,
-                    _destination_address,
-                    source_active,
-                    _source_content,
-                ) in prepared:
-                    source_applicability = (
-                        list(temporal_overrides.applicability)
-                        if temporal_overrides.applicability
-                        else list(op.applicability)
-                        if op.applicability
-                        else list(source_active.applicability)
-                    )
-                    source_vacate_version = ProvisionVersion(
-                        effective=effective,
-                        enacted=enacted,
-                        content=None,
-                        source=op.source,
-                        operation_sequence=op.sequence,
-                        applicability=source_applicability,
-                        replay_origin=_replay_origin(
-                            op,
-                            source_address,
-                            original_target=source_address,
-                            declared_destination=_destination_address,
-                            resolved_effective=effective,
+                destination_payload = op.payload
+                if op.text_split is not None and destination_payload is not None:
+                    _src_id = op.source.statute_id if op.source else "?"
+                    _record_timeline_issue(
+                        issue_sink,
+                        kind="renumber_text_split_preimage_gap",
+                        message=(
+                            "compile_timelines: rejecting a RENUMBER text-split op "
+                            "that also carries a destination payload; the typed split "
+                            "must be the sole destination construction authority"
                         ),
+                        address=destination,
+                        source_statute=_src_id,
+                        emit_warnings=emit_warnings,
                     )
-                    source_timeline = _get_timeline(source_address)
-                    if source_timeline is None:
-                        raise RuntimeError(
-                            "range migration source timeline missing after validation"
-                        )
-                    _write_timeline_version(
-                        source_timeline,
-                        source_vacate_version,
-                        producer_occurrence_coordinate=_ops_occurrence_index_for(
-                            selection_row
-                        ),
-                        output_role=TimelineProducedVersionOutputRole.RENUMBER_SOURCE,
+                    continue
+                if (
+                    destination_payload is not None
+                    and not _renumber_payload_matches_root(
+                        destination_payload,
+                        destination,
+                        label_norm=label_norm,
                     )
-
-                for (
-                    _source_address,
-                    destination_address,
-                    source_active,
-                    source_content,
-                ) in prepared:
-                    migrated_expires = (
-                        temporal_overrides.expires
-                        if temporal_overrides.matched
-                        else source_active.expires
+                ):
+                    _src_id = op.source.statute_id if op.source else "?"
+                    payload_root = (
+                        f"{destination_payload.kind.value}:"
+                        f"{destination_payload.label or '<missing>'}"
                     )
-                    migrated_applicability = (
-                        list(temporal_overrides.applicability)
-                        if temporal_overrides.applicability
-                        else list(op.applicability)
-                        if op.applicability
-                        else list(source_active.applicability)
-                    )
-                    migrated_content = _retarget_root_node(
-                        source_content,
-                        destination_address,
-                    )
-                    migrated_content = IRNode(
-                        kind=migrated_content.kind,
-                        label=migrated_content.label,
-                        text=migrated_content.text,
-                        attrs={
-                            **dict(migrated_content.attrs),
-                            STRUCTURAL_RENUMBER_SNAPSHOT_ATTR: "1",
-                        },
-                        children=migrated_content.children,
-                    )
-                    destination_version = ProvisionVersion(
-                        effective=effective,
-                        enacted=enacted,
-                        expires=migrated_expires,
-                        variant_kind=(
-                            "temporary" if migrated_expires else "permanent"
-                        ),
-                        content=migrated_content,
-                        source=op.source,
-                        operation_sequence=op.sequence,
-                        applicability=migrated_applicability,
-                        content_hash=irnode_content_hash(migrated_content),
-                        replay_origin=_replay_origin(
-                            op,
-                            destination_address,
-                            original_target=_source_address,
-                            declared_destination=destination_address,
-                            resolved_effective=effective,
-                        ),
-                    )
-                    destination_timeline = _get_timeline(destination_address)
-                    if destination_timeline is None:
-                        _ensure_empty_timeline(destination_address)
-                        destination_timeline = _get_timeline(destination_address)
-                    if destination_timeline is None:
-                        raise RuntimeError(
-                            "renumber destination timeline could not be installed"
-                        )
-                    _write_timeline_version(
-                        destination_timeline,
-                        destination_version,
-                        producer_occurrence_coordinate=_ops_occurrence_index_for(
-                            selection_row
-                        ),
-                        output_role=TimelineProducedVersionOutputRole.RENUMBER_DESTINATION,
-                    )
-                    requested_paths, requested_roots, blocked_paths = (
-                        _requested_payload_paths(op, destination_address)
-                    )
-                    _seed_payload_descendants(
-                        destination_address,
-                        migrated_content,
-                        effective=effective,
-                        enacted=enacted,
-                        expires=migrated_expires,
-                        variant_kind=(
-                            "temporary" if migrated_expires else "permanent"
-                        ),
-                        source=op.source,
-                        operation_sequence=op.sequence,
-                        applicability=migrated_applicability,
-                        replay_origin=_replay_origin(
-                            op,
-                            destination_address,
-                            original_target=_source_address,
-                            declared_destination=destination_address,
-                            resolved_effective=effective,
-                        ),
-                        producer_occurrence_coordinate=_ops_occurrence_index_for(
-                            selection_row
-                        ),
-                        requested_paths=requested_paths,
-                        requested_roots=requested_roots,
-                        blocked_paths=blocked_paths,
-                    )
-                continue
-            if op.destination is None:
-                _src_id = op.source.statute_id if op.source else "?"
-                _record_timeline_issue(
-                    issue_sink,
-                    kind="missing_renumber_destination",
-                    message=(
-                        f"compile_timelines: skipping renumber from {_src_id} — "
-                        f"no destination available for target {target}"
-                    ),
-                    address=target,
-                    source_statute=_src_id,
-                    emit_warnings=emit_warnings,
-                )
-                continue
-            resolved_destination = _bind_named_target(op.destination).bound_target
-            destination = resolved_destination or op.destination
-            if (
-                resolved_destination is not None
-                and resolved_destination != op.destination
-                and op.destination.root == STATUTE_SUPPLEMENTS_ROOT_LABEL
-                and op.destination.path
-                and op.destination.path[0][0].casefold() == "schedule"
-            ):
-                _record_timeline_issue(
-                    issue_sink,
-                    kind="schedule_root_presentation_alias_bound",
-                    message=(
-                        "compile_timelines: bound an explicit supplements-root "
-                        "schedule destination to its unique enacted supplement "
-                        f"address under rule {TIMELINE_SCHEDULE_ROOT_PRESENTATION_ALIAS_RULE_ID!r} "
-                        f"(destination={op.destination}, bound={destination})"
-                    ),
-                    address=op.destination,
-                    source_statute=op.source.statute_id if op.source else "",
-                    emit_warnings=emit_warnings,
-                )
-            wave_key = (
-                op.source.statute_id if op.source is not None else "",
-                effective,
-                enacted,
-            )
-            if wave_key not in renumber_wave_source_snapshots:
-                renumber_wave_source_snapshots[wave_key] = {
-                    address: (_select_active_cached(timeline, effective).version if timeline.versions else None)
-                    for address, timeline in map_workspace.iter_timeline_items()
-                }
-            source_active = renumber_wave_source_snapshots[wave_key].get(target)
-            if source_active is None or source_active.content is None:
-                historical_source, witness_event_ids = (
-                    _migration_history_source_snapshot(
-                        target,
-                        effective,
-                        source_id,
-                        renumber_wave_source_snapshots[wave_key],
-                    )
-                )
-                if historical_source is not None:
-                    source_active = historical_source
-                    renumber_wave_source_snapshots[wave_key][target] = (
-                        historical_source
+                    expected_root = (
+                        f"{destination.path[-1][0]}:{destination.path[-1][1]}"
+                        if destination.path
+                        else "<special-or-empty-destination>"
                     )
                     _record_timeline_issue(
                         issue_sink,
-                        kind="renumber_source_bound_from_migration_history",
+                        kind="renumber_destination_payload_root_mismatch",
                         message=(
-                            "compile_timelines: bound absent RENUMBER source "
-                            f"{target} through a unique typed migration-history "
-                            "predecessor chain"
+                            "compile_timelines: skipping RENUMBER "
+                            f"{op.op_id!r} from {_src_id}; its declared destination "
+                            f"payload root {payload_root!r} does not exactly match "
+                            f"destination root {expected_root!r}; bind the typed "
+                            "destination payload to the canonical destination "
+                            "address before timeline compilation"
                         ),
-                        address=target,
-                        source_statute=source_id,
-                        witness_event_ids=witness_event_ids,
-                        witness_source_statutes=tuple(
-                            event.source_statute
-                            for event in migration_events
-                            if event.event_id in witness_event_ids
-                        ),
-                        witness_execution_dates=tuple(
-                            event.effective
-                            for event in migration_events
-                            if event.event_id in witness_event_ids
-                        ),
+                        address=destination,
+                        source_statute=_src_id,
+                        emit_warnings=emit_warnings,
                     )
-            ancestor_active = _active_target_version_from_ancestor(
+                    continue
+                if not _has_timeline(destination):
+                    _ensure_empty_timeline(destination)
+                if not _has_timeline(target):
+                    if source_active is not None and source_active.content is not None:
+                        bound_content = _retarget_root_node(
+                            source_active.content,
+                            target,
+                        )
+                        source_version: ProvisionVersion = source_active
+                        bound_snapshot = dc_replace(
+                            source_version,
+                            content=bound_content,
+                            content_hash=irnode_content_hash(bound_content),
+                        )
+                        _install_timeline_version(
+                            target,
+                            bound_snapshot,
+                            producer_occurrence_coordinate=_ops_occurrence_index_for(
+                                selection_row
+                            ),
+                            output_role=TimelineProducedVersionOutputRole.ANCESTOR_DERIVED_DESCENDANT,
+                        )
+                    else:
+                        _ensure_empty_timeline(target)
+                migrated_expires = temporal_overrides.expires if temporal_overrides.matched else source_active.expires
+                migrated_applicability = (
+                    list(temporal_overrides.applicability)
+                    if temporal_overrides.applicability
+                    else list(op.applicability)
+                    if op.applicability
+                    else list(source_active.applicability)
+                )
+                if op.text_split is not None:
+                    try:
+                        destination_kind = IRNodeKind(destination.path[-1][0])
+                    except (IndexError, ValueError):
+                        _src_id = op.source.statute_id if op.source else "?"
+                        _record_timeline_issue(
+                            issue_sink,
+                            kind="renumber_text_split_preimage_gap",
+                            message=(
+                                "compile_timelines: typed RENUMBER text-split "
+                                "destination has no supported IR kind"
+                            ),
+                            address=destination,
+                            source_statute=_src_id,
+                            emit_warnings=emit_warnings,
+                        )
+                        continue
+                    split_result = apply_text_split(
+                        source_active.content,
+                        op.text_split,
+                        destination_kind=destination_kind,
+                        destination_label=destination.path[-1][1],
+                    )
+                    if not split_result.applied or split_result.node is None:
+                        _src_id = op.source.statute_id if op.source else "?"
+                        _record_timeline_issue(
+                            issue_sink,
+                            kind="renumber_text_split_preimage_gap",
+                            message=(
+                                "compile_timelines: typed RENUMBER text-split "
+                                "anchors did not resolve against the active source "
+                                f"({split_result.reason_code}: {split_result.detail})"
+                            ),
+                            address=destination,
+                            source_statute=_src_id,
+                            emit_warnings=emit_warnings,
+                        )
+                        continue
+                    # The replay tree keeps the source section as a wrapper, but a
+                    # destination timeline is rooted at the newly-created
+                    # subsection itself.  Store that exact destination root here;
+                    # otherwise descendant seeding would manufacture a duplicate
+                    # ``subsection:1/subsection:1`` address.
+                    migrated_content = next(
+                        (
+                            child
+                            for child in split_result.node.children
+                            if child.kind is destination_kind
+                            and child.label == destination.path[-1][1]
+                        ),
+                        None,
+                    )
+                    if migrated_content is None:
+                        _src_id = op.source.statute_id if op.source else "?"
+                        _record_timeline_issue(
+                            issue_sink,
+                            kind="renumber_text_split_preimage_gap",
+                            message=(
+                                "compile_timelines: typed RENUMBER text-split "
+                                "did not produce its declared destination root"
+                            ),
+                            address=destination,
+                            source_statute=_src_id,
+                            emit_warnings=emit_warnings,
+                        )
+                        continue
+                else:
+                    migrated_content = (
+                        destination_payload
+                        if destination_payload is not None
+                        else _retarget_root_node(source_active.content, destination)
+                    )
+                migrated_content = IRNode(
+                    kind=migrated_content.kind,
+                    label=migrated_content.label,
+                    text=migrated_content.text,
+                    attrs={
+                        **dict(migrated_content.attrs),
+                        STRUCTURAL_RENUMBER_SNAPSHOT_ATTR: "1",
+                    },
+                    children=migrated_content.children,
+                )
+                destination_version = ProvisionVersion(
+                    effective=effective,
+                    enacted=enacted,
+                    expires=migrated_expires,
+                    variant_kind="temporary" if migrated_expires else "permanent",
+                    content=migrated_content,
+                    source=op.source,
+                    operation_sequence=op.sequence,
+                    applicability=migrated_applicability,
+                    content_hash=irnode_content_hash(migrated_content),
+                    replay_origin=_replay_origin(
+                        op,
+                        destination,
+                        resolved_effective=effective,
+                    ),
+                )
+                destination_timeline = _get_timeline(destination)
+                if destination_timeline is None:
+                    _ensure_empty_timeline(destination)
+                    destination_timeline = _get_timeline(destination)
+                if destination_timeline is None:
+                    raise RuntimeError("renumber destination timeline could not be installed")
+                _write_timeline_version(
+                    destination_timeline,
+                    destination_version,
+                    producer_occurrence_coordinate=_ops_occurrence_index_for(selection_row),
+                    output_role=TimelineProducedVersionOutputRole.RENUMBER_DESTINATION,
+                )
+                requested_paths, requested_roots, blocked_paths = _requested_payload_paths(
+                    op,
+                    destination,
+                )
+                _seed_payload_descendants(
+                    destination,
+                    migrated_content,
+                    effective=effective,
+                    enacted=enacted,
+                    expires=migrated_expires,
+                    variant_kind=(
+                        "temporary" if migrated_expires else "permanent"
+                    ),
+                    source=op.source,
+                    operation_sequence=op.sequence,
+                    applicability=migrated_applicability,
+                    replay_origin=_replay_origin(
+                        op,
+                        destination,
+                        resolved_effective=effective,
+                    ),
+                    producer_occurrence_coordinate=_ops_occurrence_index_for(selection_row),
+                    requested_paths=requested_paths,
+                    requested_roots=requested_roots,
+                    blocked_paths=blocked_paths,
+                )
+                target_vacate_version = ProvisionVersion(
+                    effective=effective,
+                    enacted=enacted,
+                    content=None,
+                    source=op.source,
+                    operation_sequence=op.sequence,
+                    replay_origin=_replay_origin(
+                        op,
+                        target,
+                        resolved_effective=effective,
+                    ),
+                )
+                target_timeline = _get_timeline(target)
+                if target_timeline is None:
+                    _ensure_empty_timeline(target)
+                    target_timeline = _get_timeline(target)
+                if target_timeline is None:
+                    raise RuntimeError("renumber source timeline could not be installed")
+                _write_timeline_version(
+                    target_timeline,
+                    target_vacate_version,
+                    producer_occurrence_coordinate=_ops_occurrence_index_for(selection_row),
+                    output_role=TimelineProducedVersionOutputRole.RENUMBER_SOURCE,
+                )
+                continue
+
+            execution_record = dc_replace(execution_record, prestate=capture_prestate(coordinate, target))
+            inherited_expires = _active_temporary_expiry_for_target_or_ancestor(
                 target,
                 effective,
             )
-            source_bound_from_absent = (
-                source_active is None or source_active.content is None
-            )
-            source_shadowed_by_ancestor = (
-                not source_bound_from_absent
-                and ancestor_active is not None
-                and ancestor_active.content is not None
-                and source_active is not None
-                and (
-                    ancestor_active.effective,
-                    ancestor_active.operation_sequence,
-                )
-                > (
-                    source_active.effective,
-                    source_active.operation_sequence,
-                )
-            )
-            if source_bound_from_absent or source_shadowed_by_ancestor:
-                source_active = ancestor_active
-                if source_active is not None and source_active.content is not None:
-                    renumber_wave_source_snapshots[wave_key][target] = (
-                        source_active
-                    )
-                    issue_kind = (
-                        "renumber_source_bound_from_active_ancestor"
-                        if source_bound_from_absent
-                        else "renumber_source_shadowed_by_active_ancestor"
-                    )
-                    _record_timeline_issue(
-                        issue_sink,
-                        kind=issue_kind,
-                        message=(
-                            "compile_timelines: bound "
-                            f"{'absent exact' if source_bound_from_absent else 'older exact'} "
-                            f"RENUMBER source {target} to one uniquely resolved "
-                            "descendant of its nearest active ancestor snapshot"
-                        ),
-                        address=target,
-                        source_statute=(
-                            op.source.statute_id
-                            if op.source is not None
-                            else ""
-                        ),
-                        emit_warnings=emit_warnings,
-                    )
-            if source_active is None or source_active.content is None:
-                _src_id = op.source.statute_id if op.source else "?"
-                _record_timeline_issue(
-                    issue_sink,
-                    kind="missing_renumber_source",
-                    message=(
-                        f"compile_timelines: skipping renumber from {_src_id} — "
-                        f"no active source content available for target {target}"
-                    ),
-                    address=target,
-                    source_statute=_src_id,
-                    emit_warnings=emit_warnings,
-                )
-                continue
-            destination_payload = op.payload
-            if op.text_split is not None and destination_payload is not None:
-                _src_id = op.source.statute_id if op.source else "?"
-                _record_timeline_issue(
-                    issue_sink,
-                    kind="renumber_text_split_preimage_gap",
-                    message=(
-                        "compile_timelines: rejecting a RENUMBER text-split op "
-                        "that also carries a destination payload; the typed split "
-                        "must be the sole destination construction authority"
-                    ),
-                    address=destination,
-                    source_statute=_src_id,
-                    emit_warnings=emit_warnings,
-                )
-                continue
-            if (
-                destination_payload is not None
-                and not _renumber_payload_matches_root(
-                    destination_payload,
-                    destination,
-                    label_norm=label_norm,
-                )
-            ):
-                _src_id = op.source.statute_id if op.source else "?"
-                payload_root = (
-                    f"{destination_payload.kind.value}:"
-                    f"{destination_payload.label or '<missing>'}"
-                )
-                expected_root = (
-                    f"{destination.path[-1][0]}:{destination.path[-1][1]}"
-                    if destination.path
-                    else "<special-or-empty-destination>"
-                )
-                _record_timeline_issue(
-                    issue_sink,
-                    kind="renumber_destination_payload_root_mismatch",
-                    message=(
-                        "compile_timelines: skipping RENUMBER "
-                        f"{op.op_id!r} from {_src_id}; its declared destination "
-                        f"payload root {payload_root!r} does not exactly match "
-                        f"destination root {expected_root!r}; bind the typed "
-                        "destination payload to the canonical destination "
-                        "address before timeline compilation"
-                    ),
-                    address=destination,
-                    source_statute=_src_id,
-                    emit_warnings=emit_warnings,
-                )
-                continue
-            if not _has_timeline(destination):
-                _ensure_empty_timeline(destination)
-            if not _has_timeline(target):
-                if source_active is not None and source_active.content is not None:
-                    bound_content = _retarget_root_node(
-                        source_active.content,
-                        target,
-                    )
-                    source_version: ProvisionVersion = source_active
-                    bound_snapshot = dc_replace(
-                        source_version,
-                        content=bound_content,
-                        content_hash=irnode_content_hash(bound_content),
-                    )
-                    _install_timeline_version(
-                        target,
-                        bound_snapshot,
-                        producer_occurrence_coordinate=_ops_occurrence_index_for(
-                            selection_row
-                        ),
-                        output_role=TimelineProducedVersionOutputRole.ANCESTOR_DERIVED_DESCENDANT,
-                    )
-                else:
-                    _ensure_empty_timeline(target)
-            migrated_expires = temporal_overrides.expires if temporal_overrides.matched else source_active.expires
-            migrated_applicability = (
-                list(temporal_overrides.applicability)
-                if temporal_overrides.applicability
-                else list(op.applicability)
-                if op.applicability
-                else list(source_active.applicability)
-            )
-            if op.text_split is not None:
-                try:
-                    destination_kind = IRNodeKind(destination.path[-1][0])
-                except (IndexError, ValueError):
-                    _src_id = op.source.statute_id if op.source else "?"
-                    _record_timeline_issue(
-                        issue_sink,
-                        kind="renumber_text_split_preimage_gap",
-                        message=(
-                            "compile_timelines: typed RENUMBER text-split "
-                            "destination has no supported IR kind"
-                        ),
-                        address=destination,
-                        source_statute=_src_id,
-                        emit_warnings=emit_warnings,
-                    )
-                    continue
-                split_result = apply_text_split(
-                    source_active.content,
-                    op.text_split,
-                    destination_kind=destination_kind,
-                    destination_label=destination.path[-1][1],
-                )
-                if not split_result.applied or split_result.node is None:
-                    _src_id = op.source.statute_id if op.source else "?"
-                    _record_timeline_issue(
-                        issue_sink,
-                        kind="renumber_text_split_preimage_gap",
-                        message=(
-                            "compile_timelines: typed RENUMBER text-split "
-                            "anchors did not resolve against the active source "
-                            f"({split_result.reason_code}: {split_result.detail})"
-                        ),
-                        address=destination,
-                        source_statute=_src_id,
-                        emit_warnings=emit_warnings,
-                    )
-                    continue
-                # The replay tree keeps the source section as a wrapper, but a
-                # destination timeline is rooted at the newly-created
-                # subsection itself.  Store that exact destination root here;
-                # otherwise descendant seeding would manufacture a duplicate
-                # ``subsection:1/subsection:1`` address.
-                migrated_content = next(
-                    (
-                        child
-                        for child in split_result.node.children
-                        if child.kind is destination_kind
-                        and child.label == destination.path[-1][1]
-                    ),
-                    None,
-                )
-                if migrated_content is None:
-                    _src_id = op.source.statute_id if op.source else "?"
-                    _record_timeline_issue(
-                        issue_sink,
-                        kind="renumber_text_split_preimage_gap",
-                        message=(
-                            "compile_timelines: typed RENUMBER text-split "
-                            "did not produce its declared destination root"
-                        ),
-                        address=destination,
-                        source_statute=_src_id,
-                        emit_warnings=emit_warnings,
-                    )
-                    continue
-            else:
-                migrated_content = (
-                    destination_payload
-                    if destination_payload is not None
-                    else _retarget_root_node(source_active.content, destination)
-                )
-            migrated_content = IRNode(
-                kind=migrated_content.kind,
-                label=migrated_content.label,
-                text=migrated_content.text,
-                attrs={
-                    **dict(migrated_content.attrs),
-                    STRUCTURAL_RENUMBER_SNAPSHOT_ATTR: "1",
-                },
-                children=migrated_content.children,
-            )
-            destination_version = ProvisionVersion(
-                effective=effective,
-                enacted=enacted,
-                expires=migrated_expires,
-                variant_kind="temporary" if migrated_expires else "permanent",
-                content=migrated_content,
-                source=op.source,
-                operation_sequence=op.sequence,
-                applicability=migrated_applicability,
-                content_hash=irnode_content_hash(migrated_content),
-                replay_origin=_replay_origin(
-                    op,
-                    destination,
-                    resolved_effective=effective,
-                ),
-            )
-            destination_timeline = _get_timeline(destination)
-            if destination_timeline is None:
-                _ensure_empty_timeline(destination)
-                destination_timeline = _get_timeline(destination)
-            if destination_timeline is None:
-                raise RuntimeError("renumber destination timeline could not be installed")
-            _write_timeline_version(
-                destination_timeline,
-                destination_version,
-                producer_occurrence_coordinate=_ops_occurrence_index_for(selection_row),
-                output_role=TimelineProducedVersionOutputRole.RENUMBER_DESTINATION,
-            )
-            requested_paths, requested_roots, blocked_paths = _requested_payload_paths(
+            execution = execute_timeline_version(
+                execution_record,
                 op,
-                destination,
-            )
-            _seed_payload_descendants(
-                destination,
-                migrated_content,
+                write_address=target,
                 effective=effective,
                 enacted=enacted,
-                expires=migrated_expires,
-                variant_kind=(
-                    "temporary" if migrated_expires else "permanent"
+                temporal_expires=(
+                    temporal_overrides.expires if temporal_overrides.matched else ""
                 ),
-                source=op.source,
-                operation_sequence=op.sequence,
-                applicability=migrated_applicability,
-                replay_origin=_replay_origin(
-                    op,
-                    destination,
-                    resolved_effective=effective,
-                ),
-                producer_occurrence_coordinate=_ops_occurrence_index_for(selection_row),
-                requested_paths=requested_paths,
-                requested_roots=requested_roots,
-                blocked_paths=blocked_paths,
-            )
-            target_vacate_version = ProvisionVersion(
-                effective=effective,
-                enacted=enacted,
-                content=None,
-                source=op.source,
-                operation_sequence=op.sequence,
+                temporal_applicability=temporal_overrides.applicability,
+                operation_applicability=op.applicability,
                 replay_origin=_replay_origin(
                     op,
                     target,
                     resolved_effective=effective,
                 ),
+                inherited_expires=inherited_expires,
             )
+            execution_record = execution
+            if execution.disposition is not TimelineVersionExecutionDisposition.EXECUTED:
+                for issue in execution.issues:
+                    _record_timeline_issue(
+                        issue_sink,
+                        kind=_require_execution_issue_kind(issue.kind),
+                        message=issue.message,
+                        address=issue.address,
+                        source_statute=issue.source_statute,
+                        emit_warnings=emit_warnings,
+                    )
+                continue
+            executed_delta = execution.deltas[0]
+            if not _has_timeline(target):
+                _ensure_empty_timeline(target)
             target_timeline = _get_timeline(target)
             if target_timeline is None:
-                _ensure_empty_timeline(target)
-                target_timeline = _get_timeline(target)
-            if target_timeline is None:
-                raise RuntimeError("renumber source timeline could not be installed")
+                raise RuntimeError("target timeline missing after install")
             _write_timeline_version(
                 target_timeline,
-                target_vacate_version,
+                executed_delta.version,
                 producer_occurrence_coordinate=_ops_occurrence_index_for(selection_row),
-                output_role=TimelineProducedVersionOutputRole.RENUMBER_SOURCE,
+                output_role=TimelineProducedVersionOutputRole.OPERATION_PRIMARY,
             )
-            continue
-
-        write_family_seed = operation_seed_by_coordinate.get(
-            _ops_occurrence_index_for(selection_row)
-        )
-        if write_family_seed is None:
-            raise RuntimeError("selected write-family row has no version seed")
-        inherited_expires = _active_temporary_expiry_for_target_or_ancestor(
-            target,
-            effective,
-        )
-        execution = execute_timeline_bound_version_seed(
-            write_family_seed,
-            op,
-            write_address=target,
-            effective=effective,
-            enacted=enacted,
-            temporal_expires=(
-                temporal_overrides.expires if temporal_overrides.matched else ""
-            ),
-            temporal_applicability=temporal_overrides.applicability,
-            operation_applicability=op.applicability,
-            replay_origin=_replay_origin(
-                op,
-                target,
-                resolved_effective=effective,
-            ),
-            inherited_expires=inherited_expires,
-        )
-        version_executions.append(execution)
-        if execution.disposition is not TimelineVersionExecutionDisposition.EXECUTED:
-            for issue in execution.issues:
-                _record_timeline_issue(
-                    issue_sink,
-                    kind=_require_execution_issue_kind(issue.kind),
-                    message=issue.message,
-                    address=issue.address,
-                    source_statute=issue.source_statute,
-                    emit_warnings=emit_warnings,
+            executed_version = executed_delta.version
+            seed_origin = operation_write_origin_or_none(executed_version.replay_origin)
+            if execution.descendant_policy is TimelineVersionDescendantPolicy.ALL:
+                _seed_payload_descendants(
+                    target,
+                    executed_version.content,
+                    effective=executed_version.effective,
+                    enacted=executed_version.enacted,
+                    expires=executed_version.expires,
+                    variant_kind=executed_version.variant_kind,
+                    source=executed_version.source,
+                    operation_sequence=executed_version.operation_sequence,
+                    applicability=list(executed_version.applicability),
+                    replay_origin=seed_origin,
+                    producer_occurrence_coordinate=_ops_occurrence_index_for(selection_row),
                 )
-            continue
-        executed_delta = execution.deltas[0]
-        if not _has_timeline(target):
-            _ensure_empty_timeline(target)
-        target_timeline = _get_timeline(target)
-        if target_timeline is None:
-            raise RuntimeError("target timeline missing after install")
-        _write_timeline_version(
-            target_timeline,
-            executed_delta.version,
-            producer_occurrence_coordinate=_ops_occurrence_index_for(selection_row),
-            output_role=TimelineProducedVersionOutputRole.OPERATION_PRIMARY,
-        )
-        executed_version = executed_delta.version
-        seed_origin = operation_write_origin_or_none(executed_version.replay_origin)
-        if execution.descendant_policy is TimelineVersionDescendantPolicy.ALL:
-            _seed_payload_descendants(
-                target,
-                executed_version.content,
-                effective=executed_version.effective,
-                enacted=executed_version.enacted,
-                expires=executed_version.expires,
-                variant_kind=executed_version.variant_kind,
-                source=executed_version.source,
-                operation_sequence=executed_version.operation_sequence,
-                applicability=list(executed_version.applicability),
-                replay_origin=seed_origin,
-                producer_occurrence_coordinate=_ops_occurrence_index_for(selection_row),
-            )
-        elif execution.descendant_policy is TimelineVersionDescendantPolicy.REQUESTED:
-            requested_paths, requested_roots, blocked_paths = _requested_payload_paths(
-                op,
-                target,
-            )
-            _seed_payload_descendants(
-                target,
-                executed_version.content,
-                effective=executed_version.effective,
-                enacted=executed_version.enacted,
-                expires=executed_version.expires,
-                variant_kind=executed_version.variant_kind,
-                source=executed_version.source,
-                operation_sequence=executed_version.operation_sequence,
-                applicability=list(executed_version.applicability),
-                replay_origin=seed_origin,
-                producer_occurrence_coordinate=_ops_occurrence_index_for(selection_row),
-                requested_paths=requested_paths,
-                requested_roots=requested_roots,
-                blocked_paths=blocked_paths,
-            )
+            elif execution.descendant_policy is TimelineVersionDescendantPolicy.REQUESTED:
+                requested_paths, requested_roots, blocked_paths = _requested_payload_paths(
+                    op,
+                    target,
+                )
+                _seed_payload_descendants(
+                    target,
+                    executed_version.content,
+                    effective=executed_version.effective,
+                    enacted=executed_version.enacted,
+                    expires=executed_version.expires,
+                    variant_kind=executed_version.variant_kind,
+                    source=executed_version.source,
+                    operation_sequence=executed_version.operation_sequence,
+                    applicability=list(executed_version.applicability),
+                    replay_origin=seed_origin,
+                    producer_occurrence_coordinate=_ops_occurrence_index_for(selection_row),
+                    requested_paths=requested_paths,
+                    requested_roots=requested_roots,
+                    blocked_paths=blocked_paths,
+                )
+
+        finally:
+            if compact_prefixes and execution_record.disposition is TimelineVersionExecutionDisposition.EXECUTED:
+                delta = execution_record.deltas[0]
+                append_histories.setdefault(delta.address, []).append(delta.version)
+            version_executions.append(dc_replace(
+                execution_record, fold_issues=tuple(issue_sink[execution_issue_start:]),
+            ))
 
     while standalone_index < len(execution_selection.standalone_events):
         event = execution_selection.standalone_events[standalone_index].event
@@ -6008,20 +5983,42 @@ def _write_admitted_timelines(
         )
         standalone_index += 1
 
-    version_execution_account = assemble_timeline_version_execution_account(
-        version_seed_account,
-        operation_executions=version_executions,
-    )
-    if (
-        not version_execution_account.executes_versions
-        or version_execution_account.binds_targets
-        or version_execution_account.seeds_versions
-        or version_execution_account.authorizes_mutation
+    for refs, disposition in (
+        (execution_selection.withheld_operation_refs, TimelineVersionExecutionDisposition.SKIPPED_WITHHELD),
+        (execution_selection.excluded_operation_refs, TimelineVersionExecutionDisposition.SKIPPED_EXCLUDED),
     ):
-        raise RuntimeError(
-            "timeline version-execution account must execute versions without "
-            "binding, seeding, or authorizing"
-        )
+        for ref in refs:
+            version_executions.append(TimelineVersionExecution(
+                occurrence_ref=ref,
+                plan_occurrence=plan_operations.get(ref.occurrence_coordinate) if prewrite_plan.observation_status != "unavailable" else None,
+                named_binding=None, prestate=None, disposition=disposition,
+            ))
+    if compact_prefixes:
+        shared_histories = {
+            address: ProvisionTimeline(address=address, versions=tuple(versions))
+            for address, versions in append_histories.items()
+        }
+        version_executions = [
+            dc_replace(row, prestate=TimelinePrestatePrefix(
+                history=shared_histories[prestate_boundaries[row.occurrence_ref.occurrence_coordinate][0]],
+                version_count=prestate_boundaries[row.occurrence_ref.occurrence_coordinate][1],
+            )) if row.occurrence_ref.occurrence_coordinate in prestate_boundaries else row
+            for row in version_executions
+        ]
+    excluded_events = frozenset(execution_selection.excluded_event_refs)
+    version_execution_account = TimelineVersionExecutionAccount(
+        input_account=input_account,
+        original_operations=tuple(ops), original_temporal_events=temporal_events,
+        prewrite_plan=prewrite_plan,
+        operation_executions=tuple(version_executions),
+        event_executions=tuple(TimelineVersionExecution(
+            occurrence_ref=ref,
+            plan_occurrence=plan_events.get(ref.occurrence_coordinate) if prewrite_plan.observation_status != "unavailable" else None,
+            named_binding=None, prestate=None,
+            disposition=TimelineVersionExecutionDisposition.SKIPPED_EXCLUDED if ref in excluded_events else TimelineVersionExecutionDisposition.SKIPPED_NOT_REQUIRED,
+            event_application=applied_event_outcomes.get(ref.occurrence_coordinate),
+        ) for ref in all_event_refs),
+    )
 
     # Finalize chronological order through the successor owner rather than a
     # caller-visible raw ``dataclasses.replace``.
@@ -6036,48 +6033,10 @@ def _write_admitted_timelines(
         raise TypeError(
             "timeline frozen output verifier returned an unknown result carrier"
         )
-    version_index_account = _assemble_version_index(
-        version_execution_account,
-        versions_by_address=finish_bundle.timelines,
-        enrichment_joins=finish_bundle.join_populations.enrichment_joins,
-    )
-    if (
-        not version_index_account.indexes_versions
-        or not version_index_account.names_snapshot_ownership
-        or version_index_account.executes_versions
-        or version_index_account.binds_targets
-        or version_index_account.seeds_versions
-        or version_index_account.authorizes_mutation
-    ):
-        raise RuntimeError(
-            "timeline version-index account must index executed versions and "
-            "name snapshot ownership without binding, seeding, executing, or authorizing"
-        )
-    if any(
-        item.disposition is TimelineVersionIndexDisposition.INDEXED
-        and (
-            item.snapshot_ownership is None
-            or item.snapshot_ownership is TimelineSnapshotOwnership.UNRESOLVED
-        )
-        for item in version_index_account.operation_items
-    ):
-        raise RuntimeError("every indexed version must name snapshot ownership")
-    if any(
-        execution.disposition is TimelineVersionExecutionDisposition.EXECUTED
-        and item.disposition is not TimelineVersionIndexDisposition.INDEXED
-        for execution, item in zip(
-            version_execution_account.operation_executions,
-            version_index_account.operation_items,
-            strict=True,
-        )
-    ):
-        raise RuntimeError("every executed bound item must be indexed")
-
     return _TimelineCompileOwnerReturn(
-        prewrite_plan=prewrite_plan,
         compile_context_root=compile_context_root,
         accepted_operations=accepted_operations,
-        version_index_account=version_index_account,
+        execution_account=version_execution_account,
         frozen_output_product=finish_bundle.frozen_product,
         output_verification_agreement=verification_result,
         finish_bundle=finish_bundle,
@@ -6552,6 +6511,192 @@ class VerifiedTimelineCompilationRefusal(ValueError):
         )
 
 
+def _require_original_timeline_execution(
+    compiled: VerifiedTimelineCompilation,
+    original: TimelineParentCompositionReceivingInput,
+    *,
+    base: IRStatute,
+    label_norm: Callable[[str], str] | None,
+) -> None:
+    """Recompute original occurrence, own-output and supported prestate joins."""
+    prepared = original.prepared_input_relation
+    if prepared is None:
+        raise ValueError("execution receiving requires separately held original inputs")
+
+    def refuse(path: str, detail: str) -> Never:
+        raise VerifiedTimelineCompilationRefusal(
+            TimelineParentCompositionRefusalFinding(
+                code=TimelineParentCompositionRefusalCode.OUTPUT_BINDING,
+                path=path,
+                detail=detail,
+            )
+        )
+
+    history = compiled.execution_account
+
+    def require_index_population(
+        refs: tuple[TimelineInputOccurrenceRef, ...],
+        *,
+        expected_count: int,
+        kind: TimelineInputPopulationKind,
+    ) -> None:
+        if (
+            len(refs) != expected_count
+            or {ref.occurrence_coordinate for ref in refs} != set(range(expected_count))
+            or any(
+                ref.input_account_root != compiled.input_account.account_root or ref.population_kind is not kind
+                for ref in refs
+            )
+        ):
+            refuse(f"version_index.{kind.value}", "index does not conserve the original input occurrence population")
+
+    require_index_population(
+        tuple(row.occurrence_ref for row in history.operation_executions),
+        expected_count=len(prepared.prepared_operations),
+        kind=TimelineInputPopulationKind.OPERATION_ROW,
+    )
+    require_index_population(
+        tuple(row.occurrence_ref for row in history.event_executions),
+        expected_count=len(prepared.prepared_temporal_events),
+        kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
+    )
+    for outcome in history.event_executions:
+        coordinate = outcome.occurrence_ref.occurrence_coordinate
+        event = prepared.prepared_temporal_events[coordinate]
+        plan = outcome.plan_occurrence
+        if plan is not None and type(plan) is not TimelinePlanEvent:
+            refuse("execution.event_plan", "event outcome lost its exact consumed event plan")
+        authority = _temporal_event_authority_binding(
+            event, prepared.prepared_operations, event_occurrence_coordinate=coordinate
+        )
+        excluded = not source_matches_overlay_context(authority.authority_source, prepared.authority_context)
+        if plan is not None and (
+            plan.event_id != event.event_id
+            or plan.kind != event.kind
+            or plan.effective != event.effective
+            or plan.expires != event.expires
+            or plan.source_statute != (event.source.statute_id if event.source else "")
+            or plan.binding_mode != (event.binding_mode.value if event.binding_mode is not None else "")
+            or plan.authority_context != branch_context_from_source(event.source)
+            or plan.excluded_authority_context != excluded
+        ):
+            refuse("execution.event_original", "event plan/exclusion differs from its exact original authority source")
+        expected = (
+            TimelineVersionExecutionDisposition.SKIPPED_EXCLUDED
+            if excluded
+            else TimelineVersionExecutionDisposition.SKIPPED_NOT_REQUIRED
+        )
+        if outcome.disposition is not expected:
+            refuse("execution.event_outcome", "event outcome contradicts its original authority context")
+    for outcome in history.operation_executions:
+        operation = prepared.prepared_operations[outcome.occurrence_ref.occurrence_coordinate]
+        excluded = not operation_matches_overlay_context(operation, prepared.authority_context)
+        if (outcome.disposition is TimelineVersionExecutionDisposition.SKIPPED_EXCLUDED) != excluded:
+            refuse("execution.operation_outcome", "operation outcome contradicts its original authority context")
+    event_applications = {}
+    for application in compiled.finish_bundle.standalone_event_applications:
+        ref = application.planning_outcome.request.subject.event_producer.event_occurrence_ref
+        if ref in event_applications:
+            refuse("execution.event_application", "one event occurrence has multiple actual returned applications")
+        event_applications[ref] = application
+    for outcome in compiled.execution_account.event_executions:
+        if outcome.event_application is not event_applications.pop(outcome.occurrence_ref, None):
+            refuse("execution.event_application", "event outcome changed the actual finish-owned application")
+    if event_applications:
+        refuse("execution.event_application", "execution history omitted a returned event application")
+    operation_outputs = {
+        join.producer.input_occurrence_ref.occurrence_coordinate: join
+        for join in compiled.finish_bundle.join_populations.production_joins
+        if type(join.producer) is OperationVersionProducer
+    }
+    if set(operation_outputs) != set(range(len(prepared.prepared_operations))):
+        refuse("finish.operation_producers", "finished operation population differs from the original invocation")
+    primary_outputs: dict[TimelineInputOccurrenceRef, TimelineProducedVersionRow] = {}
+    for row in compiled.finish_bundle.produced_version_population.rows:
+        producer = row.producer
+        if (
+            type(producer) is OperationVersionProducer
+            and row.output_role is TimelineProducedVersionOutputRole.OPERATION_PRIMARY
+        ):
+            ref = producer.input_occurrence_ref
+            if ref in primary_outputs:
+                refuse("finish.operation_primary", "one operation occurrence has multiple primary outputs")
+            primary_outputs[ref] = row
+    for execution in history.operation_executions:
+        ref = execution.occurrence_ref
+        joined = operation_outputs[ref.occurrence_coordinate]
+        producer = joined.producer
+        if type(producer) is not OperationVersionProducer or producer.input_occurrence_ref != ref:
+            refuse("version_index.operation_ref", "index occurrence differs from the finished producer occurrence")
+        if execution.disposition is TimelineVersionExecutionDisposition.EXECUTED:
+            if joined.output_count == 0:
+                refuse("version_index.execution", "index claims execution for a zero-output producer")
+            if ref not in primary_outputs:
+                refuse("version_index.execution", "executed operation has no own finished primary output")
+            primary = primary_outputs[ref]
+            if (
+                primary.producer.producer_root != producer.producer_root
+                or primary.address != execution.write_address
+                or len(execution.deltas) != 1
+                or execution.deltas[0].address != primary.address
+            ):
+                refuse("version_index.execution", "execution does not join its own producer's primary output")
+            landed = execution.deltas[0].version
+            original_operation = prepared.prepared_operations[ref.occurrence_coordinate]
+            for owned_version in (landed, primary.initial_version):
+                if (
+                    type(owned_version.source) is not type(original_operation.source)
+                    or owned_version.source != original_operation.source
+                    or owned_version.operation_sequence != original_operation.sequence
+                ):
+                    refuse(
+                        "execution.original_metadata",
+                        "primary source/sequence differs from its exact original operation",
+                    )
+                origin = owned_version.replay_origin
+                if type(origin) is not ProvisionWriteOrigin:
+                    refuse("execution.original_origin", "primary lost its operation write origin")
+                ProvisionWriteOrigin.__post_init__(origin)
+                if (
+                    origin.op_id != original_operation.op_id
+                    or origin.compile_context_root != compiled.absence_admission_context.compile_context_root
+                    or origin.accepted_operation_root != compiled.absence_admission_context.accepted_operation_root
+                    or origin._seal is None
+                    or closed_legal_operation_projection(
+                        build_legal_operation_without_scope_confidence(origin._seal.operation)
+                    )
+                    != closed_legal_operation_projection(
+                        build_legal_operation_without_scope_confidence(original_operation)
+                    )
+                ):
+                    refuse(
+                        "execution.original_origin",
+                        "primary op_id or compile seal differs from its exact original operation",
+                    )
+            # The finish already checks this row's admitted enrichment chain.
+            # Join the execution to its own initial value, preserving its typed
+            # snapshot ownership rather than classifying the final copy again.
+            if landed is not primary.initial_version and (
+                _provision_version_root(landed) != _provision_version_root(primary.initial_version)
+            ):
+                refuse("version_index.execution", "execution delta differs from its own producer's primary value")
+        elif joined.output_count and not (
+            execution.disposition is TimelineVersionExecutionDisposition.SKIPPED_RENUMBER_FAMILY
+            and prepared.prepared_operations[ref.occurrence_coordinate].action is StructuralAction.RENUMBER
+        ):
+            refuse("version_index.execution", "index dropped an executed operation with finished outputs")
+    from lawvm.core.timeline_occurrence import check_original_append_only_timeline_prestates
+
+    prestate_disagreements = check_original_append_only_timeline_prestates(
+        compiled.execution_account,
+        compiled.finish_bundle,
+        prepared,
+        base=base,
+        label_norm=label_norm,
+    )
+    if prestate_disagreements:
+        refuse("execution.immediate_prestate", ", ".join(prestate_disagreements))
+
 def materialize_verified_parent_pit_ex(
     compiled: VerifiedTimelineCompilation,
     original: TimelineParentCompositionReceivingInput,
@@ -6598,6 +6743,7 @@ def materialize_verified_parent_pit_ex(
     # Recompute internal joins at the receiving cut; a caller-created agreement
     # or an empty violation tuple is not the result of these checks.
     VerifiedTimelineCompilation.__post_init__(compiled)
+    TimelineAbsenceAdmissionContext.__post_init__(compiled.absence_admission_context)
     compiled.finish_bundle.require_frozen_consistency()
     verification = verify_timeline_frozen_output(compiled.frozen_output_product)
     if type(verification) is not TimelineOutputVerificationAgreement:
@@ -6619,6 +6765,16 @@ def materialize_verified_parent_pit_ex(
     )
     if actual_input != compiled.input_account:
         refuse("input_account", "owned input differs from the original compiler invocation")
+    from lawvm.core.timeline_results import _commit_operation
+
+    execution_history = compiled.execution_account
+    if (
+        tuple(_commit_operation(operation) for operation in execution_history.original_operations)
+        != tuple(_commit_operation(operation) for operation in prepared.prepared_operations)
+        or tuple(_timeline_input_temporal_event_projection(event) for event in execution_history.original_temporal_events)
+        != tuple(_timeline_input_temporal_event_projection(event) for event in prepared.prepared_temporal_events)
+    ):
+        refuse("execution.original_population", "execution history changed its independently received original occurrences")
     custody = timeline_ordinary_history_original_custody_from_receiving(original)
     if history.original_custody != custody:
         refuse("original_custody", "ordinary history changed separately retained process custody")
@@ -6677,90 +6833,7 @@ def materialize_verified_parent_pit_ex(
     )
     if type(rebound) is not TimelineParentCompositionOutputBindingAgreement:
         refuse("parent_output_binding", "owning original-to-finish binder rejected this result")
-    index = compiled.version_index
-
-    def require_index_population(
-        refs: tuple[TimelineInputOccurrenceRef, ...],
-        *,
-        expected_count: int,
-        kind: TimelineInputPopulationKind,
-    ) -> None:
-        if (
-            len(refs) != expected_count
-            or {ref.occurrence_coordinate for ref in refs} != set(range(expected_count))
-            or any(ref.input_account_root != actual_input.account_root or ref.population_kind is not kind for ref in refs)
-        ):
-            refuse(f"version_index.{kind.value}", "index does not conserve the original input occurrence population")
-
-    require_index_population(
-        tuple(item.execution.seed.binding.work_item.occurrence_ref for item in index.operation_items),
-        expected_count=len(prepared.prepared_operations),
-        kind=TimelineInputPopulationKind.OPERATION_ROW,
-    )
-    require_index_population(
-        tuple(item.execution.seed.binding.work_item.occurrence_ref for item in index.event_items),
-        expected_count=len(prepared.prepared_temporal_events),
-        kind=TimelineInputPopulationKind.TEMPORAL_EVENT,
-    )
-    operation_outputs = {
-        join.producer.input_occurrence_ref.occurrence_coordinate: join
-        for join in compiled.finish_bundle.join_populations.production_joins
-        if type(join.producer) is OperationVersionProducer
-    }
-    if set(operation_outputs) != set(range(len(prepared.prepared_operations))):
-        refuse("finish.operation_producers", "finished operation population differs from the original invocation")
-    primary_outputs: dict[TimelineInputOccurrenceRef, TimelineProducedVersionRow] = {}
-    for row in compiled.finish_bundle.produced_version_population.rows:
-        producer = row.producer
-        if (
-            type(producer) is OperationVersionProducer
-            and row.output_role is TimelineProducedVersionOutputRole.OPERATION_PRIMARY
-        ):
-            ref = producer.input_occurrence_ref
-            if ref in primary_outputs:
-                refuse("finish.operation_primary", "one operation occurrence has multiple primary outputs")
-            primary_outputs[ref] = row
-    for item in index.operation_items:
-        execution = item.execution
-        ref = execution.seed.binding.work_item.occurrence_ref
-        joined = operation_outputs[ref.occurrence_coordinate]
-        producer = joined.producer
-        if type(producer) is not OperationVersionProducer or producer.input_occurrence_ref != ref:
-            refuse("version_index.operation_ref", "index occurrence differs from the finished producer occurrence")
-        if execution.disposition is TimelineVersionExecutionDisposition.EXECUTED:
-            if joined.output_count == 0:
-                refuse("version_index.execution", "index claims execution for a zero-output producer")
-            if ref not in primary_outputs:
-                refuse("version_index.execution", "executed operation has no own finished primary output")
-            primary = primary_outputs[ref]
-            if (
-                primary.producer.producer_root != producer.producer_root
-                or primary.address != execution.write_address
-                or len(execution.deltas) != 1
-                or execution.deltas[0].address != primary.address
-            ):
-                refuse("version_index.execution", "execution does not join its own producer's primary output")
-            landed = execution.deltas[0].version
-            # The finish already checks this row's admitted enrichment chain.
-            # Join the execution to its own initial value, preserving its typed
-            # snapshot ownership rather than classifying the final copy again.
-            if landed is not primary.initial_version and (
-                _provision_version_root(landed)
-                != _provision_version_root(primary.initial_version)
-            ):
-                refuse("version_index.execution", "execution delta differs from its own producer's primary value")
-        elif joined.output_count and not (
-            execution.disposition is TimelineVersionExecutionDisposition.SKIPPED_RENUMBER_FAMILY
-            and prepared.prepared_operations[ref.occurrence_coordinate].action is StructuralAction.RENUMBER
-        ):
-            refuse("version_index.execution", "index dropped an executed operation with finished outputs")
-    rebuilt_index = assemble_timeline_version_index(
-        index.execution_account,
-        versions_by_address=compiled.timelines,
-        enrichment_joins=compiled.finish_bundle.join_populations.enrichment_joins,
-    )
-    if index != rebuilt_index:
-        refuse("version_index", "index differs from its complete execution and actual landing/enrichment relation")
+    _require_original_timeline_execution(compiled, original, base=base, label_norm=label_norm)
     return materialize_pit_ex(
         dict(compiled.timelines),
         as_of,
@@ -7614,7 +7687,6 @@ def _compile_timelines_ex_captured(
                 else "none"
             ),
         )
-    version_index_account = owned.version_index_account
     frozen_output_product = owned.frozen_output_product
     output_verification_agreement = owned.output_verification_agreement
     finish_bundle = owned.finish_bundle
@@ -7739,7 +7811,6 @@ def _compile_timelines_ex_captured(
     if (
         required_effect_influence_account is not None
         and output_verification_agreement is not None
-        and version_index_account is not None
         and finish_bundle is not None
     ):
         if history_input is None:
@@ -7755,7 +7826,7 @@ def _compile_timelines_ex_captured(
             finish_bundle=finish_bundle,
             output_verification=output_verification_agreement,
             history_binding=nominal_history_binding,
-            version_index=version_index_account,
+            execution_account=owned.execution_account,
             required_effect_influence_account=required_effect_influence_account,
             history_input=history_input,
             absence_admission_context=absence_admission_context,
@@ -7767,6 +7838,7 @@ def _compile_timelines_ex_captured(
         if verified_compilation is None or parent_output_binding is None:
             raise ValueError("verified parent compile requires complete original history binding")
         return verified_compilation
+    version_index_account = owned.version_index_account
     return _result_type(
         timelines=timelines,
         issues=tuple(issues),
@@ -8002,7 +8074,7 @@ def materialize_pit_ex(
     migration_events: tuple[MigrationEvent, ...] = (),
     lineage_plan: MaterializationLineagePlan | None = None,
     admission_context: TimelineAbsenceAdmissionContext | None = None,
-    version_index_account: TimelineVersionIndexAccount | None = None,
+    version_index_account: TimelineVersionIndexAccount | TimelineServingVersionIndex | None = None,
     required_effect_influence_account: (
         TimelineRequiredEffectInfluenceAccount | None
     ) = None,
@@ -8040,7 +8112,7 @@ def _materialize_pit_ex_captured(
     migration_events: tuple[MigrationEvent, ...] = (),
     lineage_plan: MaterializationLineagePlan | None = None,
     admission_context: TimelineAbsenceAdmissionContext | None = None,
-    version_index_account: TimelineVersionIndexAccount | None = None,
+    version_index_account: TimelineVersionIndexAccount | TimelineServingVersionIndex | None = None,
     required_effect_influence_account: (
         TimelineRequiredEffectInfluenceAccount | None
     ) = None,

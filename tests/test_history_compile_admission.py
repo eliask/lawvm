@@ -169,7 +169,7 @@ def test_no_contribution_compile_returns_timeline_compilation_result() -> None:
             finish_bundle=result.finish_bundle,
             output_verification=result.output_verification_agreement,
             history_binding=ordinary_binding,
-            version_index=result.version_index_account,
+            execution_account=result.version_index_account.execution_account,
             required_effect_influence_account=empty_influence,
             history_input=NoContributionHistory(),
             absence_admission_context=result.absence_admission_context,

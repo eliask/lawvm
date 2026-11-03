@@ -2773,6 +2773,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_timeline_parent_storage_path.py",
         "test_compile_timelines_ex_checked_history.py",
         "test_verified_parent_timeline_compilation.py",
+        "test_timeline_execution_history.py",
         # History compile admission keeps one mode and the old refusal strings.
         "test_history_compile_admission.py",
         # One compile attempt builds one timeline input account.

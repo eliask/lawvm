@@ -1,5 +1,6 @@
 """Indexed snapshot ownership is selected without a fresh classification."""
 
+from dataclasses import replace
 from typing import Any, cast
 
 import pytest
@@ -14,30 +15,16 @@ from lawvm.core.ir import (
     ProvisionTimeline,
     ProvisionVersion,
 )
-from lawvm.core.provenance import OperationSource
+from lawvm.core.provenance import OperationSource, SourceAnchor
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.timeline import materialize_pit_ex
 from lawvm.core.timeline_materialization import materialize_body
 from lawvm.core.timeline_occurrence import (
-    TimelineBindingSeedInput,
-    TimelineInputOccurrenceRef,
-    TimelineInputPopulationKind,
     TimelineSnapshotOwnership,
     TimelineVersionIndexAccount,
     TimelineVersionIndexDisposition,
-    assemble_timeline_version_execution_account,
-    assemble_timeline_version_index,
-    bind_timeline_binding_work_account,
     classify_timeline_snapshot_ownership,
-    consume_timeline_binding_seed_input,
-    execute_timeline_bound_version_seed,
-    seed_timeline_target_binding_account,
     selected_timeline_snapshot_ownership,
-)
-from lawvm.core.timeline_plan import (
-    TimelineCompilationPlan,
-    TimelinePlanOperation,
-    TimelinePlanOperationRef,
 )
 from lawvm.core.timeline_results import TimelineIssue
 
@@ -202,123 +189,60 @@ def _walk_text(node: IRNode) -> list[str]:
 
 
 def _production_index(
-    ownerships: tuple[str, ...],
-    *,
-    address: LegalAddress | None = None,
-    payload: IRNode | None = None,
+    ownerships: tuple[str, ...], *, address: LegalAddress | None = None, payload: IRNode | None = None
 ) -> tuple[LegalAddress, tuple[ProvisionVersion, ...], TimelineVersionIndexAccount]:
-    """Build a real index through the production assembler, not a duck-typed fake.
-
-    A full ``compile_timelines`` is not required. The writes share one version
-    key. One ownership is a retained fact; two different ownerships collide.
-    """
+    from lawvm.core.temporal import TemporalEvent, TemporalScope
+    from lawvm.core.timeline import compile_timelines_ex
 
     if address is None:
         address = LegalAddress(path=(("section", "1"),))
+    source = OperationSource(statute_id="2024/ownership", effective="2024-01-01")
     if payload is None:
         payload = IRNode(
             kind=IRNodeKind.SECTION,
             label="1",
             children=(IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="payload child"),),
         )
-    source = OperationSource(statute_id="2024/own", effective="2024-01-01")
-    refs = tuple(
-        TimelinePlanOperationRef(
-            source_statute="2024/own",
-            operation_id=f"own-{index}",
-            sequence=1,
-            target=address,
-            occurrence_index=index,
-        )
-        for index in range(len(ownerships))
-    )
-    plan = TimelineCompilationPlan(
-        input_account_root=_ROOT,
-        observation_status="complete",
-        declared_population_status="complete",
-        identity_capture_status="complete",
-        execution_observation_status="not_observed",
-        operations=tuple(
-            TimelinePlanOperation(
-                reference=ref,
-                action="replace",
-                effective="2024-01-01",
-                disposition="planned",
-            )
-            for ref in refs
-        ),
-        events=(),
-        migrations=(),
-        selected_operation_order=refs,
-        standalone_event_ids=(),
-        dependencies=(),
-    )
-    seed_input = TimelineBindingSeedInput(
-        prewrite_plan=plan,
-        input_account_root=_ROOT,
-        accepted_operation_refs=tuple(
-            TimelineInputOccurrenceRef(
-                input_account_root=_ROOT,
-                population_kind=TimelineInputPopulationKind.OPERATION_ROW,
-                occurrence_coordinate=index,
-            )
-            for index in range(len(ownerships))
-        ),
-        withheld_operation_refs=(),
-        excluded_operation_refs=(),
-        executable_event_refs=(),
-        excluded_event_refs=(),
-    )
-    work = consume_timeline_binding_seed_input(seed_input)
-    bound = bind_timeline_binding_work_account(
-        work,
-        owned_addresses=cast(Any, {address: object()}),
-    )
-    seed_version = ProvisionVersion(
-        effective="2000-01-01",
-        enacted="2000-01-01",
-        content=None,
-    )
-    seeded = seed_timeline_target_binding_account(
-        bound,
-        versions_by_address={address: (seed_version,)},
-    )
-    executions = []
-    versions: list[ProvisionVersion] = []
-    for index, ownership in enumerate(ownerships):
-        operation = LegalOperation(
+    tree = IRNode(kind=IRNodeKind(address.path[-1][0]), label=address.path[-1][1], text="old")
+    for kind, label in reversed(address.path[:-1]):
+        tree = IRNode(kind=IRNodeKind(kind), label=label, children=(tree,))
+    operations = tuple(
+        LegalOperation(
             op_id=f"own-{index}",
             sequence=1,
             action=StructuralAction.REPLACE,
             target=address,
             payload=payload,
-            source=source,
+            source=replace(
+                source,
+                source_anchor=SourceAnchor(
+                    source_artifact_id="test/ownership", byte_offset=index, byte_len=1, quote_hash="sha256:" + "a" * 64
+                ),
+            ),
             snapshot_ownership=ownership,
+            group_id="ownership",
         )
-        executed = execute_timeline_bound_version_seed(
-            seeded.operation_seeds[index],
-            operation,
-            write_address=address,
-            effective="2024-01-01",
-            enacted="2024-01-01",
-            temporal_expires="",
-            temporal_applicability=(),
-            operation_applicability=(),
-            replay_origin=None,
-        )
-        executions.append(executed)
-        versions.append(executed.deltas[0].version)
-    assembled = assemble_timeline_version_execution_account(
-        seeded,
-        operation_executions=tuple(executions),
+        for index, ownership in enumerate(ownerships)
     )
-    indexed = assemble_timeline_version_index(
-        assembled,
-        versions_by_address={address: tuple(versions)},
+    base = IRStatute(
+        statute_id="test/ownership",
+        title="",
+        body=IRNode(kind=IRNodeKind.BODY, children=() if address.root else (tree,)),
+        supplements=(tree,) if address.root else (),
     )
+    event = TemporalEvent(
+        event_id="ownership-date",
+        kind="commence",
+        effective="2024-01-01",
+        group_id="ownership",
+        source=source,
+        scope=TemporalScope(target_statute=base.statute_id),
+    )
+    compiled = compile_timelines_ex(base, operations, temporal_events=(event,))
+    indexed = compiled.version_index_account
     assert type(indexed) is TimelineVersionIndexAccount
-    return address, tuple(versions), indexed
-
+    versions = tuple(row.deltas[0].version for row in indexed.execution_account.operation_executions)
+    return address, versions, indexed
 
 def test_real_index_is_not_reclassified_when_the_timeline_disagrees(
     monkeypatch: pytest.MonkeyPatch,

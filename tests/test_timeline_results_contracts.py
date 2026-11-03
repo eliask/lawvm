@@ -32,14 +32,10 @@ from lawvm.core.timeline import (
     materialize_pit_ex,
 )
 from lawvm.core.timeline_occurrence import (
-    TimelineBindingSeedInput,
-    TimelineBindingWorkDisposition,
-    TimelineTargetBindingDisposition,
     TimelineSnapshotOwnership,
     TimelineVersionExecutionDisposition,
     TimelineVersionIndexAccount,
     TimelineVersionIndexDisposition,
-    TimelineVersionSeedDisposition,
 )
 from lawvm.core.timeline_results import (
     MATERIALIZATION_MISSING_COVERAGE_RESIDUAL_REASON,
@@ -464,10 +460,9 @@ def test_compile_owner_return_rejects_a_product_from_another_finish() -> None:
     )
     with pytest.raises(ValueError, match="frozen output must be the finish bundle"):
         _TimelineCompileOwnerReturn(
-            prewrite_plan=owned.prewrite_plan,
             compile_context_root=owned.compile_context_root,
             accepted_operations=owned.accepted_operations,
-            version_index_account=owned.version_index_account,
+            execution_account=owned.execution_account,
             frozen_output_product=other.frozen_output_product,
             output_verification_agreement=owned.output_verification_agreement,
             finish_bundle=owned.finish_bundle,
@@ -524,11 +519,10 @@ def test_compile_timelines_has_no_posthoc_plan_rail() -> None:
     assert "selected_iteration" in source
     assert "_build_prewrite_compilation_plan" in source
     assert "planner_input_out" not in source
-    assert "consume_timeline_binding_seed_input" in source
-    assert "bind_timeline_binding_work_account" in source
-    assert "seed_timeline_target_binding_account" in source
-    assert "execute_timeline_bound_version_seed" in source
-    assert "assemble_timeline_version_execution_account" in source
+    assert "TimelineBindingSeedInput" not in source
+    assert "seed_timeline_target_binding_account" not in source
+    assert "execute_timeline_version" in source
+    assert "TimelineVersionExecutionAccount" in source
     assert "insert payload is missing" not in source
     assert "replace payload is missing" not in source
     assert "_resolve_target" not in source
@@ -584,46 +578,14 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
     index_account = result.version_index_account
     assert type(index_account) is TimelineVersionIndexAccount
     execution_account = index_account.execution_account
-    seed_account = execution_account.seed_account
-    target_account = seed_account.binding_account
-    work_account = target_account.work_account
-    seed_input = work_account.seed_input
-    assert type(seed_input) is TimelineBindingSeedInput
-    assert seed_input.authorizes_mutation is False
-    assert seed_input.binds_targets is False
-    assert seed_input.seeds_versions is False
-    assert seed_input.replay_authorized is False
-    assert seed_input.prewrite_plan.selected_operation_order
-    assert seed_input.prewrite_plan.selected_operation_order[0].operation_id == "effective-date-op"
-    assert len(seed_input.accepted_operation_refs) == 1
-    assert seed_input.accepted_operation_refs[0].occurrence_coordinate == 0
-    assert seed_input.withheld_operation_refs == ()
-    assert seed_input.excluded_operation_refs == ()
-    assert len(seed_input.executable_event_refs) == 1
-    assert seed_input.excluded_event_refs == ()
-    assert work_account.binds_targets is False
-    assert work_account.seeds_versions is False
-    assert work_account.authorizes_mutation is False
-    assert len(work_account.operation_items) == 1
-    assert work_account.operation_items[0].disposition is TimelineBindingWorkDisposition.REQUIRES_BINDING
-    assert work_account.operation_items[0].named_source_target == address
-    assert len(work_account.event_items) == 1
-    assert work_account.event_items[0].disposition is TimelineBindingWorkDisposition.REQUIRES_BINDING
-    assert target_account.binds_targets is True
-    assert target_account.seeds_versions is False
-    assert target_account.authorizes_mutation is False
-    assert len(target_account.operation_bindings) == 1
-    assert target_account.operation_bindings[0].disposition is TimelineTargetBindingDisposition.BOUND
-    assert target_account.operation_bindings[0].named_binding is not None
-    assert target_account.operation_bindings[0].named_binding.bound_target == address
-    assert target_account.event_bindings[0].disposition is TimelineTargetBindingDisposition.NOT_REQUIRED
-    assert seed_account.seeds_versions is True
-    assert seed_account.authorizes_mutation is False
-    assert seed_account.operation_seeds[0].disposition is TimelineVersionSeedDisposition.SEEDED
-    assert seed_account.operation_seeds[0].address == address
-    assert seed_account.operation_seeds[0].version is not None
-    assert seed_account.operation_seeds[0].version.content is not None
-    assert seed_account.operation_seeds[0].version.content.text == "old"
+    assert execution_account.original_operations == (operation,)
+    assert execution_account.original_temporal_events == (event,)
+    assert execution_account.prewrite_plan.selected_operation_order[0].operation_id == "effective-date-op"
+    outcome = execution_account.operation_executions[0]
+    assert outcome.occurrence_ref.occurrence_coordinate == 0
+    assert outcome.named_binding.bound_target == address
+    assert outcome.prestate.versions[0].content.text == "old"
+    assert execution_account.event_executions[0].plan_occurrence.event_id == "effective-date-event"
     assert execution_account.executes_versions is True
     assert execution_account.authorizes_mutation is False
     assert execution_account.binds_targets is False
