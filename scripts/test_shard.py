@@ -1325,6 +1325,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_by_name.py",
         "test_fi_build_publication_db.py",
         "test_fi_corpus_archive_guard.py",
+        "test_fi_source_readonly_archives.py",
         "test_fi_corpus_graph.py",
         "test_fi_corpus_lints.py",
         "test_fi_editorial_filter.py",
@@ -1416,6 +1417,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # source-construction account. Same FPCP owner. No checked-origin mint.
         "test_fi_operative_source_construction.py",
         "test_fi_source_construction_j3_fail_closed.py",
+        # The source-revision join retains only the checked RAVC clause;
+        # whole-work readiness and origin stay withheld.
+        "test_fi_source_revision_inline_condition.py",
         # Composition checker on the 2023/127 readiness opt-in. No origin mint.
         "test_fi_j3_composition_check.py",
         # External citation of that fragment programme. Full-work origin stays unset.
@@ -2766,6 +2770,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_timeline_source_compilation_required_effect.py",
         "test_timeline_parent_storage_path.py",
         "test_compile_timelines_ex_checked_history.py",
+        "test_verified_parent_timeline_compilation.py",
         # History compile admission keeps one mode and the old refusal strings.
         "test_history_compile_admission.py",
         # One compile attempt builds one timeline input account.
