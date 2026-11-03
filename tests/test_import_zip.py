@@ -414,6 +414,86 @@ def test_import_consolidated_zip_counts_corrigendum_once_and_ignores_directory_r
     assert [call.storage_class for call in archive.calls] == ["xml", "pdf"]
 
 
+def test_import_consolidated_zip_records_missing_pit_version_error(
+    tmp_path: Path,
+) -> None:
+    zip_path = tmp_path / "consolidated.zip"
+    entry_name = "akn/fi/act/statute-consolidated/2026/903/fin@/main.xml"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr(entry_name, _statute_xml())
+
+    archive = cast(Any, _FakeFarchive())
+    report = import_consolidated_zip(zip_path, archive)
+
+    assert report.total_scanned == 1
+    assert report.total_imported == 0
+    assert report.total_errors == 1
+    assert report.errors == [
+        {
+            "rule_id": "finlex_import_consolidated_pit_missing",
+            "phase": "acquisition",
+            "family": "transport_cleanup",
+            "reason": "no consolidated PIT version available from path or XML",
+            "source": "consolidated.zip",
+            "entry_name": entry_name,
+        },
+    ]
+
+
+def test_import_zip_summary_prints_error_witness(
+    tmp_path: Path, capsys: Any
+) -> None:
+    zip_path = tmp_path / "consolidated.zip"
+    entry_name = "akn/fi/act/statute-consolidated/2026/903/fin@/main.xml"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr(entry_name, _statute_xml())
+
+    with pytest.raises(SystemExit) as exc_info:
+        import_zip.main(
+            SimpleNamespace(
+                statute_zip=None,
+                consolidated_zip=str(zip_path),
+                dest=str(tmp_path / "unused.farchive"),
+                skip_existing=False,
+                dry_run=True,
+                batch_size=1,
+            )
+        )
+
+    assert exc_info.value.code == 1
+    err = capsys.readouterr().err
+    assert "errors (showing 1 of 1):" in err
+    assert (
+        f"consolidated.zip:{entry_name} -> "
+        "[finlex_import_consolidated_pit_missing] "
+        "no consolidated PIT version available from path or XML"
+    ) in err
+
+
+def test_print_import_errors_caps_at_100(capsys: Any) -> None:
+    report = import_zip.ImportReport(total_errors=105)
+    report.errors = [
+        {
+            "rule_id": "fixture_rule",
+            "phase": "acquisition",
+            "family": "fixture",
+            "reason": f"reason {index}",
+            "source": "fixture.zip",
+            "entry_name": f"entry{index}.xml",
+        }
+        for index in range(105)
+    ]
+
+    import_zip._print_import_errors(report)
+
+    err = capsys.readouterr().err
+    assert "errors (showing 100 of 105):" in err
+    assert "entry0.xml -> [fixture_rule] reason 0" in err
+    assert "entry99.xml -> [fixture_rule] reason 99" in err
+    assert "entry100.xml" not in err
+    assert "5 more recorded error(s) not shown" in err
+
+
 def test_import_consolidated_zip_accepts_url_and_streams_download(monkeypatch: Any) -> None:
     zip_bytes = _make_zip_bytes(
         {

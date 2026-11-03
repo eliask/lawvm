@@ -39,6 +39,7 @@ from lawvm.finland.pdf_blob_guard import classify_pdf_blob
 _DEFAULT_FARCHIVE = resolve_farchive_path("finlex.farchive")[0]
 _DEFAULT_BATCH_SIZE = 2000
 _PROGRESS_INTERVAL = 1000
+_MAX_ERRORS_IN_SUMMARY = 100
 _HTTP_CHUNK_SIZE = 1024 * 1024
 _SPOOLED_MAX_BYTES = 64 * 1024 * 1024
 _AKN_CONSOL_PATH_RE = re.compile(
@@ -183,6 +184,37 @@ def _print_import_exclusions(report: ImportReport, *, indent: str = "  ") -> Non
     )
     if filtered:
         print(f"{indent}excluded before import: {filtered}", file=sys.stderr)
+
+
+def _print_import_errors(report: ImportReport, *, indent: str = "  ") -> None:
+    if not report.total_errors:
+        return
+    shown = report.errors[:_MAX_ERRORS_IN_SUMMARY]
+    print(
+        f"{indent}errors (showing {len(shown):,} of {report.total_errors:,}):",
+        file=sys.stderr,
+    )
+    for index, record in enumerate(shown, 1):
+        source = record.get("source", "<unknown zip>")
+        entry_name = record.get("entry_name", "<unknown entry>")
+        rule_id = record.get("rule_id", "unknown_rule")
+        reason = record.get("reason", "")
+        print(
+            f"{indent}  {index:>3}. {source}:{entry_name} -> [{rule_id}] {reason}",
+            file=sys.stderr,
+        )
+    unrecorded = report.total_errors - len(report.errors)
+    if unrecorded > 0:
+        print(
+            f"{indent}  ... {unrecorded:,} error(s) have no recorded witness",
+            file=sys.stderr,
+        )
+    hidden = len(report.errors) - _MAX_ERRORS_IN_SUMMARY
+    if hidden > 0:
+        print(
+            f"{indent}  ... {hidden:,} more recorded error(s) not shown",
+            file=sys.stderr,
+        )
 
 
 def _record_import_skip(
@@ -677,11 +709,13 @@ def import_consolidated_zip(
             family_key = (sid, lang, path_version_raw)
             pit_version = pit_versions_by_family.get(family_key) or path_pit_version
             if not pit_version:
-                print(
-                    f"  ERROR {name}: no consolidated PIT version available from path or XML",
-                    file=sys.stderr,
+                _record_import_error(
+                    report,
+                    rule_id="finlex_import_consolidated_pit_missing",
+                    reason="no consolidated PIT version available from path or XML",
+                    source_label=zip_label,
+                    zip_entry_name=name,
                 )
-                report.total_errors += 1
                 continue
             if path_pit_version is not None and path_pit_version != pit_version:
                 print(
@@ -990,6 +1024,7 @@ def main(args: object) -> None:
     print(f"  Total skipped:  {overall.total_skipped:,}")
     print(f"  Total errors:   {overall.total_errors:,}")
     _print_import_exclusions(overall, indent="  ")
+    _print_import_errors(overall, indent="  ")
     if overall.bytes_raw:
         ratio = overall.bytes_stored / overall.bytes_raw
         print(f"  Raw bytes:      {overall.bytes_raw:,}")
