@@ -192,10 +192,15 @@ triggers. Scaffolds do not invent authority, timeline, identity, migration,
 persistence, or publication truth, nor a second unratified compiler.
 
 ### 2.6b Necessary complexity
-Minimize total necessary complexity. The size of one diff is not the measure.
+Minimize total necessary complexity. Measure independently supplied facts,
+copied populations, traversals, and live semantic routes, not just diff or
+class counts. Model domain facts and genuine boundaries, not every procedural
+step. Derive counts, indexes, and projections from owned values; preserve
+independently captured originals and evidence independently of candidates.
 Before a new owner, profile, root domain, or cross-module interface, name the
-existing mechanism and the smallest extension or replacement. A new semantic
-abstraction carries a distinct invariant or capability.
+existing mechanism and the smallest extension or replacement. A retained
+representation needs a distinct invariant, closed alternative, trust or
+serialization boundary, identity, or actual consumer or lifetime.
 
 After a correct candidate, and before review, delete duplication, speculative
 generality, redundant guards, unnecessary derived state, and superseded
@@ -212,6 +217,11 @@ not delete a historical profile only to shorten the live tree. Replacing the
 live predecessor that still answers the assigned relation is part of that
 repair. A smaller diff that leaves the predecessor reachable has not replaced
 it. A historical format stays only on an explicit versioned route.
+
+Semantic-subject equality and execution-attempt custody are different claims.
+Preserve each exact binding where required; equal content does not establish
+attempt provenance, and run identity is not a universal value-equality rule.
+Changing either contract requires qualification.
 
 Exact-source admission is §2.6c. A generality claim needs a materially
 different real positive witness.
@@ -482,9 +492,10 @@ implementer self-review never substitutes.
    Conversely, do not re-review settled unrelated relations as ritual. The
    reviewer can return CLEAR only at the specified gate, or with explicit
    separately accounted below-gate limitations; old IDs closed is insufficient.
-   The same review answers three questions separately: the promised result is
-   the required relation; the implementation and its consumers establish that
-   relation; the recorded run exercised that path on this candidate. A test
+   The same review answers separately whether the promised result is the
+   required relation, the implementation and its consumers establish it,
+   supported inputs make positive progress through the real consumer, and the
+   recorded run exercised that path on this candidate. A test
    file’s existence does not show that the gate collected it. A passing result
    from an earlier head does not qualify a changed receiver.
 5. **Stop repeated same-mechanism patching.** When a repair still fails the
