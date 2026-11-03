@@ -8621,6 +8621,55 @@ def _timeline_reconciliation_receipt_primitive(
     }
 
 
+def _require_timeline_finish_frozen_population_consistency(
+    bundle: TimelineMapWorkspaceFinishBundle,
+    _decode: Callable[[bytes], JsonValue] = _decode_timeline_canonical_preimage,
+    _canonical_bytes: Callable[[JsonValue], bytes] = canonical_json_bytes,
+    _project_declared: Callable[[TimelineDeclaredProducerPopulation], JsonValue] = _timeline_declared_population_primitive,
+    _project_output: Callable[[TimelineProducedVersionRow], JsonValue] = _timeline_produced_output_primitive,
+    _project_join: Callable[[TimelineVersionProductionJoin], JsonValue] = _timeline_production_join_primitive,
+    _project_enrichment: Callable[[TimelineVersionEnrichmentJoin], JsonValue] = _timeline_enrichment_join_primitive,
+) -> None:
+    """Bind typed populations to frozen sections; product verification is separate."""
+    population = bundle.produced_version_population
+    joins = bundle.join_populations
+    producers = tuple(join.producer for join in joins.production_joins)
+    declared = TimelineDeclaredProducerPopulation(
+        base=tuple(producer for producer in producers if type(producer) is BaseVersionProducer),
+        operation=tuple(producer for producer in producers if type(producer) is OperationVersionProducer),
+        temporal_event=tuple(producer for producer in producers if type(producer) is TemporalEventVersionProducer),
+        migration=(),
+        committed_contribution=tuple(producer for producer in producers if type(producer) is CommittedContributionVersionProducer),
+    )
+    frozen = bundle.frozen_product.output_account
+    if _canonical_bytes(_project_declared(declared)) != frozen.declared_population:
+        raise ValueError("finish typed producer population differs from its frozen declaration")
+    output = _decode(frozen.produced_outputs)
+    if type(output) is not dict or "rows" not in output or "population_root" not in output:
+        raise ValueError("finish frozen produced output section lacks its population")
+    rows = sorted((_project_output(row) for row in population.rows), key=_canonical_bytes)
+    if (
+        population.row_count != len(population.rows)
+        or population.population_root != output["population_root"]
+        or _canonical_bytes(rows) != _canonical_bytes(output["rows"])
+    ):
+        raise ValueError("finish typed produced output population differs from its frozen section")
+    production = _decode(frozen.production_joins)
+    if type(production) is not dict or not {
+        "joins", "population_root", "enrichment_joins", "enrichment_population_root"
+    }.issubset(production):
+        raise ValueError("finish frozen production section lacks its populations")
+    projected_joins = sorted((_project_join(join) for join in joins.production_joins), key=_canonical_bytes)
+    projected_enrichment = sorted((_project_enrichment(join) for join in joins.enrichment_joins), key=_canonical_bytes)
+    if (
+        joins.production_join_population_root != production["population_root"]
+        or joins.enrichment_join_population_root != production["enrichment_population_root"]
+        or _canonical_bytes(projected_joins) != _canonical_bytes(production["joins"])
+        or _canonical_bytes(projected_enrichment) != _canonical_bytes(production["enrichment_joins"])
+    ):
+        raise ValueError("finish typed production/enrichment population differs from its frozen section")
+
+
 def _timeline_coordinate_receipt_primitive(
     receipt: TimelineMapCoordinateReceipt,
     _receipt_type: type[TimelineMapCoordinateReceipt] = (
@@ -10300,6 +10349,16 @@ class TimelineMapWorkspaceFinishBundle:
         ] = _require_timeline_finish_bundle_frozen_consistency,
     ) -> None:
         """Re-run the serving-map/frozen-product equality on demand."""
+
+        _require_consistency(self)
+
+    def require_frozen_population_consistency(
+        self,
+        _require_consistency: Callable[[TimelineMapWorkspaceFinishBundle], None] = (
+            _require_timeline_finish_frozen_population_consistency
+        ),
+    ) -> None:
+        """Join typed producer/output/enrichment populations to frozen sections."""
 
         _require_consistency(self)
 

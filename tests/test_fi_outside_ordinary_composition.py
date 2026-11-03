@@ -1,10 +1,11 @@
 """FI Outside-ordinary receiving, builder, and production-path refusal pins."""
 
+import copy
 import dataclasses
 import datetime as dt
 import inspect
 import json
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 import pytest
 from farchive import Farchive
@@ -14,7 +15,6 @@ from lawvm.core import timeline as timeline_module
 from lawvm.core.ir import LegalOperation
 from lawvm.core.timeline import (
     TimelineCheckedHistoryCompositionRefusal,
-    materialize_compiled_pit_ex,
 )
 from lawvm.core.timeline_occurrence import (
     TIMELINE_OUTPUT_ACCOUNT_ORDINARY_HISTORY_COMPOSITION_ROOT_PROFILE,
@@ -36,9 +36,12 @@ from lawvm.core.timeline_results import (
     TimelineCheckedTransitionHistoryInputAccount,
     TimelineOutputVerificationAgreement,
     TimelineParentCompositionOutputBindingAgreement,
+    OrdinaryCompositionCompileInput,
+    VerifiedTimelineCompilation,
 )
 from lawvm.substrate.canonical_json import canonical_json_bytes
 from lawvm.finland import checked_transition_history_ingress_check as ingress_check
+from lawvm.finland.helpers import fi_label_norm
 from lawvm.finland.ops import ScopeConfidence as FiScopeConfidence
 from lawvm.finland.checked_transition_history_ingress_check import (
     FinlandParentCompositionReceivingAgreement,
@@ -425,7 +428,7 @@ class _ProductionRun(NamedTuple):
     outside_results: list[object]
     compile_kwargs: list[dict[str, object]]
     compile_args: list[tuple[Any, ...]]
-    compilation_results: list[TimelineCompilationResult]
+    compilation_results: list[TimelineCompilationResult | VerifiedTimelineCompilation]
 
 
 def _production_facts(
@@ -457,6 +460,7 @@ def _run_production_with_retained_accounts(
     selected_work_ids: tuple[str, ...],
     account_work_ids: frozenset[str],
     selection_basis: str,
+    mode: Literal["official_consolidation", "legal_pit"] = "official_consolidation",
 ) -> _ProductionRun:
     """Drive real replay; accounts are retained inside the real process builder."""
 
@@ -480,12 +484,13 @@ def _run_production_with_retained_accounts(
     outside_results: list[object] = []
     compile_kwargs: list[dict[str, object]] = []
     compile_args: list[tuple[Any, ...]] = []
-    compilation_results: list[TimelineCompilationResult] = []
+    compilation_results: list[TimelineCompilationResult | VerifiedTimelineCompilation] = []
     real_outside_ordinary = (
         ingress_check.check_finland_parent_outside_ordinary_composition_receiving
     )
     real_outside = ingress_check.check_finland_parent_outside_composition_receiving
     real_compile = timeline_module.compile_timelines_ex
+    real_verified_compile = timeline_module.compile_verified_parent_timelines
     real_build = ProcessResultBuilder.build
 
     def retaining_process_result_build(
@@ -536,6 +541,27 @@ def _run_production_with_retained_accounts(
         compilation_results.append(compiled)
         return compiled
 
+    def observing_verified_compile(*args: Any, **kwargs: Any) -> VerifiedTimelineCompilation:
+        # Retain the legacy keyword projection for compatibility-entry attacks.
+        # The returned value remains the actual required production result.
+        mode = kwargs["history_input"]
+        assert type(mode) is OrdinaryCompositionCompileInput
+        compatibility_kwargs = {
+            key: value for key, value in kwargs.items()
+            if key not in {"history_input", "parent_receiving_input"}
+        }
+        compatibility_kwargs.update(
+            parent_composition_receiving_input=kwargs["parent_receiving_input"],
+            ordinary_history_composition=mode.relation.composition,
+            ordinary_history_composition_expected_population=mode.relation.expected_population,
+            ordinary_history_original_custody=mode.original_custody,
+        )
+        compile_kwargs.append(compatibility_kwargs)
+        compile_args.append(args)
+        compiled = real_verified_compile(*args, **kwargs)
+        compilation_results.append(compiled)
+        return compiled
+
     def fixed_resolver(
         _parent_id: str,
         _mode: str,
@@ -555,6 +581,7 @@ def _run_production_with_retained_accounts(
         capture_outside,
     )
     monkeypatch.setattr(timeline_module, "compile_timelines_ex", observing_compile)
+    monkeypatch.setattr(timeline_module, "compile_verified_parent_timelines", observing_verified_compile)
     monkeypatch.setattr(ProcessResultBuilder, "build", retaining_process_result_build)
     monkeypatch.setattr(
         replay_entrypoint_module,
@@ -571,7 +598,8 @@ def _run_production_with_retained_accounts(
         replay_result = replay_entrypoint_module.replay_xml(
             request=ReplayXmlRequest(
                 parent_id="2023/127",
-                mode="official_consolidation",
+                mode=mode,
+                as_of="2102-01-01" if mode == "legal_pit" else "",
                 corpus=corpus,
                 quiet=True,
                 build_full_products=True,
@@ -691,6 +719,7 @@ def _assert_outside_ordinary_production_agreement(
         type(verify_timeline_frozen_output(frozen))
         is TimelineOutputVerificationAgreement
     )
+    assert type(compiled) is TimelineCompilationResult
     parent_binding = compiled.parent_composition_output_binding_agreement
     assert type(parent_binding) is TimelineParentCompositionOutputBindingAgreement
 
@@ -816,6 +845,8 @@ def test_account_free_all_outside_dispatch_control_still_clears_inputs(
 
 def _honest_ordinary_run(
     monkeypatch: pytest.MonkeyPatch,
+    *,
+    mode: Literal["official_consolidation", "legal_pit"] = "official_consolidation",
 ) -> tuple[_ProductionRun, dict[str, Any], tuple[Any, ...], TimelineParentCompositionReceivingInput]:
     selected = ("2098/125", "2098/126")
     run = _run_production_with_retained_accounts(
@@ -823,12 +854,21 @@ def _honest_ordinary_run(
         selected_work_ids=selected,
         account_work_ids=frozenset(selected),
         selection_basis="test_outside_ordinary_custody_adversary",
+        mode=mode,
     )
     assert run.compile_kwargs and run.compilation_results
     kwargs = dict(run.compile_kwargs[0])
     separate = kwargs["parent_composition_receiving_input"]
     assert type(separate) is TimelineParentCompositionReceivingInput
     return run, kwargs, run.compile_args[0], separate
+
+
+def _permit_synthetic_parent_query_setup(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The synthetic setup does not qualify the separate transparent family."""
+    monkeypatch.setattr(
+        "lawvm.finland.replay_product_assembly.refuse_protected_transparent_family_assembly",
+        lambda evaluation: None,
+    )
 
 
 def _replace_first(rows: tuple[Any, ...], **changes: Any) -> tuple[Any, ...]:
@@ -904,6 +944,7 @@ def test_outside_ordinary_production_custody_derives_from_separate_parent_input(
     composition = kwargs["ordinary_history_composition"]
     assert composition.parent_receiving_input is separate
     compiled = run.compilation_results[0]
+    assert type(compiled) is TimelineCompilationResult
     assert type(compiled.parent_composition_output_binding_agreement) is (
         TimelineParentCompositionOutputBindingAgreement
     )
@@ -1220,39 +1261,45 @@ def test_outside_ordinary_production_compile_keeps_per_source_influence_and_pit(
 ) -> None:
     """Real replay: the compiled product keeps influence and rechecks it at PIT."""
 
-    run, _kwargs, args, _separate = _honest_ordinary_run(monkeypatch)
+    _permit_synthetic_parent_query_setup(monkeypatch)
+    run, _kwargs, args, separate = _honest_ordinary_run(monkeypatch, mode="legal_pit")
     compiled = run.compilation_results[0]
-    assert compiled.ordinary_history_composition is not None
+    assert type(compiled) is VerifiedTimelineCompilation
+    assert type(compiled.history_input) is OrdinaryCompositionCompileInput
     assert compiled.required_effect_influence_account is not None
     assert compiled.required_effect_influence_account.influence_count >= 2
-    result = materialize_compiled_pit_ex(compiled, "2102-01-01", base=args[0])
+    result = timeline_module.materialize_verified_parent_pit_ex(compiled, separate, "2102-01-01", base=args[0], label_norm=fi_label_norm)
     assert result.statute.statute_id == "2023/127"
 
 
 def test_outside_ordinary_pit_refuses_truncated_influence(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    run, _kwargs, args, _separate = _honest_ordinary_run(monkeypatch)
+    _permit_synthetic_parent_query_setup(monkeypatch)
+    run, _kwargs, args, separate = _honest_ordinary_run(monkeypatch, mode="legal_pit")
     compiled = run.compilation_results[0]
+    assert type(compiled) is VerifiedTimelineCompilation
     account = compiled.required_effect_influence_account
     assert account is not None and len(account.influences) > 1
-    truncated = dataclasses.replace(
-        compiled,
-        required_effect_influence_account=TimelineRequiredEffectInfluenceAccount(
+    truncated = copy.copy(compiled)
+    object.__setattr__(
+        truncated, "required_effect_influence_account", TimelineRequiredEffectInfluenceAccount(
             affected_work_id=account.affected_work_id,
             influences=account.influences[:1],
         ),
     )
-    with pytest.raises(ValueError, match="TIMELINE_ORDINARY_HISTORY_INFLUENCE_REFUSED"):
-        materialize_compiled_pit_ex(truncated, "2102-01-01", base=args[0])
+    with pytest.raises(ValueError, match="influence differs from its admitted history"):
+        timeline_module.materialize_verified_parent_pit_ex(truncated, separate, "2102-01-01", base=args[0], label_norm=fi_label_norm)
 
 
 def test_outside_ordinary_pit_refuses_absent_influence(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    run, _kwargs, args, _separate = _honest_ordinary_run(monkeypatch)
-    absent = dataclasses.replace(
-        run.compilation_results[0], required_effect_influence_account=None
-    )
-    with pytest.raises(ValueError, match="TIMELINE_ORDINARY_HISTORY_INFLUENCE_REFUSED"):
-        materialize_compiled_pit_ex(absent, "2102-01-01", base=args[0])
+    _permit_synthetic_parent_query_setup(monkeypatch)
+    run, _kwargs, args, separate = _honest_ordinary_run(monkeypatch, mode="legal_pit")
+    compiled = run.compilation_results[0]
+    assert type(compiled) is VerifiedTimelineCompilation
+    absent = copy.copy(compiled)
+    object.__setattr__(absent, "required_effect_influence_account", None)
+    with pytest.raises(TypeError, match="explicit influence account"):
+        timeline_module.materialize_verified_parent_pit_ex(absent, separate, "2102-01-01", base=args[0], label_norm=fi_label_norm)

@@ -5816,6 +5816,44 @@ class TimelineRequiredEffectInfluenceAccount:
         )
 
 
+def checked_history_composition_influence_rows(
+    composition: TimelineCheckedHistoryComposition,
+) -> tuple[TimelineRequiredEffectInfluence, ...]:
+    """Union checked-wave influence with one sibling source-negative, if present."""
+
+    retained = composition.retained_unresolved_influence_account
+    if retained is not None:
+        if composition.waves or composition.sibling_source_negative is not None:
+            raise ValueError("zero-wave retained influence composition refuses nonempty waves")
+        return retained.influence_account.influences
+    rows = [
+        influence
+        for wave in composition.waves
+        for influence in wave.account.influence_account.influences
+    ]
+    sibling = composition.sibling_source_negative
+    if sibling is not None:
+        rows.extend(sibling.account.influence_account.influences)
+    ordered = tuple(
+        sorted(rows, key=lambda influence: influence.history_input_terminal_root)
+    )
+    terminal_roots = [row.history_input_terminal_root for row in ordered]
+    if len(terminal_roots) != len(set(terminal_roots)):
+        raise ValueError(
+            "checked history composition contains duplicate influence terminal roots"
+        )
+    history_roots = [
+        wave.account.history_input_account_root for wave in composition.waves
+    ]
+    if sibling is not None:
+        history_roots.append(sibling.account.history_input_account_root)
+    if len(history_roots) != len(set(history_roots)):
+        raise ValueError(
+            "checked history composition contains a duplicated history account"
+        )
+    return ordered
+
+
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class VerifiedTimelineCompilation:
@@ -5837,6 +5875,11 @@ class VerifiedTimelineCompilation:
     )
     version_index: TimelineVersionIndexAccount
     required_effect_influence_account: TimelineRequiredEffectInfluenceAccount
+    history_input: HistoryCompileInput
+    absence_admission_context: TimelineAbsenceAdmissionContext
+    issues: tuple[TimelineIssue, ...] = ()
+    parent_output_binding: TimelineParentCompositionOutputBindingAgreement | None = None
+    timeline_plan: TimelineCompilationPlan | None = None
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -5868,6 +5911,14 @@ class VerifiedTimelineCompilation:
             raise TypeError("verified compilation requires the exact version index")
         if type(self.required_effect_influence_account) is not TimelineRequiredEffectInfluenceAccount:
             raise TypeError("verified compilation requires an explicit influence account")
+        if type(self.absence_admission_context) is not TimelineAbsenceAdmissionContext:
+            raise TypeError("verified compilation requires compile-owned absence evidence")
+        if self.absence_admission_context.input_account is not self.input_account:
+            raise ValueError("verified compilation absence evidence changed its input account")
+        if self.version_index.input_account_root != self.input_account.account_root:
+            raise ValueError("verified compilation index belongs to another invocation")
+        if type(self.issues) is not tuple or any(type(issue) is not TimelineIssue for issue in self.issues):
+            raise TypeError("verified compilation requires its exact issue population")
         if (
             self.required_effect_influence_account.affected_work_id
             != self.input_account.base_statute_id
@@ -5901,6 +5952,53 @@ class VerifiedTimelineCompilation:
             raise ValueError(
                 "verified compilation history binding does not join the finished output account"
             )
+        history = self.history_input
+        if type(history) is TimelineCheckedTransitionHistoryInputAccount:
+            if (
+                type(binding) is not TimelineCheckedHistoryOutputBindingAgreement
+                or binding.expected_history_input_account_root != history.history_input_account_root
+                or binding.expected_history_composition_root is not None
+            ):
+                raise ValueError("verified compilation changed its admitted singular history")
+            expected_influences = history.influence_account.influences
+        elif type(history) is TimelineParentCheckedCompositionRelation:
+            if (
+                type(binding) is not TimelineCheckedHistoryOutputBindingAgreement
+                or binding.expected_history_composition_root != history.composition.composition_root
+                or binding.expected_history_input_account_root is not None
+            ):
+                raise ValueError("verified compilation changed its admitted checked composition")
+            expected_influences = checked_history_composition_influence_rows(history.composition)
+        elif type(history) is OrdinaryCompositionCompileInput:
+            if (
+                type(binding) is not TimelineOrdinaryHistoryOutputBindingAgreement
+                or binding.expected_history_composition_root != history.relation.composition.composition_root
+            ):
+                raise ValueError("verified compilation changed its admitted ordinary composition")
+            expected_influences = tuple(sorted(
+                (
+                    influence
+                    for retained in history.relation.composition.retained_source_accounts
+                    for influence in retained.account.influence_account.influences
+                ),
+                key=lambda influence: influence.history_input_terminal_root,
+            ))
+        else:
+            raise TypeError("verified compilation requires complete admitted history evidence")
+        if self.required_effect_influence_account.influences != expected_influences:
+            raise ValueError("verified compilation influence differs from its admitted history")
+        if self.parent_output_binding is not None:
+            parent = self.parent_output_binding
+            if type(parent) is not TimelineParentCompositionOutputBindingAgreement:
+                raise TypeError("verified parent compilation requires its exact original binding")
+            if (
+                parent.input_account is not self.input_account
+                or parent.finish_bundle is not self.finish_bundle
+                or parent.finished_product is not self.frozen_output_product
+                or parent.output_verification is not self.output_verification
+                or parent.output_composition.output_binding is not binding
+            ):
+                raise ValueError("verified parent compilation changed its actual original/finish binding")
 
 
 @final

@@ -518,7 +518,7 @@ def test_parent_composition_relation_rejects_a_foreign_expectation() -> None:
 def test_compile_timelines_has_no_posthoc_plan_rail() -> None:
     import inspect
 
-    source = inspect.getsource(timeline_module._compile_timelines_owner)
+    source = inspect.getsource(timeline_module._write_admitted_timelines)
     assert "_append_observation_plan" not in source
     assert "candidate is cited" not in source
     assert "selected_iteration" in source

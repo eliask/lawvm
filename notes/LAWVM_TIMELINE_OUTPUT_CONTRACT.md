@@ -36,6 +36,34 @@ product. The current public timeline JSON export and L2 transition sidecar are
 projections outside the private frozen-product shape and remain byte-shape
 compatible.
 
+### Required parent compilation and receiving
+
+`compile_verified_parent_timelines` consumes admitted ordinary
+parent history and separately retained parent receiving input. It returns
+`VerifiedTimelineCompilation` directly from the actual finish, without
+constructing `TimelineCompilationResult`. The required result retains its
+admitted history, complete influence, actual version index, compile-owned
+absence context, issues, optional plan, and original-to-finish binding. Its
+map and frozen product are projections of that finish.
+
+`materialize_verified_parent_pit_ex` receives the separately retained original
+again. It recomputes original-input, frozen-product, parent-receiving,
+history-output and parent-output checks, plus complete index occurrence and
+landing/enrichment joins. Typed producer, output and enrichment populations
+must match the independently verified frozen sections. Each executed index
+item joins its own producer's unique primary initial value; membership at the
+same address is insufficient. A constructor check alone does not admit the result.
+The receiving profile accepts no migration placement, scheduler adjustment or
+substitute map. Finland uses it for ordinary parent legal-PIT histories that
+request neither migration nor oracle-reflected temporary adjustment. Other
+projection profiles retain their explicit compatibility route.
+
+This establishes custody of the raw history and preserves unresolved
+influence. It does not establish a checked original source, a source-complete
+legal query, or an independent selection/composition-cut proof. The existing
+three frozen commitment meanings and historical artifact encodings are
+unchanged.
+
 ## 2. Complete producer denominator
 
 The denominator is the closed five-arm `TimelineDeclaredProducerPopulation`:

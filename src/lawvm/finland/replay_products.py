@@ -4746,10 +4746,18 @@ def build_replay_products(
         replay_fold_state
     )
     from lawvm.core.timeline import (
+        admit_history_compile_input,
         compile_timelines_ex,
+        compile_verified_parent_timelines,
         materialize_compiled_pit_ex,
+        materialize_verified_parent_pit_ex,
     )
-    from lawvm.core.timeline_results import materialization_result_to_stage_account
+    from lawvm.core.timeline_results import (
+        OrdinaryCompositionCompileInput,
+        TimelineCompilationResult,
+        VerifiedTimelineCompilation,
+        materialization_result_to_stage_account,
+    )
 
     # The migration ledger is a semantic FI product (``item``/``subitem``),
     # but the timeline/PIT owners consume concrete FI IR coordinates
@@ -5159,12 +5167,47 @@ def build_replay_products(
         )
     preview_raw_timelines = fold_backfill_preview_raw_timelines
     preview_timeline_issues: tuple[TimelineIssue, ...] = ()
+    compiled_absence: TimelineCompilationResult | VerifiedTimelineCompilation | None = None
+    # The raw parent profile has complete original custody and no requested
+    # address/scheduler projection. Its query consumes the required finish.
+    # Other projection profiles retain their explicit compatibility route.
+    if (
+        parent_composition_receiving_input is not None
+        and checked_transition_history_input is None
+        and not storage_migration_events
+        and not oracle_reflected_section_versions
+        and parent_checked_history_composition is None
+        and parent_ordinary_history_composition is not None
+    ):
+        admitted_parent_history = admit_history_compile_input(
+            entry="compile_timelines_ex",
+            checked_history_composition=parent_checked_history_composition,
+            checked_history_composition_expected_population=parent_checked_history_expected_population,
+            ordinary_history_composition=parent_ordinary_history_composition,
+            ordinary_history_composition_expected_population=parent_ordinary_history_expected_population,
+            parent_composition_receiving_input=parent_composition_receiving_input,
+        )
+        if type(admitted_parent_history) is not OrdinaryCompositionCompileInput:
+            raise TypeError("FI raw parent history did not admit its complete parent mode")
+        compiled_absence = compile_verified_parent_timelines(
+            base_ir,
+            lo_ops,
+            parent_receiving_input=parent_composition_receiving_input,
+            history_input=admitted_parent_history,
+            base_enacted_date=_base_enacted_date,
+            label_norm=fi_label_norm,
+            temporal_events=resolved_temporal_events,
+            migration_events=storage_migration_events,
+        )
+        preview_raw_timelines = dict(compiled_absence.timelines)
+        preview_timeline_issues = compiled_absence.issues
     preview_cache_key: tuple[object, ...] | None = None
     preview_cache = (
         fold_backfill_preview_cache
         if (
             fold_backfill_preview_cache is not None
             and checked_transition_history_input is None
+            and compiled_absence is None
         )
         else None
     )
@@ -5195,7 +5238,6 @@ def build_replay_products(
                     tuple[TimelineIssue, ...],
                     cached_issues,
                 )
-    compiled_absence = None
     if preview_raw_timelines is None:
         compiled_absence = compile_timelines_ex(
             base_ir,
@@ -5288,10 +5330,14 @@ def build_replay_products(
         preview_rekeyed_timelines_cache=fold_backfill_preview_cache,
     )
     _assert_finland_timeline_safe_ops(lo_ops)
-    raw_timelines = fold_timeline_authority.raw_timelines
-    timelines = fold_timeline_authority.rekeyed_timelines
-    raw_timelines = _strip_expression_projection_from_timelines(raw_timelines)
-    timelines = _strip_expression_projection_from_timelines(timelines)
+    if type(compiled_absence) is VerifiedTimelineCompilation:
+        raw_timelines = dict(compiled_absence.timelines)
+        timelines = raw_timelines
+    else:
+        raw_timelines = fold_timeline_authority.raw_timelines
+        timelines = fold_timeline_authority.rekeyed_timelines
+        raw_timelines = _strip_expression_projection_from_timelines(raw_timelines)
+        timelines = _strip_expression_projection_from_timelines(timelines)
     bridge_classification = _classify_finland_lineage_bridge(
         raw_timelines,
         storage_migration_events,
@@ -5305,6 +5351,8 @@ def build_replay_products(
         bridge_classification=bridge_classification,
     )
     materialize_timelines = lineage_decision.timelines
+    if type(compiled_absence) is VerifiedTimelineCompilation:
+        materialize_timelines = raw_timelines
     # The absence context is the out-product of the same compile-owned
     # operation population.  Lineage-projected rows deliberately do not mint
     # replacement write authority; only native compile addresses remain
@@ -5344,16 +5392,29 @@ def build_replay_products(
         if adjusted_timelines != materialize_timelines:
             pit_input_adjustment = "oracle_reflected_section_versions"
         materialize_timelines = adjusted_timelines
-    materialization_result = materialize_compiled_pit_ex(
-        compiled_absence,
-        as_of,
-        base=base_ir,
-        query_type=query_type,
-        label_norm=fi_label_norm,
-        expires_as_of=expires_as_of,
-        lineage_plan=lineage_decision.lineage_plan,
-        timelines=materialize_timelines,
-    )
+    if type(compiled_absence) is VerifiedTimelineCompilation:
+        if parent_composition_receiving_input is None:
+            raise RuntimeError("FI verified parent query lost separately retained original custody")
+        materialization_result = materialize_verified_parent_pit_ex(
+            compiled_absence,
+            parent_composition_receiving_input,
+            as_of,
+            base=base_ir,
+            query_type=query_type,
+            label_norm=fi_label_norm,
+            expires_as_of=expires_as_of,
+        )
+    else:
+        materialization_result = materialize_compiled_pit_ex(
+            compiled_absence,
+            as_of,
+            base=base_ir,
+            query_type=query_type,
+            label_norm=fi_label_norm,
+            expires_as_of=expires_as_of,
+            lineage_plan=lineage_decision.lineage_plan,
+            timelines=materialize_timelines,
+        )
     # StageResult-endgame: surface the materialization coverage account as the
     # canonical typed carrier so the certificate dossier can ROUTE it (instead of
     # the plain path discarding everything but the statute). Built from the SAME
