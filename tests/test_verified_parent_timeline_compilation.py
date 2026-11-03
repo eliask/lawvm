@@ -6,7 +6,7 @@ completed source-to-legal-value query.
 """
 
 import copy
-from dataclasses import replace
+from dataclasses import fields, replace
 from typing import Any
 
 import pytest
@@ -20,6 +20,7 @@ from lawvm.core.timeline_occurrence import (
 )
 from lawvm.core.timeline_results import (
     OrdinaryCompositionCompileInput,
+    TimelineCompleteHistoryInputAccount,
     TimelineCompilationResult,
     TimelineParentCheckedCompositionRelation,
     TimelineParentOrdinaryCompositionRelation,
@@ -424,3 +425,136 @@ def test_required_parent_rejects_changed_original_denominator_before_writer(
     with pytest.raises(timeline.TimelineCheckedHistoryCompositionRefusal):
         _honest_ordinary_run(monkeypatch, mode="legal_pit")
     assert writer_reached == []
+
+
+def test_required_result_projects_exact_execution_owned_complete_input(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _permit_synthetic_parent_query_setup(monkeypatch)
+    real_writer = timeline._write_admitted_timelines
+    actual_complete: list[TimelineCompleteHistoryInputAccount] = []
+
+    def writer(**kwargs: Any) -> Any:
+        returned = real_writer(**kwargs)
+        complete = kwargs["rebuilt_complete_history_input_account"]
+        assert returned.execution_account.complete_history_input_account is complete
+        actual_complete.append(complete)
+        return returned
+
+    monkeypatch.setattr(timeline, "_write_admitted_timelines", writer)
+    run, _kwargs, _args, _original = _honest_ordinary_run(monkeypatch, mode="legal_pit")
+    compiled = run.compilation_results[0]
+    assert len(actual_complete) == 1
+    assert compiled.complete_history_input_account is actual_complete[0]
+    assert compiled.input_account is actual_complete[0].legacy_input_account
+    assert {"input_account", "complete_history_input_account"}.isdisjoint(
+        field.name for field in fields(compiled)
+    )
+    assert "input_account" not in {field.name for field in fields(compiled.execution_account)}
+    for removed in ("input_account", "complete_history_input_account"):
+        with pytest.raises(TypeError, match=removed):
+            replace(compiled, **{removed: getattr(compiled, removed)})
+
+
+@pytest.mark.parametrize("attack", ("ordered_events", "contribution_policy", "contribution_population", "legacy_input"))
+def test_actual_fi_receiver_rebuilds_execution_owned_complete_original(
+    monkeypatch: pytest.MonkeyPatch, attack: str
+) -> None:
+    _permit_synthetic_parent_query_setup(monkeypatch)
+    real_query = timeline.materialize_verified_parent_pit_ex
+    reached: list[str] = []
+
+    def query(compiled: VerifiedTimelineCompilation, *args: Any, **kwargs: Any) -> Any:
+        reached.append(attack)
+        original_complete = compiled.complete_history_input_account
+        if attack == "ordered_events":
+            foreign = replace(original_complete, ordered_temporal_event_root="sha256:" + "9" * 64)
+        elif attack in {"contribution_policy", "contribution_population"}:
+            foreign = TimelineCompleteHistoryInputAccount.from_legacy_with_checked_contribution_population(
+                compiled.input_account,
+                ordered_temporal_event_root=original_complete.ordered_temporal_event_root,
+                contribution_occurrence_roots=("sha256:" + "8" * 64,) if attack == "contribution_population" else (),
+            )
+        else:
+            foreign = replace(
+                original_complete,
+                legacy_input_account=replace(compiled.input_account, base_date="2000-01-01"),
+            )
+        changed = copy.copy(compiled)
+        execution = copy.copy(compiled.execution_account)
+        object.__setattr__(execution, "complete_history_input_account", foreign)
+        object.__setattr__(changed, "execution_account", execution)
+        return real_query(changed, *args, **kwargs)
+
+    monkeypatch.setattr(timeline, "materialize_verified_parent_pit_ex", query)
+    with pytest.raises(ValueError, match="complete history differs|plan names another original input"):
+        _honest_ordinary_run(monkeypatch, mode="legal_pit")
+    assert reached == [attack]
+
+
+@pytest.mark.parametrize("attack", ("wrong_complete_type", "complete_subclass", "wrong_legacy_type"))
+def test_actual_fi_receiver_checks_complete_graph_before_delegation(
+    monkeypatch: pytest.MonkeyPatch, attack: str
+) -> None:
+    _permit_synthetic_parent_query_setup(monkeypatch)
+    real_query = timeline.materialize_verified_parent_pit_ex
+    reached: list[str] = []
+
+    class HostileComplete(TimelineCompleteHistoryInputAccount):
+        @property
+        def legacy_input_account(self) -> Any:
+            raise SystemExit("unadmitted complete account delegated a read")
+
+    def query(compiled: VerifiedTimelineCompilation, *args: Any, **kwargs: Any) -> Any:
+        reached.append(attack)
+        if attack == "wrong_complete_type":
+            foreign = object()
+        elif attack == "complete_subclass":
+            foreign = object.__new__(HostileComplete)
+        else:
+            foreign = copy.copy(compiled.complete_history_input_account)
+            object.__setattr__(foreign, "legacy_input_account", object())
+        candidate = copy.copy(compiled)
+        execution = copy.copy(compiled.execution_account)
+        object.__setattr__(execution, "complete_history_input_account", foreign)
+        object.__setattr__(candidate, "execution_account", execution)
+        return real_query(candidate, *args, **kwargs)
+
+    monkeypatch.setattr(timeline, "materialize_verified_parent_pit_ex", query)
+    with pytest.raises(TypeError, match="execution history requires"):
+        _honest_ordinary_run(monkeypatch, mode="legal_pit")
+    assert reached == [attack]
+
+
+def test_actual_complete_original_rebuild_is_live_at_fi_query(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _permit_synthetic_parent_query_setup(monkeypatch)
+    real_query = timeline.materialize_verified_parent_pit_ex
+    real_builder = timeline._timeline_complete_history_input_account_from_legacy
+    foreign_accounts: list[TimelineCompleteHistoryInputAccount] = []
+    accepted: list[bool] = []
+
+    def query(compiled: VerifiedTimelineCompilation, *args: Any, **kwargs: Any) -> Any:
+        foreign = replace(compiled.complete_history_input_account, ordered_temporal_event_root="sha256:" + "9" * 64)
+        candidate = copy.copy(compiled)
+        execution = copy.copy(compiled.execution_account)
+        object.__setattr__(execution, "complete_history_input_account", foreign)
+        object.__setattr__(candidate, "execution_account", execution)
+        # Establish the actual receiver's independent-original rejection first.
+        with pytest.raises(ValueError, match="complete history differs"):
+            real_query(candidate, *args, **kwargs)
+        foreign_accounts.append(foreign)
+        # Replacing only the receiver's expected-original derivation with the
+        # candidate value exposes this same substitution at the actual query.
+        with pytest.MonkeyPatch.context() as disabled:
+            disabled.setattr(timeline, "_timeline_complete_history_input_account_from_legacy", lambda *a, **k: foreign)
+            result = real_query(candidate, *args, **kwargs)
+            accepted.append(True)
+        assert timeline._timeline_complete_history_input_account_from_legacy is real_builder
+        return result
+
+    monkeypatch.setattr(timeline, "materialize_verified_parent_pit_ex", query)
+    run, _kwargs, _args, _original = _honest_ordinary_run(monkeypatch, mode="legal_pit")
+    assert len(foreign_accounts) == 1 and accepted == [True]
+    assert run.replay_result.products.materialization_stage is not None

@@ -6007,7 +6007,7 @@ def _write_admitted_timelines(
         ]
     excluded_events = frozenset(execution_selection.excluded_event_refs)
     version_execution_account = TimelineVersionExecutionAccount(
-        input_account=input_account,
+        complete_history_input_account=bound_complete_history_input_account,
         original_operations=tuple(ops), original_temporal_events=temporal_events,
         prewrite_plan=prewrite_plan,
         operation_executions=tuple(version_executions),
@@ -7853,8 +7853,6 @@ def _compile_timelines_ex_captured(
             else output_binding
         )
         verified_compilation = VerifiedTimelineCompilation(
-            input_account=input_account,
-            complete_history_input_account=complete_history_input_account,
             finish_bundle=finish_bundle,
             output_verification=output_verification_agreement,
             history_binding=nominal_history_binding,
@@ -7880,7 +7878,7 @@ def _compile_timelines_ex_captured(
         preexecution_observation=preexecution_observation,
         timeline_plan=timeline_plan,
         version_index_account=version_index_account,
-        complete_history_input_account=complete_history_input_account,
+        complete_history_input_account=owned.execution_account.complete_history_input_account,
         frozen_output_product=frozen_output_product,
         output_verification_agreement=output_verification_agreement,
         finish_bundle=finish_bundle,

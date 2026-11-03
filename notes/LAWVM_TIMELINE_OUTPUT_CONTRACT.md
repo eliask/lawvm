@@ -53,7 +53,12 @@ It does not re-enter the optional-keyword compatibility adapter to repeat that
 admission. Direct and legacy entries retain their own compatibility boundary.
 This local reuse does not change the independent query receiving checks below.
 
-The execution history retains the independently captured input account and
+The execution history retains the actual writer's independently captured complete
+input account; its legacy input account is a read-only compatibility projection.
+The required result derives both input-account reads from that execution owner
+and accepts neither as an independent constructor value. Legacy result returns
+project the same actual complete account while keeping their explicit fields.
+The execution history also retains
 operation/event tuples, one actual consumed plan, and one flat returned outcome
 per original occurrence. Each outcome directly retains its input reference,
 consumed plan witness, actual named binding and immediate target timeline or

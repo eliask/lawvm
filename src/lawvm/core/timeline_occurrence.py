@@ -1098,7 +1098,7 @@ class TimelineVersionExecution:
 class TimelineVersionExecutionAccount:
     """One original population, actual consumed plan, and flat outcomes."""
 
-    input_account: TimelineCompilationInputAccount
+    complete_history_input_account: TimelineCompleteHistoryInputAccount
     original_operations: tuple[LegalOperation, ...]
     original_temporal_events: tuple[TemporalEvent, ...]
     prewrite_plan: TimelineCompilationPlan
@@ -1112,12 +1112,18 @@ class TimelineVersionExecutionAccount:
     executes_versions: ClassVar[bool] = True
 
     @property
+    def input_account(self) -> TimelineCompilationInputAccount:
+        return self.complete_history_input_account.legacy_input_account
+
+    @property
     def input_account_root(self) -> str:
         return self.input_account.account_root
 
     def __post_init__(self) -> None:
-        from lawvm.core.timeline_results import TimelineCompilationInputAccount
+        from lawvm.core.timeline_results import TimelineCompilationInputAccount, TimelineCompleteHistoryInputAccount
 
+        if type(self.complete_history_input_account) is not TimelineCompleteHistoryInputAccount:
+            raise TypeError("execution history requires its captured complete input account")
         if type(self.input_account) is not TimelineCompilationInputAccount:
             raise TypeError("execution history requires the captured original input account")
         if (

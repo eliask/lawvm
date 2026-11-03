@@ -5861,14 +5861,13 @@ def checked_history_composition_influence_rows(
 class VerifiedTimelineCompilation:
     """Required facts for one verified compile. Timelines are not stored twice.
 
-    ``timelines`` and ``frozen_output_product`` are read from the finish
-    bundle. A missing influence account is not accepted as checked emptiness:
+    Input accounts are read from execution history; ``timelines`` and
+    ``frozen_output_product`` are read from the finish bundle.
+    A missing influence account is not accepted as checked emptiness:
     the influence field is required, and the no-contribution route keeps
     returning ``TimelineCompilationResult`` without this carrier.
     """
 
-    input_account: TimelineCompilationInputAccount
-    complete_history_input_account: TimelineCompleteHistoryInputAccount
     finish_bundle: _timeline_occurrence.TimelineMapWorkspaceFinishBundle
     output_verification: TimelineOutputVerificationAgreement
     history_binding: (
@@ -5888,6 +5887,14 @@ class VerifiedTimelineCompilation:
     replay_authorized: ClassVar[bool] = False
     grants_execution_permit: ClassVar[bool] = False
     executes_operations: ClassVar[bool] = False
+
+    @property
+    def input_account(self) -> TimelineCompilationInputAccount:
+        return self.execution_account.input_account
+
+    @property
+    def complete_history_input_account(self) -> TimelineCompleteHistoryInputAccount:
+        return self.execution_account.complete_history_input_account
 
     @property
     def version_index(self) -> TimelineServingVersionIndex:
@@ -5911,14 +5918,6 @@ class VerifiedTimelineCompilation:
         if type(self.execution_account) is not TimelineVersionExecutionAccount:
             raise TypeError("verified compilation requires its owned execution history")
         TimelineVersionExecutionAccount.__post_init__(self.execution_account)
-        if self.execution_account.input_account is not self.input_account:
-            raise ValueError("verified compilation execution history changed its original input")
-        if type(self.input_account) is not TimelineCompilationInputAccount:
-            raise TypeError("verified compilation requires its exact input account")
-        if type(self.complete_history_input_account) is not TimelineCompleteHistoryInputAccount:
-            raise TypeError("verified compilation requires its exact complete history account")
-        if self.complete_history_input_account.legacy_input_account is not self.input_account:
-            raise ValueError("verified compilation changed the admitted input account")
         if type(self.finish_bundle) is not TimelineMapWorkspaceFinishBundle:
             raise TypeError("verified compilation requires the exact finish bundle")
         object.__setattr__(self, "_version_index", assemble_timeline_serving_version_index(self.execution_account))

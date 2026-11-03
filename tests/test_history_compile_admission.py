@@ -164,8 +164,6 @@ def test_no_contribution_compile_returns_timeline_compilation_result() -> None:
     assert result.absence_admission_context is not None
     with pytest.raises(TypeError, match="complete admitted history evidence"):
         VerifiedTimelineCompilation(
-            input_account=result.input_account,
-            complete_history_input_account=result.complete_history_input_account,
             finish_bundle=result.finish_bundle,
             output_verification=result.output_verification_agreement,
             history_binding=ordinary_binding,
@@ -283,3 +281,38 @@ def test_direct_entry_preserves_ordinary_singular_mixture_refusals(
     extended_kwargs = {key: value for key, value in direct_kwargs.items() if key in extended_parameters}
     with pytest.raises(ValueError, match="cannot combine a singular checked-history input with an ordinary-history composition"):
         compile_timelines_ex(*args, **extended_kwargs)
+
+
+def test_checked_legacy_result_uses_actual_equal_writer_complete_account(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from lawvm.core.timeline_results import TimelineCompleteHistoryInputAccount
+    from tests.test_timeline_history_input_account import _AFFECTED, _positive_account
+
+    complete_type = TimelineCompleteHistoryInputAccount
+    original_builder = complete_type.from_legacy_with_checked_contribution_population
+    constructed: list[TimelineCompleteHistoryInputAccount] = []
+
+    def build(cls: type[TimelineCompleteHistoryInputAccount], *args: object, **kwargs: object) -> TimelineCompleteHistoryInputAccount:
+        del cls
+        account = original_builder(*args, **kwargs)
+        constructed.append(account)
+        return account
+
+    monkeypatch.setattr(complete_type, "from_legacy_with_checked_contribution_population", classmethod(build))
+    checked = _positive_account()
+    result = compile_timelines_ex(
+        IRStatute(statute_id=_AFFECTED, title="Checked complete owner", body=IRNode(kind=IRNodeKind.BODY)),
+        [],
+        checked_transition_history_input=checked,
+    )
+    assert len(constructed) == 2
+    first, actual = constructed
+    assert first is not actual and first == actual
+    assert result.complete_history_input_account is actual
+    assert result.version_index_account is not None
+    assert result.version_index_account.execution_account.complete_history_input_account is actual
+    assert result.verified_compilation is not None
+    assert result.verified_compilation.complete_history_input_account is actual
+    assert result.input_account is actual.legacy_input_account
+    assert actual.contribution_occurrence_roots == checked.contribution_occurrence_roots
