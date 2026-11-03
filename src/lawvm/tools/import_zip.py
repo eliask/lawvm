@@ -99,8 +99,54 @@ def _open_import_archive(
 
 
 @dataclass
+class ImportExclusions:
+    """ZIP members excluded before candidate admission, grouped by reason."""
+
+    directory_entries: int = 0
+    empty_members: int = 0
+    non_expression_members: int = 0
+    main_pdf_renditions: int = 0
+    pdf_wrappers: int = 0
+    consolidated_members: int = 0
+    unresolved_locators: int = 0
+    non_consolidated_members: int = 0
+    unparseable_consolidated_paths: int = 0
+    corrigendum_unknown_language: int = 0
+
+    def add(self, other: "ImportExclusions") -> None:
+        self.directory_entries += other.directory_entries
+        self.empty_members += other.empty_members
+        self.non_expression_members += other.non_expression_members
+        self.main_pdf_renditions += other.main_pdf_renditions
+        self.pdf_wrappers += other.pdf_wrappers
+        self.consolidated_members += other.consolidated_members
+        self.unresolved_locators += other.unresolved_locators
+        self.non_consolidated_members += other.non_consolidated_members
+        self.unparseable_consolidated_paths += other.unparseable_consolidated_paths
+        self.corrigendum_unknown_language += other.corrigendum_unknown_language
+
+    def filtered_items(self) -> tuple[tuple[str, int], ...]:
+        items = (
+            ("empty members", self.empty_members),
+            ("non-fin/swe members", self.non_expression_members),
+            ("main.pdf renditions", self.main_pdf_renditions),
+            ("pdf-wrapper members", self.pdf_wrappers),
+            ("consolidated members in source ZIP", self.consolidated_members),
+            ("unrecognized paths", self.unresolved_locators),
+            ("non-consolidated members", self.non_consolidated_members),
+            ("unparseable consolidated paths", self.unparseable_consolidated_paths),
+            ("corrigenda with unknown language", self.corrigendum_unknown_language),
+        )
+        return tuple((label, count) for label, count in items if count)
+
+
+@dataclass
 class ImportReport:
-    """Aggregated result from one or more import operations."""
+    """Aggregated result from one or more import operations.
+
+    ``total_scanned`` counts non-directory ZIP members. Directory records are
+    tracked in ``excluded.directory_entries`` but are not scanned candidates.
+    """
 
     total_scanned: int = 0
     total_imported: int = 0
@@ -111,6 +157,32 @@ class ImportReport:
     sources: list[str] = field(default_factory=list)
     skipped_entries: list[dict[str, Any]] = field(default_factory=list)
     errors: list[dict[str, Any]] = field(default_factory=list)
+    excluded: ImportExclusions = field(default_factory=ImportExclusions)
+
+    def absorb(self, other: "ImportReport") -> None:
+        self.total_scanned += other.total_scanned
+        self.total_imported += other.total_imported
+        self.total_skipped += other.total_skipped
+        self.total_errors += other.total_errors
+        self.bytes_raw += other.bytes_raw
+        self.bytes_stored += other.bytes_stored
+        self.skipped_entries.extend(other.skipped_entries)
+        self.errors.extend(other.errors)
+        self.excluded.add(other.excluded)
+
+
+def _print_import_exclusions(report: ImportReport, *, indent: str = "  ") -> None:
+    if report.excluded.directory_entries:
+        print(
+            f"{indent}directory entries ignored (not counted as scanned): "
+            f"{report.excluded.directory_entries:,}",
+            file=sys.stderr,
+        )
+    filtered = "  ".join(
+        f"{label}={count:,}" for label, count in report.excluded.filtered_items()
+    )
+    if filtered:
+        print(f"{indent}excluded before import: {filtered}", file=sys.stderr)
 
 
 def _record_import_skip(
@@ -381,27 +453,40 @@ def import_statute_zip(
     seen_locators: dict[str, str] = {}
 
     with _open_zip_source(zip_path) as zip_fp, zipfile.ZipFile(zip_fp, "r") as zf:
-        names = zf.namelist()
-        total_names = len(names)
-        print(f"  statute ZIP: {total_names:,} entries in {zip_label}", file=sys.stderr)
+        infos = zf.infolist()
+        total_entries = len(infos)
+        report.excluded.directory_entries = sum(1 for info in infos if info.is_dir())
+        print(
+            f"  statute ZIP: {total_entries:,} raw entries in {zip_label} "
+            f"({report.excluded.directory_entries:,} directory entries ignored)",
+            file=sys.stderr,
+        )
 
-        for i, name in enumerate(names):
+        for i, info in enumerate(infos):
+            if info.is_dir():
+                continue
+            name = info.filename
             report.total_scanned += 1
 
-            info = zf.getinfo(name)
             if info.file_size == 0:
+                report.excluded.empty_members += 1
                 continue
             if not _is_finlex_expression_member(name):
+                report.excluded.non_expression_members += 1
                 continue
             if name.endswith("/main.pdf"):
+                report.excluded.main_pdf_renditions += 1
                 continue
             if "pdf-wrapper" in name:
+                report.excluded.pdf_wrappers += 1
                 continue
             if "statute-consolidated" in name:
+                report.excluded.consolidated_members += 1
                 continue
 
             locator = akn_path_to_url(name)
             if locator is None:
+                report.excluded.unresolved_locators += 1
                 continue
 
             try:
@@ -486,11 +571,19 @@ def import_consolidated_zip(
     pit_versions_by_family: dict[tuple[str, str, str], str] = {}
 
     with _open_zip_source(zip_path) as zip_fp, zipfile.ZipFile(zip_fp, "r") as zf:
-        names = zf.namelist()
-        total_names = len(names)
-        print(f"  consolidated ZIP: {total_names:,} entries in {zip_label}", file=sys.stderr)
+        infos = zf.infolist()
+        total_entries = len(infos)
+        report.excluded.directory_entries = sum(1 for info in infos if info.is_dir())
+        print(
+            f"  consolidated ZIP: {total_entries:,} raw entries in {zip_label} "
+            f"({report.excluded.directory_entries:,} directory entries ignored)",
+            file=sys.stderr,
+        )
 
-        for name in names:
+        for info in infos:
+            if info.is_dir():
+                continue
+            name = info.filename
             if "statute-consolidated" not in name or not name.endswith("/main.xml"):
                 continue
             parsed = _parse_akn_consolidated_path(name)
@@ -547,23 +640,37 @@ def import_consolidated_zip(
                     file=sys.stderr,
                 )
 
-        for i, name in enumerate(names):
+        for i, info in enumerate(infos):
+            if info.is_dir():
+                continue
+            name = info.filename
             report.total_scanned += 1
 
-            info = zf.getinfo(name)
+            if (
+                not _is_finlex_expression_member(name)
+                and _AKN_CONSOL_CORRIGENDUM_PATH_RE.search(name) is not None
+            ):
+                # The version-agnostic corrigendum pass below owns this entry.
+                continue
             if info.file_size == 0:
+                report.excluded.empty_members += 1
                 continue
             if not _is_finlex_expression_member(name):
+                report.excluded.non_expression_members += 1
                 continue
             if "statute-consolidated" not in name:
+                report.excluded.non_consolidated_members += 1
                 continue
             if name.endswith("/main.pdf"):
+                report.excluded.main_pdf_renditions += 1
                 continue
             if "pdf-wrapper" in name:
+                report.excluded.pdf_wrappers += 1
                 continue
 
             parsed = _parse_akn_consolidated_path(name)
             if parsed is None:
+                report.excluded.unparseable_consolidated_paths += 1
                 continue
             sid, lang, path_version_raw, rest = parsed
             path_pit_version = path_version_raw or None
@@ -658,7 +765,10 @@ def import_consolidated_zip(
         # These live at akn/fi/act/statute-consolidated/{sid}/media/corrigenda/{file}
         # with no lang@version segment — skipped by the main loop's language guard.
         # We look up the PIT version from pit_versions_by_family (populated above).
-        for name in names:
+        for info in infos:
+            if info.is_dir():
+                continue
+            name = info.filename
             if "statute-consolidated" not in name:
                 continue
             m = _AKN_CONSOL_CORRIGENDUM_PATH_RE.search(name)
@@ -666,12 +776,11 @@ def import_consolidated_zip(
                 continue
             sid, filename = m.groups()
             lang = _CORRIGENDUM_LANG.get(filename[:2].lower())
-            if lang is None:
-                continue  # unknown prefix (not sk/fs), skip
-
-            report.total_scanned += 1
-            info = zf.getinfo(name)
             if info.file_size == 0:
+                report.excluded.empty_members += 1
+                continue
+            if lang is None:
+                report.excluded.corrigendum_unknown_language += 1
                 continue
 
             # Find the PIT version for this (sid, lang) family.
@@ -837,14 +946,7 @@ def main(args: object) -> None:
                 batch_size=batch_size,
                 progress=_statute_progress,
             )
-            overall.total_scanned += report.total_scanned
-            overall.total_imported += report.total_imported
-            overall.total_skipped += report.total_skipped
-            overall.total_errors += report.total_errors
-            overall.bytes_raw += report.bytes_raw
-            overall.bytes_stored += report.bytes_stored
-            overall.skipped_entries.extend(report.skipped_entries)
-            overall.errors.extend(report.errors)
+            overall.absorb(report)
             print(
                 f"  statute: scanned={report.total_scanned:,}  "
                 f"imported={report.total_imported:,}  "
@@ -852,6 +954,7 @@ def main(args: object) -> None:
                 f"errors={report.total_errors:,}",
                 file=sys.stderr,
             )
+            _print_import_exclusions(report, indent="    ")
 
         if consolidated_zip is not None:
             print(f"\nImporting consolidated ZIP: {consolidated_zip}", file=sys.stderr)
@@ -869,14 +972,7 @@ def main(args: object) -> None:
                 batch_size=batch_size,
                 progress=_cons_progress,
             )
-            overall.total_scanned += report.total_scanned
-            overall.total_imported += report.total_imported
-            overall.total_skipped += report.total_skipped
-            overall.total_errors += report.total_errors
-            overall.bytes_raw += report.bytes_raw
-            overall.bytes_stored += report.bytes_stored
-            overall.skipped_entries.extend(report.skipped_entries)
-            overall.errors.extend(report.errors)
+            overall.absorb(report)
             print(
                 f"  consolidated: scanned={report.total_scanned:,}  "
                 f"imported={report.total_imported:,}  "
@@ -884,6 +980,7 @@ def main(args: object) -> None:
                 f"errors={report.total_errors:,}",
                 file=sys.stderr,
             )
+            _print_import_exclusions(report, indent="    ")
     finally:
         archive.close()
 
@@ -892,6 +989,7 @@ def main(args: object) -> None:
     print(f"  Total imported: {overall.total_imported:,}")
     print(f"  Total skipped:  {overall.total_skipped:,}")
     print(f"  Total errors:   {overall.total_errors:,}")
+    _print_import_exclusions(overall, indent="  ")
     if overall.bytes_raw:
         ratio = overall.bytes_stored / overall.bytes_raw
         print(f"  Raw bytes:      {overall.bytes_raw:,}")

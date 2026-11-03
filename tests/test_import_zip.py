@@ -333,6 +333,87 @@ def test_import_statute_zip_imports_swedish_source_expression(tmp_path: Path) ->
     assert archive.calls[0].metadata["entry_name"].endswith("/swe@/main.xml")
 
 
+def test_import_statute_zip_excludes_directory_records_from_scanned(
+    tmp_path: Path,
+) -> None:
+    zip_path = tmp_path / "statute.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("akn/fi/act/statute/1988/", b"")
+        zf.writestr("akn/fi/act/statute/1988/46/fin@/main.xml", _statute_xml())
+        zf.writestr("akn/fi/act/statute/1988/46/fin@/main.pdf", b"%PDF-1.7")
+        zf.writestr(
+            "akn/fi/act/statute/1988/46/fin@/main_pdf-wrapper.xml",
+            b"<wrapper/>",
+        )
+
+    archive = cast(Any, _FakeFarchive())
+    report = import_statute_zip(zip_path, archive)
+
+    # The no-import members are reported by category, but the directory record
+    # is not part of ``scanned`` because it is not a candidate ZIP member.
+    assert report.total_scanned == 3
+    assert report.total_imported == 1
+    assert report.total_skipped == 0
+    assert report.excluded.directory_entries == 1
+    assert report.excluded.main_pdf_renditions == 1
+    assert report.excluded.pdf_wrappers == 1
+
+
+def test_import_zip_summary_reports_directories_and_filtered_members(
+    tmp_path: Path, capsys: Any
+) -> None:
+    zip_path = tmp_path / "statute.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("akn/fi/act/statute/1988/", b"")
+        zf.writestr("akn/fi/act/statute/1988/46/fin@/main.xml", _statute_xml())
+        zf.writestr("akn/fi/act/statute/1988/46/fin@/main.pdf", b"%PDF-1.7")
+        zf.writestr(
+            "akn/fi/act/statute/1988/46/fin@/main_pdf-wrapper.xml",
+            b"<wrapper/>",
+        )
+
+    import_zip.main(
+        SimpleNamespace(
+            statute_zip=str(zip_path),
+            consolidated_zip=None,
+            dest=str(tmp_path / "unused.farchive"),
+            skip_existing=False,
+            dry_run=True,
+            batch_size=1,
+        )
+    )
+
+    err = capsys.readouterr().err
+    assert "statute: scanned=3  imported=1  skipped=0  errors=0" in err
+    assert "directory entries ignored (not counted as scanned): 1" in err
+    assert "excluded before import: main.pdf renditions=1  pdf-wrapper members=1" in err
+
+
+def test_import_consolidated_zip_counts_corrigendum_once_and_ignores_directory_records(
+    tmp_path: Path,
+) -> None:
+    zip_path = tmp_path / "consolidated.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("akn/fi/act/statute-consolidated/1988/", b"")
+        zf.writestr(
+            "akn/fi/act/statute-consolidated/1988/46/fin@/main.xml",
+            _consolidated_xml("19880046"),
+        )
+        zf.writestr(
+            "akn/fi/act/statute-consolidated/1988/46/media/corrigenda/sk46.pdf",
+            b"%PDF-1.7",
+        )
+
+    archive = cast(Any, _FakeFarchive())
+    report = import_consolidated_zip(zip_path, archive)
+
+    assert report.total_scanned == 2
+    assert report.total_imported == 2
+    assert report.excluded.directory_entries == 1
+    assert report.excluded.non_expression_members == 0
+    assert [call.storage_class for call in archive.calls] == ["xml", "pdf"]
+
+
 def test_import_consolidated_zip_accepts_url_and_streams_download(monkeypatch: Any) -> None:
     zip_bytes = _make_zip_bytes(
         {
