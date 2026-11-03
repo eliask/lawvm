@@ -2330,13 +2330,13 @@ def _project_source_owned_programme(
     cut2: FragmentElaborationComputation,
 ) -> tuple[SourceOwnedProgrammeClosure, "FragmentProgrammeClaimAccount | None"]:
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
-        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3,
         _source_bytes_from_request,
         compute_fragment_programme_claims,
     )
 
     owner_profile = (
-        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3
     )
     source_bytes = _source_bytes_from_request(request)
     # The source-construction chain requires the pinned enactment bytes.
@@ -2363,230 +2363,81 @@ def _project_source_owned_programme(
     )
 
 
-def _stored_source_construction_account_disagrees(
-    closure: SourceOwnedProgrammeClosure,
-    account: "FragmentProgrammeClaimAccount | None",
-) -> bool:
-    """True when the closure is not the projection of this stored account.
 
-    ``None`` agrees only with the closure returned before an account exists.
-    A profile match uses that account's own rows. This does not call the
-    claims computer.
-    """
-    if account is None:
-        return closure != _withheld_source_owned_closure()
-    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
-        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2,
-        FragmentProgrammeClaimAccount,
-    )
-
-    if type(account) is not FragmentProgrammeClaimAccount:
-        return True
-    projected = _source_owned_closure_from_account(
-        account,
-        profile_read=(
-            account.profile_id
-            == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2
-        ),
-    )
-    return closure != projected
-
-
-def _source_owned_classification_reread_disagrees(
+def _receive_source_owned_programme(
     request: FinlandEnactmentGenesisRequest,
-    closure: SourceOwnedProgrammeClosure,
+    genesis: FinlandEnactmentGenesisComputation,
+    cut2: FragmentElaborationComputation,
     account: "FragmentProgrammeClaimAccount | None",
-) -> bool:
-    """True when a fresh source-owned classification or date read disagrees.
+) -> tuple[SourceOwnedProgrammeClosure, bool]:
+    """Recompute the owning checker before consuming this exact stored account.
 
-    The stored account supplies the atoms. ``operative_relation_id`` and
-    ``furniture_relation_id`` read those atoms from frozen syntax. The fixed
-    date is the date admitted from the stored account's section 9 atom by
-    ``extract_meta_surface_clauses`` and ``_admit_fixed_date_commencement``.
-    This does not call the claims computer. ``None`` is not an account to
-    reread. The revision-bound RAVC successor checks its exact clause row and
-    represented-fact population too. Signing is not this date.
+    The context guard only keeps J4's nested composition WITHHELD. It cannot
+    qualify the supplied account or replace this boundary's fresh checker.
     """
-    if account is None:
-        return False
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3,
         FragmentProgrammeClaimAccount,
-        _admit_fixed_date_commencement,
-        _atom_text,
-        furniture_relation_id,
-        operative_relation_id,
-        source_revision_inline_condition_atom,
-        AtomDispositionKind,
-        atom_disposition_witness_root_for,
-        RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1,
-        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2,
+        _source_bytes_from_request,
+        check_fragment_programme_claims,
     )
-    from lawvm.finland.enactment_genesis.furniture_source_construction import (
-        DOCUMENT_NUMBER_RETAINED,
-        DOCUMENT_YEAR_RETAINED,
-        FORMULA_RETAINED,
-        SIGNING_RETAINED,
-    )
-    from lawvm.finland.enactment_genesis.operative_source_construction import (
-        SEC2_GROUPING_RETAINED,
-        SEC2_TEMPORAL_RETAINED,
-        SEC3_GROUPING_RETAINED,
-        SEC3_TEMPORAL_RETAINED,
-        SEC4_GROUPING_RETAINED,
-        SEC4_TEMPORAL_RETAINED,
-        SEC8_GROUPING_RETAINED,
-        SEC8_TEMPORAL_RETAINED,
-    )
-    from lawvm.finland.johtolause.meta_parse import extract_meta_surface_clauses
-    from lawvm.finland.regulated_action_validity import NATIVE_ATOM_ID, RETAINED_REGULATED_ACTION_CONDITION
 
-    if type(account) is not FragmentProgrammeClaimAccount:
-        return True
-    if account.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2:
-        expected_inline_atom = source_revision_inline_condition_atom(request)
-        inline_rows = tuple(
+    source_bytes = _source_bytes_from_request(request)
+    if account is None:
+        return _withheld_source_owned_closure(), source_bytes is not None
+    if (
+        type(account) is not FragmentProgrammeClaimAccount
+        or account.profile_id != FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3
+        or source_bytes is None
+    ):
+        return _withheld_source_owned_closure(), True
+    token = _source_owned_close_depth.set(_source_owned_close_depth.get() + 1)
+    try:
+        violations = check_fragment_programme_claims(
+            request, genesis, account,
+            cut2_account_root=cut2.account.account_root,
+            ordered_contribution_keys=cut2.account.ordered_contribution_keys,
+            source_bytes=source_bytes,
+        )
+    finally:
+        _source_owned_close_depth.reset(token)
+    closure = _source_owned_closure_from_account(account, profile_read=not violations)
+    if not violations and not closure.closed:
+        from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+            CoverageChannel,
+            RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1,
+            TEMPORAL_APPLICABILITY_POPULATION,
+            _sentence3_supersession_record,
+        )
+        from lawvm.finland.regulated_action_validity import (
+            NATIVE_UNIT_ID,
+            RETAINED_REGULATED_ACTION_CONDITION,
+        )
+
+        # The checker just established the complete actual atom, its exact
+        # canonical [161,303) RAVC clause and this residual occurrence. Consume
+        # that typed proposition, not a caller classification/violation tuple.
+        # The existing observation intentionally retains the historical owner
+        # coordinates of the same pinned bytes; it grants no actual-row rewrite.
+        atoms = {atom.atom_id: atom for atom in account.coverage_atoms}
+        retained = tuple(
             row for row in account.atom_dispositions
-            if row.retained_classification == RETAINED_REGULATED_ACTION_CONDITION
+            if row.relation_id == TEMPORAL_APPLICABILITY_POPULATION
+            and row.retained_classification == RETAINED_REGULATED_ACTION_CONDITION
+            and row.residual_id == RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
+            and atoms[row.atom_id].unit_id == NATIVE_UNIT_ID
+            and atoms[row.atom_id].channel is CoverageChannel.ELEMENT_TAIL
         )
-        inline_facts = tuple(
-            fact for fact in closure.represented_conditions
-            if fact.retained_classification == RETAINED_REGULATED_ACTION_CONDITION
-        )
-        if expected_inline_atom is None:
-            if inline_rows or inline_facts:
-                return True
-        elif (
-            len(inline_rows) != 1 or len(inline_facts) != 1
-            or inline_rows[0].atom_id != expected_inline_atom.atom_id
-            or inline_rows[0].relation_id != closure.applicability_relation_id
-            or inline_facts[0].evidence_root != inline_rows[0].witness_root
-            or inline_facts[0].calendar_date is not None
+        if len(retained) == 1 and any(
+            residual.atom_id == retained[0].atom_id
+            and residual.residual_id == RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
+            for residual in account.named_residuals
         ):
-            return True
-        else:
-            submitted_atoms = tuple(atom for atom in account.coverage_atoms if atom.atom_id == expected_inline_atom.atom_id)
-            if submitted_atoms != (expected_inline_atom,):
-                return True
-            row = inline_rows[0]
-            if row.witness_root != atom_disposition_witness_root_for(
-                atom_id=row.atom_id, relation_id=row.relation_id,
-                disposition=row.disposition, irrelevance_rule_id=row.irrelevance_rule_id,
-                residual_id=row.residual_id, consumed_span_start=row.consumed_span_start,
-                consumed_span_end=row.consumed_span_end,
-            ):
-                return True
-            # Historical canonical-revision span profiles have their own
-            # checked consumption. The new coordinate correspondence retains
-            # the alias row's blocking facts and never consumes its tail.
-            if expected_inline_atom.atom_id != NATIVE_ATOM_ID and (
-                row.disposition is not AtomDispositionKind.RESIDUAL_OUTSIDE_PROFILE
-                or row.residual_id != RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1
-                or row.irrelevance_rule_id is not None
-                or row.consumed_span_start is not None
-                or row.consumed_span_end is not None
-            ):
-                return True
-    temporal_ids = {
-        SEC2_TEMPORAL_RETAINED,
-        SEC3_TEMPORAL_RETAINED,
-        SEC4_TEMPORAL_RETAINED,
-        SEC8_TEMPORAL_RETAINED,
-    }
-    grouping_ids = {
-        SEC2_GROUPING_RETAINED,
-        SEC3_GROUPING_RETAINED,
-        SEC4_GROUPING_RETAINED,
-        SEC8_GROUPING_RETAINED,
-    }
-    furniture_ids = {
-        DOCUMENT_YEAR_RETAINED,
-        DOCUMENT_NUMBER_RETAINED,
-        SIGNING_RETAINED,
-        FORMULA_RETAINED,
-    }
-    atoms = {atom.atom_id: atom for atom in account.coverage_atoms}
+            _store_sentence3_supersession_observation(_sentence3_supersession_record())
+    return closure, bool(violations)
 
-    def atom_for(evidence_root: str):
-        found = {}
-        for row in account.atom_dispositions:
-            if row.witness_root != evidence_root:
-                continue
-            atom = atoms.get(row.atom_id)
-            if atom is None:
-                return None
-            found[atom.atom_id] = atom
-        if len(found) != 1:
-            return None
-        return next(iter(found.values()))
-
-    def retained(atom) -> tuple[str | None, str | None, str | None]:
-        furniture = furniture_relation_id(request, atom)
-        operative = operative_relation_id(request, atom)
-        return (
-            None if furniture is None else furniture.retained_id,
-            None if operative is None else operative.temporal_retained_id,
-            None if operative is None else operative.grouping_retained_id,
-        )
-
-    for fact in closure.represented_conditions:
-        classification = fact.retained_classification
-        if classification not in temporal_ids:
-            continue
-        atom = atom_for(fact.evidence_root)
-        if atom is None:
-            return True
-        furniture_id, temporal_id, grouping_id = retained(atom)
-        if temporal_id != classification or furniture_id is not None or grouping_id is None:
-            return True
-    for fact in closure.grouping_facts:
-        classification = fact.retained_classification
-        if classification not in grouping_ids:
-            return True
-        atom = atom_for(fact.evidence_root)
-        if atom is None:
-            return True
-        furniture_id, temporal_id, grouping_id = retained(atom)
-        if grouping_id != classification or furniture_id is not None or temporal_id is None:
-            return True
-    for fact in closure.furniture_facts:
-        classification = fact.retained_classification
-        if classification not in furniture_ids:
-            return True
-        atom = atom_for(fact.evidence_root)
-        if atom is None:
-            return True
-        furniture_id, temporal_id, grouping_id = retained(atom)
-        if furniture_id != classification or temporal_id is not None or grouping_id is not None:
-            return True
-    # The closure date is not the stored occurrence date. Section 9 text is
-    # read again. Signing text is not a section 9 atom.
-    admitted_fixed_dates: list[tuple[str | None, str]] = []
-    for atom in account.coverage_atoms:
-        if atom.section_eid != "sec_9":
-            continue
-        text = _atom_text(request, atom)
-        for clause in extract_meta_surface_clauses(text):
-            admitted = _admit_fixed_date_commencement(clause, atom=atom, text=text)
-            if admitted is None:
-                continue
-            admitted_fixed_dates.append(("sec_9", admitted.payload.calendar_date))
-    closure_fixed_dates = tuple(
-        (fact.section_eid, fact.calendar_date) for fact in closure.fixed_dates
-    )
-    if closure_fixed_dates != tuple(admitted_fixed_dates):
-        return True
-    return False
-
-
-# The residual reread calls the span resolver. That resolver's completeness
-# path re-enters composition. The re-entered read is not a second opinion.
-# Depth is per context, same as the other composition re-entry guards.
-_expiry_residual_reread_depth: contextvars.ContextVar[int] = contextvars.ContextVar(
-    "fi_expiry_residual_reread_depth",
-    default=0,
-)
-# Set inside that same reread, taken by the composition that entered it.
-# One request must not clear or take another request's record.
+# Set only after the modern source account was independently checked. Taken
+# by the composition that entered that boundary; never a residual discharge.
 _sentence3_supersession_observation: contextvars.ContextVar = contextvars.ContextVar(
     "fi_sentence3_supersession_observation",
     default=None,
@@ -2607,61 +2458,6 @@ def _take_sentence3_supersession_observation() -> "SpanSupersessionRecord | None
     record = _sentence3_supersession_observation.get()
     _sentence3_supersession_observation.set(None)
     return record
-
-
-def _source_owned_expiry_residual_reread_disagrees(
-    request: FinlandEnactmentGenesisRequest,
-    closure: SourceOwnedProgrammeClosure,
-    account: "FragmentProgrammeClaimAccount | None",
-) -> bool:
-    """True when a checked regulated-action condition lost its residual.
-
-    ``rebind_inline_source_condition`` does not delete
-    ``expiry_strategy_plan_validity_sec_1``. The date reread does not read
-    that residual. The account projector copies stored rows, so dropping
-    the residual from the closure and the account still agrees with it.
-    A checked rebind requires the unclosed closure to name that residual.
-    That same rebind result is passed once to the sentence-3 supersession
-    recomputation. A record is stored for the composition being built and
-    does not remove the residual or close the programme. No binding is not
-    that requirement. A closed closure is the produced projection and does
-    not carry named residuals. ``None`` is not an account to reread. This
-    does not call ``compute_fragment_programme_claims``.
-    """
-    if _expiry_residual_reread_depth.get() or account is None or closure.closed:
-        return False
-    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
-        RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1,
-        _recompute_sentence3_supersession,
-        _resolve_span_binding,
-        rebind_inline_source_condition,
-    )
-
-    token = _expiry_residual_reread_depth.set(_expiry_residual_reread_depth.get() + 1)
-    try:
-        resolved = _resolve_span_binding(
-            request,
-            completeness_account=None,
-            source_bytes=None,
-        )
-        if resolved is None:
-            return False
-        binding, source_bytes = resolved
-        rebound = rebind_inline_source_condition(binding, source_bytes)
-        if rebound is None:
-            return False
-        record = _recompute_sentence3_supersession(
-            binding=binding,
-            source_bytes=source_bytes,
-            ravc_result=rebound,
-        )
-        if record is not None:
-            _store_sentence3_supersession_observation(record)
-        return RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 not in {
-            row.residual_id for row in closure.named_residuals
-        }
-    finally:
-        _expiry_residual_reread_depth.reset(token)
 
 
 def _build_expected_cut4_commitment(
@@ -4194,11 +3990,12 @@ def _check_finland_body_fragment_composition(
     if reentered or _readiness_opt_in_account(computation.fpcp):
         expected_work = consume_whole_work_original(genesis)
         expected_closure = _withheld_source_owned_closure()
+        source_account_rejected = computation.source_construction_account is not None
     else:
         # The citation stays on the receipt the producer checked. Rebuilding it
         # here would re-enter the cut candidate builders.
-        expected_closure = close_source_owned_programme(
-            request, genesis, computation.cut2
+        expected_closure, source_account_rejected = _receive_source_owned_programme(
+            request, genesis, computation.cut2, computation.source_construction_account
         )
         expected_work = consume_whole_work_original(genesis)
     # The candidate citation is not the expectation. A cited programme agrees
@@ -4246,26 +4043,7 @@ def _check_finland_body_fragment_composition(
         violations.append(
             FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
         )
-    if _stored_source_construction_account_disagrees(
-        computation.source_owned_closure,
-        computation.source_construction_account,
-    ):
-        violations.append(
-            FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
-        )
-    if _source_owned_classification_reread_disagrees(
-        request,
-        computation.source_owned_closure,
-        computation.source_construction_account,
-    ):
-        violations.append(
-            FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
-        )
-    if not reentered and _source_owned_expiry_residual_reread_disagrees(
-        request,
-        computation.source_owned_closure,
-        computation.source_construction_account,
-    ):
+    if source_account_rejected:
         violations.append(
             FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
         )

@@ -33,6 +33,7 @@ class NativeOriginal:
     receipt: WholeWorkOriginalConsumption
     payload: bytes
     citation: f.FragmentProgrammeClaimAccount
+    dependencies: f._GridDependenciesV1
 
 
 @pytest.fixture(scope="module")
@@ -43,6 +44,14 @@ def native() -> NativeOriginal:
     citations: list[f.FragmentProgrammeClaimAccount] = []
     real = body.compute_finland_body_fragment_composition
     real_citation = f._produce_preliminary_citation_account
+    real_dependencies = f._source_revision_rich_dependencies
+    dependencies: list[f._GridDependenciesV1] = []
+
+    def capture_dependencies(request, *args, **kwargs):
+        result = real_dependencies(request, *args, **kwargs)
+        if request.revision_syntax_bindings[0].revision_id == ORIGINAL_ENACTMENT_REVISION_ID:
+            dependencies.append(result)
+        return result
 
     def capture_citation(
         request: FinlandEnactmentGenesisRequest,
@@ -52,11 +61,13 @@ def native() -> NativeOriginal:
         ordered_contribution_keys: tuple[str, ...],
         completeness_account: OriginalEnactmentSourceCompletenessAccount | None,
         source_bytes: bytes | None,
+        dependencies: f._GridDependenciesV1 | None = None,
     ) -> f.FragmentProgrammeClaimAccount:
         result = real_citation(
             request, genesis, cut2_account_root=cut2_account_root,
             ordered_contribution_keys=ordered_contribution_keys,
             completeness_account=completeness_account, source_bytes=source_bytes,
+            dependencies=dependencies,
         )
         if request.revision_syntax_bindings[0].revision_id == ORIGINAL_ENACTMENT_REVISION_ID:
             citations.append(result)
@@ -78,6 +89,7 @@ def native() -> NativeOriginal:
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(body, "compute_finland_body_fragment_composition", capture)
         patch.setattr(f, "_produce_preliminary_citation_account", capture_citation)
+        patch.setattr(f, "_source_revision_rich_dependencies", capture_dependencies)
         receipt = compose_owned_whole_work_original(
             work_id="2023/127", payload=payload,
             source_universe=original_enactment_universe(fi_original_enactment_source_w3a_primary_v0()),
@@ -86,13 +98,14 @@ def native() -> NativeOriginal:
     composition = captures[0]
     assert citations
     assert all(citation == citations[0] for citation in citations)
-    return NativeOriginal(composition.request, composition, receipt, payload, citations[0])
+    assert dependencies
+    return NativeOriginal(composition.request, composition, receipt, payload, citations[0], dependencies[0])
 
 
 def test_actual_original_receives_clause_classification_and_keeps_frontier(native: NativeOriginal) -> None:
     account = native.composition.source_construction_account
     assert account is not None
-    assert account.profile_id == f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2
+    assert account.profile_id == f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3
     atom = f.source_revision_inline_condition_atom(native.request)
     assert atom is not None
     assert atom.atom_id == (
@@ -128,8 +141,13 @@ def test_revision_successor_preserves_legacy_account_and_all_blocking_facts(
         profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION,
         source_bytes=native.payload,
     )
-    new = native.composition.source_construction_account
-    assert new is not None
+    new = f.produce_fragment_programme_claims(
+        native.request, native.composition.observation_genesis,
+        cut2_account_root=native.composition.cut2.account.account_root,
+        ordered_contribution_keys=native.composition.cut2.account.ordered_contribution_keys,
+        profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2,
+        source_bytes=native.payload,
+    )
     differences = tuple((before, after) for before, after in zip(old.atom_dispositions, new.atom_dispositions, strict=True) if before != after)
     assert len(differences) == 1
     before, after = differences[0]
@@ -310,10 +328,10 @@ def test_real_composition_receiver_rejects_coherent_foreign_atom_classification(
     monkeypatch.setattr(body, "close_source_owned_programme", lambda *args: forged_closure)
     violations = body.check_finland_body_fragment_composition(native.request, forged)
     assert body.FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH in violations
-    monkeypatch.setattr(body, "_source_owned_classification_reread_disagrees", lambda *args: False)
-    if profile == "downgraded":
-        monkeypatch.setattr(body, "_stored_source_construction_account_disagrees", lambda *args: False)
-    assert body.check_finland_body_fragment_composition(native.request, forged) == ()
+    if profile == "current":
+        # The full owning checker, not a producer/closure comparison, is live.
+        monkeypatch.setattr(f, "check_fragment_programme_claims", lambda *args, **kwargs: ())
+        assert body.check_finland_body_fragment_composition(native.request, forged) == ()
 
 
 def test_coherently_rekeyed_source_keeps_its_actual_revision_spelling(native: NativeOriginal) -> None:

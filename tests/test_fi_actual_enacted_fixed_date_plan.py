@@ -4445,10 +4445,9 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
         SourceOwnedFurnitureFact,
         SourceOwnedGroupingFact,
         SourceOwnedNamedResidual,
-        _source_owned_classification_reread_disagrees,
-        _source_owned_expiry_residual_reread_disagrees,
-        _stored_source_construction_account_disagrees,
         _withheld_source_owned_closure,
+        _receive_source_owned_programme,
+        _source_owned_closure_from_account,
         close_source_owned_programme,
     )
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
@@ -4503,7 +4502,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
         result = real_claims(*args, **kwargs)
         if (
             result.account.profile_id
-            == claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2
+            == claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3
         ):
             source_accounts.append(result.account)
         return result
@@ -4709,7 +4708,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     stored_account = outer.source_construction_account
     assert stored_account is not None
     assert stored_account.profile_id == (
-        claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2
+        claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3
     )
     assert any(stored_account is account for account in source_accounts)
     assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
@@ -4790,20 +4789,13 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 in {
         row.residual_id for row in forged_account.named_residuals
     }
-    assert _stored_source_construction_account_disagrees(
-        forged_closure,
-        forged_account,
-    ) is False
-    assert _source_owned_classification_reread_disagrees(
-        outer.request,
-        composed_closure,
-        stored_account,
-    ) is False
-    assert _source_owned_classification_reread_disagrees(
-        outer.request,
-        forged_closure,
-        forged_account,
-    ) is True
+    assert _source_owned_closure_from_account(forged_account, profile_read=True) == forged_closure
+    assert _receive_source_owned_programme(
+        outer.request, outer.observation_genesis, outer.cut2, stored_account,
+    ) == (composed_closure, False)
+    assert _receive_source_owned_programme(
+        outer.request, outer.observation_genesis, outer.cut2, forged_account,
+    )[1] is True
     forged_read = dataclasses.replace(
         outer,
         source_owned_closure=forged_closure,
@@ -4871,15 +4863,10 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
         and occ.occurrence_evidence_root in fixed_date_roots
         for occ in date_forged_account.temporal_occurrences
     )
-    assert _stored_source_construction_account_disagrees(
-        date_forged_closure,
-        date_forged_account,
-    ) is False
-    assert _source_owned_classification_reread_disagrees(
-        outer.request,
-        date_forged_closure,
-        date_forged_account,
-    ) is True
+    assert _source_owned_closure_from_account(date_forged_account, profile_read=True) == date_forged_closure
+    assert _receive_source_owned_programme(
+        outer.request, outer.observation_genesis, outer.cut2, date_forged_account,
+    )[1] is True
     date_forged_read = dataclasses.replace(
         outer,
         source_owned_closure=date_forged_closure,
@@ -4925,25 +4912,10 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     assert RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 not in {
         row.residual_id for row in both_dropped_account.named_residuals
     }
-    assert _stored_source_construction_account_disagrees(
-        both_dropped_closure,
-        both_dropped_account,
-    ) is False
-    assert _source_owned_classification_reread_disagrees(
-        outer.request,
-        both_dropped_closure,
-        both_dropped_account,
-    ) is False
-    assert _source_owned_expiry_residual_reread_disagrees(
-        outer.request,
-        composed_closure,
-        stored_account,
-    ) is False
-    assert _source_owned_expiry_residual_reread_disagrees(
-        outer.request,
-        both_dropped_closure,
-        both_dropped_account,
-    ) is True
+    assert _source_owned_closure_from_account(both_dropped_account, profile_read=True) == both_dropped_closure
+    assert _receive_source_owned_programme(
+        outer.request, outer.observation_genesis, outer.cut2, both_dropped_account,
+    )[1] is True
     both_dropped_read = dataclasses.replace(
         outer,
         source_owned_closure=both_dropped_closure,
@@ -5248,7 +5220,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
             return result
         if (
             result.account.profile_id
-            != claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2
+            != claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3
         ):
             return result
         rows = []
@@ -5327,7 +5299,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
             return result
         if (
             result.account.profile_id
-            != claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2
+            != claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3
         ):
             return result
         rows = []
@@ -5404,7 +5376,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
             return result
         if (
             result.account.profile_id
-            != claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2
+            != claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3
         ):
             return result
         rows = []

@@ -41,6 +41,7 @@ from lawvm.finland.enactment_genesis.plain_section_content_syntax import (
 )
 from lawvm.finland.enactment_genesis.request import (
     FinlandEnactmentGenesisRequest,
+    FinlandRevisionSyntaxBinding,
 )
 from lawvm.finland.exact_source_topology.population import AKN_NS
 from lawvm.finland.exact_source_topology.syntax import (
@@ -247,6 +248,10 @@ FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION = 
 FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2 = (
     "fi_fragment_programme_claim_population_v1/span_table_list_source_construction_v2"
 )
+FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3 = (
+    "fi_fragment_programme_claim_population_v1/span_table_list_source_construction_v3"
+)
+
 FI_FRAGMENT_COMMENCEMENT_SURFACE_OBSERVATION_V1 = "fi_fragment_commencement_surface_observation_v1"
 FPCP_IRREL_EMPTY_CHANNEL_V1 = "fpcp_irrel_empty_channel_v1"
 FPCP_IRREL_TEMPORAL_SECTION_LABEL_LEAF_V1 = "fpcp_irrel_temporal_section_label_leaf_v1"
@@ -1116,6 +1121,7 @@ def fragment_programme_claim_account_root_for(
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_PRELIMINARY_CITATION,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3,
     )
     # Readiness keeps its own root domain. It is not an entry of the evidence
     # allowlist, and one extension family still fails closed below.
@@ -1189,6 +1195,7 @@ def fragment_programme_claim_account_root_for(
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_PRELIMINARY_CITATION,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3,
     ):
         payload["span_disposition_records_root"] = leaf_hash(
             "fi.fpcp.span_disposition_records.table_list.v1",
@@ -1230,6 +1237,9 @@ def fragment_programme_claim_account_root_for(
         if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION:
             payload["source_construction_root"] = _source_construction_evidence_root(heading_construction_rows)
             return leaf_hash("fi.fpcp.account.source_construction.v1", payload)
+        if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3:
+            payload["source_construction_root"] = _source_construction_evidence_root(heading_construction_rows)
+            return leaf_hash("fi.fpcp.account.source_construction.v3", payload)
         if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2:
             payload["source_construction_root"] = _source_construction_evidence_root(heading_construction_rows)
             return leaf_hash("fi.fpcp.account.source_construction.v2", payload)
@@ -2421,27 +2431,18 @@ def _retained_regulated_action_classification(
     return decision.retained_classification
 
 
-def source_revision_inline_condition_atom(
+def _source_revision_binding(
     request: FinlandEnactmentGenesisRequest,
-) -> CoverageAtom | None:
-    """Check the existing RAVC clause against this request's exact source slot.
+) -> FinlandRevisionSyntaxBinding | None:
+    """Admit the actual owned revision of the pinned exact-source example.
 
-    This is exact-source qualification of the pinned clause, not a new parser
-    or source-selection decision. The complete 332-character tail is rebound;
-    only the canonical owner's [161, 303) clause is classified. No completeness
-    computer, body composition, or producer is called here.
+    This is custody correspondence, not source selection. Replacement is a
+    reusable construction for this family or reviewed source-bound evidence.
     """
     from lawvm.finland.enactment_genesis.request import admit_revision_syntax_bindings
-    from lawvm.finland.exact_source_topology.population import (
-        SourcePopulationChannel,
-        SourceRegionKind,
-    )
+    from lawvm.finland.exact_source_topology.check import check_finland_exact_source_topology
     from lawvm.finland.original_enactment_source_completeness.pins import ORIGINAL_ENACTMENT_WORK_ID
-    from lawvm.finland.regulated_action_validity import (
-        NATIVE_ATOM_ID, NATIVE_CHANNEL, NATIVE_ELEMENT_TEXT, NATIVE_REVISION_ID,
-        NATIVE_SOURCE_SHA256, NATIVE_UNIT_ID, SENTENCE_3, CheckStatus, TerminalId,
-        check_regulated_action_validity_condition,
-    )
+    from lawvm.finland.regulated_action_validity import NATIVE_SOURCE_SHA256
     from lawvm.finland.source_model import content_digest_witness
 
     owned = request.exact_source_topology.request.owned_byte_rows
@@ -2464,6 +2465,46 @@ def source_revision_inline_condition_atom(
         return None
     if attempt.syntax_root != binding.syntax.syntax_root:
         return None
+    if (
+        request.bound_topology_root != request.exact_source_topology.topology_root
+        or check_finland_exact_source_topology(request.exact_source_topology.request, request.exact_source_topology)
+    ):
+        return None
+    return binding
+
+
+def source_revision_inline_condition_atom(
+    request: FinlandEnactmentGenesisRequest,
+) -> CoverageAtom | None:
+    """Check the existing RAVC clause against this request's exact source slot.
+
+    This is exact-source qualification of the pinned clause, not a new parser
+    or source-selection decision. The complete 332-character tail is rebound;
+    only the canonical owner's [161, 303) clause is classified. No completeness
+    computer, body composition, or producer is called here.
+    """
+    return _source_revision_inline_condition_atom(request, _source_revision_binding(request))
+
+
+def _source_revision_inline_condition_atom(
+    request: FinlandEnactmentGenesisRequest,
+    binding: FinlandRevisionSyntaxBinding | None,
+) -> CoverageAtom | None:
+    """Canonical clause check inside an already admitted immutable context."""
+    from lawvm.finland.exact_source_topology.population import (
+        SourcePopulationChannel,
+        SourceRegionKind,
+    )
+    from lawvm.finland.regulated_action_validity import (
+        NATIVE_ATOM_ID, NATIVE_CHANNEL, NATIVE_ELEMENT_TEXT, NATIVE_REVISION_ID,
+        NATIVE_SOURCE_SHA256, NATIVE_UNIT_ID, SENTENCE_3, CheckStatus, TerminalId,
+        check_regulated_action_validity_condition,
+    )
+
+    if binding is None or binding.syntax is None:
+        return None
+    row = request.exact_source_topology.request.owned_byte_rows[0]
+    attempt = request.exact_source_topology.account.attempts[0]
     units = index_syntax_units(binding.syntax)
     unit = units.get(NATIVE_UNIT_ID)
     occurrences = tuple(o for o in attempt.occurrences if o.syntax_unit_id == NATIVE_UNIT_ID)
@@ -3109,8 +3150,15 @@ def _apply_span_disposition_v1(
             (NATIVE_ATOM_ID, tail_span.text),
         )
     )
+    if not channels_rebound:
+        return _finish_span_dispositions(
+            atoms,
+            _apply_commencement_grouping_lemma(request, atoms, dispositions, occurrences),
+            [],
+            supersession=None,
+        )
     ravc_result = rebind_inline_source_condition(binding, resolved_bytes)
-    if not channels_rebound or ravc_result is None:
+    if ravc_result is None:
         return _finish_span_dispositions(
             atoms,
             _apply_commencement_grouping_lemma(request, atoms, dispositions, occurrences),
@@ -3452,7 +3500,8 @@ def produce_fragment_programme_claims(
     ``span_table_list_work_title_v1``,
     ``span_table_list_preliminary_citation_v1``, and
     ``span_table_list_source_construction_v1`` and its exact-source revision
-    correspondence successor ``span_table_list_source_construction_v2`` are
+    correspondence successors ``span_table_list_source_construction_v2`` and
+    ``span_table_list_source_construction_v3`` are
     explicit opt-in profiles.
     Any other id is stored as ``/first``. On the native ``2023/127`` grid,
     the readiness id assembles the source-construction evidence under that
@@ -3460,6 +3509,14 @@ def produce_fragment_programme_claims(
     call F9 then J2. The span profile then applies span dispositions and the
     commencement lemma. None of those is the ``else`` branch.
     """
+    if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3:
+        return _produce_source_revision_rich_account(
+            request, genesis,
+            cut2_account_root=cut2_account_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+            completeness_account=completeness_account,
+            source_bytes=source_bytes,
+        )
     if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_EVIDENCE:
         return _produce_table_evidence_account(
             request,
@@ -3893,6 +3950,14 @@ def check_fragment_programme_claims(
     source_bytes: bytes | None = None,
 ) -> tuple[FpcpCheckViolation, ...]:
     """Re-derive horizon/atoms/payloads/bindings/certs; refuse forgeries."""
+    if account.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3:
+        return _check_source_revision_rich_account(
+            request, genesis, account,
+            cut2_account_root=cut2_account_root,
+            ordered_contribution_keys=ordered_contribution_keys,
+            completeness_account=completeness_account,
+            source_bytes=source_bytes,
+        )
     if account.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_PAYMENT_LIST_EVIDENCE:
         return _check_payment_list_evidence_account(
             request,
@@ -4623,6 +4688,7 @@ def _recomputed_account_root(account: FragmentProgrammeClaimAccount) -> str:
         _preliminary_citation,
         _source_construction,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3,
     )
     _received_readiness = (
         account.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
@@ -5998,15 +6064,21 @@ class _GridSourceViewV1:
 
 @dataclass(frozen=True, slots=True)
 class _GridDependenciesV1:
+    """Immutable, boundary-local source context; never candidate evidence."""
+
     source_bytes: bytes | None
     j4: "OriginalEnactmentSourceCompletenessAccount | None"
     diagnostics: tuple[GridDiagnosticV1, ...]
+    source_binding: FinlandRevisionSyntaxBinding | None = None
+    span_baseline: FragmentProgrammeClaimAccount | None = None
 
 
 def _grid_dependencies(
     request: FinlandEnactmentGenesisRequest,
     source_bytes: bytes | None,
     supplied_j4: "OriginalEnactmentSourceCompletenessAccount | None",
+    *,
+    actual_revision: bool = False,
 ) -> _GridDependenciesV1:
     """Fresh canonical J4 computation; supplied roots/checked flags never suffice."""
     from lawvm.finland.exact_source_topology.check import check_finland_exact_source_topology
@@ -6024,16 +6096,21 @@ def _grid_dependencies(
         return _GridDependenciesV1(None, None, (GridDiagnosticV1.DEPENDENCY_UNAVAILABLE,))
     if hashlib.sha256(raw).hexdigest() != _GRID_SOURCE_SHA256 or request.work_id != "2023/127":
         return _GridDependenciesV1(raw, None, (GridDiagnosticV1.DEPENDENCY_UNAVAILABLE,))
-    fresh = admit_finland_frozen_source_syntax(raw)
-    bindings = tuple(b for b in request.revision_syntax_bindings if b.revision_id == _GRID_REVISION)
-    if (
-        fresh.syntax is None
-        or len(bindings) != 1
-        or bindings[0].syntax != fresh.syntax
-        or check_finland_exact_source_topology(request.exact_source_topology.request, request.exact_source_topology)
-        or request.bound_topology_root != request.exact_source_topology.topology_root
-    ):
-        return _GridDependenciesV1(raw, None, (GridDiagnosticV1.SOURCE_BINDING_MISMATCH,))
+    source_binding = _source_revision_binding(request) if actual_revision else None
+    if actual_revision:
+        if source_binding is None or raw != request.exact_source_topology.request.owned_byte_rows[0].owned_bytes:
+            return _GridDependenciesV1(raw, None, (GridDiagnosticV1.SOURCE_BINDING_MISMATCH,))
+    else:
+        fresh = admit_finland_frozen_source_syntax(raw)
+        bindings = tuple(b for b in request.revision_syntax_bindings if b.revision_id == _GRID_REVISION)
+        if (
+            fresh.syntax is None
+            or len(bindings) != 1
+            or bindings[0].syntax != fresh.syntax
+            or check_finland_exact_source_topology(request.exact_source_topology.request, request.exact_source_topology)
+            or request.bound_topology_root != request.exact_source_topology.topology_root
+        ):
+            return _GridDependenciesV1(raw, None, (GridDiagnosticV1.SOURCE_BINDING_MISMATCH,))
     computation = compute_original_enactment_source_completeness(
         OriginalEnactmentCompletenessRequest(
             attempts=(
@@ -6049,13 +6126,14 @@ def _grid_dependencies(
     if j4 is None or check_original_enactment_source_completeness(computation):
         return _GridDependenciesV1(raw, None, (GridDiagnosticV1.DEPENDENCY_UNAVAILABLE,))
     diagnostics = () if supplied_j4 is None or supplied_j4 == j4 else (GridDiagnosticV1.SOURCE_BINDING_MISMATCH,)
-    return _GridDependenciesV1(raw, j4, diagnostics)
+    return _GridDependenciesV1(raw, j4, diagnostics, source_binding)
 
 
 def _grid_subject(
     request: FinlandEnactmentGenesisRequest,
     baseline: FragmentProgrammeClaimAccount,
     j4: "OriginalEnactmentSourceCompletenessAccount",
+    source_binding: FinlandRevisionSyntaxBinding | None = None,
 ) -> GridSubjectV1 | None:
     if (
         j4.semantic_digest != _GRID_SOURCE_SHA256
@@ -6068,7 +6146,7 @@ def _grid_subject(
         return None
     return GridSubjectV1(
         work_id=request.work_id,
-        revision_id=_GRID_REVISION,
+        revision_id=_GRID_REVISION if source_binding is None else source_binding.revision_id,
         source_sha256=_GRID_SOURCE_SHA256,
         selected_read_root=j4.selected_read_root,
         selected_use_roots=j4.selected_use_roots,
@@ -6091,6 +6169,7 @@ def _grid_source_view(
     atoms: tuple[CoverageAtom, ...],
     j4: "OriginalEnactmentSourceCompletenessAccount",
     section_eid: str,
+    source_binding: FinlandRevisionSyntaxBinding | None = None,
 ) -> _GridSourceViewV1 | None:
     """Decode/crosswalk canonical J4 occurrences; never recognize another table.
 
@@ -6099,12 +6178,13 @@ def _grid_source_view(
     retain those actual occurrences, never mint a third identity scheme.
     This source adapter/ledger is a disclosed common-mode dependency.
     """
+    revision_id = _GRID_REVISION if source_binding is None else source_binding.revision_id
     from lawvm.finland.exact_source_topology.syntax import expanded_name
     from lawvm.finland.original_enactment_source_completeness.content_families import table_contribution_is_checked
 
     tables = tuple(t for t in j4.operative_table_contributions if t.section_eid == section_eid)
-    syntax_bindings = tuple(b for b in request.revision_syntax_bindings if b.revision_id == _GRID_REVISION)
-    attempts = tuple(a for a in request.exact_source_topology.account.attempts if a.revision_id == _GRID_REVISION)
+    syntax_bindings = tuple(b for b in request.revision_syntax_bindings if b.revision_id == revision_id)
+    attempts = tuple(a for a in request.exact_source_topology.account.attempts if a.revision_id == revision_id)
     if len(tables) != 1 or len(syntax_bindings) != 1 or len(attempts) != 1 or j4.selected_revision_id is None:
         return None
     table = tables[0]
@@ -6118,7 +6198,7 @@ def _grid_source_view(
         return None
     by_occurrence = {o.occurrence_id: o for o in attempts[0].occurrences}
     atoms_by_unit = {
-        a.unit_id: a for a in atoms if a.revision_id == _GRID_REVISION and a.channel is CoverageChannel.ELEMENT_TEXT
+        a.unit_id: a for a in atoms if a.revision_id == revision_id and a.channel is CoverageChannel.ELEMENT_TEXT
     }
 
     def resolve(j4_id: str) -> str | None:
@@ -6704,11 +6784,11 @@ def _check_grid_candidate(
     # the fresh mandatory J4 account. Do not stop other decidable checks merely
     # because a candidate root/subject mismatched.
     j4 = dependencies.j4
-    expected_subject = None if j4 is None or baseline is None else _grid_subject(request, baseline, j4)
+    expected_subject = None if j4 is None or baseline is None else _grid_subject(request, baseline, j4, dependencies.source_binding)
     view = (
         None
         if j4 is None or baseline is None
-        else _grid_source_view(request, baseline.coverage_atoms, j4, candidate.section_eid)
+        else _grid_source_view(request, baseline.coverage_atoms, j4, candidate.section_eid, dependencies.source_binding)
     )
     source_mismatch = GridDiagnosticV1.SOURCE_BINDING_MISMATCH in dependencies.diagnostics
     decoded_subject = None
@@ -7008,12 +7088,12 @@ def _produce_table_evidence_account(
         dependencies=dependencies,
     )
     j4 = dependencies.j4
-    subject = None if j4 is None else _grid_subject(request, baseline, j4)
+    subject = None if j4 is None else _grid_subject(request, baseline, j4, dependencies.source_binding)
     extensions: list[GridEvidenceExtensionV1] = []
     accepted: list[GridDecisionV1] = []
     if subject is not None and j4 is not None and not dependencies.diagnostics:
         for manifest in _GRID_MANIFESTS:
-            view = _grid_source_view(request, baseline.coverage_atoms, j4, manifest.section_eid)
+            view = _grid_source_view(request, baseline.coverage_atoms, j4, manifest.section_eid, dependencies.source_binding)
             if view is None or not _grid_matches_manifest(view, manifest):
                 continue  # Actual baseline rows/records remain; no invented atom.
             meaning = _producer_grid_meaning(view, manifest)
@@ -8435,18 +8515,20 @@ def _list_source_view(
     request: FinlandEnactmentGenesisRequest,
     atoms: tuple[CoverageAtom, ...],
     j4: "OriginalEnactmentSourceCompletenessAccount",
+    source_binding: FinlandRevisionSyntaxBinding | None = None,
 ) -> _ListSourceViewV1 | None:
     """Adapt J4's single construction; no second list recognizer.
 
     Contribution/ledger IDs stay J4-owned. Resolve their unit suffixes to the
     existing genesis atoms, explicitly crosswalking the two owner contexts.
     """
+    revision_id = _GRID_REVISION if source_binding is None else source_binding.revision_id
     from lawvm.finland.exact_source_topology.syntax import expanded_name
     from lawvm.finland.original_enactment_source_completeness.content_families import exclusion_contribution_is_checked
 
     contributions = tuple(c for c in j4.exclusion_contributions if c.section_eid == "sec_5")
-    syntaxes = tuple(b for b in request.revision_syntax_bindings if b.revision_id == _GRID_REVISION)
-    attempts = tuple(a for a in request.exact_source_topology.account.attempts if a.revision_id == _GRID_REVISION)
+    syntaxes = tuple(b for b in request.revision_syntax_bindings if b.revision_id == revision_id)
+    attempts = tuple(a for a in request.exact_source_topology.account.attempts if a.revision_id == revision_id)
     if len(contributions) != 1 or len(syntaxes) != 1 or len(attempts) != 1 or j4.selected_revision_id is None:
         return None
     c = contributions[0]
@@ -8456,7 +8538,7 @@ def _list_source_view(
     units = index_syntax_units(syntax)
     occurrences = {o.syntax_unit_id: o for o in attempts[0].occurrences}
     by_atom_unit = {
-        a.unit_id: a for a in atoms if a.revision_id == _GRID_REVISION and a.channel is CoverageChannel.ELEMENT_TEXT
+        a.unit_id: a for a in atoms if a.revision_id == revision_id and a.channel is CoverageChannel.ELEMENT_TEXT
     }
     prefix = j4.selected_revision_id + ":"
 
@@ -9744,8 +9826,8 @@ def _check_list_candidate(
     for codes in diagnostics:
         codes.extend(retained)
     j4 = dependencies.j4
-    view = None if j4 is None or baseline is None else _list_source_view(request, baseline.coverage_atoms, j4)
-    subject = None if j4 is None or baseline is None else _grid_subject(request, baseline, j4)
+    view = None if j4 is None or baseline is None else _list_source_view(request, baseline.coverage_atoms, j4, dependencies.source_binding)
+    subject = None if j4 is None or baseline is None else _grid_subject(request, baseline, j4, dependencies.source_binding)
     mismatch = GridDiagnosticV1.SOURCE_BINDING_MISMATCH in dependencies.diagnostics
     if type(candidate.subject) is GridSubjectV1:
         mismatch |= not _list_subject_context_matches(
@@ -9938,8 +10020,8 @@ def _produce_payment_list_evidence_account(
         dependencies=dependencies,
     )
     j4 = dependencies.j4
-    subject = None if j4 is None else _grid_subject(request, baseline, j4)
-    view = None if j4 is None else _list_source_view(request, baseline.coverage_atoms, j4)
+    subject = None if j4 is None else _grid_subject(request, baseline, j4, dependencies.source_binding)
+    view = None if j4 is None else _list_source_view(request, baseline.coverage_atoms, j4, dependencies.source_binding)
     extensions: tuple[ListEvidenceExtensionV1, ...] = ()
     accepted: tuple[ListDecisionV1, ...] = ()
     if subject is not None and view is not None and _list_exact_manifest(view) and not dependencies.diagnostics:
@@ -10126,6 +10208,8 @@ def _table_list_successor_account(
     payment_list_extensions: tuple[ListEvidenceExtensionV1, ...],
     table_decisions: tuple[GridDecisionV1, ...],
     list_decisions: tuple[ListDecisionV1, ...],
+    *,
+    active_profile: str = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_EVIDENCE,
 ) -> FragmentProgrammeClaimAccount:
     """Merge verified table and list records onto one span baseline."""
     table_accepted = {(r.atom_id, r.relation_id): r for d in table_decisions for r in d.records}
@@ -10155,7 +10239,7 @@ def _table_list_successor_account(
         genesis,
         cut2_account_root=baseline.cut2_account_root,
         ordered_contribution_keys=baseline.ordered_contribution_keys,
-        active_profile=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_EVIDENCE,
+        active_profile=active_profile,
         atoms=baseline.coverage_atoms,
         occurrences=list(baseline.temporal_occurrences),
         dispositions=rows,
@@ -10164,6 +10248,7 @@ def _table_list_successor_account(
         span_supersession=baseline.span_supersession,
         table_extensions=table_extensions,
         payment_list_extensions=payment_list_extensions,
+        heading_construction_rows=_heading_construction_projection(tuple(rows)),
     )
 
 
@@ -10175,12 +10260,14 @@ def _produce_table_list_evidence_account(
     ordered_contribution_keys: tuple[str, ...],
     completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
     source_bytes: bytes | None,
+    dependencies: _GridDependenciesV1 | None = None,
+    composition_baseline: FragmentProgrammeClaimAccount | None = None,
 ) -> FragmentProgrammeClaimAccount:
     """Combined successor: reuse family producers' extension loops on one baseline."""
-    dependencies = _grid_dependencies(request, source_bytes, completeness_account)
+    dependencies = dependencies or _grid_dependencies(request, source_bytes, completeness_account)
     if dependencies.source_bytes is None:
         raise GridSourceUnavailableError("grid_dependency_unavailable: INCOMPLETE; source bytes required")
-    baseline = _span_table_baseline(
+    baseline = dependencies.span_baseline or _span_table_baseline(
         request,
         genesis,
         cut2_account_root=cut2_account_root,
@@ -10188,12 +10275,12 @@ def _produce_table_list_evidence_account(
         dependencies=dependencies,
     )
     j4 = dependencies.j4
-    subject = None if j4 is None else _grid_subject(request, baseline, j4)
+    subject = None if j4 is None else _grid_subject(request, baseline, j4, dependencies.source_binding)
     table_extensions: list[GridEvidenceExtensionV1] = []
     table_accepted: list[GridDecisionV1] = []
     if subject is not None and j4 is not None and not dependencies.diagnostics:
         for manifest in _GRID_MANIFESTS:
-            view = _grid_source_view(request, baseline.coverage_atoms, j4, manifest.section_eid)
+            view = _grid_source_view(request, baseline.coverage_atoms, j4, manifest.section_eid, dependencies.source_binding)
             if view is None or not _grid_matches_manifest(view, manifest):
                 continue
             meaning = _producer_grid_meaning(view, manifest)
@@ -10214,7 +10301,7 @@ def _produce_table_list_evidence_account(
                 table_accepted.extend(checked.expected_decisions)
     list_extensions: tuple[ListEvidenceExtensionV1, ...] = ()
     list_accepted: tuple[ListDecisionV1, ...] = ()
-    view = None if j4 is None else _list_source_view(request, baseline.coverage_atoms, j4)
+    view = None if j4 is None else _list_source_view(request, baseline.coverage_atoms, j4, dependencies.source_binding)
     if subject is not None and view is not None and _list_exact_manifest(view) and not dependencies.diagnostics:
         meaning = _producer_list_meaning(view)
         candidate = ListCandidateV1(
@@ -10241,11 +10328,15 @@ def _produce_table_list_evidence_account(
     return _table_list_successor_account(
         request,
         genesis,
-        baseline,
+        baseline if composition_baseline is None else composition_baseline,
         tuple(table_extensions),
         list_extensions,
         tuple(table_accepted),
         list_accepted,
+        active_profile=(
+            FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_EVIDENCE
+            if composition_baseline is None else FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3
+        ),
     )
 
 
@@ -10303,6 +10394,7 @@ def _produce_heading_construction_account(
     ordered_contribution_keys: tuple[str, ...],
     completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
     source_bytes: bytes | None,
+    dependencies: _GridDependenciesV1 | None = None,
 ) -> FragmentProgrammeClaimAccount:
     """Combined evidence plus an explicit construction gap on the pinned headings.
 
@@ -10315,6 +10407,7 @@ def _produce_heading_construction_account(
         ordered_contribution_keys=ordered_contribution_keys,
         completeness_account=completeness_account,
         source_bytes=source_bytes,
+        dependencies=dependencies,
     )
     atoms = {atom.atom_id: atom for atom in combined.coverage_atoms}
     dispositions = tuple(_mark_heading_construction_gap(request, atoms, row) for row in combined.atom_dispositions)
@@ -10443,6 +10536,7 @@ def _produce_heading_topic_relation_account(
     ordered_contribution_keys: tuple[str, ...],
     completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
     source_bytes: bytes | None,
+    dependencies: _GridDependenciesV1 | None = None,
 ) -> FragmentProgrammeClaimAccount:
     """Gap account plus the topic relation on each pinned heading row.
 
@@ -10456,6 +10550,7 @@ def _produce_heading_topic_relation_account(
         ordered_contribution_keys=ordered_contribution_keys,
         completeness_account=completeness_account,
         source_bytes=source_bytes,
+        dependencies=dependencies,
     )
     atoms = {atom.atom_id: atom for atom in gap.coverage_atoms}
     dispositions = tuple(_mark_heading_topic_relation(request, atoms, row) for row in gap.atom_dispositions)
@@ -10666,6 +10761,7 @@ def _produce_signatory_identity_account(
     ordered_contribution_keys: tuple[str, ...],
     completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
     source_bytes: bytes | None,
+    dependencies: _GridDependenciesV1 | None = None,
 ) -> FragmentProgrammeClaimAccount:
     """Topic account plus the signatory relation on each pinned identity leaf.
 
@@ -10679,6 +10775,7 @@ def _produce_signatory_identity_account(
         ordered_contribution_keys=ordered_contribution_keys,
         completeness_account=completeness_account,
         source_bytes=source_bytes,
+        dependencies=dependencies,
     )
     atoms = {atom.atom_id: atom for atom in topic.coverage_atoms}
     dispositions = tuple(_mark_signatory_identity(request, atoms, row) for row in topic.atom_dispositions)
@@ -10865,6 +10962,7 @@ def _produce_work_title_account(
     ordered_contribution_keys: tuple[str, ...],
     completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
     source_bytes: bytes | None,
+    dependencies: _GridDependenciesV1 | None = None,
 ) -> FragmentProgrammeClaimAccount:
     """Signatory account plus the work-title relation on the preface title.
 
@@ -10878,6 +10976,7 @@ def _produce_work_title_account(
         ordered_contribution_keys=ordered_contribution_keys,
         completeness_account=completeness_account,
         source_bytes=source_bytes,
+        dependencies=dependencies,
     )
     atoms = {atom.atom_id: atom for atom in signatory.coverage_atoms}
     dispositions = tuple(_mark_work_title(request, atoms, row) for row in signatory.atom_dispositions)
@@ -11144,6 +11243,7 @@ def _produce_preliminary_citation_account(
     ordered_contribution_keys: tuple[str, ...],
     completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
     source_bytes: bytes | None,
+    dependencies: _GridDependenciesV1 | None = None,
 ) -> FragmentProgrammeClaimAccount:
     """Work-title account plus the citation relation on one preliminary-work leaf.
 
@@ -11157,6 +11257,7 @@ def _produce_preliminary_citation_account(
         ordered_contribution_keys=ordered_contribution_keys,
         completeness_account=completeness_account,
         source_bytes=source_bytes,
+        dependencies=dependencies,
     )
     atoms = {atom.atom_id: atom for atom in work_title.coverage_atoms}
     dispositions = tuple(_mark_preliminary_citation(request, atoms, row) for row in work_title.atom_dispositions)
@@ -11380,6 +11481,7 @@ def _produce_source_construction_account(
     completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
     source_bytes: bytes | None,
     active_profile: str = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION,
+    dependencies: _GridDependenciesV1 | None = None,
 ) -> FragmentProgrammeClaimAccount:
     """Citation rows plus furniture and operative source-construction rows.
 
@@ -11394,6 +11496,7 @@ def _produce_source_construction_account(
         ordered_contribution_keys=ordered_contribution_keys,
         completeness_account=completeness_account,
         source_bytes=source_bytes,
+        dependencies=dependencies,
     )
     atoms = {atom.atom_id: atom for atom in citation.coverage_atoms}
     dispositions = tuple(_mark_source_construction(request, atoms, row) for row in citation.atom_dispositions)
@@ -11437,6 +11540,8 @@ def _check_source_construction_account(
     ordered_contribution_keys: tuple[str, ...],
     completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
     source_bytes: bytes | None,
+    dependencies: _GridDependenciesV1 | None = None,
+    source_binding: FinlandRevisionSyntaxBinding | None = None,
 ) -> tuple[FpcpCheckViolation, ...]:
     """Rebuild source-construction rows from the citation account and source.
 
@@ -11451,12 +11556,17 @@ def _check_source_construction_account(
         ordered_contribution_keys=ordered_contribution_keys,
         completeness_account=completeness_account,
         source_bytes=source_bytes,
+        dependencies=dependencies,
     )
     disposition_tuple = _source_construction_disposition_rows(request, citation)
     if account.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2:
         from lawvm.finland.regulated_action_validity import RETAINED_REGULATED_ACTION_CONDITION
 
-        checked_atom = source_revision_inline_condition_atom(request)
+        checked_atom = (
+            source_revision_inline_condition_atom(request)
+            if source_binding is None
+            else _source_revision_inline_condition_atom(request, source_binding)
+        )
         disposition_tuple = tuple(
             replace(row, retained_classification=RETAINED_REGULATED_ACTION_CONDITION)
             if checked_atom is not None and row.atom_id == checked_atom.atom_id
@@ -11485,6 +11595,152 @@ def _check_source_construction_account(
     if account != expected:
         return (FpcpCheckViolation.ACCOUNT_ROOT,)
     return ()
+
+
+
+def _source_revision_rich_dependencies(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+    completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
+    source_bytes: bytes | None,
+) -> _GridDependenciesV1:
+    """One actual-source/J4 admission and one unfiltered span population."""
+    from lawvm.finland.enactment_genesis.body_fragment_composition import _source_owned_close_depth
+
+    # J4 deliberately computes a nested composition. That dependency cannot
+    # recursively request this same source owner, including on standalone
+    # checker entry. The outer account is still checked in full below.
+    token = _source_owned_close_depth.set(_source_owned_close_depth.get() + 1)
+    try:
+        dependencies = _grid_dependencies(request, source_bytes, completeness_account, actual_revision=True)
+    finally:
+        _source_owned_close_depth.reset(token)
+    if dependencies.diagnostics or dependencies.source_binding is None or dependencies.j4 is None:
+        return dependencies
+    span = _span_table_baseline(
+        request, genesis,
+        cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+        dependencies=dependencies,
+    )
+    return replace(dependencies, span_baseline=span)
+
+
+def _source_revision_rich_baseline(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    dependencies: _GridDependenciesV1,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+) -> FragmentProgrammeClaimAccount:
+    """Reconstruct and check v2 with its unchanged historical rich context.
+
+    The span account/J4 were admitted from the original request in this
+    immutable boundary. Clearing the adapter context preserves v2 codecs,
+    roots and legacy supported extensions; it does not rewrite source IDs.
+    """
+    legacy = replace(dependencies, source_binding=None)
+    baseline = _produce_source_construction_account(
+        request, genesis,
+        cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+        completeness_account=dependencies.j4,
+        source_bytes=dependencies.source_bytes,
+        active_profile=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2,
+        dependencies=legacy,
+    )
+    violations = _check_source_construction_account(
+        request, genesis, baseline,
+        cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+        completeness_account=dependencies.j4,
+        source_bytes=dependencies.source_bytes,
+        dependencies=legacy,
+        source_binding=dependencies.source_binding,
+    )
+    if violations:
+        raise GridSourceUnavailableError("source_revision_baseline_rejected: v2 baseline unavailable")
+    return baseline
+
+
+def _produce_source_revision_rich_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+    completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
+    source_bytes: bytes | None,
+) -> FragmentProgrammeClaimAccount:
+    """Exact-source coordinate successor; only existing Grid/List owners decide.
+
+    Missing family proofs retain the corresponding v2 blocking rows and
+    residuals. No inline, expiry, readiness, origin or source selection claim.
+    """
+    dependencies = _source_revision_rich_dependencies(
+        request, genesis,
+        cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+        completeness_account=completeness_account, source_bytes=source_bytes,
+    )
+    if dependencies.diagnostics or dependencies.span_baseline is None:
+        raise GridSourceUnavailableError("source_revision_binding_unavailable: INCOMPLETE")
+    baseline = _source_revision_rich_baseline(
+        request, genesis, dependencies,
+        cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+    )
+    return _produce_table_list_evidence_account(
+        request, genesis,
+        cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+        completeness_account=dependencies.j4, source_bytes=dependencies.source_bytes,
+        dependencies=dependencies, composition_baseline=baseline,
+    )
+
+
+def _check_source_revision_rich_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    account: FragmentProgrammeClaimAccount,
+    *,
+    cut2_account_root: str,
+    ordered_contribution_keys: tuple[str, ...],
+    completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
+    source_bytes: bytes | None,
+) -> tuple[FpcpCheckViolation, ...]:
+    """Receive every supplied claim against actual bytes and complete populations.
+
+    Candidate subjects never choose either baseline. Family absence is honest
+    only when its v2 rows remain blocking; legacy v2 proofs cannot be dropped.
+    """
+    dependencies = _source_revision_rich_dependencies(
+        request, genesis,
+        cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+        completeness_account=completeness_account, source_bytes=source_bytes,
+    )
+    span = dependencies.span_baseline
+    if dependencies.diagnostics or span is None:
+        return (FpcpCheckViolation.SUBJECT_MISMATCH,)
+    baseline = _source_revision_rich_baseline(
+        request, genesis, dependencies,
+        cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+    )
+    return _check_table_list_evidence_account(
+        request, genesis, account,
+        cut2_account_root=cut2_account_root,
+        ordered_contribution_keys=ordered_contribution_keys,
+        completeness_account=dependencies.j4,
+        source_bytes=dependencies.source_bytes,
+        dependencies=dependencies,
+        composition_baseline=baseline,
+    )
 
 
 def _produce_j3_received_account(
@@ -11584,13 +11840,20 @@ def _check_table_list_evidence_account(
     ordered_contribution_keys: tuple[str, ...],
     completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
     source_bytes: bytes | None,
+    dependencies: _GridDependenciesV1 | None = None,
+    composition_baseline: FragmentProgrammeClaimAccount | None = None,
 ) -> tuple[FpcpCheckViolation, ...]:
-    """Combined receiver: family checkers + conflict + enclosing account pass."""
-    dependencies = _grid_dependencies(request, source_bytes, completeness_account)
+    """Canonical combined family receiver and complete enclosing-account check.
+
+    Source3 calls only after reconstructing/checking source2 in the same
+    immutable boundary. Its original span denominator is shared, not chosen
+    by the candidate. Historical callers retain the explicit span-v1 route.
+    """
+    dependencies = dependencies or _grid_dependencies(request, source_bytes, completeness_account)
     baseline = (
         None
         if dependencies.source_bytes is None
-        else _span_table_baseline(
+        else dependencies.span_baseline or _span_table_baseline(
             request,
             genesis,
             cut2_account_root=cut2_account_root,
@@ -11600,7 +11863,7 @@ def _check_table_list_evidence_account(
     )
     inherited = (
         ()
-        if baseline is None
+        if baseline is None or composition_baseline is not None
         else check_fragment_programme_claims(
             request,
             genesis,
@@ -11632,6 +11895,13 @@ def _check_table_list_evidence_account(
     population_violations = _grid_extension_population_violations(table_extensions)
     if population_violations:
         violations.extend(population_violations)
+    if composition_baseline is not None and (
+        any(e not in table_extensions for e in composition_baseline.table_extensions)
+        or any(e not in list_extensions for e in composition_baseline.payment_list_extensions)
+        or baseline is None
+        or composition_baseline.coverage_atoms != baseline.coverage_atoms
+    ):
+        violations.append(FpcpCheckViolation.COMBINED_EVIDENCE_MALFORMED)
     subjects = tuple(
         e.candidate.subject
         for e in (*table_extensions, *list_extensions)
@@ -11726,11 +11996,16 @@ def _check_table_list_evidence_account(
     expected = _table_list_successor_account(
         request,
         genesis,
-        baseline,
+        baseline if composition_baseline is None else composition_baseline,
         hashable_table,
         hashable_list,
         tuple(merge_table),
         tuple(merge_list),
+        active_profile=(
+            FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_EVIDENCE
+            if composition_baseline is None
+            else FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3
+        ),
     )
     if account.coverage_atoms != expected.coverage_atoms:
         violations.append(FpcpCheckViolation.HORIZON_MISMATCH)
