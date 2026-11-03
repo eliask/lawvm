@@ -7,13 +7,13 @@ construction, and cut-4 exact programme closure into one fragment composition
 candidate.
 
 Emission remains BANK. Does **not** mint ``CheckedFinlandBaseOrigin``, a
-checked fragment reference, timeless ``LegalStateValue``, or dated
+full-work legal origin, timeless ``LegalStateValue``, or dated
 ``BaseHistoryOrigin``. Observation ``Produced`` plus an empty local violation
 tuple is never sufficient for a positive composition arm.
 """
 
 import contextvars
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, ClassVar
 
@@ -552,21 +552,39 @@ class FinlandBaseBodyFragmentComputation:
     checker_subject_root: str
     check_result_root: str
     check_violations: tuple[FragmentCompositionCheckViolation, ...]
-    # WITHHOLD-honest FPCP refusal evidence (inspectable; not cut-4 authority).
+    # One canonical claim account, received independently at each boundary.
     fpcp: "FragmentProgrammeClaimComputation | None"
     # Programme receipt of the observation genesis. Not an origin mint and
     # not an input of the composition account or claim roots.
     whole_work_original: "WholeWorkOriginalConsumption"
-    # Source-construction dispositions. Not cut-4 authority and not an origin.
-    source_owned_closure: SourceOwnedProgrammeClosure
-    # Account this same projection already built. Not ``fpcp`` (that profile
-    # stays /first). None when the projection returned before the account
-    # existed. Not an input of composition, claim, check, or plan roots.
-    source_construction_account: "FragmentProgrammeClaimAccount | None"
-    # Recomputed sentence-3 supersession of the expiry residual. Observation
-    # only: the residual stays on the account and the closure, and closed
-    # stays false. Not an input of composition, claim, check, or plan roots.
-    sentence3_supersession_observation: "SpanSupersessionRecord | None" = None
+    @property
+    def source_construction_account(self) -> "FragmentProgrammeClaimAccount | None":
+        """The current source owner, shared with cut-4 and citation."""
+        from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+            FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
+        )
+
+        if (
+            self.fpcp is not None
+            and self.fpcp.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4
+        ):
+            return self.fpcp.account
+        return None
+
+    @property
+    def source_owned_closure(self) -> SourceOwnedProgrammeClosure:
+        """A view of the single account; receiving still runs its owner."""
+        account = self.source_construction_account
+        if account is None or self.fpcp is None or self.check_violations or self.fpcp.check_violations:
+            return _withheld_source_owned_closure()
+        return _source_owned_closure_from_account(account, profile_read=True)
+
+    @property
+    def sentence3_supersession_observation(self) -> "SpanSupersessionRecord | None":
+        account = self.source_construction_account
+        if account is None or self.fpcp is None or self.check_violations or self.fpcp.check_violations:
+            return None
+        return account.span_supersession
 
 
 # --- Root constructors (shared by producer + independent checker) ------------
@@ -1961,40 +1979,6 @@ def _grouping_dependency_evidence_available(
     )
 
 
-def _fragment_claims_checker_is_open() -> bool:
-    """True when this composition was entered from the claims checker.
-
-    A citation assembled there asks that checker again. The receipt keeps no
-    programme, the same as a re-entered composition.
-    """
-    import traceback
-
-    return any(
-        frame.name
-        in {
-            "check_fragment_programme_claims",
-            "shared_exact_checked_account_ready",
-        }
-        for frame in traceback.extract_stack()
-    )
-
-
-def _readiness_opt_in_account(
-    fpcp: "FragmentProgrammeClaimComputation | None",
-) -> bool:
-    """True for the readiness profile. It does not re-project this closure."""
-    if fpcp is None:
-        return False
-    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
-        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
-    )
-
-    return (
-        fpcp.profile_id
-        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
-    )
-
-
 def _withheld_source_owned_closure() -> SourceOwnedProgrammeClosure:
     return SourceOwnedProgrammeClosure(
         closed=False,
@@ -2364,74 +2348,165 @@ def _project_source_owned_programme(
 
 
 
+def _source4_family_requested(request: FinlandEnactmentGenesisRequest) -> bool:
+    """Recognize the intended exact-source family before qualification.
+
+    Broken binding/topology for the pinned source remains on the modern
+    rejection path. Other sources retain the explicit unqualified route.
+    This selects a construction, not legal source or horizon.
+    """
+    from lawvm.finland.original_enactment_source_completeness.pins import (
+        ORIGINAL_ENACTMENT_DIGEST,
+        ORIGINAL_ENACTMENT_WORK_ID,
+    )
+    from lawvm.finland.source_model import content_digest_witness
+
+    if request.work_id != ORIGINAL_ENACTMENT_WORK_ID:
+        return False
+    return (
+        any(
+            row.observed_content_digest == ORIGINAL_ENACTMENT_DIGEST
+            or content_digest_witness(row.owned_bytes).digest == ORIGINAL_ENACTMENT_DIGEST
+            for row in request.exact_source_topology.request.owned_byte_rows
+        )
+        or any(row.owned_bytes_digest == ORIGINAL_ENACTMENT_DIGEST for row in request.revision_syntax_bindings)
+        or any(
+            row.owned_bytes_digest == ORIGINAL_ENACTMENT_DIGEST
+            for row in request.exact_source_topology.account.attempts
+        )
+    )
+
+
+def _expected_programme_profile(
+    request: FinlandEnactmentGenesisRequest,
+    checked_account_profile_id: str | None,
+    *,
+    nested: bool,
+) -> str:
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
+    )
+
+    if checked_account_profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY:
+        return FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
+    if checked_account_profile_id is None and not nested and _source4_family_requested(request):
+        return FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4
+    # Historical opt-in miss and genuinely unqualified sources retain the old
+    # non-ready account. A failed modern check never comes through this arm.
+    return FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
+
+
+def _receive_programme_claim_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    cut2: FragmentElaborationComputation,
+    fpcp: "FragmentProgrammeClaimComputation | None",
+    *,
+    expected_profile_id: str,
+) -> "FragmentProgrammeClaimAccount | None":
+    """Fresh full owning evaluation at this exact receiving boundary.
+
+    A caller's profile, checked flag or empty violation tuple cannot choose
+    the expected route or qualify an account. Returned immutable evidence is
+    consumed only inside this computation.
+    """
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FragmentProgrammeClaimAccount,
+    )
+
+    if (
+        fpcp is None
+        or type(fpcp.account) is not FragmentProgrammeClaimAccount
+        or fpcp.profile_id != expected_profile_id
+        or fpcp.account.profile_id != expected_profile_id
+    ):
+        return None
+    if fpcp.check_violations:
+        return None
+    return _receive_exact_claim_account(request, genesis, cut2, fpcp.account, expected_profile_id=expected_profile_id)
+
+
+def _receive_exact_claim_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    cut2: FragmentElaborationComputation,
+    account: "FragmentProgrammeClaimAccount | None",
+    *,
+    expected_profile_id: str,
+) -> "FragmentProgrammeClaimAccount | None":
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FragmentProgrammeClaimAccount,
+        _source_bytes_from_request,
+        check_fragment_programme_claims,
+    )
+
+    if type(account) is not FragmentProgrammeClaimAccount or account.profile_id != expected_profile_id:
+        return None
+    token = _source_owned_close_depth.set(_source_owned_close_depth.get() + 1)
+    try:
+        violations = check_fragment_programme_claims(
+            request,
+            genesis,
+            account,
+            cut2_account_root=cut2.account.account_root,
+            ordered_contribution_keys=cut2.account.ordered_contribution_keys,
+            source_bytes=_source_bytes_from_request(request),
+        )
+    finally:
+        _source_owned_close_depth.reset(token)
+    return None if violations else account
+
+
 def _receive_source_owned_programme(
     request: FinlandEnactmentGenesisRequest,
     genesis: FinlandEnactmentGenesisComputation,
     cut2: FragmentElaborationComputation,
     account: "FragmentProgrammeClaimAccount | None",
 ) -> tuple[SourceOwnedProgrammeClosure, bool]:
-    """Recompute the owning checker before consuming this exact stored account.
-
-    The context guard only keeps J4's nested composition WITHHELD. It cannot
-    qualify the supplied account or replace this boundary's fresh checker.
-    """
+    """Standalone source4 receiver; modern body shares its one admission."""
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
-        FragmentProgrammeClaimAccount,
-        _source_bytes_from_request,
-        check_fragment_programme_claims,
     )
 
-    source_bytes = _source_bytes_from_request(request)
-    if account is None:
-        return _withheld_source_owned_closure(), source_bytes is not None
+    received = _receive_exact_claim_account(
+        request,
+        genesis,
+        cut2,
+        account,
+        expected_profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
+    )
+    if received is None:
+        return _withheld_source_owned_closure(), _source4_family_requested(request)
+    return _source_owned_closure_from_account(received, profile_read=True), False
+
+
+def _ready_programme_account(
+    account: "FragmentProgrammeClaimAccount | None",
+    *,
+    expected_profile_id: str,
+    ordered_contribution_keys: tuple[str, ...],
+) -> "FragmentProgrammeClaimAccount | None":
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
+        _exact_checked_account_ready_laws,
+    )
+
+    # FIRST is the explicit unqualified evidence route. The body has not
+    # received its account as programme-ready, so it cannot enter these laws.
+    if expected_profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST:
+        return None
     if (
-        type(account) is not FragmentProgrammeClaimAccount
-        or account.profile_id != FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4
-        or source_bytes is None
-    ):
-        return _withheld_source_owned_closure(), True
-    token = _source_owned_close_depth.set(_source_owned_close_depth.get() + 1)
-    try:
-        violations = check_fragment_programme_claims(
-            request, genesis, account,
-            cut2_account_root=cut2.account.account_root,
-            ordered_contribution_keys=cut2.account.ordered_contribution_keys,
-            source_bytes=source_bytes,
+        account is not None
+        and account.profile_id == expected_profile_id
+        and _exact_checked_account_ready_laws(
+            account,
+            ordered_contribution_keys=ordered_contribution_keys,
         )
-    finally:
-        _source_owned_close_depth.reset(token)
-    closure = _source_owned_closure_from_account(account, profile_read=not violations)
-    if not violations and account.span_supersession is not None:
-        # The owning checker established this exact actual atom/relation
-        # discharge before residual-family dedup. Keep that owned fact;
-        # do not rebuild a historical-coordinate observation from a string.
-        _store_sentence3_supersession_observation(account.span_supersession)
-    return closure, bool(violations)
-
-# Set only after the modern source account was independently checked. Taken
-# by the composition that entered that boundary. This view creates no further
-# discharge; its exact fact is owned by the checked source account.
-_sentence3_supersession_observation: contextvars.ContextVar = contextvars.ContextVar(
-    "fi_sentence3_supersession_observation",
-    default=None,
-)
-
-
-def _clear_sentence3_supersession_observation() -> None:
-    _sentence3_supersession_observation.set(None)
-
-
-def _store_sentence3_supersession_observation(
-    record: "SpanSupersessionRecord",
-) -> None:
-    _sentence3_supersession_observation.set(record)
-
-
-def _take_sentence3_supersession_observation() -> "SpanSupersessionRecord | None":
-    record = _sentence3_supersession_observation.get()
-    _sentence3_supersession_observation.set(None)
-    return record
+    ):
+        return account
+    return None
 
 
 def _build_expected_cut4_commitment(
@@ -2441,6 +2516,27 @@ def _build_expected_cut4_commitment(
     cut3: ContributionConstructionComputation,
     *,
     checked_account: "FragmentProgrammeClaimComputation | None" = None,
+) -> tuple[ProgrammeClosureOutcome, ExactProgrammeCommitment | None]:
+    """Explicit historical J3 constructor, with its fresh receiving check."""
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
+    )
+
+    expected = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
+    account = _receive_programme_claim_account(request, genesis, cut2, checked_account, expected_profile_id=expected)
+    ready = _ready_programme_account(
+        account, ordered_contribution_keys=cut2.account.ordered_contribution_keys, expected_profile_id=expected
+    )
+    return _build_cut4_from_account(request, genesis, cut2, cut3, ready_account=ready)
+
+
+def _build_cut4_from_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    cut2: FragmentElaborationComputation,
+    cut3: ContributionConstructionComputation,
+    *,
+    ready_account: "FragmentProgrammeClaimAccount | None",
 ) -> tuple[ProgrammeClosureOutcome, ExactProgrammeCommitment | None]:
     if (
         cut3.outcome is not ContributionConstructionOutcome.PRODUCED
@@ -2457,18 +2553,12 @@ def _build_expected_cut4_commitment(
         row.contribution_key: row
         for row in genesis.bounded_plain_section_content_bank.contributions
     }
-    temporal_owned = _source_owned_temporal_claim_available(
-        request, genesis, cut2, checked_account=checked_account
-    )
-    grouping_owned = _grouping_dependency_evidence_available(
-        request, genesis, cut2, checked_account=checked_account
-    )
-    ready = bool(temporal_owned and grouping_owned and checked_account is not None)
+    ready = ready_account is not None
     bundles_by_key = {}
-    if ready and checked_account is not None:
+    if ready and ready_account is not None:
         bundles_by_key = {
             bundle.contribution_key: bundle
-            for bundle in checked_account.account.member_bundles
+            for bundle in ready_account.member_bundles
         }
     for key in cut2.account.ordered_contribution_keys:
         contrib = contrib_by_key[key]
@@ -2526,9 +2616,9 @@ def _build_expected_cut4_commitment(
             )
         )
 
-    if ready and checked_account is not None:
+    if ready and ready_account is not None:
         grouping_disposition = GROUPING_DEPENDENCY_EVIDENCED_EMPTY_NA
-        grouping_evidence = checked_account.account.grouping.grouping_evidence_root
+        grouping_evidence = ready_account.grouping.grouping_evidence_root
         outcome = ProgrammeClosureOutcome.PRODUCED
     else:
         grouping_disposition = GROUPING_DEPENDENCY_MISSING_SEMANTICS
@@ -2575,11 +2665,46 @@ def check_programme_closure(
     computation: ProgrammeClosureComputation,
     *,
     checked_account: "FragmentProgrammeClaimComputation | None" = None,
+    expected_profile_id: str | None = None,
 ) -> tuple[FragmentCompositionCheckViolation, ...]:
-    """Independent cut-4 checker — validates frozen programme fields + temporal evidence.
+    """Receive cut-4 independently; the default verifies historical J3.
 
-    Recomputes the shared predicate from ``checked_account``. A bool stored
-    on the commitment is not that predicate.
+    A modern caller supplies its expected source4 construction explicitly.
+    The candidate profile never selects that expectation.
+    """
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
+    )
+
+    expected = expected_profile_id or FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
+    account = None
+    if expected in (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
+    ):
+        account = _receive_programme_claim_account(
+            request, genesis, cut2, checked_account, expected_profile_id=expected
+        )
+    ready_account = _ready_programme_account(
+        account, ordered_contribution_keys=cut2.account.ordered_contribution_keys, expected_profile_id=expected
+    )
+    return _check_programme_closure_from_account(request, genesis, cut2, cut3, computation, ready_account=ready_account)
+
+
+def _check_programme_closure_from_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    cut2: FragmentElaborationComputation,
+    cut3: ContributionConstructionComputation,
+    computation: ProgrammeClosureComputation,
+    *,
+    ready_account: "FragmentProgrammeClaimAccount | None",
+) -> tuple[FragmentCompositionCheckViolation, ...]:
+    """Check cut-4 fields inside the boundary that received this account.
+
+    The public entry freshly evaluates the owner before calling this pure
+    projection. No candidate ready flag or caller violation tuple enters it.
     """
     violations: list[FragmentCompositionCheckViolation] = []
     cut3_ok = (
@@ -2587,22 +2712,17 @@ def check_programme_closure(
         and cut3.product is not None
         and not cut3.check_violations
     )
-    temporal_owned = _source_owned_temporal_claim_available(
-        request, genesis, cut2, checked_account=checked_account
-    )
-    grouping_owned = _grouping_dependency_evidence_available(
-        request, genesis, cut2, checked_account=checked_account
-    )
-    ready = bool(temporal_owned and grouping_owned and checked_account is not None)
+    ready = ready_account is not None
+    temporal_owned = grouping_owned = ready
     summary_by_member: dict[str, str | None] = {}
     grouping_evidence_expected: str | None = None
-    if ready and checked_account is not None:
+    if ready and ready_account is not None:
         summary_by_member = {
             bundle.member_id: bundle.summary_evidence_root
-            for bundle in checked_account.account.member_bundles
+            for bundle in ready_account.member_bundles
         }
         grouping_evidence_expected = (
-            checked_account.account.grouping.grouping_evidence_root
+            ready_account.grouping.grouping_evidence_root
         )
     if not cut3_ok:
         expected_outcome = ProgrammeClosureOutcome.WITHHELD
@@ -3050,8 +3170,29 @@ def _seal_cut4(
     *,
     checked_account: "FragmentProgrammeClaimComputation | None" = None,
 ) -> ProgrammeClosureComputation:
-    outcome, commitment = _build_expected_cut4_commitment(
-        request, genesis, cut2, cut3, checked_account=checked_account
+    """Historical J3 construction; modern composition uses its received owner."""
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
+    )
+
+    expected = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
+    account = _receive_programme_claim_account(request, genesis, cut2, checked_account, expected_profile_id=expected)
+    ready = _ready_programme_account(
+        account, ordered_contribution_keys=cut2.account.ordered_contribution_keys, expected_profile_id=expected
+    )
+    return _seal_cut4_from_account(request, genesis, cut2, cut3, ready_account=ready)
+
+
+def _seal_cut4_from_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    cut2: FragmentElaborationComputation,
+    cut3: ContributionConstructionComputation,
+    *,
+    ready_account: "FragmentProgrammeClaimAccount | None",
+) -> ProgrammeClosureComputation:
+    outcome, commitment = _build_cut4_from_account(
+        request, genesis, cut2, cut3, ready_account=ready_account
     )
     subject = cut_checker_subject_root_for(
         cut="cut4",
@@ -3076,13 +3217,13 @@ def _seal_cut4(
         check_violations=(),
         closure_root=None,
     )
-    violations = check_programme_closure(
+    violations = _check_programme_closure_from_account(
         request,
         genesis,
         cut2,
         cut3,
         provisional,
-        checked_account=checked_account,
+        ready_account=ready_account,
     )
     if violations and outcome is ProgrammeClosureOutcome.PRODUCED:
         outcome = ProgrammeClosureOutcome.CONTRADICTED
@@ -3148,20 +3289,12 @@ def _compute_finland_body_fragment_composition(
     checked_account_profile_id: str | None = None,
     nested: bool = False,
 ) -> FinlandBaseBodyFragmentComputation:
-    """Compute the connected fragment composition candidate for ``request``.
+    """Construct cuts and citation from one received source4 claim account.
 
-    ``checked_account_profile_id`` defaults to ``None``. Only the successor
-    profile id, compared by full string equality, forwards that id into the
-    claim wrapper and projects cut-4 from the checked account. Every other
-    value keeps cut-4 before the claim population. The parameter name is a
-    construction name, not a frozen API.
-
-    Does not mint a checked fragment reference or ``CheckedFinlandBaseOrigin``.
-    The source-owned closure retains the source-construction account when
-    that owner produces it. It does not flip the cut-4 helpers or project
-    non-missing claim kinds onto cut-4, and it does not state an effective date.
+    The default qualified family uses source4. Explicit J3 retains its
+    historical construction and verification; other sources stay unqualified.
+    Re-entry remains withheld. No route mints full-work origin or legal state.
     """
-    _clear_sentence3_supersession_observation()
     if observation_genesis is None:
         # Lazy import: compute.py re-exports this entry and would cycle at
         # module import time if genesis compute were a top-level dependency.
@@ -3175,36 +3308,41 @@ def _compute_finland_body_fragment_composition(
     cut2 = _seal_cut2(request, genesis)
     cut3 = _seal_cut3(request, genesis, cut2)
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
-        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
+        GridSourceUnavailableError,
         _source_bytes_from_request,
         compute_fragment_programme_claims,
     )
 
-    successor_opt_in = (
-        checked_account_profile_id
-        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
-    )
-    if successor_opt_in:
+    expected_profile = _expected_programme_profile(request, checked_account_profile_id, nested=nested)
+    modern = expected_profile == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4
+    unavailable = None
+    if expected_profile == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST:
+        cut4 = _seal_cut4_from_account(request, genesis, cut2, cut3, ready_account=None)
         fpcp = compute_fragment_programme_claims(
-            request,
-            genesis,
-            cut2_account_root=cut2.account.account_root,
+            request, genesis, cut2_account_root=cut2.account.account_root,
             ordered_contribution_keys=cut2.account.ordered_contribution_keys,
-            profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
-            source_bytes=_source_bytes_from_request(request),
-        )
-        cut4 = _seal_cut4(
-            request, genesis, cut2, cut3, checked_account=fpcp
         )
     else:
-        # Preserved path: seal cut-4 before FPCP. profile_id stays omitted.
-        cut4 = _seal_cut4(request, genesis, cut2, cut3)
-        fpcp = compute_fragment_programme_claims(
-            request,
-            genesis,
-            cut2_account_root=cut2.account.account_root,
-            ordered_contribution_keys=cut2.account.ordered_contribution_keys,
-        )
+        # The wrapper produces and freshly checks this account once. The
+        # producer's later join check independently receives it again.
+        try:
+            fpcp = compute_fragment_programme_claims(
+                request, genesis, cut2_account_root=cut2.account.account_root,
+                ordered_contribution_keys=cut2.account.ordered_contribution_keys,
+                profile_id=expected_profile, source_bytes=_source_bytes_from_request(request),
+            )
+        except GridSourceUnavailableError as error:
+            if not modern:
+                raise
+            # Intended pinned source with unavailable custody is rejected on
+            # the modern path, never rebuilt as FIRST or another profile.
+            fpcp = None
+            unavailable = f"source_construction_unavailable:{error}"
+        account = None if fpcp is None or fpcp.check_violations else fpcp.account
+        ready_account = _ready_programme_account(account, ordered_contribution_keys=cut2.account.ordered_contribution_keys, expected_profile_id=expected_profile)
+        cut4 = _seal_cut4_from_account(request, genesis, cut2, cut3, ready_account=ready_account)
 
     frontier: list[str] = list(cut2.account.frontier_notes)
     if cut2.outcome is not FragmentElaborationOutcome.PRODUCED:
@@ -3216,21 +3354,15 @@ def _compute_finland_body_fragment_composition(
         # Prefer typed FPCP residual ids when the account WITHHOLDS with named
         # blockers; banked missing-relation frontier ids remain while helpers
         # are literal False.
-        for residual in fpcp.account.named_residuals:
-            frontier.append(f"fpcp_residual:{residual.residual_id}")
-        frontier.append(f"fpcp_outcome:{fpcp.account.outcome}")
-        for violation in fpcp.check_violations:
-            frontier.append(f"fpcp_violation:{violation}")
-        helper_account = fpcp if successor_opt_in else None
-        if not _source_owned_temporal_claim_available(
-            request, genesis, cut2, checked_account=helper_account
-        ):
-            frontier.append(MISSING_SOURCE_OWNED_TEMPORAL_CLAIM_RELATION)
-        if not _grouping_dependency_evidence_available(
-            request, genesis, cut2, checked_account=helper_account
-        ):
-            frontier.append(MISSING_GENESIS_GROUPING_DEPENDENCY_RELATION)
-            frontier.append(MISSING_EMPTY_CLAIM_EVIDENCE)
+        if fpcp is not None:
+            for residual in fpcp.account.named_residuals:
+                frontier.append(f"fpcp_residual:{residual.residual_id}")
+            frontier.append(f"fpcp_outcome:{fpcp.account.outcome}")
+            for violation in fpcp.check_violations:
+                frontier.append(f"fpcp_violation:{violation}")
+        if unavailable is not None:
+            frontier.append(unavailable)
+        frontier.extend((MISSING_SOURCE_OWNED_TEMPORAL_CLAIM_RELATION, MISSING_GENESIS_GROUPING_DEPENDENCY_RELATION, MISSING_EMPTY_CLAIM_EVIDENCE))
 
     bss_outcome = str(request.base_source_set.outcome)
     if (
@@ -3339,60 +3471,9 @@ def _compute_finland_body_fragment_composition(
             cut3_check_result_root=cut3.check_result_root,
             cut4_check_result_root=cut4.check_result_root,
         )
-    from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import (
-        _reference_from_subject,
-        fragment_programme_citation_subject,
-    )
-    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
-        _checked_programme_can_attach,
-        _checked_programme_depth,
-        consume_whole_work_original,
-        whole_work_receipt_for_composition,
-    )
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import consume_whole_work_original
 
-    if nested or _readiness_opt_in_account(fpcp):
-        whole_work_original = consume_whole_work_original(genesis)
-        source_owned_closure = _withheld_source_owned_closure()
-        source_construction_account = None
-    else:
-        # Assemble only when the receipt would keep the citation. Hold the
-        # depth guard across that build so it does not assemble again. The
-        # readiness profile does not cite. The subject is the readiness
-        # composition just built. The reference is checked against it.
-        reference = None
-        readiness_composition = None
-        if (
-            _checked_programme_can_attach(consume_whole_work_original(genesis), fpcp)
-            and not _fragment_claims_checker_is_open()
-        ):
-            token = _checked_programme_depth.set(_checked_programme_depth.get() + 1)
-            try:
-                readiness_composition = _compute_finland_body_fragment_composition(
-                    request,
-                    observation_genesis=genesis,
-                    checked_account_profile_id=(
-                        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
-                    ),
-                )
-                reference = _reference_from_subject(
-                    fragment_programme_citation_subject(
-                        request,
-                        genesis,
-                        readiness_composition,
-                    )
-                )
-            finally:
-                _checked_programme_depth.reset(token)
-        whole_work_original = whole_work_receipt_for_composition(
-            request,
-            genesis,
-            fpcp,
-            reference,
-            readiness_composition,
-        )
-        source_owned_closure, source_construction_account = (
-            _source_owned_programme_projection(request, genesis, cut2)
-        )
+    whole_work_original = consume_whole_work_original(genesis)
     # Provisional result root (empty violations) so claim binding can be checked
     # after the independent join checker returns.
     provisional_result = cut_check_result_root_for(
@@ -3423,20 +3504,24 @@ def _compute_finland_body_fragment_composition(
         check_violations=(),
         fpcp=fpcp,
         whole_work_original=whole_work_original,
-        source_owned_closure=source_owned_closure,
-        source_construction_account=source_construction_account,
-        sentence3_supersession_observation=None,
     )
-    owner_check = not nested and not _readiness_opt_in_account(fpcp)
+    if modern and not nested and fpcp is not None and not fpcp.check_violations:
+        from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import _citation_subject_from_received_composition, _reference_from_subject
+        from lawvm.finland.enactment_genesis.whole_work_original_consumption import WholeWorkOriginalConsumptionStatus
+
+        if cut4.outcome is ProgrammeClosureOutcome.PRODUCED and whole_work_original.status is WholeWorkOriginalConsumptionStatus.CONSUMED:
+            reference = _reference_from_subject(_citation_subject_from_received_composition(request, genesis, provisional, blockers=()))
+            whole_work_original = replace(whole_work_original, checked_programme=reference)
+            provisional = replace(provisional, whole_work_original=whole_work_original)
+    owner_check = not nested
     owner_token = _owner_check.set(True) if owner_check else None
     try:
-        violations = check_finland_body_fragment_composition(request, provisional)
+        violations = check_finland_body_fragment_composition(request, provisional, checked_account_profile_id=checked_account_profile_id)
     finally:
         if owner_token is not None:
             _owner_check.reset(owner_token)
-        sentence3_supersession_observation = (
-            _take_sentence3_supersession_observation()
-        )
+    if violations and whole_work_original.checked_programme is not None:
+        whole_work_original = replace(whole_work_original, checked_programme=None)
     if violations and outcome is FragmentCompositionOutcome.PRODUCED:
         outcome = FragmentCompositionOutcome.CONTRADICTED
         composition_root = None
@@ -3468,9 +3553,6 @@ def _compute_finland_body_fragment_composition(
         check_violations=violations,
         fpcp=fpcp,
         whole_work_original=whole_work_original,
-        source_owned_closure=source_owned_closure,
-        source_construction_account=source_construction_account,
-        sentence3_supersession_observation=sentence3_supersession_observation,
     )
 
 
@@ -3538,51 +3620,11 @@ def _checked_programme_reference_payload(programme):
     return _stored_reference_payload(programme)
 
 
-def _cited_programme_roots_match(
-    programme,
-    *,
-    closure: SourceOwnedProgrammeClosure,
-    request: FinlandEnactmentGenesisRequest,
-    fpcp: "FragmentProgrammeClaimComputation | None",
-    genesis: FinlandEnactmentGenesisComputation,
-) -> bool:
-    """True when the citation roots are already on the closure, request, or fpcp.
-
-    ``reference_root`` is the payload hash, not a second stored copy. One
-    changed composition, FPCP, programme, population, or grouping root leaves
-    that hash unless it is rewritten. Rewritten programme, population, and
-    grouping roots still have to equal the observation and the closure.
-    A rewritten FPCP account root has to equal this fpcp when the profiles
-    are the same. This does not copy the candidate citation.
-    """
-    from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import (
-        _reference_root,
-    )
-
-    membership = genesis.original_content_membership
-    population = None if membership is None else membership.population_root
-    if programme.work_id != request.work_id:
-        return False
-    if programme.observation_programme_root != genesis.programme_root:
-        return False
-    if programme.consumed_original_content_population_root != population:
-        return False
-    if programme.grouping_dependency_evidence_root != closure.grouping_evidence_root:
-        return False
-    if (
-        fpcp is not None
-        and programme.fpcp_profile_id == fpcp.account.profile_id
-        and programme.fpcp_account_root != fpcp.account.account_root
-    ):
-        return False
-    return programme.reference_root == _reference_root(
-        _checked_programme_reference_payload(programme)
-    )
-
-
 def check_finland_body_fragment_composition(
     request: FinlandEnactmentGenesisRequest,
     computation: FinlandBaseBodyFragmentComputation,
+    *,
+    checked_account_profile_id: str | None = None,
 ) -> tuple[FragmentCompositionCheckViolation, ...]:
     """Independent composition join checker.
 
@@ -3595,6 +3637,8 @@ def check_finland_body_fragment_composition(
     )
     token = _check_depth.set(_check_depth.get() + 1)
     try:
+        if checked_account_profile_id is not None:
+            return _check_finland_body_fragment_composition(request, computation, reentered=reentered, checked_account_profile_id=checked_account_profile_id)
         return _check_finland_body_fragment_composition(
             request,
             computation,
@@ -3609,6 +3653,7 @@ def _check_finland_body_fragment_composition(
     computation: FinlandBaseBodyFragmentComputation,
     *,
     reentered: bool,
+    checked_account_profile_id: str | None = None,
 ) -> tuple[FragmentCompositionCheckViolation, ...]:
     """Independent composition join checker.
 
@@ -3689,13 +3734,22 @@ def _check_finland_body_fragment_composition(
         violations.append(FragmentCompositionCheckViolation.CUT3_CHECK_FAILED)
         violations.extend(cut3_violations)
 
-    cut4_violations = check_programme_closure(
-        request,
-        genesis,
-        computation.cut2,
-        computation.cut3,
-        computation.cut4,
-        checked_account=_successor_profile_account(computation.fpcp),
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST, FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4
+
+    expected_profile = _expected_programme_profile(request, checked_account_profile_id, nested=reentered)
+    modern = expected_profile == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4
+    received_account = None
+    if expected_profile != FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST:
+        received_account = _receive_programme_claim_account(request, genesis, computation.cut2, computation.fpcp, expected_profile_id=expected_profile)
+    ready_account = _ready_programme_account(received_account, ordered_contribution_keys=computation.cut2.account.ordered_contribution_keys, expected_profile_id=expected_profile)
+    if modern and received_account is None:
+        violations.append(FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH)
+    if computation.fpcp is None or computation.fpcp.profile_id != expected_profile:
+        if not (modern and computation.fpcp is None):
+            violations.append(FragmentCompositionCheckViolation.PROFILE_PAIRING_MISMATCH)
+    cut4_violations = _check_programme_closure_from_account(
+        request, genesis, computation.cut2, computation.cut3, computation.cut4,
+        ready_account=ready_account,
     )
     if cut4_violations or computation.cut4.check_violations:
         violations.append(FragmentCompositionCheckViolation.CUT4_CHECK_FAILED)
@@ -3952,75 +4006,22 @@ def _check_finland_body_fragment_composition(
     ):
         violations.append(FragmentCompositionCheckViolation.COMMITMENT_CYCLE)
 
-    from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import (
-        FragmentProgrammeCitationOutcome,
-    )
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
         WholeWorkOriginalConsumption,
         consume_whole_work_original,
     )
 
     received = computation.whole_work_original
-    if reentered or _readiness_opt_in_account(computation.fpcp):
-        expected_work = consume_whole_work_original(genesis)
-        expected_closure = _withheld_source_owned_closure()
-        source_account_rejected = computation.source_construction_account is not None
-    else:
-        # The citation stays on the receipt the producer checked. Rebuilding it
-        # here would re-enter the cut candidate builders.
-        expected_closure, source_account_rejected = _receive_source_owned_programme(
-            request, genesis, computation.cut2, computation.source_construction_account
-        )
-        expected_work = consume_whole_work_original(genesis)
-    # The candidate citation is not the expectation. A cited programme agrees
-    # only when its roots match the closure, request, or fpcp already in hand
-    # and the rest of the receipt is the consumed original.
-    compare_received = received
-    citation_rejected = False
-    if not (reentered or _readiness_opt_in_account(computation.fpcp)) and (
-        type(received) is WholeWorkOriginalConsumption
-        and received.checked_programme is not None
-    ):
-        programme = received.checked_programme
-        dates = tuple(row.calendar_date for row in expected_closure.fixed_dates)
-        cited_roots_match = (
-            expected_closure.closed
-            and programme.outcome is FragmentProgrammeCitationOutcome.CITED
-            and programme.calendar_dates == dates
-            and programme.grouping_dependency_disposition
-            == expected_closure.grouping_disposition
-            and programme.full_work_checked_origin is None
-            and programme.authorizes_mutation is False
-            and _cited_programme_roots_match(
-                programme,
-                closure=expected_closure,
-                request=request,
-                fpcp=computation.fpcp,
-                genesis=genesis,
-            )
-        )
-        if cited_roots_match:
-            from dataclasses import replace
+    expected_work = consume_whole_work_original(genesis)
+    if modern and ready_account is not None and not violations and type(received) is WholeWorkOriginalConsumption:
+        from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import _citation_subject_from_received_composition, _reference_from_subject
+        from lawvm.finland.enactment_genesis.whole_work_original_consumption import WholeWorkOriginalConsumptionStatus
 
-            compare_received = replace(received, checked_programme=None)
-        else:
-            citation_rejected = True
-    if (
-        citation_rejected
-        or type(received) is not WholeWorkOriginalConsumption
-        or compare_received != expected_work
-    ):
-        violations.append(
-            FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH
-        )
-    if computation.source_owned_closure != expected_closure:
-        violations.append(
-            FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
-        )
-    if source_account_rejected:
-        violations.append(
-            FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
-        )
+        if expected_work.status is WholeWorkOriginalConsumptionStatus.CONSUMED and computation.outcome is FragmentCompositionOutcome.PRODUCED:
+            expected_reference = _reference_from_subject(_citation_subject_from_received_composition(request, genesis, computation, blockers=()))
+            expected_work = replace(expected_work, checked_programme=expected_reference)
+    if type(received) is not WholeWorkOriginalConsumption or received != expected_work:
+        violations.append(FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH)
 
     return tuple(dict.fromkeys(violations))
 

@@ -9122,7 +9122,7 @@ def test_evidence_only_revision_stays_out_of_original_and_planner_projection() -
 def test_source_owned_closure_retains_owner_dispositions_for_pinned_original() -> None:
     """Pinned 2023/127 keeps the source-construction date and conditions.
 
-    Cut-4 stays missing. The contribution flag stays unresolved. The closure
+    Cut-4 receives the same source account. The contribution flag stays unresolved. The closure
     does not claim an effective state or a checked origin. The whole-work
     consumer keeps the cited programme, which mints no origin.
     """
@@ -9137,14 +9137,10 @@ def test_source_owned_closure_retains_owner_dispositions_for_pinned_original() -
     )
     from lawvm.finland.enactment_genesis.body_fragment_composition import (
         GROUPING_DEPENDENCY_EVIDENCED_EMPTY_NA,
-        GROUPING_DEPENDENCY_MISSING_SEMANTICS,
-        MISSING_SOURCE_OWNED_TEMPORAL_CLAIM_RELATION,
-        SourceOwnedProgrammeClosure,
         _grouping_dependency_evidence_available,
         _source_owned_temporal_claim_available,
     )
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
-        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
         TEMPORAL_APPLICABILITY_POPULATION,
         FragmentProgrammeClaimOutcome,
@@ -9196,7 +9192,7 @@ def test_source_owned_closure_retains_owner_dispositions_for_pinned_original() -
     assert type(by_eid["sec_7"].contribution) is OperativeTableContribution
     assert composition.cut4.commitment is not None
     assert all(
-        row.claim_kind is FragmentTemporalClaimKind.MISSING_SEMANTICS
+        row.claim_kind is FragmentTemporalClaimKind.SOURCE_FIXED_DATE_RETAINED
         for row in composition.cut4.commitment.temporal_claims
     )
     assert (
@@ -9208,8 +9204,8 @@ def test_source_owned_closure_retains_owner_dispositions_for_pinned_original() -
         is False
     )
     assert composition.fpcp is not None
-    assert composition.fpcp.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
-    assert composition.fpcp.account.outcome is FragmentProgrammeClaimOutcome.WITHHELD
+    assert composition.fpcp.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4
+    assert composition.fpcp.account.outcome is FragmentProgrammeClaimOutcome.PRODUCED
     assert all(
         row.unresolved_temporal_applicability is True
         for row in genesis.bounded_plain_section_content_bank.contributions
@@ -9262,25 +9258,8 @@ def test_source_owned_closure_retains_owner_dispositions_for_pinned_original() -
     assert programme.grouping_dependency_disposition == "evidenced_empty_na"
     assert not hasattr(received, "full_work_checked_origin")
     assert check_finland_body_fragment_composition(request, composition) == ()
-    forged = replace(
-        composition,
-        source_owned_closure=SourceOwnedProgrammeClosure(
-            closed=False,
-            claims_effective_state=False,
-            checked_finland_base_origin=None,
-            value_query_withheld=True,
-            fixed_dates=(),
-            represented_conditions=(),
-            grouping_facts=(),
-            named_residuals=(),
-            furniture_facts=(),
-            applicability_relation_id=MISSING_SOURCE_OWNED_TEMPORAL_CLAIM_RELATION,
-            grouping_disposition=GROUPING_DEPENDENCY_MISSING_SEMANTICS,
-            grouping_evidence_root=None,
-            owner_profile_id=None,
-            owner_account_root=None,
-        ),
-    )
+    assert composition.fpcp is not None
+    forged = replace(composition, fpcp=replace(composition.fpcp, account=replace(composition.fpcp.account, temporal_occurrences=())))
     assert (
         FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
         in check_finland_body_fragment_composition(request, forged)

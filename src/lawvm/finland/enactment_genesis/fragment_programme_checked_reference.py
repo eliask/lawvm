@@ -1,6 +1,7 @@
 """Checked reference to a produced plain-section fragment programme.
 
-The reference cites the readiness opt-in on ``FinlandBaseBodyFragmentComputation``.
+The reference cites the received claim account on ``FinlandBaseBodyFragmentComputation``.
+Historical J3 artifacts retain an explicit verification route.
 It is not stored on that account. It does not mint ``CheckedFinlandBaseOrigin``,
 a full-work origin, ``LegalStateValue``, or ``BaseHistoryOrigin``, and it does
 not authorize mutation. A plain-section fragment is not a full-work origin.
@@ -16,8 +17,8 @@ leaves them reported. The consumed root is not a second receipt and is not
 ``full_work_checked_origin``. The checker derives the citation subject
 from the request, the genesis, and the composition. A caller-supplied
 subject is not that derivation. A ``reference_root`` that matches the
-stored payload is envelope integrity, not that join. The checker does not
-recompute the statute and does not call the citer. The composition checker
+stored payload is envelope integrity, not that join. The checker freshly evaluates the original composition and its source owner;
+it does not build a second composition or call the citer. The composition checker
 reads the cited programme on the whole-work receipt. That read is not the
 checked-origin boundary.
 """
@@ -253,40 +254,12 @@ def cited_unsupported_plain_section_occurrence_ids(
     return tuple(row for row in raw if row not in consumed)
 
 
-def _fpcp_ready(
-    request: FinlandEnactmentGenesisRequest,
-    genesis,
-    composition: FinlandBaseBodyFragmentComputation,
-) -> bool:
-    """One checker call for this account. The predicate recomputes it.
-
-    An empty caller tuple is not that result. This citation does not check
-    and then ask the predicate to check the same account again.
-    """
-    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
-        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
-        shared_exact_checked_account_ready,
-    )
-
-    fpcp = composition.fpcp
-    if fpcp is None:
-        return False
-    if fpcp.account.profile_id != FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY:
-        return False
-    return shared_exact_checked_account_ready(
-        fpcp.account,
-        (),
-        request,
-        genesis,
-        cut2_account_root=composition.cut2.account.account_root,
-        ordered_contribution_keys=composition.cut2.account.ordered_contribution_keys,
-    )
-
-
 def citation_blockers(
     request: FinlandEnactmentGenesisRequest,
     genesis,
     composition: FinlandBaseBodyFragmentComputation,
+    *,
+    checked_account_profile_id: str | None = None,
 ) -> tuple[FragmentProgrammeCitationBlocker, ...]:
     """Fixed-order reasons a fragment citation stays withheld."""
     blockers: list[FragmentProgrammeCitationBlocker] = []
@@ -299,7 +272,10 @@ def citation_blockers(
         or genesis.programme_root is None
     ):
         blockers.append(FragmentProgrammeCitationBlocker.GENESIS_NOT_OBSERVATION_PRODUCED)
-    if check_finland_body_fragment_composition(request, composition):
+    composition_violations = check_finland_body_fragment_composition(
+        request, composition, checked_account_profile_id=checked_account_profile_id
+    )
+    if composition_violations:
         blockers.append(FragmentProgrammeCitationBlocker.COMPOSITION_CHECK_NONEMPTY)
     if (
         composition.outcome is not FragmentCompositionOutcome.PRODUCED
@@ -308,7 +284,29 @@ def citation_blockers(
         blockers.append(FragmentProgrammeCitationBlocker.COMPOSITION_NOT_PRODUCED)
     if composition.cut4.commitment is None:
         blockers.append(FragmentProgrammeCitationBlocker.CUT4_COMMITMENT_ABSENT)
-    if not _fpcp_ready(request, genesis, composition):
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        _expected_programme_profile,
+        _ready_programme_account,
+    )
+
+    # A freshly received produced cut-4 already establishes every readiness
+    # law for this exact account. Do not traverse/hash it again merely to
+    # project the same proposition into a citation.
+    ready = not composition_violations and composition.cut4.outcome is ProgrammeClosureOutcome.PRODUCED
+    if not ready:
+        # A cut withheld for another cause may still retain ready historical
+        # evidence. Preserve that narrower blocker distinction.
+        expected = _expected_programme_profile(request, checked_account_profile_id, nested=False)
+        account = None if composition_violations or composition.fpcp is None else composition.fpcp.account
+        ready = (
+            _ready_programme_account(
+                account,
+                ordered_contribution_keys=composition.cut2.account.ordered_contribution_keys,
+                expected_profile_id=expected,
+            )
+            is not None
+        )
+    if not ready:
         blockers.append(FragmentProgrammeCitationBlocker.FPCP_NOT_READY)
     return tuple(blockers)
 
@@ -360,13 +358,26 @@ def fragment_programme_citation_subject(
     request: FinlandEnactmentGenesisRequest,
     genesis,
     composition: FinlandBaseBodyFragmentComputation,
+    *,
+    checked_account_profile_id: str | None = None,
 ) -> FragmentProgrammeCitationSubject:
-    """Read the citation subject off facts the caller already built.
+    """Receive the original subject once, then project this composition."""
+    blockers = citation_blockers(request, genesis, composition, checked_account_profile_id=checked_account_profile_id)
+    return _citation_subject_from_received_composition(request, genesis, composition, blockers=blockers)
 
-    One blocker pass decides the outcome. This does not cite and does not
-    build a second composition. The returned subject carries no reference hash.
+
+def _citation_subject_from_received_composition(
+    request: FinlandEnactmentGenesisRequest,
+    genesis,
+    composition: FinlandBaseBodyFragmentComputation,
+    *,
+    blockers: tuple[FragmentProgrammeCitationBlocker, ...],
+) -> FragmentProgrammeCitationSubject:
+    """Pure projection inside the exact computation already received.
+
+    No public checker accepts these blockers as qualification. The external
+    reference receiver derives them itself from the original subject.
     """
-    blockers = citation_blockers(request, genesis, composition)
     cited = not blockers
     commitment = composition.cut4.commitment
     fpcp = composition.fpcp
@@ -384,9 +395,7 @@ def fragment_programme_citation_subject(
             )
             for row in commitment.temporal_claims
         )
-        calendar_dates = tuple(
-            row.payload.calendar_date for row in fpcp.account.temporal_occurrences
-        )
+        calendar_dates = tuple(row.payload.calendar_date for row in fpcp.account.temporal_occurrences)
         grouping_disposition = commitment.grouping_dependency_disposition
         grouping_evidence = commitment.grouping_dependency_evidence_root
     consumed_population_root = bound_original_content_population_root(genesis)
@@ -397,11 +406,7 @@ def fragment_programme_citation_subject(
     return FragmentProgrammeCitationSubject(
         profile_id=FI_FRAGMENT_PROGRAMME_CHECKED_REFERENCE_V1,
         work_id=request.work_id,
-        outcome=(
-            FragmentProgrammeCitationOutcome.CITED
-            if cited
-            else FragmentProgrammeCitationOutcome.WITHHELD
-        ),
+        outcome=(FragmentProgrammeCitationOutcome.CITED if cited else FragmentProgrammeCitationOutcome.WITHHELD),
         blockers=blockers,
         full_work_checked_origin=None,
         authorizes_mutation=False,
@@ -461,48 +466,43 @@ def assemble_fragment_programme_checked_reference(
     request: FinlandEnactmentGenesisRequest,
     genesis,
     composition: FinlandBaseBodyFragmentComputation,
+    *,
+    checked_account_profile_id: str | None = None,
 ) -> FragmentProgrammeCheckedReference:
     """Build the reference from frozen upstream computations. Does not mint origin."""
     return _reference_from_subject(
-        fragment_programme_citation_subject(request, genesis, composition)
+        fragment_programme_citation_subject(request, genesis, composition, checked_account_profile_id=checked_account_profile_id)
     )
 
 
 def _cite_from_request(
     request: FinlandEnactmentGenesisRequest,
+    *,
+    checked_account_profile_id: str | None = None,
 ) -> FragmentProgrammeCheckedReference:
-    """External citation. Body-fragment composition does not call this.
-
-    The depth guard is held across this build so a completeness re-entry does
-    not assemble another citation.
-    """
-    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
-        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
-    )
-    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
-        _checked_programme_depth,
-    )
+    """Build the requested current or explicit historical composition once."""
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import _checked_programme_depth
 
     token = _checked_programme_depth.set(_checked_programme_depth.get() + 1)
     try:
         genesis = compute_finland_enactment_genesis(request)
         composition = compute_finland_body_fragment_composition(
-            request,
-            observation_genesis=genesis,
-            checked_account_profile_id=(
-                FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
-            ),
+            request, observation_genesis=genesis, checked_account_profile_id=checked_account_profile_id
         )
-        return assemble_fragment_programme_checked_reference(request, genesis, composition)
+        return assemble_fragment_programme_checked_reference(
+            request, genesis, composition, checked_account_profile_id=checked_account_profile_id
+        )
     finally:
         _checked_programme_depth.reset(token)
 
 
 def cite_fragment_programme_checked_reference(
     request: FinlandEnactmentGenesisRequest,
+    *,
+    checked_account_profile_id: str | None = None,
 ) -> FragmentProgrammeCheckedReference:
-    """Cite the readiness opt-in for ``request``. Withhold when it is not produced."""
-    return _cite_from_request(request)
+    """Cite this request's programme; old J3 is an explicit historical route."""
+    return _cite_from_request(request, checked_account_profile_id=checked_account_profile_id)
 
 
 def check_fragment_programme_checked_reference(
@@ -510,6 +510,8 @@ def check_fragment_programme_checked_reference(
     reference: FragmentProgrammeCheckedReference,
     genesis,
     composition: FinlandBaseBodyFragmentComputation,
+    *,
+    checked_account_profile_id: str | None = None,
 ) -> tuple[FragmentProgrammeReferenceCheckViolation, ...]:
     """Join ``reference`` to the subject of this request's composition.
 
@@ -527,6 +529,7 @@ def check_fragment_programme_checked_reference(
         request,
         genesis,
         composition,
+        checked_account_profile_id=checked_account_profile_id,
     )
     violations: list[FragmentProgrammeReferenceCheckViolation] = []
     if reference.authorizes_mutation:

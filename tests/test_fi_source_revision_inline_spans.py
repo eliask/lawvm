@@ -10,7 +10,7 @@ import pytest
 from lawvm.finland.enactment_genesis import body_fragment_composition as body
 from lawvm.finland.enactment_genesis import fragment_programme_claims as f
 from lawvm.finland.regulated_action_validity import NATIVE_UNIT_ID, RETAINED_REGULATED_ACTION_CONDITION
-from tests.test_fi_source_revision_inline_condition import NativeOriginal, native as native_source_fixture
+from tests.test_fi_source_revision_inline_condition import NativeOriginal, _composition_with_source_account, native as native_source_fixture
 
 native = native_source_fixture
 V3 = f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3
@@ -45,7 +45,7 @@ def _reseal(account, **changes):
     return replace(changed, account_root=f._recomputed_account_root(changed))
 
 
-def test_actual_three_channels_are_fully_accounted_without_readiness_promotion(native: NativeOriginal):
+def test_actual_three_channels_are_fully_accounted_without_origin_promotion(native: NativeOriginal):
     account = native.composition.source_construction_account
     assert account is not None and account.profile_id == V4
     assert native.composition.check_violations == () and _check(native, account) == ()
@@ -92,9 +92,9 @@ def test_actual_three_channels_are_fully_accounted_without_readiness_promotion(n
     assert closure.owner_profile_id == V4 and closure.owner_account_root == account.account_root
     assert [(r.section_eid, r.calendar_date) for r in closure.fixed_dates] == [("sec_9", "2023-01-31")]
     assert all(r.calendar_date is None for r in closure.represented_conditions)
-    assert native.receipt.checked_programme is None
-    assert native.composition.fpcp.profile_id == f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
-    assert native.composition.fpcp.account.outcome is f.FragmentProgrammeClaimOutcome.WITHHELD
+    assert native.receipt.checked_programme is not None
+    assert native.composition.fpcp.profile_id == V4
+    assert native.composition.fpcp.account.outcome is f.FragmentProgrammeClaimOutcome.PRODUCED
 
 
 @pytest.mark.parametrize("mutation", ["missing", "foreign_atom", "wrong_relation", "wide", "short", "family", "grammar", "terminal"])
@@ -260,7 +260,7 @@ def test_current_receiver_rejects_source3_downgrade_and_checks_without_predecess
     assert body.check_finland_body_fragment_composition(native.request, native.composition) == ()
     old = native.source3.account
     assert _check(native, old) == () and old.named_residuals
-    legacy = replace(native.composition, source_construction_account=old, source_owned_closure=body._source_owned_closure_from_account(old, profile_read=True))
+    legacy = _composition_with_source_account(native.composition, old)
     assert body.FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH in body.check_finland_body_fragment_composition(native.request, legacy)
 
 
@@ -294,7 +294,7 @@ def test_actual_consumer_rejects_resealed_inline_identity_substitution(native: N
     ))
     forged = _reseal(account, coverage_atoms=tuple(changed if a is actual else a for a in account.coverage_atoms))
     closure = body._source_owned_closure_from_account(forged, profile_read=True)
-    computation = replace(native.composition, source_construction_account=forged, source_owned_closure=closure)
+    computation = _composition_with_source_account(native.composition, forged)
     assert body.FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH in body.check_finland_body_fragment_composition(native.request, computation)
     monkeypatch.setattr(f, "check_fragment_programme_claims", lambda *args, **kwargs: ())
     assert body.check_finland_body_fragment_composition(native.request, computation) == ()

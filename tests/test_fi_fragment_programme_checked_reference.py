@@ -14,8 +14,7 @@ from lawvm.finland.enactment_genesis import (
     FragmentProgrammeCitationBlocker,
     FragmentProgrammeCitationOutcome,
     FragmentProgrammeReferenceCheckViolation,
-    check_fragment_programme_checked_reference,
-    cite_fragment_programme_checked_reference,
+    check_fragment_programme_checked_reference as check_entry,
     compute_finland_body_fragment_composition,
 )
 from lawvm.finland.enactment_genesis.body_fragment_composition import (
@@ -38,6 +37,15 @@ from tests.test_fi_enactment_genesis_witnesses import (
     _genesis_for_produced_bss,
 )
 
+
+
+def cite_fragment_programme_checked_reference(request):
+    """Preserve the explicit historical J3 artifact and receiving route."""
+    return cite_entry(request, checked_account_profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY)
+
+
+def check_fragment_programme_checked_reference(request, reference, genesis, composition):
+    return check_entry(request, reference, genesis, composition, checked_account_profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY)
 
 _ORIGINAL_REVISION = "rev:farchive:2023/127:7e63b4f72a67c558"
 _PLAIN_BANK_EIDS = ("sec_2", "sec_3", "sec_4", "sec_8", "sec_9")
@@ -180,7 +188,7 @@ def test_native_2023_127_fragment_is_cited_and_full_work_origin_stays_unset() ->
     assert reference.fpcp_account_root == opted.fpcp.account.account_root
     assert opted.source_owned_closure.closed is False
     assert opted.source_owned_closure.named_residuals == ()
-    assert plain.outcome is FragmentCompositionOutcome.WITHHELD
+    assert plain.outcome is FragmentCompositionOutcome.PRODUCED
     assert plain.account.checked_finland_base_origin is None
     assert plain.source_owned_closure.checked_finland_base_origin is None
     assert plain.source_owned_closure.claims_effective_state is False
@@ -197,7 +205,8 @@ def test_native_2023_127_fragment_is_cited_and_full_work_origin_stays_unset() ->
 
     received = consume_whole_work_original(genesis)
     assert attach_independently_checked_programme(
-        request, received, reference, genesis, opted
+        request, received, reference, genesis, opted,
+        checked_account_profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
     ).checked_programme == reference
     rewritten_grouping = _with_rehashed_root(
         reference,
@@ -209,7 +218,8 @@ def test_native_2023_127_fragment_is_cited_and_full_work_origin_stays_unset() ->
     ) == (FragmentProgrammeReferenceCheckViolation.REFERENCE_MISMATCH,)
     assert (
         attach_independently_checked_programme(
-            request, received, rewritten_grouping, genesis, opted
+            request, received, rewritten_grouping, genesis, opted,
+            checked_account_profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
         ).checked_programme
         is None
     )
@@ -306,15 +316,15 @@ def test_one_citation_checks_the_ready_account_once() -> None:
     def wrapped(*args, **kwargs):
         names = [frame.name for frame in traceback.extract_stack()[:-1]]
         account = args[2]
-        direct = names[-1] == "shared_exact_checked_account_ready"
-        if direct and "_fpcp_ready" in names:
+        direct = names[-1] == "_receive_exact_claim_account"
+        if direct and "fragment_programme_citation_subject" in names:
             citation_roots.append(account.account_root)
             captured["request"] = args[0]
             captured["genesis"] = args[1]
             captured["account"] = account
             captured["cut2_account_root"] = kwargs["cut2_account_root"]
             captured["ordered_contribution_keys"] = kwargs["ordered_contribution_keys"]
-        elif receiving and direct:
+        elif receiving and names[-1] == "shared_exact_checked_account_ready":
             receive_roots.append(account.account_root)
         return real(*args, **kwargs)
 

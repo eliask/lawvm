@@ -1,7 +1,7 @@
 """Composition checker on the 2023/127 readiness opt-in.
 
 The opt-in account is the account ``compute_finland_body_fragment_composition``
-builds. The plain entry stays withheld. Neither path mints a checked origin.
+builds. The plain entry receives source4. Neither path mints a checked origin.
 """
 
 from lawvm.finland.enactment_genesis import compute_finland_body_fragment_composition
@@ -11,12 +11,12 @@ from lawvm.finland.enactment_genesis.body_fragment_composition import (
     check_finland_body_fragment_composition,
 )
 from lawvm.finland.enactment_genesis.fragment_programme_claims import (
-    FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
+    FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
     FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
 )
 
 
-def test_opt_in_composition_check_is_empty_and_plain_path_stays_withheld() -> None:
+def test_historical_opt_in_and_current_source_account_both_check_without_origin() -> None:
     from tests.test_fi_enactment_genesis_witnesses import (
         _bss_and_bytes_for_work,
         _genesis_for_produced_bss,
@@ -44,10 +44,17 @@ def test_opt_in_composition_check_is_empty_and_plain_path_stays_withheld() -> No
     assert opted.account.checked_finland_base_origin is None
     assert opted.account.legal_state_value is None
     assert opted.account.base_history_origin is None
-    assert check_finland_body_fragment_composition(request, opted) == ()
-    assert plain.fpcp.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
-    assert plain.outcome is FragmentCompositionOutcome.WITHHELD
-    assert plain.cut4.outcome is ProgrammeClosureOutcome.WITHHELD
+    assert check_finland_body_fragment_composition(request, opted, checked_account_profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY) == ()
+    # The candidate's valid old profile does not choose the current receiver.
+    assert check_finland_body_fragment_composition(request, opted)
+    from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import assemble_fragment_programme_checked_reference, check_fragment_programme_checked_reference
+
+    old_reference = assemble_fragment_programme_checked_reference(request, genesis, opted, checked_account_profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY)
+    assert check_fragment_programme_checked_reference(request, old_reference, genesis, opted, checked_account_profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY) == ()
+    assert check_fragment_programme_checked_reference(request, old_reference, genesis, opted)
+    assert plain.fpcp.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4
+    assert plain.outcome is FragmentCompositionOutcome.PRODUCED
+    assert plain.cut4.outcome is ProgrammeClosureOutcome.PRODUCED
     assert plain.account.checked_finland_base_origin is None
     assert check_finland_body_fragment_composition(request, plain) == ()
     assert [

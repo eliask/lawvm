@@ -4473,7 +4473,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     assert composed_closure.claims_effective_state is False
     assert composed_closure.checked_finland_base_origin is None
     assert composed_closure.value_query_withheld is True
-    assert composed.checked_programme is None
+    assert composed.checked_programme is not None
     assert composed_closure.owner_profile_id == owner_profile
     assert composed_closure.grouping_evidence_root
     assert composed_closure.grouping_disposition == "evidenced_empty_na"
@@ -4493,11 +4493,12 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     assert composed_closure.furniture_facts == ()
     assert "2023-01-26" not in {row.calendar_date for row in composed_closure.fixed_dates}
     assert source_accounts
-    outer = next(row for row in compositions if row.source_owned_closure is composed_closure)
+    outer = next(row for row in compositions if row.source_owned_closure == composed_closure)
     assert outer.check_violations == ()
     assert outer.account.checked_finland_base_origin is None
     assert outer.fpcp is not None
-    assert outer.fpcp.profile_id == claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
+    assert outer.fpcp.profile_id == owner_profile
+    assert outer.source_construction_account is outer.fpcp.account
     stored_account = outer.source_construction_account
     assert stored_account is not None
     assert stored_account.profile_id == owner_profile
@@ -4725,7 +4726,8 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
         )
         assert failed is True
         assert refused == _withheld_source_owned_closure()
-        bad_read = dataclasses.replace(outer, source_construction_account=bad_account, source_owned_closure=bad_closure)
+        bad_read = dataclasses.replace(outer, fpcp=dataclasses.replace(outer.fpcp, account=bad_account, check_violations=()))
+        assert bad_read.source_owned_closure == bad_closure
         assert (
             FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
             in check_finland_body_fragment_composition(outer.request, bad_read)
@@ -4733,12 +4735,10 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
 
     forged_composition = dataclasses.replace(
         outer,
-        whole_work_original=dataclasses.replace(outer.whole_work_original, work_id="not-the-work"),
-        source_owned_closure=_withheld_source_owned_closure(),
+        whole_work_original=dataclasses.replace(outer.whole_work_original, work_id="not-the-work", checked_programme=None),
     )
     forged_violations = check_finland_body_fragment_composition(outer.request, forged_composition)
     assert FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH in forged_violations
-    assert FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH in forged_violations
 
     # Keep type-crossing negatives populated after the closed projection emptied
     # the grouping/furniture/residual slots.
@@ -4887,6 +4887,6 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
         _project_on_plan(composed_closure, supersession="2023-01-31")
     assert composed_closure.closed is True
     assert composed_closure.named_residuals == ()
-    assert composed.checked_programme is None
+    assert composed.checked_programme is not None
     assert composed_closure.checked_finland_base_origin is None
     assert tuple(member.name for member in FinlandPlanComputationStatus) == ("NOT_COMPUTED",)

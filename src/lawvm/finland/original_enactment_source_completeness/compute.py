@@ -1117,9 +1117,17 @@ def compute_original_enactment_source_completeness(
         )
 
     plain = genesis.elaboration.account.plain_section_content
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
+    )
+
+    # V0 records the historical shape-only cut2/3 probe, including its
+    # withheld composition outcome. Descendant programme readiness is not
+    # this ancestor's proposition or a candidate-selected fallback.
     composition = compute_finland_body_fragment_composition(
         genesis_request,
         observation_genesis=genesis,
+        checked_account_profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
     )
     product = composition.cut3.product
     fragment_scope = None if product is None else product.claimed_scope

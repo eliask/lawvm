@@ -4837,6 +4837,32 @@ def _recomputed_account_root(account: FragmentProgrammeClaimAccount) -> str:
     )
 
 
+def _exact_checked_account_ready_laws(
+    account: FragmentProgrammeClaimAccount,
+    *,
+    ordered_contribution_keys: tuple[str, ...],
+) -> bool:
+    """Read readiness laws after this boundary's fresh owning evaluation.
+
+    This is a pure projection inside an immutable computation, not a public
+    promotion predicate. The caller must independently receive the exact subject and its root.
+    These outcome/coverage laws do not reserialize already checked evidence.
+    """
+    if (
+        account.outcome is not FragmentProgrammeClaimOutcome.PRODUCED
+        or account.named_residuals != ()
+        or not account.member_bundles
+        or not account.temporal_occurrences
+        or _blocking_disposition_count(account, TEMPORAL_APPLICABILITY_POPULATION) != 0
+        or _blocking_disposition_count(account, GENESIS_GROUPING_DEPENDENCY_POPULATION) != 0
+        or not _retained_summary_law(account, ordered_contribution_keys)
+        or not _attachment_law(account)
+        or not _grouping_empty_coverage_law(account)
+    ):
+        return False
+    return True
+
+
 def shared_exact_checked_account_ready(
     account: FragmentProgrammeClaimAccount | None,
     violations: tuple[FpcpCheckViolation, ...],
@@ -4871,15 +4897,10 @@ def shared_exact_checked_account_ready(
         or account.ordered_contribution_keys != ordered_contribution_keys
         or account.account_root != _recomputed_account_root(account)
         or not account.account_root
-        or account.outcome is not FragmentProgrammeClaimOutcome.PRODUCED
-        or account.named_residuals != ()
-        or not account.member_bundles
-        or not account.temporal_occurrences
-        or _blocking_disposition_count(account, TEMPORAL_APPLICABILITY_POPULATION) != 0
-        or _blocking_disposition_count(account, GENESIS_GROUPING_DEPENDENCY_POPULATION) != 0
-        or not _retained_summary_law(account, ordered_contribution_keys)
-        or not _attachment_law(account)
-        or not _grouping_empty_coverage_law(account)
+    ):
+        return False
+    if not _exact_checked_account_ready_laws(
+        account, ordered_contribution_keys=ordered_contribution_keys,
     ):
         return False
     recomputed = check_fragment_programme_claims(

@@ -10,7 +10,7 @@ import pytest
 from lawvm.finland.enactment_genesis import body_fragment_composition as body
 from lawvm.finland.enactment_genesis import fragment_programme_claims as f
 from lawvm.finland.regulated_action_validity import NATIVE_UNIT_ID
-from tests.test_fi_source_revision_inline_condition import NativeOriginal, native as native_source_fixture
+from tests.test_fi_source_revision_inline_condition import NativeOriginal, _composition_with_source_account, native as native_source_fixture
 
 
 native = native_source_fixture
@@ -108,7 +108,7 @@ def test_explicit_source3_preserves_rich_claims_and_unrelated_population(native:
     closure = body._source_owned_closure_from_account(account, profile_read=True)
     assert closure is not None and not closure.closed
     assert [r.residual_id for r in closure.named_residuals] == ["expiry_strategy_plan_validity_sec_1"]
-    assert native.receipt.checked_programme is None
+    assert native.receipt.checked_programme is not None
     assert native.composition.account.checked_finland_base_origin is None
 
 
@@ -208,7 +208,7 @@ def test_real_body_receiver_rejects_coherent_rich_forgery_with_no_closure_change
     closure = body._source_owned_closure_from_account(forged, profile_read=True)
     # Closure roots deliberately follow the forged owner; all other fields agree.
     assert replace(closure, owner_account_root=native.composition.source_owned_closure.owner_account_root) == native.composition.source_owned_closure
-    composition = replace(native.composition, source_construction_account=forged, source_owned_closure=closure)
+    composition = _composition_with_source_account(native.composition, forged)
     monkeypatch.setattr(body, "close_source_owned_programme", lambda *args: closure)
     assert body.FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH in body.check_finland_body_fragment_composition(native.request, composition)
     monkeypatch.setattr(f, "check_fragment_programme_claims", lambda *args, **kwargs: ())
@@ -219,17 +219,18 @@ def test_modern_receiver_has_no_historical_profile_fallback(native: NativeOrigin
     baseline = _baseline(native)
     assert baseline.profile_id == V2
     closure = body._source_owned_closure_from_account(baseline, profile_read=True)
-    forged = replace(native.composition, source_construction_account=baseline, source_owned_closure=closure)
+    forged = _composition_with_source_account(native.composition, baseline)
     assert body.FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH in body.check_finland_body_fragment_composition(native.request, forged)
 
 
-def test_nested_receiver_cannot_admit_a_positive_source3_account(native: NativeOriginal):
+def test_nested_receiver_cannot_admit_a_positive_current_source_account(native: NativeOriginal):
     token = body._check_depth.set(1)
     try:
         violations = body.check_finland_body_fragment_composition(native.request, native.composition)
     finally:
         body._check_depth.reset(token)
-    assert body.FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH in violations
+    assert body.FragmentCompositionCheckViolation.PROFILE_PAIRING_MISMATCH in violations
+    assert body.FragmentCompositionCheckViolation.CUT4_CHECK_FAILED in violations
     assert f.source_revision_inline_condition_atom(native.request).unit_id == NATIVE_UNIT_ID
 
 

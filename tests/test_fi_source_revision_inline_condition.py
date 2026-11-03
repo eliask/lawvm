@@ -111,6 +111,33 @@ def native() -> NativeOriginal:
     return NativeOriginal(composition.request, composition, receipt, payload, citations[0], dependencies[0], source3)
 
 
+
+def _composition_with_source_account(composition, account):
+    """Coherently forge the sole retained account and its citation envelope."""
+    from lawvm.finland.enactment_genesis import fragment_programme_checked_reference as reference
+
+    assert composition.fpcp is not None
+    if account.profile_id == f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4:
+        # Reseal the whole dependent empty-population and cut/root envelope;
+        # rejection must not merely notice that these copied hashes are stale.
+        coverages = tuple(replace(cert, coverage_account_root=account.coverage_account_root, coverage_root=f.empty_claim_coverage_root_for(relation_id=cert.relation_id, empty_na_proposition_id=cert.empty_na_proposition_id, coverage_account_root=account.coverage_account_root, relevant_claim_count=cert.relevant_claim_count, blocking_unknown_count=cert.blocking_unknown_count)) for cert in account.empty_coverages)
+        grouping = account.grouping
+        if grouping.empty_coverage is not None:
+            cert = next(cert for cert in coverages if cert.relation_id == grouping.empty_coverage.relation_id)
+            grouping = replace(grouping, empty_coverage=cert, grouping_evidence_root=cert.coverage_root)
+        account = replace(account, empty_coverages=coverages, grouping=grouping)
+        account = replace(account, account_root=f._recomputed_account_root(account))
+    changed = replace(composition, fpcp=replace(composition.fpcp, profile_id=account.profile_id, account=account, check_violations=()))
+    if account.profile_id == f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4 and account.outcome is f.FragmentProgrammeClaimOutcome.PRODUCED:
+        cut4 = body._seal_cut4_from_account(composition.request, composition.observation_genesis, composition.cut2, composition.cut3, ready_account=account)
+        root = body.body_fragment_composition_root_for(request_root=composition.request.request_root, account_root=composition.account.account_root, outcome=composition.outcome, cut2_elaboration_root=composition.cut2.elaboration_root, cut3_construction_root=composition.cut3.construction_root, cut4_closure_root=cut4.closure_root, cut2_check_result_root=composition.cut2.check_result_root, cut3_check_result_root=composition.cut3.check_result_root, cut4_check_result_root=cut4.check_result_root)
+        claim = body.body_fragment_composition_claim_root_for(request_root=composition.request.request_root, outcome=composition.outcome, account_root=composition.account.account_root, composition_root=root, check_result_root=composition.check_result_root)
+        changed = replace(changed, cut4=cut4, composition_root=root, claim_root=claim)
+    if changed.whole_work_original.checked_programme is not None:
+        citation = reference._reference_from_subject(reference._citation_subject_from_received_composition(changed.request, changed.observation_genesis, changed, blockers=()))
+        changed = replace(changed, whole_work_original=replace(changed.whole_work_original, checked_programme=citation))
+    return changed
+
 def test_explicit_source3_retains_clause_classification_and_its_frontier(native: NativeOriginal) -> None:
     account = native.source3.account
     assert account is not None
@@ -133,7 +160,7 @@ def test_explicit_source3_retains_clause_classification_and_its_frontier(native:
     assert represented[0].calendar_date is None
     assert not closure.closed
     assert [row.residual_id for row in closure.named_residuals] == ["expiry_strategy_plan_validity_sec_1"]
-    assert native.receipt.checked_programme is None
+    assert native.receipt.checked_programme is not None
     assert native.composition.account.checked_finland_base_origin is None
 
 
@@ -331,7 +358,7 @@ def test_real_composition_receiver_rejects_coherent_foreign_atom_classification(
         forged_account = replace(forged_account, profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION)
     forged_account = replace(forged_account, account_root=f._recomputed_account_root(forged_account))
     forged_closure = body._source_owned_closure_from_account(forged_account, profile_read=True)
-    forged = replace(native.composition, source_construction_account=forged_account, source_owned_closure=forged_closure)
+    forged = _composition_with_source_account(native.composition, forged_account)
     # Seed a corrupted projection producer, including its coherent account and
     # roots. The actual receiving checker must independently read source.
     monkeypatch.setattr(body, "close_source_owned_programme", lambda *args: forged_closure)
@@ -378,6 +405,6 @@ def test_real_receiver_rejects_resealed_foreign_atom_metadata(
     forged_account = replace(forged_account, account_root=f._recomputed_account_root(forged_account))
     closure = body._source_owned_closure_from_account(forged_account, profile_read=True)
     assert any(fact.section_eid == "sec_2" and fact.retained_classification == RETAINED_REGULATED_ACTION_CONDITION for fact in closure.represented_conditions)
-    forged = replace(native.composition, source_construction_account=forged_account, source_owned_closure=closure)
+    forged = _composition_with_source_account(native.composition, forged_account)
     monkeypatch.setattr(body, "close_source_owned_programme", lambda *args: closure)
     assert body.FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH in body.check_finland_body_fragment_composition(native.request, forged)

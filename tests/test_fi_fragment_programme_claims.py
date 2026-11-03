@@ -72,7 +72,8 @@ def _native_composition(work_id: str):
     bss, payload, revision_id = _bss_and_bytes_for_work(work_id)
     request, genesis = _genesis_for_produced_bss(bss, payload, revision_id)
     composition = compute_finland_body_fragment_composition(
-        request, observation_genesis=genesis
+        request, observation_genesis=genesis,
+        checked_account_profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
     )
     return request, genesis, composition
 

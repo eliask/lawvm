@@ -276,6 +276,8 @@ def attach_independently_checked_programme(
     reference: FragmentProgrammeCheckedReference,
     genesis: FinlandEnactmentGenesisComputation,
     composition: FinlandBaseBodyFragmentComputation,
+    *,
+    checked_account_profile_id: str | None = None,
 ) -> WholeWorkOriginalConsumption:
     """Keep a cited programme only when the checker derives a join.
 
@@ -303,7 +305,8 @@ def attach_independently_checked_programme(
             or reference.authorizes_mutation
             or reference.work_id != received.work_id
             or check_fragment_programme_checked_reference(
-                request, reference, genesis, composition
+                request, reference, genesis, composition,
+                checked_account_profile_id=checked_account_profile_id,
             )
         ):
             return received
@@ -318,6 +321,8 @@ def whole_work_receipt_for_composition(
     fpcp: FragmentProgrammeClaimComputation | None,
     reference: FragmentProgrammeCheckedReference | None = None,
     readiness_composition: FinlandBaseBodyFragmentComputation | None = None,
+    *,
+    checked_account_profile_id: str | None = None,
 ) -> WholeWorkOriginalConsumption:
     """Receipt for this composition. The readiness profile does not cite itself.
 
@@ -333,7 +338,8 @@ def whole_work_receipt_for_composition(
     ):
         return received
     return attach_independently_checked_programme(
-        request, received, reference, genesis, readiness_composition
+        request, received, reference, genesis, readiness_composition,
+        checked_account_profile_id=checked_account_profile_id,
     )
 
 

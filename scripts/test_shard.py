@@ -1418,10 +1418,11 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_operative_source_construction.py",
         "test_fi_source_construction_j3_fail_closed.py",
         # Versioned exact-source clause, rich and complete inline accounting;
-        # whole-work readiness and origin stay withheld.
+        # source-owned fragment readiness, with full-work origin withheld.
         "test_fi_source_revision_inline_condition.py",
         "test_fi_source_revision_inline_spans.py",
         "test_fi_source_revision_rich_correspondence.py",
+        "test_fi_source_owned_programme_readiness.py",
         # Composition checker on the 2023/127 readiness opt-in. No origin mint.
         "test_fi_j3_composition_check.py",
         # External citation of that fragment programme. Full-work origin stays unset.
