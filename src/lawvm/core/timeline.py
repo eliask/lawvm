@@ -34,6 +34,7 @@ from lawvm.core.ir import (
     ProvisionTimeline,
     ProvisionVersion,
     ProvisionWriteOrigin,
+    CommittedContributionWriteOrigin,
     build_legal_operation_without_scope_confidence,
     operation_write_origin_or_none,
     version_source_grouping_key,
@@ -200,6 +201,8 @@ from lawvm.core.timeline_results import (
     TimelineCompleteHistoryInputAccount,
     TimelineCompleteHistoryInputAgreement,
     TimelineCommittedVersionInput,
+    TimelineCommittedContributionCandidateDerivation,
+    TimelineCommittedContributionPrimaryOutputDerivation,
     TimelineIssue,
     TimelineIssueKind,
     TimelinePreExecutionObservation,
@@ -213,6 +216,7 @@ from lawvm.core.timeline_results import (
     derive_committed_contribution_version_producer,
     derive_committed_contribution_version_producers,
     timeline_checked_history_composition_output_projection,
+    _project_received_timeline_checked_history_composition,
     timeline_ordinary_history_composition_output_projection,
     check_standalone_checked_history_ordinary_interval_occurrence_join,
     check_timeline_checked_history_composition,
@@ -6531,8 +6535,32 @@ def _check_original_timeline_final_metadata(
     if prepared is None:
         return ("original_unavailable",)
     errors: set[str] = set()
-    expected: dict[str, tuple[bytes, int]] = {}
+    expected: dict[str, tuple[bytes, int] | TimelineCommittedContributionCandidateDerivation] = {}
     input_account_root = compiled.input_account.account_root
+    original_contributions: dict[str, tuple[
+        TimelineCommittedContributionCandidateDerivation,
+        TimelineCommittedContributionPrimaryOutputDerivation,
+    ]] = {}
+    history = compiled.history_input
+    if type(history) is TimelineParentCheckedCompositionRelation:
+        # The enclosing query just received this exact complete parent from
+        # separately held source/process originals. No filtered output table
+        # nominates the committed-terminal denominator.
+        for wave in history.composition.waves:
+            for terminal in (*wave.account.member_terminals, *wave.account.account_residual_terminals):
+                if type(terminal) is not TimelineCommittedVersionInput:
+                    continue
+                producer = derive_committed_contribution_version_producer(terminal)
+                origin = derive_committed_contribution_write_origin(terminal, producer)
+                candidate = derive_committed_contribution_candidate(terminal, producer, origin)
+                primary = derive_committed_contribution_primary_output(
+                    producer=producer.producer, candidate_derivation=candidate,
+                    address=LegalAddress(path=terminal.resolved_target_path),
+                )
+                if producer.producer.producer_root in original_contributions:
+                    errors.add("duplicate_original_contribution")
+                original_contributions[producer.producer.producer_root] = (candidate, primary)
+    observed_contributions: set[str] = set()
 
     def source_value(source: OperationSource | None) -> bytes:
         # Python JSON-value equality merges 1, 1.0 and True. The existing
@@ -6541,10 +6569,37 @@ def _check_original_timeline_final_metadata(
 
     def check_version(
         version: ProvisionVersion,
-        metadata: tuple[bytes, int],
+        metadata: tuple[bytes, int] | TimelineCommittedContributionCandidateDerivation,
         *,
         population: str,
     ) -> None:
+        if isinstance(metadata, TimelineCommittedContributionCandidateDerivation):
+            candidate = metadata.candidate
+            if version.source is not None:
+                errors.add(f"{population}_contribution_source")
+            if type(version.operation_sequence) is not int or version.operation_sequence != candidate.operation_sequence:
+                errors.add(f"{population}_contribution_sequence")
+            origin = version.replay_origin
+            if type(origin) is not CommittedContributionWriteOrigin:
+                errors.add(f"{population}_contribution_origin")
+            else:
+                try:
+                    # Reconstruct the existing tiny origin carrier to validate
+                    # exact primitive species and derived root without mutating
+                    # the submitted origin or copying any IR/source population.
+                    actual_origin = dc_replace(origin)
+                except (AttributeError, TypeError, ValueError):
+                    errors.add(f"{population}_contribution_origin_shape")
+                else:
+                    if actual_origin != candidate.replay_origin or origin.origin_root != metadata.origin_root:
+                        errors.add(f"{population}_contribution_origin")
+            # Value/expiry enrichment stays at its existing witnessed event
+            # owner. These are creator metadata omitted by old value codecs;
+            # unknown enactment must never be filled from a nearby operation.
+            if (type(version.content_hash) is not str
+                or type(version.enacted) is not str or version.enacted != candidate.enacted):
+                errors.add(f"{population}_contribution_facts")
+            return
         source, sequence = metadata
         if type(version.operation_sequence) is not int or version.operation_sequence != sequence:
             errors.add(f"{population}_sequence")
@@ -6555,7 +6610,7 @@ def _check_original_timeline_final_metadata(
 
     for row in compiled.finish_bundle.produced_version_population.rows:
         producer = row.producer
-        metadata: tuple[bytes, int]
+        metadata: tuple[bytes, int] | TimelineCommittedContributionCandidateDerivation
         if type(producer) is BaseVersionProducer:
             metadata = (source_value(None), 0)
         elif type(producer) is OperationVersionProducer:
@@ -6580,9 +6635,22 @@ def _check_original_timeline_final_metadata(
                 continue
             event = prepared.prepared_temporal_events[ref.occurrence_coordinate]
             metadata = (source_value(event.source), 0)
+        elif type(producer) is CommittedContributionVersionProducer:
+            if producer.producer_root not in original_contributions:
+                errors.add("contribution_original")
+                continue
+            candidate, primary = original_contributions[producer.producer_root]
+            if producer.producer_root in observed_contributions:
+                errors.add("duplicate_contribution_primary")
+            observed_contributions.add(producer.producer_root)
+            if (row.output_role is not TimelineProducedVersionOutputRole.COMMITTED_CONTRIBUTION_PRIMARY
+                or row.output_subject != primary.output_subject or row.address != primary.address):
+                errors.add("contribution_primary")
+            if _provision_version_root(row.initial_version) != primary.output_key.final_version_root:
+                errors.add("contribution_initial_value")
+            check_version(row.initial_version, candidate, population="initial")
+            metadata = candidate
         else:
-            # Ordinary-parent history has no positive checked-contribution
-            # producer. A different species needs its own original binding.
             errors.add("unsupported_producer")
             continue
         key = row.output_key.key_root
@@ -6590,6 +6658,9 @@ def _check_original_timeline_final_metadata(
             errors.add("duplicate_output")
         expected[key] = metadata
         check_version(row.final_version, metadata, population="final")
+
+    if observed_contributions != set(original_contributions):
+        errors.add("contribution_original_population")
 
     if placements is None:
         placements = _decode_timeline_canonical_preimage(
@@ -6817,6 +6888,9 @@ def _require_original_timeline_execution(
         base=base,
         label_norm=label_norm,
     )
+    # None retains the established broader run-local/unqualified prestate
+    # contract. Receiving checked contribution custody does not promote it
+    # into an independently proved original append-only prestate relation.
     if prestate_disagreements:
         refuse("execution.immediate_prestate", ", ".join(prestate_disagreements))
 
@@ -6934,9 +7008,10 @@ def materialize_verified_parent_pit_ex(
 ) -> MaterializationResult:
     """Query one original-bound parent finish without a substitutable map.
 
-    This ordinary-parent profile has no migration/lineage or scheduler adjustment.
+    This complete-parent profile has no migration/lineage or scheduler adjustment.
     It establishes custody of the raw history; it does not establish a checked
-    source origin or upgrade the materializer's legal-value qualification.
+    source origin, broaden original prestate qualification, or upgrade the
+    materializer's legal-value qualification.
     """
     if type(compiled) is not VerifiedTimelineCompilation:
         raise TypeError("verified parent query requires its exact owned compilation")
@@ -6953,9 +7028,15 @@ def materialize_verified_parent_pit_ex(
         )
 
     history = compiled.history_input
-    if type(history) is not OrdinaryCompositionCompileInput:
-        refuse("history_input", "this receiving profile requires ordinary parent history")
-    ordinary = history.relation
+    ordinary = history.relation if type(history) is OrdinaryCompositionCompileInput else None
+    checked = history if type(history) is TimelineParentCheckedCompositionRelation else None
+    if ordinary is None and checked is None:
+        refuse("history_input", "this receiving profile requires complete ordinary or checked parent history")
+    if checked is not None:
+        try:
+            TimelineParentCheckedCompositionRelation.__post_init__(checked)
+        except AttributeError as exc:
+            raise TypeError("verified checked parent history has missing composition fields") from exc
     prepared = original.prepared_input_relation
     if prepared is None:
         refuse("original.prepared_input_relation", "original compiler population is unavailable")
@@ -6999,15 +7080,16 @@ def materialize_verified_parent_pit_ex(
         != tuple(_timeline_input_temporal_event_projection(event) for event in prepared.prepared_temporal_events)
     ):
         refuse("execution.original_population", "execution history changed its independently received original occurrences")
-    custody = timeline_ordinary_history_original_custody_from_receiving(original)
-    if history.original_custody != custody:
-        refuse("original_custody", "ordinary history changed separately retained process custody")
-    complete = _timeline_complete_history_input_account_from_legacy(
-        compiled.input_account,
-        ordered_temporal_event_root=_ordered_temporal_event_population_root(prepared.prepared_temporal_events),
-    )
-    if complete != compiled.complete_history_input_account:
-        refuse("complete_history_input_account", "complete history differs from the original population")
+    if type(history) is OrdinaryCompositionCompileInput:
+        custody = timeline_ordinary_history_original_custody_from_receiving(original)
+        if history.original_custody != custody:
+            refuse("original_custody", "ordinary history changed separately retained process custody")
+        complete = _timeline_complete_history_input_account_from_legacy(
+            compiled.input_account,
+            ordered_temporal_event_root=_ordered_temporal_event_population_root(prepared.prepared_temporal_events),
+        )
+        if complete != compiled.complete_history_input_account:
+            refuse("complete_history_input_account", "complete history differs from the original population")
     received = check_timeline_parent_composition_receiving(
         original,
         actual_base=base,
@@ -7020,31 +7102,56 @@ def materialize_verified_parent_pit_ex(
         actual_base_date=prepared.base_date,
         actual_base_enacted_date=prepared.base_enacted_date,
         actual_label_normalization_policy_id=prepared.label_normalization_policy_id,
-        actual_ordinary_history_composition=ordinary.composition,
-        actual_ordinary_history_expected_population=ordinary.expected_population,
+        actual_ordinary_history_composition=None if ordinary is None else ordinary.composition,
+        actual_ordinary_history_expected_population=None if ordinary is None else ordinary.expected_population,
+        actual_checked_history_composition=None if checked is None else checked.composition,
+        actual_checked_history_expected_population=None if checked is None else checked.expected_population,
     )
     if type(received) is not TimelineParentCompositionAgreement:
         refuse("parent_receiving", "owning parent checker rejected the original-to-history relation")
-    if type(received.history) is not TimelineParentOrdinaryCompositionRelation:
-        refuse("parent_receiving.history", "owning checker changed the admitted ordinary history mode")
-    projection = timeline_ordinary_history_composition_output_projection(
-        ordinary.composition,
-        expected_population=ordinary.expected_population,
-        original_custody=history.original_custody,
-    )
-    binding = bind_ordinary_history_composition_to_frozen_output(
-        composition_expectation=canonical_json_bytes(projection),
-        expected_composition_root=ordinary.composition.composition_root,
-        expected_original_custody_root=history.original_custody.custody_root,
-        product=compiled.frozen_output_product,
-        output_verification=verification,
-    )
-    if type(binding) is not TimelineOrdinaryHistoryOutputBindingAgreement:
-        refuse("history_binding", "ordinary original-to-product binding rejected this finish")
-    output_composition = TimelineParentOrdinaryOutputComposition(
-        relation=received.history,
-        output_binding=binding,
-    )
+    if type(history) is OrdinaryCompositionCompileInput:
+        ordinary = history.relation
+        if type(received.history) is not TimelineParentOrdinaryCompositionRelation:
+            refuse("parent_receiving.history", "owning checker changed the admitted ordinary history mode")
+        projection = timeline_ordinary_history_composition_output_projection(
+            ordinary.composition,
+            expected_population=ordinary.expected_population,
+            original_custody=history.original_custody,
+        )
+        binding = bind_ordinary_history_composition_to_frozen_output(
+            composition_expectation=canonical_json_bytes(projection),
+            expected_composition_root=ordinary.composition.composition_root,
+            expected_original_custody_root=history.original_custody.custody_root,
+            product=compiled.frozen_output_product,
+            output_verification=verification,
+        )
+        if type(binding) is not TimelineOrdinaryHistoryOutputBindingAgreement:
+            refuse("history_binding", "ordinary original-to-product binding rejected this finish")
+        output_composition = TimelineParentOrdinaryOutputComposition(relation=received.history, output_binding=binding)
+    else:
+        if checked is None or type(received.history) is not TimelineParentCheckedCompositionRelation:
+            refuse("parent_receiving.history", "owning checker changed the admitted checked history mode")
+        if (received.history.composition is not checked.composition
+            or received.history.expected_population is not checked.expected_population):
+            refuse("parent_receiving.history", "owning checker changed the exact checked original subject")
+        complete = TimelineCompleteHistoryInputAccount.from_legacy_with_checked_contribution_population(
+            compiled.input_account,
+            ordered_temporal_event_root=_ordered_temporal_event_population_root(prepared.prepared_temporal_events),
+            contribution_occurrence_roots=tuple(root for wave in checked.composition.waves for root in wave.account.contribution_occurrence_roots),
+        )
+        if complete != compiled.complete_history_input_account:
+            refuse("complete_history_input_account", "complete checked history differs from the original contribution population")
+        projection = _project_received_timeline_checked_history_composition(
+            checked.composition, expected_population=checked.expected_population,
+        )
+        checked_binding = bind_checked_history_input_to_frozen_output(
+            expectation=None, composition_expectation=canonical_json_bytes(projection),
+            expected_composition_root=checked.composition.composition_root,
+            product=compiled.frozen_output_product, output_verification=verification,
+        )
+        if type(checked_binding) is not TimelineCheckedHistoryOutputBindingAgreement:
+            refuse("history_binding", "checked original-to-product binding rejected this finish")
+        output_composition = TimelineParentCheckedOutputComposition(relation=received.history, output_binding=checked_binding)
     rebound = bind_timeline_parent_composition_to_frozen_output(
         parent_agreement=received,
         input_account=compiled.input_account,
@@ -7565,14 +7672,19 @@ def _compile_timelines_ex_captured(
                 )
             )
 
-        composition_check = check_timeline_checked_history_composition(
-            checked_history_composition,
-            expected_population=checked_history_composition_expected_population,
-        )
-        if type(composition_check) is not TimelineCheckedHistoryCompositionAgreement:
-            refuse_composition(
-                composition_check
+        if parent_composition_agreement is None:
+            composition_check = check_timeline_checked_history_composition(
+                checked_history_composition,
+                expected_population=checked_history_composition_expected_population,
             )
+            if type(composition_check) is not TimelineCheckedHistoryCompositionAgreement:
+                refuse_composition(composition_check)
+        elif (
+            type(parent_composition_agreement.history) is not TimelineParentCheckedCompositionRelation
+            or parent_composition_agreement.history.composition is not checked_history_composition
+            or parent_composition_agreement.history.expected_population is not checked_history_composition_expected_population
+        ):
+            raise TypeError("fresh parent receiving changed its exact checked composition")
         # Standalone only. Parent receiving input keeps slot and date reconstruction.
         # These tuples are the pre-filter compiler inputs, including excluded authority.
         if (
@@ -7709,9 +7821,15 @@ def _compile_timelines_ex_captured(
                     ),
                 )
             )
-        composition_projection = timeline_checked_history_composition_output_projection(
-            checked_history_composition,
-            expected_population=checked_history_composition_expected_population,
+        composition_projection = (
+            _project_received_timeline_checked_history_composition(
+                checked_history_composition,
+                expected_population=checked_history_composition_expected_population,
+            ) if parent_composition_agreement is not None else
+            timeline_checked_history_composition_output_projection(
+                checked_history_composition,
+                expected_population=checked_history_composition_expected_population,
+            )
         )
         composition_expectation = canonical_json_bytes(composition_projection)
 
@@ -7793,13 +7911,16 @@ def _compile_timelines_ex_captured(
         # This entry already admitted the exact original parent and derived its
         # canonical prewrite projection. The compatibility adapter remains the
         # admission boundary for the other entries, not a second boundary here.
-        if (
-            type(history_input) is not OrdinaryCompositionCompileInput
-            or parent_composition_agreement is None
-        ):
-            raise ValueError("verified parent compile requires one admitted ordinary parent history")
+        if type(history_input) is OrdinaryCompositionCompileInput:
+            required_history = history_input
+        elif type(history_input) is TimelineParentCheckedCompositionRelation:
+            required_history = history_input
+        else:
+            raise ValueError("verified parent compile requires one admitted complete parent history")
+        if parent_composition_agreement is None:
+            raise ValueError("verified parent compile requires its fresh original parent agreement")
         owned = _write_admitted_timelines(
-            history_input=history_input,
+            history_input=required_history,
             history_composition_projection=composition_projection,
             history_composition_expectation=composition_expectation,
             base=base,
@@ -8146,7 +8267,7 @@ def compile_verified_parent_timelines(
     ops: Sequence[LegalOperation],
     *,
     parent_receiving_input: TimelineParentCompositionReceivingInput,
-    history_input: OrdinaryCompositionCompileInput,
+    history_input: OrdinaryCompositionCompileInput | TimelineParentCheckedCompositionRelation,
     base_date: str = "",
     base_enacted_date: str = "",
     label_norm: Callable[[str], str] | None = None,
@@ -8157,14 +8278,32 @@ def compile_verified_parent_timelines(
     authorizations: tuple[ExecutionAuthorization, ...] = (),
     include_plan: bool = False,
 ) -> VerifiedTimelineCompilation:
-    """Compile one ordinary parent history directly to its required owned finish.
+    """Compile one complete parent history directly to its required owned finish.
 
     The parent receiving input is separate original custody. This entry never
     constructs the permissive legacy result or accepts a caller-owned map.
     Verification establishes history binding, not a checked legal origin.
     """
+    if type(history_input) is TimelineParentCheckedCompositionRelation:
+        try:
+            TimelineParentCheckedCompositionRelation.__post_init__(history_input)
+        except AttributeError as exc:
+            raise TypeError("verified checked parent history has missing composition fields") from exc
+        compiled = _compile_timelines_ex_captured(
+            base, list(ops), base_date=base_date, base_enacted_date=base_enacted_date,
+            label_norm=label_norm, label_normalization_policy_id=label_normalization_policy_id,
+            temporal_events=temporal_events, migration_events=migration_events,
+            authority_context=authority_context, authorizations=authorizations, include_plan=include_plan,
+            checked_history_composition=history_input.composition,
+            checked_history_composition_expected_population=history_input.expected_population,
+            parent_composition_receiving_input=parent_receiving_input,
+            _return_verified_parent=True,
+        )
+        if type(compiled) is not VerifiedTimelineCompilation:
+            raise TypeError("verified checked parent compile did not return its required owned result")
+        return compiled
     if type(history_input) is not OrdinaryCompositionCompileInput:
-        raise TypeError("verified parent compile requires admitted ordinary parent history")
+        raise TypeError("verified parent compile requires admitted ordinary parent history or complete checked parent history")
     ordinary = history_input.relation
     compiled = _compile_timelines_ex_captured(
         base,

@@ -281,7 +281,7 @@ def test_fi_raw_parent_primary_output_join_is_live(
     assert observed == [["2027-01-01", "2024-01-01"]]
 
 
-def test_required_parent_entry_and_receiver_are_explicitly_ordinary_only(
+def test_required_parent_entry_and_receiver_refuse_malformed_checked_history(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _permit_synthetic_parent_query_setup(monkeypatch)
@@ -290,9 +290,10 @@ def test_required_parent_entry_and_receiver_are_explicitly_ordinary_only(
     observed: list[bool] = []
 
     def query(compiled: VerifiedTimelineCompilation, original: Any, as_of: str, **kwargs: Any) -> Any:
-        # A nominal checked species is refused before interpreting its fields.
+        # Checked parent is an admitted arm now, but a bare nominal shell is
+        # still a typed shape refusal, never an ordinary-history fallback.
         checked = object.__new__(TimelineParentCheckedCompositionRelation)
-        with pytest.raises(TypeError, match="requires admitted ordinary parent history"):
+        with pytest.raises(TypeError, match="checked parent history has missing composition fields"):
             real_compile(
                 kwargs["base"],
                 [],
@@ -301,7 +302,7 @@ def test_required_parent_entry_and_receiver_are_explicitly_ordinary_only(
             )
         candidate = copy.copy(compiled)
         object.__setattr__(candidate, "history_input", checked)
-        with pytest.raises(timeline.VerifiedTimelineCompilationRefusal, match="requires ordinary parent history"):
+        with pytest.raises(TypeError, match="checked parent history has missing composition fields"):
             real_query(candidate, original, as_of, **kwargs)
         observed.append(True)
         return real_query(compiled, original, as_of, **kwargs)

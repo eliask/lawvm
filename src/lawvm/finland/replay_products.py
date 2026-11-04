@@ -4804,6 +4804,7 @@ def build_replay_products(
     )
     from lawvm.core.timeline_results import (
         OrdinaryCompositionCompileInput,
+        TimelineParentCheckedCompositionRelation,
         TimelineCompilationResult,
         VerifiedTimelineCompilation,
         materialization_result_to_stage_account,
@@ -5226,8 +5227,7 @@ def build_replay_products(
         and checked_transition_history_input is None
         and not storage_migration_events
         and not oracle_reflected_section_versions
-        and parent_checked_history_composition is None
-        and parent_ordinary_history_composition is not None
+        and (parent_checked_history_composition is not None or parent_ordinary_history_composition is not None)
     ):
         admitted_parent_history = admit_history_compile_input(
             entry="compile_timelines_ex",
@@ -5237,13 +5237,17 @@ def build_replay_products(
             ordinary_history_composition_expected_population=parent_ordinary_history_expected_population,
             parent_composition_receiving_input=parent_composition_receiving_input,
         )
-        if type(admitted_parent_history) is not OrdinaryCompositionCompileInput:
+        if type(admitted_parent_history) is OrdinaryCompositionCompileInput:
+            required_parent_history = admitted_parent_history
+        elif type(admitted_parent_history) is TimelineParentCheckedCompositionRelation:
+            required_parent_history = admitted_parent_history
+        else:
             raise TypeError("FI raw parent history did not admit its complete parent mode")
         compiled_absence = compile_verified_parent_timelines(
             base_ir,
             lo_ops,
             parent_receiving_input=parent_composition_receiving_input,
-            history_input=admitted_parent_history,
+            history_input=required_parent_history,
             base_enacted_date=_base_enacted_date,
             label_norm=fi_label_norm,
             temporal_events=resolved_temporal_events,

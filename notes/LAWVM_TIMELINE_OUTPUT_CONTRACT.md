@@ -38,20 +38,27 @@ compatible.
 
 ### Required parent compilation and receiving
 
-`compile_verified_parent_timelines` consumes admitted ordinary
-parent history and separately retained parent receiving input. It returns
+`compile_verified_parent_timelines` consumes admitted complete ordinary or
+checked parent history and separately retained parent receiving input. A
+singular checked-transition account is not complete parent custody. It returns
 `VerifiedTimelineCompilation` directly from the actual finish, without
 constructing `TimelineCompilationResult`. The required result retains its
 admitted history, complete influence, actual execution history, compile-owned
 absence context, issues, optional observation plan, and original-to-finish binding. Its
 map and frozen product are projections of that finish.
 
-The required ordinary-parent entry checks its original/compiler history at the
+The required parent entry checks its original/compiler history at the
 prewrite boundary and passes that exact admitted mode, canonical projection,
 input account and freshly derived complete account directly to the writer.
 It does not re-enter the optional-keyword compatibility adapter to repeat that
 admission. Direct and legacy entries retain their own compatibility boundary.
 This local reuse does not change the independent query receiving checks below.
+
+For checked parent history, that fresh original receiving also checks the exact
+composition and separately retained expected population. The same immutable
+computation projects that admitted composition without repeating its checker.
+The public standalone checked-history projection retains its own fresh owning
+check. No supplied agreement or issue tuple qualifies this local reuse.
 
 The execution history retains the actual writer's independently captured complete
 input account; its legacy input account is a read-only compatibility projection.
@@ -119,13 +126,23 @@ such as integer versus boolean that Python value equality would merge.
 Independently verified placement coordinates conserve this join with
 multiplicity. Base producers retain no source and sequence zero; operation
 producers retain their original source and sequence; standalone event producers
-retain their original event source and sequence zero. Expiry/variant enrichment
-preserves the creator's metadata. An unsupported positive producer is refused
-at this ordinary-parent boundary rather than assigned default metadata.
+retain their original event source and sequence zero. Checked contribution
+producers bind each original committed terminal to its canonical contribution
+producer, tagged origin, candidate and unique primary output. The original
+source/wave/member denominator is received before output filtering, retaining
+zero-output terminals and required influences. Each actual primary's role,
+subject, full address and initial intrinsic value must match that derivation.
+Initial, final and live copies retain source=None, the exact original integer
+sequence, honest missing enactment metadata and the original tagged contribution
+origin. Expiry/variant enrichment stays at its existing witnessed event owner
+and preserves creator metadata. Other unsupported positive producers are refused
+rather than assigned default metadata.
 The receiving profile accepts no migration placement, scheduler adjustment or
-substitute map. Finland uses it for ordinary parent legal-PIT histories that
-request neither migration nor oracle-reflected temporary adjustment. Other
-projection profiles retain their explicit compatibility route.
+substitute map. Finland uses it for complete ordinary or checked parent
+legal-PIT histories that request neither migration nor oracle-reflected
+temporary adjustment. Other
+projection profiles retain their explicit compatibility route. A refused
+required history does not fall back to a permissive compile or map receiver.
 
 Immediate prestates are captured during the actual fold, after preceding
 operations and standalone event applications, rather than from an up-front
@@ -147,12 +164,20 @@ use a prefix of the final chronological map. Unknown or broader trace families
 retain exact run-local timeline revision values as compatibility evidence and their
 prior serving checks; they do not acquire an imported checked-binding claim.
 No old frozen profile is reinterpreted as a prestate or consumed-order commitment.
+Checked-parent custody does not broaden that independently qualified prestate
+family: an existing unqualified run-local result remains unqualified, including
+in a mixed ordinary/contribution history.
 
 This establishes custody of the raw history and preserves unresolved
 influence. It does not establish a checked original source, a source-complete
 legal query, or an independent selection/composition-cut proof. The existing
 three frozen commitment meanings and historical artifact encodings are
 unchanged.
+
+The raw-query observation's current supported family still excludes positive
+contribution producers. Their complete census remains unsupported evidence;
+checked-parent raw custody does not turn it into legal-state eligibility,
+checked origin or protected default-serving qualification.
 
 ## 2. Complete producer denominator
 

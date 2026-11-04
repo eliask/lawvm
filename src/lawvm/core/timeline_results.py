@@ -16674,6 +16674,21 @@ def timeline_checked_history_composition_output_projection(
             "composition output projection requires an independently checked composition: "
             f"{checked.path}: {checked.detail}"
         )
+    return _project_received_timeline_checked_history_composition(
+        composition, expected_population=expected_population,
+    )
+
+
+def _project_received_timeline_checked_history_composition(
+    composition: TimelineCheckedHistoryComposition,
+    *,
+    expected_population: TimelineCheckedHistoryCompositionExpectedPopulation,
+) -> dict[str, JsonValue]:
+    """Pure projection inside one freshly checked original-parent computation.
+
+    External/standalone callers use the public fresh-checking entry above.
+    No supplied agreement, boolean or violation tuple qualifies this helper.
+    """
 
     wave_rows: list[JsonValue] = []
     for wave in composition.waves:
