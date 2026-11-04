@@ -118,6 +118,28 @@ def test_many_min_count_enforced() -> None:
     assert not r.ok
 
 
+def test_many_preserves_commit_for_later_failure_and_minimum() -> None:
+    unit = seq(cat("NUM"), commit(cat("LUKU")))
+    rival = seq(cat("NUM"), cat("LUKU"), cat("COMMA"))
+    result = choice(seq(many(unit), cat("PYKALA")), rival)(
+        _cur("NUM", "LUKU", "COMMA")
+    )
+    assert not result.ok and result.committed
+    minimum = many(unit, min_count=2)(_cur("NUM", "LUKU", "COMMA"))
+    assert not minimum.ok and minimum.committed
+
+
+def test_many_committed_item_can_end_at_ordinary_terminator() -> None:
+    unit = seq(cat("NUM"), commit(cat("LUKU")))
+    result = seq(many(unit), cat("PYKALA"))(_cur("NUM", "LUKU", "PYKALA"))
+    assert result.ok and result.committed
+    uncommitted = choice(
+        seq(many(cat("NUM")), cat("PYKALA")),
+        seq(cat("NUM"), cat("LUKU")),
+    )(_cur("NUM", "LUKU"))
+    assert uncommitted.ok
+
+
 def test_many_guards_against_nonconsuming_loop() -> None:
     nonconsuming = optional(cat("NUM"))  # always succeeds, may not advance
     with pytest.raises(RuntimeError):

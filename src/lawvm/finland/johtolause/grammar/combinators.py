@@ -286,6 +286,7 @@ def many(parser: Parser[T], *, min_count: int = 0) -> Parser[list[T]]:
     def run(c: Cursor) -> ParseResult[list[T]]:
         values: list[T] = []
         cur = c
+        committed = False
         furthest: Expectation | None = None
         while True:
             r = parser(cur)
@@ -299,9 +300,12 @@ def many(parser: Parser[T], *, min_count: int = 0) -> Parser[list[T]]:
                 raise RuntimeError("many(): parser succeeded without consuming input")
             values.append(r.unwrap())
             cur = r.next
+            committed = committed or r.committed
         if len(values) < min_count:
-            return ParseResult.failure(c.pos, f"at least {min_count} repetitions", furthest=furthest)
-        return ParseResult.success(values, cur, furthest=furthest)
+            return ParseResult.failure(
+                c.pos, f"at least {min_count} repetitions", committed=committed, furthest=furthest,
+            )
+        return ParseResult.success(values, cur, committed=committed, furthest=furthest)
 
     return run
 
