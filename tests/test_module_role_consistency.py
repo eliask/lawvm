@@ -375,16 +375,6 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         deletion_trigger="Delete or wire after the canonical CNF verifier preserves expected-universe and residual parity.",
     ),
     FrontierOwnership(
-        module="lawvm.core.coverage_totality",
-        classification="test_only_live",
-        owner="complexity-reduction/core-coverage-totality",
-        expires_on=date(2026, 11, 30),
-        stop_condition="Stop extending coverage-unit taxonomy until the canonical coverage report consumer is selected.",
-        banked_artifact="tests/test_coverage_totality_audit.py",
-        parity_or_replacement="The carrier partitions coverage evidence and never turns an uncovered unit into legal state.",
-        deletion_trigger="Delete or wire after the canonical coverage account preserves partition and residual parity.",
-    ),
-    FrontierOwnership(
         module="lawvm.core.ctsf_admission_gate",
         classification="test_only_live",
         owner="complexity-reduction/core-ctsf-admission",
@@ -1339,7 +1329,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
                 "withheld."
             ),
             banked_artifact=(
-                "tests/test_fi_fragment_programme_claims.py"
+                "tests/test_fi_source_owned_programme_readiness.py"
             ),
             parity_or_replacement=(
                 "Native receive terminals qualify the receiving checker only. "

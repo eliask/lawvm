@@ -1,9 +1,9 @@
 {
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
-    "dead": 121,
-    "live": 1734,
-    "test_only_live": 107
+    "dead": 119,
+    "live": 1737,
+    "test_only_live": 106
   },
   "replay_counts": {
     "exercised": 241,
@@ -19,7 +19,6 @@
     "lawvm.core.invariant_generator",
     "lawvm.core.know_invariants",
     "lawvm.core.must_trace",
-    "lawvm.core.node_kind_registry",
     "lawvm.core.operation_family_matrix",
     "lawvm.core.performance_dossier",
     "lawvm.core.proof_surfaces",
@@ -130,8 +129,7 @@
     "lawvm.us_federal.classifier_admission",
     "lawvm.us_federal.effect_candidates",
     "lawvm.us_federal.import_statute",
-    "lawvm.us_federal.import_usc_release",
-    "lawvm.us_federal.structured_state"
+    "lawvm.us_federal.import_usc_release"
   ],
   "test_only_live": [
     "lawvm.core.address_label_residue",
@@ -142,7 +140,6 @@
     "lawvm.core.authority_verifier",
     "lawvm.core.claim_surface_manifest",
     "lawvm.core.cnf_checker",
-    "lawvm.core.coverage_totality",
     "lawvm.core.ctsf_admission_gate",
     "lawvm.core.ctsf_rules",
     "lawvm.core.exact_node_replace_translation",
