@@ -594,10 +594,10 @@ def _same_locus(expected: AddressClosedLocus, actual: AddressClosedLocus) -> boo
     )
 
 
-def _require_subject(facet: AddressClosedRefusalFacet, subject: object) -> None:
+def _require_subject(facet: AddressClosedRefusalFacet, subject: AddressClosedRefusalSubject) -> None:
     match facet:
         case AddressClosedRefusalFacet.WORK:
-            expected_type: type[object] = WorkRefusalSubject
+            expected_type: type[AddressClosedRefusalSubject] = WorkRefusalSubject
         case AddressClosedRefusalFacet.EXPRESSION:
             expected_type = ExpressionRefusalSubject
         case AddressClosedRefusalFacet.COMPARTMENT_POPULATION:
@@ -774,7 +774,9 @@ def _value_root(
     return leaf_hash(_ROOT_DOMAIN, body)
 
 
-def _encode_locus(locus: AddressClosedLocus) -> dict[str, object]:
+def _encode_locus(
+    locus: AddressClosedLocus,
+) -> dict[str, str | int | list[dict[str, str]] | dict[str, str]]:
     return {
         "compartment_id": locus.compartment_id,
         "content": [
@@ -796,13 +798,13 @@ def _encode_parent(parent: AddressClosedParent) -> dict[str, str]:
     assert_never(parent)
 
 
-def _require_compartments(value: object) -> tuple[str, ...]:
+def _require_compartments(value: tuple[str, ...]) -> tuple[str, ...]:
     if type(value) is not tuple:
         raise TypeError("compartments must be a tuple")
     return tuple(_token(item, label="compartment_id") for item in value)
 
 
-def _require_loci(value: object) -> tuple[AddressClosedLocus, ...]:
+def _require_loci(value: tuple[AddressClosedLocus, ...]) -> tuple[AddressClosedLocus, ...]:
     if type(value) is not tuple:
         raise TypeError("loci must be a tuple")
     loci: list[AddressClosedLocus] = []
@@ -813,7 +815,7 @@ def _require_loci(value: object) -> tuple[AddressClosedLocus, ...]:
     return tuple(loci)
 
 
-def _require_content(value: object) -> tuple[AdmittedContentComponent, ...]:
+def _require_content(value: tuple[AdmittedContentComponent, ...]) -> tuple[AdmittedContentComponent, ...]:
     if type(value) is not tuple:
         raise TypeError("content must be a tuple")
     content: list[AdmittedContentComponent] = []
@@ -824,7 +826,7 @@ def _require_content(value: object) -> tuple[AdmittedContentComponent, ...]:
     return tuple(content)
 
 
-def _token(value: object, *, label: str) -> str:
+def _token(value: str, *, label: str) -> str:
     if type(value) is not str:
         raise TypeError(f"{label} must be a str")
     normalized = unicodedata.normalize("NFC", value)
@@ -833,7 +835,7 @@ def _token(value: object, *, label: str) -> str:
     return normalized
 
 
-def _sibling_order(value: object) -> int:
+def _sibling_order(value: int) -> int:
     if type(value) is not int:
         raise TypeError("sibling_order must be an int")
     if value < 0:

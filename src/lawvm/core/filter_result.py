@@ -43,11 +43,11 @@ FILTER_RESULT_CARRIER_SHAPE_RULE_ID: str = "filter_result.carrier_shape"
 FilterConservationStatus = Literal["proved", "violated"]
 
 
-def _filter_lane_identity_difference(
-    original: tuple[object, ...],
-    accepted: tuple[object, ...],
-    rejected: tuple[object, ...],
-    pending: tuple[object, ...],
+def _filter_lane_identity_difference[T](
+    original: tuple[T, ...],
+    accepted: tuple[T, ...],
+    rejected: tuple[T, ...],
+    pending: tuple[T, ...],
 ) -> tuple[int, int]:
     """Missing and foreign counts for this filter partition only.
 
@@ -63,7 +63,7 @@ def _filter_lane_identity_difference(
     return missing_count, duplicated_or_foreign_count
 
 
-def _require_occurrence_tuple(value: object, *, field_name: str) -> tuple[object, ...]:
+def _require_occurrence_tuple[T](value: tuple[T, ...], *, field_name: str) -> tuple[T, ...]:
     if type(value) is not tuple:
         raise TypeError(
             f"FilterConservationReport.{field_name} must be a tuple of occurrences"
@@ -71,9 +71,9 @@ def _require_occurrence_tuple(value: object, *, field_name: str) -> tuple[object
     return value
 
 
-def _ordered_occurrences_match(
-    bound: tuple[object, ...],
-    actual: Sequence[object],
+def _ordered_occurrences_match[T](
+    bound: tuple[T, ...],
+    actual: Sequence[T],
 ) -> bool:
     """True when both sequences are the same occurrences in the same order."""
 
@@ -83,7 +83,7 @@ def _ordered_occurrences_match(
 
 
 @dataclass(frozen=True, slots=True, match_args=False)
-class FilterConservationReport:
+class FilterConservationReport[T]:
     """Conservation report bound to one original population and its terminals.
 
     Counts are a projection of that binding, not a substitute for it. The
@@ -100,10 +100,10 @@ class FilterConservationReport:
     missing_count: int
     duplicated_or_foreign_count: int
     conservation_status: FilterConservationStatus
-    original_occurrences: tuple[object, ...] = ()
-    accepted_occurrences: tuple[object, ...] = ()
-    rejected_occurrences: tuple[object, ...] = ()
-    pending_occurrences: tuple[object, ...] = ()
+    original_occurrences: tuple[T, ...] = ()
+    accepted_occurrences: tuple[T, ...] = ()
+    rejected_occurrences: tuple[T, ...] = ()
+    pending_occurrences: tuple[T, ...] = ()
 
     def __post_init__(self) -> None:
         counts = (
@@ -317,7 +317,7 @@ class FilterConservationError(ValueError):
 def check_filter_result_conservation[T](
     input_items: Sequence[T],
     result: FilterResult[T],
-) -> FilterConservationReport:
+) -> FilterConservationReport[T]:
     """Check exact-instance totality/disjointness of a ``FilterResult``.
 
     Equal-looking and duplicate inputs are counted independently.  This avoids
@@ -358,7 +358,7 @@ def check_filter_result_conservation[T](
 def assert_filter_result_conservation[T](
     input_items: Sequence[T],
     result: FilterResult[T],
-) -> FilterConservationReport:
+) -> FilterConservationReport[T]:
     """Return the conservation proof or fail loud with concrete counts."""
     report = check_filter_result_conservation(input_items, result)
     if not report.is_conserved:
@@ -374,7 +374,7 @@ def assert_filter_result_conservation[T](
 
 def assert_filter_conservation_report_matches_result[T](
     result: FilterResult[T],
-    report: FilterConservationReport,
+    report: FilterConservationReport[T],
 ) -> None:
     """Fail unless ``report`` binds this result's exact terminal members.
 

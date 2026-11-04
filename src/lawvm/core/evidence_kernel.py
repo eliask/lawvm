@@ -156,7 +156,10 @@ def _require_unique_node_ids(graph: ProvenanceGraph) -> None:
         seen.add(node.node_id)
 
 
-def _reject_non_mapping_index(index: object, name: str) -> None:
+def _reject_non_mapping_index(
+    index: Mapping[str, ProvenanceAssertion] | Mapping[str, ProvenanceAttestation],
+    name: str,
+) -> None:
     if not isinstance(index, Mapping) or isinstance(index, (str, bytes)):
         raise _snapshot_error(
             f"{name} must be a mapping",
