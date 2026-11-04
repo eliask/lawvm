@@ -22,18 +22,35 @@ the source of truth; it must be re-derivable from a committed dossier).
 """
 import re
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import replace
+from typing import Never
 
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core import tree_ops as _tops
 from lawvm.core.regex_safety import compile_classifier_regex
+from lawvm.core.timeline_results import (
+    TimelineInfluenceActivation,
+    TimelineInfluenceAccountClassification,
+    TimelineInfluenceQuery,
+    TimelineInfluenceQueryType,
+    TimelineRequiredEffectInfluenceAccount,
+    classify_timeline_required_effect_influence_account,
+)
+from lawvm.core.timeline_occurrence import bind_timeline_named_source_target
 from lawvm.finland.ir_tree_dump import (
     format_ir_pretty,
     format_unified_statute,
 )
 from lawvm.finland.replay_entrypoint import replay_xml
 from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
+from lawvm.finland.replay_products import (
+    MaterializationSpec, ReplayProducts, _FI_LABEL_NORMALIZER_NAME,
+)
+from lawvm.finland.helpers import fi_label_norm
+from lawvm.finland.statute import ReplayResult
+from lawvm.finland.statute_id import engine_statute_id
 from lawvm.tools.hyperlinks import (
     consolidated_url_from_id,
     hyperlink,
@@ -98,6 +115,93 @@ def _render_text(
     )
 
 
+def _refuse_show_subject(rule_id: str, detail: str) -> Never:
+    print(f"ERROR: LAWVM_MATERIALIZATION_UNAVAILABLE: {rule_id}: {detail}", file=sys.stderr)
+    raise SystemExit(2)
+
+
+def _require_influence_safe_show_subject(
+    master: ReplayResult,
+    *,
+    statute_id: str,
+    as_of: str,
+    requested_path: tuple[tuple[str, str], ...] | None = None,
+    printed_path: tuple[tuple[str, str], ...] | None = None,
+) -> None:
+    """Receive required-effect uncertainty for the exact value being printed.
+
+    Inactive influence is not a checked source, legal state or complete query.
+    This reader retains its existing value projection and delegates the
+    time/scope relation to its canonical owner.
+    """
+    if type(master) is not ReplayResult:
+        # LOCAL_CLI_COMPAT: old manually assembled read fixtures have no
+        # products. A carried product is never interpreted through that shape.
+        if getattr(master, "products", None) is None:
+            return
+        _refuse_show_subject("lawvm.show.required_effect_subject_unavailable", "replay result is not the typed product owner")
+    products = master.products
+    if type(products) is not ReplayProducts:
+        _refuse_show_subject("lawvm.show.required_effect_subject_unavailable", "replay products are unavailable")
+    account = products.required_effect_influence_account
+    if account is None:
+        return
+    if type(account) is not TimelineRequiredEffectInfluenceAccount:
+        _refuse_show_subject("lawvm.show.required_effect_subject_unavailable", "required-effect account is unavailable")
+    spec = products.materialization_spec
+    if (type(spec) is not MaterializationSpec
+        or type(spec.as_of) is not str
+        or type(spec.query_type) is not str
+        or spec.query_type not in {"governing", "in_force"}):
+        _refuse_show_subject("lawvm.show.required_effect_subject_unavailable", "materialization selector is unavailable")
+    work = engine_statute_id(master.id)
+    if (engine_statute_id(statute_id) != work or account.affected_work_id != work
+        or (as_of and as_of != spec.as_of)):
+        _refuse_show_subject("lawvm.show.required_effect_subject_unavailable", "printed work or date differs from the retained materialization")
+    query_type = (TimelineInfluenceQueryType.GOVERNING
+                  if spec.query_type == "governing" else TimelineInfluenceQueryType.IN_FORCE)
+    def classify(path: tuple[tuple[str, str], ...] | None) -> TimelineInfluenceAccountClassification:
+        try:
+            query = TimelineInfluenceQuery(
+                affected_work_id=work, instant=spec.as_of,
+                query_type=query_type, requested_path=path,
+            )
+        except (TypeError, ValueError) as exc:
+            _refuse_show_subject("lawvm.show.required_effect_subject_unavailable", f"invalid materialization selector: {exc}")
+        return classify_timeline_required_effect_influence_account(account=account, query=query)
+
+    # Time irrelevance applies to every locus, including unsupported address
+    # transfers. It does not require rebuilding or normalizing the printed IR.
+    if classify(None).activation is TimelineInfluenceActivation.INACTIVE:
+        return
+    if printed_path is not None:
+        if (requested_path is None or products.timelines is None
+            or type(spec.label_normalizer) is not str or spec.label_normalizer != _FI_LABEL_NORMALIZER_NAME
+            or type(products.migration_events) is not tuple or products.migration_events
+            or type(spec.pit_input_adjustment) is not str or spec.pit_input_adjustment != "none"
+            or not _show_path_matches(printed_path, requested_path, label_key=fi_label_norm)):
+            _refuse_show_subject("lawvm.show.required_effect_subject_unavailable", "scoped print path has no supported materialization binding")
+
+        def normalize(address: LegalAddress) -> LegalAddress:
+            return replace(address, path=tuple((kind, fi_label_norm(label)) for kind, label in address.path))
+
+        try:
+            binding = bind_timeline_named_source_target(
+                LegalAddress(path=printed_path), owned_addresses=products.timelines,
+                normalize=normalize,
+            )
+        except (TypeError, ValueError) as exc:
+            _refuse_show_subject("lawvm.show.required_effect_subject_unavailable", f"invalid scoped print binding: {exc}")
+        if binding.bound_target is None:
+            _refuse_show_subject("lawvm.show.required_effect_subject_unavailable", "scoped print path has no owned timeline locus")
+        if classify(binding.bound_target.path).activation is TimelineInfluenceActivation.INACTIVE:
+            return
+    _refuse_show_subject(
+        "timeline.required_effect_influence_active",
+        f"required effect remains unresolved for {work} at {spec.as_of}",
+    )
+
+
 def main(args) -> None:
     """``lawvm show`` entry point.
 
@@ -151,6 +255,10 @@ def main(args) -> None:
         if node is None:
             print(f"(provision {address} not resolvable in replay output)", file=sys.stderr)
             sys.exit(1)
+        _require_influence_safe_show_subject(
+            master, statute_id=sid, as_of=as_of,
+            requested_path=tuple(addr), printed_path=tuple(path),
+        )
         if use_json:
             import json as _json
 
@@ -165,6 +273,7 @@ def main(args) -> None:
             print(_hyperlink_statute_tokens(render, enabled=link_enabled))
         return
 
+    _require_influence_safe_show_subject(master, statute_id=sid, as_of=as_of)
     if use_json:
         import json as _json
 
@@ -234,6 +343,28 @@ def _parse_address(addr: str) -> list[tuple[str, str]] | None:
     return parts or None
 
 
+def _show_path_matches(
+    path: tuple[tuple[str, str], ...],
+    parts: Sequence[tuple[str, str]],
+    *,
+    label_key: Callable[[str], str],
+) -> bool:
+    """One observing match law for the selected path and its declared policy."""
+    cursor = 0
+    for kind, label in parts:
+        wanted = label_key(label)
+        found = False
+        while cursor < len(path):
+            step_kind, step_label = path[cursor]
+            cursor += 1
+            if step_kind == kind and label_key(step_label) == wanted:
+                found = True
+                break
+        if not found:
+            return False
+    return True
+
+
 def _find_show_address(tree: IRNode, parts: list[tuple[str, str]]):
     """Return the first IR path whose steps cover the address.
 
@@ -242,21 +373,7 @@ def _find_show_address(tree: IRNode, parts: list[tuple[str, str]]):
     """
     leaf_kind, leaf_label = parts[-1]
     for path in _tops.find_all(tree, leaf_kind, leaf_label):
-        cursor = 0
-        covered = True
-        for kind, label in parts:
-            wanted = _tops.normalized_label_key(label)
-            found = False
-            while cursor < len(path):
-                step_kind, step_label = path[cursor]
-                cursor += 1
-                if step_kind == kind and _tops.normalized_label_key(step_label) == wanted:
-                    found = True
-                    break
-            if not found:
-                covered = False
-                break
-        if covered:
+        if _show_path_matches(path, parts, label_key=_tops.normalized_label_key):
             return path
     return None
 

@@ -2998,6 +2998,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_dump_tombstone_render.py",
         # `lawvm show` — pretty human-readable statute tree; counterpart to dump.
         "test_tools_show.py",
+        "test_tools_show_uncertainty.py",
         "test_fi_freshness_tool.py",
         "test_fi_provision_state.py",
         "test_fi_parse_view.py",
