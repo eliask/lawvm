@@ -74,6 +74,9 @@ class AmendmentSelectionRecord(TypedDict):
     included: bool
     selection_basis: str
     edge_kind: str
+    # Conserved receipt: every raw (amendment,parent,kind) edge row the index
+    # attested for this record's pair, in index order, multiplicity kept.
+    evidence_edge_kinds: list[str]
 
 
 class AmendmentSelectionResolution(NamedTuple):
@@ -116,6 +119,16 @@ class AmendmentSelectionCandidate:
     issue_date: dt.date | None
     title: str
     edge_kind: str = "oracle_amendedBy"
+    # Conserved receipt (AGENTS.md §1.8): every raw (amendment_id, edge_kind)
+    # row the index lists for this pair, in index order, multiplicity kept.
+    # Bound: the act-level index is lossy — it cannot establish occurrence
+    # completeness, so this receipt attests the recorded edge population for
+    # the pair without proving these are the only occurrences. The receipt is
+    # retained through SourceAdjudication.lineage but is not bound by the
+    # six-field checkpoint digest. ``edge_kind`` itself remains index-order
+    # last-wins (pre-existing); this tuple names every attesting edge so no
+    # input row is dropped.
+    evidence_edge_kinds: tuple[str, ...] = ()
     effective_date_qualification: FixedEntryIntoForceQualification | None = None
     source_correction_evidence: AmendmentSourceCorrectionEvidence | None = None
     rejected_source_correction_evidence: AmendmentSourceCorrectionEvidence | None = None
@@ -220,6 +233,7 @@ class _PendingSeparateCommencementCandidate:
     source_correction_evidence: AmendmentSourceCorrectionEvidence | None
     rejected_source_correction_evidence: AmendmentSourceCorrectionEvidence | None
     edge_kind: str
+    evidence_edge_kinds: tuple[str, ...]
     separate_target_statute_id: str | None
 
 
@@ -602,6 +616,8 @@ def check_finland_applicable_amendment_selection(
             )
             or record["effective_date_step"] != candidate.effective_date_step
             or record["edge_kind"] != candidate.edge_kind
+            or record.get("evidence_edge_kinds")
+            != list(candidate.evidence_edge_kinds)
             or record["sort_mode"] != mode
             or record["included"] is not True
             or record["effective_date_qualification"]
@@ -751,6 +767,15 @@ def _read_amendment_candidates(
             child_edges[parent_id] if parent_id in child_edges else ()
         )
     }
+    # Conserve every raw evidence edge row per amendment (multiplicity kept,
+    # no dedup, one linear pass preserving index order): the index may attest
+    # one (amendment,parent) relation through several channels, e.g.
+    # oracle_amendedBy + source_vts_explicit.
+    evidence_kinds_by_amendment: dict[str, list[str]] = {}
+    for _aid, _edge_kind in (
+        child_edges[parent_id] if parent_id in child_edges else ()
+    ):
+        evidence_kinds_by_amendment.setdefault(_aid, []).append(_edge_kind)
 
     def _candidate_from_qualification(
         row: _PendingSeparateCommencementCandidate,
@@ -843,6 +868,7 @@ def _read_amendment_candidates(
             issue_date=row.issue_date,
             title=row.title,
             edge_kind=row.edge_kind,
+            evidence_edge_kinds=row.evidence_edge_kinds,
             effective_date_qualification=effective_date_qualification,
             source_correction_evidence=row.source_correction_evidence,
             rejected_source_correction_evidence=(
@@ -851,7 +877,11 @@ def _read_amendment_candidates(
         )
 
     amendment_children = amendment_children_by_parent()
-    for amendment_id in (
+    # The index may list one (amendment,parent) relation once per evidence
+    # channel; repeated iteration emits byte-identical candidate rows, so the
+    # enumeration dedups by amendment_id (first occurrence) while every raw
+    # edge row is conserved on the candidate's evidence_edge_kinds receipt.
+    for amendment_id in dict.fromkeys(
         amendment_children[parent_id] if parent_id in amendment_children else ()
     ):
         xml_bytes = corpus.read_source(amendment_id)
@@ -939,6 +969,9 @@ def _read_amendment_candidates(
                 rejected_source_correction_evidence
             ),
             edge_kind=edge_kind_by_amendment.get(amendment_id, "oracle_amendedBy"),
+            evidence_edge_kinds=tuple(
+                evidence_kinds_by_amendment.get(amendment_id, ())
+            ),
             separate_target_statute_id=separate_target_statute_id,
         )
         candidates.append(row)
@@ -1004,6 +1037,7 @@ def _read_amendment_candidates(
                         pending.rejected_source_correction_evidence
                     ),
                     edge_kind=pending.edge_kind,
+                    evidence_edge_kinds=pending.evidence_edge_kinds,
                     separate_target_statute_id=pending.separate_target_statute_id,
                 ),
                 separate_witness=witness,
@@ -1205,4 +1239,5 @@ def _record_for_candidate(
         "included": True,
         "selection_basis": selection_basis,
         "edge_kind": candidate.edge_kind,
+        "evidence_edge_kinds": list(candidate.evidence_edge_kinds),
     }
