@@ -29,10 +29,12 @@ import hashlib
 import json
 from enum import StrEnum
 import re
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Literal, TypeIs, cast
 
+from lawvm.core.preparatory_reference import PreparatoryReference, PreparatoryReferenceConfidence
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import MetaClauseKind
+from lawvm.finland.enactment_genesis import furniture_source_construction as furniture_source
 from lawvm.finland.enactment_genesis.account import (
     FinlandEnactmentGenesisComputation,
 )
@@ -72,6 +74,12 @@ from lawvm.finland.regulated_action_validity import (
     receive_regulated_action_condition,
 )
 from lawvm.finland.enactment_genesis.furniture_source_construction import (
+    DocumentaryCheckResult,
+    FurnitureDocumentaryEvidence,
+    _admits_original_source,
+    check_furniture_documentary_evidence,
+    furniture_documentary_species_holds,
+    propose_furniture_documentary_evidence,
     FURNITURE_FAMILY_ID,
     FURNITURE_RETAINED_IDS,
     FurnitureRelation,
@@ -10933,14 +10941,15 @@ def _under_signatures_container(
     return False
 
 
-def signatory_identity_id_in_units(
+def _signatory_source_leaf(
     units: dict[str, FinlandFrozenSyntaxUnit],
     *,
     unit_id: str,
     section_eid: str | None,
     channel: CoverageChannel,
     text: str,
-) -> str | None:
+    _source_parents: dict[str, FinlandFrozenSyntaxUnit] | None = None,
+) -> tuple[FinlandFrozenSyntaxUnit, str] | None:
     """Identity id for one signatory leaf. A miss is not a discharge.
 
     The local name and the signatures container are construction witnesses.
@@ -10961,7 +10970,7 @@ def signatory_identity_id_in_units(
     unit = units.get(unit_id)
     if unit is None or unit.local_name != expected_local or unit.text != text or unit.children:
         return None
-    parents = _syntax_parents(units)
+    parents = _syntax_parents(units) if _source_parents is None else _source_parents
     parent = parents.get(unit_id)
     if parent is None or parent.local_name != "signature":
         return None
@@ -10970,7 +10979,15 @@ def signatory_identity_id_in_units(
     place = units.get(_SIGNATORY_PLACE_DATE_UNIT)
     if place is None or place.text != _SIGNATORY_PLACE_DATE_TEXT:
         return None
-    return identity
+    return unit, identity
+
+
+def signatory_identity_id_in_units(
+    units: dict[str, FinlandFrozenSyntaxUnit],
+    *, unit_id: str, section_eid: str | None, channel: CoverageChannel, text: str,
+) -> str | None:
+    source = _signatory_source_leaf(units, unit_id=unit_id, section_eid=section_eid, channel=channel, text=text)
+    return None if source is None else source[1]
 
 
 def signatory_identity_id(
@@ -11142,14 +11159,15 @@ def _under_preface(
     return False
 
 
-def work_title_id_in_units(
+def _work_title_source_leaf(
     units: dict[str, FinlandFrozenSyntaxUnit],
     *,
     unit_id: str,
     section_eid: str | None,
     channel: CoverageChannel,
     text: str,
-) -> str | None:
+    _source_parents: dict[str, FinlandFrozenSyntaxUnit] | None = None,
+) -> FinlandFrozenSyntaxUnit | None:
     """Retained id for the preface title leaf. A miss is not a discharge.
 
     The local name is a construction witness, not the relation conclusion.
@@ -11162,7 +11180,7 @@ def work_title_id_in_units(
     unit = units.get(unit_id)
     if unit is None or unit.local_name != "docTitle" or unit.text != text or unit.children:
         return None
-    parents = _syntax_parents(units)
+    parents = _syntax_parents(units) if _source_parents is None else _source_parents
     parent = parents.get(unit_id)
     if parent is None or parent.local_name != "p":
         return None
@@ -11171,7 +11189,15 @@ def work_title_id_in_units(
     number = units.get(_WORK_TITLE_NUMBER_UNIT)
     if number is None or number.text != _WORK_TITLE_NUMBER_TEXT:
         return None
-    return _WORK_TITLE_RETAINED
+    return unit
+
+
+def work_title_id_in_units(
+    units: dict[str, FinlandFrozenSyntaxUnit],
+    *, unit_id: str, section_eid: str | None, channel: CoverageChannel, text: str,
+) -> str | None:
+    source = _work_title_source_leaf(units, unit_id=unit_id, section_eid=section_eid, channel=channel, text=text)
+    return None if source is None else _WORK_TITLE_RETAINED
 
 
 def work_title_id(
@@ -11345,15 +11371,15 @@ def _hcontainer_named(
     return None
 
 
-def _preliminary_citation_partition(text: str) -> bool:
+def _preliminary_citation_reference(text: str) -> PreparatoryReference | None:
     """True when the existing citation owners cover this exact leaf.
 
     A preparatory EXACT record is one conjunct. It is not the relation.
     """
     if text != _PRELIMINARY_CITATION_TEXT or len(text) != 96:
-        return False
+        return None
     if text[0:41] != _PRELIMINARY_CITATION_HEAD or text[55:57] != " (" or text[67:69] != ") ":
-        return False
+        return None
     preparatory_acts = recognize_eu_acts(text, dialect=DIALECT_PREPARATORY)
     cross_acts = recognize_eu_acts(text, dialect=DIALECT_CROSS_REF)
     preparatory_celex = recognize_celex(text, dialect=DIALECT_PREPARATORY)
@@ -11366,7 +11392,7 @@ def _preliminary_citation_partition(text: str) -> bool:
         or len(cross_celex) != 1
         or len(journals) != 1
     ):
-        return False
+        return None
     act = preparatory_acts[0]
     other = cross_acts[0]
     if (
@@ -11383,7 +11409,7 @@ def _preliminary_citation_partition(text: str) -> bool:
         or other.number != act.number
         or other.year != act.year
     ):
-        return False
+        return None
     celex = preparatory_celex[0]
     other_celex = cross_celex[0]
     if (
@@ -11396,7 +11422,7 @@ def _preliminary_citation_partition(text: str) -> bool:
         or other_celex.celex != celex.celex
         or other_celex.celex_type != celex.celex_type
     ):
-        return False
+        return None
     journal = journals[0]
     if (
         journal.start != 69
@@ -11406,39 +11432,46 @@ def _preliminary_citation_partition(text: str) -> bool:
         or journal.date != "6.12.2021"
         or journal.page != "1"
     ):
-        return False
+        return None
     refs, _observations = PreparatoryRefRecognizer().recognize(text, "2023/127", (None, None))
     if len(refs) != 1:
-        return False
+        return None
     ref = refs[0]
-    return (
+    if (
         ref.kind is PreparatoryReferenceKind.EU_REGULATION
         and ref.canonical_id == "eu.celex.32021R2115"
         and ref.raw_text == "(EU) 2021/2115"
         and ref.oj_date == date(2021, 12, 6)
-    )
+    ):
+        return ref
+    return None
 
 
-def preliminary_citation_id_in_units(
+def _preliminary_citation_partition(text: str) -> bool:
+    return _preliminary_citation_reference(text) is not None
+
+
+def _preliminary_source_reference(
     units: dict[str, FinlandFrozenSyntaxUnit],
     *,
     unit_id: str,
     section_eid: str | None,
     channel: CoverageChannel,
     text: str,
-) -> str | None:
+    _source_parents: dict[str, FinlandFrozenSyntaxUnit] | None = None,
+) -> PreparatoryReference | None:
     """Retained id for the preliminary-work citation leaf. A miss is not a discharge.
 
     The container names are construction witnesses, not the relation conclusion.
     """
     if section_eid is not None or channel is not CoverageChannel.ELEMENT_TEXT:
         return None
-    if unit_id != _PRELIMINARY_CITATION_UNIT or not _preliminary_citation_partition(text):
+    if unit_id != _PRELIMINARY_CITATION_UNIT:
         return None
     unit = units.get(unit_id)
     if unit is None or unit.local_name != "p" or unit.text != text or unit.children:
         return None
-    parents = _syntax_parents(units)
+    parents = _syntax_parents(units) if _source_parents is None else _source_parents
     parent = parents.get(unit_id)
     if (
         parent is None
@@ -11452,7 +11485,15 @@ def preliminary_citation_id_in_units(
         return None
     if _hcontainer_named(parents, preliminary.unit_id, "conclusions") is None:
         return None
-    return _PRELIMINARY_CITATION_RETAINED
+    return _preliminary_citation_reference(text)
+
+
+def preliminary_citation_id_in_units(
+    units: dict[str, FinlandFrozenSyntaxUnit],
+    *, unit_id: str, section_eid: str | None, channel: CoverageChannel, text: str,
+) -> str | None:
+    source = _preliminary_source_reference(units, unit_id=unit_id, section_eid=section_eid, channel=channel, text=text)
+    return None if source is None else _PRELIMINARY_CITATION_RETAINED
 
 
 def preliminary_citation_id(
@@ -13155,3 +13196,155 @@ def check_payment_list_evidence_crosswalk(
     if crosswalk != expected:
         return (FpcpCheckViolation.PAYMENT_LIST_EVIDENCE_MALFORMED,)
     return ()
+
+
+# Source-to-documentary values extend the same exact-source constructions.
+# They are neither old T/G retained IDs nor a full source-regime/authority law.
+@dataclass(frozen=True, slots=True)
+class WorkTitleEvidence:
+    title: str
+
+
+class SignatoryFieldKind(StrEnum):
+    ROLE = "role"
+    PERSON = "person"
+
+
+@dataclass(frozen=True, slots=True)
+class SignatoryEvidence:
+    kind: SignatoryFieldKind
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class PreliminaryCitationEvidence:
+    reference: PreparatoryReference
+
+
+DocumentaryEvidence = FurnitureDocumentaryEvidence | WorkTitleEvidence | SignatoryEvidence | PreliminaryCitationEvidence
+
+
+def documentary_evidence_species_holds(value: object) -> TypeIs[DocumentaryEvidence]:
+    """Close the supplied evidence graph before comparison or source checking."""
+    try:
+        if furniture_documentary_species_holds(value):
+            return True
+        if type(value) is WorkTitleEvidence:
+            return type(value.title) is str
+        if type(value) is SignatoryEvidence:
+            return type(value.text) is str and any(value.kind is kind for kind in SignatoryFieldKind)
+        if type(value) is PreliminaryCitationEvidence:
+            ref = value.reference
+            return (
+                type(ref) is PreparatoryReference
+                and all(type(item) is str for item in (ref.source_statute_id, ref.raw_text))
+                and all(item is None or type(item) is str for item in (
+                    ref.canonical_id, ref.committee_abbrev, ref.eu_form, ref.celex,
+                    ref.oj_series, ref.source_span_file,
+                ))
+                and all(item is None or type(item) is int for item in (
+                    ref.he_year, ref.he_number, ref.eu_number, ref.eu_year, ref.oj_number,
+                    ref.oj_page, ref.source_span_byte_offset, ref.source_span_byte_len,
+                ))
+                and (ref.oj_date is None or type(ref.oj_date) is date)
+                and any(ref.kind is kind for kind in PreparatoryReferenceKind)
+                and any(ref.confidence is confidence for confidence in PreparatoryReferenceConfidence)
+                and type(ref.valid_at_interval) is tuple and len(ref.valid_at_interval) == 2
+                and all(item is None or type(item) is date for item in ref.valid_at_interval)
+            )
+    except AttributeError:
+        return False
+    return False
+
+
+def _nonfurniture_documentary_context_holds(
+    units: dict[str, FinlandFrozenSyntaxUnit],
+    parents: dict[str, FinlandFrozenSyntaxUnit],
+    unit_id: str,
+) -> bool:
+    if unit_id == _WORK_TITLE_UNIT:
+        slots = ((unit_id, "docTitle"), (_WORK_TITLE_NUMBER_UNIT, "docNumber"))
+    elif unit_id == _PRELIMINARY_CITATION_UNIT:
+        slots = ((unit_id, "p"),)
+    else:
+        local_name = next((name for pin_unit, name, _text, _identity in _SIGNATORY_IDENTITY_PINS if pin_unit == unit_id), None)
+        if local_name is None:
+            return False
+        slots = ((unit_id, local_name), (_SIGNATORY_PLACE_DATE_UNIT, "p"))
+    return furniture_source._documentary_expanded_context_holds(units, parents, slots)
+
+
+def propose_documentary_evidence_in_units(
+    units: dict[str, FinlandFrozenSyntaxUnit],
+    *, unit_id: str, section_eid: str | None, channel: CoverageChannel,
+    text: str, work_id: str, revision_id: str,
+    _source_parents: dict[str, FinlandFrozenSyntaxUnit] | None = None,
+) -> DocumentaryEvidence | None:
+    """Nominate documentary values for exact complete source atoms.
+
+    This is exact-source qualification under this module's and the furniture
+    owner's existing replacement criteria, not another statute recognizer.
+    """
+    if (not _admits_original_source(work_id, revision_id)
+        or section_eid is not None or channel is not CoverageChannel.ELEMENT_TEXT):
+        return None
+    parents = _syntax_parents(units) if _source_parents is None else _source_parents
+    furniture = propose_furniture_documentary_evidence(
+        units, unit_id=unit_id, text=text, work_id=work_id, revision_id=revision_id, _source_parents=parents,
+    )
+    if furniture is not None:
+        return furniture
+    if not _nonfurniture_documentary_context_holds(units, parents, unit_id):
+        return None
+    title = _work_title_source_leaf(units, unit_id=unit_id, section_eid=section_eid, channel=channel, text=text, _source_parents=parents)
+    if title is not None:
+        return WorkTitleEvidence(text)
+    signatory = _signatory_source_leaf(units, unit_id=unit_id, section_eid=section_eid, channel=channel, text=text, _source_parents=parents)
+    if signatory is not None:
+        return SignatoryEvidence(SignatoryFieldKind(signatory[0].local_name), text)
+    reference = _preliminary_source_reference(units, unit_id=unit_id, section_eid=section_eid, channel=channel, text=text, _source_parents=parents)
+    return None if reference is None else PreliminaryCitationEvidence(reference)
+
+
+def check_documentary_evidence_in_units(
+    units: dict[str, FinlandFrozenSyntaxUnit], value: DocumentaryEvidence | None,
+    *, unit_id: str, section_eid: str | None, channel: CoverageChannel,
+    text: str, work_id: str, revision_id: str,
+    _source_parents: dict[str, FinlandFrozenSyntaxUnit] | None = None,
+) -> DocumentaryCheckResult:
+    """Receive the value against original whole-atom frame and parser slots.
+
+    No documentary proposer or old no-T/G ID adapter is called. Missing or
+    wrong evidence for an applicable source atom is a mismatch, not an opt-out.
+    Signing and stated identity/authority remain documentary, not legal time,
+    real-world office identity, delegation validity or a legal-state member.
+    """
+    if (not _admits_original_source(work_id, revision_id)
+        or section_eid is not None or channel is not CoverageChannel.ELEMENT_TEXT):
+        return DocumentaryCheckResult.NOT_APPLICABLE
+    parents = _syntax_parents(units) if _source_parents is None else _source_parents
+    furniture = check_furniture_documentary_evidence(
+        units, value if furniture_documentary_species_holds(value) else None,
+        unit_id=unit_id, text=text, work_id=work_id, revision_id=revision_id, _source_parents=parents,
+    )
+    if furniture is not DocumentaryCheckResult.NOT_APPLICABLE:
+        return furniture
+    if not _nonfurniture_documentary_context_holds(units, parents, unit_id):
+        return DocumentaryCheckResult.NOT_APPLICABLE
+    matches = False
+    title = _work_title_source_leaf(units, unit_id=unit_id, section_eid=section_eid, channel=channel, text=text, _source_parents=parents)
+    if title is not None:
+        matches = type(value) is WorkTitleEvidence and documentary_evidence_species_holds(value) and value.title == title.text
+    else:
+        signatory = _signatory_source_leaf(units, unit_id=unit_id, section_eid=section_eid, channel=channel, text=text, _source_parents=parents)
+        if signatory is not None:
+            matches = (
+                type(value) is SignatoryEvidence and documentary_evidence_species_holds(value)
+                and value.kind.value == signatory[0].local_name and value.text == signatory[0].text
+            )
+        else:
+            reference = _preliminary_source_reference(units, unit_id=unit_id, section_eid=section_eid, channel=channel, text=text, _source_parents=parents)
+            if reference is None:
+                return DocumentaryCheckResult.NOT_APPLICABLE
+            matches = type(value) is PreliminaryCitationEvidence and documentary_evidence_species_holds(value) and value.reference == reference
+    return DocumentaryCheckResult.MATCHES if matches else DocumentaryCheckResult.MISMATCH

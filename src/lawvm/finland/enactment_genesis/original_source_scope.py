@@ -2,9 +2,11 @@
 
 This owner is a prerequisite computation, not a checked origin or a complete
 programme. A coherent captured census, all-read compartment absence and
-Source5's T/G facts do not establish source-regime adequacy or the documentary
-nonlegal-contribution law. Those missing propositions remain blocking here.
-Historical J4/topology/Source5 profiles are unchanged.
+Source5's T/G facts do not establish source-regime adequacy or documentary
+semantics. The modern profile receives exact documentary values at their own
+source construction boundary. Unqualified remaining material and the source
+regime still block full scope. Historical J4/topology/Source5 and the explicit
+captured-census profile retain their original propositions.
 """
 
 from dataclasses import dataclass
@@ -19,6 +21,12 @@ from lawvm.finland.enactment_genesis.body_fragment_composition import (
 )
 from lawvm.finland.enactment_genesis.fragment_programme_claims import (
     CoverageChannel,
+    _syntax_parents,
+    DocumentaryCheckResult,
+    DocumentaryEvidence,
+    check_documentary_evidence_in_units,
+    documentary_evidence_species_holds,
+    propose_documentary_evidence_in_units,
     TEMPORAL_APPLICABILITY_POPULATION,
 )
 from lawvm.finland.enactment_genesis.request import FinlandEnactmentGenesisRequest
@@ -36,6 +44,7 @@ from lawvm.finland.original_enactment_source_completeness.absence import (
 
 class OriginalSourceDispositionKind(StrEnum):
     LEGAL_CONTRIBUTION = "legal_contribution"
+    DOCUMENTARY_EVIDENCE = "documentary_evidence"
     SOURCE_REPRESENTATION = "source_representation"
     EVIDENCE_RETAINED_SEMANTICS_UNQUALIFIED = "evidence_retained_semantics_unqualified"
     UNSUPPORTED = "unsupported_source"
@@ -61,13 +70,19 @@ class OriginalSourceDisposition:
     unit_id: str | None
     channel: str
     terminal: OriginalSourceDispositionKind
-    construction_ref: str | None
+    construction_ref: str | DocumentaryEvidence | None
+
+
+class OriginalSourceScopeProfile(StrEnum):
+    CAPTURED_CENSUS_V1 = "fi.original_source_scope.captured_census.v1"
+    DOCUMENTARY_V2 = "fi.original_source_scope.documentary.v2"
 
 
 @dataclass(frozen=True, slots=True)
 class OriginalSourceScopeRequest:
     original: FinlandEnactmentGenesisRequest
     capture: CapturedOriginalPopulation | None
+    profile: OriginalSourceScopeProfile = OriginalSourceScopeProfile.DOCUMENTARY_V2
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,17 +98,33 @@ class OriginalSourceScopeViolation(StrEnum):
     SOURCE_ACCOUNT = "original_source_scope_account_mismatch"
 
 
+class _DocumentarySourceMismatch(ValueError):
+    """Internal receiving disagreement, emitted as the existing scope finding."""
+
+
 def _source_scope_from_original(
     request: OriginalSourceScopeRequest,
     composition: FinlandBaseBodyFragmentComputation,
+    *, _documentary_receiving: tuple[OriginalSourceDisposition, ...] | None = None,
 ) -> OriginalSourceScopeComputation:
     """Propose total source rows, keeping every currently missing legal premise.
 
-    No candidate enum/retained id authorizes DocumentaryEvidence. Existing
-    Source5 classifications are retained with their actual relation boundary;
-    they do not remove DOCUMENTARY_SEMANTICS_UNQUALIFIED.
+    The original chooses the profile. V2 receives documentary values from the
+    same source constructors while V1 preserves its nongranting census. In
+    receiving mode candidate values are checked directly against original slots;
+    no documentary proposer is invoked to build an expected value.
     """
     original = request.original
+    if not any(request.profile is profile for profile in OriginalSourceScopeProfile):
+        raise TypeError("source-scope request requires its expected canonical profile")
+    # Receiving values are proposals only. Exact source row identity is still
+    # rebuilt from every original read, with multiplicity checked below.
+    submitted_documentary = {} if _documentary_receiving is None else {
+        (row.source_locator, row.declared_language, row.source_digest,
+         row.revision_id, row.unit_id, row.channel): row.construction_ref
+        for row in _documentary_receiving
+        if row.terminal is OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE
+    }
     blockers = [OriginalSourceScopeBlocker.SOURCE_REGIME_ADEQUACY_UNQUALIFIED]
     if original.source_horizon is not BaseSourceHorizon.ORIGINAL_ENACTMENT:
         blockers.append(OriginalSourceScopeBlocker.SOURCE_HORIZON_UNRESOLVED)
@@ -151,6 +182,12 @@ def _source_scope_from_original(
     ) -> None:
         # The all-read freezer/index belongs to this immutable computation.
         # No submitted context or second parse participates in this projection.
+        # Private scratch, computed only from this boundary's admitted units.
+        source_parents = (
+            _syntax_parents(units)
+            if revision_id is not None and request.profile is OriginalSourceScopeProfile.DOCUMENTARY_V2
+            else None
+        )
         for current in sorted(units.values(), key=lambda unit: unit.document_order_index):
             rows.append(OriginalSourceDisposition(
                 locator, language, digest, revision_id, current.unit_id, "structure",
@@ -169,12 +206,37 @@ def _source_scope_from_original(
                     terminal = OriginalSourceDispositionKind.LEGAL_CONTRIBUTION
                     evidence = assignment
                 else:
-                    evidence = None if atom is None else retained_by_atom.get(atom.atom_id)
-                    terminal = (
-                        OriginalSourceDispositionKind.EVIDENCE_RETAINED_SEMANTICS_UNQUALIFIED
-                        if evidence is not None else OriginalSourceDispositionKind.UNSUPPORTED
-                    )
-                    blockers.append(OriginalSourceScopeBlocker.DOCUMENTARY_SEMANTICS_UNQUALIFIED)
+                    documentary = None
+                    if (request.profile is OriginalSourceScopeProfile.DOCUMENTARY_V2
+                        and atom is not None and revision_id is not None):
+                        if _documentary_receiving is None:
+                            documentary = propose_documentary_evidence_in_units(
+                                units, unit_id=current.unit_id, section_eid=atom.section_eid,
+                                channel=channel, text=text, work_id=original.work_id, revision_id=revision_id,
+                                _source_parents=source_parents,
+                            )
+                        else:
+                            proposed = submitted_documentary.get((locator, language, digest, revision_id, current.unit_id, str(channel)))
+                            value = proposed if documentary_evidence_species_holds(proposed) else None
+                            checked = check_documentary_evidence_in_units(
+                                units, value, unit_id=current.unit_id, section_eid=atom.section_eid,
+                                channel=channel, text=text, work_id=original.work_id, revision_id=revision_id,
+                                _source_parents=source_parents,
+                            )
+                            if checked is DocumentaryCheckResult.MISMATCH:
+                                raise _DocumentarySourceMismatch(current.unit_id)
+                            if checked is DocumentaryCheckResult.MATCHES:
+                                documentary = value
+                    if documentary is not None:
+                        terminal = OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE
+                        evidence = documentary
+                    else:
+                        evidence = None if atom is None else retained_by_atom.get(atom.atom_id)
+                        terminal = (
+                            OriginalSourceDispositionKind.EVIDENCE_RETAINED_SEMANTICS_UNQUALIFIED
+                            if evidence is not None else OriginalSourceDispositionKind.UNSUPPORTED
+                        )
+                        blockers.append(OriginalSourceScopeBlocker.DOCUMENTARY_SEMANTICS_UNQUALIFIED)
                 rows.append(OriginalSourceDisposition(locator, language, digest, revision_id, current.unit_id, str(channel), terminal, evidence))
             for name, _value in current.attributes:
                 rows.append(OriginalSourceDisposition(
@@ -253,7 +315,10 @@ def check_original_source_scope(
         original = request.original
         capture = request.capture
         received_original = composition.request
+        profile = request.profile
     except AttributeError:
+        return (OriginalSourceScopeViolation.ORIGINAL_SUBJECT,)
+    if not any(profile is member for member in OriginalSourceScopeProfile):
         return (OriginalSourceScopeViolation.ORIGINAL_SUBJECT,)
     if type(original) is not FinlandEnactmentGenesisRequest or (
         capture is not None and type(capture) is not CapturedOriginalPopulation
@@ -278,10 +343,21 @@ def check_original_source_scope(
                 or (row.unit_id is not None and type(row.unit_id) is not str)
                 or type(row.channel) is not str
                 or not any(row.terminal is member for member in OriginalSourceDispositionKind)
-                or (row.construction_ref is not None and type(row.construction_ref) is not str)):
+                or (row.construction_ref is not None and type(row.construction_ref) is not str
+                    and not documentary_evidence_species_holds(row.construction_ref))
+                or (row.terminal is OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE
+                    and not documentary_evidence_species_holds(row.construction_ref))
+                or (row.terminal is not OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE
+                    and row.construction_ref is not None and type(row.construction_ref) is not str)):
                 return (OriginalSourceScopeViolation.SOURCE_ACCOUNT,)
     except AttributeError:
         return (OriginalSourceScopeViolation.SOURCE_ACCOUNT,)
-    if candidate != _source_scope_from_original(request, composition):
+    try:
+        expected = _source_scope_from_original(
+            request, composition, _documentary_receiving=candidate.source_dispositions,
+        )
+    except _DocumentarySourceMismatch:
+        return (OriginalSourceScopeViolation.SOURCE_ACCOUNT,)
+    if candidate != expected:
         return (OriginalSourceScopeViolation.SOURCE_ACCOUNT,)
     return ()

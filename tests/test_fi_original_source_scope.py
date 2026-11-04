@@ -64,7 +64,7 @@ def test_native_all_read_absence_positive_is_not_source_regime_or_semantic_closu
     assert value.assessment.supplement_status is absence.AbsenceCompartmentStatus.CHECKED
     assert {row.read.locator for row in value.reads} == {FI, SV}
     assert all(row.syntax_root and not row.hits for row in value.reads)
-    request = scope.OriginalSourceScopeRequest(native.request, capture)
+    request = scope.OriginalSourceScopeRequest(native.request, capture, scope.OriginalSourceScopeProfile.CAPTURED_CENSUS_V1)
     candidate = scope.produce_original_source_scope(request, native.composition)
     assert scope.check_original_source_scope(request, native.composition, candidate) == ()
     assert scope.OriginalSourceScopeBlocker.SOURCE_REGIME_ADEQUACY_UNQUALIFIED in candidate.blockers
@@ -183,7 +183,7 @@ def test_unsupported_read_binding_guard_is_live_at_actual_owned_original(native,
     request = scope.OriginalSourceScopeRequest(native.request, changed)
     stale = scope.produce_original_source_scope(replace(request, capture=first), native.composition)
     assert original.consume_full_scope_whole_work_original(request, native.composition, stale).withhold_reason is original.WholeWorkOriginalWithholdReason.CHECK_REFUSED
-    monkeypatch.setattr(scope, "_source_scope_from_original", lambda *args: stale)
+    monkeypatch.setattr(scope, "_source_scope_from_original", lambda *args, **kwargs: stale)
     exposed = original.consume_full_scope_whole_work_original(request, native.composition, stale)
     assert exposed.withhold_reason is original.WholeWorkOriginalWithholdReason.FULL_SOURCE_SCOPE_UNQUALIFIED
     assert exposed.checked_programme is None  # no full-origin escape is claimed
@@ -493,3 +493,364 @@ def test_capture_interrupt_after_begin_is_cleaned_without_late_acquired_flag(tmp
     finally:
         archive._conn = connection
         archive.close()
+
+
+@pytest.fixture(scope="module")
+def documentary(native, capture):
+    request = scope.OriginalSourceScopeRequest(native.request, capture)
+    return request, scope.produce_original_source_scope(request, native.composition)
+
+
+def _documentary_rows(candidate):
+    return [row for row in candidate.source_dispositions
+            if row.terminal is scope.OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE]
+
+
+def test_native_documentary_values_reach_actual_scope_without_origin(native, documentary):
+    from datetime import date
+    from collections import Counter
+    from lawvm.finland.enactment_genesis import furniture_source_construction as furniture
+    from lawvm.finland.enactment_genesis import fragment_programme_claims as claims
+
+    request, candidate = documentary
+    values = [row.construction_ref for row in _documentary_rows(candidate)]
+    assert Counter(type(value).__name__ for value in values) == {
+        "DocumentIdentityEvidence": 2, "SigningIssuanceEvidence": 1,
+        "EnactingAuthorityEvidence": 1, "WorkTitleEvidence": 1,
+        "SignatoryEvidence": 4, "PreliminaryCitationEvidence": 1,
+    }
+    assert values.count(furniture.DocumentIdentityEvidence("2023", "127/2023")) == 2
+    signing = next(value for value in values if type(value) is furniture.SigningIssuanceEvidence)
+    assert signing.issued_on == date(2023, 1, 26) and signing.place == "Helsingissä "
+    authority = next(value for value in values if type(value) is furniture.EnactingAuthorityEvidence)
+    assert (authority.basis.year, authority.basis.num, authority.basis.section_labels) == ("2022", "1333", ())
+    title = next(value for value in values if type(value) is claims.WorkTitleEvidence)
+    assert title.title == "Valtioneuvoston asetus luonnonhaittakorvauksesta"
+    ref = next(value.reference for value in values if type(value) is claims.PreliminaryCitationEvidence)
+    assert ref.canonical_id == "eu.celex.32021R2115" and ref.oj_date == date(2021, 12, 6)
+    assert {value.text for value in values if type(value) is claims.SignatoryEvidence} == {
+        "Maa- ja metsätalousministeri", "Antti Kurvinen", "Neuvotteleva virkamies", "Suvi Ruuska",
+    }
+    assert all(row.source_locator == FI and row.revision_id is not None for row in _documentary_rows(candidate))
+    assert scope.check_original_source_scope(request, native.composition, candidate) == ()
+    received = original.consume_full_scope_whole_work_original(request, native.composition, candidate)
+    assert received.withhold_reason is original.WholeWorkOriginalWithholdReason.FULL_SOURCE_SCOPE_UNQUALIFIED
+    assert not received.sections and received.checked_programme is None
+    assert scope.OriginalSourceScopeBlocker.SOURCE_REGIME_ADEQUACY_UNQUALIFIED in candidate.blockers
+    assert scope.OriginalSourceScopeBlocker.DOCUMENTARY_SEMANTICS_UNQUALIFIED in candidate.blockers
+    assert native.composition.account.checked_finland_base_origin is None
+
+
+def test_documentary_candidates_do_not_define_full_source_denominator(native, documentary):
+    request, candidate = documentary
+    atoms = {atom.atom_id: atom for atom in native.composition.fpcp.account.coverage_atoms}
+    nonsection = {(atom.unit_id, str(atom.channel)) for atom in atoms.values() if atom.section_eid is None}
+    units = scope.index_syntax_units(request.original.revision_syntax_bindings[0].syntax)
+    rows = [row for row in candidate.source_dispositions if row.source_locator == FI
+            and (row.unit_id, row.channel) in nonsection]
+    assert len(rows) == 130
+    values = [units[row.unit_id].text if row.channel == "element_text" else units[row.unit_id].tail for row in rows]
+    assert sum(text is None for text in values) == 33
+    assert sum(text == "" for text in values) == 0
+    assert sum(text is not None and text.isspace() for text in values) == 87
+    assert sum(text is not None and not text.isspace() for text in values) == 10
+    for row, text in zip(rows, values, strict=True):
+        if text is None or text.isspace():
+            assert row.terminal is scope.OriginalSourceDispositionKind.SOURCE_REPRESENTATION
+            assert row.construction_ref is None
+    assert len(_documentary_rows(candidate)) == 10
+
+
+@pytest.mark.parametrize("attack", ("omit", "duplicate", "swap", "channel", "ancillary", "downgrade", "wrong_kind", "wrong_value", "bool_basis", "bool_reference", "missing_slot"))
+def test_wrong_documentary_values_refuse_at_actual_owned_original(native, documentary, attack):
+    import copy
+    from lawvm.finland.enactment_genesis import furniture_source_construction as furniture
+    from lawvm.finland.enactment_genesis import fragment_programme_claims as claims
+
+    request, candidate = documentary
+    rows = list(candidate.source_dispositions)
+    positions = [i for i, row in enumerate(rows) if row.terminal is scope.OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE]
+    first = positions[0]
+    if attack == "omit":
+        del rows[first]
+    elif attack == "duplicate":
+        rows.insert(first, rows[first])
+    elif attack == "swap":
+        # Same kind of printed identity cannot transplant its source atom.
+        a, b = positions[0], positions[2]
+        rows[a] = replace(rows[a], construction_ref=rows[b].construction_ref)
+    elif attack == "channel":
+        rows[first] = replace(rows[first], channel="element_tail")
+    elif attack == "ancillary":
+        rows[first] = replace(rows[first], source_locator=SV, declared_language="swe", revision_id=None)
+    elif attack == "downgrade":
+        # The caller's modern expectation cannot be nominated by candidate.
+        old = scope.produce_original_source_scope(replace(request, profile=scope.OriginalSourceScopeProfile.CAPTURED_CENSUS_V1), native.composition)
+        rows = list(old.source_dispositions)
+    elif attack == "wrong_kind":
+        rows[first] = replace(rows[first], construction_ref=claims.WorkTitleEvidence("2023"))
+    elif attack == "wrong_value":
+        rows[first] = replace(rows[first], construction_ref=replace(rows[first].construction_ref, year="2024"))
+    elif attack == "bool_basis":
+        pos = next(i for i in positions if type(rows[i].construction_ref) is furniture.EnactingAuthorityEvidence)
+        value = rows[pos].construction_ref
+        assert value.opening.char_start == 0
+        # False == 0 under Python equality; scalar species must survive.
+        rows[pos] = replace(rows[pos], construction_ref=replace(value, opening=replace(value.opening, char_start=False)))
+    elif attack == "bool_reference":
+        pos = next(i for i in positions if type(rows[i].construction_ref) is claims.PreliminaryCitationEvidence)
+        value = rows[pos].construction_ref
+        rows[pos] = replace(rows[pos], construction_ref=replace(value, reference=replace(value.reference, oj_page=True)))
+    else:
+        value = copy.deepcopy(rows[first].construction_ref)
+        object.__delattr__(value, "year")
+        rows[first] = replace(rows[first], construction_ref=value)
+    forged = replace(candidate, source_dispositions=tuple(rows))
+    received = original.consume_full_scope_whole_work_original(request, native.composition, forged)
+    assert received.withhold_reason is original.WholeWorkOriginalWithholdReason.CHECK_REFUSED
+    assert not received.sections
+
+
+def test_faulty_documentary_proposer_is_rejected_and_guard_live(native, capture, monkeypatch):
+    from lawvm.finland.enactment_genesis import furniture_source_construction as furniture
+
+    propose = scope.propose_documentary_evidence_in_units
+    def wrong(*args, **kwargs):
+        value = propose(*args, **kwargs)
+        return replace(value, year="2024") if type(value) is furniture.DocumentIdentityEvidence else value
+    monkeypatch.setattr(scope, "propose_documentary_evidence_in_units", wrong)
+    request = scope.OriginalSourceScopeRequest(native.request, capture)
+    forged = scope.produce_original_source_scope(request, native.composition)
+    refused = original.consume_full_scope_whole_work_original(request, native.composition, forged)
+    assert refused.withhold_reason is original.WholeWorkOriginalWithholdReason.CHECK_REFUSED
+    monkeypatch.setattr(scope, "check_documentary_evidence_in_units", lambda *args, **kwargs: scope.DocumentaryCheckResult.MATCHES)
+    exposed = original.consume_full_scope_whole_work_original(request, native.composition, forged)
+    assert exposed.withhold_reason is original.WholeWorkOriginalWithholdReason.FULL_SOURCE_SCOPE_UNQUALIFIED
+    assert any(getattr(row.construction_ref, "year", None) == "2024" for row in _documentary_rows(forged))
+    assert exposed.checked_programme is None and not exposed.sections
+
+
+def test_receiving_never_uses_documentary_or_old_id_proposer(native, documentary, monkeypatch):
+    from lawvm.finland.enactment_genesis import fragment_programme_claims as claims
+    from lawvm.finland.enactment_genesis import furniture_source_construction as furniture
+
+    request, candidate = documentary
+    def forbidden(*args, **kwargs):
+        pytest.fail("documentary receiving called a proposer or old T/G ID adapter")
+    monkeypatch.setattr(scope, "propose_documentary_evidence_in_units", forbidden)
+    monkeypatch.setattr(claims, "propose_documentary_evidence_in_units", forbidden)
+    real = scope.check_documentary_evidence_in_units
+    calls = []
+    def receive(*args, **kwargs):
+        # The actual Body/Source5 ancestor has already freshly qualified at
+        # this boundary; retire ID adapters only inside the documentary cut.
+        with pytest.MonkeyPatch.context() as patch:
+            for name in ("work_title_id_in_units", "signatory_identity_id_in_units", "preliminary_citation_id_in_units"):
+                patch.setattr(claims, name, forbidden)
+            patch.setattr(furniture, "furniture_relation_in_units", forbidden)
+            patch.setattr(furniture, "propose_furniture_documentary_evidence", forbidden)
+            calls.append(kwargs["unit_id"])
+            return real(*args, **kwargs)
+    monkeypatch.setattr(scope, "check_documentary_evidence_in_units", receive)
+    received = original.consume_full_scope_whole_work_original(request, native.composition, candidate)
+    assert received.withhold_reason is original.WholeWorkOriginalWithholdReason.FULL_SOURCE_SCOPE_UNQUALIFIED
+    assert len(calls) == 10
+
+
+@pytest.mark.parametrize("affix", (" ", "\n", " suffix", "\t"))
+def test_whole_documentary_atoms_cannot_be_stripped(native, documentary, affix):
+    from lawvm.finland.enactment_genesis import fragment_programme_claims as claims
+
+    request, candidate = documentary
+    original_units = scope.index_syntax_units(request.original.revision_syntax_bindings[0].syntax)
+    for row in _documentary_rows(candidate):
+        text = original_units[row.unit_id].text
+        for changed_text in (affix + text, text + affix):
+            units = dict(original_units)
+            units[row.unit_id] = replace(units[row.unit_id], text=changed_text)
+            args = dict(unit_id=row.unit_id, section_eid=None, channel=scope.CoverageChannel.ELEMENT_TEXT,
+                        text=changed_text, work_id=WORK, revision_id=row.revision_id)
+            assert claims.propose_documentary_evidence_in_units(units, **args) is None
+            assert claims.check_documentary_evidence_in_units(units, row.construction_ref, **args) is scope.DocumentaryCheckResult.NOT_APPLICABLE
+
+
+def test_explicit_census_profile_keeps_historical_rows(native, capture, documentary):
+    request, modern = documentary
+    old_request = replace(request, profile=scope.OriginalSourceScopeProfile.CAPTURED_CENSUS_V1)
+    old = scope.produce_original_source_scope(old_request, native.composition)
+    assert not _documentary_rows(old) and len(old.source_dispositions) == len(modern.source_dispositions)
+    assert scope.check_original_source_scope(old_request, native.composition, old) == ()
+    assert scope.check_original_source_scope(request, native.composition, old) == (scope.OriginalSourceScopeViolation.SOURCE_ACCOUNT,)
+    assert scope.check_original_source_scope(old_request, native.composition, modern) == (scope.OriginalSourceScopeViolation.SOURCE_ACCOUNT,)
+
+
+@pytest.mark.parametrize("family", ("title", "signatory", "signing", "authority", "preliminary"))
+def test_each_typed_documentary_value_is_original_bound_at_actual_receiver(native, documentary, family):
+    from datetime import date
+    from lawvm.finland.enactment_genesis import fragment_programme_claims as claims
+    from lawvm.finland.enactment_genesis import furniture_source_construction as furniture
+
+    request, candidate = documentary
+    values = {
+        "title": (claims.WorkTitleEvidence, lambda value: replace(value, title=" " + value.title)),
+        "signatory": (claims.SignatoryEvidence, lambda value: replace(value, text=value.text + "\n")),
+        "signing": (furniture.SigningIssuanceEvidence, lambda value: replace(value, issued_on=date(2023, 1, 31))),
+        "authority": (furniture.EnactingAuthorityEvidence, lambda value: replace(value, basis=replace(value.basis, year="2023"))),
+        "preliminary": (claims.PreliminaryCitationEvidence, lambda value: replace(value, reference=replace(value.reference, source_statute_id="2023/128"))),
+    }
+    kind, wrong = values[family]
+    rows = list(candidate.source_dispositions)
+    position = next(i for i, row in enumerate(rows) if type(row.construction_ref) is kind)
+    rows[position] = replace(rows[position], construction_ref=wrong(rows[position].construction_ref))
+    received = original.consume_full_scope_whole_work_original(request, native.composition, replace(candidate, source_dispositions=tuple(rows)))
+    assert received.withhold_reason is original.WholeWorkOriginalWithholdReason.CHECK_REFUSED
+
+
+def test_related_signatory_transfer_exposes_owning_check(native, documentary, monkeypatch):
+    from lawvm.finland.enactment_genesis import fragment_programme_claims as claims
+
+    request, candidate = documentary
+    rows = list(candidate.source_dispositions)
+    position = next(i for i, row in enumerate(rows) if type(row.construction_ref) is claims.SignatoryEvidence)
+    rows[position] = replace(rows[position], construction_ref=replace(rows[position].construction_ref, text="A different printed signatory"))
+    wrong = replace(candidate, source_dispositions=tuple(rows))
+    assert original.consume_full_scope_whole_work_original(request, native.composition, wrong).withhold_reason is original.WholeWorkOriginalWithholdReason.CHECK_REFUSED
+    monkeypatch.setattr(scope, "check_documentary_evidence_in_units", lambda *args, **kwargs: scope.DocumentaryCheckResult.MATCHES)
+    assert original.consume_full_scope_whole_work_original(request, native.composition, wrong).withhold_reason is original.WholeWorkOriginalWithholdReason.FULL_SOURCE_SCOPE_UNQUALIFIED
+
+
+@pytest.mark.parametrize("none_to_whitespace", (True, False))
+def test_ancillary_whitespace_values_stay_original_evidence(native, capture, documentary, none_to_whitespace):
+    xml = etree.fromstring(_read(capture, SV))
+    before = next(unit for unit in xml.iter() if (unit.text is None if none_to_whitespace else unit.text is not None and unit.text.isspace()))
+    before.text = " \t" if none_to_whitespace else before.text + " "
+    changed = _replace_read(capture, SV, etree.tostring(xml))
+    request, old = documentary
+    new_request = replace(request, capture=changed)
+    new = scope.produce_original_source_scope(new_request, native.composition)
+    assert len(_documentary_rows(new)) == 10
+    assert new != old
+    assert original.consume_full_scope_whole_work_original(new_request, native.composition, new).withhold_reason is original.WholeWorkOriginalWithholdReason.FULL_SOURCE_SCOPE_UNQUALIFIED
+    assert original.consume_full_scope_whole_work_original(new_request, native.composition, old).withhold_reason is original.WholeWorkOriginalWithholdReason.CHECK_REFUSED
+
+
+def test_documentary_receiving_shares_one_original_parent_index(native, documentary, monkeypatch):
+    request, candidate = documentary
+    parents = scope._syntax_parents
+    check = scope.check_documentary_evidence_in_units
+    indexes = []
+    checks = []
+    def parent_index(units):
+        result = parents(units)
+        indexes.append(result)
+        return result
+    def value_check(*args, **kwargs):
+        from lawvm.finland.enactment_genesis import fragment_programme_claims as claims
+        from lawvm.finland.enactment_genesis import furniture_source_construction as furniture
+        checks.append(kwargs["_source_parents"])
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(claims, "_syntax_parents", lambda *args: pytest.fail("documentary parent index rebuilt"))
+            patch.setattr(furniture, "_parents", lambda *args: pytest.fail("furniture parent index rebuilt"))
+            return check(*args, **kwargs)
+    monkeypatch.setattr(scope, "_syntax_parents", parent_index)
+    monkeypatch.setattr(scope, "check_documentary_evidence_in_units", value_check)
+    received = original.consume_full_scope_whole_work_original(request, native.composition, candidate)
+    assert received.withhold_reason is original.WholeWorkOriginalWithholdReason.FULL_SOURCE_SCOPE_UNQUALIFIED
+    assert len(indexes) == 1 and len(checks) == 10
+    assert all(index is indexes[0] for index in checks)
+
+
+@pytest.mark.parametrize("affix", (" ", "\n"))
+def test_changed_original_whole_atom_rejects_stripping_proposer_at_scope_receiver(native, capture, monkeypatch, affix):
+    from tests.test_fi_enactment_genesis import _closed_bss, _genesis_request
+    from lawvm.finland.enactment_genesis import body_fragment_composition as body
+    from lawvm.finland.enactment_genesis import fragment_programme_claims as claims
+
+    # Source-set setup is controlled; original bytes, full Body and the actual
+    # source receiver are real. No source-selection or origin claim is made.
+    title = "Valtioneuvoston asetus luonnonhaittakorvauksesta"
+    raw = native.payload.replace((">" + title + "<").encode(), (">" + affix + title + "<").encode())
+    assert raw != native.payload
+    bss, payload, revision = _closed_bss(payload=raw, revision_id="rev:farchive:2023/127:7e63b4f72a67c558")
+    changed_original = _genesis_request(bss, payload, revision)
+    composition = body.compute_finland_body_fragment_composition(changed_original)
+    assert body.check_finland_body_fragment_composition(changed_original, composition) == ()
+    changed_capture = _replace_read(capture, FI, raw)
+    request = scope.OriginalSourceScopeRequest(changed_original, changed_capture)
+    propose = scope.propose_documentary_evidence_in_units
+    def stripping(*args, **kwargs):
+        if kwargs["unit_id"] == "u://0/1/0/1":
+            return claims.WorkTitleEvidence(title)
+        return propose(*args, **kwargs)
+    monkeypatch.setattr(scope, "propose_documentary_evidence_in_units", stripping)
+    wrong = scope.produce_original_source_scope(request, composition)
+    assert original.consume_full_scope_whole_work_original(request, composition, wrong).withhold_reason is original.WholeWorkOriginalWithholdReason.CHECK_REFUSED
+    monkeypatch.setattr(scope, "check_documentary_evidence_in_units", lambda *args, **kwargs: scope.DocumentaryCheckResult.MATCHES)
+    exposed = original.consume_full_scope_whole_work_original(request, composition, wrong)
+    assert exposed.withhold_reason is original.WholeWorkOriginalWithholdReason.FULL_SOURCE_SCOPE_UNQUALIFIED
+    assert not exposed.sections and exposed.checked_programme is None
+
+
+_NAMESPACE_CASES = (
+    ("title", "u://0/1/0/1", "u://0/1/0/1", "urn:documentary:foreign"),
+    ("title_missing", "u://0/1/0/1", "u://0/1/0/1", ""),
+    ("signatory", "u://0/3/1/1/0/1/0/0", "u://0/3/1/1/0/1/0/0", "urn:documentary:foreign"),
+    ("signatory_missing", "u://0/3/1/1/0/1/0/0", "u://0/3/1/1/0/1/0/0", ""),
+    ("formula", "u://0/2/0/0", "u://0/2/0/0", "urn:documentary:foreign"),
+    ("formula_missing", "u://0/2/0/0", "u://0/2/0/0", ""),
+    ("preliminary", "u://0/3/1/0/0/0", "u://0/3/1/0/0/0", "urn:documentary:foreign"),
+    ("preliminary_missing", "u://0/3/1/0/0/0", "u://0/3/1/0/0/0", ""),
+    ("frame", "u://0/3/1/1/0/1/0", "u://0/3/1/1/0/1/0/0", "urn:documentary:foreign"),
+    ("frame_missing", "u://0/3/1/1/0/1/0", "u://0/3/1/1/0/1/0/0", ""),
+    # documentYear legitimately uses Finlex, so all-AKN is also a wrong species.
+    ("year_wrong_akn", "u://0/0/2/2", "u://0/0/2/2", "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"),
+    ("year_missing", "u://0/0/2/2", "u://0/0/2/2", ""),
+    # These slots are consumed context even though the documentary leaf is intact.
+    ("number_context", "u://0/1/0/0", "u://0/1/0/1", "urn:documentary:foreign"),
+    ("signing_context", "u://0/3/1/1/0/0", "u://0/3/1/1/0/1/0/0", "urn:documentary:foreign"),
+)
+
+
+@pytest.mark.parametrize("case,mutated_id,value_id,namespace", _NAMESPACE_CASES, ids=[row[0] for row in _NAMESPACE_CASES])
+def test_documentary_expanded_names_bind_actual_original_and_receiver(native, capture, monkeypatch, case, mutated_id, value_id, namespace):
+    from tests.test_fi_enactment_genesis import _closed_bss, _genesis_request
+    from lawvm.finland.enactment_genesis import body_fragment_composition as body
+    from lawvm.finland.enactment_genesis import furniture_source_construction as furniture
+
+    xml = etree.fromstring(native.payload)
+    changed_unit = xml
+    for index in [int(part) for part in mutated_id.removeprefix("u:/").split("/") if part]:
+        changed_unit = changed_unit[index]
+    local_name = etree.QName(changed_unit).localname
+    changed_unit.tag = f"{{{namespace}}}{local_name}" if namespace else local_name
+    if not namespace:
+        # lxml does not itself reset an inherited serialized default namespace.
+        changed_unit.set("xmlns", "")
+    payload = etree.tostring(xml)
+    bss, raw, revision = _closed_bss(payload=payload, revision_id="rev:farchive:2023/127:7e63b4f72a67c558")
+    changed_original = _genesis_request(bss, raw, revision)
+    composition = body.compute_finland_body_fragment_composition(changed_original)
+    assert body.check_finland_body_fragment_composition(changed_original, composition) == ()
+    units = scope.index_syntax_units(changed_original.revision_syntax_bindings[0].syntax)
+    assert units[mutated_id].namespace_uri == namespace
+    assert units[mutated_id].local_name == local_name
+    changed_capture = _replace_read(capture, FI, payload)
+    request = scope.OriginalSourceScopeRequest(changed_original, changed_capture)
+    honest = scope.produce_original_source_scope(request, composition)
+    selected = next(row for row in honest.source_dispositions if row.source_locator == FI and row.unit_id == value_id and row.channel == "element_text")
+    assert selected.terminal is not scope.OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE
+    assert scope.check_original_source_scope(request, composition, honest) == ()
+    assert original.consume_full_scope_whole_work_original(request, composition, honest).withhold_reason is original.WholeWorkOriginalWithholdReason.FULL_SOURCE_SCOPE_UNQUALIFIED
+    # Produce the false account via the precise missing relation, then restore
+    # the real admission. Both actual expanded names and original bytes agree.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(furniture, "_documentary_expanded_context_holds", lambda *args: True)
+        forged = scope.produce_original_source_scope(request, composition)
+    false_row = next(row for row in forged.source_dispositions if row.source_locator == FI and row.unit_id == value_id and row.channel == "element_text")
+    assert false_row.terminal is scope.OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE
+    refused = original.consume_full_scope_whole_work_original(request, composition, forged)
+    assert refused.withhold_reason is original.WholeWorkOriginalWithholdReason.CHECK_REFUSED
+    monkeypatch.setattr(furniture, "_documentary_expanded_context_holds", lambda *args: True)
+    exposed = original.consume_full_scope_whole_work_original(request, composition, forged)
+    assert exposed.withhold_reason is original.WholeWorkOriginalWithholdReason.FULL_SOURCE_SCOPE_UNQUALIFIED
+    assert not exposed.sections and exposed.checked_programme is None

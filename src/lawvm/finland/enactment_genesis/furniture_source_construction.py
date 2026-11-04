@@ -34,15 +34,19 @@ occurrence.
 
 from dataclasses import dataclass
 from datetime import date
+from enum import StrEnum
+from typing import TypeIs
 
 from lawvm.finland.authority_basis import _classify_authority_kind
 from lawvm.finland.exact_source_topology.syntax import FinlandFrozenSyntaxUnit
+from lawvm.finland.exact_source_topology.population import AKN_NS, FINLEX_NS
 from lawvm.finland.fi_dates import FiDateForm, match_fi_date
 from lawvm.finland.johtolause.meta_parse import (
+    EnactingFormulaOpening,
     EnactingFormulaOpeningKind,
     recognize_enacting_formula_opening,
 )
-from lawvm.finland.legal_surface.delegation_parse import extract_authority_bases
+from lawvm.finland.legal_surface.delegation_parse import AuthorityBasisConjunct, extract_authority_bases
 from lawvm.finland.references.ref_mention_extractor import (
     PlainTextStatuteCitationRecognizer,
 )
@@ -110,6 +114,30 @@ class FurnitureRelation:
 
     rule_id: str
     retained_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentIdentityEvidence:
+    """Printed year/number agreeing with this source work, not legal time."""
+
+    year: str
+    number: str
+
+
+@dataclass(frozen=True, slots=True)
+class SigningIssuanceEvidence:
+    """The source's complete place/date line, not commencement."""
+
+    place: str
+    issued_on: date
+
+
+@dataclass(frozen=True, slots=True)
+class EnactingAuthorityEvidence:
+    """Stated enacting opening and authority basis, not delegation validity."""
+
+    opening: EnactingFormulaOpening
+    basis: AuthorityBasisConjunct
 
 
 def _parents(
@@ -283,14 +311,14 @@ def signing_line_date(text: str) -> date | None:
     return match.value
 
 
-def _signing_issuance(
+def _signing_source_date(
     units: dict[str, FinlandFrozenSyntaxUnit],
     parents: dict[str, FinlandFrozenSyntaxUnit],
     *,
     unit_id: str,
     text: str,
-) -> FurnitureRelation | None:
-    if unit_id != SIGNING_UNIT or signing_line_date(text) is None:
+) -> date | None:
+    if unit_id != SIGNING_UNIT:
         return None
     unit = units.get(unit_id)
     if unit is None or unit.local_name != "p" or unit.text != text or unit.children:
@@ -311,13 +339,22 @@ def _signing_issuance(
         return None
     if _ancestor(parents, unit_id, local_name="section") is not None:
         return None
-    return FurnitureRelation(
-        FPCP_SIGNING_ISSUANCE_NO_TG_RELATION_V1,
-        SIGNING_RETAINED,
-    )
+    return signing_line_date(text)
 
 
-def enacting_formula_partition(text: str) -> bool:
+def _signing_issuance(
+    units: dict[str, FinlandFrozenSyntaxUnit],
+    parents: dict[str, FinlandFrozenSyntaxUnit],
+    *, unit_id: str, text: str,
+) -> FurnitureRelation | None:
+    if _signing_source_date(units, parents, unit_id=unit_id, text=text) is None:
+        return None
+    return FurnitureRelation(FPCP_SIGNING_ISSUANCE_NO_TG_RELATION_V1, SIGNING_RETAINED)
+
+
+def _enacting_formula_parts(
+    text: str,
+) -> tuple[EnactingFormulaOpening, AuthorityBasisConjunct] | None:
     """True when the whole formula, including its colon, is one authority construction.
 
     The opening parser, the statute-citation recognizer, and the authority-basis
@@ -326,7 +363,7 @@ def enacting_formula_partition(text: str) -> bool:
     """
 
     if text != FORMULA_TEXT or len(text) != 124 or not text.endswith(":"):
-        return False
+        return None
     opening = recognize_enacting_formula_opening(FORMULA_OPENING)
     if (
         opening is None
@@ -335,9 +372,9 @@ def enacting_formula_partition(text: str) -> bool:
         or opening.char_end != len(FORMULA_OPENING)
         or opening.surface_text != FORMULA_OPENING
     ):
-        return False
+        return None
     if recognize_enacting_formula_opening(text) is not None:
-        return False
+        return None
     verb_at = len(FORMULA_OPENING) + 1
     title_at = verb_at + len(FORMULA_VERB) + 1
     if (
@@ -346,10 +383,10 @@ def enacting_formula_partition(text: str) -> bool:
         or text[verb_at : verb_at + len(FORMULA_VERB)] != FORMULA_VERB
         or text[title_at - 1] != " "
     ):
-        return False
+        return None
     hits = PlainTextStatuteCitationRecognizer().scan_text(text)
     if len(hits) != 1:
-        return False
+        return None
     hit = hits[0]
     cite_at = text.find(hit.surface_text)
     if (
@@ -364,10 +401,10 @@ def enacting_formula_partition(text: str) -> bool:
         or cite_at != title_at + len(FORMULA_ENABLING_TITLE)
         or text[title_at:cite_at] != FORMULA_ENABLING_TITLE
     ):
-        return False
+        return None
     bases = extract_authority_bases(text)
     if len(bases) != 1:
-        return False
+        return None
     basis = bases[0]
     cite_end = cite_at + len(hit.surface_text)
     if (
@@ -380,18 +417,23 @@ def enacting_formula_partition(text: str) -> bool:
         or text[basis.char_end :] != ":"
         or _classify_authority_kind(basis.name_word) != "act"
     ):
-        return False
-    return basis.char_end + 1 == len(text)
+        return None
+    return (opening, basis) if basis.char_end + 1 == len(text) else None
 
 
-def _enacting_authority(
+def enacting_formula_partition(text: str) -> bool:
+    """Historical whole-formula predicate using the same canonical slot owners."""
+    return _enacting_formula_parts(text) is not None
+
+
+def _enacting_source_parts(
     units: dict[str, FinlandFrozenSyntaxUnit],
     parents: dict[str, FinlandFrozenSyntaxUnit],
     *,
     unit_id: str,
     text: str,
-) -> FurnitureRelation | None:
-    if unit_id != FORMULA_UNIT or not enacting_formula_partition(text):
+) -> tuple[EnactingFormulaOpening, AuthorityBasisConjunct] | None:
+    if unit_id != FORMULA_UNIT:
         return None
     unit = units.get(unit_id)
     if unit is None or unit.local_name != "p" or unit.text != text or unit.children:
@@ -410,10 +452,17 @@ def _enacting_authority(
         return None
     if _ancestor(parents, unit_id, local_name="section") is not None:
         return None
-    return FurnitureRelation(
-        FPCP_ENACTING_AUTHORITY_NO_TG_RELATION_V1,
-        FORMULA_RETAINED,
-    )
+    return _enacting_formula_parts(text)
+
+
+def _enacting_authority(
+    units: dict[str, FinlandFrozenSyntaxUnit],
+    parents: dict[str, FinlandFrozenSyntaxUnit],
+    *, unit_id: str, text: str,
+) -> FurnitureRelation | None:
+    if _enacting_source_parts(units, parents, unit_id=unit_id, text=text) is None:
+        return None
+    return FurnitureRelation(FPCP_ENACTING_AUTHORITY_NO_TG_RELATION_V1, FORMULA_RETAINED)
 
 
 def _admits_original_source(work_id: str, revision_id: str) -> bool:
@@ -472,3 +521,167 @@ def furniture_relation_in_units(
     if len(found) != 1:
         return None
     return found[0]
+
+
+FurnitureDocumentaryEvidence = DocumentIdentityEvidence | SigningIssuanceEvidence | EnactingAuthorityEvidence
+
+
+def _identity_source_holds(
+    units: dict[str, FinlandFrozenSyntaxUnit],
+    parents: dict[str, FinlandFrozenSyntaxUnit],
+    *, unit_id: str, text: str, work_id: str,
+) -> bool:
+    return (
+        _document_year(units, parents, unit_id=unit_id, text=text, work_id=work_id) is not None
+        or _document_number(units, parents, unit_id=unit_id, text=text, work_id=work_id) is not None
+    )
+
+
+def _documentary_expanded_context_holds(
+    units: dict[str, FinlandFrozenSyntaxUnit],
+    parents: dict[str, FinlandFrozenSyntaxUnit],
+    required_slots: tuple[tuple[str, str], ...],
+) -> bool:
+    """Admit expanded names on consumed slots and their source frame paths.
+
+    Only documentYear is the legitimate Finlex extension in these exact-source
+    constructions. All other consumed slots and their ancestry are AKN. This
+    receiving law is separate from historical local-name-only T/G observations.
+    The parent index is private scratch from the same admitted original units.
+    """
+    for unit_id, local_name in required_slots:
+        current = units.get(unit_id)
+        if current is None or current.local_name != local_name:
+            return False
+        seen: set[str] = set()
+        while current is not None:
+            if current.unit_id in seen:
+                return False
+            seen.add(current.unit_id)
+            namespace = FINLEX_NS if current.unit_id == DOCUMENT_YEAR_UNIT else AKN_NS
+            if current.namespace_uri != namespace:
+                return False
+            current = parents.get(current.unit_id)
+    return True
+
+
+def _furniture_documentary_context_holds(
+    units: dict[str, FinlandFrozenSyntaxUnit],
+    parents: dict[str, FinlandFrozenSyntaxUnit],
+    unit_id: str,
+) -> bool:
+    if unit_id == DOCUMENT_YEAR_UNIT:
+        slots = ((DOCUMENT_YEAR_UNIT, "documentYear"), (DOCUMENT_NUMBER_UNIT, "docNumber"))
+    elif unit_id == DOCUMENT_NUMBER_UNIT:
+        number_parent = parents.get(unit_id)
+        title = None if number_parent is None else next(
+            (child for child in number_parent.children
+             if child.local_name == "docTitle" and child.text == DOCUMENT_TITLE_TEXT), None,
+        )
+        if title is None:
+            return False
+        slots = ((DOCUMENT_NUMBER_UNIT, "docNumber"), (DOCUMENT_YEAR_UNIT, "documentYear"), (title.unit_id, "docTitle"))
+    elif unit_id == SIGNING_UNIT or unit_id == FORMULA_UNIT:
+        slots = ((unit_id, "p"),)
+    else:
+        return False
+    return _documentary_expanded_context_holds(units, parents, slots)
+
+
+def propose_furniture_documentary_evidence(
+    units: dict[str, FinlandFrozenSyntaxUnit],
+    *, unit_id: str, text: str, work_id: str, revision_id: str,
+    _source_parents: dict[str, FinlandFrozenSyntaxUnit] | None = None,
+) -> FurnitureDocumentaryEvidence | None:
+    """Exact-source documentary values; the receiver still checks original slots.
+
+    This extends the existing source constructions, not their historical T/G
+    roots. It does not attest real-world identity, legal authority or a date wave.
+    """
+    if not _admits_original_source(work_id, revision_id):
+        return None
+    parents = _parents(units) if _source_parents is None else _source_parents
+    if not _furniture_documentary_context_holds(units, parents, unit_id):
+        return None
+    if _identity_source_holds(units, parents, unit_id=unit_id, text=text, work_id=work_id):
+        year, number = units[DOCUMENT_YEAR_UNIT].text, units[DOCUMENT_NUMBER_UNIT].text
+        assert year is not None and number is not None
+        return DocumentIdentityEvidence(year, number)
+    issued = _signing_source_date(units, parents, unit_id=unit_id, text=text)
+    if issued is not None:
+        return SigningIssuanceEvidence(text[:len(SIGNING_PLACE)], issued)
+    parts = _enacting_source_parts(units, parents, unit_id=unit_id, text=text)
+    return None if parts is None else EnactingAuthorityEvidence(*parts)
+
+
+def furniture_documentary_species_holds(value: object) -> TypeIs[FurnitureDocumentaryEvidence]:
+    """Close supplied values before equality or parser-carrier field access."""
+    try:
+        if type(value) is DocumentIdentityEvidence:
+            return type(value.year) is str and type(value.number) is str
+        if type(value) is SigningIssuanceEvidence:
+            return type(value.place) is str and type(value.issued_on) is date
+        if type(value) is EnactingAuthorityEvidence:
+            opening, basis = value.opening, value.basis
+            return (
+                type(opening) is EnactingFormulaOpening and type(basis) is AuthorityBasisConjunct
+                and type(opening.surface_text) is str and type(opening.rule_id) is str
+                and any(opening.kind is kind for kind in EnactingFormulaOpeningKind)
+                and type(opening.char_start) is int and type(opening.char_end) is int
+                and type(basis.num) is str and type(basis.year) is str and type(basis.name_word) is str
+                and type(basis.section_labels) is tuple and all(type(item) is str for item in basis.section_labels)
+                and type(basis.char_start) is int and type(basis.char_end) is int
+            )
+    except AttributeError:
+        return False
+    return False
+
+
+class DocumentaryCheckResult(StrEnum):
+    NOT_APPLICABLE = "not_applicable"
+    MATCHES = "matches"
+    MISMATCH = "mismatch"
+
+
+def check_furniture_documentary_evidence(
+    units: dict[str, FinlandFrozenSyntaxUnit],
+    value: FurnitureDocumentaryEvidence | None,
+    *, unit_id: str, text: str, work_id: str, revision_id: str,
+    _source_parents: dict[str, FinlandFrozenSyntaxUnit] | None = None,
+) -> DocumentaryCheckResult:
+    """Check a nominated value; missing evidence cannot hide an applicable atom.
+
+    Source applicability and parser slots come from the original. No documentary
+    proposer, expected documentary object or T/G retained-id adapter is called.
+    """
+    if not _admits_original_source(work_id, revision_id):
+        return DocumentaryCheckResult.NOT_APPLICABLE
+    parents = _parents(units) if _source_parents is None else _source_parents
+    if not _furniture_documentary_context_holds(units, parents, unit_id):
+        return DocumentaryCheckResult.NOT_APPLICABLE
+    matches = False
+    if _identity_source_holds(units, parents, unit_id=unit_id, text=text, work_id=work_id):
+        matches = (
+            type(value) is DocumentIdentityEvidence
+            and furniture_documentary_species_holds(value)
+            and value.year == units[DOCUMENT_YEAR_UNIT].text
+            and value.number == units[DOCUMENT_NUMBER_UNIT].text
+        )
+    else:
+        issued = _signing_source_date(units, parents, unit_id=unit_id, text=text)
+        if issued is not None:
+            matches = (
+                type(value) is SigningIssuanceEvidence
+                and furniture_documentary_species_holds(value)
+                and value.issued_on == issued and value.place == text[:len(SIGNING_PLACE)]
+            )
+        else:
+            parts = _enacting_source_parts(units, parents, unit_id=unit_id, text=text)
+            if parts is None:
+                return DocumentaryCheckResult.NOT_APPLICABLE
+            matches = (
+                type(value) is EnactingAuthorityEvidence
+                and furniture_documentary_species_holds(value)
+                and value.opening == parts[0] and value.basis == parts[1]
+            )
+    return DocumentaryCheckResult.MATCHES if matches else DocumentaryCheckResult.MISMATCH
