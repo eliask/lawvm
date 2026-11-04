@@ -632,3 +632,68 @@ parses legal prose for citations: `lawvm_interlinks` carries LawVM-computed
 semantic links, and inline painting is enabled only for rows that already carry
 rendered span coordinates. See `transition-graph.v1` in
 `src/lawvm/tools/export_transition_graph.py` for the authoritative definition.
+
+
+### Session and required-content checks
+
+Selecting a work clears the previous active session. The viewer reads the
+candidate database, family segment, metadata and initial selected-date frame
+before publishing the new session. Acquisition captures the normalized manifest
+input before its first await and uses that same immutable input for URL,
+release, size, pin, logical dataset selection and publication. Family-root
+convenience selection uses the original normalized segment choices and requires
+the chosen segment to belong to the acquired physical resource. A failed or superseded attempt cannot
+publish another work's text or verification badge. Unpublished database handles
+close; same-family navigation transfers the existing read-only handle only
+when its URL, pin, release, size and acquisition mode match. Reloading is the
+recovery path after a required-content failure.
+
+Required content reads reject missing rows, SQL errors, malformed UTF-8/JSON,
+invalid tree shapes and structural digest mismatches. Both the main document
+and paired expressions use this check. Successful cached values are immutable;
+failed reads are not cached. Every initial-state row is received before map
+construction: addresses are nonempty strings and live content commitments are
+exact lowercase 64-digit hex strings. Missing/empty hashes cannot become omitted
+rows, scaffolds or tombstones. Genuine zero-row initial states, explicit removals
+and absent optional presentation tables remain supported.
+
+The three checks have distinct subjects: an artifact SHA binds file bytes, a
+checkpoint hash binds the address-to-subtree-digest map, and each decoded blob
+is bound to its subtree digest using Core's frozen ordered DFS recipe
+(`kind NUL label NUL text SOH children STX`). That recipe intentionally ignores
+attributes and equates absent/empty labels. The browser checks JSON tree shape
+and the declared structural digest, including generic nonempty kind strings;
+it does not duplicate Core's semantic kind registry, prove auxiliary attribute
+meaning, or establish legal correctness.
+
+The frozen V0 framing is ambiguous for fields containing its reserved NUL, SOH
+or STX controls. Required viewer content therefore rejects any of these three
+characters in kind, label or text with
+`content_blob_v0_delimiter_domain_unsupported`. Address fields also exclude these
+controls. This is an explicit unsupported input domain, not a source-text repair:
+no bytes are stripped, escaped or silently rehashed. The generic historical
+codec and every ordinary delimiter-free commitment remain unchanged. Attribute
+contents remain outside the structural commitment. General producer admission
+or a versioned hash repair requires a separate owner decision.
+
+Paired rendering receives the captured physical resource descriptor together
+with the requested statute, family segment and declared schema context. A
+same-ID context change reacquires the selected data; an unavailable target or
+obsolete callback cannot inherit or retire a different successful session.
+Promise success and failure deliveries also bind the paired attempt generation,
+so same-work mode re-entry cannot admit an older error. Queued permalink/history
+and date-navigation work rechecks its original work and selection on delivery;
+a stale request cannot open the new work's history. Current requests and their
+errors remain visible.
+
+Targeted regression commands (Node 24+ supplies `node:sqlite`):
+
+```sh
+node --test --test-isolation=none viewer/test/api_catalog_pin_node.test.js viewer/test/fold_memo_node.test.js viewer/test/session_content_node.test.js
+uv run --no-project --with playwright python viewer/test/session_content_smoke.py
+```
+
+The browser regression uses actual SQL.js and existing exported artifacts,
+including explicit family-origin navigation. Its altered private fixture has a
+matching whole-file pin; the negative verifies the separate decoded-content
+binding. The broader `viewer_smoke.py` remains a separate gate.

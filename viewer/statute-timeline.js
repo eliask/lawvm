@@ -337,50 +337,13 @@ let activeLoadController = null;
 let expressionCompareState = null;
 let expressionCompareController = null;
 let expressionCompareGeneration = 0;
-const textDecoder = new TextDecoder('utf-8');
+const textDecoder = new TextDecoder('utf-8', { fatal: true });
 
 // =====================================================================
 // sql.js helpers
 // =====================================================================
-function q(sql, params) {
-  if (!db) return [];
-  try {
-    const stmt = db.prepare(sql);
-    if (params) stmt.bind(params);
-    const rows = [];
-    while (stmt.step()) rows.push(stmt.getAsObject());
-    stmt.free();
-    return rows;
-  } catch (e) {
-    curVerificationStatus = 'fail';
-    console.warn('SQL error:', e.message, sql);
-    return [];
-  }
-}
-function q1(sql, params) { return q(sql, params)[0] || null; }
-function qStrict(sql, params, diagnostic) {
-  if (!db) throw new Error(`${diagnostic}:database_not_open`);
-  let stmt = null;
-  try {
-    stmt = db.prepare(sql);
-    if (params) stmt.bind(params);
-    const rows = [];
-    while (stmt.step()) rows.push(stmt.getAsObject());
-    return rows;
-  } catch (e) {
-    throw new Error(`${diagnostic}:${e.message}`);
-  } finally {
-    if (stmt) stmt.free();
-  }
-}
-function tableExists(name) {
-  return !!q1("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", [name]);
-}
-
-// Read-only SQL helpers for the optional FI/SV comparison database.  They
-// deliberately take a Database argument instead of switching the active `db`
-// globals; the paired expression is a presentation projection, never replay
-// input for the selected statute.
+// One read owner for explicit candidate/active/paired databases. Missing optional
+// tables are handled by the caller; a failed SQL read never means empty law.
 function qDatabase(rawDb, sql, params, diagnostic) {
   if (!rawDb) throw new Error(`${diagnostic || 'expression_db_read'}:database_not_open`);
   let stmt = null;
@@ -1890,7 +1853,9 @@ function goToAmendment(sourceId) {
   if (!sourceId) return;
   selectedSourceId = sourceId;
   setMode('amendments');
+  const workLoad = captureWorkLoad();
   setTimeout(() => {
+    if (!workLoadStillCurrent(workLoad) || mode !== 'amendments' || selectedSourceId !== sourceId) return;
     const li = document.querySelector(`.amend-item[data-src="${cssEsc(sourceId)}"]`);
     if (li) {
       li.scrollIntoView({ block: 'nearest' });
@@ -1901,30 +1866,122 @@ function goToAmendment(sourceId) {
 }
 
 // ---- content blob decoding (BLOB → Uint8Array → JSON) ----
-function getBlobForSegment(contentHash, segmentId) {
-  if (!contentHash) return null;
-  // Family artifacts preserve segment-local bytes for colliding hashes.  The
-  // segment is therefore part of the presentation cache key; otherwise a
-  // switch from one successor act to another could render the first segment's
-  // JSON under the second segment's address.
-  const segment = activeFamilyGraph ? (segmentId || activeFamilySegmentId) : null;
-  const cacheKey = activeFamilyGraph
-    ? `${segment}\u0000${contentHash}` : contentHash;
-  if (cacheKey in blobCache) return blobCache[cacheKey];
-  const row = activeFamilyGraph
-    ? qStrict(
-      'SELECT content_json FROM segment_content_blobs WHERE segment_id=? AND content_hash=?',
-      [segment, contentHash], 'family_graph_segment_content_blob_read'
-    )[0] || null
-    : q1('SELECT content_json FROM content_blobs WHERE content_hash = ?', [contentHash]);
-  let node = null;
-  if (row && row.content_json != null) {
-    let txt = row.content_json;
-    if (txt instanceof Uint8Array) txt = textDecoder.decode(txt);
-    try { node = JSON.parse(txt); } catch (e) { console.warn('blob parse fail', contentHash, e.message); }
+// Required content is independently bound to the existing Core structural hash.
+// This frozen recipe intentionally ignores attrs; it proves structural content,
+// not the semantics of auxiliary attributes or the correctness of legislation.
+function decodedStructuralHash(node, admitField = () => {}) {
+  const chunks = [];
+  const encoder = new TextEncoder();
+  function text(value) {
+    if (!value.isWellFormed()) throw new Error('content_blob_invalid_unicode');
+    admitField(value);
+    chunks.push(encoder.encode(value));
   }
-  blobCache[cacheKey] = node;
-  return node;
+  function visit(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)
+        || typeof value.kind !== 'string' || !value.kind
+        || (value.label != null && typeof value.label !== 'string')
+        || (value.text != null && typeof value.text !== 'string')
+        || (value.children !== undefined && !Array.isArray(value.children))
+        || (value.attrs !== undefined && (!value.attrs || typeof value.attrs !== 'object' || Array.isArray(value.attrs)))
+        || ['schema', 'producer', 'version', 'payload', 'status'].some(key => key in value)) {
+      throw new Error('content_blob_invalid_ir_shape');
+    }
+    text(value.kind); chunks.push(new Uint8Array([0]));
+    text(value.label || ''); chunks.push(new Uint8Array([0]));
+    text(value.text || ''); chunks.push(new Uint8Array([1]));
+    for (const child of value.children || []) visit(child);
+    chunks.push(new Uint8Array([2]));
+  }
+  visit(node);
+  const bytes = new Uint8Array(chunks.reduce((size, chunk) => size + chunk.length, 0));
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+  return sha256ArrayBufferFallback(bytes);
+}
+
+function freezeDecodedValue(value) {
+  if (value && typeof value === 'object') {
+    for (const child of Object.values(value)) freezeDecodedValue(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+function showRequiredContentError(error, label = tr('verifyFail')) {
+  // Retire the failed session, so another UI mode/language cannot resurrect its
+  // previous successful document or badge under the failed selection.
+  invalidatePendingSelections();
+  closeExpressionCompare();
+  const failedDb = db;
+  clearLoadedStatute();
+  if (failedDb) failedDb.close();
+  curVerificationStatus = 'fail';
+  const message = `<p class="error-box">${escHtml(error.message)}</p>`;
+  const slot = document.getElementById('verify-slot');
+  if (slot) slot.innerHTML = `<span class="verify-badge verify-fail">${escHtml(label)}</span>`;
+  const view = document.getElementById('view');
+  if (view) view.innerHTML = message;
+  document.getElementById('app').innerHTML = message;
+}
+
+// V0 is frozen and remains a generic codec. The viewer admits only the
+// delimiter-free field domain in which that framing distinguishes structure.
+// Reject unsupported source bytes; never strip, escape, or rehash them differently.
+function requireUnambiguousStructuralField(value) {
+  if (value.includes('\u0000') || value.includes('\u0001') || value.includes('\u0002')) {
+    throw new Error('content_blob_v0_delimiter_domain_unsupported');
+  }
+}
+
+const STRUCTURAL_HASH_HEX = /^[0-9a-f]{64}$/;
+function requireContentHash(value, context) {
+  if (typeof value !== 'string' || !STRUCTURAL_HASH_HEX.test(value)) {
+    throw new Error(`content_hash_invalid:${context}`);
+  }
+}
+
+function requireContentAddress(value, context) {
+  if (typeof value !== 'string' || !value
+      || value.includes('\u0000') || value.includes('\u0001') || value.includes('\u0002')) {
+    throw new Error(`content_address_invalid:${context}`);
+  }
+}
+
+function requiredBlob(rawDb, family, segment, cache, contentHash) {
+  requireContentHash(contentHash, 'required_blob');
+  const key = family ? `${segment}\u0000${contentHash}` : contentHash;
+  if (Object.prototype.hasOwnProperty.call(cache, key)) return cache[key];
+  const rows = family
+    ? qDatabase(rawDb, 'SELECT content_json FROM segment_content_blobs WHERE segment_id=? AND content_hash=?',
+      [segment, contentHash], 'content_blob_read')
+    : qDatabase(rawDb, 'SELECT content_json FROM content_blobs WHERE content_hash=?',
+      [contentHash], 'content_blob_read');
+  if (!rows.length || rows[0].content_json == null) throw new Error(`content_blob_missing:${contentHash}`);
+  if (rows.length !== 1) throw new Error(`content_blob_ambiguous:${contentHash}`);
+  let text = rows[0].content_json;
+  if (text instanceof Uint8Array) {
+    try { text = textDecoder.decode(text); } catch (error) {
+      throw new Error(`content_blob_invalid_utf8:${contentHash}:${error.message}`);
+    }
+  }
+  if (typeof text !== 'string') throw new Error(`content_blob_invalid_encoding:${contentHash}`);
+  let node;
+  try { node = JSON.parse(text); } catch (error) {
+    throw new Error(`content_blob_invalid_json:${contentHash}:${error.message}`);
+  }
+  if (decodedStructuralHash(node, requireUnambiguousStructuralField) !== contentHash) throw new Error(`content_blob_hash_mismatch:${contentHash}`);
+  cache[key] = freezeDecodedValue(node);
+  return cache[key];
+}
+
+function getBlobForSegment(contentHash, segmentId) {
+  try {
+    return requiredBlob(db, !!activeFamilyGraph, segmentId || activeFamilySegmentId, blobCache, contentHash);
+  } catch (error) {
+    showRequiredContentError(error);
+    throw error;
+  }
 }
 
 function getBlob(contentHash) {
@@ -1937,7 +1994,7 @@ function getBlob(contentHash) {
 // NOTE on expires_date: the engine encodes temporal reversion as EXPLICIT
 // engine-authored transitions, not as expires_date rows. A silent expires_date
 // delete here would render WRONG LAW, so we FAIL LOUDLY if one is encountered.
-function foldAt(date) {
+function foldAt(date, rows = transitions) {
   // transition-graph.v1/v2 transitions are checked against an empty seed: the
   // first checkpoint's covering units are established by their set_subtree
   // rows. ``initialLive`` is a separate baseline/history lane and must not be
@@ -1946,7 +2003,7 @@ function foldAt(date) {
   const live = new Map();
   const tombstoned = new Map();
   const failures = [];
-  for (const t of transitions) {
+  for (const t of rows) {
     if (t.effective_date > date) break;
     if (t.expires_date && t.expires_date !== '') {
       throw new Error(
@@ -1954,6 +2011,8 @@ function foldAt(date) {
         + `(transition ${t.transition_id}, address ${t.target_address}, expires ${t.expires_date}). `
         + `Reversion must be encoded as explicit transitions.`);
     }
+    requireContentAddress(t.target_address, 'transition_target');
+    if (t.pre_hash !== '') requireContentHash(t.pre_hash, 'transition_pre_hash');
     const cur = live.get(t.target_address) || '';
     if (cur !== t.pre_hash) {
       failures.push({ kind: 'pre_hash_mismatch', address: t.target_address, expected: t.pre_hash, actual: cur });
@@ -1974,6 +2033,7 @@ function foldAt(date) {
         `empty post_hash on ${t.action || 'unknown'} — refusing to render a missing hash as a repeal `
         + `(transition ${t.transition_id || 'unknown'}, address ${t.target_address}).`);
     } else {
+      requireContentHash(t.post_hash, 'transition_post_hash');
       live.set(t.target_address, t.post_hash);
       tombstoned.delete(t.target_address);
     }
@@ -3310,7 +3370,9 @@ function familyBoundaryEffects(row, diagnostics) {
   return parsed.slice();
 }
 
-function loadFamilyGraphDescriptor(entry) {
+function loadFamilyGraphDescriptor(entry, rawDb = db) {
+  const tableExists = name => tableExistsInDatabase(rawDb, name);
+  const qStrict = (sql, params, diagnostic) => qDatabase(rawDb, sql, params, diagnostic);
   const required = [
     'meta', 'family_segments', 'family_boundaries', 'family_timeline_points',
     'family_matches', 'segment_content_blobs', 'segment_meta', 'segment_transitions',
@@ -3597,18 +3659,6 @@ function loadFamilyGraphDescriptor(entry) {
   };
 }
 
-function activeTableRows(name, orderBy) {
-  if (!activeFamilyGraph) return q(`SELECT * FROM ${name}${orderBy ? ` ORDER BY ${orderBy}` : ''}`);
-  return qStrict(
-    `SELECT * FROM segment_${name} WHERE segment_id=?${orderBy ? ` ORDER BY ${orderBy}` : ''}`,
-    [activeFamilySegmentId], `family_graph_segment_${name}_read`
-  );
-}
-
-function activeTableExists(name) {
-  return activeFamilyGraph ? tableExists(`segment_${name}`) : tableExists(name);
-}
-
 function localTodayIso() {
   const d = new Date();
   const y = d.getFullYear();
@@ -3645,17 +3695,6 @@ async function rerenderAll() {
     suppressHashUpdate = false;
     if (workLoadStillCurrent(workLoad)) updateHash();
   }
-}
-
-function metaValue(key) {
-  const row = activeFamilyGraph
-    ? qStrict(
-      'SELECT value FROM segment_meta WHERE segment_id=? AND key=?',
-      [activeFamilySegmentId, key], 'family_graph_segment_meta_read'
-    )[0] || null
-    : q1('SELECT value FROM meta WHERE key=?', [key]);
-  if (!row) return null;
-  try { return JSON.parse(row.value); } catch (e) { return row.value; }
 }
 
 function loadProgressHtml(label, percent, detail, indeterminate) {
@@ -3881,7 +3920,18 @@ function expressionMetaValue(rows, key) {
   try { return JSON.parse(row.value); } catch (e) { return row.value; }
 }
 
-function readExpressionDataset(rawDb, entry) {
+function initialLiveFromRows(rows) {
+  const initialLiveMap = new Map();
+  for (const row of rows) {
+    requireContentAddress(row.address, 'initial_state');
+    requireContentHash(row.content_hash, 'initial_state');
+    if (initialLiveMap.has(row.address)) throw new Error(`initial_state_address_duplicate:${row.address}`);
+    initialLiveMap.set(row.address, row.content_hash);
+  }
+  return initialLiveMap;
+}
+
+function readExpressionDataset(rawDb, entry, primary = false) {
   const family = entry && isFamilyGraphSchema(entry.schema);
   const required = family
     ? ['meta', 'segment_meta', 'segment_transitions', 'segment_initial_state',
@@ -3938,24 +3988,22 @@ function readExpressionDataset(rawDb, entry) {
     ? []
     : qDatabase(rawDb, initialSql, where, 'expression_compare_initial_read');
   const checkpointRows = qDatabase(rawDb, checkpointSql, where, 'expression_compare_checkpoints_read');
-  const initialLiveMap = new Map();
-  for (const row of initialRows) {
-    if (row.address && row.content_hash) initialLiveMap.set(String(row.address), String(row.content_hash));
-  }
+  const initialLiveMap = initialLiveFromRows(initialRows);
   const checkpoints = {};
   for (const row of checkpointRows) {
     if (row.date) checkpoints[String(row.date)] = row;
   }
   const datesValue = expressionMetaValue(metaRows, 'change_dates');
-  const dates = Array.isArray(datesValue)
+  const dates = primary && datesValue != null ? datesValue : Array.isArray(datesValue)
     ? datesValue.map(String).filter(date => /^\d{4}-\d{2}-\d{2}$/.test(date)).sort()
     : Object.keys(checkpoints).sort();
+  if (!Array.isArray(dates)) throw manifestDiagnostic('segment_change_dates_invalid', entry.statute_id);
   if (!dates.length) throw manifestDiagnostic('expression_compare_dates_missing', entry.statute_id);
   const title = expressionMetaValue(metaRows, 'title') || entry.title || entry.statute_id;
   const lang = expressionMetaValue(metaRows, 'lang') || entry.lang || 'en';
   const jurisdiction = expressionMetaValue(metaRows, 'jurisdiction') || entry.jurisdiction || 'generic';
   let parallelFindings = [];
-  const parallelTableExists = tableExistsInDatabase(rawDb, 'parallel_findings');
+  const parallelTableExists = !primary && tableExistsInDatabase(rawDb, 'parallel_findings');
   const parallelTableColumns = parallelTableExists
     ? qDatabase(rawDb, 'PRAGMA table_info(parallel_findings)', [], 'expression_compare_parallel_findings_schema')
       .map(row => String(row.name || ''))
@@ -3973,7 +4021,30 @@ function readExpressionDataset(rawDb, entry) {
       'expression_compare_parallel_findings_read',
     );
   }
+  // The same explicit database/segment reader supplies primary hydration.
+  // Presentation tables remain optional; an existing table's failed read is
+  // distinct from its supported absence.
+  const presentation = {};
+  if (primary) {
+    const optionalRows = (name, order) => {
+      const table = prefix + name;
+      return tableExistsInDatabase(rawDb, table)
+        ? qDatabase(rawDb, `SELECT * FROM ${table}${scoped}${order ? ` ORDER BY ${order}` : ''}`,
+          where, `session_${name}_read`) : [];
+    };
+    presentation.sources = optionalRows('source_artifacts');
+    presentation.display = optionalRows('display_nodes', 'date, address');
+    presentation.interlinks = tableExistsInDatabase(rawDb, prefix + 'interlinks')
+      ? optionalRows('interlinks', 'interlink_id') : optionalRows('lawvm_interlinks', 'interlink_id');
+    presentation.targets = optionalRows('lawvm_interlink_targets', 'target_key');
+    presentation.overlays = optionalRows('lawvm_surface_overlays', 'overlay_id');
+    presentation.evidence = optionalRows('evidence_events', 'event_id');
+  }
   return {
+    db: rawDb,
+    metaRows,
+    presentation,
+    initialStateAvailable: family || tableExistsInDatabase(rawDb, 'initial_state'),
     entry,
     family,
     segmentId: family ? where[0] : null,
@@ -3991,34 +4062,12 @@ function readExpressionDataset(rawDb, entry) {
 }
 
 function expressionBlob(state, contentHash) {
-  if (!contentHash) return null;
-  if (Object.prototype.hasOwnProperty.call(state.blobCache, contentHash)) {
-    return state.blobCache[contentHash];
+  try {
+    return requiredBlob(state.db, state.family, state.segmentId, state.blobCache, contentHash);
+  } catch (error) {
+    if (expressionCompareState && expressionCompareState.data === state) showRequiredContentError(error);
+    throw error;
   }
-  const rows = state.family
-    ? qDatabase(
-      state.db,
-      'SELECT content_json FROM segment_content_blobs WHERE segment_id=? AND content_hash=?',
-      [state.segmentId, contentHash],
-      'expression_compare_blob_read',
-    )
-    : qDatabase(
-      state.db,
-      'SELECT content_json FROM content_blobs WHERE content_hash=?',
-      [contentHash],
-      'expression_compare_blob_read',
-    );
-  const row = rows[0] || null;
-  let node = null;
-  if (row && row.content_json != null) {
-    let text = row.content_json;
-    if (text instanceof Uint8Array) text = textDecoder.decode(text);
-    try { node = JSON.parse(text); } catch (e) {
-      throw manifestDiagnostic('expression_compare_blob_invalid', contentHash);
-    }
-  }
-  state.blobCache[contentHash] = node;
-  return node;
 }
 
 function foldExpressionAt(state, date) {
@@ -4031,12 +4080,14 @@ function foldExpressionAt(state, date) {
         'expression_compare_expires_date_unsupported', transition.transition_id || 'unknown'
       );
     }
-    const address = String(transition.target_address || '');
+    requireContentAddress(transition.target_address, 'transition_target');
+    if (transition.pre_hash !== '') requireContentHash(transition.pre_hash, 'transition_pre_hash');
+    const address = transition.target_address;
     const current = live.get(address) || '';
-    if (current !== String(transition.pre_hash || '')) {
+    if (current !== transition.pre_hash) {
       failures.push({
         kind: 'pre_hash_mismatch', address,
-        expected: String(transition.pre_hash || ''), actual: current,
+        expected: transition.pre_hash, actual: current,
       });
     }
     if (transition.action === 'delete_subtree' || transition.action === 'tombstone') {
@@ -4046,7 +4097,8 @@ function foldExpressionAt(state, date) {
         `empty post_hash on ${transition.action || 'unknown'} — refusing to render a missing hash as a repeal `
         + `(transition ${transition.transition_id || 'unknown'}, address ${address}).`);
     } else {
-      live.set(address, String(transition.post_hash));
+      requireContentHash(transition.post_hash, 'transition_post_hash');
+      live.set(address, transition.post_hash);
     }
   }
   return { live, failures };
@@ -4142,53 +4194,53 @@ function closeExpressionCompare() {
   expressionCompareGeneration += 1;
 }
 
+function expressionContextMatches(state, entry) {
+  if (!state || !entry || entry.availability === 'unavailable') return false;
+  const family = isFamilyGraphSchema(entry.schema);
+  return state.resourceKey === resourceDescriptor(entry)
+    && state.data.entry.statute_id === entry.statute_id
+    && state.data.entry.schema === entry.schema
+    && state.data.family === family
+    && state.data.segmentId === (family ? entry.family_segment_id : null);
+}
+
 async function ensureExpressionCompare(entry) {
-  if (!entry) throw manifestDiagnostic('expression_compare_pair_missing');
-  if (entry.availability === 'unavailable') {
-    throw new Error(entry.unavailable_reason || 'unavailable');
+  entry = captureManifestEntry(entry);
+  if (!entry || entry.availability === 'unavailable') {
+    closeExpressionCompare();
+    throw new Error(entry ? entry.unavailable_reason || 'unavailable' : 'expression_compare_pair_missing');
   }
-  if (expressionCompareState && expressionCompareState.entry.statute_id === entry.statute_id) {
-    return expressionCompareState;
-  }
+  const key = resourceDescriptor(entry);
+  if (expressionContextMatches(expressionCompareState, entry)) return expressionCompareState;
   closeExpressionCompare();
   const generation = expressionCompareGeneration;
-  const SQL = await initSqlJs({ locateFile: f =>
-    `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.13.0/${f}`
-  });
-  if (generation !== expressionCompareGeneration) return null;
   const controller = new AbortController();
   expressionCompareController = controller;
-  const headers = {};
-  if (entry.api_release_id) headers['X-LawVM-Release-Id'] = entry.api_release_id;
-  const buffer = await fetchArrayBufferWithProgress(
-    entry.db,
-    () => {},
-    { headers, expectedSize: entry.artifact_size_bytes, signal: controller.signal },
-  );
-  if (generation !== expressionCompareGeneration) return null;
-  const verdict = await pinnedArtifactVerdict(buffer, entry);
-  if (generation !== expressionCompareGeneration) return null;
-  const pairDb = new SQL.Database(new Uint8Array(buffer));
-  if (generation !== expressionCompareGeneration) { pairDb.close(); return null; }
+  let candidateDb = null;
   try {
-    const data = readExpressionDataset(pairDb, entry);
-    data.db = pairDb;
+    const SQL = await initSqlJs({ locateFile: f =>
+      `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.13.0/${f}` });
+    if (generation !== expressionCompareGeneration) return null;
+    const headers = {};
+    if (entry.api_release_id) headers['X-LawVM-Release-Id'] = entry.api_release_id;
+    const buffer = await fetchArrayBufferWithProgress(entry.db, () => {},
+      { headers, expectedSize: entry.artifact_size_bytes, signal: controller.signal });
+    if (generation !== expressionCompareGeneration) return null;
+    const verdict = await pinnedArtifactVerdict(buffer, entry);
+    if (generation !== expressionCompareGeneration) return null;
+    candidateDb = new SQL.Database(new Uint8Array(buffer));
+    const data = readExpressionDataset(candidateDb, entry);
     expressionCompareState = {
-      entry, db: pairDb, data, ownsDb: true,
+      entry, resourceKey: key, db: candidateDb, data, ownsDb: true,
       artifactDigest: verdict.digest,
       artifactUnverified: verdict.unverified,
-      pairVerification: 'pending',
-      pairingStatus: 'pending',
-      pairing: null,
-      structuralIssuesOnly: false,
-      structuralIssueIndex: 0,
-      currentPairFindings: [],
+      pairVerification: 'pending', pairingStatus: 'pending', pairing: null,
+      structuralIssuesOnly: false, structuralIssueIndex: 0, currentPairFindings: [],
     };
+    candidateDb = null;
     return expressionCompareState;
-  } catch (e) {
-    pairDb.close();
-    throw e;
   } finally {
+    if (candidateDb) candidateDb.close();
     if (expressionCompareController === controller) expressionCompareController = null;
   }
 }
@@ -4200,10 +4252,19 @@ function expressionMainDate() {
   return changeDates[curDateIdx] || '';
 }
 
-async function hydrateLoadedStatute(entry, permalink, generation) {
-  if (!isCurrentLoadRequest(generation)) return;
-  blobCache = {}; selectedAddress = null; selectedSourceId = null;
-  curVerificationStatus = 'pending';
+// Clear one active session as a unit. A pending load owns any detached handle;
+// there is no retained old-data rollback snapshot or partial active candidate.
+function clearLoadedStatute() {
+  db = null; currentStatuteId = null; currentArtifactKey = null;
+  activeFamilyGraph = null; activeFamilySegmentId = null; currentFamily = null;
+  familyGraphTimelinePoints = []; activeFamilyPointId = null;
+  familyOriginPoint = null; selectedFamilyTransitionId = null;
+  transitions = []; initialLive = new Map(); initialStateAvailable = false;
+  checkpointByDate = {}; changeDates = []; sourceById = {}; sourceGaps = [];
+  sourceGapsByDate = new Map(); metaInfo = {}; dataOriginInfo = { kind: 'manifest' };
+  curDateIdx = -1; curLive = new Map(); prevLive = new Map(); curTombstoned = new Map();
+  changedAddrs = new Set(); curTreeHash = ''; curVerificationStatus = 'pending';
+  blobCache = Object.create(null); selectedAddress = null; selectedSourceId = null;
   clearInternalJumpStack();
   allFoldsMemo = null; changeIdxCache = null; changeIdxPartial = null;
   laterFoldFailure = null; blobTextByHash = {};
@@ -4212,211 +4273,202 @@ async function hydrateLoadedStatute(entry, permalink, generation) {
   entirelyAbsentCache = null; entirelyAbsentDateIdx = -1;
   interlinks = []; interlinksByRenderedAddress = new Map(); interlinkTargetsByKey = new Map();
   surfaceOverlays = []; overlaysByRenderedAddress = new Map(); overlaysById = new Map();
-  displayNodeByDateAddress = new Map();
+  displayNodeByDateAddress = new Map(); displayRowsByAddress = new Map();
   evidenceEvents = []; evidenceBySource = new Map(); evidenceByDate = new Map(); evidenceWithAddress = [];
-  compareSel = { d1: null, d2: null };
-  familyOriginPoint = null;
-  searchHighlight = null;
+  compareSel = { d1: null, d2: null }; searchHighlight = null;
   if (window.CSS && CSS.highlights) CSS.highlights.delete(SEARCH_HL_NAME);
+  setStatutePickerValue('');
+  updateSourceExpressionToggle();
+  renderedAddrBySuffix = null;
+  const doc = document.getElementById('doc');
+  if (doc) doc.innerHTML = '';
+  const slot = document.getElementById('verify-slot');
+  if (slot) slot.innerHTML = '';
+}
 
-  transitions = activeTableRows('transitions', 'sequence ASC');
-  initialLive = new Map();
-  initialStateAvailable = activeTableExists('initial_state');
-  if (initialStateAvailable) {
-    for (const row of activeTableRows('initial_state', 'document_order, address')) {
-      if (row.address && row.content_hash) initialLive.set(row.address, row.content_hash);
-    }
+// Normalized manifest values are JSON inputs. Capture once at acquisition,
+// before any await; retain that same immutable input in the dataset/receipt.
+function captureManifestEntry(entry) {
+  return entry ? freezeDecodedValue(structuredClone(entry)) : null;
+}
+
+function resourceDescriptor(entry) {
+  return JSON.stringify([entry.db, entry.artifact_sha256 || null,
+    entry.api_release_id || null, entry.artifact_size_bytes == null ? null : entry.artifact_size_bytes,
+    entry.api_release_development === true, entry.api_base || null, entry.export_id || null]);
+}
+
+function dateIndexForDataset(data, requestedDate) {
+  const exact = requestedDate ? data.changeDates.indexOf(requestedDate) : -1;
+  if (exact >= 0) return exact;
+  const today = localTodayIso();
+  for (let i = data.changeDates.length - 1; i >= 0; i--) if (data.changeDates[i] <= today) return i;
+  return 0;
+}
+
+// One frame owner serves candidate loading and ordinary date selection. The
+// supplied context is local to the exact database/segment, never active globals.
+async function prepareDateFrame(data, idx, originPoint = null) {
+  const date = data.changeDates[idx];
+  const folded = originPoint
+    ? { live: new Map(data.initialLive), tombstoned: new Map(), failures: [] }
+    : foldAt(date, data.transitions);
+  const previous = originPoint ? new Map() : idx > 0
+    ? foldAt(data.changeDates[idx - 1], data.transitions).live
+    : data.initialStateAvailable ? new Map(data.initialLive) : new Map();
+  // Both current and previous content are required by changes/history rendering.
+  for (const map of [folded.live, previous]) {
+    for (const hash of map.values()) requiredBlob(data.db, data.family, data.segmentId, data.blobCache, hash);
   }
-  checkpointByDate = {};
-  for (const c of activeTableRows('checkpoints')) checkpointByDate[c.date] = c;
-  sourceById = {};
-  for (const s of activeTableRows('source_artifacts')) sourceById[s.source_id] = s;
-  const rawSourceGaps = metaValue('source_gaps');
-  sourceGaps = Array.isArray(rawSourceGaps)
-    ? rawSourceGaps.filter(row => row && typeof row === 'object')
-    : [];
-  sourceGapsByDate = new Map();
+  const hash = await reproducibleTreeHash(folded.live);
+  return { ...folded, previous, hash };
+}
+
+function activeDataset() {
+  return { db, family: !!activeFamilyGraph, segmentId: activeFamilySegmentId,
+    transitions, initialLive, initialStateAvailable, changeDates, blobCache };
+}
+
+function publishLoadedStatute(data, graph, origin, artifactKey) {
+  db = data.db; blobCache = data.blobCache;
+  currentStatuteId = data.entry.statute_id; currentArtifactKey = artifactKey;
+  activeFamilyGraph = graph; activeFamilySegmentId = data.segmentId;
+  currentFamily = graph || familyForStatute(currentStatuteId);
+  familyGraphTimelinePoints = graph ? graph.timelinePoints : [];
+  dataOriginInfo = origin;
+  transitions = data.transitions; initialLive = data.initialLive;
+  initialStateAvailable = data.initialStateAvailable;
+  checkpointByDate = data.checkpoints; changeDates = data.changeDates;
+  for (const row of data.presentation.sources) sourceById[row.source_id] = row;
+  const gaps = expressionMetaValue(data.metaRows, 'source_gaps');
+  sourceGaps = Array.isArray(gaps) ? gaps.filter(row => row && typeof row === 'object') : [];
   for (const gap of sourceGaps) {
     const date = String(gap.effective_date || '').trim();
     if (!date) continue;
-    const rows = sourceGapsByDate.get(date) || [];
-    rows.push(gap);
-    sourceGapsByDate.set(date, rows);
+    const rows = sourceGapsByDate.get(date) || []; rows.push(gap); sourceGapsByDate.set(date, rows);
   }
-  indexDisplayNodes(activeTableRows('display_nodes', 'date, address'));
-  if (activeTableExists('interlinks')) {
-    interlinks = activeTableRows('interlinks', 'interlink_id');
-    indexInterlinks();
-  } else if (activeTableExists('lawvm_interlinks')) {
-    interlinks = activeTableRows('lawvm_interlinks', 'interlink_id');
-    indexInterlinks();
-  }
-  if (activeTableExists('lawvm_interlink_targets')) {
-    indexInterlinkTargets(activeTableRows('lawvm_interlink_targets', 'target_key'));
-  } else {
-    indexInterlinkTargets([]);
-  }
-  if (activeTableExists('lawvm_surface_overlays')) {
-    surfaceOverlays = activeTableRows('lawvm_surface_overlays', 'overlay_id');
-    indexSurfaceOverlays();
-  }
-  evidenceEvents = activeTableRows('evidence_events', 'event_id');
-  indexEvidenceEvents();
-
-  metaInfo = {
-    // A grouped manifest may carry the localized Finlex heading for an
-    // expression even when an older DB's meta.title was copied from the
-    // default-language artifact.  The manifest value is presentation
-    // metadata; replay identity and verification remain DB-owned.
-    title: entry.title || metaValue('title') || '',
-    lang: metaValue('lang') || entry.lang || 'en',
-    jurisdiction: metaValue('jurisdiction') || entry.jurisdiction || 'generic',
-    coverageGranularity: metaValue('coverage_granularity') || metaValue('granularity') || 'chapter',
-  };
+  indexDisplayNodes(data.presentation.display);
+  interlinks = data.presentation.interlinks; indexInterlinks();
+  indexInterlinkTargets(data.presentation.targets);
+  surfaceOverlays = data.presentation.overlays; indexSurfaceOverlays();
+  evidenceEvents = data.presentation.evidence; indexEvidenceEvents();
+  metaInfo = { title: data.entry.title || data.title, lang: data.lang, jurisdiction: data.jurisdiction,
+    coverageGranularity: expressionMetaValue(data.metaRows, 'coverage_granularity')
+      || expressionMetaValue(data.metaRows, 'granularity') || 'chapter' };
+  setStatutePickerValue(currentStatuteId);
   applyLocale(metaInfo.lang, metaInfo.jurisdiction);
-  updateSourceExpressionToggle();
-  const cd = metaValue('change_dates');
-  changeDates = cd || Object.keys(checkpointByDate).sort();
-  if (!Array.isArray(changeDates) || !changeDates.length) {
-    throw manifestDiagnostic('segment_change_dates_missing', currentStatuteId);
-  }
-
-  if (!isCurrentLoadRequest(generation)) return;
-  renderShell();
-  const canonicalPermalink = permalink && canonicalManifestStatuteId(permalink.statute) === currentStatuteId
-    ? { ...permalink, statute: currentStatuteId } : null;
-  if (canonicalPermalink) {
-    if (canonicalPermalink.mode !== 'law') {
-      await selectDate(defaultChangeDateIndex(), { skipRender: true, loadGeneration: generation });
-    }
-    if (!isCurrentLoadRequest(generation)) return;
-    await applyPermalink(canonicalPermalink, generation);
-  } else {
-    await selectDate(defaultChangeDateIndex(), { loadGeneration: generation });
-  }
+  updateSourceExpressionToggle(); rebuildStatuteOptions();
 }
 
 async function loadStatute(statuteId, permalink) {
   const generation = ++loadRequestGeneration;
-  // Missing and unavailable works return before a database open. Retire
-  // in-flight selections first so their date and tree hash cannot publish
-  // after this load.
   invalidatePendingSelections();
   if (activeLoadController) activeLoadController.abort();
-  activeLoadController = null;
   closeExpressionCompare();
+  const requestedStatuteId = String(statuteId || '').trim();
+  let entry = captureManifestEntry(manifestEntryForId(requestedStatuteId));
+  const requestedPermalink = permalink ? freezeDecodedValue(structuredClone(permalink)) : null;
+  const descriptor = entry ? resourceDescriptor(entry) : null;
+  // The family-root convenience may select a different logical segment after
+  // reading the graph. Capture its already-normalized choices now as well;
+  // later selection must not look back into a mutated catalog.
+  const familySelections = entry && requestedStatuteId === entry.family_artifact_key
+    ? new Map(manifest.filter(candidate => candidate.family_artifact_key === entry.family_artifact_key
+      && candidate.schema === entry.schema).map(candidate => {
+      const captured = candidate.statute_id === entry.statute_id ? entry : captureManifestEntry(candidate);
+      return [captured.statute_id, captured];
+    })) : null;
+  // Detach the reusable resource before clearing its old session. The pending
+  // attempt is its sole owner until successful synchronous publication.
+  let candidateDb = entry && isFamilyGraphSchema(entry.schema) && activeFamilyGraph
+    && currentArtifactKey === descriptor ? db : null;
+  const previousDb = db;
+  const previousOrigin = dataOriginInfo;
+  clearLoadedStatute();
+  if (previousDb && previousDb !== candidateDb) previousDb.close();
+  const controller = new AbortController();
+  activeLoadController = controller; // before the first await, including SQL initialization
   const app = document.getElementById('app');
   app.innerHTML = loadProgressHtml(tr('loadingStatute'), 2, '', true);
-  const requestedStatuteId = String(statuteId || '').trim();
-  const entry = manifestEntryForId(requestedStatuteId);
-  if (!entry) { app.innerHTML = `<p class="error-box">${escHtml(tr('notInManifest'))}</p>`; return; }
-  if (entry.availability === 'unavailable') {
-    currentStatuteId = entry.statute_id;
-    setStatutePickerValue(entry.statute_id);
-    app.innerHTML = `<p class="error-box">${escHtml(tr('loadFail'))}: ${escHtml(entry.unavailable_reason || 'unavailable')}</p>`;
-    return;
-  }
-  const canonicalId = entry.statute_id;
-  currentStatuteId = canonicalId;
-  setStatutePickerValue(entry.statute_id);
-  updateSourceExpressionToggle();
-  // The selector keeps canonical work IDs as values, but its labels follow
-  // the expression just selected (for example Swedish Finlex docTitles).
-  rebuildStatuteOptions();
-  currentFamily = familyForStatute(canonicalId);
-
+  const current = () => isCurrentLoadRequest(generation) && !controller.signal.aborted;
   try {
-    const artifactKey = entry.family_artifact_key || `statute:${canonicalId}`;
-    if (isFamilyGraphSchema(entry.schema)
-        && db && activeFamilyGraph && currentArtifactKey === artifactKey) {
-      const segment = activeFamilyGraph.bySegmentId.get(entry.family_segment_id);
-      if (!segment || segment.statute_id !== canonicalId) {
-        throw manifestDiagnostic('family_graph_segment_activation_invalid', entry.family_segment_id, canonicalId);
-      }
-      activeFamilySegmentId = segment.segment_id;
-      currentFamily = activeFamilyGraph;
-      familyGraphTimelinePoints = activeFamilyGraph.timelinePoints;
-      setLoadProgress(88, tr('indexingDb'), '', false);
-      await hydrateLoadedStatute(entry, permalink, generation);
-      return;
+    if (!entry) throw new Error(tr('notInManifest'));
+    if (entry.availability === 'unavailable') throw manifestDiagnostic('artifact_unavailable', entry.unavailable_reason || 'unavailable');
+    let origin = previousOrigin;
+    if (!candidateDb) {
+      setLoadProgress(8, tr('loadingSql'), '', true);
+      const SQL = await initSqlJs({ locateFile: f => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.13.0/${f}` });
+      if (!current()) return;
+      setLoadProgress(18, tr('loadingDb'), entry.db, true);
+      const headers = {};
+      if (entry.api_release_id) headers['X-LawVM-Release-Id'] = entry.api_release_id;
+      const buf = await fetchArrayBufferWithProgress(entry.db, (loaded, total) => {
+        if (current()) setLoadProgress(total ? 18 + loaded / total * 58 : 18,
+          tr('loadingDb'), total ? `${formatLoadBytes(loaded)} / ${formatLoadBytes(total)}` : formatLoadBytes(loaded), !total);
+      }, { headers, expectedSize: entry.artifact_size_bytes, signal: controller.signal });
+      if (!current()) return;
+      const verdict = await pinnedArtifactVerdict(buf, entry);
+      if (!current()) return;
+      origin = originForOpenedArtifact(entry, verdict);
+      candidateDb = new SQL.Database(new Uint8Array(buf));
     }
-    setLoadProgress(8, tr('loadingSql'), '', true);
-    const SQL = await initSqlJs({ locateFile: f => `https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.13.0/${f}` });
-    setLoadProgress(18, tr('loadingDb'), entry.db, true);
-    const requestHeaders = {};
-    if (entry.api_release_id) requestHeaders['X-LawVM-Release-Id'] = entry.api_release_id;
-    const controller = new AbortController();
-    activeLoadController = controller;
-    const buf = await fetchArrayBufferWithProgress(entry.db, (loaded, total) => {
-      if (!isCurrentLoadRequest(generation)) return;
-      if (total) {
-        const pct = 18 + (loaded / total) * 58;
-        setLoadProgress(pct, tr('loadingDb'), `${formatLoadBytes(loaded)} / ${formatLoadBytes(total)}`, false);
-      } else {
-        setLoadProgress(18, tr('loadingDb'), formatLoadBytes(loaded), true);
+    const graph = isFamilyGraphSchema(entry.schema) ? loadFamilyGraphDescriptor(entry, candidateDb) : null;
+    let selectedPermalink = requestedPermalink;
+    if (graph) {
+      const segment = graph.bySegmentId.get(entry.family_segment_id);
+      if (!segment || segment.statute_id !== entry.statute_id) {
+        throw manifestDiagnostic('family_graph_segment_activation_invalid', entry.family_segment_id, entry.statute_id);
       }
-    }, { headers: requestHeaders, expectedSize: entry.artifact_size_bytes, signal: controller.signal });
-    if (!isCurrentLoadRequest(generation)) return;
-    if (entry.artifact_sha256) {
-      setLoadProgress(76, tr('checkingDbHash'), entry.artifact_sha256.slice(0, 12) + '…', true);
+      if (!requestedPermalink && requestedStatuteId === entry.family_artifact_key) {
+        const points = graph.timelinePoints.filter(point => !['major', 'boundary'].includes(point.kind));
+        const desired = [...points].reverse().find(point => !point.date || point.date <= localTodayIso()) || points[0];
+        if (desired) {
+          const target = familySelections.get(desired.statute_id);
+          if (!target) throw manifestDiagnostic('family_graph_point_manifest_segment_missing', desired.point_id);
+          if (target.availability === 'unavailable'
+              || resourceDescriptor(target) !== descriptor || target.schema !== entry.schema
+              || target.family_artifact_key !== entry.family_artifact_key
+              || target.family_segment_id !== desired.segment_id
+              || target.statute_id !== desired.statute_id) {
+            throw manifestDiagnostic('family_graph_point_resource_mismatch', desired.point_id);
+          }
+          entry = target;
+          selectedPermalink = { statute: entry.statute_id, mode: 'law', familyPoint: desired.point_id,
+            date: desired.local_checkpoint_date || null };
+        }
+      }
     }
-    const verdict = await pinnedArtifactVerdict(buf, entry);
-    if (!isCurrentLoadRequest(generation)) return;
-    dataOriginInfo = originForOpenedArtifact(entry, verdict);
-    setLoadProgress(78, tr('openingDb'), formatLoadBytes(buf.byteLength), false);
-    const nextDb = new SQL.Database(new Uint8Array(buf));
-    if (!isCurrentLoadRequest(generation)) { nextDb.close(); return; }
-    const previousDb = db;
-    db = nextDb;
     setLoadProgress(88, tr('indexingDb'), '', false);
-    currentArtifactKey = artifactKey;
-    if (isFamilyGraphSchema(entry.schema)) {
-      activeFamilyGraph = loadFamilyGraphDescriptor(entry);
-      const segment = activeFamilyGraph.bySegmentId.get(entry.family_segment_id);
-      if (!segment || segment.statute_id !== canonicalId) {
-        throw manifestDiagnostic('family_graph_segment_activation_invalid', entry.family_segment_id, canonicalId);
-      }
-      activeFamilySegmentId = segment.segment_id;
-      currentFamily = activeFamilyGraph;
-      familyGraphTimelinePoints = activeFamilyGraph.timelinePoints;
+    const data = readExpressionDataset(candidateDb, entry, true);
+    const pl = selectedPermalink && canonicalManifestStatuteId(selectedPermalink.statute) === entry.statute_id
+      ? { ...selectedPermalink, statute: entry.statute_id } : null;
+    const point = pl && pl.familyPoint && graph
+      ? graph.timelinePoints.find(row => row.point_id === pl.familyPoint && row.segment_id === data.segmentId) : null;
+    if (pl && pl.familyPoint && !point) throw manifestDiagnostic('family_graph_permalink_point_invalid', pl.familyPoint);
+    const originPoint = point && ['origin', 'initial_state'].includes(point.kind) ? point : null;
+    const idx = dateIndexForDataset(data, pl && (pl.date || (point && point.local_checkpoint_date)));
+    const frame = await prepareDateFrame(data, idx, originPoint);
+    if (!current()) return;
+    publishLoadedStatute(data, graph, origin, descriptor);
+    candidateDb = null; // resource custody transferred to this published generation
+    renderShell();
+    if (originPoint) {
+      await selectFamilyOrigin(originPoint, { loadGeneration: generation, frame });
     } else {
-      activeFamilyGraph = null;
-      activeFamilySegmentId = null;
-      familyGraphTimelinePoints = [];
+      await selectDate(idx, { loadGeneration: generation, frame, skipRender: !!pl });
     }
-    let hydrateEntry = entry;
-    let hydratePermalink = permalink;
-    // A direct segment selection (including one reached through an alias) is
-    // an explicit identity choice.  Only the family-root selector may opt
-    // into the latest-point convenience projection; otherwise silently
-    // jumping to a successor would make the selected statute disagree with
-    // the caller's requested identity.
-    const requestedFamilyRoot = requestedStatuteId === entry.family_artifact_key;
-    if (activeFamilyGraph && !permalink && requestedFamilyRoot) {
-      const today = localTodayIso();
-      const points = selectableFamilyGraphPoints();
-      const desired = [...points].reverse().find(p => !p.date || p.date <= today) || points[0] || null;
-      if (desired) {
-        const targetEntry = manifestEntryForId(desired.statute_id);
-        if (!targetEntry) throw manifestDiagnostic('family_graph_point_manifest_segment_missing', desired.point_id);
-        hydrateEntry = targetEntry;
-        currentStatuteId = targetEntry.statute_id;
-        setStatutePickerValue(targetEntry.statute_id);
-        activeFamilySegmentId = desired.segment_id;
-        hydratePermalink = {
-          statute: currentStatuteId, mode: 'law', familyPoint: desired.point_id,
-          date: desired.local_checkpoint_date || null, address: null, query: null,
-          src: null, hashPrefix: null, d1: null, d2: null,
-        };
-      }
-    }
-    if (previousDb && previousDb !== db) previousDb.close();
-    await hydrateLoadedStatute(hydrateEntry, hydratePermalink, generation);
-  } catch (e) {
-    if (!isCurrentLoadRequest(generation) || (e && e.name === 'AbortError')) return;
-    app.innerHTML = `<p class="error-box">${escHtml(tr('loadFail'))}: ${escHtml(e.message)}</p>`;
-    console.error(e);
+    if (!current()) return;
+    if (pl) await applyPermalink(pl, generation, frame);
+  } catch (error) {
+    if (!current()) return;
+    const failedDb = db;
+    clearLoadedStatute();
+    if (failedDb) failedDb.close();
+    curVerificationStatus = 'fail';
+    app.innerHTML = `<p class="error-box">${escHtml(tr('loadFail'))}: ${escHtml(error.message)}</p>`;
+    console.error(error);
   } finally {
+    if (candidateDb) candidateDb.close();
     if (isCurrentLoadRequest(generation)) activeLoadController = null;
   }
 }
@@ -5132,7 +5184,11 @@ function wireSecJump() {
       const folds = allFolds();
       for (let i = changeDates.length - 1; i >= 0; i--) {
         if (nodeAtAddress(folds[changeDates[i]].live, target)) {
-          selectDate(i).then(() => setTimeout(() => jumpToAddr(target), 60));
+          const selected = selectDate(i);
+          const attempt = currentSelectionAttempt();
+          selected.then(() => scheduleSelectionContinuation(attempt, () => {
+            if (mode === 'law') jumpToAddr(target);
+          }, 60));
           inp.select();
           return;
         }
@@ -5254,9 +5310,19 @@ function workLoadStillCurrent(captured) {
     && captured.loadGeneration === loadRequestGeneration;
 }
 
+function currentSelectionAttempt() {
+  return { epoch: selectionEpoch, ...captureWorkLoad() };
+}
+
 function captureSelectionAttempt() {
   selectionEpoch += 1;
-  return { epoch: selectionEpoch, ...captureWorkLoad() };
+  return currentSelectionAttempt();
+}
+
+function scheduleSelectionContinuation(attempt, callback, delay) {
+  setTimeout(() => {
+    if (selectionAttemptStillCurrent(attempt)) callback();
+  }, delay);
 }
 
 function selectionAttemptStillCurrent(attempt) {
@@ -5318,22 +5384,23 @@ async function selectDate(idx, opts) {
   const vEl = document.getElementById('validity');
   if (vEl) vEl.textContent = `${tr('inForce')} ${vi.start}–${vi.end || '—'}`;
 
-  let live, tombstoned, failures;
+  curVerificationStatus = 'pending';
+  const pendingSlot = document.getElementById('verify-slot');
+  if (pendingSlot) pendingSlot.innerHTML = `<span class="verify-badge verify-pending">${escHtml(tr('verifyPending'))}</span>`;
+  const pendingView = document.getElementById('view');
+  if (pendingView) pendingView.innerHTML = '';
+  let frame;
   try {
-    ({ live, tombstoned, failures } = foldAt(date));
-  } catch (e) {
-    const slot = document.getElementById('verify-slot');
-    if (slot) slot.innerHTML = `<span class="verify-badge verify-fail">${escHtml(tr('foldFail'))}</span>`;
-    const view = document.getElementById('view');
-    if (view) view.innerHTML = `<p class="error-box">${escHtml(e.message)}</p>`;
-    console.error('FOLD FAIL', date, e);
+    frame = opts && opts.frame ? opts.frame : await prepareDateFrame(activeDataset(), idx);
+  } catch (error) {
+    if (selectionAttemptStillCurrent(selectionAttempt)) showRequiredContentError(error, tr('foldFail'));
     return;
   }
+  if (!selectionAttemptStillCurrent(selectionAttempt)) return;
+  const { live, tombstoned, failures } = frame;
   curLive = live;
   curTombstoned = tombstoned;
-  prevLive = idx > 0
-    ? foldAt(changeDates[idx - 1]).live
-    : (initialStateAvailable ? new Map(initialLive) : new Map());
+  prevLive = frame.previous;
   changedAddrs = new Set();
   for (const [addr, h] of live) {
     if (prevLive.get(addr) !== h) changedAddrs.add(addr);
@@ -5344,7 +5411,7 @@ async function selectDate(idx, opts) {
 
   const cp = checkpointByDate[date];
   const sourceGapRows = sourceGapsByDate.get(date) || [];
-  const got = await reproducibleTreeHash(live);
+  const got = frame.hash;
   if (!selectionAttemptStillCurrent(selectionAttempt)) return;
   curTreeHash = got;
   const slot = document.getElementById('verify-slot');
@@ -5401,16 +5468,24 @@ async function selectFamilyOrigin(point, opts) {
     throw manifestDiagnostic('family_graph_origin_segment_mismatch', point.segment_id, activeFamilySegmentId);
   }
   if (!initialStateAvailable) throw manifestDiagnostic('family_graph_origin_state_missing', point.point_id);
+  let frame;
+  try {
+    frame = opts && opts.frame ? opts.frame : await prepareDateFrame(activeDataset(), -1, point);
+  } catch (error) {
+    if (selectionAttemptStillCurrent(selectionAttempt)) showRequiredContentError(error);
+    return;
+  }
+  if (!selectionAttemptStillCurrent(selectionAttempt)) return;
   clearInternalJumpStack();
   selectedFamilyTransitionId = null;
   familyOriginPoint = point;
   activeFamilyPointId = point.point_id;
   curDateIdx = -1;
-  curLive = new Map(initialLive);
-  curTombstoned = new Map();
-  prevLive = new Map();
+  curLive = frame.live;
+  curTombstoned = frame.tombstoned;
+  prevLive = frame.previous;
   changedAddrs = new Set(curLive.keys());
-  const got = await reproducibleTreeHash(curLive);
+  const got = frame.hash;
   if (!selectionAttemptStillCurrent(selectionAttempt)) return;
   curTreeHash = got;
   const expected = point.tree_hash || '';
@@ -5892,7 +5967,9 @@ function expressionStructuralSummaryHtml(state, account, leftLabel, rightLabel) 
 
 function renderExpressionCompareContent(state) {
   const view = document.getElementById('view');
-  if (!view || mode !== 'expression-compare') return;
+  if (!view || mode !== 'expression-compare' || expressionCompareState !== state) return;
+  const target = pairedExpressionEntry(manifestEntryForId(currentStatuteId));
+  if (!expressionContextMatches(state, target)) { renderExpressionCompare(); return; }
   const mainDate = expressionMainDate();
   const pairing = expressionPairingForDate(mainDate, changeDates, state.data.changeDates);
   const pairDate = pairing.displayDate;
@@ -5965,7 +6042,8 @@ function renderExpressionCompareContent(state) {
     + `</section>`;
   wireExpressionCompareTable(view, state);
   const pairHash = reproducibleTreeHash(fold.live).then(got => {
-    if (expressionCompareState !== state || mode !== 'expression-compare' || state.pairDate !== pairDate) return;
+    if (expressionCompareState !== state || mode !== 'expression-compare' || state.pairDate !== pairDate
+        || !expressionContextMatches(state, pairedExpressionEntry(manifestEntryForId(currentStatuteId)))) return;
     const expected = state.data.checkpoints[pairDate] && state.data.checkpoints[pairDate].tree_hash;
     state.pairVerification = !expected
       ? 'unavailable'
@@ -5985,18 +6063,23 @@ function renderExpressionCompare() {
     view.innerHTML = `<p class="muted-empty">${escHtml(tr('expressionCompareNoPair'))}</p>`;
     return;
   }
-  if (expressionCompareState && expressionCompareState.entry.statute_id === target.statute_id) {
+  if (expressionContextMatches(expressionCompareState, target)) {
     renderExpressionCompareContent(expressionCompareState);
     return;
   }
   view.innerHTML = loadProgressHtml(tr('expressionCompareLoading'), 35, target.db, true);
-  const requestGeneration = loadRequestGeneration;
-  ensureExpressionCompare(target).then(state => {
-    if (!state || mode !== 'expression-compare' || requestGeneration !== loadRequestGeneration) return;
+  const workLoad = captureWorkLoad();
+  const pending = ensureExpressionCompare(target);
+  // ensureExpressionCompare establishes its generation synchronously before
+  // awaiting initialization. Work identity alone cannot bind mode re-entry.
+  const pairGeneration = expressionCompareGeneration;
+  const pairAttemptCurrent = () => workLoadStillCurrent(workLoad) && mode === 'expression-compare'
+    && pairGeneration === expressionCompareGeneration;
+  pending.then(state => {
+    if (!state || !pairAttemptCurrent() || expressionCompareState !== state) return;
     renderExpressionCompareContent(state);
   }).catch(error => {
-    if (mode !== 'expression-compare' || requestGeneration !== loadRequestGeneration
-        || (error && error.name === 'AbortError')) return;
+    if (!pairAttemptCurrent() || (error && error.name === 'AbortError')) return;
     view.innerHTML = `<p class="error-box">${escHtml(tr('expressionCompareLoadFail'))}: ${escHtml(error.message)}</p>`;
     console.error(error);
   });
@@ -8036,11 +8119,13 @@ function goToAddrAtDate(addr, date, phrase) {
   selectedAddress = resolved.addr || addr;
   // A bare nav (amendments/compare link, no phrase) drops any prior search mark.
   searchHighlight = phrase ? { addr, phrase } : null;
-  const workLoad = captureWorkLoad();
-  selectDate(targetIdx, { skipRender: true }).then(() => {
-    if (!workLoadStillCurrent(workLoad)) return;
+  const selected = selectDate(targetIdx, { skipRender: true });
+  const attempt = currentSelectionAttempt();
+  selected.then(() => {
+    if (!selectionAttemptStillCurrent(attempt) || mode !== 'law') return;
     setMode('law');
-    setTimeout(() => {
+    scheduleSelectionContinuation(attempt, () => {
+      if (mode !== 'law') return;
       openInlineHistory(resolved.addr || addr, true);
       reapplySearchHighlight();
     }, 50);
@@ -8777,9 +8862,10 @@ function parseHash() {
   };
 }
 
-async function applyPermalink(pl, generation) {
+async function applyPermalink(pl, generation, initialFrame) {
   if (!isCurrentLoadRequest(generation)) return;
   const workLoad = captureWorkLoad();
+  let attempt = currentSelectionAttempt();
   suppressHashUpdate = true;
   try {
     const permalinkUiLang = normalizeUiLanguage(pl && pl.uiLang);
@@ -8792,6 +8878,7 @@ async function applyPermalink(pl, generation) {
       if (pl.src) selectedSourceId = pl.src;   // else renderAmendments picks default
       setMode('amendments');
       if (pl.src) setTimeout(() => {
+        if (!workLoadStillCurrent(workLoad) || mode !== 'amendments' || selectedSourceId !== pl.src) return;
         const li = document.querySelector(`.amend-item[data-src="${cssEsc(pl.src)}"]`);
         if (li) li.scrollIntoView({ block: 'nearest' });
       }, 40);
@@ -8822,10 +8909,16 @@ async function applyPermalink(pl, generation) {
       }
       if (['origin', 'initial_state'].includes(point.kind)) {
         selectedAddress = pl.address || null;
-        await selectFamilyOrigin(point, { loadGeneration: generation });
-        if (!workLoadStillCurrent(workLoad)) return;
+        if (!initialFrame) {
+          const selected = selectFamilyOrigin(point, { loadGeneration: generation });
+          attempt = currentSelectionAttempt();
+          await selected;
+        }
+        if (!selectionAttemptStillCurrent(attempt) || mode !== requestedMode) return;
         if (pl.hashPrefix) showPermalinkProof(pl.hashPrefix);
-        if (pl.address) setTimeout(() => openInlineHistory(pl.address, true), 60);
+        if (pl.address) scheduleSelectionContinuation(attempt, () => {
+          if (mode === requestedMode) openInlineHistory(pl.address, true);
+        }, 60);
         return;
       }
       familyPermalinkPoint = point;
@@ -8836,12 +8929,19 @@ async function applyPermalink(pl, generation) {
     if (idx < 0) idx = defaultChangeDateIndex();
     selectedAddress = pl.address || null;
     searchHighlight = (pl.query && pl.address) ? { addr: pl.address, phrase: pl.query } : null;
-    await selectDate(idx, { skipRender: true, loadGeneration: generation });
-    if (!workLoadStillCurrent(workLoad)) return;
+    if (!initialFrame) {
+      const selected = selectDate(idx, { skipRender: true, loadGeneration: generation });
+      attempt = currentSelectionAttempt();
+      await selected;
+    }
+    if (!selectionAttemptStillCurrent(attempt) || mode !== requestedMode) return;
     if (requestedMode === 'expression-compare') renderExpressionCompare();
     else renderLaw();
     if (pl.hashPrefix) showPermalinkProof(pl.hashPrefix);
-    if (pl.address) setTimeout(() => { openInlineHistory(pl.address, true); reapplySearchHighlight(); }, 60);
+    if (pl.address) scheduleSelectionContinuation(attempt, () => {
+      if (mode !== requestedMode) return;
+      openInlineHistory(pl.address, true); reapplySearchHighlight();
+    }, 60);
   } finally {
     suppressHashUpdate = false;
     if (workLoadStillCurrent(workLoad)) updateHash();

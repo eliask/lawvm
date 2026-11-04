@@ -223,7 +223,7 @@ test('a later empty post_hash does not publish a partial fold memo', async () =>
       action: 'set_subtree',
       target_address: 'chapter:1',
       pre_hash: '',
-      post_hash: 'hash-a',
+      post_hash: 'a'.repeat(64),
       transition_id: 't-early',
       sequence: 1,
     },
@@ -231,8 +231,8 @@ test('a later empty post_hash does not publish a partial fold memo', async () =>
       effective_date: middle,
       action: 'set_subtree',
       target_address: 'chapter:1',
-      pre_hash: 'hash-a',
-      post_hash: 'hash-b',
+      pre_hash: 'a'.repeat(64),
+      post_hash: 'b'.repeat(64),
       transition_id: 't-middle',
       sequence: 2,
     },
@@ -240,17 +240,17 @@ test('a later empty post_hash does not publish a partial fold memo', async () =>
       effective_date: later,
       action: 'set_subtree',
       target_address: 'chapter:1',
-      pre_hash: 'hash-b',
+      pre_hash: 'b'.repeat(64),
       post_hash: '',
       transition_id: 't-later',
       sequence: 3,
     },
   ]);
-  api.rememberBlob('hash-a', sectionNode('1', 'Alpha'));
-  api.rememberBlob('hash-b', sectionNode('1', 'Beta'));
+  api.rememberBlob('a'.repeat(64), sectionNode('1', 'Alpha'));
+  api.rememberBlob('b'.repeat(64), sectionNode('1', 'Beta'));
 
   const earlyFold = api.foldAt(early);
-  assert.equal(earlyFold.live.get('chapter:1'), 'hash-a');
+  assert.equal(earlyFold.live.get('chapter:1'), 'a'.repeat(64));
   assert.equal(earlyFold.tombstoned.has('chapter:1'), false);
 
   assert.throws(() => api.foldAt(later), /empty post_hash on set_subtree/);
@@ -308,7 +308,7 @@ test('a later empty post_hash does not publish a partial fold memo', async () =>
       action: 'set_subtree',
       target_address: 'chapter:1',
       pre_hash: '',
-      post_hash: 'hash-a',
+      post_hash: 'a'.repeat(64),
       transition_id: 't-early',
       sequence: 1,
     },
@@ -316,17 +316,17 @@ test('a later empty post_hash does not publish a partial fold memo', async () =>
       effective_date: later,
       action: 'set_subtree',
       target_address: 'chapter:1',
-      pre_hash: 'hash-a',
-      post_hash: 'hash-b',
+      pre_hash: 'a'.repeat(64),
+      post_hash: 'b'.repeat(64),
       transition_id: 't-fixed',
       sequence: 2,
     },
   ]);
-  api.rememberBlob('hash-a', sectionNode('1', 'Alpha'));
-  api.rememberBlob('hash-b', sectionNode('1', 'Beta'));
+  api.rememberBlob('a'.repeat(64), sectionNode('1', 'Alpha'));
+  api.rememberBlob('b'.repeat(64), sectionNode('1', 'Beta'));
   const memo = api.allFolds();
-  assert.equal(memo[early].live.get('chapter:1'), 'hash-a');
-  assert.equal(memo[later].live.get('chapter:1'), 'hash-b');
+  assert.equal(memo[early].live.get('chapter:1'), 'a'.repeat(64));
+  assert.equal(memo[later].live.get('chapter:1'), 'b'.repeat(64));
   assert.equal(api.allFolds(), memo, 'a complete memo is reused');
   const events = Array.from(api.changeIndex().get('chapter:1'), event => event.kind);
   assert.deepEqual(events, ['added', 'changed']);
@@ -339,9 +339,9 @@ test('a hole in the fold map does not become an empty badge cache', () => {
   const later = '2020-06-01';
   api.reset([early, later], []);
   api.pokeMemo({
-    [early]: { live: new Map([['chapter:1', 'hash-a']]), tombstoned: new Map(), failures: [] },
+    [early]: { live: new Map([['chapter:1', 'a'.repeat(64)]]), tombstoned: new Map(), failures: [] },
   });
-  api.rememberBlob('hash-a', sectionNode('1', 'Alpha'));
+  api.rememberBlob('a'.repeat(64), sectionNode('1', 'Alpha'));
   assert.throws(() => api.changeIndex(), /incomplete fold memo at 2020-06-01/);
   assert.equal(api.state().changeIdxCache, null);
   assert.equal(api.state().changeIdxPartial, null);
@@ -453,7 +453,7 @@ test('a date selection cannot publish the previous work onto an unavailable work
   const permalink = new URLSearchParams(sandbox.location.hash.slice(1));
   assert.match(app.innerHTML, /could not stat/);
   assert.equal(slot.innerHTML.includes('verify-ok'), false);
-  assert.equal(api.verification(), 'pending');
+  assert.equal(api.verification(), 'fail');
   assert.equal(api.treeHash(), '');
   assert.equal(sandbox.location.hash, '#s=2024%2F1&m=law');
   assert.notEqual(permalink.get('s'), '1999/3');
@@ -493,7 +493,7 @@ test('a permalink selection without a load generation cannot publish onto an una
   const app = sandbox.document.getElementById('app');
   assert.match(app.innerHTML, /could not stat/);
   assert.equal(slot.innerHTML.includes('verify-ok'), false);
-  assert.equal(api.verification(), 'pending');
+  assert.equal(api.verification(), 'fail');
   assert.equal(api.treeHash(), '');
   assert.equal(sandbox.location.hash, '#s=2024%2F1&m=law');
 });
@@ -507,7 +507,7 @@ test('a date selection cannot publish after a missing-work load returns', async 
   const permalink = new URLSearchParams(sandbox.location.hash.slice(1));
   assert.match(app.innerHTML, /Statute not found in manifest/);
   assert.equal(slot.innerHTML.includes('verify-ok'), false);
-  assert.equal(api.verification(), 'pending');
+  assert.equal(api.verification(), 'fail');
   assert.equal(api.treeHash(), '');
   assert.equal(sandbox.location.hash, '#s=2024%2F1&m=law');
   assert.notEqual(permalink.get('d'), date);

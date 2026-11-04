@@ -3904,6 +3904,13 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "viewer/finding-catalog.js": ("api", "core_ir_contracts"),
     "viewer/README.md": ("api",),
     "viewer/test/viewer_smoke.py": ("api",),
+    "viewer/test/api_catalog_pin_node.test.js": ("api",),
+    "viewer/test/fold_memo_node.test.js": ("api",),
+    "viewer/test/session_content_node.test.js": ("api",),
+    "viewer/test/session_content_smoke.py": ("api",),
+    "viewer/test/structural_hash_fixtures.json": ("api",),
+    "viewer/test/viewer_node_harness.cjs": ("api",),
+
     "src/lawvm/tools/viewer_finding_catalog.py": ("api", "core_ir_contracts"),
     "scripts/generate_viewer_finding_catalog.py": ("api", "core_ir_contracts"),
     "tests/test_viewer_finding_catalog.py": ("api", "core_ir_contracts"),

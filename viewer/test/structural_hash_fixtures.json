@@ -1,0 +1,138 @@
+{
+  "producer": "lawvm.core.ir.IRNode.to_jsonable_dict + lawvm.core.ir_helpers.structural_subtree_hash; frozen DFS recipe, attrs ignored",
+  "cases": [
+    {
+      "node": {
+        "kind": "section",
+        "label": "1",
+        "text": "Native fixture text",
+        "attrs": {},
+        "children": []
+      },
+      "hash": "fc88274d3908a369ddcb28b4a515f69d664c9a5a0b9e2a8d001f54e02eb48f37"
+    },
+    {
+      "node": {
+        "kind": "section",
+        "label": null,
+        "text": "Åäö 漢字 😀",
+        "attrs": {},
+        "children": [
+          {
+            "kind": "intro",
+            "label": null,
+            "text": "a",
+            "attrs": {},
+            "children": []
+          },
+          {
+            "kind": "intro",
+            "label": null,
+            "text": "b",
+            "attrs": {},
+            "children": []
+          }
+        ]
+      },
+      "hash": "1590bb149607b41965f61949d8c76234dcbc03273162ad026d38811c1fd50be1"
+    },
+    {
+      "node": {
+        "kind": "section",
+        "label": "",
+        "text": "",
+        "attrs": {},
+        "children": []
+      },
+      "hash": "16046693ec6eaf1f14290d5f5fb9a8915fbee60c43e5610c06054c941f02a161"
+    },
+    {
+      "node": {
+        "kind": "section",
+        "label": null,
+        "text": "",
+        "attrs": {},
+        "children": []
+      },
+      "hash": "16046693ec6eaf1f14290d5f5fb9a8915fbee60c43e5610c06054c941f02a161"
+    },
+    {
+      "node": {
+        "kind": "section",
+        "label": "1",
+        "text": "Native fixture text",
+        "attrs": {
+          "auxiliary": "not in structural hash"
+        },
+        "children": []
+      },
+      "hash": "fc88274d3908a369ddcb28b4a515f69d664c9a5a0b9e2a8d001f54e02eb48f37"
+    },
+    {
+      "node": {
+        "kind": "section",
+        "label": null,
+        "text": "Åäö 漢字 😀",
+        "attrs": {},
+        "children": [
+          {
+            "kind": "intro",
+            "label": null,
+            "text": "b",
+            "attrs": {},
+            "children": []
+          },
+          {
+            "kind": "intro",
+            "label": null,
+            "text": "a",
+            "attrs": {},
+            "children": []
+          }
+        ]
+      },
+      "hash": "a5d5ac666d7219c7bf6106a9366c2b89f77c0ac660a32ae6f67907e810af5ffc"
+    }
+  ],
+  "delimiter_framing_witness": {
+    "producer": "Actual Core IRNode + structural_subtree_hash; retained external-premise witness; generic frozen codec unchanged",
+    "original": {
+      "kind": "section",
+      "label": "1",
+      "text": "",
+      "attrs": {},
+      "children": [
+        {
+          "kind": "content",
+          "label": null,
+          "text": "alpha",
+          "attrs": {},
+          "children": []
+        },
+        {
+          "kind": "content",
+          "label": null,
+          "text": "beta",
+          "attrs": {},
+          "children": []
+        }
+      ]
+    },
+    "altered": {
+      "kind": "section",
+      "label": "1",
+      "text": "",
+      "attrs": {},
+      "children": [
+        {
+          "kind": "content",
+          "label": null,
+          "text": "alpha\u0001\u0002content\u0000\u0000beta",
+          "attrs": {},
+          "children": []
+        }
+      ]
+    },
+    "hash": "e0805a8212d56406e978c1ad0feac5195652b94e2e676023b50ada50e19a0965"
+  }
+}
