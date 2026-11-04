@@ -9,6 +9,7 @@ regime still block full scope. Historical J4/topology/Source5 and the explicit
 captured-census profile retain their original propositions.
 """
 
+from collections import Counter
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -32,6 +33,14 @@ from lawvm.finland.enactment_genesis.fragment_programme_claims import (
 from lawvm.finland.enactment_genesis.request import FinlandEnactmentGenesisRequest
 from lawvm.finland.enactment_genesis.plain_section_content_syntax import index_syntax_units
 from lawvm.finland.exact_source_topology.syntax import FinlandFrozenSyntaxUnit
+from lawvm.core.source_read_result import SourceReadResult
+from lawvm.finland.original_enactment_source_completeness.package import (
+    CapturedOriginalPackagePopulation, PackageMemberCoordinate,
+    PackageSyntaxUnitCoordinate, DeclaredOriginalManifestation,
+    assess_package_original_absence, propose_original_manifestation, index_package_members,
+    check_original_manifestation, ManifestationCheckResult,
+    package_unit_species_holds, manifestation_species_holds, package_read_graph_holds, package_capture_graph_holds,
+)
 from lawvm.finland.original_enactment_source_completeness.absence import (
     AbsenceCompartmentStatus,
     CapturedOriginalAbsenceAssessment,
@@ -67,22 +76,31 @@ class OriginalSourceDisposition:
     declared_language: str | None
     source_digest: str | None
     revision_id: str | None
-    unit_id: str | None
+    unit_id: str | PackageSyntaxUnitCoordinate | None
     channel: str
     terminal: OriginalSourceDispositionKind
-    construction_ref: str | DocumentaryEvidence | None
+    construction_ref: str | DocumentaryEvidence | DeclaredOriginalManifestation | None
 
 
 class OriginalSourceScopeProfile(StrEnum):
     CAPTURED_CENSUS_V1 = "fi.original_source_scope.captured_census.v1"
     DOCUMENTARY_V2 = "fi.original_source_scope.documentary.v2"
+    PACKAGED_V3 = "fi.original_source_scope.packaged.v3"
 
 
 @dataclass(frozen=True, slots=True)
 class OriginalSourceScopeRequest:
     original: FinlandEnactmentGenesisRequest
-    capture: CapturedOriginalPopulation | None
-    profile: OriginalSourceScopeProfile = OriginalSourceScopeProfile.DOCUMENTARY_V2
+    capture: CapturedOriginalPopulation | CapturedOriginalPackagePopulation | None
+    profile: OriginalSourceScopeProfile | None = None
+
+    def __post_init__(self) -> None:
+        if self.profile is None:
+            object.__setattr__(self, "profile", (
+                OriginalSourceScopeProfile.PACKAGED_V3
+                if type(self.capture) is CapturedOriginalPackagePopulation
+                else OriginalSourceScopeProfile.DOCUMENTARY_V2
+            ))
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,15 +149,24 @@ def _source_scope_from_original(
     rows: list[OriginalSourceDisposition] = []
     owned = original.exact_source_topology.request.owned_byte_rows
     absence = None
+    package_contexts = ()
     contexts: tuple[tuple[CapturedReadCompartmentAssessment, dict[str, FinlandFrozenSyntaxUnit] | None], ...] = ()
     if request.capture is None:
         blockers.append(OriginalSourceScopeBlocker.SOURCE_CAPTURE_UNAVAILABLE)
     else:
         if len(owned) != 1:
             blockers.append(OriginalSourceScopeBlocker.SOURCE_CAPTURE_CONTRADICTED)
-        absence, contexts = _assess_captured_original_absence(
-            request.capture, selected_main_bytes=owned[0].owned_bytes if len(owned) == 1 else None,
-        )
+        if isinstance(request.capture, CapturedOriginalPackagePopulation):
+            if request.profile is not OriginalSourceScopeProfile.PACKAGED_V3:
+                raise TypeError("package capture requires its explicit package profile")
+            absence, package_contexts = assess_package_original_absence(request.capture, work_id=original.work_id)
+        else:
+            if request.profile is OriginalSourceScopeProfile.PACKAGED_V3:
+                raise TypeError("package profile requires original package capture")
+            assert isinstance(request.capture, CapturedOriginalPopulation)
+            absence, contexts = _assess_captured_original_absence(
+                request.capture, selected_main_bytes=owned[0].owned_bytes if len(owned) == 1 else None,
+            )
         assessment = absence.assessment
         if assessment.unresolved_obligations or assessment.work_id != original.work_id:
             blockers.append(OriginalSourceScopeBlocker.SOURCE_CAPTURE_CONTRADICTED)
@@ -179,18 +206,20 @@ def _source_scope_from_original(
         digest: str | None,
         revision_id: str | None,
         units: dict[str, FinlandFrozenSyntaxUnit],
+        member: PackageMemberCoordinate | None = None,
     ) -> None:
         # The all-read freezer/index belongs to this immutable computation.
         # No submitted context or second parse participates in this projection.
         # Private scratch, computed only from this boundary's admitted units.
         source_parents = (
             _syntax_parents(units)
-            if revision_id is not None and request.profile is OriginalSourceScopeProfile.DOCUMENTARY_V2
+            if revision_id is not None and request.profile is not OriginalSourceScopeProfile.CAPTURED_CENSUS_V1
             else None
         )
         for current in sorted(units.values(), key=lambda unit: unit.document_order_index):
+            coordinate = current.unit_id if member is None else PackageSyntaxUnitCoordinate(member, current.unit_id)
             rows.append(OriginalSourceDisposition(
-                locator, language, digest, revision_id, current.unit_id, "structure",
+                locator, language, digest, revision_id, coordinate, "structure",
                 OriginalSourceDispositionKind.EVIDENCE_RETAINED_SEMANTICS_UNQUALIFIED, None,
             ))
             for channel, text in (
@@ -207,7 +236,7 @@ def _source_scope_from_original(
                     evidence = assignment
                 else:
                     documentary = None
-                    if (request.profile is OriginalSourceScopeProfile.DOCUMENTARY_V2
+                    if (request.profile is not OriginalSourceScopeProfile.CAPTURED_CENSUS_V1
                         and atom is not None and revision_id is not None):
                         if _documentary_receiving is None:
                             documentary = propose_documentary_evidence_in_units(
@@ -216,7 +245,7 @@ def _source_scope_from_original(
                                 _source_parents=source_parents,
                             )
                         else:
-                            proposed = submitted_documentary.get((locator, language, digest, revision_id, current.unit_id, str(channel)))
+                            proposed = submitted_documentary.get((locator, language, digest, revision_id, coordinate, str(channel)))
                             value = proposed if documentary_evidence_species_holds(proposed) else None
                             checked = check_documentary_evidence_in_units(
                                 units, value, unit_id=current.unit_id, section_eid=atom.section_eid,
@@ -237,59 +266,127 @@ def _source_scope_from_original(
                             if evidence is not None else OriginalSourceDispositionKind.UNSUPPORTED
                         )
                         blockers.append(OriginalSourceScopeBlocker.DOCUMENTARY_SEMANTICS_UNQUALIFIED)
-                rows.append(OriginalSourceDisposition(locator, language, digest, revision_id, current.unit_id, str(channel), terminal, evidence))
+                rows.append(OriginalSourceDisposition(locator, language, digest, revision_id, coordinate, str(channel), terminal, evidence))
             for name, _value in current.attributes:
                 rows.append(OriginalSourceDisposition(
-                    locator, language, digest, revision_id, current.unit_id, f"attribute:{name}",
+                    locator, language, digest, revision_id, coordinate, f"attribute:{name}",
                     OriginalSourceDispositionKind.EVIDENCE_RETAINED_SEMANTICS_UNQUALIFIED, None,
                 ))
                 blockers.append(OriginalSourceScopeBlocker.DOCUMENTARY_SEMANTICS_UNQUALIFIED)
 
-    selected_contexts: set[int] = set()
-    main_locator = f"finlex://sd/{original.work_id}/fin/main.xml"
-    main_context_count = sum(source.read.locator == main_locator for source, _units in contexts)
-    for binding in original.revision_syntax_bindings:
-        syntax = binding.syntax
-        if syntax is None or syntax.document_element is None:
-            blockers.append(OriginalSourceScopeBlocker.SOURCE_SYNTAX_UNAVAILABLE)
-            continue
-        matches = [
-            index for index, (source, units) in enumerate(contexts)
-            if main_context_count == 1 and index not in selected_contexts
-            and source.read.locator == main_locator and source.declared_language == "fin"
-            and len(owned) == 1 and source.read.owned_bytes == owned[0].owned_bytes
-            and source.content_digest == binding.owned_bytes_digest
-            and source.syntax_root == syntax.syntax_root and units is not None
-        ]
-        if len(matches) == 1:
-            index = matches[0]
-            selected_contexts.add(index)
-            source, units = contexts[index]
-            assert units is not None
+    if request.profile is OriginalSourceScopeProfile.PACKAGED_V3:
+        if absence is not None:
+            for read in absence.reads:
+                assert type(read.read) is SourceReadResult
+                rows.append(OriginalSourceDisposition(
+                    read.read.claim.locator, read.declared_language, read.content_digest, None, None, "read",
+                    OriginalSourceDispositionKind.EVIDENCE_RETAINED_SEMANTICS_UNQUALIFIED, None,
+                ))
+        submitted_roles = {} if _documentary_receiving is None else {
+            row.unit_id: row.construction_ref for row in _documentary_receiving if row.channel == "manifestation"
+        }
+        roles: dict[PackageMemberCoordinate, DeclaredOriginalManifestation] = {}
+        member_index = index_package_members(package_contexts)
+        role_rows: list[OriginalSourceDisposition] = []
+        for member in package_contexts:
+            coordinate = PackageSyntaxUnitCoordinate(member.coordinate, None)
+            if _documentary_receiving is None:
+                role = propose_original_manifestation(member, member_index, work_id=original.work_id)
+            else:
+                proposed = submitted_roles.get(coordinate)
+                role = proposed if manifestation_species_holds(proposed) else None
+                checked = check_original_manifestation(role, member, member_index, work_id=original.work_id)
+                if checked is ManifestationCheckResult.MISMATCH:
+                    raise _DocumentarySourceMismatch(str(coordinate))
+            if role is not None:
+                roles[member.coordinate] = role
+                role_rows.append(OriginalSourceDisposition(
+                    member.locator, member.language, member.digest, None, coordinate, "manifestation",
+                    OriginalSourceDispositionKind.SOURCE_REPRESENTATION, role,
+                ))
+            elif member.syntax is not None:
+                blockers.append(OriginalSourceScopeBlocker.SOURCE_MEMBER_UNSUPPORTED)
+        linked = {role.component_target for role in roles.values() if role.component_target is not None}
+        # Complete read/member population precedes every source unit/channel.
+        for member in package_contexts:
+            coordinate = PackageSyntaxUnitCoordinate(member.coordinate, None)
             rows.append(OriginalSourceDisposition(
-                source.read.locator, source.declared_language, source.content_digest, binding.revision_id, None, "read",
-                OriginalSourceDispositionKind.EVIDENCE_RETAINED_SEMANTICS_UNQUALIFIED, None,
+                member.locator, member.language, member.digest, None, coordinate, "member",
+                OriginalSourceDispositionKind.UNSUPPORTED if (member.issue is not None
+                    or (member.coordinate not in roles and member.coordinate not in linked))
+                else OriginalSourceDispositionKind.EVIDENCE_RETAINED_SEMANTICS_UNQUALIFIED, None,
             ))
-            append_units(locator=source.read.locator, language=source.declared_language,
-                         digest=source.content_digest, revision_id=binding.revision_id, units=units)
-        else:
-            # An unavailable/contradicted capture cannot erase the separately
-            # supplied selected original population. No locator is fabricated.
-            append_units(locator=None, language=None, digest=binding.owned_bytes_digest,
-                         revision_id=binding.revision_id, units=index_syntax_units(syntax))
-    for index, (source, units) in enumerate(contexts):
-        if index in selected_contexts:
-            continue
-        rows.append(OriginalSourceDisposition(
-            source.read.locator, source.declared_language, source.content_digest, None, None, "read",
-            OriginalSourceDispositionKind.EVIDENCE_RETAINED_SEMANTICS_UNQUALIFIED
-            if units is not None else OriginalSourceDispositionKind.UNSUPPORTED, None,
-        ))
-        if units is not None:
-            # Ancillary XML has exact read provenance, but no selected Finnish
-            # revision or legal-contribution inference, even for equal text.
-            append_units(locator=source.read.locator, language=source.declared_language,
-                         digest=source.content_digest, revision_id=None, units=units)
+        rows.extend(role_rows)
+        xml_counts = Counter(coordinate.read_index for coordinate, role in roles.items() if role.format == "xml")
+        selected: dict[PackageMemberCoordinate, str] = {}
+        for binding in original.revision_syntax_bindings:
+            syntax = binding.syntax
+            matches = [member for member in package_contexts
+                       if member.language == "fin" and member.coordinate in roles
+                       and roles[member.coordinate].format == "xml"
+                       and xml_counts[member.coordinate.read_index] == 1
+                       and len(owned) == 1 and member.raw_xml == owned[0].owned_bytes
+                       and syntax is not None and member.syntax is not None
+                       and member.digest == binding.owned_bytes_digest
+                       and member.syntax.syntax_root == syntax.syntax_root]
+            if len(matches) == 1:
+                selected[matches[0].coordinate] = binding.revision_id
+            else:
+                blockers.append(OriginalSourceScopeBlocker.SOURCE_CAPTURE_CONTRADICTED)
+                if syntax is not None:
+                    append_units(locator=None, language=None, digest=binding.owned_bytes_digest,
+                                 revision_id=binding.revision_id, units=index_syntax_units(syntax))
+        for member in package_contexts:
+            if member.units is not None:
+                append_units(locator=member.locator, language=member.language, digest=member.digest,
+                             revision_id=selected.get(member.coordinate), units=member.units, member=member.coordinate)
+        blockers.append(OriginalSourceScopeBlocker.DOCUMENTARY_SEMANTICS_UNQUALIFIED)
+    else:
+        selected_contexts: set[int] = set()
+        main_locator = f"finlex://sd/{original.work_id}/fin/main.xml"
+        main_context_count = sum(source.locator == main_locator for source, _units in contexts)
+        for binding in original.revision_syntax_bindings:
+            syntax = binding.syntax
+            if syntax is None or syntax.document_element is None:
+                blockers.append(OriginalSourceScopeBlocker.SOURCE_SYNTAX_UNAVAILABLE)
+                continue
+            matches = [
+                index for index, (source, units) in enumerate(contexts)
+                if main_context_count == 1 and index not in selected_contexts
+                and source.locator == main_locator and source.declared_language == "fin"
+                and len(owned) == 1 and source.owned_bytes == owned[0].owned_bytes
+                and source.content_digest == binding.owned_bytes_digest
+                and source.syntax_root == syntax.syntax_root and units is not None
+            ]
+            if len(matches) == 1:
+                index = matches[0]
+                selected_contexts.add(index)
+                source, units = contexts[index]
+                assert units is not None
+                rows.append(OriginalSourceDisposition(
+                    source.locator, source.declared_language, source.content_digest, binding.revision_id, None, "read",
+                    OriginalSourceDispositionKind.EVIDENCE_RETAINED_SEMANTICS_UNQUALIFIED, None,
+                ))
+                append_units(locator=source.locator, language=source.declared_language,
+                             digest=source.content_digest, revision_id=binding.revision_id, units=units)
+            else:
+                # An unavailable/contradicted capture cannot erase the separately
+                # supplied selected original population. No locator is fabricated.
+                append_units(locator=None, language=None, digest=binding.owned_bytes_digest,
+                             revision_id=binding.revision_id, units=index_syntax_units(syntax))
+        for index, (source, units) in enumerate(contexts):
+            if index in selected_contexts:
+                continue
+            rows.append(OriginalSourceDisposition(
+                source.locator, source.declared_language, source.content_digest, None, None, "read",
+                OriginalSourceDispositionKind.EVIDENCE_RETAINED_SEMANTICS_UNQUALIFIED
+                if units is not None else OriginalSourceDispositionKind.UNSUPPORTED, None,
+            ))
+            if units is not None:
+                # Ancillary XML has exact read provenance, but no selected Finnish
+                # revision or legal-contribution inference, even for equal text.
+                append_units(locator=source.locator, language=source.declared_language,
+                             digest=source.content_digest, revision_id=None, units=units)
     if any(row.terminal is OriginalSourceDispositionKind.UNSUPPORTED for row in rows):
         blockers.append(OriginalSourceScopeBlocker.SOURCE_MEMBER_UNSUPPORTED)
     return OriginalSourceScopeComputation(absence, tuple(rows), tuple(dict.fromkeys(blockers)))
@@ -321,14 +418,27 @@ def check_original_source_scope(
     if not any(profile is member for member in OriginalSourceScopeProfile):
         return (OriginalSourceScopeViolation.ORIGINAL_SUBJECT,)
     if type(original) is not FinlandEnactmentGenesisRequest or (
-        capture is not None and type(capture) is not CapturedOriginalPopulation
+        capture is not None and type(capture) not in (CapturedOriginalPopulation, CapturedOriginalPackagePopulation)
     ) or type(received_original) is not FinlandEnactmentGenesisRequest or received_original != original:
+        return (OriginalSourceScopeViolation.ORIGINAL_SUBJECT,)
+    if type(capture) is CapturedOriginalPackagePopulation:
+        if (profile is not OriginalSourceScopeProfile.PACKAGED_V3
+            or not package_capture_graph_holds(capture)):
+            return (OriginalSourceScopeViolation.ORIGINAL_SUBJECT,)
+    elif capture is not None and profile is OriginalSourceScopeProfile.PACKAGED_V3:
         return (OriginalSourceScopeViolation.ORIGINAL_SUBJECT,)
     if check_finland_body_fragment_composition(original, composition):
         return (OriginalSourceScopeViolation.BODY_CONTRIBUTION,)
     if type(candidate) is not OriginalSourceScopeComputation:
         return (OriginalSourceScopeViolation.SOURCE_ACCOUNT,)
     try:
+        # Close retained reads before generic absence validation compares joins.
+        if profile is OriginalSourceScopeProfile.PACKAGED_V3 and candidate.absence is not None:
+            if (type(candidate.absence) is not CapturedOriginalAbsenceAssessment
+                or type(candidate.absence.reads) is not tuple
+                or any(type(row) is not CapturedReadCompartmentAssessment
+                       or not package_read_graph_holds(row.read) for row in candidate.absence.reads)):
+                return (OriginalSourceScopeViolation.SOURCE_ACCOUNT,)
         if (type(candidate.blockers) is not tuple
             or any(not any(item is member for member in OriginalSourceScopeBlocker) for item in candidate.blockers)
             or type(candidate.source_dispositions) is not tuple
@@ -340,15 +450,18 @@ def check_original_source_scope(
                 or (row.declared_language is not None and type(row.declared_language) is not str)
                 or (row.source_digest is not None and type(row.source_digest) is not str)
                 or (row.revision_id is not None and type(row.revision_id) is not str)
-                or (row.unit_id is not None and type(row.unit_id) is not str)
+                or (row.unit_id is not None and type(row.unit_id) is not str and not package_unit_species_holds(row.unit_id))
                 or type(row.channel) is not str
                 or not any(row.terminal is member for member in OriginalSourceDispositionKind)
                 or (row.construction_ref is not None and type(row.construction_ref) is not str
-                    and not documentary_evidence_species_holds(row.construction_ref))
+                    and not documentary_evidence_species_holds(row.construction_ref)
+                    and not manifestation_species_holds(row.construction_ref))
                 or (row.terminal is OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE
                     and not documentary_evidence_species_holds(row.construction_ref))
                 or (row.terminal is not OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE
-                    and row.construction_ref is not None and type(row.construction_ref) is not str)):
+                    and row.construction_ref is not None and type(row.construction_ref) is not str
+                    and not (row.channel == "manifestation" and row.terminal is OriginalSourceDispositionKind.SOURCE_REPRESENTATION
+                             and manifestation_species_holds(row.construction_ref)))):
                 return (OriginalSourceScopeViolation.SOURCE_ACCOUNT,)
     except AttributeError:
         return (OriginalSourceScopeViolation.SOURCE_ACCOUNT,)
@@ -356,7 +469,7 @@ def check_original_source_scope(
         expected = _source_scope_from_original(
             request, composition, _documentary_receiving=candidate.source_dispositions,
         )
-    except _DocumentarySourceMismatch:
+    except (_DocumentarySourceMismatch, TypeError, ValueError, AttributeError):
         return (OriginalSourceScopeViolation.SOURCE_ACCOUNT,)
     if candidate != expected:
         return (OriginalSourceScopeViolation.SOURCE_ACCOUNT,)

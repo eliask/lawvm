@@ -12,7 +12,11 @@ The cap defaults to 1 GB. Operators may raise it by passing
 ``env=os.environ`` (or an explicit ``cap_bytes=``) at acquisition call sites;
 semantic helpers do not read process environment directly.
 
-This module owns the *per-member declared-size* dimension only. It does not
+This module owns the per-member declared-size guard. ZIP reads additionally
+use a finite request size and a DEFLATE decoder limiter; the expanded-output
+bound is exposed for acquisition-owned aggregate budgets. STORED entries need
+an independently checked matching-size invariant for that same bound; other
+ZIP compression methods and tar retain the declared-size contract. It does not
 provide or connect cumulative accounting. Acquisition owners must keep any
 whole-ingress budget and accepted/rejected member accounting at their own
 boundary.
@@ -27,7 +31,7 @@ import tarfile
 import zipfile
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import IO
+from typing import IO, Protocol
 
 _DEFAULT_MAX_ARCHIVE_MEMBER_BYTES = 1024 * 1024 * 1024  # 1 GB uncompressed
 
@@ -148,6 +152,65 @@ class InvalidArchiveMemberCapSetting(ValueError):
         )
 
 
+class _DeflateDecoder(Protocol):
+    @property
+    def eof(self) -> bool: ...
+    @property
+    def unconsumed_tail(self) -> bytes: ...
+    def decompress(self, data: bytes, max_length: int = 0) -> bytes: ...
+
+
+class _ZipExpansionLimiter:
+    """Bound zlib output before ZipExtFile's declared-size truncation.
+
+    Python's ZipExtFile raises small requests to its minimum buffer size and
+    may flush unbounded output at compressed EOF. This owner limits the actual
+    decoder calls instead; it does not parse ZIP headers or replace CRC checks.
+    """
+    def __init__(self, decoder: _DeflateDecoder, declared_size: int) -> None:
+        self.decoder = decoder
+        self.declared_size = declared_size
+        self.produced = 0
+
+    @property
+    def eof(self) -> bool:
+        return self.decoder.eof
+
+    @property
+    def unconsumed_tail(self) -> bytes:
+        return self.decoder.unconsumed_tail
+
+    def decompress(self, data: bytes, max_length: int = 0) -> bytes:
+        remaining = self.declared_size + 1 - self.produced
+        if remaining <= 0:
+            raise zipfile.BadZipFile("ZIP member exceeds its declared size")
+        output = self.decoder.decompress(data, min(max_length, remaining) if max_length else remaining)
+        self.produced += len(output)
+        if self.produced > self.declared_size:
+            raise zipfile.BadZipFile("ZIP member exceeds its declared size")
+        return output
+
+    def flush(self) -> bytes:
+        # A complete DEFLATE stream has delivered its output at eof. Never ask
+        # an incomplete decoder to flush an unbounded remaining population.
+        if not self.decoder.eof:
+            raise zipfile.BadZipFile("ZIP member has an incomplete DEFLATE stream")
+        return b""
+
+
+def zip_member_expansion_bound(declared_size: int) -> int:
+    """DEFLATE decoded output bound, including one rejection sentinel.
+
+    STORED input bytes also obey this bound when compressed_size equals
+    declared_size; acquisition profiles must independently require that format
+    invariant before opening. Generic ZIP buffering can otherwise read beyond
+    a dishonest stored declaration. Other methods have no asserted bound here.
+    """
+    if type(declared_size) is not int or declared_size < 0:
+        raise ValueError("ZIP member size must be an exact nonnegative integer")
+    return declared_size + 1
+
+
 def safe_zip_read(
     zf: zipfile.ZipFile,
     name: str,
@@ -158,9 +221,11 @@ def safe_zip_read(
 ) -> bytes:
     """Read a zip member, raising ``ArchiveMemberTooLarge`` on declared overflow.
 
-    Checks ``info.file_size`` (the zip-declared uncompressed size) BEFORE the
-    read so the bomb never materialises. The declared size is authoritative
-    for the cap check; the actual bytes are only read on success.
+    Checks ``info.file_size`` before opening the member. The positive-sized
+    read and DEFLATE limiter bound actual decoder output before ZipExtFile's
+    declared-size truncation. Invalid size/stream and CRC errors remain
+    BadZipFile; valid bytes are unchanged. Other compression methods retain
+    only the historical declared-size guard.
     """
     info = zf.getinfo(name)
     cap = archive_max_member_bytes(cap_bytes=cap_bytes, env=env)
@@ -171,7 +236,15 @@ def safe_zip_read(
             declared_size=info.file_size,
             cap_bytes=cap,
         )
-    return zf.read(name)
+    with zf.open(info) as member:
+        if info.compress_type == zipfile.ZIP_DEFLATED:
+            assert isinstance(member, zipfile.ZipExtFile)
+            # LOCAL_PROTOCOL: Python3.14 ZipExtFile owns this exact decoder
+            # slot. Only this fixed library slot is adapted; source data cannot
+            # choose an attribute or a decoder. No dynamic shape leaves here.
+            decoder_slots = vars(member)
+            decoder_slots["_decompressor"] = _ZipExpansionLimiter(decoder_slots["_decompressor"], info.file_size)
+        return member.read(info.file_size + 1)
 
 
 def safe_tar_read(
@@ -233,4 +306,5 @@ __all__ = [
     "log_archive_member_too_large",
     "safe_tar_read",
     "safe_zip_read",
+    "zip_member_expansion_bound",
 ]

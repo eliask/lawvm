@@ -325,3 +325,80 @@ def test_corrigendum_integration_doc_references_safe_zip_read() -> None:
         "corrigendum.py integration docstring must show archive_path= "
         "as the receipt field on safe_zip_read (AGENTS.md §1.8/§1.10)"
     )
+
+
+def test_forged_deflate_size_is_bounded_before_same_crc_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Real ZipFile decompression, not a fake read-count assertion."""
+    import struct
+    from lawvm.core.archive_safety import zip_member_expansion_bound
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("member", b"A" * 100000)
+    raw = bytearray(buf.getvalue())
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        central = archive.start_dir
+    struct.pack_into("<I", raw, 22, 1)  # local declared uncompressed size
+    struct.pack_into("<I", raw, central + 24, 1)
+    original = zipfile._get_decompressor
+    inflated: list[int] = []
+    requested: list[int] = []
+
+    class Traced:
+        def __init__(self, delegate):
+            self.delegate = delegate
+        def decompress(self, data, max_length):
+            requested.append(max_length)
+            output = self.delegate.decompress(data, max_length)
+            inflated.append(len(output))
+            return output
+        def __getattr__(self, name):
+            return getattr(self.delegate, name)
+
+    monkeypatch.setattr(zipfile, "_get_decompressor", lambda *args: Traced(original(*args)))
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        with pytest.raises(zipfile.BadZipFile, match="declared size"):
+            safe_zip_read(archive, "member", cap_bytes=32)
+    assert inflated and sum(inflated) <= 2  # declared1 + one rejection sentinel
+    assert max(requested) <= 2
+    assert zip_member_expansion_bound(1) == 2
+    assert sum(inflated) < 100000  # predecessor inflated all100000 before CRC
+
+
+@pytest.mark.parametrize("compression", [zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED, zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA])
+def test_bounded_zip_read_preserves_supported_valid_member_bytes(compression: int) -> None:
+    payload = bytes(range(256)) * 1024
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=compression) as archive:
+        archive.writestr("member", payload)
+    with zipfile.ZipFile(io.BytesIO(buf.getvalue())) as archive:
+        assert safe_zip_read(archive, "member", cap_bytes=len(payload)) == payload
+
+
+def test_disabling_actual_decoder_limit_exposes_minimum_buffer_expansion(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Positive-sized ZipExtFile.read is not the actual decoder limit."""
+    import struct
+    import lawvm.core.archive_safety as safety
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("member", b"A" * 100000)
+    raw = bytearray(buf.getvalue())
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        central = archive.start_dir
+    struct.pack_into("<I", raw, 22, 1)
+    struct.pack_into("<I", raw, central + 24, 1)
+    original = zipfile._get_decompressor
+    inflated = []
+    class Traced:
+        def __init__(self, decoder): self.decoder = decoder
+        def decompress(self, data, max_length):
+            output = self.decoder.decompress(data, max_length)
+            inflated.append(len(output))
+            return output
+        def __getattr__(self, name): return getattr(self.decoder, name)
+    monkeypatch.setattr(zipfile, "_get_decompressor", lambda *args: Traced(original(*args)))
+    monkeypatch.setattr(safety, "_ZipExpansionLimiter", lambda decoder, declared_size: decoder)
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        with pytest.raises(zipfile.BadZipFile, match="CRC"):
+            safe_zip_read(archive, "member", cap_bytes=32)
+    assert sum(inflated) > 2  # expected bound is independently header1 +sentinel1

@@ -220,6 +220,29 @@ the full-work legal-state slot with a warning.
 Viewer or export policy does not decide whether an attachment is legally
 operative.
 
+The current Finland package-scope construction receives the independently
+requested original Finnish and Swedish publisher responses and every physical
+member before source-role filtering. It binds the Finnish main XML to the
+separately selected Body bytes and checks declared AKN manifestation/local
+component references. The earlier captured-census and documentary profiles
+remain explicit historical routes. Complete captured package accounting does
+not establish source-regime adequacy, interpret an opaque PDF, prove attachment
+absence across opaque media, or elaborate another language. The full-scope
+original receiver retains those blockers and does not acquire a checked origin
+or planner result from this source-only progress.
+
+The package boundary closes original and retained source-read graphs before
+request/profile comparisons, hashing or member decoding. Existing child owners
+validate their fields and account joins; required capture slots are received
+before dereference. Scalar subclasses and unregistered enum instances are not a
+substitute for exact source identity and canonical declared enum membership. This initial local-reference profile
+supports base-free root-level XML members only. Inherited/reset `xml:base` or
+nested member locations retain their source evidence without a positive local
+component binding; no URI resolution or normalization is inferred. Known malformed
+ZIP metadata/member failures retain unreadable population obligations, and known
+remote HTTP protocol failures retain unavailable request outcomes while the fixed
+two-request capture continues. Programming errors and interruptions still raise.
+
 ## 4. Source normalization and legal elaboration
 
 ### 4.1 Total transformation classification
