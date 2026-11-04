@@ -140,8 +140,6 @@ def managed_executor(
                 "worker pool forcible shutdown failed; worker exit is unconfirmed"
             ) from exc
 
-    atexit.register(_terminate)
-
     # getsignal() returns Handlers | Callable | None; we preserve the raw value
     # for signal.signal() but use a typed alias when calling it.
     _SigHandler = Callable[[int, types.FrameType | None], Any]
@@ -165,10 +163,12 @@ def managed_executor(
             else:
                 raise KeyboardInterrupt
 
-    signal.signal(signal.SIGTERM, _signal_handler)
-    signal.signal(signal.SIGINT, _signal_handler)
-
     try:
+        # Cleanup owns the hooks before registration: interruption may arrive
+        # immediately after any registration call returns.
+        atexit.register(_terminate)
+        signal.signal(signal.SIGTERM, _signal_handler)
+        signal.signal(signal.SIGINT, _signal_handler)
         yield executor
     except KeyboardInterrupt:
         _terminate()
@@ -192,19 +192,25 @@ def managed_executor(
         # use, the swallow stays on the inline ``emit=lambda`` (stderr WARNING
         # via ``_logger.warning``); per-statute evidence-ledger reach is
         # structurally not applicable.
-        if not stop_requested:
-            with named_swallow(
-                rule_id="tools_worker_pool_cleanup_shutdown",
-                default=None,
-                jurisdiction=None,
-                clause_text=f"max_workers={workers} cleanup=normal-exit",
-                emit=lambda f: _logger.warning(
-                    "named_swallow[%s] during finally executor.shutdown: %s",
-                    f.detail.get("rule_id", ""),
-                    f.detail.get("exception_message", ""),
-                ),
-            ):
-                executor.shutdown(wait=True)
-        atexit.unregister(_terminate)
-        signal.signal(signal.SIGTERM, old_sigterm)
-        signal.signal(signal.SIGINT, old_sigint)
+        try:
+            if not stop_requested:
+                with named_swallow(
+                    rule_id="tools_worker_pool_cleanup_shutdown",
+                    default=None,
+                    jurisdiction=None,
+                    clause_text=f"max_workers={workers} cleanup=normal-exit",
+                    emit=lambda f: _logger.warning(
+                        "named_swallow[%s] during finally executor.shutdown: %s",
+                        f.detail.get("rule_id", ""),
+                        f.detail.get("exception_message", ""),
+                    ),
+                ):
+                    executor.shutdown(wait=True)
+        finally:
+            try:
+                atexit.unregister(_terminate)
+            finally:
+                try:
+                    signal.signal(signal.SIGTERM, old_sigterm)
+                finally:
+                    signal.signal(signal.SIGINT, old_sigint)

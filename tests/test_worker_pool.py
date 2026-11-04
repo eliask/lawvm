@@ -114,6 +114,15 @@ def _worker_stop_process_probe(mode: str, directory: str) -> None:
                 child, = pool._processes.values()
                 if mode == "normal":
                     (root / "release").touch()
+                elif mode in {"drain_SIGINT", "drain_SIGTERM"}:
+                    original_shutdown = pool.shutdown
+
+                    def interrupted_shutdown(*, wait: bool, cancel_futures: bool = False) -> None:
+                        pool.shutdown = original_shutdown
+                        os.kill(os.getpid(), getattr(signal, mode.removeprefix("drain_")))
+                        original_shutdown(wait=wait, cancel_futures=cancel_futures)
+
+                    pool.shutdown = interrupted_shutdown
                 elif mode in {"interrupt", "disabled", "failure"}:
                     raise KeyboardInterrupt
                 else:
@@ -121,7 +130,7 @@ def _worker_stop_process_probe(mode: str, directory: str) -> None:
         except KeyboardInterrupt:
             pass
         except SystemExit as exc:
-            assert mode == "SIGTERM" and exc.code == 128 + signal.SIGTERM
+            assert mode in {"SIGTERM", "drain_SIGTERM"} and exc.code == 128 + signal.SIGTERM
         except RuntimeError as exc:
             assert mode == "failure"
             assert "worker exit is unconfirmed" in str(exc)
@@ -151,7 +160,9 @@ def _worker_stop_process_probe(mode: str, directory: str) -> None:
             child.join(timeout=5)
 
 
-@pytest.mark.parametrize("mode", ("interrupt", "SIGINT", "SIGTERM", "normal", "disabled", "failure"))
+@pytest.mark.parametrize(
+    "mode", ("interrupt", "SIGINT", "SIGTERM", "normal", "disabled", "failure", "drain_SIGINT", "drain_SIGTERM"),
+)
 def test_managed_executor_real_active_child_stop(tmp_path: Path, mode: str) -> None:
     completed = subprocess.run(
         [sys.executable, __file__, "--stop-probe", mode, str(tmp_path)],
@@ -162,6 +173,52 @@ def test_managed_executor_real_active_child_stop(tmp_path: Path, mode: str) -> N
     assert observed["child_alive_after_stop"] is (mode in {"disabled", "failure"})
     assert observed["child_completed"] is (mode in {"normal", "disabled", "failure"})
     assert bool(observed["stop_failure"]) is (mode == "failure")
+
+
+@pytest.mark.parametrize(
+    "mode", ("setup_failure", "drain_failure", "after_register", "after_term", "after_int"),
+)
+def test_managed_executor_retires_hooks_when_setup_or_drain_fails(monkeypatch, mode: str) -> None:
+    old_term, old_int = object(), object()
+    handlers = {signal.SIGTERM: old_term, signal.SIGINT: old_int}
+    hooks = []
+
+    def install(sig, handler):
+        if mode == "setup_failure" and sig == signal.SIGINT and callable(handler):
+            raise ValueError("injected registration failure")
+        previous = handlers[sig]
+        handlers[sig] = handler
+        if callable(handler) and (
+            (mode == "after_term" and sig == signal.SIGTERM)
+            or (mode == "after_int" and sig == signal.SIGINT)
+        ):
+            raise KeyboardInterrupt("after installation")
+        return previous
+
+    def register(handler):
+        hooks.append(handler)
+        if mode == "after_register":
+            raise KeyboardInterrupt("after registration")
+
+    class Pool:
+        def shutdown(self, *, wait):
+            if mode == "drain_failure":
+                raise TypeError("injected drain failure")
+
+        def kill_workers(self):
+            pass
+
+    monkeypatch.setattr(worker_pool, "ProcessPoolExecutor", lambda **_: Pool())
+    monkeypatch.setattr(worker_pool.atexit, "register", register)
+    monkeypatch.setattr(worker_pool.atexit, "unregister", hooks.remove)
+    monkeypatch.setattr(worker_pool.signal, "getsignal", lambda sig: handlers[sig])
+    monkeypatch.setattr(worker_pool.signal, "signal", install)
+    error = ValueError if mode == "setup_failure" else TypeError if mode == "drain_failure" else KeyboardInterrupt
+    with pytest.raises(error):
+        with managed_executor(1):
+            pass
+    assert not hooks
+    assert handlers == {signal.SIGTERM: old_term, signal.SIGINT: old_int}
 
 
 def _noop_init(val: int) -> None:
