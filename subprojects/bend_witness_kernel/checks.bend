@@ -135,6 +135,38 @@ def w14ok() -> Bool:
   && Nat.is_eq(kernel.count_path(L(2n) <> Nil{}, kernel.ppart.un(w14())), 1n)
   && Nat.is_eq(kernel.count_path(L(2n) <> Nil{}, kernel.ppart.cov(w14())), 0n)
 
+
+# w15: content-sensitive transition/history — 2-op replay: a write under a
+# unique spine (Written) then a write under a missing path (Missing).
+# Asserts emitted result tags/length and final-tree content equality
+# (empty positional diff between replay tree and independent rfinal).
+def w15t() -> kernel.Tree:
+  root(sib(9n, 12n))
+
+def w15ops() -> +List<kernel.ROp>:
+  kernel.ROp{L(9n) <> Nil{}, kernel.Replace{kid(7n)}} <>
+  kernel.ROp{L(8n) <> Nil{}, kernel.Replace{kid(5n)}} <> Nil{}
+
+def w15replay() -> kernel.ReplayOut:
+  kernel.replay(w15t(), w15ops())
+
+def w15tags(+rs: +List<kernel.WriteResult>) -> Bool:
+  match rs:
+    case Nil{}:
+      False{}
+    case Con{+a, +rest}:
+      match rest:
+        case Nil{}:
+          False{}
+        case Con{+b, +rest2}:
+          kernel.rtag_eq(kernel.result_tag(a), kernel.RTWritten{})
+          && kernel.rtag_eq(kernel.result_tag(b), kernel.RTMissing{})
+
+def w15ok() -> Bool:
+  Nat.is_eq(kernel.results_length(kernel.rout.results(w15replay())), 2n)
+  && w15tags(kernel.rout.results(w15replay()))
+  && Nat.is_eq(kernel.paths_length(kernel.diff_positional(kernel.rout.tree(w15replay()), kernel.rfinal(w15ops(), w15t()), Nil{})), 0n)
+
 def main() -> Bool:
   kernel.rtag_eq(kernel.result_tag(w1()), kernel.RTAmbiguous{})
   && kernel.rtag_eq(kernel.result_tag(w2()), kernel.RTMissing{})
@@ -155,6 +187,7 @@ def main() -> Bool:
   && Bool.not(kernel.mem_path(L(1n) <> Nil{}, w10()))
   && w13ok()
   && w14ok()
+  && w15ok()
   && kernel.mem_path(L(1n) <> Nil{}, w11())
   && kernel.mem_path(Nil{}, w12())
 

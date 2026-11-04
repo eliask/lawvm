@@ -242,3 +242,19 @@ law partition_count_total:
   for +al: +List<kernel.Path()>
   for +q: kernel.Path()
   {kernel.count_path(q, ps) == (kernel.count_path(q, kernel.ppart.cov(kernel.partition(ps, al))) + kernel.count_path(q, kernel.ppart.un(kernel.partition(ps, al))) : Nat) : Nat}
+
+# ---------------------------------------------------------------------------
+# Content-sensitive transition/history: replay's emitted result list IS the
+# sequential-application history (not merely the right length), and the
+# final tree IS sequential application of the ops' edits.  Model-side only.
+# ---------------------------------------------------------------------------
+
+law replay_results_content:
+  for +t: kernel.Tree
+  for +ops: +List<kernel.ROp>
+  {kernel.rout.results(kernel.replay(t, ops)) == kernel.apply_seq(ops, t) : +List<kernel.WriteResult>}
+
+law replay_tree_content:
+  for +t: kernel.Tree
+  for +ops: +List<kernel.ROp>
+  {kernel.rout.tree(kernel.replay(t, ops)) == kernel.rfinal(ops, t) : kernel.Tree}

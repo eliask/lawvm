@@ -3058,3 +3058,42 @@ def Laws.partition_count_total(ps, al, q):
     case Con{+hd, +t}:
       pct.step(kernel.covered_by(hd, al), kernel.path_eq(q, hd), q, hd, t, al,
                kernel.partition(t, al), {==}, {==}, Laws.partition_count_total(t, al, q))
+
+# ===========================================================================
+# Content-sensitive replay: accumulator-reversal correctness.
+# ===========================================================================
+
+def rac.step(+o: kernel.WriteResult, +t: kernel.Tree, +d: kernel.Path(), +e: kernel.Edit,
+             +rest: +List<kernel.ROp>, +acc: +List<kernel.WriteResult>,
+             ih: {kernel.replay.go(rest, kernel.wres.next_tree(t, o), o <> acc) == kernel.ROut{kernel.rfinal(rest, kernel.wres.next_tree(t, o)), List.reverse.go(&2, kernel.WriteResult, o <> acc, kernel.apply_seq(rest, kernel.wres.next_tree(t, o)))} : kernel.ReplayOut})
+          -> {kernel.replay.out(o, t, u => kernel.replay.go(rest, u, o <> acc)) == kernel.ROut{kernel.rfinal_o(o, t, rest), List.reverse.go(&2, kernel.WriteResult, acc, kernel.apply_seq_o(o, t, rest))} : kernel.ReplayOut}:
+  match o:
+    case kernel.Written{+after, +b, +l, +ob, +cv, +un, +bl}:
+      ih
+    case kernel.Missing{+d2}:
+      ih
+    case kernel.Ambiguous{+d2}:
+      ih
+    case kernel.Rejected{+d2}:
+      ih
+
+def rac(ops: +List<kernel.ROp>, +t: kernel.Tree, +acc: +List<kernel.WriteResult>)
+     -> {kernel.replay.go(ops, t, acc) == kernel.ROut{kernel.rfinal(ops, t), List.reverse.go(&2, kernel.WriteResult, acc, kernel.apply_seq(ops, t))} : kernel.ReplayOut}:
+  match ops:
+    case Nil{}:
+      {==}
+    case Con{+op, +rest}:
+      match op:
+        case kernel.ROp{+d, +e}:
+          rac.step(kernel.apply_edit(t, d, e), t, d, e, rest, acc,
+                   rac(rest, kernel.wres.next_tree(t, kernel.apply_edit(t, d, e)), kernel.apply_edit(t, d, e) <> acc))
+
+def Laws.replay_results_content(t, ops):
+  %Equal.sym(kernel.ReplayOut, kernel.replay.go(ops, t, Nil{}), kernel.ROut{kernel.rfinal(ops, t), kernel.apply_seq(ops, t)}, rac(ops, t, Nil{}))
+  : {kernel.rout.results(_) == kernel.apply_seq(ops, t) : +List<kernel.WriteResult>}
+  {==}
+
+def Laws.replay_tree_content(t, ops):
+  %Equal.sym(kernel.ReplayOut, kernel.replay.go(ops, t, Nil{}), kernel.ROut{kernel.rfinal(ops, t), kernel.apply_seq(ops, t)}, rac(ops, t, Nil{}))
+  : {kernel.rout.tree(_) == kernel.rfinal(ops, t) : kernel.Tree}
+  {==}

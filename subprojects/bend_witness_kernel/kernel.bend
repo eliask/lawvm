@@ -1393,6 +1393,53 @@ def replay.go(ops: +List<ROp>, +t: Tree, +acc: +List<WriteResult>) -> ReplayOut:
 def replay(t: Tree, ops: +List<ROp>) -> ReplayOut:
   replay.go(ops, t, Nil{})
 
+# Content-sensitive transition/history support: the tree each result leaves
+# behind, the independent sequential-application history, and ReplayOut
+# accessors.
+
+def wres.next_tree(+t: Tree, +o: WriteResult) -> Tree:
+  match o:
+    case Written{+after, +b, +l, +ob, +cv, +un, +bl}:
+      after
+    case _:
+      t
+
+def apply_seq(ops: +List<ROp>, +t: Tree) -> +List<WriteResult>:
+  match ops:
+    case Nil{}:
+      Nil{}
+    case Con{+op, +rest}:
+      match op:
+        case ROp{+d, +e}:
+          apply_edit(t, d, e) <> apply_seq(rest, wres.next_tree(t, apply_edit(t, d, e)))
+
+# apply_seq_o / rfinal_o: the same computations with the apply_edit result
+# supplied as a parameter, so proofs can match on it.
+def apply_seq_o(+o: WriteResult, +t: Tree, +rest: +List<ROp>) -> +List<WriteResult>:
+  o <> apply_seq(rest, wres.next_tree(t, o))
+
+def rfinal(ops: +List<ROp>, +t: Tree) -> Tree:
+  match ops:
+    case Nil{}:
+      t
+    case Con{+op, +rest}:
+      match op:
+        case ROp{+d, +e}:
+          rfinal(rest, wres.next_tree(t, apply_edit(t, d, e)))
+
+def rfinal_o(+o: WriteResult, +t: Tree, +rest: +List<ROp>) -> Tree:
+  rfinal(rest, wres.next_tree(t, o))
+
+def rout.tree(+r: ReplayOut) -> Tree:
+  match r:
+    case ROut{+t, +results}:
+      t
+
+def rout.results(+r: ReplayOut) -> +List<WriteResult>:
+  match r:
+    case ROut{+t, +results}:
+      results
+
 def replay_len(r: ReplayOut) -> Nat:
   match r:
     case ROut{+t, +results}:

@@ -138,3 +138,20 @@ Both are premise-free (total over `ps`, `al`, `q`); executable witnesses
 w13 (duplicate/omitted/misclassified/reordered inputs) and the production
 `partition_account` differential (12/12) corroborate the shape only — no
 Python or legal equivalence is claimed. All 16 landed laws are preserved.
+
+## Content-sensitive transition/history (delta)
+
+Two laws turn `replay` from a count-only relation into exact content:
+
+- `replay_results_content` — `rout.results(replay(t, ops)) ==
+  apply_seq(ops, t)`: the emitted result list IS the independent
+  sequential-application history (each `apply_edit` outcome threaded
+  through `wres.next_tree`), not merely the right length.  This is the
+  accumulator-reversal correctness of `replay.go`.
+- `replay_tree_content` — `rout.tree(replay(t, ops)) == rfinal(ops, t)`:
+  the final tree is sequential application.
+
+Model-side only: `apply_seq`/`rfinal` are model formulations; no direct
+production replay consumer is bridged, so no Python equivalence is
+claimed.  Executable witness w15 (Written-then-Missing 2-op history)
+checks tags, length, and final-tree equality via empty positional diff.
