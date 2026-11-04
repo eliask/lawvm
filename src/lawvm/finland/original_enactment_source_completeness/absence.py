@@ -666,6 +666,67 @@ def _base_free_manifestation_context(units: dict[str, FinlandFrozenSyntaxUnit]) 
                    for unit in units.values() for name, _value in unit.attributes)
 
 
+def _canonical_frbr_akn_uri(work_id: str) -> str:
+    return f"/akn/fi/act/statute/{work_id}"
+
+
+def _canonical_frbr_eli_uri(work_id: str) -> str:
+    return f"http://data.finlex.fi/eli/sd/{work_id}/alkup"
+
+
+def original_frbr_identity_value(
+    unit: FinlandFrozenSyntaxUnit,
+    parent: FinlandFrozenSyntaxUnit | None,
+    *,
+    work_id: str,
+    language: str | None,
+    base_free_unit: bool,
+) -> tuple[str, str] | None:
+    """The work identity iff the value is exactly the canonical FRBR URI.
+
+    The declared value must equal the canonical AKN or ELI URI for this
+    element's role at its FRBR level (parent container) and declared
+    expression language - exact equality of the whole value, not segment
+    adjacency. Scheme-qualified ELI values are base-independent;
+    path-absolute AKN values additionally require a base-free context.
+    """
+    if unit.namespace_uri != AKN_NS or unit.local_name not in (
+            "FRBRthis", "FRBRuri", "FRBRalias"):
+        return None
+    level = None if parent is None or parent.namespace_uri != AKN_NS else parent.local_name
+    if level not in ("FRBRWork", "FRBRExpression", "FRBRManifestation"):
+        return None
+    year, separator, number = work_id.partition("/")
+    if not separator or not year.isdigit() or not number.isdigit():
+        return None
+    if language is None:
+        return None
+    akn = _canonical_frbr_akn_uri(work_id)
+    eli = _canonical_frbr_eli_uri(work_id)
+    expected = {
+        ("FRBRthis", "FRBRWork"): akn + "/!main",
+        ("FRBRthis", "FRBRExpression"): f"{akn}/{language}@/!main",
+        ("FRBRthis", "FRBRManifestation"): f"{akn}/{language}@/!main.xml",
+        ("FRBRuri", "FRBRWork"): akn,
+        ("FRBRuri", "FRBRExpression"): f"{akn}/{language}@",
+        ("FRBRuri", "FRBRManifestation"): f"{akn}/{language}@.akn",
+        ("FRBRalias", "FRBRWork"): eli,
+        ("FRBRalias", "FRBRExpression"): f"{eli}/{language}",
+        ("FRBRalias", "FRBRManifestation"): f"{eli}/{language}/xml",
+    }.get((unit.local_name, level))
+    if expected is None:
+        return None
+    attrs = dict(unit.attributes)
+    if unit.local_name == "FRBRalias":
+        if attrs != {"name": "eli", "value": expected}:
+            return None
+    elif attrs != {"value": expected}:
+        return None
+    if "://" not in expected and not base_free_unit:
+        return None
+    return (level, unit.local_name)
+
+
 def original_manifestation_fields(
     root: FinlandFrozenSyntaxUnit, *, work_id: str, language: str,
     units: dict[str, FinlandFrozenSyntaxUnit],
@@ -694,7 +755,7 @@ def original_manifestation_fields(
     format_value = format_unit.attributes[0][1]
     this = None if manifestation is None else child(manifestation, "FRBRthis")
     uri = None if manifestation is None else child(manifestation, "FRBRuri")
-    prefix = f"/akn/fi/act/statute/{work_id}/{language}@"
+    prefix = f"{_canonical_frbr_akn_uri(work_id)}/{language}@"
     if (this is None or uri is None
         or this.attributes not in ((("value", prefix + "/!main.xml"),), (("value", prefix + "/!main.pdf"),))
         or uri.attributes != (("value", prefix + ".akn"),)):

@@ -20,8 +20,10 @@ from lawvm.finland.enactment_genesis.body_fragment_composition import (
     FinlandBaseBodyFragmentComputation,
     check_finland_body_fragment_composition,
 )
+from lawvm.finland.original_enactment_source_completeness.absence import original_frbr_identity_value
 from lawvm.finland.enactment_genesis.fragment_programme_claims import (
     CoverageChannel,
+    OriginalFrbrUriIdentity,
     _syntax_parents,
     DocumentaryCheckResult,
     DocumentaryEvidence,
@@ -91,6 +93,7 @@ class OriginalSourceScopeProfile(StrEnum):
     CAPTURED_CENSUS_V1 = "fi.original_source_scope.captured_census.v1"
     DOCUMENTARY_V2 = "fi.original_source_scope.documentary.v2"
     DOCUMENTARY_V3 = "fi.original_source_scope.documentary.v3"
+    DOCUMENTARY_V4 = "fi.original_source_scope.documentary.v4"
     PACKAGED_V3 = "fi.original_source_scope.packaged.v3"
     PACKAGED_V4 = "fi.original_source_scope.packaged.v4"
 
@@ -106,7 +109,7 @@ class OriginalSourceScopeRequest:
             object.__setattr__(self, "profile", (
                 OriginalSourceScopeProfile.PACKAGED_V4
                 if type(self.capture) is CapturedOriginalPackagePopulation
-                else OriginalSourceScopeProfile.DOCUMENTARY_V3
+                else OriginalSourceScopeProfile.DOCUMENTARY_V4
             ))
 
 
@@ -233,7 +236,8 @@ def _source_scope_from_original(
         )
         based_units: set[str] = set()
         base_free: dict[str, bool] = {}
-        if request.profile is OriginalSourceScopeProfile.DOCUMENTARY_V3:
+        if request.profile in (OriginalSourceScopeProfile.DOCUMENTARY_V3,
+                               OriginalSourceScopeProfile.DOCUMENTARY_V4):
             eid_counts = Counter(
                 attr_value for unit in units.values()
                     for attr_name, attr_value in unit.attributes if attr_name == "eId")
@@ -337,10 +341,28 @@ def _source_scope_from_original(
             for name, _value in current.attributes:
                 reference = (
                     _value[1:]
-                    if (request.profile is OriginalSourceScopeProfile.DOCUMENTARY_V3
+                    if (request.profile in (OriginalSourceScopeProfile.DOCUMENTARY_V3,
+                                            OriginalSourceScopeProfile.DOCUMENTARY_V4)
                         and name in ("refersTo", "href") and _value.startswith("#"))
                     else None
                 )
+                identity = (
+                    original_frbr_identity_value(
+                        current,
+                        None if source_parents is None else source_parents.get(current.unit_id),
+                        work_id=original.work_id, language=language,
+                        base_free_unit=not based_units or base_free.get(current.unit_id, False))
+                    if (request.profile is OriginalSourceScopeProfile.DOCUMENTARY_V4
+                        and revision_id is not None and name == "value")
+                    else None
+                )
+                if identity is not None:
+                    rows.append(OriginalSourceDisposition(
+                        locator, language, digest, revision_id, coordinate, f"attribute:{name}",
+                        OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE,
+                        OriginalFrbrUriIdentity(*identity),
+                    ))
+                    continue
                 if (reference is not None and eid_counts.get(reference) == 1
                         and (not based_units or base_free.get(current.unit_id, False))):
                     # Verified internal cross-reference: the attribute is the

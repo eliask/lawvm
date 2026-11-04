@@ -517,6 +517,7 @@ def test_native_documentary_values_reach_actual_scope_without_origin(native, doc
     values = [row.construction_ref for row in _documentary_rows(candidate)]
     assert Counter(type(value).__name__ for value in values) == {
         "DocumentIdentityEvidence": 2, "SigningIssuanceEvidence": 1,
+        "OriginalFrbrUriIdentity": 9,
         "EnactingAuthorityEvidence": 1, "WorkTitleEvidence": 1,
         "SignatoryEvidence": 4, "PreliminaryCitationEvidence": 1,
     }
@@ -559,7 +560,7 @@ def test_documentary_candidates_do_not_define_full_source_denominator(native, do
         if text is None or text.isspace():
             assert row.terminal is scope.OriginalSourceDispositionKind.SOURCE_REPRESENTATION
             assert row.construction_ref is None
-    assert len(_documentary_rows(candidate)) == 10
+    assert len(_documentary_rows(candidate)) == 19
 
 
 @pytest.mark.parametrize("attack", ("omit", "duplicate", "swap", "channel", "ancillary", "downgrade", "wrong_kind", "wrong_value", "bool_basis", "bool_reference", "missing_slot"))
@@ -578,7 +579,9 @@ def test_wrong_documentary_values_refuse_at_actual_owned_original(native, docume
         rows.insert(first, rows[first])
     elif attack == "swap":
         # Same kind of printed identity cannot transplant its source atom.
-        a, b = positions[0], positions[2]
+        distinct = [i for i in positions
+                    if rows[i].construction_ref != rows[positions[0]].construction_ref]
+        a, b = positions[0], distinct[0]
         rows[a] = replace(rows[a], construction_ref=rows[b].construction_ref)
     elif attack == "channel":
         rows[first] = replace(rows[first], channel="element_tail")
@@ -591,7 +594,8 @@ def test_wrong_documentary_values_refuse_at_actual_owned_original(native, docume
     elif attack == "wrong_kind":
         rows[first] = replace(rows[first], construction_ref=claims.WorkTitleEvidence("2023"))
     elif attack == "wrong_value":
-        rows[first] = replace(rows[first], construction_ref=replace(rows[first].construction_ref, year="2024"))
+        pos = next(i for i in positions if type(rows[i].construction_ref) is furniture.DocumentIdentityEvidence)
+        rows[pos] = replace(rows[pos], construction_ref=replace(rows[pos].construction_ref, year="2024"))
     elif attack == "bool_basis":
         pos = next(i for i in positions if type(rows[i].construction_ref) is furniture.EnactingAuthorityEvidence)
         value = rows[pos].construction_ref
@@ -603,9 +607,10 @@ def test_wrong_documentary_values_refuse_at_actual_owned_original(native, docume
         value = rows[pos].construction_ref
         rows[pos] = replace(rows[pos], construction_ref=replace(value, reference=replace(value.reference, oj_page=True)))
     else:
-        value = copy.deepcopy(rows[first].construction_ref)
+        pos = next(i for i in positions if type(rows[i].construction_ref) is furniture.DocumentIdentityEvidence)
+        value = copy.deepcopy(rows[pos].construction_ref)
         object.__delattr__(value, "year")
-        rows[first] = replace(rows[first], construction_ref=value)
+        rows[pos] = replace(rows[pos], construction_ref=value)
     forged = replace(candidate, source_dispositions=tuple(rows))
     received = original.consume_full_scope_whole_work_original(request, native.composition, forged)
     assert received.withhold_reason is original.WholeWorkOriginalWithholdReason.CHECK_REFUSED
@@ -665,6 +670,8 @@ def test_whole_documentary_atoms_cannot_be_stripped(native, documentary, affix):
     request, candidate = documentary
     original_units = scope.index_syntax_units(request.original.revision_syntax_bindings[0].syntax)
     for row in _documentary_rows(candidate):
+        if row.channel != "element_text":
+            continue
         text = original_units[row.unit_id].text
         for changed_text in (affix + text, text + affix):
             units = dict(original_units)
@@ -729,7 +736,7 @@ def test_ancillary_whitespace_values_stay_original_evidence(native, capture, doc
     request, old = documentary
     new_request = replace(request, capture=changed)
     new = scope.produce_original_source_scope(new_request, native.composition)
-    assert len(_documentary_rows(new)) == 10
+    assert len(_documentary_rows(new)) == 19
     assert new != old
     assert original.consume_full_scope_whole_work_original(new_request, native.composition, new).withhold_reason is original.WholeWorkOriginalWithholdReason.FULL_SOURCE_SCOPE_UNQUALIFIED
     assert original.consume_full_scope_whole_work_original(new_request, native.composition, old).withhold_reason is original.WholeWorkOriginalWithholdReason.CHECK_REFUSED
@@ -857,10 +864,10 @@ def test_documentary_expanded_names_bind_actual_original_and_receiver(native, ca
     assert not exposed.sections and exposed.checked_programme is None
 def test_documentary_v3_resolves_verified_internal_references(native, capture):
     request = scope.OriginalSourceScopeRequest(native.request, capture)
-    assert request.profile is scope.OriginalSourceScopeProfile.DOCUMENTARY_V3
+    assert request.profile is scope.OriginalSourceScopeProfile.DOCUMENTARY_V4
     value = scope.produce_original_source_scope(request, native.composition)
     resolved = [row for row in value.source_dispositions
-                if row.channel.startswith("attribute:") and row.construction_ref is not None
+                if row.channel.startswith("attribute:") and type(row.construction_ref) is str
                 and row.terminal is scope.OriginalSourceDispositionKind.SOURCE_REPRESENTATION]
     assert resolved
     assert all(type(row.construction_ref) is str for row in resolved)
@@ -907,7 +914,7 @@ def _swe_v3(native, capture, mutate):
     request = scope.OriginalSourceScopeRequest(native.request, changed)
     value = scope.produce_original_source_scope(request, native.composition)
     refs = [row for row in value.source_dispositions if row.channel.startswith("attribute:")
-            and row.construction_ref is not None and row.source_locator == SV]
+            and type(row.construction_ref) is str and row.source_locator == SV]
     return request, value, refs
 
 
@@ -979,3 +986,176 @@ def test_documentary_v3_duplicate_eid_target_stays_unqualified(native, capture):
     request, value, refs = _swe_v3(native, capture, inject)
     assert all(row.construction_ref != "new-statute" for row in refs)
     assert scope.check_original_source_scope(request, native.composition, value) == ()
+
+
+def test_documentary_v4_frbr_identity_attributes_are_work_bound(native, capture):
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import OriginalFrbrUriIdentity
+    request = scope.OriginalSourceScopeRequest(native.request, capture)
+    assert request.profile is scope.OriginalSourceScopeProfile.DOCUMENTARY_V4
+    value = scope.produce_original_source_scope(request, native.composition)
+    identity = [row for row in value.source_dispositions
+                if type(row.construction_ref) is OriginalFrbrUriIdentity
+                and row.channel.startswith("attribute:")]
+    assert identity
+    assert all(row.construction_ref.level in ("FRBRWork", "FRBRExpression", "FRBRManifestation")
+               and row.construction_ref.role in ("FRBRthis", "FRBRuri", "FRBRalias")
+               for row in identity)
+    assert scope.check_original_source_scope(request, native.composition, value) == ()
+    # Explicit V3 predecessor carries no attribute identity evidence.
+    v3_request = replace(request, profile=scope.OriginalSourceScopeProfile.DOCUMENTARY_V3)
+    v3 = scope.produce_original_source_scope(v3_request, native.composition)
+    assert not any(type(row.construction_ref) is OriginalFrbrUriIdentity
+                   and row.channel.startswith("attribute:") for row in v3.source_dispositions)
+    # References still resolve under the successor.
+    assert any(row.construction_ref is not None and type(row.construction_ref) is str
+               for row in value.source_dispositions)
+
+
+def test_documentary_v4_foreign_work_identity_stays_unqualified(native, capture):
+    # A FRBR identity value naming a different work is not this work's.
+    mutated = _replace_read(capture, SV, _read(capture, SV).replace(
+        b'value="/akn/fi/act/statute/2023/127/swe@"',
+        b'value="/akn/fi/act/statute/2023/999/swe@"', 1))
+    request = scope.OriginalSourceScopeRequest(native.request, mutated)
+    value = scope.produce_original_source_scope(request, native.composition)
+    foreign = [row for row in value.source_dispositions
+               if row.channel == "attribute:value" and row.source_locator == SV
+               and row.construction_ref is None]
+    assert foreign
+    forged = replace(foreign[0], terminal=scope.OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE)
+    candidate = replace(value, source_dispositions=tuple(
+        forged if row is foreign[0] else row for row in value.source_dispositions))
+    assert scope.check_original_source_scope(request, native.composition, candidate) == (
+        scope.OriginalSourceScopeViolation.SOURCE_ACCOUNT,)
+    assert original.consume_full_scope_whole_work_original(
+        request, native.composition, candidate).withhold_reason is (
+        original.WholeWorkOriginalWithholdReason.CHECK_REFUSED)
+
+
+def _v4_changed_original(native, capture, mutate):
+    from tests.test_fi_enactment_genesis import _closed_bss, _genesis_request
+    from lawvm.finland.enactment_genesis import body_fragment_composition as body
+    raw = mutate(native.payload)
+    bss, payload, revision = _closed_bss(
+        payload=raw, revision_id="rev:farchive:2023/127:changed")
+    changed = _genesis_request(bss, payload, revision)
+    composition = body.compute_finland_body_fragment_composition(changed)
+    # The captured fin read must carry the same mutated bytes, or the
+    # selected-main binding honestly contradicts and nothing is bound.
+    request = scope.OriginalSourceScopeRequest(changed, _replace_read(capture, FI, raw))
+    return request, composition
+
+
+def test_documentary_v4_foreign_namespace_frbr_stays_unqualified(native, capture):
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import OriginalFrbrUriIdentity
+    # A foreign-namespace element named FRBRthis is not AKN metadata.
+    def inject(payload):
+        return payload.replace(
+            b'xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0"',
+            b'xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0" xmlns:x="http://foreign.example/"', 1).replace(
+            b'<FRBRthis value="/akn/fi/act/statute/2023/127/!main"/>',
+            b'<x:FRBRthis value="/akn/fi/act/statute/2023/127/!main"/>', 1)
+    request, composition = _v4_changed_original(native, capture, inject)
+    value = scope.produce_original_source_scope(request, composition)
+    identities = [row for row in value.source_dispositions
+                  if type(row.construction_ref) is OriginalFrbrUriIdentity
+                  and row.channel.startswith("attribute:")]
+    foreign = [row for row in identities if row.unit_id and "x:FRBRthis" in str(row.unit_id)]
+    assert not foreign
+    assert len(identities) == 8  # 9 real FRBR attrs minus the foreign one
+
+
+def test_documentary_v4_xmlbase_retargets_path_absolute_identity(native, capture):
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import OriginalFrbrUriIdentity
+    # /akn/... is path-absolute: an in-scope xml:base retargets its authority.
+    def inject(payload):
+        return payload.replace(b'<meta>', b'<meta xml:base="https://foreign.example/d/">', 1)
+    request, composition = _v4_changed_original(native, capture, inject)
+    value = scope.produce_original_source_scope(request, composition)
+    identities = [row for row in value.source_dispositions
+                  if type(row.construction_ref) is OriginalFrbrUriIdentity
+                  and row.channel.startswith("attribute:")]
+    # Path-absolute FRBRthis/uri under the based meta scope are unqualified;
+    # scheme-qualified ELI alias values remain base-independent evidence.
+    assert all(row.construction_ref is not None for row in identities)
+    assert len(identities) == 3  # only the three http:// alias values survive
+
+
+def test_documentary_v4_missing_value_stays_unqualified(native, capture):
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import OriginalFrbrUriIdentity
+    def inject(payload):
+        return payload.replace(b'value="/akn/fi/act/statute/2023/127/!main"', b'value=""', 1)
+    request, composition = _v4_changed_original(native, capture, inject)
+    value = scope.produce_original_source_scope(request, composition)
+    identities = [row for row in value.source_dispositions
+                  if type(row.construction_ref) is OriginalFrbrUriIdentity
+                  and row.channel.startswith("attribute:")]
+    assert len(identities) == 8
+
+
+@pytest.mark.parametrize("attack,mutate", (
+    ("evil_authority", lambda p: p.replace(
+        b'value="http://data.finlex.fi/eli/sd/2023/127/alkup"',
+        b'value="https://evil.example/unrelated/2023/127"', 1)),
+    ("ftp_scheme", lambda p: p.replace(
+        b'value="http://data.finlex.fi/eli/sd/2023/127/alkup"',
+        b'value="ftp://data.finlex.fi/eli/sd/2023/127/alkup"', 1)),
+    ("traversal", lambda p: p.replace(
+        b'value="/akn/fi/act/statute/2023/127"',
+        b'value="/akn/fi/act/../act/statute/2023/127"', 1)),
+    ("extra_path", lambda p: p.replace(
+        b'value="/akn/fi/act/statute/2023/127"',
+        b'value="/akn/fi/act/statute/2023/127/extra"', 1)),
+    ("wrong_level", lambda p: p.replace(
+        b'value="/akn/fi/act/statute/2023/127/!main"',
+        b'value="/akn/fi/act/statute/2023/127/fin@/!main"', 1)),
+    ("wrong_lang", lambda p: p.replace(
+        b'value="/akn/fi/act/statute/2023/127/fin@/!main"',
+        b'value="/akn/fi/act/statute/2023/127/swe@/!main"', 1)),
+    ("wrong_work", lambda p: p.replace(
+        b'value="/akn/fi/act/statute/2023/127"',
+        b'value="/akn/fi/act/statute/2023/1270"', 1)),
+    ("malformed", lambda p: p.replace(
+        b'value="/akn/fi/act/statute/2023/127"',
+        b'value=":not-a-uri:2023/127"', 1)),
+))
+def test_documentary_v4_noncanonical_uri_never_qualifies(native, capture, attack, mutate):
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import OriginalFrbrUriIdentity
+    request, composition = _v4_changed_original(native, capture, mutate)
+    value = scope.produce_original_source_scope(request, composition)
+    identities = [row for row in value.source_dispositions
+                  if type(row.construction_ref) is OriginalFrbrUriIdentity
+                  and row.channel.startswith("attribute:")]
+    # The mutated member drops out; every surviving row is canonical.
+    assert len(identities) == 8
+    assert scope.check_original_source_scope(request, composition, value) == ()
+
+
+def test_documentary_v4_uri_identity_independent_of_printed_identity(native, capture):
+    # The two propositions are distinct carriers: corrupting the printed
+    # docNumber must not mint or break the declared-URI evidence, and the
+    # printed contradiction stays caught by its own checked witness.
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import OriginalFrbrUriIdentity
+    from lawvm.finland.enactment_genesis.furniture_source_construction import DocumentIdentityEvidence
+    def inject(payload):
+        return payload.replace(b">127/2023<", b">999/2023<", 1)
+    request, composition = _v4_changed_original(native, capture, inject)
+    value = scope.produce_original_source_scope(request, composition)
+    uri_rows = [row for row in value.source_dispositions
+                if type(row.construction_ref) is OriginalFrbrUriIdentity]
+    printed = [row for row in value.source_dispositions
+               if type(row.construction_ref) is DocumentIdentityEvidence]
+    # Canonical URIs still qualify; the printed 127/2023 rows are gone
+    # (the mutated printed number is not this work's printed identity).
+    assert len(uri_rows) == 9
+    assert all(row.construction_ref.number != "127/2023" for row in printed)
+    # A candidate claiming the unchanged printed value is refused.
+    forged_printed = [row for row in value.source_dispositions
+                      if row.terminal is scope.OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE
+                      and type(row.construction_ref) is DocumentIdentityEvidence]
+    if forged_printed:
+        forged = replace(forged_printed[0], construction_ref=DocumentIdentityEvidence("2023", "127/2023"))
+        candidate = replace(value, source_dispositions=tuple(
+            forged if row is forged_printed[0] else row for row in value.source_dispositions))
+        assert scope.check_original_source_scope(request, composition, candidate) == (
+            scope.OriginalSourceScopeViolation.SOURCE_ACCOUNT,)

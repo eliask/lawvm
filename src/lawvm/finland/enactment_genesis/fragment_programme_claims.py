@@ -13217,11 +13217,21 @@ class SignatoryEvidence:
 
 
 @dataclass(frozen=True, slots=True)
+class OriginalFrbrUriIdentity:
+    """Declared canonical FRBR/ELI URI at a level - a URI statement,
+    not a printed year/number or legal-identity attestation."""
+
+    level: str
+    role: str
+
+
+@dataclass(frozen=True, slots=True)
 class PreliminaryCitationEvidence:
     reference: PreparatoryReference
 
 
-DocumentaryEvidence = FurnitureDocumentaryEvidence | WorkTitleEvidence | SignatoryEvidence | PreliminaryCitationEvidence
+DocumentaryEvidence = (FurnitureDocumentaryEvidence | WorkTitleEvidence | SignatoryEvidence
+                       | PreliminaryCitationEvidence | OriginalFrbrUriIdentity)
 
 # Boundary-local source applicability, not a retained account or authority.
 type _DeclaredDocumentaryFieldKind = Literal["work_title", "role", "person"]
@@ -13340,6 +13350,8 @@ def documentary_evidence_species_holds(value: object) -> TypeIs[DocumentaryEvide
             return type(value.title) is str
         if type(value) is SignatoryEvidence:
             return type(value.text) is str and any(value.kind is kind for kind in SignatoryFieldKind)
+        if type(value) is OriginalFrbrUriIdentity:
+            return type(value.level) is str and type(value.role) is str
         if type(value) is PreliminaryCitationEvidence:
             ref = value.reference
             return (
