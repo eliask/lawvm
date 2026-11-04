@@ -1061,6 +1061,8 @@ class TimelineVersionExecution:
             raise TypeError("execution write address must be exact")
         if type(self.deltas) is not tuple or any(type(delta) is not TimelineVersionDelta for delta in self.deltas):
             raise TypeError("execution deltas must be exact")
+        if any(type(delta.address) is not LegalAddress or type(delta.version) is not ProvisionVersion for delta in self.deltas):
+            raise TypeError("execution deltas require exact address/version values")
         if type(self.issues) is not tuple or any(
             type(issue) is not TimelineVersionExecutionIssue for issue in self.issues
         ):
@@ -1540,43 +1542,6 @@ _INDEX_DISPOSITION_BY_EXECUTION = {
         TimelineVersionIndexDisposition.SKIPPED_FAILED
     ),
 }
-
-
-@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
-class TimelineServingVersionIndexItem:
-    """Serving occurrence/version/ownership facts, without diagnostic backlinks."""
-
-    occurrence_ref: TimelineInputOccurrenceRef
-    address: LegalAddress | None = None
-    version: ProvisionVersion | None = None
-    snapshot_ownership: TimelineSnapshotOwnership | None = None
-
-    def __post_init__(self) -> None:
-        if type(self.occurrence_ref) is not TimelineInputOccurrenceRef:
-            raise TypeError("serving index requires an original occurrence reference")
-        if self.version is not None:
-            if type(self.address) is not LegalAddress or type(self.version) is not ProvisionVersion:
-                raise TypeError("indexed occurrence requires its exact address/version")
-            if (
-                type(self.snapshot_ownership) is not TimelineSnapshotOwnership
-                or self.snapshot_ownership is TimelineSnapshotOwnership.UNRESOLVED
-            ):
-                raise ValueError("indexed occurrence requires retained snapshot ownership")
-        elif self.address is not None or self.snapshot_ownership is not None:
-            raise ValueError("unassigned serving occurrence cannot carry an address or ownership")
-
-
-@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
-class TimelineServingVersionIndex:
-    """Derived serving projection; no execution history or diagnostic provenance."""
-
-    operation_items: tuple[TimelineServingVersionIndexItem, ...]
-    event_items: tuple[TimelineServingVersionIndexItem, ...]
-
-    def __post_init__(self) -> None:
-        for items in (self.operation_items, self.event_items):
-            if type(items) is not tuple or any(type(item) is not TimelineServingVersionIndexItem for item in items):
-                raise TypeError("serving index requires exact immutable item populations")
 
 
 @dataclass(frozen=True, slots=True, match_args=False)
@@ -3604,6 +3569,35 @@ def _intrinsic_final_version_projection(
         "snapshot_ownership": version.snapshot_ownership,
         "replay_origin": _project_replay_origin(version.replay_origin),
     }
+
+
+def _require_recorded_content_digest(
+    version: ProvisionVersion,
+    _version_type: type[ProvisionVersion] = ProvisionVersion,
+) -> None:
+    """Require a recorded cache that the intrinsic codec emits verbatim."""
+    if type(version) is not _version_type:
+        raise TypeError("finished version must be an exact ProvisionVersion")
+    recorded = version.content_hash
+    if type(recorded) is not str:
+        raise TypeError("finished version content_hash must be an exact recorded digest string")
+    if len(recorded) != 64 and not (version.content is None and recorded == ""):
+        raise ValueError("finished version must retain its recorded content digest")
+
+
+def _recorded_intrinsic_final_version_projection(
+    version: ProvisionVersion,
+    _require_recorded: Callable[[ProvisionVersion], None] = _require_recorded_content_digest,
+    _project_version: Callable[[ProvisionVersion], JsonValue] = _intrinsic_final_version_projection,
+) -> JsonValue:
+    """Bind the exact cache through the existing verified content projection.
+
+    Lossless projection plus finish/frozen equality and independent verification
+    bind the recorded string without hashing live content again. The generic
+    intrinsic codec retains its historical missing-cache fallback.
+    """
+    _require_recorded(version)
+    return _project_version(version)
 
 
 def _provision_version_root(
@@ -6764,7 +6758,7 @@ def _timeline_serving_value_map_primitive(
         _closed_address_projection_value
     ),
     _project_version: Callable[[ProvisionVersion], JsonValue] = (
-        _intrinsic_final_version_projection
+        _recorded_intrinsic_final_version_projection
     ),
     _schema: str = _TIMELINE_FROZEN_SERVING_VALUE_MAP_SCHEMA,
 ) -> JsonValue:
@@ -7843,13 +7837,17 @@ def _timeline_produced_output_primitive(
     ),
     _version_root: Callable[[ProvisionVersion], str] = _provision_version_root,
     _project_version: Callable[[ProvisionVersion], JsonValue] = (
-        _intrinsic_final_version_projection
+        _recorded_intrinsic_final_version_projection
     ),
+    _require_recorded_initial: Callable[[ProvisionVersion], None] = _require_recorded_content_digest,
 ) -> JsonValue:
     """Detach one complete produced-output ledger row."""
 
     if type(row) is not _row_type:
         raise TypeError("row must be an exact TimelineProducedVersionRow")
+    # Initial values have a commitment rather than a separate frozen content
+    # projection. Make that commitment lossless for the consumer's cache too.
+    _require_recorded_initial(row.initial_version)
     return {
         "row_identity": row.row_identity,
         "row_root": row.row_root,
@@ -13432,33 +13430,6 @@ def _indexed_version_joins_enrichment_chain(
     )
 
 
-def assemble_timeline_serving_version_index(
-    execution_account: TimelineVersionExecutionAccount,
-) -> TimelineServingVersionIndex:
-    """Project serving facts only; the receiver admits their own-output joins."""
-
-    def item(execution: TimelineVersionExecution) -> TimelineServingVersionIndexItem:
-        if execution.disposition is not TimelineVersionExecutionDisposition.EXECUTED:
-            return TimelineServingVersionIndexItem(
-                occurrence_ref=execution.occurrence_ref,
-            )
-        address = execution.write_address
-        if address is None:
-            raise ValueError("executed occurrence lost its write address")
-        version = execution.deltas[0].version
-        return TimelineServingVersionIndexItem(
-            occurrence_ref=execution.occurrence_ref,
-            address=address,
-            version=version,
-            snapshot_ownership=classify_timeline_snapshot_ownership(version),
-        )
-
-    return TimelineServingVersionIndex(
-        operation_items=tuple(item(execution) for execution in execution_account.operation_executions),
-        event_items=tuple(item(execution) for execution in execution_account.event_executions),
-    )
-
-
 def assemble_timeline_version_index(
     execution_account: TimelineVersionExecutionAccount,
     *,
@@ -13581,7 +13552,8 @@ def timeline_snapshot_ownership_key(
 def selected_timeline_snapshot_ownership(
     active_versions: Mapping[LegalAddress, ProvisionVersion],
     *,
-    version_index_account: TimelineVersionIndexAccount | TimelineServingVersionIndex | None = None,
+    version_index_account: TimelineVersionIndexAccount | None = None,
+    version_deltas: tuple[TimelineVersionDelta, ...] | None = None,
     timelines: Mapping[LegalAddress, ProvisionTimeline] | None = None,
     explicit: Mapping[LegalAddress, TimelineSnapshotOwnership] | None = None,
     _index_account_type: type[TimelineVersionIndexAccount] = (
@@ -13605,6 +13577,10 @@ def selected_timeline_snapshot_ownership(
     retained fact. Materialization consumes this map.
     """
 
+    if version_index_account is not None and version_deltas is not None:
+        raise ValueError("snapshot ownership accepts either version_index_account or version_deltas, not both")
+    if version_deltas is not None and type(version_deltas) is not tuple:
+        raise TypeError("version_deltas must be an exact tuple")
     classify_snapshot = (
         classify_timeline_snapshot_ownership
         if _classify_snapshot is None
@@ -13634,7 +13610,7 @@ def selected_timeline_snapshot_ownership(
             collisions.add(key)
 
     if version_index_account is not None:
-        if type(version_index_account) not in (_index_account_type, TimelineServingVersionIndex):
+        if type(version_index_account) is not _index_account_type:
             raise TypeError(
                 "version_index_account must be an exact TimelineVersionIndexAccount"
             )
@@ -13657,6 +13633,20 @@ def selected_timeline_snapshot_ownership(
                     item.snapshot_ownership,
                     retain=True,
                 )
+    if version_deltas is not None:
+        for delta in version_deltas:
+            if type(delta) is not TimelineVersionDelta:
+                raise TypeError("version_deltas must contain exact TimelineVersionDelta values")
+            if type(delta.address) is not LegalAddress or type(delta.version) is not ProvisionVersion:
+                raise TypeError("version delta requires its exact address/version")
+            # Name the retained fact from the actual landed version, using the
+            # same codec as the former index. The injected fallback below must
+            # not replace this fact with a class inferred from a final copy.
+            _remember(
+                _snapshot_key(delta.address, delta.version),
+                classify_timeline_snapshot_ownership(delta.version),
+                retain=True,
+            )
     if explicit is not None:
         for address, ownership in explicit.items():
             if type(address) is not LegalAddress:

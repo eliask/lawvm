@@ -1,5 +1,6 @@
 """Indexed snapshot ownership is selected without a fresh classification."""
 
+import copy
 from dataclasses import replace
 from typing import Any, cast
 
@@ -21,10 +22,13 @@ from lawvm.core.timeline import materialize_pit_ex
 from lawvm.core.timeline_materialization import materialize_body
 from lawvm.core.timeline_occurrence import (
     TimelineSnapshotOwnership,
+    TimelineVersionDelta,
     TimelineVersionIndexAccount,
     TimelineVersionIndexDisposition,
     classify_timeline_snapshot_ownership,
     selected_timeline_snapshot_ownership,
+    timeline_snapshot_ownership_key,
+    _provision_version_root,
 )
 from lawvm.core.timeline_results import TimelineIssue
 
@@ -671,3 +675,136 @@ def test_unresolved_child_snapshot_is_absent_from_pit_assembly() -> None:
     assert "ordinal payload" not in _walk_text(ordinal_body)
     assert len(_unresolved_issues(ordinal_issues, ordinal)) == 1
     assert not any(issue.kind == "missing_replace_target" for issue in ordinal_issues)
+
+
+@pytest.mark.parametrize("ownership", ("complete_subtree", "sparse_overlay", "node_only", "tombstone"))
+def test_actual_returned_delta_names_retained_fact_before_fallback(ownership: str) -> None:
+    address = LegalAddress(path=(("section", "1"),), ordinals=((0, 2),))
+    version = _version(ownership)
+
+    def forbidden(_version: ProvisionVersion) -> TimelineSnapshotOwnership:
+        pytest.fail("a retained returned-version fact reached final-copy fallback")
+
+    owned = selected_timeline_snapshot_ownership(
+        {address: version},
+        version_deltas=(TimelineVersionDelta(address=address, version=version),),
+        timelines={address: ProvisionTimeline(address=address, versions=(version,))},
+        _classify_snapshot=forbidden,
+    )
+    assert owned == {address: TimelineSnapshotOwnership(ownership)}
+
+
+@pytest.mark.parametrize("reverse", (False, True))
+def test_nonwinning_returned_delta_keeps_retained_collision(reverse: bool) -> None:
+    address = LegalAddress(path=(("section", "1"),))
+    selected = _version("complete_subtree")
+    nonwinning = replace(selected, snapshot_ownership="sparse_overlay")
+    deltas = (
+        TimelineVersionDelta(address=address, version=selected),
+        TimelineVersionDelta(address=address, version=nonwinning),
+    )
+    if reverse:
+        deltas = tuple(reversed(deltas))
+    owned = selected_timeline_snapshot_ownership(
+        {address: selected},
+        version_deltas=deltas,
+        timelines={address: ProvisionTimeline(address=address, versions=(selected,))},
+        _classify_snapshot=lambda version: TimelineSnapshotOwnership.COMPLETE_SUBTREE,
+    )
+    assert owned[address] is TimelineSnapshotOwnership.UNRESOLVED
+    # A selected-only filter would erase the nonwinning contradiction.
+    selected_only = selected_timeline_snapshot_ownership(
+        {address: selected}, version_deltas=(TimelineVersionDelta(address=address, version=selected),)
+    )
+    assert selected_only[address] is TimelineSnapshotOwnership.COMPLETE_SUBTREE
+
+
+def test_returned_delta_keeps_raw_snapshot_key_beyond_intrinsic_root_equality() -> None:
+    address = LegalAddress(path=(("section", "1"),))
+    landed = _version("complete_subtree")
+    reencoded = replace(landed, content_hash="")
+    selected = replace(landed, snapshot_ownership="sparse_overlay")
+    assert _provision_version_root(landed) == _provision_version_root(reencoded)
+    assert timeline_snapshot_ownership_key(address, landed) != timeline_snapshot_ownership_key(address, reencoded)
+    retained = selected_timeline_snapshot_ownership(
+        {address: selected},
+        version_deltas=(TimelineVersionDelta(address=address, version=landed),),
+        timelines={address: ProvisionTimeline(address=address, versions=(selected,))},
+    )
+    changed = selected_timeline_snapshot_ownership(
+        {address: selected},
+        version_deltas=(TimelineVersionDelta(address=address, version=reencoded),),
+        timelines={address: ProvisionTimeline(address=address, versions=(selected,))},
+    )
+    assert retained[address] is TimelineSnapshotOwnership.COMPLETE_SUBTREE
+    assert changed[address] is TimelineSnapshotOwnership.SPARSE_OVERLAY
+
+
+@pytest.mark.parametrize("bad", ("list", "foreign_row", "row_subclass", "address", "version"))
+def test_raw_materializer_checks_returned_delta_graph_before_delegation(bad: str) -> None:
+    address = LegalAddress(path=(("section", "1"),))
+    delta = TimelineVersionDelta(address=address, version=_version("complete_subtree"))
+
+    class HostileDelta(TimelineVersionDelta):
+        @property
+        def address(self) -> LegalAddress:
+            raise SystemExit("unadmitted delta delegated an address read")
+
+    if bad == "list":
+        values = [delta]
+    elif bad == "foreign_row":
+        values = (object(),)
+    elif bad == "row_subclass":
+        values = (object.__new__(HostileDelta),)
+    else:
+        changed = copy.copy(delta)
+        object.__setattr__(changed, bad, object())
+        values = (changed,)
+    with pytest.raises(TypeError, match="version_deltas|version delta"):
+        materialize_pit_ex({}, "2025-01-01", version_deltas=values)
+
+
+@pytest.mark.parametrize("empty", (False, True))
+def test_raw_materializer_refuses_both_retained_inputs_including_empty_tuple(empty: bool) -> None:
+    from lawvm.core.timeline import compile_timelines_ex
+
+    base = IRStatute(statute_id="test/snapshot-sources", title="Sources", body=IRNode(kind=IRNodeKind.BODY))
+    compiled = compile_timelines_ex(base, [])
+    assert compiled.version_index_account is not None
+    address = LegalAddress(path=(("section", "1"),))
+    deltas = () if empty else (TimelineVersionDelta(address=address, version=_version("complete_subtree")),)
+    with pytest.raises(ValueError, match="either version_index_account or version_deltas"):
+        materialize_pit_ex(
+            {}, "2025-01-01", base=base, version_index_account=compiled.version_index_account, version_deltas=deltas
+        )
+    with pytest.raises(ValueError, match="either version_index_account or version_deltas"):
+        selected_timeline_snapshot_ownership(
+            {}, version_index_account=compiled.version_index_account, version_deltas=deltas
+        )
+    assert materialize_pit_ex({}, "2025-01-01", base=base, version_deltas=()) == materialize_pit_ex(
+        {}, "2025-01-01", base=base
+    )
+
+
+def test_retained_input_exclusivity_is_live_at_actual_raw_materializer(monkeypatch: pytest.MonkeyPatch) -> None:
+    import lawvm.core.timeline as owner
+
+    base = IRStatute(statute_id="test/snapshot-sources", title="Sources", body=IRNode(kind=IRNodeKind.BODY))
+    compiled = owner.compile_timelines_ex(base, [])
+    assert compiled.version_index_account is not None
+    delta = TimelineVersionDelta(address=LegalAddress(path=(("section", "1"),)), version=_version("sparse_overlay"))
+    with pytest.raises(ValueError, match="either version_index_account or version_deltas"):
+        materialize_pit_ex(
+            {}, "2025-01-01", base=base, version_index_account=compiled.version_index_account, version_deltas=(delta,)
+        )
+    real = owner.selected_timeline_snapshot_ownership
+
+    def unchecked(active: Any, *, version_deltas: Any = None, **kwargs: Any) -> Any:
+        del version_deltas
+        return real(active, **kwargs)
+
+    monkeypatch.setattr(owner, "selected_timeline_snapshot_ownership", unchecked)
+    unaccounted = materialize_pit_ex(
+        {}, "2025-01-01", base=base, version_index_account=compiled.version_index_account, version_deltas=(delta,)
+    )
+    assert unaccounted == materialize_pit_ex({}, "2025-01-01", base=base, version_index_account=compiled.version_index_account)

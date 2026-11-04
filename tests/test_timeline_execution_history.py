@@ -85,9 +85,10 @@ def test_actual_fi_history_has_no_predecessor_accounts_and_owns_immediate_presta
     assert [version.effective for version in _prestate_versions(second.prestate)] == ["0000-00-00", "2024-01-01"]
     assert _prestate_versions(second.prestate)[-1] is first.deltas[0].version
     assert not hasattr(history, "seed_account") and not hasattr(first, "seed")
-    assert "version_index" not in {field.name for field in fields(compiled)}
+    assert "_version_index" not in {field.name for field in fields(compiled)}
+    assert not hasattr(compiled, "version_index")
     with pytest.raises(AttributeError):
-        object.__setattr__(compiled, "version_index", compiled.version_index)
+        object.__setattr__(compiled, "version_index", None)
     assert compiled.required_effect_influence_account.influence_count == 2
     assert all(
         row.plan_occurrence
@@ -348,9 +349,9 @@ def test_prestate_guard_is_live_at_actual_materialization_consumer(monkeypatch: 
         )
 
     def materializer(*args: Any, **kwargs: Any) -> Any:
-        index = kwargs["version_index_account"]
-        assert not hasattr(index, "execution_account")
-        assert all(not hasattr(row, "execution") for row in index.operation_items)
+        deltas = kwargs["version_deltas"]
+        assert type(deltas) is tuple
+        assert all(not hasattr(row, "execution") for row in deltas)
         observed.append(True)
         return real_materializer(*args, **kwargs)
 
@@ -783,13 +784,13 @@ def test_uncommitted_diagnostics_cannot_enter_modern_serving_view(
         return real_query(candidate, *args, **kwargs)
 
     def materializer(*args: Any, **kwargs: Any) -> Any:
-        view = kwargs["version_index_account"]
-        assert not hasattr(view, "execution_account")
+        deltas = kwargs["version_deltas"]
+        assert type(deltas) is tuple
         assert all(
-            not hasattr(item, "execution") and not hasattr(item, "issues") and not hasattr(item, "fold_issues")
-            for item in (*view.operation_items, *view.event_items)
+            not hasattr(delta, "execution") and not hasattr(delta, "issues") and not hasattr(delta, "fold_issues")
+            for delta in deltas
         )
-        observed.append(tuple(item.version.effective for item in view.operation_items if item.version is not None))
+        observed.append(tuple(delta.version.effective for delta in deltas))
         return real_pit(*args, **kwargs)
 
     monkeypatch.setattr(timeline, "materialize_verified_parent_pit_ex", query)

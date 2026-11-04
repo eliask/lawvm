@@ -85,7 +85,7 @@ def test_fi_raw_parent_query_works_without_legacy_result_or_map_consumer(
     assert compiled.parent_output_binding is not None
     assert compiled.parent_output_binding.parent_agreement.parent_receiving_input is original
     assert compiled.parent_output_binding.returned_timelines is compiled.timelines
-    assert [item.version.effective for item in compiled.version_index.operation_items] == ["2024-01-01", "2027-01-01"]
+    assert [row.deltas[0].version.effective for row in compiled.execution_account.operation_executions] == ["2024-01-01", "2027-01-01"]
     assert compiled.required_effect_influence_account.influence_count >= 2
     assert compiled.absence_admission_context.input_account is compiled.input_account
     assert any(
@@ -124,9 +124,6 @@ def test_fi_raw_parent_query_refuses_substituted_owned_fact(
                 ),
             )
         elif attack == "empty_index":
-            empty = copy.copy(compiled.version_index)
-            object.__setattr__(empty, "operation_items", ())
-            object.__setattr__(empty, "event_items", ())
             empty_history = copy.copy(compiled.execution_account)
             object.__setattr__(empty_history, "operation_executions", ())
             object.__setattr__(empty_history, "event_executions", ())
@@ -167,7 +164,7 @@ def test_fi_raw_parent_query_refuses_substituted_owned_fact(
     monkeypatch.setattr(timeline, "materialize_verified_parent_pit_ex", query)
     with pytest.raises(
         ValueError,
-        match="influence differs|conserve|index dropped|own producer's primary value|typed produced output|original_metadata|original_origin",
+        match="influence differs|conserve|index dropped|own producer's primary value|typed produced output|original_metadata|original_origin|recorded content digest",
     ):
         _honest_ordinary_run(monkeypatch, mode="legal_pit")
     assert reached == [attack]
@@ -237,7 +234,11 @@ def test_fi_raw_parent_receiver_guard_is_live(
             as_of,
             **kwargs,
             admission_context=compiled.absence_admission_context,
-            version_index_account=compiled.version_index,
+            version_deltas=tuple(
+                delta
+                for row in (*compiled.execution_account.operation_executions, *compiled.execution_account.event_executions)
+                for delta in row.deltas
+            ),
             required_effect_influence_account=empty,
         )
 
@@ -253,15 +254,14 @@ def test_fi_raw_parent_receiver_guard_is_live(
 def test_fi_raw_parent_primary_output_join_is_live(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Disabling original execution admission exposes the swapped derived index."""
+    """Disabling original execution admission exposes the swapped returned versions."""
     _permit_synthetic_parent_query_setup(monkeypatch)
     real_query = timeline.materialize_verified_parent_pit_ex
     real_materializer = timeline.materialize_pit_ex
     observed: list[list[str]] = []
 
     def materializer(*args: Any, **kwargs: Any) -> Any:
-        index = kwargs["version_index_account"]
-        observed.append([item.version.effective for item in index.operation_items])
+        observed.append([delta.version.effective for delta in kwargs["version_deltas"]])
         return real_materializer(*args, **kwargs)
 
     def query(compiled: VerifiedTimelineCompilation, *args: Any, **kwargs: Any) -> Any:
@@ -557,4 +557,271 @@ def test_actual_complete_original_rebuild_is_live_at_fi_query(
     monkeypatch.setattr(timeline, "materialize_verified_parent_pit_ex", query)
     run, _kwargs, _args, _original = _honest_ordinary_run(monkeypatch, mode="legal_pit")
     assert len(foreign_accounts) == 1 and accepted == [True]
+    assert run.replay_result.products.materialization_stage is not None
+
+
+def test_actual_fi_snapshot_consumer_uses_all_existing_deltas_without_indexes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.core.timeline_occurrence as occurrence
+
+    _permit_synthetic_parent_query_setup(monkeypatch)
+
+    def forbidden(*args: Any, **kwargs: Any) -> Any:
+        pytest.fail("direct returned-version facts reached an index predecessor")
+
+    for name in ("TimelineServingVersionIndex", "TimelineServingVersionIndexItem", "assemble_timeline_serving_version_index"):
+        assert not hasattr(occurrence, name)
+        monkeypatch.setattr(occurrence, name, forbidden, raising=False)
+    monkeypatch.setattr(timeline, "assemble_timeline_version_index", forbidden)
+    monkeypatch.setattr(occurrence, "assemble_timeline_version_index", forbidden)
+    real_query = timeline.materialize_verified_parent_pit_ex
+    real_pit = timeline.materialize_pit_ex
+    real_snapshot = timeline.selected_timeline_snapshot_ownership
+    expected: list[Any] = []
+    observed: list[tuple[str, tuple[str, ...]]] = []
+
+    def materializer(timelines: Any, as_of: str, **kwargs: Any) -> Any:
+        deltas = kwargs["version_deltas"]
+        assert kwargs.get("version_index_account") is None
+        assert type(deltas) is tuple and len(deltas) == len(expected)
+        assert all(actual is original for actual, original in zip(deltas, expected, strict=True))
+        observed.append((as_of, tuple(delta.version.effective for delta in deltas)))
+        return real_pit(timelines, as_of, **kwargs)
+
+    def snapshot(active: Any, **kwargs: Any) -> Any:
+        def fallback(version: Any) -> Any:
+            if any(version == delta.version for delta in expected):
+                pytest.fail("actual landed-version fact reached selected-copy fallback")
+            return occurrence.classify_timeline_snapshot_ownership(version)
+
+        return real_snapshot(active, **kwargs, _classify_snapshot=fallback)
+
+    def query(compiled: VerifiedTimelineCompilation, *args: Any, **kwargs: Any) -> Any:
+        assert not hasattr(compiled, "version_index")
+        assert "_version_index" not in {field.name for field in fields(compiled)}
+        expected.extend(
+            delta
+            for row in (*compiled.execution_account.operation_executions, *compiled.execution_account.event_executions)
+            for delta in row.deltas
+        )
+        assert len(compiled.execution_account.operation_executions) == 2
+        assert len(compiled.execution_account.event_executions) == 2
+        assert len(expected) == 2
+        original, as_of = args
+        # Reuse still enters the full original receiver. The earlier query must
+        # receive the future/nonwinning delta too, not only its temporal winner.
+        earlier = real_query(compiled, original, "2025-01-01", **kwargs)
+        assert earlier.statute is not None
+        return real_query(compiled, original, as_of, **kwargs)
+
+    monkeypatch.setattr(timeline, "selected_timeline_snapshot_ownership", snapshot)
+    monkeypatch.setattr(timeline, "materialize_pit_ex", materializer)
+    monkeypatch.setattr(timeline, "materialize_verified_parent_pit_ex", query)
+    run, _kwargs, _args, _original = _honest_ordinary_run(monkeypatch, mode="legal_pit")
+    assert observed == [
+        ("2025-01-01", ("2024-01-01", "2027-01-01")),
+        ("2102-01-01", ("2024-01-01", "2027-01-01")),
+    ]
+    assert run.compilation_results[0].required_effect_influence_account.influence_count == 2
+    assert run.replay_result.products.materialization_stage is not None
+
+
+@pytest.mark.parametrize("field_name", ("address", "version"))
+def test_actual_fi_execution_checks_landed_delta_graph_before_original_join(
+    monkeypatch: pytest.MonkeyPatch, field_name: str
+) -> None:
+    _permit_synthetic_parent_query_setup(monkeypatch)
+    real_query = timeline.materialize_verified_parent_pit_ex
+    reached: list[str] = []
+
+    class HostileValue:
+        @property
+        def source(self) -> Any:
+            raise SystemExit("unadmitted landed delta delegated source")
+
+        def __eq__(self, other: Any) -> bool:
+            raise SystemExit("unadmitted landed delta delegated equality")
+
+    def query(compiled: VerifiedTimelineCompilation, *args: Any, **kwargs: Any) -> Any:
+        reached.append(field_name)
+        first = compiled.execution_account.operation_executions[0]
+        delta = copy.copy(first.deltas[0])
+        object.__setattr__(delta, field_name, HostileValue())
+        changed_row = copy.copy(first)
+        object.__setattr__(changed_row, "deltas", (delta,))
+        history = copy.copy(compiled.execution_account)
+        object.__setattr__(history, "operation_executions", (changed_row, *history.operation_executions[1:]))
+        candidate = copy.copy(compiled)
+        object.__setattr__(candidate, "execution_account", history)
+        return real_query(candidate, *args, **kwargs)
+
+    monkeypatch.setattr(timeline, "materialize_verified_parent_pit_ex", query)
+    with pytest.raises(TypeError, match="execution deltas require exact address/version"):
+        _honest_ordinary_run(monkeypatch, mode="legal_pit")
+    assert reached == [field_name]
+
+
+def _replace_recorded_digest(
+    compiled: VerifiedTimelineCompilation,
+    digest: Any,
+    *,
+    delta: bool = True,
+    primary: bool = False,
+    final_map: bool = False,
+) -> VerifiedTimelineCompilation:
+    from types import MappingProxyType
+
+    first = compiled.execution_account.operation_executions[0]
+    candidate = copy.copy(compiled)
+    if delta:
+        changed_row = copy.copy(first)
+        changed_delta = replace(first.deltas[0], version=replace(first.deltas[0].version, content_hash=digest))
+        object.__setattr__(changed_row, "deltas", (changed_delta,))
+        history = copy.copy(compiled.execution_account)
+        object.__setattr__(history, "operation_executions", (changed_row, *history.operation_executions[1:]))
+        object.__setattr__(candidate, "execution_account", history)
+    if primary or final_map:
+        rows = []
+        final_version = None
+        for produced in compiled.finish_bundle.produced_version_population.rows:
+            if (
+                type(produced.producer) is OperationVersionProducer
+                and produced.output_role is TimelineProducedVersionOutputRole.OPERATION_PRIMARY
+                and produced.producer.input_occurrence_ref == first.occurrence_ref
+            ):
+                final_version = produced.final_version
+                produced = copy.copy(produced)
+                if primary:
+                    object.__setattr__(produced, "initial_version", replace(produced.initial_version, content_hash=digest))
+                if final_map:
+                    replacement = replace(produced.final_version, content_hash=digest)
+                    object.__setattr__(produced, "final_version", replacement)
+                    object.__setattr__(produced, "version", replacement)
+            rows.append(produced)
+        assert final_version is not None
+        population = copy.copy(compiled.finish_bundle.produced_version_population)
+        object.__setattr__(population, "rows", tuple(rows))
+        finish = copy.copy(compiled.finish_bundle)
+        object.__setattr__(finish, "produced_version_population", population)
+        if final_map:
+            timelines = MappingProxyType({
+                address: replace(timeline_value, versions=tuple(
+                    replace(version, content_hash=digest) if version == final_version else version
+                    for version in timeline_value.versions
+                ))
+                for address, timeline_value in finish.timelines.items()
+            })
+            object.__setattr__(finish, "timelines", timelines)
+        object.__setattr__(candidate, "finish_bundle", finish)
+        parent = copy.copy(compiled.parent_output_binding)
+        assert parent is not None
+        object.__setattr__(parent, "finish_bundle", finish)
+        object.__setattr__(parent, "returned_timelines", finish.timelines)
+        object.__setattr__(candidate, "parent_output_binding", parent)
+    return candidate
+
+
+def _tie_original_parent_dates(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests import test_fi_checked_transition_history_ingress_check as fixtures
+
+    monkeypatch.setattr(
+        fixtures,
+        "SYNTHETIC_PARENT_CHAPTER_BRIDGE_SOURCE_BYTES",
+        fixtures.SYNTHETIC_PARENT_CHAPTER_BRIDGE_SOURCE_BYTES.replace(b"tammikuuta 2027", b"tammikuuta 2024"),
+    )
+
+
+@pytest.mark.parametrize("attack", (
+    "delta_blank", "delta_alias", "delta_hostile", "primary_blank", "primary_hostile",
+    "primary_map_blank", "primary_map_hostile", "map_blank", "map_hostile",
+))
+def test_actual_fi_recorded_digest_binds_exact_primitive_and_canonical_meaning(
+    monkeypatch: pytest.MonkeyPatch, attack: str
+) -> None:
+    _permit_synthetic_parent_query_setup(monkeypatch)
+    _tie_original_parent_dates(monkeypatch)
+    real_query = timeline.materialize_verified_parent_pit_ex
+    reached: list[str] = []
+
+    class HostileDigest:
+        def __hash__(self) -> int:
+            raise SystemExit("unadmitted digest reached snapshot hashing")
+
+        def __eq__(self, other: Any) -> bool:
+            raise SystemExit("unadmitted digest reached snapshot equality")
+
+    def query(compiled: VerifiedTimelineCompilation, *args: Any, **kwargs: Any) -> Any:
+        reached.append(attack)
+        digest = HostileDigest() if attack.endswith("hostile") else "unrecorded-alias" if attack == "delta_alias" else ""
+        candidate = _replace_recorded_digest(
+            compiled, digest,
+            delta=not attack.startswith("map_"),
+            primary=attack.startswith("primary_"),
+            final_map=attack.startswith("map_") or attack.startswith("primary_map_"),
+        )
+        assert candidate.frozen_output_product is compiled.frozen_output_product
+        # Historical intrinsic-root equality is still not a raw-cache proof.
+        # Do not compare/hash the hostile object in test setup.
+        if not attack.endswith("hostile"):
+            original = compiled.execution_account.operation_executions[0].deltas[0].version
+            changed = candidate.execution_account.operation_executions[0].deltas[0].version
+            assert timeline._provision_version_root(original) == timeline._provision_version_root(changed)
+        return real_query(candidate, *args, **kwargs)
+
+    monkeypatch.setattr(timeline, "materialize_verified_parent_pit_ex", query)
+    with pytest.raises((ValueError, TypeError), match="recorded content digest|recorded digest string"):
+        _honest_ordinary_run(monkeypatch, mode="legal_pit")
+    assert reached == [attack]
+
+
+@pytest.mark.parametrize("coherent_primary", (False, True))
+def test_recorded_digest_receiving_checks_are_live_at_actual_fi_snapshot_consumer(
+    monkeypatch: pytest.MonkeyPatch, coherent_primary: bool
+) -> None:
+    import lawvm.core.timeline_occurrence as occurrence
+
+    _permit_synthetic_parent_query_setup(monkeypatch)
+    _tie_original_parent_dates(monkeypatch)
+    real_query = timeline.materialize_verified_parent_pit_ex
+    real_snapshot = timeline.selected_timeline_snapshot_ownership
+    originals: list[Any] = []
+    reclassified: list[str] = []
+
+    def snapshot(active: Any, **kwargs: Any) -> Any:
+        def fallback(version: Any) -> Any:
+            if version == originals[0]:
+                reclassified.append(version.content_hash)
+            return occurrence.classify_timeline_snapshot_ownership(version)
+
+        return real_snapshot(active, **kwargs, _classify_snapshot=fallback)
+
+    def query(compiled: VerifiedTimelineCompilation, *args: Any, **kwargs: Any) -> Any:
+        originals.append(compiled.execution_account.operation_executions[0].deltas[0].version)
+        candidate = _replace_recorded_digest(compiled, "", primary=coherent_primary)
+        with pytest.raises(ValueError, match="recorded content digest"):
+            real_query(candidate, *args, **kwargs)
+        with pytest.MonkeyPatch.context() as disabled:
+            if coherent_primary:
+                # Disable the captured lossless initial-value projection check,
+                # not merely its global name. Delta/primary cache agreement
+                # alone then accepts the same false retained key relation.
+                projector = occurrence._timeline_produced_output_primitive
+                defaults = projector.__defaults__
+                assert defaults is not None and occurrence._require_recorded_content_digest in defaults
+                disabled.setattr(projector, "__defaults__", tuple(
+                    (lambda version: None)
+                    if value is occurrence._require_recorded_content_digest else value
+                    for value in defaults
+                ))
+            else:
+                # All other original/output relations are genuine in this seed.
+                disabled.setattr(timeline, "_require_original_timeline_execution", lambda *a, **k: None)
+            return real_query(candidate, *args, **kwargs)
+
+    monkeypatch.setattr(timeline, "selected_timeline_snapshot_ownership", snapshot)
+    monkeypatch.setattr(timeline, "materialize_verified_parent_pit_ex", query)
+    run, _kwargs, _args, _original = _honest_ordinary_run(monkeypatch, mode="legal_pit")
+    assert len(originals) == 1
+    assert reclassified == [originals[0].content_hash]
     assert run.replay_result.products.materialization_stage is not None

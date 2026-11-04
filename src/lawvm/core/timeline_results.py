@@ -1077,7 +1077,6 @@ from lawvm.core.timeline_occurrence import (  # noqa: E402
     TimelineInputPopulationKind,
     TimelineVersionIndexAccount,
     TimelineVersionExecutionAccount,
-    TimelineServingVersionIndex,
     _ordered_temporal_event_population_root as _ordered_temporal_event_population_root,
     _require_timeline_map_key_address_join,
     timeline_temporal_event_occurrence_root,
@@ -5875,7 +5874,6 @@ class VerifiedTimelineCompilation:
         | TimelineOrdinaryHistoryOutputBindingAgreement
     )
     execution_account: TimelineVersionExecutionAccount
-    _version_index: TimelineServingVersionIndex = field(init=False, repr=False, compare=False)
     required_effect_influence_account: TimelineRequiredEffectInfluenceAccount
     history_input: HistoryCompileInput
     absence_admission_context: TimelineAbsenceAdmissionContext
@@ -5897,11 +5895,6 @@ class VerifiedTimelineCompilation:
         return self.execution_account.complete_history_input_account
 
     @property
-    def version_index(self) -> TimelineServingVersionIndex:
-        """Private derived lookup, never a caller-supplied execution account."""
-        return self._version_index
-
-    @property
     def timelines(self) -> Mapping[LegalAddress, ProvisionTimeline]:
         return self.finish_bundle.timelines
 
@@ -5912,7 +5905,6 @@ class VerifiedTimelineCompilation:
     def __post_init__(self) -> None:
         from lawvm.core.timeline_occurrence import (
             TimelineMapWorkspaceFinishBundle,
-            assemble_timeline_serving_version_index,
         )
 
         if type(self.execution_account) is not TimelineVersionExecutionAccount:
@@ -5920,7 +5912,6 @@ class VerifiedTimelineCompilation:
         TimelineVersionExecutionAccount.__post_init__(self.execution_account)
         if type(self.finish_bundle) is not TimelineMapWorkspaceFinishBundle:
             raise TypeError("verified compilation requires the exact finish bundle")
-        object.__setattr__(self, "_version_index", assemble_timeline_serving_version_index(self.execution_account))
         if type(self.output_verification) is not TimelineOutputVerificationAgreement:
             raise TypeError("verified compilation requires independent output verification")
         if type(self.required_effect_influence_account) is not TimelineRequiredEffectInfluenceAccount:

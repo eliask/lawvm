@@ -125,7 +125,7 @@ from lawvm.core.timeline_occurrence import (
     TimelineMapWorkspaceFinishBundle,
     TimelineSnapshotOwnership,
     TimelineVersionIndexAccount,
-    TimelineServingVersionIndex,
+    TimelineVersionDelta,
     selected_timeline_snapshot_ownership,
     TimelineDeclaredProducerPopulation,
     CommittedContributionVersionProducer,
@@ -6642,6 +6642,14 @@ def _require_original_timeline_execution(
             ):
                 refuse("version_index.execution", "execution does not join its own producer's primary output")
             landed = execution.deltas[0].version
+            # Finished primary caches are losslessly projected into independently
+            # verified content roots. Bind the consumer's raw lookup field to
+            # that exact digest before any equality or hash can use it.
+            if type(landed.content_hash) is not str or landed.content_hash != primary.initial_version.content_hash:
+                refuse(
+                    "execution.snapshot_key",
+                    "landed recorded content digest differs from its verified primary",
+                )
             original_operation = prepared.prepared_operations[ref.occurrence_coordinate]
             for owned_version in (landed, primary.initial_version):
                 if (
@@ -6843,7 +6851,11 @@ def materialize_verified_parent_pit_ex(
         label_norm=label_norm,
         expires_as_of=expires_as_of,
         admission_context=compiled.absence_admission_context,
-        version_index_account=compiled.version_index,
+        version_deltas=tuple(
+            delta
+            for outcome in (*compiled.execution_account.operation_executions, *compiled.execution_account.event_executions)
+            for delta in outcome.deltas
+        ),
         required_effect_influence_account=compiled.required_effect_influence_account,
     )
 
@@ -8104,10 +8116,11 @@ def materialize_pit_ex(
     migration_events: tuple[MigrationEvent, ...] = (),
     lineage_plan: MaterializationLineagePlan | None = None,
     admission_context: TimelineAbsenceAdmissionContext | None = None,
-    version_index_account: TimelineVersionIndexAccount | TimelineServingVersionIndex | None = None,
+    version_index_account: TimelineVersionIndexAccount | None = None,
     required_effect_influence_account: (
         TimelineRequiredEffectInfluenceAccount | None
     ) = None,
+    version_deltas: tuple[TimelineVersionDelta, ...] | None = None,
 ) -> MaterializationResult:
     """Reconstruct an IRStatute at one point in time.
 
@@ -8127,6 +8140,7 @@ def materialize_pit_ex(
         lineage_plan=lineage_plan,
         admission_context=admission_context,
         version_index_account=version_index_account,
+        version_deltas=version_deltas,
         required_effect_influence_account=required_effect_influence_account,
     )
 
@@ -8142,10 +8156,11 @@ def _materialize_pit_ex_captured(
     migration_events: tuple[MigrationEvent, ...] = (),
     lineage_plan: MaterializationLineagePlan | None = None,
     admission_context: TimelineAbsenceAdmissionContext | None = None,
-    version_index_account: TimelineVersionIndexAccount | TimelineServingVersionIndex | None = None,
+    version_index_account: TimelineVersionIndexAccount | None = None,
     required_effect_influence_account: (
         TimelineRequiredEffectInfluenceAccount | None
     ) = None,
+    version_deltas: tuple[TimelineVersionDelta, ...] | None = None,
     *,
     _iter_seed_nodes: Callable[
         [IRStatute], tuple[tuple[LegalAddress, IRNode], ...]
@@ -8183,6 +8198,8 @@ def _materialize_pit_ex_captured(
         version_index_account: Indexed write-family snapshot ownership. When
                       present, complete-subtree and sparse-overlay decisions
                       consume those typed facts instead of ``lawvm_*`` attrs.
+        version_deltas: Actual returned versions for retained snapshot ownership.
+                      Mutually exclusive with the explicit legacy index.
         required_effect_influence_account: Optional compile-produced
                       influence account. When present, PIT-1 classifies it
                       for this query. Active influence degrades the result
@@ -8692,6 +8709,7 @@ def _materialize_pit_ex_captured(
     snapshot_ownership = selected_timeline_snapshot_ownership(
         active_versions,
         version_index_account=version_index_account,
+        version_deltas=version_deltas,
         timelines=timelines,
     )
 

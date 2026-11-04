@@ -64,12 +64,17 @@ per original occurrence. Each outcome directly retains its input reference,
 consumed plan witness, actual named binding and immediate target timeline or
 absence, output deltas, and returned failure/event evidence. Binding work and
 version seeding are private computations; no binding/work/seed account chain is
-retained. The modern result's serving index derives only original occurrence,
-optional landed primary version and retained snapshot ownership. It carries
-no redundant terminal-cause disposition; detailed zero/failure outcomes stay in
-the execution owner. It has no execution-history or diagnostic backlink and is never a separately
-supplied constructor value. The receiver reads the execution owner directly
-when checking original populations, closed outcomes and own-primary joins.
+retained. After checking original populations, closed outcomes and own-primary
+joins, the modern query passes all actual returned version deltas directly to
+snapshot ownership. It constructs no serving-index item or account and retains
+no index cache. This local tuple preserves exact landed versions, addresses and
+multiplicity, including nonwinning/future positive facts. Ownership is named
+from those retained versions with the existing codec; collisions remain
+unresolved and cannot be replaced by classification of a final copy.
+Detailed zero/failure outcomes stay in the execution owner. Deltas have no
+execution-history or diagnostic backlink, and their emptiness proves no legal
+absence. Raw PIT accepts either these deltas or its explicit legacy index,
+including when the supplied delta tuple is empty; the two inputs cannot be mixed.
 Legacy result and materializer APIs retain their explicit diagnostic/index
 compatibility projection over that same owner; the modern serving route does
 not construct it.
@@ -92,11 +97,18 @@ diagnostic tokens.
 
 `materialize_verified_parent_pit_ex` receives the separately retained original
 again. It recomputes original-input, frozen-product, parent-receiving,
-history-output and parent-output checks, plus complete index occurrence and
+history-output and parent-output checks, plus complete execution occurrence and
 landing/enrichment joins. Typed producer, output and enrichment populations
-must match the independently verified frozen sections. Each executed index
-item joins its own producer's unique primary initial value; membership at the
+must match the independently verified frozen sections. Each actual returned
+delta joins its own producer's unique primary initial value; membership at the
 same address is insufficient. A constructor check alone does not admit the result.
+Finished serving and produced-version projections require an exact recorded
+digest string that the codec emits verbatim; the independently verified content
+root therefore binds the raw cache used by snapshot lookup. Each landed delta's
+raw digest must equal its own verified primary's digest before lookup. This
+closes coordinated cache aliases as well as non-string keys, without a new
+valid-path content hash. The generic intrinsic-version codec keeps its historical
+missing-cache fallback and all frozen commitment meanings stay unchanged.
 The receiver also checks full original operation source, sequence and legacy
 operation id, plus the existing compile-origin and absence-context seals. Those
 facts cannot be inferred from the reduced historical intrinsic-version roots.
