@@ -2566,6 +2566,56 @@ def execute_replay_plan(
                 source_compilation_account = (
                     original_process_result.source_compilation_history_accounts[0]
                 )
+        selected_compilation_account = None
+        if (
+            terminal_kind is FinlandParentSourceTerminalKind.UNRESOLVED
+            and source_compilation_account is None
+            and original_process_result is not None
+            and not parser_operation_partition_results
+        ):
+            from lawvm.finland.compiler_source_selection.selected_compilation_account import (
+                SelectedCompilerSourceCompilationAccount,
+                SelectedSourceCompilationOutcome,
+                validate_selected_compiler_source_compilation_account,
+            )
+
+            selected_accounts = (
+                original_process_result.selected_compiler_source_compilation_accounts
+            )
+            if len(selected_accounts) == 1:
+                account = selected_accounts[0]
+                try:
+                    if type(account) is SelectedCompilerSourceCompilationAccount:
+                        validate_selected_compiler_source_compilation_account(account)
+                    valid_selected_account = (
+                        type(account) is SelectedCompilerSourceCompilationAccount
+                    )
+                except ValueError:
+                    valid_selected_account = False
+                if (
+                    valid_selected_account
+                    and account.outcome is SelectedSourceCompilationOutcome.CONSUMED
+                    and account.occurrence_population_kind == "complete"
+                    and account.occurrence_count >= 1
+                    and account.occurrence_count == len(account.occurrence_ids)
+                    and account.selected_amendment_id == slot.source_work_id
+                    and account.parent_id == slot.source_parent_id
+                ):
+                    selected_compilation_account = account
+                    selected_suffix = (
+                        "maintained selected lane consumed this source occurrence; "
+                        "checked partition custody is absent by predecessor poisoning"
+                    )
+                    if detail:
+                        prefix_limit = 400 - len(selected_suffix) - 3
+                        detail = f"{detail[:prefix_limit]} | {selected_suffix}"
+                    else:
+                        detail = selected_suffix
+            elif len(selected_accounts) > 1:
+                detail = (
+                    "one source process returned multiple selected compilation "
+                    "accounts where the bounded parent receiver retains one"
+                )
         # Influence-only source-negative: omit process rails so receiving does
         # not invent EMPTY_CAPTURE unresolved member-emission custody. Admit
         # only after one deterministic validator over the original custody
@@ -2636,6 +2686,7 @@ def execute_replay_plan(
                 source_formula_construction_accounts=source_formula_construction_accounts,
                 original_process_result=original_process_result,
                 source_compilation_history_account=source_compilation_account,
+                selected_compilation_account=selected_compilation_account,
                 unresolved_detail=detail,
             )
         )

@@ -134,6 +134,9 @@ from lawvm.finland.structural_replace_transition_consumer import (
 from lawvm.substrate.roots import leaf_hash
 
 if TYPE_CHECKING:
+    from lawvm.finland.compiler_source_selection.selected_compilation_account import (
+        SelectedCompilerSourceCompilationAccount,
+    )
     from lawvm.finland.parser_operation_partition_check import (
         ParserOperationPartitionDisagreement,
         ParserOperationPartitionResult,
@@ -1598,6 +1601,7 @@ class FinlandParentReceivingFindingCode(Enum):
     OUTSIDE_EMPTY_DENOMINATOR = "parent_outside_empty_denominator"
     OUTSIDE_CHECKED_PARTICIPATION = "parent_outside_checked_participation"
     OUTSIDE_MALFORMED_RESULT = "parent_outside_malformed_result"
+    SOURCE_TERMINAL_SELECTED_OWNED = "parent_source_terminal_selected_owned"
 
 
 @final
@@ -1735,6 +1739,9 @@ class FinlandParentSourceProcessTerminal:
     source_compilation_history_account: (
         TimelineCheckedTransitionHistoryInputAccount | None
     ) = None
+    selected_compilation_account: (
+        "SelectedCompilerSourceCompilationAccount | None"
+    ) = None
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -1826,6 +1833,24 @@ class FinlandParentSourceProcessTerminal:
             raise ValueError(
                 "parent process source_compilation_history_account requires provenance"
             )
+        from lawvm.finland.compiler_source_selection.selected_compilation_account import (
+            SelectedCompilerSourceCompilationAccount,
+        )
+
+        if self.selected_compilation_account is not None and type(
+            self.selected_compilation_account
+        ) is not SelectedCompilerSourceCompilationAccount:
+            raise TypeError(
+                "parent process terminal selected_compilation_account must be exact"
+            )
+        if (
+            self.selected_compilation_account is not None
+            and self.terminal_kind is not FinlandParentSourceTerminalKind.UNRESOLVED
+        ):
+            raise ValueError(
+                "claimed selected-compilation evidence is retained only on an "
+                "unresolved terminal disposition"
+            )
         if self.original_process_result is not None:
             original_rows = self.original_process_result.parser_operation_partition_results
             if (
@@ -1857,6 +1882,17 @@ class FinlandParentSourceProcessTerminal:
             ):
                 raise ValueError(
                     "parent process terminal source-compilation account must be "
+                    "the original returned body"
+                )
+            original_selected = (
+                self.original_process_result.selected_compiler_source_compilation_accounts
+            )
+            if self.selected_compilation_account is not None and (
+                len(original_selected) != 1
+                or self.selected_compilation_account is not original_selected[0]
+            ):
+                raise ValueError(
+                    "parent process terminal selected-compilation account must be "
                     "the original returned body"
                 )
         if len(self.source_formula_occurrence_results) == 1:

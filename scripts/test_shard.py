@@ -1369,6 +1369,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # receiving checker reseal the same real fixtures as the 2C tests.
         "test_fi_checked_transition_history_ingress.py",
         "test_fi_checked_transition_history_ingress_check.py",
+        # Selected-consumed source terminal conservation at the same FI
+        # receiving owner (real maintained pairs + forged custody adversarial).
+        "test_fi_selected_consumed_source_terminal.py",
         "test_fi_unassigned_sparse_emission.py",
         # FI source-LO transport, emission-projection custody, commitment
         # seals, and native process-return controls for unassigned sparse
@@ -2762,6 +2765,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_timeline_lineage_contracts.py",
         "test_audit_2026_10_30_lineage_occupancy.py",
         "test_timeline_materialization_stage.py",
+        # Materialization §13 falsifiers against the default consumer — same
+        # core timeline/materialization owner as the stage test above.
+        "test_materialization_complete_value_falsifiers.py",
         # Base-less overlay still grafts a selected grandchild.
         "test_timeline_baseless_grandchild_overlay.py",
         # Exact-scope payload paths indexed once per operation list.

@@ -2418,7 +2418,118 @@ def _check_parent_source_input_chain(
             f"{path}.terminal_kind",
             f"selected source ended as {terminal.terminal_kind.value}",
         )
+    # Claimed selected-consumed evidence rides the unresolved disposition:
+    # the annotation refines but never replaces the true unresolved account
+    # emitted above. The terminal's retained account is bound only to its
+    # own candidate-carried process return; the receiver cannot re-derive
+    # it against real process custody, so the consumption claim stays
+    # candidate-claimed evidence beside the unresolved disposition.
+    if terminal.selected_compilation_account is not None:
+        _check_parent_selected_consumed_terminal(
+            index=index,
+            slot=slot,
+            terminal=terminal,
+            expected_population=expected_population,
+            findings=findings,
+        )
+        _append_parent_receiving_finding(findings,
+            FinlandParentReceivingFindingCode.SOURCE_TERMINAL_SELECTED_OWNED,
+            f"{path}.selected_compilation_account",
+            "candidate retains selected-consumed custody evidence (claimed "
+            "process return, not independently bound at this boundary); "
+            "checked-composition custody does not own selected member meaning",
+        )
     return expected_formula_request_present
+
+
+def _check_parent_selected_consumed_terminal(
+    *,
+    index: int,
+    slot: FinlandParentSourcePlanSlot,
+    terminal: FinlandParentSourceProcessTerminal,
+    expected_population: FinlandParentSourcePopulation,
+    findings: list[FinlandParentReceivingFinding],
+) -> None:
+    """Independently rebind a selected-consumed terminal to process custody.
+
+    Checks the retained account against the frozen slot and the original
+    process return: exact type, self-recomputing roots, CONSUMED outcome,
+    complete occurrence population, work-id joins, and identity with the
+    original process custody row (never a second carried copy).
+    """
+
+    from lawvm.finland.compiler_source_selection.selected_compilation_account import (
+        SelectedCompilerSourceCompilationAccount,
+        SelectedSourceCompilationOutcome,
+        validate_selected_compiler_source_compilation_account,
+    )
+    from lawvm.finland.process_result_builder import FinlandProcessPhaseResult
+
+    path = f"source_terminals[{index}].selected_compilation_account"
+    account = terminal.selected_compilation_account
+    if type(account) is not SelectedCompilerSourceCompilationAccount:
+        _append_parent_receiving_finding(findings,
+            FinlandParentReceivingFindingCode.SOURCE_TERMINAL_MISSING,
+            path,
+            "selected-consumed terminal requires the exact selected-compilation account",
+        )
+        return
+    try:
+        validate_selected_compiler_source_compilation_account(account)
+    except ValueError:
+        _append_parent_receiving_finding(findings,
+            FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+            path,
+            "selected-compilation account does not recompute its own roots",
+        )
+    if account.outcome is not SelectedSourceCompilationOutcome.CONSUMED:
+        _append_parent_receiving_finding(findings,
+            FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+            f"{path}.outcome",
+            "retained selected account is not a consumed compilation outcome",
+        )
+    if (
+        account.occurrence_population_kind != "complete"
+        or account.occurrence_count < 1
+        or account.occurrence_count != len(account.occurrence_ids)
+    ):
+        _append_parent_receiving_finding(findings,
+            FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+            f"{path}.occurrence_ids",
+            "selected occurrence population does not conserve its complete ids",
+        )
+    if (
+        account.selected_amendment_id != terminal.source_work_id
+        or account.selected_amendment_id != slot.source_work_id
+    ):
+        _append_parent_receiving_finding(findings,
+            FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+            f"{path}.selected_amendment_id",
+            "selected account does not join its source terminal work id",
+        )
+    if account.parent_id != expected_population.parent_id:
+        _append_parent_receiving_finding(findings,
+            FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+            f"{path}.parent_id",
+            "selected account does not join the parent affected work",
+        )
+    original = terminal.original_process_result
+    if type(original) is not FinlandProcessPhaseResult:
+        _append_parent_receiving_finding(findings,
+            FinlandParentReceivingFindingCode.SOURCE_TERMINAL_MISSING,
+            f"source_terminals[{index}].original_process_result",
+            "selected-consumed terminal requires the exact original FI process "
+            "returned body",
+        )
+    elif (
+        len(original.selected_compiler_source_compilation_accounts) != 1
+        or account is not original.selected_compiler_source_compilation_accounts[0]
+    ):
+        _append_parent_receiving_finding(findings,
+            FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
+            path,
+            "retained selected account is not the original process custody row",
+        )
 
 
 def _check_parent_source_return_and_process_body(
