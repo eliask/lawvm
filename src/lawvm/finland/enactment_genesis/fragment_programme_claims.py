@@ -13226,12 +13226,30 @@ class OriginalFrbrUriIdentity:
 
 
 @dataclass(frozen=True, slots=True)
+class OriginalFrbrDateDeclaration:
+    """Declared lifecycle date label at a FRBR level - a metadata
+    statement about the URI level, not printed date or legal time."""
+
+    level: str
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
+class OriginalExpressionElementId:
+    """The element's declared unique identifier within this expression -
+    the account's own coordinate basis, not legal meaning."""
+
+    eid: str
+
+
+@dataclass(frozen=True, slots=True)
 class PreliminaryCitationEvidence:
     reference: PreparatoryReference
 
 
 DocumentaryEvidence = (FurnitureDocumentaryEvidence | WorkTitleEvidence | SignatoryEvidence
-                       | PreliminaryCitationEvidence | OriginalFrbrUriIdentity)
+                       | PreliminaryCitationEvidence | OriginalFrbrUriIdentity
+                       | OriginalFrbrDateDeclaration | OriginalExpressionElementId)
 
 # Boundary-local source applicability, not a retained account or authority.
 type _DeclaredDocumentaryFieldKind = Literal["work_title", "role", "person"]
@@ -13352,6 +13370,10 @@ def documentary_evidence_species_holds(value: object) -> TypeIs[DocumentaryEvide
             return type(value.text) is str and any(value.kind is kind for kind in SignatoryFieldKind)
         if type(value) is OriginalFrbrUriIdentity:
             return type(value.level) is str and type(value.role) is str
+        if type(value) is OriginalFrbrDateDeclaration:
+            return type(value.level) is str and type(value.name) is str
+        if type(value) is OriginalExpressionElementId:
+            return type(value.eid) is str and bool(value.eid)
         if type(value) is PreliminaryCitationEvidence:
             ref = value.reference
             return (

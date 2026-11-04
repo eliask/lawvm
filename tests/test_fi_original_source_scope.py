@@ -518,6 +518,8 @@ def test_native_documentary_values_reach_actual_scope_without_origin(native, doc
     assert Counter(type(value).__name__ for value in values) == {
         "DocumentIdentityEvidence": 2, "SigningIssuanceEvidence": 1,
         "OriginalFrbrUriIdentity": 9,
+        "OriginalFrbrDateDeclaration": 6,
+        "OriginalExpressionElementId": 31,
         "EnactingAuthorityEvidence": 1, "WorkTitleEvidence": 1,
         "SignatoryEvidence": 4, "PreliminaryCitationEvidence": 1,
     }
@@ -560,7 +562,7 @@ def test_documentary_candidates_do_not_define_full_source_denominator(native, do
         if text is None or text.isspace():
             assert row.terminal is scope.OriginalSourceDispositionKind.SOURCE_REPRESENTATION
             assert row.construction_ref is None
-    assert len(_documentary_rows(candidate)) == 19
+    assert len(_documentary_rows(candidate)) == 56
 
 
 @pytest.mark.parametrize("attack", ("omit", "duplicate", "swap", "channel", "ancillary", "downgrade", "wrong_kind", "wrong_value", "bool_basis", "bool_reference", "missing_slot"))
@@ -736,7 +738,7 @@ def test_ancillary_whitespace_values_stay_original_evidence(native, capture, doc
     request, old = documentary
     new_request = replace(request, capture=changed)
     new = scope.produce_original_source_scope(new_request, native.composition)
-    assert len(_documentary_rows(new)) == 19
+    assert len(_documentary_rows(new)) == 56
     assert new != old
     assert original.consume_full_scope_whole_work_original(new_request, native.composition, new).withhold_reason is original.WholeWorkOriginalWithholdReason.FULL_SOURCE_SCOPE_UNQUALIFIED
     assert original.consume_full_scope_whole_work_original(new_request, native.composition, old).withhold_reason is original.WholeWorkOriginalWithholdReason.CHECK_REFUSED
@@ -864,7 +866,7 @@ def test_documentary_expanded_names_bind_actual_original_and_receiver(native, ca
     assert not exposed.sections and exposed.checked_programme is None
 def test_documentary_v3_resolves_verified_internal_references(native, capture):
     request = scope.OriginalSourceScopeRequest(native.request, capture)
-    assert request.profile is scope.OriginalSourceScopeProfile.DOCUMENTARY_V4
+    assert request.profile is scope.OriginalSourceScopeProfile.DOCUMENTARY_V6
     value = scope.produce_original_source_scope(request, native.composition)
     resolved = [row for row in value.source_dispositions
                 if row.channel.startswith("attribute:") and type(row.construction_ref) is str
@@ -991,7 +993,7 @@ def test_documentary_v3_duplicate_eid_target_stays_unqualified(native, capture):
 def test_documentary_v4_frbr_identity_attributes_are_work_bound(native, capture):
     from lawvm.finland.enactment_genesis.fragment_programme_claims import OriginalFrbrUriIdentity
     request = scope.OriginalSourceScopeRequest(native.request, capture)
-    assert request.profile is scope.OriginalSourceScopeProfile.DOCUMENTARY_V4
+    assert request.profile is scope.OriginalSourceScopeProfile.DOCUMENTARY_V6
     value = scope.produce_original_source_scope(request, native.composition)
     identity = [row for row in value.source_dispositions
                 if type(row.construction_ref) is OriginalFrbrUriIdentity
@@ -1159,3 +1161,107 @@ def test_documentary_v4_uri_identity_independent_of_printed_identity(native, cap
             forged if row is forged_printed[0] else row for row in value.source_dispositions))
         assert scope.check_original_source_scope(request, composition, candidate) == (
             scope.OriginalSourceScopeViolation.SOURCE_ACCOUNT,)
+
+
+def test_documentary_v5_frbrdate_declarations_are_level_bound(native, capture):
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import OriginalFrbrDateDeclaration
+    request = scope.OriginalSourceScopeRequest(native.request, capture)
+    assert request.profile is scope.OriginalSourceScopeProfile.DOCUMENTARY_V6
+    value = scope.produce_original_source_scope(request, native.composition)
+    dates = [row for row in value.source_dispositions
+             if type(row.construction_ref) is OriginalFrbrDateDeclaration]
+    assert len(dates) == 6
+    levels = {row.construction_ref.level for row in dates}
+    names = {row.construction_ref.name for row in dates}
+    assert levels == {"FRBRWork", "FRBRExpression", "FRBRManifestation"}
+    assert names <= {"dateIssued", "datePublished", "dateProduced"}
+    assert all(row.channel == "attribute:date" for row in dates)
+    assert all(row.revision_id is not None for row in dates)
+    assert scope.check_original_source_scope(request, native.composition, value) == ()
+    # V4 predecessor carries no date declarations.
+    v4 = scope.produce_original_source_scope(
+        replace(request, profile=scope.OriginalSourceScopeProfile.DOCUMENTARY_V4), native.composition)
+    assert not any(type(row.construction_ref) is OriginalFrbrDateDeclaration
+                   for row in v4.source_dispositions)
+
+
+@pytest.mark.parametrize("attack,mutate", (
+    ("non_iso", lambda p: p.replace(b'date="2023-01-26"', b'date="26.1.2023"', 1)),
+    ("unknown_name", lambda p: p.replace(b'name="dateIssued"', b'name="dateInvented"', 1)),
+    ("extra_attr", lambda p: p.replace(b'<FRBRdate date="2023-01-26" name="dateIssued"/>',
+                                       b'<FRBRdate date="2023-01-26" name="dateIssued" extra="x"/>', 1)),
+    ("foreign_ns", lambda p: p.replace(
+        b'<FRBRdate date="2023-01-26" name="dateIssued"/>',
+        b'<x:FRBRdate xmlns:x="http://foreign.example/" date="2023-01-26" name="dateIssued"/>', 1)),
+    ("wrong_level", lambda p: p.replace(b'<FRBRdate date="2023-01-26" name="dateIssued"/>', b'', 1)),
+))
+def test_documentary_v5_noncanonical_date_stays_unqualified(native, capture, attack, mutate):
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import OriginalFrbrDateDeclaration
+    request, composition = _v4_changed_original(native, capture, mutate)
+    request = replace(request, profile=scope.OriginalSourceScopeProfile.DOCUMENTARY_V5)
+    value = scope.produce_original_source_scope(request, composition)
+    dates = [row for row in value.source_dispositions
+             if type(row.construction_ref) is OriginalFrbrDateDeclaration]
+    assert len(dates) == (6 if attack == "foreign_ns" and False else 5), (attack, len(dates))
+    assert scope.check_original_source_scope(request, composition, value) == ()
+
+
+def test_documentary_v6_unique_declared_element_ids(native, capture):
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import OriginalExpressionElementId
+    request = scope.OriginalSourceScopeRequest(native.request, capture)
+    assert request.profile is scope.OriginalSourceScopeProfile.DOCUMENTARY_V6
+    value = scope.produce_original_source_scope(request, native.composition)
+    eids = [row for row in value.source_dispositions
+            if type(row.construction_ref) is OriginalExpressionElementId]
+    assert len(eids) == 31  # revision-bound declared eIds on real 127 fin
+    assert all(row.channel == "attribute:eId" for row in eids)
+    assert scope.check_original_source_scope(request, native.composition, value) == ()
+    # Per-expression scoping: a duplicate in the swe expression cannot defeat
+    # the fin expression's own unique id. Swe eIds are never typed (the
+    # revision-bound gate precedes uniqueness), so the load-bearing assertion
+    # here is the surviving fin row — a global-uniqueness relation would fail.
+    duplicated = _replace_read(capture, SV, _read(capture, SV).replace(
+        b'<meta>', b'<meta><temporalData eId="decree"/>', 1))
+    request2 = scope.OriginalSourceScopeRequest(native.request, duplicated)
+    value2 = scope.produce_original_source_scope(request2, native.composition)
+    # The injected swe duplicate really reached the attribute population:
+    # the swe expression now carries 32 eId attribute rows (was 31), none
+    # typed — the revision-bound gate precedes uniqueness, so this half
+    # exercises scoping, not the uniqueness relation.
+    swe_eid_rows = [
+        row for row in value2.source_dispositions
+        if row.channel == "attribute:eId" and row.source_locator == SV
+    ]
+    assert len(swe_eid_rows) == 32
+    assert not any(
+        type(row.construction_ref) is OriginalExpressionElementId
+        for row in swe_eid_rows
+    )
+    assert any(type(row.construction_ref) is OriginalExpressionElementId
+               and row.construction_ref.eid == "decree" and row.source_locator == FI
+               for row in value2.source_dispositions)
+    assert scope.check_original_source_scope(request2, native.composition, value2) == ()
+
+
+def test_documentary_v6_duplicate_id_in_selected_expression(native, capture):
+    """A duplicate eId inside the revision-bound fin expression defeats both
+    units carrying it — the uniqueness relation, not just the gate."""
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import OriginalExpressionElementId
+    def inject(payload):
+        return payload.replace(
+            b'<meta>', b'<meta><temporalData eId="decree"/>', 1)
+    request, composition = _v4_changed_original(native, capture, inject)
+    request = replace(request, profile=scope.OriginalSourceScopeProfile.DOCUMENTARY_V6)
+    value = scope.produce_original_source_scope(request, composition)
+    decree = [row for row in value.source_dispositions
+              if type(row.construction_ref) is OriginalExpressionElementId
+              and row.construction_ref.eid == "decree"]
+    assert not decree
+    # Both 'decree' carriers stayed as unqualified attribute rows; the other
+    # declared ids remain qualified.
+    assert any(
+        type(row.construction_ref) is OriginalExpressionElementId
+        and row.construction_ref.eid != "decree"
+        for row in value.source_dispositions
+    )
+    assert scope.check_original_source_scope(request, composition, value) == ()

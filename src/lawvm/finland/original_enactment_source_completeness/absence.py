@@ -1,3 +1,4 @@
+from datetime import date
 """Attachment and supplement absence over an explicit closed locator universe.
 
 Zero parsed attachment elements are not a certificate. The rule also reads
@@ -8,6 +9,7 @@ that was not run, that omitted the selected expression, or that left a
 locator unread stays an unresolved acquisition obligation.
 """
 
+from collections import Counter
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal, Protocol
@@ -725,6 +727,56 @@ def original_frbr_identity_value(
     if "://" not in expected and not base_free_unit:
         return None
     return (level, unit.local_name)
+
+
+_FRBR_LIFECYCLE_NAMES = frozenset({"dateIssued", "datePublished", "dateProduced"})
+
+
+def original_frbr_date_declaration(
+    unit: FinlandFrozenSyntaxUnit,
+    parent: FinlandFrozenSyntaxUnit | None,
+) -> tuple[str, str] | None:
+    """The declared lifecycle date iff the element is an AKN FRBRdate at
+    a FRBR level with exactly a well-formed ISO date and a canonical
+    lifecycle name - a metadata label, not printed date or legal time."""
+    if unit.namespace_uri != AKN_NS or unit.local_name != "FRBRdate":
+        return None
+    level = None if parent is None or parent.namespace_uri != AKN_NS else parent.local_name
+    if level not in ("FRBRWork", "FRBRExpression", "FRBRManifestation"):
+        return None
+    attrs = dict(unit.attributes)
+    name = attrs.get("name")
+    value = attrs.get("date")
+    if set(attrs) != {"date", "name"} or name not in _FRBR_LIFECYCLE_NAMES or value is None:
+        return None
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return None
+    return (level, name)
+
+
+def original_expression_element_id(
+    unit: FinlandFrozenSyntaxUnit,
+    *,
+    eid_counts: Counter,
+) -> str | None:
+    """The element's declared id iff it is unique within this expression's
+    eId population and in the ASCII-anchored identifier subset
+    [A-Za-z_][A-Za-z0-9_.-]* observed in canonical AKN eIds. Broader
+    Unicode letter classes are deliberately not claimed."""
+    if unit.namespace_uri != AKN_NS:
+        return None
+    value = dict(unit.attributes).get("eId")
+    if type(value) is not str or not value:
+        return None
+    if eid_counts.get(value) != 1:
+        return None
+    if not (value[0].isascii() and (value[0].isalpha() or value[0] == "_")):
+        return None
+    if any(not (c.isascii() and (c.isalnum() or c in "_-.")) for c in value):
+        return None
+    return value
 
 
 def original_manifestation_fields(

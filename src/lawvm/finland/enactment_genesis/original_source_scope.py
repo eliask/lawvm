@@ -20,9 +20,13 @@ from lawvm.finland.enactment_genesis.body_fragment_composition import (
     FinlandBaseBodyFragmentComputation,
     check_finland_body_fragment_composition,
 )
-from lawvm.finland.original_enactment_source_completeness.absence import original_frbr_identity_value
+from lawvm.finland.original_enactment_source_completeness.absence import (
+    original_expression_element_id, original_frbr_date_declaration,
+    original_frbr_identity_value)
 from lawvm.finland.enactment_genesis.fragment_programme_claims import (
     CoverageChannel,
+    OriginalExpressionElementId,
+    OriginalFrbrDateDeclaration,
     OriginalFrbrUriIdentity,
     _syntax_parents,
     DocumentaryCheckResult,
@@ -94,6 +98,8 @@ class OriginalSourceScopeProfile(StrEnum):
     DOCUMENTARY_V2 = "fi.original_source_scope.documentary.v2"
     DOCUMENTARY_V3 = "fi.original_source_scope.documentary.v3"
     DOCUMENTARY_V4 = "fi.original_source_scope.documentary.v4"
+    DOCUMENTARY_V5 = "fi.original_source_scope.documentary.v5"
+    DOCUMENTARY_V6 = "fi.original_source_scope.documentary.v6"
     PACKAGED_V3 = "fi.original_source_scope.packaged.v3"
     PACKAGED_V4 = "fi.original_source_scope.packaged.v4"
 
@@ -109,7 +115,7 @@ class OriginalSourceScopeRequest:
             object.__setattr__(self, "profile", (
                 OriginalSourceScopeProfile.PACKAGED_V4
                 if type(self.capture) is CapturedOriginalPackagePopulation
-                else OriginalSourceScopeProfile.DOCUMENTARY_V4
+                else OriginalSourceScopeProfile.DOCUMENTARY_V6
             ))
 
 
@@ -237,7 +243,9 @@ def _source_scope_from_original(
         based_units: set[str] = set()
         base_free: dict[str, bool] = {}
         if request.profile in (OriginalSourceScopeProfile.DOCUMENTARY_V3,
-                               OriginalSourceScopeProfile.DOCUMENTARY_V4):
+                               OriginalSourceScopeProfile.DOCUMENTARY_V4,
+                               OriginalSourceScopeProfile.DOCUMENTARY_V5,
+                               OriginalSourceScopeProfile.DOCUMENTARY_V6):
             eid_counts = Counter(
                 attr_value for unit in units.values()
                     for attr_name, attr_value in unit.attributes if attr_name == "eId")
@@ -342,7 +350,9 @@ def _source_scope_from_original(
                 reference = (
                     _value[1:]
                     if (request.profile in (OriginalSourceScopeProfile.DOCUMENTARY_V3,
-                                            OriginalSourceScopeProfile.DOCUMENTARY_V4)
+                                            OriginalSourceScopeProfile.DOCUMENTARY_V4,
+                                            OriginalSourceScopeProfile.DOCUMENTARY_V5,
+                                            OriginalSourceScopeProfile.DOCUMENTARY_V6)
                         and name in ("refersTo", "href") and _value.startswith("#"))
                     else None
                 )
@@ -352,10 +362,41 @@ def _source_scope_from_original(
                         None if source_parents is None else source_parents.get(current.unit_id),
                         work_id=original.work_id, language=language,
                         base_free_unit=not based_units or base_free.get(current.unit_id, False))
-                    if (request.profile is OriginalSourceScopeProfile.DOCUMENTARY_V4
+                    if (request.profile in (OriginalSourceScopeProfile.DOCUMENTARY_V4,
+                                            OriginalSourceScopeProfile.DOCUMENTARY_V5,
+                                            OriginalSourceScopeProfile.DOCUMENTARY_V6)
                         and revision_id is not None and name == "value")
                     else None
                 )
+                date_decl = (
+                    original_frbr_date_declaration(
+                        current,
+                        None if source_parents is None else source_parents.get(current.unit_id))
+                    if (request.profile in (OriginalSourceScopeProfile.DOCUMENTARY_V5,
+                                            OriginalSourceScopeProfile.DOCUMENTARY_V6)
+                        and revision_id is not None and name == "date")
+                    else None
+                )
+                if date_decl is not None:
+                    rows.append(OriginalSourceDisposition(
+                        locator, language, digest, revision_id, coordinate, f"attribute:{name}",
+                        OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE,
+                        OriginalFrbrDateDeclaration(*date_decl),
+                    ))
+                    continue
+                element_id = (
+                    original_expression_element_id(current, eid_counts=eid_counts)
+                    if (request.profile is OriginalSourceScopeProfile.DOCUMENTARY_V6
+                        and revision_id is not None and name == "eId")
+                    else None
+                )
+                if element_id is not None:
+                    rows.append(OriginalSourceDisposition(
+                        locator, language, digest, revision_id, coordinate, f"attribute:{name}",
+                        OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE,
+                        OriginalExpressionElementId(element_id),
+                    ))
+                    continue
                 if identity is not None:
                     rows.append(OriginalSourceDisposition(
                         locator, language, digest, revision_id, coordinate, f"attribute:{name}",
