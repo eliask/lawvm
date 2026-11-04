@@ -110,12 +110,14 @@ def test_open_farchive_immutable_opens_real_archive(tmp_path: Path) -> None:
     db = tmp_path / "test.farchive"
     # Create a valid farchive so the schema version matches.
     arch = Farchive(db)
+    arch.store("test://source", b"archived source")
     arch.close()
 
     immutable = open_farchive_immutable(db)
     try:
         assert immutable._readonly is True
         assert immutable._db_path == db
+        assert immutable.get("test://source") == b"archived source"
         # The connection must be live (not closed).
         immutable._conn.execute("SELECT 1")
     finally:
@@ -124,9 +126,8 @@ def test_open_farchive_immutable_opens_real_archive(tmp_path: Path) -> None:
 
 def test_open_farchive_immutable_raises_on_invalid_db(tmp_path: Path) -> None:
     """open_farchive_immutable raises RuntimeError for a wrong-version DB."""
-    # SQLite ``immutable=1`` does not raise on a missing file (it creates an
-    # empty connection), but an empty DB has schema version 0 != SCHEMA_VERSION
-    # so open_farchive_immutable raises a descriptive RuntimeError.
+    # An existing empty DB has schema version 0 != SCHEMA_VERSION, so it
+    # retains the distinct incompatible-schema refusal.
     bad = tmp_path / "bad.farchive"
     # Create an empty (non-farchive) SQLite file so the connect succeeds.
     import sqlite3
@@ -134,6 +135,19 @@ def test_open_farchive_immutable_raises_on_invalid_db(tmp_path: Path) -> None:
     sqlite3.connect(str(bad)).close()
     with pytest.raises(RuntimeError, match="SCHEMA_VERSION"):
         open_farchive_immutable(bad)
+
+
+@pytest.mark.parametrize("missing_parent", (False, True))
+def test_open_farchive_immutable_never_creates_missing_archive(
+    tmp_path: Path, missing_parent: bool,
+) -> None:
+    import sqlite3
+
+    path = tmp_path / "absent" / "source.farchive" if missing_parent else tmp_path / "source.farchive"
+    with pytest.raises(sqlite3.OperationalError, match="unable to open database file"):
+        open_farchive_immutable(path)
+    assert not path.exists()
+    assert list(tmp_path.iterdir()) == []
 
 
 # ---------------------------------------------------------------------------

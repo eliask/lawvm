@@ -61,7 +61,9 @@ def open_farchive_immutable(db_path: Path) -> Any:
 
     # immutable=1: SQLite treats the DB (and any WAL) as unchanging and maps
     # the main file directly, never opening ``-wal``/``-shm``.
-    url = db_path.resolve().as_uri() + "?immutable=1"
+    # immutable alone still permits SQLite to create a missing main file.
+    # Read-only mode makes existence part of this reader's opening contract.
+    url = db_path.resolve().as_uri() + "?mode=ro&immutable=1"
     conn = sqlite3.connect(url, uri=True)
     conn.row_factory = sqlite3.Row
 
