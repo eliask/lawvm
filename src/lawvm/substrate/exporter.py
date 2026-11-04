@@ -35,8 +35,11 @@ reserve-created empty so omission of a whole family is itself committed to.
 import datetime as _dt
 import hashlib
 import json
-from dataclasses import dataclass
+from contextlib import ExitStack
+from dataclasses import dataclass, replace
 from pathlib import Path
+from tempfile import TemporaryDirectory
+import shutil
 from typing import Any, cast
 from collections.abc import Mapping
 
@@ -516,7 +519,10 @@ class _LayerWriter:
     without holding all dates in memory.
     """
 
-    def __init__(self, path: Path, root_fn: str, codec: str = IDENTITY_CODEC) -> None:
+    def __init__(
+        self, path: Path, root_fn: str, codec: str = IDENTITY_CODEC,
+        *, resources: ExitStack | None = None,
+    ) -> None:
         # ``path`` is the CANONICAL (uncompressed) JSONL path. Rows stream here as
         # plaintext; on close a non-identity codec re-frames the file on disk to
         # ``path + storage_suffix(codec)`` (e.g. ``base.jsonl.zst``). The canonical
@@ -527,6 +533,8 @@ class _LayerWriter:
         self.codec = codec
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._fh = self.path.open("w", encoding="utf-8")
+        if resources is not None:
+            resources.callback(self.abort)
         self._hashes: list[str] = []
         self._seen: set[str] = set()
         self._byte_hasher = hashlib.sha256()
@@ -580,6 +588,11 @@ class _LayerWriter:
         if self._storage_sha256 is None:
             raise RuntimeError("storage_sha256 available only after close()")
         return self._storage_sha256
+
+    def abort(self) -> None:
+        """Release an unfinished stream without encoding or publishing it."""
+        if not self._fh.closed:
+            self._fh.close()
 
     def close(self) -> None:
         self._fh.close()
@@ -648,18 +661,45 @@ def export_work_pack(
     quiet: bool = False,
     storage_codec: str = STORAGE_CODEC,
 ) -> ExporterResult:
-    """Replay one work and emit its sparse certified pack under ``out_dir``.
+    """Produce one complete pack before replacing the requested destination.
 
-    Mirrors ``export_transition_graph``'s replay path (same jurisdiction adapter,
-    same per-date materialization), but emits the substrate object model instead
-    of the dense SQLite db.
+    Projection refusal preserves an existing pack. Final replacement retains
+    the existing overwrite behavior; crash-atomic publication is not promised.
     """
+    out = Path(out_dir)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=f".{out.name}.", dir=out.parent) as temporary:
+        staged = Path(temporary) / "pack"
+        with ExitStack() as resources:
+            result = _export_work_pack(
+                work_id_input, staged, jurisdiction=jurisdiction,
+                slice_prefix=slice_prefix, granularity=granularity,
+                quiet=quiet, storage_codec=storage_codec, resources=resources,
+            )
+        if out.exists():
+            shutil.rmtree(out)
+        staged.replace(out)
+    return replace(result, out_dir=str(out))
+
+
+def _export_work_pack(
+    work_id_input: str,
+    out_dir: str | Path,
+    *,
+    jurisdiction: str = "fi",
+    slice_prefix: str = "",
+    granularity: str = "subsection",
+    quiet: bool = False,
+    storage_codec: str = STORAGE_CODEC,
+    resources: ExitStack,
+) -> ExporterResult:
+    """Stream one generation into its private destination."""
     from lawvm.substrate.transition_graph_replay import (
         ReplayBundle,
         _index_ops_by_date,
         _index_ops_by_expiry_date,
         _ops_for_covering,
-        covering_units,
+        admitted_covering_units,
         reproducible_tree_hash,
         resolve_commencement_date,
     )
@@ -742,17 +782,14 @@ def export_work_pack(
         change_dates=bundle.change_dates,
     )
     out = Path(out_dir)
-    if out.exists():
-        # Idempotent: clear a previous pack at this path.
-        import shutil
-
-        shutil.rmtree(out)
     out.mkdir(parents=True, exist_ok=True)
 
     # -- open layer writers -------------------------------------------------- #
     writers: dict[str, _LayerWriter] = {}
     for kind, fname, root_fn in _FILLED_LAYERS:
-        writers[kind] = _LayerWriter(out / fname, root_fn, codec=storage_codec)
+        writers[kind] = _LayerWriter(
+            out / fname, root_fn, codec=storage_codec, resources=resources,
+        )
     for reserved in _RESERVED_DIRS:
         (out / reserved).mkdir(parents=True, exist_ok=True)
 
@@ -978,16 +1015,16 @@ def export_work_pack(
     for date in bundle.change_dates:
         all_effect_dates.add(date)
         tree = materialize_tree(bundle, date)
-        units = covering_units(tree, slice_prefix, granularity)
+        units = admitted_covering_units(tree, slice_prefix, granularity)
         cur_struct: dict[str, str] = {}
         cur_nodes: dict[str, IRNode] = {}
         for addr, node in units:
             all_addresses.add(addr)
             sh = structural_subtree_hash(node)
-            cur_struct[addr] = sh  # last-in-document-order wins (dedup by address)
+            cur_struct[addr] = sh
             cur_nodes[addr] = node
 
-        # Checkpoint over the deduped covering set (structural hashes).
+        # Checkpoint over the admitted injective covering set (structural hashes).
         tree_hash = reproducible_tree_hash(list(cur_struct.items()))
         trace_w.write(_checkpoint_body(date, tree_hash, len(cur_struct)))
         n_checkpoints += 1

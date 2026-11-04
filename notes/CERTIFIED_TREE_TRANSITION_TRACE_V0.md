@@ -530,8 +530,8 @@ exporter self-checks are `exporter_invariants_passed`, never certification
 The historical V0 frontier and hash recipes above remain frozen. A selected
 frontier alone does not establish the whole-source conservation asserted in
 §2.4: an unselected ancestor can own prose, num/heading text or whitespace.
-The current transition-graph producer therefore additionally admits its
-historical selection under `transition_graph.source_text_conserving.v1`.
+The current dense transition-graph and sparse `pack-work` producers therefore
+additionally admit their historical selection under `transition_graph.source_text_conserving.v1`.
 Before hashing or address-keyed reduction, every original nonempty `IRNode.text`
 occurrence in the declared whole/slice scope must belong to exactly one
 selected original subtree. Selected occurrences must map injectively to their
@@ -542,7 +542,11 @@ or `transition_graph.covering_source_mismatch`. An explicitly requested
 existing coarser frontier can preserve material the finer frontier cannot.
 There is no silent coarsening, text exemption, adaptive default or new V0 root.
 Rejected projections do not replace an existing destination. This is not a
-multi-file publication or power-loss durability contract.
+multi-file publication or power-loss durability contract. The sparse producer
+stages one streaming generation before its existing destination replacement;
+this adds neither a source-language entailment claim nor public certificate
+admission. Its existing flattened/NFC content-leaf projection is unchanged: the
+original-subtree selection check does not assert raw source rendering equality.
 
 The frozen structural framing has a restricted supported field domain at
 current projection admission/receiving: U+0000, U+0001 and U+0002 are unsupported

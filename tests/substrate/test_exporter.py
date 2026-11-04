@@ -2128,3 +2128,290 @@ def test_exporter_module_has_no_sqlite_import() -> None:
     """The exporter must not depend on sqlite3 (the dense escape hatch)."""
     src = Path(exporter_mod.__file__).read_text(encoding="utf-8")
     assert "import sqlite3" not in src
+
+
+# Source admission is tested through the actual producer and retained consumer;
+# only the replay/materialization seam is controlled by these fixtures.
+def _source_tree(*children: IRNode, text: str = "") -> IRNode:
+    return IRNode(kind=IRNodeKind("body"), text=text, children=children)
+
+
+def _source_node(kind: str, label: str | None = None, text: str = "", *children: IRNode) -> IRNode:
+    return IRNode(kind=IRNodeKind(kind), label=label, text=text, children=children)
+
+
+def _install_source_trees(monkeypatch, trees: tuple[IRNode, ...]) -> list[str]:
+    calls: list[str] = []
+    adapter = _FakeAdapter()
+    dates = _fake_bundle().change_dates[:len(trees)]
+
+    def replay(_engine_id, *, profile):
+        calls.append("replay")
+        return dataclasses.replace(_fake_bundle(), change_dates=dates)
+
+    def materialize(_bundle, date):
+        calls.append(date)
+        return trees[dates.index(date)]
+
+    adapter.replay_runner = replay
+    adapter.tree_materializer = materialize
+    monkeypatch.setattr(
+        "lawvm.substrate.transition_graph_jurisdictions.transition_graph_adapter_for_jurisdiction",
+        lambda _j: adapter,
+    )
+    return calls
+
+
+def _pack_bytes(path: Path) -> dict[str, bytes]:
+    return {str(p.relative_to(path)): p.read_bytes() for p in path.rglob("*") if p.is_file()}
+
+
+def test_sparse_source_admission_refuses_loss_and_coarse_pack_retains_original(monkeypatch, tmp_path) -> None:
+    from lawvm.substrate.transition_graph_replay import TransitionGraphProjectionError
+    from tests.substrate.viewer_path_reconstruct import reconstruct_new
+
+    root = _source_tree(_source_node("section", "1", "lead", _source_node("subsection", "1", "child")))
+    calls = _install_source_trees(monkeypatch, (root,))
+    with pytest.raises(TransitionGraphProjectionError, match="covering_text_unrepresented"):
+        export_work_pack("1/2000", tmp_path / "fine", quiet=True)
+    assert not (tmp_path / "fine").exists()
+    result = export_work_pack("1/2000", tmp_path / "coarse", granularity="section", quiet=True)
+    assert result.out_dir == str(tmp_path / "coarse")
+    assert reconstruct_new(tmp_path / "coarse", "2000-01-01") == {"section:1": "lead child"}
+    verdict = check_pack(load_pack_for_check(tmp_path / "coarse"), mode=CheckMode.BROWSE)
+    assert verdict.integrity is IntegrityVerdict.VALID
+    assert verdict.certification is CertificationVerdict.NOT_COMPUTED
+    assert calls == ["replay", "2000-01-01", "replay", "2000-01-01"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["coarse"]
+
+
+@pytest.mark.parametrize("existing", [False, True])
+@pytest.mark.parametrize("late", [False, True])
+def test_sparse_refusal_preserves_destination_and_closes_streams(monkeypatch, tmp_path, existing, late) -> None:
+    from lawvm.substrate.transition_graph_replay import TransitionGraphProjectionError
+
+    good = _source_tree(_section("1", "original"))
+    bad = _source_tree(_source_node("section", "1", "lead", _source_node("subsection", "1", "child")))
+    out = tmp_path / "pack"
+    if existing:
+        _install_source_trees(monkeypatch, (good,))
+        export_work_pack("1/2000", out, quiet=True)
+    before = _pack_bytes(out)
+    calls = _install_source_trees(monkeypatch, (good, bad) if late else (bad,))
+    opened = []
+    original_init = exporter_mod._LayerWriter.__init__
+
+    def capture(self, *args, **kwargs):
+        original_init(self, *args, **kwargs)
+        opened.append(self)
+
+    monkeypatch.setattr(exporter_mod._LayerWriter, "__init__", capture)
+    with pytest.raises(TransitionGraphProjectionError, match="covering_text_unrepresented"):
+        export_work_pack("1/2000", out, quiet=True)
+    assert _pack_bytes(out) == before
+    assert out.exists() is existing
+    assert calls == ["replay", "2000-01-01"] + (["2005-01-01"] if late else [])
+    assert opened and all(writer._fh.closed for writer in opened)
+    assert sorted(p.name for p in tmp_path.iterdir()) == (["pack"] if existing else [])
+
+
+def test_sparse_partial_writer_initialization_releases_opened_files(monkeypatch, tmp_path) -> None:
+    _install_source_trees(monkeypatch, (_source_tree(_section("1", "original")),))
+    opened = []
+    original_init = exporter_mod._LayerWriter.__init__
+
+    def fail_third(self, *args, **kwargs):
+        original_init(self, *args, **kwargs)
+        opened.append(self)
+        if len(opened) == 3:
+            raise OSError("writer initialization failed")
+
+    monkeypatch.setattr(exporter_mod._LayerWriter, "__init__", fail_third)
+    with pytest.raises(OSError, match="writer initialization failed"):
+        export_work_pack("1/2000", tmp_path / "pack", quiet=True)
+    assert len(opened) == 3
+    assert all(writer._fh.closed for writer in opened)
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("same_text", [True, False])
+def test_sparse_selected_coordinate_collision_refuses(monkeypatch, tmp_path, same_text) -> None:
+    from lawvm.substrate.transition_graph_replay import TransitionGraphProjectionError
+
+    root = _source_tree(
+        _source_node("section", "1", "", _source_node("subsection", "1", "first")),
+        _section("1/subsection:1", "first" if same_text else "second"),
+    )
+    _install_source_trees(monkeypatch, (root,))
+    with pytest.raises(TransitionGraphProjectionError, match="covering_address_collision"):
+        export_work_pack("1/2000", tmp_path / "pack", quiet=True)
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("kind,text", [("content", " \n\t"), ("num", "1 §"), ("heading", "Heading")])
+def test_sparse_unrepresented_source_channel_refuses(monkeypatch, tmp_path, kind, text) -> None:
+    from lawvm.substrate.transition_graph_replay import TransitionGraphProjectionError
+
+    root = _source_tree(_source_node("section", "1", "", _source_node(kind, text=text), _source_node("subsection", "1", "child")))
+    _install_source_trees(monkeypatch, (root,))
+    with pytest.raises(TransitionGraphProjectionError, match="covering_text_unrepresented"):
+        export_work_pack("1/2000", tmp_path / "pack", quiet=True)
+
+
+def test_sparse_root_prose_has_no_invented_address(monkeypatch, tmp_path) -> None:
+    from lawvm.substrate.transition_graph_replay import TransitionGraphProjectionError
+
+    _install_source_trees(monkeypatch, (_source_tree(_section("1", "child"), text="root prose"),))
+    with pytest.raises(TransitionGraphProjectionError, match="covering_text_unrepresented"):
+        export_work_pack("1/2000", tmp_path / "pack", quiet=True)
+
+
+@pytest.mark.parametrize("delimiter", ["\x00", "\x01", "\x02"])
+@pytest.mark.parametrize("field", ["label", "text", "nested_text"])
+def test_sparse_frozen_hash_domain_refuses(monkeypatch, tmp_path, delimiter, field) -> None:
+    from lawvm.substrate.transition_graph_replay import TransitionGraphProjectionError
+
+    section = _source_node("section", "1" + delimiter if field == "label" else "1", "unsafe" + delimiter if field == "text" else "", _source_node("content", text="nested" + delimiter if field == "nested_text" else "ordinary"))
+    _install_source_trees(monkeypatch, (_source_tree(section),))
+    with pytest.raises(TransitionGraphProjectionError, match="structural_hash_reserved_delimiter"):
+        export_work_pack("1/2000", tmp_path / "pack", quiet=True)
+
+
+def test_sparse_slice_does_not_claim_unselected_ancestor_prose(monkeypatch, tmp_path) -> None:
+    from tests.substrate.viewer_path_reconstruct import reconstruct_new
+
+    root = _source_tree(_source_node("section", "1", "outside", _source_node("subsection", "1", "ordinary é 😀\nchild")))
+    _install_source_trees(monkeypatch, (root,))
+    out = tmp_path / "pack"
+    export_work_pack("1/2000", out, slice_prefix="section:1/subsection:1", quiet=True)
+    assert reconstruct_new(out, "2000-01-01") == {"section:1/subsection:1": "ordinary é 😀\nchild"}
+
+
+def test_sparse_guard_disabled_exposes_omitted_source(monkeypatch, tmp_path) -> None:
+    from lawvm.substrate import transition_graph_replay as replay
+    from tests.substrate.viewer_path_reconstruct import reconstruct_new
+
+    root = _source_tree(_source_node("section", "1", "lead", _source_node("subsection", "1", "child")))
+    _install_source_trees(monkeypatch, (root,))
+    monkeypatch.setattr(replay, "admitted_covering_units", replay.covering_units)
+    out = tmp_path / "pack"
+    export_work_pack("1/2000", out, quiet=True)
+    assert reconstruct_new(out, "2000-01-01") == {"section:1/subsection:1": "child"}
+    assert check_pack(load_pack_for_check(out), mode=CheckMode.BROWSE).integrity is IntegrityVerdict.VALID
+
+
+def test_sparse_entry_no_longer_imports_raw_selector(monkeypatch, tmp_path) -> None:
+    # The canonical admission still legitimately uses the historical proposer;
+    # remove only the predecessor name at the exporter import cut.
+    import builtins
+    original_import = builtins.__import__
+
+    def no_raw_exporter_import(name, globals=None, locals=None, fromlist=(), level=0):
+        if name == "lawvm.substrate.transition_graph_replay" and "covering_units" in fromlist:
+            raise AssertionError("exporter raw selector predecessor reached")
+        return original_import(name, globals, locals, fromlist, level)
+
+    _install_source_trees(monkeypatch, (_source_tree(_section("1", "ordinary")),))
+    monkeypatch.setattr(builtins, "__import__", no_raw_exporter_import)
+    out = tmp_path / "pack"
+    export_work_pack("1/2000", out, quiet=True)
+    assert check_pack(load_pack_for_check(out), mode=CheckMode.BROWSE).integrity is IntegrityVerdict.VALID
+
+
+@pytest.mark.parametrize("storage_codec", ["identity", "zstd"])
+def test_sparse_supported_wire_parity_and_single_close(monkeypatch, tmp_path, storage_codec) -> None:
+    from lawvm.substrate import transition_graph_replay as replay
+    from lawvm.substrate import codec
+
+    if storage_codec == "zstd" and not codec.zstd_available():
+        pytest.skip("zstandard library not installed")
+    calls = _install_source_trees(monkeypatch, tuple(_tree_for_date(None, date) for date in _fake_bundle().change_dates))
+    closed = []
+    original_close = exporter_mod._LayerWriter.close
+
+    def close_once(self):
+        assert self not in closed
+        closed.append(self)
+        original_close(self)
+
+    monkeypatch.setattr(exporter_mod._LayerWriter, "close", close_once)
+    current = export_work_pack("1/2000", tmp_path / "current", storage_codec=storage_codec, quiet=True)
+    assert len(closed) == len(exporter_mod._FILLED_LAYERS)
+    assert all(writer._fh.closed for writer in closed)
+    assert calls == ["replay", *_fake_bundle().change_dates]
+    monkeypatch.setattr(replay, "admitted_covering_units", replay.covering_units)
+    legacy = export_work_pack("1/2000", tmp_path / "legacy", storage_codec=storage_codec, quiet=True)
+    assert current.pack_id == legacy.pack_id
+    current_bytes = _pack_bytes(tmp_path / "current")
+    legacy_bytes = _pack_bytes(tmp_path / "legacy")
+    # Only the existing hash-excluded wall clock in manifest provenance can differ.
+    current_manifest = json.loads(current_bytes.pop("manifest.json"))
+    legacy_manifest = json.loads(legacy_bytes.pop("manifest.json"))
+    current_manifest["object"]["provenance"].pop("created_at")
+    legacy_manifest["object"]["provenance"].pop("created_at")
+    assert current_manifest["object"] == legacy_manifest["object"]
+    assert current_bytes == legacy_bytes
+    assert check_pack(load_pack_for_check(tmp_path / "current"), mode=CheckMode.BROWSE).integrity is IntegrityVerdict.VALID
+
+
+def test_sparse_successful_replacement_returns_published_destination(monkeypatch, tmp_path) -> None:
+    from tests.substrate.viewer_path_reconstruct import reconstruct_new
+
+    out = tmp_path / "pack"
+    _install_source_trees(monkeypatch, (_source_tree(_section("1", "before")),))
+    first = export_work_pack("1/2000", out, quiet=True)
+    _install_source_trees(monkeypatch, (_source_tree(_section("1", "after")),))
+    second = export_work_pack("1/2000", out, quiet=True)
+    assert first.pack_id != second.pack_id
+    assert second.out_dir == str(out)
+    assert reconstruct_new(out, "2000-01-01") == {"section:1": "after"}
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["pack"]
+
+
+@pytest.mark.parametrize("text,rendered", [("", ""), (" \n\t", ""), ("ordinary é 😀\nchild", "ordinary é 😀\nchild")])
+def test_sparse_supported_source_text_projection(monkeypatch, tmp_path, text, rendered) -> None:
+    from tests.substrate.viewer_path_reconstruct import reconstruct_new
+
+    _install_source_trees(monkeypatch, (_source_tree(_section("1", text)),))
+    out = tmp_path / "pack"
+    export_work_pack("1/2000", out, quiet=True)
+    # Existing text-leaf projection omits whitespace-only prose; admission
+    # qualifies original subtree selection, not raw-text rendering equality.
+    assert reconstruct_new(out, "2000-01-01") == {"section:1": rendered}
+    assert check_pack(load_pack_for_check(out), mode=CheckMode.BROWSE).integrity is IntegrityVerdict.VALID
+
+
+@pytest.mark.parametrize("finalized", [False, True])
+def test_sparse_finalize_failure_aborts_remaining_streams_once(monkeypatch, tmp_path, finalized) -> None:
+    from lawvm.substrate import codec
+
+    if not codec.zstd_available():
+        pytest.skip("zstandard library not installed")
+    _install_source_trees(monkeypatch, (_source_tree(_section("1", "ordinary")),))
+    out = tmp_path / "pack"
+    out.mkdir()
+    (out / "prior").write_bytes(b"independent previous generation")
+    before = _pack_bytes(out)
+    opened = []
+    finalized_calls = []
+    original_init = exporter_mod._LayerWriter.__init__
+    original_close = exporter_mod._LayerWriter.close
+
+    def capture(self, *args, **kwargs):
+        original_init(self, *args, **kwargs)
+        opened.append(self)
+
+    def fail_close(self):
+        finalized_calls.append(self)
+        if finalized:
+            original_close(self)
+        raise OSError("finalization failed")
+
+    monkeypatch.setattr(exporter_mod._LayerWriter, "__init__", capture)
+    monkeypatch.setattr(exporter_mod._LayerWriter, "close", fail_close)
+    with pytest.raises(OSError, match="finalization failed"):
+        export_work_pack("1/2000", out, storage_codec="zstd", quiet=True)
+    assert len(finalized_calls) == 1
+    assert all(writer._fh.closed for writer in opened)
+    assert _pack_bytes(out) == before
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["pack"]
