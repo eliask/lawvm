@@ -21,6 +21,7 @@ affordance INDEPENDENTLY fires on the same node (``corroborating_producers`` nam
 them); otherwise ``SINGLE_WITNESS``. Absence of contradiction is not corroboration.
 """
 import json
+import base64
 import re
 import urllib.error
 import urllib.request
@@ -42,6 +43,7 @@ from lawvm.ingest.defacsimile import (
 from lawvm.ingest.metadata import decode_metadata
 from lawvm.ingest.page_elements import line_is_bare_page_number
 from lawvm.ingest.simulacrum import PageSimulacrum, SpanRef
+from lawvm.ingest.blackboard import ViewObservation, receive_views
 
 DEFAULT_BASE_URL = "http://127.0.0.1:8080"
 
@@ -657,12 +659,23 @@ class DeFacsimileAdjudicator:
             pass
         return "qwen"
 
-    def _payload(self, system: str, user: str) -> dict[str, object]:
+    def _payload(self, system: str, user: str, *, views: Sequence[ViewObservation] = ()) -> dict[str, object]:
+        content: str | list[dict[str, object]] = user
+        if views:
+            parts: list[dict[str, object]] = [{"type": "text", "text": user}]
+            for view in views:
+                parts.append({"type": "text", "text": (
+                        f"DETECTION ONLY image; source={view.source_artifact_digest}; page={view.page.page_num}; "
+                        f"crop PDF points bottom-left={view.bbox}; dpi={view.dpi}. "
+                        "Never transcribe new text into an arrangement claim."
+                    )})
+                parts.append({"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(view.png).decode("ascii")}})
+            content = parts
         return {
             "model": self._resolve_model(),
             "messages": [
                 {"role": "system", "content": system},
-                {"role": "user", "content": user},
+                {"role": "user", "content": content},
             ],
             "max_tokens": self._max_tokens,
             "temperature": self._temperature,
@@ -675,9 +688,10 @@ class DeFacsimileAdjudicator:
 
     # -- transport seam (overridable / mockable in tests) -------------------
 
-    def _chat(self, system: str, user: str, *, window: str) -> str:
+    def _chat(self, system: str, user: str, *, window: str, views: Sequence[ViewObservation] = ()) -> str:
         """POST one chat turn; return content. Raise on truncation / transport error."""
-        data = json.dumps(self._payload(system, user)).encode("utf-8")
+        payload = self._payload(system, user, views=views) if views else self._payload(system, user)
+        data = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(
             f"{self._base_url}/v1/chat/completions",
             data=data,
@@ -751,6 +765,7 @@ class DeFacsimileAdjudicator:
         region: Sequence[SpanRef],
         region_marks: Sequence[object],
         region_notes: Sequence[str],
+        *, views: Sequence[ViewObservation] = (),
     ) -> "RegionResult":
         """Adjudicate ONE blackboard region → claims + affordance control lines.
 
@@ -768,6 +783,7 @@ class DeFacsimileAdjudicator:
         """
         from lawvm.ingest.blackboard import parse_affordance_line
 
+        receive_views(views, region, window)
         recurrence = document_recurrence(window)
         win_id = "+".join(str(p.page_num) for p in window)
         context_lines: list[str] = []
@@ -785,13 +801,18 @@ class DeFacsimileAdjudicator:
             _node_id(r.page_num, r.node_path[0]) for r in region if r.node_path
         )
         user = (
-            "Compose these consecutive pages, resolving the seam. FOCUS on the "
+            "Compose the supplied source pages, resolving the seam. FOCUS on the "
             f"region: {region_ids}.\n"
+            "VIEW requires: VIEW <page> <x0> <y0> <x1> <y1>, PDF points, origin bottom-left. "
+            "A VIEW is detection only; it never supplies new claim text.\n"
             + ("\n".join(context_lines) + "\n\n" if context_lines else "\n")
             + _render_window(window)
         )
         try:
-            content = self._chat(_SYSTEM_PROMPT, user, window=win_id)
+            if views:
+                content = self._chat(_SYSTEM_PROMPT, user, window=win_id, views=views)
+            else:
+                content = self._chat(_SYSTEM_PROMPT, user, window=win_id)
         except AdjudicationTruncated:
             fallback = _deterministic_fallback_ledger(window)
             return RegionResult(claims=fallback.claims, affordances=(), truncated=True)

@@ -344,6 +344,23 @@ carrying `{region, mark_kind, producer_id, round, evidence_refs, rationale}`.
 - Marks are append-mostly and reversible (AGENTS §1.8); a decision supersedes its
   candidate but the candidate + its evidence stay in the journal for audit.
 
+The maintained blackboard profile admits only an identical complete assertion
+as a retry (observation round alone is excluded). Changed claims remain evidence.
+A decision binds its operation and exact target/absorbed population; current
+claims are derived by one checked active-decision fold. An optional `resolves`
+tuple names every exact earlier active candidate using intrinsic
+`lawvm.blackboard.mark.v1` content IDs, including each original recorded round.
+Only that complete current conflict can close. Historical `CONTESTED` marks do
+not keep a resolved region live; a changed decision can reopen it. Overlapping
+claim populations remain unresolved and receive verified deterministic fallback;
+there is no append-order precedence or general overlapping-region resolver.
+An earlier decision does not answer a later explicit OPEN/DEFER request; only a
+new admitted assertion covering that population can retire the need. Replaying
+the old assertion is evidence, not new work. This temporal context obligation
+does not choose among conflicting legal arrangements.
+Missing `resolves` reads as empty; unchanged healthy journals retain their old
+bytes. This does not retain the old implicit latest-decision selection rule.
+
 ### 7.2 Affordances (a typed, extensible dispatch table — control lines the harness acts on)
 
 The affordance set is deliberately **open** (you cannot enumerate every needed
@@ -401,6 +418,34 @@ leaves no `UNDECIDED`/`OPEN`/`CONTESTED` region (fixpoint), OR the budget
 what is visible, typed `context_exhausted` (falling back to the deterministic
 `compose_pages` claim for that region, never a silent drop). `verify_ledger` gates the
 emitted ledger exactly as in M1 — a failed model ledger never reaches the output.
+
+Current stop reporting distinguishes `fixpoint` (no live work), `stalled`
+(selected work made no useful change), `budget_exhausted`, and
+`externally_waiting` (an exact signaled condition has no valid offered-restart
+resolution). Priority and `wants` remain deterministic; no fairness/completion
+claim follows from selecting one region. Acquired context pending delivery to
+its requesting source remains an obligation even if that turn also posted a
+decision; bounded undelivered context receives typed fallback.
+
+One admitted source window is the actual model input: mandatory region and
+adjacent pages plus cumulative accepted PAGE/EXPAND/VIEW pages must fit
+`max_context_pages`. Over-cap or unavailable requests are named residue, never
+silently truncated. PAGE and NOTE changes reach the next call; unchanged
+requests buy no progress. VIEW requires an explicit crop in **PDF points,
+origin bottom-left**, the operational frame of `render_region_crop`; generic
+source-anchor bbox conventions must not be copied implicitly. Bbox-less VIEW is
+explicitly unavailable in this profile. Successful crops reach the existing
+adjudicator's multimodal message as detection-only PNG bytes bound to the exact
+original page, requesting region and source artifact. They never originate text.
+
+Visual observations are bounded, run-local evidence returned on
+`BlackboardResult`; the persisted workspace alone cannot replay a visual prompt.
+The outer document/workspace wrapper does not preserve a complete visual
+dossier, and undelivered obligations are not deemed settled by returning a
+verified ledger. No persistent image cache, source-revision journal admission
+guarantee or new L1 transcription route is introduced. The selected profile has
+no settled-prefix channel; PREFIX is named unavailable. The default
+`single_pass` route and independent ledger verification remain unchanged.
 
 ### 7.5 Token economy & determinism firewall
 

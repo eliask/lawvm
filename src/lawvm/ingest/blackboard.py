@@ -14,9 +14,10 @@ knowledge sources (the seam adjudicator as the first, others behind the extensib
 dispatch table) READ the marks in their bounded region and POST decision marks +
 affordance CONTROL lines the harness acts on (PAGE / EXPAND / VIEW / NOTES /
 PREFIX). The controller schedules the next source on the highest-value
-UNDECIDED/OPEN/CONTESTED region; the loop terminates at a stigmergic fixpoint (a
-full sweep adds no marks and leaves no live region) OR on budget exhaustion, at
-which point the residue is decided with what is visible — typed
+UNDECIDED/OPEN/CONTESTED region; no live work is a fixpoint. A selected no-op
+with unresolved work is stalled; external conditions and budget exhaustion stay
+distinct. On bounded termination,
+the residue is decided with what is visible — typed
 ``context_exhausted`` — falling back to the deterministic ``compose_pages`` claim
 for that region, NEVER a silent drop.
 
@@ -59,13 +60,14 @@ import hashlib
 import json
 from dataclasses import dataclass, field, replace
 from enum import Enum
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from itertools import chain
 
 from typing import override
 
 from lawvm.core.source_document.anchors import BBox, SourceAnchor
 from lawvm.core.source_document.extraction import SourceManifestation
-from lawvm.core.source_document.ir import SourceDocumentNode
+from lawvm.core.source_document.ir import AssuranceTier, SourceDocumentNode
 from lawvm.ingest.defacsimile import (
     DeFacsimileClaim,
     DeFacsimileLedger,
@@ -84,6 +86,8 @@ from lawvm.ingest.defacsimile import (
 )
 from lawvm.ingest.metadata import decode_metadata
 from lawvm.ingest.simulacrum import PageSimulacrum, SpanRef
+
+RegionKey = tuple[tuple[int, tuple[int, ...]], ...]
 
 def _json_region_key(value: object) -> tuple[int, tuple[int, ...]]:
     if not isinstance(value, (list, tuple)) or len(value) != 2:
@@ -203,11 +207,6 @@ _EPISTEMIC_KINDS = frozenset(
 # human. Neither is a decision; neither originates or alters composed text.
 _ROUTING_KINDS = frozenset({MarkKind.GARBLE, MarkKind.ESCALATE})
 
-# The epistemic marks that make a region LIVE (the controller keeps scheduling
-# until no live region remains and a sweep adds nothing). A ROUTING mark does NOT
-# make a region live for the composer — it is handed off, not re-scheduled.
-_LIVE_EPISTEMIC = frozenset({MarkKind.OPEN, MarkKind.CONTESTED})
-
 # Which decision mark a resolved op promotes from.
 _OP_TO_DECISION = {
     DeFacsimileOp.DROP_FURNITURE: MarkKind.DECIDE_DROP,
@@ -241,9 +240,14 @@ class Mark:
     # data, resume state, suggested owner). A CONDITION stays live until a handler
     # picks a restart (journaled as an ``EscalationResolution``).
     escalation: Escalation | None = None
+    resolves: tuple[str, ...] = ()
 
     @property
-    def region_key(self) -> tuple[tuple[int, tuple[int, ...]], ...]:
+    def mark_id(self) -> str:
+        return hashlib.sha256(b"lawvm.blackboard.mark.v1\0" + _assertion_bytes(self, include_round=True)).hexdigest()
+
+    @property
+    def region_key(self) -> RegionKey:
         """Order-independent canonical identity of the region (for grouping)."""
         return tuple(sorted((r.page_num, r.node_path) for r in self.region))
 
@@ -313,6 +317,8 @@ class AffordanceRequest:
 
     kind: AffordanceKind
     args: tuple[str, ...] = ()
+    # VIEW coordinates: PDF points, origin bottom-left; never normalized or
+    # implicitly copied from SourceAnchor's differently framed bbox.
     bbox: tuple[float, float, float, float] | None = None
     page_num: int | None = None
     note_text: str = ""
@@ -332,13 +338,18 @@ class BlackboardBudget:
     max_views: int = 3
     max_rounds: int = 8
 
+    def __post_init__(self) -> None:
+        for value in (self.max_context_pages, self.max_expansions, self.max_views, self.max_rounds):
+            if type(value) is not int or value < 0:
+                raise ValueError("blackboard budgets must be non-negative exact integers")
+
 
 @dataclass
 class BudgetLedger:
     """Mutable per-run tally of consumed budget (checked before each read)."""
 
     expansions_used: int = 0
-    views_used: int = 0
+    views_used: int = 0  # actual crop attempts; successful observations are separate
     pages_read: int = 0
 
     def can_expand(self, budget: BlackboardBudget) -> bool:
@@ -361,20 +372,20 @@ class Workspace:
     """The shared blackboard: the ordered mark journal + the notes scratch.
 
     Append-mostly (a mark is never mutated in place; a decision SUPERSEDES a
-    candidate by being posted, and ``resolved_regions`` records which regions are
-    closed). ``notes`` is the free-note scratch a NOTE affordance writes / a NOTES
+    candidate by being posted; exact resolution references close its named
+    conflict). ``notes`` is the free-note scratch a NOTE affordance writes / a NOTES
     affordance reads. ``digest`` is content-addressed over the whole journal so the
     same simulacra ⇒ a byte-identical workspace.
     """
 
     marks: list[Mark] = field(default_factory=list)
-    notes: dict[tuple[tuple[int, tuple[int, ...]], ...], list[str]] = field(
+    notes: dict[RegionKey, list[str]] = field(
         default_factory=dict
     )
     # region_key → the set of extra page numbers an EXPAND affordance widened the
     # region's window to (the multi-page-table carried-open-tail increment). Persisted
     # so a re-scheduling of the region sees the widened window.
-    expansions: dict[tuple[tuple[int, tuple[int, ...]], ...], list[int]] = field(
+    expansions: dict[RegionKey, list[int]] = field(
         default_factory=dict
     )
     # The journaled (condition, chosen_restart, handler) resolutions — a cache-HIT
@@ -383,22 +394,36 @@ class Workspace:
     round: int = 0
 
     def post(self, mark: Mark) -> bool:
-        """Append a mark IF it is new (idempotent — a re-posted mark is a no-op).
+        """Retain changed assertions; only an identical payload is a retry.
 
-        Returns whether the mark was actually added (the fixpoint detector counts
-        real additions only). Identity is (kind, region_key, producer_id) — the
-        same source re-asserting the same call on the same region adds nothing.
+        Observation round is excluded from retry equality, but retained in the
+        original mark's intrinsic ID when a later decision cites it.
         """
+        _validate_decision(mark, None)
+        assertion = _assertion_bytes(mark)
         ident = (mark.kind, mark.region_key, mark.producer_id)
         for existing in self.marks:
             if (existing.kind, existing.region_key, existing.producer_id) == ident:
-                return False
+                if _assertion_bytes(existing) == assertion:
+                    return False
+        if mark.kind in _DECISION_KINDS:
+            _active_decisions(chain(self.marks, (mark,)))
         self.marks.append(mark)
         return True
 
+    def conflict_refs(self, region: tuple[SpanRef, ...]) -> tuple[str, ...]:
+        active = _active_decisions(self.marks)
+        key = _region_key(region)
+        candidates = active.get(key, [])
+        if len({m.claim for m in candidates}) < 2:
+            return ()
+        return tuple(m.mark_id for m in candidates)
+
     def add_note(self, region: tuple[SpanRef, ...], text: str) -> None:
         key = tuple(sorted((r.page_num, r.node_path) for r in region))
-        self.notes.setdefault(key, []).append(text)
+        notes = self.notes.setdefault(key, [])
+        if text not in notes:
+            notes.append(text)
 
     def notes_for(self, region: tuple[SpanRef, ...]) -> tuple[str, ...]:
         key = tuple(sorted((r.page_num, r.node_path) for r in region))
@@ -443,6 +468,8 @@ class Workspace:
         re-run replays the SAME resolution. Fail-loud if the chosen restart is not
         one the signaler offered (a handler may only pick an offered restart).
         """
+        if condition not in {m.escalation for m in self.marks if m.kind is MarkKind.ESCALATE}:
+            raise ValueError("cannot resolve an unsignaled condition; rule_id=blackboard.escalation_binding")
         if chosen_restart not in condition.restarts:
             raise ValueError(
                 f"restart {chosen_restart} not offered by the condition "
@@ -460,6 +487,10 @@ class Workspace:
         A condition with no resolution is UNHANDLED — routed up until the terminal
         (human) handler picks a restart; NEVER silently swallowed.
         """
+        signaled = {m.escalation for m in self.marks if m.kind is MarkKind.ESCALATE and m.escalation is not None}
+        for resolution in self.resolutions:
+            if resolution.condition not in signaled or resolution.chosen_restart not in resolution.condition.restarts:
+                raise ValueError("resolution does not bind a signaled offered restart; rule_id=blackboard.escalation_binding")
         resolved = {r.condition for r in self.resolutions}
         out: list["Escalation"] = []
         for m in self.marks:
@@ -469,7 +500,7 @@ class Workspace:
         return tuple(out)
 
     def marks_for_region(
-        self, region_key: tuple[tuple[int, tuple[int, ...]], ...]
+        self, region_key: RegionKey
     ) -> list[Mark]:
         return [m for m in self.marks if m.region_key == region_key]
 
@@ -616,7 +647,7 @@ class KnowledgeSource:
 
     source_id: str = "knowledge_source"
 
-    def wants(self, workspace: Workspace, region_key: tuple[tuple[int, tuple[int, ...]], ...]) -> bool:
+    def wants(self, workspace: Workspace, region_key: RegionKey) -> bool:
         """Is this source applicable to the scheduled region? (default: yes)."""
         return True
 
@@ -625,6 +656,7 @@ class KnowledgeSource:
         workspace: Workspace,
         region: tuple[SpanRef, ...],
         simulacra: Sequence[PageSimulacrum],
+        *, views: Sequence[ViewObservation] = (),
     ) -> SourceOutput:
         raise NotImplementedError
 
@@ -660,10 +692,70 @@ class ViewFailure:
         }
 
 
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class ViewObservation:
+    """Run-local detection image; bbox is PDF points, origin bottom-left.
+
+    The renderer's operational frame differs from SourceAnchor's generic bbox
+    convention. These coordinates come only from an explicit VIEW control line.
+    Original page objects are shared, never a second source representation.
+    """
+    region: tuple[SpanRef, ...]
+    page: PageSimulacrum
+    source_artifact_digest: str
+    bbox: BBox
+    dpi: int
+    png: bytes
+
+    def __post_init__(self) -> None:
+        if type(self.png) is not bytes or not self.png:
+            raise ValueError("VIEW must produce nonempty PNG bytes")
+        if self.bbox.x1 <= self.bbox.x0 or self.bbox.y1 <= self.bbox.y0:
+            raise ValueError("VIEW requires a positive explicit PDF-point crop")
+        if type(self.dpi) is not int or self.dpi <= 0:
+            raise ValueError("VIEW DPI must be a positive exact integer")
+        digests = {node.anchor.artifact_digest for node in self.page.nodes}
+        if digests != {self.source_artifact_digest}:
+            raise ValueError("VIEW source artifact does not bind original page")
+
+
+def receive_views(
+    views: Sequence[ViewObservation], region: Sequence[SpanRef], pages: Sequence[PageSimulacrum],
+) -> None:
+    """Bind images to independently supplied original input at the receiver."""
+    by_num = _original_page_index(pages)
+    for view in views:
+        if view.region != tuple(region) or by_num.get(view.page.page_num) is not view.page:
+            raise ValueError("VIEW belongs to another source revision/region; rule_id=blackboard.view_binding")
+        if {node.anchor.artifact_digest for node in view.page.nodes} != {view.source_artifact_digest}:
+            raise ValueError("VIEW source artifact mismatch; rule_id=blackboard.view_binding")
+
+
+class _ContextBudgetExceeded(ValueError):
+    """The exact source input cannot fit the declared page budget."""
+
+
+def _source_window(
+    simulacra: Sequence[PageSimulacrum], region: tuple[SpanRef, ...],
+    expansion: Sequence[int], budget: BlackboardBudget,
+) -> tuple[PageSimulacrum, ...]:
+    by_num = _original_page_index(simulacra)
+    _require_original_refs(region, by_num)
+    if not region or any(ref.page_num not in by_num for ref in region):
+        raise ValueError("region page unavailable; rule_id=blackboard.context_binding")
+    if any(type(n) is not int or n not in by_num for n in expansion):
+        raise ValueError("requested context page unavailable; rule_id=blackboard.context_binding")
+    wanted = {ref.page_num for ref in region}
+    wanted.update(n + 1 for n in tuple(wanted) if n + 1 in by_num)
+    wanted.update(expansion)
+    if len(wanted) > budget.max_context_pages:
+        raise _ContextBudgetExceeded("cumulative context page budget exceeded; rule_id=blackboard.context_budget")
+    return tuple(by_num[n] for n in sorted(wanted))
+
+
 @dataclass
 class DispatchContext:
-    """Everything an affordance handler needs to act on a control line."""
-
+    """Affordance results for the same run, requesting source and region."""
     workspace: Workspace
     region: tuple[SpanRef, ...]
     simulacra: Sequence[PageSimulacrum]
@@ -672,86 +764,130 @@ class DispatchContext:
     manifestation: SourceManifestation | None = None
     crop_fn: CropFn | None = None
     view_dpi: int = 200
-    # Read results accumulated for the NEXT scheduling of this region.
-    view_bytes: list[bytes] = field(default_factory=list)
+    views: list[ViewObservation] = field(default_factory=list)
+    attempted_views: set[tuple[int, AffordanceRequest]] = field(default_factory=set)
     view_failures: list[ViewFailure] = field(default_factory=list)
-    expanded_pages: list[int] = field(default_factory=list)
+    deferred: bool = False
+
+    @property
+    def view_bytes(self) -> list[bytes]:
+        return [view.png for view in self.views]
+
+    @property
+    def expanded_pages(self) -> list[int]:
+        return list(self.workspace.expansion_for(self.region))
+
+
+def _context_residue(ctx: DispatchContext, detail: str) -> None:
+    ctx.deferred = True
+    ctx.workspace.post(Mark(
+        kind=MarkKind.DEFER, region=ctx.region, producer_id="controller:context",
+        round=ctx.workspace.round, rationale=detail,
+    ))
+
+
+def _admit_pages(ctx: DispatchContext, pages: Sequence[int]) -> bool:
+    try:
+        _source_window(ctx.simulacra, ctx.region, (*ctx.workspace.expansion_for(ctx.region), *pages), ctx.budget)
+    except ValueError as exc:
+        _context_residue(ctx, str(exc))
+        return False
+    return True
 
 
 def _handle_view(ctx: DispatchContext, req: AffordanceRequest) -> None:
-    """VIEW <n> [bbox] — rasterize a page crop via ``visual.render_region_crop``.
-
-    Bounded by ``max_views``. The crop function is INJECTED (``ctx.crop_fn``) so
-    tests fake it; the live path imports ``lawvm.ingest.visual`` LAZILY so the
-    harness runs whether or not the (parallel-track-owned) module exists yet.
-    """
-    if not ctx.used.can_view(ctx.budget):
+    page_num = req.page_num if req.page_num is not None else (ctx.region[0].page_num if ctx.region else 0)
+    if req.bbox is None:
+        detail = "VIEW requires explicit PDF-point bottom-left bbox; rule_id=blackboard.view_bbox_unavailable"
+        ctx.view_failures.append(ViewFailure(page_num=page_num, region=ctx.region, detail=detail))
+        _context_residue(ctx, detail)
         return
-    page_num = req.page_num if req.page_num is not None else (
-        ctx.region[0].page_num if ctx.region else 0
-    )
-    _bt = req.bbox if req.bbox is not None else (0.0, 0.0, 1.0, 1.0)
-    bbox = BBox(*_bt)
     try:
+        bbox = BBox(*req.bbox)
+        if bbox.x1 <= bbox.x0 or bbox.y1 <= bbox.y0:
+            raise ValueError("degenerate VIEW bbox")
+    except (ValueError, TypeError) as exc:
+        _context_residue(ctx, f"invalid VIEW bbox: {exc}")
+        return
+    if any(view.page.page_num == page_num and view.bbox == bbox and view.dpi == ctx.view_dpi for view in ctx.views):
+        return
+    if type(ctx.view_dpi) is not int or ctx.view_dpi <= 0:
+        _context_residue(ctx, "invalid VIEW DPI")
+        return
+    request = (ctx.view_dpi, replace(req, page_num=page_num, args=(), note_text=""))
+    if request in ctx.attempted_views:
+        ctx.deferred = True  # the retained failed attempt remains unresolved
+        return
+    if not ctx.used.can_view(ctx.budget):
+        _context_residue(ctx, "VIEW budget exhausted; rule_id=blackboard.view_budget")
+        return
+    if not _admit_pages(ctx, (page_num,)):
+        return
+    page = next(p for p in ctx.simulacra if p.page_num == page_num)
+    try:
+        digests = {node.anchor.artifact_digest for node in page.nodes}
+        if len(digests) != 1:
+            raise ValueError("VIEW page has no unique source artifact")
+        digest, = digests
+        if ctx.manifestation is not None and ctx.manifestation.artifact_digest != digest:
+            raise ValueError("VIEW manifestation differs from original page")
+        if ctx.crop_fn is None and ctx.manifestation is None:
+            raise ValueError("VIEW crop capability unavailable")
+        ctx.attempted_views.add(request)
+        ctx.used.views_used += 1
         if ctx.crop_fn is not None:
-            # Injected (test) crop takes the frozen ``render_region_crop`` shape.
             data = ctx.crop_fn(ctx.manifestation, page_num, bbox, ctx.view_dpi)
         elif ctx.manifestation is not None:
-            # Live path: the real primitive needs a concrete manifestation.
             from lawvm.ingest.visual import render_region_crop
-
-            data = render_region_crop(
-                ctx.manifestation, page_num, bbox, ctx.view_dpi
-            )
+            data = render_region_crop(ctx.manifestation, page_num, bbox, ctx.view_dpi)
         else:
-            return  # no crop capability / no manifestation — VIEW is a typed no-op
+            raise ValueError("VIEW crop capability unavailable")
+        observation = ViewObservation(region=ctx.region, page=page, source_artifact_digest=digest,
+                                      bbox=bbox, dpi=ctx.view_dpi, png=data)
     except Exception as exc:
-        ctx.view_failures.append(
-            ViewFailure(
-                page_num=page_num,
-                region=ctx.region,
-                detail=f"{type(exc).__name__}: {exc}",
-            )
-        )
+        ctx.view_failures.append(ViewFailure(page_num=page_num, region=ctx.region, detail=f"{type(exc).__name__}: {exc}"))
+        _context_residue(ctx, f"VIEW failed: {type(exc).__name__}: {exc}")
         return
-    ctx.used.views_used += 1
-    ctx.view_bytes.append(data)
+    ctx.views.append(observation)
+    ctx.workspace.add_expansion(ctx.region, (page_num,))
 
 
 def _handle_expand(ctx: DispatchContext, req: AffordanceRequest) -> None:
-    """EXPAND <lo> <hi> — widen the region window (bounded by ``max_expansions``).
-
-    THE keystone increment: a multi-page (3+) table is joined by EXPANDing the seam
-    window across the carried-open table tail. The widened page set is persisted on
-    the workspace (``add_expansion``) so the region's NEXT scheduling sees the full
-    3+-page window and the seam adjudicator folds the carried-open tail. Bounded by
-    ``max_expansions`` (and, via ``max_context_pages``, the total window width).
-    """
-    if not ctx.used.can_expand(ctx.budget):
-        return
     try:
-        lo = int(req.args[0])
-        hi = int(req.args[1])
+        lo, hi = int(req.args[0]), int(req.args[1])
     except (IndexError, ValueError):
+        _context_residue(ctx, "invalid EXPAND request")
         return
-    # Cap the widening at max_context_pages so a runaway EXPAND cannot blow the window.
-    hi = min(hi, lo + ctx.budget.max_context_pages - 1)
-    ctx.used.expansions_used += 1
-    added: list[int] = []
-    for n in range(lo, hi + 1):
-        if n not in ctx.expanded_pages:
-            ctx.expanded_pages.append(n)
-        added.append(n)
-    ctx.workspace.add_expansion(ctx.region, added)
+    if lo < 0 or hi < lo:
+        _context_residue(ctx, "invalid EXPAND page bounds")
+        return
+    # Reject oversized ranges before allocating them, then check the real union.
+    if hi - lo + 1 > ctx.budget.max_context_pages:
+        _context_residue(ctx, "cumulative context page budget exceeded; rule_id=blackboard.context_budget")
+        return
+    pages = tuple(range(lo, hi + 1))
+    if set(pages).issubset(ctx.workspace.expansion_for(ctx.region)):
+        return
+    if not ctx.used.can_expand(ctx.budget):
+        _context_residue(ctx, "EXPAND budget exhausted")
+        return
+    if _admit_pages(ctx, pages):
+        ctx.used.expansions_used += 1
+        ctx.workspace.add_expansion(ctx.region, pages)
 
 
 def _handle_page(ctx: DispatchContext, req: AffordanceRequest) -> None:
-    """PAGE <n> — request a page's blocks be included (bounded by ``max_context_pages``)."""
-    if not ctx.used.can_page(ctx.budget):
+    if type(req.page_num) is not int or req.page_num < 0:
+        _context_residue(ctx, "invalid PAGE request")
         return
-    ctx.used.pages_read += 1
-    if req.page_num is not None and req.page_num not in ctx.expanded_pages:
-        ctx.expanded_pages.append(req.page_num)
+    if req.page_num in ctx.workspace.expansion_for(ctx.region):
+        return
+    if not ctx.used.can_page(ctx.budget):
+        _context_residue(ctx, "PAGE acquisition budget exhausted")
+        return
+    if _admit_pages(ctx, (req.page_num,)):
+        ctx.used.pages_read += 1
+        ctx.workspace.add_expansion(ctx.region, (req.page_num,))
 
 
 def _handle_notes(ctx: DispatchContext, req: AffordanceRequest) -> None:
@@ -765,8 +901,8 @@ def _handle_notes(ctx: DispatchContext, req: AffordanceRequest) -> None:
 
 
 def _handle_prefix(ctx: DispatchContext, req: AffordanceRequest) -> None:
-    """PREFIX — a READ of the reduced-so-far prefix; surfaced by the controller."""
-    return
+    """This bounded profile has no settled-prefix input channel."""
+    _context_residue(ctx, "PREFIX unavailable; rule_id=blackboard.prefix_unavailable")
 
 
 def _handle_note(ctx: DispatchContext, req: AffordanceRequest) -> None:
@@ -777,6 +913,7 @@ def _handle_note(ctx: DispatchContext, req: AffordanceRequest) -> None:
 
 def _handle_defer(ctx: DispatchContext, req: AffordanceRequest) -> None:
     """DEFER — WRITE a DEFER epistemic mark (re-schedule with more context)."""
+    ctx.deferred = True
     ctx.workspace.post(
         Mark(
             kind=MarkKind.DEFER,
@@ -889,7 +1026,7 @@ def parse_affordance_line(line: str) -> AffordanceRequest | None:
 class ScheduledRegion:
     """A region the controller schedules, with its scheduling priority."""
 
-    region_key: tuple[tuple[int, tuple[int, ...]], ...]
+    region_key: RegionKey
     region: tuple[SpanRef, ...]
     priority: int  # lower = scheduled first
 
@@ -906,70 +1043,184 @@ _PRIORITY_OPEN = 1
 _PRIORITY_CANDIDATE = 2
 
 
-def _decided_region_keys(ws: Workspace) -> set:
-    """Region keys that already carry a DECISION mark (closed regions)."""
-    return {m.region_key for m in ws.marks if m.kind in _DECISION_KINDS}
+def _assertion_bytes(mark: Mark, *, include_round: bool = False) -> bytes:
+    row = _mark_json(mark)
+    if not include_round:
+        del row["round"]
+    return json.dumps(row, ensure_ascii=False, sort_keys=True).encode("utf-8")
 
 
-def _live_regions(ws: Workspace) -> list[ScheduledRegion]:
-    """The UNDECIDED / OPEN / CONTESTED regions, in deterministic schedule order.
+def _validate_decision(mark: Mark, simulacra: Sequence[PageSimulacrum] | None) -> None:
+    if (type(mark) is not Mark or type(mark.kind) is not MarkKind
+        or type(mark.producer_id) is not str or type(mark.round) is not int or mark.round < 0
+        or type(mark.rationale) is not str):
+        raise ValueError("mark must retain exact scalar species; rule_id=blackboard.decision_binding")
+    if type(mark.resolves) is not tuple or any(type(ref) is not str or not ref for ref in mark.resolves):
+        raise ValueError("resolution references must be exact strings; rule_id=blackboard.resolution_binding")
+    if mark.kind is MarkKind.ESCALATE:
+        if mark.escalation is None or mark.escalation.region != mark.region or mark.escalation.origin_producer != mark.producer_id:
+            raise ValueError("escalation must bind its exact signaled subject; rule_id=blackboard.escalation_binding")
+    elif mark.escalation is not None:
+        raise ValueError("only ESCALATE carries a condition; rule_id=blackboard.escalation_binding")
+    if mark.kind not in _DECISION_KINDS:
+        if mark.claim is not None or mark.resolves:
+            raise ValueError("nondecision carries claim/resolution; rule_id=blackboard.decision_binding")
+        return
+    claim = mark.claim
+    if type(claim) is not DeFacsimileClaim:
+        raise ValueError("decision requires a typed claim; rule_id=blackboard.decision_binding")
+    if (type(claim.targets) is not tuple or type(claim.absorbed) is not tuple
+        or type(claim.corroborating_producers) is not tuple
+        or any(type(producer) is not str for producer in claim.corroborating_producers)
+        or type(claim.tier) is not AssuranceTier
+        or type(claim.method) is not str or type(claim.rationale) is not str):
+        raise ValueError("decision claim must retain exact field species; rule_id=blackboard.decision_binding")
+    if type(claim.op) is not DeFacsimileOp or _OP_TO_DECISION[claim.op] is not mark.kind:
+        raise ValueError("decision kind/claim operation mismatch; rule_id=blackboard.decision_binding")
+    refs = (*claim.targets, *claim.absorbed)
+    if (type(mark.region) is not tuple or any(type(ref) is not SpanRef for ref in (*mark.region, *refs))
+        or any(type(ref.page_num) is not int or ref.page_num < 0 or type(ref.node_path) is not tuple or not ref.node_path
+               or any(type(index) is not int or index < 0 for index in ref.node_path) for ref in (*mark.region, *refs))):
+        raise ValueError("decision references must retain exact species; rule_id=blackboard.decision_binding")
+    if not refs or len(set(refs)) != len(refs) or len(set(mark.region)) != len(mark.region) or set(refs) != set(mark.region):
+        raise ValueError("decision region must exactly bind duplicate-free claim; rule_id=blackboard.decision_binding")
+    if simulacra is not None:
+        _require_original_refs(refs, _original_page_index(simulacra))
 
-    A region is LIVE when it carries an OPEN or CONTESTED epistemic mark, OR a
-    CANDIDATE mark with no DECISION yet. Decided regions are dropped. The result is
-    sorted by (priority, region_key) so scheduling is reproducible.
-    """
-    decided = _decided_region_keys(ws)
-    # A CONTESTED region is LIVE even if it carries decision marks — the conflict
-    # is precisely BETWEEN two decisions, so "decided" does not close it. Every
-    # other region is closed once any decision owns it.
-    contested = {m.region_key for m in ws.marks if m.kind is MarkKind.CONTESTED}
-    best: dict[tuple[tuple[int, tuple[int, ...]], ...], ScheduledRegion] = {}
 
-    def _consider(mark: Mark, priority: int) -> None:
-        if mark.region_key in decided and mark.region_key not in contested:
-            return
+def _original_page_index(simulacra: Sequence[PageSimulacrum]) -> dict[int, PageSimulacrum]:
+    pages = {p.page_num: p for p in simulacra}
+    if len(pages) != len(simulacra):
+        raise ValueError("duplicate original page numbers; rule_id=blackboard.context_binding")
+    return pages
+
+
+def _require_original_refs(refs: Sequence[SpanRef], pages: Mapping[int, PageSimulacrum]) -> None:
+    for ref in refs:
+        page = pages.get(ref.page_num)
+        if page is None or not ref.node_path:
+            raise ValueError("region addresses absent source; rule_id=blackboard.decision_binding")
+        children = page.nodes
+        for index in ref.node_path:
+            if index >= len(children):
+                raise ValueError("region addresses absent node; rule_id=blackboard.decision_binding")
+            children = children[index].children
+
+
+def _active_decisions(
+    marks: Iterable[Mark], simulacra: Sequence[PageSimulacrum] | None = None,
+) -> dict[RegionKey, list[Mark]]:
+    """Receive the complete journal; no mutable-list qualification is cached."""
+    active: dict[RegionKey, list[Mark]] = {}
+    seen: set[bytes] = set()
+    pages = _original_page_index(simulacra) if simulacra is not None else None
+    for mark in marks:
+        _validate_decision(mark, None)
+        if pages is not None:
+            _require_original_refs(mark.region, pages)
+        if mark.kind not in _DECISION_KINDS:
+            continue
+        assertion = _assertion_bytes(mark)
+        if assertion in seen:
+            continue
+        seen.add(assertion)
+        current = active.setdefault(mark.region_key, [])
+        if mark.resolves:
+            refs = mark.resolves
+            if (type(refs) is not tuple or any(type(ref) is not str for ref in refs)
+                or len(set(refs)) != len(refs)
+                or set(refs) != {m.mark_id for m in current}
+                or len({m.claim for m in current}) < 2):
+                raise ValueError("resolution must bind entire current conflict; rule_id=blackboard.resolution_binding")
+            current.clear()
+        current.append(mark)
+    return active
+
+
+def _overlaps(first: tuple[SpanRef, ...], second: tuple[SpanRef, ...]) -> bool:
+    return any(
+        a.page_num == b.page_num
+        and (a.node_path[:len(b.node_path)] == b.node_path or b.node_path[:len(a.node_path)] == a.node_path)
+        for a in first for b in second
+    )
+
+
+def _conflicting_regions(active: dict[RegionKey, list[Mark]]) -> set[RegionKey]:
+    conflicts = {key for key, marks in active.items() if len({m.claim for m in marks}) > 1}
+    # Index tree prefixes once: an actually owned parent conflicts with every
+    # region owning a descendant. Siblings alone do not conflict. This avoids
+    # rescanning all pairs of growing region populations.
+    owners: dict[tuple[int, tuple[int, ...]], set[RegionKey]] = {}
+    addressed: set[tuple[int, tuple[int, ...]]] = set()
+    for key, marks in active.items():
+        for ref in marks[0].region:
+            addressed.add((ref.page_num, ref.node_path))
+            for length in range(1, len(ref.node_path) + 1):
+                owners.setdefault((ref.page_num, ref.node_path[:length]), set()).add(key)
+    for address in addressed:
+        if len(owners[address]) > 1:
+            conflicts.update(owners[address])
+    return conflicts
+
+
+def _live_regions(ws: Workspace, pending: Sequence[tuple[SpanRef, ...]] = ()) -> list[ScheduledRegion]:
+    return _live_from_active(ws, _active_decisions(ws.marks), pending)
+
+
+def _live_from_active(
+    ws: Workspace, active: dict[RegionKey, list[Mark]],
+    pending: Sequence[tuple[SpanRef, ...]] = (),
+) -> list[ScheduledRegion]:
+    # Private derivation inside the computation that just received this journal;
+    # the public mutable journal is checked afresh at every receiving cut.
+    conflicts = _conflicting_regions(active)
+    positions: dict[int, int] = {}
+    for index, mark in enumerate(ws.marks):
+        positions.setdefault(id(mark), index)
+    latest_owned: dict[SpanRef, int] = {}
+    for key, marks in active.items():
+        if key not in conflicts:
+            position = max(positions[id(mark)] for mark in marks)
+            latest_owned.update((ref, position) for ref in marks[0].region)
+    best: dict[RegionKey, ScheduledRegion] = {
+        _region_key(region): ScheduledRegion(region_key=_region_key(region), region=region, priority=_PRIORITY_OPEN)
+        for region in pending
+    }
+    for key in conflicts:
+        mark = active[key][0]
+        best[key] = ScheduledRegion(region_key=key, region=mark.region, priority=_PRIORITY_CONTESTED)
+    for index, mark in enumerate(ws.marks):
+        if mark.kind in {MarkKind.OPEN, MarkKind.DEFER}:
+            # An earlier decision cannot answer a later explicit request. Only
+            # a new admitted assertion after it owns that epistemic population.
+            if mark.region and all(ref in latest_owned and latest_owned[ref] > index for ref in mark.region):
+                continue
+        elif mark.region_key in active or (mark.region and all(ref in latest_owned for ref in mark.region)):
+            # A qualified expanded claim can explicitly own every member of the
+            # original narrower candidate; no target is inferred or broadened.
+            continue
+        priority = _PRIORITY_OPEN if mark.kind is MarkKind.OPEN else _PRIORITY_CANDIDATE
+        if mark.kind not in _CANDIDATE_KINDS and mark.kind not in {MarkKind.OPEN, MarkKind.DEFER}:
+            continue
         prior = best.get(mark.region_key)
         if prior is None or priority < prior.priority:
-            best[mark.region_key] = ScheduledRegion(
-                region_key=mark.region_key, region=mark.region, priority=priority
-            )
-
-    for m in ws.marks:
-        if m.kind is MarkKind.CONTESTED:
-            _consider(m, _PRIORITY_CONTESTED)
-        elif m.kind is MarkKind.OPEN:
-            _consider(m, _PRIORITY_OPEN)
-        elif m.kind in _CANDIDATE_KINDS or m.kind is MarkKind.DEFER:
-            _consider(m, _PRIORITY_CANDIDATE)
-
-    return sorted(best.values(), key=lambda s: (s.priority, s.region_key))
+            best[mark.region_key] = ScheduledRegion(region_key=mark.region_key, region=mark.region, priority=priority)
+    return sorted(best.values(), key=lambda item: (item.priority, item.region_key))
 
 
-def _detect_contests(ws: Workspace) -> bool:
-    """Post CONTESTED where two producers posted CONFLICTING decisions on a region.
-
-    A conflict = two DIFFERENT decision kinds on the same region_key from different
-    producers (e.g. one DECIDE_DROP, another DECIDE_KEEP). Returns whether any new
-    CONTESTED mark was added (feeds the fixpoint detector).
-    """
-    by_region: dict[tuple[tuple[int, tuple[int, ...]], ...], set] = {}
-    for m in ws.marks:
-        if m.kind in _DECISION_KINDS:
-            by_region.setdefault(m.region_key, set()).add(m.kind)
+def _detect_contests(
+    ws: Workspace, active: dict[RegionKey, list[Mark]] | None = None,
+) -> bool:
+    if active is None:
+        active = _active_decisions(ws.marks)
     added = False
-    for region_key, kinds in by_region.items():
-        if len(kinds) > 1:
-            region = next(m.region for m in ws.marks if m.region_key == region_key)
-            if ws.post(
-                Mark(
-                    kind=MarkKind.CONTESTED,
-                    region=region,
-                    producer_id="controller:contest_detect",
-                    round=ws.round,
-                    rationale=f"conflicting decisions: {sorted(str(k) for k in kinds)}",
-                )
-            ):
-                added = True
+    for key in sorted(_conflicting_regions(active)):
+        marks = active[key]
+        added = ws.post(Mark(
+            kind=MarkKind.CONTESTED, region=marks[0].region,
+            producer_id="controller:contest_detect", round=ws.round,
+            rationale="conflicting decisions: " + ",".join(m.mark_id for m in marks),
+        )) or added
     return added
 
 
@@ -1025,11 +1276,12 @@ class BlackboardResult:
 
     ledger: DeFacsimileLedger
     workspace: Workspace
-    termination: str  # fixpoint | budget_exhausted
-    context_exhausted_regions: tuple[tuple[tuple[int, tuple[int, ...]], ...], ...]
+    termination: str  # fixpoint | stalled | budget_exhausted | externally_waiting
+    context_exhausted_regions: tuple[RegionKey, ...]
     rereads: tuple[RereadRequest, ...] = ()
     escalations: tuple[Escalation, ...] = ()
     view_failures: tuple[ViewFailure, ...] = ()
+    views: tuple[ViewObservation, ...] = ()  # run-local evidence, not journal prompt replay
 
 
 class BlackboardController:
@@ -1038,8 +1290,8 @@ class BlackboardController:
     Round loop (§7): (1) detect contests; (2) find the highest-value live region;
     (3) schedule the applicable knowledge source on it; (4) act on its affordance
     control lines (bounded reads / workspace writes); (5) post its marks. Terminate
-    when a FULL sweep adds no new marks and no live region remains (fixpoint), OR
-    the round budget is exhausted (budget_exhausted) — the residue is then decided
+    when no live region remains (fixpoint), selected work stalls, an external
+    condition awaits handling, or the round budget is exhausted. Residue is decided
     with what is visible, typed ``context_exhausted``, falling back to the
     deterministic ``compose_pages`` claim for that region (NEVER a silent drop).
     """
@@ -1062,122 +1314,161 @@ class BlackboardController:
     def run(
         self, simulacra: Sequence[PageSimulacrum], workspace: Workspace
     ) -> BlackboardResult:
+        originals = tuple(simulacra)
+        _active_decisions(workspace.marks, originals)
         used = BudgetLedger()
         view_failures: list[ViewFailure] = []
+        # Runtime object identity holds custody for this invocation only; it is
+        # never a serialized source/mark identity or a claim of independence.
+        sources_by_custody = {id(source): source for source in self._sources}
+        pending: dict[tuple[int, RegionKey], list[ViewObservation]] = {}
+        attempted_views: dict[tuple[int, RegionKey], set[tuple[int, AffordanceRequest]]] = {}
+        awaiting: dict[tuple[int, RegionKey], tuple[SpanRef, ...]] = {}
         termination = "fixpoint"
         for _ in range(self._budget.max_rounds):
             workspace.round += 1
-            added_this_sweep = _detect_contests(workspace)
-            live = _live_regions(workspace)
+            active = _active_decisions(workspace.marks, originals)
+            _detect_contests(workspace, active)
+            admitted_order = tuple(_assertion_bytes(m, include_round=True) for m in workspace.marks)
+            live = _live_from_active(workspace, active, tuple(awaiting.values()))
             if not live:
-                # No live region: one clean confirming sweep with no additions = fixpoint.
-                if not added_this_sweep:
-                    break
-                continue
-            # Schedule the single highest-value region this round (deterministic).
+                break
             target = live[0]
+            try:
+                window = _source_window(originals, target.region, workspace.expansion_for(target.region), self._budget)
+            except ValueError as exc:
+                _context_residue(DispatchContext(workspace=workspace, region=target.region, simulacra=originals,
+                                                budget=self._budget, used=used), str(exc))
+                termination = "budget_exhausted" if isinstance(exc, _ContextBudgetExceeded) else "stalled"
+                break
+            progressed = False
+            waiting_sources = {custody for (custody, key) in awaiting if key == target.region_key}
             for source in self._sources:
-                if not source.wants(workspace, target.region_key):
+                if waiting_sources and id(source) not in waiting_sources:
                     continue
-                out = source.run(workspace, target.region, simulacra)
-                ctx = DispatchContext(
-                    workspace=workspace,
-                    region=target.region,
-                    simulacra=simulacra,
-                    budget=self._budget,
-                    used=used,
-                    manifestation=self._manifestation,
-                    crop_fn=self._crop_fn,
-                    view_dpi=self._view_dpi,
-                )
+                notes_before_wants = workspace.notes_for(target.region)
+                expansion_before_wants = workspace.expansion_for(target.region)
+                wants = source.wants(workspace, target.region_key)
+                _active_decisions(workspace.marks, originals)
+                if (type(wants) is not bool
+                    or tuple(_assertion_bytes(m, include_round=True) for m in workspace.marks) != admitted_order
+                    or notes_before_wants != workspace.notes_for(target.region)
+                    or expansion_before_wants != workspace.expansion_for(target.region)):
+                    raise ValueError("source applicability cannot publish/mutate input; rule_id=blackboard.context_binding")
+                if not wants:
+                    continue
+                views = pending.setdefault((id(source), target.region_key), [])
+                receive_views(views, target.region, window)
+                marks_before = len(workspace.marks)
+                notes_before = workspace.notes_for(target.region)
                 expansion_before = workspace.expansion_for(target.region)
+                views_before = len(views)
+                out = source.run(workspace, target.region, window, views=tuple(views))
+                awaiting.pop((id(source), target.region_key), None)
+                _active_decisions(workspace.marks, originals)
+                if len(workspace.marks) < len(admitted_order):
+                    raise ValueError("source cannot remove journal evidence; rule_id=blackboard.journal_conservation")
+                for index, mark in enumerate(workspace.marks):
+                    if index < len(admitted_order):
+                        if _assertion_bytes(mark, include_round=True) != admitted_order[index]:
+                            raise ValueError("source cannot rewrite journal evidence; rule_id=blackboard.journal_conservation")
+                    else:
+                        _validate_decision(mark, window)
+                        if any(ref.page_num not in {p.page_num for p in window} for ref in mark.region):
+                            raise ValueError("source journal mutation outside delivered window; rule_id=blackboard.context_binding")
+                ctx = DispatchContext(workspace=workspace, region=target.region, simulacra=originals,
+                                      budget=self._budget, used=used, manifestation=self._manifestation,
+                                      crop_fn=self._crop_fn, view_dpi=self._view_dpi, views=views,
+                                      attempted_views=attempted_views.setdefault((id(source), target.region_key), set()))
                 for req in out.affordances:
                     dispatch_affordance(ctx, req)
                 view_failures.extend(ctx.view_failures)
-                # An EXPAND that widened this region's window IS progress — the
-                # region will re-schedule next round with the fuller 3+-page window.
-                if workspace.expansion_for(target.region) != expansion_before:
-                    added_this_sweep = True
                 for mark in out.marks:
-                    if workspace.post(mark):
-                        added_this_sweep = True
+                    _validate_decision(mark, window)
+                    if any(ref.page_num not in {p.page_num for p in window} for ref in mark.region):
+                        raise ValueError("source mark outside delivered window; rule_id=blackboard.context_binding")
+                    workspace.post(mark)
+                    if mark.kind is MarkKind.DEFER:
+                        ctx.deferred = True
+                context_changed = (notes_before != workspace.notes_for(target.region)
+                                   or expansion_before != workspace.expansion_for(target.region) or len(views) != views_before)
+                if context_changed or ctx.deferred:
+                    awaiting[(id(source), target.region_key)] = target.region
+                progressed = len(workspace.marks) != marks_before or context_changed
                 break
-            if not added_this_sweep:
-                # A scheduled region that produced NOTHING new would spin forever —
-                # close it by deferring to the deterministic residue below.
+            if not progressed:
+                termination = "stalled"
                 break
         else:
             termination = "budget_exhausted"
 
-        ledger, exhausted = self._promote(simulacra, workspace)
+        for (custody, _key), region in awaiting.items():
+            workspace.post(Mark(kind=MarkKind.DEFER, region=region, producer_id=sources_by_custody[custody].source_id,
+                                round=workspace.round, rationale="context_exhausted: acquired input awaits this source; run-local VIEW bytes are not persisted"))
+        ledger, exhausted = self._promote(originals, workspace, tuple(awaiting.values()))
         rereads, escalations = _collect_routed_findings(workspace)
-        return BlackboardResult(
-            ledger=ledger,
-            workspace=workspace,
-            termination=termination,
-            context_exhausted_regions=tuple(exhausted),
-            rereads=rereads,
-            escalations=escalations,
-            view_failures=tuple(view_failures),
-        )
+        if escalations:
+            termination = "externally_waiting"
+        elif not _live_regions(workspace, tuple(awaiting.values())):
+            termination = "fixpoint"
+        return BlackboardResult(ledger=ledger, workspace=workspace, termination=termination,
+                                context_exhausted_regions=tuple(exhausted), rereads=rereads,
+                                escalations=escalations, view_failures=tuple(view_failures),
+                                views=tuple(view for observations in pending.values() for view in observations))
 
     def _promote(
-        self, simulacra: Sequence[PageSimulacrum], workspace: Workspace
-    ) -> tuple[DeFacsimileLedger, list[tuple[tuple[int, tuple[int, ...]], ...]]]:
+        self, simulacra: Sequence[PageSimulacrum], workspace: Workspace,
+        pending_context: Sequence[tuple[SpanRef, ...]] = (),
+    ) -> tuple[DeFacsimileLedger, list[RegionKey]]:
         """Lift the DECISION marks off the journal into a disjoint ledger.
 
-        A DECISION mark carrying its ``DeFacsimileClaim`` promotes directly; the
-        controller keeps the FIRST decision per node (claim-disjointness — exactly
-        one claim owns each node, ``verify_ledger`` enforces it downstream). Any
-        region still LIVE at termination (no decision reached) is decided with the
-        deterministic ``compose_pages`` claim for that region, typed
-        ``context_exhausted`` — never a silent drop.
+        Only bound, nonconflicting active claims promote. Overlapping populations
+        and undelivered context remain unresolved and receive existing verified
+        deterministic fallback, never append-order precedence.
         """
+        active = _active_decisions(workspace.marks, simulacra)
+        conflicts = _conflicting_regions(active)
+        conflicts.update(key for key, marks in active.items() if any(_overlaps(marks[0].region, region) for region in pending_context))
         owned: set = set()
         claims: list[DeFacsimileClaim] = []
-        # A CONTESTED region is resolved by the LATEST decision on it (a contest
-        # resolver posts last); pre-compute the winning producer/round per contested
-        # region so the earlier, superseded decision is skipped.
-        contested = {m.region_key for m in workspace.marks if m.kind is MarkKind.CONTESTED}
-        latest_on_region: dict[tuple[tuple[int, tuple[int, ...]], ...], int] = {}
-        for i, m in enumerate(workspace.marks):
-            if m.kind in _DECISION_KINDS and m.region_key in contested:
-                latest_on_region[m.region_key] = i
-        # Decisions in journal order (append order = deterministic).
-        for i, m in enumerate(workspace.marks):
-            if m.kind not in _DECISION_KINDS or m.claim is None:
+        for key, marks in active.items():
+            if key in conflicts:
                 continue
-            # For a contested region, only the LATEST decision survives.
-            if m.region_key in contested and latest_on_region.get(m.region_key) != i:
-                continue
-            keys = [
-                (r.page_num, r.node_path)
-                for r in (*m.claim.targets, *m.claim.absorbed)
-            ]
-            if any(k in owned for k in keys):
-                continue
-            claims.append(m.claim)
-            for k in keys:
-                owned.add(k)
+            claim = marks[0].claim
+            assert claim is not None
+            keys = {(r.page_num, r.node_path) for r in (*claim.targets, *claim.absorbed)}
+            assert not owned.intersection(keys), "qualified claims must be disjoint"
+            claims.append(claim)
+            owned.update(keys)
 
         # Residue: any region still live (no decision) → deterministic fallback,
         # typed context_exhausted. Compute the whole-doc fallback ONCE and pick the
         # claims whose targets fall in a still-live, un-owned region.
-        exhausted: list[tuple[tuple[int, tuple[int, ...]], ...]] = []
-        live = _live_regions(workspace)
+        exhausted: list[RegionKey] = []
+        live = _live_from_active(workspace, active, pending_context)
+        live_keys = {item.region_key for item in live}
+        live.extend(ScheduledRegion(region_key=key, region=active[key][0].region, priority=_PRIORITY_CONTESTED)
+                    for key in sorted(conflicts - live_keys))
         if live:
             fallback = _deterministic_fallback_ledger(simulacra)
-            live_node_keys = {
-                (r.page_num, r.node_path) for s in live for r in s.region
-            }
+            live_refs = tuple(r for item in live for r in item.region)
+            owned_refs = tuple(SpanRef(page, path) for page, path in owned)
             for claim in fallback.claims:
+                refs = (*claim.targets, *claim.absorbed)
                 keys = [
                     (r.page_num, r.node_path)
                     for r in (*claim.targets, *claim.absorbed)
                 ]
-                if any(k in owned for k in keys):
+                if _overlaps(refs, owned_refs):
+                    if _overlaps(refs, live_refs):
+                        # The fallback crosses an admitted boundary. Withhold the
+                        # whole candidate rather than silently split its claim.
+                        return DeFacsimileLedger(claims=tuple(
+                            replace(c, method="context_exhausted", rationale="context_exhausted: overlapping fallback boundary")
+                            for c in fallback.claims
+                        )), [s.region_key for s in live]
                     continue
-                if not any(k in live_node_keys for k in keys):
+                if not _overlaps(refs, live_refs):
                     continue
                 claims.append(
                     replace(
@@ -1213,40 +1504,19 @@ class SeamAdjudicatorSource(KnowledgeSource):
     def __init__(self, adjudicator: object) -> None:
         self._adj = adjudicator
 
-    def _window_for(
-        self,
-        region: tuple[SpanRef, ...],
-        simulacra: Sequence[PageSimulacrum],
-        expansion: Sequence[int] = (),
-    ) -> list[PageSimulacrum]:
-        pages_in_region = sorted({r.page_num for r in region})
-        by_num = {p.page_num: p for p in simulacra}
-        want: set[int] = set()
-        for n in pages_in_region:
-            want.add(n)
-            want.add(n + 1)  # the following page → a full 2-page seam window
-        # The carried-open-tail increment: an EXPAND widened this region to extra
-        # pages (a 3+-page table). Fold them into the window so the seam adjudicator
-        # joins the carried-open table tail across all of them.
-        want.update(expansion)
-        win = [by_num[n] for n in sorted(want) if n in by_num]
-        if not win:
-            win = sorted(simulacra, key=lambda p: p.page_num)
-        return win
-
     def run(
-        self,
-        workspace: Workspace,
-        region: tuple[SpanRef, ...],
-        simulacra: Sequence[PageSimulacrum],
+        self, workspace: Workspace, region: tuple[SpanRef, ...],
+        simulacra: Sequence[PageSimulacrum], *, views: Sequence[ViewObservation] = (),
     ) -> SourceOutput:
-        window = self._window_for(
-            region, simulacra, workspace.expansion_for(region)
-        )
-        # The adjudicator's blackboard-aware entry returns (claims, affordances).
-        result = self._adj.adjudicate_region(  # ty: ignore[unresolved-attribute]
-            window, region, workspace.marks_for_region(_region_key(region)), workspace.notes_for(region)
-        )
+        # The controller supplied the one admitted window. No second widening or
+        # fallback-to-all-pages can expand the actual prompt behind its budget.
+        receive_views(views, region, simulacra)
+        resolution_refs = workspace.conflict_refs(region)
+        args = (simulacra, region, workspace.marks_for_region(_region_key(region)), workspace.notes_for(region))
+        if views:
+            result = self._adj.adjudicate_region(*args, views=views)  # ty: ignore[unresolved-attribute]
+        else:
+            result = self._adj.adjudicate_region(*args)  # ty: ignore[unresolved-attribute]
         marks: list[Mark] = []
         for claim in result.claims:
             marks.append(
@@ -1258,6 +1528,7 @@ class SeamAdjudicatorSource(KnowledgeSource):
                     evidence_refs=claim.targets,
                     rationale=claim.rationale,
                     claim=claim,
+                    resolves=resolution_refs if _region_key((*claim.targets, *claim.absorbed)) == _region_key(region) else (),
                 )
             )
         return SourceOutput(marks=tuple(marks), affordances=tuple(result.affordances))
@@ -1265,7 +1536,7 @@ class SeamAdjudicatorSource(KnowledgeSource):
 
 def _region_key(
     region: tuple[SpanRef, ...]
-) -> tuple[tuple[int, tuple[int, ...]], ...]:
+) -> RegionKey:
     return tuple(sorted((r.page_num, r.node_path) for r in region))
 
 
@@ -1291,6 +1562,8 @@ def defacsimile_blackboard(
     document is returned; a failed model ledger degrades to the deterministic
     ``compose_pages`` fallback (a record is NEVER emitted with an unverified
     ledger). Returns the document AND the workspace journal (persist the latter).
+    Visual observations are run-local evidence on BlackboardResult; this wrapper
+    does not preserve a complete visual dossier or replay images from a journal.
     """
     workspace = preseed_workspace(simulacra)
 
@@ -1367,7 +1640,7 @@ def _escalation_json(e: "Escalation") -> dict[str, object]:
 
 
 def _mark_json(mark: Mark) -> dict[str, object]:
-    return {
+    row: dict[str, object] = {
         "kind": mark.kind.value,
         "region": [_spanref_json(r) for r in mark.region],
         "producer_id": mark.producer_id,
@@ -1377,6 +1650,9 @@ def _mark_json(mark: Mark) -> dict[str, object]:
         "claim": _claim_json(mark.claim) if mark.claim is not None else None,
         "escalation": _escalation_json(mark.escalation) if mark.escalation is not None else None,
     }
+    if mark.resolves:
+        row["resolves"] = list(mark.resolves)
+    return row
 
 
 def serialize_workspace(ws: Workspace) -> bytes:
@@ -1473,8 +1749,10 @@ def deserialize_workspace(data: bytes) -> Workspace:
                 rationale=_json_string_field(md, "rationale", default=""),
                 claim=_claim(md["claim"]) if md.get("claim") is not None else None,
                 escalation=_escalation(md["escalation"]) if md.get("escalation") is not None else None,
+                resolves=_json_string_sequence(md, "resolves"),
             )
         )
+    _active_decisions(marks)
     ws = Workspace(marks=marks)
     for entry_raw in _json_sequence(payload, "notes"):
         entry = _json_mapping(entry_raw, field_name="notes[]")
@@ -1504,4 +1782,5 @@ def deserialize_workspace(data: bytes) -> Workspace:
                 handler=OwnerLevel(entry["handler"]),
             )
         )
+    ws.unhandled_escalations()
     return ws
