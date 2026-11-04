@@ -52,8 +52,20 @@ def _cases(T, IRNode, IRNodeKind):
       ("norm_collide", lambda: T.replace_at_witnessed(root(sib(2,12)), (step(2),), kid(7)), ("Ambiguous", None)),
       ("remove_parent",lambda: T.remove_at_witnessed(root(sib(1,3)), (step(1),)), ("Written", True)),
       ("insert_after", lambda: T.insert_relative_witnessed(root(sib(1,3)), (), "1", kid(8)), ("Written", True)),
+      ("dup_offstep", lambda: T.replace_at_witnessed(root([N(1,1,0,(kid(2),kid(2),kid(9)))]), (step(1),step(9)), kid(7)), ("Written", True)),
       ("unicode_oop",  lambda: T.replace_at_witnessed(N(0,0,0,(IRNode(kind=IRNodeKind.SECTION, label="ä", text="", children=()), IRNode(kind=IRNodeKind.SECTION, label="ö", text="", children=()))), (("section","ä"),), N(1,5,0)), ("Written", True)),
     ]
+
+def _diff_case(T, IRNode, IRNodeKind):
+    # Deep changed dup-group: production diff_ir_paths should also report a
+    # strict ancestor (the level parent), matching the model's collapse.
+    from lawvm.core import mutation_boundary as MB
+    def dkid(n): return IRNode(kind=IRNodeKind.SECTION, label="2", text="", children=(IRNode(kind=IRNodeKind.SECTION, label=str(n), text="", children=()),))
+    def tree(a):
+        inner = IRNode(kind=IRNodeKind.SECTION, label="1", text="", children=(dkid(a), dkid(8)))
+        return IRNode(kind=IRNodeKind.PART, label="0", text="", children=(inner,))
+    paths = MB.diff_ir_paths(tree(9), tree(7))
+    return paths
 
 def _tag_of(fn):
     try:
@@ -70,7 +82,18 @@ def main():
         ok = got == want
         if not ok: fails.append((name, want, got))
         print(f"{'PASS' if ok else 'FAIL'} {name}: got={got} want={want}")
-    print(f"{len(_cases(T, IRNode, IRNodeKind))-len(fails)}/{len(_cases(T, IRNode, IRNodeKind))} production-side cases match model verdicts")
+    try:
+        dp = _diff_case(T, IRNode, IRNodeKind)
+        anc = ('section', '1') in [tuple(p) for p in dp] or (('section', '1'),) in dp
+        deep = any(len(p) > 1 for p in dp)
+        ok = anc and not deep
+        print(f"{'PASS' if ok else 'FAIL'} dup_deep_ancestor: got={dp}")
+        if not ok: fails.append(("dup_deep_ancestor", "ancestor-only", dp))
+    except Exception as e:
+        print(f"FAIL dup_deep_ancestor: {type(e).__name__}: {e}")
+        fails.append(("dup_deep_ancestor", "ancestor-only", repr(e)))
+    n = len(_cases(T, IRNode, IRNodeKind)) + 1
+    print(f"{n-len(fails)}/{n} production-side cases match model verdicts")
     return 1 if fails else 0
 
 if __name__ == "__main__":

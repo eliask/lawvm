@@ -47,6 +47,44 @@ def w5() -> kernel.WriteResult:
 def w6() -> kernel.WriteResult:
   kernel.apply_guarded(root(sib(5n, 3n)), L(5n) <> Nil{}, kernel.Replace{kid(7n)})
 
+# W7 cone-only domain: siblings 2/2 RAW-duplicate but off the spine step —
+# unique_walk([L1,L9]) holds, nodup_spine FAILS (strict laws inapplicable),
+# the cone law covers it.  The key-changing write collapses to base=[L1]
+# which equals boundary path_parent(spine).
+def dupkids() -> kernel.Tree:
+  kernel.K{kid(2n), kernel.K{kid(2n), kernel.K{kid(9n), kernel.E{}}}}
+
+def dtree() -> kernel.Tree:
+  root(kernel.K{kernel.N{1n, 1n, 0n, Nil{}, dupkids()}, kernel.E{}})
+
+def dspine() -> kernel.Path():
+  L(1n) <> L(9n) <> Nil{}
+
+def w7() -> +List<kernel.Path()>:
+  kernel.diff(dtree(), kernel.ws(dtree(), dspine(), kernel.Replace{kid(7n)}))
+
+# W8 norm-colliding siblings 2/12 are NOT duplicates for the diff (dup is
+# raw-key); replacing raw-2's key emits the root base [] — boundary-equal
+# (path_parent([L2]) = []), an or-comparable path.
+def w8() -> +List<kernel.Path()>:
+  kernel.diff(root(sib(2n, 12n)), kernel.ws(root(sib(2n, 12n)), L(2n) <> Nil{}, kernel.Replace{kid(7n)}))
+
+# W9 strict-ancestor emission (the or_left disjunct, exercised on a
+# non-ws pair — under unique_walk a ws write cannot change a dup group,
+# so this case demonstrates the mechanism on a hand-built before/after):
+# two RAW-identical label-2 siblings at level 2; the first's subtree
+# changed -> the dup group differs -> the diff collapses to base [L1],
+# a STRICT ancestor of any boundary rooted deeper (e.g. [L1,L2]).
+def dkid(n: Nat) -> kernel.Tree:
+  kernel.N{1n, 2n, 0n, Nil{}, kernel.K{kid(n), kernel.E{}}}
+
+def dpa() -> kernel.Tree:
+  root(kernel.K{kernel.N{1n, 1n, 0n, Nil{}, kernel.K{dkid(9n), kernel.K{dkid(8n), kernel.E{}}}}, kernel.E{}})
+def dpb() -> kernel.Tree:
+  root(kernel.K{kernel.N{1n, 1n, 0n, Nil{}, kernel.K{dkid(7n), kernel.K{dkid(8n), kernel.E{}}}}, kernel.E{}})
+def w9() -> +List<kernel.Path()>:
+  kernel.diff(dpa(), dpb())
+
 def main() -> Bool:
   kernel.rtag_eq(kernel.result_tag(w1()), kernel.RTAmbiguous{})
   && kernel.rtag_eq(kernel.result_tag(w2()), kernel.RTMissing{})
@@ -54,3 +92,12 @@ def main() -> Bool:
   && Nat.is_eq(kernel.paths_length(w4()), 1n)
   && kernel.rtag_eq(kernel.result_tag(w5()), kernel.RTRejected{})
   && kernel.rtag_eq(kernel.result_tag(w6()), kernel.RTWritten{})
+  && kernel.unique_walk(dtree(), dspine())
+  && Bool.not(kernel.nodup_spine(dtree(), dspine()))
+  && kernel.mem_path(L(1n) <> Nil{}, w7())
+  && kernel.unique_walk(root(sib(2n, 12n)), L(2n) <> Nil{})
+  && kernel.nodup_spine(root(sib(2n, 12n)), L(2n) <> Nil{})
+  && kernel.mem_path(Nil{}, w8())
+  && kernel.mem_path(L(1n) <> Nil{}, w9())
+  && kernel.is_prefix(L(1n) <> Nil{}, L(1n) <> L(2n) <> Nil{})
+  && Bool.not(kernel.is_prefix(L(1n) <> L(2n) <> Nil{}, L(1n) <> Nil{}))

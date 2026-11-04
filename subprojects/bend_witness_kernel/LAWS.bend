@@ -129,3 +129,42 @@ law confined_insert:
   {kernel.nodup_spine(t, s) == True{} : Bool} ->
   {kernel.mem_path(q, kernel.diff(t, kernel.ws(t, s, kernel.InsertAfter{al, c}))) == True{} : Bool} ->
   {kernel.is_prefix(s, q) == True{} : Bool}
+
+# ---------------------------------------------------------------------------
+# Cone confinement (§1.0, weakened per-emission, widened domain): WITHOUT
+# nodup_spine, every emitted path is merely COMPARABLE to the boundary —
+# q <= B or B <= q.  A duplicate-key level either collapses to its level base
+# (an ancestor of B) or descends past unchanged dup-groups; neither escapes
+# the boundary cone.  This covers arbitrary resolved legal texts, including
+# duplicate sibling keys the strict laws exclude.
+# ---------------------------------------------------------------------------
+
+law confined_replace_cone:
+  for +t: kernel.Tree
+  for +s: kernel.Path()
+  for +c: kernel.Tree
+  for +q: kernel.Path()
+  {kernel.wf(t) == True{} : Bool} ->
+  {kernel.unique_walk(t, s) == True{} : Bool} ->
+  {kernel.mem_path(q, kernel.diff(t, kernel.ws(t, s, kernel.Replace{c}))) == True{} : Bool} ->
+  {(kernel.is_prefix(q, kernel.path_parent(s)) || kernel.is_prefix(kernel.path_parent(s), q)) == True{} : Bool}
+
+law confined_remove_cone:
+  for +t: kernel.Tree
+  for +s: kernel.Path()
+  for +q: kernel.Path()
+  {kernel.wf(t) == True{} : Bool} ->
+  {kernel.unique_walk(t, s) == True{} : Bool} ->
+  {kernel.mem_path(q, kernel.diff(t, kernel.ws(t, s, kernel.Remove{}))) == True{} : Bool} ->
+  {(kernel.is_prefix(q, kernel.path_parent(s)) || kernel.is_prefix(kernel.path_parent(s), q)) == True{} : Bool}
+
+law confined_insert_cone:
+  for +t: kernel.Tree
+  for +s: kernel.Path()
+  for +al: Nat
+  for +c: kernel.Tree
+  for +q: kernel.Path()
+  {kernel.wf(t) == True{} : Bool} ->
+  {kernel.unique_walk(t, s) == True{} : Bool} ->
+  {kernel.mem_path(q, kernel.diff(t, kernel.ws(t, s, kernel.InsertAfter{al, c}))) == True{} : Bool} ->
+  {(kernel.is_prefix(q, s) || kernel.is_prefix(s, q)) == True{} : Bool}

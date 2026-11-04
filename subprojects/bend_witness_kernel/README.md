@@ -10,8 +10,8 @@ authority; nothing here has production authority.
 - `kernel.bend`  — typed carriers (Tree/Step/Edit/Bind/WriteResult),
   resolution, write, observed diff, partition, replay, and the enforced
   input profile (`in_profile`, `apply_guarded` -> `Rejected` terminal).
-- `LAWS.bend`    — the ten human-owned law statements.
-- `PROOF.bend`   — machine-checked proofs for all ten laws.
+- `LAWS.bend`    — the thirteen human-owned law statements.
+- `PROOF.bend`   — machine-checked proofs for all thirteen laws.
 - `checks.bend`  — executable witnesses (incl. norm-collision ambiguity,
   nested spine, positional-reorder coarseness, RTRejected/RTWritten).
 - `diff_harness.py` — differential check vs production `tree_ops`.
@@ -80,10 +80,28 @@ Hermetic routing/negative tests (no Bend needed):
 - **Rejected-input profile (enforced)**: label codes >=100 stand for
   inputs whose production `_norm` is Unicode-aware (`\w` keeps ä/ö);
   `apply_guarded` returns `Rejected` instead of silently modeling them.
-- **Confinement domain**: `confined_{replace,remove,insert}` are proved
-  under `wf` (proper K/E chains, N children) + `unique_walk` +
-  `nodup_spine` (no duplicate sibling keys at any level along the spine).
-  Duplicate-key spines are an explicit unproved domain.
+- **Confinement, two strengths**: `confined_{replace,remove,insert}`
+  prove every emitted path EXTENDS the boundary under `wf` + `unique_walk`
+  + `nodup_spine` (no raw-duplicate sibling keys on spine levels).  The
+  `confined_*_cone` laws drop `nodup_spine` entirely: under `wf` +
+  `unique_walk` alone every emitted path is COMPARABLE to the boundary
+  (`is_prefix(q,B) || is_prefix(B,q)`) — duplicate-key levels collapse to
+  level-base ancestors or descend past unchanged dup-groups, never a
+  lateral escape.  `checks.bend` w7 witnesses the cone-only domain
+  (raw-dup siblings off the spine step: `unique_walk` holds,
+  `nodup_spine` fails, production writes the same case cleanly —
+  `dup_offstep` differential case).
+- **Off-spine duplicates**: duplicate detection in the model diff is by
+  RAW key; normalized collisions are handled by the separate `collide`
+  ambiguity layer (production `norm_collide` case).
+- **Ancestor emissions are real, not safe**: `checks.bend` w9 shows a
+  hand-built pair (a changed deep duplicate group — unreachable via
+  `ws` + `unique_walk`, since a ws write cannot touch a dup group) whose
+  diff emits a STRICT ancestor `[L1]` of the deeper boundary; production
+  `diff_ir_paths` emits the same ancestor (`dup_deep_ancestor` case).
+  This is why the cone laws' conclusion is a disjunction — it is NOT a
+  claim that ancestor coverage is a safe mutation nor a proof of the
+  LawVM mutation boundary.
 - **eId-stable reorder**: the model diff is positional; on hand-built
   reorders it is coarser than production's stable-eId pairing (blocking
   over-approximation). `ws`-produced trees never reorder, so the proved
