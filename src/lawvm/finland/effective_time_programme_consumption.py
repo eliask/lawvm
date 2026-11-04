@@ -30,7 +30,12 @@ missing observation is not a proved vacancy.
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
-from typing import ClassVar
+from typing import TYPE_CHECKING, ClassVar
+
+if TYPE_CHECKING:
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        SpanSupersessionRecord,
+    )
 
 from lawvm.core.timeline_results import (
     ExactInfluenceScope,
@@ -855,11 +860,11 @@ def _history_attachment(
 
 def assemble_effective_time_programme_consumption(
     *,
-    programme: object,
+    programme: WholeWorkOriginalConsumption,
     plan_result: FinlandActualEnactedFixedDatePlanResult,
-    history_account: object | None,
-    source_owned_closure: object | None = None,
-    sentence3_supersession_observation: object | None = None,
+    history_account: TimelineCheckedTransitionHistoryInputAccount | None,
+    source_owned_closure: SourceOwnedProgrammeClosure | None = None,
+    sentence3_supersession_observation: "SpanSupersessionRecord | None" = None,
 ) -> EffectiveTimeProgrammeConsumption | None:
     """Attach one programme to a plan the fixed-date planner already produced.
 

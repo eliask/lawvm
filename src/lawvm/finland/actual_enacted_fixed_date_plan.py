@@ -14,8 +14,20 @@ from enum import Enum
 from typing import TYPE_CHECKING, TypedDict
 
 if TYPE_CHECKING:
+    from lawvm.core.timeline_results import (
+        TimelineCheckedTransitionHistoryInputAccount,
+    )
     from lawvm.finland.effective_time_programme_consumption import (
         EffectiveTimeProgrammeConsumption,
+    )
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        SourceOwnedProgrammeClosure,
+    )
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        SpanSupersessionRecord,
+    )
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        WholeWorkOriginalConsumption,
     )
 
 from lawvm.core.branch_authority import (
@@ -3239,10 +3251,10 @@ class FinlandActualEnactedFixedDateProgrammeReceipt:
     state, and a missing observation is not a proved vacancy.
     """
 
-    programme: object
-    history_account: object | None = None
-    source_owned_closure: object | None = None
-    sentence3_supersession_observation: object | None = None
+    programme: "WholeWorkOriginalConsumption"
+    history_account: "TimelineCheckedTransitionHistoryInputAccount | None" = None
+    source_owned_closure: "SourceOwnedProgrammeClosure | None" = None
+    sentence3_supersession_observation: "SpanSupersessionRecord | None" = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)

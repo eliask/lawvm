@@ -59,12 +59,14 @@ if TYPE_CHECKING:
     )
     from lawvm.finland.enactment_genesis.body_fragment_composition import (
         FinlandBaseBodyFragmentComputation,
+        SourceOwnedProgrammeClosure,
     )
     from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import (
         FragmentProgrammeCheckedReference,
     )
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         FragmentProgrammeClaimComputation,
+        SpanSupersessionRecord,
     )
     from lawvm.finland.enactment_genesis.request import FinlandEnactmentGenesisRequest
 
@@ -215,9 +217,9 @@ class WholeWorkOriginalConsumption:
     checked_programme: FragmentProgrammeCheckedReference | None = None
     # Admitted source-owned dates from the one composition. Not an effective
     # state. Absent when that closure has no admitted date.
-    source_owned_closure: object | None = None
+    source_owned_closure: "SourceOwnedProgrammeClosure | None" = None
     # Composition observation. Not hashed and not removal of a residual.
-    sentence3_supersession_observation: object | None = None
+    sentence3_supersession_observation: "SpanSupersessionRecord | None" = None
 
     def __post_init__(self) -> None:
         if hasattr(self, "full_work_checked_origin"):

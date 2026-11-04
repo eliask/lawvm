@@ -6,6 +6,8 @@ can still name one flat field and receive a fresh closed outcome.
 """
 
 
+from typing import Any, cast
+
 from lawvm.core.ir import LegalOperation
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.provenance import MigrationEvent
@@ -257,4 +259,4 @@ def replace_parent_process_terminal(
     }
     current["terminal_kind"] = type(terminal)
     current.update(changes)
-    return make_parent_process_terminal(**current)  # type: ignore[arg-type]
+    return make_parent_process_terminal(**cast("dict[str, Any]", current))
