@@ -1,0 +1,131 @@
+# ============================================================================
+# LAWS.bend — human-owned law statements for the LawVM structural kernel model
+#
+# EXPERIMENTAL MODEL — NO PRODUCTION AUTHORITY.  These laws quantify over the
+# bounded Bend carriers in kernel.bend (immutable labeled trees, raw-key
+# paths, closed transition results), not over LawVM's legal authority.
+#
+# Conventions:
+#   bind(t,d)          -> Bound{spine,node} | BMissing | BAmbiguous    (§4.4)
+#   apply_edit(t,d,e)  -> Written{...} | Missing{d} | Ambiguous{d}
+#   ws(t,spine,e)      -> the raw-spine write (replace_at shape)
+#   diff(t,after)      -> observed changed paths (raw keys, dup collapse)
+#   unique_walk(t,s)   -> every spine step names exactly one raw sibling
+#
+# Each law is an open claim; PROOF.bend fills them via `def Laws.<name>`.
+# ============================================================================
+
+import Base
+import ./kernel.bend as kernel
+
+# ---------------------------------------------------------------------------
+# Gating: unresolved or ambiguous bindings cannot mutate.  A typed terminal
+# preserves the input state exactly (no successor), and a Written result is
+# only reachable through a Bound spine.
+# ---------------------------------------------------------------------------
+
+law missing_cannot_write:
+  for +t: kernel.Tree
+  for +d: kernel.Path()
+  for +e: kernel.Edit
+  {kernel.btag_eq(kernel.bind_tag(kernel.bind(t, d)), kernel.BTMissing{}) == True{} : Bool} ->
+  {kernel.rtag_eq(kernel.result_tag(kernel.apply_edit(t, d, e)), kernel.RTMissing{}) == True{} : Bool}
+
+law ambiguous_cannot_write:
+  for +t: kernel.Tree
+  for +d: kernel.Path()
+  for +e: kernel.Edit
+  {kernel.btag_eq(kernel.bind_tag(kernel.bind(t, d)), kernel.BTAmbiguous{}) == True{} : Bool} ->
+  {kernel.rtag_eq(kernel.result_tag(kernel.apply_edit(t, d, e)), kernel.RTAmbiguous{}) == True{} : Bool}
+
+law written_requires_bound:
+  for +t: kernel.Tree
+  for +d: kernel.Path()
+  for +e: kernel.Edit
+  {kernel.rtag_eq(kernel.result_tag(kernel.apply_edit(t, d, e)), kernel.RTWritten{}) == True{} : Bool} ->
+  {kernel.btag_eq(kernel.bind_tag(kernel.bind(t, d)), kernel.BTBound{}) == True{} : Bool}
+
+# ---------------------------------------------------------------------------
+# Conservation of the boundary account (§1.0, §3.3): every observed changed
+# path lands in exactly one bucket — covered or unexplained.  Nothing is
+# silently dropped.
+# ---------------------------------------------------------------------------
+
+# partition emits (cov, un); the two buckets account for every changed path
+# exactly once — the residual account never drops or double-counts a change.
+law partition_total:
+  for +ps: +List<kernel.Path()>
+  for +al: +List<kernel.Path()>
+  {kernel.part_total(kernel.partition(ps, al)) == kernel.paths_length(ps) : Nat}
+
+# ---------------------------------------------------------------------------
+# Deterministic replay: the transition fold emits exactly one typed terminal
+# per admitted op (§1.8 total account — nothing is skipped or duplicated).
+# ---------------------------------------------------------------------------
+
+law replay_total:
+  for +t: kernel.Tree
+  for +ops: +List<kernel.ROp>
+  {kernel.replay_len(kernel.replay(t, ops)) == kernel.ops_length(ops) : Nat}
+
+# ---------------------------------------------------------------------------
+# Identity / determinism of the observed diff: diff(t,t) emits no paths —
+# a write that lands nothing produces an empty footprint and the stage
+# cannot invent changes.
+# ---------------------------------------------------------------------------
+
+law diff_self_empty:
+  for +t: kernel.Tree
+  {kernel.diff(t, t) == Nil{} : +List<kernel.Path()>}
+
+# ---------------------------------------------------------------------------
+# No-op write: replacing a resolvable raw target by itself leaves the tree
+# exactly unchanged (the witnessed write is a pure rewrite, not a mutation
+# with side effects).
+# ---------------------------------------------------------------------------
+
+law noop_rewrite:
+  for +t: kernel.Tree
+  for +s: kernel.Path()
+  for +n: kernel.Tree
+  {kernel.node_at(t, s) == Some{n} : Maybe<&2, kernel.Tree>} ->
+  {kernel.ws(t, s, kernel.Replace{n}) == t : kernel.Tree}
+
+# ---------------------------------------------------------------------------
+# Confinement (§1.0): under a unique raw spine, a witnessed replace can only
+# be observed inside the declared boundary.  Every emitted changed path q
+# extends parent(spine); nothing outside the boundary is reported.
+# ---------------------------------------------------------------------------
+
+law confined_replace:
+  for +t: kernel.Tree
+  for +s: kernel.Path()
+  for +c: kernel.Tree
+  for +q: kernel.Path()
+  {kernel.wf(t) == True{} : Bool} ->
+  {kernel.unique_walk(t, s) == True{} : Bool} ->
+  {kernel.nodup_spine(t, s) == True{} : Bool} ->
+  {kernel.mem_path(q, kernel.diff(t, kernel.ws(t, s, kernel.Replace{c}))) == True{} : Bool} ->
+  {kernel.is_prefix(kernel.path_parent(s), q) == True{} : Bool}
+
+law confined_remove:
+  for +t: kernel.Tree
+  for +s: kernel.Path()
+  for +q: kernel.Path()
+  {kernel.wf(t) == True{} : Bool} ->
+  {kernel.unique_walk(t, s) == True{} : Bool} ->
+  {kernel.nodup_spine(t, s) == True{} : Bool} ->
+  {kernel.mem_path(q, kernel.diff(t, kernel.ws(t, s, kernel.Remove{}))) == True{} : Bool} ->
+  {kernel.is_prefix(kernel.path_parent(s), q) == True{} : Bool}
+
+law confined_insert:
+  for +t: kernel.Tree
+  for +s: kernel.Path()
+  for +al: Nat
+  for +c: kernel.Tree
+  for +q: kernel.Path()
+  {kernel.wf(t) == True{} : Bool} ->
+  {kernel.unique_walk(t, s) == True{} : Bool} ->
+  {kernel.nodup_spine(t, s) == True{} : Bool} ->
+  {kernel.mem_path(q, kernel.diff(t, kernel.ws(t, s, kernel.InsertAfter{al, c}))) == True{} : Bool} ->
+  {kernel.is_prefix(s, q) == True{} : Bool}

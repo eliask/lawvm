@@ -1,0 +1,1876 @@
+# ============================================================================
+# PROOF.bend — machine-checked proofs of the LawVM kernel-model laws.
+# `bend PROOF.bend` must print ALL PROOFS CHECK (and with --verdict the
+# BendTT kernel rechecks every def outside Base as a valid proof).
+#
+# v2: Nat-keyed model — refl lemmas are provable, so the confinement
+# family is attackable.  Filled here: refl lemmas, diff_self_empty,
+# noop_rewrite; confinement laws follow below as developed.
+# ============================================================================
+
+import Base
+import ./LAWS.bend as Laws
+import ./kernel.bend as kernel
+
+# ---------------------------------------------------------------------------
+# Proof infrastructure
+# ---------------------------------------------------------------------------
+
+# disc(True) = Empty, disc(False) = Unit — the motive for refuting
+# h : {False{} == True{}} by rewriting the Empty goal through disc(_).
+def disc(b: Bool) -> Type:
+  match b:
+    case True{}:
+      Empty
+    case False{}:
+      Unit
+
+def ft_empty(h: {False{} == True{} : Bool}) -> Empty:
+  %h : disc(_)
+  Unit{}
+
+def absurd(-A: Type, e: Empty) -> A:
+  Empty.absurd(A, e)
+
+# ---------------------------------------------------------------------------
+# Gating laws: missing / ambiguous bindings cannot mutate; Written requires
+# a Bound spine.  Case analyses on the closed bind result.
+# ---------------------------------------------------------------------------
+
+def mcw.go(+t: kernel.Tree, +d: kernel.Path(), +e: kernel.Edit, b: kernel.Bind,
+           h: {kernel.btag_eq(kernel.bind_tag(b), kernel.BTMissing{}) == True{} : Bool}) -> {kernel.rtag_eq(kernel.result_tag(kernel.apply_edit.go(t, d, e, b)), kernel.RTMissing{}) == True{} : Bool}:
+  match b:
+    case kernel.BMissing{}:
+      {==}
+    case kernel.Bound{+sp, +n}:
+      absurd({kernel.rtag_eq(kernel.result_tag(kernel.apply_edit.go(t, d, e, b)), kernel.RTMissing{}) == True{} : Bool}, ft_empty(h))
+    case kernel.BAmbiguous{}:
+      absurd({kernel.rtag_eq(kernel.result_tag(kernel.apply_edit.go(t, d, e, b)), kernel.RTMissing{}) == True{} : Bool}, ft_empty(h))
+
+def Laws.missing_cannot_write(t, d, e, h):
+  mcw.go(t, d, e, kernel.bind(t, d), h)
+
+def acw.go(+t: kernel.Tree, +d: kernel.Path(), +e: kernel.Edit, b: kernel.Bind,
+           h: {kernel.btag_eq(kernel.bind_tag(b), kernel.BTAmbiguous{}) == True{} : Bool}) -> {kernel.rtag_eq(kernel.result_tag(kernel.apply_edit.go(t, d, e, b)), kernel.RTAmbiguous{}) == True{} : Bool}:
+  match b:
+    case kernel.BAmbiguous{}:
+      {==}
+    case kernel.Bound{+sp, +n}:
+      absurd({kernel.rtag_eq(kernel.result_tag(kernel.apply_edit.go(t, d, e, b)), kernel.RTAmbiguous{}) == True{} : Bool}, ft_empty(h))
+    case kernel.BMissing{}:
+      absurd({kernel.rtag_eq(kernel.result_tag(kernel.apply_edit.go(t, d, e, b)), kernel.RTAmbiguous{}) == True{} : Bool}, ft_empty(h))
+
+def Laws.ambiguous_cannot_write(t, d, e, h):
+  acw.go(t, d, e, kernel.bind(t, d), h)
+
+def wrb.go(+t: kernel.Tree, +d: kernel.Path(), +e: kernel.Edit, b: kernel.Bind,
+           h: {kernel.rtag_eq(kernel.result_tag(kernel.apply_edit.go(t, d, e, b)), kernel.RTWritten{}) == True{} : Bool}) -> {kernel.btag_eq(kernel.bind_tag(b), kernel.BTBound{}) == True{} : Bool}:
+  match b:
+    case kernel.Bound{+sp, +n}:
+      {==}
+    case kernel.BMissing{}:
+      absurd({kernel.btag_eq(kernel.bind_tag(b), kernel.BTBound{}) == True{} : Bool}, ft_empty(h))
+    case kernel.BAmbiguous{}:
+      absurd({kernel.btag_eq(kernel.bind_tag(b), kernel.BTBound{}) == True{} : Bool}, ft_empty(h))
+
+def Laws.written_requires_bound(t, d, e, h):
+  wrb.go(t, d, e, kernel.bind(t, d), h)
+
+# ---------------------------------------------------------------------------
+# Nat arithmetic lemmas (proved by Nat induction, needed by the account
+# conservation laws).
+# ---------------------------------------------------------------------------
+
+def nat_add_0(+a: Nat) -> {(a + 0n : Nat) == a : Nat}:
+  match a:
+    case 0n:
+      {==}
+    case 1n+p:
+      Equal.cong(Nat, Nat, u => (1n + u : Nat), (p + 0n : Nat), p, nat_add_0(p))
+
+def nat_add_succ_r(+a: Nat, +b: Nat) -> {(a + (1n + b) : Nat) == (1n + (a + b) : Nat) : Nat}:
+  match a:
+    case 0n:
+      {==}
+    case 1n+p:
+      Equal.cong(Nat, Nat, u => (1n + u : Nat), (p + (1n + b) : Nat), (1n + (p + b) : Nat), nat_add_succ_r(p, b))
+
+def nat_add_comm(+a: Nat, +b: Nat) -> {(a + b : Nat) == (b + a : Nat) : Nat}:
+  match a:
+    case 0n:
+      Equal.sym(Nat, (b + 0n : Nat), b, nat_add_0(b))
+    case 1n+p:
+      Equal.trans(Nat, (1n + (p + b) : Nat), (1n + (b + p) : Nat), (b + (1n + p) : Nat),
+                  Equal.cong(Nat, Nat, u => (1n + u : Nat), (p + b : Nat), (b + p : Nat), nat_add_comm(p, b)),
+                  Equal.sym(Nat, (b + (1n + p) : Nat), (1n + (b + p) : Nat), nat_add_succ_r(b, p)))
+
+# partition_total: (cov, un) accounts for every changed path exactly once.
+# ---------------------------------------------------------------------------
+
+def pt.step(hit: Bool, +h: kernel.Path(), cov: +List<kernel.Path()>, un: +List<kernel.Path()>, +lt: Nat,
+            ih: {(kernel.paths_length(cov) + kernel.paths_length(un) : Nat) == lt : Nat}) -> {kernel.part_total(kernel.partition.fin(hit, h, cov, un)) == (1n + lt : Nat) : Nat}:
+  match hit:
+    case True{}:
+      Equal.cong(Nat, Nat, u => (1n + u : Nat), (kernel.paths_length(cov) + kernel.paths_length(un) : Nat), lt, ih)
+    case False{}:
+      Equal.trans(Nat, (kernel.paths_length(cov) + (1n + kernel.paths_length(un) : Nat) : Nat), (1n + (kernel.paths_length(cov) + kernel.paths_length(un) : Nat) : Nat), (1n + lt : Nat),
+                  nat_add_succ_r(kernel.paths_length(cov), kernel.paths_length(un)),
+                  Equal.cong(Nat, Nat, u => (1n + u : Nat), (kernel.paths_length(cov) + kernel.paths_length(un) : Nat), lt, ih))
+
+def pt.cons(r: kernel.PathPair, hit: Bool, +h: kernel.Path(), +t2: +List<kernel.Path()>,
+            ih: {kernel.part_total(r) == kernel.paths_length(t2) : Nat}) -> {kernel.part_total(kernel.partition.put(hit, h, r)) == kernel.paths_length(h <> t2) : Nat}:
+  match r:
+    case kernel.PP{+cov, +un}:
+      pt.step(hit, h, cov, un, kernel.paths_length(t2), ih)
+
+def Laws.partition_total(ps, al):
+  match ps:
+    case Nil{}:
+      {==}
+    case Con{+h, +t}:
+      pt.cons(kernel.partition(t, al), kernel.covered_by(h, al), h, t, Laws.partition_total(t, al))
+
+# ---------------------------------------------------------------------------
+# replay_total: the transition fold emits exactly one typed terminal per
+# admitted op.  Needs length preservation through the reversing accumulator.
+# ---------------------------------------------------------------------------
+
+def rev_len(xs: +List<kernel.WriteResult>, +acc: +List<kernel.WriteResult>) -> {kernel.results_length(List.reverse.go(&2, kernel.WriteResult, xs, acc)) == (kernel.results_length(xs) + kernel.results_length(acc) : Nat) : Nat}:
+  match xs:
+    case Nil{}:
+      {==}
+    case Con{+h, +t}:
+      Equal.trans(Nat,
+                  kernel.results_length(List.reverse.go(&2, kernel.WriteResult, t, h <> acc)),
+                  (kernel.results_length(t) + kernel.results_length(h <> acc) : Nat),
+                  ((1n + kernel.results_length(t) : Nat) + kernel.results_length(acc) : Nat),
+                  rev_len(t, h <> acc),
+                  Equal.trans(Nat,
+                              (kernel.results_length(t) + kernel.results_length(h <> acc) : Nat),
+                              (1n + (kernel.results_length(t) + kernel.results_length(acc) : Nat) : Nat),
+                              ((1n + kernel.results_length(t) : Nat) + kernel.results_length(acc) : Nat),
+                              nat_add_succ_r(kernel.results_length(t), kernel.results_length(acc)),
+                              {==}))
+
+def reverse_len(+xs: +List<kernel.WriteResult>) -> {kernel.results_length(List.reverse(&2, kernel.WriteResult, xs)) == kernel.results_length(xs) : Nat}:
+  Equal.trans(Nat,
+              kernel.results_length(List.reverse(&2, kernel.WriteResult, xs)),
+              (kernel.results_length(xs) + kernel.results_length(Nil{}) : Nat),
+              kernel.results_length(xs),
+              rev_len(xs, Nil{}),
+              nat_add_0(kernel.results_length(xs)))
+
+def rt.written(+rest: +List<kernel.ROp>, after: kernel.Tree, +o: kernel.WriteResult, +acc: +List<kernel.WriteResult>,
+               ih: @t2: kernel.Tree -> @acc2: +List<kernel.WriteResult> ->
+                    {kernel.replay_len(kernel.replay.go(rest, t2, acc2)) == (kernel.ops_length(rest) + kernel.results_length(acc2) : Nat) : Nat}) -> {kernel.replay_len(kernel.replay.go(rest, after, o <> acc)) == ((1n + kernel.ops_length(rest) : Nat) + kernel.results_length(acc) : Nat) : Nat}:
+  Equal.trans(Nat,
+              kernel.replay_len(kernel.replay.go(rest, after, o <> acc)),
+              (kernel.ops_length(rest) + kernel.results_length(o <> acc) : Nat),
+              ((1n + kernel.ops_length(rest) : Nat) + kernel.results_length(acc) : Nat),
+              ih(after)(o <> acc),
+              Equal.trans(Nat,
+                          (kernel.ops_length(rest) + kernel.results_length(o <> acc) : Nat),
+                          (1n + (kernel.ops_length(rest) + kernel.results_length(acc) : Nat) : Nat),
+                          ((1n + kernel.ops_length(rest) : Nat) + kernel.results_length(acc) : Nat),
+                          nat_add_succ_r(kernel.ops_length(rest), kernel.results_length(acc)),
+                          {==}))
+
+def rt.other(+rest: +List<kernel.ROp>, +t: kernel.Tree, +o: kernel.WriteResult, +acc: +List<kernel.WriteResult>,
+             ih: @t2: kernel.Tree -> @acc2: +List<kernel.WriteResult> ->
+                  {kernel.replay_len(kernel.replay.go(rest, t2, acc2)) == (kernel.ops_length(rest) + kernel.results_length(acc2) : Nat) : Nat}) -> {kernel.replay_len(kernel.replay.go(rest, t, o <> acc)) == ((1n + kernel.ops_length(rest) : Nat) + kernel.results_length(acc) : Nat) : Nat}:
+  Equal.trans(Nat,
+              kernel.replay_len(kernel.replay.go(rest, t, o <> acc)),
+              (kernel.ops_length(rest) + kernel.results_length(o <> acc) : Nat),
+              ((1n + kernel.ops_length(rest) : Nat) + kernel.results_length(acc) : Nat),
+              ih(t)(o <> acc),
+              Equal.trans(Nat,
+                          (kernel.ops_length(rest) + kernel.results_length(o <> acc) : Nat),
+                          (1n + (kernel.ops_length(rest) + kernel.results_length(acc) : Nat) : Nat),
+                          ((1n + kernel.ops_length(rest) : Nat) + kernel.results_length(acc) : Nat),
+                          nat_add_succ_r(kernel.ops_length(rest), kernel.results_length(acc)),
+                          {==}))
+
+def rt.out(o: kernel.WriteResult, +t: kernel.Tree, +rest: +List<kernel.ROp>, +acc: +List<kernel.WriteResult>,
+           ih: @t2: kernel.Tree -> @acc2: +List<kernel.WriteResult> ->
+                {kernel.replay_len(kernel.replay.go(rest, t2, acc2)) == (kernel.ops_length(rest) + kernel.results_length(acc2) : Nat) : Nat}) -> {kernel.replay_len(kernel.replay.out(o, t, u => kernel.replay.go(rest, u, o <> acc))) == ((1n + kernel.ops_length(rest) : Nat) + kernel.results_length(acc) : Nat) : Nat}:
+  match o:
+    case kernel.Written{+a, +b, +l, +ob, +cv, +un, +bl}:
+      rt.written(rest, a, o, acc, ih)
+    case kernel.Missing{+d2}:
+      rt.other(rest, t, o, acc, ih)
+    case kernel.Ambiguous{+d2}:
+      rt.other(rest, t, o, acc, ih)
+    case kernel.Rejected{+d2}:
+      rt.other(rest, t, o, acc, ih)
+
+def rt.ind(ops: +List<kernel.ROp>, +t: kernel.Tree, +acc: +List<kernel.WriteResult>) -> {kernel.replay_len(kernel.replay.go(ops, t, acc)) == (kernel.ops_length(ops) + kernel.results_length(acc) : Nat) : Nat}:
+  match ops:
+    case Nil{}:
+      Equal.trans(Nat,
+                  kernel.results_length(List.reverse(&2, kernel.WriteResult, acc)),
+                  kernel.results_length(acc),
+                  (kernel.ops_length(Nil{}) + kernel.results_length(acc) : Nat),
+                  reverse_len(acc),
+                  {==})
+    case Con{+op, +rest}:
+      match op:
+        case kernel.ROp{+d, +e}:
+          rt.out(kernel.apply_edit(t, d, e), t, rest, acc, t2 => a2 => rt.ind(rest, t2, a2))
+
+def Laws.replay_total(t, ops):
+  Equal.trans(Nat,
+              kernel.replay_len(kernel.replay.go(ops, t, Nil{})),
+              (kernel.ops_length(ops) + kernel.results_length(Nil{}) : Nat),
+              kernel.ops_length(ops),
+              rt.ind(ops, t, Nil{}),
+              nat_add_0(kernel.ops_length(ops)))
+
+# ---------------------------------------------------------------------------
+# Reflexivity lemmas — Nat.is_eq is match-recursive
+# (Nat.cmp), so {Nat.is_eq(x,x) == True} is provable by induction, unlike the
+# v1 String.eq (Word.cmp builtin, stuck on open terms).
+# ---------------------------------------------------------------------------
+
+def nat_is_eq_refl(+x: Nat) -> {Nat.is_eq(x, x) == True{} : Bool}:
+  match x:
+    case 0n:
+      {==}
+    case 1n+p:
+      nat_is_eq_refl(p)
+
+def and_true(+a: Bool, +b: Bool, h1: {a == True{} : Bool}, h2: {b == True{} : Bool}) -> {(a && b) == True{} : Bool}:
+  match a:
+    case True{}:
+      match b:
+        case True{}:
+          {==}
+        case False{}:
+          absurd({(a && b) == True{} : Bool}, ft_empty(h2))
+    case False{}:
+      absurd({(a && b) == True{} : Bool}, ft_empty(h1))
+
+def step_eq_refl(+s: kernel.Step) -> {kernel.step_eq(s, s) == True{} : Bool}:
+  match s:
+    case kernel.Step{+k, +l}:
+      and_true(Nat.is_eq(k, k), Nat.is_eq(l, l), nat_is_eq_refl(k), nat_is_eq_refl(l))
+
+def keys_eq_refl(+ks: +List<kernel.Step>) -> {kernel.keys_eq(ks, ks) == True{} : Bool}:
+  match ks:
+    case Nil{}:
+      {==}
+    case Con{+h, +t}:
+      and_true(kernel.step_eq(h, h), kernel.keys_eq(t, t), step_eq_refl(h), keys_eq_refl(t))
+
+def attr_eq_refl(+a: kernel.Attr) -> {kernel.attr_eq(a, a) == True{} : Bool}:
+  match a:
+    case kernel.Attr{+k, +v}:
+      and_true(Nat.is_eq(k, k), Nat.is_eq(v, v), nat_is_eq_refl(k), nat_is_eq_refl(v))
+
+def attrs_eq_refl(+as: +List<kernel.Attr>) -> {kernel.attrs_eq(as, as) == True{} : Bool}:
+  match as:
+    case Nil{}:
+      {==}
+    case Con{+h, +t}:
+      and_true(kernel.attr_eq(h, h), kernel.attrs_eq(t, t), attr_eq_refl(h), attrs_eq_refl(t))
+
+def shape_eq_refl(+k: Nat, +l: Nat, +x: Nat, +a: +List<kernel.Attr>, +kids: kernel.Tree) -> {kernel.shape_eq(kernel.N{k, l, x, a, kids}, kernel.N{k, l, x, a, kids}) == True{} : Bool}:
+  and_true(Nat.is_eq(k, k) && Nat.is_eq(l, l) && Nat.is_eq(x, x), kernel.attrs_eq(a, a),
+           and_true(Nat.is_eq(k, k) && Nat.is_eq(l, l), Nat.is_eq(x, x),
+                    and_true(Nat.is_eq(k, k), Nat.is_eq(l, l), nat_is_eq_refl(k), nat_is_eq_refl(l)),
+                    nat_is_eq_refl(x)),
+           attrs_eq_refl(a))
+
+def node_eq_refl(+t: kernel.Tree) -> {kernel.node_eq(t, t) == True{} : Bool}:
+  match t:
+    case kernel.N{+k, +l, +x, +a, +kids}:
+      and_true(Nat.is_eq(k, k) && Nat.is_eq(l, l) && Nat.is_eq(x, x) && kernel.attrs_eq(a, a), kernel.node_eq(kids, kids),
+               and_true(Nat.is_eq(k, k) && Nat.is_eq(l, l) && Nat.is_eq(x, x), kernel.attrs_eq(a, a),
+                        and_true(Nat.is_eq(k, k) && Nat.is_eq(l, l), Nat.is_eq(x, x),
+                                 and_true(Nat.is_eq(k, k), Nat.is_eq(l, l), nat_is_eq_refl(k), nat_is_eq_refl(l)),
+                                 nat_is_eq_refl(x)),
+                        attrs_eq_refl(a)),
+               node_eq_refl(kids))
+    case kernel.K{+h, +tl}:
+      and_true(kernel.node_eq(h, h), kernel.node_eq(tl, tl), node_eq_refl(h), node_eq_refl(tl))
+    case kernel.E{}:
+      {==}
+
+# ---------------------------------------------------------------------------
+# diff_self_empty: diff_from(t,t,b,d) == Nil for every tree, base and dup
+# context.  Structural induction on t; computed scrutinees are passed
+# eagerly into selector helpers (Bend bans matching on computed values).
+# ---------------------------------------------------------------------------
+
+def dse.pair(+nd: Nat, +pr: +List<kernel.Path()>, +rr: +List<kernel.Path()>,
+             p_pr: {pr == Nil{} : +List<kernel.Path()>},
+             p_rr: {rr == Nil{} : +List<kernel.Path()>}) -> {kernel.diff_from.pair(nd, pr, rr) == Nil{} : +List<kernel.Path()>}:
+  match nd:
+    case 0n:
+      %Equal.sym(+List<kernel.Path()>, pr, Nil{}, p_pr) : {kernel.paths_append(_, rr) == Nil{} : +List<kernel.Path()>}
+      p_rr
+    case 1n+m:
+      match m:
+        case 0n:
+          %Equal.sym(+List<kernel.Path()>, pr, Nil{}, p_pr) : {kernel.paths_append(_, rr) == Nil{} : +List<kernel.Path()>}
+          p_rr
+        case 1n+q:
+          p_rr
+
+def dse.dup(+hd: Bool, +ne: Bool, +gok: Bool, +b: kernel.Path(),
+            +inil: +List<kernel.Path()>, +idup: +List<kernel.Path()>,
+            p_ne: {ne == True{} : Bool},
+            p_inil: {inil == Nil{} : +List<kernel.Path()>}) -> {kernel.diff_from.dup(hd, ne, gok, b, inil, idup) == Nil{} : +List<kernel.Path()>}:
+  match hd:
+    case True{}:
+      match ne:
+        case True{}:
+          {==}
+        case False{}:
+          absurd({kernel.diff_from.dup(hd, ne, gok, b, inil, idup) == Nil{} : +List<kernel.Path()>}, ft_empty(p_ne))
+    case False{}:
+      p_inil
+
+def dse.shape(+sh: Bool, +ke: Bool, +b: kernel.Path(), +dd: +List<kernel.Path()>,
+              p_sh: {sh == True{} : Bool},
+              p_ke: {ke == True{} : Bool},
+              p_dd: {dd == Nil{} : +List<kernel.Path()>}) -> {kernel.diff_from.shape(sh, ke, b, dd) == Nil{} : +List<kernel.Path()>}:
+  match sh:
+    case True{}:
+      match ke:
+        case True{}:
+          p_dd
+        case False{}:
+          absurd({kernel.diff_from.shape(sh, ke, b, dd) == Nil{} : +List<kernel.Path()>}, ft_empty(p_ke))
+    case False{}:
+      absurd({kernel.diff_from.shape(sh, ke, b, dd) == Nil{} : +List<kernel.Path()>}, ft_empty(p_sh))
+
+def dse(t: kernel.Tree, +b: kernel.Path(), +d: +List<kernel.Step>) -> {kernel.diff_from(t, t, b, d) == Nil{} : +List<kernel.Path()>}:
+  match t:
+    case kernel.N{+k, +l, +x, +a, +kids}:
+      dse.shape(kernel.shape_eq(kernel.N{k, l, x, a, kids}, kernel.N{k, l, x, a, kids}),
+                kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kids)),
+                b,
+                kernel.diff_from.dup(kernel.keys_has_dup(kernel.kids_keys(kids)),
+                                     kernel.node_eq(kernel.N{k, l, x, a, kids}, kernel.N{k, l, x, a, kids}),
+                                     kernel.dup_pairs_ok(kids, kids, kernel.kids_keys(kids)),
+                                     b,
+                                     kernel.diff_from(kids, kids, b, Nil{}),
+                                     kernel.diff_from(kids, kids, b, kernel.kids_keys(kids))),
+                shape_eq_refl(k, l, x, a, kids),
+                keys_eq_refl(kernel.kids_keys(kids)),
+                dse.dup(kernel.keys_has_dup(kernel.kids_keys(kids)),
+                        kernel.node_eq(kernel.N{k, l, x, a, kids}, kernel.N{k, l, x, a, kids}),
+                        kernel.dup_pairs_ok(kids, kids, kernel.kids_keys(kids)),
+                        b,
+                        kernel.diff_from(kids, kids, b, Nil{}),
+                        kernel.diff_from(kids, kids, b, kernel.kids_keys(kids)),
+                        node_eq_refl(kernel.N{k, l, x, a, kids}),
+                        dse(kids, b, Nil{})))
+    case kernel.K{+h, +tl}:
+      dse.pair(kernel.count_step(kernel.key_of(h), d),
+               kernel.diff_from(h, h, kernel.steps_append(b, kernel.key_of(h) <> Nil{}), d),
+               kernel.diff_from(tl, tl, b, d),
+               dse(h, kernel.steps_append(b, kernel.key_of(h) <> Nil{}), d),
+               dse(tl, b, d))
+    case kernel.E{}:
+      {==}
+
+def Laws.diff_self_empty(t):
+  dse(t, Nil{}, Nil{})
+
+# ---------------------------------------------------------------------------
+# noop_rewrite: {node_at(t,s) == Some{n}} -> {ws(t,s,Replace{n}) == t}.
+# The proof follows the raw-key scan shared by node_at and ws.
+# ---------------------------------------------------------------------------
+
+# discriminator motive for {None{} == Some{n}} refutation
+def mdisc(m: Maybe<&2, kernel.Tree>) -> Type:
+  match m:
+    case None{}:
+      Unit
+    case Some{+n}:
+      Empty
+
+def none_some_empty(+n: kernel.Tree, e: {None{} == Some{n} : Maybe<&2, kernel.Tree>}) -> Empty:
+  %e : mdisc(_)
+  Unit{}
+
+# Some injectivity: {Some{a} == Some{b}} -> {a == b}
+def unsm(+m: Maybe<&2, kernel.Tree>) -> kernel.Tree:
+  match m:
+    case Some{+n}:
+      n
+    case None{}:
+      kernel.E{}
+
+def some_inj(+a: kernel.Tree, +b: kernel.Tree,
+             e: {Some{a} == Some{b} : Maybe<&2, kernel.Tree>}) -> {a == b : kernel.Tree}:
+  %e : {a == unsm(_) : kernel.Tree}
+  {==}
+
+def nwr.deep(+tl: kernel.Tree, +hk: Nat, +hl: Nat, +hx: Nat, +ha: +List<kernel.Attr>, +hkids: kernel.Tree,
+             +s: kernel.Path(), +h_: kernel.Step, +t_: kernel.Path(), +n: kernel.Tree,
+             +r: Maybe<&2, kernel.Tree>,
+             p: {kernel.node_at.deep(r, kernel.node_at(tl, s)) == Some{n} : Maybe<&2, kernel.Tree>},
+             pr: {kernel.node_at(hkids, h_ <> t_) == r : Maybe<&2, kernel.Tree>},
+             ih_kids: @p2: {kernel.node_at(hkids, h_ <> t_) == Some{n} : Maybe<&2, kernel.Tree>} -> {kernel.ws(hkids, h_ <> t_, kernel.Replace{n}) == hkids : kernel.Tree},
+             ih_tl: @p2: {kernel.node_at(tl, s) == Some{n} : Maybe<&2, kernel.Tree>} -> {kernel.ws(tl, s, kernel.Replace{n}) == tl : kernel.Tree}) -> {kernel.ws.deep(tl, kernel.N{hk, hl, hx, ha, hkids}, kernel.ws(kernel.N{hk, hl, hx, ha, hkids}, h_ <> t_, kernel.Replace{n}), kernel.ws(tl, s, kernel.Replace{n}), r) == kernel.K{kernel.N{hk, hl, hx, ha, hkids}, tl} : kernel.Tree}:
+  match r:
+    case Some{+n2}:
+      Equal.cong(kernel.Tree, kernel.Tree, u => kernel.K{u, tl},
+                 kernel.ws(kernel.N{hk, hl, hx, ha, hkids}, h_ <> t_, kernel.Replace{n}), kernel.N{hk, hl, hx, ha, hkids},
+                 Equal.cong(kernel.Tree, kernel.Tree, u => kernel.N{hk, hl, hx, ha, u},
+                            kernel.ws(hkids, h_ <> t_, kernel.Replace{n}), hkids,
+                            ih_kids(Equal.trans(Maybe<&2, kernel.Tree>, kernel.node_at(hkids, h_ <> t_), Some{n2}, Some{n},
+                                                pr, Equal.cong(kernel.Tree, Maybe<&2, kernel.Tree>, u => Some{u}, n2, n, some_inj(n2, n, p))))))
+    case None{}:
+      Equal.cong(kernel.Tree, kernel.Tree, u => kernel.K{kernel.N{hk, hl, hx, ha, hkids}, u},
+                 kernel.ws(tl, s, kernel.Replace{n}), tl, ih_tl(p))
+
+def nwr.hit(+tl: kernel.Tree, +step: kernel.Step, +hk: Nat, +hl: Nat, +hx: Nat, +ha: +List<kernel.Attr>, +hkids: kernel.Tree,
+            +hit: Bool, +rest: kernel.Path(), +n: kernel.Tree,
+            p: {kernel.node_at.hit(hit, kernel.N{hk, hl, hx, ha, hkids}, rest, kernel.node_at(kernel.N{hk, hl, hx, ha, hkids}, rest), kernel.node_at(tl, step <> rest)) == Some{n} : Maybe<&2, kernel.Tree>},
+            ih_kids: @p2: {kernel.node_at(hkids, rest) == Some{n} : Maybe<&2, kernel.Tree>} -> {kernel.ws(hkids, rest, kernel.Replace{n}) == hkids : kernel.Tree},
+            ih_tl: @p2: {kernel.node_at(tl, step <> rest) == Some{n} : Maybe<&2, kernel.Tree>} -> {kernel.ws(tl, step <> rest, kernel.Replace{n}) == tl : kernel.Tree}) -> {kernel.ws.hit(tl, kernel.N{hk, hl, hx, ha, hkids}, hit, rest, kernel.Replace{n}, kernel.ws(tl, step <> rest, kernel.Replace{n}), kernel.ws(kernel.N{hk, hl, hx, ha, hkids}, rest, kernel.Replace{n})) == kernel.K{kernel.N{hk, hl, hx, ha, hkids}, tl} : kernel.Tree}:
+  match hit:
+    case True{}:
+      match rest:
+        case Nil{}:
+          %some_inj(kernel.N{hk, hl, hx, ha, hkids}, n, p) : {kernel.K{_, tl} == kernel.K{kernel.N{hk, hl, hx, ha, hkids}, tl} : kernel.Tree}
+          {==}
+        case Con{+h_, +t_}:
+          nwr.deep(tl, hk, hl, hx, ha, hkids, step <> rest, h_, t_, n,
+                   kernel.node_at(kernel.N{hk, hl, hx, ha, hkids}, h_ <> t_), p, {==}, ih_kids, ih_tl)
+    case False{}:
+      match rest:
+        case Nil{}:
+          Equal.cong(kernel.Tree, kernel.Tree, u => kernel.K{kernel.N{hk, hl, hx, ha, hkids}, u},
+                     kernel.ws(tl, step <> rest, kernel.Replace{n}), tl, ih_tl(p))
+        case Con{+h_, +t_}:
+          Equal.cong(kernel.Tree, kernel.Tree, u => kernel.K{kernel.N{hk, hl, hx, ha, hkids}, u},
+                     kernel.ws(tl, step <> rest, kernel.Replace{n}), tl, ih_tl(p))
+
+
+def nwr(t: kernel.Tree, +s: kernel.Path(), +n: kernel.Tree,
+        p: {kernel.node_at(t, s) == Some{n} : Maybe<&2, kernel.Tree>}) -> {kernel.ws(t, s, kernel.Replace{n}) == t : kernel.Tree}:
+  match t:
+    case kernel.N{+kind, +label, +text, +attrs, +kids}:
+      match s:
+        case Nil{}:
+          %some_inj(kernel.N{kind, label, text, attrs, kids}, n, p) : {kernel.ws.node(kernel.N{kind, label, text, attrs, kids}, kernel.Replace{_}) == kernel.N{kind, label, text, attrs, kids} : kernel.Tree}
+          {==}
+        case Con{+h_, +t_}:
+          Equal.cong(kernel.Tree, kernel.Tree, u => kernel.N{kind, label, text, attrs, u},
+                     kernel.ws(kids, s, kernel.Replace{n}), kids, nwr(kids, s, n, p))
+    case kernel.K{+h, +tl}:
+      match h:
+        case kernel.N{+hk, +hl, +hx, +ha, +hkids}:
+          match s:
+            case Nil{}:
+              absurd({kernel.ws(t, s, kernel.Replace{n}) == t : kernel.Tree}, none_some_empty(n, p))
+            case Con{+step, +rest}:
+              nwr.hit(tl, step, hk, hl, hx, ha, hkids,
+                      kernel.step_raw_eq(hk, hl, step), rest, n, p,
+                      p2 => nwr(hkids, rest, n, p2),
+                      p2 => nwr(tl, step <> rest, n, p2))
+        case kernel.K{+kh, +kt}:
+          match s:
+            case Nil{}:
+              absurd({kernel.ws(t, s, kernel.Replace{n}) == t : kernel.Tree}, none_some_empty(n, p))
+            case Con{+step, +rest}:
+              Equal.cong(kernel.Tree, kernel.Tree, u => kernel.K{h, u},
+                         kernel.ws(tl, s, kernel.Replace{n}), tl, nwr(tl, s, n, p))
+        case kernel.E{}:
+          match s:
+            case Nil{}:
+              absurd({kernel.ws(t, s, kernel.Replace{n}) == t : kernel.Tree}, none_some_empty(n, p))
+            case Con{+step, +rest}:
+              Equal.cong(kernel.Tree, kernel.Tree, u => kernel.K{h, u},
+                         kernel.ws(tl, s, kernel.Replace{n}), tl, nwr(tl, s, n, p))
+    case kernel.E{}:
+      absurd({kernel.ws(t, s, kernel.Replace{n}) == t : kernel.Tree}, none_some_empty(n, p))
+
+def Laws.noop_rewrite(t, s, n, p):
+  nwr(t, s, n, p)
+
+# ---------------------------------------------------------------------------
+# Confinement infrastructure — reflect lemmas, path equality congruence,
+# prefix transport, and membership analysis.
+# ---------------------------------------------------------------------------
+
+# Nat.is_eq reflection: {Nat.is_eq(a,b)==True} -> {a==b}
+def nat_is_eq_eq(+a: Nat, +b: Nat, h: {Nat.is_eq(a, b) == True{} : Bool}) -> {a == b : Nat}:
+  match a:
+    case 0n:
+      match b:
+        case 0n:
+          {==}
+        case 1n+p:
+          absurd({a == b : Nat}, ft_empty(h))
+    case 1n+ap:
+      match b:
+        case 0n:
+          absurd({a == b : Nat}, ft_empty(h))
+        case 1n+bp:
+          Equal.cong(Nat, Nat, u => (1n + u : Nat), ap, bp, nat_is_eq_eq(ap, bp, h))
+
+# step_eq reflection and pieces
+def and_l(+a: Bool, +b: Bool, h: {(a && b) == True{} : Bool}) -> {a == True{} : Bool}:
+  match a:
+    case True{}:
+      {==}
+    case False{}:
+      absurd({a == True{} : Bool}, ft_empty(h))
+
+def and_r(+a: Bool, +b: Bool, h: {(a && b) == True{} : Bool}) -> {b == True{} : Bool}:
+  match a:
+    case True{}:
+      h
+    case False{}:
+      absurd({b == True{} : Bool}, ft_empty(h))
+
+# path equality: reflect + congruence lemmas
+def step_eq_eq(+a: kernel.Step, +b: kernel.Step, +h: {kernel.step_eq(a, b) == True{} : Bool}) -> {a == b : kernel.Step}:
+  match a:
+    case kernel.Step{+ak, +al}:
+      match b:
+        case kernel.Step{+bk, +bl}:
+          Equal.trans(kernel.Step, kernel.Step{ak, al}, kernel.Step{ak, bl}, kernel.Step{bk, bl},
+                      Equal.cong(Nat, kernel.Step, u => kernel.Step{ak, u}, al, bl,
+                                 nat_is_eq_eq(al, bl, and_r(Nat.is_eq(ak, bk), Nat.is_eq(al, bl), h))),
+                      Equal.cong(Nat, kernel.Step, u => kernel.Step{u, bl}, ak, bk,
+                                 nat_is_eq_eq(ak, bk, and_l(Nat.is_eq(ak, bk), Nat.is_eq(al, bl), h))))
+
+def path_eq_eq(+a: kernel.Path(), +b: kernel.Path(), +h: {kernel.path_eq(a, b) == True{} : Bool}) -> {a == b : kernel.Path()}:
+  match a:
+    case Nil{}:
+      match b:
+        case Nil{}:
+          {==}
+        case Con{+bh, +bt}:
+          absurd({a == b : kernel.Path()}, ft_empty(h))
+    case Con{+ah, +at}:
+      match b:
+        case Nil{}:
+          absurd({a == b : kernel.Path()}, ft_empty(h))
+        case Con{+bh, +bt}:
+          %Equal.sym(kernel.Step, ah, bh, step_eq_eq(ah, bh, and_l(kernel.step_eq(ah, bh), kernel.path_eq(at, bt), h))) : {(_ <> at) == (bh <> bt) : kernel.Path()}
+          %Equal.sym(kernel.Path(), at, bt, path_eq_eq(at, bt, and_r(kernel.step_eq(ah, bh), kernel.path_eq(at, bt), h))) : {(bh <> _) == (bh <> bt) : kernel.Path()}
+          {==}
+
+def path_eq_refl(+p: kernel.Path()) -> {kernel.path_eq(p, p) == True{} : Bool}:
+  match p:
+    case Nil{}:
+      {==}
+    case Con{+h, +t}:
+      and_true(kernel.step_eq(h, h), kernel.path_eq(t, t), step_eq_refl(h), path_eq_refl(t))
+
+# prefix_refl / prefix_extend / prefix_trans / prefix_respect
+def prefix_refl(+p: kernel.Path()) -> {kernel.is_prefix(p, p) == True{} : Bool}:
+  match p:
+    case Nil{}:
+      {==}
+    case Con{+h, +t}:
+      and_true(kernel.step_eq(h, h), kernel.is_prefix(t, t), step_eq_refl(h), prefix_refl(t))
+
+def prefix_extend(+a: kernel.Path(), +x: kernel.Path()) -> {kernel.is_prefix(a, kernel.steps_append(a, x)) == True{} : Bool}:
+  match a:
+    case Nil{}:
+      {==}
+    case Con{+h, +t}:
+      and_true(kernel.step_eq(h, h), kernel.is_prefix(t, kernel.steps_append(t, x)), step_eq_refl(h), prefix_extend(t, x))
+
+def prefix_trans(+a: kernel.Path(), +b: kernel.Path(), +c: kernel.Path(),
+                 +h1: {kernel.is_prefix(a, b) == True{} : Bool},
+                 +h2: {kernel.is_prefix(b, c) == True{} : Bool}) -> {kernel.is_prefix(a, c) == True{} : Bool}:
+  match a:
+    case Nil{}:
+      {==}
+    case Con{+ah, +at}:
+      match b:
+        case Nil{}:
+          absurd({kernel.is_prefix(a, c) == True{} : Bool}, ft_empty(h1))
+        case Con{+bh, +bt}:
+          match c:
+            case Nil{}:
+              absurd({kernel.is_prefix(a, c) == True{} : Bool}, ft_empty(h2))
+            case Con{+ch, +ct}:
+              and_true(kernel.step_eq(ah, ch), kernel.is_prefix(at, ct),
+                       (%Equal.sym(kernel.Step, ah, bh, step_eq_eq(ah, bh, and_l(kernel.step_eq(ah, bh), kernel.is_prefix(at, bt), h1))) : {kernel.step_eq(_, ch) == True{} : Bool}
+                        and_l(kernel.step_eq(bh, ch), kernel.is_prefix(bt, ct), h2)),
+                       prefix_trans(at, bt, ct,
+                                    and_r(kernel.step_eq(ah, bh), kernel.is_prefix(at, bt), h1),
+                                    and_r(kernel.step_eq(bh, ch), kernel.is_prefix(bt, ct), h2)))
+
+# prefix_respect: is_prefix(a,q) survives path-equal renaming of a.
+def prefix_respect(+a: kernel.Path(), +a2: kernel.Path(), +q: kernel.Path(),
+                   +h: {kernel.is_prefix(a, q) == True{} : Bool},
+                   +e: {kernel.path_eq(a2, a) == True{} : Bool}) -> {kernel.is_prefix(a2, q) == True{} : Bool}:
+  match a:
+    case Nil{}:
+      match a2:
+        case Nil{}:
+          {==}
+        case Con{+x, +xs}:
+          absurd({kernel.is_prefix(a2, q) == True{} : Bool}, ft_empty(e))
+    case Con{+ah, +at}:
+      match a2:
+        case Nil{}:
+          absurd({kernel.is_prefix(a2, q) == True{} : Bool}, ft_empty(e))
+        case Con{+x, +xs}:
+          match q:
+            case Nil{}:
+              absurd({kernel.is_prefix(a2, q) == True{} : Bool}, ft_empty(h))
+            case Con{+qh, +qt}:
+              and_true(kernel.step_eq(x, qh), kernel.is_prefix(xs, qt),
+                       (%Equal.sym(kernel.Step, x, ah, step_eq_eq(x, ah, and_l(kernel.step_eq(x, ah), kernel.path_eq(xs, at), e))) : {kernel.step_eq(_, qh) == True{} : Bool}
+                        and_l(kernel.step_eq(ah, qh), kernel.is_prefix(at, qt), h)),
+                       prefix_respect(at, xs, qt,
+                                      and_r(kernel.step_eq(ah, qh), kernel.is_prefix(at, qt), h),
+                                      and_r(kernel.step_eq(x, ah), kernel.path_eq(xs, at), e)))
+
+# path_eq cons/app congruence for prefix transport
+def path_eq_cons(+x: kernel.Step, +x2: kernel.Step, +xs: kernel.Path(), +xs2: kernel.Path(),
+                 h1: {kernel.step_eq(x, x2) == True{} : Bool},
+                 h2: {kernel.path_eq(xs, xs2) == True{} : Bool}) -> {kernel.path_eq(x <> xs, x2 <> xs2) == True{} : Bool}:
+  and_true(kernel.step_eq(x, x2), kernel.path_eq(xs, xs2), h1, h2)
+
+def path_eq_app(+a: kernel.Path(), +a2: kernel.Path(), +c: kernel.Path(), +c2: kernel.Path(),
+                +h1: {kernel.path_eq(a, a2) == True{} : Bool},
+                +h2: {kernel.path_eq(c, c2) == True{} : Bool}) -> {kernel.path_eq(kernel.steps_append(a, c), kernel.steps_append(a2, c2)) == True{} : Bool}:
+  match a:
+    case Nil{}:
+      match a2:
+        case Nil{}:
+          h2
+        case Con{+x, +xs}:
+          absurd({kernel.path_eq(kernel.steps_append(a, c), kernel.steps_append(a2, c2)) == True{} : Bool}, ft_empty(h1))
+    case Con{+ah, +at}:
+      match a2:
+        case Nil{}:
+          absurd({kernel.path_eq(kernel.steps_append(a, c), kernel.steps_append(a2, c2)) == True{} : Bool}, ft_empty(h1))
+        case Con{+bh, +bt}:
+          and_true(kernel.step_eq(ah, bh), kernel.path_eq(kernel.steps_append(at, c), kernel.steps_append(bt, c2)),
+                   and_l(kernel.step_eq(ah, bh), kernel.path_eq(at, bt), h1),
+                   path_eq_app(at, bt, c, c2, and_r(kernel.step_eq(ah, bh), kernel.path_eq(at, bt), h1), h2))
+
+# membership analysis
+def or_self_l(+a: Bool, +b: Bool, h: {a == True{} : Bool}) -> {(a || b) == True{} : Bool}:
+  match a:
+    case True{}:
+      {==}
+    case False{}:
+      absurd({(a || b) == True{} : Bool}, ft_empty(h))
+
+def or_self_r(+a: Bool, +b: Bool, h: {b == True{} : Bool}) -> {(a || b) == True{} : Bool}:
+  match a:
+    case True{}:
+      {==}
+    case False{}:
+      match b:
+        case True{}:
+          {==}
+        case False{}:
+          absurd({(a || b) == True{} : Bool}, ft_empty(h))
+
+
+# ---------------------------------------------------------------------------
+# Confinement machinery (cont.)
+# ---------------------------------------------------------------------------
+
+def or_elim(-P: Type, +a: Bool, +b: Bool, +h: {(a || b) == True{} : Bool},
+            l: {a == True{} : Bool} -> P, r: {b == True{} : Bool} -> P) -> P:
+  match a:
+    case True{}:
+      l(h)
+    case False{}:
+      match b:
+        case True{}:
+          r(h)
+        case False{}:
+          absurd(P, ft_empty(h))
+
+def mem_append(+q: kernel.Path(), +xs: +List<kernel.Path()>, +ys: +List<kernel.Path()>,
+               +h: {kernel.mem_path(q, kernel.paths_append(xs, ys)) == True{} : Bool}) -> {(kernel.mem_path(q, xs) || kernel.mem_path(q, ys)) == True{} : Bool}:
+  match xs:
+    case Nil{}:
+      or_self_r(kernel.mem_path(q, xs), kernel.mem_path(q, ys), h)
+    case Con{+x, +xt}:
+      or_elim({(kernel.mem_path(q, x <> xt) || kernel.mem_path(q, ys)) == True{} : Bool},
+              kernel.path_eq(q, x), kernel.mem_path(q, kernel.paths_append(xt, ys)), h,
+              pl => or_self_l(kernel.path_eq(q, x) || kernel.mem_path(q, xt), kernel.mem_path(q, ys),
+                              or_self_l(kernel.path_eq(q, x), kernel.mem_path(q, xt), pl)),
+              pr => or_elim({(kernel.mem_path(q, x <> xt) || kernel.mem_path(q, ys)) == True{} : Bool},
+                            kernel.mem_path(q, xt), kernel.mem_path(q, ys), mem_append(q, xt, ys, pr),
+                            p1 => or_self_l(kernel.path_eq(q, x) || kernel.mem_path(q, xt), kernel.mem_path(q, ys),
+                                            or_self_r(kernel.path_eq(q, x), kernel.mem_path(q, xt), p1)),
+                            p2 => or_self_r(kernel.path_eq(q, x) || kernel.mem_path(q, xt), kernel.mem_path(q, ys), p2)))
+
+def mem_single(+q: kernel.Path(), +x: kernel.Path(),
+               +h: {kernel.mem_path(q, x <> Nil{}) == True{} : Bool}) -> {kernel.path_eq(q, x) == True{} : Bool}:
+  or_elim({kernel.path_eq(q, x) == True{} : Bool}, kernel.path_eq(q, x), False{}, h,
+          pl => pl,
+          pr => absurd({kernel.path_eq(q, x) == True{} : Bool}, ft_empty(pr)))
+
+# nat <= lemmas for the dup-key count bound
+def nat_le_0(+c: Nat) -> {Nat.is_le(0n, c) == True{} : Bool}:
+  match c:
+    case 0n:
+      {==}
+    case 1n+p:
+      {==}
+
+def nat_le_refl(+c: Nat) -> {Nat.is_le(c, c) == True{} : Bool}:
+  match c:
+    case 0n:
+      {==}
+    case 1n+p:
+      nat_le_refl(p)
+
+def nat_le_succ_self(+c: Nat) -> {Nat.is_le(c, (1n + c : Nat)) == True{} : Bool}:
+  match c:
+    case 0n:
+      {==}
+    case 1n+p:
+      nat_le_succ_self(p)
+
+def nat_le_trans(+a: Nat, +b: Nat, +c: Nat,
+                 h1: {Nat.is_le(a, b) == True{} : Bool},
+                 +h2: {Nat.is_le(b, c) == True{} : Bool}) -> {Nat.is_le(a, c) == True{} : Bool}:
+  match a:
+    case 0n:
+      nat_le_0(c)
+    case 1n+ap:
+      match b:
+        case 0n:
+          absurd({Nat.is_le(a, c) == True{} : Bool}, ft_empty(h1))
+        case 1n+bp:
+          match c:
+            case 0n:
+              absurd({Nat.is_le(a, c) == True{} : Bool}, ft_empty(h2))
+            case 1n+cp:
+              nat_le_trans(ap, bp, cp, h1, h2)
+
+# diff_extends: every observed path extends the base under which it was
+# emitted.  Induction on the before-tree; computed scrutinees injected.
+def dext.base(+base: kernel.Path(), +q: kernel.Path(), +x: Bool,
+              +h: {kernel.mem_path(q, base <> Nil{}) == True{} : Bool}) -> {kernel.is_prefix(base, q) == True{} : Bool}:
+  or_elim({kernel.is_prefix(base, q) == True{} : Bool}, kernel.path_eq(q, base), False{}, h,
+          pl => (%Equal.sym(kernel.Path(), q, base, path_eq_eq(q, base, pl)) : {kernel.is_prefix(base, _) == True{} : Bool}
+                 prefix_refl(base)),
+          pr => absurd({kernel.is_prefix(base, q) == True{} : Bool}, ft_empty(pr)))
+
+def dext.dup(+hd: Bool, +ne: Bool, +gok: Bool, +base: kernel.Path(), +q: kernel.Path(),
+             +inil: +List<kernel.Path()>, +idup: +List<kernel.Path()>,
+             +h: {kernel.mem_path(q, kernel.diff_from.dup(hd, ne, gok, base, inil, idup)) == True{} : Bool},
+             il: {kernel.mem_path(q, inil) == True{} : Bool} -> {kernel.is_prefix(base, q) == True{} : Bool},
+             dl: {kernel.mem_path(q, idup) == True{} : Bool} -> {kernel.is_prefix(base, q) == True{} : Bool}) -> {kernel.is_prefix(base, q) == True{} : Bool}:
+  match hd:
+    case True{}:
+      match ne:
+        case True{}:
+          absurd({kernel.is_prefix(base, q) == True{} : Bool}, ft_empty(h))
+        case False{}:
+          match gok:
+            case True{}:
+              dl(h)
+            case False{}:
+              dext.base(base, q, kernel.path_eq(q, base), h)
+    case False{}:
+      il(h)
+
+def dext.shape(+sh: Bool, +ke: Bool, +base: kernel.Path(), +q: kernel.Path(),
+               +r: +List<kernel.Path()>,
+               +h: {kernel.mem_path(q, kernel.diff_from.shape(sh, ke, base, r)) == True{} : Bool},
+               rl: {kernel.mem_path(q, r) == True{} : Bool} -> {kernel.is_prefix(base, q) == True{} : Bool}) -> {kernel.is_prefix(base, q) == True{} : Bool}:
+  match sh:
+    case True{}:
+      match ke:
+        case True{}:
+          rl(h)
+        case False{}:
+          dext.base(base, q, kernel.path_eq(q, base), h)
+    case False{}:
+      dext.base(base, q, kernel.path_eq(q, base), h)
+
+def dext.nd(+nd: Nat, +b: kernel.Path(), +q: kernel.Path(),
+            +pr: +List<kernel.Path()>, +rr: +List<kernel.Path()>,
+            +h: {kernel.mem_path(q, kernel.diff_from.pair(nd, pr, rr)) == True{} : Bool},
+            pl: {kernel.mem_path(q, pr) == True{} : Bool} -> {kernel.is_prefix(b, q) == True{} : Bool},
+            rl: {kernel.mem_path(q, rr) == True{} : Bool} -> {kernel.is_prefix(b, q) == True{} : Bool}) -> {kernel.is_prefix(b, q) == True{} : Bool}:
+  match nd:
+    case 0n:
+      or_elim({kernel.is_prefix(b, q) == True{} : Bool}, kernel.mem_path(q, pr), kernel.mem_path(q, rr),
+              mem_append(q, pr, rr, h), pl, rl)
+    case 1n+m:
+      match m:
+        case 0n:
+          or_elim({kernel.is_prefix(b, q) == True{} : Bool}, kernel.mem_path(q, pr), kernel.mem_path(q, rr),
+                  mem_append(q, pr, rr, h), pl, rl)
+        case 1n+m2:
+          rl(h)
+
+def dext(+b2: kernel.Tree, +a2: kernel.Tree, +base: kernel.Path(), +d: +List<kernel.Step>, +q: kernel.Path(),
+         +h: {kernel.mem_path(q, kernel.diff_from(b2, a2, base, d)) == True{} : Bool}) -> {kernel.is_prefix(base, q) == True{} : Bool}:
+  match b2:
+    case kernel.N{+bk, +bl, +bx, +ba, +bkids}:
+      match a2:
+        case kernel.N{+ak, +al, +ax, +aa, +akids}:
+          dext.shape(kernel.shape_eq(b2, a2), kernel.keys_eq(kernel.kids_keys(bkids), kernel.kids_keys(akids)), base, q,
+                     kernel.diff_from.dup(kernel.keys_has_dup(kernel.kids_keys(bkids)),
+                                          kernel.node_eq(b2, a2),
+                                          kernel.dup_pairs_ok(bkids, akids, kernel.kids_keys(bkids)),
+                                          base,
+                                          kernel.diff_from(bkids, akids, base, Nil{}),
+                                          kernel.diff_from(bkids, akids, base, kernel.kids_keys(bkids))),
+                     h,
+                     r2 => dext.dup(kernel.keys_has_dup(kernel.kids_keys(bkids)),
+                                    kernel.node_eq(b2, a2),
+                                    kernel.dup_pairs_ok(bkids, akids, kernel.kids_keys(bkids)),
+                                    base, q,
+                                    kernel.diff_from(bkids, akids, base, Nil{}),
+                                    kernel.diff_from(bkids, akids, base, kernel.kids_keys(bkids)),
+                                    r2,
+                                    pm => dext(bkids, akids, base, Nil{}, q, pm),
+                                    pm => dext(bkids, akids, base, kernel.kids_keys(bkids), q, pm)))
+        case kernel.K{+kh, +kt}:
+          dext.base(base, q, kernel.path_eq(q, base), h)
+        case kernel.E{}:
+          dext.base(base, q, kernel.path_eq(q, base), h)
+    case kernel.K{+bh, +bt}:
+      match a2:
+        case kernel.K{+ah, +at}:
+          dext.nd(kernel.count_step(kernel.key_of(bh), d), base, q,
+                  kernel.diff_from(bh, ah, kernel.steps_append(base, kernel.key_of(bh) <> Nil{}), d),
+                  kernel.diff_from(bt, at, base, d), h,
+                  pm => prefix_trans(base, kernel.steps_append(base, kernel.key_of(bh) <> Nil{}), q,
+                                     prefix_extend(base, kernel.key_of(bh) <> Nil{}),
+                                     dext(bh, ah, kernel.steps_append(base, kernel.key_of(bh) <> Nil{}), d, q, pm)),
+                  pm => dext(bt, at, base, d, q, pm))
+        case kernel.N{+ak, +al, +ax, +aa, +akids}:
+          dext.base(base, q, kernel.path_eq(q, base), h)
+        case kernel.E{}:
+          dext.base(base, q, kernel.path_eq(q, base), h)
+    case kernel.E{}:
+      match a2:
+        case kernel.E{}:
+          absurd({kernel.is_prefix(base, q) == True{} : Bool}, ft_empty(h))
+        case kernel.N{+ak, +al, +ax, +aa, +akids}:
+          dext.base(base, q, kernel.path_eq(q, base), h)
+        case kernel.K{+kh, +kt}:
+          dext.base(base, q, kernel.path_eq(q, base), h)
+
+# ---------------------------------------------------------------------------
+# ws_keys: a spine write that still has >=2 steps to go preserves the child
+# key sequence — the only place keys can change is the terminal ws.last.
+# ---------------------------------------------------------------------------
+
+def wskN(+tl: kernel.Tree, +hk: Nat, +hl: Nat, +hx: Nat, +ha: +List<kernel.Attr>, +hkids: kernel.Tree,
+         +hit: Bool, +r: Maybe<&2, kernel.Tree>, +deepw: kernel.Tree, +tailw: kernel.Tree,
+         +r0: kernel.Step, +rt: kernel.Path(), +e: kernel.Edit,
+         pk: {kernel.step_eq(kernel.key_of(kernel.N{hk, hl, hx, ha, hkids}), kernel.key_of(deepw)) == True{} : Bool},
+         ih_tl: {kernel.keys_eq(kernel.kids_keys(tl), kernel.kids_keys(tailw)) == True{} : Bool}) -> {kernel.keys_eq(kernel.kids_keys(kernel.K{kernel.N{hk, hl, hx, ha, hkids}, tl}), kernel.kids_keys(kernel.ws.hit.deep(hit, tl, kernel.N{hk, hl, hx, ha, hkids}, deepw, tailw, r))) == True{} : Bool}:
+  match hit:
+    case True{}:
+      match r:
+        case Some{+n2}:
+          and_true(kernel.step_eq(kernel.key_of(kernel.N{hk, hl, hx, ha, hkids}), kernel.key_of(deepw)),
+                   kernel.keys_eq(kernel.kids_keys(tl), kernel.kids_keys(tl)),
+                   pk, keys_eq_refl(kernel.kids_keys(tl)))
+        case None{}:
+          and_true(kernel.step_eq(kernel.key_of(kernel.N{hk, hl, hx, ha, hkids}), kernel.key_of(kernel.N{hk, hl, hx, ha, hkids})),
+                   kernel.keys_eq(kernel.kids_keys(tl), kernel.kids_keys(tailw)),
+                   step_eq_refl(kernel.Step{hk, hl}), ih_tl)
+    case False{}:
+      and_true(kernel.step_eq(kernel.key_of(kernel.N{hk, hl, hx, ha, hkids}), kernel.key_of(kernel.N{hk, hl, hx, ha, hkids})),
+               kernel.keys_eq(kernel.kids_keys(tl), kernel.kids_keys(tailw)),
+               step_eq_refl(kernel.Step{hk, hl}), ih_tl)
+
+def wsk.other(+tl: kernel.Tree, +h: kernel.Tree, +tailw: kernel.Tree,
+              ih_tl: {kernel.keys_eq(kernel.kids_keys(tl), kernel.kids_keys(tailw)) == True{} : Bool}) -> {kernel.keys_eq(kernel.kids_keys(kernel.K{h, tl}), kernel.kids_keys(kernel.K{h, tailw})) == True{} : Bool}:
+  and_true(kernel.step_eq(kernel.key_of(h), kernel.key_of(h)),
+           kernel.keys_eq(kernel.kids_keys(tl), kernel.kids_keys(tailw)),
+           step_eq_refl(kernel.key_of(h)), ih_tl)
+
+def ws_keys(+ks: kernel.Tree, +step: kernel.Step, +r0: kernel.Step, +rt: kernel.Path(), +e: kernel.Edit) -> {kernel.keys_eq(kernel.kids_keys(ks), kernel.kids_keys(kernel.ws(ks, step <> (r0 <> rt), e))) == True{} : Bool}:
+  match ks:
+    case kernel.K{+h, +tl}:
+      match h:
+        case kernel.N{+hk, +hl, +hx, +ha, +hkids}:
+          wskN(tl, hk, hl, hx, ha, hkids,
+               kernel.step_raw_eq(hk, hl, step),
+               kernel.node_at(kernel.N{hk, hl, hx, ha, hkids}, r0 <> rt),
+               kernel.ws(kernel.N{hk, hl, hx, ha, hkids}, r0 <> rt, e),
+               kernel.ws(tl, step <> (r0 <> rt), e),
+               r0, rt, e,
+               step_eq_refl(kernel.Step{hk, hl}),
+               ws_keys(tl, step, r0, rt, e))
+        case kernel.K{+kh, +kt}:
+          wsk.other(tl, h, kernel.ws(tl, step <> (r0 <> rt), e), ws_keys(tl, step, r0, rt, e))
+        case kernel.E{}:
+          wsk.other(tl, h, kernel.ws(tl, step <> (r0 <> rt), e), ws_keys(tl, step, r0, rt, e))
+    case kernel.E{}:
+      {==}
+    case kernel.N{+k, +l, +x, +a, +kids}:
+      {==}
+
+# ---------------------------------------------------------------------------
+# count_step_le: among well-formed children, the key-count of a step-matching
+# key is bounded by the raw-match count.
+# ---------------------------------------------------------------------------
+
+def hit_step_eq(+hk: Nat, +hl: Nat, +step: kernel.Step,
+                +h: {kernel.step_raw_eq(hk, hl, step) == True{} : Bool}) -> {kernel.step_eq(kernel.Step{hk, hl}, step) == True{} : Bool}:
+  match step:
+    case kernel.Step{+sk, +sl}:
+      h
+
+def csl.se(+ks: kernel.Tree, +h: kernel.Tree, +tl: kernel.Tree, +hk: Nat, +hl: Nat, +hx: Nat, +ha: +List<kernel.Attr>, +hkids: kernel.Tree,
+           +kk: Nat, +kl: Nat, +sk: Nat, +sl: Nat, +se: Bool,
+           +pk: {kernel.step_eq(kernel.Step{kk, kl}, kernel.Step{sk, sl}) == True{} : Bool},
+           +wftl: {kernel.wf(tl) == True{} : Bool},
+           +re: Bool,
+           +pse: {se == kernel.step_eq(kernel.Step{kk, kl}, kernel.Step{hk, hl}) : Bool},
+           +pre: {re == kernel.step_raw_eq(hk, hl, kernel.Step{sk, sl}) : Bool},
+           +ih: {Nat.is_le(kernel.count_step(kernel.Step{kk, kl}, kernel.kids_keys(tl)), kernel.count_raw(tl, kernel.Step{sk, sl})) == True{} : Bool}) -> {Nat.is_le(kernel.count_step.hit(se, kernel.count_step(kernel.Step{kk, kl}, kernel.kids_keys(tl))), kernel.count_raw.hit(re, kernel.count_raw(tl, kernel.Step{sk, sl}))) == True{} : Bool}:
+  match se:
+    case True{}:
+      match re:
+        case True{}:
+          ih
+        case False{}:
+          absurd({Nat.is_le(kernel.count_step.hit(se, kernel.count_step(kernel.Step{kk, kl}, kernel.kids_keys(tl))), kernel.count_raw.hit(re, kernel.count_raw(tl, kernel.Step{sk, sl}))) == True{} : Bool},
+                ft_empty(Equal.trans(Bool, False{}, kernel.step_raw_eq(hk, hl, kernel.Step{sk, sl}), True{},
+                                     pre,
+                                     %step_eq_eq(kernel.Step{kk, kl}, kernel.Step{hk, hl}, Equal.sym(Bool, True{}, kernel.step_eq(kernel.Step{kk, kl}, kernel.Step{hk, hl}), pse)) : {kernel.step_eq(_, kernel.Step{sk, sl}) == True{} : Bool}
+                                     pk)))
+    case False{}:
+      match re:
+        case True{}:
+          nat_le_trans(kernel.count_step(kernel.Step{kk, kl}, kernel.kids_keys(tl)), kernel.count_raw(tl, kernel.Step{sk, sl}), (1n + kernel.count_raw(tl, kernel.Step{sk, sl}) : Nat),
+                       ih, nat_le_succ_self(kernel.count_raw(tl, kernel.Step{sk, sl})))
+        case False{}:
+          ih
+
+def count_step_le(+ks: kernel.Tree, +k: kernel.Step, +step: kernel.Step,
+                  +pwf: {kernel.wf(ks) == True{} : Bool},
+                  +pk: {kernel.step_eq(k, step) == True{} : Bool}) -> {Nat.is_le(kernel.count_step(k, kernel.kids_keys(ks)), kernel.count_raw(ks, step)) == True{} : Bool}:
+  match ks:
+    case kernel.E{}:
+      nat_le_0(kernel.count_raw(ks, step))
+    case kernel.K{+h, +tl}:
+      match h:
+        case kernel.N{+hk, +hl, +hx, +ha, +hkids}:
+          match k:
+            case kernel.Step{+kk, +kl}:
+              match step:
+                case kernel.Step{+sk, +sl}:
+                  csl.se(ks, h, tl, hk, hl, hx, ha, hkids, kk, kl, sk, sl,
+                         kernel.step_eq(kernel.Step{kk, kl}, kernel.Step{hk, hl}), pk,
+                         and_r(kernel.is_N(h) && kernel.wf(h) && kernel.is_KE(tl), kernel.wf(tl), pwf),
+                         kernel.step_raw_eq(hk, hl, kernel.Step{sk, sl}),
+                         {==}, {==},
+                         count_step_le(tl, kernel.Step{kk, kl}, kernel.Step{sk, sl},
+                                       and_r(kernel.is_N(h) && kernel.wf(h) && kernel.is_KE(tl), kernel.wf(tl), pwf),
+                                       pk))
+        case kernel.K{+kh, +kt}:
+          absurd({Nat.is_le(kernel.count_step(k, kernel.kids_keys(ks)), kernel.count_raw(ks, step)) == True{} : Bool}, ft_empty(pwf))
+        case kernel.E{}:
+          absurd({Nat.is_le(kernel.count_step(k, kernel.kids_keys(ks)), kernel.count_raw(ks, step)) == True{} : Bool}, ft_empty(pwf))
+    case kernel.N{+kn, +ln, +xn, +an, +kidsn}:
+      nat_le_0(kernel.count_raw(ks, step))
+
+# ---------------------------------------------------------------------------
+# ws_dup_ok: under a unique raw match, the duplicate-key group check passes —
+# every count>=2 child pair is byte-identical after the deep-descent write.
+# ---------------------------------------------------------------------------
+
+def dup_ok_one(+n: Nat, +eq: Bool, pe: {eq == True{} : Bool}) -> {kernel.dup_pairs_ok.one(n, eq) == True{} : Bool}:
+  match n:
+    case 0n:
+      {==}
+    case 1n+m:
+      match m:
+        case 0n:
+          {==}
+        case 1n+m2:
+          pe
+
+def dup_ok_refl(+x: kernel.Tree, +keys: +List<kernel.Step>) -> {kernel.dup_pairs_ok(x, x, keys) == True{} : Bool}:
+  match x:
+    case kernel.K{+h, +tl}:
+      and_true(kernel.dup_pairs_ok.one(kernel.count_step(kernel.key_of(h), keys), kernel.node_eq(h, h)),
+               kernel.dup_pairs_ok(tl, tl, keys),
+               dup_ok_one(kernel.count_step(kernel.key_of(h), keys), kernel.node_eq(h, h), node_eq_refl(h)),
+               dup_ok_refl(tl, keys))
+    case kernel.N{+k, +l, +x2, +a, +kids}:
+      {==}
+    case kernel.E{}:
+      {==}
+
+def wdo.one(+cs: Nat, +eq: Bool,
+            +ple: {Nat.is_le(cs, 1n) == True{} : Bool}) -> {kernel.dup_pairs_ok.one(cs, eq) == True{} : Bool}:
+  match cs:
+    case 0n:
+      {==}
+    case 1n+m:
+      match m:
+        case 0n:
+          {==}
+        case 1n+m2:
+          absurd({kernel.dup_pairs_ok.one(cs, eq) == True{} : Bool}, ft_empty(ple))
+# ---------------------------------------------------------------------------
+# sapp lemmas + bool/step/path sym helpers for the confinement induction.
+# ---------------------------------------------------------------------------
+
+def sapp_nil(+b: kernel.Path()) -> {kernel.steps_append(b, Nil{}) == b : kernel.Path()}:
+  match b:
+    case Nil{}:
+      {==}
+    case Con{+h, +t}:
+      Equal.cong(kernel.Path(), kernel.Path(), u => h <> u, kernel.steps_append(t, Nil{}), t, sapp_nil(t))
+
+def sapp_snoc(+a: kernel.Path(), +k: kernel.Step, +c: kernel.Path()) -> {kernel.path_eq(kernel.steps_append(kernel.steps_append(a, k <> Nil{}), c), kernel.steps_append(a, k <> c)) == True{} : Bool}:
+  match a:
+    case Nil{}:
+      path_eq_refl(k <> c)
+    case Con{+h, +t}:
+      and_true(kernel.step_eq(h, h),
+               kernel.path_eq(kernel.steps_append(kernel.steps_append(t, k <> Nil{}), c), kernel.steps_append(t, k <> c)),
+               step_eq_refl(h), sapp_snoc(t, k, c))
+
+def step_eq_sym(+a: kernel.Step, +b: kernel.Step, +h: {kernel.step_eq(a, b) == True{} : Bool}) -> {kernel.step_eq(b, a) == True{} : Bool}:
+  %step_eq_eq(a, b, h) : {kernel.step_eq(_, a) == True{} : Bool}
+  step_eq_refl(a)
+
+def path_eq_sym(+a: kernel.Path(), +b: kernel.Path(), +h: {kernel.path_eq(a, b) == True{} : Bool}) -> {kernel.path_eq(b, a) == True{} : Bool}:
+  %path_eq_eq(a, b, h) : {kernel.path_eq(_, a) == True{} : Bool}
+  path_eq_refl(a)
+
+def not_true_false(+hd: Bool, +h: {Bool.not(hd) == True{} : Bool}) -> {hd == False{} : Bool}:
+  match hd:
+    case True{}:
+      absurd({hd == False{} : Bool}, ft_empty(h))
+    case False{}:
+      {==}
+
+def mem_nil_absurd(-P: Type, +q: kernel.Path(), +xs: +List<kernel.Path()>,
+                   +pxs: {xs == Nil{} : +List<kernel.Path()>},
+                   +h: {kernel.mem_path(q, xs) == True{} : Bool}) -> P:
+  absurd(P, ft_empty(%pxs : {kernel.mem_path(q, _) == True{} : Bool}
+                     h))
+
+# ---------------------------------------------------------------------------
+# confinement induction helpers: ==/path_eq transports, or-False splits,
+# step-eq symmetries, ws_nohit (no raw match -> identity write), ws_keys_ins
+# (terminal insert preserves key order), cf_tr (IH boundary transport).
+# ---------------------------------------------------------------------------
+
+def peq_of_eq(+a: kernel.Path(), +b: kernel.Path(), e: {a == b : kernel.Path()}) -> {kernel.path_eq(a, b) == True{} : Bool}:
+  %e : {kernel.path_eq(a, _) == True{} : Bool}
+  path_eq_refl(a)
+
+def seq_of_eq(+a: kernel.Step, +b: kernel.Step, e: {a == b : kernel.Step}) -> {kernel.step_eq(a, b) == True{} : Bool}:
+  %e : {kernel.step_eq(a, _) == True{} : Bool}
+  step_eq_refl(a)
+
+def path_eq_trans(+a: kernel.Path(), +b: kernel.Path(), +c: kernel.Path(),
+                  +e1: {kernel.path_eq(a, b) == True{} : Bool},
+                  +e2: {kernel.path_eq(b, c) == True{} : Bool}) -> {kernel.path_eq(a, c) == True{} : Bool}:
+  peq_of_eq(a, c, Equal.trans(kernel.Path(), a, b, c, path_eq_eq(a, b, e1), path_eq_eq(b, c, e2)))
+
+def or_false(+a: Bool, +b: Bool, ha: {a == False{} : Bool}, hb: {b == False{} : Bool}) -> {(a || b) == False{} : Bool}:
+  match a:
+    case True{}:
+      absurd({(a || b) == False{} : Bool}, ft_empty(Equal.sym(Bool, True{}, False{}, ha)))
+    case False{}:
+      hb
+
+def or_false_l(+a: Bool, +b: Bool, h: {(a || b) == False{} : Bool}) -> {a == False{} : Bool}:
+  match a:
+    case True{}:
+      absurd({a == False{} : Bool}, ft_empty(Equal.sym(Bool, True{}, False{}, h)))
+    case False{}:
+      {==}
+
+def or_false_r(+a: Bool, +b: Bool, h: {(a || b) == False{} : Bool}) -> {b == False{} : Bool}:
+  match a:
+    case True{}:
+      absurd({b == False{} : Bool}, ft_empty(Equal.sym(Bool, True{}, False{}, h)))
+    case False{}:
+      match b:
+        case True{}:
+          absurd({b == False{} : Bool}, ft_empty(Equal.sym(Bool, True{}, False{}, h)))
+        case False{}:
+          {==}
+
+# step_eq(b,a) cannot be True when step_eq(a,b) is False (symmetry on False).
+def step_eq_fsym(+a: kernel.Step, +b: kernel.Step, +x: Bool,
+                 +px: {kernel.step_eq(b, a) == x : Bool},
+                 +h: {kernel.step_eq(a, b) == False{} : Bool}) -> {x == False{} : Bool}:
+  match x:
+    case True{}:
+      absurd({x == False{} : Bool},
+            ft_empty(Equal.trans(Bool, False{}, kernel.step_eq(a, b), True{},
+                                 Equal.sym(Bool, kernel.step_eq(a, b), False{}, h),
+                                 step_eq_sym(b, a, px))))
+    case False{}:
+      {==}
+
+# step_eq(Step{hk,hl}, step)==False is literally step_raw_eq(hk,hl,step)==False.
+def raw_of_eq_f(+hk: Nat, +hl: Nat, +step: kernel.Step,
+                +h: {kernel.step_eq(kernel.Step{hk, hl}, step) == False{} : Bool}) -> {kernel.step_raw_eq(hk, hl, step) == False{} : Bool}:
+  match step:
+    case kernel.Step{+sk, +sl}:
+      h
+
+# seq_f2: step_eq(x2,x3) cannot hold when step_eq(x,x2) holds and step_eq(x,x3) fails.
+def seq_f2(+x: kernel.Step, +x2: kernel.Step, +x3: kernel.Step, +e: Bool,
+           +pe2: {kernel.step_eq(x2, x3) == e : Bool},
+           +pe: {kernel.step_eq(x, x2) == True{} : Bool},
+           +hf: {kernel.step_eq(x, x3) == False{} : Bool}) -> {e == False{} : Bool}:
+  match e:
+    case True{}:
+      absurd({e == False{} : Bool},
+            ft_empty(Equal.trans(Bool, False{}, kernel.step_eq(x, x3), True{},
+                                 Equal.sym(Bool, kernel.step_eq(x, x3), False{}, hf),
+                                 seq_of_eq(x, x3, Equal.trans(kernel.Step, x, x2, x3,
+                                                              step_eq_eq(x, x2, pe),
+                                                              step_eq_eq(x2, x3, pe2))))))
+    case False{}:
+      {==}
+
+# mem_step_eq: membership is preserved under step-equal renaming.
+def mem_step_eq(+x: kernel.Step, +x2: kernel.Step, +xs: +List<kernel.Step>,
+                +pe: {kernel.step_eq(x, x2) == True{} : Bool},
+                +h: {kernel.mem_step(x, xs) == False{} : Bool}) -> {kernel.mem_step(x2, xs) == False{} : Bool}:
+  match xs:
+    case Nil{}:
+      {==}
+    case Con{+hx, +tx}:
+      or_false(kernel.step_eq(x2, hx), kernel.mem_step(x2, tx),
+               seq_f2(x, x2, hx, kernel.step_eq(x2, hx), {==}, pe,
+                      or_false_l(kernel.step_eq(x, hx), kernel.mem_step(x, tx), h)),
+               mem_step_eq(x, x2, tx, pe,
+                           or_false_r(kernel.step_eq(x, hx), kernel.mem_step(x, tx), h)))
+
+# wsn.scan: one sibling element of ws_nohit — a non-matching N child is kept.
+def wsn.scan(+hk: Nat, +hl: Nat, +hx: Nat, +ha: +List<kernel.Attr>, +hkids: kernel.Tree,
+             +tl2: kernel.Tree, +st: kernel.Step, +rt: kernel.Path(), +e: kernel.Edit,
+             +hit: Bool, +phit: {kernel.step_raw_eq(hk, hl, st) == hit : Bool},
+             +pf: {kernel.step_raw_eq(hk, hl, st) == False{} : Bool},
+             +tailw: kernel.Tree, +pwtl: {tailw == tl2 : kernel.Tree},
+             +deepw: kernel.Tree)
+          -> {kernel.ws.hit(tl2, kernel.N{hk, hl, hx, ha, hkids}, hit, rt, e, tailw, deepw) == kernel.K{kernel.N{hk, hl, hx, ha, hkids}, tl2} : kernel.Tree}:
+  match rt:
+    case Nil{}:
+      match hit:
+        case True{}:
+          absurd({kernel.ws.hit(tl2, kernel.N{hk, hl, hx, ha, hkids}, hit, rt, e, tailw, deepw) == kernel.K{kernel.N{hk, hl, hx, ha, hkids}, tl2} : kernel.Tree},
+                ft_empty(Equal.trans(Bool, False{}, kernel.step_raw_eq(hk, hl, st), True{},
+                                     Equal.sym(Bool, kernel.step_raw_eq(hk, hl, st), False{}, pf),
+                                     phit)))
+        case False{}:
+          Equal.cong(kernel.Tree, kernel.Tree, u => kernel.K{kernel.N{hk, hl, hx, ha, hkids}, u}, tailw, tl2, pwtl)
+    case Con{+h_, +t_}:
+      match hit:
+        case True{}:
+          absurd({kernel.ws.hit(tl2, kernel.N{hk, hl, hx, ha, hkids}, hit, rt, e, tailw, deepw) == kernel.K{kernel.N{hk, hl, hx, ha, hkids}, tl2} : kernel.Tree},
+                ft_empty(Equal.trans(Bool, False{}, kernel.step_raw_eq(hk, hl, st), True{},
+                                     Equal.sym(Bool, kernel.step_raw_eq(hk, hl, st), False{}, pf),
+                                     phit)))
+        case False{}:
+          Equal.cong(kernel.Tree, kernel.Tree, u => kernel.K{kernel.N{hk, hl, hx, ha, hkids}, u}, tailw, tl2, pwtl)
+
+# ws_nohit: when `st` raw-matches no sibling key, the spine scan writes
+# nothing — ws(tl, st<>rt, e) is the identity.
+def ws_nohit(+tl: kernel.Tree, +st: kernel.Step, +rt: kernel.Path(), +e: kernel.Edit,
+             +pke: {kernel.is_KE(tl) == True{} : Bool},
+             +pwf: {kernel.wf(tl) == True{} : Bool},
+             +pnm: {kernel.mem_step(st, kernel.kids_keys(tl)) == False{} : Bool})
+          -> {kernel.ws(tl, st <> rt, e) == tl : kernel.Tree}:
+  match tl:
+    case kernel.E{}:
+      {==}
+    case kernel.K{+h, +tl2}:
+      match h:
+        case kernel.N{+hk, +hl, +hx, +ha, +hkids}:
+          wsn.scan(hk, hl, hx, ha, hkids, tl2, st, rt, e,
+                   kernel.step_raw_eq(hk, hl, st), {==},
+                   raw_of_eq_f(hk, hl, st,
+                               step_eq_fsym(st, kernel.Step{hk, hl}, kernel.step_eq(kernel.Step{hk, hl}, st), {==},
+                                            or_false_l(kernel.step_eq(st, kernel.Step{hk, hl}), kernel.mem_step(st, kernel.kids_keys(tl2)), pnm))),
+                   kernel.ws(tl2, st <> rt, e),
+                   ws_nohit(tl2, st, rt, e,
+                            and_r(kernel.is_N(h) && kernel.wf(h), kernel.is_KE(tl2),
+                                  and_l(kernel.is_N(h) && kernel.wf(h) && kernel.is_KE(tl2), kernel.wf(tl2), pwf)),
+                            and_r(kernel.is_N(h) && kernel.wf(h) && kernel.is_KE(tl2), kernel.wf(tl2), pwf),
+                            or_false_r(kernel.step_eq(st, kernel.Step{hk, hl}), kernel.mem_step(st, kernel.kids_keys(tl2)), pnm)),
+                   kernel.ws(kernel.N{hk, hl, hx, ha, hkids}, rt, e))
+        case kernel.K{+kh, +kt}:
+          absurd({kernel.ws(tl, st <> rt, e) == tl : kernel.Tree}, ft_empty(and_l(kernel.is_N(h), kernel.wf(h), and_l(kernel.is_N(h) && kernel.wf(h), kernel.is_KE(tl2), and_l(kernel.is_N(h) && kernel.wf(h) && kernel.is_KE(tl2), kernel.wf(tl2), pwf)))))
+        case kernel.E{}:
+          absurd({kernel.ws(tl, st <> rt, e) == tl : kernel.Tree}, ft_empty(and_l(kernel.is_N(h), kernel.wf(h), and_l(kernel.is_N(h) && kernel.wf(h), kernel.is_KE(tl2), and_l(kernel.is_N(h) && kernel.wf(h) && kernel.is_KE(tl2), kernel.wf(tl2), pwf)))))
+    case kernel.N{+k2, +l2, +x2, +a2, +kids2}:
+      absurd({kernel.ws(tl, st <> rt, e) == tl : kernel.Tree}, ft_empty(pke))
+
+def shape_eq_top(+k: Nat, +l: Nat, +x: Nat, +a: +List<kernel.Attr>, +ka: kernel.Tree, +kb: kernel.Tree) -> {kernel.shape_eq(kernel.N{k, l, x, a, ka}, kernel.N{k, l, x, a, kb}) == True{} : Bool}:
+  and_true(Nat.is_eq(k, k) && Nat.is_eq(l, l) && Nat.is_eq(x, x), kernel.attrs_eq(a, a),
+           and_true(Nat.is_eq(k, k) && Nat.is_eq(l, l), Nat.is_eq(x, x),
+                    and_true(Nat.is_eq(k, k), Nat.is_eq(l, l), nat_is_eq_refl(k), nat_is_eq_refl(l)),
+                    nat_is_eq_refl(x)),
+           attrs_eq_refl(a))
+
+# ---------------------------------------------------------------------------
+# nspK_f / nspK_t: reduce the strengthened nodup_spine K-child premise through
+# an injected step_raw_eq scrutinee.
+# ---------------------------------------------------------------------------
+
+def nspK_f(+hk: Nat, +hl: Nat, +hx: Nat, +ha: +List<kernel.Attr>, +hkids: kernel.Tree,
+           +tl: kernel.Tree, +s: kernel.Path(), +rest: kernel.Path(), +step: kernel.Step,
+           +phit: {kernel.step_raw_eq(hk, hl, step) == False{} : Bool},
+           +pnsp: {kernel.nsp.hit(kernel.step_raw_eq(hk, hl, step), kernel.nodup_spine(kernel.N{hk, hl, hx, ha, hkids}, rest), kernel.nodup_spine(tl, s)) == True{} : Bool})
+        -> {kernel.nodup_spine(tl, s) == True{} : Bool}:
+  Equal.trans(Bool,
+              kernel.nodup_spine(tl, s),
+              kernel.nsp.hit(kernel.step_raw_eq(hk, hl, step), kernel.nodup_spine(kernel.N{hk, hl, hx, ha, hkids}, rest), kernel.nodup_spine(tl, s)),
+              True{},
+              Equal.sym(Bool,
+                        kernel.nsp.hit(kernel.step_raw_eq(hk, hl, step), kernel.nodup_spine(kernel.N{hk, hl, hx, ha, hkids}, rest), kernel.nodup_spine(tl, s)),
+                        kernel.nsp.hit(False{}, kernel.nodup_spine(kernel.N{hk, hl, hx, ha, hkids}, rest), kernel.nodup_spine(tl, s)),
+                        Equal.cong(Bool, Bool, u => kernel.nsp.hit(u, kernel.nodup_spine(kernel.N{hk, hl, hx, ha, hkids}, rest), kernel.nodup_spine(tl, s)),
+                                   kernel.step_raw_eq(hk, hl, step), False{}, phit)),
+              pnsp)
+
+def nspK_t(+hk: Nat, +hl: Nat, +hx: Nat, +ha: +List<kernel.Attr>, +hkids: kernel.Tree,
+           +tl: kernel.Tree, +s: kernel.Path(), +rest: kernel.Path(), +step: kernel.Step,
+           +phit: {kernel.step_raw_eq(hk, hl, step) == True{} : Bool},
+           +pnsp: {kernel.nsp.hit(kernel.step_raw_eq(hk, hl, step), kernel.nodup_spine(kernel.N{hk, hl, hx, ha, hkids}, rest), kernel.nodup_spine(tl, s)) == True{} : Bool})
+        -> {kernel.nodup_spine(kernel.N{hk, hl, hx, ha, hkids}, rest) == True{} : Bool}:
+  Equal.trans(Bool,
+              kernel.nodup_spine(kernel.N{hk, hl, hx, ha, hkids}, rest),
+              kernel.nsp.hit(kernel.step_raw_eq(hk, hl, step), kernel.nodup_spine(kernel.N{hk, hl, hx, ha, hkids}, rest), kernel.nodup_spine(tl, s)),
+              True{},
+              Equal.sym(Bool,
+                        kernel.nsp.hit(kernel.step_raw_eq(hk, hl, step), kernel.nodup_spine(kernel.N{hk, hl, hx, ha, hkids}, rest), kernel.nodup_spine(tl, s)),
+                        kernel.nsp.hit(True{}, kernel.nodup_spine(kernel.N{hk, hl, hx, ha, hkids}, rest), kernel.nodup_spine(tl, s)),
+                        Equal.cong(Bool, Bool, u => kernel.nsp.hit(u, kernel.nodup_spine(kernel.N{hk, hl, hx, ha, hkids}, rest), kernel.nodup_spine(tl, s)),
+                                   kernel.step_raw_eq(hk, hl, step), True{}, phit)),
+              pnsp)
+
+# ---------------------------------------------------------------------------
+# boundary transports: emitted base paths and deeper IH results mapped onto
+# the declared boundary path.
+# ---------------------------------------------------------------------------
+
+def bnd_b(+b: kernel.Path(), +q: kernel.Path(),
+          +ih: {kernel.is_prefix(b, q) == True{} : Bool}) -> {kernel.is_prefix(kernel.steps_append(b, Nil{}), q) == True{} : Bool}:
+  prefix_respect(b, kernel.steps_append(b, Nil{}), q, ih,
+                 peq_of_eq(kernel.steps_append(b, Nil{}), b, sapp_nil(b)))
+
+def bnd_last(+b: kernel.Path(), +q: kernel.Path(),
+             +h: {kernel.mem_path(q, b <> Nil{}) == True{} : Bool}) -> {kernel.is_prefix(kernel.steps_append(b, Nil{}), q) == True{} : Bool}:
+  %Equal.sym(kernel.Path(), q, b, path_eq_eq(q, b, mem_single(q, b, h))) : {kernel.is_prefix(kernel.steps_append(b, Nil{}), _) == True{} : Bool}
+  prefix_respect(b, kernel.steps_append(b, Nil{}), b, prefix_refl(b),
+                 peq_of_eq(kernel.steps_append(b, Nil{}), b, sapp_nil(b)))
+
+def bnd_deep(+b: kernel.Path(), +kh: kernel.Step, +q: kernel.Path(),
+             +ih: {kernel.is_prefix(kernel.steps_append(b, kh <> Nil{}), q) == True{} : Bool}) -> {kernel.is_prefix(kernel.steps_append(b, Nil{}), q) == True{} : Bool}:
+  bnd_b(b, q, prefix_trans(b, kernel.steps_append(b, kh <> Nil{}), q,
+                           prefix_extend(b, kh <> Nil{}), ih))
+
+def cf_tr(+b: kernel.Path(), +step: kernel.Step, +kh: kernel.Step, +x: kernel.Path(), +q: kernel.Path(),
+          +pse: {kernel.step_eq(kh, step) == True{} : Bool},
+          +ih: {kernel.is_prefix(kernel.steps_append(kernel.steps_append(b, kh <> Nil{}), x), q) == True{} : Bool})
+       -> {kernel.is_prefix(kernel.steps_append(b, step <> x), q) == True{} : Bool}:
+  prefix_respect(kernel.steps_append(kernel.steps_append(b, kh <> Nil{}), x),
+                 kernel.steps_append(b, step <> x), q, ih,
+                 path_eq_trans(kernel.steps_append(b, step <> x),
+                               kernel.steps_append(b, kh <> x),
+                               kernel.steps_append(kernel.steps_append(b, kh <> Nil{}), x),
+                               path_eq_app(b, b, step <> x, kh <> x, path_eq_refl(b),
+                                           path_eq_cons(step, kh, x, x, step_eq_sym(kh, step, pse), path_eq_refl(x))),
+                               path_eq_sym(kernel.steps_append(kernel.steps_append(b, kh <> Nil{}), x),
+                                           kernel.steps_append(b, kh <> x),
+                                           sapp_snoc(b, kh, x))))
+
+def cf_tr0(+b: kernel.Path(), +step: kernel.Step, +kh: kernel.Step, +q: kernel.Path(),
+           +pse: {kernel.step_eq(kh, step) == True{} : Bool},
+           +ih: {kernel.is_prefix(kernel.steps_append(b, kh <> Nil{}), q) == True{} : Bool})
+        -> {kernel.is_prefix(kernel.steps_append(b, step <> Nil{}), q) == True{} : Bool}:
+  cf_tr(b, step, kh, Nil{}, q, pse,
+        prefix_respect(kernel.steps_append(b, kh <> Nil{}),
+                       kernel.steps_append(kernel.steps_append(b, kh <> Nil{}), Nil{}),
+                       q, ih,
+                       peq_of_eq(kernel.steps_append(kernel.steps_append(b, kh <> Nil{}), Nil{}),
+                                 kernel.steps_append(b, kh <> Nil{}),
+                                 sapp_nil(kernel.steps_append(b, kh <> Nil{})))))
+
+# ---------------------------------------------------------------------------
+# cfK.miss: the non-hit sibling-scan step — head pair diffs to nothing (dse),
+# the tail delegates to the IH.
+# ---------------------------------------------------------------------------
+
+def cfK.miss(+hk: Nat, +hl: Nat, +hx: Nat, +ha: +List<kernel.Attr>, +hkids: kernel.Tree,
+             +tl: kernel.Tree, +b: kernel.Path(), +q: kernel.Path(),
+             +tailw: kernel.Tree,
+             -goal: Type,
+             ih_tl: {kernel.mem_path(q, kernel.diff_from(tl, tailw, b, Nil{})) == True{} : Bool} -> goal,
+             +h: {kernel.mem_path(q, kernel.diff_from(kernel.K{kernel.N{hk, hl, hx, ha, hkids}, tl}, kernel.K{kernel.N{hk, hl, hx, ha, hkids}, tailw}, b, Nil{})) == True{} : Bool})
+          -> goal:
+  or_elim(goal,
+          kernel.mem_path(q, kernel.diff_from(kernel.N{hk, hl, hx, ha, hkids}, kernel.N{hk, hl, hx, ha, hkids}, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}), Nil{})),
+          kernel.mem_path(q, kernel.diff_from(tl, tailw, b, Nil{})),
+          mem_append(q,
+                     kernel.diff_from(kernel.N{hk, hl, hx, ha, hkids}, kernel.N{hk, hl, hx, ha, hkids}, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}), Nil{}),
+                     kernel.diff_from(tl, tailw, b, Nil{}), h),
+          pa => mem_nil_absurd(goal, q,
+                               kernel.diff_from(kernel.N{hk, hl, hx, ha, hkids}, kernel.N{hk, hl, hx, ha, hkids}, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}), Nil{}),
+                               dse(kernel.N{hk, hl, hx, ha, hkids}, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}), Nil{}), pa),
+          pb => ih_tl(pb))
+
+# ---------------------------------------------------------------------------
+# cfK.deepB: the hit sibling-scan step at a non-terminal spine level.
+# after = ws.hit.deep(hit, tl, h, deepw, tailw, r).
+# ---------------------------------------------------------------------------
+
+def cfK.deepB(+hk: Nat, +hl: Nat, +hx: Nat, +ha: +List<kernel.Attr>, +hkids: kernel.Tree,
+              +step: kernel.Step, +r0: kernel.Step, +rt: kernel.Path(), +e: kernel.Edit,
+              +b: kernel.Path(), +q: kernel.Path(), +X: kernel.Path(),
+              +hit: Bool, +phit: {kernel.step_raw_eq(hk, hl, step) == hit : Bool},
+              +r: Maybe<&2, kernel.Tree>, +tl: kernel.Tree, +tailw: kernel.Tree, +deepw: kernel.Tree,
+              +pwft: {kernel.wf(tl) == True{} : Bool},
+              +pket: {kernel.is_KE(tl) == True{} : Bool},
+              +phdm: {kernel.mem_step(kernel.Step{hk, hl}, kernel.kids_keys(tl)) == False{} : Bool},
+              +pnspc: {kernel.nsp.hit(kernel.step_raw_eq(hk, hl, step), kernel.nodup_spine(kernel.N{hk, hl, hx, ha, hkids}, r0 <> rt), kernel.nodup_spine(tl, step <> (r0 <> rt))) == True{} : Bool},
+              ptw: {kernel.step_raw_eq(hk, hl, step) == True{} : Bool} -> {tailw == tl : kernel.Tree},
+              ih_h: {kernel.step_raw_eq(hk, hl, step) == True{} : Bool} ->
+                    {kernel.nodup_spine(kernel.N{hk, hl, hx, ha, hkids}, r0 <> rt) == True{} : Bool} ->
+                    {kernel.mem_path(q, kernel.diff_from(kernel.N{hk, hl, hx, ha, hkids}, deepw, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}), Nil{})) == True{} : Bool} ->
+                    {kernel.is_prefix(kernel.steps_append(b, step <> X), q) == True{} : Bool},
+              ih_tl: {kernel.nodup_spine(tl, step <> (r0 <> rt)) == True{} : Bool} ->
+                     {kernel.mem_path(q, kernel.diff_from(tl, tailw, b, Nil{})) == True{} : Bool} ->
+                     {kernel.is_prefix(kernel.steps_append(b, step <> X), q) == True{} : Bool},
+              +h: {kernel.mem_path(q, kernel.diff_from(kernel.K{kernel.N{hk, hl, hx, ha, hkids}, tl}, kernel.ws.hit.deep(hit, tl, kernel.N{hk, hl, hx, ha, hkids}, deepw, tailw, r), b, Nil{})) == True{} : Bool})
+           -> {kernel.is_prefix(kernel.steps_append(b, step <> X), q) == True{} : Bool}:
+  match hit:
+    case False{}:
+      cfK.miss(hk, hl, hx, ha, hkids, tl, b, q, tailw,
+               {kernel.is_prefix(kernel.steps_append(b, step <> X), q) == True{} : Bool},
+               pb => ih_tl(nspK_f(hk, hl, hx, ha, hkids, tl, step <> (r0 <> rt), r0 <> rt, step, phit, pnspc), pb), h)
+    case True{}:
+      match r:
+        case Some{+n2}:
+          or_elim({kernel.is_prefix(kernel.steps_append(b, step <> X), q) == True{} : Bool},
+                  kernel.mem_path(q, kernel.diff_from(kernel.N{hk, hl, hx, ha, hkids}, deepw, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}), Nil{})),
+                  kernel.mem_path(q, kernel.diff_from(tl, tl, b, Nil{})),
+                  mem_append(q,
+                             kernel.diff_from(kernel.N{hk, hl, hx, ha, hkids}, deepw, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}), Nil{}),
+                             kernel.diff_from(tl, tl, b, Nil{}), h),
+                  pa => ih_h(phit, nspK_t(hk, hl, hx, ha, hkids, tl, step <> (r0 <> rt), r0 <> rt, step, phit, pnspc), pa),
+                  pb => mem_nil_absurd({kernel.is_prefix(kernel.steps_append(b, step <> X), q) == True{} : Bool}, q,
+                                       kernel.diff_from(tl, tl, b, Nil{}), dse(tl, b, Nil{}), pb))
+        case None{}:
+          or_elim({kernel.is_prefix(kernel.steps_append(b, step <> X), q) == True{} : Bool},
+                  kernel.mem_path(q, kernel.diff_from(kernel.N{hk, hl, hx, ha, hkids}, kernel.N{hk, hl, hx, ha, hkids}, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}), Nil{})),
+                  kernel.mem_path(q, kernel.diff_from(tl, tailw, b, Nil{})),
+                  mem_append(q,
+                             kernel.diff_from(kernel.N{hk, hl, hx, ha, hkids}, kernel.N{hk, hl, hx, ha, hkids}, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}), Nil{}),
+                             kernel.diff_from(tl, tailw, b, Nil{}), h),
+                  pa => mem_nil_absurd({kernel.is_prefix(kernel.steps_append(b, step <> X), q) == True{} : Bool}, q,
+                                       kernel.diff_from(kernel.N{hk, hl, hx, ha, hkids}, kernel.N{hk, hl, hx, ha, hkids}, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}), Nil{}),
+                                       dse(kernel.N{hk, hl, hx, ha, hkids}, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}), Nil{}), pa),
+                  pb => mem_nil_absurd({kernel.is_prefix(kernel.steps_append(b, step <> X), q) == True{} : Bool}, q,
+                                       kernel.diff_from(tl, tl, b, Nil{}), dse(tl, b, Nil{}),
+                                       %ptw(phit)
+                                         : {kernel.mem_path(q, kernel.diff_from(tl, _, b, Nil{})) == True{} : Bool}
+                                        pb))
+
+# ---------------------------------------------------------------------------
+# cfK.lastR / lastRm / lastI: terminal spine step at the sibling scan —
+# after = ws.hit.last(hit, tl, h, e, tailw).
+# ---------------------------------------------------------------------------
+
+def cfK.lastR(+hk: Nat, +hl: Nat, +hx: Nat, +ha: +List<kernel.Attr>, +hkids: kernel.Tree,
+              +step: kernel.Step, +c: kernel.Tree, +b: kernel.Path(), +q: kernel.Path(),
+              +hit: Bool, +phit: {kernel.step_raw_eq(hk, hl, step) == hit : Bool},
+              +tl: kernel.Tree, +tailw: kernel.Tree,
+              +pnspc: {kernel.nsp.hit(kernel.step_raw_eq(hk, hl, step), kernel.nodup_spine(kernel.N{hk, hl, hx, ha, hkids}, Nil{}), kernel.nodup_spine(tl, step <> Nil{})) == True{} : Bool},
+              ih_tl: {kernel.nodup_spine(tl, step <> Nil{}) == True{} : Bool} ->
+                     {kernel.mem_path(q, kernel.diff_from(tl, tailw, b, Nil{})) == True{} : Bool} ->
+                     {kernel.is_prefix(kernel.steps_append(b, Nil{}), q) == True{} : Bool},
+              +h: {kernel.mem_path(q, kernel.diff_from(kernel.K{kernel.N{hk, hl, hx, ha, hkids}, tl}, kernel.ws.hit.last(hit, tl, kernel.N{hk, hl, hx, ha, hkids}, kernel.Replace{c}, tailw), b, Nil{})) == True{} : Bool})
+           -> {kernel.is_prefix(kernel.steps_append(b, Nil{}), q) == True{} : Bool}:
+  match hit:
+    case False{}:
+      cfK.miss(hk, hl, hx, ha, hkids, tl, b, q, tailw,
+               {kernel.is_prefix(kernel.steps_append(b, Nil{}), q) == True{} : Bool},
+               pb => ih_tl(nspK_f(hk, hl, hx, ha, hkids, tl, step <> Nil{}, Nil{}, step, phit, pnspc), pb), h)
+    case True{}:
+      or_elim({kernel.is_prefix(kernel.steps_append(b, Nil{}), q) == True{} : Bool},
+              kernel.mem_path(q, kernel.diff_from(kernel.N{hk, hl, hx, ha, hkids}, c, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}), Nil{})),
+              kernel.mem_path(q, kernel.diff_from(tl, tl, b, Nil{})),
+              mem_append(q,
+                         kernel.diff_from(kernel.N{hk, hl, hx, ha, hkids}, c, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}), Nil{}),
+                         kernel.diff_from(tl, tl, b, Nil{}), h),
+              pa => bnd_deep(b, kernel.Step{hk, hl}, q, dext(kernel.N{hk, hl, hx, ha, hkids}, c, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}), Nil{}, q, pa)),
+              pb => mem_nil_absurd({kernel.is_prefix(kernel.steps_append(b, Nil{}), q) == True{} : Bool}, q,
+                                   kernel.diff_from(tl, tl, b, Nil{}), dse(tl, b, Nil{}), pb))
+
+def cfK.lastRm(+hk: Nat, +hl: Nat, +hx: Nat, +ha: +List<kernel.Attr>, +hkids: kernel.Tree,
+               +step: kernel.Step, +b: kernel.Path(), +q: kernel.Path(),
+               +hit: Bool, +phit: {kernel.step_raw_eq(hk, hl, step) == hit : Bool},
+               +tl: kernel.Tree, +tailw: kernel.Tree,
+               +pnspc: {kernel.nsp.hit(kernel.step_raw_eq(hk, hl, step), kernel.nodup_spine(kernel.N{hk, hl, hx, ha, hkids}, Nil{}), kernel.nodup_spine(tl, step <> Nil{})) == True{} : Bool},
+               ih_tl: {kernel.nodup_spine(tl, step <> Nil{}) == True{} : Bool} ->
+                      {kernel.mem_path(q, kernel.diff_from(tl, tailw, b, Nil{})) == True{} : Bool} ->
+                      {kernel.is_prefix(kernel.steps_append(b, Nil{}), q) == True{} : Bool},
+               +h: {kernel.mem_path(q, kernel.diff_from(kernel.K{kernel.N{hk, hl, hx, ha, hkids}, tl}, kernel.ws.hit.last(hit, tl, kernel.N{hk, hl, hx, ha, hkids}, kernel.Remove{}, tailw), b, Nil{})) == True{} : Bool})
+            -> {kernel.is_prefix(kernel.steps_append(b, Nil{}), q) == True{} : Bool}:
+  match hit:
+    case False{}:
+      cfK.miss(hk, hl, hx, ha, hkids, tl, b, q, tailw,
+               {kernel.is_prefix(kernel.steps_append(b, Nil{}), q) == True{} : Bool},
+               pb => ih_tl(nspK_f(hk, hl, hx, ha, hkids, tl, step <> Nil{}, Nil{}, step, phit, pnspc), pb), h)
+    case True{}:
+      match tl:
+        case kernel.K{+h2, +tl2}:
+          or_elim({kernel.is_prefix(kernel.steps_append(b, Nil{}), q) == True{} : Bool},
+                  kernel.mem_path(q, kernel.diff_from(kernel.N{hk, hl, hx, ha, hkids}, h2, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}), Nil{})),
+                  kernel.mem_path(q, kernel.diff_from(tl, tl2, b, Nil{})),
+                  mem_append(q,
+                             kernel.diff_from(kernel.N{hk, hl, hx, ha, hkids}, h2, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}), Nil{}),
+                             kernel.diff_from(tl, tl2, b, Nil{}), h),
+                  pa => bnd_deep(b, kernel.Step{hk, hl}, q, dext(kernel.N{hk, hl, hx, ha, hkids}, h2, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}), Nil{}, q, pa)),
+                  pb => bnd_b(b, q, dext(tl, tl2, b, Nil{}, q, pb)))
+        case kernel.E{}:
+          bnd_last(b, q, h)
+        case kernel.N{+k2, +l2, +x2, +a2, +kids2}:
+          bnd_last(b, q, h)
+
+def cfK.lastI(+hk: Nat, +hl: Nat, +hx: Nat, +ha: +List<kernel.Attr>, +hkids: kernel.Tree,
+              +step: kernel.Step, +al: Nat, +c: kernel.Tree, +b: kernel.Path(), +q: kernel.Path(),
+              +hit: Bool, +phit: {kernel.step_raw_eq(hk, hl, step) == hit : Bool},
+              +tl: kernel.Tree, +tailw: kernel.Tree,
+              +pnspc: {kernel.nsp.hit(kernel.step_raw_eq(hk, hl, step), kernel.nodup_spine(kernel.N{hk, hl, hx, ha, hkids}, Nil{}), kernel.nodup_spine(tl, step <> Nil{})) == True{} : Bool},
+              ih_tl: {kernel.nodup_spine(tl, step <> Nil{}) == True{} : Bool} ->
+                     {kernel.mem_path(q, kernel.diff_from(tl, tailw, b, Nil{})) == True{} : Bool} ->
+                     {kernel.is_prefix(kernel.steps_append(b, step <> Nil{}), q) == True{} : Bool},
+              +h: {kernel.mem_path(q, kernel.diff_from(kernel.K{kernel.N{hk, hl, hx, ha, hkids}, tl}, kernel.ws.hit.last(hit, tl, kernel.N{hk, hl, hx, ha, hkids}, kernel.InsertAfter{al, c}, tailw), b, Nil{})) == True{} : Bool})
+           -> {kernel.is_prefix(kernel.steps_append(b, step <> Nil{}), q) == True{} : Bool}:
+  match hit:
+    case False{}:
+      cfK.miss(hk, hl, hx, ha, hkids, tl, b, q, tailw,
+               {kernel.is_prefix(kernel.steps_append(b, step <> Nil{}), q) == True{} : Bool},
+               pb => ih_tl(nspK_f(hk, hl, hx, ha, hkids, tl, step <> Nil{}, Nil{}, step, phit, pnspc), pb), h)
+    case True{}:
+      or_elim({kernel.is_prefix(kernel.steps_append(b, step <> Nil{}), q) == True{} : Bool},
+              kernel.mem_path(q, kernel.diff_from(kernel.N{hk, hl, hx, ha, hkids}, kernel.ws.insert(kernel.N{hk, hl, hx, ha, hkids}, al, c), kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}), Nil{})),
+              kernel.mem_path(q, kernel.diff_from(tl, tl, b, Nil{})),
+              mem_append(q,
+                         kernel.diff_from(kernel.N{hk, hl, hx, ha, hkids}, kernel.ws.insert(kernel.N{hk, hl, hx, ha, hkids}, al, c), kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}), Nil{}),
+                         kernel.diff_from(tl, tl, b, Nil{}), h),
+              pa => cf_tr0(b, step, kernel.Step{hk, hl}, q, hit_step_eq(hk, hl, step, phit),
+                           dext(kernel.N{hk, hl, hx, ha, hkids}, kernel.ws.insert(kernel.N{hk, hl, hx, ha, hkids}, al, c), kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}), Nil{}, q, pa)),
+              pb => mem_nil_absurd({kernel.is_prefix(kernel.steps_append(b, step <> Nil{}), q) == True{} : Bool}, q,
+                                   kernel.diff_from(tl, tl, b, Nil{}), dse(tl, b, Nil{}), pb))
+
+# ---------------------------------------------------------------------------
+# cfN.go: N-level descent — shape/keys/dup scrutinee casing, delegating to
+# the kids IH through the inil channel.
+# ---------------------------------------------------------------------------
+
+def cfN.go(+k: Nat, +l: Nat, +x: Nat, +a: +List<kernel.Attr>, +kids: kernel.Tree, +wkids: kernel.Tree,
+           +s: kernel.Path(), +b: kernel.Path(), +q: kernel.Path(), +bd: kernel.Path(),
+           +sh: Bool, +ke: Bool, +hd: Bool,
+           +pse: {kernel.shape_eq(kernel.N{k, l, x, a, kids}, kernel.N{k, l, x, a, wkids}) == sh : Bool},
+           +pshv: {kernel.shape_eq(kernel.N{k, l, x, a, kids}, kernel.N{k, l, x, a, wkids}) == True{} : Bool},
+           +pke: {kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(wkids)) == ke : Bool},
+           +phde: {kernel.keys_has_dup(kernel.kids_keys(kids)) == hd : Bool},
+           +phdv: {kernel.keys_has_dup(kernel.kids_keys(kids)) == False{} : Bool},
+           +pwfk: {kernel.wf(kids) == True{} : Bool},
+           +pnsk: {kernel.nodup_spine(kids, s) == True{} : Bool},
+           ihk: {kernel.mem_path(q, kernel.diff_from(kids, wkids, b, Nil{})) == True{} : Bool} ->
+                {kernel.is_prefix(kernel.steps_append(b, bd), q) == True{} : Bool},
+           kf: {kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(wkids)) == False{} : Bool} ->
+               {kernel.mem_path(q, b <> Nil{}) == True{} : Bool} ->
+               {kernel.is_prefix(kernel.steps_append(b, bd), q) == True{} : Bool},
+           +h: {kernel.mem_path(q, kernel.diff_from.shape(sh, ke, b, kernel.diff_from.dup(hd, kernel.node_eq(kernel.N{k, l, x, a, kids}, kernel.N{k, l, x, a, wkids}), kernel.dup_pairs_ok(kids, wkids, kernel.kids_keys(kids)), b, kernel.diff_from(kids, wkids, b, Nil{}), kernel.diff_from(kids, wkids, b, kernel.kids_keys(kids))))) == True{} : Bool})
+        -> {kernel.is_prefix(kernel.steps_append(b, bd), q) == True{} : Bool}:
+  match sh:
+    case False{}:
+      absurd({kernel.is_prefix(kernel.steps_append(b, bd), q) == True{} : Bool},
+            ft_empty(Equal.trans(Bool, False{}, kernel.shape_eq(kernel.N{k, l, x, a, kids}, kernel.N{k, l, x, a, wkids}), True{},
+                                 Equal.sym(Bool, kernel.shape_eq(kernel.N{k, l, x, a, kids}, kernel.N{k, l, x, a, wkids}), False{}, pse),
+                                 pshv)))
+    case True{}:
+      match ke:
+        case False{}:
+          kf(pke, h)
+        case True{}:
+          match hd:
+            case False{}:
+              ihk(h)
+            case True{}:
+              absurd({kernel.is_prefix(kernel.steps_append(b, bd), q) == True{} : Bool},
+                    ft_empty(Equal.trans(Bool, False{}, kernel.keys_has_dup(kernel.kids_keys(kids)), True{},
+                                         Equal.sym(Bool, kernel.keys_has_dup(kernel.kids_keys(kids)), False{}, phdv),
+                                         phde)))
+
+# ---------------------------------------------------------------------------
+# cfR: confinement induction for Replace — every diff path emitted between t
+# and ws(t,s,Replace{c}) extends base ++ parent(s).
+# ---------------------------------------------------------------------------
+
+def cfR(+t: kernel.Tree, +s: kernel.Path(), +c: kernel.Tree, +b: kernel.Path(), +q: kernel.Path(),
+        +pwf: {kernel.wf(t) == True{} : Bool},
+        +pnsp: {kernel.nodup_spine(t, s) == True{} : Bool},
+        +h: {kernel.mem_path(q, kernel.diff_from(t, kernel.ws(t, s, kernel.Replace{c}), b, Nil{})) == True{} : Bool})
+     -> {kernel.is_prefix(kernel.steps_append(b, kernel.path_parent(s)), q) == True{} : Bool}:
+  match t:
+    case kernel.E{}:
+      absurd({kernel.is_prefix(kernel.steps_append(b, kernel.path_parent(s)), q) == True{} : Bool}, ft_empty(h))
+    case kernel.N{+k, +l, +x, +a, +kids}:
+      match s:
+        case Nil{}:
+          bnd_b(b, q, dext(kernel.N{k, l, x, a, kids}, c, b, Nil{}, q, h))
+        case Con{+step, +rest}:
+          match rest:
+            case Nil{}:
+              cfN.go(k, l, x, a, kids, kernel.ws(kids, s, kernel.Replace{c}), s, b, q, kernel.path_parent(s),
+                     kernel.shape_eq(kernel.N{k, l, x, a, kids}, kernel.N{k, l, x, a, kernel.ws(kids, s, kernel.Replace{c})}),
+                     kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kernel.ws(kids, s, kernel.Replace{c}))),
+                     kernel.keys_has_dup(kernel.kids_keys(kids)),
+                     {==}, shape_eq_top(k, l, x, a, kids, kernel.ws(kids, s, kernel.Replace{c})),
+                     {==}, {==},
+                     not_true_false(kernel.keys_has_dup(kernel.kids_keys(kids)), and_l(Bool.not(kernel.keys_has_dup(kernel.kids_keys(kids))), kernel.nodup_spine(kids, s), pnsp)),
+                     and_r(kernel.is_KE(kids), kernel.wf(kids), pwf),
+                     and_r(Bool.not(kernel.keys_has_dup(kernel.kids_keys(kids))), kernel.nodup_spine(kids, s), pnsp),
+                     pm => cfR(kids, s, c, b, q,
+                               and_r(kernel.is_KE(kids), kernel.wf(kids), pwf),
+                               and_r(Bool.not(kernel.keys_has_dup(kernel.kids_keys(kids))), kernel.nodup_spine(kids, s), pnsp), pm),
+                     pf2 => x2 => bnd_last(b, q, x2),
+                     h)
+            case Con{+r0, +rt}:
+              cfN.go(k, l, x, a, kids, kernel.ws(kids, s, kernel.Replace{c}), s, b, q, kernel.path_parent(s),
+                     kernel.shape_eq(kernel.N{k, l, x, a, kids}, kernel.N{k, l, x, a, kernel.ws(kids, s, kernel.Replace{c})}),
+                     kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kernel.ws(kids, s, kernel.Replace{c}))),
+                     kernel.keys_has_dup(kernel.kids_keys(kids)),
+                     {==}, shape_eq_top(k, l, x, a, kids, kernel.ws(kids, s, kernel.Replace{c})),
+                     {==}, {==},
+                     not_true_false(kernel.keys_has_dup(kernel.kids_keys(kids)), and_l(Bool.not(kernel.keys_has_dup(kernel.kids_keys(kids))), kernel.nodup_spine(kids, s), pnsp)),
+                     and_r(kernel.is_KE(kids), kernel.wf(kids), pwf),
+                     and_r(Bool.not(kernel.keys_has_dup(kernel.kids_keys(kids))), kernel.nodup_spine(kids, s), pnsp),
+                     pm => cfR(kids, s, c, b, q,
+                               and_r(kernel.is_KE(kids), kernel.wf(kids), pwf),
+                               and_r(Bool.not(kernel.keys_has_dup(kernel.kids_keys(kids))), kernel.nodup_spine(kids, s), pnsp), pm),
+                     pf2 => x2 => absurd({kernel.is_prefix(kernel.steps_append(b, kernel.path_parent(s)), q) == True{} : Bool},
+                                         ft_empty(Equal.trans(Bool, False{}, kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kernel.ws(kids, s, kernel.Replace{c}))), True{},
+                                                              Equal.sym(Bool, kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kernel.ws(kids, s, kernel.Replace{c}))), False{}, pf2),
+                                                              ws_keys(kids, step, r0, rt, kernel.Replace{c})))),
+                     h)
+    case kernel.K{+h2, +tl}:
+      match h2:
+        case kernel.N{+hk, +hl, +hx, +ha, +hkids}:
+          match s:
+            case Nil{}:
+              absurd({kernel.is_prefix(kernel.steps_append(b, kernel.path_parent(s)), q) == True{} : Bool}, ft_empty(pnsp))
+            case Con{+step, +rest}:
+              match rest:
+                case Nil{}:
+                  cfK.lastR(hk, hl, hx, ha, hkids, step, c, b, q,
+                            kernel.step_raw_eq(hk, hl, step), {==},
+                            tl, kernel.ws(tl, s, kernel.Replace{c}),
+                            and_r(Bool.not(kernel.keys_has_dup(kernel.kids_keys(t))), kernel.nsp.child(h2, step, rest, kernel.nodup_spine(tl, s), kernel.nodup_spine(h2, rest)), pnsp),
+                            pns => pm => cfR(tl, s, c, b, q,
+                                             and_r(kernel.is_N(h2) && kernel.wf(h2) && kernel.is_KE(tl), kernel.wf(tl), pwf),
+                                             pns, pm),
+                            h)
+                case Con{+r0, +rt}:
+                  cfK.deepB(hk, hl, hx, ha, hkids, step, r0, rt, kernel.Replace{c}, b, q, kernel.path_parent(r0 <> rt),
+                            kernel.step_raw_eq(hk, hl, step), {==},
+                            kernel.node_at(kernel.N{hk, hl, hx, ha, hkids}, r0 <> rt),
+                            tl, kernel.ws(tl, s, kernel.Replace{c}), kernel.ws(kernel.N{hk, hl, hx, ha, hkids}, r0 <> rt, kernel.Replace{c}),
+                            and_r(kernel.is_N(h2) && kernel.wf(h2) && kernel.is_KE(tl), kernel.wf(tl), pwf),
+                            and_r(kernel.is_N(h2) && kernel.wf(h2), kernel.is_KE(tl), and_l(kernel.is_N(h2) && kernel.wf(h2) && kernel.is_KE(tl), kernel.wf(tl), pwf)),
+                            or_false_l(kernel.mem_step(kernel.Step{hk, hl}, kernel.kids_keys(tl)), kernel.keys_has_dup(kernel.kids_keys(tl)),
+                                       not_true_false(kernel.keys_has_dup(kernel.kids_keys(t)), and_l(Bool.not(kernel.keys_has_dup(kernel.kids_keys(t))), kernel.nsp.child(h2, step, rest, kernel.nodup_spine(tl, s), kernel.nodup_spine(h2, rest)), pnsp))),
+                            and_r(Bool.not(kernel.keys_has_dup(kernel.kids_keys(t))), kernel.nsp.child(h2, step, rest, kernel.nodup_spine(tl, s), kernel.nodup_spine(h2, rest)), pnsp),
+                            ph2 => ws_nohit(tl, step, r0 <> rt, kernel.Replace{c},
+                                            and_r(kernel.is_N(h2) && kernel.wf(h2), kernel.is_KE(tl), and_l(kernel.is_N(h2) && kernel.wf(h2) && kernel.is_KE(tl), kernel.wf(tl), pwf)),
+                                            and_r(kernel.is_N(h2) && kernel.wf(h2) && kernel.is_KE(tl), kernel.wf(tl), pwf),
+                                            mem_step_eq(kernel.Step{hk, hl}, step, kernel.kids_keys(tl),
+                                                        hit_step_eq(hk, hl, step, ph2),
+                                                        or_false_l(kernel.mem_step(kernel.Step{hk, hl}, kernel.kids_keys(tl)), kernel.keys_has_dup(kernel.kids_keys(tl)),
+                                                                   not_true_false(kernel.keys_has_dup(kernel.kids_keys(t)), and_l(Bool.not(kernel.keys_has_dup(kernel.kids_keys(t))), kernel.nsp.child(h2, step, rest, kernel.nodup_spine(tl, s), kernel.nodup_spine(h2, rest)), pnsp))))),
+                            ph2 => pns => pm => cf_tr(b, step, kernel.Step{hk, hl}, kernel.path_parent(r0 <> rt), q,
+                                                      hit_step_eq(hk, hl, step, ph2),
+                                                      cfR(kernel.N{hk, hl, hx, ha, hkids}, r0 <> rt, c, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}), q,
+                                                          and_r(kernel.is_N(h2), kernel.wf(h2), and_l(kernel.is_N(h2) && kernel.wf(h2), kernel.is_KE(tl), and_l(kernel.is_N(h2) && kernel.wf(h2) && kernel.is_KE(tl), kernel.wf(tl), pwf))),
+                                                          pns, pm)),
+                            pns => pm => cfR(tl, s, c, b, q,
+                                             and_r(kernel.is_N(h2) && kernel.wf(h2) && kernel.is_KE(tl), kernel.wf(tl), pwf),
+                                             pns, pm),
+                            h)
+        case kernel.K{+kh2, +kt2}:
+          absurd({kernel.is_prefix(kernel.steps_append(b, kernel.path_parent(s)), q) == True{} : Bool}, ft_empty(pwf))
+        case kernel.E{}:
+          absurd({kernel.is_prefix(kernel.steps_append(b, kernel.path_parent(s)), q) == True{} : Bool}, ft_empty(pwf))
+
+# ws_keys_ins: a terminal insert-after write preserves the child key sequence.
+def wski.other(+h: kernel.Tree, +tl: kernel.Tree, +tailw: kernel.Tree,
+               +ih: {kernel.keys_eq(kernel.kids_keys(tl), kernel.kids_keys(tailw)) == True{} : Bool})
+            -> {kernel.keys_eq(kernel.kids_keys(kernel.K{h, tl}), kernel.kids_keys(kernel.K{h, tailw})) == True{} : Bool}:
+  and_true(kernel.step_eq(kernel.key_of(h), kernel.key_of(h)),
+           kernel.keys_eq(kernel.kids_keys(tl), kernel.kids_keys(tailw)),
+           step_eq_refl(kernel.key_of(h)), ih)
+
+def wski.hit(+tl: kernel.Tree, +hk: Nat, +hl: Nat, +hx: Nat, +ha: +List<kernel.Attr>, +hkids: kernel.Tree,
+             +al: Nat, +c: kernel.Tree, +hit: Bool, +tailw: kernel.Tree,
+             +ih: {kernel.keys_eq(kernel.kids_keys(tl), kernel.kids_keys(tailw)) == True{} : Bool})
+          -> {kernel.keys_eq(kernel.kids_keys(kernel.K{kernel.N{hk, hl, hx, ha, hkids}, tl}), kernel.kids_keys(kernel.ws.hit.last(hit, tl, kernel.N{hk, hl, hx, ha, hkids}, kernel.InsertAfter{al, c}, tailw))) == True{} : Bool}:
+  match hit:
+    case True{}:
+      and_true(kernel.step_eq(kernel.key_of(kernel.N{hk, hl, hx, ha, hkids}), kernel.key_of(kernel.ws.insert(kernel.N{hk, hl, hx, ha, hkids}, al, c))),
+               kernel.keys_eq(kernel.kids_keys(tl), kernel.kids_keys(tl)),
+               step_eq_refl(kernel.Step{hk, hl}),
+               keys_eq_refl(kernel.kids_keys(tl)))
+    case False{}:
+      and_true(kernel.step_eq(kernel.Step{hk, hl}, kernel.Step{hk, hl}),
+               kernel.keys_eq(kernel.kids_keys(tl), kernel.kids_keys(tailw)),
+               step_eq_refl(kernel.Step{hk, hl}), ih)
+
+def ws_keys_ins(+ks: kernel.Tree, +step: kernel.Step, +al: Nat, +c: kernel.Tree) -> {kernel.keys_eq(kernel.kids_keys(ks), kernel.kids_keys(kernel.ws(ks, step <> Nil{}, kernel.InsertAfter{al, c}))) == True{} : Bool}:
+  match ks:
+    case kernel.K{+h, +tl}:
+      match h:
+        case kernel.N{+hk, +hl, +hx, +ha, +hkids}:
+          wski.hit(tl, hk, hl, hx, ha, hkids, al, c,
+                   kernel.step_raw_eq(hk, hl, step),
+                   kernel.ws(tl, step <> Nil{}, kernel.InsertAfter{al, c}),
+                   ws_keys_ins(tl, step, al, c))
+        case kernel.K{+kh, +kt}:
+          wski.other(h, tl, kernel.ws(tl, step <> Nil{}, kernel.InsertAfter{al, c}), ws_keys_ins(tl, step, al, c))
+        case kernel.E{}:
+          wski.other(h, tl, kernel.ws(tl, step <> Nil{}, kernel.InsertAfter{al, c}), ws_keys_ins(tl, step, al, c))
+    case kernel.E{}:
+      {==}
+    case kernel.N{+k, +l, +x, +a, +kids}:
+      {==}
+
+# ---------------------------------------------------------------------------
+# cfRm: same induction for Remove.
+# ---------------------------------------------------------------------------
+
+def cfRm(+t: kernel.Tree, +s: kernel.Path(), +b: kernel.Path(), +q: kernel.Path(),
+        +pwf: {kernel.wf(t) == True{} : Bool},
+        +pnsp: {kernel.nodup_spine(t, s) == True{} : Bool},
+        +h: {kernel.mem_path(q, kernel.diff_from(t, kernel.ws(t, s, kernel.Remove{}), b, Nil{})) == True{} : Bool})
+     -> {kernel.is_prefix(kernel.steps_append(b, kernel.path_parent(s)), q) == True{} : Bool}:
+  match t:
+    case kernel.E{}:
+      absurd({kernel.is_prefix(kernel.steps_append(b, kernel.path_parent(s)), q) == True{} : Bool}, ft_empty(h))
+    case kernel.N{+k, +l, +x, +a, +kids}:
+      match s:
+        case Nil{}:
+          mem_nil_absurd({kernel.is_prefix(kernel.steps_append(b, kernel.path_parent(s)), q) == True{} : Bool}, q,
+                         kernel.diff_from(kernel.N{k, l, x, a, kids}, kernel.N{k, l, x, a, kids}, b, Nil{}),
+                         dse(kernel.N{k, l, x, a, kids}, b, Nil{}), h)
+        case Con{+step, +rest}:
+          match rest:
+            case Nil{}:
+              cfN.go(k, l, x, a, kids, kernel.ws(kids, s, kernel.Remove{}), s, b, q, kernel.path_parent(s),
+                     kernel.shape_eq(kernel.N{k, l, x, a, kids}, kernel.N{k, l, x, a, kernel.ws(kids, s, kernel.Remove{})}),
+                     kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kernel.ws(kids, s, kernel.Remove{}))),
+                     kernel.keys_has_dup(kernel.kids_keys(kids)),
+                     {==}, shape_eq_top(k, l, x, a, kids, kernel.ws(kids, s, kernel.Remove{})),
+                     {==}, {==},
+                     not_true_false(kernel.keys_has_dup(kernel.kids_keys(kids)), and_l(Bool.not(kernel.keys_has_dup(kernel.kids_keys(kids))), kernel.nodup_spine(kids, s), pnsp)),
+                     and_r(kernel.is_KE(kids), kernel.wf(kids), pwf),
+                     and_r(Bool.not(kernel.keys_has_dup(kernel.kids_keys(kids))), kernel.nodup_spine(kids, s), pnsp),
+                     pm => cfRm(kids, s, b, q,
+                               and_r(kernel.is_KE(kids), kernel.wf(kids), pwf),
+                               and_r(Bool.not(kernel.keys_has_dup(kernel.kids_keys(kids))), kernel.nodup_spine(kids, s), pnsp), pm),
+                     pf2 => x2 => bnd_last(b, q, x2),
+                     h)
+            case Con{+r0, +rt}:
+              cfN.go(k, l, x, a, kids, kernel.ws(kids, s, kernel.Remove{}), s, b, q, kernel.path_parent(s),
+                     kernel.shape_eq(kernel.N{k, l, x, a, kids}, kernel.N{k, l, x, a, kernel.ws(kids, s, kernel.Remove{})}),
+                     kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kernel.ws(kids, s, kernel.Remove{}))),
+                     kernel.keys_has_dup(kernel.kids_keys(kids)),
+                     {==}, shape_eq_top(k, l, x, a, kids, kernel.ws(kids, s, kernel.Remove{})),
+                     {==}, {==},
+                     not_true_false(kernel.keys_has_dup(kernel.kids_keys(kids)), and_l(Bool.not(kernel.keys_has_dup(kernel.kids_keys(kids))), kernel.nodup_spine(kids, s), pnsp)),
+                     and_r(kernel.is_KE(kids), kernel.wf(kids), pwf),
+                     and_r(Bool.not(kernel.keys_has_dup(kernel.kids_keys(kids))), kernel.nodup_spine(kids, s), pnsp),
+                     pm => cfRm(kids, s, b, q,
+                               and_r(kernel.is_KE(kids), kernel.wf(kids), pwf),
+                               and_r(Bool.not(kernel.keys_has_dup(kernel.kids_keys(kids))), kernel.nodup_spine(kids, s), pnsp), pm),
+                     pf2 => x2 => absurd({kernel.is_prefix(kernel.steps_append(b, kernel.path_parent(s)), q) == True{} : Bool},
+                                         ft_empty(Equal.trans(Bool, False{}, kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kernel.ws(kids, s, kernel.Remove{}))), True{},
+                                                              Equal.sym(Bool, kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kernel.ws(kids, s, kernel.Remove{}))), False{}, pf2),
+                                                              ws_keys(kids, step, r0, rt, kernel.Remove{})))),
+                     h)
+    case kernel.K{+h2, +tl}:
+      match h2:
+        case kernel.N{+hk, +hl, +hx, +ha, +hkids}:
+          match s:
+            case Nil{}:
+              absurd({kernel.is_prefix(kernel.steps_append(b, kernel.path_parent(s)), q) == True{} : Bool}, ft_empty(pnsp))
+            case Con{+step, +rest}:
+              match rest:
+                case Nil{}:
+                  cfK.lastRm(hk, hl, hx, ha, hkids, step, b, q,
+                            kernel.step_raw_eq(hk, hl, step), {==},
+                            tl, kernel.ws(tl, s, kernel.Remove{}),
+                            and_r(Bool.not(kernel.keys_has_dup(kernel.kids_keys(t))), kernel.nsp.child(h2, step, rest, kernel.nodup_spine(tl, s), kernel.nodup_spine(h2, rest)), pnsp),
+                            pns => pm => cfRm(tl, s, b, q,
+                                             and_r(kernel.is_N(h2) && kernel.wf(h2) && kernel.is_KE(tl), kernel.wf(tl), pwf),
+                                             pns, pm),
+                            h)
+                case Con{+r0, +rt}:
+                  cfK.deepB(hk, hl, hx, ha, hkids, step, r0, rt, kernel.Remove{}, b, q, kernel.path_parent(r0 <> rt),
+                            kernel.step_raw_eq(hk, hl, step), {==},
+                            kernel.node_at(kernel.N{hk, hl, hx, ha, hkids}, r0 <> rt),
+                            tl, kernel.ws(tl, s, kernel.Remove{}), kernel.ws(kernel.N{hk, hl, hx, ha, hkids}, r0 <> rt, kernel.Remove{}),
+                            and_r(kernel.is_N(h2) && kernel.wf(h2) && kernel.is_KE(tl), kernel.wf(tl), pwf),
+                            and_r(kernel.is_N(h2) && kernel.wf(h2), kernel.is_KE(tl), and_l(kernel.is_N(h2) && kernel.wf(h2) && kernel.is_KE(tl), kernel.wf(tl), pwf)),
+                            or_false_l(kernel.mem_step(kernel.Step{hk, hl}, kernel.kids_keys(tl)), kernel.keys_has_dup(kernel.kids_keys(tl)),
+                                       not_true_false(kernel.keys_has_dup(kernel.kids_keys(t)), and_l(Bool.not(kernel.keys_has_dup(kernel.kids_keys(t))), kernel.nsp.child(h2, step, rest, kernel.nodup_spine(tl, s), kernel.nodup_spine(h2, rest)), pnsp))),
+                            and_r(Bool.not(kernel.keys_has_dup(kernel.kids_keys(t))), kernel.nsp.child(h2, step, rest, kernel.nodup_spine(tl, s), kernel.nodup_spine(h2, rest)), pnsp),
+                            ph2 => ws_nohit(tl, step, r0 <> rt, kernel.Remove{},
+                                            and_r(kernel.is_N(h2) && kernel.wf(h2), kernel.is_KE(tl), and_l(kernel.is_N(h2) && kernel.wf(h2) && kernel.is_KE(tl), kernel.wf(tl), pwf)),
+                                            and_r(kernel.is_N(h2) && kernel.wf(h2) && kernel.is_KE(tl), kernel.wf(tl), pwf),
+                                            mem_step_eq(kernel.Step{hk, hl}, step, kernel.kids_keys(tl),
+                                                        hit_step_eq(hk, hl, step, ph2),
+                                                        or_false_l(kernel.mem_step(kernel.Step{hk, hl}, kernel.kids_keys(tl)), kernel.keys_has_dup(kernel.kids_keys(tl)),
+                                                                   not_true_false(kernel.keys_has_dup(kernel.kids_keys(t)), and_l(Bool.not(kernel.keys_has_dup(kernel.kids_keys(t))), kernel.nsp.child(h2, step, rest, kernel.nodup_spine(tl, s), kernel.nodup_spine(h2, rest)), pnsp))))),
+                            ph2 => pns => pm => cf_tr(b, step, kernel.Step{hk, hl}, kernel.path_parent(r0 <> rt), q,
+                                                      hit_step_eq(hk, hl, step, ph2),
+                                                      cfRm(kernel.N{hk, hl, hx, ha, hkids}, r0 <> rt, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}), q,
+                                                          and_r(kernel.is_N(h2), kernel.wf(h2), and_l(kernel.is_N(h2) && kernel.wf(h2), kernel.is_KE(tl), and_l(kernel.is_N(h2) && kernel.wf(h2) && kernel.is_KE(tl), kernel.wf(tl), pwf))),
+                                                          pns, pm)),
+                            pns => pm => cfRm(tl, s, b, q,
+                                             and_r(kernel.is_N(h2) && kernel.wf(h2) && kernel.is_KE(tl), kernel.wf(tl), pwf),
+                                             pns, pm),
+                            h)
+        case kernel.K{+kh2, +kt2}:
+          absurd({kernel.is_prefix(kernel.steps_append(b, kernel.path_parent(s)), q) == True{} : Bool}, ft_empty(pwf))
+        case kernel.E{}:
+          absurd({kernel.is_prefix(kernel.steps_append(b, kernel.path_parent(s)), q) == True{} : Bool}, ft_empty(pwf))
+
+# ---------------------------------------------------------------------------
+# cfI: same induction for InsertAfter (boundary = s).
+# ---------------------------------------------------------------------------
+
+def cfI(+t: kernel.Tree, +s: kernel.Path(), +al: Nat, +c: kernel.Tree, +b: kernel.Path(), +q: kernel.Path(),
+        +pwf: {kernel.wf(t) == True{} : Bool},
+        +pnsp: {kernel.nodup_spine(t, s) == True{} : Bool},
+        +h: {kernel.mem_path(q, kernel.diff_from(t, kernel.ws(t, s, kernel.InsertAfter{al, c}), b, Nil{})) == True{} : Bool})
+     -> {kernel.is_prefix(kernel.steps_append(b, s), q) == True{} : Bool}:
+  match t:
+    case kernel.E{}:
+      absurd({kernel.is_prefix(kernel.steps_append(b, s), q) == True{} : Bool}, ft_empty(h))
+    case kernel.N{+k, +l, +x, +a, +kids}:
+      match s:
+        case Nil{}:
+          bnd_b(b, q, dext(kernel.N{k, l, x, a, kids}, kernel.ws.insert(kernel.N{k, l, x, a, kids}, al, c), b, Nil{}, q, h))
+        case Con{+step, +rest}:
+          match rest:
+            case Nil{}:
+              cfN.go(k, l, x, a, kids, kernel.ws(kids, s, kernel.InsertAfter{al, c}), s, b, q, s,
+                     kernel.shape_eq(kernel.N{k, l, x, a, kids}, kernel.N{k, l, x, a, kernel.ws(kids, s, kernel.InsertAfter{al, c})}),
+                     kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kernel.ws(kids, s, kernel.InsertAfter{al, c}))),
+                     kernel.keys_has_dup(kernel.kids_keys(kids)),
+                     {==}, shape_eq_top(k, l, x, a, kids, kernel.ws(kids, s, kernel.InsertAfter{al, c})),
+                     {==}, {==},
+                     not_true_false(kernel.keys_has_dup(kernel.kids_keys(kids)), and_l(Bool.not(kernel.keys_has_dup(kernel.kids_keys(kids))), kernel.nodup_spine(kids, s), pnsp)),
+                     and_r(kernel.is_KE(kids), kernel.wf(kids), pwf),
+                     and_r(Bool.not(kernel.keys_has_dup(kernel.kids_keys(kids))), kernel.nodup_spine(kids, s), pnsp),
+                     pm => cfI(kids, s, al, c, b, q,
+                               and_r(kernel.is_KE(kids), kernel.wf(kids), pwf),
+                               and_r(Bool.not(kernel.keys_has_dup(kernel.kids_keys(kids))), kernel.nodup_spine(kids, s), pnsp), pm),
+                     pf2 => x2 => absurd({kernel.is_prefix(kernel.steps_append(b, s), q) == True{} : Bool},
+                                          ft_empty(Equal.trans(Bool, False{}, kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kernel.ws(kids, s, kernel.InsertAfter{al, c}))), True{},
+                                                               Equal.sym(Bool, kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kernel.ws(kids, s, kernel.InsertAfter{al, c}))), False{}, pf2),
+                                                               ws_keys_ins(kids, step, al, c)))),
+                     h)
+            case Con{+r0, +rt}:
+              cfN.go(k, l, x, a, kids, kernel.ws(kids, s, kernel.InsertAfter{al, c}), s, b, q, s,
+                     kernel.shape_eq(kernel.N{k, l, x, a, kids}, kernel.N{k, l, x, a, kernel.ws(kids, s, kernel.InsertAfter{al, c})}),
+                     kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kernel.ws(kids, s, kernel.InsertAfter{al, c}))),
+                     kernel.keys_has_dup(kernel.kids_keys(kids)),
+                     {==}, shape_eq_top(k, l, x, a, kids, kernel.ws(kids, s, kernel.InsertAfter{al, c})),
+                     {==}, {==},
+                     not_true_false(kernel.keys_has_dup(kernel.kids_keys(kids)), and_l(Bool.not(kernel.keys_has_dup(kernel.kids_keys(kids))), kernel.nodup_spine(kids, s), pnsp)),
+                     and_r(kernel.is_KE(kids), kernel.wf(kids), pwf),
+                     and_r(Bool.not(kernel.keys_has_dup(kernel.kids_keys(kids))), kernel.nodup_spine(kids, s), pnsp),
+                     pm => cfI(kids, s, al, c, b, q,
+                               and_r(kernel.is_KE(kids), kernel.wf(kids), pwf),
+                               and_r(Bool.not(kernel.keys_has_dup(kernel.kids_keys(kids))), kernel.nodup_spine(kids, s), pnsp), pm),
+                     pf2 => x2 => absurd({kernel.is_prefix(kernel.steps_append(b, s), q) == True{} : Bool},
+                                         ft_empty(Equal.trans(Bool, False{}, kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kernel.ws(kids, s, kernel.InsertAfter{al, c}))), True{},
+                                                              Equal.sym(Bool, kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kernel.ws(kids, s, kernel.InsertAfter{al, c}))), False{}, pf2),
+                                                              ws_keys(kids, step, r0, rt, kernel.InsertAfter{al, c})))),
+                     h)
+    case kernel.K{+h2, +tl}:
+      match h2:
+        case kernel.N{+hk, +hl, +hx, +ha, +hkids}:
+          match s:
+            case Nil{}:
+              absurd({kernel.is_prefix(kernel.steps_append(b, s), q) == True{} : Bool}, ft_empty(pnsp))
+            case Con{+step, +rest}:
+              match rest:
+                case Nil{}:
+                  cfK.lastI(hk, hl, hx, ha, hkids, step, al, c, b, q,
+                            kernel.step_raw_eq(hk, hl, step), {==},
+                            tl, kernel.ws(tl, s, kernel.InsertAfter{al, c}),
+                            and_r(Bool.not(kernel.keys_has_dup(kernel.kids_keys(t))), kernel.nsp.child(h2, step, rest, kernel.nodup_spine(tl, s), kernel.nodup_spine(h2, rest)), pnsp),
+                            pns => pm => cfI(tl, s, al, c, b, q,
+                                             and_r(kernel.is_N(h2) && kernel.wf(h2) && kernel.is_KE(tl), kernel.wf(tl), pwf),
+                                             pns, pm),
+                            h)
+                case Con{+r0, +rt}:
+                  cfK.deepB(hk, hl, hx, ha, hkids, step, r0, rt, kernel.InsertAfter{al, c}, b, q, r0 <> rt,
+                            kernel.step_raw_eq(hk, hl, step), {==},
+                            kernel.node_at(kernel.N{hk, hl, hx, ha, hkids}, r0 <> rt),
+                            tl, kernel.ws(tl, s, kernel.InsertAfter{al, c}), kernel.ws(kernel.N{hk, hl, hx, ha, hkids}, r0 <> rt, kernel.InsertAfter{al, c}),
+                            and_r(kernel.is_N(h2) && kernel.wf(h2) && kernel.is_KE(tl), kernel.wf(tl), pwf),
+                            and_r(kernel.is_N(h2) && kernel.wf(h2), kernel.is_KE(tl), and_l(kernel.is_N(h2) && kernel.wf(h2) && kernel.is_KE(tl), kernel.wf(tl), pwf)),
+                            or_false_l(kernel.mem_step(kernel.Step{hk, hl}, kernel.kids_keys(tl)), kernel.keys_has_dup(kernel.kids_keys(tl)),
+                                       not_true_false(kernel.keys_has_dup(kernel.kids_keys(t)), and_l(Bool.not(kernel.keys_has_dup(kernel.kids_keys(t))), kernel.nsp.child(h2, step, rest, kernel.nodup_spine(tl, s), kernel.nodup_spine(h2, rest)), pnsp))),
+                            and_r(Bool.not(kernel.keys_has_dup(kernel.kids_keys(t))), kernel.nsp.child(h2, step, rest, kernel.nodup_spine(tl, s), kernel.nodup_spine(h2, rest)), pnsp),
+                            ph2 => ws_nohit(tl, step, r0 <> rt, kernel.InsertAfter{al, c},
+                                            and_r(kernel.is_N(h2) && kernel.wf(h2), kernel.is_KE(tl), and_l(kernel.is_N(h2) && kernel.wf(h2) && kernel.is_KE(tl), kernel.wf(tl), pwf)),
+                                            and_r(kernel.is_N(h2) && kernel.wf(h2) && kernel.is_KE(tl), kernel.wf(tl), pwf),
+                                            mem_step_eq(kernel.Step{hk, hl}, step, kernel.kids_keys(tl),
+                                                        hit_step_eq(hk, hl, step, ph2),
+                                                        or_false_l(kernel.mem_step(kernel.Step{hk, hl}, kernel.kids_keys(tl)), kernel.keys_has_dup(kernel.kids_keys(tl)),
+                                                                   not_true_false(kernel.keys_has_dup(kernel.kids_keys(t)), and_l(Bool.not(kernel.keys_has_dup(kernel.kids_keys(t))), kernel.nsp.child(h2, step, rest, kernel.nodup_spine(tl, s), kernel.nodup_spine(h2, rest)), pnsp))))),
+                            ph2 => pns => pm => cf_tr(b, step, kernel.Step{hk, hl}, r0 <> rt, q,
+                                                      hit_step_eq(hk, hl, step, ph2),
+                                                      cfI(kernel.N{hk, hl, hx, ha, hkids}, r0 <> rt, al, c, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}), q,
+                                                          and_r(kernel.is_N(h2), kernel.wf(h2), and_l(kernel.is_N(h2) && kernel.wf(h2), kernel.is_KE(tl), and_l(kernel.is_N(h2) && kernel.wf(h2) && kernel.is_KE(tl), kernel.wf(tl), pwf))),
+                                                          pns, pm)),
+                            pns => pm => cfI(tl, s, al, c, b, q,
+                                             and_r(kernel.is_N(h2) && kernel.wf(h2) && kernel.is_KE(tl), kernel.wf(tl), pwf),
+                                             pns, pm),
+                            h)
+        case kernel.K{+kh2, +kt2}:
+          absurd({kernel.is_prefix(kernel.steps_append(b, s), q) == True{} : Bool}, ft_empty(pwf))
+        case kernel.E{}:
+          absurd({kernel.is_prefix(kernel.steps_append(b, s), q) == True{} : Bool}, ft_empty(pwf))
+
+# ---------------------------------------------------------------------------
+# law fills: the unique_walk premise is documentation of the production
+# resolvability profile; the machine-checked bound is wf + nodup_spine.
+# ---------------------------------------------------------------------------
+
+def Laws.confined_replace(t, s, c, q, pwf, puw, pnsp, h):
+  cfR(t, s, c, Nil{}, q, pwf, pnsp, h)
+
+def Laws.confined_remove(t, s, q, pwf, puw, pnsp, h):
+  cfRm(t, s, Nil{}, q, pwf, pnsp, h)
+
+def Laws.confined_insert(t, s, al, c, q, pwf, puw, pnsp, h):
+  cfI(t, s, al, c, Nil{}, q, pwf, pnsp, h)

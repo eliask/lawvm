@@ -1,0 +1,36 @@
+# bend_witness_kernel — EXPERIMENTAL proof kernel (no production authority).
+#
+# ISOLATION CONTRACT: this subproject has NO Python package and NO
+# dependencies beyond the repo's own src/lawvm (read-only, for the
+# differential harness). The main repo NEVER imports it. The Bend
+# toolchain (bend 2.0.39, pinned) is a lane-local binary, NOT a repo
+# dependency — the named gate proof_gate.py fails closed when it is
+# absent and is never part of the default shard gates.
+
+[project]
+name = "bend-witness-kernel"
+version = "0.1.0"
+description = "Experimental Bend 2 witness kernel for LawVM mutation semantics (machine-checked model; no production authority)."
+requires-python = ">=3.11"
+license = "MIT"
+dependencies = []
+
+[dependency-groups]
+dev = [
+  "pytest>=8.0",
+]
+
+[tool.pytest.ini_options]
+# Own pytest rootdir so the main repo's addopts never leak in.
+# Tests are hermetic: they verify gate ROUTING (fail-closed, repo
+# resolution) without requiring the Bend toolchain.
+testpaths = ["tests"]
+addopts = ""
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+# Intentionally empty: no installable package — artifact files only.
+py-modules = []
