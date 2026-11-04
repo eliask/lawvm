@@ -4,7 +4,6 @@ import dataclasses
 import hashlib
 from typing import Any
 
-from lawvm.api.document_projection import document_address, document_occurrence_ordinal
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.substrate.transition_graph_export_profile import TransitionGraphExportProfile
 
@@ -69,6 +68,8 @@ def _iter_addressed_nodes(
     Unlabeled wrappers stay in the parent address frame so they cannot reset
     that counter.
     """
+    from lawvm.api.document_projection import document_address, document_occurrence_ordinal
+
     out: list[tuple[str, IRNode]] = []
     seen: dict[tuple[str, str, str], int] = {}
     # Callers still pass the historical path tuple.  Rendering uses the
@@ -93,8 +94,8 @@ def _iter_addressed_nodes(
 # each root-to-leaf path whose kind is in ``stop_kinds`` (the target depth) OR
 # which has no labeled descendant of a ``stop_kind`` (a shallower leaf-stable
 # unit). Structural ancestors (chapters, sections above a labeled subsection)
-# are traversed through, never emitted, so the frontier still tiles the whole
-# tree with no overlap — only the granularity of the tiling changes.
+# are traversed through, never emitted. Selected subtrees do not overlap. Unselected ancestor text requires
+# separate conservation admission; legacy selection alone is not that proof.
 #
 # "section" (legacy) tiled at chapter/top-level-section depth; "subsection"
 # (default) descends to the §a:b.c subsection units the per-§ version trail
@@ -115,6 +116,97 @@ _GRANULARITY_STOP_KINDS: dict[str, frozenset[str]] = {
 DEFAULT_GRANULARITY = "subsection"
 
 
+class TransitionGraphProjectionError(ValueError):
+    """Original source cannot be represented by this declared projection."""
+
+    def __init__(self, rule_id: str, detail: str) -> None:
+        self.rule_id = rule_id
+        super().__init__(f"{rule_id}: {detail}")
+
+
+def check_structural_hash_field_domain(
+    node: IRNode, *, address: str = "", include_text: bool = True,
+) -> None:
+    """Admit fields to the frozen V0 framing without changing that codec."""
+    fields = (("kind", str(node.kind)), ("label", node.label))
+    if include_text:
+        fields += (("text", node.text),)
+    for field, value in fields:
+        if value is None:
+            continue
+        for delimiter in ("\x00", "\x01", "\x02"):
+            if delimiter in value:
+                raise TransitionGraphProjectionError(
+                    "transition_graph.structural_hash_reserved_delimiter",
+                    f"{address or '<unaddressed>'} {field} contains U+{ord(delimiter):04X}",
+                )
+
+
+def check_cover_address_domain(address: str) -> None:
+    """External map coordinates also participate in separator-framed roots."""
+    if any(value in address for value in ("\x00", "\x01", "\x02")):
+        raise TransitionGraphProjectionError(
+            "transition_graph.structural_hash_reserved_delimiter",
+            "covering address contains U+0000, U+0001 or U+0002",
+        )
+
+
+def admitted_covering_units(
+    root: IRNode,
+    slice_prefix: str = "",
+    granularity: str = DEFAULT_GRANULARITY,
+) -> list[tuple[str, IRNode]]:
+    """Receive the historical frontier against original occurrences and map keys.
+
+    V0 selection and hashes remain unchanged. Unsupported loss is an explicit
+    refusal; selecting a coarser existing granularity is a separate request.
+    All original nonempty text, including whitespace/num/heading, is in scope.
+    """
+    from lawvm.api.document_projection import document_address, document_occurrence_ordinal
+
+    units = covering_units(root, slice_prefix, granularity)
+    selected: dict[str, IRNode] = {}
+    for address, node in units:
+        check_cover_address_domain(address)
+        if address in selected:
+            raise TransitionGraphProjectionError(
+                "transition_graph.covering_address_collision", address,
+            )
+        selected[address] = node
+
+    seen: dict[tuple[str, str, str], int] = {}
+    visited: set[str] = set()
+
+    def visit(node: IRNode, address: str, *, covered: bool, is_root: bool = False) -> None:
+        in_scope = not slice_prefix or address == slice_prefix or address.startswith(slice_prefix + "/")
+        if in_scope or (address and slice_prefix.startswith(address + "/")):
+            check_structural_hash_field_domain(node, address=address, include_text=in_scope)
+        if not is_root and address in selected and selected[address] is node:
+            if covered or address in visited:
+                raise TransitionGraphProjectionError(
+                    "transition_graph.covering_overlap", address,
+                )
+            visited.add(address)
+            covered = True
+        if in_scope and node.text and not covered:
+            raise TransitionGraphProjectionError(
+                "transition_graph.covering_text_unrepresented",
+                f"{address or '<unaddressed>'} {node.kind} owns text outside the selected subtrees",
+            )
+        for child in node.children:
+            ordinal = document_occurrence_ordinal(child, address, seen)
+            child_address = document_address(child, address, ordinal=ordinal)
+            visit(child, child_address or address, covered=covered)
+
+    visit(root, "", covered=False, is_root=True)
+    if visited != set(selected):
+        raise TransitionGraphProjectionError(
+            "transition_graph.covering_source_mismatch",
+            "selected map is not an injective population of original source occurrences",
+        )
+    return units
+
+
 def covering_units(
     root: IRNode,
     slice_prefix: str = "",
@@ -125,9 +217,9 @@ def covering_units(
     A covering unit is the deepest labeled node on each root-to-leaf path that is
     either at the requested ``granularity`` (``stop_kinds``) or is leaf-stable
     (has no labeled descendant of a stop kind). The covering units' full subtrees
-    collectively reconstruct the whole (sliced) tree with no overlap, so a JS
-    reducer can fold ``set_subtree`` / ``delete_subtree`` over them and rebuild +
-    hash the entire tree.
+    retain their descendants without overlap. This frozen legacy selector
+    does not establish conservation of ancestor-owned text; current exports
+    receive it through :func:`admitted_covering_units`.
 
     ``granularity``:
       * ``"chapter"``  — legacy: shallowest labeled node (chapters / top-level
@@ -143,6 +235,8 @@ def covering_units(
     stop_kinds = _GRANULARITY_STOP_KINDS.get(granularity)
     if stop_kinds is None:
         raise ValueError(f"unknown granularity {granularity!r}; expected one of {sorted(_GRANULARITY_STOP_KINDS)}")
+    from lawvm.api.document_projection import document_address, document_occurrence_ordinal
+
     out: list[tuple[str, IRNode]] = []
 
     def _has_stop_descendant(node: IRNode) -> bool:
@@ -220,67 +314,43 @@ def resolve_commencement_date(
     *,
     profile: TransitionGraphExportProfile | None = None,
 ) -> str:
-    """Resolve the statute's real commencement (display axis), or ``""``.
+    """Return only the owning profile's resolved commencement, or unknown.
 
-    The engine seeds the snapshot-genesis (unamended) provision content at the
-    ``0000-00-00`` base sentinel, which is load-bearing for ``--query-type
-    governing`` but is NOT a real calendar date. For the viewer/cert *display*
-    axis we need the real commencement so the as-enacted version anchors at the
-    date the law actually came into force instead of at its first amendment.
-
-    Source precedence:
-
-    1. The jurisdiction profile's commencement resolver. When the jurisdiction
-       has no unique legal commencement witness, it returns ``""``.
-    2. The FRBR issue/signature date (``enacted``) carried on the base-version
-       provisions (effective == ``0000-00-00``).
-    3. Otherwise ``""`` (caller keeps the sentinel-dropping behavior).
+    Enactment/publication and the snapshot-genesis sentinel do not establish
+    commencement when that owner has no unique witness.
     """
     export_profile = profile or _default_export_profile()
-    commencement = export_profile.commencement_date(timelines)
-    if commencement:
-        return commencement
-
-    # FRBR fallback: the enacted date stamped on base-version provisions.
-    enacted: set[str] = set()
-    for timeline in timelines.values():
-        for version in timeline.versions:
-            if version.effective == _BASE_SENTINEL_DATE and version.enacted:
-                enacted.add(version.enacted)
-    if len(enacted) == 1:
-        return next(iter(enacted))
-    return ""
+    return export_profile.commencement_date(timelines)
 
 
 def compute_change_dates(
     timelines: dict[LegalAddress, Any],
     *,
     profile: TransitionGraphExportProfile | None = None,
+    resolved_commencement: str | None = None,
 ) -> list[str]:
     """Return the sorted list of real calendar change-dates from timelines.
 
-    The union of every version effective/expires date. The ``0000-00-00`` base
-    sentinel is the engine's placeholder for the snapshot-genesis (unamended) content;
-    for the display axis it is SUBSTITUTED with the statute's real commencement
-    (see :func:`resolve_commencement_date`) rather than dropped, so that
-    ``change_dates[0]`` is the commencement — the as-enacted version's window
-    then reads ``<commencement>–<first amendment>`` instead of starting at the
-    first amendment. Empty strings are excluded. An expiry date D is itself a
-    change-date: the provision is gone on/after D, so the tree at D differs.
+    Union real effective/expiry dates and the independently resolved
+    commencement. The first date need not be commencement. The snapshot
+    genesis sentinel remains on the separate undated baseline lane.
 
     Only the EXPORT/display axis is affected; the engine seed and
     ``compile_timelines``' base ``effective`` keep the ``0000-00-00`` sentinel
     (load-bearing for ``--query-type governing``).
     """
     dates: set[str] = set()
-    commencement = resolve_commencement_date(timelines, profile=profile)
+    commencement = (
+        resolve_commencement_date(timelines, profile=profile)
+        if resolved_commencement is None else resolved_commencement
+    )
     if commencement:
         dates.add(commencement)
     for timeline in timelines.values():
         for version in timeline.versions:
             if version.effective and version.effective != _BASE_SENTINEL_DATE:
                 dates.add(version.effective)
-            if version.expires:
+            if version.expires and version.expires != _BASE_SENTINEL_DATE:
                 dates.add(version.expires)
     return sorted(dates)
 
@@ -421,6 +491,7 @@ class ReplayBundle:
     lo_ops: list[Any]
     timelines: dict[LegalAddress, Any]
     change_dates: list[str]
+    commencement_date: str | None = dataclasses.field(default=None, kw_only=True)
     replay_findings: list[Any] = dataclasses.field(default_factory=list)
     failed_ops: list[Any] = dataclasses.field(default_factory=list)
     source_pathologies: list[Any] = dataclasses.field(default_factory=list)

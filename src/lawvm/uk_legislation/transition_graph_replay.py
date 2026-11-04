@@ -72,7 +72,7 @@ def _statute_root_node(statute: IRStatute) -> IRNode:
     the exported root or schedule changes would silently vanish.
     """
     children = (*statute.body.children, *statute.supplements)
-    return IRNode(kind=statute.body.kind, label=None, text="", children=children)
+    return IRNode(kind=statute.body.kind, label=None, text=statute.body.text, children=children)
 
 
 def _resolve_title(base_ir: IRStatute, enacted_bytes: bytes, statute_id: str) -> str:

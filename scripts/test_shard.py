@@ -902,6 +902,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_api_http.py",
         "test_api_regime_artifacts.py",
         "test_api_interval_and_version_projection.py",
+        "test_transition_projection_conservation.py",
         # Service/HTTP interaction file; the name does not match test_api_*.py.
         "test_interaction_2026_10_30_api.py",
     ),

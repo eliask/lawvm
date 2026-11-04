@@ -20,6 +20,7 @@ if TYPE_CHECKING:
     from lawvm.core.ir import IRNode, IRStatute
 
 IR_JSON_MAPPING_RULE_ID = "core.ir_json.mapping_shape"
+IR_JSON_TEXT_RULE_ID = "core.ir_json.text_shape"
 
 
 def _require_ir_mapping_shape(value, *, owner: str) -> None:
@@ -524,11 +525,13 @@ def irnode_from_dict(data: Mapping[str, JsonValue]) -> IRNode:
             "IRNode payload field 'label' must be a string or null, "
             f"got {type(label).__name__}"
         )
-    text = data.get("text") or ""
+    text = data.get("text")
+    if text is None:
+        text = ""
     if not isinstance(text, str):
         raise TypeError(
             "IRNode payload field 'text' must be a string, "
-            f"got {type(text).__name__}"
+            f"got {type(text).__name__}; rule_id={IR_JSON_TEXT_RULE_ID}"
         )
     attrs = _ir_mapping(
         data["attrs"] if "attrs" in data else {}, owner="IRNode payload field 'attrs'"

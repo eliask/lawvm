@@ -137,6 +137,12 @@ from lawvm.core.akn_projection import (
     project_akn_statute,
 )
 from lawvm.core.ir import IRNode, IRStatute
+from lawvm.core.ir_helpers import irnode_from_dict, structural_subtree_hash
+from lawvm.substrate.transition_graph_replay import (
+    TransitionGraphProjectionError,
+    check_cover_address_domain,
+    check_structural_hash_field_domain,
+)
 from lawvm.core.regime_history import RegimeValidationError
 from lawvm.core.statute_family import FamilyTransitionEffect
 from lawvm.core.timeline_results import (
@@ -573,8 +579,19 @@ class _ObservedInterval:
     expires: str | None
     content_hash: str | None
     transition_id: str | None
-    hashes: tuple[str, ...]
-    absent: tuple[str, ...]
+    content: str
+    content_available: bool
+    missing: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _VersionSourceBoundary:
+    """Source provenance; membership does not establish operation execution."""
+
+    date: str
+    kind: Literal["effective", "expiry"]
+    source_id: str
+    source_ref: str | None
 
 
 class _TransitionGraphReader:
@@ -740,9 +757,13 @@ class _TransitionGraphReader:
             meta: dict[str, Any] = {}
             for row in conn.execute("SELECT key, value FROM meta"):
                 meta[row["key"]] = row["value"]
-            change_dates = _json_meta(meta.get("change_dates")) or ()
-            if isinstance(change_dates, str):
-                change_dates = (change_dates,)
+            if "chronology_profile" in meta or "source_boundary_profile" in meta:
+                change_dates = self._change_dates(conn)
+            else:
+                # Preserve the explicit legacy metadata projection.
+                change_dates = _json_meta(meta.get("change_dates")) or ()
+                if isinstance(change_dates, str):
+                    change_dates = (change_dates,)
             current_url, amendment_url = (
                 _fi_current_urls(artifact.statute_id, artifact.engine_id) if artifact.jurisdiction == "fi" else ("", "")
             )
@@ -762,10 +783,9 @@ class _TransitionGraphReader:
         artifact = self._require_artifact(statute_id)
         conn = self._open(artifact.path)
         try:
-            rows, descendants = self._address_rows(conn, address)
             versions = [
-                self._timeline_version(conn, interval, subtree=descendants)
-                for interval in self._observed_intervals(conn, rows, address, descendants=descendants)
+                self._timeline_version(conn, interval)
+                for interval in self._observed_intervals(conn, address)
             ]
             change_dates = self._change_dates(conn)
             return TimelineResult(
@@ -783,24 +803,139 @@ class _TransitionGraphReader:
         if row is None:
             return ()
         value = _json_meta(row["value"])
+        profiled = conn.execute(
+            "SELECT 1 FROM meta WHERE key IN ('chronology_profile', 'source_boundary_profile') LIMIT 1"
+        ).fetchone() is not None
+        if profiled:
+            # Optional metadata is not the full date population: checkpoint and
+            # source rows remain independently available. Every present member
+            # must qualify before any coercion or union can erase its species.
+            if value is None:
+                return ()
+            if type(value) is str:
+                dates = (value,)
+            elif type(value) is list:
+                dates = tuple(value)
+            else:
+                raise TransitionGraphProjectionError("transition_graph.change_dates_invalid", "expected date string or array")
+            if any(type(date) is not str or not _is_iso_date(date) for date in dates):
+                raise TransitionGraphProjectionError("transition_graph.change_dates_invalid", "expected canonical calendar dates")
+            return dates
         if isinstance(value, str):
             return (value,)
         return tuple(str(d) for d in value) if isinstance(value, (list, tuple)) else ()
 
+    def _commencement_date(self, conn: Any, statute_id: str) -> str | None:
+        values = {row["key"]: _json_meta(row["value"]) for row in conn.execute(
+            "SELECT key, value FROM meta WHERE key IN ('chronology_profile', 'commencement_date')"
+        )}
+        if "chronology_profile" not in values:
+            return None  # Legacy first checkpoint is not a commencement witness.
+        if values["chronology_profile"] != "transition_graph.profile_commencement.v1":
+            raise TransitionGraphProjectionError("transition_graph.chronology_profile_unsupported", statute_id)
+        if "commencement_date" not in values:
+            raise TransitionGraphProjectionError("transition_graph.commencement_invalid", statute_id)
+        value = values["commencement_date"]
+        if value is not None and (not isinstance(value, str) or not _is_iso_date(value)):
+            raise TransitionGraphProjectionError("transition_graph.commencement_invalid", statute_id)
+        return value
+
+    def _source_boundaries(self, conn: Any, statute_id: str) -> tuple[_VersionSourceBoundary, ...]:
+        profile_row = conn.execute("SELECT value FROM meta WHERE key = 'source_boundary_profile'").fetchone()
+        if profile_row is None:
+            # Explicit legacy approximation, never used for a declared new
+            # profile. Scalar transitions did not retain no-net sources.
+            rows = conn.execute(
+                "SELECT DISTINCT effective_date AS boundary_date, 'effective' AS boundary_kind, "
+                "source_id, source_ref FROM transitions WHERE source_id != '' "
+                "ORDER BY effective_date, source_id"
+            ).fetchall()
+        else:
+            if _json_meta(profile_row["value"]) != "transition_graph.source_boundaries.v1":
+                raise TransitionGraphProjectionError("transition_graph.source_boundary_profile_unsupported", statute_id)
+            try:
+                rows = conn.execute(
+                    "SELECT boundary_date, boundary_kind, source_id, source_ref FROM source_boundaries "
+                    "ORDER BY boundary_date, boundary_kind, source_id"
+                ).fetchall()
+            except self._sqlite3.DatabaseError as exc:
+                raise TransitionGraphProjectionError("transition_graph.source_boundaries_unavailable", statute_id) from exc
+        result: list[_VersionSourceBoundary] = []
+        seen: set[tuple[str, str, str]] = set()
+        for row in rows:
+            date, kind, source_id, source_ref = (row["boundary_date"], row["boundary_kind"], row["source_id"], row["source_ref"])
+            if (not isinstance(date, str) or not _is_iso_date(date)
+                or kind not in {"effective", "expiry"}
+                or not isinstance(source_id, str) or not source_id
+                or (source_ref is not None and not isinstance(source_ref, str))):
+                raise TransitionGraphProjectionError("transition_graph.source_boundary_invalid", statute_id)
+            key = (date, kind, source_id)
+            if key in seen:
+                raise TransitionGraphProjectionError("transition_graph.source_boundary_duplicate", str(key))
+            seen.add(key)
+            result.append(_VersionSourceBoundary(date, kind, source_id, source_ref))
+        return tuple(result)
+
     def version_sources(self, statute_id: str) -> tuple[tuple[str, tuple[tuple[str, str | None], ...]], ...]:
-        """Per effective date: the (source_id, source_ref) amendment pairs (source_id non-empty)."""
+        """Compatibility projection of source boundaries, including expiry."""
         conn = self._connect(statute_id)
         try:
-            rows = conn.execute(
-                "SELECT effective_date, source_id, source_ref FROM transitions "
-                "WHERE source_id != '' ORDER BY effective_date"
-            ).fetchall()
+            boundaries = self._source_boundaries(conn, statute_id)
         finally:
             conn.close()
         by_date: dict[str, list[tuple[str, str | None]]] = {}
-        for row in rows:
-            by_date.setdefault(row["effective_date"], []).append((row["source_id"], row["source_ref"]))
-        return tuple((date, tuple(seen)) for date, seen in sorted(by_date.items()))
+        for boundary in boundaries:
+            by_date.setdefault(boundary.date, []).append((boundary.source_id, boundary.source_ref))
+        return tuple((date, tuple(rows)) for date, rows in sorted(by_date.items()))
+
+    def work_version_projection(self, statute_id: str, title: str) -> tuple[str | None, tuple[VersionInfo, ...]]:
+        """One graph observation, including profile, dates and source metadata.
+
+        Atomic publication may replace the path during a query. Retain one
+        immutable SQLite handle for the entire joined proposition; reopening
+        per field could combine different generations of a valid artifact.
+        """
+        conn = self._connect(statute_id)
+        try:
+            commencement = self._commencement_date(conn, statute_id)
+            boundaries = self._source_boundaries(conn, statute_id)
+            by_date: dict[str, list[_VersionSourceBoundary]] = {}
+            for boundary in boundaries:
+                by_date.setdefault(boundary.date, []).append(boundary)
+            # One presentation metadata index avoids a table scan for every
+            # boundary. Preserve the existing first-row metadata lookup;
+            # source/date identity comes only from the admitted boundaries.
+            source_metadata: dict[str, Any] = {}
+            for row in conn.execute("SELECT canonical_id, title, date FROM source_artifacts ORDER BY rowid"):
+                source_metadata.setdefault(row["canonical_id"], row)
+            dates = set(self._change_dates(conn)) | set(by_date)
+            for checkpoint in conn.execute("SELECT date FROM checkpoints"):
+                value = checkpoint["date"]
+                if not isinstance(value, str) or not _is_iso_date(value):
+                    raise TransitionGraphProjectionError("transition_graph.checkpoint_date_invalid", repr(value))
+                dates.add(value)
+            if commencement is not None and commencement not in dates:
+                raise TransitionGraphProjectionError("transition_graph.commencement_checkpoint_missing", statute_id)
+            versions: list[VersionInfo] = []
+            if commencement is not None:
+                versions.append(VersionInfo(effective=commencement, kind="original", title=title))
+            for date in sorted(dates):
+                sources = by_date.get(date, ())
+                if not sources and date != commencement:
+                    versions.append(VersionInfo(effective=date, kind="checkpoint"))
+                for boundary in sources:
+                    artifact = source_metadata.get(boundary.source_id)
+                    versions.append(VersionInfo(
+                        effective=date,
+                        kind="expiry" if boundary.kind == "expiry" else "amendment",
+                        source_id=boundary.source_id,
+                        title=artifact["title"] if artifact is not None else None,
+                        published_on=(artifact["date"] or None) if artifact is not None else None,
+                        source_ref=boundary.source_ref,
+                    ))
+            return commencement, tuple(versions)
+        finally:
+            conn.close()
 
     def artifact_meta(self, canonical_id: str) -> tuple[str | None, str | None, str | None]:
         """(kind, title, date) for a source artifact from any served work, else (None, None, None)."""
@@ -817,104 +952,197 @@ class _TransitionGraphReader:
                 return (row["kind"], row["title"], row["date"])
         return (None, None, None)
 
-    def _address_rows(self, conn: Any, address: str) -> tuple[list[Any], bool]:
-        """Exact active rows, or every descendant when the address itself is absent.
+    def _address_rows(self, conn: Any, address: str) -> list[Any]:
+        """One finite receiving population, before per-checkpoint selection.
 
-        Container addresses are leaf-granular in ``active_at``. Descendant
-        lookup is the same escaped prefix history already uses, including
-        nested containers whose address contains ``/``.
+        Include all ancestors and descendants; a lifetime-wide exact/descendant
+        choice would forget representation changes at later checkpoints.
         """
+        check_cover_address_domain(address)
+        ancestors = tuple(address.rsplit("/", depth)[0] for depth in range(1, address.count("/") + 1))
+        coordinates = (address, *ancestors)
+        placeholders = ",".join("?" for _ in coordinates)
         rows = conn.execute(
             "SELECT date, address, content_hash, transition_id FROM active_at "
-            "WHERE address = ? ORDER BY date ASC, rowid ASC",
-            (address,),
+            f"WHERE address IN ({placeholders}) OR address LIKE ? ESCAPE '\\' "
+            "ORDER BY date ASC, rowid ASC",
+            (*coordinates, _like_subtree_pattern(address)),
         ).fetchall()
-        if rows:
-            return list(rows), False
-        rows = conn.execute(
-            "SELECT date, address, content_hash, transition_id FROM active_at "
-            "WHERE address LIKE ? ESCAPE '\\' ORDER BY date ASC, rowid ASC",
-            (_like_subtree_pattern(address),),
-        ).fetchall()
-        return list(rows), True
+        for row in rows:
+            check_cover_address_domain(row["address"])
+        return list(rows)
 
-    def _population_dates(self, conn: Any, observed: set[str], address: str, *, descendants: bool) -> list[str]:
-        """Checkpoint dates plus deletion/restoration dates for this address.
-
-        An active row is not the whole population: a later checkpoint or
-        deletion with no row closes the interval, and a restoration of the
-        same hash starts another one.
-        """
-        dates: set[str] = set(observed)
+    def _population_dates(self, conn: Any, observed: set[str], address: str) -> list[str]:
+        dates = set(observed)
         dates.update(self._change_dates(conn))
-        for row in conn.execute("SELECT date FROM checkpoints"):
-            value = row["date"]
-            if isinstance(value, str) and value:
-                dates.add(value)
-        prefix = f"{address}/"
-        for row in conn.execute("SELECT effective_date, action, target_address FROM transitions"):
-            if row["action"] not in _PRESENCE_GAP_ACTIONS:
-                continue
-            target = row["target_address"] or ""
-            if target != address and not (descendants and target.startswith(prefix)):
-                continue
-            value = row["effective_date"]
-            if isinstance(value, str) and value:
-                dates.add(value)
+        dates.update(row["date"] for row in conn.execute("SELECT date FROM checkpoints"))
+        ancestors = tuple(address.rsplit("/", depth)[0] for depth in range(1, address.count("/") + 1))
+        coordinates = (address, *ancestors)
+        placeholders = ",".join("?" for _ in coordinates)
+        actions = tuple(sorted(_PRESENCE_GAP_ACTIONS))
+        action_placeholders = ",".join("?" for _ in actions)
+        for row in conn.execute(
+            "SELECT effective_date FROM transitions "
+            f"WHERE action IN ({action_placeholders}) AND "
+            f"(target_address IN ({placeholders}) OR target_address LIKE ? ESCAPE '\\')",
+            (*actions, *coordinates, _like_subtree_pattern(address)),
+        ):
+            if row["effective_date"]:
+                dates.add(row["effective_date"])
         return sorted(dates)
 
-    def _observed_intervals(
-        self, conn: Any, rows: list[Any], address: str, *, descendants: bool
-    ) -> list[_ObservedInterval]:
-        """Coalesce equal signatures only while every intervening date still matches."""
+    def _decoded_blob(self, conn: Any, content_hash: str, cache: dict[str, IRNode | None]) -> IRNode | None:
+        if content_hash not in cache:
+            row = conn.execute(
+                "SELECT content_json FROM content_blobs WHERE content_hash = ?", (content_hash,)
+            ).fetchone()
+            if row is None or row["content_json"] is None:
+                cache[content_hash] = None
+            else:
+                try:
+                    node = irnode_from_dict(json.loads(row["content_json"]))
+                except (ValueError, TypeError) as exc:
+                    raise ContentBlobUndecodable(f"{content_hash}: {exc}") from exc
+                stack = [node]
+                while stack:
+                    current = stack.pop()
+                    check_structural_hash_field_domain(current)
+                    stack.extend(current.children)
+                cache[content_hash] = node
+        return cache[content_hash]
+
+    @staticmethod
+    def _contained_node(root: IRNode, root_address: str, address: str) -> IRNode | None:
+        """Resolve once at its retained root, preserving sparse root ordinals.
+
+        One query asks for one address. Retaining a second full address map is
+        unnecessary; wrapper counters still share the canonical address frame.
+        """
+        prefix = root_address.rsplit("/", 1)[0] if "/" in root_address else ""
+        base = document_address(root, prefix)
+        if root_address != base:
+            # Receive only this owner's existing sparse ordinal rendering;
+            # never restart a detached root's ordinal at one or infer labels
+            # from num/eId. This does not parse another legal-address family.
+            depth = prefix.count("/") + (1 if prefix else 0)
+            marker = f"{base}[ordinals:{depth}=" if base is not None else ""
+            ordinal = root_address[len(marker):-1] if marker and root_address.startswith(marker) and root_address.endswith("]") else ""
+            if not ordinal or ordinal[0] == "0" or ordinal == "1" or any(c < "0" or c > "9" for c in ordinal):
+                raise TransitionGraphProjectionError("transition_graph.containing_blob_address_mismatch", root_address)
+        found: IRNode | None = None
+        seen: dict[tuple[str, str, str], int] = {}
+
+        def visit_children(node: IRNode, prefix: str) -> None:
+            nonlocal found
+            for child in node.children:
+                ordinal = document_occurrence_ordinal(child, prefix, seen)
+                coordinate = document_address(child, prefix, ordinal=ordinal)
+                if coordinate is not None and coordinate == address:
+                    if found is not None:
+                        raise TransitionGraphProjectionError("transition_graph.covering_address_collision", coordinate)
+                    found = child
+                visit_children(child, coordinate or prefix)
+
+        visit_children(root, root_address)
+        return found
+
+    def _observed_intervals(self, conn: Any, address: str) -> list[_ObservedInterval]:
+        rows = self._address_rows(conn, address)
         by_date: dict[str, list[Any]] = {}
         for row in rows:
             by_date.setdefault(row["date"], []).append(row)
+        decoded: dict[str, IRNode | None] = {}
+        # Query-local derived values, never retained proof or stored blob keys.
+        contained_values: dict[tuple[str, str], tuple[str, str] | None] = {}
+        rendered: dict[str, str] = {}
         intervals: list[_ObservedInterval] = []
         open_interval: _ObservedInterval | None = None
-        open_key: tuple[Any, ...] | None = None
-        for date in self._population_dates(conn, set(by_date), address, descendants=descendants):
-            group = by_date.get(date)
-            if not group:
+        open_key: tuple[tuple[str, str | None], ...] | None = None
+        for date in self._population_dates(conn, set(by_date), address):
+            group = by_date.get(date, [])
+            # A covering map is disjoint and injective BEFORE any reduction.
+            coordinates = {row["address"] for row in group}
+            if len(coordinates) != len(group):
+                raise TransitionGraphProjectionError("transition_graph.covering_overlap", f"{date}: duplicate coordinate")
+            for coordinate in coordinates:
+                parent = coordinate
+                while "/" in parent:
+                    parent = parent.rsplit("/", 1)[0]
+                    if parent in coordinates:
+                        raise TransitionGraphProjectionError("transition_graph.covering_overlap", f"{date}: {coordinate}")
+            content_hash: str | None = None
+            transition_id: str | None = None
+            parts: list[str] = []
+            missing: list[str] = []
+            signature: list[tuple[str, str | None]] = []
+            for row in group:
+                coordinate, stored_hash = row["address"], row["content_hash"]
+                node = self._decoded_blob(conn, stored_hash, decoded) if stored_hash else None
+                contained = address.startswith(coordinate + "/")
+                if contained:
+                    if node is None:
+                        raise TransitionGraphProjectionError(
+                            "transition_graph.containing_blob_unavailable", f"{date}: {coordinate}: {stored_hash}",
+                        )
+                    index_key = (stored_hash, coordinate)
+                    if index_key not in contained_values:
+                        child = self._contained_node(node, coordinate, address)
+                        contained_values[index_key] = (
+                            (structural_subtree_hash(child), _ir_blob_text(child)) if child is not None else None
+                        )
+                    child_value = contained_values[index_key]
+                    if child_value is None:
+                        continue
+                    # The child hash is an interval comparison, never a stored
+                    # blob key. Ancestor mutation/source is not a child event.
+                    child_hash, child_text = child_value
+                    signature.append((address, child_hash))
+                    parts.append(child_text)
+                    continue
+                else:
+                    signature.append((coordinate, stored_hash))
+                    if coordinate == address:
+                        content_hash = stored_hash
+                        transition_id = row["transition_id"] or None
+                if node is None:
+                    missing.append(stored_hash or f"{coordinate} content_hash absent")
+                else:
+                    if stored_hash not in rendered:
+                        rendered[stored_hash] = _ir_blob_text(node)
+                    parts.append(rendered[stored_hash])
+            key = tuple(signature)
+            if not key:
                 if open_interval is not None:
                     intervals.append(replace(open_interval, expires=date))
                     open_interval = None
                     open_key = None
                 continue
-            if descendants:
-                hashes = tuple(str(row["content_hash"]) for row in group if row["content_hash"])
-                absent = tuple(
-                    f"{row['address']} content_hash absent" for row in group if not row["content_hash"]
-                )
-                content_hash = None
-                key: tuple[Any, ...] = (hashes, absent)
-            else:
-                content_hash = group[0]["content_hash"]
-                hashes = (str(content_hash),) if content_hash else ()
-                absent = ()
-                key = (content_hash,)
-            transition_id = next((row["transition_id"] for row in reversed(group) if row["transition_id"]), None)
-            if open_interval is not None and key == open_key:
-                if open_interval.transition_id is None and transition_id:
-                    open_interval = replace(open_interval, transition_id=transition_id)
+            if (
+                open_interval is not None and key == open_key
+                and content_hash == open_interval.content_hash
+                and tuple(missing) == open_interval.missing
+                and (transition_id is None or transition_id == open_interval.transition_id)
+            ):
+                # Equal text/structure alone does not establish equal receiving
+                # evidence. Keep stored-key status and availability distinct;
+                # a later event starts its own interval, never backfills an
+                # earlier observation. No-new-event checkpoints can extend the
+                # existing event's unchanged, continuously present observation.
                 continue
             if open_interval is not None:
                 intervals.append(replace(open_interval, expires=date))
             open_key = key
             open_interval = _ObservedInterval(
-                effective=date,
-                expires=None,
-                content_hash=content_hash,
-                transition_id=transition_id,
-                hashes=hashes,
-                absent=absent,
+                effective=date, expires=None, content_hash=content_hash,
+                transition_id=transition_id, content=" ".join(parts),
+                content_available=not missing, missing=tuple(missing),
             )
         if open_interval is not None:
             intervals.append(open_interval)
         return intervals
 
-    def _timeline_version(self, conn: Any, interval: _ObservedInterval, *, subtree: bool) -> TimelineVersion:
-        content_hash = None if subtree else interval.content_hash
+    def _timeline_version(self, conn: Any, interval: _ObservedInterval) -> TimelineVersion:
+        content_hash = interval.content_hash
         action = source_id = source_ref = None
         if interval.transition_id:
             row = conn.execute(
@@ -929,7 +1157,7 @@ class _TransitionGraphReader:
             effective=interval.effective,
             expires=interval.expires,
             content_hash=content_hash,
-            content_state="live" if subtree or content_hash is not None else "tombstone",
+            content_state="live",
             action=action,
             source_id=source_id,
             source_ref=source_ref,
@@ -953,48 +1181,17 @@ class _TransitionGraphReader:
         artifact = self._require_artifact(statute_id)
         conn = self._open(artifact.path)
         try:
-            rows, descendants = self._address_rows(conn, address)
             versions: list[ProvisionHistoryVersion] = []
             residuals: list[str] = []
-            for interval in self._observed_intervals(conn, rows, address, descendants=descendants):
-                if descendants:
-                    content, content_available, missing = self._subtree_content(
-                        conn, interval.hashes, interval.absent
-                    )
-                    residuals.extend(missing)
-                    versions.append(
-                        self._history_version(
-                            conn,
-                            [(interval.effective, None, interval.transition_id)],
-                            expires=interval.expires,
-                            content=content,
-                            content_available=content_available,
-                        )
-                    )
-                else:
-                    versions.append(
-                        self._history_version(
-                            conn,
-                            [(interval.effective, interval.content_hash, interval.transition_id)],
-                            expires=interval.expires,
-                        )
-                    )
+            for interval in self._observed_intervals(conn, address):
+                residuals.extend(interval.missing)
+                versions.append(self._history_version(conn, interval))
             return tuple(versions), tuple(residuals)
         finally:
             conn.close()
 
-    def _history_version(
-        self,
-        conn: Any,
-        group: list[tuple[str, str | None, str | None]],
-        *,
-        expires: str | None,
-        content: str | None = None,
-        content_available: bool | None = None,
-    ) -> ProvisionHistoryVersion:
-        effective = group[0][0]
-        content_hash = group[0][1]
-        transition_id = next((t for (_, _, t) in group if t), None)
+    def _history_version(self, conn: Any, interval: _ObservedInterval) -> ProvisionHistoryVersion:
+        transition_id = interval.transition_id
         action = source_id = source_ref = None
         if transition_id:
             row = conn.execute(
@@ -1005,19 +1202,20 @@ class _TransitionGraphReader:
                 action = row["action"]
                 source_id = row["source_id"]
                 source_ref = row["source_ref"]
-        if content is None or content_available is None:
-            content, content_available = self._blob_content(conn, content_hash)
         source_title = published_on = None
         if source_id:
-            _kind, title, date = self.artifact_meta(source_id)
-            source_title = title
-            published_on = date or None
+            artifact = conn.execute(
+                "SELECT title, date FROM source_artifacts WHERE canonical_id = ?", (source_id,),
+            ).fetchone()
+            if artifact is not None:
+                source_title = artifact["title"]
+                published_on = artifact["date"] or None
         return ProvisionHistoryVersion(
-            effective=effective,
-            expires=expires,
-            content=content,
-            content_available=content_available,
-            content_hash=content_hash,
+            effective=interval.effective,
+            expires=interval.expires,
+            content=interval.content,
+            content_available=interval.content_available,
+            content_hash=interval.content_hash,
             action=action,
             source_id=source_id,
             source_title=source_title,
@@ -1025,35 +1223,6 @@ class _TransitionGraphReader:
             source_ref=source_ref,
             transition_id=transition_id,
         )
-
-    def _blob_content(self, conn: Any, content_hash: str | None) -> tuple[str, bool]:
-        if not content_hash:
-            return "", False
-        row = conn.execute(
-            "SELECT content_json FROM content_blobs WHERE content_hash = ?", (content_hash,)
-        ).fetchone()
-        if row is None or row["content_json"] is None:
-            return "", False
-        # A present blob stays available even when its text is blank. Decode
-        # failures raise; they are not this missing-blob residual.
-        text = _extract_blob_text(row["content_json"])
-        return text, True
-
-    def _subtree_content(
-        self,
-        conn: Any,
-        hashes: tuple[str, ...] | list[str],
-        absent: tuple[str, ...] = (),
-    ) -> tuple[str, bool, tuple[str, ...]]:
-        parts: list[str] = []
-        missing: list[str] = list(absent)
-        for content_hash in hashes:
-            text, ok = self._blob_content(conn, content_hash)
-            if not ok:
-                missing.append(content_hash)
-                continue
-            parts.append(text)
-        return " ".join(parts), not missing, tuple(missing)
 
     # -- slice 2/3: cross-work derived projections --------------------------
 
@@ -1527,6 +1696,17 @@ def _structure_node_from_active_address(address: str) -> StructureNode:
     if separator == "":
         kind, label = "", segment
     return StructureNode(address=address, kind=kind, label=label, num="", heading="")
+
+
+def _ir_blob_text(root: IRNode) -> str:
+    parts: list[str] = []
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        if node.text:
+            parts.append(node.text)
+        stack.extend(reversed(node.children))
+    return " ".join(parts)
 
 
 def _extract_blob_text(raw: bytes | str) -> str:
@@ -4171,42 +4351,13 @@ class LocalService:
         graph_present = False
         if self._reader is not None:
             try:
-                summary = self._reader.work_summary(canonical)
+                commencement, graph_versions = self._reader.work_version_projection(canonical, title)
             except WorkNotFoundError:
-                # This work has no catalogued graph. An unreadable graph raises
-                # instead, and must not be reported as source inventory.
+                # No graph is distinct from an unreadable/unsupported graph.
                 graph_present = False
             else:
                 graph_present = True
-                change_dates = summary.change_dates
-                if change_dates:
-                    commencement = change_dates[0]
-                source_by_date = dict(self._reader.version_sources(canonical))
-                for index, date in enumerate(change_dates):
-                    if index == 0:
-                        versions.append(VersionInfo(effective=date, kind="original", title=title))
-                        continue
-                    sources = source_by_date.get(date, ())
-                    # One VersionInfo per distinct amendment (a single act produces
-                    # many per-subsection transition rows on the same date).
-                    distinct: dict[str, str | None] = {}
-                    for source_id, source_ref in sources:
-                        distinct.setdefault(source_id, source_ref)
-                    if not distinct:
-                        versions.append(VersionInfo(effective=date, kind="amendment", source_id=None))
-                        continue
-                    for source_id, source_ref in distinct.items():
-                        _kind, artifact_title, artifact_date = self._reader.artifact_meta(source_id)
-                        versions.append(
-                            VersionInfo(
-                                effective=date,
-                                kind="amendment",
-                                source_id=source_id,
-                                title=artifact_title,
-                                published_on=artifact_date or None,
-                                source_ref=source_ref,
-                            )
-                        )
+                versions.extend(graph_versions)
         source_known = bool(languages or snapshots or enactment or published or snapshot_failure is not None)
         if self._reader is not None and not graph_present and not source_known:
             raise WorkNotFoundError(canonical, "no transition-graph export or source inventory for this id")

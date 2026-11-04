@@ -282,3 +282,18 @@ def test_core_restriction_materializer_rejects_malformed_dates_and_reversed_boun
     with pytest.raises(ValueError, match="precedes RestrictStartDate") as exc_info:
         materialize_irnode_as_of(reversed_bounds, "2026-06-01")
     assert "core.ir.restriction_date.range" in str(exc_info.value)
+
+
+@pytest.mark.parametrize("value", [False, 0, 0.0, [], {}, True, 1])
+def test_irnode_from_dict_does_not_normalize_non_string_text_to_empty(value) -> None:
+    from lawvm.core.ir_helpers import IR_JSON_TEXT_RULE_ID
+
+    with pytest.raises(TypeError, match="field 'text' must be a string") as exc:
+        irnode_from_dict({"kind": "content", "text": value})
+    assert IR_JSON_TEXT_RULE_ID in str(exc.value)
+
+
+@pytest.mark.parametrize("payload", [{"kind": "content"}, {"kind": "content", "text": None}, {"kind": "content", "text": ""}])
+def test_irnode_from_dict_preserves_historical_empty_text_equivalence(payload) -> None:
+    assert irnode_from_dict(payload).text == ""
+    assert structural_subtree_hash(irnode_from_dict(payload)) == structural_subtree_hash(IRNode(kind=IRNodeKind.CONTENT))

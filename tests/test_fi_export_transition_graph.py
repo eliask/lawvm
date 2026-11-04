@@ -88,31 +88,31 @@ def _subsection(label: str, text: str) -> IRNode:
     )
 
 
-def _section_with_subs(label: str, subs: List[IRNode]) -> IRNode:
+def _section_with_subs(label: str, subs: List[IRNode], *, presentation: bool = True) -> IRNode:
     return IRNode(
         kind=IRNodeKind.SECTION,
         label=label,
         children=(
-            IRNode(kind=IRNodeKind.NUM, text=f"{label} §"),
-            IRNode(kind=IRNodeKind.HEADING, text=f"Section {label} heading"),
+            *((IRNode(kind=IRNodeKind.NUM, text=f"{label} §"),
+               IRNode(kind=IRNodeKind.HEADING, text=f"Section {label} heading")) if presentation else ()),
             *subs,
         ),
     )
 
 
-def _chapter(label: str, sections: List[IRNode]) -> IRNode:
+def _chapter(label: str, sections: List[IRNode], *, presentation: bool = True) -> IRNode:
     return IRNode(
         kind=IRNodeKind.CHAPTER,
         label=label,
         children=(
-            IRNode(kind=IRNodeKind.NUM, text=f"{label} luku"),
-            IRNode(kind=IRNodeKind.HEADING, text=f"Chapter {label} heading"),
+            *((IRNode(kind=IRNodeKind.NUM, text=f"{label} luku"),
+               IRNode(kind=IRNodeKind.HEADING, text=f"Chapter {label} heading")) if presentation else ()),
             *sections,
         ),
     )
 
 
-def _deep_tree(s1_sub2_text: str, s2_present: bool) -> IRNode:
+def _deep_tree(s1_sub2_text: str, s2_present: bool, *, presentation: bool = True) -> IRNode:
     """chapter:1 with section:1 (two subsections) and section:2 (one subsection).
 
     ``s1_sub2_text`` varies the text of chapter:1/section:1/subsection:2 only;
@@ -122,13 +122,14 @@ def _deep_tree(s1_sub2_text: str, s2_present: bool) -> IRNode:
         _section_with_subs(
             "1",
             [_subsection("1", "s1-sub1-const"), _subsection("2", s1_sub2_text)],
+            presentation=presentation,
         ),
     ]
     if s2_present:
         sections.append(
-            _section_with_subs("2", [_subsection("1", "s2-sub1-const")])
+            _section_with_subs("2", [_subsection("1", "s2-sub1-const")], presentation=presentation)
         )
-    return _body([_chapter("1", sections)])
+    return _body([_chapter("1", sections, presentation=presentation)])
 
 
 # Three dates: only chapter:1/section:1/subsection:2 changes between D1 and D2;
@@ -464,7 +465,7 @@ def patched_same_day_engine(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
-def _make_deep_bundle() -> etg.ReplayBundle:
+def _make_deep_bundle(base_body: IRNode | None = None) -> etg.ReplayBundle:
     class _Addr:
         def __init__(self, s: str) -> None:
             self._s = s
@@ -497,7 +498,8 @@ def _make_deep_bundle() -> etg.ReplayBundle:
         op(StructuralAction.REPLACE, "chapter:1/section:1", "2016-01-01", "55/2016", 0),
         op(StructuralAction.REPEAL, "chapter:1/section:2", "2021-01-01", "77/2021", 1),
     ]
-    base_body = _DEEP_TREES_BY_DATE["2011-01-01"]
+    if base_body is None:
+        base_body = _DEEP_TREES_BY_DATE["2011-01-01"]
     ctx = SimpleNamespace(id="200/2011", title="Syvälaki", base_ir=base_body)
     products = SimpleNamespace(
         replay_fold_state=None,
@@ -517,9 +519,8 @@ def _make_deep_bundle() -> etg.ReplayBundle:
     )
 
 
-@pytest.fixture()
-def patched_deep_engine(monkeypatch: pytest.MonkeyPatch) -> None:
-    bundle = _make_deep_bundle()
+def _patch_deep_engine(monkeypatch: pytest.MonkeyPatch, trees: dict[str, IRNode]) -> None:
+    bundle = _make_deep_bundle(trees["2011-01-01"])
 
     def fake_run_engine_replay(
         _statute_id: str,
@@ -529,7 +530,7 @@ def patched_deep_engine(monkeypatch: pytest.MonkeyPatch) -> None:
         return bundle
 
     def fake_materialize(_bundle: etg.ReplayBundle, as_of: str) -> IRNode:
-        return _DEEP_TREES_BY_DATE[as_of]
+        return trees[as_of]
 
     class _FakeCorpus:
         def read_amendment(self, _engine_id: str) -> bytes:
@@ -537,9 +538,24 @@ def patched_deep_engine(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(etg, "run_engine_replay", fake_run_engine_replay)
     monkeypatch.setattr(etg, "materialize_oracle_tree", fake_materialize)
-    monkeypatch.setattr(
-        "lawvm.finland.corpus._get_corpus_store", lambda: _FakeCorpus()
-    )
+    monkeypatch.setattr("lawvm.finland.corpus._get_corpus_store", lambda: _FakeCorpus())
+
+
+@pytest.fixture()
+def patched_deep_engine(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_deep_engine(monkeypatch, _DEEP_TREES_BY_DATE)
+
+
+@pytest.fixture()
+def patched_conserving_deep_engine(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A separate supported input family, not stripping a captured source to
+    # obtain admission. The original presentation-bearing fixture stays intact
+    # for legacy/coarse checks; fine projection now explicitly refuses it.
+    _patch_deep_engine(monkeypatch, {
+        "2011-01-01": _deep_tree("v1", True, presentation=False),
+        "2016-01-01": _deep_tree("v2", True, presentation=False),
+        "2021-01-01": _deep_tree("v2", False, presentation=False),
+    })
 
 
 def _fold_hash_checks_checkpoints(db_path: Path) -> None:
@@ -2417,7 +2433,7 @@ def test_export_captures_insert_and_expiry_transitions(
 
 
 def test_default_granularity_emits_subsection_targets(
-    patched_deep_engine: None, tmp_path: Path
+    patched_conserving_deep_engine: None, tmp_path: Path
 ) -> None:
     """Default export targets deeper-than-chapter addresses (section/subsection),
     not whole chapters, and emits MINIMAL subtrees for an isolated change."""
@@ -2452,17 +2468,17 @@ def test_default_granularity_emits_subsection_targets(
         assert d2_addrs == {"chapter:1/section:1/subsection:2"}
 
         # Even though active_at stores subsection blobs at this granularity,
-        # display metadata preserves scaffold ancestor titles for the viewer.
+        # display metadata retains the empty scaffold of this admitted source.
         section_display = conn.execute(
             "SELECT kind, label, num, heading FROM display_nodes "
             "WHERE date='2016-01-01' AND address='chapter:1/section:1'"
         ).fetchone()
-        assert section_display == ("section", "1", "1 §", "Section 1 heading")
+        assert section_display == ("section", "1", "", "")
         chapter_display = conn.execute(
             "SELECT kind, label, num, heading FROM display_nodes "
             "WHERE date='2016-01-01' AND address='chapter:1'"
         ).fetchone()
-        assert chapter_display == ("chapter", "1", "1 luku", "Chapter 1 heading")
+        assert chapter_display == ("chapter", "1", "", "")
 
         # The section:2 removal at D3 surfaces at its subsection address.
         d3 = conn.execute(
@@ -2477,7 +2493,7 @@ def test_default_granularity_emits_subsection_targets(
 
 
 def test_subsection_provenance_attributed_from_section_op(
-    patched_deep_engine: None, tmp_path: Path
+    patched_conserving_deep_engine: None, tmp_path: Path
 ) -> None:
     """A whole-section amendment op carries its provenance (source_id/op kind)
     down to the finer subsection transition it produced."""
@@ -2500,7 +2516,7 @@ def test_subsection_provenance_attributed_from_section_op(
 
 
 def test_hash_checked_reducer_reproduces_checkpoints_subsection(
-    patched_deep_engine: None, tmp_path: Path
+    patched_conserving_deep_engine: None, tmp_path: Path
 ) -> None:
     """The hash-checked L3 fold of the finer subsection transitions reproduces every
     engine checkpoint tree-hash exactly (Exp-1 reducer contract)."""
@@ -2517,6 +2533,11 @@ def test_hash_checked_reducer_reproduces_checkpoints_flat(
     out = tmp_path / "flat_cert.db"
     etg.export_transition_graph("100/2010", out, quiet=True)
     _fold_hash_checks_checkpoints(out)
+
+
+def test_default_refuses_original_presentation_bearing_deep_source(patched_deep_engine: None, tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="transition_graph.covering_text_unrepresented"):
+        etg.export_transition_graph("200/2011", tmp_path / "unsupported.db", quiet=True)
 
 
 def test_chapter_granularity_fallback(

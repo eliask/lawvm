@@ -99,14 +99,18 @@ def test_timeline_and_history_share_closed_intervals(tmp_path: Path) -> None:
     same_history = service.provision_history("9/2023", jurisdiction="fi", language="fi", address="section:same")
     assert _bounds(same.versions) == [
         ("2024-01-01", "2024-03-01"),
-        ("2024-06-01", None),
+        ("2024-06-01", "2025-01-01"),
+        ("2025-01-01", None),
     ]
     assert _bounds(same_history.versions) == _bounds(same.versions)
     assert same.versions[0].content_hash == same.versions[1].content_hash == "HASH2"
     assert same_history.versions[0].content == same_history.versions[1].content
     assert "metsätuhojen" in same_history.versions[0].content
     assert not any(_covers(version, "2024-03-01") for version in same.versions)
-    assert same.versions[1].action == "restore"
+    assert same.versions[1].action is None
+    assert same.versions[1].source_id is None
+    assert same.versions[2].action == "restore"
+    assert same.versions[2].source_id == "100/2024"
 
     steady = service.timeline(TimelineQuery(statute_id="9/2023", provision="section:steady"))
     assert _bounds(steady.versions) == [("2024-01-01", None)]
@@ -187,7 +191,7 @@ def test_source_only_commencement_stays_unknown(tmp_path: Path) -> None:
 def test_absent_graph_keeps_source_inventory_and_unreadable_graph_does_not(tmp_path: Path) -> None:
     service = _inventory_service(tmp_path, transition=True)
     present = service.work_versions("9/2023", jurisdiction="fi")
-    assert present.commencement == "2023-06-01"
+    assert present.commencement is None  # legacy first checkpoint is not commencement
     assert present.versions
 
     absent = service.work_versions("10/2023", jurisdiction="fi")

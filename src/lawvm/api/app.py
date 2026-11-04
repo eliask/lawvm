@@ -50,6 +50,7 @@ from lawvm.api.service import (
 )
 from lawvm.core.akn_projection import AKN_SOURCE_PROFILE, AknDiagnosticMode
 from lawvm.core.timeline_results import MaterializationUnavailableError
+from lawvm.substrate.transition_graph_replay import TransitionGraphProjectionError
 
 
 class MalformedJsonError(ValueError):
@@ -331,6 +332,13 @@ def create_app(
     async def _blob_handler(request: Request, exc: ContentBlobUndecodable) -> JSONResponse:  # noqa: ARG001
         return JSONResponse(
             {"code": "LAWVM_CONTENT_BLOB_UNDECODABLE", "rule_id": exc.rule_id, "detail": exc.detail},
+            status_code=422,
+        )
+
+    @app.exception_handler(TransitionGraphProjectionError)
+    async def _transition_projection_handler(request: Request, exc: TransitionGraphProjectionError) -> JSONResponse:  # noqa: ARG001
+        return JSONResponse(
+            {"code": "LAWVM_TRANSITION_PROJECTION_REFUSED", "rule_id": exc.rule_id, "detail": str(exc)},
             status_code=422,
         )
 

@@ -30,7 +30,9 @@ import sqlite3
 import time
 from copy import deepcopy
 from pathlib import Path
-from typing import Any
+from tempfile import TemporaryDirectory
+from datetime import date as calendar_date
+from typing import Any, Literal
 from collections.abc import Callable, Mapping, Sequence
 
 from lawvm.core.ir import IRNode
@@ -92,7 +94,9 @@ from lawvm.substrate.transition_graph_replay import (
     _iter_addressed_nodes,
     _legal_op_summary,
     _ops_for_covering,
-    covering_units,
+    admitted_covering_units,
+    TransitionGraphProjectionError,
+    covering_units as covering_units,
     DEFAULT_GRANULARITY,
     reproducible_tree_hash,
 )
@@ -137,6 +141,33 @@ class TransitionRow:
             self.source_ref,
             self.flags,
         )
+
+@dataclasses.dataclass(frozen=True, slots=True)
+class SourceBoundaryRow:
+    """Distinct source/date provenance before covering-diff filtering.
+
+    A source boundary is not proof that its operation executed or changed a
+    covering unit. Undated provenance stays on the existing source/L2 lanes.
+    """
+
+    boundary_date: str
+    boundary_kind: Literal["effective", "expiry"]
+    source_id: str
+    source_ref: str = ""
+
+    def __post_init__(self) -> None:
+        try:
+            parsed = calendar_date.fromisoformat(self.boundary_date)
+        except (ValueError, TypeError) as exc:
+            raise TransitionGraphProjectionError(
+                "transition_graph.source_boundary_invalid", repr(self.boundary_date),
+            ) from exc
+        if parsed.isoformat() != self.boundary_date or not self.source_id:
+            raise TransitionGraphProjectionError("transition_graph.source_boundary_invalid", repr(self.boundary_date))
+
+    def sql_values(self) -> tuple[str, str, str, str]:
+        return self.boundary_date, self.boundary_kind, self.source_id, self.source_ref
+
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class SourceArtifactRow:
@@ -443,7 +474,7 @@ def _sidecar_base_body(result: Any) -> IRNode:
     base_ir = getattr(result, "base_ir", None)
     if base_ir is not None and getattr(base_ir, "body", None) is not None:
         children = (*base_ir.body.children, *getattr(base_ir, "supplements", ()))
-        return IRNode(kind=base_ir.body.kind, label=None, text="", children=tuple(children))
+        return IRNode(kind=base_ir.body.kind, label=None, text=base_ir.body.text, children=tuple(children))
     raise AttributeError(
         "replay state exposes neither ctx.base_ir nor an IRStatute-shaped base_ir "
         "for the L2 sidecar base body"
@@ -1691,6 +1722,13 @@ CREATE TABLE source_artifacts (
     content_hash TEXT,
     date         TEXT
 );
+CREATE TABLE source_boundaries (
+    boundary_date TEXT NOT NULL,
+    boundary_kind TEXT NOT NULL CHECK (boundary_kind IN ('effective', 'expiry')),
+    source_id     TEXT NOT NULL,
+    source_ref    TEXT NOT NULL,
+    PRIMARY KEY (boundary_date, boundary_kind, source_id)
+);
 CREATE TABLE content_blobs (
     content_hash TEXT PRIMARY KEY,  -- sha256 of canonical subtree JSON
     content_json BLOB
@@ -1987,613 +2025,619 @@ def export_transition_graph(
 
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    if out_path.exists():
-        out_path.unlink()
 
-    t0 = time.time()
-    if not quiet:
-        print(f"[export] replaying {engine_id} (deterministic replay)...", flush=True)
-    run_replay = replay_runner or run_engine_replay
-    materialize_tree = tree_materializer or materialize_oracle_tree
-    bundle = dataclasses.replace(
-        run_replay(engine_id, profile=export_profile),
-        statute_id=canonical_id,
-        engine_id=engine_id,
-    )
-    replay_seconds = time.time() - t0
-    if not quiet:
-        print(
-            f"[export] replay done in {replay_seconds:.1f}s: "
-            f"{len(bundle.lo_ops)} L2 ops, {len(bundle.timelines)} timelines, "
-            f"{len(bundle.change_dates)} change-dates",
-            flush=True,
+    # Build privately: unsupported source must not replace an existing export.
+    with TemporaryDirectory(prefix=".lawvm-transition-", dir=out_path.parent) as workspace:
+        staged_path = Path(workspace) / out_path.name
+        t0 = time.time()
+        if not quiet:
+            print(f"[export] replaying {engine_id} (deterministic replay)...", flush=True)
+        run_replay = replay_runner or run_engine_replay
+        materialize_tree = tree_materializer or materialize_oracle_tree
+        bundle = dataclasses.replace(
+            run_replay(engine_id, profile=export_profile),
+            statute_id=canonical_id,
+            engine_id=engine_id,
         )
-
-    ops_by_date = _index_ops_by_date(bundle.lo_ops)
-    expiry_ops_by_date = _index_ops_by_expiry_date(bundle.lo_ops)
-
-    conn = sqlite3.connect(str(out_path))
-    try:
-        # The export DB is a freshly generated artifact; if the process is
-        # interrupted, callers rerun the export rather than recovering partial
-        # writes. Keep durability overhead out of the hot path.
-        conn.execute("PRAGMA journal_mode=MEMORY")
-        conn.execute("PRAGMA synchronous=OFF")
-        conn.execute("PRAGMA temp_store=MEMORY")
-        conn.execute("PRAGMA locking_mode=EXCLUSIVE")
-        conn.executescript(_SCHEMA)
-
-        blob_hashes: set[str] = set()
-        blob_inserts_attempted = 0
-
-        def _store_blob(node: IRNode) -> str:
-            nonlocal blob_inserts_attempted
-            h = structural_subtree_hash(node)
-            blob_inserts_attempted += 1
-            if h not in blob_hashes:
-                blob_hashes.add(h)
-                conn.execute(
-                    "INSERT OR IGNORE INTO content_blobs(content_hash, content_json) VALUES (?, ?)",
-                    (h, _subtree_json(node)),
-                )
-            return h
-
-        # --- materialize the oracle tree at every change-date ---
-        # We track the live covering set (document-ordered top-level units) per
-        # date and diff consecutive dates into L3 transitions. The covering set
-        # reconstructs the whole (sliced) tree with no overlap, so a JS reducer
-        # folding these transitions can rebuild + hash the full tree.
-        #
-        # ``cur_state`` maps covering-address -> subtree_hash.
-        # ``cur_order`` is the document-ordered covering-address list.
-        #
-        # Keep the v1 transition fold seeded from {}. The snapshot-genesis,
-        # unamended
-        # tree is exported separately below so history/localization consumers
-        # can compare it with the first dated checkpoint. This preserves the
-        # existing transition/checkpoint contract while making the baseline
-        # explicit; it is not added to ``change_dates`` and never invents an
-        # in-force calendar instant.
-        base_body = _sidecar_base_body(bundle.result)
-        prev_state: dict[str, str] = {}
-        cur_order: list[str] = []
-        checkpoint_rows: list[CheckpointRow] = []
-        # active_rows are appended in document order so SQLite rowid preserves it.
-        active_rows: list[ActiveAtRow] = []
-        initial_rows: list[InitialStateRow] = []
-        display_rows: list[DisplayNodeRow] = []
-        transition_rows: list[TransitionRow] = []
-        segments_by_date: dict[str, list[RenderedTextSegment]] = {}
-        # Covering addresses are meant to be unique within a date's covering set.
-        # When two distinct nodes tile to the same address (a structural pathology
-        # seen in some UK acts, e.g. a duplicated subsection number), the verifiable
-        # surfaces — transitions, active_at, and the browser fold — all dedupe by
-        # address (last-in-document-order wins). The replay checkpoint MUST hash
-        # that same deduped set or it could never match a fold; we collect the
-        # colliding addresses so the silent dedup is surfaced, never hidden.
-        address_collisions: set[str] = set()
-        seq = 0
-
-        initial_units = covering_units(base_body, slice_prefix, granularity)
-        initial_state: dict[str, str] = {}
-        for document_order, (addr, node) in enumerate(initial_units):
-            h = _store_blob(node)
-            if addr in initial_state:
-                address_collisions.add(addr)
-            initial_state[addr] = h
-            initial_rows.append(
-                InitialStateRow(
-                    address=addr,
-                    content_hash=h,
-                    source_id=canonical_id,
-                    document_order=document_order,
-                )
-            )
-        for date in bundle.change_dates:
-            tree = materialize_tree(bundle, date)
-            segments_by_date[date] = rendered_text_segments(date, tree, slice_prefix)
-            units = covering_units(tree, slice_prefix, granularity)
-            active_addresses = frozenset(addr for addr, _node in units)
-            display_rows.extend(
-                display_node_rows(date, tree, slice_prefix, active_addresses=active_addresses)
-            )
-            cur_state = {}
-            cur_order = []
-            for addr, node in units:
-                h = _store_blob(node)
-                if addr in cur_state:
-                    address_collisions.add(addr)
-                cur_state[addr] = h
-                cur_order.append(addr)
-                active_rows.append(ActiveAtRow(date=date, address=addr, content_hash=h))
-
-            # Replay checkpoint hash over the deduped covering set (keyed by
-            # address), matching exactly what the transition stream reconstructs
-            # and the browser folds — reproducible_tree_hash sorts by address, so
-            # document order is irrelevant to the hash and preserved separately
-            # via active_at rowid order.
-            tree_hash = reproducible_tree_hash(list(cur_state.items()))
-            checkpoint_rows.append(
-                CheckpointRow(
-                    date=date,
-                    address_prefix=slice_prefix,
-                    tree_hash=tree_hash,
-                    active_node_count=len(cur_state),
-                )
-            )
-
-            # --- diff prev -> cur into L3 transitions (in document order) ---
-            all_addrs = list(dict.fromkeys(list(prev_state.keys()) + cur_order))
-            for addr in all_addrs:
-                pre = prev_state.get(addr, "")
-                post = cur_state.get(addr, "")
-                if pre == post:
-                    continue
-                seq += 1
-                transition_id = f"t{seq:06d}:{date}:{addr}"
-                if pre == "" and post != "":
-                    action = "set_subtree"  # newly present (insert or restore)
-                elif pre != "" and post == "":
-                    action = "delete_subtree"  # gone (repeal/expiry)
-                else:
-                    action = "set_subtree"  # content changed in place
-
-                payload_hash = post  # the resulting subtree hash
-
-                # L2 annotation for display: any op effective on this date whose
-                # target is at or below this covering address — PLUS any op whose
-                # fixed-term validity EXPIRES on this date (a temporary act's
-                # scheduled lapse drives a real state change here, and the
-                # provenance must point at the act that scheduled it, never
-                # render as an unexplained deletion/reversion).
-                ops = _ops_for_covering(ops_by_date.get(date, []), addr)
-                expiring = _ops_for_covering(expiry_ops_by_date.get(date, []), addr)
-                kind_set = {str(o.action) for o in ops}
-                summaries = [_legal_op_summary(o) for o in ops[:3]]
-                src_ids = {
-                    export_profile.canonical_statute_id(o.source.statute_id)
-                    for o in ops
-                    if o.source is not None and o.source.statute_id
-                }
-                if expiring:
-                    kind_set.add("expiry")
-                    summaries.extend(f"expiry of {_legal_op_summary(o)}" for o in expiring[:3])
-                    src_ids.update(
-                        export_profile.canonical_statute_id(o.source.statute_id)
-                        for o in expiring
-                        if o.source is not None and o.source.statute_id
-                    )
-                legal_op_kind = ",".join(sorted(kind_set))
-                legal_op_summary = " | ".join(summaries[:4])
-                source_id = sorted(src_ids)[0] if src_ids else ""
-
-                flags: dict[str, Any] = {}
-                if post == "":
-                    flags["removed"] = True
-                if pre == "" and post != "":
-                    flags["created"] = True
-                if expiring and not ops:
-                    flags["temporary_expiry"] = True
-
-                transition_rows.append(
-                    TransitionRow(
-                        transition_id=transition_id,
-                        sequence=seq,
-                        effective_date=date,
-                        expires_date="",
-                        action=action,
-                        target_address=addr,
-                        pre_hash=pre,
-                        post_hash=post,
-                        payload_hash=payload_hash,
-                        legal_op_kind=legal_op_kind,
-                        legal_op_summary=legal_op_summary,
-                        source_id=source_id,
-                        he_ref="",
-                        source_ref="",
-                        flags=json.dumps(flags, ensure_ascii=False),
-                    )
-                )
-
-            prev_state = cur_state
-
-        if address_collisions and not quiet:
-            sample = ", ".join(sorted(address_collisions)[:8])
+        commencement = bundle.commencement_date
+        if commencement is not None:
+            try:
+                parsed_commencement = calendar_date.fromisoformat(commencement)
+            except (TypeError, ValueError) as exc:
+                raise TransitionGraphProjectionError("transition_graph.commencement_invalid", repr(commencement)) from exc
+            if parsed_commencement.isoformat() != commencement or commencement not in bundle.change_dates:
+                raise TransitionGraphProjectionError("transition_graph.commencement_invalid", repr(commencement))
+        replay_seconds = time.time() - t0
+        if not quiet:
             print(
-                f"[export] WARNING: {len(address_collisions)} covering address(es) "
-                f"collided (two distinct nodes tiled to the same address); the "
-                f"replay checkpoint and all verifiable surfaces keep the "
-                f"last-in-document-order node and drop the earlier one. This is a "
-                f"structural pathology in the materialized tree, not a clean "
-                f"covering. Colliding: {sample}",
+                f"[export] replay done in {replay_seconds:.1f}s: "
+                f"{len(bundle.lo_ops)} L2 ops, {len(bundle.timelines)} timelines, "
+                f"{len(bundle.change_dates)} change-dates",
                 flush=True,
             )
 
-        # --- source_artifacts: statute + every amendment referenced by ops ---
-        corpus = export_profile.corpus()
-        projected_interlinks = (
-            interlink_provider.project_interlinks(canonical_id, corpus)
-            if interlink_provider is not None
-            else []
-        )
-        target_resolver = None
-        if (
-            interlink_provider is not None
-            and interlink_provider.resolve_target is not None
-        ):
-            # Target-preview resolution reads one target statute per unique
-            # locator key; many keys share a statute, so memoize the consolidated
-            # reads for this export to collapse the N+1 (byte-identical output;
-            # see _OracleReadMemoizingCorpus).
-            preview_context = InterlinkTargetPreviewContext(
-                source_statute_id=canonical_id,
-                corpus=(
-                    _OracleReadMemoizingCorpus(corpus)
-                    if corpus is not None
-                    else None
-                ),
-            )
-            resolve_target = interlink_provider.resolve_target
-            assert resolve_target is not None
-            def target_resolver(target_ref: Any) -> Any:
-                return resolve_target(
-                    target_ref,
-                    preview_context,
-                )
-        interlink_rows, interlink_target_rows = enrich_lawvm_interlink_targets(
-            projected_interlinks,
-            target_resolver=target_resolver,
-        )
-        interlink_rows = place_lawvm_interlinks(
-            interlink_rows,
-            statute_id=canonical_id,
-            segments_by_date=segments_by_date,
-        )
-        interlink_placement_summary = placement_summary(interlink_rows)
-
-        # --- lawvm_surface_overlays: the FULL Legal Surface Graph projection ---
-        # The jurisdiction adapter projects whole-body overlay rows (defined
-        # terms, frames, temporal markers, references) with null rendered_*; the
-        # exporter then places them onto the SAME per-date rendered segments it
-        # placed interlinks onto, so the viewer paints overlays and interlinks
-        # with identical rendered_address/segment/char coordinates.
-        projected_overlays = (
-            overlay_provider.project_overlays(canonical_id, corpus)
-            if overlay_provider is not None
-            else []
-        )
-        overlay_rows = place_lawvm_surface_overlays(
-            projected_overlays,
-            statute_id=canonical_id,
-            segments_by_date=segments_by_date,
-        )
-
-        # --- derivation_edges: typed FI reference/derivation edges ---
-        # The jurisdiction's reference-edge extractor is a READ/PUBLISH surface
-        # (never a replay input). When wired, it classifies the statute's
-        # relationships into the four DISTINCT typed kinds and we carry that
-        # typing verbatim into the exported graph.
-        derivation_rows: list[DerivationEdgeRow] = []
-        derivation_assessment_rows: list[DerivationAssessmentRow] = []
-        derivation_residual_rows: list[DerivationResidualRow] = []
-        if derivation_provider is not None:
-            derivation_edge_set = _require_derivation_edge_set(
-                derivation_provider(canonical_id, corpus, bundle.lo_ops)
-            )
-            assessment_snapshot = tuple(derivation_edge_set.assessments)
-            residual_snapshot = tuple(derivation_edge_set.residuals)
-            relation_snapshot = tuple(derivation_edge_set.relations)
-            # Materialize the typed accounting rows before invoking the
-            # provider's edge/kind callbacks.  The callbacks receive the
-            # provider object and may mutate retained residual/assessment
-            # instances; rows already contain immutable JSON snapshots,
-            # so such aliasing cannot rewrite the exported accounting.
-            derivation_assessment_rows = build_derivation_assessment_rows(
-                derivation_edge_set,
-                assessments=assessment_snapshot,
-            )
-            derivation_residual_rows = build_derivation_residual_rows(
-                derivation_edge_set,
-                residuals=residual_snapshot,
-            )
-            derivation_rows = build_derivation_edge_rows(
-                derivation_edge_set,
-                assessment_snapshot=assessment_snapshot,
-                relation_snapshot=relation_snapshot,
-            )
-
-        source_rows: list[SourceArtifactRow] = []
-        source_ref_by_amendment: dict[str, str] = {}
-        # the base statute
-        source_rows.append(
-            SourceArtifactRow(
-                source_id=canonical_id,
-                kind="statute",
-                canonical_id=canonical_id,
-                title=bundle.title,
-                url=export_profile.statute_url(canonical_id, engine_id),
-                content_hash="",
-                date="",
-            )
-        )
-        amendment_meta: dict[str, tuple[str, str]] = {}  # canonical -> (title, enacted)
+        ops_by_date = _index_ops_by_date(bundle.lo_ops)
+        expiry_ops_by_date = _index_ops_by_expiry_date(bundle.lo_ops)
+        # Capture original provenance before covering differences or provider
+        # callbacks can reduce/change the population. No-net-effect sources
+        # and several sources affecting one covering unit still belong here.
+        source_boundaries: set[SourceBoundaryRow] = set()
+        amendment_meta: dict[str, tuple[str, str]] = {}
         for op in bundle.lo_ops:
             src = op.source
             if src is None or not src.statute_id:
                 continue
-            canon = export_profile.canonical_statute_id(src.statute_id)
-            if canon == canonical_id:
-                continue
-            if canon not in amendment_meta:
-                amendment_meta[canon] = (src.title or "", src.enacted or src.effective or "")
-        source_gap_rows = _source_expression_gap_rows(bundle, profile=export_profile)
-        for gap in source_gap_rows:
-            canon = gap["source_id"]
-            if canon == canonical_id or canon in amendment_meta:
-                continue
-            amendment_meta[canon] = (
-                f"{canon} ({gap['language']} source gap)",
-                gap["effective_date"],
+            source_id = export_profile.canonical_statute_id(src.statute_id)
+            if source_id != canonical_id and source_id not in amendment_meta:
+                amendment_meta[source_id] = (src.title or "", src.enacted or src.effective or "")
+            if src.effective and src.effective != _BASE_SENTINEL_DATE:
+                source_boundaries.add(SourceBoundaryRow(src.effective, "effective", source_id))
+            if src.expires and src.expires != _BASE_SENTINEL_DATE:
+                source_boundaries.add(SourceBoundaryRow(src.expires, "expiry", source_id))
+
+        conn = sqlite3.connect(str(staged_path))
+        try:
+            # The export DB is a freshly generated artifact; if the process is
+            # interrupted, callers rerun the export rather than recovering partial
+            # writes. Keep durability overhead out of the hot path.
+            conn.execute("PRAGMA journal_mode=MEMORY")
+            conn.execute("PRAGMA synchronous=OFF")
+            conn.execute("PRAGMA temp_store=MEMORY")
+            conn.execute("PRAGMA locking_mode=EXCLUSIVE")
+            conn.executescript(_SCHEMA)
+
+            blob_hashes: set[str] = set()
+            blob_inserts_attempted = 0
+
+            def _store_blob(node: IRNode) -> str:
+                nonlocal blob_inserts_attempted
+                h = structural_subtree_hash(node)
+                blob_inserts_attempted += 1
+                if h not in blob_hashes:
+                    blob_hashes.add(h)
+                    conn.execute(
+                        "INSERT OR IGNORE INTO content_blobs(content_hash, content_json) VALUES (?, ?)",
+                        (h, _subtree_json(node)),
+                    )
+                return h
+
+            # --- materialize the oracle tree at every change-date ---
+            # We track the live covering set (document-ordered top-level units) per
+            # date and diff consecutive dates into L3 transitions. Admission
+            # conserves original in-scope text inside selected subtrees. The JS
+            # reducer reproduces this covering-map root, not an unselected
+            # ancestor's full original IR structure.
+            #
+            # ``cur_state`` maps covering-address -> subtree_hash.
+            # ``cur_order`` is the document-ordered covering-address list.
+            #
+            # Keep the v1 transition fold seeded from {}. The snapshot-genesis,
+            # unamended
+            # tree is exported separately below so history/localization consumers
+            # can compare it with the first dated checkpoint. This preserves the
+            # existing transition/checkpoint contract while making the baseline
+            # explicit; it is not added to ``change_dates`` and never invents an
+            # in-force calendar instant.
+            base_body = _sidecar_base_body(bundle.result)
+            prev_state: dict[str, str] = {}
+            cur_order: list[str] = []
+            checkpoint_rows: list[CheckpointRow] = []
+            # active_rows are appended in document order so SQLite rowid preserves it.
+            active_rows: list[ActiveAtRow] = []
+            initial_rows: list[InitialStateRow] = []
+            display_rows: list[DisplayNodeRow] = []
+            transition_rows: list[TransitionRow] = []
+            segments_by_date: dict[str, list[RenderedTextSegment]] = {}
+            # Admission checks original occurrence custody and injective keys
+            # before any dictionary, SQL reduction or checkpoint root.
+            seq = 0
+
+            initial_units = admitted_covering_units(base_body, slice_prefix, granularity)
+            initial_state: dict[str, str] = {}
+            for document_order, (addr, node) in enumerate(initial_units):
+                h = _store_blob(node)
+                initial_state[addr] = h
+                initial_rows.append(
+                    InitialStateRow(
+                        address=addr,
+                        content_hash=h,
+                        source_id=canonical_id,
+                        document_order=document_order,
+                    )
+                )
+            for date in bundle.change_dates:
+                tree = materialize_tree(bundle, date)
+                segments_by_date[date] = rendered_text_segments(date, tree, slice_prefix)
+                units = admitted_covering_units(tree, slice_prefix, granularity)
+                active_addresses = frozenset(addr for addr, _node in units)
+                display_rows.extend(
+                    display_node_rows(date, tree, slice_prefix, active_addresses=active_addresses)
+                )
+                cur_state = {}
+                cur_order = []
+                for addr, node in units:
+                    h = _store_blob(node)
+                    cur_state[addr] = h
+                    cur_order.append(addr)
+                    active_rows.append(ActiveAtRow(date=date, address=addr, content_hash=h))
+
+                # Replay checkpoint hash over the admitted covering set (keyed by
+                # address), matching exactly what the transition stream reconstructs
+                # and the browser folds — reproducible_tree_hash sorts by address, so
+                # document order is irrelevant to the hash and preserved separately
+                # via active_at rowid order.
+                tree_hash = reproducible_tree_hash(list(cur_state.items()))
+                checkpoint_rows.append(
+                    CheckpointRow(
+                        date=date,
+                        address_prefix=slice_prefix,
+                        tree_hash=tree_hash,
+                        active_node_count=len(cur_state),
+                    )
+                )
+
+                # --- diff prev -> cur into L3 transitions (in document order) ---
+                all_addrs = list(dict.fromkeys(list(prev_state.keys()) + cur_order))
+                for addr in all_addrs:
+                    pre = prev_state.get(addr, "")
+                    post = cur_state.get(addr, "")
+                    if pre == post:
+                        continue
+                    seq += 1
+                    transition_id = f"t{seq:06d}:{date}:{addr}"
+                    if pre == "" and post != "":
+                        action = "set_subtree"  # newly present (insert or restore)
+                    elif pre != "" and post == "":
+                        action = "delete_subtree"  # gone (repeal/expiry)
+                    else:
+                        action = "set_subtree"  # content changed in place
+
+                    payload_hash = post  # the resulting subtree hash
+
+                    # L2 annotation for display: any op effective on this date whose
+                    # target is at or below this covering address — PLUS any op whose
+                    # fixed-term validity EXPIRES on this date (a temporary act's
+                    # scheduled lapse drives a real state change here, and the
+                    # provenance must point at the act that scheduled it, never
+                    # render as an unexplained deletion/reversion).
+                    ops = _ops_for_covering(ops_by_date.get(date, []), addr)
+                    expiring = _ops_for_covering(expiry_ops_by_date.get(date, []), addr)
+                    kind_set = {str(o.action) for o in ops}
+                    summaries = [_legal_op_summary(o) for o in ops[:3]]
+                    src_ids = {
+                        export_profile.canonical_statute_id(o.source.statute_id)
+                        for o in ops
+                        if o.source is not None and o.source.statute_id
+                    }
+                    if expiring:
+                        kind_set.add("expiry")
+                        summaries.extend(f"expiry of {_legal_op_summary(o)}" for o in expiring[:3])
+                        src_ids.update(
+                            export_profile.canonical_statute_id(o.source.statute_id)
+                            for o in expiring
+                            if o.source is not None and o.source.statute_id
+                        )
+                    legal_op_kind = ",".join(sorted(kind_set))
+                    legal_op_summary = " | ".join(summaries[:4])
+                    source_id = sorted(src_ids)[0] if src_ids else ""
+
+                    flags: dict[str, Any] = {}
+                    if post == "":
+                        flags["removed"] = True
+                    if pre == "" and post != "":
+                        flags["created"] = True
+                    if expiring and not ops:
+                        flags["temporary_expiry"] = True
+
+                    transition_rows.append(
+                        TransitionRow(
+                            transition_id=transition_id,
+                            sequence=seq,
+                            effective_date=date,
+                            expires_date="",
+                            action=action,
+                            target_address=addr,
+                            pre_hash=pre,
+                            post_hash=post,
+                            payload_hash=payload_hash,
+                            legal_op_kind=legal_op_kind,
+                            legal_op_summary=legal_op_summary,
+                            source_id=source_id,
+                            he_ref="",
+                            source_ref="",
+                            flags=json.dumps(flags, ensure_ascii=False),
+                        )
+                    )
+
+                prev_state = cur_state
+
+            # --- source_artifacts: statute + every amendment referenced by ops ---
+            corpus = export_profile.corpus()
+            projected_interlinks = (
+                interlink_provider.project_interlinks(canonical_id, corpus)
+                if interlink_provider is not None
+                else []
             )
-        for canon, (title, date) in sorted(amendment_meta.items()):
-            engine_amd = export_profile.engine_statute_id(canon)
-            source_ref = export_profile.source_reference(corpus, engine_amd) if corpus is not None else ""
-            source_ref_by_amendment[canon] = source_ref
-            url = export_profile.amendment_url(canon, engine_amd)
+            target_resolver = None
+            if (
+                interlink_provider is not None
+                and interlink_provider.resolve_target is not None
+            ):
+                # Target-preview resolution reads one target statute per unique
+                # locator key; many keys share a statute, so memoize the consolidated
+                # reads for this export to collapse the N+1 (byte-identical output;
+                # see _OracleReadMemoizingCorpus).
+                preview_context = InterlinkTargetPreviewContext(
+                    source_statute_id=canonical_id,
+                    corpus=(
+                        _OracleReadMemoizingCorpus(corpus)
+                        if corpus is not None
+                        else None
+                    ),
+                )
+                resolve_target = interlink_provider.resolve_target
+                assert resolve_target is not None
+                def target_resolver(target_ref: Any) -> Any:
+                    return resolve_target(
+                        target_ref,
+                        preview_context,
+                    )
+            interlink_rows, interlink_target_rows = enrich_lawvm_interlink_targets(
+                projected_interlinks,
+                target_resolver=target_resolver,
+            )
+            interlink_rows = place_lawvm_interlinks(
+                interlink_rows,
+                statute_id=canonical_id,
+                segments_by_date=segments_by_date,
+            )
+            interlink_placement_summary = placement_summary(interlink_rows)
+
+            # --- lawvm_surface_overlays: the FULL Legal Surface Graph projection ---
+            # The jurisdiction adapter projects whole-body overlay rows (defined
+            # terms, frames, temporal markers, references) with null rendered_*; the
+            # exporter then places them onto the SAME per-date rendered segments it
+            # placed interlinks onto, so the viewer paints overlays and interlinks
+            # with identical rendered_address/segment/char coordinates.
+            projected_overlays = (
+                overlay_provider.project_overlays(canonical_id, corpus)
+                if overlay_provider is not None
+                else []
+            )
+            overlay_rows = place_lawvm_surface_overlays(
+                projected_overlays,
+                statute_id=canonical_id,
+                segments_by_date=segments_by_date,
+            )
+
+            # --- derivation_edges: typed FI reference/derivation edges ---
+            # The jurisdiction's reference-edge extractor is a READ/PUBLISH surface
+            # (never a replay input). When wired, it classifies the statute's
+            # relationships into the four DISTINCT typed kinds and we carry that
+            # typing verbatim into the exported graph.
+            derivation_rows: list[DerivationEdgeRow] = []
+            derivation_assessment_rows: list[DerivationAssessmentRow] = []
+            derivation_residual_rows: list[DerivationResidualRow] = []
+            if derivation_provider is not None:
+                derivation_edge_set = _require_derivation_edge_set(
+                    derivation_provider(canonical_id, corpus, bundle.lo_ops)
+                )
+                assessment_snapshot = tuple(derivation_edge_set.assessments)
+                residual_snapshot = tuple(derivation_edge_set.residuals)
+                relation_snapshot = tuple(derivation_edge_set.relations)
+                # Materialize the typed accounting rows before invoking the
+                # provider's edge/kind callbacks.  The callbacks receive the
+                # provider object and may mutate retained residual/assessment
+                # instances; rows already contain immutable JSON snapshots,
+                # so such aliasing cannot rewrite the exported accounting.
+                derivation_assessment_rows = build_derivation_assessment_rows(
+                    derivation_edge_set,
+                    assessments=assessment_snapshot,
+                )
+                derivation_residual_rows = build_derivation_residual_rows(
+                    derivation_edge_set,
+                    residuals=residual_snapshot,
+                )
+                derivation_rows = build_derivation_edge_rows(
+                    derivation_edge_set,
+                    assessment_snapshot=assessment_snapshot,
+                    relation_snapshot=relation_snapshot,
+                )
+
+            source_rows: list[SourceArtifactRow] = []
+            source_ref_by_amendment: dict[str, str] = {}
+            # the base statute
             source_rows.append(
                 SourceArtifactRow(
-                    source_id=canon,
-                    kind="amendment",
-                    canonical_id=canon,
-                    title=title,
-                    url=url,
+                    source_id=canonical_id,
+                    kind="statute",
+                    canonical_id=canonical_id,
+                    title=bundle.title,
+                    url=export_profile.statute_url(canonical_id, engine_id),
                     content_hash="",
-                    date=date,
+                    date="",
                 )
             )
-
-        conn.executemany(
-            "INSERT OR REPLACE INTO source_artifacts"
-            "(source_id, kind, canonical_id, title, url, content_hash, date) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?)",
-            [row.sql_values() for row in source_rows],
-        )
-
-        conn.executemany(
-            "INSERT OR REPLACE INTO initial_state"
-            "(address, content_hash, source_id, effective_date, document_order) "
-            "VALUES (?, ?, ?, ?, ?)",
-            [row.sql_values() for row in initial_rows],
-        )
-
-        # Backfill jurisdiction-owned source references onto transition rows.
-        # ``he_ref`` is kept as a legacy mirror for existing FI viewer data.
-        transition_rows = [
-            row.with_source_ref(source_ref_by_amendment.get(row.source_id, ""))
-            for row in transition_rows
-        ]
-
-        conn.executemany(
-            "INSERT INTO transitions"
-            "(transition_id, sequence, effective_date, expires_date, action, "
-            " target_address, pre_hash, post_hash, payload_hash, legal_op_kind, "
-            " legal_op_summary, source_id, he_ref, source_ref, flags) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [row.sql_values() for row in transition_rows],
-        )
-        conn.executemany(
-            "INSERT INTO checkpoints(date, address_prefix, tree_hash, active_node_count) VALUES (?, ?, ?, ?)",
-            [row.sql_values() for row in checkpoint_rows],
-        )
-        # set transition_id on active_at where a transition occurred at that date+addr
-        trans_by_date_addr: dict[tuple[str, str], str] = {}
-        for row in transition_rows:
-            trans_by_date_addr[(row.effective_date, row.target_address)] = row.transition_id
-        active_rows = [
-            row.with_transition_id(trans_by_date_addr.get((row.date, row.address), ""))
-            for row in active_rows
-        ]
-        conn.executemany(
-            "INSERT OR REPLACE INTO active_at(date, address, content_hash, transition_id) VALUES (?, ?, ?, ?)",
-            [row.sql_values() for row in active_rows],
-        )
-        conn.executemany(
-            "INSERT OR REPLACE INTO display_nodes(date, address, kind, label, num, heading) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
-            [row.sql_values() for row in display_rows],
-        )
-
-        # --- edges: created_by / amended_by (address-version -> source) and
-        #     supersedes (transition -> transition at same address) ---
-        edge_rows: list[EdgeRow] = []
-        eid = 0
-        # created_by / amended_by
-        for row in transition_rows:
-            transition_id = row.transition_id
-            addr = row.target_address
-            source_id = row.source_id
-            flags = json.loads(row.flags) if row.flags else {}
-            if not source_id:
-                continue
-            kind = "created_by" if flags.get("created") else "amended_by"
-            eid += 1
-            edge_rows.append(
-                EdgeRow(
-                    edge_id=f"e{eid:06d}",
-                    kind=kind,
-                    from_id=transition_id,
-                    to_id=source_id,
-                    payload=json.dumps({"address": addr}),
+            source_gap_rows = _source_expression_gap_rows(bundle, profile=export_profile)
+            for gap in source_gap_rows:
+                canon = gap["source_id"]
+                if canon == canonical_id or canon in amendment_meta:
+                    continue
+                amendment_meta[canon] = (
+                    f"{canon} ({gap['language']} source gap)",
+                    gap["effective_date"],
                 )
+            for canon, (title, date) in sorted(amendment_meta.items()):
+                engine_amd = export_profile.engine_statute_id(canon)
+                source_ref = export_profile.source_reference(corpus, engine_amd) if corpus is not None else ""
+                source_ref_by_amendment[canon] = source_ref
+                url = export_profile.amendment_url(canon, engine_amd)
+                source_rows.append(
+                    SourceArtifactRow(
+                        source_id=canon,
+                        kind="amendment",
+                        canonical_id=canon,
+                        title=title,
+                        url=url,
+                        content_hash="",
+                        date=date,
+                    )
+                )
+
+            conn.executemany(
+                "INSERT OR REPLACE INTO source_artifacts"
+                "(source_id, kind, canonical_id, title, url, content_hash, date) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [row.sql_values() for row in source_rows],
             )
-        # supersedes: consecutive transitions at the same address
-        by_addr: dict[str, list[TransitionRow]] = {}
-        for row in transition_rows:
-            by_addr.setdefault(row.target_address, []).append(row)
-        for addr, rows in by_addr.items():
-            rows_sorted = sorted(rows, key=lambda r: r.sequence)
-            for a, b in zip(rows_sorted, rows_sorted[1:], strict=False):
+            conn.executemany(
+                "INSERT INTO source_boundaries(boundary_date, boundary_kind, source_id, source_ref) "
+                "VALUES (?, ?, ?, ?)",
+                [dataclasses.replace(row, source_ref=source_ref_by_amendment.get(row.source_id, "")).sql_values()
+                 for row in sorted(source_boundaries, key=lambda row: (row.boundary_date, row.boundary_kind, row.source_id))],
+            )
+
+            conn.executemany(
+                "INSERT OR REPLACE INTO initial_state"
+                "(address, content_hash, source_id, effective_date, document_order) "
+                "VALUES (?, ?, ?, ?, ?)",
+                [row.sql_values() for row in initial_rows],
+            )
+
+            # Backfill jurisdiction-owned source references onto transition rows.
+            # ``he_ref`` is kept as a legacy mirror for existing FI viewer data.
+            transition_rows = [
+                row.with_source_ref(source_ref_by_amendment.get(row.source_id, ""))
+                for row in transition_rows
+            ]
+
+            conn.executemany(
+                "INSERT INTO transitions"
+                "(transition_id, sequence, effective_date, expires_date, action, "
+                " target_address, pre_hash, post_hash, payload_hash, legal_op_kind, "
+                " legal_op_summary, source_id, he_ref, source_ref, flags) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [row.sql_values() for row in transition_rows],
+            )
+            conn.executemany(
+                "INSERT INTO checkpoints(date, address_prefix, tree_hash, active_node_count) VALUES (?, ?, ?, ?)",
+                [row.sql_values() for row in checkpoint_rows],
+            )
+            # set transition_id on active_at where a transition occurred at that date+addr
+            trans_by_date_addr: dict[tuple[str, str], str] = {}
+            for row in transition_rows:
+                trans_by_date_addr[(row.effective_date, row.target_address)] = row.transition_id
+            active_rows = [
+                row.with_transition_id(trans_by_date_addr.get((row.date, row.address), ""))
+                for row in active_rows
+            ]
+            conn.executemany(
+                "INSERT OR REPLACE INTO active_at(date, address, content_hash, transition_id) VALUES (?, ?, ?, ?)",
+                [row.sql_values() for row in active_rows],
+            )
+            conn.executemany(
+                "INSERT OR REPLACE INTO display_nodes(date, address, kind, label, num, heading) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                [row.sql_values() for row in display_rows],
+            )
+
+            # --- edges: created_by / amended_by (address-version -> source) and
+            #     supersedes (transition -> transition at same address) ---
+            edge_rows: list[EdgeRow] = []
+            eid = 0
+            # created_by / amended_by
+            for row in transition_rows:
+                transition_id = row.transition_id
+                addr = row.target_address
+                source_id = row.source_id
+                flags = json.loads(row.flags) if row.flags else {}
+                if not source_id:
+                    continue
+                kind = "created_by" if flags.get("created") else "amended_by"
                 eid += 1
                 edge_rows.append(
                     EdgeRow(
                         edge_id=f"e{eid:06d}",
-                        kind="supersedes",
-                        from_id=b.transition_id,
-                        to_id=a.transition_id,
+                        kind=kind,
+                        from_id=transition_id,
+                        to_id=source_id,
                         payload=json.dumps({"address": addr}),
                     )
                 )
-        conn.executemany(
-            "INSERT INTO edges(edge_id, kind, from_id, to_id, payload) VALUES (?, ?, ?, ?, ?)",
-            [row.sql_values() for row in edge_rows],
-        )
+            # supersedes: consecutive transitions at the same address
+            by_addr: dict[str, list[TransitionRow]] = {}
+            for row in transition_rows:
+                by_addr.setdefault(row.target_address, []).append(row)
+            for addr, rows in by_addr.items():
+                rows_sorted = sorted(rows, key=lambda r: r.sequence)
+                for a, b in zip(rows_sorted, rows_sorted[1:], strict=False):
+                    eid += 1
+                    edge_rows.append(
+                        EdgeRow(
+                            edge_id=f"e{eid:06d}",
+                            kind="supersedes",
+                            from_id=b.transition_id,
+                            to_id=a.transition_id,
+                            payload=json.dumps({"address": addr}),
+                        )
+                    )
+            conn.executemany(
+                "INSERT INTO edges(edge_id, kind, from_id, to_id, payload) VALUES (?, ?, ?, ?, ?)",
+                [row.sql_values() for row in edge_rows],
+            )
 
-        evidence_rows = build_evidence_event_rows(bundle, profile=export_profile)
-        conn.executemany(
-            "INSERT INTO evidence_events"
-            "(event_id, surface, kind, role, severity, phase, source_id, "
-            " effective_date, target_address, rule_id, title, detail_json) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [row.sql_values() for row in evidence_rows],
-        )
-        conn.executemany(
-            "INSERT OR REPLACE INTO lawvm_interlinks"
-            "(interlink_id, source_jurisdiction, source_work_kind, source_local_id, "
-            " source_work_id, source_locator, surface_text, surface_kind, role, "
-            " target_jurisdiction, target_work_kind, target_local_id, target_work_id, "
-            " target_locator, target_url, candidate_work_ids, resolution_status, "
-            " confidence, resolver_id, source_artifact_id, source_span_byte_offset, "
-            " source_span_byte_len, rendered_statute_id, rendered_effective_date, "
-            " rendered_address, rendered_segment_index, rendered_char_start, "
-            " rendered_char_end, valid_at_start, valid_at_end, detail_json) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [row.sql_values() for row in interlink_rows],
-        )
-        conn.executemany(
-            "INSERT OR REPLACE INTO lawvm_interlink_targets"
-            "(target_key, target_jurisdiction, target_work_kind, target_local_id, "
-            " target_work_id, target_locator, target_url, target_links_json, "
-            " preview_status, preview_source, title, locator_label, hierarchy_json, "
-            " preview_text, detail_json) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [row.sql_values() for row in interlink_target_rows],
-        )
-        conn.executemany(
-            "INSERT OR REPLACE INTO lawvm_surface_overlays("
-            + ", ".join(SURFACE_OVERLAY_ROW_COLUMNS)
-            + ") VALUES ("
-            + ", ".join("?" for _ in SURFACE_OVERLAY_ROW_COLUMNS)
-            + ")",
-            [overlay_row_sql_values(row) for row in overlay_rows],
-        )
-        conn.executemany(
-            "INSERT OR REPLACE INTO derivation_edges"
-            "(edge_id, derivation_kind, relation_kind, authority_plane, verification_level, "
-            " assessment_id, source_ref, target_ref, edge_status, edge_json) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [row.sql_values() for row in derivation_rows],
-        )
-        conn.executemany(
-            "INSERT OR REPLACE INTO derivation_assessments"
-            "(assessment_id, status, basis_ref, derived_ref, assessment_json) "
-            "VALUES (?, ?, ?, ?, ?)",
-            [row.sql_values() for row in derivation_assessment_rows],
-        )
-        conn.executemany(
-            "INSERT OR REPLACE INTO derivation_residuals"
-            "(residual_id, occurrence_index, kind, residual_json) VALUES (?, ?, ?, ?)",
-            [row.sql_values() for row in derivation_residual_rows],
-        )
+            evidence_rows = build_evidence_event_rows(bundle, profile=export_profile)
+            conn.executemany(
+                "INSERT INTO evidence_events"
+                "(event_id, surface, kind, role, severity, phase, source_id, "
+                " effective_date, target_address, rule_id, title, detail_json) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [row.sql_values() for row in evidence_rows],
+            )
+            conn.executemany(
+                "INSERT OR REPLACE INTO lawvm_interlinks"
+                "(interlink_id, source_jurisdiction, source_work_kind, source_local_id, "
+                " source_work_id, source_locator, surface_text, surface_kind, role, "
+                " target_jurisdiction, target_work_kind, target_local_id, target_work_id, "
+                " target_locator, target_url, candidate_work_ids, resolution_status, "
+                " confidence, resolver_id, source_artifact_id, source_span_byte_offset, "
+                " source_span_byte_len, rendered_statute_id, rendered_effective_date, "
+                " rendered_address, rendered_segment_index, rendered_char_start, "
+                " rendered_char_end, valid_at_start, valid_at_end, detail_json) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [row.sql_values() for row in interlink_rows],
+            )
+            conn.executemany(
+                "INSERT OR REPLACE INTO lawvm_interlink_targets"
+                "(target_key, target_jurisdiction, target_work_kind, target_local_id, "
+                " target_work_id, target_locator, target_url, target_links_json, "
+                " preview_status, preview_source, title, locator_label, hierarchy_json, "
+                " preview_text, detail_json) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [row.sql_values() for row in interlink_target_rows],
+            )
+            conn.executemany(
+                "INSERT OR REPLACE INTO lawvm_surface_overlays("
+                + ", ".join(SURFACE_OVERLAY_ROW_COLUMNS)
+                + ") VALUES ("
+                + ", ".join("?" for _ in SURFACE_OVERLAY_ROW_COLUMNS)
+                + ")",
+                [overlay_row_sql_values(row) for row in overlay_rows],
+            )
+            conn.executemany(
+                "INSERT OR REPLACE INTO derivation_edges"
+                "(edge_id, derivation_kind, relation_kind, authority_plane, verification_level, "
+                " assessment_id, source_ref, target_ref, edge_status, edge_json) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [row.sql_values() for row in derivation_rows],
+            )
+            conn.executemany(
+                "INSERT OR REPLACE INTO derivation_assessments"
+                "(assessment_id, status, basis_ref, derived_ref, assessment_json) "
+                "VALUES (?, ?, ?, ?, ?)",
+                [row.sql_values() for row in derivation_assessment_rows],
+            )
+            conn.executemany(
+                "INSERT OR REPLACE INTO derivation_residuals"
+                "(residual_id, occurrence_index, kind, residual_json) VALUES (?, ?, ?, ?)",
+                [row.sql_values() for row in derivation_residual_rows],
+            )
 
-        # --- meta ---
-        meta_rows = {
-            "statute_id": canonical_id,
-            "title": bundle.title,
-            "slice": slice_prefix or None,
-            "granularity": granularity,
-            # The projection records its coverage and explicit non-authorizing
-            # status. It is not itself a public certificate or legal authority.
-            "coverage_granularity": granularity,
-            "localization_granularity": "node",
-            "localization_status": "derived_from_replay_subtree_diff",
-            "exporter_invariants_passed": True,
-            "certificate_root": None,
-            "certificate_status": "not_certified",
-            "authority_regime": "projection_evidence_only",
-            # Node addresses come from engine-exported labels/nums, never from
-            # positional counters in the consumer.
-            "node_address_source": "exported",
-            "address_namespace_rule_id": ADDRESS_NAMESPACE_RULE_ID,
-            "jurisdiction": export_profile.jurisdiction,
-            "lang": export_profile.lang,
-            "schema_version": SCHEMA_VERSION,
-            "change_dates": bundle.change_dates,
-            "source_gaps": source_gap_rows,
-            # ``initial_state`` is the snapshot-genesis unamended replay
-            # baseline. It is
-            # intentionally outside the displayed date axis: consumers may
-            # compare it with the first checkpoint, but must not call it an
-            # in-force version at a fabricated pre-commencement date.
-            "initial_state_kind": "snapshot_genesis_unamended_baseline",
-            "initial_state_effective": _BASE_SENTINEL_DATE,
-            "initial_state_source_id": canonical_id,
-            "initial_state_count": len(initial_rows),
-            # Placement-v0 regression signal: per-status counts over distinct
-            # source occurrences (range/coordination grouped to ONE occurrence).
-            "interlink_placement_summary": interlink_placement_summary,
-            "generated_note": (
-                "LawVM transition-graph projection exported by "
-                "export_transition_graph. The replay engine supplies "
-                "the typed covering transitions and checkpoint evidence; this "
-                "SQLite projection is not legal authority or publication "
-                "normativity. L3 transitions carry pre/post structural hashes "
-                "for hash-checked browser display folding; L2 legal_op_* fields "
-                "are display-only."
-            ),
-        }
-        conn.executemany(
-            "INSERT INTO meta(key, value) VALUES (?, ?)",
-            [(k, json.dumps(v, ensure_ascii=False)) for k, v in meta_rows.items()],
+            # --- meta ---
+            meta_rows = {
+                "statute_id": canonical_id,
+                "title": bundle.title,
+                "slice": slice_prefix or None,
+                "granularity": granularity,
+                # The projection records its coverage and explicit non-authorizing
+                # status. It is not itself a public certificate or legal authority.
+                "coverage_granularity": granularity,
+                "localization_granularity": "node",
+                "localization_status": "derived_from_replay_subtree_diff",
+                "exporter_invariants_passed": True,
+                "certificate_root": None,
+                "certificate_status": "not_certified",
+                "authority_regime": "projection_evidence_only",
+                # Node addresses come from engine-exported labels/nums, never from
+                # positional counters in the consumer.
+                "node_address_source": "exported",
+                "address_namespace_rule_id": ADDRESS_NAMESPACE_RULE_ID,
+                "jurisdiction": export_profile.jurisdiction,
+                "lang": export_profile.lang,
+                "schema_version": SCHEMA_VERSION,
+                "change_dates": bundle.change_dates,
+                "chronology_profile": "transition_graph.profile_commencement.v1",
+                "commencement_date": bundle.commencement_date,
+                "source_boundary_profile": "transition_graph.source_boundaries.v1",
+                "covering_admission_profile": "transition_graph.source_text_conserving.v1",
+                "source_gaps": source_gap_rows,
+                # ``initial_state`` is the snapshot-genesis unamended replay
+                # baseline. It is
+                # intentionally outside the displayed date axis: consumers may
+                # compare it with the first checkpoint, but must not call it an
+                # in-force version at a fabricated pre-commencement date.
+                "initial_state_kind": "snapshot_genesis_unamended_baseline",
+                "initial_state_effective": _BASE_SENTINEL_DATE,
+                "initial_state_source_id": canonical_id,
+                "initial_state_count": len(initial_rows),
+                # Placement-v0 regression signal: per-status counts over distinct
+                # source occurrences (range/coordination grouped to ONE occurrence).
+                "interlink_placement_summary": interlink_placement_summary,
+                "generated_note": (
+                    "LawVM transition-graph projection exported by "
+                    "export_transition_graph. The replay engine supplies "
+                    "the typed covering transitions and checkpoint evidence; this "
+                    "SQLite projection is not legal authority or publication "
+                    "normativity. L3 transitions carry pre/post structural hashes "
+                    "for hash-checked browser display folding; L2 legal_op_* fields "
+                    "are display-only."
+                ),
+            }
+            conn.executemany(
+                "INSERT INTO meta(key, value) VALUES (?, ?)",
+                [(k, json.dumps(v, ensure_ascii=False)) for k, v in meta_rows.items()],
+            )
+
+            conn.commit()
+            conn.execute("VACUUM")
+        finally:
+            conn.close()
+
+        # --- L2 sidecar for independent browser-side replay (Exp-2) ---
+        sidecar = emit_l2_sidecar(bundle, checkpoint_rows, profile=export_profile)
+        sidecar_path = staged_path.with_suffix(staged_path.suffix + ".l2.json")
+        sidecar_path.write_text(json.dumps(sidecar, ensure_ascii=False), encoding="utf-8")
+        staged_path.replace(out_path)
+        sidecar_path.replace(out_path.with_suffix(out_path.suffix + ".l2.json"))
+
+        db_size = out_path.stat().st_size
+        stats = ExportStats(
+            statute_id=canonical_id,
+            title=bundle.title,
+            slice_prefix=slice_prefix,
+            granularity=granularity,
+            n_change_dates=len(bundle.change_dates),
+            n_transitions=len(transition_rows),
+            n_content_blobs=len(blob_hashes),
+            n_content_blob_inserts_attempted=blob_inserts_attempted,
+            n_checkpoints=len(checkpoint_rows),
+            n_active_at_rows=len(active_rows),
+            n_initial_state_rows=len(initial_rows),
+            n_display_nodes=len(display_rows),
+            n_source_artifacts=len(source_rows),
+            n_edges=len(edge_rows),
+            n_evidence_events=len(evidence_rows),
+            n_lawvm_interlinks=len(interlink_rows),
+            n_lawvm_interlink_targets=len(interlink_target_rows),
+            n_lawvm_surface_overlays=len(overlay_rows),
+            n_derivation_edges=len(derivation_rows),
+            n_derivation_assessments=len(derivation_assessment_rows),
+            n_derivation_residuals=len(derivation_residual_rows),
+            db_path=str(out_path),
+            db_size_bytes=db_size,
+            replay_seconds=replay_seconds,
         )
-
-        conn.commit()
-        conn.execute("VACUUM")
-    finally:
-        conn.close()
-
-    # --- L2 sidecar for independent browser-side replay (Exp-2) ---
-    sidecar = emit_l2_sidecar(bundle, checkpoint_rows, profile=export_profile)
-    sidecar_path = out_path.with_suffix(out_path.suffix + ".l2.json")
-    sidecar_path.write_text(json.dumps(sidecar, ensure_ascii=False), encoding="utf-8")
-
-    db_size = out_path.stat().st_size
-    stats = ExportStats(
-        statute_id=canonical_id,
-        title=bundle.title,
-        slice_prefix=slice_prefix,
-        granularity=granularity,
-        n_change_dates=len(bundle.change_dates),
-        n_transitions=len(transition_rows),
-        n_content_blobs=len(blob_hashes),
-        n_content_blob_inserts_attempted=blob_inserts_attempted,
-        n_checkpoints=len(checkpoint_rows),
-        n_active_at_rows=len(active_rows),
-        n_initial_state_rows=len(initial_rows),
-        n_display_nodes=len(display_rows),
-        n_source_artifacts=len(source_rows),
-        n_edges=len(edge_rows),
-        n_evidence_events=len(evidence_rows),
-        n_lawvm_interlinks=len(interlink_rows),
-        n_lawvm_interlink_targets=len(interlink_target_rows),
-        n_lawvm_surface_overlays=len(overlay_rows),
-        n_derivation_edges=len(derivation_rows),
-        n_derivation_assessments=len(derivation_assessment_rows),
-        n_derivation_residuals=len(derivation_residual_rows),
-        db_path=str(out_path),
-        db_size_bytes=db_size,
-        replay_seconds=replay_seconds,
-    )
-    return stats
+        return stats
 
 
 # ---------------------------------------------------------------------------

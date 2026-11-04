@@ -284,10 +284,10 @@ def _is_iso_date(value: str) -> bool:
     if len(value) != 10 or value[4] != "-" or value[7] != "-":
         return False
     try:
-        datetime.strptime(value, "%Y-%m-%d")
+        parsed = datetime.strptime(value, "%Y-%m-%d")
     except ValueError:
         return False
-    return True
+    return parsed.date().isoformat() == value
 
 
 _MATERIALIZATION_SCOPE_KINDS = frozenset(
@@ -2613,8 +2613,8 @@ class SnapshotInfo:
 
 @dataclass(frozen=True, slots=True)
 class VersionInfo:
-    effective: str  # commencement date of this version
-    kind: str  # original | amendment
+    effective: str  # inventory boundary date; not proof of execution/commencement
+    kind: str  # original | amendment (source effective) | expiry | checkpoint
     source_id: str | None = None
     title: str | None = None
     published_on: str | None = None
@@ -2628,7 +2628,7 @@ class WorkVersionsResult:
     title: str
     enactment_date: str | None  # FRBRWork dateIssued (annettu)
     published: str | None  # datePublished
-    commencement: str | None  # first effective date (voimaantulo)
+    commencement: str | None  # independently resolved commencement; never first checkpoint
     languages: tuple[str, ...]  # language codes with a source XML in the archive
     versions: tuple[VersionInfo, ...]
     snapshots: tuple[SnapshotInfo, ...]  # official consolidated PIT snapshots available

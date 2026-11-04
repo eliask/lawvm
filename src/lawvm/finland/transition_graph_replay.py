@@ -5,6 +5,7 @@ from lawvm.core.compile_result import SourcePathology
 from lawvm.substrate.transition_graph_replay import (
     ReplayBundle,
     compute_change_dates,
+    resolve_commencement_date,
 )
 from lawvm.substrate.transition_graph_export_profile import TransitionGraphExportProfile
 from lawvm.finland.expression_lane import FinlandExpressionLane
@@ -61,7 +62,10 @@ def run_fi_transition_graph_replay(
         ),
     )
     timelines = far_result.timelines or {}
-    change_dates = compute_change_dates(timelines, profile=profile)
+    commencement = resolve_commencement_date(timelines, profile=profile)
+    change_dates = compute_change_dates(
+        timelines, profile=profile, resolved_commencement=commencement,
+    )
     # A bilingual viewer export may deliberately continue past an amendment
     # whose payload-language source is absent.  Keep that effective date on the
     # shared work clock even though no replay transition can be certified for
@@ -83,6 +87,7 @@ def run_fi_transition_graph_replay(
         lo_ops=lo_ops,
         timelines=timelines,
         change_dates=change_dates,
+        commencement_date=commencement or None,
         # ``ReplayXmlSinks.findings_out`` is a legacy side-channel.  The
         # replay entrypoint deliberately applies its final evidence filters
         # after product assembly and carries that authoritative ledger on the

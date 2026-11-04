@@ -901,10 +901,10 @@ def test_work_versions_dates(tmp_path: Path) -> None:
     result = service.work_versions("9/2023", jurisdiction="fi")
     assert result.enactment_date == "2023-01-05"
     assert result.published == "2023-01-12"
-    assert result.commencement == "2023-06-01"  # first change date from the transition db
+    assert result.commencement is None  # legacy artifact has no owning commencement witness
     assert result.languages == ("fi", "sv")
     kinds = [v.kind for v in result.versions]
-    assert kinds[0] == "original"
+    assert "original" not in kinds
     assert "amendment" in kinds
     # one VersionInfo per distinct amendment, not one per transition row
     assert len([v for v in result.versions if v.source_id == "100/2024"]) == 1

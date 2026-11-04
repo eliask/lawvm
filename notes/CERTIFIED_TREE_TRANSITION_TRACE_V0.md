@@ -525,6 +525,105 @@ indexes. Where the two disagree, the certified trace wins; the graph's
 exporter self-checks are `exporter_invariants_passed`, never certification
 (certificate spec §6.1).
 
+### 10.1 Current projection admission and source inventory
+
+The historical V0 frontier and hash recipes above remain frozen. A selected
+frontier alone does not establish the whole-source conservation asserted in
+§2.4: an unselected ancestor can own prose, num/heading text or whitespace.
+The current transition-graph producer therefore additionally admits its
+historical selection under `transition_graph.source_text_conserving.v1`.
+Before hashing or address-keyed reduction, every original nonempty `IRNode.text`
+occurrence in the declared whole/slice scope must belong to exactly one
+selected original subtree. Selected occurrences must map injectively to their
+actual retained addresses; equal payloads do not justify merging occurrences.
+Unsupported selection raises `transition_graph.covering_text_unrepresented`,
+`transition_graph.covering_address_collision`, `transition_graph.covering_overlap`
+or `transition_graph.covering_source_mismatch`. An explicitly requested
+existing coarser frontier can preserve material the finer frontier cannot.
+There is no silent coarsening, text exemption, adaptive default or new V0 root.
+Rejected projections do not replace an existing destination. This is not a
+multi-file publication or power-loss durability contract.
+
+The frozen structural framing has a restricted supported field domain at
+current projection admission/receiving: U+0000, U+0001 and U+0002 are unsupported
+inside participating kind, label or text fields and retained covering addresses.
+They can otherwise make two distinct trees have the same framing before SHA256.
+The producer/API diagnostic is
+`transition_graph.structural_hash_reserved_delimiter`; the viewer names the
+same field restriction `content_blob_v0_delimiter_domain_unsupported`.
+Source is preserved, never stripped, escaped or normalized to obtain admission.
+Ordinary Unicode, tabs/newlines/carriage returns and whitespace-only text remain
+supported. Null/empty equivalences and attrs blindness remain as in the frozen
+codec. This restriction does not change historical hash bytes or claim
+injectivity over arbitrary auxiliary data, legal semantics or SHA256 itself.
+Correctly pinned legacy blobs outside this domain also refuse when consumed.
+The canonical IR JSON decoder preserves absent/null text as empty, but rejects
+non-string text (including false/zero/empty collections) with
+`core.ir_json.text_shape`; falsy values are not another empty-text encoding.
+
+Logical history/timeline observes each checkpoint separately: exact retained
+unit, ordered disjoint descendant units, or canonical descent inside one
+retained ancestor. A detached ancestor retains its separately supplied root
+coordinate, including sparse ordinals; num/eId is not a fallback resolver.
+Duplicate/overlapping rows refuse. Missing exact/descendant content is marked
+unavailable; a missing containing blob cannot establish a child's presence or
+absence and raises `transition_graph.containing_blob_unavailable`. A containing
+root inconsistent with its coordinate raises
+`transition_graph.containing_blob_address_mismatch`. Real absent checkpoints
+close intervals; identical restoration opens a new interval. Coalescing also
+preserves stored-versus-derived blob-key status and availability/missing evidence.
+A later distinct exact event starts its own interval; it cannot be attached to
+an earlier equal-content observation. A no-new-event checkpoint may extend the
+same continuously present observation with its original event provenance.
+Derived child hashes are local comparisons, not stored blob keys, and ancestor mutation/source
+provenance is not asserted as a child event. Legacy projection history remains
+limited to retained material; receiving does not recover previously lost prose.
+
+Optional projection metadata `chronology_profile` equal to
+`transition_graph.profile_commencement.v1` binds `commencement_date` to the
+owning profile's resolved date or JSON null. Neither enactment, publication nor
+first checkpoint substitutes for an unresolved commencement. FI captures the
+one resolver result used for its date union; zero/multiple candidates remain
+unknown. The UK EnactmentDate witness remains enactment/display information;
+it does not establish commencement. Legacy graphs without this metadata have
+unknown commencement. Declared malformed profiles/values refuse, not fallback.
+For a declared chronology or source-boundary profile, each present change-date
+metadata member must be a string in canonical real YYYY-MM-DD form before union
+or projection; invalid members raise `transition_graph.change_dates_invalid`.
+An absent/null/empty metadata population does not erase independently available
+checkpoint/source dates, and the resulting union never infers commencement.
+The metadata-absent legacy profile retains its existing date projection route.
+
+Metadata `source_boundary_profile` equal to
+`transition_graph.source_boundaries.v1` declares the additive relation:
+
+```sql
+source_boundaries(boundary_date TEXT, boundary_kind TEXT,
+                  source_id TEXT, source_ref TEXT,
+                  PRIMARY KEY(boundary_date, boundary_kind, source_id))
+```
+
+`boundary_kind` is `effective` or `expiry`. Distinct dated original `lo_ops`
+source facts are captured before cover-difference filtering or provider
+callbacks, including first-day/multiple/no-net-change sources. Undated facts
+remain on existing source-artifact/L2 evidence lanes. Source gaps remain on
+their existing nonexecution evidence lane. Membership is not proof of execution,
+authorization, commencement or a changed text-state. Scalar transition source
+fields remain historical display approximation, not the complete source set.
+The API receives chronology, checkpoint/source boundaries and their display
+metadata through one immutable SQLite handle per graph inventory query. Atomic
+re-export can therefore publish a successor while an old query completes on
+its captured artifact; a later query observes the successor. In-place writes
+violate the sealed-artifact premise of the immutable reader.
+The API directly receives this relation; declared missing/malformed relations
+refuse and are not repaired from scalar transitions or an unbound sidecar.
+Metadata-absent legacy artifacts retain explicitly best-effort scalar source
+approximation. Work-version inventory uses the union of checkpoint dates and
+source-boundary dates. `original` requires explicit resolved commencement;
+`amendment` denotes effective source inventory, `expiry` denotes source expiry,
+and an unattributed `checkpoint` is not invented commencement. These are
+projection/source inventory rows, not independently authorized legal versions.
+
 ## 11. Versioning
 
 FROZEN in v0 (changing any is a schema bump):
