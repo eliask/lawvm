@@ -7580,6 +7580,7 @@ def test_overlay_identity(parent_text: str, child_label: str, child_text: str) -
     addr = LegalAddress(path=(("section", "1"),))
 
     result = _apply_overlays(content, addr, {})
+    assert result is not None
 
     assert result.text == content.text, f"Own text changed: expected {content.text!r}, got {result.text!r}"
     assert len(result.children) == len(content.children), (
@@ -8515,6 +8516,7 @@ def test_apply_overlays_records_duplicate_normalized_sibling_issue() -> None:
         emit_warnings=False,
     )
 
+    assert result is not None
     assert result.children == parent.children
     assert any(
         issue.kind == "duplicate_normalized_sibling_override" and issue.address == parent_addr for issue in issues
@@ -13730,6 +13732,7 @@ def test_apply_overlays_dup_norm_siblings_exact_label_fallback() -> None:
         return label.rstrip(".")
 
     result = _apply_overlays(content, parent_addr, active, label_norm=strip_dot)
+    assert result is not None
 
     # The override should have been applied to the child with exact label "1"
     para_texts = [(c.label, irnode_to_text(c)) for c in result.children if c.kind == IRNodeKind.PARAGRAPH]

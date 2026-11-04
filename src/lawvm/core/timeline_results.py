@@ -10116,7 +10116,7 @@ TimelineParentCompositionProcessTerminal = (
 
 
 def is_timeline_parent_process_terminal(
-    value: object,
+    value: TimelineParentCompositionProcessTerminal,
 ) -> bool:
     """Exact admission of one parent-process outcome variant."""
 

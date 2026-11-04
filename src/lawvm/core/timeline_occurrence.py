@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, replace as dc_replace
 from enum import Enum, StrEnum
 import json
 from types import FunctionType, MappingProxyType
-from typing import TYPE_CHECKING, ClassVar, Literal, NamedTuple, Never, TypeVar, cast, final
+from typing import TYPE_CHECKING, ClassVar, Literal, NamedTuple, Never, TypeVar, final
 
 if TYPE_CHECKING:
     from lawvm.core.timeline_results import TimelineCompilationInputAccount, TimelineCompleteHistoryInputAccount, TimelineParentCompilerInputRelation
@@ -10326,18 +10326,21 @@ _MV = TypeVar("_MV")
 
 
 @final
-class _PVec:
-    """Persistent vector. Append path-copies one spine and shares the rest."""
+@dataclass(frozen=True, slots=True, match_args=False)
+class _PVecLeaf[T]:
+    values: tuple[T, ...]
+
+
+type _PVecNode[T] = _PVecLeaf[T] | tuple[_PVecNode[T], ...]
+
+
+@final
+class _PVec[T]:
+    """Persistent order vector with distinct payload leaves and tuple branches."""
 
     __slots__ = ("count", "shift", "root", "tail")
 
-    def __init__(
-        self,
-        count: int = 0,
-        shift: int = 5,
-        root: object = (),
-        tail: tuple[object, ...] = (),
-    ) -> None:
+    def __init__(self, count: int = 0, shift: int = 5, root: _PVecNode[T] = (), tail: tuple[T, ...] = ()) -> None:
         self.count = count
         self.shift = shift
         self.root = root
@@ -10348,18 +10351,13 @@ class _PVec:
             return 0
         return ((self.count - 1) >> 5) << 5
 
-    def append(self, value: object) -> _PVec:
+    def append(self, value: T) -> _PVec[T]:
         if self.count - self._tail_offset() < _MAP_WIDTH:
-            return _PVec(
-                self.count + 1,
-                self.shift,
-                self.root,
-                self.tail + (value,),
-            )
-        new_root, new_shift = _pvec_push_tail(self)
-        return _PVec(self.count + 1, new_shift, new_root, (value,))
+            return _PVec(self.count + 1, self.shift, self.root, self.tail + (value,))
+        root, shift = _pvec_push_tail(self)
+        return _PVec(self.count + 1, shift, root, (value,))
 
-    def __getitem__(self, index: int) -> object:
+    def __getitem__(self, index: int) -> T:
         if index < 0 or index >= self.count:
             raise IndexError(index)
         if index >= self._tail_offset():
@@ -10371,44 +10369,34 @@ class _PVec:
                 raise TypeError("timeline order node is not a branch")
             node = node[(index >> level) & _MAP_MASK]
             level -= 5
-        if type(node) is not tuple:
+        if type(node) is not _PVecLeaf:
             raise TypeError("timeline order node is not a branch")
-        return node[index & _MAP_MASK]
+        return node.values[index & _MAP_MASK]
 
 
-def _pvec_new_path(level: int, node: object) -> object:
+def _pvec_new_path[T](level: int, node: _PVecLeaf[T]) -> _PVecNode[T]:
     if level == 0:
         return node
     return (_pvec_new_path(level - 5, node),)
 
 
-def _pvec_push_tail(vector: _PVec) -> tuple[object, int]:
+def _pvec_push_tail[T](vector: _PVec[T]) -> tuple[_PVecNode[T], int]:
+    leaf = _PVecLeaf(vector.tail)
     if (vector.count >> 5) > (1 << vector.shift):
-        return (
-            (vector.root, _pvec_new_path(vector.shift, vector.tail)),
-            vector.shift + 5,
-        )
-    return (
-        _pvec_push_tail_node(vector.count, vector.root, vector.shift, vector.tail),
-        vector.shift,
-    )
+        return (vector.root, _pvec_new_path(vector.shift, leaf)), vector.shift + 5
+    return _pvec_push_tail_node(vector.count, vector.root, vector.shift, leaf), vector.shift
 
 
-def _pvec_push_tail_node(
-    count: int,
-    node: object,
-    shift: int,
-    tail: tuple[object, ...],
-) -> tuple[object, ...]:
+def _pvec_push_tail_node[T](count: int, node: _PVecNode[T], shift: int, leaf: _PVecLeaf[T]) -> tuple[_PVecNode[T], ...]:
     if type(node) is not tuple:
         raise TypeError("timeline order node is not a branch")
     index = ((count - 1) >> shift) & _MAP_MASK
     if shift == 5:
-        child: object = tail
+        child: _PVecNode[T] = leaf
     elif index < len(node):
-        child = _pvec_push_tail_node(count, node[index], shift - 5, tail)
+        child = _pvec_push_tail_node(count, node[index], shift - 5, leaf)
     else:
-        child = _pvec_new_path(shift - 5, tail)
+        child = _pvec_new_path(shift - 5, leaf)
     if index < len(node):
         return (*node[:index], child, *node[index + 1 :])
     if index != len(node):
@@ -10417,35 +10405,40 @@ def _pvec_push_tail_node(
 
 
 @final
-class _PMapLeaf:
+class _PMapLeaf[K, V]:
     __slots__ = ("key_hash", "key", "value")
 
-    def __init__(self, key_hash: int, key: object, value: object) -> None:
+    def __init__(self, key_hash: int, key: K, value: V) -> None:
         self.key_hash = key_hash
         self.key = key
         self.value = value
 
 
 @final
-class _PMapCollision:
+class _PMapCollision[K, V]:
     __slots__ = ("key_hash", "pairs")
 
     def __init__(
         self,
         key_hash: int,
-        pairs: tuple[tuple[object, object], ...],
+        pairs: tuple[tuple[K, V], ...],
     ) -> None:
         self.key_hash = key_hash
         self.pairs = pairs
 
 
-def _pmap_split(
-    existing: _PMapLeaf,
+type _PMapNode[K, V] = (
+    _PMapLeaf[K, V] | _PMapCollision[K, V] | tuple[_PMapNode[K, V], ...] | None
+)
+
+
+def _pmap_split[K, V](
+    existing: _PMapLeaf[K, V],
     key_hash: int,
-    key: object,
-    value: object,
+    key: K,
+    value: V,
     shift: int,
-) -> object:
+) -> _PMapNode[K, V]:
     if existing.key_hash == key_hash or shift > 60:
         return _PMapCollision(
             existing.key_hash,
@@ -10453,7 +10446,7 @@ def _pmap_split(
         )
     first_index = (existing.key_hash >> shift) & _MAP_MASK
     second_index = (key_hash >> shift) & _MAP_MASK
-    children: list[object] = [None] * _MAP_WIDTH
+    children: list[_PMapNode[K, V]] = [None] * _MAP_WIDTH
     if first_index != second_index:
         children[first_index] = existing
         children[second_index] = _PMapLeaf(key_hash, key, value)
@@ -10462,13 +10455,13 @@ def _pmap_split(
     return tuple(children)
 
 
-def _pmap_assoc(
-    node: object,
+def _pmap_assoc[K, V](
+    node: _PMapNode[K, V],
     key_hash: int,
-    key: object,
-    value: object,
+    key: K,
+    value: V,
     shift: int,
-) -> tuple[object, bool]:
+) -> tuple[_PMapNode[K, V], bool]:
     if node is None:
         return _PMapLeaf(key_hash, key, value), True
     if type(node) is _PMapLeaf:
@@ -10478,7 +10471,7 @@ def _pmap_assoc(
             return _PMapLeaf(key_hash, key, value), False
         return _pmap_split(node, key_hash, key, value, shift), True
     if type(node) is _PMapCollision:
-        pairs: list[tuple[object, object]] = []
+        pairs: list[tuple[K, V]] = []
         replaced = False
         for existing_key, existing_value in node.pairs:
             if existing_key == key:
@@ -10499,7 +10492,7 @@ def _pmap_assoc(
     return (*node[:index], new_child, *node[index + 1 :]), added
 
 
-def _pmap_get(node: object, key_hash: int, key: object, shift: int) -> object:
+def _pmap_get[K, V](node: _PMapNode[K, V], key_hash: int, key: K, shift: int) -> V:
     while True:
         if node is None:
             raise KeyError(key)
@@ -10518,7 +10511,9 @@ def _pmap_get(node: object, key_hash: int, key: object, shift: int) -> object:
         shift += 5
 
 
-def _pmap_value_node(node: object, key_hash: int, key: object, shift: int) -> object:
+def _pmap_value_node[K, V](
+    node: _PMapNode[K, V], key_hash: int, key: K, shift: int,
+) -> _PMapLeaf[K, V] | _PMapCollision[K, V]:
     while True:
         if type(node) is _PMapLeaf or type(node) is _PMapCollision:
             return node
@@ -10539,8 +10534,8 @@ class _SharedOrderMap(Mapping[_MK, _MV]):
     __slots__ = ("_root", "_order", "_len")
 
     def __init__(self) -> None:
-        self._root: object = None
-        self._order = _PVec()
+        self._root: _PMapNode[_MK, _MV] = None
+        self._order: _PVec[_MK] = _PVec()
         self._len = 0
 
     def detached(self) -> _SharedOrderMap[_MK, _MV]:
@@ -10556,10 +10551,10 @@ class _SharedOrderMap(Mapping[_MK, _MV]):
     def __iter__(self) -> Iterator[_MK]:
         order = self._order
         for index in range(self._len):
-            yield cast(_MK, order[index])
+            yield order[index]
 
     def __getitem__(self, key: _MK) -> _MV:
-        return cast(_MV, _pmap_get(self._root, hash(key), key, 0))
+        return _pmap_get(self._root, hash(key), key, 0)
 
     def __setitem__(self, key: _MK, value: _MV) -> None:
         new_root, added = _pmap_assoc(self._root, hash(key), key, value, 0)
@@ -10577,7 +10572,7 @@ class _SharedOrderMap(Mapping[_MK, _MV]):
         self._order = _PVec()
         self._len = 0
 
-    def _value_node(self, key: _MK) -> object:
+    def _value_node(self, key: _MK) -> _PMapLeaf[_MK, _MV] | _PMapCollision[_MK, _MV]:
         return _pmap_value_node(self._root, hash(key), key, 0)
 
 
@@ -13525,10 +13520,22 @@ def assemble_timeline_version_index(
 
 
 
+# Exact existing lookup-key fields; this remains the same plain tuple and
+# does not introduce a new retained snapshot/identity representation.
+type _TimelineSnapshotOwnershipKey = tuple[
+    tuple[tuple[str, str], ...],
+    tuple[tuple[int, int], ...],
+    str, str, str, str, str,
+    Literal["permanent", "temporary"],
+    int, str,
+    tuple[tuple[str, tuple[str, ...]], ...],
+]
+
+
 def timeline_snapshot_ownership_key(
     address: LegalAddress,
     version: ProvisionVersion,
-) -> tuple[object, ...]:
+) -> _TimelineSnapshotOwnershipKey:
     """Stable selected-version key for snapshot-ownership lookup."""
 
     if type(address) is not LegalAddress:
@@ -13566,7 +13573,7 @@ def selected_timeline_snapshot_ownership(
         TimelineVersionIndexAccount
     ),
     _snapshot_key: Callable[
-        [LegalAddress, ProvisionVersion], tuple[object, ...]
+        [LegalAddress, ProvisionVersion], _TimelineSnapshotOwnershipKey
     ] = timeline_snapshot_ownership_key,
     _classify_snapshot: Callable[
         [ProvisionVersion], TimelineSnapshotOwnership
@@ -13592,12 +13599,12 @@ def selected_timeline_snapshot_ownership(
         if _classify_snapshot is None
         else _classify_snapshot
     )
-    facts: dict[tuple[object, ...], TimelineSnapshotOwnership] = {}
-    collisions: set[tuple[object, ...]] = set()
+    facts: dict[_TimelineSnapshotOwnershipKey, TimelineSnapshotOwnership] = {}
+    collisions: set[_TimelineSnapshotOwnershipKey] = set()
     retained = set()
 
     def _remember(
-        key: tuple[object, ...],
+        key: _TimelineSnapshotOwnershipKey,
         ownership: TimelineSnapshotOwnership,
         *,
         retain: bool,

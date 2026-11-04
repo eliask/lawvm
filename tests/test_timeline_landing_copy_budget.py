@@ -5,8 +5,6 @@ slot list and its map leaf, a finish callback can clear only its own map,
 and a missed draft identity index is refused before publication.
 """
 
-from __future__ import annotations
-
 from dataclasses import replace
 from unittest.mock import patch
 
@@ -153,6 +151,67 @@ def test_shared_order_map_keeps_insertion_order_and_untouched_leaves() -> None:
     assert colliding[left] == "L"
     assert colliding[right] == "R"
     assert list(colliding) == [left, right]
+
+
+@pytest.mark.parametrize("count", (33, 1057, 32801))
+def test_order_vector_keeps_tuple_payloads_and_shared_growth_snapshots(monkeypatch, count) -> None:
+    from lawvm.core.timeline_occurrence import _PVec, _PVecLeaf
+
+    values = [(index, str(index)) for index in range(count)]
+    promoted = []
+    original_init = _PVecLeaf.__init__
+
+    def observe_leaf(self, items):
+        promoted.append(items)
+        original_init(self, items)
+
+    monkeypatch.setattr(_PVecLeaf, "__init__", observe_leaf)
+    vector: _PVec[tuple[int, str]] = _PVec()
+    snapshots = {}
+    for index, value in enumerate(values):
+        if index in (0, 31, 32, 33, 1056, 1057, 32800):
+            snapshots[index] = vector
+        previous = vector
+        vector = vector.append(value)
+        if index == 0 or index % 32:
+            assert vector.root is previous.root
+        else:
+            assert promoted[-1] is previous.tail
+        if vector.shift != previous.shift:
+            assert type(vector.root) is tuple
+            assert vector.root[0] is previous.root
+    assert len(promoted) == (count - 1) // 32
+    for index, value in enumerate(values):
+        assert vector[index] is value
+    for length, snapshot in snapshots.items():
+        assert snapshot.count == length
+        assert all(snapshot[index] is values[index] for index in range(length))
+    for invalid in (-1, count):
+        with pytest.raises(IndexError) as caught:
+            vector[invalid]
+        assert caught.value.args == (invalid,)
+
+
+def test_generic_map_detach_retains_key_and_value_instances_after_deep_order_growth() -> None:
+    keys = [(index, str(index)) for index in range(1057)]
+    values = [[str(index)] for index in range(1057)]
+    stored: _SharedOrderMap[tuple[int, str], list[str]] = _SharedOrderMap()
+    for key, value in zip(keys, values, strict=True):
+        stored[key] = value
+    detached = stored.detached()
+    old_order = stored._order
+    untouched_leaf = stored._value_node(keys[7])
+    equal_key = (keys[3][0], keys[3][1])
+    assert equal_key == keys[3] and equal_key is not keys[3]
+    replacement = ["replacement"]
+    stored[equal_key] = replacement
+    assert stored._order is old_order is detached._order
+    assert stored._value_node(keys[7]) is untouched_leaf is detached._value_node(keys[7])
+    assert stored[keys[3]] is replacement and detached[keys[3]] is values[3]
+    assert all(actual is expected for actual, expected in zip(stored, keys, strict=True))
+    assert all(detached[key] is value for key, value in zip(keys, values, strict=True))
+    detached.clear()
+    assert not detached and len(stored) == len(keys)
 
 
 def test_landing_shares_untouched_map_leaf_and_slot_list() -> None:

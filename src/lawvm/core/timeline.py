@@ -19,7 +19,7 @@ Executable temporal authority is carried by explicit temporal events.
 
 from dataclasses import dataclass, replace as dc_replace
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Literal, NamedTuple, Never, cast, final
+from typing import TYPE_CHECKING, Literal, NamedTuple, Never, final
 from collections.abc import Callable, Iterable, Sequence
 
 if TYPE_CHECKING:
@@ -414,7 +414,7 @@ def _apply_overlays(
     active_prefixes: set[tuple[tuple[str, str], ...]] | None = None,
     issue_sink: list[TimelineIssue] | None = None,
     emit_warnings: bool = True,
-) -> IRNode:
+) -> IRNode | None:
     return _apply_overlays_impl(
         content,
         parent_address,
@@ -1372,7 +1372,7 @@ class _OrdinaryCustodyAwaitingChecker(Exception):
     """
 
 
-def _owned_population(supplied: object, owned: object) -> object:
+def _owned_population[T](supplied: T, owned: T) -> T:
     if supplied is owned or supplied == owned:
         return owned
     raise _UnownedHistoryPopulation()
@@ -1655,7 +1655,7 @@ def _admit_ordinary_original_custody(
         )
     # Composition type errors still precede this custody type error. The
     # compile_timelines_ex caller checks the type after those errors.
-    return cast(TimelineOrdinaryHistoryOriginalCustody, resolved)
+    return resolved
 
 
 def _compile_timelines_owner(

@@ -63,6 +63,21 @@ def _version(ownership: str) -> ProvisionVersion:
     )
 
 
+def test_legacy_overlay_wrapper_preserves_the_owners_unresolved_result() -> None:
+    from lawvm.core.timeline import _apply_overlays
+    from lawvm.core.timeline_materialization import _SNAPSHOT_OWNERSHIP
+
+    address = LegalAddress(path=(("section", "1"),))
+    content = IRNode(kind=IRNodeKind.SECTION, label="1", text="retained evidence")
+    issues: list[TimelineIssue] = []
+    token = _SNAPSHOT_OWNERSHIP.set({address: TimelineSnapshotOwnership.UNRESOLVED})
+    try:
+        assert _apply_overlays(content, address, {}, issue_sink=issues, emit_warnings=False) is None
+    finally:
+        _SNAPSHOT_OWNERSHIP.reset(token)
+    assert any(issue.kind == "unresolved_snapshot_ownership" and issue.address == address for issue in issues)
+
+
 def test_indexed_hit_does_not_call_the_classifier(monkeypatch: pytest.MonkeyPatch) -> None:
     """A retained index fact is the selection even if classification cannot run."""
 

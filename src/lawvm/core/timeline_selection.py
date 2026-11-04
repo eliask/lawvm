@@ -1211,7 +1211,12 @@ def _named_territory_partitions(versions: list[ProvisionVersion]) -> tuple[str, 
 
 def _selection_partition_agreement(
     result: VersionSelectionResult,
-) -> tuple[object, ...]:
+) -> (
+    tuple[Literal["selected"], str, str, Literal["permanent", "temporary"], VersionSelectionCandidateState]
+    | tuple[Literal["absent"]]
+    | tuple[Literal["ambiguous_missing_scope"], tuple[str, ...]]
+    | tuple[Literal["ambiguous_equal_rank"], tuple[VersionSelectionConflict, ...]]
+):
     """Return the selector's outcome, ignoring query territory on the certificate.
 
     Selected rows agree when the post-gate selector would treat them as the
