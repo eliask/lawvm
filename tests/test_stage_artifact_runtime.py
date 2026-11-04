@@ -23,12 +23,29 @@ from lawvm.core.stage_artifact_store import (
     StageRuntime,
     StageSpec,
 )
+
+
 from lawvm.core.stage_dependency_schema import (
     StageDependencyDimension,
     StageDependencySchema,
 )
 from lawvm.core.stage_reuse_admission import build_stage_reuse_request
 
+
+def _contradiction_process(root: str, compare: bool, result) -> None:
+    manifest = _manifest()
+    runtime = StageRuntime(_spec(manifest), manifest, disk_store=LocalStageArtifactStore(Path(root)))
+    if compare:
+        runtime.run(lambda: _artifact(runtime.identity, 4))
+        run = runtime.run(lambda: _artifact(runtime.identity, 5))
+        result.put(run.metrics.parity_status)
+    else:
+        calls = []
+        def reference():
+            calls.append(True)
+            return _artifact(runtime.identity, 6)
+        run = runtime.run(reference, reuse_request=_reuse_request(runtime))
+        result.put((run.served_result, len(calls)))
 
 def _manifest(*, revision: str = "tree-1") -> PerformanceRunManifest:
     return PerformanceRunManifest(
@@ -304,9 +321,125 @@ def test_cache_parity_mismatch_is_visible_and_does_not_serve_cache(tmp_path: Pat
     assert second_runtime.totals.parity_mismatches == 1
     # A valid but non-deterministic record is retained as evidence; it is not
     # silently overwritten by the reference result.
-    assert store.read(second_runtime.identity).artifact == first_runtime.run(
-        lambda: _artifact(first_runtime.identity, 4)
-    ).artifact
+    assert store.read(second_runtime.identity).reason == "artifact_contradiction"
+    assert StageArtifact.from_bytes(store._path(second_runtime.identity.digest).read_bytes()) == _artifact(first_runtime.identity, 4)
+    later = first_runtime.run(lambda: _artifact(first_runtime.identity, 6), reuse_request=_reuse_request(first_runtime))
+    assert later.served_result == "reference" and later.artifact == _artifact(first_runtime.identity, 6)
+    assert later.metrics.cache_writes == 0
+
+
+def test_contradiction_blocks_fresh_process_reuse(tmp_path: Path) -> None:
+    from multiprocessing import get_context
+    context = get_context("spawn")
+    results = context.Queue()
+    for compare in (True, False):
+        process = context.Process(target=_contradiction_process, args=(str(tmp_path / "cas"), compare, results))
+        process.start()
+        process.join(15)
+        if process.is_alive():
+            process.terminate()
+            process.join(2)
+            pytest.fail("cache owner deadlocked")
+        assert process.exitcode == 0
+        assert results.get(timeout=2) == ("mismatch" if compare else ("reference", 1))
+
+
+def test_quarantine_guard_is_live_and_healthy_fast_reuse_survives(tmp_path: Path, monkeypatch) -> None:
+    manifest = _manifest()
+    store = LocalStageArtifactStore(tmp_path / "cas")
+    runtime = StageRuntime(_spec(manifest), manifest, disk_store=store)
+    runtime.run(lambda: _artifact(runtime.identity, 4))
+    runtime.run(lambda: _artifact(runtime.identity, 5))
+    later = runtime.run(lambda: _artifact(runtime.identity, 6), reuse_request=_reuse_request(runtime))
+    assert later.served_result == "reference" and later.artifact.payload == b"6"
+    healthy_manifest = _manifest(revision="healthy")
+    healthy = StageRuntime(_spec(healthy_manifest), healthy_manifest, disk_store=store)
+    healthy.run(lambda: _artifact(healthy.identity, 7))
+    def unavailable(): raise AssertionError("healthy cache must remain useful")
+    assert healthy.run(unavailable, reuse_request=_reuse_request(healthy)).served_result == "cache"
+    monkeypatch.setattr(store, "_quarantine_rejection_locked", lambda identity: None)
+    exposed = runtime.run(unavailable, reuse_request=_reuse_request(runtime))
+    assert exposed.served_result == "cache" and exposed.artifact.payload == b"4"
+
+
+@pytest.mark.parametrize("false_equivalence", (False, True))
+def test_custom_comparator_cannot_fabricate_or_hide_contradiction(tmp_path: Path, false_equivalence: bool) -> None:
+    from lawvm.core.stage_artifact_compare import StageArtifactComparison, StageArtifactMismatch
+    manifest = _manifest()
+    normal = _spec(manifest)
+    comparator = (lambda first, second: StageArtifactComparison(equivalent=True)) if false_equivalence else (lambda first, second: StageArtifactComparison(equivalent=False, mismatches=(StageArtifactMismatch(field="payload", expected="a", actual="b"),)))
+    store = LocalStageArtifactStore(tmp_path / "cas")
+    runtime = StageRuntime(replace(normal, comparator=comparator), manifest, disk_store=store)
+    runtime.run(lambda: _artifact(runtime.identity, 4))
+    if false_equivalence:
+        runtime.run(lambda: _artifact(runtime.identity, 5))
+        assert store.read(runtime.identity).reason == "artifact_contradiction"
+    else:
+        with pytest.raises(ValueError, match="different complete artifacts"):
+            runtime.run(lambda: _artifact(runtime.identity, 4))
+        assert store.read(runtime.identity).status == "hit"
+
+
+def test_runtime_does_not_return_mismatch_when_evidence_publication_fails(tmp_path: Path, monkeypatch) -> None:
+    manifest = _manifest()
+    store = LocalStageArtifactStore(tmp_path / "cas")
+    runtime = StageRuntime(_spec(manifest), manifest, disk_store=store)
+    runtime.run(lambda: _artifact(runtime.identity, 4))
+    def failed(*args): raise OSError("could not retain contradiction")
+    monkeypatch.setattr(store, "record_contradiction", failed)
+    with pytest.raises(OSError, match="could not retain contradiction"):
+        runtime.run(lambda: _artifact(runtime.identity, 5))
+
+
+def test_process_cache_contradiction_is_also_excluded() -> None:
+    from lawvm.core.stage_artifact_store import InMemoryStageArtifactStore
+    manifest = _manifest()
+    store = InMemoryStageArtifactStore()
+    runtime = StageRuntime(_spec(manifest, scope=StageCacheScope.PROCESS), manifest, memory_store=store)
+    runtime.run(lambda: _artifact(runtime.identity, 4))
+    runtime.run(lambda: _artifact(runtime.identity, 5))
+    later = runtime.run(lambda: _artifact(runtime.identity, 6), reuse_request=_reuse_request(runtime))
+    assert later.served_result == "reference" and later.metrics.cache_writes == 0
+
+    store._contradictions[runtime.identity.digest] = b"malformed evidence"
+    later = runtime.run(lambda: _artifact(runtime.identity, 7), reuse_request=_reuse_request(runtime))
+    assert later.served_result == "reference" and later.metrics.cache_writes == 0
+
+
+@pytest.mark.parametrize("retry_fails", (False, True))
+def test_runtime_completes_prior_observers_failed_durability_barrier(tmp_path: Path, monkeypatch, retry_fails: bool) -> None:
+    import lawvm.core.stage_artifact_store as owner
+    store = LocalStageArtifactStore(tmp_path / "cas")
+    manifest = _manifest()
+    runtime = StageRuntime(_spec(manifest), manifest, disk_store=store)
+    first, second, third = (_artifact(runtime.identity, n) for n in (4, 5, 6))
+    runtime.run(lambda: first)
+    store.quarantine.mkdir()
+    real_sync = owner._fsync_directory
+    calls = []
+    retained = []
+    def failure(path): raise OSError("other observer durability failure")
+    def sync(path):
+        calls.append(path)
+        real_sync(path)
+    def reference():
+        # This observer records a different pair after our cached4 admission.
+        monkeypatch.setattr(owner, "_fsync_directory", failure)
+        with pytest.raises(OSError, match="durability failure"):
+            store.record_contradiction(first, third)
+        retained.append((store.quarantine / f"{first.key}.json").read_bytes())
+        if not retry_fails:
+            monkeypatch.setattr(owner, "_fsync_directory", sync)
+        return second
+    if retry_fails:
+        with pytest.raises(OSError, match="durability failure"):
+            runtime.run(reference)
+    else:
+        run = runtime.run(reference)
+        assert run.served_result == "reference" and run.artifact == second
+        assert run.metrics.parity_status == "mismatch"
+        assert calls == [*store.quarantine.parents, store.quarantine]
+    assert (store.quarantine / f"{first.key}.json").read_bytes() == retained[0]
 
 
 def test_semantically_invalid_hit_is_rejected_then_repaired(tmp_path: Path) -> None:

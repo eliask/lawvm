@@ -50,6 +50,8 @@ STORE_SCHEMA = "lawvm.stage_artifact_store.v1"
 IDENTITY_SCHEMA = "lawvm.stage_artifact_identity.v1"
 ARTIFACT_SCHEMA = "lawvm.stage_artifact.v1"
 RUNTIME_SCHEMA = "lawvm.stage_artifact_runtime.v1"
+CONTRADICTION_SCHEMA = "lawvm.stage_artifact_contradiction.v1"
+_QUARANTINE_REASON = "artifact_contradiction"
 
 
 class StageCacheScope(StrEnum):
@@ -344,6 +346,69 @@ def _wire_string(row: Mapping[str, JsonValue], key: str) -> str:
     return value
 
 
+def _require_contradiction(first: StageArtifact, second: StageArtifact) -> None:
+    from lawvm.core.stage_artifact_compare import compare_stage_artifacts
+
+    if first.identity != second.identity:
+        raise ValueError("contradiction artifacts must have the same identity")
+    if compare_stage_artifacts(first, second).equivalent:
+        raise ValueError("contradiction requires different complete artifacts")
+
+
+def _contradiction_bytes(first: StageArtifact, second: StageArtifact) -> bytes:
+    # Receive existing canonical artifacts rather than trusting their caches.
+    first_raw, second_raw = first.canonical_bytes(), second.canonical_bytes()
+    _require_contradiction(StageArtifact.from_bytes(first_raw), StageArtifact.from_bytes(second_raw))
+    return _canonical_json({
+        "schema": CONTRADICTION_SCHEMA,
+        "first": base64.b64encode(first_raw).decode("ascii"),
+        "second": base64.b64encode(second_raw).decode("ascii"),
+    })
+
+
+def _receive_contradiction(raw: bytes, identity: StageArtifactIdentity) -> None:
+    row = json.loads(raw)
+    if type(row) is not dict or set(row) != {"schema", "first", "second"}:
+        raise ValueError("invalid contradiction fields")
+    if row["schema"] != CONTRADICTION_SCHEMA:
+        raise ValueError("invalid contradiction schema")
+    if type(row["first"]) is not str or type(row["second"]) is not str:
+        raise ValueError("contradiction artifacts must be encoded strings")
+    first_raw = base64.b64decode(row["first"], validate=True)
+    second_raw = base64.b64decode(row["second"], validate=True)
+    first = StageArtifact.from_bytes(first_raw)
+    second = StageArtifact.from_bytes(second_raw)
+    if first.identity != identity or second.identity != identity:
+        raise ValueError("contradiction identity mismatch")
+    _require_contradiction(first, second)
+    canonical = _canonical_json({
+        "schema": CONTRADICTION_SCHEMA,
+        "first": base64.b64encode(first_raw).decode("ascii"),
+        "second": base64.b64encode(second_raw).decode("ascii"),
+    })
+    if canonical != raw:
+        raise ValueError("noncanonical contradiction encoding")
+
+
+def _fsync_directory(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _durable_mkdir(path: Path) -> None:
+    missing = []
+    current = path
+    while not current.exists():
+        missing.append(current)
+        current = current.parent
+    for directory in reversed(missing):
+        directory.mkdir(exist_ok=True)
+        _fsync_directory(directory.parent)
+
+
 class LocalStageArtifactStore:
     """Atomic local manifest store for verified immutable stage artifacts."""
 
@@ -352,6 +417,7 @@ class LocalStageArtifactStore:
         self.manifests = self.root / "manifests"
         self.locks = self.root / "locks"
         self.tmp = self.root / "tmp"
+        self.quarantine = self.root / "quarantine"
 
     def _path(self, key: str) -> Path:
         _require_root("stage artifact key", key)
@@ -359,15 +425,15 @@ class LocalStageArtifactStore:
 
     @contextmanager
     def _publication_lock(self, key: str):
-        """Serialize same-key publication without making reads blocking.
+        """Serialize same-key admission, publication and contradiction recording.
 
         The lock file is a stable per-key inode.  ``flock`` is advisory, but
         all writers in this store use it; the final ``os.replace`` remains the
-        crash-safe publication boundary and readers still see either the old
-        complete artifact or the new complete artifact.
+        atomic publication boundary. Reads admitted before a contradiction
+        are in flight; subsequent reads observe its absorbing exclusion.
         """
 
-        self.locks.mkdir(parents=True, exist_ok=True)
+        _durable_mkdir(self.locks)
         lock_path = self.locks / f"{key}.lock"
         with lock_path.open("a+b") as handle:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
@@ -379,6 +445,25 @@ class LocalStageArtifactStore:
     def read(self, identity: StageArtifactIdentity) -> CacheExplanation:
         """Read one exact key; corruption is a typed rejection, never a hit."""
 
+        with self._publication_lock(identity.digest):
+            return self._quarantine_rejection_locked(identity) or self._read_locked(identity)
+
+    def _quarantine_rejection_locked(
+        self, identity: StageArtifactIdentity,
+    ) -> CacheExplanation | None:
+        try:
+            raw = (self.quarantine / f"{identity.digest}.json").read_bytes()
+        except FileNotFoundError:
+            return None
+        except OSError as exc:
+            return CacheExplanation("rejected", identity.digest, f"{_QUARANTINE_REASON}:read_error:{type(exc).__name__}")
+        try:
+            _receive_contradiction(raw, identity)
+        except (UnicodeError, ValueError, TypeError) as exc:
+            return CacheExplanation("rejected", identity.digest, f"{_QUARANTINE_REASON}:invalid:{type(exc).__name__}")
+        return CacheExplanation("rejected", identity.digest, _QUARANTINE_REASON)
+
+    def _read_locked(self, identity: StageArtifactIdentity) -> CacheExplanation:
         path = self._path(identity.digest)
         try:
             raw = path.read_bytes()
@@ -393,6 +478,31 @@ class LocalStageArtifactStore:
         if artifact.identity.digest != identity.digest or artifact.identity != identity:
             return CacheExplanation("rejected", identity.digest, "identity_mismatch")
         return CacheExplanation("hit", identity.digest, "artifact_verified", artifact)
+
+    def _record_contradiction_locked(
+        self, first: StageArtifact, encoded: bytes,
+    ) -> None:
+        rejection = self._quarantine_rejection_locked(first.identity)
+        if rejection is not None:
+            if rejection.reason != _QUARANTINE_REASON:
+                raise StageArtifactDeterminismError(rejection.reason)
+        else:
+            _durable_mkdir(self.quarantine)
+            _durable_mkdir(self.tmp)
+            path = self.quarantine / f"{first.identity.digest}.json"
+            self._publish_locked(first, path, encoded)
+        # Another process may have created an ancestor but not yet synced
+        # its directory entry, or failed after replacing the first pair.
+        # Every successful observation completes the barrier without rewriting it.
+        for parent in self.quarantine.parents:
+            _fsync_directory(parent)
+        _fsync_directory(self.quarantine)
+
+    def record_contradiction(self, first: StageArtifact, second: StageArtifact) -> None:
+        """Retain the first complete contradiction; never choose a winner."""
+        encoded = _contradiction_bytes(first, second)
+        with self._publication_lock(first.identity.digest):
+            self._record_contradiction_locked(first, encoded)
 
     def _publish_locked(
         self,
@@ -422,18 +532,25 @@ class LocalStageArtifactStore:
 
         expected_key = artifact.identity.digest
         path = self._path(expected_key)
-        self.manifests.mkdir(parents=True, exist_ok=True)
-        self.tmp.mkdir(parents=True, exist_ok=True)
+        _durable_mkdir(self.manifests)
+        _durable_mkdir(self.tmp)
         encoded = artifact.canonical_bytes()
         with self._publication_lock(expected_key):
             # Re-check after taking the lock.  This is the determinism gate
             # that makes concurrent same-key writers unable to silently pick
             # whichever result happened to publish last.
-            existing = self.read(artifact.identity)
+            rejection = self._quarantine_rejection_locked(artifact.identity)
+            if rejection is not None:
+                raise StageArtifactDeterminismError(rejection.reason)
+            existing = self._read_locked(artifact.identity)
             if existing.status == "hit":
                 if existing.artifact is None:
                     raise ValueError("cache hit must carry an artifact")
                 if existing.artifact.canonical_bytes() != encoded:
+                    self._record_contradiction_locked(
+                        existing.artifact,
+                        _contradiction_bytes(existing.artifact, artifact),
+                    )
                     # Keep the comparison import local: the comparator owns a
                     # typed view over this envelope and imports ``StageArtifact``
                     # from this module.
@@ -461,8 +578,8 @@ class LocalStageArtifactStore:
 
         expected_key = artifact.identity.digest
         path = self._path(expected_key)
-        self.manifests.mkdir(parents=True, exist_ok=True)
-        self.tmp.mkdir(parents=True, exist_ok=True)
+        _durable_mkdir(self.manifests)
+        _durable_mkdir(self.tmp)
         encoded = artifact.canonical_bytes()
         observed_bytes = (
             observed.artifact.canonical_bytes()
@@ -470,7 +587,10 @@ class LocalStageArtifactStore:
             else None
         )
         with self._publication_lock(expected_key):
-            current = self.read(artifact.identity)
+            rejection = self._quarantine_rejection_locked(artifact.identity)
+            if rejection is not None:
+                raise StageArtifactDeterminismError(rejection.reason)
+            current = self._read_locked(artifact.identity)
             if current.status == "hit":
                 if current.artifact is None:
                     raise ValueError("cache hit must carry an artifact")
@@ -478,6 +598,10 @@ class LocalStageArtifactStore:
                 if current_bytes == encoded:
                     return path
                 if observed_bytes is None or current_bytes != observed_bytes:
+                    self._record_contradiction_locked(
+                        current.artifact,
+                        _contradiction_bytes(current.artifact, artifact),
+                    )
                     raise StageArtifactDeterminismError(
                         "stage artifact changed while rejected record was being repaired: "
                         f"{expected_key}"
@@ -524,6 +648,9 @@ class StageArtifactCache(Protocol):
 
     def write(self, artifact: StageArtifact) -> Path | None:
         """Publish one complete artifact atomically or deterministically."""
+
+    def record_contradiction(self, first: StageArtifact, second: StageArtifact) -> None:
+        """Persist an absorbing exclusion with both complete artifacts."""
 
     def repair_rejected(
         self,
@@ -1082,9 +1209,17 @@ class StageRuntime(Generic[PayloadT]):
         if cached is not None:
             comparison = self.spec.comparator(cached, reference)
             parity_status = "equivalent" if comparison.equivalent else "mismatch"
+            if not comparison.equivalent or cached.canonical_bytes() != reference.canonical_bytes():
+                if self._store is None:
+                    raise ValueError("cached artifact requires its owning store")
+                self._store.record_contradiction(cached, reference)
 
         cache_writes = 0
-        if self._store is not None and cached is None:
+        quarantined = (
+            cache_explanation is not None
+            and cache_explanation.reason.startswith(_QUARANTINE_REASON)
+        )
+        if self._store is not None and cached is None and not quarantined:
             if cache_explanation is not None and cache_explanation.status == "rejected":
                 if observed is None:
                     raise ValueError(
@@ -1160,10 +1295,17 @@ class InMemoryStageArtifactStore:
 
     def __init__(self) -> None:
         self._artifacts: dict[str, StageArtifact] = {}
+        self._contradictions: dict[str, bytes] = {}
         self._lock = threading.RLock()
 
     def read(self, identity: StageArtifactIdentity) -> CacheExplanation:
         with self._lock:
+            if identity.digest in self._contradictions:
+                try:
+                    _receive_contradiction(self._contradictions[identity.digest], identity)
+                except (UnicodeError, ValueError, TypeError) as exc:
+                    return CacheExplanation("rejected", identity.digest, f"{_QUARANTINE_REASON}:invalid:{type(exc).__name__}")
+                return CacheExplanation("rejected", identity.digest, _QUARANTINE_REASON)
             artifact = self._artifacts.get(identity.digest)
             if artifact is None:
                 return CacheExplanation("miss", identity.digest, "artifact_not_present")
@@ -1173,8 +1315,11 @@ class InMemoryStageArtifactStore:
 
     def write(self, artifact: StageArtifact) -> Path | None:
         with self._lock:
+            if artifact.identity.digest in self._contradictions:
+                raise StageArtifactDeterminismError(_QUARANTINE_REASON)
             existing = self._artifacts.get(artifact.identity.digest)
             if existing is not None and existing.canonical_bytes() != artifact.canonical_bytes():
+                self.record_contradiction(existing, artifact)
                 raise StageArtifactDeterminismError(
                     "same stage key produced different artifact: "
                     f"{artifact.identity.digest}"
@@ -1182,12 +1327,23 @@ class InMemoryStageArtifactStore:
             self._artifacts[artifact.identity.digest] = artifact
             return None
 
+    def record_contradiction(self, first: StageArtifact, second: StageArtifact) -> None:
+        encoded = _contradiction_bytes(first, second)
+        with self._lock:
+            existing = self._contradictions.get(first.identity.digest)
+            if existing is not None:
+                _receive_contradiction(existing, first.identity)
+                return
+            self._contradictions[first.identity.digest] = encoded
+
     def repair_rejected(
         self,
         artifact: StageArtifact,
         observed: CacheExplanation,
     ) -> Path | None:
         with self._lock:
+            if artifact.identity.digest in self._contradictions:
+                raise StageArtifactDeterminismError(_QUARANTINE_REASON)
             current = self._artifacts.get(artifact.identity.digest)
             if current is not None:
                 current_bytes = current.canonical_bytes()
@@ -1195,11 +1351,13 @@ class InMemoryStageArtifactStore:
                 if current_bytes == artifact_bytes:
                     return None
                 if observed.status != "hit" or observed.artifact is None:
+                    self.record_contradiction(current, artifact)
                     raise StageArtifactDeterminismError(
                         "stage artifact changed while rejected record was being repaired: "
                         f"{artifact.identity.digest}"
                     )
                 if current_bytes != observed.artifact.canonical_bytes():
+                    self.record_contradiction(current, artifact)
                     raise StageArtifactDeterminismError(
                         "stage artifact changed while rejected record was being repaired: "
                         f"{artifact.identity.digest}"
