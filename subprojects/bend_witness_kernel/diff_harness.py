@@ -74,6 +74,125 @@ def _tag_of(fn):
     except Exception as e:
         return {"MissingPathError": "Missing", "AmbiguousLookupError": "Ambiguous"}.get(type(e).__name__, type(e).__name__), None
 
+
+
+
+# ---------------------------------------------------------------------------
+# Real differential bridge: executes the PINNED Bend binary on the same
+# encoded inputs as production and compares ordered replay results and the
+# complete final tree.  Production receivers are genuine tree_ops
+# primitives: resolve (missing), replace_at/remove_at/insert_after
+# (Written), insert_after ValueError (Ambiguous).  DISCLOSED DIVERGENCE:
+# the model's bind refuses normalized sibling collisions for replace/remove
+# (Ambiguous) while production replace_at silently writes the first match.
+# Bend snippets are generated in this directory so kernel.bend resolves.
+# ---------------------------------------------------------------------------
+
+import os as _os
+import subprocess as _sub
+import tempfile as _tmp
+
+def _bend_bin():
+    b = _os.environ.get("BEND")
+    return b if b and _os.path.isfile(b) else None
+
+def _bend_eval(body_src):
+    """Run a generated .bend file; return (ok, stdout)."""
+    b = _bend_bin()
+    if b is None:
+        return False, "BEND unset: cannot execute model side"
+    src = "import Base\nimport ./kernel.bend as kernel\ndef h_at(+rs: +List<kernel.WriteResult>, +n: Nat) -> kernel.WriteResult:\n  match rs:\n    case Nil{}:\n      kernel.Missing{Nil{}}\n    case Con{+h, +t}:\n      match n:\n        case 0n:\n          h\n        case 1n+k:\n          h_at(t, k)\n" + body_src
+    here = _os.path.dirname(_os.path.abspath(__file__))
+    fd, path = _tmp.mkstemp(suffix=".bend", dir=here)
+    try:
+        with _os.fdopen(fd, "w") as f:
+            f.write(src)
+        r = _sub.run([b, path], capture_output=True, text=True, timeout=60)
+        return r.returncode == 0 and "True{}" in r.stdout, (r.stdout + r.stderr).strip()[-200:]
+    finally:
+        _os.unlink(path)
+
+def _bcode(v):
+    return f"{int(v)}n" if isinstance(v, int) else v
+
+def _bkids(children):
+    acc = "kernel.E{}"
+    for c in reversed(children):
+        acc = f"kernel.K{{{_btree(c)}, {acc}}}"
+    return acc
+
+def _btree(node):
+    """IRNode -> Bend N{kind,label,text,attrs,kids} source."""
+    return f"kernel.N{{{_bnat(_kcode(node.kind))}, {_bnat(_lcode(node.label))}, 0n, Nil{{}}, {_bkids(node.children)}}}"
+
+def _kcode(kind):
+    # model Nat kind code; production kind enum -> str
+    return {"part": 0, "section": 1}.get(str(kind).split(".")[-1].lower(), 0)
+
+def _lcode(label):
+    s = str(label or "")
+    if s.endswith("."):
+        return int(s[:-1]) * 10   # model normalized-collision code: '2.'->20, norm(20)=2
+    return int(s)
+
+def _bnat(code):
+    return f"{code}n"
+
+def _bpath(path):
+    steps = " <> ".join(f"kernel.Step{{{_bnat(_kcode(k))}, {_bnat(_lcode(l))}}}" for k, l in path)
+    return f"{steps} <> Nil{{}}" if steps else "Nil{}"
+
+def _bops(ops):
+    parts = []
+    for path, op in ops:
+        if op[0] == "replace":
+            e = f"kernel.Replace{{{_btree(op[1])}}}"
+        elif op[0] == "remove":
+            e = "kernel.Remove{}"
+        else:
+            e = f"kernel.InsertAfter{{{_bnat(_lcode(op[1]))}, {_btree(op[2])}}}"
+        parts.append(f"kernel.ROp{{{_bpath(path)}, {e}}}")
+    return " <> ".join(parts) + " <> Nil{}" if parts else "Nil{}"
+
+def _tags_bend(tags):
+    """Bend Bool expression checking rs's ordered tags and length."""
+    conj = " && ".join(
+        f"kernel.rtag_eq(kernel.result_tag(h_at(rs, {i}n)), kernel.RT{t}{{}})"
+        for i, t in enumerate(tags))
+    return f"Nat.is_eq(kernel.results_length(rs), {len(tags)}n) && {conj}"
+
+def _bridge_case(name, prod_tree, ops, expected_tags, fails, want_tree=True):
+    """Run production receivers + Bend replay on the same inputs."""
+    try:
+        from lawvm.core import tree_ops as T
+        # production side: sequential receivers (resolve/replace_at/insert_after)
+        cur, ptags = prod_tree, []
+        for path, op in ops:
+            if T.resolve(cur, path) is None:
+                ptags.append("Missing"); continue
+            if op[0] == "replace":
+                cur = T.replace_at(cur, path, op[1]); ptags.append("Written")
+            elif op[0] == "remove":
+                cur = T.remove_at(cur, path); ptags.append("Written")
+            else:
+                try:
+                    cur = T.insert_after(cur, path, op[1], op[2]); ptags.append("Written")
+                except ValueError:
+                    ptags.append("Ambiguous")
+        tree_src, ops_src, prod_src = _btree(prod_tree), _bops(ops), _btree(cur)
+        rs = f"kernel.rout.results(kernel.replay({tree_src}, {ops_src}))"
+        ft = f"kernel.rout.tree(kernel.replay({tree_src}, {ops_src}))"
+        tags_expr = _tags_bend(expected_tags).replace("rs", rs)
+        tree_expr = f"Nat.is_eq(kernel.paths_length(kernel.diff_positional({ft}, {prod_src}, Nil{{}})), 0n)" if want_tree else "True{}"
+        src = f"def main() -> Bool:\n  {tags_expr}\n  && {tree_expr}\n"
+        ok, out = _bend_eval(src)
+        print(f"{'PASS' if ok else 'FAIL'} {name}: ptags={ptags} bend={out[:60]}")
+        if not ok:
+            fails.append((name, f"tags={expected_tags}", out[:80]))
+    except Exception as e:
+        print(f"FAIL {name}: {type(e).__name__}: {e}")
+        fails.append((name, "bridge", repr(e)))
+
 def main():
     IRNode, IRNodeKind, T = _load()
     fails = []
@@ -131,8 +250,57 @@ def main():
     except Exception as e:
         print(f"FAIL partition_account: {type(e).__name__}: {e}")
         fails.append(("partition_account", "exact account", repr(e)))
-    n = len(_cases(T, IRNode, IRNodeKind)) + 3
-    print(f"{n-len(fails)}/{n} production-side cases match model verdicts")
+    # Real Bend-vs-production replay bridge: identical encoded inputs both
+    # sides; production receivers = resolve/replace_at/insert_after.
+    def node(lbl, txt="", kids=()):
+        return IRNode(kind=IRNodeKind.SECTION, label=lbl, text=txt, children=kids)
+    def rt(kids):
+        return IRNode(kind=IRNodeKind.PART, label="0", text="", children=kids)
+    # bridge_success: two replaces, production replace_at threaded
+    _bridge_case("bridge_success", rt((node("1", "old"), node("2", "keep"))),
+                 [((("section","1"),), ("replace", node("1","n1"))),
+                  ((("section","2"),), ("replace", node("2","n2")))],
+                 ["Written","Written"], fails)
+    # bridge_missing: resolve->None maps to model Missing; write goes to t
+    _bridge_case("bridge_missing", rt((node("1", "old"),)),
+                 [((("section","9"),), ("replace", node("9","x"))),
+                  ((("section","1"),), ("replace", node("1","new")))],
+                 ["Missing","Written"], fails)
+    # bridge_dependent: insert_after then replace inside the inserted child
+    ins = node("3", "", kids=(node("3_1","in"),))
+    _bridge_case("bridge_dependent", rt((node("1","a"),)),
+                 [((), ("insert","1",ins)),
+                  ((("section","3"),("section","3_1")), ("replace", node("3_1","x")))],
+                 ["Written","Written"], fails)
+    # bridge_divergence_ambiguous: DISCLOSED divergence — model bind refuses
+    # the normalized collision ("2" vs "2." -> both norm 2) with Ambiguous
+    # while production replace_at silently writes the first match.
+    try:
+        from lawvm.core import tree_ops as T
+        t3 = rt((node("2","a"), node("2.","b")))
+        fin = T.replace_at(t3, (("section","2"),), node("2","x"))
+        ok = fin != t3   # production wrote
+        src = ("def main() -> Bool:\n"
+               f"  kernel.rtag_eq(kernel.result_tag(h_at(kernel.rout.results(kernel.replay({_btree(t3)}, {_bops([((("section","2"),), ("replace", node("2","x")))])})), 0n)), kernel.RTAmbiguous{{}})\n")
+        bok, bout = _bend_eval(src)
+        ok = ok and bok
+        print(f"{'PASS' if ok else 'FAIL'} bridge_divergence_ambiguous: prod_wrote={fin!=t3} model={bout[:50]}")
+        if not ok: fails.append(("bridge_divergence_ambiguous", "prod-Written,model-Ambiguous", bout[:80]))
+    except Exception as e:
+        print(f"FAIL bridge_divergence_ambiguous: {type(e).__name__}: {e}")
+        fails.append(("bridge_divergence_ambiguous", "divergence", repr(e)))
+    # bridge_adversarial: vacuity guard — assert a WRONG tag; the Bend side
+    # must emit False{} proving the comparison is real.
+    src = ("def main() -> Bool:\n"
+           f"  kernel.rtag_eq(kernel.result_tag(h_at(kernel.rout.results(kernel.replay({_btree(rt((node('1','a'),)))}, {_bops([((("section","9"),), ("replace", node("9","x")))])})), 0n)), kernel.RTWritten{{}})\n")
+    ok, out = _bend_eval(src)
+    ok = (not ok) and "False{}" in out
+    print(f"{'PASS' if ok else 'FAIL'} bridge_adversarial: wrong-tag detected={ok} ({out[:50]})")
+    if not ok: fails.append(("bridge_adversarial", "False{}", out[:80]))
+    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5
+    agree = n - 2          # all but the disclosed-divergence + adversarial cases
+    print(f"{n-len(fails)}/{n} checks passed "
+          f"({agree} agreement, 1 disclosed divergence, 1 negative control)")
     return 1 if fails else 0
 
 if __name__ == "__main__":

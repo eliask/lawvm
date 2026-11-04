@@ -85,7 +85,7 @@ def main():
         run([bend, "kernel.bend", "--verdict"], want_substr="ALL PROOFS CHECK"),
         run([bend, "PROOF.bend", "--verdict"], want_substr="ALL PROOFS CHECK"),
         run([bend, "checks.bend"], want_exact="True{}"),
-        run([sys.executable, "diff_harness.py"], want_substr="12/12"),
+        run([sys.executable, "diff_harness.py"], want_substr="17/17 checks passed"),
     ]
     print(f"{'PASS' if all(checks) else 'FAIL'}: {sum(checks)}/{len(checks)} checks verified")
     return 0 if all(checks) else 1

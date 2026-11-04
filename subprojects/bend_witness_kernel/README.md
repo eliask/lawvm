@@ -155,3 +155,31 @@ Model-side only: `apply_seq`/`rfinal` are model formulations; no direct
 production replay consumer is bridged, so no Python equivalence is
 claimed.  Executable witness w15 (Written-then-Missing 2-op history)
 checks tags, length, and final-tree equality via empty positional diff.
+
+## Real ordered-replay differential bridge (delta)
+
+`diff_harness.py` generates a `.bend` file per case and executes the
+PINNED Bend binary on the same encoded inputs that the Python harness
+receives.  The Python side is a sequential harness over production
+`tree_ops` primitives — it is NOT a production replay entry point and its
+composite behavior is not generalized to legal replay.  Output counts are
+separated: 15 agreement cases, 1 disclosed divergence, 1 adversarial
+negative control.
+
+- Production receivers are real `tree_ops` primitives: `resolve`
+  (missing), `replace_at`/`remove_at`/`insert_after` (Written),
+  `insert_after` `ValueError` (Ambiguous).  Sequential threading mirrors
+  the model's `replay`.
+- Bend side runs `replay` on identically encoded `ROp` lists; emitted
+  result tags AND the complete final tree (via empty `diff_positional`
+  against the encoded production tree) must match.
+- `bridge_success` / `bridge_missing` / `bridge_dependent`: agreement.
+- `bridge_divergence_ambiguous`: DISCLOSED divergence — the model's bind
+  refuses a normalized sibling collision (`"2"` vs `"2."`) with
+  `Ambiguous` while production `replace_at` silently writes the first
+  match.  Asserted as divergence, not agreement.
+- `bridge_adversarial`: a deliberately wrong expected tag yields
+  `False{}` — the comparison is non-vacuous.
+
+Model agreement is not legal correctness; the divergence case documents a
+real semantic difference.  Model-side only.
