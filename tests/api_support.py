@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 FIXTURE_CATALOG_SCHEMA = "lawvm.test_fixture_catalog.v1"
+SYNTHETIC_CONTENT_HASH = "ff93182c91b2eb47547476aaf4bcef8f79ba7709a6ef14c2ca0b56f380e9333d"
 
 
 class FixtureCatalogError(ValueError):
@@ -471,8 +472,8 @@ def make_synthetic_transition_db(
         con.execute("INSERT INTO transitions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", row)
     active_at = [
         ("2023-06-01", "section:1", "HASH1", "t1"),
-        ("2024-01-01", "section:1", "HASH2", "t2"),
-        ("2024-01-01", "section:2", "HASH2", "t3"),
+        ("2024-01-01", "section:1", SYNTHETIC_CONTENT_HASH, "t2"),
+        ("2024-01-01", "section:2", SYNTHETIC_CONTENT_HASH, "t3"),
     ]
     for date, address, content_hash, transition_id in active_at:
         con.execute("INSERT INTO active_at VALUES (?,?,?,?)", (date, address, content_hash, transition_id))
@@ -512,7 +513,7 @@ def make_synthetic_transition_db(
         "label": None,
     }
     con.execute(
-        "INSERT INTO content_blobs VALUES (?, ?)", ("HASH2", json.dumps(blob_text, ensure_ascii=False).encode("utf-8"))
+        "INSERT INTO content_blobs VALUES (?, ?)", (SYNTHETIC_CONTENT_HASH, json.dumps(blob_text, ensure_ascii=False).encode("utf-8"))
     )
     con.commit()
     con.close()

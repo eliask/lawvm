@@ -6,6 +6,7 @@ from dataclasses import replace as dc_replace
 import json
 from pathlib import Path
 import shutil
+import sqlite3
 from typing import Any, cast
 
 import pytest
@@ -17,6 +18,7 @@ from lawvm.api.service import (
     TransitionGraphCatalogError,
     WorkNotFoundError,
 )
+from lawvm.substrate.transition_graph_replay import TransitionGraphProjectionError
 from lawvm.core.ir import (
     IRNode,
     IRStatute,
@@ -48,6 +50,7 @@ from lawvm.api.domain import (
 from tests.api_support import (
     FixtureCatalog,
     FixtureResolutionStatus,
+    SYNTHETIC_CONTENT_HASH,
     make_synthetic_transition_db,
     make_transition_dir,
 )
@@ -190,7 +193,7 @@ def test_timeline_coalescing(tmp_path: Path) -> None:
     assert v1.source_id == ""
     assert v2.effective == "2024-01-01"
     assert v2.expires is None
-    assert v2.content_hash == "HASH2"
+    assert v2.content_hash == SYNTHETIC_CONTENT_HASH
     assert v2.source_id == "100/2024"
     assert v2.source_ref == "HE 42/2023 vp"
 
@@ -359,6 +362,99 @@ def test_local_batch_has_same_structural_bound_as_http() -> None:
 
 def _service(tmp_path: Path) -> LocalService:
     return LocalService(LocalServiceConfig(transition_dir=make_transition_dir(tmp_path)))
+
+
+@pytest.mark.parametrize("consumer", ["history", "timeline", "search"])
+@pytest.mark.parametrize("change", ["text", "label", "kind", "children"])
+def test_api_receives_blob_hash_before_serving_valid_substituted_content(tmp_path, monkeypatch, consumer, change):
+    from lawvm.api import service as owner
+
+    directory = make_transition_dir(tmp_path)
+    with sqlite3.connect(directory / "9-2023.db") as conn:
+        value = json.loads(conn.execute("SELECT content_json FROM content_blobs").fetchone()[0])
+        value[change] = {
+            "text": "Substituted valid text.", "label": "77", "kind": "section",
+            "children": [{"kind": "content", "text": "Foreign child.", "label": None, "attrs": {}, "children": []}],
+        }[change]
+        conn.execute("UPDATE content_blobs SET content_json = ?", (json.dumps(value).encode(),))
+    service = LocalService(LocalServiceConfig(transition_dir=directory))
+
+    def receive():
+        if consumer == "history":
+            return service.provision_history("9/2023", jurisdiction="fi", language="fi", address="section:1")
+        if consumer == "timeline":
+            return service.timeline(TimelineQuery(statute_id="9/2023", provision="section:1"))
+        return service.search(SearchQuery(q="Substituted" if change == "text" else "metsätuhojen"))
+
+    with pytest.raises(TransitionGraphProjectionError) as caught:
+        receive()
+    assert caught.value.rule_id == "transition_graph.content_blob_hash_mismatch"
+    monkeypatch.setattr(owner, "structural_subtree_hash", lambda _node: SYNTHETIC_CONTENT_HASH)
+    exposed = receive()
+    if consumer == "history":
+        assert exposed.available and exposed.versions[-1].content_available
+        if change == "text":
+            assert "Substituted valid text." in exposed.versions[-1].content
+    elif consumer == "search":
+        assert exposed.hits
+    else:
+        assert exposed.versions[-1].content_hash == SYNTHETIC_CONTENT_HASH
+
+
+def test_api_blob_integrity_refusal_reaches_http(tmp_path):
+    from fastapi.testclient import TestClient
+    from lawvm.api.app import create_app
+
+    directory = make_transition_dir(tmp_path)
+    with sqlite3.connect(directory / "9-2023.db") as conn:
+        value = json.loads(conn.execute("SELECT content_json FROM content_blobs").fetchone()[0])
+        value["text"] = "Valid JSON and IR, invalid binding."
+        conn.execute("UPDATE content_blobs SET content_json = ?", (json.dumps(value).encode(),))
+    with TestClient(create_app(LocalService(LocalServiceConfig(transition_dir=directory)))) as client:
+        response = client.post("/v1/works/9-2023/provisions/history", json={"jurisdiction": "fi", "language": "fi", "address": "section:1"})
+    assert response.status_code == 422
+    assert response.json()["rule_id"] == "transition_graph.content_blob_hash_mismatch"
+
+
+def test_blob_verification_preserves_frozen_attrs_meaning_and_caches_once(tmp_path, monkeypatch):
+    from lawvm.api import service as owner
+
+    directory = make_transition_dir(tmp_path)
+    with sqlite3.connect(directory / "9-2023.db") as conn:
+        value = json.loads(conn.execute("SELECT content_json FROM content_blobs").fetchone()[0])
+        value["attrs"] = {"source_note": "outside the frozen structural root"}
+        conn.execute("UPDATE content_blobs SET content_json = ?", (json.dumps(value).encode(),))
+    service = LocalService(LocalServiceConfig(transition_dir=directory))
+    hashes = []
+    original = owner.structural_subtree_hash
+
+    def observed(node):
+        hashes.append(node)
+        return original(node)
+
+    monkeypatch.setattr(owner, "structural_subtree_hash", observed)
+    result = service.provision_history("9/2023", jurisdiction="fi", language="fi", address="section:1")
+    assert result.versions[0].content_available is False
+    assert result.versions[-1].content_available is True
+    assert len(hashes) == 1
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 def test_structure_from_display_nodes(tmp_path: Path) -> None:

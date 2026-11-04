@@ -6,7 +6,13 @@ requires identical wire data.
 """
 
 from pathlib import Path
+import asyncio
 from dataclasses import replace as dc_replace
+import hashlib
+import json
+import os
+import shutil
+import sqlite3
 from typing import Any, cast
 
 import pytest
@@ -77,6 +83,270 @@ from lawvm.core.temporary_expiry_presence import (
 )
 
 from tests.api_support import make_synthetic_family_db, make_transition_dir, serve_app
+
+
+def _download_service(tmp_path: Path, *, large: bool = False):
+    directory = make_transition_dir(tmp_path)
+    path = directory / "9-2023.db"
+    if large:
+        with sqlite3.connect(path) as conn:
+            conn.execute("CREATE TABLE transport_padding (value BLOB)")
+            conn.execute("INSERT INTO transport_padding VALUES (zeroblob(300000))")
+    return LocalService(LocalServiceConfig(transition_dir=directory)), path
+
+
+def _download_replacement(path: Path) -> Path:
+    replacement = path.parent / "replacement.sqlite"
+    shutil.copyfile(path, replacement)
+    with sqlite3.connect(replacement) as conn:
+        conn.execute("UPDATE meta SET value = ? WHERE key = 'title'", (json.dumps("Another generation"),))
+    return replacement
+
+
+@pytest.mark.parametrize("disabled", [False, True])
+def test_download_binds_actual_opened_bytes_after_pathname_replacement(tmp_path, monkeypatch, disabled):
+    import anyio
+    from fastapi.testclient import TestClient
+    from lawvm.api import app as owner
+
+    service, path = _download_service(tmp_path)
+    descriptor = service.exports().artifacts[0]
+    replacement = _download_replacement(path)
+    wrong_bytes = replacement.read_bytes()
+    original_export_file = service.export_file
+    actual_sha256 = hashlib.sha256
+    opened = []
+    original_open = anyio.open_file
+
+    async def observe_open(*args, **kwargs):
+        file = await original_open(*args, **kwargs)
+        opened.append(file.wrapped)
+        return file
+
+    monkeypatch.setattr(anyio, "open_file", observe_open)
+
+    def replace_after_admission(export_id):
+        admitted = original_export_file(export_id)
+        os.replace(replacement, admitted)
+        return admitted
+
+    monkeypatch.setattr(service, "export_file", replace_after_admission)
+    if disabled:
+        class UncheckedDigest:
+            def update(self, _chunk):
+                pass
+
+            def hexdigest(self):
+                return descriptor.sha256
+
+        monkeypatch.setattr(owner.hashlib, "sha256", lambda *_args: UncheckedDigest())
+    with TestClient(create_app(service)) as client:
+        response = client.get("/v1/exports/tg-9-2023/download")
+    assert len(opened) == 1 and opened[0].closed
+    if disabled:
+        assert response.status_code == 200
+        assert response.content == wrong_bytes
+        assert response.headers["etag"] == f'"sha256:{descriptor.sha256}"'
+        assert actual_sha256(response.content).hexdigest() != descriptor.sha256
+    else:
+        assert response.status_code == 422
+        assert response.json()["rule_id"] == "lawvm_export_digest_failed"
+
+
+@pytest.mark.parametrize("mode", ["GET", "HEAD", "single", "suffix", "multiple", "if_range", "if_range_changed", "malformed", "unsatisfiable"])
+def test_descriptor_bound_download_preserves_http_ranges_and_closes(tmp_path, monkeypatch, mode):
+    import anyio
+    from fastapi.testclient import TestClient
+
+    service, path = _download_service(tmp_path)
+    expected = path.read_bytes()
+    opened = []
+    original_open = anyio.open_file
+
+    async def observe_open(*args, **kwargs):
+        file = await original_open(*args, **kwargs)
+        opened.append(file.wrapped)
+        return file
+
+    monkeypatch.setattr(anyio, "open_file", observe_open)
+    headers = {}
+    if mode in {"single", "if_range", "if_range_changed"}:
+        headers["Range"] = "bytes=0-9"
+    elif mode == "suffix":
+        headers["Range"] = "bytes=-10"
+    elif mode == "multiple":
+        headers["Range"] = "bytes=0-3,20-23"
+    elif mode == "malformed":
+        headers["Range"] = "invalid-range"
+    elif mode == "unsatisfiable":
+        headers["Range"] = f"bytes={len(expected)+1}-"
+    etag = f'"sha256:{hashlib.sha256(expected).hexdigest()}"'
+    if mode.startswith("if_range"):
+        headers["If-Range"] = etag if mode == "if_range" else '"another-generation"'
+    with TestClient(create_app(service)) as client:
+        response = client.request("HEAD" if mode == "HEAD" else "GET", "/v1/exports/tg-9-2023/download", headers=headers)
+    assert len(opened) == 1 and opened[0].closed
+    if mode == "malformed":
+        assert response.status_code == 400
+    elif mode == "unsatisfiable":
+        assert response.status_code == 416
+        assert response.headers["content-range"] == f"bytes */{len(expected)}"
+    elif mode in {"single", "suffix", "if_range"}:
+        assert response.status_code == 206
+        assert response.content == (expected[-10:] if mode == "suffix" else expected[:10])
+        assert response.headers["content-length"] == "10"
+        assert response.headers["etag"] == etag
+    elif mode == "multiple":
+        assert response.status_code == 206
+        boundary = response.headers["content-type"].split("boundary=", 1)[1]
+        body = b""
+        for start, end in ((0, 4), (20, 24)):
+            body += f"--{boundary}\r\nContent-Type: application/x-sqlite3\r\nContent-Range: bytes {start}-{end-1}/{len(expected)}\r\n\r\n".encode()
+            body += expected[start:end] + b"\r\n"
+        body += f"--{boundary}--".encode()
+        assert response.content == body
+        assert int(response.headers["content-length"]) == len(body)
+    else:
+        assert response.status_code == 200
+        assert response.content == (b"" if mode == "HEAD" else expected)
+        assert int(response.headers["content-length"]) == len(expected)
+        assert response.headers["etag"] == etag
+
+
+@pytest.mark.parametrize("failure", ["none", "send", "cancel", "verify_cancel", "acquire_cancel"])
+def test_download_holds_the_admitted_resource_and_closes_on_delivery_failure(tmp_path, monkeypatch, failure):
+    import anyio
+
+    service, path = _download_service(tmp_path, large=True)
+    expected = path.read_bytes()
+    replacement = _download_replacement(path)
+    opened = []
+    original_open = anyio.open_file
+
+    async def observe_open(*args, **kwargs):
+        file = await original_open(*args, **kwargs)
+        opened.append(file.wrapped)
+        if failure == "acquire_cancel":
+            asyncio.current_task().cancel()
+        return file
+
+    monkeypatch.setattr(anyio, "open_file", observe_open)
+    if failure == "verify_cancel":
+        async def cancel_verification(_self, *_args):
+            raise asyncio.CancelledError()
+
+        monkeypatch.setattr(anyio.AsyncFile, "read", cancel_verification)
+    app = create_app(service)
+    sent = []
+
+    async def run():
+        async def receive():
+            return {"type": "http.request", "body": b"", "more_body": False}
+
+        async def send(message):
+            if message["type"] == "http.response.start":
+                os.replace(replacement, path)
+            if message["type"] == "http.response.body":
+                if failure == "send":
+                    raise RuntimeError("delivery failed")
+                if failure == "cancel":
+                    raise asyncio.CancelledError()
+            sent.append(message)
+
+        scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "GET", "scheme": "http", "path": "/v1/exports/tg-9-2023/download", "raw_path": b"/v1/exports/tg-9-2023/download", "query_string": b"", "root_path": "", "headers": [], "server": ("testserver", 80), "client": ("client", 1), "extensions": {"http.response.pathsend": {}}}
+        await app(scope, receive, send)
+
+    if failure == "send":
+        with pytest.raises(RuntimeError, match="delivery failed"):
+            asyncio.run(run())
+    elif failure in {"cancel", "verify_cancel", "acquire_cancel"}:
+        with pytest.raises(asyncio.CancelledError):
+            asyncio.run(run())
+    else:
+        asyncio.run(run())
+        assert b"".join(message.get("body", b"") for message in sent) == expected
+        assert not any(message["type"] == "http.response.pathsend" for message in sent)
+    assert len(opened) == 1 and opened[0].closed
+
+
+@pytest.mark.parametrize("failure", ["size", "digest", "read"])
+def test_download_verification_failure_closes_before_headers(tmp_path, monkeypatch, failure):
+    import anyio
+    from fastapi.testclient import TestClient
+
+    service, _path = _download_service(tmp_path)
+    result = service.exports()
+    descriptor = result.artifacts[0]
+    if failure in {"size", "digest"}:
+        changed = dc_replace(descriptor, size_bytes=descriptor.size_bytes+1) if failure == "size" else dc_replace(descriptor, sha256="0"*64)
+        monkeypatch.setattr(service, "exports", lambda: dc_replace(result, artifacts=(changed,)))
+    opened = []
+    original_open = anyio.open_file
+
+    async def observe_open(*args, **kwargs):
+        file = await original_open(*args, **kwargs)
+        opened.append(file.wrapped)
+        return file
+
+    monkeypatch.setattr(anyio, "open_file", observe_open)
+    if failure == "read":
+        async def fail_read(_self, *_args):
+            raise OSError("failed verification read")
+
+        monkeypatch.setattr(anyio.AsyncFile, "read", fail_read)
+    with TestClient(create_app(service)) as client:
+        response = client.get("/v1/exports/tg-9-2023/download")
+    assert response.status_code == 422
+    assert response.json()["rule_id"] == "lawvm_export_digest_failed"
+    assert len(opened) == 1 and opened[0].closed
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX FIFO acquisition control")
+def test_download_refuses_replaced_fifo_without_waiting_for_a_writer(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    service, path = _download_service(tmp_path)
+    original = service.export_file
+
+    def replaced(export_id):
+        admitted = original(export_id)
+        admitted.unlink()
+        os.mkfifo(admitted)
+        return admitted
+
+    monkeypatch.setattr(service, "export_file", replaced)
+    with TestClient(create_app(service)) as client:
+        response = client.get("/v1/exports/tg-9-2023/download")
+    assert response.status_code == 422
+    assert response.json()["rule_id"] == "lawvm_export_digest_failed"
+
+
+def test_unverified_export_descriptor_cannot_download_raw_fallback(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    service, _path = _download_service(tmp_path)
+    monkeypatch.setattr(service, "exports", lambda: ExportsResult(artifacts=(), residuals=(domain.ExportReadResidual(export_id="tg-9-2023", rule_id="lawvm_export_digest_failed", detail="no checked digest"),)))
+    monkeypatch.setattr(service, "export_file", lambda _key: pytest.fail("unverified descriptor reached byte acquisition"))
+    with TestClient(create_app(service)) as client:
+        response = client.get("/v1/exports/tg-9-2023/download")
+    assert response.status_code == 422
+    assert response.json()["rule_id"] == "lawvm_export_digest_failed"
+
+
+def test_descriptor_bound_download_supports_family_exports(tmp_path):
+    from fastapi.testclient import TestClient
+
+    directory = make_transition_dir(tmp_path)
+    make_synthetic_family_db(directory / "family.db")
+    service = LocalService(LocalServiceConfig(transition_dir=directory))
+    descriptor = next(item for item in service.exports().artifacts if item.kind == "statute_family_graph")
+    expected = service.export_file(descriptor.export_id).read_bytes()
+    with TestClient(create_app(service)) as client:
+        complete = client.get(descriptor.download_path)
+        partial = client.get(descriptor.download_path, headers={"Range": "bytes=0-9"})
+    assert complete.status_code == 200 and complete.content == expected
+    assert complete.headers["etag"] == f'"sha256:{hashlib.sha256(expected).hexdigest()}"'
+    assert partial.status_code == 206 and partial.content == expected[:10]
 
 TEST_RELEASE = ReleaseIdentity(
     release_id="dev",

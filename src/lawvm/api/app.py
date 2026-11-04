@@ -12,11 +12,15 @@ Run:  ``uv run uvicorn lawvm.api.app:app``  or  ``lawvm-api --port 8088``
 """
 
 import argparse
+import hashlib
 import json
+import os
+import secrets
+import stat
 import sys
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 from lawvm.api.domain import (
     BatchItem,
@@ -24,6 +28,7 @@ from lawvm.api.domain import (
     DETAIL_STANDARD,
     EffectSetQuery,
     EventsQuery,
+    ExportArtifact,
     QueryValidationError,
     ResolveQuery,
     SearchQuery,
@@ -51,6 +56,15 @@ from lawvm.api.service import (
 from lawvm.core.akn_projection import AKN_SOURCE_PROFILE, AknDiagnosticMode
 from lawvm.core.timeline_results import MaterializationUnavailableError
 from lawvm.substrate.transition_graph_replay import TransitionGraphProjectionError
+
+
+def _same_file_generation(left: os.stat_result, right: os.stat_result) -> bool:
+    """Receive the same immutable file, including same-size replacements."""
+    return (
+        left.st_dev, left.st_ino, left.st_size, left.st_mtime_ns, left.st_ctime_ns,
+    ) == (
+        right.st_dev, right.st_ino, right.st_size, right.st_mtime_ns, right.st_ctime_ns,
+    )
 
 
 class MalformedJsonError(ValueError):
@@ -122,10 +136,136 @@ def create_app(
     """Build the FastAPI app over a service instance (defaults to LocalService)."""
     _require_fastapi()
     from fastapi import FastAPI, Request
-    from fastapi.responses import JSONResponse, PlainTextResponse, Response
+    from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+    import anyio
+    from anyio import AsyncFile
     from starlette.concurrency import run_in_threadpool
+    from starlette.datastructures import MutableHeaders
+    from starlette.types import Receive, Scope, Send
 
     svc: LawVMService = service or LocalService()
+
+    class DescriptorBoundFileResponse(FileResponse):
+        """One immutable export handle, admitted before any response headers.
+
+        LOCAL_PROTOCOL: the locked Starlette FileResponse owns range parsing,
+        If-Range and multipart layout. Only its three byte-source hooks change;
+        no handler or pathsend extension may reopen the pathname after admission.
+        Published export files must remain immutable; atomic replacement is safe.
+        """
+
+        def __init__(self, path: Path, descriptor: ExportArtifact, *, headers: dict[str, str]) -> None:
+            super().__init__(path, media_type=descriptor.media_type, filename=path.name, headers=headers)
+            self._descriptor = descriptor
+            self._file: AsyncFile[bytes] | None = None
+
+        def _held_file(self) -> AsyncFile[bytes]:
+            if self._file is None:
+                raise RuntimeError("export response has no admitted file")
+            return self._file
+
+        @staticmethod
+        def _open_readonly(path: str, flags: int) -> int:
+            # A replaced POSIX FIFO must not block acquisition before fstat
+            # can reject it. NONBLOCK has no effect on regular export files.
+            if os.name == "posix":
+                flags |= os.O_NONBLOCK
+            return os.open(path, flags)
+
+        @override
+        async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+            descriptor = self._descriptor
+            if type(descriptor.size_bytes) is not int or descriptor.size_bytes < 0 or type(descriptor.sha256) is not str:
+                raise ExportUnreadable(descriptor.export_id, "export descriptor has invalid size/digest fields")
+            # Register ownership before cancellation can leave the acquisition
+            # await; cleanup below also covers verification and range failures.
+            with anyio.CancelScope(shield=True):
+                try:
+                    file = await anyio.open_file(self.path, "rb", opener=self._open_readonly)
+                except OSError as exc:
+                    raise ExportUnreadable(descriptor.export_id, "export bytes are unavailable") from exc
+                self._file = file
+            try:
+                try:
+                    after = await self._receive_file(file)
+                except OSError as exc:
+                    raise ExportUnreadable(descriptor.export_id, "export bytes could not be checked") from exc
+                self.stat_result = after
+                self.set_stat_headers(after)
+                await super().__call__(scope, receive, send)
+            finally:
+                self._file = None
+                with anyio.CancelScope(shield=True):
+                    await file.aclose()
+
+        async def _receive_file(self, file: AsyncFile[bytes]) -> os.stat_result:
+            descriptor = self._descriptor
+            before = await run_in_threadpool(os.fstat, file.wrapped.fileno())
+            if not stat.S_ISREG(before.st_mode) or before.st_size != descriptor.size_bytes:
+                raise ExportUnreadable(descriptor.export_id, "export size differs from its descriptor")
+            digest = hashlib.sha256()
+            size = 0
+            while size <= descriptor.size_bytes:
+                chunk = await file.read(min(1 << 20, descriptor.size_bytes + 1 - size))
+                if not chunk:
+                    break
+                digest.update(chunk)
+                size += len(chunk)
+            after = await run_in_threadpool(os.fstat, file.wrapped.fileno())
+            if not _same_file_generation(before, after) or size != descriptor.size_bytes:
+                raise ExportUnreadable(descriptor.export_id, "export changed while its descriptor was checked")
+            if digest.hexdigest() != descriptor.sha256:
+                raise ExportUnreadable(descriptor.export_id, "export digest differs from its descriptor")
+            await file.seek(0)
+            return after
+
+        async def _send_interval(self, send: Send, start: int, end: int, *, final: bool) -> None:
+            file = self._held_file()
+            await file.seek(start)
+            if start == end:
+                await send({"type": "http.response.body", "body": b"", "more_body": not final})
+            while start < end:
+                chunk = await file.read(min(self.chunk_size, end - start))
+                if not chunk:
+                    raise ExportUnreadable(self._descriptor.export_id, "admitted export was truncated during response")
+                start += len(chunk)
+                await send({"type": "http.response.body", "body": chunk, "more_body": start < end or not final})
+
+        @override
+        async def _handle_simple(self, send: Send, send_header_only: bool, send_pathsend: bool) -> None:
+            await send({"type": "http.response.start", "status": self.status_code, "headers": self.raw_headers})
+            if send_header_only:
+                await send({"type": "http.response.body", "body": b"", "more_body": False})
+            else:
+                await self._send_interval(send, 0, self._descriptor.size_bytes, final=True)
+
+        @override
+        async def _handle_single_range(self, send: Send, start: int, end: int, file_size: int, send_header_only: bool) -> None:
+            headers = MutableHeaders(raw=list(self.raw_headers))
+            headers["content-range"] = f"bytes {start}-{end - 1}/{file_size}"
+            headers["content-length"] = str(end - start)
+            await send({"type": "http.response.start", "status": 206, "headers": headers.raw})
+            if send_header_only:
+                await send({"type": "http.response.body", "body": b"", "more_body": False})
+            else:
+                await self._send_interval(send, start, end, final=True)
+
+        @override
+        async def _handle_multiple_ranges(self, send: Send, ranges: list[tuple[int, int]], file_size: int, send_header_only: bool) -> None:
+            boundary = secrets.token_hex(13)
+            content_length, header_generator = self.generate_multipart(ranges, boundary, file_size, self.headers["content-type"])
+            headers = MutableHeaders(raw=list(self.raw_headers))
+            headers["content-type"] = f"multipart/byteranges; boundary={boundary}"
+            headers["content-length"] = str(content_length)
+            await send({"type": "http.response.start", "status": 206, "headers": headers.raw})
+            if send_header_only:
+                await send({"type": "http.response.body", "body": b"", "more_body": False})
+            else:
+                for start, end in ranges:
+                    await send({"type": "http.response.body", "body": header_generator(start, end), "more_body": True})
+                    await self._send_interval(send, start, end, final=False)
+                    await send({"type": "http.response.body", "body": b"\r\n", "more_body": True})
+                await send({"type": "http.response.body", "body": f"--{boundary}--".encode("latin-1"), "more_body": False})
 
     app = FastAPI(
         title="LawVM Semantic API",
@@ -829,11 +969,9 @@ def create_app(
             raise ExportUnreadable(export_id, residual.detail)
         return _respond("lawvm.export.v1", to_jsonable(found), _request_id(request))
 
-    @app.get("/v1/exports/{export_id}/download")
+    @app.api_route("/v1/exports/{export_id}/download", methods=["GET", "HEAD"])
     async def export_download(export_id: str, request: Request) -> Any:
         _pin(request)
-        from fastapi.responses import FileResponse
-
         exports_result = await run_in_threadpool(svc.exports)
         descriptor = next(
             (artifact for artifact in exports_result.artifacts if artifact.export_id == export_id),
@@ -845,29 +983,14 @@ def create_app(
         )
         if descriptor is None and residual is None:
             raise WorkNotFoundError(export_id, "no such export")
-        path = await run_in_threadpool(svc.export_file, export_id)
         if descriptor is None:
-            if residual is None or not path.is_file():
-                raise ExportUnreadable(
-                    export_id,
-                    residual.detail if residual is not None else "export bytes are unavailable",
-                )
-            release = svc.current_release()
-            return FileResponse(
-                path,
-                media_type="application/x-sqlite3",
-                filename=path.name,
-                headers={
-                    "X-LawVM-Release-Id": release.release_id,
-                    "Cache-Control": "no-cache",
-                },
-            )
+            raise ExportUnreadable(export_id, residual.detail if residual is not None else "export descriptor is unavailable")
+        path = await run_in_threadpool(svc.export_file, export_id)
         release = svc.current_release()
         cache_control = "public, max-age=31536000, immutable" if release.immutable else "no-cache"
-        return FileResponse(
+        return DescriptorBoundFileResponse(
             path,
-            media_type=descriptor.media_type,
-            filename=path.name,
+            descriptor,
             headers={
                 "X-LawVM-Release-Id": release.release_id,
                 "ETag": f'"sha256:{descriptor.sha256}"',

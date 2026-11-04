@@ -519,6 +519,8 @@ class _TransitionGraphArtifact:
     path: Path
 
 
+
+
 @dataclass(frozen=True, slots=True)
 class _RegimeGraphArtifact:
     regime_id: str
@@ -749,6 +751,7 @@ class _TransitionGraphReader:
         if path not in self._artifact_paths:
             raise TransitionGraphCatalogError("attempted to open an uncatalogued transition artifact")
         return self._open_uncatalogued(path)
+
 
     def work_summary(self, statute_id: str) -> WorkSummary:
         artifact = self._require_artifact(statute_id)
@@ -999,16 +1002,7 @@ class _TransitionGraphReader:
             if row is None or row["content_json"] is None:
                 cache[content_hash] = None
             else:
-                try:
-                    node = irnode_from_dict(json.loads(row["content_json"]))
-                except (ValueError, TypeError) as exc:
-                    raise ContentBlobUndecodable(f"{content_hash}: {exc}") from exc
-                stack = [node]
-                while stack:
-                    current = stack.pop()
-                    check_structural_hash_field_domain(current)
-                    stack.extend(current.children)
-                cache[content_hash] = node
+                cache[content_hash] = _decode_content_blob(content_hash, row["content_json"])
         return cache[content_hash]
 
     @staticmethod
@@ -1450,7 +1444,7 @@ class _TransitionGraphReader:
                     blob = row["content_json"]
                     if blob is not None:
                         bytes_inspected += len(blob)
-                    text = _extract_blob_text(blob) if blob else ""
+                    text = _extract_blob_text(_decode_content_blob(row["content_hash"], blob)) if blob is not None else ""
                     if needle not in text.lower():
                         continue
                     active_rows = conn.execute(
@@ -1709,37 +1703,31 @@ def _ir_blob_text(root: IRNode) -> str:
     return " ".join(parts)
 
 
-def _extract_blob_text(raw: bytes | str) -> str:
-    """Flatten content-leaf text from a content_blobs IR subtree, in stored order.
-
-    Sibling children are visited first-to-last. Undecodable JSON raises
-    :class:`ContentBlobUndecodable` rather than looking like an empty blob.
-    """
-    parts: list[str] = []
+def _decode_content_blob(content_hash: str, raw: bytes | str) -> IRNode:
+    """Admit one blob against the existing restricted structural-hash codec."""
     try:
-        root = json.loads(raw)
+        node = irnode_from_dict(json.loads(raw))
     except (ValueError, TypeError) as exc:
-        if isinstance(raw, bytes):
-            snippet = raw[:300]
-        elif isinstance(raw, str):
-            snippet = raw[:300]
-        else:
-            snippet = type(raw).__name__
-        raise ContentBlobUndecodable(
-            f"{type(exc).__name__}: {exc}; snippet={snippet!r}"
-        ) from exc
-    stack: list[Any] = [root] if isinstance(root, dict) else []
+        raise ContentBlobUndecodable(f"{content_hash}: {exc}") from exc
+    stack = [node]
+    while stack:
+        current = stack.pop()
+        check_structural_hash_field_domain(current)
+        stack.extend(current.children)
+    if structural_subtree_hash(node) != content_hash:
+        raise TransitionGraphProjectionError("transition_graph.content_blob_hash_mismatch", content_hash)
+    return node
+
+
+def _extract_blob_text(root: IRNode) -> str:
+    """Search projection of an already admitted blob, in stored order."""
+    parts: list[str] = []
+    stack = [root]
     while stack:
         node = stack.pop()
-        if not isinstance(node, dict):
-            continue
-        text = node.get("text")
-        if isinstance(text, str) and text.strip():
-            parts.append(text)
-        children = node.get("children")
-        if isinstance(children, list):
-            for child in reversed(children):
-                stack.append(child)
+        if node.text and node.text.strip():
+            parts.append(node.text)
+        stack.extend(reversed(node.children))
     return " ".join(parts)
 
 

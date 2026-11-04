@@ -22,7 +22,7 @@ from lawvm.api.service import (
     SourceDocumentReader,
     WorkNotFoundError,
 )
-from tests.api_support import make_synthetic_transition_db, make_transition_dir, serve_app
+from tests.api_support import SYNTHETIC_CONTENT_HASH, make_synthetic_transition_db, make_transition_dir, serve_app
 
 
 def _covers(version: object, day: str) -> bool:
@@ -56,24 +56,30 @@ def _gap_database(tmp_path: Path) -> Path:
         "UPDATE meta SET value = ? WHERE key = 'change_dates'",
         (json.dumps(["2023-06-01", "2024-01-01", "2024-06-01", "2025-01-01"]),),
     )
+    from lawvm.core.ir import IRNode
+    from lawvm.core.ir_helpers import structural_subtree_hash
+    from lawvm.core.semantic_types import IRNodeKind
+
+    wide = IRNode(kind=IRNodeKind.CONTENT, text="ONLY-WIDE")
+    wide_hash = structural_subtree_hash(wide)
     rows = [
-        ("2024-01-01", "section:same", "HASH2", "t-same"),
-        ("2024-06-01", "section:same", "HASH2", None),
-        ("2025-01-01", "section:same", "HASH2", "t-restore"),
-        ("2024-01-01", "section:steady", "HASH2", None),
-        ("2024-06-01", "section:steady", "HASH2", None),
-        ("2025-01-01", "section:steady", "HASH2", None),
-        ("2024-01-01", "section:gone", "HASH2", "t-gone"),
-        ("2024-01-01", "chapter:1/section:9/subsection:1", "HASH2", None),
-        ("2025-01-01", "chapter:1/section:9/subsection:1", "HASH2", "t-back"),
-        ("2024-01-01", "chapter:1/section:1_2/leaf", "HASH2", None),
-        ("2024-01-01", "chapter:1/section:1X2/leaf", "HASH3", None),
+        ("2024-01-01", "section:same", SYNTHETIC_CONTENT_HASH, "t-same"),
+        ("2024-06-01", "section:same", SYNTHETIC_CONTENT_HASH, None),
+        ("2025-01-01", "section:same", SYNTHETIC_CONTENT_HASH, "t-restore"),
+        ("2024-01-01", "section:steady", SYNTHETIC_CONTENT_HASH, None),
+        ("2024-06-01", "section:steady", SYNTHETIC_CONTENT_HASH, None),
+        ("2025-01-01", "section:steady", SYNTHETIC_CONTENT_HASH, None),
+        ("2024-01-01", "section:gone", SYNTHETIC_CONTENT_HASH, "t-gone"),
+        ("2024-01-01", "chapter:1/section:9/subsection:1", SYNTHETIC_CONTENT_HASH, None),
+        ("2025-01-01", "chapter:1/section:9/subsection:1", SYNTHETIC_CONTENT_HASH, "t-back"),
+        ("2024-01-01", "chapter:1/section:1_2/leaf", SYNTHETIC_CONTENT_HASH, None),
+        ("2024-01-01", "chapter:1/section:1X2/leaf", wide_hash, None),
     ]
     con.execute(
         "INSERT INTO content_blobs VALUES (?, ?)",
         (
-            "HASH3",
-            json.dumps({"text": "ONLY-WIDE", "children": [], "kind": "content", "attrs": {}, "label": None}).encode(),
+            wide_hash,
+            json.dumps(wide.to_jsonable_dict()).encode(),
         ),
     )
     con.executemany("INSERT INTO active_at VALUES (?, ?, ?, ?)", rows)
@@ -103,7 +109,7 @@ def test_timeline_and_history_share_closed_intervals(tmp_path: Path) -> None:
         ("2025-01-01", None),
     ]
     assert _bounds(same_history.versions) == _bounds(same.versions)
-    assert same.versions[0].content_hash == same.versions[1].content_hash == "HASH2"
+    assert same.versions[0].content_hash == same.versions[1].content_hash == SYNTHETIC_CONTENT_HASH
     assert same_history.versions[0].content == same_history.versions[1].content
     assert "metsätuhojen" in same_history.versions[0].content
     assert not any(_covers(version, "2024-03-01") for version in same.versions)
