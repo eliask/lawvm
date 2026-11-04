@@ -3536,6 +3536,47 @@ def _check_programme_closure_from_account(
 # --- Producers ---------------------------------------------------------------
 
 
+def _fragment_composition_outcome(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    cut2: FragmentElaborationComputation,
+    cut3: ContributionConstructionComputation,
+    cut4: ProgrammeClosureComputation | None,
+) -> FragmentCompositionOutcome:
+    """Aggregate actual cuts; None is an unrequested, nonready fourth stage.
+
+    The full composition always supplies its sealed cut4. J4's historical
+    shape projection requests only cuts2/3, so cannot acquire PRODUCED here.
+    This projection is not a certificate for a supplied programme account.
+    """
+    if (
+        cut2.outcome is FragmentElaborationOutcome.PRODUCED
+        and cut3.outcome is ContributionConstructionOutcome.PRODUCED
+        and cut4 is not None
+        and cut4.outcome is ProgrammeClosureOutcome.PRODUCED
+        and not cut2.check_violations
+        and not cut3.check_violations
+        and not cut4.check_violations
+    ):
+        return FragmentCompositionOutcome.PRODUCED
+    if (
+        cut2.outcome is FragmentElaborationOutcome.CONTRADICTED
+        or cut3.outcome is ContributionConstructionOutcome.CONTRADICTED
+        or (cut4 is not None and cut4.outcome is ProgrammeClosureOutcome.CONTRADICTED)
+    ):
+        return FragmentCompositionOutcome.CONTRADICTED
+    if (
+        cut2.outcome is FragmentElaborationOutcome.UNAVAILABLE
+        or request.base_source_set.outcome is not BaseSourceSetOutcome.PRODUCED
+    ):
+        return FragmentCompositionOutcome.UNAVAILABLE
+    if genesis.outcome is EnactmentGenesisOutcome.PRODUCED and (
+        cut2.outcome is not FragmentElaborationOutcome.PRODUCED
+    ):
+        return FragmentCompositionOutcome.OBSERVATION_ONLY_CONTINUATION
+    return FragmentCompositionOutcome.WITHHELD
+
+
 def _seal_cut2(
     request: FinlandEnactmentGenesisRequest,
     genesis: FinlandEnactmentGenesisComputation,
@@ -3902,34 +3943,10 @@ def _compute_finland_body_fragment_composition(
         frontier.extend((MISSING_SOURCE_OWNED_TEMPORAL_CLAIM_RELATION, MISSING_GENESIS_GROUPING_DEPENDENCY_RELATION, MISSING_EMPTY_CLAIM_EVIDENCE))
 
     bss_outcome = str(request.base_source_set.outcome)
-    if (
-        cut2.outcome is FragmentElaborationOutcome.PRODUCED
-        and cut3.outcome is ContributionConstructionOutcome.PRODUCED
-        and cut4.outcome is ProgrammeClosureOutcome.PRODUCED
-        and not cut2.check_violations
-        and not cut3.check_violations
-        and not cut4.check_violations
-    ):
-        outcome = FragmentCompositionOutcome.PRODUCED
-    elif (
-        cut2.outcome is FragmentElaborationOutcome.CONTRADICTED
-        or cut3.outcome is ContributionConstructionOutcome.CONTRADICTED
-        or cut4.outcome is ProgrammeClosureOutcome.CONTRADICTED
-    ):
-        outcome = FragmentCompositionOutcome.CONTRADICTED
-    elif (
-        cut2.outcome is FragmentElaborationOutcome.UNAVAILABLE
-        or request.base_source_set.outcome is not BaseSourceSetOutcome.PRODUCED
-    ):
-        outcome = FragmentCompositionOutcome.UNAVAILABLE
-    elif genesis.outcome is EnactmentGenesisOutcome.PRODUCED and (
-        cut2.outcome is not FragmentElaborationOutcome.PRODUCED
-    ):
+    outcome = _fragment_composition_outcome(request, genesis, cut2, cut3, cut4)
+    if outcome is FragmentCompositionOutcome.OBSERVATION_ONLY_CONTINUATION:
         # Observation continues; composition withholds — explicit tag.
-        outcome = FragmentCompositionOutcome.OBSERVATION_ONLY_CONTINUATION
         frontier.append("observation_produced_not_composition_clear")
-    else:
-        outcome = FragmentCompositionOutcome.WITHHELD
 
     account = BodyFragmentCompositionAccount(
         composition_profile_id=composition_profile,

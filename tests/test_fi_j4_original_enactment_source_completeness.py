@@ -1622,3 +1622,135 @@ def test_adverse_2024_716_attachment_is_not_certified_by_zero_elements() -> None
         attachment_text.append(" ".join(collapsed.split()))
     assert attachment_text
     assert all(text.startswith("Liitteet") for text in attachment_text)
+
+
+@pytest.fixture(scope="module")
+def historical_fragment(spans):
+    from lawvm.finland.enactment_genesis import body_fragment_composition as body
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
+    )
+    from tests.test_fi_enactment_genesis import _closed_bss, _genesis_request
+
+    bss, raw, revision = _closed_bss(payload=spans[ORIGINAL_ENACTMENT_LOCATOR])
+    request = _genesis_request(bss, raw, revision)
+    value = body.compute_finland_body_fragment_composition(
+        request, checked_account_profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
+    )
+    assert value.check_violations == ()
+    assert value.outcome is body.FragmentCompositionOutcome.WITHHELD
+    assert value.cut2.outcome is body.FragmentElaborationOutcome.PRODUCED
+    assert value.cut3.outcome is body.ContributionConstructionOutcome.PRODUCED
+    assert value.cut4.outcome is body.ProgrammeClosureOutcome.WITHHELD
+    return value
+
+
+@pytest.mark.parametrize(
+    "cut2_status,cut3_status,cut4_status,bss_produced,genesis_produced,failed_cut,expected",
+    (
+        ("PRODUCED", "PRODUCED", "PRODUCED", True, True, None, "PRODUCED"),
+        ("PRODUCED", "PRODUCED", None, True, True, None, "WITHHELD"),
+        ("CONTRADICTED", "PRODUCED", None, True, True, None, "CONTRADICTED"),
+        ("UNAVAILABLE", "CONTRADICTED", None, False, True, None, "CONTRADICTED"),
+        ("PRODUCED", "PRODUCED", "CONTRADICTED", False, True, None, "CONTRADICTED"),
+        ("UNAVAILABLE", "PRODUCED", None, True, True, None, "UNAVAILABLE"),
+        ("PRODUCED", "PRODUCED", None, False, True, None, "UNAVAILABLE"),
+        ("WITHHELD", "WITHHELD", None, True, True, None, "OBSERVATION_ONLY_CONTINUATION"),
+        ("WITHHELD", "WITHHELD", None, True, False, None, "WITHHELD"),
+        ("PRODUCED", "UNAVAILABLE", None, True, True, None, "WITHHELD"),
+        ("PRODUCED", "PRODUCED", "UNAVAILABLE", True, True, None, "WITHHELD"),
+        ("PRODUCED", "PRODUCED", "PRODUCED", True, True, "cut2", "WITHHELD"),
+        ("PRODUCED", "PRODUCED", "PRODUCED", True, True, "cut3", "WITHHELD"),
+        ("PRODUCED", "PRODUCED", "PRODUCED", True, True, "cut4", "WITHHELD"),
+    ),
+)
+def test_composition_aggregate_preserves_negative_order_and_unrequested_stage(
+    historical_fragment, cut2_status, cut3_status, cut4_status, bss_produced,
+    genesis_produced, failed_cut, expected,
+):
+    from lawvm.finland.base_source_set.account import BaseSourceSetOutcome
+    from lawvm.finland.enactment_genesis import body_fragment_composition as body
+    from lawvm.finland.enactment_genesis.account import EnactmentGenesisOutcome
+
+    value = historical_fragment
+    # These are real cut species with synthetic outcome mutations for the pure
+    # aggregate's truth table, not imported certificates or legal positives.
+    violation = (body.FragmentCompositionCheckViolation.CUT2_CHECK_FAILED,)
+    cut2 = replace(value.cut2, outcome=body.FragmentElaborationOutcome[cut2_status],
+                   check_violations=violation if failed_cut == "cut2" else ())
+    cut3 = replace(value.cut3, outcome=body.ContributionConstructionOutcome[cut3_status],
+                   check_violations=violation if failed_cut == "cut3" else ())
+    cut4 = None if cut4_status is None else replace(
+        value.cut4, outcome=body.ProgrammeClosureOutcome[cut4_status],
+        check_violations=violation if failed_cut == "cut4" else (),
+    )
+    request = value.request if bss_produced else replace(
+        value.request, base_source_set=replace(value.request.base_source_set, outcome=BaseSourceSetOutcome.CONTRADICTED),
+    )
+    genesis = value.observation_genesis if genesis_produced else replace(
+        value.observation_genesis, outcome=EnactmentGenesisOutcome.CONTRADICTED,
+    )
+    assert body._fragment_composition_outcome(request, genesis, cut2, cut3, cut4) is body.FragmentCompositionOutcome[expected]
+
+
+def test_j4_shape_uses_actual_cuts_with_full_body_predecessor_unavailable(spans, monkeypatch):
+    from lawvm.finland.original_enactment_source_completeness import compute as owner
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("J4 rebuilt a full descendant composition")
+
+    # Poison exactly the old producer binding; its removal is the cutover.
+    monkeypatch.setattr(owner, "compute_finland_body_fragment_composition", forbidden, raising=False)
+    result = _compute(spans[ORIGINAL_ENACTMENT_LOCATOR])
+    assert check_original_enactment_source_completeness(result) == ()
+    assert result.account.fragment_claimed_scope == FRAGMENT_CLAIMED_SCOPE
+    assert result.account.fragment_composition_outcome == "FragmentCompositionWithheld"
+    assert result.account.fragment_contribution_eids == _EMITTED
+    assert result.account.selected_legal_state_present is False
+
+
+@pytest.mark.parametrize("status", ("WITHHELD", "UNAVAILABLE", "CONTRADICTED"))
+def test_j4_projects_actual_nonproduced_cut3_without_inventing_scope(spans, monkeypatch, status):
+    from lawvm.finland.enactment_genesis import body_fragment_composition as body
+    from lawvm.finland.original_enactment_source_completeness import compute as owner
+
+    real = owner._seal_cut3
+    def unavailable(*args, **kwargs):
+        cut = real(*args, **kwargs)
+        return replace(cut, outcome=body.ContributionConstructionOutcome[status], product=None)
+    monkeypatch.setattr(owner, "_seal_cut3", unavailable)
+    result = _compute(spans[ORIGINAL_ENACTMENT_LOCATOR])
+    assert result.account.fragment_claimed_scope is None
+    expected = "FragmentCompositionContradicted" if status == "CONTRADICTED" else "FragmentCompositionWithheld"
+    assert result.account.fragment_composition_outcome == expected
+    assert result.account.selected_legal_state_present is False
+
+
+def test_j4_shape_is_independent_of_outer_depth_and_restores_failed_attempt(spans, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from lawvm.finland.enactment_genesis import body_fragment_composition as body
+    from lawvm.finland.original_enactment_source_completeness import compute as owner
+
+    raw = spans[ORIGINAL_ENACTMENT_LOCATOR]
+    baseline = _compute(raw)
+    def nested(depth):
+        token = body._composition_depth.set(depth)
+        try:
+            result = _compute(raw)
+            assert body._composition_depth.get() == depth
+            return result
+        finally:
+            body._composition_depth.reset(token)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(nested, (0, 7)))
+    assert all(result == baseline for result in results)
+    real = owner._seal_cut3
+    def interrupted(*args, **kwargs):
+        raise RuntimeError("shape interruption")
+    with monkeypatch.context() as patch:
+        patch.setattr(owner, "_seal_cut3", interrupted)
+        with pytest.raises(RuntimeError, match="shape interruption"):
+            nested(11)
+    assert body._composition_depth.get() == 0
+    assert owner._seal_cut3 is real
+    assert _compute(raw) == baseline

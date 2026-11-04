@@ -596,3 +596,47 @@ def test_undeclared_construction_parent_remains_refused(native: OriginalBodyNati
     subject = citation.fragment_programme_citation_subject(native.request, value.observation_genesis, supplied)
     assert subject.outcome is citation.FragmentProgrammeCitationOutcome.WITHHELD
     assert subject.composition_root is subject.cut4_closure_root is None
+
+
+def test_modern_programme_receives_j4_without_full_body_shape_reentry(native, monkeypatch):
+    from lawvm.finland.original_enactment_source_completeness import compute as completeness
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("J4 reconstructed the full fragment composition")
+
+    monkeypatch.setattr(completeness, "compute_finland_body_fragment_composition", forbidden, raising=False)
+    real = body.compute_finland_body_fragment_composition
+    def no_historical_shape(*args, **kwargs):
+        if kwargs.get("checked_account_profile_id") == claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST:
+            forbidden()
+        return real(*args, **kwargs)
+    monkeypatch.setattr(body, "compute_finland_body_fragment_composition", no_historical_shape)
+    def interrupted(*args, **kwargs):
+        raise RuntimeError("J4 shape interruption inside modern composition")
+    with monkeypatch.context() as patch:
+        patch.setattr(completeness, "_seal_cut3", interrupted)
+        with pytest.raises(RuntimeError, match="J4 shape interruption"):
+            body.compute_finland_body_fragment_composition(
+                native.request, observation_genesis=native.composition.observation_genesis,
+            )
+    assert body._composition_depth.get() == 0
+    assert body._source_owned_close_depth.get() == 0
+    assert body._check_depth.get() == 0
+    assert body._owner_check.get() is False
+    value = body.compute_finland_body_fragment_composition(
+        native.request, observation_genesis=native.composition.observation_genesis,
+    )
+    assert body.check_finland_body_fragment_composition(native.request, value) == ()
+    assert value.fpcp.account.account_root == native.composition.fpcp.account.account_root
+    assert value.composition_root == native.composition.composition_root
+    assert value.claim_root == native.composition.claim_root
+    assert len(value.cut4.commitment.members) == 9
+    assert value.account.checked_finland_base_origin is None
+    assert value.account.legal_state_value is None
+    assert value.account.base_history_origin is None
+    reference = citation.assemble_fragment_programme_checked_reference(
+        native.request, value.observation_genesis, value,
+    )
+    assert citation.check_fragment_programme_checked_reference(
+        native.request, reference, value.observation_genesis, value,
+    ) == ()

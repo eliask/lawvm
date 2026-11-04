@@ -45,7 +45,9 @@ from lawvm.finland.enactment_genesis.account import (
     PlainSectionContentDispositionKind,
 )
 from lawvm.finland.enactment_genesis.body_fragment_composition import (
-    compute_finland_body_fragment_composition,
+    _fragment_composition_outcome,
+    _seal_cut2,
+    _seal_cut3,
 )
 from lawvm.finland.enactment_genesis.compute import (
     compute_finland_enactment_genesis,
@@ -1117,19 +1119,15 @@ def compute_original_enactment_source_completeness(
         )
 
     plain = genesis.elaboration.account.plain_section_content
-    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
-        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
-    )
-
     # V0 records the historical shape-only cut2/3 probe, including its
     # withheld composition outcome. Descendant programme readiness is not
     # this ancestor's proposition or a candidate-selected fallback.
-    composition = compute_finland_body_fragment_composition(
-        genesis_request,
-        observation_genesis=genesis,
-        checked_account_profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
+    fragment_cut2 = _seal_cut2(genesis_request, genesis)
+    fragment_cut3 = _seal_cut3(genesis_request, genesis, fragment_cut2)
+    fragment_outcome = _fragment_composition_outcome(
+        genesis_request, genesis, fragment_cut2, fragment_cut3, cut4=None,
     )
-    product = composition.cut3.product
+    product = fragment_cut3.product
     fragment_scope = None if product is None else product.claimed_scope
     fragment_keys = tuple(
         contribution.contribution_key for contribution in plain.contributions
@@ -1170,7 +1168,7 @@ def compute_original_enactment_source_completeness(
             fragment_keys=fragment_keys,
             fragment_eids=fragment_eids,
             fragment_scope=fragment_scope,
-            fragment_outcome=str(composition.outcome),
+            fragment_outcome=str(fragment_outcome),
             eid_refused=eid_refused,
             fragment_refused=flags.fragment_refused,
             closure_refused=flags.closure_refused,
@@ -1318,7 +1316,7 @@ def compute_original_enactment_source_completeness(
         fragment_keys=fragment_keys,
         fragment_eids=fragment_eids,
         fragment_scope=fragment_scope,
-        fragment_outcome=str(composition.outcome),
+        fragment_outcome=str(fragment_outcome),
         body_recording=(
             RECORDING_INCLUDED_LEGAL_CONTENT if body_included else None
         ),
