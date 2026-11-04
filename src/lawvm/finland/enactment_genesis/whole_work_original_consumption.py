@@ -46,7 +46,6 @@ The citation does not mint a checked origin and does not make the
 original effective on its retained date.
 """
 
-from __future__ import annotations
 
 import contextvars
 from dataclasses import dataclass, replace
