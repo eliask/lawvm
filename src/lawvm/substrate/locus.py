@@ -38,6 +38,7 @@ firewall, design §22.3 — they MUST NOT enter any legal-state / selection root
 import datetime as _dt
 import json
 import re
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -679,6 +680,24 @@ def export_snapshot_pack(
     emit_overlay: bool = True,
     quiet: bool = False,
 ) -> SnapshotResult:
+    """Emit a LOCUS snapshot pack, retiring layer handles on every exit."""
+    with ExitStack() as resources:
+        return _export_snapshot_pack(
+            parquet_glob, key, out_dir, rows=rows, emit_overlay=emit_overlay,
+            quiet=quiet, resources=resources,
+        )
+
+
+def _export_snapshot_pack(
+    parquet_glob: str,
+    key: WorkKey,
+    out_dir: str | Path,
+    *,
+    rows: Sequence[LocusRow] | None = None,
+    emit_overlay: bool = True,
+    quiet: bool = False,
+    resources: ExitStack,
+) -> SnapshotResult:
     """Read one LOCUS work, induce its address tree, emit a sparse snapshot pack.
 
     ``rows`` may be supplied directly (tests / synthetic works); otherwise they
@@ -703,7 +722,7 @@ def export_snapshot_pack(
 
     writers: dict[str, _LayerWriter] = {}
     for kind, fname, root_fn in _FILLED_LAYERS:
-        writers[kind] = _LayerWriter(out / fname, root_fn)
+        writers[kind] = _LayerWriter(out / fname, root_fn, resources=resources)
     for reserved in _RESERVED_DIRS:
         (out / reserved).mkdir(parents=True, exist_ok=True)
 

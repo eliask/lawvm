@@ -55,6 +55,7 @@ import datetime as _dt
 import json
 import re
 import xml.etree.ElementTree as ET
+from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -675,6 +676,27 @@ def export_eu_regulation_pack(
     created_at: str | None = None,
     quiet: bool = False,
 ) -> tuple[EuIngestResult, IngestedEuWork]:
+    """Emit an EU snapshot pack, retiring layer handles on every exit."""
+    with ExitStack() as resources:
+        return _export_eu_regulation_pack(
+            formex_path, celex=celex, out_dir=out_dir, title=title, nodes=nodes,
+            ingest_date=ingest_date, created_at=created_at, quiet=quiet,
+            resources=resources,
+        )
+
+
+def _export_eu_regulation_pack(
+    formex_path: str | Path,
+    *,
+    celex: str,
+    out_dir: str | Path,
+    title: str | None = None,
+    nodes: Sequence[EuStructNode] | None = None,
+    ingest_date: str = DEFAULT_INGEST_DATE,
+    created_at: str | None = None,
+    quiet: bool = False,
+    resources: ExitStack,
+) -> tuple[EuIngestResult, IngestedEuWork]:
     """Ingest a consolidated EU regulation Formex → addressable snapshot pack.
 
     Returns the emitted-pack summary AND the :class:`IngestedEuWork` node index
@@ -698,7 +720,7 @@ def export_eu_regulation_pack(
 
     writers: dict[str, _LayerWriter] = {}
     for kind, fname, root_fn in _FILLED_LAYERS:
-        writers[kind] = _LayerWriter(out / fname, root_fn)
+        writers[kind] = _LayerWriter(out / fname, root_fn, resources=resources)
     for reserved in _RESERVED_DIRS:
         (out / reserved).mkdir(parents=True, exist_ok=True)
 
