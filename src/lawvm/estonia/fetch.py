@@ -77,8 +77,9 @@ def open_rt_archive_immutable(db_path: Path | None = None) -> Any:
     that fills in the EE default path when ``db_path`` is omitted.  See that
     function's docstring for the full local Linux environment / ``immutable=1`` rationale.
 
-    Use ONLY for read-only consumers such as parallel bench workers — never for
-    acquisition paths that write to the archive.
+    The caller must own a checkpointed main file frozen for the read lifetime.
+    A configured corpus path or absence of a current writer is insufficient.
+    Ordinary readers use ``open_rt_archive(..., readonly=True)``.
     """
     from lawvm.substrate.worker_pool import open_farchive_immutable
 

@@ -4,9 +4,8 @@ Provides a context manager for ProcessPoolExecutor that ensures worker
 processes are terminated on exit, signal (SIGTERM/SIGINT), or crash.
 Without this, workers forked from a killed parent survive as orphans.
 
-Also provides :func:`open_farchive_immutable` — a shared helper for parallel
-bench workers that need a concurrent-safe read-only Farchive handle.  See its
-docstring for the local Linux environment / ``immutable=1`` rationale.
+Also provides :func:`open_farchive_immutable` for caller-owned sealed snapshots.
+Ordinary corpus readers must use WAL-aware read-only archive handles.
 """
 import atexit
 import signal
@@ -38,11 +37,12 @@ def open_farchive_immutable(db_path: Path) -> Any:
     ``unable to open database file`` from WAL/writer-lock setup).
     ``immutable=1`` sidesteps both by never engaging the WAL machinery.
 
-    Correctness contract: the caller must guarantee no writer is committing to
-    the archive during the read.  For bench replay paths that only read static
-    corpus blobs this is always true — any WAL present at open time has already
-    been checkpointed into the main file.  Use ONLY for read-only consumers
-    such as parallel bench workers — never for acquisition / write paths.
+    Correctness contract: the caller must supply a complete checkpointed main
+    file and guarantee that file stays unchanged for the handle's lifetime.
+    No active writer alone does not establish that premise: committed data
+    can remain in WAL after a writer closes. This helper ignores WAL and does
+    not construct, checkpoint, or seal a snapshot. Configured corpus paths
+    without that custody must use ordinary WAL-aware read-only handles.
 
     This function is the jurisdiction-neutral factoring of
     ``lawvm.estonia.fetch.open_rt_archive_immutable`` (substrate owner, not

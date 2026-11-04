@@ -31,7 +31,6 @@ from lawvm.estonia.fetch import (
     extract_effective_date,
     fetch_rt_xml,
     open_rt_archive,
-    open_rt_archive_immutable,
 )
 from lawvm.estonia.replay import replay_ee_to_pit
 from lawvm.estonia.residual_reporting import (
@@ -498,15 +497,9 @@ def _score_one_pair_worker(item: tuple[str, str, str]) -> _BenchResult:
     """
     gid, base_id, oracle_id = item
     _, title = _WORKER_META.get(gid, (0, ""))
-    # Workers only READ statute blobs for replay — they never store. Open the
-    # Farchive with SQLite ``immutable=1`` (see open_rt_archive_immutable): this
-    # skips the ``PRAGMA journal_mode=WAL`` + writer-lock setup that a read-WRITE
-    # open performs (which surfaced ``unable to open database file`` under
-    # concurrency) AND the ``-wal``/``-shm`` mapping that a plain ``mode=ro``
-    # open still performs (which surfaced ``disk I/O error`` under concurrency on
-    # local Linux environment). Each worker gets an independent immutable snapshot of the shared
-    # ~12 GB archive with no shared write state (#210).
-    archive = open_rt_archive_immutable(Path(_WORKER_DB_PATH))
+    # A configured corpus path is not a sealed main-file snapshot. Keep
+    # committed WAL content visible without permitting source writes.
+    archive = open_rt_archive(Path(_WORKER_DB_PATH), readonly=True)
     try:
         return _score_one_pair(gid, base_id, oracle_id, title, archive)
     finally:
@@ -530,14 +523,9 @@ def _run_bench(
         db_path = str(archive._db_path)
 
         # Release the driver's own archive connection BEFORE spawning workers.
-        # The parallel path scores every pair inside worker processes (each opens
-        # its own immutable snapshot) and never touches this connection again. If
-        # the driver opened the archive read-WRITE (the historical default for an
-        # existing path), leaving that connection live keeps the ``-wal``/``-shm``
-        # sidecar mapped, which is exactly what makes the concurrent worker reads
-        # fail with ``disk I/O error`` on local Linux environment. Closing it first lets every worker
-        # map the main database file cleanly (#210). Safe because the sequential
-        # fallback below is the only branch that still uses ``archive``.
+        # The parallel path scores every pair inside worker processes with
+        # independent WAL-aware readers; it never uses this connection again.
+        # Closing it releases the driver's resources, not a snapshot seal.
         close = getattr(archive, "close", None)
         if callable(close):
             close()
@@ -963,12 +951,8 @@ def main(args) -> None:
 
     # The bench driver is a pure reader: it loads pairs from the corpus CSV (or
     # indexes the archive via ``_conn``) and, in the sequential path, only reads
-    # statute blobs. It never stores. Open read-only so the driver does not take
-    # a read-WRITE ``journal_mode=WAL`` connection — a live writer connection
-    # leaves the ``-wal``/``-shm`` sidecars mapped, which is what makes the
-    # concurrent immutable worker opens fail (``unable to open database file`` /
-    # ``disk I/O error``) on local Linux environment. Mirrors _run_single_statute's read-only open
-    # (#210).
+    # statute blobs. It never stores. Driver and worker readers both retain
+    # visibility of committed WAL content without opening a source writer.
     archive = open_rt_archive(db_path, readonly=True)
     if use_csv:
         print(f"Loading corpus from CSV: {corpus_csv_path}")

@@ -150,6 +150,116 @@ def test_open_farchive_immutable_never_creates_missing_archive(
     assert list(tmp_path.iterdir()) == []
 
 
+@pytest.fixture
+def _committed_wal_archive(tmp_path: Path):
+    """A closed writer leaves a commit in WAL behind an older read transaction."""
+    import sqlite3
+    from farchive import Farchive
+
+    path = tmp_path / "unsealed.farchive"
+    with Farchive(path) as archive:
+        archive.store("test://first", b"first")
+    anchor = None
+    try:
+        with Farchive(path) as writer:
+            writer._conn.execute("PRAGMA wal_autocheckpoint=0")
+            anchor = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
+            anchor.execute("BEGIN")
+            assert anchor.execute("SELECT count(*) FROM locator_span").fetchone() == (1,)
+            writer.store("test://second", b"committed WAL payload")
+            assert writer._conn.in_transaction is False
+        assert path.with_name(path.name + "-wal").stat().st_size > 0
+        # This reproduces the predecessor's incomplete view; no active writer
+        # is needed for immutable mode to omit an already committed source.
+        with open_farchive_immutable(path) as unsealed:
+            assert unsealed.get("test://second") is None
+        before = path.read_bytes()
+        yield path
+        assert path.read_bytes() == before
+    finally:
+        if anchor is not None:
+            anchor.close()
+
+
+def _assert_bench_worker_reads_committed_wal(
+    _committed_wal_archive: Path, monkeypatch: pytest.MonkeyPatch, route: str,
+) -> None:
+    """Real worker archive paths; downstream legal scoring is stubbed."""
+    from lawvm.tools import _worker_pool
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("unsealed worker source reached the retired immutable route")
+
+    monkeypatch.setattr(worker_pool, "open_farchive_immutable", forbidden)
+    monkeypatch.setattr(_worker_pool, "open_farchive_immutable", forbidden)
+    observed = []
+    path = _committed_wal_archive
+    if route == "ee":
+        from lawvm.tools import ee_bench
+
+        def score(_group, _base, _oracle, _title, archive):
+            observed.append(archive.get("test://second"))
+            return b"scored"
+
+        monkeypatch.setattr(ee_bench, "_WORKER_DB_PATH", str(path))
+        monkeypatch.setattr(ee_bench, "_score_one_pair", score)
+        assert ee_bench._score_one_pair_worker(("group", "base", "oracle")) == b"scored"
+    elif route == "uk":
+        from lawvm.tools import uk_bench
+
+        def score(_entry, archive, **kwargs):
+            observed.append(archive.get("test://second"))
+            return uk_bench._BenchResult(
+                statute_id="test", act_type="ukpga", year=2000,
+                n_effects=0, n_enacted_eids=0, n_oracle_eids=0, n_common=0,
+                score=1.0, bench_status="OK",
+            )
+
+        monkeypatch.setattr(uk_bench, "_WORKER_DB_PATH", str(path))
+        monkeypatch.setattr(uk_bench, "_score_statute", score)
+        assert uk_bench._score_statute_worker({"statute_id": "test"}).bench_status == "OK"
+    else:
+        from lawvm.tools import nz_bench
+
+        def score(archive, _work, _path):
+            observed.append(archive.get("test://second"))
+            return b"scored"
+
+        monkeypatch.setattr(nz_bench, "_WORKER_ARCHIVE", None)
+        monkeypatch.setattr(nz_bench, "_WORKER_CACHE_CM", None)
+        monkeypatch.setattr(nz_bench, "_WORKER_DB_PATH", None)
+        monkeypatch.setattr(nz_bench, "_score_one_work", score)
+        try:
+            nz_bench._worker_init(str(path))
+            assert nz_bench._score_one_work_worker("work") == b"scored"
+        finally:
+            if nz_bench._WORKER_CACHE_CM is not None:
+                nz_bench._WORKER_CACHE_CM.__exit__(None, None, None)
+    assert observed == [b"committed WAL payload"]
+
+
+def _bench_wal_reader_process(route: str, path: str) -> int:
+    import os
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        _assert_bench_worker_reads_committed_wal(Path(path), monkeypatch, route)
+    return os.getpid()
+
+
+@pytest.mark.parametrize("route", ("ee", "uk", "nz"))
+def test_bench_worker_reads_committed_wal_without_immutable_predecessor(
+    _committed_wal_archive: Path, route: str,
+) -> None:
+    import os
+    from concurrent.futures import ProcessPoolExecutor
+
+    with ProcessPoolExecutor(max_workers=1) as pool:
+        child_pid = pool.submit(
+            _bench_wal_reader_process, route, str(_committed_wal_archive),
+        ).result(timeout=30)
+    assert child_pid != os.getpid()
+
+
 # ---------------------------------------------------------------------------
 # Forkserver-safe initializer picklability tests (#210 / #223)
 # ---------------------------------------------------------------------------

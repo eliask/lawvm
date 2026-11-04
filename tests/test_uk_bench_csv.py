@@ -5066,15 +5066,11 @@ def test_uk_bench_records_unclassified_exception_as_typed_observation(monkeypatc
 
 
 def test_uk_bench_worker_archive_open_failure_becomes_typed_row(monkeypatch) -> None:
-    # _score_statute_worker now uses open_farchive_immutable (from _worker_pool)
-    # instead of Farchive directly.  Patch the function at its source module so
-    # the local import inside the worker body picks up the replacement (#223).
-    from lawvm.tools import _worker_pool
-
-    def fail_open(_path: object) -> Farchive:
+    def fail_open(_path: object, *, readonly: bool) -> Farchive:
+        assert readonly is True
         raise RuntimeError("worker archive open failed")
 
-    monkeypatch.setattr(_worker_pool, "open_farchive_immutable", fail_open)
+    monkeypatch.setattr(uk_bench, "Farchive", fail_open)
     monkeypatch.setattr(uk_bench, "_WORKER_DB_PATH", "missing.farchive")
     monkeypatch.setattr(uk_bench, "_WORKER_ALLOW_METADATA_BACKFILL", False)
     monkeypatch.setattr(uk_bench, "_WORKER_ALLOW_ORACLE_ALIGNMENT", False)

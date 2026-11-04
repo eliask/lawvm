@@ -3326,19 +3326,13 @@ def _score_statute_worker(entry: dict[str, Any]) -> _BenchResult:
     """Top-level picklable wrapper for parallel execution.
 
     Opens its own Farchive per worker process using module-level globals set
-    by the pool initializer (_configure_uk_bench_worker).  The archive is
-    opened with SQLite ``immutable=1`` so concurrent readers on local Linux environment do not
-    race on the ``-wal``/``-shm`` sidecar: ``mode=ro`` still maps the sidecar
-    and surfaces ``disk I/O error`` under concurrency; a plain read-WRITE open
-    surfaces ``unable to open database file`` from the writer-lock.
-    ``immutable=1`` sidesteps both (see open_farchive_immutable in
-    _worker_pool for the full rationale; #210 / #223).
+    by the pool initializer (_configure_uk_bench_worker). The configured path
+    has no snapshot seal, so a WAL-aware read-only handle must retain every
+    committed source blob, including content absent from the main file.
     """
-    from lawvm.tools._worker_pool import open_farchive_immutable
-
     row_t0 = time.perf_counter()
     try:
-        archive = open_farchive_immutable(Path(_WORKER_DB_PATH))
+        archive = Farchive(Path(_WORKER_DB_PATH), readonly=True)
     # lawvm-failloud: typed worker archive-open result preserves the failure.
     except Exception as exc:
         result = _bench_exception_result(
