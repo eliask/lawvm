@@ -82,7 +82,10 @@ def native() -> NativeOriginal:
     ) -> body.FinlandBaseBodyFragmentComputation:
         result = real(
             request, observation_genesis=observation_genesis,
-            checked_account_profile_id=checked_account_profile_id,
+            checked_account_profile_id=(
+                f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4
+                if checked_account_profile_id is None else checked_account_profile_id
+            ),
         )
         captures.append(result)
         return result
@@ -362,12 +365,12 @@ def test_real_composition_receiver_rejects_coherent_foreign_atom_classification(
     # Seed a corrupted projection producer, including its coherent account and
     # roots. The actual receiving checker must independently read source.
     monkeypatch.setattr(body, "close_source_owned_programme", lambda *args: forged_closure)
-    violations = body.check_finland_body_fragment_composition(native.request, forged)
+    violations = body.check_finland_body_fragment_composition(native.request, forged, checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4)
     assert body.FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH in violations
     if profile == "current":
         # The full owning checker, not a producer/closure comparison, is live.
         monkeypatch.setattr(f, "check_fragment_programme_claims", lambda *args, **kwargs: ())
-        assert body.check_finland_body_fragment_composition(native.request, forged) == ()
+        assert body.check_finland_body_fragment_composition(native.request, forged, checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4) == ()
 
 
 def test_coherently_rekeyed_source_keeps_its_actual_revision_spelling(native: NativeOriginal) -> None:
@@ -407,4 +410,4 @@ def test_real_receiver_rejects_resealed_foreign_atom_metadata(
     assert any(fact.section_eid == "sec_2" and fact.retained_classification == RETAINED_REGULATED_ACTION_CONDITION for fact in closure.represented_conditions)
     forged = _composition_with_source_account(native.composition, forged_account)
     monkeypatch.setattr(body, "close_source_owned_programme", lambda *args: closure)
-    assert body.FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH in body.check_finland_body_fragment_composition(native.request, forged)
+    assert body.FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH in body.check_finland_body_fragment_composition(native.request, forged, checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4)

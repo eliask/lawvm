@@ -9147,7 +9147,7 @@ def test_source_owned_closure_retains_owner_dispositions_for_pinned_original() -
         _source_owned_temporal_claim_available,
     )
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
-        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5,
         TEMPORAL_APPLICABILITY_POPULATION,
         FragmentProgrammeClaimOutcome,
     )
@@ -9196,7 +9196,9 @@ def test_source_owned_closure_retains_owner_dispositions_for_pinned_original() -
     assert type(by_eid["sec_5"].contribution) is ExclusionListContribution
     assert type(by_eid["sec_6"].contribution) is OperativeTableContribution
     assert type(by_eid["sec_7"].contribution) is OperativeTableContribution
+    assert len(composition.cut2.account.assignments) == 9
     assert composition.cut4.commitment is not None
+    assert len(composition.cut4.commitment.members) == 9
     assert all(
         row.claim_kind is FragmentTemporalClaimKind.SOURCE_FIXED_DATE_RETAINED
         for row in composition.cut4.commitment.temporal_claims
@@ -9210,7 +9212,7 @@ def test_source_owned_closure_retains_owner_dispositions_for_pinned_original() -
         is False
     )
     assert composition.fpcp is not None
-    assert composition.fpcp.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4
+    assert composition.fpcp.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5
     assert composition.fpcp.account.outcome is FragmentProgrammeClaimOutcome.PRODUCED
     assert all(
         row.unresolved_temporal_applicability is True
@@ -9249,7 +9251,7 @@ def test_source_owned_closure_retains_owner_dispositions_for_pinned_original() -
     assert closure.grouping_evidence_root
     assert (
         closure.owner_profile_id
-        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4
+        == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5
     )
     assert closure.owner_account_root
     programme = received.checked_programme

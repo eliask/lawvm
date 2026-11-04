@@ -247,9 +247,9 @@ def test_actual_receiver_rejects_copied_positive_when_original_obligation_popula
     _inject_original_foreign_obligation(native, monkeypatch, relation=f.GENESIS_GROUPING_DEPENDENCY_POPULATION, order="after")
     # The old favorable account is coherently rooted and closed, but no longer
     # covers the independently captured original syntax-owner obligation.
-    assert body.FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH in body.check_finland_body_fragment_composition(native.request, native.composition)
+    assert body.FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH in body.check_finland_body_fragment_composition(native.request, native.composition, checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4)
     monkeypatch.setattr(f, "check_fragment_programme_claims", lambda *args, **kwargs: ())
-    assert body.check_finland_body_fragment_composition(native.request, native.composition) == ()
+    assert body.check_finland_body_fragment_composition(native.request, native.composition, checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4) == ()
 
 
 def test_current_receiver_rejects_source3_downgrade_and_checks_without_predecessor(native: NativeOriginal, monkeypatch):
@@ -257,11 +257,11 @@ def test_current_receiver_rejects_source3_downgrade_and_checks_without_predecess
         raise AssertionError("predecessor producer reached current receiving boundary")
 
     monkeypatch.setattr(body, "close_source_owned_programme", unavailable)
-    assert body.check_finland_body_fragment_composition(native.request, native.composition) == ()
+    assert body.check_finland_body_fragment_composition(native.request, native.composition, checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4) == ()
     old = native.source3.account
     assert _check(native, old) == () and old.named_residuals
     legacy = _composition_with_source_account(native.composition, old)
-    assert body.FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH in body.check_finland_body_fragment_composition(native.request, legacy)
+    assert body.FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH in body.check_finland_body_fragment_composition(native.request, legacy, checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4)
 
 
 def test_successful_ravc_alone_cannot_account_for_other_inline_constructions(native: NativeOriginal, monkeypatch):
@@ -295,9 +295,9 @@ def test_actual_consumer_rejects_resealed_inline_identity_substitution(native: N
     forged = _reseal(account, coverage_atoms=tuple(changed if a is actual else a for a in account.coverage_atoms))
     closure = body._source_owned_closure_from_account(forged, profile_read=True)
     computation = _composition_with_source_account(native.composition, forged)
-    assert body.FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH in body.check_finland_body_fragment_composition(native.request, computation)
+    assert body.FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH in body.check_finland_body_fragment_composition(native.request, computation, checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4)
     monkeypatch.setattr(f, "check_fragment_programme_claims", lambda *args, **kwargs: ())
-    assert body.check_finland_body_fragment_composition(native.request, computation) == ()
+    assert body.check_finland_body_fragment_composition(native.request, computation, checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4) == ()
 
 
 @pytest.mark.parametrize("mutation", ["omit", "duplicate"])

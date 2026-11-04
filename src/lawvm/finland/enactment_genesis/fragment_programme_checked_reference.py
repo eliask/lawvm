@@ -1,15 +1,15 @@
-"""Checked reference to a produced plain-section fragment programme.
+"""Checked reference to a produced scoped BODY programme.
 
 The reference cites the received claim account on ``FinlandBaseBodyFragmentComputation``.
 Historical J3 artifacts retain an explicit verification route.
 It is not stored on that account. It does not mint ``CheckedFinlandBaseOrigin``,
 a full-work origin, ``LegalStateValue``, or ``BaseHistoryOrigin``, and it does
-not authorize mutation. A plain-section fragment is not a full-work origin.
-On original 2023/127 the plain-section builder emits sec_2, sec_3, sec_4,
-sec_8, and sec_9. It requires a leaf paragraph. sec_1 contains an inline
-``i``. sec_5 is an intro plus numbered paragraphs. sec_6 and sec_7 are a
-lead paragraph plus a table. Those four stay ``unsupported_shape`` on the
-plain-section account. This citation consumes the original-content
+not authorize mutation. A scoped BODY programme is not a full-work origin.
+The qualified default original 2023/127 programme contains all nine admitted
+BODY section contributions and their independently checked member claims.
+The explicit historical plain builder still emits sec_2, sec_3, sec_4,
+sec_8 and sec_9; rich sections remain unsupported on that ancestor bank.
+This citation consumes the original-content
 population root already bound into the observation programme. When that
 root is the admitted inline, list, and table membership, those section
 occurrence ids leave this reference's unsupported report. A missing root
@@ -277,6 +277,21 @@ def citation_blockers(
     )
     if composition_violations:
         blockers.append(FragmentProgrammeCitationBlocker.COMPOSITION_CHECK_NONEMPTY)
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        _expected_programme_profile,
+        _ready_programme_account,
+    )
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5
+
+    expected = None
+    if composition_violations:
+        expected = _expected_programme_profile(request, checked_account_profile_id, nested=False)
+        if expected == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5:
+            # A rejected modern graph is unavailable to this projection. A
+            # typed shape refusal must not be followed by reads of the absent
+            # fields that caused it. Historical blocker bytes stay explicit.
+            blockers.append(FragmentProgrammeCitationBlocker.FPCP_NOT_READY)
+            return tuple(blockers)
     if (
         composition.outcome is not FragmentCompositionOutcome.PRODUCED
         or composition.cut4.outcome is not ProgrammeClosureOutcome.PRODUCED
@@ -284,11 +299,6 @@ def citation_blockers(
         blockers.append(FragmentProgrammeCitationBlocker.COMPOSITION_NOT_PRODUCED)
     if composition.cut4.commitment is None:
         blockers.append(FragmentProgrammeCitationBlocker.CUT4_COMMITMENT_ABSENT)
-    from lawvm.finland.enactment_genesis.body_fragment_composition import (
-        _expected_programme_profile,
-        _ready_programme_account,
-    )
-
     # A freshly received produced cut-4 already establishes every readiness
     # law for this exact account. Do not traverse/hash it again merely to
     # project the same proposition into a citation.
@@ -296,9 +306,13 @@ def citation_blockers(
     if not ready:
         # A cut withheld for another cause may still retain ready historical
         # evidence. Preserve that narrower blocker distinction.
-        expected = _expected_programme_profile(request, checked_account_profile_id, nested=False)
+        if expected is None:
+            expected = _expected_programme_profile(request, checked_account_profile_id, nested=False)
         account = None if composition_violations or composition.fpcp is None else composition.fpcp.account
-        ready = (
+        # Source5's actual received cut-4 is its ready proposition. No
+        # favorable carried account on an unavailable ancestor can qualify
+        # this fallback. Historical blocker distinctions retain their laws.
+        ready = expected != FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5 and (
             _ready_programme_account(
                 account,
                 ordered_contribution_keys=composition.cut2.account.ordered_contribution_keys,
@@ -363,24 +377,32 @@ def fragment_programme_citation_subject(
 ) -> FragmentProgrammeCitationSubject:
     """Receive the original subject once, then project this composition."""
     blockers = citation_blockers(request, genesis, composition, checked_account_profile_id=checked_account_profile_id)
+    if FragmentProgrammeCitationBlocker.COMPOSITION_CHECK_NONEMPTY in blockers:
+        from lawvm.finland.enactment_genesis.body_fragment_composition import _expected_programme_profile
+        from lawvm.finland.enactment_genesis.fragment_programme_claims import FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5
+
+        if _expected_programme_profile(request, checked_account_profile_id, nested=False) == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5:
+            return _citation_subject_from_received_composition(request, genesis, None, blockers=blockers)
     return _citation_subject_from_received_composition(request, genesis, composition, blockers=blockers)
 
 
 def _citation_subject_from_received_composition(
     request: FinlandEnactmentGenesisRequest,
     genesis,
-    composition: FinlandBaseBodyFragmentComputation,
+    composition: FinlandBaseBodyFragmentComputation | None,
     *,
     blockers: tuple[FragmentProgrammeCitationBlocker, ...],
 ) -> FragmentProgrammeCitationSubject:
     """Pure projection inside the exact computation already received.
 
     No public checker accepts these blockers as qualification. The external
-    reference receiver derives them itself from the original subject.
+    reference receiver derives them itself from the original subject. A
+    modern composition rejected by that receiver contributes no bindings;
+    independent genesis evidence remains available on the withheld subject.
     """
-    cited = not blockers
-    commitment = composition.cut4.commitment
-    fpcp = composition.fpcp
+    cited = composition is not None and not blockers
+    commitment = None if composition is None else composition.cut4.commitment
+    fpcp = None if composition is None else composition.fpcp
     projections: tuple[FragmentProgrammeTemporalProjection, ...] = ()
     calendar_dates: tuple[str, ...] = ()
     grouping_disposition: str | None = None
@@ -415,9 +437,9 @@ def _citation_subject_from_received_composition(
         calendar_dates=calendar_dates,
         grouping_dependency_disposition=grouping_disposition,
         grouping_dependency_evidence_root=grouping_evidence,
-        composition_claim_root=composition.claim_root,
-        composition_root=composition.composition_root,
-        cut4_closure_root=composition.cut4.closure_root,
+        composition_claim_root=None if composition is None else composition.claim_root,
+        composition_root=None if composition is None else composition.composition_root,
+        cut4_closure_root=None if composition is None else composition.cut4.closure_root,
         fpcp_profile_id=None if fpcp is None else fpcp.account.profile_id,
         fpcp_account_root=None if fpcp is None else fpcp.account.account_root,
         observation_programme_root=genesis.programme_root,

@@ -338,15 +338,17 @@ class AddressClosedProfileCheckRefused:
 AddressClosedProfileCheck = AddressClosedProfileCheckProduced | AddressClosedProfileCheckRefused
 
 
-def check_address_closed_profile(
+def address_closed_profile_refusals(
     profile: AddressClosedProfile,
     candidate: AddressClosedCandidate,
-) -> AddressClosedProfileCheck:
-    """Check ``candidate`` against one declared address-closed profile.
+) -> tuple[AddressClosedRefusal, ...]:
+    """Validate admitted contributions without constructing a legal state.
 
     Missing, surplus, duplicate, and misplaced content refuse the candidate.
     A misplaced child is named and left where the candidate put it: the check
-    does not reparent, reorder, drop, or produce a corrected state.
+    does not reparent, reorder, drop, or produce a corrected value. Enactment
+    construction may consume this relation before the planner closes actual
+    initial states. Empty refusals establish only the declared profile match.
     """
 
     if type(profile) is not AddressClosedProfile or type(candidate) is not AddressClosedCandidate:
@@ -421,7 +423,15 @@ def check_address_closed_profile(
                     OccurrenceRefusalSubject(occurrence),
                 )
             )
-    unique = tuple(sorted(set(refusals), key=_refusal_sort_key))
+    return tuple(sorted(set(refusals), key=_refusal_sort_key))
+
+
+def check_address_closed_profile(
+    profile: AddressClosedProfile,
+    candidate: AddressClosedCandidate,
+) -> AddressClosedProfileCheck:
+    """Check the declared profile, then construct its address-closed state."""
+    unique = address_closed_profile_refusals(profile, candidate)
     if unique:
         return AddressClosedProfileCheckRefused(unique)
     return AddressClosedProfileCheckProduced(_owned_state(profile))

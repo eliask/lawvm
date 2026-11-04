@@ -18,7 +18,7 @@ from lawvm.finland.enactment_genesis.original_section_construction import (
     constructed_section_root,
 )
 from lawvm.finland.enactment_genesis import original_section_construction as construction
-from tests.test_fi_source_revision_inline_condition import NativeOriginal, native as native_source_fixture
+from tests.test_fi_original_body_programme import OriginalBodyNative as NativeOriginal, native as native_source_fixture
 from lawvm.finland.original_enactment_source_completeness.content_families import SourceSpanRole
 
 native = native_source_fixture
@@ -108,15 +108,28 @@ def test_actual_body_checks_actual_application_before_accepting_resealed_commitm
 def test_rich_guard_is_live_at_actual_body_receiver(native: NativeOriginal, monkeypatch):
     from lawvm.finland.enactment_genesis import fragment_programme_checked_reference as citation
 
-    proposed = _faulty_application(native, "sec_6", monkeypatch, lambda value: _replace_first_cell(value, text="invented empty-cell content"))
+    # Attrs share the structural root, so the source mapping guard is the
+    # deciding premise. A changed content root also meets the new C2 join.
+    proposed = _faulty_application(native, "sec_6", monkeypatch, lambda value: _replace_first_cell(value, attrs={"invented_legal_field": "hidden"}))
     forged = _replace_section(native, proposed)
     assert body.FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH in body.check_finland_body_fragment_composition(native.request, forged)
     rejected = citation.assemble_fragment_programme_checked_reference(native.request, forged.observation_genesis, forged)
     assert rejected.outcome is citation.FragmentProgrammeCitationOutcome.WITHHELD
     monkeypatch.setattr(original, "check_constructed_original_section", lambda *args, **kwargs: True)
+    monkeypatch.setattr(original, "_receive_constructed_original_value", lambda source, candidate, **kwargs: (candidate.section_value, structural_subtree_hash(candidate.section_value)))
     assert body.check_finland_body_fragment_composition(native.request, forged) == ()
     unsafe = citation.assemble_fragment_programme_checked_reference(native.request, forged.observation_genesis, forged)
     assert unsafe.outcome is citation.FragmentProgrammeCitationOutcome.CITED
+
+
+def test_changed_rich_value_cannot_reuse_the_previous_programme(native: NativeOriginal, monkeypatch):
+    proposed = _faulty_application(native, "sec_6", monkeypatch, lambda value: _replace_first_cell(value, text="invented empty-cell content"))
+    forged = _replace_section(native, proposed)
+    monkeypatch.setattr(original, "check_constructed_original_section", lambda *args, **kwargs: True)
+    monkeypatch.setattr(original, "_receive_constructed_original_value", lambda source, candidate, **kwargs: (candidate.section_value, structural_subtree_hash(candidate.section_value)))
+    issues = body.check_finland_body_fragment_composition(native.request, forged)
+    assert body.FragmentCompositionCheckViolation.CUT2_CHECK_FAILED in issues
+    assert body.FragmentCompositionCheckViolation.ASSIGNMENT_COVERAGE in issues
 
 
 @pytest.mark.parametrize("mutation", ("bool_coordinate", "int_checked", "foreign_occurrence"))
@@ -152,6 +165,7 @@ def test_same_text_unique_source_occurrence_swap_is_not_legal_binding(native: Na
     forged = _replace_section(native, proposed)
     assert body.FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH in body.check_finland_body_fragment_composition(native.request, forged)
     monkeypatch.setattr(original, "check_constructed_original_section", lambda *args, **kwargs: True)
+    monkeypatch.setattr(original, "_receive_constructed_original_value", lambda source, candidate, **kwargs: (candidate.section_value, structural_subtree_hash(candidate.section_value)))
     assert body.check_finland_body_fragment_composition(native.request, forged) == ()
 
 
@@ -255,6 +269,7 @@ def test_actual_body_requires_registered_source_enum_members(native: NativeOrigi
     forged = _replace_section(native, proposed)
     assert body.FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH in body.check_finland_body_fragment_composition(native.request, forged)
     monkeypatch.setattr(original, "check_constructed_original_section", lambda *args, **kwargs: True)
+    monkeypatch.setattr(original, "_receive_constructed_original_value", lambda source, candidate, **kwargs: (candidate.section_value, structural_subtree_hash(candidate.section_value)))
     assert body.check_finland_body_fragment_composition(native.request, forged) == ()
 
 
@@ -427,7 +442,7 @@ def test_owned_original_and_actual_plan_observe_live_rich_admission(native: Nati
     assert positive.programme_consumption.programme is healthy
     assert positive.programme_consumption.programme.sections[5].section_value == healthy.sections[5].section_value
     assert len(healthy.sections) == 9
-    assert len(native.composition.cut4.commitment.members) == 5
+    assert len(native.composition.cut4.commitment.members) == 9
 
     real_construct = construction.construct_rich_section_ir
 
@@ -450,6 +465,7 @@ def test_owned_original_and_actual_plan_observe_live_rich_admission(native: Nati
     assert rejected_plan.programme_consumption.status is EffectiveTimeProgrammeStatus.WITHHELD
 
     monkeypatch.setattr(original, "check_constructed_original_section", lambda *args, **kwargs: True)
+    monkeypatch.setattr(original, "_receive_constructed_original_value", lambda source, candidate, **kwargs: (candidate.section_value, structural_subtree_hash(candidate.section_value)))
     unsafe = receive_owned()
     assert unsafe.status is original.WholeWorkOriginalConsumptionStatus.CONSUMED
     unsafe_plan = plan(unsafe)
@@ -536,12 +552,13 @@ def test_modern_producer_and_body_receiver_have_one_bounded_source_pass(native: 
     real_read = original.read_rich_section_source
     real_propose = original.construct_original_section
     real_check = original.check_constructed_original_section
-    real_root = construction._constructed_section_root_from_value
+    real_value_check = original._receive_constructed_original_value
+    real_root = construction._constructed_section_root_from_core
     real_application = construction.construct_rich_section_ir
     real_visit = construction._source_attributes_hold
     real_ir_visit = construction._node_holds
     real_hash = construction.structural_subtree_hash
-    real_receive = original._modern_original_receipt_holds
+    real_receive = original._receive_original_body_inputs
     real_ancestor = genesis_checker.check_finland_enactment_genesis
     real_parse = etree.fromstring
 
@@ -565,6 +582,10 @@ def test_modern_producer_and_body_receiver_have_one_bounded_source_pass(native: 
     def check(*args, **kwargs):
         counts["check"] += 1
         return real_check(*args, **kwargs)
+
+    def value_check(*args, **kwargs):
+        counts["check"] += 1
+        return real_value_check(*args, **kwargs)
 
     def root(*args, **kwargs):
         counts["root"] += 1
@@ -606,12 +627,13 @@ def test_modern_producer_and_body_receiver_have_one_bounded_source_pass(native: 
     monkeypatch.setattr(original, "read_rich_section_source", read)
     monkeypatch.setattr(original, "construct_original_section", propose)
     monkeypatch.setattr(original, "check_constructed_original_section", check)
-    monkeypatch.setattr(construction, "_constructed_section_root_from_value", root)
+    monkeypatch.setattr(original, "_receive_constructed_original_value", value_check)
+    monkeypatch.setattr(construction, "_constructed_section_root_from_core", root)
     monkeypatch.setattr(construction, "construct_rich_section_ir", application)
     monkeypatch.setattr(construction, "_source_attributes_hold", visit)
     monkeypatch.setattr(construction, "_node_holds", ir_visit)
     monkeypatch.setattr(construction, "structural_subtree_hash", hash_value)
-    monkeypatch.setattr(original, "_modern_original_receipt_holds", receive)
+    monkeypatch.setattr(original, "_receive_original_body_inputs", receive)
     monkeypatch.setattr(genesis_checker, "check_finland_enactment_genesis", ancestor)
     monkeypatch.setattr(etree, "fromstring", parse)
     produced = original.consume_whole_work_original(native.composition.observation_genesis)

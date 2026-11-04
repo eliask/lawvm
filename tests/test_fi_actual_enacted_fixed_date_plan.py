@@ -4183,7 +4183,7 @@ print(closed[0].closed_input_root, results[0].account.account_root)
 def test_source_owned_closure_projects_retained_date_without_flipping_not_computed() -> None:
     """Exact-source closure evidence never becomes an executable plan or origin.
 
-    The native 2023/127 source4 account closes with its actual-coordinate
+    The native 2023/127 BODY9 account closes with its actual-coordinate
     inline supersession proof. Its fixed date and represented conditions project
     without changing NOT_COMPUTED, the synthetic plan date, or any plan root.
     Signing remains issuance. Explicit source3 keeps its residual frontier.
@@ -4436,12 +4436,12 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     )
     from lawvm.finland.regulated_action_validity import RETAINED_REGULATED_ACTION_CONDITION
 
-    owner_profile = claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4
+    owner_profile = claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5
     archive_payload = get_corpus().read_source("2023/127")
     assert archive_payload is not None
     source_accounts = []
     compositions = []
-    real_claims = claims.compute_fragment_programme_claims
+    real_claims = claims._compute_original_body_claims
     real_compose_compute = body_mod.compute_finland_body_fragment_composition
 
     def _record_claims(*args, **kwargs):
@@ -4455,7 +4455,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
         compositions.append(result)
         return result
 
-    claims.compute_fragment_programme_claims = _record_claims
+    claims._compute_original_body_claims = _record_claims
     body_mod.compute_finland_body_fragment_composition = _record_composition
     try:
         composed = compose_owned_whole_work_original(
@@ -4464,7 +4464,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
             source_universe=original_enactment_universe(fi_original_enactment_source_w3a_primary_v0()),
         )
     finally:
-        claims.compute_fragment_programme_claims = real_claims
+        claims._compute_original_body_claims = real_claims
         body_mod.compute_finland_body_fragment_composition = real_compose_compute
 
     composed_closure = composed.source_owned_closure
@@ -4554,18 +4554,42 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     )
     assert actual_tail.section_eid == "sec_1"
     assert "calendar_date" not in SpanSupersessionRecord.__dataclass_fields__
-    assert close_source_owned_programme(outer.request, outer.observation_genesis, outer.cut2) == composed_closure
-    assert _receive_source_owned_programme(outer.request, outer.observation_genesis, outer.cut2, stored_account) == (
-        composed_closure,
-        False,
+    assert len(outer.cut2.account.assignments) == len(outer.cut4.commitment.members) == 9
+
+    def _receive_current(value, account):
+        from lawvm.finland.enactment_genesis.whole_work_original_consumption import _receive_original_body_inputs
+
+        inputs = _receive_original_body_inputs(value.observation_genesis, value.whole_work_original)
+        assert inputs is not None
+        received_account = body_mod._receive_exact_claim_account(
+            value.request, value.observation_genesis, value.cut2, account,
+            expected_profile_id=owner_profile, original_inputs=inputs,
+        )
+        if received_account is None:
+            return _withheld_source_owned_closure(), True
+        return _source_owned_closure_from_account(received_account, profile_read=True), False
+
+    assert _receive_current(outer, stored_account) == (composed_closure, False)
+    # Standalone source4 projection and source3 residual evidence retain the
+    # explicit historical five-member subject, never the new nine-member root.
+    historical = real_compose_compute(
+        outer.request, observation_genesis=outer.observation_genesis,
+        checked_account_profile_id=claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
     )
+    assert historical.check_violations == ()
+    assert len(historical.cut2.account.assignments) == 5
+    historical_closure = historical.source_owned_closure
+    assert close_source_owned_programme(historical.request, historical.observation_genesis, historical.cut2) == historical_closure
+    assert _receive_source_owned_programme(
+        historical.request, historical.observation_genesis, historical.cut2, historical.fpcp.account,
+    ) == (historical_closure, False)
 
     # The explicit source3 route remains a meaningful residual-frontier control.
-    previous = real_claims(
+    previous = claims.compute_fragment_programme_claims(
         outer.request,
         outer.observation_genesis,
-        cut2_account_root=outer.cut2.account.account_root,
-        ordered_contribution_keys=outer.cut2.account.ordered_contribution_keys,
+        cut2_account_root=historical.cut2.account.account_root,
+        ordered_contribution_keys=historical.cut2.account.ordered_contribution_keys,
         profile_id=claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3,
         source_bytes=archive_payload,
     )
@@ -4721,9 +4745,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     )
     assert _source_owned_closure_from_account(date_account, profile_read=True) == date_closure
     for bad_account, bad_closure in ((forged_account, forged_closure), (date_account, date_closure)):
-        refused, failed = _receive_source_owned_programme(
-            outer.request, outer.observation_genesis, outer.cut2, bad_account
-        )
+        refused, failed = _receive_current(outer, bad_account)
         assert failed is True
         assert refused == _withheld_source_owned_closure()
         bad_read = dataclasses.replace(outer, fpcp=dataclasses.replace(outer.fpcp, account=bad_account, check_violations=()))
@@ -4838,20 +4860,18 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
             _injected.append(bad_account)
             return dataclasses.replace(result, account=bad_account, check_violations=())
 
-        claims.compute_fragment_programme_claims = _inject
+        claims._compute_original_body_claims = _inject
         try:
             attacked = real_compose_compute(outer.request, observation_genesis=outer.observation_genesis)
         finally:
-            claims.compute_fragment_programme_claims = real_claims
+            claims._compute_original_body_claims = real_claims
         assert injected, mutate.__name__
         assert any(attacked.source_construction_account is account for account in injected)
         assert FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH in attacked.check_violations
         assert attacked.account.checked_finland_base_origin is None
         assert attacked.whole_work_original.checked_programme is None
         assert attacked.sentence3_supersession_observation is None
-        withheld, failed = _receive_source_owned_programme(
-            attacked.request, attacked.observation_genesis, attacked.cut2, attacked.source_construction_account
-        )
+        withheld, failed = _receive_current(attacked, attacked.source_construction_account)
         assert failed is True
         assert withheld == _withheld_source_owned_closure()
         loss_result = _project_on_plan(withheld)

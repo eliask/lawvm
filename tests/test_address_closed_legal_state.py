@@ -30,6 +30,7 @@ from lawvm.core.address_closed_legal_state import (
     LocusRefusalSubject,
     OccurrenceRefusalSubject,
     WorkRefusalSubject,
+    address_closed_profile_refusals,
     check_address_closed_profile,
     project_address_closed_refusal_reason,
     same_address_closed_state,
@@ -160,6 +161,23 @@ def test_matching_candidate_keeps_admitted_content_and_excludes_identity() -> No
         assert "as_of" not in names
     assert "identity" not in {field.name for field in dataclasses.fields(AddressClosedProfile)}
     assert "identity" not in {field.name for field in dataclasses.fields(AddressClosedCandidate)}
+
+
+def test_contribution_profile_validation_does_not_construct_state(monkeypatch) -> None:
+    profile = _profile()
+    candidate = _candidate_for(profile)
+    missing = replace(candidate, loci=())
+    old_refused = check_address_closed_profile(profile, missing)
+    assert type(old_refused) is AddressClosedProfileCheckRefused
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("contribution validation constructed or rooted a state")
+
+    monkeypatch.setattr(owner, "_owned_state", forbidden)
+    monkeypatch.setattr(owner, "_value_root", forbidden)
+    assert address_closed_profile_refusals(profile, candidate) == ()
+    assert address_closed_profile_refusals(profile, missing) == old_refused.refusals
+    assert check_address_closed_profile(profile, missing) == old_refused
 
 
 def test_missing_surplus_duplicate_and_reordered_content_fail() -> None:

@@ -1,4 +1,4 @@
-"""Exact-source readiness is received from one source4 account.
+"""Historical exact-source readiness is received from one explicit source4 account.
 
 This qualifies original 2023/127 only; it does not mint full-work origin or
 legal-state/value authority. Historical J3 remains an explicit checked route.
@@ -35,7 +35,7 @@ def _with_account(native, account):
     )
 
 
-def test_native_default_shares_one_account_through_cut4_and_citation(native: NativeOriginal):
+def test_explicit_source4_shares_one_account_through_cut4_and_citation(native: NativeOriginal):
     c = native.composition
     assert c.fpcp is not None and c.fpcp.profile_id == V4
     assert c.source_construction_account is c.fpcp.account
@@ -46,7 +46,7 @@ def test_native_default_shares_one_account_through_cut4_and_citation(native: Nat
     assert c.outcome is body.FragmentCompositionOutcome.PRODUCED
     assert c.cut4.outcome is body.ProgrammeClosureOutcome.PRODUCED
     assert c.source_owned_closure.closed and c.source_owned_closure.value_query_withheld
-    assert c.check_violations == body.check_finland_body_fragment_composition(native.request, c) == ()
+    assert c.check_violations == body.check_finland_body_fragment_composition(native.request, c, checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4) == ()
     assert c.cut4.commitment is not None
     assert len(c.cut4.commitment.members) == len(c.cut2.account.ordered_contribution_keys) == 5
     assert tuple(row.contribution_key for row in c.cut4.commitment.members) == c.cut2.account.ordered_contribution_keys
@@ -63,7 +63,7 @@ def test_native_default_shares_one_account_through_cut4_and_citation(native: Nat
     assert reference.authorizes_mutation is False and reference.full_work_checked_origin is None
     assert c.account.checked_finland_base_origin is c.account.legal_state_value is c.account.base_history_origin is None
     assert (
-        citation.check_fragment_programme_checked_reference(native.request, reference, c.observation_genesis, c) == ()
+        citation.check_fragment_programme_checked_reference(native.request, reference, c.observation_genesis, c, checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4) == ()
     )
     assert not f.shared_exact_checked_account_ready(
         c.fpcp.account,
@@ -75,7 +75,7 @@ def test_native_default_shares_one_account_through_cut4_and_citation(native: Nat
     )
 
 
-def test_modern_default_does_not_build_predecessor_or_readiness_copy(native: NativeOriginal, monkeypatch):
+def test_explicit_source4_does_not_build_predecessor_or_readiness_copy(native: NativeOriginal, monkeypatch):
     real = f.compute_fragment_programme_claims
     calls = []
 
@@ -93,7 +93,7 @@ def test_modern_default_does_not_build_predecessor_or_readiness_copy(native: Nat
     monkeypatch.setattr(f, "_produce_j3_received_account", forbidden)
     c = body.compute_finland_body_fragment_composition(
         native.request, observation_genesis=native.composition.observation_genesis
-    )
+    , checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4)
     assert calls == [V4]
     assert c.check_violations == () and c.cut4.outcome is body.ProgrammeClosureOutcome.PRODUCED
     assert c.whole_work_original.checked_programme is not None
@@ -151,13 +151,13 @@ def test_each_untrusted_boundary_freshly_checks_owner_once(native: NativeOrigina
     monkeypatch.setattr(f, "_span_table_baseline_and_residuals", population)
     c = body.compute_finland_body_fragment_composition(
         native.request, observation_genesis=native.composition.observation_genesis
-    )
+    , checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4)
     assert c.check_violations == ()
     assert (
         len(calls) == len(readiness) == 2 and len(populations) == len(account_roots) == 3
     )  # producer population/check, then receiving join
     for action in (
-        lambda: body.check_finland_body_fragment_composition(native.request, c),
+        lambda: body.check_finland_body_fragment_composition(native.request, c, checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4),
         lambda: body.check_programme_closure(
             native.request,
             c.observation_genesis,
@@ -169,7 +169,7 @@ def test_each_untrusted_boundary_freshly_checks_owner_once(native: NativeOrigina
         ),
         lambda: citation.check_fragment_programme_checked_reference(
             native.request, c.whole_work_original.checked_programme, c.observation_genesis, c
-        ),
+        , checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4),
     ):
         before = len(calls)
         assert action() == ()
@@ -213,7 +213,7 @@ def test_resealed_account_cannot_supply_its_own_ready_population(native: NativeO
         "rich_proof": {"table_extensions": ()},
     }[mutation]
     forged = _with_account(native, _reseal(a, **changes))
-    assert body.check_finland_body_fragment_composition(native.request, forged)
+    assert body.check_finland_body_fragment_composition(native.request, forged, checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4)
     assert body.check_programme_closure(
         native.request,
         forged.observation_genesis,
@@ -225,18 +225,18 @@ def test_resealed_account_cannot_supply_its_own_ready_population(native: NativeO
     )
     assert citation.check_fragment_programme_checked_reference(
         native.request, forged.whole_work_original.checked_programme, forged.observation_genesis, forged
-    )
+    , checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4)
 
 
 def test_coherent_profile_downgrade_does_not_select_historical_receiver(native: NativeOriginal):
     forged = _with_account(native, _reseal(native.composition.fpcp.account, profile_id=J3))
     assert (
         body.FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
-        in body.check_finland_body_fragment_composition(native.request, forged)
+        in body.check_finland_body_fragment_composition(native.request, forged, checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4)
     )
     assert citation.check_fragment_programme_checked_reference(
         native.request, forged.whole_work_original.checked_programme, forged.observation_genesis, forged
-    )
+    , checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4)
 
 
 def test_body_and_citation_rejection_observe_live_owner_not_carried_empty_tuple(native: NativeOriginal, monkeypatch):
@@ -256,12 +256,12 @@ def test_body_and_citation_rejection_observe_live_owner_not_carried_empty_tuple(
     forged = _with_account(native, _reseal(a, atom_dispositions=dispositions))
     ref = forged.whole_work_original.checked_programme
     assert forged.source_owned_closure.closed
-    assert body.check_finland_body_fragment_composition(native.request, forged)
-    assert citation.check_fragment_programme_checked_reference(native.request, ref, forged.observation_genesis, forged)
+    assert body.check_finland_body_fragment_composition(native.request, forged, checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4)
+    assert citation.check_fragment_programme_checked_reference(native.request, ref, forged.observation_genesis, forged, checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4)
     monkeypatch.setattr(f, "check_fragment_programme_claims", lambda *args, **kwargs: ())
-    assert body.check_finland_body_fragment_composition(native.request, forged) == ()
+    assert body.check_finland_body_fragment_composition(native.request, forged, checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4) == ()
     assert (
-        citation.check_fragment_programme_checked_reference(native.request, ref, forged.observation_genesis, forged)
+        citation.check_fragment_programme_checked_reference(native.request, ref, forged.observation_genesis, forged, checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4)
         == ()
     )
 
@@ -272,7 +272,7 @@ def test_intended_source_with_invalid_custody_does_not_fall_back_to_first(native
     assert body._source4_family_requested(request)
     c = body.compute_finland_body_fragment_composition(
         request, observation_genesis=native.composition.observation_genesis
-    )
+    , checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4)
     assert c.fpcp is None
     assert c.whole_work_original.checked_programme is None
     assert c.source_construction_account is None
@@ -292,11 +292,11 @@ def test_citation_receives_original_membership_and_sections_independently(native
         changed = replace(c, observation_genesis=replace(c.observation_genesis, original_content_membership=None))
     assert (
         body.FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH
-        in body.check_finland_body_fragment_composition(native.request, changed)
+        in body.check_finland_body_fragment_composition(native.request, changed, checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4)
     )
     assert citation.check_fragment_programme_checked_reference(
         native.request, changed.whole_work_original.checked_programme, changed.observation_genesis, changed
-    )
+    , checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4)
     assert changed.account.checked_finland_base_origin is None
 
 
@@ -489,16 +489,16 @@ def test_modern_owner_independently_checks_root_without_post_owner_rehash(native
     forged = _with_account(native, a)
     assert (
         body.FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
-        in body.check_finland_body_fragment_composition(native.request, forged)
+        in body.check_finland_body_fragment_composition(native.request, forged, checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4)
     )
     assert citation.check_fragment_programme_checked_reference(
         native.request, forged.whole_work_original.checked_programme, forged.observation_genesis, forged
-    )
+    , checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4)
     monkeypatch.setattr(f, "check_fragment_programme_claims", lambda *args, **kwargs: ())
-    assert body.check_finland_body_fragment_composition(native.request, forged) == ()
+    assert body.check_finland_body_fragment_composition(native.request, forged, checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4) == ()
     assert (
         citation.check_fragment_programme_checked_reference(
             native.request, forged.whole_work_original.checked_programme, forged.observation_genesis, forged
-        )
+        , checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4)
         == ()
     )

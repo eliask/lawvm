@@ -17,8 +17,10 @@ and frame views derive from that immutable application; caller IR is not
 stored or cached. The actual derived mapping is independently checked.
 Plain sections share the typed section value their existing owner built.
 The body-section population comes from original topology before content
-family filtering. This scoped construction does not widen the existing
-five-member fragment programme or establish a full-work legal state.
+family filtering. The qualified default programme now consumes all nine
+BODY contributions under its construction profile. The explicit historical
+plain-five programme remains separate. Neither scoped product establishes a
+full-work legal state, complete non-BODY population or checked origin.
 
 The explicit source-projection-v3 route retains its earlier rich source-only
 rows and roots. Other sources keep that unqualified source-reading route.
@@ -64,7 +66,7 @@ if TYPE_CHECKING:
     from lawvm.finland.enactment_genesis.request import FinlandEnactmentGenesisRequest
 
 from lawvm.core.ir import IRNode
-from lawvm.core.ir_helpers import irnode_to_text
+from lawvm.core.ir_helpers import irnode_to_text, structural_subtree_hash
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.base_source_set.compartments import BaseCompartmentKind
 from lawvm.finland.base_source_set.roles import BaseSourceRole
@@ -96,6 +98,7 @@ from lawvm.finland.enactment_genesis.original_section_construction import (
     FI_ORIGINAL_SECTION_SOURCE_PROJECTION_V3,
     ConstructedOriginalSection,
     RichSectionSource,
+    _receive_constructed_original_value,
     check_constructed_original_section,
     construct_original_section,
     read_rich_section_source,
@@ -443,6 +446,24 @@ class _OriginalSectionInput:
     rich: RichSectionSource | None
 
 
+@dataclass(frozen=True, slots=True)
+class _OriginalBodyInputs:
+    """Local source/value custody for one immutable construction boundary.
+
+    This scratch is never carried on a receipt or accepted by a public
+    receiver. It preserves the actual locally checked IR for construction
+    profile and commitment use, rather than deriving it again after its
+    mapping check. Its structural commitments are derived with those exact
+    values, not independently supplied or rehashed by each subsequent cut.
+    The original receipt remains the sole retained value.
+    """
+
+    original: WholeWorkOriginalConsumption
+    sources: tuple[_OriginalSectionInput, ...]
+    values: tuple[IRNode, ...]
+    structural_roots: tuple[str, ...] = ()
+
+
 def _modern_original_source_inputs(
     computation: FinlandEnactmentGenesisComputation,
 ) -> tuple[tuple[_OriginalSectionInput, ...], WholeWorkOriginalWithholdReason | None]:
@@ -530,13 +551,25 @@ def _plain_original_section(source: _OriginalSectionInput) -> ConsumedOriginalSe
 def _construct_modern_original(
     computation: FinlandEnactmentGenesisComputation,
 ) -> WholeWorkOriginalConsumption:
+    return _construct_modern_original_inputs(computation).original
+
+
+def _construct_modern_original_inputs(
+    computation: FinlandEnactmentGenesisComputation,
+) -> _OriginalBodyInputs:
     sources, reason = _modern_original_source_inputs(computation)
     if reason is not None:
-        return _withheld(computation.request.work_id, computation.account.full_work_claim, reason)
+        return _OriginalBodyInputs(
+            _withheld(computation.request.work_id, computation.account.full_work_claim, reason), (), (),
+        )
     sections: list[ConsumedOriginalSection | ConstructedOriginalSection] = []
+    values: list[IRNode] = []
+    structural_roots: list[str] = []
     for source in sources:
         if source.plain is not None:
             sections.append(_plain_original_section(source))
+            values.append(source.plain.section_value)
+            structural_roots.append(structural_subtree_hash(source.plain.section_value))
             continue
         rich = source.rich
         if rich is None:
@@ -546,18 +579,75 @@ def _construct_modern_original(
             parent_occurrence_id=source.placement_parent_occurrence_id, source_order=source.source_order,
             source_subject_root=computation.request.request_root,
         )
-        if not check_constructed_original_section(
+        received = _receive_constructed_original_value(
             rich, proposed, revision_id=source.revision_id, section_occurrence_id=source.occurrence.occurrence_id,
             parent_occurrence_id=source.placement_parent_occurrence_id, source_order=source.source_order,
             source_subject_root=computation.request.request_root,
-        ):
-            return _withheld(computation.request.work_id, computation.account.full_work_claim, WholeWorkOriginalWithholdReason.CHECK_REFUSED)
+        )
+        if received is None:
+            return _OriginalBodyInputs(
+                _withheld(computation.request.work_id, computation.account.full_work_claim, WholeWorkOriginalWithholdReason.CHECK_REFUSED),
+                (), (),
+            )
         sections.append(proposed)
-    return WholeWorkOriginalConsumption(
+        value, core = received
+        values.append(value)
+        structural_roots.append(core)
+    original = WholeWorkOriginalConsumption(
         status=WholeWorkOriginalConsumptionStatus.CONSUMED,
         work_id=computation.request.work_id, full_work_claim=computation.account.full_work_claim,
         sections=tuple(sections), withhold_reason=None,
     )
+    return _OriginalBodyInputs(original, sources, tuple(values), tuple(structural_roots))
+
+
+def _receive_original_body_inputs(
+    computation: FinlandEnactmentGenesisComputation,
+    candidate: WholeWorkOriginalConsumption,
+) -> _OriginalBodyInputs | None:
+    """Receive the actual original and retain its checked local IR once.
+
+    The enclosing public boundary checks genesis; this step independently
+    declares all original source inputs and directly receives the supplied
+    section applications. Neither a caller's status nor its population
+    chooses the denominator. No supplied rich IR graph enters this check.
+    A carried citation is deliberately outside this ancestor proposition;
+    the composition/citation receiver independently checks it afterwards.
+    """
+    if not _original_receipt_header_species_holds(candidate):
+        return None
+    if candidate.work_id != computation.request.work_id or candidate.full_work_claim is not computation.account.full_work_claim:
+        return None
+    sources, reason = _modern_original_source_inputs(computation)
+    if reason is not None:
+        if candidate.status is WholeWorkOriginalConsumptionStatus.WITHHELD and candidate.withhold_reason is reason and not candidate.sections:
+            return _OriginalBodyInputs(candidate, (), ())
+        return None
+    if candidate.status is not WholeWorkOriginalConsumptionStatus.CONSUMED or candidate.withhold_reason is not None or len(candidate.sections) != len(sources):
+        return None
+    values: list[IRNode] = []
+    structural_roots: list[str] = []
+    for source, section in zip(sources, candidate.sections, strict=True):
+        if source.plain is not None:
+            if type(section) is not ConsumedOriginalSection or not _plain_received_section_holds(section, source):
+                return None
+            values.append(source.plain.section_value)
+            structural_roots.append(structural_subtree_hash(source.plain.section_value))
+            continue
+        if type(section) is not ConstructedOriginalSection or source.rich is None:
+            return None
+        received = _receive_constructed_original_value(
+            source.rich, section, revision_id=source.revision_id,
+            section_occurrence_id=source.occurrence.occurrence_id,
+            parent_occurrence_id=source.placement_parent_occurrence_id,
+            source_order=source.source_order, source_subject_root=computation.request.request_root,
+        )
+        if received is None:
+            return None
+        value, core = received
+        values.append(value)
+        structural_roots.append(core)
+    return _OriginalBodyInputs(candidate, sources, tuple(values), tuple(structural_roots))
 
 
 def _plain_received_section_holds(candidate: ConsumedOriginalSection, source: _OriginalSectionInput) -> bool:

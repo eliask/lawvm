@@ -460,6 +460,11 @@ def check_rich_section_ir(
 
 def _constructed_section_root_from_value(section: ConstructedOriginalSection, value: IRNode) -> str:
     """Bind the exact source subject and profile; not a LegalStateValueRoot."""
+    return _constructed_section_root_from_core(section, structural_subtree_hash(value))
+
+
+def _constructed_section_root_from_core(section: ConstructedOriginalSection, core: str) -> str:
+    """Project a pure commitment already derived from this local value."""
     return leaf_hash("fi.whole_work_original.section_content.v4", {
         "profile_id": section.profile_id,
         "source_subject_root": section.source_subject_root,
@@ -467,7 +472,7 @@ def _constructed_section_root_from_value(section: ConstructedOriginalSection, va
         "placement_parent_occurrence_id": section.placement_parent_occurrence_id,
         "source_order": section.source_order,
         "source": asdict(section.source),
-        "legal_structure_root": structural_subtree_hash(value),
+        "legal_structure_root": core,
     })
 
 
@@ -534,9 +539,28 @@ def check_constructed_original_section(
     source_order: int,
     source_subject_root: str,
 ) -> bool:
+    """Receive the source application without retaining its derived legal IR."""
+    return _receive_constructed_original_value(
+        source, candidate, revision_id=revision_id,
+        section_occurrence_id=section_occurrence_id,
+        parent_occurrence_id=parent_occurrence_id, source_order=source_order,
+        source_subject_root=source_subject_root,
+    ) is not None
+
+
+def _receive_constructed_original_value(
+    source: RichSectionSource,
+    candidate: ConstructedOriginalSection,
+    *,
+    revision_id: str,
+    section_occurrence_id: str,
+    parent_occurrence_id: str | None,
+    source_order: int,
+    source_subject_root: str,
+) -> tuple[IRNode, str] | None:
     """Receive the candidate directly against independently bound source."""
     if not constructed_section_species_holds(candidate):
-        return False
+        return None
     if (
         candidate.profile_id != FI_ORIGINAL_SECTION_LEGAL_CONTRIBUTION_V1
         or candidate.source_subject_root != source_subject_root
@@ -547,8 +571,9 @@ def check_constructed_original_section(
         or candidate.source_order != source_order
         or candidate.source != source
     ):
-        return False
+        return None
     value = candidate.section_value
     if not check_rich_section_ir(source.frame, source.subsection_label, source.contribution, value):
-        return False
-    return candidate.content_root == _constructed_section_root_from_value(candidate, value)
+        return None
+    core = structural_subtree_hash(value)
+    return (value, core) if candidate.content_root == _constructed_section_root_from_core(candidate, core) else None

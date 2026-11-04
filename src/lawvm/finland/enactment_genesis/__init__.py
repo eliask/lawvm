@@ -1,30 +1,12 @@
-"""Observation-only Finland enactment-genesis shadow and fragment composition.
+"""Finland source genesis and independently checked BODY programme evidence.
 
-Implements ``notes/LAWVM_BASE_ORIGIN_PROGRAM.md`` §14 step 3 shadow: consume a
-frozen Produced base-source-set and a checked exact source-topology
-computation, elaborate role-level and structural observation terminals, qualify
-bounded plain direct-section content into an unplaced content bank, build a
-genesis programme observation, and independently check it.
-
-Also hosts the connected body-fragment composition candidate
-(``fi_plain_section_body_fragment_origin_composition_v1``) joining cut-2
-fragment elaboration, cut-3 contribution construction, and cut-4 programme
-closure on the Int-P plain-section subject. Emission remains BANK. The
-composition account does not mint ``CheckedFinlandBaseOrigin``, a checked
-fragment reference, ``LegalStateValue``, or ``BaseHistoryOrigin``.
-``fragment_programme_checked_reference`` cites a produced plain-section
-fragment programme from outside that account, withholds full-work origin, and
-authorizes no mutation. No serving ``initial_state`` cutover, no chapter-seed /
-replay / timeline / PIT / oracle wiring. Observation ``Produced`` alone is not
-composition CLEAR.
-
-FPCP (``fi_fragment_programme_claim_population_v1/first``) is the
-WITHHOLD-honest producer/checker for commencement / applicability / grouping
-evidence retained on the fragment-programme claim account. Nonclaims: no
-helper flip of ``_source_owned_*``, no positive cut-4 projection of owned
-non-``MISSING_SEMANTICS`` kinds, no mint / serving / ``SelectedLegalStateCut``.
-A side closure may retain that source-construction owner's dispositions.
-It does not flip those helpers or project those kinds onto cut-4.
+The qualified original-body route admits nine source-bound section values,
+constructs their contribution profile, and closes a checked fragment programme
+through the existing claim owner. Plain-five and earlier source profiles remain
+explicit historical routes. The checked citation binds this programme evidence;
+it does not mint CheckedFinlandBaseOrigin, LegalStateValue, BaseHistoryOrigin,
+initial states, or execution authority. Actual temporal state remains a planner
+obligation, and unqualified sources retain typed withheld evidence.
 """
 
 from lawvm.finland.enactment_genesis.account import (
@@ -142,6 +124,7 @@ from lawvm.finland.enactment_genesis.request import (
     FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
     FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1,
     FI_PLAIN_DIRECT_SECTION_CONTENT_V1,
+    FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1,
     FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1,
     FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1,
     FinlandEnactmentGenesisRequest,
@@ -168,6 +151,7 @@ __all__ = (
     "FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1",
     "FI_FRAGMENT_COMPOSITION_PROFILE_PAIRING_V1",
     "FI_PLAIN_DIRECT_SECTION_CONTENT_V1",
+    "FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1",
     "FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1",
     "FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1",
     "FI_PLAIN_SECTION_FRAGMENT_LOCUS_ORDER_V1",

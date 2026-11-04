@@ -1424,6 +1424,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_source_revision_rich_correspondence.py",
         "test_fi_source_owned_programme_readiness.py",
         "test_fi_original_section_construction.py",
+        "test_fi_original_body_programme.py",
         # Composition checker on the 2023/127 readiness opt-in. No origin mint.
         "test_fi_j3_composition_check.py",
         # External citation of that fragment programme. Full-work origin stays unset.

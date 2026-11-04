@@ -86,6 +86,12 @@ from lawvm.finland.enactment_genesis.operative_source_construction import (
 from lawvm.substrate.roots import leaf_hash
 
 if TYPE_CHECKING:
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        FragmentCandidateAssignmentRow, FragmentElaborationComputation,
+    )
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        WholeWorkOriginalConsumption, _OriginalBodyInputs,
+    )
     from lawvm.finland.original_enactment_source_completeness import (
         InlinePreservedParagraphContribution,
         ExclusionListContribution,
@@ -254,6 +260,10 @@ FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3
 FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4 = (
     "fi_fragment_programme_claim_population_v1/span_table_list_source_construction_v4"
 )
+FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5 = (
+    "fi_fragment_programme_claim_population_v1/span_table_list_source_construction_v5"
+)
+FPCP_ORIGINAL_BODY_EMPTY_NA_V1 = "fpcp_original_body_member_empty_na_v1"
 
 
 FI_FRAGMENT_COMMENCEMENT_SURFACE_OBSERVATION_V1 = "fi_fragment_commencement_surface_observation_v1"
@@ -406,6 +416,7 @@ class GroupingArmDisposition(StrEnum):
 class FpcpCheckViolation(StrEnum):
     PROFILE_MISMATCH = "fpcp_profile_mismatch"
     SUBJECT_MISMATCH = "fpcp_subject_mismatch"
+    BODY_MEMBER_GRAPH_MALFORMED = "fpcp_original_body_member_graph_malformed"
     HORIZON_MISMATCH = "fpcp_horizon_mismatch"
     ATOM_TOTALITY = "fpcp_atom_totality"
     OCCURRENCE_PAYLOAD = "fpcp_occurrence_payload"
@@ -1127,6 +1138,7 @@ def fragment_programme_claim_account_root_for(
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5,
     )
     # Readiness keeps its own root domain. It is not an entry of the evidence
     # allowlist, and one extension family still fails closed below.
@@ -1202,6 +1214,7 @@ def fragment_programme_claim_account_root_for(
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5,
     ):
         payload["span_disposition_records_root"] = leaf_hash(
             "fi.fpcp.span_disposition_records.table_list.v1",
@@ -1243,6 +1256,9 @@ def fragment_programme_claim_account_root_for(
         if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION:
             payload["source_construction_root"] = _source_construction_evidence_root(heading_construction_rows)
             return leaf_hash("fi.fpcp.account.source_construction.v1", payload)
+        if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5:
+            payload["source_construction_root"] = _source_construction_evidence_root(heading_construction_rows)
+            return leaf_hash("fi.fpcp.account.source_construction.v5", payload)
         if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4:
             payload["source_construction_root"] = _source_construction_evidence_root(heading_construction_rows)
             return leaf_hash("fi.fpcp.account.source_construction.v4", payload)
@@ -3581,6 +3597,23 @@ def _conjunction_firing_set_membership(row: AtomDispositionRow) -> bool:
 # ---------------------------------------------------------------------------
 
 
+def _original_body_subject_matches(
+    cut2_root: str,
+    keys: tuple[str, ...],
+    cut2: "FragmentElaborationComputation",
+    original: "WholeWorkOriginalConsumption",
+) -> bool:
+    from lawvm.finland.enactment_genesis.body_fragment_composition import _original_body_cut2_species_holds
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import _original_receipt_header_species_holds
+
+    return (
+        type(cut2_root) is str and type(keys) is tuple and all(type(key) is str for key in keys)
+        and _original_body_cut2_species_holds(cut2)
+        and _original_receipt_header_species_holds(original)
+        and cut2_root == cut2.account.account_root and keys == cut2.account.ordered_contribution_keys
+    )
+
+
 def produce_fragment_programme_claims(
     request: FinlandEnactmentGenesisRequest,
     genesis: FinlandEnactmentGenesisComputation,
@@ -3590,6 +3623,8 @@ def produce_fragment_programme_claims(
     profile_id: str = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
     completeness_account: "OriginalEnactmentSourceCompletenessAccount | None" = None,
     source_bytes: bytes | None = None,
+    body_cut2: "FragmentElaborationComputation | None" = None,
+    body_original: "WholeWorkOriginalConsumption | None" = None,
 ) -> FragmentProgrammeClaimAccount:
     """Build a WITHHOLD-honest FPCP account for the exact composition subject.
 
@@ -3615,6 +3650,15 @@ def produce_fragment_programme_claims(
     call F9 then J2. The span profile then applies span dispositions and the
     commencement lemma. None of those is the ``else`` branch.
     """
+    if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5:
+        if body_cut2 is None or body_original is None:
+            raise GridSourceUnavailableError("original_body_typed_member_subject_required")
+        if not _original_body_subject_matches(cut2_account_root, ordered_contribution_keys, body_cut2, body_original):
+            raise GridSourceUnavailableError("original_body_member_subject_mismatch")
+        return _produce_original_body_claim_account(
+            request, genesis, body_cut2, body_original, source_bytes=source_bytes,
+            completeness_account=completeness_account,
+        )
     if profile_id in (FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3, FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4):
         return _produce_source_revision_rich_account(
             request, genesis,
@@ -3813,6 +3857,30 @@ def produce_fragment_programme_claims(
     )
 
 
+def _member_empty_coverage_root(
+    *,
+    relation_id: str,
+    empty_na_proposition_id: str,
+    coverage_account_root: str,
+    relevant_claim_count: int,
+    blocking_unknown_count: int,
+    member_cut2_root: str | None,
+    member_keys: tuple[str, ...],
+) -> str:
+    if member_cut2_root is None:
+        return empty_claim_coverage_root_for(
+            relation_id=relation_id, empty_na_proposition_id=empty_na_proposition_id,
+            coverage_account_root=coverage_account_root, relevant_claim_count=relevant_claim_count,
+            blocking_unknown_count=blocking_unknown_count,
+        )
+    return leaf_hash("fi.fpcp.original_body.empty_coverage.v1", {
+        "relation": relation_id, "proposition": empty_na_proposition_id,
+        "source_coverage": coverage_account_root, "member_cut2": member_cut2_root,
+        "member_keys": list(member_keys), "relevant": relevant_claim_count,
+        "blocking": blocking_unknown_count,
+    })
+
+
 def _assemble_fpcp_account(
     request: FinlandEnactmentGenesisRequest,
     genesis: FinlandEnactmentGenesisComputation,
@@ -3829,6 +3897,7 @@ def _assemble_fpcp_account(
     table_extensions: tuple["GridEvidenceExtensionV1", ...] = (),
     payment_list_extensions: tuple["ListEvidenceExtensionV1", ...] = (),
     heading_construction_rows: tuple[DispositionHashRow, ...] = (),
+    member_assignments: "tuple[FragmentCandidateAssignmentRow, ...] | None" = None,
 ) -> FragmentProgrammeClaimAccount:
     """Shared canonical rollup; supplies no table meaning or relation decision."""
     # Supersede only the checked atom/relation occurrence, before family-id
@@ -3860,7 +3929,10 @@ def _assemble_fpcp_account(
             attachment_evidence_root=attachment_evidence_root_for(attached_occurrence_evidence_roots=roots),
         )
 
-    contrib_by_key = {row.contribution_key: row for row in genesis.bounded_plain_section_content_bank.contributions}
+    member_source = genesis.bounded_plain_section_content_bank.contributions if member_assignments is None else member_assignments
+    contrib_by_key = {row.contribution_key: row for row in member_source}
+    if any(key not in contrib_by_key for key in ordered_contribution_keys):
+        raise GridSourceUnavailableError("fpcp_member_context_unavailable_for_profile")
     bundles: list[MemberTemporalClaimBundle] = []
     for key in ordered_contribution_keys:
         contrib = contrib_by_key[key]
@@ -3941,16 +4013,18 @@ def _assemble_fpcp_account(
         if relevant == 0 and blocking == 0:
             cert = EmptyClaimEvidenceCoverage(
                 relation_id=relation,
-                empty_na_proposition_id=FPCP_EMPTY_NA_EQUIVALENCE_V1,
+                empty_na_proposition_id=(FPCP_ORIGINAL_BODY_EMPTY_NA_V1 if member_assignments is not None else FPCP_EMPTY_NA_EQUIVALENCE_V1),
                 coverage_account_root=coverage_root,
                 relevant_claim_count=0,
                 blocking_unknown_count=0,
-                coverage_root=empty_claim_coverage_root_for(
+                coverage_root=_member_empty_coverage_root(
                     relation_id=relation,
-                    empty_na_proposition_id=FPCP_EMPTY_NA_EQUIVALENCE_V1,
+                    empty_na_proposition_id=(FPCP_ORIGINAL_BODY_EMPTY_NA_V1 if member_assignments is not None else FPCP_EMPTY_NA_EQUIVALENCE_V1),
                     coverage_account_root=coverage_root,
                     relevant_claim_count=0,
                     blocking_unknown_count=0,
+                    member_cut2_root=cut2_account_root if member_assignments is not None else None,
+                    member_keys=ordered_contribution_keys,
                 ),
             )
             empty_covs.append(cert)
@@ -4055,8 +4129,19 @@ def check_fragment_programme_claims(
     ordered_contribution_keys: tuple[str, ...],
     completeness_account: "OriginalEnactmentSourceCompletenessAccount | None" = None,
     source_bytes: bytes | None = None,
+    body_cut2: "FragmentElaborationComputation | None" = None,
+    body_original: "WholeWorkOriginalConsumption | None" = None,
 ) -> tuple[FpcpCheckViolation, ...]:
     """Re-derive horizon/atoms/payloads/bindings/certs; refuse forgeries."""
+    if account.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5:
+        if body_cut2 is None or body_original is None:
+            return (FpcpCheckViolation.SUBJECT_MISMATCH,)
+        if not _original_body_subject_matches(cut2_account_root, ordered_contribution_keys, body_cut2, body_original):
+            return (FpcpCheckViolation.SUBJECT_MISMATCH,)
+        return _check_original_body_claim_account(
+            request, genesis, account, body_cut2, body_original,
+            source_bytes=source_bytes, completeness_account=completeness_account,
+        )
     if account.profile_id in (FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3, FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4):
         return _check_source_revision_rich_account(
             request, genesis, account,
@@ -4763,12 +4848,14 @@ def _grouping_empty_coverage_law(account: FragmentProgrammeClaimAccount) -> bool
         or grouping.grouping_evidence_root != coverage.coverage_root
     ):
         return False
-    expected = empty_claim_coverage_root_for(
+    expected = _member_empty_coverage_root(
         relation_id=GENESIS_GROUPING_DEPENDENCY_POPULATION,
-        empty_na_proposition_id=FPCP_EMPTY_NA_EQUIVALENCE_V1,
+        empty_na_proposition_id=(FPCP_ORIGINAL_BODY_EMPTY_NA_V1 if account.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5 else FPCP_EMPTY_NA_EQUIVALENCE_V1),
         coverage_account_root=account.coverage_account_root,
         relevant_claim_count=0,
         blocking_unknown_count=0,
+        member_cut2_root=account.cut2_account_root if account.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5 else None,
+        member_keys=account.ordered_contribution_keys,
     )
     return (
         coverage.coverage_root == expected
@@ -4797,6 +4884,7 @@ def _recomputed_account_root(account: FragmentProgrammeClaimAccount) -> str:
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V2,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5,
     )
     _received_readiness = (
         account.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
@@ -4923,11 +5011,22 @@ def compute_fragment_programme_claims(
     profile_id: str = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
     completeness_account: "OriginalEnactmentSourceCompletenessAccount | None" = None,
     source_bytes: bytes | None = None,
+    body_cut2: "FragmentElaborationComputation | None" = None,
+    body_original: "WholeWorkOriginalConsumption | None" = None,
 ) -> FragmentProgrammeClaimComputation:
     """Produce + independently check; may mark CONTRADICTED on check failure.
 
     ``profile_id`` defaults to ``/first``. Callers that omit it store that id.
     """
+    if profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5:
+        if body_cut2 is None or body_original is None:
+            raise GridSourceUnavailableError("original_body_typed_member_subject_required")
+        if not _original_body_subject_matches(cut2_account_root, ordered_contribution_keys, body_cut2, body_original):
+            raise GridSourceUnavailableError("original_body_member_subject_mismatch")
+        return _compute_original_body_claims(
+            request, genesis, body_cut2, body_original, source_bytes=source_bytes,
+            completeness_account=completeness_account,
+        )
     account = produce_fragment_programme_claims(
         request,
         genesis,
@@ -6201,6 +6300,8 @@ class _GridDependenciesV1:
     source_binding: FinlandRevisionSyntaxBinding | None = None
     span_baseline: FragmentProgrammeClaimAccount | None = None
     residual_obligations: tuple[NamedResidualRow, ...] = ()
+    # The explicit historical proof context stays local to this evaluation.
+    proof_cut2: "FragmentElaborationComputation | None" = None
 
 
 def _grid_dependencies(
@@ -10361,6 +10462,7 @@ def _table_list_successor_account(
     active_profile: str = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_EVIDENCE,
     inline: tuple[frozenset[str], SpanDispositionOverlayResult] | None = None,
     residual_obligations: tuple[NamedResidualRow, ...] | None = None,
+    member_cut2: "FragmentElaborationComputation | None" = None,
 ) -> FragmentProgrammeClaimAccount:
     """Merge verified table and list records onto one span baseline."""
     table_accepted = {(r.atom_id, r.relation_id): r for d in table_decisions for r in d.records}
@@ -10396,8 +10498,8 @@ def _table_list_successor_account(
     return _assemble_fpcp_account(
         request,
         genesis,
-        cut2_account_root=baseline.cut2_account_root,
-        ordered_contribution_keys=baseline.ordered_contribution_keys,
+        cut2_account_root=baseline.cut2_account_root if member_cut2 is None else member_cut2.account.account_root,
+        ordered_contribution_keys=baseline.ordered_contribution_keys if member_cut2 is None else member_cut2.account.ordered_contribution_keys,
         active_profile=active_profile,
         atoms=baseline.coverage_atoms,
         occurrences=list(baseline.temporal_occurrences),
@@ -10408,6 +10510,7 @@ def _table_list_successor_account(
         table_extensions=table_extensions,
         payment_list_extensions=payment_list_extensions,
         heading_construction_rows=_heading_construction_projection(tuple(rows)),
+        member_assignments=None if member_cut2 is None else member_cut2.account.assignments,
     )
 
 
@@ -10424,6 +10527,7 @@ def _produce_table_list_evidence_account(
     composition_profile: str = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3,
     inline: tuple[frozenset[str], SpanDispositionOverlayResult] | None = None,
     residual_obligations: tuple[NamedResidualRow, ...] | None = None,
+    member_cut2: "FragmentElaborationComputation | None" = None,
 ) -> FragmentProgrammeClaimAccount:
     """Combined successor: reuse family producers' extension loops on one baseline."""
     dependencies = dependencies or _grid_dependencies(request, source_bytes, completeness_account)
@@ -10499,7 +10603,7 @@ def _produce_table_list_evidence_account(
             FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_EVIDENCE
             if composition_baseline is None else composition_profile
         ),
-        inline=inline, residual_obligations=residual_obligations,
+        inline=inline, residual_obligations=residual_obligations, member_cut2=member_cut2,
     )
 
 
@@ -11860,6 +11964,280 @@ def _source_revision_inline_overlay(
     )
     return atom_ids, overlay
 
+def _original_body_claim_dependencies(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    member_cut2: "FragmentElaborationComputation",
+    original: "WholeWorkOriginalConsumption",
+    *,
+    source_bytes: bytes | None,
+    completeness_account: "OriginalEnactmentSourceCompletenessAccount | None",
+    original_inputs: "_OriginalBodyInputs | None" = None,
+) -> _GridDependenciesV1:
+    """Bind typed BODY members to canonical historical source-proof context.
+
+    Public entry receives genesis/original/cut2 afresh. The body boundary may
+    supply its actual source inputs after those ancestor owners have run in
+    that immutable computation. No public entry accepts this local scratch.
+    The citation on the original is not an ancestor of its own claim account.
+    """
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        FragmentElaborationOutcome, _seal_cut2, _check_fragment_elaboration_from_inputs,
+    )
+    from lawvm.finland.enactment_genesis.request import FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1
+    from lawvm.finland.enactment_genesis.check import check_finland_enactment_genesis
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import _receive_original_body_inputs
+
+    inputs = original_inputs
+    if inputs is None:
+        if check_finland_enactment_genesis(request, genesis):
+            raise GridSourceUnavailableError("original_body_genesis_refused")
+        inputs = _receive_original_body_inputs(genesis, original)
+        if inputs is None or _check_fragment_elaboration_from_inputs(request, genesis, member_cut2, _original_inputs=inputs):
+            raise GridSourceUnavailableError("original_body_member_context_refused")
+    if (
+        inputs.original is not original
+        or member_cut2.profile_id != FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1
+        or member_cut2.account.profile_id != FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1
+        or member_cut2.outcome is not FragmentElaborationOutcome.PRODUCED
+        or member_cut2.check_violations
+    ):
+        raise GridSourceUnavailableError("original_body_member_context_unavailable")
+    # Inner v1 evidence genuinely binds this historical plain-five projection.
+    # It is scratch for proof compatibility, never a Source4/C4 predecessor.
+    proof = _seal_cut2(request, genesis)
+    dependencies = _source_revision_rich_dependencies(
+        request, genesis, cut2_account_root=proof.account.account_root,
+        ordered_contribution_keys=proof.account.ordered_contribution_keys,
+        completeness_account=completeness_account, source_bytes=source_bytes,
+    )
+    if dependencies.diagnostics or dependencies.span_baseline is None:
+        raise GridSourceUnavailableError("original_body_source_proof_unavailable")
+    by_occurrence = {source.occurrence.occurrence_id: source for source in inputs.sources}
+    topology = {
+        (attempt.revision_id, row.occurrence_id): row
+        for attempt in request.exact_source_topology.account.attempts for row in attempt.occurrences
+    }
+    # Crosswalk the existing admitted source-tree edges, not a section label
+    # search. CoverageAtom retains unit/revision/channel, while the original
+    # context retains the exact section occurrence. Preserve that distinction.
+    source_by_unit = {}
+    for source in inputs.sources:
+        pending = [source.occurrence]
+        while pending:
+            occurrence = pending.pop()
+            unit_key = (source.revision_id, occurrence.syntax_unit_id)
+            if unit_key in source_by_unit:
+                raise GridSourceUnavailableError("original_body_source_occurrence_repeated")
+            source_by_unit[unit_key] = source
+            for child in occurrence.ordered_child_ids:
+                bound = topology.get((source.revision_id, child))
+                if bound is None:
+                    raise GridSourceUnavailableError("original_body_source_child_unbound")
+                pending.append(bound)
+    observed: set[str] = set()
+    for atom in dependencies.span_baseline.coverage_atoms:
+        source = source_by_unit.get((atom.revision_id, atom.unit_id))
+        if source is None and atom.section_eid is None:
+            continue
+        if source is None or atom.revision_id != source.revision_id or atom.section_eid != source.occurrence.source_eid:
+            raise GridSourceUnavailableError("original_body_source_population_disagrees")
+        observed.add(source.occurrence.occurrence_id)
+    if observed != set(by_occurrence):
+        raise GridSourceUnavailableError("original_body_source_population_incomplete")
+    return replace(dependencies, proof_cut2=proof)
+
+
+def _produce_original_body_claim_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    member_cut2: "FragmentElaborationComputation",
+    original: "WholeWorkOriginalConsumption",
+    *,
+    source_bytes: bytes | None,
+    completeness_account: "OriginalEnactmentSourceCompletenessAccount | None" = None,
+    original_inputs: "_OriginalBodyInputs | None" = None,
+) -> FragmentProgrammeClaimAccount:
+    dependencies = _original_body_claim_dependencies(
+        request, genesis, member_cut2, original, source_bytes=source_bytes,
+        completeness_account=completeness_account, original_inputs=original_inputs,
+    )
+    proof = dependencies.proof_cut2
+    if proof is None:
+        raise GridSourceUnavailableError("original_body_proof_context_missing")
+    baseline = _source_revision_rich_baseline(
+        request, genesis, dependencies, cut2_account_root=proof.account.account_root,
+        ordered_contribution_keys=proof.account.ordered_contribution_keys,
+    )
+    return _produce_table_list_evidence_account(
+        request, genesis, cut2_account_root=proof.account.account_root,
+        ordered_contribution_keys=proof.account.ordered_contribution_keys,
+        completeness_account=dependencies.j4, source_bytes=dependencies.source_bytes,
+        dependencies=dependencies, composition_baseline=baseline,
+        composition_profile=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5,
+        inline=_source_revision_inline_overlay(request, baseline, dependencies),
+        residual_obligations=dependencies.residual_obligations,
+        member_cut2=member_cut2,
+    )
+
+
+def _body_claim_strings(values: tuple[str | None, ...], *, optional: bool = False) -> bool:
+    return all(type(value) is str or optional and value is None for value in values)
+
+
+def _body_claim_enum(value: StrEnum, owner: type[StrEnum]) -> bool:
+    return type(value) is owner and any(value is member for member in owner)
+
+
+def _original_body_claim_species_holds(account: FragmentProgrammeClaimAccount) -> bool:
+    """Close member/source primitives before equality or delegated reading.
+
+    Existing grid/list codecs and semantic owners still receive their own
+    extensions. This admits the enclosing graph; it supplies no disposition,
+    date, member binding, coverage or readiness decision.
+    """
+    try:
+        if type(account) is not FragmentProgrammeClaimAccount or not _body_claim_strings((account.profile_id, account.work_id, account.bound_bss_claim_root, account.int_p_bank_root, account.cut2_account_root, account.coverage_account_root, account.account_root)):
+            return False
+        if not _body_claim_strings((account.bound_bss_source_set_root,), optional=True) or not _body_claim_enum(account.outcome, FragmentProgrammeClaimOutcome):
+            return False
+        vectors = (account.ordered_contribution_keys, account.coverage_atoms, account.atom_dispositions, account.temporal_occurrences, account.member_bundles, account.named_residuals, account.empty_coverages, account.span_disposition_records, account.table_extensions, account.payment_list_extensions)
+        if any(type(rows) is not tuple for rows in vectors) or not _body_claim_strings(account.ordered_contribution_keys):
+            return False
+        for row in account.coverage_atoms:
+            if type(row) is not CoverageAtom or not _body_claim_strings((row.atom_id, row.revision_id, row.unit_id, row.text_digest, row.atom_root)):
+                return False
+            if not _body_claim_enum(row.channel, CoverageChannel) or not _body_claim_strings((row.section_eid,), optional=True) or type(row.text_length) is not int or row.text_length < 0:
+                return False
+        for row in account.atom_dispositions:
+            if type(row) is not AtomDispositionRow or not _body_claim_strings((row.atom_id, row.relation_id, row.witness_root)) or not _body_claim_enum(row.disposition, AtomDispositionKind):
+                return False
+            if not _body_claim_strings((row.irrelevance_rule_id, row.residual_id, row.retained_classification), optional=True):
+                return False
+            if any(value is not None and (type(value) is not int or value < 0) for value in (row.consumed_span_start, row.consumed_span_end)):
+                return False
+        for row in account.temporal_occurrences:
+            if type(row) is not TemporalApplicabilityClaimOccurrence or not _body_claim_strings((row.occurrence_id, row.construction_family_id, row.occurrence_evidence_root)):
+                return False
+            if not _body_claim_enum(row.expression_kind, TemporalExpressionKind) or not _body_claim_enum(row.disposition, OccurrenceDisposition):
+                return False
+            if type(row.payload) is not FixedDateCommencementPayload or not _body_claim_strings((row.payload.calendar_date, row.payload.temporal_qualifier)):
+                return False
+            binding = row.target_binding
+            if type(binding) is not ExactScopeBinding or not _body_claim_enum(binding.kind, BindingKind) or not _body_claim_strings((binding.provision_ref,), optional=True):
+                return False
+            witness = row.syntax_witness
+            if type(witness) is not CommencementSyntaxWitness or not _body_claim_strings((witness.revision_id, witness.coverage_atom_id, witness.surface_text_digest, witness.cue_rule_id, witness.observation_seam_id)):
+                return False
+            if type(witness.char_span_start) is not int or type(witness.char_span_end) is not int:
+                return False
+        for row in account.member_bundles:
+            if type(row) is not MemberTemporalClaimBundle or not _body_claim_strings((row.member_id, row.contribution_key, row.source_section_occurrence_id)):
+                return False
+            if type(row.bound_occurrence_ids) is not tuple or type(row.bound_occurrence_evidence_roots) is not tuple or not _body_claim_strings((*row.bound_occurrence_ids, *row.bound_occurrence_evidence_roots)):
+                return False
+            if not _body_claim_enum(row.composition_result, MemberCompositionResult) or row.summary_claim_kind is not None and not _body_claim_enum(row.summary_claim_kind, SummaryClaimKind):
+                return False
+            if not _body_claim_strings((row.summary_evidence_root,), optional=True):
+                return False
+        attachment = account.act_level_attachment
+        if attachment is not None and (type(attachment) is not ActLevelAttachment or type(attachment.attached_occurrence_ids) is not tuple or type(attachment.attached_occurrence_evidence_roots) is not tuple or not _body_claim_strings((*attachment.attached_occurrence_ids, *attachment.attached_occurrence_evidence_roots, attachment.attachment_evidence_root))):
+            return False
+        grouping = account.grouping
+        if type(grouping) is not GroupingArm or not _body_claim_enum(grouping.disposition, GroupingArmDisposition) or type(grouping.edges) is not tuple or type(grouping.atomic_groups) is not tuple:
+            return False
+        if not _body_claim_strings((grouping.grouping_evidence_root,), optional=True):
+            return False
+        coverages = account.empty_coverages if grouping.empty_coverage is None else (*account.empty_coverages, grouping.empty_coverage)
+        for row in coverages:
+            if type(row) is not EmptyClaimEvidenceCoverage or not _body_claim_strings((row.relation_id, row.empty_na_proposition_id, row.coverage_account_root, row.coverage_root)) or type(row.relevant_claim_count) is not int or type(row.blocking_unknown_count) is not int:
+                return False
+        for row in account.named_residuals:
+            if type(row) is not NamedResidualRow or not _body_claim_strings((row.residual_id, row.relation_id, row.residual_root)) or not _body_claim_strings((row.locus_section_eid, row.atom_id), optional=True) or not _body_claim_enum(row.disposition_class, AtomDispositionKind):
+                return False
+        for row in account.span_disposition_records:
+            if type(row) is not SpanRelationDispositionRecord or not _body_claim_enum(row.terminal, SpanDispositionTerminal) or type(row.blocks_relation) is not bool:
+                return False
+            if not _body_claim_strings((row.atom_id, row.relation_id, row.role, row.grammar_id, row.conclusion)) or not _body_claim_strings((row.retained_classification,), optional=True) or type(row.start) is not int or type(row.end) is not int:
+                return False
+        supersession = account.span_supersession
+        if supersession is not None and (type(supersession) is not SpanSupersessionRecord or not _body_claim_strings((supersession.superseded_residual_id, supersession.relation_id, supersession.atom_id, supersession.grammar_id, supersession.terminal_id, supersession.retained_classification)) or type(supersession.start) is not int or type(supersession.end) is not int):
+            return False
+        return True
+    except AttributeError:
+        return False
+
+
+def _check_original_body_claim_account(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    account: FragmentProgrammeClaimAccount,
+    member_cut2: "FragmentElaborationComputation",
+    original: "WholeWorkOriginalConsumption",
+    *,
+    source_bytes: bytes | None,
+    completeness_account: "OriginalEnactmentSourceCompletenessAccount | None" = None,
+    original_inputs: "_OriginalBodyInputs | None" = None,
+) -> tuple[FpcpCheckViolation, ...]:
+    if not _original_body_claim_species_holds(account):
+        return (FpcpCheckViolation.BODY_MEMBER_GRAPH_MALFORMED,)
+    if account.profile_id != FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5:
+        return (FpcpCheckViolation.SUBJECT_MISMATCH,)
+    dependencies = _original_body_claim_dependencies(
+        request, genesis, member_cut2, original, source_bytes=source_bytes,
+        completeness_account=completeness_account, original_inputs=original_inputs,
+    )
+    proof = dependencies.proof_cut2
+    if proof is None:
+        return (FpcpCheckViolation.SUBJECT_MISMATCH,)
+    baseline = _source_revision_rich_baseline(
+        request, genesis, dependencies, cut2_account_root=proof.account.account_root,
+        ordered_contribution_keys=proof.account.ordered_contribution_keys,
+    )
+    return _check_table_list_evidence_account(
+        request, genesis, account, cut2_account_root=proof.account.account_root,
+        ordered_contribution_keys=proof.account.ordered_contribution_keys,
+        completeness_account=dependencies.j4, source_bytes=dependencies.source_bytes,
+        dependencies=dependencies, composition_baseline=baseline,
+        composition_profile=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5,
+        inline=_source_revision_inline_overlay(request, baseline, dependencies),
+        residual_obligations=dependencies.residual_obligations,
+        member_cut2=member_cut2,
+    )
+
+
+def _compute_original_body_claims(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    member_cut2: "FragmentElaborationComputation",
+    original: "WholeWorkOriginalConsumption",
+    *,
+    source_bytes: bytes | None,
+    completeness_account: "OriginalEnactmentSourceCompletenessAccount | None" = None,
+    original_inputs: "_OriginalBodyInputs | None" = None,
+) -> FragmentProgrammeClaimComputation:
+    account = _produce_original_body_claim_account(
+        request, genesis, member_cut2, original, source_bytes=source_bytes,
+        completeness_account=completeness_account, original_inputs=original_inputs,
+    )
+    violations = _check_original_body_claim_account(
+        request, genesis, account, member_cut2, original, source_bytes=source_bytes,
+        completeness_account=completeness_account, original_inputs=original_inputs,
+    )
+    if violations and account.outcome is FragmentProgrammeClaimOutcome.PRODUCED:
+        account = replace(account, outcome=FragmentProgrammeClaimOutcome.CONTRADICTED)
+        account = replace(account, account_root=_recomputed_account_root(account))
+    subject = fpcp_checker_subject_root_for(
+        account_root=account.account_root, request_root=request.request_root,
+        int_p_bank_root=account.int_p_bank_root, cut2_account_root=account.cut2_account_root,
+    )
+    return FragmentProgrammeClaimComputation(
+        profile_id=account.profile_id, account=account, checker_subject_root=subject,
+        check_result_root=fpcp_check_result_root_for(subject_root=subject, verdict="fail" if violations else "pass", violations=violations),
+        check_violations=violations,
+    )
+
+
 def _produce_source_revision_rich_account(
     request: FinlandEnactmentGenesisRequest,
     genesis: FinlandEnactmentGenesisComputation,
@@ -12047,6 +12425,7 @@ def _check_table_list_evidence_account(
     composition_profile: str = FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V3,
     inline: tuple[frozenset[str], SpanDispositionOverlayResult] | None = None,
     residual_obligations: tuple[NamedResidualRow, ...] | None = None,
+    member_cut2: "FragmentElaborationComputation | None" = None,
 ) -> tuple[FpcpCheckViolation, ...]:
     """Canonical combined family receiver and complete enclosing-account check.
 
@@ -12211,7 +12590,7 @@ def _check_table_list_evidence_account(
             if composition_baseline is None
             else composition_profile
         ),
-        inline=inline, residual_obligations=residual_obligations,
+        inline=inline, residual_obligations=residual_obligations, member_cut2=member_cut2,
     )
     if account.coverage_atoms != expected.coverage_atoms:
         violations.append(FpcpCheckViolation.HORIZON_MISMATCH)

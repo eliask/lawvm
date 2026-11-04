@@ -1,7 +1,7 @@
 """Composition checker on the 2023/127 readiness opt-in.
 
 The opt-in account is the account ``compute_finland_body_fragment_composition``
-builds. The plain entry receives source4. Neither path mints a checked origin.
+builds. The default entry receives the nine-member Source5 programme. Neither path mints a checked origin.
 """
 
 from lawvm.finland.enactment_genesis import compute_finland_body_fragment_composition
@@ -11,7 +11,7 @@ from lawvm.finland.enactment_genesis.body_fragment_composition import (
     check_finland_body_fragment_composition,
 )
 from lawvm.finland.enactment_genesis.fragment_programme_claims import (
-    FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
+    FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5,
     FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
 )
 
@@ -52,7 +52,9 @@ def test_historical_opt_in_and_current_source_account_both_check_without_origin(
     old_reference = assemble_fragment_programme_checked_reference(request, genesis, opted, checked_account_profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY)
     assert check_fragment_programme_checked_reference(request, old_reference, genesis, opted, checked_account_profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY) == ()
     assert check_fragment_programme_checked_reference(request, old_reference, genesis, opted)
-    assert plain.fpcp.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4
+    assert plain.fpcp.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5
+    assert len(plain.cut2.account.assignments) == len(plain.cut4.commitment.members) == 9
+    assert len(opted.cut2.account.assignments) == len(opted.cut4.commitment.members) == 5
     assert plain.outcome is FragmentCompositionOutcome.PRODUCED
     assert plain.cut4.outcome is ProgrammeClosureOutcome.PRODUCED
     assert plain.account.checked_finland_base_origin is None

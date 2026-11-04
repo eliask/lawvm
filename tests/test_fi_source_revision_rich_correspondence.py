@@ -210,9 +210,9 @@ def test_real_body_receiver_rejects_coherent_rich_forgery_with_no_closure_change
     assert replace(closure, owner_account_root=native.composition.source_owned_closure.owner_account_root) == native.composition.source_owned_closure
     composition = _composition_with_source_account(native.composition, forged)
     monkeypatch.setattr(body, "close_source_owned_programme", lambda *args: closure)
-    assert body.FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH in body.check_finland_body_fragment_composition(native.request, composition)
+    assert body.FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH in body.check_finland_body_fragment_composition(native.request, composition, checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4)
     monkeypatch.setattr(f, "check_fragment_programme_claims", lambda *args, **kwargs: ())
-    assert body.check_finland_body_fragment_composition(native.request, composition) == ()
+    assert body.check_finland_body_fragment_composition(native.request, composition, checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4) == ()
 
 
 def test_modern_receiver_has_no_historical_profile_fallback(native: NativeOriginal):
@@ -220,13 +220,13 @@ def test_modern_receiver_has_no_historical_profile_fallback(native: NativeOrigin
     assert baseline.profile_id == V2
     closure = body._source_owned_closure_from_account(baseline, profile_read=True)
     forged = _composition_with_source_account(native.composition, baseline)
-    assert body.FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH in body.check_finland_body_fragment_composition(native.request, forged)
+    assert body.FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH in body.check_finland_body_fragment_composition(native.request, forged, checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4)
 
 
 def test_nested_receiver_cannot_admit_a_positive_current_source_account(native: NativeOriginal):
     token = body._check_depth.set(1)
     try:
-        violations = body.check_finland_body_fragment_composition(native.request, native.composition)
+        violations = body.check_finland_body_fragment_composition(native.request, native.composition, checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4)
     finally:
         body._check_depth.reset(token)
     assert body.FragmentCompositionCheckViolation.PROFILE_PAIRING_MISMATCH in violations
@@ -241,7 +241,7 @@ def test_coherent_source_coordinate_transfer_preserves_rich_meanings(native: Nat
     bss, payload, actual_revision = _closed_bss(payload=native.payload, revision_id=revision)
     request = _genesis_request(bss, payload, actual_revision)
     horizon = request.source_horizon
-    composition = body.compute_finland_body_fragment_composition(request)
+    composition = body.compute_finland_body_fragment_composition(request, checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4)
     assert composition.check_violations == ()
     account = composition.source_construction_account
     assert account is not None and account.profile_id == V4

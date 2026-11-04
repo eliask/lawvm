@@ -1,10 +1,12 @@
-"""Plain-section body-fragment origin composition (cuts 2–4 + join).
+"""Scoped original BODY programme composition (cuts 2–4 + join).
 
-Implements ``fi_plain_section_body_fragment_origin_composition_v1`` over the
-exact Int-P / cut-2 fragment subject. Joins cut-1 BSS binding (via the frozen
-enactment-genesis request), cut-2 fragment elaboration, cut-3 contribution
-construction, and cut-4 exact programme closure into one fragment composition
-candidate.
+The qualified default receives every declared original BODY section before
+filtering, validates its admitted legal contribution under the construction
+profile, and binds complete members/temporal claims to one Source5 account.
+This is exact-source qualification of original 2023/127; it is not general
+language coverage. Existing source constructions or reviewed source-bound
+evidence must replace that qualification before a broader coverage claim.
+Historical plain-five, Source4 and J3 profiles remain explicit and byte exact.
 
 Emission remains BANK. Does **not** mint ``CheckedFinlandBaseOrigin``, a
 full-work legal origin, timeless ``LegalStateValue``, or dated
@@ -17,6 +19,11 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, ClassVar
 
+from lawvm.core.address_closed_legal_state import (
+    AddressClosedCandidate, AddressClosedLocus, AddressClosedProfile,
+    AdmittedContentComponent, AdmittedContentKind, CompartmentParent, LocusParent,
+    address_closed_profile_refusals,
+)
 from lawvm.finland.base_source_set.account import BaseSourceSetOutcome
 from lawvm.finland.base_source_set.compartments import BaseCompartmentKind
 from lawvm.finland.base_source_set.check import check_finland_base_source_set
@@ -32,6 +39,7 @@ from lawvm.finland.enactment_genesis.request import (
     FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1,
     FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
     FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1,
+    FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1,
     FI_PLAIN_DIRECT_SECTION_CONTENT_V1,
     FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1,
     FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1,
@@ -47,12 +55,14 @@ if TYPE_CHECKING:
     )
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
         WholeWorkOriginalConsumption,
+        _OriginalBodyInputs, _OriginalSectionInput,
     )
 
 # Locus-order relation id; not a construction profile.
 FI_PLAIN_SECTION_FRAGMENT_LOCUS_ORDER_V1 = (
     "fi_plain_section_fragment_locus_order_v1"
 )
+FI_ORIGINAL_BODY_SECTION_LOCUS_ORDER_V1 = "fi_original_body_section_locus_order_v1"
 # Banked upstream relation ids — no in-lane typed owner yet.
 MISSING_SOURCE_OWNED_TEMPORAL_CLAIM_RELATION = (
     "missing_source_owned_temporal_claim_relation"
@@ -150,6 +160,7 @@ class FragmentCompositionCheckViolation(StrEnum):
     GAP_AS_ABSENCE = "fragment_gap_as_absence"
     INT_P_BANK_MISMATCH = "fragment_int_p_bank_mismatch"
     LEGAL_VALUE_ROOT_MISMATCH = "fragment_legal_value_root_mismatch"
+    LEGAL_CONSTRUCTION_PROFILE_REFUSED = "original_body_legal_construction_profile_refused"
     BINDING_ROOT_MISMATCH = "fragment_binding_root_mismatch"
     SUPPORT_ROOT_MISMATCH = "fragment_support_root_mismatch"
     EVIDENCE_ROOT_MISMATCH = "fragment_evidence_root_mismatch"
@@ -218,6 +229,20 @@ class FragmentCandidateAssignmentRow:
     source_section_occurrence_id: str
     content_value_root: str
     assignment_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class _FragmentSourcePopulation:
+    """Local cut-2 source requirements, before a candidate account exists."""
+
+    outcome: FragmentElaborationOutcome
+    carrier_ids: tuple[str, ...]
+    contributions: tuple[PlainSectionContentContribution | FragmentCandidateAssignmentRow, ...]
+    withhold_rule_id: str | None
+
+    @property
+    def carrier_id(self) -> str | None:
+        return self.carrier_ids[0] if len(self.carrier_ids) == 1 else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -562,11 +587,12 @@ class FinlandBaseBodyFragmentComputation:
         """The current source owner, shared with cut-4 and citation."""
         from lawvm.finland.enactment_genesis.fragment_programme_claims import (
             FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
+            FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5,
         )
 
         if (
             self.fpcp is not None
-            and self.fpcp.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4
+            and self.fpcp.profile_id in (FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4, FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5)
         ):
             return self.fpcp.account
         return None
@@ -728,6 +754,7 @@ def fragment_elaboration_root_for(
     request_root: str,
     account_root: str,
     outcome: FragmentElaborationOutcome,
+    profile_id: str = FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1,
 ) -> str:
     return leaf_hash(
         "fi.body_fragment.elaboration",
@@ -735,7 +762,7 @@ def fragment_elaboration_root_for(
             "request_root": request_root,
             "account_root": account_root,
             "outcome": str(outcome),
-            "profile_id": FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1,
+            "profile_id": profile_id,
         },
     )
 
@@ -1060,6 +1087,7 @@ def body_fragment_composition_root_for(
     cut2_check_result_root: str,
     cut3_check_result_root: str,
     cut4_check_result_root: str,
+    profile_id: str = FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1,
 ) -> str:
     return leaf_hash(
         "fi.body_fragment.composition",
@@ -1073,7 +1101,7 @@ def body_fragment_composition_root_for(
             "cut2_check_result_root": cut2_check_result_root,
             "cut3_check_result_root": cut3_check_result_root,
             "cut4_check_result_root": cut4_check_result_root,
-            "profile_id": FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1,
+            "profile_id": profile_id,
         },
     )
 
@@ -1085,6 +1113,7 @@ def body_fragment_composition_claim_root_for(
     account_root: str,
     composition_root: str | None,
     check_result_root: str,
+    profile_id: str = FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1,
 ) -> str:
     return leaf_hash(
         "fi.body_fragment.composition_claim",
@@ -1094,7 +1123,7 @@ def body_fragment_composition_claim_root_for(
             "account_root": account_root,
             "composition_root": composition_root,
             "check_result_root": check_result_root,
-            "profile_id": FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1,
+            "profile_id": profile_id,
             "checked_origin": "NOT_MINTED",
             "emission": "BANK",
         },
@@ -1175,42 +1204,123 @@ def _ordered_contributions_under_single_carrier(
     return 1, carrier.candidate_id, tuple(ordered), None
 
 
+def _original_body_contribution_key(request: FinlandEnactmentGenesisRequest, source: "_OriginalSectionInput") -> str:
+    if source.plain is not None:
+        return source.plain.contribution_key
+    return f"{request.work_id}|{source.revision_id}|occ:{source.occurrence.occurrence_id}|original_section_legal_contribution_v1"
+
+
+def _original_body_assignments(
+    request: FinlandEnactmentGenesisRequest,
+    inputs: "_OriginalBodyInputs",
+) -> tuple[FragmentCandidateAssignmentRow, ...]:
+    """Project source-admitted values; never filter the required population."""
+    rows: list[FragmentCandidateAssignmentRow] = []
+    for source, pure_root in zip(inputs.sources, inputs.structural_roots, strict=True):
+        key = _original_body_contribution_key(request, source)
+        locus = f"locus:{key}"
+        rows.append(FragmentCandidateAssignmentRow(
+            contribution_key=key, locus_id=locus,
+            source_section_occurrence_id=source.occurrence.occurrence_id,
+            content_value_root=pure_root,
+            assignment_root=fragment_assignment_root_for(
+                contribution_key=key, locus_id=locus,
+                source_section_occurrence_id=source.occurrence.occurrence_id,
+                content_value_root=pure_root, profile_id=FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1,
+            ),
+        ))
+    return tuple(rows)
+
+
+def _cut2_outcome_from_original(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    inputs: "_OriginalBodyInputs",
+) -> _FragmentSourcePopulation:
+    """Declare BODY requirements from original roles/topology before admission.
+
+    Unadmitted, unsupported or outside-carrier sections remain requirements.
+    The historical plain bank supplies ancestor evidence, never this set.
+    """
+    from lawvm.finland.base_source_set.roles import BaseSourceRole
+    from lawvm.finland.exact_source_topology.population import SourcePopulationChannel, SourceRegionKind
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import WholeWorkOriginalConsumptionStatus
+
+    carriers = genesis.elaboration.account.interpretation_observation.transparent_carriers
+    count = len(carriers)
+    carrier_ids = tuple(row.candidate_id for row in carriers)
+    required_roles = (BaseSourceRole.BODY_STRUCTURE_EXPRESSION, BaseSourceRole.BODY_TEXT_EXPRESSION)
+    roles = tuple(row for row in request.base_source_set.account.role_rows if row.role in required_roles)
+    revisions = {row.revision_id for row in roles if type(row.revision_id) is str}
+    requirements = tuple(
+        row for attempt in request.exact_source_topology.account.attempts
+        if attempt.revision_id in revisions
+        for row in attempt.occurrences
+        if row.region is SourceRegionKind.BODY and row.channel is SourcePopulationChannel.IN_POPULATION
+        and row.local_name == "section"
+    )
+    required_keys = tuple((row.revision_id, row.occurrence_id) for row in requirements)
+    admitted_keys = tuple((row.revision_id, row.occurrence.occurrence_id) for row in inputs.sources)
+    if genesis.outcome is not EnactmentGenesisOutcome.PRODUCED:
+        return _FragmentSourcePopulation(FragmentElaborationOutcome.UNAVAILABLE, carrier_ids, (), "observation_genesis_not_produced")
+    if count != 1:
+        return _FragmentSourcePopulation(FragmentElaborationOutcome.WITHHELD, carrier_ids, (), MULTI_TRANSPARENT_CARRIER_WITHHELD if count > 1 else "missing_original_body_carrier")
+    if (
+        len(roles) != 2 or {row.role for row in roles} != set(required_roles)
+        or any(row.revision_id is None for row in roles)
+        or not required_keys or len(set(required_keys)) != len(required_keys)
+        or len(set(admitted_keys)) != len(admitted_keys)
+        or set(admitted_keys) != set(required_keys)
+        or len(admitted_keys) != len(required_keys)
+        or inputs.original.status is not WholeWorkOriginalConsumptionStatus.CONSUMED
+    ):
+        return _FragmentSourcePopulation(FragmentElaborationOutcome.WITHHELD, carrier_ids, (), "original_body_contribution_population_incomplete")
+    return _FragmentSourcePopulation(FragmentElaborationOutcome.PRODUCED, carrier_ids, _original_body_assignments(request, inputs), None)
+
+
 def _build_expected_cut2_account(
     request: FinlandEnactmentGenesisRequest,
     genesis: FinlandEnactmentGenesisComputation,
+    *,
+    original_inputs: "_OriginalBodyInputs | None" = None,
 ) -> tuple[FragmentElaborationOutcome, FragmentElaborationAccount]:
-    profile_id = FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1
+    profile_id = FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1 if original_inputs is None else FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1
+    order_relation = FI_PLAIN_SECTION_FRAGMENT_LOCUS_ORDER_V1 if original_inputs is None else FI_ORIGINAL_BODY_SECTION_LOCUS_ORDER_V1
     bank = genesis.bounded_plain_section_content_bank
     structural_count = len(
         genesis.elaboration.account.structural_occurrence_rows
     )
     frontier: list[str] = []
-    carrier_count, carrier_id, ordered, withhold = (
-        _ordered_contributions_under_single_carrier(genesis)
-    )
-
-    if genesis.outcome is not EnactmentGenesisOutcome.PRODUCED:
-        frontier.append("observation_genesis_not_produced")
-        outcome = FragmentElaborationOutcome.UNAVAILABLE
-    elif bank.claim is not BoundedContentBankClaim.BOUNDED_UNPLACED_CONTENT_ONLY:
-        frontier.append("int_p_bank_not_positive")
-        outcome = FragmentElaborationOutcome.WITHHELD
-    elif withhold is not None:
-        frontier.append(withhold)
-        outcome = FragmentElaborationOutcome.WITHHELD
-    elif carrier_count == 0 or not ordered:
-        frontier.append("no_qualifying_carrier_or_contributions")
-        outcome = FragmentElaborationOutcome.WITHHELD
+    if original_inputs is not None:
+        source_population = _cut2_outcome_from_original(request, genesis, original_inputs)
+        outcome = source_population.outcome
+        carrier_count = len(source_population.carrier_ids)
+        carrier_id = source_population.carrier_id
+        ordered = source_population.contributions
+        withhold = source_population.withhold_rule_id
+        if outcome is not FragmentElaborationOutcome.PRODUCED:
+            frontier.append(withhold or "original_body_contributions_unavailable")
     else:
-        outcome = FragmentElaborationOutcome.PRODUCED
+        carrier_count, carrier_id, ordered, withhold = _ordered_contributions_under_single_carrier(genesis)
+        if genesis.outcome is not EnactmentGenesisOutcome.PRODUCED:
+            frontier.append("observation_genesis_not_produced")
+            outcome = FragmentElaborationOutcome.UNAVAILABLE
+        elif bank.claim is not BoundedContentBankClaim.BOUNDED_UNPLACED_CONTENT_ONLY:
+            frontier.append("int_p_bank_not_positive")
+            outcome = FragmentElaborationOutcome.WITHHELD
+        elif withhold is not None:
+            frontier.append(withhold)
+            outcome = FragmentElaborationOutcome.WITHHELD
+        elif carrier_count == 0 or not ordered:
+            frontier.append("no_qualifying_carrier_or_contributions")
+            outcome = FragmentElaborationOutcome.WITHHELD
+        else:
+            outcome = FragmentElaborationOutcome.PRODUCED
 
-    # Gap preservation: source-gap structural terminals must remain visible.
-    gap_count = sum(
-        1
-        for row in genesis.elaboration.account.structural_occurrence_rows
-        if row.terminal is SourceOccurrenceTerminal.SOURCE_GAP_OCCURRENCE
-    )
-    if gap_count:
+    # Gap preservation belongs to either population; no discarded legacy
+    # ordering or outcome computation precedes the modern source owner.
+    if any(row.terminal is SourceOccurrenceTerminal.SOURCE_GAP_OCCURRENCE
+           for row in genesis.elaboration.account.structural_occurrence_rows):
         frontier.append("source_gap_conserved")
 
     compartment_rows = _expected_compartment_rows(profile_id)
@@ -1234,7 +1344,7 @@ def _build_expected_cut2_account(
                 contribution_key=None,
                 source_section_occurrence_id=None,
                 order_ordinal=None,
-                relation_id=FI_PLAIN_SECTION_FRAGMENT_LOCUS_ORDER_V1,
+                relation_id=order_relation,
             ),
         )
         loci.append(root_locus)
@@ -1259,7 +1369,7 @@ def _build_expected_cut2_account(
                             contrib.source_section_occurrence_id
                         ),
                         order_ordinal=ordinal,
-                        relation_id=FI_PLAIN_SECTION_FRAGMENT_LOCUS_ORDER_V1,
+                        relation_id=order_relation,
                     ),
                 )
             )
@@ -1287,7 +1397,7 @@ def _build_expected_cut2_account(
 
     account = FragmentElaborationAccount(
         profile_id=profile_id,
-        locus_order_relation_id=FI_PLAIN_SECTION_FRAGMENT_LOCUS_ORDER_V1,
+        locus_order_relation_id=order_relation,
         qualifying_carrier_count=carrier_count,
         qualifying_carrier_candidate_id=carrier_id,
         withhold_rule_id=withhold,
@@ -1402,32 +1512,134 @@ def _cut2_outcome_from_source(
     )
 
 
+def _original_body_cut2_species_holds(computation: FragmentElaborationComputation) -> bool:
+    """Admit the transported member graph before equality or commitment use."""
+    try:
+        if type(computation) is not FragmentElaborationComputation:
+            return False
+        if not any(computation.outcome is member for member in FragmentElaborationOutcome):
+            return False
+        if not all(type(value) is str for value in (computation.profile_id, computation.checker_subject_root, computation.check_result_root)):
+            return False
+        if computation.elaboration_root is not None and type(computation.elaboration_root) is not str:
+            return False
+        if type(computation.check_violations) is not tuple or any(not any(value is member for member in FragmentCompositionCheckViolation) for value in computation.check_violations):
+            return False
+        account = computation.account
+        if type(account) is not FragmentElaborationAccount:
+            return False
+        if not all(type(value) is str for value in (account.profile_id, account.locus_order_relation_id, account.int_p_bank_root, account.interpretation_observation_root, account.account_root)):
+            return False
+        if any(value is not None and type(value) is not str for value in (account.qualifying_carrier_candidate_id, account.withhold_rule_id)):
+            return False
+        if any(type(value) is not int or value < 0 for value in (account.qualifying_carrier_count, account.structural_occurrence_count, account.int_p_contribution_count)):
+            return False
+        if type(account.unresolved_external_placement_cleared) is not bool:
+            return False
+        if any(type(values) is not tuple or any(type(value) is not str for value in values) for values in (account.ordered_contribution_keys, account.frontier_notes)):
+            return False
+        if type(account.compartment_rows) is not tuple or type(account.loci) is not tuple or type(account.assignments) is not tuple:
+            return False
+        for row in account.compartment_rows:
+            if type(row) is not FragmentCompartmentDispositionRow or type(row.disposition_root) is not str:
+                return False
+            if not any(row.compartment is member for member in BaseCompartmentKind) or not any(row.disposition is member for member in FragmentCompartmentDisposition):
+                return False
+        for row in account.loci:
+            if type(row) is not FragmentLocusRow or not all(type(value) is str for value in (row.locus_id, row.segment_kind, row.locus_root)):
+                return False
+            if any(value is not None and type(value) is not str for value in (row.parent_locus_id, row.contribution_key, row.source_section_occurrence_id)):
+                return False
+            if row.order_ordinal is not None and (type(row.order_ordinal) is not int or row.order_ordinal < 0):
+                return False
+        for row in account.assignments:
+            if type(row) is not FragmentCandidateAssignmentRow or not all(type(value) is str for value in (row.contribution_key, row.locus_id, row.source_section_occurrence_id, row.content_value_root, row.assignment_root)):
+                return False
+        return True
+    except AttributeError:
+        # A missing declared slot is malformed transport, not an unknown
+        # legal construction or an exception that compilation may swallow.
+        return False
+
+
 def check_fragment_elaboration(
     request: FinlandEnactmentGenesisRequest,
     genesis: FinlandEnactmentGenesisComputation,
     computation: FragmentElaborationComputation,
+    *,
+    expected_profile_id: str = FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1,
+    original: "WholeWorkOriginalConsumption | None" = None,
+) -> tuple[FragmentCompositionCheckViolation, ...]:
+    """Receive the selected C2 subject; historical plain-five stays explicit."""
+    if expected_profile_id == FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1:
+        return _check_fragment_elaboration_from_inputs(request, genesis, computation)
+    if expected_profile_id != FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1:
+        return (FragmentCompositionCheckViolation.PROFILE_PAIRING_MISMATCH,)
+    from lawvm.finland.enactment_genesis.check import check_finland_enactment_genesis
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import _receive_original_body_inputs
+
+    if original is None or genesis.outcome is not EnactmentGenesisOutcome.PRODUCED or check_finland_enactment_genesis(request, genesis):
+        return (FragmentCompositionCheckViolation.UPSTREAM_CHECK_FAILED,)
+    inputs = _receive_original_body_inputs(genesis, original)
+    if inputs is None:
+        return (FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH,)
+    issues = _check_fragment_elaboration_from_inputs(request, genesis, computation, _original_inputs=inputs)
+    if issues:
+        return issues
+    if not _cut_check_binding_matches(
+        cut="cut2", profile_id=FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1,
+        request=request, int_p_bank_root=computation.account.int_p_bank_root,
+        claimed_legal_value_root=None, claimed_binding_root=None,
+        claimed_elaboration_account_root=computation.account.account_root,
+        checker_subject_root=computation.checker_subject_root, check_result_root=computation.check_result_root,
+        independent_violations=issues, carried_violations=computation.check_violations,
+    ):
+        return (FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE,)
+    return ()
+
+
+def _check_fragment_elaboration_from_inputs(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    computation: FragmentElaborationComputation,
+    *,
+    _original_inputs: "_OriginalBodyInputs | None" = None,
 ) -> tuple[FragmentCompositionCheckViolation, ...]:
     """Independent cut-2 checker — validates frozen account fields + source relations."""
+    if _original_inputs is not None and not _original_body_cut2_species_holds(computation):
+        return (FragmentCompositionCheckViolation.SUBJECT_IDENTITY_MISMATCH,)
     violations: list[FragmentCompositionCheckViolation] = []
     actual = computation.account
-    (
-        expected_outcome,
-        expected_carrier_count,
-        expected_carrier_id,
-        expected_ordered,
-        expected_withhold,
-    ) = _cut2_outcome_from_source(genesis)
+    expected_profile = FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1
+    expected_order_relation = FI_PLAIN_SECTION_FRAGMENT_LOCUS_ORDER_V1
+    if _original_inputs is None:
+        (
+            expected_outcome,
+            expected_carrier_count,
+            expected_carrier_id,
+            expected_ordered,
+            expected_withhold,
+        ) = _cut2_outcome_from_source(genesis)
+    else:
+        expected_profile = FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1
+        expected_order_relation = FI_ORIGINAL_BODY_SECTION_LOCUS_ORDER_V1
+        source_population = _cut2_outcome_from_original(request, genesis, _original_inputs)
+        expected_outcome = source_population.outcome
+        expected_carrier_count = len(source_population.carrier_ids)
+        expected_carrier_id = source_population.carrier_id
+        expected_ordered = source_population.contributions
+        expected_withhold = source_population.withhold_rule_id
     expected_keys = tuple(row.contribution_key for row in expected_ordered)
     contrib_by_key = {
         row.contribution_key: row for row in expected_ordered
     }
-    expected_compartments = _expected_compartment_rows(actual.profile_id)
+    expected_compartments = _expected_compartment_rows(expected_profile)
 
-    if actual.profile_id != FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1:
+    if actual.profile_id != expected_profile:
         violations.append(FragmentCompositionCheckViolation.PROFILE_PAIRING_MISMATCH)
-    if computation.profile_id != FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1:
+    if computation.profile_id != expected_profile:
         violations.append(FragmentCompositionCheckViolation.PROFILE_PAIRING_MISMATCH)
-    if actual.locus_order_relation_id != FI_PLAIN_SECTION_FRAGMENT_LOCUS_ORDER_V1:
+    if actual.locus_order_relation_id != expected_order_relation:
         violations.append(FragmentCompositionCheckViolation.PROFILE_PAIRING_MISMATCH)
     if actual.int_p_bank_root != genesis.bounded_plain_section_content_bank.bank_root:
         violations.append(FragmentCompositionCheckViolation.INT_P_BANK_MISMATCH)
@@ -1459,6 +1671,7 @@ def check_fragment_elaboration(
             request_root=request.request_root,
             account_root=actual.account_root,
             outcome=computation.outcome,
+            profile_id=expected_profile,
         )
         if computation.elaboration_root != expected_elaboration_root:
             violations.append(
@@ -1675,76 +1888,120 @@ def check_fragment_elaboration(
     return tuple(dict.fromkeys(violations))
 
 
+def _original_body_component_kind(inputs: "_OriginalBodyInputs", index: int) -> AdmittedContentKind:
+    """Admitted section construction family, not homogeneous IR node kind."""
+    from lawvm.finland.original_enactment_source_completeness.content_families import (
+        ExclusionListContribution, InlinePreservedParagraphContribution,
+    )
+    source = inputs.sources[index]
+    if source.plain is not None:
+        return AdmittedContentKind.TEXT
+    if source.rich is None:
+        raise ValueError("original body section has no admitted construction")
+    if type(source.rich.contribution) is InlinePreservedParagraphContribution:
+        return AdmittedContentKind.INLINE
+    if type(source.rich.contribution) is ExclusionListContribution:
+        return AdmittedContentKind.LIST
+    return AdmittedContentKind.TABLE
+
+
+def _original_body_declared_profile(
+    request: FinlandEnactmentGenesisRequest,
+    inputs: "_OriginalBodyInputs",
+) -> AddressClosedProfile:
+    """Declare legal-local loci from original requirements and admitted values."""
+    loci = tuple(AddressClosedLocus(
+        locus_id=f"section:{value.label}", compartment_id="BODY",
+        parent=CompartmentParent("BODY"), sibling_order=source.source_order,
+        occurrence_reference=f"body/section:{value.label}",
+        content=(AdmittedContentComponent(_original_body_component_kind(inputs, index), core),),
+    ) for index, (source, value, core) in enumerate(zip(inputs.sources, inputs.values, inputs.structural_roots, strict=True)))
+    return AddressClosedProfile(request.work_id, "original-body:fi", ("BODY",), loci)
+
+
+def _original_body_candidate_profile(
+    request: FinlandEnactmentGenesisRequest,
+    account: FragmentElaborationAccount,
+    inputs: "_OriginalBodyInputs",
+) -> AddressClosedCandidate | None:
+    """Convert actual assignments into the candidate that C3 will commit.
+
+    No transported forest is accepted here. Assignment binding dereferences
+    existing source-admitted local values; labels never create entity identity.
+    """
+    source_by_key = {
+        _original_body_contribution_key(request, source): index for index, source in enumerate(inputs.sources)
+    }
+    loci = {row.locus_id: row for row in account.loci}
+    local_ids = {f"locus:{key}": f"section:{inputs.values[index].label}" for key, index in source_by_key.items()}
+    candidate: list[AddressClosedLocus] = []
+    for assignment in account.assignments:
+        index = source_by_key.get(assignment.contribution_key)
+        locus = loci.get(assignment.locus_id)
+        if index is None or locus is None or type(locus.order_ordinal) is not int or locus.order_ordinal < 0:
+            return None
+        value = inputs.values[index]
+        if locus.parent_locus_id == FRAGMENT_COMPARTMENT_ROOT_ID:
+            parent = CompartmentParent("BODY")
+        elif locus.parent_locus_id is None:
+            return None
+        else:
+            parent_id = local_ids.get(locus.parent_locus_id)
+            if parent_id is None:
+                return None
+            parent = LocusParent(parent_id)
+        candidate.append(AddressClosedLocus(
+            locus_id=f"section:{value.label}", compartment_id="BODY", parent=parent,
+            sibling_order=locus.order_ordinal, occurrence_reference=f"body/section:{value.label}",
+            content=(AdmittedContentComponent(_original_body_component_kind(inputs, index), assignment.content_value_root),),
+        ))
+    return AddressClosedCandidate(request.work_id, "original-body:fi", ("BODY",), tuple(candidate))
+
+
+def _original_body_contribution_root(candidate: AddressClosedCandidate) -> str:
+    """Pure scoped contribution commitment, never a LegalStateValueRoot."""
+    return leaf_hash("fi.original_body.genesis_contribution.v1", {
+        "construction_profile_id": FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1,
+        "claimed_scope": "original_body_section_contributions",
+        "work": candidate.work_reference, "expression": candidate.expression_reference,
+        "compartments": list(candidate.compartments),
+        "loci": [{
+            "locus": row.locus_id, "compartment": row.compartment_id,
+            "parent": {"compartment": row.parent.compartment_id} if type(row.parent) is CompartmentParent else {"locus": row.parent.locus_id},
+            "order": row.sibling_order, "occurrence": row.occurrence_reference,
+            "content": [{"kind": component.kind.value, "commitment": component.commitment} for component in row.content],
+        } for row in candidate.loci],
+    })
+
+
 def _build_expected_cut3_product(
     request: FinlandEnactmentGenesisRequest,
     genesis: FinlandEnactmentGenesisComputation,
     cut2: FragmentElaborationComputation,
+    *,
+    original_inputs: "_OriginalBodyInputs | None" = None,
 ) -> tuple[ContributionConstructionOutcome, GenesisContributionProduct | None]:
     if cut2.outcome is not FragmentElaborationOutcome.PRODUCED:
         return ContributionConstructionOutcome.WITHHELD, None
     if cut2.check_violations:
         return ContributionConstructionOutcome.WITHHELD, None
 
-    account = cut2.account
-    compartment_terminals = tuple(
-        (str(row.compartment), str(row.disposition))
-        for row in account.compartment_rows
-    )
-    content_roots = tuple(
-        row.content_value_root for row in account.assignments
-    )
-    # W-evidence: legal value uses parent/segment/order + content only —
-    # not contribution keys, occurrence ids, or revision-bearing locus ids.
-    locus_topology = tuple(
-        (row.parent_locus_id, row.segment_kind, row.order_ordinal)
-        for row in account.loci
-    )
-    assignment_contents = tuple(
-        (ordinal, row.content_value_root)
-        for ordinal, row in enumerate(account.assignments)
-    )
-    legal_value = genesis_contribution_legal_value_root_for(
-        construction_profile_id=FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1,
-        work_id=request.work_id,
-        claimed_scope="plain_section_body_fragment",
-        compartment_terminals=compartment_terminals,
-        content_value_roots=content_roots,
-        locus_topology=locus_topology,
-        assignment_contents=assignment_contents,
-    )
-    support = genesis_contribution_support_root_for(
-        contribution_keys=account.ordered_contribution_keys,
-        int_p_bank_root=account.int_p_bank_root,
-        mapping_support_marker=account.account_root,
-    )
-    evidence = genesis_contribution_evidence_root_for(
-        interpretation_observation_root=account.interpretation_observation_root,
-        structural_occurrence_count=account.structural_occurrence_count,
-        frontier_notes=account.frontier_notes,
-    )
-    occurrence_leaves = tuple(
-        leaf_hash(
-            "fi.body_fragment.occurrence_binding",
-            {
-                "contribution_key": row.contribution_key,
-                "source_section_occurrence_id": (
-                    row.source_section_occurrence_id
-                ),
-            },
+    if original_inputs is not None:
+        candidate = _original_body_candidate_profile(request, cut2.account, original_inputs)
+        if candidate is None:
+            return ContributionConstructionOutcome.WITHHELD, None
+        legal, support, evidence, binding = _product_roots_from_cut2(request, cut2, original_candidate=candidate)
+        return ContributionConstructionOutcome.PRODUCED, GenesisContributionProduct(
+            construction_profile_id=FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1,
+            work_id=request.work_id, claimed_scope="original_body_section_contributions",
+            legal_value_root=legal, support_root=support, evidence_root=evidence, binding_root=binding,
+            unresolved_external_placement=False, unresolved_temporal_applicability=True,
+            identity_outside_profile=True, occupancy_asserted=False,
+            contribution_keys=cut2.account.ordered_contribution_keys,
         )
-        for row in account.assignments
-    )
-    # Placement cleared by cut-2 locus; temporal remains unresolved (no §6).
-    binding = genesis_contribution_binding_root_for(
-        legal_value_root=legal_value,
-        support_root=support,
-        evidence_root=evidence,
-        unresolved_external_placement=False,
-        unresolved_temporal_applicability=True,
-        work_id=request.work_id,
-        construction_profile_id=FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1,
-        occurrence_binding_leaves=occurrence_leaves,
-    )
+
+    account = cut2.account
+    legal_value, support, evidence, binding = _product_roots_from_cut2(request, cut2)
     product = GenesisContributionProduct(
         construction_profile_id=FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1,
         work_id=request.work_id,
@@ -1765,31 +2022,25 @@ def _build_expected_cut3_product(
 def _product_roots_from_cut2(
     request: FinlandEnactmentGenesisRequest,
     cut2: FragmentElaborationComputation,
+    *,
+    original_candidate: AddressClosedCandidate | None = None,
 ) -> tuple[str, str, str, str]:
     """Recompute cut-3 product roots from the frozen cut-2 account."""
     account = cut2.account
-    compartment_terminals = tuple(
-        (str(row.compartment), str(row.disposition))
-        for row in account.compartment_rows
-    )
-    content_roots = tuple(row.content_value_root for row in account.assignments)
-    locus_topology = tuple(
-        (row.parent_locus_id, row.segment_kind, row.order_ordinal)
-        for row in account.loci
-    )
-    assignment_contents = tuple(
-        (ordinal, row.content_value_root)
-        for ordinal, row in enumerate(account.assignments)
-    )
-    legal_value = genesis_contribution_legal_value_root_for(
-        construction_profile_id=FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1,
-        work_id=request.work_id,
-        claimed_scope="plain_section_body_fragment",
-        compartment_terminals=compartment_terminals,
-        content_value_roots=content_roots,
-        locus_topology=locus_topology,
-        assignment_contents=assignment_contents,
-    )
+    construction_profile = FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1
+    if original_candidate is not None:
+        construction_profile = FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1
+        legal_value = _original_body_contribution_root(original_candidate)
+    else:
+        legal_value = genesis_contribution_legal_value_root_for(
+            construction_profile_id=construction_profile,
+            work_id=request.work_id,
+            claimed_scope="plain_section_body_fragment",
+            compartment_terminals=tuple((str(row.compartment), str(row.disposition)) for row in account.compartment_rows),
+            content_value_roots=tuple(row.content_value_root for row in account.assignments),
+            locus_topology=tuple((row.parent_locus_id, row.segment_kind, row.order_ordinal) for row in account.loci),
+            assignment_contents=tuple((ordinal, row.content_value_root) for ordinal, row in enumerate(account.assignments)),
+        )
     support = genesis_contribution_support_root_for(
         contribution_keys=account.ordered_contribution_keys,
         int_p_bank_root=account.int_p_bank_root,
@@ -1819,10 +2070,78 @@ def _product_roots_from_cut2(
         unresolved_external_placement=False,
         unresolved_temporal_applicability=True,
         work_id=request.work_id,
-        construction_profile_id=FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1,
+        construction_profile_id=construction_profile,
         occurrence_binding_leaves=occurrence_leaves,
     )
     return legal_value, support, evidence, binding
+
+
+def _cut_result_species_holds(computation: ContributionConstructionComputation | ProgrammeClosureComputation) -> bool:
+    return (
+        all(type(value) is str for value in (computation.profile_id, computation.checker_subject_root, computation.check_result_root))
+        and type(computation.check_violations) is tuple
+        and all(any(value is member for member in FragmentCompositionCheckViolation) for value in computation.check_violations)
+    )
+
+
+def _original_body_cut3_species_holds(computation: ContributionConstructionComputation) -> bool:
+    try:
+        if type(computation) is not ContributionConstructionComputation or not _cut_result_species_holds(computation):
+            return False
+        if not any(computation.outcome is member for member in ContributionConstructionOutcome):
+            return False
+        if computation.construction_root is not None and type(computation.construction_root) is not str:
+            return False
+        product = computation.product
+        if product is None:
+            return True
+        return (
+            type(product) is GenesisContributionProduct
+            and all(type(value) is str for value in (product.construction_profile_id, product.work_id, product.claimed_scope, product.legal_value_root, product.support_root, product.evidence_root, product.binding_root))
+            and all(type(value) is bool for value in (product.unresolved_external_placement, product.unresolved_temporal_applicability, product.identity_outside_profile, product.occupancy_asserted))
+            and type(product.contribution_keys) is tuple and all(type(key) is str for key in product.contribution_keys)
+        )
+    except AttributeError:
+        return False
+
+
+def _original_body_cut4_species_holds(computation: ProgrammeClosureComputation) -> bool:
+    try:
+        if type(computation) is not ProgrammeClosureComputation or not _cut_result_species_holds(computation):
+            return False
+        if not any(computation.outcome is member for member in ProgrammeClosureOutcome):
+            return False
+        if computation.closure_root is not None and type(computation.closure_root) is not str:
+            return False
+        product = computation.commitment
+        if product is None:
+            return True
+        if type(product) is not ExactProgrammeCommitment or not all(type(value) is str for value in (
+            product.programme_profile_id, product.enactment_genesis_programme_exact_root, product.grouping_dependency_disposition,
+            product.genesis_contribution_legal_value_root, product.genesis_contribution_binding_root,
+            product.cut3_check_result_root, product.bss_claim_root, product.observation_account_root,
+        )):
+            return False
+        if any(value is not None and type(value) is not str for value in (product.grouping_dependency_evidence_root, product.bss_source_set_root)):
+            return False
+        if any(type(rows) is not tuple for rows in (product.members, product.crosswalk, product.temporal_claims)):
+            return False
+        for row in product.members:
+            if type(row) is not FragmentProgrammeMemberRow or not all(type(value) is str for value in (row.member_id, row.contribution_key, row.source_section_occurrence_id, row.content_value_root, row.revision_id, row.member_root)):
+                return False
+        for row in product.crosswalk:
+            if type(row) is not FragmentProgrammeCrosswalkRow or not all(type(value) is str for value in (row.source_section_occurrence_id, row.member_id, row.contribution_key, row.crosswalk_root)):
+                return False
+        for row in product.temporal_claims:
+            if type(row) is not FragmentTemporalClaimRow or type(row.member_id) is not str or type(row.claim_root) is not str:
+                return False
+            if row.evidence_root is not None and type(row.evidence_root) is not str:
+                return False
+            if not any(row.claim_kind is member for member in FragmentTemporalClaimKind):
+                return False
+        return True
+    except AttributeError:
+        return False
 
 
 def check_contribution_construction(
@@ -1830,13 +2149,69 @@ def check_contribution_construction(
     genesis: FinlandEnactmentGenesisComputation,
     cut2: FragmentElaborationComputation,
     computation: ContributionConstructionComputation,
+    *,
+    expected_profile_id: str = FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1,
+    original: "WholeWorkOriginalConsumption | None" = None,
+) -> tuple[FragmentCompositionCheckViolation, ...]:
+    """Receive legal construction from its original, not local custody data."""
+    if expected_profile_id == FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1:
+        return _check_contribution_construction_from_inputs(request, genesis, cut2, computation)
+    if expected_profile_id != FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1:
+        return (FragmentCompositionCheckViolation.PROFILE_PAIRING_MISMATCH,)
+    from lawvm.finland.enactment_genesis.check import check_finland_enactment_genesis
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import _receive_original_body_inputs
+
+    if original is None or genesis.outcome is not EnactmentGenesisOutcome.PRODUCED or check_finland_enactment_genesis(request, genesis):
+        return (FragmentCompositionCheckViolation.UPSTREAM_CHECK_FAILED,)
+    inputs = _receive_original_body_inputs(genesis, original)
+    if inputs is None:
+        return (FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH,)
+    cut2_issues = _check_fragment_elaboration_from_inputs(request, genesis, cut2, _original_inputs=inputs)
+    if cut2_issues:
+        return cut2_issues
+    issues = _check_contribution_construction_from_inputs(request, genesis, cut2, computation, _original_inputs=inputs)
+    if issues:
+        return issues
+    product = computation.product
+    if not _cut_check_binding_matches(
+        cut="cut3", profile_id=FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1,
+        request=request, int_p_bank_root=cut2.account.int_p_bank_root,
+        claimed_legal_value_root=None if product is None else product.legal_value_root,
+        claimed_binding_root=None if product is None else product.binding_root,
+        claimed_elaboration_account_root=cut2.account.account_root,
+        checker_subject_root=computation.checker_subject_root, check_result_root=computation.check_result_root,
+        independent_violations=issues, carried_violations=computation.check_violations,
+    ):
+        return (FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE,)
+    return ()
+
+
+def _check_contribution_construction_from_inputs(
+    request: FinlandEnactmentGenesisRequest,
+    genesis: FinlandEnactmentGenesisComputation,
+    cut2: FragmentElaborationComputation,
+    computation: ContributionConstructionComputation,
+    *,
+    _original_inputs: "_OriginalBodyInputs | None" = None,
 ) -> tuple[FragmentCompositionCheckViolation, ...]:
     """Independent cut-3 checker — validates frozen product against cut-2 fields."""
+    if _original_inputs is not None and not _original_body_cut3_species_holds(computation):
+        return (FragmentCompositionCheckViolation.CONTRIBUTION_PRODUCT_MISMATCH,)
     violations: list[FragmentCompositionCheckViolation] = []
+    profile = FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1 if _original_inputs is None else FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1
+    scope = "plain_section_body_fragment" if _original_inputs is None else "original_body_section_contributions"
+    candidate = None
     cut2_ok = (
         cut2.outcome is FragmentElaborationOutcome.PRODUCED
         and not cut2.check_violations
     )
+    if _original_inputs is not None and cut2_ok:
+        candidate = _original_body_candidate_profile(request, cut2.account, _original_inputs)
+        if candidate is None:
+            return (FragmentCompositionCheckViolation.LEGAL_CONSTRUCTION_PROFILE_REFUSED,)
+        declared = _original_body_declared_profile(request, _original_inputs)
+        if address_closed_profile_refusals(declared, candidate):
+            violations.append(FragmentCompositionCheckViolation.LEGAL_CONSTRUCTION_PROFILE_REFUSED)
     expected_outcome = (
         ContributionConstructionOutcome.PRODUCED
         if cut2_ok
@@ -1849,7 +2224,7 @@ def check_contribution_construction(
             and computation.check_violations
         ):
             violations.append(FragmentCompositionCheckViolation.OUTCOME_INCONSISTENT)
-    if computation.profile_id != FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1:
+    if computation.profile_id != profile:
         violations.append(FragmentCompositionCheckViolation.PROFILE_PAIRING_MISMATCH)
     if not cut2_ok:
         if computation.product is not None:
@@ -1864,7 +2239,7 @@ def check_contribution_construction(
         violations.append(FragmentCompositionCheckViolation.OUTCOME_INCONSISTENT)
         return tuple(dict.fromkeys(violations))
     legal_value, support, evidence, binding = _product_roots_from_cut2(
-        request, cut2
+        request, cut2, original_candidate=candidate
     )
     if product.legal_value_root != legal_value:
         violations.append(
@@ -1878,9 +2253,7 @@ def check_contribution_construction(
         violations.append(FragmentCompositionCheckViolation.EVIDENCE_ROOT_MISMATCH)
     if product.occupancy_asserted:
         violations.append(FragmentCompositionCheckViolation.OCCUPANCY_ASSERTED)
-    if product.construction_profile_id != (
-        FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1
-    ):
+    if product.construction_profile_id != profile:
         violations.append(FragmentCompositionCheckViolation.PROFILE_PAIRING_MISMATCH)
     if product.work_id != request.work_id:
         violations.append(
@@ -1888,7 +2261,7 @@ def check_contribution_construction(
         )
     # Bind semantic product fields against the frozen cut-2 account, not roots only.
     if (
-        product.claimed_scope != "plain_section_body_fragment"
+        product.claimed_scope != scope
         or product.contribution_keys != cut2.account.ordered_contribution_keys
         or product.unresolved_external_placement is not False
         or product.unresolved_temporal_applicability is not True
@@ -2377,6 +2750,21 @@ def _source4_family_requested(request: FinlandEnactmentGenesisRequest) -> bool:
     )
 
 
+def _original_body_profile_pairing() -> str:
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5,
+    )
+    from lawvm.finland.enactment_genesis.original_section_construction import FI_ORIGINAL_SECTION_LEGAL_CONTRIBUTION_V1
+
+    return (
+        "fi_original_body_genesis_profile_pairing_v1:"
+        f"{FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0}+"
+        f"{FI_ORIGINAL_SECTION_LEGAL_CONTRIBUTION_V1}+"
+        f"{FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1}+"
+        f"{FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5}"
+    )
+
+
 def _expected_programme_profile(
     request: FinlandEnactmentGenesisRequest,
     checked_account_profile_id: str | None,
@@ -2387,12 +2775,17 @@ def _expected_programme_profile(
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5,
     )
 
     if checked_account_profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY:
         return FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
-    if checked_account_profile_id is None and not nested and _source4_family_requested(request):
+    if checked_account_profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4 and not nested:
         return FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4
+    if checked_account_profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5:
+        return FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5
+    if checked_account_profile_id is None and not nested and _source4_family_requested(request):
+        return FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5
     # Historical opt-in miss and genuinely unqualified sources retain the old
     # non-ready account. A failed modern check never comes through this arm.
     return FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
@@ -2405,6 +2798,7 @@ def _receive_programme_claim_account(
     fpcp: "FragmentProgrammeClaimComputation | None",
     *,
     expected_profile_id: str,
+    original_inputs: "_OriginalBodyInputs | None" = None,
 ) -> "FragmentProgrammeClaimAccount | None":
     """Fresh full owning evaluation at this exact receiving boundary.
 
@@ -2414,8 +2808,21 @@ def _receive_programme_claim_account(
     """
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         FragmentProgrammeClaimAccount,
+        FragmentProgrammeClaimComputation,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5,
+        fpcp_checker_subject_root_for, fpcp_check_result_root_for,
     )
 
+    if expected_profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5:
+        if type(fpcp) is not FragmentProgrammeClaimComputation:
+            return None
+        try:
+            if not all(type(value) is str for value in (fpcp.profile_id, fpcp.checker_subject_root, fpcp.check_result_root)) or type(fpcp.check_violations) is not tuple:
+                return None
+            if type(fpcp.account) is not FragmentProgrammeClaimAccount or type(fpcp.account.profile_id) is not str:
+                return None
+        except AttributeError:
+            return None
     if (
         fpcp is None
         or type(fpcp.account) is not FragmentProgrammeClaimAccount
@@ -2425,7 +2832,15 @@ def _receive_programme_claim_account(
         return None
     if fpcp.check_violations:
         return None
-    return _receive_exact_claim_account(request, genesis, cut2, fpcp.account, expected_profile_id=expected_profile_id)
+    received = _receive_exact_claim_account(request, genesis, cut2, fpcp.account, expected_profile_id=expected_profile_id, original_inputs=original_inputs)
+    if received is not None and expected_profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5:
+        subject = fpcp_checker_subject_root_for(
+            account_root=received.account_root, request_root=request.request_root,
+            int_p_bank_root=received.int_p_bank_root, cut2_account_root=cut2.account.account_root,
+        )
+        if fpcp.checker_subject_root != subject or fpcp.check_result_root != fpcp_check_result_root_for(subject_root=subject, verdict="pass", violations=()):
+            return None
+    return received
 
 
 def _receive_exact_claim_account(
@@ -2435,9 +2850,12 @@ def _receive_exact_claim_account(
     account: "FragmentProgrammeClaimAccount | None",
     *,
     expected_profile_id: str,
+    original_inputs: "_OriginalBodyInputs | None" = None,
 ) -> "FragmentProgrammeClaimAccount | None":
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         FragmentProgrammeClaimAccount,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5,
+        _check_original_body_claim_account,
         _source_bytes_from_request,
         check_fragment_programme_claims,
     )
@@ -2446,14 +2864,19 @@ def _receive_exact_claim_account(
         return None
     token = _source_owned_close_depth.set(_source_owned_close_depth.get() + 1)
     try:
-        violations = check_fragment_programme_claims(
-            request,
-            genesis,
-            account,
-            cut2_account_root=cut2.account.account_root,
-            ordered_contribution_keys=cut2.account.ordered_contribution_keys,
-            source_bytes=_source_bytes_from_request(request),
-        )
+        if expected_profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5:
+            if original_inputs is None:
+                return None
+            violations = _check_original_body_claim_account(
+                request, genesis, account, cut2, original_inputs.original,
+                source_bytes=_source_bytes_from_request(request), original_inputs=original_inputs,
+            )
+        else:
+            violations = check_fragment_programme_claims(
+                request, genesis, account, cut2_account_root=cut2.account.account_root,
+                ordered_contribution_keys=cut2.account.ordered_contribution_keys,
+                source_bytes=_source_bytes_from_request(request),
+            )
     finally:
         _source_owned_close_depth.reset(token)
     return None if violations else account
@@ -2488,8 +2911,18 @@ def _ready_programme_account(
     expected_profile_id: str,
     ordered_contribution_keys: tuple[str, ...],
 ) -> "FragmentProgrammeClaimAccount | None":
+    """Project eligibility only inside this boundary's owning evaluation.
+
+    Source5's canonical owner checks the complete declared member/source
+    product and its PRODUCED biconditional. Its result needs no second
+    summary/attachment/coverage traversal. Historical laws stay explicit.
+    No public receiving entry accepts a profile/outcome in place of that
+    fresh evaluation; Source5 citation has no unreceived fallback here.
+    """
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5,
+        FragmentProgrammeClaimOutcome,
         _exact_checked_account_ready_laws,
     )
 
@@ -2497,6 +2930,12 @@ def _ready_programme_account(
     # received its account as programme-ready, so it cannot enter these laws.
     if expected_profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST:
         return None
+    if expected_profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5:
+        return account if (
+            account is not None and account.profile_id == expected_profile_id
+            and account.ordered_contribution_keys == ordered_contribution_keys
+            and account.outcome is FragmentProgrammeClaimOutcome.PRODUCED
+        ) else None
     if (
         account is not None
         and account.profile_id == expected_profile_id
@@ -2537,6 +2976,7 @@ def _build_cut4_from_account(
     cut3: ContributionConstructionComputation,
     *,
     ready_account: "FragmentProgrammeClaimAccount | None",
+    original_inputs: "_OriginalBodyInputs | None" = None,
 ) -> tuple[ProgrammeClosureOutcome, ExactProgrammeCommitment | None]:
     if (
         cut3.outcome is not ContributionConstructionOutcome.PRODUCED
@@ -2545,13 +2985,15 @@ def _build_cut4_from_account(
     ):
         return ProgrammeClosureOutcome.WITHHELD, None
 
+    profile = FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1 if original_inputs is None else FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1
+    revision_by_occurrence = {} if original_inputs is None else {source.occurrence.occurrence_id: source.revision_id for source in original_inputs.sources}
     product = cut3.product
     members: list[FragmentProgrammeMemberRow] = []
     crosswalk: list[FragmentProgrammeCrosswalkRow] = []
     temporal: list[FragmentTemporalClaimRow] = []
     contrib_by_key = {
         row.contribution_key: row
-        for row in genesis.bounded_plain_section_content_bank.contributions
+        for row in (genesis.bounded_plain_section_content_bank.contributions if original_inputs is None else cut2.account.assignments)
     }
     ready = ready_account is not None
     bundles_by_key = {}
@@ -2562,13 +3004,19 @@ def _build_cut4_from_account(
         }
     for key in cut2.account.ordered_contribution_keys:
         contrib = contrib_by_key[key]
+        if original_inputs is None:
+            # The explicit historical owner supplies plain contributions.
+            assert type(contrib) is PlainSectionContentContribution
+            revision = contrib.revision_id
+        else:
+            revision = revision_by_occurrence[contrib.source_section_occurrence_id]
         member_id = f"fragment_member:{key}"
         member_root = fragment_programme_member_root_for(
             member_id=member_id,
             contribution_key=key,
             source_section_occurrence_id=contrib.source_section_occurrence_id,
             content_value_root=contrib.content_value_root,
-            revision_id=contrib.revision_id,
+            revision_id=revision,
         )
         members.append(
             FragmentProgrammeMemberRow(
@@ -2576,7 +3024,7 @@ def _build_cut4_from_account(
                 contribution_key=key,
                 source_section_occurrence_id=contrib.source_section_occurrence_id,
                 content_value_root=contrib.content_value_root,
-                revision_id=contrib.revision_id,
+                revision_id=revision,
                 member_root=member_root,
             )
         )
@@ -2626,7 +3074,7 @@ def _build_cut4_from_account(
         outcome = ProgrammeClosureOutcome.WITHHELD
 
     exact = enactment_genesis_programme_exact_root_for(
-        programme_profile_id=FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1,
+        programme_profile_id=profile,
         member_roots=tuple(row.member_root for row in members),
         crosswalk_roots=tuple(row.crosswalk_root for row in crosswalk),
         temporal_claim_roots=tuple(row.claim_root for row in temporal),
@@ -2640,7 +3088,7 @@ def _build_cut4_from_account(
         observation_account_root=genesis.account.account_root,
     )
     commitment = ExactProgrammeCommitment(
-        programme_profile_id=FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1,
+        programme_profile_id=profile,
         enactment_genesis_programme_exact_root=exact,
         members=tuple(members),
         crosswalk=tuple(crosswalk),
@@ -2666,18 +3114,61 @@ def check_programme_closure(
     *,
     checked_account: "FragmentProgrammeClaimComputation | None" = None,
     expected_profile_id: str | None = None,
+    original: "WholeWorkOriginalConsumption | None" = None,
 ) -> tuple[FragmentCompositionCheckViolation, ...]:
     """Receive cut-4 independently; the default verifies historical J3.
 
-    A modern caller supplies its expected source4 construction explicitly.
+    A modern caller supplies Source5 and its actual original subject. The
+    historical Source4 route remains explicit.
     The candidate profile never selects that expectation.
     """
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5,
     )
 
     expected = expected_profile_id or FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY
+    if expected == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5:
+        from lawvm.finland.enactment_genesis.check import check_finland_enactment_genesis
+        from lawvm.finland.enactment_genesis.whole_work_original_consumption import _receive_original_body_inputs
+
+        if original is None or check_finland_enactment_genesis(request, genesis):
+            return (FragmentCompositionCheckViolation.UPSTREAM_CHECK_FAILED,)
+        inputs = _receive_original_body_inputs(genesis, original)
+        if inputs is None:
+            return (FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH,)
+        cut2_issues = _check_fragment_elaboration_from_inputs(request, genesis, cut2, _original_inputs=inputs)
+        if cut2_issues:
+            return cut2_issues
+        cut3_issues = _check_contribution_construction_from_inputs(request, genesis, cut2, cut3, _original_inputs=inputs)
+        if cut2_issues or cut3_issues:
+            return tuple(dict.fromkeys((*cut2_issues, *cut3_issues)))
+        cut3_product = cut3.product
+        if not _cut_check_binding_matches(
+            cut="cut2", profile_id=FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1,
+            request=request, int_p_bank_root=cut2.account.int_p_bank_root,
+            claimed_legal_value_root=None, claimed_binding_root=None,
+            claimed_elaboration_account_root=cut2.account.account_root,
+            checker_subject_root=cut2.checker_subject_root, check_result_root=cut2.check_result_root,
+            independent_violations=cut2_issues, carried_violations=cut2.check_violations,
+        ) or not _cut_check_binding_matches(
+            cut="cut3", profile_id=FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1,
+            request=request, int_p_bank_root=cut2.account.int_p_bank_root,
+            claimed_legal_value_root=None if cut3_product is None else cut3_product.legal_value_root,
+            claimed_binding_root=None if cut3_product is None else cut3_product.binding_root,
+            claimed_elaboration_account_root=cut2.account.account_root,
+            checker_subject_root=cut3.checker_subject_root, check_result_root=cut3.check_result_root,
+            independent_violations=cut3_issues, carried_violations=cut3.check_violations,
+        ):
+            return (FragmentCompositionCheckViolation.FOREIGN_CUT_RESULT_SPLICE,)
+        received = _receive_programme_claim_account(
+            request, genesis, cut2, checked_account, expected_profile_id=expected, original_inputs=inputs,
+        )
+        ready = _ready_programme_account(received, ordered_contribution_keys=cut2.account.ordered_contribution_keys, expected_profile_id=expected)
+        return _check_programme_closure_from_account(
+            request, genesis, cut2, cut3, computation, ready_account=ready, original_inputs=inputs,
+        )
     account = None
     if expected in (
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY,
@@ -2700,13 +3191,18 @@ def _check_programme_closure_from_account(
     computation: ProgrammeClosureComputation,
     *,
     ready_account: "FragmentProgrammeClaimAccount | None",
+    original_inputs: "_OriginalBodyInputs | None" = None,
 ) -> tuple[FragmentCompositionCheckViolation, ...]:
     """Check cut-4 fields inside the boundary that received this account.
 
     The public entry freshly evaluates the owner before calling this pure
     projection. No candidate ready flag or caller violation tuple enters it.
     """
+    if original_inputs is not None and not _original_body_cut4_species_holds(computation):
+        return (FragmentCompositionCheckViolation.PROGRAMME_MEMBER_CARDINALITY,)
     violations: list[FragmentCompositionCheckViolation] = []
+    profile = FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1 if original_inputs is None else FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1
+    revision_by_occurrence = {} if original_inputs is None else {source.occurrence.occurrence_id: source.revision_id for source in original_inputs.sources}
     cut3_ok = (
         cut3.outcome is ContributionConstructionOutcome.PRODUCED
         and cut3.product is not None
@@ -2747,7 +3243,7 @@ def _check_programme_closure_from_account(
             and computation.check_violations
         ):
             violations.append(FragmentCompositionCheckViolation.OUTCOME_INCONSISTENT)
-    if computation.profile_id != FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1:
+    if computation.profile_id != profile:
         violations.append(FragmentCompositionCheckViolation.PROFILE_PAIRING_MISMATCH)
 
     commitment = computation.commitment
@@ -2760,7 +3256,7 @@ def _check_programme_closure_from_account(
     expected_keys = cut2.account.ordered_contribution_keys
     contrib_by_key = {
         row.contribution_key: row
-        for row in genesis.bounded_plain_section_content_bank.contributions
+        for row in (genesis.bounded_plain_section_content_bank.contributions if original_inputs is None else cut2.account.assignments)
     }
     if len(commitment.members) != len(expected_keys):
         violations.append(
@@ -2776,6 +3272,13 @@ def _check_programme_closure_from_account(
             break
         expected_member_id = f"fragment_member:{key}"
         contrib = contrib_by_key.get(key)
+        if contrib is None:
+            expected_revision = None
+        elif original_inputs is None:
+            assert type(contrib) is PlainSectionContentContribution
+            expected_revision = contrib.revision_id
+        else:
+            expected_revision = revision_by_occurrence.get(contrib.source_section_occurrence_id)
         if (
             member.member_id != expected_member_id
             or member.contribution_key != key
@@ -2783,7 +3286,7 @@ def _check_programme_closure_from_account(
             or member.source_section_occurrence_id
             != contrib.source_section_occurrence_id
             or member.content_value_root != contrib.content_value_root
-            or member.revision_id != contrib.revision_id
+            or member.revision_id != expected_revision
         ):
             violations.append(
                 FragmentCompositionCheckViolation.PROGRAMME_MEMBER_CARDINALITY
@@ -2969,7 +3472,7 @@ def _check_programme_closure_from_account(
         violations.append(
             FragmentCompositionCheckViolation.SUBJECT_IDENTITY_MISMATCH
         )
-    if commitment.programme_profile_id != FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1:
+    if commitment.programme_profile_id != profile:
         violations.append(FragmentCompositionCheckViolation.PROFILE_PAIRING_MISMATCH)
 
     try:
@@ -3036,11 +3539,14 @@ def _check_programme_closure_from_account(
 def _seal_cut2(
     request: FinlandEnactmentGenesisRequest,
     genesis: FinlandEnactmentGenesisComputation,
+    *,
+    original_inputs: "_OriginalBodyInputs | None" = None,
 ) -> FragmentElaborationComputation:
-    outcome, account = _build_expected_cut2_account(request, genesis)
+    outcome, account = _build_expected_cut2_account(request, genesis, original_inputs=original_inputs)
+    profile = FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1 if original_inputs is None else FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1
     subject = cut_checker_subject_root_for(
         cut="cut2",
-        profile_id=FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1,
+        profile_id=profile,
         request_root=request.request_root,
         work_id=request.work_id,
         int_p_bank_root=account.int_p_bank_root,
@@ -3050,7 +3556,7 @@ def _seal_cut2(
     )
     # Seal cut-2, then validate through the independent relational checker.
     provisional = FragmentElaborationComputation(
-        profile_id=FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1,
+        profile_id=profile,
         outcome=outcome,
         account=account,
         elaboration_root=(
@@ -3058,6 +3564,7 @@ def _seal_cut2(
                 request_root=request.request_root,
                 account_root=account.account_root,
                 outcome=outcome,
+                profile_id=profile,
             )
             if outcome is FragmentElaborationOutcome.PRODUCED
             else None
@@ -3066,7 +3573,7 @@ def _seal_cut2(
         check_result_root="",  # filled after check
         check_violations=(),
     )
-    violations = check_fragment_elaboration(request, genesis, provisional)
+    violations = _check_fragment_elaboration_from_inputs(request, genesis, provisional, _original_inputs=original_inputs)
     verdict = "pass" if not violations else "fail"
     if violations and outcome is FragmentElaborationOutcome.PRODUCED:
         # Should not happen for honest builder; demote to contradicted.
@@ -3094,6 +3601,7 @@ def _seal_cut2(
                 request_root=request.request_root,
                 account_root=account.account_root,
                 outcome=outcome,
+                profile_id=profile,
             )
             if outcome is FragmentElaborationOutcome.PRODUCED
             else None
@@ -3108,11 +3616,14 @@ def _seal_cut3(
     request: FinlandEnactmentGenesisRequest,
     genesis: FinlandEnactmentGenesisComputation,
     cut2: FragmentElaborationComputation,
+    *,
+    original_inputs: "_OriginalBodyInputs | None" = None,
 ) -> ContributionConstructionComputation:
-    outcome, product = _build_expected_cut3_product(request, genesis, cut2)
+    outcome, product = _build_expected_cut3_product(request, genesis, cut2, original_inputs=original_inputs)
+    profile = FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1 if original_inputs is None else FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1
     subject = cut_checker_subject_root_for(
         cut="cut3",
-        profile_id=FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1,
+        profile_id=profile,
         request_root=request.request_root,
         work_id=request.work_id,
         int_p_bank_root=genesis.bounded_plain_section_content_bank.bank_root,
@@ -3123,7 +3634,7 @@ def _seal_cut3(
         claimed_elaboration_account_root=cut2.account.account_root,
     )
     provisional = ContributionConstructionComputation(
-        profile_id=FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1,
+        profile_id=profile,
         outcome=outcome,
         product=product,
         checker_subject_root=subject,
@@ -3131,8 +3642,8 @@ def _seal_cut3(
         check_violations=(),
         construction_root=None,
     )
-    violations = check_contribution_construction(
-        request, genesis, cut2, provisional
+    violations = _check_contribution_construction_from_inputs(
+        request, genesis, cut2, provisional, _original_inputs=original_inputs
     )
     if violations and outcome is ContributionConstructionOutcome.PRODUCED:
         outcome = ContributionConstructionOutcome.CONTRADICTED
@@ -3152,7 +3663,7 @@ def _seal_cut3(
             outcome=outcome,
         )
     return ContributionConstructionComputation(
-        profile_id=FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1,
+        profile_id=profile,
         outcome=outcome,
         product=product,
         checker_subject_root=subject,
@@ -3190,13 +3701,15 @@ def _seal_cut4_from_account(
     cut3: ContributionConstructionComputation,
     *,
     ready_account: "FragmentProgrammeClaimAccount | None",
+    original_inputs: "_OriginalBodyInputs | None" = None,
 ) -> ProgrammeClosureComputation:
+    profile = FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1 if original_inputs is None else FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1
     outcome, commitment = _build_cut4_from_account(
-        request, genesis, cut2, cut3, ready_account=ready_account
+        request, genesis, cut2, cut3, ready_account=ready_account, original_inputs=original_inputs,
     )
     subject = cut_checker_subject_root_for(
         cut="cut4",
-        profile_id=FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1,
+        profile_id=profile,
         request_root=request.request_root,
         work_id=request.work_id,
         int_p_bank_root=genesis.bounded_plain_section_content_bank.bank_root,
@@ -3209,7 +3722,7 @@ def _seal_cut4_from_account(
         claimed_elaboration_account_root=cut2.account.account_root,
     )
     provisional = ProgrammeClosureComputation(
-        profile_id=FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1,
+        profile_id=profile,
         outcome=outcome,
         commitment=commitment,
         checker_subject_root=subject,
@@ -3223,7 +3736,7 @@ def _seal_cut4_from_account(
         cut2,
         cut3,
         provisional,
-        ready_account=ready_account,
+        ready_account=ready_account, original_inputs=original_inputs,
     )
     if violations and outcome is ProgrammeClosureOutcome.PRODUCED:
         outcome = ProgrammeClosureOutcome.CONTRADICTED
@@ -3246,7 +3759,7 @@ def _seal_cut4_from_account(
             outcome=outcome,
         )
     return ProgrammeClosureComputation(
-        profile_id=FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1,
+        profile_id=profile,
         outcome=outcome,
         commitment=commitment,
         checker_subject_root=subject,
@@ -3289,10 +3802,11 @@ def _compute_finland_body_fragment_composition(
     checked_account_profile_id: str | None = None,
     nested: bool = False,
 ) -> FinlandBaseBodyFragmentComputation:
-    """Construct cuts and citation from one received source4 claim account.
+    """Construct cuts and citation from one received source claim account.
 
-    The default qualified family uses source4. Explicit J3 retains its
-    historical construction and verification; other sources stay unqualified.
+    The qualified default uses Source5 over all original BODY requirements.
+    Explicit Source4/J3 retain their historical construction and verification;
+    other sources stay unqualified unless that requested profile qualifies.
     Re-entry remains withheld. No route mints full-work origin or legal state.
     """
     if observation_genesis is None:
@@ -3305,18 +3819,33 @@ def _compute_finland_body_fragment_composition(
         genesis = compute_finland_enactment_genesis(request)
     else:
         genesis = observation_genesis
-    cut2 = _seal_cut2(request, genesis)
-    cut3 = _seal_cut3(request, genesis, cut2)
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
         FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5,
+        _compute_original_body_claims,
         GridSourceUnavailableError,
         _source_bytes_from_request,
         compute_fragment_programme_claims,
     )
 
     expected_profile = _expected_programme_profile(request, checked_account_profile_id, nested=nested)
-    modern = expected_profile == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4
+    body9 = expected_profile == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5
+    modern = expected_profile in (FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4, FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5)
+    composition_profile = FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1 if body9 else FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1
+    pairing = _original_body_profile_pairing() if body9 else FI_FRAGMENT_COMPOSITION_PROFILE_PAIRING_V1
+    original_inputs = None
+    if body9:
+        from lawvm.finland.enactment_genesis.check import check_finland_enactment_genesis
+        from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+            _OriginalBodyInputs, _construct_modern_original_inputs, consume_whole_work_original,
+        )
+        if genesis.outcome is EnactmentGenesisOutcome.PRODUCED and not check_finland_enactment_genesis(request, genesis):
+            original_inputs = _construct_modern_original_inputs(genesis)
+        else:
+            original_inputs = _OriginalBodyInputs(consume_whole_work_original(genesis), (), ())
+    cut2 = _seal_cut2(request, genesis, original_inputs=original_inputs)
+    cut3 = _seal_cut3(request, genesis, cut2, original_inputs=original_inputs)
     unavailable = None
     if expected_profile == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST:
         cut4 = _seal_cut4_from_account(request, genesis, cut2, cut3, ready_account=None)
@@ -3328,11 +3857,19 @@ def _compute_finland_body_fragment_composition(
         # The wrapper produces and freshly checks this account once. The
         # producer's later join check independently receives it again.
         try:
-            fpcp = compute_fragment_programme_claims(
-                request, genesis, cut2_account_root=cut2.account.account_root,
-                ordered_contribution_keys=cut2.account.ordered_contribution_keys,
-                profile_id=expected_profile, source_bytes=_source_bytes_from_request(request),
-            )
+            if body9:
+                if original_inputs is None or cut2.outcome is not FragmentElaborationOutcome.PRODUCED or cut2.check_violations:
+                    raise GridSourceUnavailableError("original_body_member_context_unavailable")
+                fpcp = _compute_original_body_claims(
+                    request, genesis, cut2, original_inputs.original,
+                    source_bytes=_source_bytes_from_request(request), original_inputs=original_inputs,
+                )
+            else:
+                fpcp = compute_fragment_programme_claims(
+                    request, genesis, cut2_account_root=cut2.account.account_root,
+                    ordered_contribution_keys=cut2.account.ordered_contribution_keys,
+                    profile_id=expected_profile, source_bytes=_source_bytes_from_request(request),
+                )
         except GridSourceUnavailableError as error:
             if not modern:
                 raise
@@ -3342,7 +3879,7 @@ def _compute_finland_body_fragment_composition(
             unavailable = f"source_construction_unavailable:{error}"
         account = None if fpcp is None or fpcp.check_violations else fpcp.account
         ready_account = _ready_programme_account(account, ordered_contribution_keys=cut2.account.ordered_contribution_keys, expected_profile_id=expected_profile)
-        cut4 = _seal_cut4_from_account(request, genesis, cut2, cut3, ready_account=ready_account)
+        cut4 = _seal_cut4_from_account(request, genesis, cut2, cut3, ready_account=ready_account, original_inputs=original_inputs)
 
     frontier: list[str] = list(cut2.account.frontier_notes)
     if cut2.outcome is not FragmentElaborationOutcome.PRODUCED:
@@ -3395,8 +3932,8 @@ def _compute_finland_body_fragment_composition(
         outcome = FragmentCompositionOutcome.WITHHELD
 
     account = BodyFragmentCompositionAccount(
-        composition_profile_id=FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1,
-        profile_pairing_id=FI_FRAGMENT_COMPOSITION_PROFILE_PAIRING_V1,
+        composition_profile_id=composition_profile,
+        profile_pairing_id=pairing,
         work_id=request.work_id,
         cut1_bss_outcome=bss_outcome,
         cut2_outcome=cut2.outcome,
@@ -3446,7 +3983,7 @@ def _compute_finland_body_fragment_composition(
 
     subject = cut_checker_subject_root_for(
         cut="composition",
-        profile_id=FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1,
+        profile_id=composition_profile,
         request_root=request.request_root,
         work_id=request.work_id,
         int_p_bank_root=account.int_p_bank_root,
@@ -3470,6 +4007,7 @@ def _compute_finland_body_fragment_composition(
             cut2_check_result_root=cut2.check_result_root,
             cut3_check_result_root=cut3.check_result_root,
             cut4_check_result_root=cut4.check_result_root,
+            profile_id=composition_profile,
         )
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import consume_whole_work_original
     from lawvm.finland.enactment_genesis.original_section_construction import (
@@ -3477,7 +4015,7 @@ def _compute_finland_body_fragment_composition(
         FI_ORIGINAL_SECTION_SOURCE_PROJECTION_V3,
     )
 
-    whole_work_original = consume_whole_work_original(
+    whole_work_original = original_inputs.original if original_inputs is not None else consume_whole_work_original(
         genesis,
         content_profile_id=FI_ORIGINAL_SECTION_LEGAL_CONTRIBUTION_V1 if modern else FI_ORIGINAL_SECTION_SOURCE_PROJECTION_V3,
     )
@@ -3494,9 +4032,10 @@ def _compute_finland_body_fragment_composition(
         account_root=account.account_root,
         composition_root=composition_root,
         check_result_root=provisional_result,
+        profile_id=composition_profile,
     )
     provisional = FinlandBaseBodyFragmentComputation(
-        composition_profile_id=FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1,
+        composition_profile_id=composition_profile,
         request=request,
         observation_genesis=genesis,
         cut2=cut2,
@@ -3543,9 +4082,10 @@ def _compute_finland_body_fragment_composition(
         account_root=account.account_root,
         composition_root=composition_root,
         check_result_root=result_root,
+        profile_id=composition_profile,
     )
     return FinlandBaseBodyFragmentComputation(
-        composition_profile_id=FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1,
+        composition_profile_id=composition_profile,
         request=request,
         observation_genesis=genesis,
         cut2=cut2,
@@ -3655,6 +4195,62 @@ def check_finland_body_fragment_composition(
         _check_depth.reset(token)
 
 
+def _original_body_header_species_holds(computation: FinlandBaseBodyFragmentComputation) -> bool:
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import FragmentProgrammeClaimComputation
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import WholeWorkOriginalConsumption
+
+    try:
+        if type(computation) is not FinlandBaseBodyFragmentComputation or type(computation.account) is not BodyFragmentCompositionAccount:
+            return False
+        if type(computation.request) is not FinlandEnactmentGenesisRequest or type(computation.observation_genesis) is not FinlandEnactmentGenesisComputation:
+            return False
+        if type(computation.whole_work_original) is not WholeWorkOriginalConsumption:
+            return False
+        if computation.fpcp is not None and type(computation.fpcp) is not FragmentProgrammeClaimComputation:
+            return False
+        if computation.fpcp is not None and type(computation.fpcp.profile_id) is not str:
+            return False
+        if not any(computation.outcome is member for member in FragmentCompositionOutcome):
+            return False
+        if not all(type(value) is str for value in (computation.composition_profile_id, computation.claim_root, computation.checker_subject_root, computation.check_result_root)):
+            return False
+        if computation.composition_root is not None and type(computation.composition_root) is not str:
+            return False
+        if type(computation.check_violations) is not tuple or not all(any(value is member for member in FragmentCompositionCheckViolation) for value in computation.check_violations):
+            return False
+        account = computation.account
+        if not all(type(value) is str for value in (account.composition_profile_id, account.profile_pairing_id, account.work_id, account.cut1_bss_outcome, account.observation_genesis_outcome, account.int_p_bank_root, account.account_root)):
+            return False
+        if account.observation_programme_root is not None and type(account.observation_programme_root) is not str:
+            return False
+        if type(account.frontier_notes) is not tuple or not all(type(value) is str for value in account.frontier_notes):
+            return False
+        if not any(account.cut2_outcome is member for member in FragmentElaborationOutcome) or not any(account.cut3_outcome is member for member in ContributionConstructionOutcome) or not any(account.cut4_outcome is member for member in ProgrammeClosureOutcome):
+            return False
+        # Read every declared non-mint slot without invoking its value.
+        _nonmint_composition_violations(account)
+        return (
+            type(computation.cut2) is FragmentElaborationComputation
+            and type(computation.cut3) is ContributionConstructionComputation
+            and type(computation.cut4) is ProgrammeClosureComputation
+        )
+    except AttributeError:
+        return False
+
+
+def _nonmint_composition_violations(account: BodyFragmentCompositionAccount) -> tuple[FragmentCompositionCheckViolation, ...]:
+    violations: list[FragmentCompositionCheckViolation] = []
+    if account.checked_finland_base_origin is not None:
+        violations.append(FragmentCompositionCheckViolation.CHECKED_ORIGIN_MINTED)
+    if account.checked_fragment_reference is not None:
+        violations.append(FragmentCompositionCheckViolation.CHECKED_FRAGMENT_REFERENCE_MINTED)
+    if account.legal_state_value is not None:
+        violations.append(FragmentCompositionCheckViolation.LEGAL_STATE_VALUE_EMITTED)
+    if account.base_history_origin is not None:
+        violations.append(FragmentCompositionCheckViolation.BASE_HISTORY_ORIGIN_EMITTED)
+    return tuple(violations)
+
+
 def _check_finland_body_fragment_composition(
     request: FinlandEnactmentGenesisRequest,
     computation: FinlandBaseBodyFragmentComputation,
@@ -3669,6 +4265,18 @@ def _check_finland_body_fragment_composition(
     Never accepts a minted checked fragment reference or full-work origin.
     """
     violations: list[FragmentCompositionCheckViolation] = []
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
+        FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5,
+    )
+    expected_profile = _expected_programme_profile(request, checked_account_profile_id, nested=reentered)
+    body9 = expected_profile == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5
+    modern = expected_profile in (FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4, FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5)
+    composition_profile = FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1 if body9 else FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1
+    pairing = _original_body_profile_pairing() if body9 else FI_FRAGMENT_COMPOSITION_PROFILE_PAIRING_V1
+    if body9 and not _original_body_header_species_holds(computation):
+        return (FragmentCompositionCheckViolation.SUBJECT_IDENTITY_MISMATCH,)
     genesis = computation.observation_genesis
 
     if computation.request != request:
@@ -3677,12 +4285,14 @@ def _check_finland_body_fragment_composition(
         )
     if (
         computation.composition_profile_id
-        != FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1
+        != composition_profile
     ):
+        violations.append(FragmentCompositionCheckViolation.PROFILE_PAIRING_MISMATCH)
+    if computation.account.composition_profile_id != composition_profile:
         violations.append(FragmentCompositionCheckViolation.PROFILE_PAIRING_MISMATCH)
     if (
         computation.account.profile_pairing_id
-        != FI_FRAGMENT_COMPOSITION_PROFILE_PAIRING_V1
+        != pairing
     ):
         violations.append(FragmentCompositionCheckViolation.PROFILE_PAIRING_MISMATCH)
     if computation.account.work_id != request.work_id:
@@ -3727,36 +4337,68 @@ def _check_finland_body_fragment_composition(
             FragmentCompositionCheckViolation.OBSERVATION_PRODUCED_AS_JOIN
         )
 
-    cut2_violations = check_fragment_elaboration(
-        request, genesis, computation.cut2
+    original_inputs = None
+    if body9:
+        from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+            WholeWorkOriginalWithholdReason, _receive_original_body_inputs,
+            _withheld_original_receipt_holds,
+        )
+        if genesis_violations or genesis.outcome is not EnactmentGenesisOutcome.PRODUCED:
+            if (
+                computation.outcome is FragmentCompositionOutcome.PRODUCED
+                or computation.composition_root is not None
+                or computation.cut2.outcome is FragmentElaborationOutcome.PRODUCED
+                or computation.cut3.outcome is ContributionConstructionOutcome.PRODUCED
+                or computation.cut4.outcome is ProgrammeClosureOutcome.PRODUCED
+            ):
+                violations.append(FragmentCompositionCheckViolation.OUTCOME_INCONSISTENT)
+            if computation.fpcp is not None:
+                violations.append(FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH)
+            reason = WholeWorkOriginalWithholdReason.CHECK_REFUSED if genesis_violations else WholeWorkOriginalWithholdReason.OUTCOME_NOT_PRODUCED
+            if not _withheld_original_receipt_holds(genesis, computation.whole_work_original, reason=reason):
+                violations.append(FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH)
+            violations.extend(_nonmint_composition_violations(computation.account))
+            return tuple(dict.fromkeys(violations))
+        original_inputs = _receive_original_body_inputs(genesis, computation.whole_work_original)
+        if original_inputs is None:
+            violations.append(FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH)
+            violations.extend(_nonmint_composition_violations(computation.account))
+            return tuple(dict.fromkeys(violations))
+        if not _original_body_cut2_species_holds(computation.cut2):
+            violations.extend((FragmentCompositionCheckViolation.CUT2_CHECK_FAILED, FragmentCompositionCheckViolation.SUBJECT_IDENTITY_MISMATCH))
+            violations.extend(_nonmint_composition_violations(computation.account))
+            return tuple(dict.fromkeys(violations))
+        if not _original_body_cut3_species_holds(computation.cut3) or not _original_body_cut4_species_holds(computation.cut4):
+            violations.append(FragmentCompositionCheckViolation.SUBJECT_IDENTITY_MISMATCH)
+            violations.extend(_nonmint_composition_violations(computation.account))
+            return tuple(dict.fromkeys(violations))
+
+    cut2_violations = _check_fragment_elaboration_from_inputs(
+        request, genesis, computation.cut2, _original_inputs=original_inputs
     )
     if cut2_violations or computation.cut2.check_violations:
         violations.append(FragmentCompositionCheckViolation.CUT2_CHECK_FAILED)
         violations.extend(cut2_violations)
 
-    cut3_violations = check_contribution_construction(
-        request, genesis, computation.cut2, computation.cut3
+    cut3_violations = _check_contribution_construction_from_inputs(
+        request, genesis, computation.cut2, computation.cut3, _original_inputs=original_inputs
     )
     if cut3_violations or computation.cut3.check_violations:
         violations.append(FragmentCompositionCheckViolation.CUT3_CHECK_FAILED)
         violations.extend(cut3_violations)
 
-    from lawvm.finland.enactment_genesis.fragment_programme_claims import FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST, FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4
-
-    expected_profile = _expected_programme_profile(request, checked_account_profile_id, nested=reentered)
-    modern = expected_profile == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4
     received_account = None
-    if expected_profile != FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST:
-        received_account = _receive_programme_claim_account(request, genesis, computation.cut2, computation.fpcp, expected_profile_id=expected_profile)
+    if expected_profile != FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST and (not body9 or not cut2_violations):
+        received_account = _receive_programme_claim_account(request, genesis, computation.cut2, computation.fpcp, expected_profile_id=expected_profile, original_inputs=original_inputs)
     ready_account = _ready_programme_account(received_account, ordered_contribution_keys=computation.cut2.account.ordered_contribution_keys, expected_profile_id=expected_profile)
-    if modern and received_account is None:
+    if modern and received_account is None and (not body9 or computation.cut2.outcome is FragmentElaborationOutcome.PRODUCED):
         violations.append(FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH)
     if computation.fpcp is None or computation.fpcp.profile_id != expected_profile:
         if not (modern and computation.fpcp is None):
             violations.append(FragmentCompositionCheckViolation.PROFILE_PAIRING_MISMATCH)
     cut4_violations = _check_programme_closure_from_account(
         request, genesis, computation.cut2, computation.cut3, computation.cut4,
-        ready_account=ready_account,
+        ready_account=ready_account, original_inputs=original_inputs,
     )
     if cut4_violations or computation.cut4.check_violations:
         violations.append(FragmentCompositionCheckViolation.CUT4_CHECK_FAILED)
@@ -3766,7 +4408,7 @@ def _check_finland_body_fragment_composition(
     # with a foreign resealed cut is not sufficient.
     cut2_product_ok = _cut_check_binding_matches(
         cut="cut2",
-        profile_id=FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1,
+        profile_id=FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1 if body9 else FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1,
         request=request,
         int_p_bank_root=computation.cut2.account.int_p_bank_root,
         claimed_legal_value_root=None,
@@ -3792,7 +4434,7 @@ def _check_finland_body_fragment_composition(
     )
     cut3_product_ok = _cut_check_binding_matches(
         cut="cut3",
-        profile_id=FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1,
+        profile_id=FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1 if body9 else FI_ENACTMENT_GENESIS_CONTRIBUTION_CONSTRUCTION_V1,
         request=request,
         int_p_bank_root=genesis.bounded_plain_section_content_bank.bank_root,
         claimed_legal_value_root=cut3_legal,
@@ -3818,7 +4460,7 @@ def _check_finland_body_fragment_composition(
     )
     cut4_product_ok = _cut_check_binding_matches(
         cut="cut4",
-        profile_id=FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1,
+        profile_id=FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1 if body9 else FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1,
         request=request,
         int_p_bank_root=genesis.bounded_plain_section_content_bank.bank_root,
         claimed_legal_value_root=cut4_legal,
@@ -3834,7 +4476,7 @@ def _check_finland_body_fragment_composition(
 
     expected_composition_subject = cut_checker_subject_root_for(
         cut="composition",
-        profile_id=FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1,
+        profile_id=composition_profile,
         request_root=request.request_root,
         work_id=request.work_id,
         int_p_bank_root=computation.account.int_p_bank_root,
@@ -3911,20 +4553,7 @@ def _check_finland_body_fragment_composition(
         )
 
     # Non-mint / non-state / non-history invariants on the account.
-    if computation.account.checked_finland_base_origin is not None:
-        violations.append(FragmentCompositionCheckViolation.CHECKED_ORIGIN_MINTED)
-    if computation.account.checked_fragment_reference is not None:
-        violations.append(
-            FragmentCompositionCheckViolation.CHECKED_FRAGMENT_REFERENCE_MINTED
-        )
-    if computation.account.legal_state_value is not None:
-        violations.append(
-            FragmentCompositionCheckViolation.LEGAL_STATE_VALUE_EMITTED
-        )
-    if computation.account.base_history_origin is not None:
-        violations.append(
-            FragmentCompositionCheckViolation.BASE_HISTORY_ORIGIN_EMITTED
-        )
+    violations.extend(_nonmint_composition_violations(computation.account))
 
     # Positive arm requires all cuts Produced with empty cut violations.
     if computation.outcome is FragmentCompositionOutcome.PRODUCED:
@@ -3952,6 +4581,7 @@ def _check_finland_body_fragment_composition(
                 cut2_check_result_root=computation.cut2.check_result_root,
                 cut3_check_result_root=computation.cut3.check_result_root,
                 cut4_check_result_root=computation.cut4.check_result_root,
+                profile_id=composition_profile,
             )
             if computation.composition_root != expected_composition_root:
                 violations.append(
@@ -3985,6 +4615,7 @@ def _check_finland_body_fragment_composition(
             account_root=computation.account.account_root,
             composition_root=computation.composition_root,
             check_result_root=computation.check_result_root,
+            profile_id=composition_profile,
         )
         if computation.claim_root != expected_claim:
             violations.append(
@@ -4043,6 +4674,10 @@ def _check_finland_body_fragment_composition(
                 else WholeWorkOriginalWithholdReason.CHECK_REFUSED
             )
             original_holds = _withheld_original_receipt_holds(genesis, received, reason=reason)
+        elif body9:
+            # Source applications/actual local values were received once
+            # before the cuts. Citation is the separate, acyclic descendant.
+            original_holds = original_inputs is not None and received.checked_programme == expected_reference
         else:
             original_holds = _modern_original_receipt_holds(genesis, received, expected_programme=expected_reference)
         if not original_holds:

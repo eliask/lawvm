@@ -69,6 +69,11 @@ FI_ENACTMENT_GENESIS_PROGRAMME_CLOSURE_V1 = (
 FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1 = (
     "fi_plain_section_body_fragment_origin_composition_v1"
 )
+# Scoped original BODY successor: all declared source section requirements,
+# pure legal contribution commitments and construction-profile validation.
+# The original-source horizon, non-BODY compartments and actual initial
+# legal states remain separate. Historical plain-five profiles stay explicit.
+FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1 = "fi_original_body_genesis_programme_v1"
 
 
 class PredecessorObservationKind(StrEnum):
