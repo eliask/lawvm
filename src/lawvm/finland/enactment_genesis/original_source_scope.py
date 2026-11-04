@@ -90,6 +90,7 @@ class OriginalSourceDisposition:
 class OriginalSourceScopeProfile(StrEnum):
     CAPTURED_CENSUS_V1 = "fi.original_source_scope.captured_census.v1"
     DOCUMENTARY_V2 = "fi.original_source_scope.documentary.v2"
+    DOCUMENTARY_V3 = "fi.original_source_scope.documentary.v3"
     PACKAGED_V3 = "fi.original_source_scope.packaged.v3"
     PACKAGED_V4 = "fi.original_source_scope.packaged.v4"
 
@@ -105,7 +106,7 @@ class OriginalSourceScopeRequest:
             object.__setattr__(self, "profile", (
                 OriginalSourceScopeProfile.PACKAGED_V4
                 if type(self.capture) is CapturedOriginalPackagePopulation
-                else OriginalSourceScopeProfile.DOCUMENTARY_V2
+                else OriginalSourceScopeProfile.DOCUMENTARY_V3
             ))
 
 
@@ -230,6 +231,29 @@ def _source_scope_from_original(
                 and declared_xml and language is not None and source_parents is not None)
             else {}
         )
+        based_units: set[str] = set()
+        base_free: dict[str, bool] = {}
+        if request.profile is OriginalSourceScopeProfile.DOCUMENTARY_V3:
+            eid_counts = Counter(
+                attr_value for unit in units.values()
+                    for attr_name, attr_value in unit.attributes if attr_name == "eId")
+            # #id is internal only with no xml:base in scope: an in-scope base
+            # retargets the fragment to another resource entirely. Ancestor
+            # ids are unit_id prefixes (u://a/b/c -> u://a/b -> u://a -> u:).
+            based_units = {
+                unit.unit_id for unit in units.values()
+                if any(attr_name == "{http://www.w3.org/XML/1998/namespace}base"
+                       for attr_name, _value in unit.attributes)
+            }
+            base_free = {
+                unit.unit_id: not any(
+                    unit.unit_id.rsplit("/", depth)[0] in based_units
+                    for depth in range(unit.unit_id.count("/"))
+                )
+                for unit in units.values()
+            } if based_units else {}
+        else:
+            eid_counts = {}
         for current in sorted(units.values(), key=lambda unit: unit.document_order_index):
             coordinate = current.unit_id if member is None else PackageSyntaxUnitCoordinate(member, current.unit_id)
             rows.append(OriginalSourceDisposition(
@@ -311,6 +335,21 @@ def _source_scope_from_original(
                         blockers.append(OriginalSourceScopeBlocker.DOCUMENTARY_SEMANTICS_UNQUALIFIED)
                 rows.append(OriginalSourceDisposition(locator, language, digest, revision_id, coordinate, str(channel), terminal, evidence))
             for name, _value in current.attributes:
+                reference = (
+                    _value[1:]
+                    if (request.profile is OriginalSourceScopeProfile.DOCUMENTARY_V3
+                        and name in ("refersTo", "href") and _value.startswith("#"))
+                    else None
+                )
+                if (reference is not None and eid_counts.get(reference) == 1
+                        and (not based_units or base_free.get(current.unit_id, False))):
+                    # Verified internal cross-reference: the attribute is the
+                    # element's own link to exactly one declared eId sibling.
+                    rows.append(OriginalSourceDisposition(
+                        locator, language, digest, revision_id, coordinate, f"attribute:{name}",
+                        OriginalSourceDispositionKind.SOURCE_REPRESENTATION, reference,
+                    ))
+                    continue
                 rows.append(OriginalSourceDisposition(
                     locator, language, digest, revision_id, coordinate, f"attribute:{name}",
                     OriginalSourceDispositionKind.EVIDENCE_RETAINED_SEMANTICS_UNQUALIFIED, None,

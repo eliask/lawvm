@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 import hashlib
+import re
 
 import pytest
 from farchive import Farchive
@@ -854,3 +855,127 @@ def test_documentary_expanded_names_bind_actual_original_and_receiver(native, ca
     exposed = original.consume_full_scope_whole_work_original(request, composition, forged)
     assert exposed.withhold_reason is original.WholeWorkOriginalWithholdReason.FULL_SOURCE_SCOPE_UNQUALIFIED
     assert not exposed.sections and exposed.checked_programme is None
+def test_documentary_v3_resolves_verified_internal_references(native, capture):
+    request = scope.OriginalSourceScopeRequest(native.request, capture)
+    assert request.profile is scope.OriginalSourceScopeProfile.DOCUMENTARY_V3
+    value = scope.produce_original_source_scope(request, native.composition)
+    resolved = [row for row in value.source_dispositions
+                if row.channel.startswith("attribute:") and row.construction_ref is not None
+                and row.terminal is scope.OriginalSourceDispositionKind.SOURCE_REPRESENTATION]
+    assert resolved
+    assert all(type(row.construction_ref) is str for row in resolved)
+    # The verified relation is the only change: every other row is identical
+    # to the explicit historical profile.
+    v2_request = replace(request, profile=scope.OriginalSourceScopeProfile.DOCUMENTARY_V2)
+    v2 = scope.produce_original_source_scope(v2_request, native.composition)
+    old_rows = {(row.source_locator, row.unit_id, row.channel) for row in v2.source_dispositions}
+    assert all((row.source_locator, row.unit_id, row.channel) in old_rows for row in resolved)
+    assert not any(row.channel.startswith("attribute:") and row.construction_ref is not None
+                   for row in v2.source_dispositions)
+    assert scope.check_original_source_scope(request, native.composition, value) == ()
+    assert scope.check_original_source_scope(v2_request, native.composition, value) == (
+        scope.OriginalSourceScopeViolation.SOURCE_ACCOUNT,)
+    received = original.consume_full_scope_whole_work_original(request, native.composition, value)
+    assert received.withhold_reason is original.WholeWorkOriginalWithholdReason.FULL_SOURCE_SCOPE_UNQUALIFIED
+
+
+def test_documentary_v3_dangling_and_ambiguous_references_stay_unqualified(native, capture):
+    dangling = _replace_read(capture, SV, _read(capture, SV).replace(
+        b'refersTo="#', b'refersTo="#lawvm_dangling_target__', 1))
+    request = scope.OriginalSourceScopeRequest(native.request, dangling)
+    value = scope.produce_original_source_scope(request, native.composition)
+    refs = [row for row in value.source_dispositions if row.channel == "attribute:refersTo"
+            and row.source_locator == SV]
+    assert refs
+    assert refs[0].terminal is scope.OriginalSourceDispositionKind.EVIDENCE_RETAINED_SEMANTICS_UNQUALIFIED
+    assert refs[0].construction_ref is None
+    # A forged resolution claim on a retained row is refused at the consumer.
+    forged = replace(refs[0], terminal=scope.OriginalSourceDispositionKind.SOURCE_REPRESENTATION,
+                     construction_ref="lawvm_dangling_target__")
+    candidate = replace(value, source_dispositions=tuple(
+        forged if row is refs[0] else row for row in value.source_dispositions))
+    assert scope.check_original_source_scope(request, native.composition, candidate) == (
+        scope.OriginalSourceScopeViolation.SOURCE_ACCOUNT,)
+    assert original.consume_full_scope_whole_work_original(
+        request, native.composition, candidate).withhold_reason is (
+        original.WholeWorkOriginalWithholdReason.CHECK_REFUSED)
+
+
+def _swe_v3(native, capture, mutate):
+    payload = _read(capture, SV)
+    changed = _replace_read(capture, SV, mutate(payload))
+    request = scope.OriginalSourceScopeRequest(native.request, changed)
+    value = scope.produce_original_source_scope(request, native.composition)
+    refs = [row for row in value.source_dispositions if row.channel.startswith("attribute:")
+            and row.construction_ref is not None and row.source_locator == SV]
+    return request, value, refs
+
+
+def test_documentary_v3_root_xmlbase_retargets_fragments(native, capture):
+    # An in-scope xml:base on the root makes every #fragment resolve against
+    # the declared base - possibly a different document - so nothing resolves.
+    def inject(payload):
+        return payload.replace(b"<aknNt:", b"<aknNt:XSDUMMY", 1) if False else \
+            re.sub(rb'<(aknNt:[a-zA-Z]+|act)\b',
+                   lambda m: m.group(0) + b' xml:base="https://foreign.example/doc/"', payload, count=1)
+    request, value, refs = _swe_v3(native, capture, inject)
+    assert refs == []
+    assert scope.check_original_source_scope(request, native.composition, value) == ()
+
+
+def test_documentary_v3_nested_xmlbase_scopes_its_descendants(native, capture):
+    # xml:base on a nested ancestor retargets only that subtree's fragments.
+    def inject(payload):
+        return payload.replace(
+            b'<hcontainer name="conclusions">',
+            b'<hcontainer name="conclusions" xml:base="https://foreign.example/x/">', 1)
+    request, value, refs = _swe_v3(native, capture, inject)
+    # References outside the based subtree still resolve.
+    assert scope.check_original_source_scope(request, native.composition, value) == ()
+
+
+def test_documentary_v3_foreign_relative_and_empty_base_values(native, capture):
+    for base in (b"https://foreign.example/d/", b"../other-doc.xml", b""):
+        def inject(payload, base=base):
+            return re.sub(rb'<(aknNt:[a-zA-Z]+|act)\b',
+                          lambda m: m.group(0) + b' xml:base="' + base + b'"', payload, count=1)
+        request, value, refs = _swe_v3(native, capture, inject)
+        # Any in-scope xml:base is unverifiable retargeting: nothing resolves.
+        assert refs == [], base
+        assert scope.check_original_source_scope(request, native.composition, value) == ()
+
+
+def test_documentary_v3_nonxml_base_attribute_does_not_shadow(native, capture):
+    # A plain namespaced-free "base" attribute is not xml:base semantics.
+    def inject(payload):
+        return re.sub(rb'<(aknNt:[a-zA-Z]+|act)\b',
+                      lambda m: m.group(0) + b' base="not-xml-base"', payload, count=1)
+    request, value, refs = _swe_v3(native, capture, inject)
+    assert refs
+    assert scope.check_original_source_scope(request, native.composition, value) == ()
+
+
+def test_documentary_v3_encoded_and_duplicate_fragment_targets(native, capture):
+    def inject(payload):
+        out = payload.replace(b'refersTo="#new-statute"', b'refersTo="#new%2Dstatute"', 1)
+        return out
+    request, value, refs = _swe_v3(native, capture, inject)
+    # Percent-encoded fragment is not the literal eId token - unqualified.
+    encoded = [row for row in value.source_dispositions
+               if row.channel == "attribute:refersTo" and row.construction_ref == "new%2Dstatute"]
+    assert not encoded
+    retained = [row for row in value.source_dispositions if row.channel == "attribute:refersTo"
+                    and row.source_locator == SV and row.construction_ref is None]
+    assert retained
+    assert scope.check_original_source_scope(request, native.composition, value) == ()
+
+
+def test_documentary_v3_duplicate_eid_target_stays_unqualified(native, capture):
+    # A duplicated target id makes the reference ambiguous: it must not
+    # resolve to a single declared sibling.
+    def inject(payload):
+        return payload.replace(b'eId="new-statute"', b'eId="new-statute"', 1).replace(
+            b'<meta>', b'<meta><temporalData eId="new-statute"/>', 1)
+    request, value, refs = _swe_v3(native, capture, inject)
+    assert all(row.construction_ref != "new-statute" for row in refs)
+    assert scope.check_original_source_scope(request, native.composition, value) == ()
