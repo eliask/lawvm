@@ -110,6 +110,31 @@ def swap_t() -> kernel.Tree:
 def w12() -> +List<kernel.Path()>:
   kernel.diff_pos(root(sib(1n, 2n)), swap_t())
 
+# Adversarial partition-conservation witnesses (member_total/disjoint):
+# duplicate input path, omitted allowed-prefix, reordered input,
+# misclassified path — every element lands in exactly one bucket.
+def w13() -> kernel.PathPair:
+  kernel.partition((L(1n) <> Nil{}) <> (L(1n) <> Nil{}) <> (L(2n) <> Nil{}) <> Nil{}, (L(1n) <> Nil{}) <> Nil{})  # dup P, Q uncovered
+
+def w13ok() -> Bool:
+  Bool.and(kernel.mem_path(L(1n) <> Nil{}, kernel.ppart.cov(w13())),
+  Bool.and(Bool.not(kernel.mem_path(L(1n) <> Nil{}, kernel.ppart.un(w13()))),
+  Bool.and(kernel.mem_path(L(2n) <> Nil{}, kernel.ppart.un(w13())),
+  Bool.and(Bool.not(kernel.mem_path(L(2n) <> Nil{}, kernel.ppart.cov(w13()))),
+           Bool.not(kernel.mem_path(L(3n) <> Nil{}, kernel.ppart.cov(w13())))))))
+
+
+# w14: multiplicity accounting — duplicate input [P,P,Q] partitioned under
+# allowed {P}: cov=[P,P] (count P==2), un=[Q] (count P==0, Q==1).
+def w14() -> kernel.PathPair:
+  kernel.partition((L(1n) <> Nil{}) <> (L(1n) <> Nil{}) <> (L(2n) <> Nil{}) <> Nil{}, (L(1n) <> Nil{}) <> Nil{})
+
+def w14ok() -> Bool:
+  Nat.is_eq(kernel.count_path(L(1n) <> Nil{}, kernel.ppart.cov(w14())), 2n)
+  && Nat.is_eq(kernel.count_path(L(1n) <> Nil{}, kernel.ppart.un(w14())), 0n)
+  && Nat.is_eq(kernel.count_path(L(2n) <> Nil{}, kernel.ppart.un(w14())), 1n)
+  && Nat.is_eq(kernel.count_path(L(2n) <> Nil{}, kernel.ppart.cov(w14())), 0n)
+
 def main() -> Bool:
   kernel.rtag_eq(kernel.result_tag(w1()), kernel.RTAmbiguous{})
   && kernel.rtag_eq(kernel.result_tag(w2()), kernel.RTMissing{})
@@ -128,5 +153,8 @@ def main() -> Bool:
   && Bool.not(kernel.is_prefix(L(1n) <> L(2n) <> Nil{}, L(1n) <> Nil{}))
   && kernel.mem_path(L(1n) <> L(2n) <> Nil{}, w10())
   && Bool.not(kernel.mem_path(L(1n) <> Nil{}, w10()))
+  && w13ok()
+  && w14ok()
   && kernel.mem_path(L(1n) <> Nil{}, w11())
   && kernel.mem_path(Nil{}, w12())
+

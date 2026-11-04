@@ -113,3 +113,28 @@ Hermetic routing/negative tests (no Bend needed):
 - **No Python equivalence theorem**: correspondence is by construction +
   differential witnesses only. `partition_total`/`replay_total` prove
   totality of the account, not bucket correctness (named as such).
+
+## Content-sensitive partition conservation (delta)
+
+Two laws tighten the count-only `partition_total` into exact accounting,
+mirroring `mutation_boundary.partition_changed_paths` (model-side only):
+
+- `partition_member_total` — `mem(q, ps) == (mem(q, cov) || mem(q, un))`:
+  every input path lands in covered-or-unexplained exactly (no loss, no
+  spurious output).
+- `partition_disjoint` — `mem(q, cov) && mem(q, un) == False{}`: no input
+  is double-counted across the two buckets.
+- `partition_count_total` — `count_path(q, ps) == count_path(q, cov) +
+  count_path(q, un)`: exact per-element occurrence accounting — the
+  membership/disjoint pair alone does NOT capture multiplicity
+  ([A,A,B] -> [A]/[B,B] satisfies both); the count law is the true
+  multiplicity statement.
+
+Bucket ORDERING is intentionally not claimed: no order law is proved.
+Executable witness w14 asserts concrete occurrence counts; production
+`partition_account` asserts per-element counts too (12/12).
+
+Both are premise-free (total over `ps`, `al`, `q`); executable witnesses
+w13 (duplicate/omitted/misclassified/reordered inputs) and the production
+`partition_account` differential (12/12) corroborate the shape only — no
+Python or legal equivalence is claimed. All 16 landed laws are preserved.

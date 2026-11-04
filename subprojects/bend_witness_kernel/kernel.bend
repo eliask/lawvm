@@ -1047,6 +1047,30 @@ def partition.put(hit: Bool, h: Path(), r: PathPair) -> PathPair:
     case PP{+cov, +un}:
       partition.fin(hit, h, cov, un)
 
+def ppart.cov(+p: PathPair) -> +List<Path()>:
+  match p:
+    case PP{+cov, +un}:
+      cov
+
+def ppart.un(+p: PathPair) -> +List<Path()>:
+  match p:
+    case PP{+cov, +un}:
+      un
+
+def count_path.step(pe: Bool, +tc: Nat) -> Nat:
+  match pe:
+    case True{}:
+      (1n + tc : Nat)
+    case False{}:
+      tc
+
+def count_path(+q: Path(), +xs: +List<Path()>) -> Nat:
+  match xs:
+    case Nil{}:
+      0n
+    case Con{+h, +t}:
+      count_path.step(path_eq(q, h), count_path(q, t))
+
 def partition(ps: +List<Path()>, +allowed: +List<Path()>) -> PathPair:
   match ps:
     case Nil{}:

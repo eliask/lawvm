@@ -112,7 +112,26 @@ def main():
     except Exception as e:
         print(f"FAIL dup_eid_pair: {type(e).__name__}: {e}")
         fails.append(("dup_eid_pair", "deep eId-paired path", repr(e)))
-    n = len(_cases(T, IRNode, IRNodeKind)) + 2
+    # partition_account: production partition_changed_paths — every input
+    # changed path lands in covered or unexplained exactly once (content
+    # accounting, mirrors partition_member_total/partition_disjoint).
+    try:
+        from lawvm.core import mutation_boundary as MB
+        ps = ((("sec", "1"),), (("sec", "1"),), (("sec", "2"),))
+        al = ((("sec", "1"),),)
+        part = MB.partition_changed_paths(ps, al)
+        cov, un = part.covered_changed_paths, part.unexplained_changed_paths
+        ok = (tuple(sorted(cov + un)) == tuple(sorted(ps))
+              and all(p in cov or p in un for p in ps)
+              and not any(p in cov and p in un for p in cov)
+              and len(cov) + len(un) == len(ps)
+              and all(cov.count(p) + un.count(p) == ps.count(p) for p in set(ps)))
+        print(f"{'PASS' if ok else 'FAIL'} partition_account: cov={cov} un={un}")
+        if not ok: fails.append(("partition_account", "exact account", (cov, un)))
+    except Exception as e:
+        print(f"FAIL partition_account: {type(e).__name__}: {e}")
+        fails.append(("partition_account", "exact account", repr(e)))
+    n = len(_cases(T, IRNode, IRNodeKind)) + 3
     print(f"{n-len(fails)}/{n} production-side cases match model verdicts")
     return 1 if fails else 0
 

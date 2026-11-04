@@ -2730,3 +2730,331 @@ def Laws.confined_remove_positional(t, s, q, pwf, puw, h):
 
 def Laws.confined_insert_positional(t, s, al, c, q, pwf, puw, h):
   cfEi(t, s, al, c, Nil{}, q, pwf, h)
+
+# ===========================================================================
+# Content-sensitive partition conservation: membership iff + disjointness.
+# Bucket lemmas: cov-membership => in source and covered; un-membership =>
+# in source and not covered.
+# ===========================================================================
+
+
+
+
+
+# covered_by respects path equality
+def covered_by_resp(+q: kernel.Path(), +hd: kernel.Path(), +al: +List<kernel.Path>(),
+                    +hit: Bool, +pe: {kernel.path_eq(q, hd) == True{} : Bool},
+                    +phit: {kernel.covered_by(hd, al) == hit : Bool})
+                 -> {kernel.covered_by(q, al) == hit : Bool}:
+  %Equal.sym(kernel.Path(), q, hd, path_eq_eq(q, hd, pe)) : {kernel.covered_by(_, al) == hit : Bool}
+  phit
+
+
+
+
+
+def mem_cov_in.step(+hit: Bool, +q: kernel.Path(), +hd: kernel.Path(), +t: +List<kernel.Path()>, +al: +List<kernel.Path()>,
+                    +r: kernel.PathPair,
+                    +phit: {kernel.covered_by(hd, al) == hit : Bool},
+                    ih: {kernel.mem_path(q, kernel.ppart.cov(r)) == True{} : Bool} -> {kernel.mem_path(q, t) == True{} : Bool},
+                    +h: {kernel.mem_path(q, kernel.ppart.cov(kernel.partition.put(hit, hd, r))) == True{} : Bool})
+                 -> {kernel.mem_path(q, hd <> t) == True{} : Bool}:
+  match hit:
+    case True{}:
+      match r:
+        case kernel.PP{+cov_t, +un_t}:
+              or_elim({kernel.mem_path(q, hd <> t) == True{} : Bool},
+                      kernel.path_eq(q, hd), kernel.mem_path(q, cov_t), h,
+                      pl => or_self_l(kernel.path_eq(q, hd), kernel.mem_path(q, t), pl),
+                      pr => or_self_r(kernel.path_eq(q, hd), kernel.mem_path(q, t), ih(pr)))
+        
+    case False{}:
+      match r:
+        case kernel.PP{+cov_t, +un_t}:
+              or_self_r(kernel.path_eq(q, hd), kernel.mem_path(q, t), ih(h))
+def mem_cov_in(+q: kernel.Path(), +xs: +List<kernel.Path()>, +al: +List<kernel.Path()>,
+               +h: {kernel.mem_path(q, kernel.ppart.cov(kernel.partition(xs, al))) == True{} : Bool})
+            -> {kernel.mem_path(q, xs) == True{} : Bool}:
+  match xs:
+    case Nil{}:
+      absurd({kernel.mem_path(q, xs) == True{} : Bool}, ft_empty(h))
+    case Con{+hd, +t}:
+      mem_cov_in.step(kernel.covered_by(hd, al), q, hd, t, al,
+                      kernel.partition(t, al),
+                      {==}, pm => mem_cov_in(q, t, al, pm), h)
+
+def mem_un_in.step(+hit: Bool, +q: kernel.Path(), +hd: kernel.Path(), +t: +List<kernel.Path()>, +al: +List<kernel.Path()>,
+                    +r: kernel.PathPair,
+                    +phit: {kernel.covered_by(hd, al) == hit : Bool},
+                    ih: {kernel.mem_path(q, kernel.ppart.un(r)) == True{} : Bool} -> {kernel.mem_path(q, t) == True{} : Bool},
+                    +h: {kernel.mem_path(q, kernel.ppart.un(kernel.partition.put(hit, hd, r))) == True{} : Bool})
+                 -> {kernel.mem_path(q, hd <> t) == True{} : Bool}:
+  match hit:
+    case True{}:
+      match r:
+        case kernel.PP{+cov_t, +un_t}:
+              or_self_r(kernel.path_eq(q, hd), kernel.mem_path(q, t), ih(h))
+        
+    case False{}:
+      match r:
+        case kernel.PP{+cov_t, +un_t}:
+              or_elim({kernel.mem_path(q, hd <> t) == True{} : Bool},
+                      kernel.path_eq(q, hd), kernel.mem_path(q, un_t), h,
+                      pl => or_self_l(kernel.path_eq(q, hd), kernel.mem_path(q, t), pl),
+                      pr => or_self_r(kernel.path_eq(q, hd), kernel.mem_path(q, t), ih(pr)))
+def mem_un_in(+q: kernel.Path(), +xs: +List<kernel.Path()>, +al: +List<kernel.Path()>,
+              +h: {kernel.mem_path(q, kernel.ppart.un(kernel.partition(xs, al))) == True{} : Bool})
+           -> {kernel.mem_path(q, xs) == True{} : Bool}:
+  match xs:
+    case Nil{}:
+      absurd({kernel.mem_path(q, xs) == True{} : Bool}, ft_empty(h))
+    case Con{+hd, +t}:
+      mem_un_in.step(kernel.covered_by(hd, al), q, hd, t, al,
+                     kernel.partition(t, al),
+                     {==}, pm => mem_un_in(q, t, al, pm), h)
+
+def mem_cov_cov.step(+hit: Bool, +q: kernel.Path(), +hd: kernel.Path(), +t: +List<kernel.Path()>, +al: +List<kernel.Path()>,
+                    +r: kernel.PathPair,
+                    +phit: {kernel.covered_by(hd, al) == hit : Bool},
+                    ih: {kernel.mem_path(q, kernel.ppart.cov(r)) == True{} : Bool} -> {kernel.covered_by(q, al) == True{} : Bool},
+                    +h: {kernel.mem_path(q, kernel.ppart.cov(kernel.partition.put(hit, hd, r))) == True{} : Bool})
+                 -> {kernel.covered_by(q, al) == True{} : Bool}:
+  match hit:
+    case True{}:
+      match r:
+        case kernel.PP{+cov_t, +un_t}:
+              or_elim({kernel.covered_by(q, al) == True{} : Bool},
+                      kernel.path_eq(q, hd), kernel.mem_path(q, cov_t), h,
+                      pl => covered_by_resp(q, hd, al, True{}, pl, phit),
+                      pr => ih(pr))
+        
+    case False{}:
+      match r:
+        case kernel.PP{+cov_t, +un_t}:
+              ih(h)
+def mem_cov_cov(+q: kernel.Path(), +xs: +List<kernel.Path()>, +al: +List<kernel.Path()>,
+                +h: {kernel.mem_path(q, kernel.ppart.cov(kernel.partition(xs, al))) == True{} : Bool})
+             -> {kernel.covered_by(q, al) == True{} : Bool}:
+  match xs:
+    case Nil{}:
+      absurd({kernel.covered_by(q, al) == True{} : Bool}, ft_empty(h))
+    case Con{+hd, +t}:
+      mem_cov_cov.step(kernel.covered_by(hd, al), q, hd, t, al,
+                       kernel.partition(t, al),
+                       {==}, pm => mem_cov_cov(q, t, al, pm), h)
+
+def mem_un_nocov.step(+hit: Bool, +q: kernel.Path(), +hd: kernel.Path(), +t: +List<kernel.Path()>, +al: +List<kernel.Path()>,
+                    +r: kernel.PathPair,
+                    +phit: {kernel.covered_by(hd, al) == hit : Bool},
+                    ih: {kernel.mem_path(q, kernel.ppart.un(r)) == True{} : Bool} -> {kernel.covered_by(q, al) == False{} : Bool},
+                    +h: {kernel.mem_path(q, kernel.ppart.un(kernel.partition.put(hit, hd, r))) == True{} : Bool})
+                 -> {kernel.covered_by(q, al) == False{} : Bool}:
+  match hit:
+    case True{}:
+      match r:
+        case kernel.PP{+cov_t, +un_t}:
+              ih(h)
+        
+    case False{}:
+      match r:
+        case kernel.PP{+cov_t, +un_t}:
+              or_elim({kernel.covered_by(q, al) == False{} : Bool},
+                      kernel.path_eq(q, hd), kernel.mem_path(q, un_t), h,
+                      pl => covered_by_resp(q, hd, al, False{}, pl, phit),
+                      pr => ih(pr))
+def mem_un_nocov(+q: kernel.Path(), +xs: +List<kernel.Path()>, +al: +List<kernel.Path()>,
+                 +h: {kernel.mem_path(q, kernel.ppart.un(kernel.partition(xs, al))) == True{} : Bool})
+              -> {kernel.covered_by(q, al) == False{} : Bool}:
+  match xs:
+    case Nil{}:
+      absurd({kernel.covered_by(q, al) == False{} : Bool}, ft_empty(h))
+    case Con{+hd, +t}:
+      mem_un_nocov.step(kernel.covered_by(hd, al), q, hd, t, al,
+                        kernel.partition(t, al),
+                        {==}, pm => mem_un_nocov(q, t, al, pm), h)
+
+
+
+def eq_of_iff(+a: Bool, +b: Bool, f: {a == True{} : Bool} -> {b == True{} : Bool}, g: {b == True{} : Bool} -> {a == True{} : Bool}) -> {a == b : Bool}:
+  match a:
+    case True{}:
+      match b:
+        case True{}:
+          {==}
+        case False{}:
+          absurd({a == b : Bool}, ft_empty(f({==})))
+    case False{}:
+      match b:
+        case True{}:
+          absurd({a == b : Bool}, ft_empty(g({==})))
+        case False{}:
+          {==}
+
+def pmt.fwd.step(+hit: Bool, +q: kernel.Path(), +hd: kernel.Path(), +al: +List<kernel.Path()>, +r: kernel.PathPair,
+                 +t: +List<kernel.Path()>,
+                 +phit: {kernel.covered_by(hd, al) == hit : Bool},
+                 ih: {kernel.mem_path(q, t) == True{} : Bool} -> {(kernel.mem_path(q, kernel.ppart.cov(r)) || kernel.mem_path(q, kernel.ppart.un(r))) == True{} : Bool},
+                 +h: {kernel.mem_path(q, hd <> t) == True{} : Bool})
+              -> {(kernel.mem_path(q, kernel.ppart.cov(kernel.partition.put(hit, hd, r))) || kernel.mem_path(q, kernel.ppart.un(kernel.partition.put(hit, hd, r)))) == True{} : Bool}:
+  match hit:
+    case True{}:
+      match r:
+        case kernel.PP{+cov_t, +un_t}:
+          or_elim({(kernel.mem_path(q, hd <> cov_t) || kernel.mem_path(q, un_t)) == True{} : Bool},
+                  kernel.path_eq(q, hd), kernel.mem_path(q, t), h,
+                  pl => or_self_l(kernel.mem_path(q, hd <> cov_t), kernel.mem_path(q, un_t),
+                                  or_self_l(kernel.path_eq(q, hd), kernel.mem_path(q, cov_t), pl)),
+                  pr => or_elim({(kernel.mem_path(q, hd <> cov_t) || kernel.mem_path(q, un_t)) == True{} : Bool},
+                                kernel.mem_path(q, cov_t), kernel.mem_path(q, un_t), ih(pr),
+                                p1 => or_self_l(kernel.mem_path(q, hd <> cov_t), kernel.mem_path(q, un_t),
+                                                or_self_r(kernel.path_eq(q, hd), kernel.mem_path(q, cov_t), p1)),
+                                p2 => or_self_r(kernel.mem_path(q, hd <> cov_t), kernel.mem_path(q, un_t), p2)))
+    case False{}:
+      match r:
+        case kernel.PP{+cov_t, +un_t}:
+          or_elim({(kernel.mem_path(q, cov_t) || kernel.mem_path(q, hd <> un_t)) == True{} : Bool},
+                  kernel.path_eq(q, hd), kernel.mem_path(q, t), h,
+                  pl => or_self_r(kernel.mem_path(q, cov_t), kernel.mem_path(q, hd <> un_t),
+                                  or_self_l(kernel.path_eq(q, hd), kernel.mem_path(q, un_t), pl)),
+                  pr => or_elim({(kernel.mem_path(q, cov_t) || kernel.mem_path(q, hd <> un_t)) == True{} : Bool},
+                                kernel.mem_path(q, cov_t), kernel.mem_path(q, un_t), ih(pr),
+                                p1 => or_self_l(kernel.mem_path(q, cov_t), kernel.mem_path(q, hd <> un_t), p1),
+                                p2 => or_self_r(kernel.mem_path(q, cov_t), kernel.mem_path(q, hd <> un_t),
+                                                or_self_r(kernel.path_eq(q, hd), kernel.mem_path(q, un_t), p2))))
+
+def pmt.fwd(+q: kernel.Path(), +ps: +List<kernel.Path()>, +al: +List<kernel.Path()>,
+            +h: {kernel.mem_path(q, ps) == True{} : Bool})
+         -> {(kernel.mem_path(q, kernel.ppart.cov(kernel.partition(ps, al))) || kernel.mem_path(q, kernel.ppart.un(kernel.partition(ps, al)))) == True{} : Bool}:
+  match ps:
+    case Nil{}:
+      absurd({(kernel.mem_path(q, kernel.ppart.cov(kernel.partition(ps, al))) || kernel.mem_path(q, kernel.ppart.un(kernel.partition(ps, al)))) == True{} : Bool}, ft_empty(h))
+    case Con{+hd, +t}:
+      pmt.fwd.step(kernel.covered_by(hd, al), q, hd, al, kernel.partition(t, al), t,
+                   {==}, pm => pmt.fwd(q, t, al, pm), h)
+
+def pmt.bwd.step(+hit: Bool, +q: kernel.Path(), +hd: kernel.Path(), +al: +List<kernel.Path()>, +r: kernel.PathPair,
+                 +t: +List<kernel.Path()>,
+                 ih1: {(kernel.mem_path(q, kernel.ppart.cov(r)) || kernel.mem_path(q, kernel.ppart.un(r))) == True{} : Bool} -> {kernel.mem_path(q, t) == True{} : Bool},
+                 ih2: {(kernel.mem_path(q, kernel.ppart.cov(r)) || kernel.mem_path(q, kernel.ppart.un(r))) == True{} : Bool} -> {kernel.mem_path(q, t) == True{} : Bool},
+                 +h: {(kernel.mem_path(q, kernel.ppart.cov(kernel.partition.put(hit, hd, r))) || kernel.mem_path(q, kernel.ppart.un(kernel.partition.put(hit, hd, r)))) == True{} : Bool})
+              -> {kernel.mem_path(q, hd <> t) == True{} : Bool}:
+  match hit:
+    case True{}:
+      match r:
+        case kernel.PP{+cov_t, +un_t}:
+          or_elim({kernel.mem_path(q, hd <> t) == True{} : Bool},
+                  kernel.mem_path(q, hd <> cov_t), kernel.mem_path(q, un_t), h,
+                  pl => or_elim({kernel.mem_path(q, hd <> t) == True{} : Bool},
+                                kernel.path_eq(q, hd), kernel.mem_path(q, cov_t), pl,
+                                p1 => or_self_l(kernel.path_eq(q, hd), kernel.mem_path(q, t), p1),
+                                p2 => or_self_r(kernel.path_eq(q, hd), kernel.mem_path(q, t),
+                                                ih1(or_self_l(kernel.mem_path(q, cov_t), kernel.mem_path(q, un_t), p2)))),
+                  pr => or_self_r(kernel.path_eq(q, hd), kernel.mem_path(q, t),
+                                  ih2(or_self_r(kernel.mem_path(q, cov_t), kernel.mem_path(q, un_t), pr))))
+    case False{}:
+      match r:
+        case kernel.PP{+cov_t, +un_t}:
+          or_elim({kernel.mem_path(q, hd <> t) == True{} : Bool},
+                  kernel.mem_path(q, cov_t), kernel.mem_path(q, hd <> un_t), h,
+                  pl => or_self_r(kernel.path_eq(q, hd), kernel.mem_path(q, t),
+                                  ih1(or_self_l(kernel.mem_path(q, cov_t), kernel.mem_path(q, un_t), pl))),
+                  pr => or_elim({kernel.mem_path(q, hd <> t) == True{} : Bool},
+                                kernel.path_eq(q, hd), kernel.mem_path(q, un_t), pr,
+                                p1 => or_self_l(kernel.path_eq(q, hd), kernel.mem_path(q, t), p1),
+                                p2 => or_self_r(kernel.path_eq(q, hd), kernel.mem_path(q, t),
+                                                ih2(or_self_r(kernel.mem_path(q, cov_t), kernel.mem_path(q, un_t), p2)))))
+
+def pmt.bwd(+q: kernel.Path(), +ps: +List<kernel.Path()>, +al: +List<kernel.Path()>,
+            +h: {(kernel.mem_path(q, kernel.ppart.cov(kernel.partition(ps, al))) || kernel.mem_path(q, kernel.ppart.un(kernel.partition(ps, al)))) == True{} : Bool})
+         -> {kernel.mem_path(q, ps) == True{} : Bool}:
+  match ps:
+    case Nil{}:
+      or_elim({kernel.mem_path(q, ps) == True{} : Bool},
+              kernel.mem_path(q, kernel.ppart.cov(kernel.partition(ps, al))), kernel.mem_path(q, kernel.ppart.un(kernel.partition(ps, al))), h,
+              pl => absurd({kernel.mem_path(q, ps) == True{} : Bool}, ft_empty(pl)),
+              pr => absurd({kernel.mem_path(q, ps) == True{} : Bool}, ft_empty(pr)))
+    case Con{+hd, +t}:
+      pmt.bwd.step(kernel.covered_by(hd, al), q, hd, al, kernel.partition(t, al), t,
+                   pm => pmt.bwd(q, t, al, pm), pm => pmt.bwd(q, t, al, pm), h)
+
+def Laws.partition_member_total(ps, al, q):
+  eq_of_iff(kernel.mem_path(q, ps),
+            (kernel.mem_path(q, kernel.ppart.cov(kernel.partition(ps, al))) || kernel.mem_path(q, kernel.ppart.un(kernel.partition(ps, al)))),
+            h => pmt.fwd(q, ps, al, h), h => pmt.bwd(q, ps, al, h))
+
+def pdj.go(+q: kernel.Path(), +ps: +List<kernel.Path()>, +al: +List<kernel.Path()>,
+           +x: Bool,
+           +px: {(kernel.mem_path(q, kernel.ppart.cov(kernel.partition(ps, al))) && kernel.mem_path(q, kernel.ppart.un(kernel.partition(ps, al)))) == x : Bool})
+        -> {x == False{} : Bool}:
+  match x:
+    case False{}:
+      {==}
+    case True{}:
+      absurd({x == False{} : Bool},
+            ft_empty(Equal.trans(Bool, False{}, kernel.covered_by(q, al), True{},
+                                 Equal.sym(Bool, kernel.covered_by(q, al), False{},
+                                           mem_un_nocov(q, ps, al, and_r(kernel.mem_path(q, kernel.ppart.cov(kernel.partition(ps, al))), kernel.mem_path(q, kernel.ppart.un(kernel.partition(ps, al))), px))),
+                                 mem_cov_cov(q, ps, al, and_l(kernel.mem_path(q, kernel.ppart.cov(kernel.partition(ps, al))), kernel.mem_path(q, kernel.ppart.un(kernel.partition(ps, al))), px)))))
+
+def Laws.partition_disjoint(ps, al, q):
+  pdj.go(q, ps, al,
+         kernel.mem_path(q, kernel.ppart.cov(kernel.partition(ps, al))) && kernel.mem_path(q, kernel.ppart.un(kernel.partition(ps, al))),
+         {==})
+
+# ===========================================================================
+# Occurrence-count partition conservation.
+# plus_suc: (1 + (a + b)) == (a + (1 + b))  -- needed for the uncovered-head
+# case where hd joins the unexplained bucket.
+# ===========================================================================
+
+def plus_suc(+a: Nat, +b: Nat) -> {(1n + (a + b) : Nat) == (a + (1n + b) : Nat) : Nat}:
+  match a:
+    case 0n:
+      {==}
+    case 1n+k:
+      %Equal.sym(Nat, (1n + (k + b) : Nat), (k + (1n + b) : Nat), plus_suc(k, b)) : {(1n + _ : Nat) == ((1n + k) + (1n + b) : Nat) : Nat}
+      {==}
+
+# pc_head(pe, q, hd, xs) is defeq to count_path(q, hd <> xs) when
+# pe = path_eq(q, hd); written through pe so match refines it.
+def cps_resp(+pe: Bool, +q: kernel.Path(), +hd: kernel.Path(), +xs: +List<kernel.Path()>,
+             +ppe: {kernel.path_eq(q, hd) == pe : Bool})
+          -> {kernel.count_path.step(kernel.path_eq(q, hd), kernel.count_path(q, xs)) == kernel.count_path.step(pe, kernel.count_path(q, xs)) : Nat}:
+  %Equal.sym(Bool, kernel.path_eq(q, hd), pe, ppe) : {kernel.count_path.step(_, kernel.count_path(q, xs)) == kernel.count_path.step(pe, kernel.count_path(q, xs)) : Nat}
+  {==}
+
+def pct.step(+hit: Bool, +pe: Bool, +q: kernel.Path(), +hd: kernel.Path(),
+             +t: +List<kernel.Path()>, +al: +List<kernel.Path()>, +r: kernel.PathPair,
+             +phit: {kernel.covered_by(hd, al) == hit : Bool},
+             +ppe: {kernel.path_eq(q, hd) == pe : Bool},
+             +ih: {kernel.count_path(q, t) == (kernel.count_path(q, kernel.ppart.cov(r)) + kernel.count_path(q, kernel.ppart.un(r)) : Nat) : Nat})
+          -> {kernel.count_path.step(pe, kernel.count_path(q, t)) == (kernel.count_path(q, kernel.ppart.cov(kernel.partition.put(hit, hd, r))) + kernel.count_path(q, kernel.ppart.un(kernel.partition.put(hit, hd, r))) : Nat) : Nat}:
+  match hit:
+    case True{}:
+      match pe:
+        case True{}:
+          match r:
+            case kernel.PP{+cov_t, +un_t}:
+              Equal.trans(Nat, kernel.count_path.step(pe, kernel.count_path(q, t)), Nat.add(kernel.count_path.step(pe, kernel.count_path(q, cov_t)), kernel.count_path(q, un_t)), Nat.add(kernel.count_path.step(kernel.path_eq(q, hd), kernel.count_path(q, cov_t)), kernel.count_path(q, un_t)), (%Equal.sym(Nat, kernel.count_path(q, t), (kernel.count_path(q, cov_t) + kernel.count_path(q, un_t) : Nat), ih) : {(1n + _ : Nat) == ((1n + kernel.count_path(q, cov_t)) + kernel.count_path(q, un_t) : Nat) : Nat} {==}), (%Equal.sym(Nat, kernel.count_path.step(kernel.path_eq(q, hd), kernel.count_path(q, cov_t)), kernel.count_path.step(pe, kernel.count_path(q, cov_t)), cps_resp(pe, q, hd, cov_t, ppe)) : {Nat.add(kernel.count_path.step(pe, kernel.count_path(q, cov_t)), kernel.count_path(q, un_t)) == Nat.add(_, kernel.count_path(q, un_t)) : Nat} {==}))
+        case False{}:
+          match r:
+            case kernel.PP{+cov_t, +un_t}:
+              Equal.trans(Nat, kernel.count_path.step(pe, kernel.count_path(q, t)), Nat.add(kernel.count_path.step(pe, kernel.count_path(q, cov_t)), kernel.count_path(q, un_t)), Nat.add(kernel.count_path.step(kernel.path_eq(q, hd), kernel.count_path(q, cov_t)), kernel.count_path(q, un_t)), ih, (%Equal.sym(Nat, kernel.count_path.step(kernel.path_eq(q, hd), kernel.count_path(q, cov_t)), kernel.count_path.step(pe, kernel.count_path(q, cov_t)), cps_resp(pe, q, hd, cov_t, ppe)) : {Nat.add(kernel.count_path.step(pe, kernel.count_path(q, cov_t)), kernel.count_path(q, un_t)) == Nat.add(_, kernel.count_path(q, un_t)) : Nat} {==}))
+    case False{}:
+      match pe:
+        case True{}:
+          match r:
+            case kernel.PP{+cov_t, +un_t}:
+              Equal.trans(Nat, kernel.count_path.step(pe, kernel.count_path(q, t)), Nat.add(kernel.count_path(q, cov_t), kernel.count_path.step(pe, kernel.count_path(q, un_t))), Nat.add(kernel.count_path(q, cov_t), kernel.count_path.step(kernel.path_eq(q, hd), kernel.count_path(q, un_t))), (%Equal.sym(Nat, kernel.count_path(q, t), (kernel.count_path(q, cov_t) + kernel.count_path(q, un_t) : Nat), ih) : {(1n + _ : Nat) == (kernel.count_path(q, cov_t) + (1n + kernel.count_path(q, un_t)) : Nat) : Nat} plus_suc(kernel.count_path(q, cov_t), kernel.count_path(q, un_t))), (%Equal.sym(Nat, kernel.count_path.step(kernel.path_eq(q, hd), kernel.count_path(q, un_t)), kernel.count_path.step(pe, kernel.count_path(q, un_t)), cps_resp(pe, q, hd, un_t, ppe)) : {Nat.add(kernel.count_path(q, cov_t), kernel.count_path.step(pe, kernel.count_path(q, un_t))) == Nat.add(kernel.count_path(q, cov_t), _) : Nat} {==}))
+        case False{}:
+          match r:
+            case kernel.PP{+cov_t, +un_t}:
+              Equal.trans(Nat, kernel.count_path.step(pe, kernel.count_path(q, t)), Nat.add(kernel.count_path(q, cov_t), kernel.count_path.step(pe, kernel.count_path(q, un_t))), Nat.add(kernel.count_path(q, cov_t), kernel.count_path.step(kernel.path_eq(q, hd), kernel.count_path(q, un_t))), ih, (%Equal.sym(Nat, kernel.count_path.step(kernel.path_eq(q, hd), kernel.count_path(q, un_t)), kernel.count_path.step(pe, kernel.count_path(q, un_t)), cps_resp(pe, q, hd, un_t, ppe)) : {Nat.add(kernel.count_path(q, cov_t), kernel.count_path.step(pe, kernel.count_path(q, un_t))) == Nat.add(kernel.count_path(q, cov_t), _) : Nat} {==}))
+
+def Laws.partition_count_total(ps, al, q):
+  match ps:
+    case Nil{}:
+      {==}
+    case Con{+hd, +t}:
+      pct.step(kernel.covered_by(hd, al), kernel.path_eq(q, hd), q, hd, t, al,
+               kernel.partition(t, al), {==}, {==}, Laws.partition_count_total(t, al, q))

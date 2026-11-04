@@ -207,3 +207,38 @@ law confined_insert_positional:
   {kernel.unique_walk(t, s) == True{} : Bool} ->
   {kernel.mem_path(q, kernel.diff_pos(t, kernel.ws(t, s, kernel.InsertAfter{al, c}))) == True{} : Bool} ->
   {kernel.is_prefix(s, q) == True{} : Bool}
+
+# ---------------------------------------------------------------------------
+# Content-sensitive partition conservation (§1.0): the two buckets account
+# for every input element exactly — every q in ps lands in cov or un (no
+# loss, no spurious), and no q lands in both (no double-count).  This is
+# strictly stronger than the landed partition_total count law and mirrors
+# mutation_boundary.partition_changed_paths' covered/unexplained account.
+# Premises are executable; model-side claim only.
+# ---------------------------------------------------------------------------
+
+law partition_member_total:
+  for +ps: +List<kernel.Path()>
+  for +al: +List<kernel.Path()>
+  for +q: kernel.Path()
+  {kernel.mem_path(q, ps) == (kernel.mem_path(q, kernel.ppart.cov(kernel.partition(ps, al))) || kernel.mem_path(q, kernel.ppart.un(kernel.partition(ps, al)))) : Bool}
+
+law partition_disjoint:
+  for +ps: +List<kernel.Path()>
+  for +al: +List<kernel.Path()>
+  for +q: kernel.Path()
+  {(kernel.mem_path(q, kernel.ppart.cov(kernel.partition(ps, al))) && kernel.mem_path(q, kernel.ppart.un(kernel.partition(ps, al)))) == False{} : Bool}
+
+# ---------------------------------------------------------------------------
+# Occurrence-count conservation (reviewer-tightened): membership iff and
+# disjointness do NOT capture multiplicity ([A,A,B] -> [A]/[B,B] satisfies
+# both).  This law states exact per-element accounting: every occurrence of
+# q in the input appears in exactly one bucket the same number of times.
+# Bucket ORDERING is intentionally not stated here (unproved).
+# ---------------------------------------------------------------------------
+
+law partition_count_total:
+  for +ps: +List<kernel.Path()>
+  for +al: +List<kernel.Path()>
+  for +q: kernel.Path()
+  {kernel.count_path(q, ps) == (kernel.count_path(q, kernel.ppart.cov(kernel.partition(ps, al))) + kernel.count_path(q, kernel.ppart.un(kernel.partition(ps, al))) : Nat) : Nat}
