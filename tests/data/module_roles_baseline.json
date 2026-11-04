@@ -7,8 +7,8 @@
   },
   "replay_counts": {
     "exercised": 241,
-    "cold": 426,
-    "in_scope": 667
+    "cold": 432,
+    "in_scope": 673
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -926,6 +926,7 @@
     "lawvm.finland.effect_lowering": true,
     "lawvm.finland.effect_terminal_account": false,
     "lawvm.finland.effective_date_authority": true,
+    "lawvm.finland.effective_time_programme_consumption": false,
     "lawvm.finland.elaborated_group": true,
     "lawvm.finland.elaboration_rule_dispatch": true,
     "lawvm.finland.elaboration_rule_registry": true,
@@ -943,8 +944,12 @@
     "lawvm.finland.enactment_genesis.interpretation": false,
     "lawvm.finland.enactment_genesis.interpretation_check": false,
     "lawvm.finland.enactment_genesis.operative_source_construction": false,
+    "lawvm.finland.enactment_genesis.original_content_membership": false,
+    "lawvm.finland.enactment_genesis.original_section_construction": false,
+    "lawvm.finland.enactment_genesis.original_source_scope": false,
     "lawvm.finland.enactment_genesis.plain_section_content_syntax": false,
     "lawvm.finland.enactment_genesis.request": false,
+    "lawvm.finland.enactment_genesis.whole_work_original_consumption": false,
     "lawvm.finland.evidence_projector": true,
     "lawvm.finland.exact_node_replace_seal_adapter": false,
     "lawvm.finland.exact_prestate_binding": false,
@@ -1200,6 +1205,7 @@
     "lawvm.finland.original_enactment_source_completeness.check": false,
     "lawvm.finland.original_enactment_source_completeness.compute": false,
     "lawvm.finland.original_enactment_source_completeness.content_families": false,
+    "lawvm.finland.original_enactment_source_completeness.package": false,
     "lawvm.finland.original_enactment_source_completeness.pins": false,
     "lawvm.finland.original_enactment_source_completeness.requirement": false,
     "lawvm.finland.original_enactment_source_completeness.selected_read": false,

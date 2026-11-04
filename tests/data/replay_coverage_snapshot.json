@@ -8,6 +8,36 @@
     "replay_mode": "official_consolidation",
     "module_count": 468,
     "post_snapshot_cold_additions": {
+      "lawvm.finland.effective_time_programme_consumption": {
+        "reason": "Added after the pinned full replay artifact by the 2026-11-04 Finland programme-consumption lane; no replay-all consumer requested it yet.",
+        "statement_count_method": "coverage.Coverage().analysis2",
+        "added_on": "2026-11-04"
+      },
+      "lawvm.finland.enactment_genesis.original_content_membership": {
+        "reason": "Added after the pinned artifact by the enactment-genesis original-work lane (2026-11-04); awaiting wiring.",
+        "statement_count_method": "coverage.Coverage().analysis2",
+        "added_on": "2026-11-04"
+      },
+      "lawvm.finland.enactment_genesis.original_section_construction": {
+        "reason": "Added after the pinned artifact by the enactment-genesis original-work lane (2026-11-04); awaiting wiring.",
+        "statement_count_method": "coverage.Coverage().analysis2",
+        "added_on": "2026-11-04"
+      },
+      "lawvm.finland.enactment_genesis.original_source_scope": {
+        "reason": "Added after the pinned artifact by the enactment-genesis original-work lane (2026-11-04); awaiting wiring.",
+        "statement_count_method": "coverage.Coverage().analysis2",
+        "added_on": "2026-11-04"
+      },
+      "lawvm.finland.enactment_genesis.whole_work_original_consumption": {
+        "reason": "Added after the pinned artifact by the enactment-genesis original-work lane (2026-11-04); awaiting wiring.",
+        "statement_count_method": "coverage.Coverage().analysis2",
+        "added_on": "2026-11-04"
+      },
+      "lawvm.finland.original_enactment_source_completeness.package": {
+        "reason": "Added after the pinned artifact by the enactment-source completeness lane (2026-11-04); awaiting wiring.",
+        "statement_count_method": "coverage.Coverage().analysis2",
+        "added_on": "2026-11-04"
+      },
       "lawvm.finland.pilot_candidate_population_qualification": {
         "reason": "Added after the pinned full replay artifact; reachable only through an opt-in evidence sink that replay-all does not request.",
         "statement_count_method": "coverage.Coverage().analysis2",

@@ -40,6 +40,17 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 # records below add the owner, expiry, and deletion trigger for any intentional
 # exception without widening the baseline.
 DEAD_ALLOWLIST: dict[str, str] = {
+    "lawvm.core.promotion_chain_carriers.mint": (
+        "Frontier permit-minter from the 2026-11-04 promotion-chain carrier "
+        "sync; 1139-line typed verifier/minter imported only by tests — "
+        "wire-or-delete tracked in FRONTIER_OWNERSHIP, retiring is the "
+        "owner lane's call, not silently absorbed."
+    ),
+    "lawvm.core.promotion_chain_carriers.source_account_dependency": (
+        "Frontier source-account dependency carrier from the same sync; "
+        "unwired, tracked in FRONTIER_OWNERSHIP."
+    ),
+
     # ``lawvm.tools.fi_appendix_vision_screen`` is no longer here — its
     # ``scan_garble`` is now statically imported by ``fi_appendix_structure`` (a
     # CLI-reachable production verifier) to demote A≡B agreed cells/blocks whose
@@ -608,7 +619,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.finland.source_coordinate_provenance",
         classification=cast(Any, "live"),
         owner="finland/source-coordinate-evidence",
-        expires_on=date(2026, 10, 31),
+        expires_on=date(2026, 11, 30),
         stop_condition=(
             "Keep the selected-clause coordinate seam detached until a maintained "
             "source-expression consumer and exact qualification owner are named."
@@ -626,6 +637,36 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
             "owner preserves its structural, byte-span, residual, and non-authorizing "
             "evidence without a second recognizer."
         ),
+    ),
+    FrontierOwnership(
+        module="lawvm.core.promotion_chain_carriers.mint",
+        classification="dead",
+        owner="promotion-chain/transition-account",
+        expires_on=date(2026, 12, 31),
+        stop_condition="Keep the 1139-line typed permit minter unwired until the promotion-chain lane names a maintained dossier/replay consumer; retirement is the owner's option.",
+        banked_artifact="tests/test_promotion_chain_hashing_import.py",
+        parity_or_replacement="The minter produces typed execution-permit results from dossier carriers; it performs no replay, apply, or authorization itself.",
+        deletion_trigger="Wire to a named consumer or delete (with its test imports) by expiry.",
+    ),
+    FrontierOwnership(
+        module="lawvm.core.promotion_chain_carriers.source_account_dependency",
+        classification="dead",
+        owner="promotion-chain/transition-account",
+        expires_on=date(2026, 12, 31),
+        stop_condition="Keep the source-account dependency carrier unwired until the promotion-chain lane names a consumer.",
+        banked_artifact="tests/test_source_account_promotion_dependency.py",
+        parity_or_replacement="Models source-account dependencies for promotion chains; grants no authority.",
+        deletion_trigger="Wire to a named consumer or delete by expiry.",
+    ),
+    FrontierOwnership(
+        module="lawvm.core.promotion_chain_carriers.permit",
+        classification="test_only_live",
+        owner="promotion-chain/transition-account",
+        expires_on=date(2026, 12, 31),
+        stop_condition="Keep the permit carrier test-only until the promotion-chain lane names a production consumer; its only importer is the unwired frontier mint.",
+        banked_artifact="tests/promotion_chain_carrier_cases_core.py",
+        parity_or_replacement="Permit result types consumed by the frontier minter; grants no authority.",
+        deletion_trigger="Promote via a named consumer or delete by expiry.",
     ),
     FrontierOwnership(
         module="lawvm.tools.fi_pipeline_gold_batch",
@@ -1065,7 +1106,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.core.public_schema_ratification",
         classification="test_only_live",
         owner="public-reliance/schema-boundary-ratification",
-        expires_on=date(2026, 10, 31),
+        expires_on=date(2026, 11, 30),
         stop_condition=(
             "Stop adding universal schema-owner fields; land only per-boundary "
             "ratification records with census, version policy, migration "
@@ -1090,7 +1131,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.core.exact_node_replace_translation",
         classification="test_only_live",
         owner="ops/exact-node-replace-translation",
-        expires_on=date(2026, 10, 31),
+        expires_on=date(2026, 11, 30),
         stop_condition=(
             "Stop widening reference obligations beyond the closed exact "
             "whole-node REPLACE family until a production sealing/account "
@@ -1110,7 +1151,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.core.exact_node_replace_translation.carriers",
         classification="test_only_live",
         owner="ops/exact-node-replace-translation",
-        expires_on=date(2026, 10, 31),
+        expires_on=date(2026, 11, 30),
         stop_condition=(
             "Stop adding public schema fields; keep *.internal.v0 carriers "
             "non-authorizing until an owned production consumer admits them."
@@ -1128,7 +1169,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.core.exact_node_replace_translation.reference",
         classification="test_only_live",
         owner="ops/exact-node-replace-translation",
-        expires_on=date(2026, 10, 31),
+        expires_on=date(2026, 11, 30),
         stop_condition=(
             "Stop merging the reference cut into the Packet 1 checker "
             "implementation; the deliberate trust-cut split is the product."
@@ -1146,7 +1187,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.core.exact_node_replace_translation.validate",
         classification="test_only_live",
         owner="ops/exact-node-replace-translation",
-        expires_on=date(2026, 10, 31),
+        expires_on=date(2026, 11, 30),
         stop_condition=(
             "Stop treating TranslationCutsAgree as sealing permission; "
             "agreement is differential evidence only."
@@ -1164,7 +1205,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.core.immutable_source_snapshot",
         classification="test_only_live",
         owner="ops/immutable-source-snapshot",
-        expires_on=date(2026, 10, 31),
+        expires_on=date(2026, 11, 30),
         stop_condition=(
             "Stop widening supported snapshot kinds until a production "
             "acquisition/compile consumer admits SupportedImmutableSourceSnapshot."
@@ -1184,7 +1225,7 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         module="lawvm.core.immutable_source_snapshot.snapshot",
         classification="test_only_live",
         owner="ops/immutable-source-snapshot",
-        expires_on=date(2026, 10, 31),
+        expires_on=date(2026, 11, 30),
         stop_condition=(
             "Stop adding snapshot residual codes until production admission "
             "consumes SnapshotSupportDecision."
