@@ -20,6 +20,8 @@ hidden global mutations.  Callers must construct a GraphStore with a concrete
 root path.
 """
 import json
+import os
+import tempfile
 from collections.abc import Mapping
 from datetime import date, datetime
 from pathlib import Path
@@ -47,6 +49,7 @@ from lawvm.core.provenance_graph import (
     SourceRef,
     _ATTESTATION_KIND_REGISTRY_V0,
     _compute_registry_hash,
+    _canonical_json,
     _sha256,
     assertion_canonical_payload,
     attestation_canonical_payload,
@@ -69,6 +72,7 @@ PROVENANCE_JSON_MAPPING_SHAPE_RULE_ID = "provenance_graph.json_mapping_shape"
 PROVENANCE_NODE_REQUIRED_FIELD_RULE_ID = "provenance_graph.node_required_field"
 PROVENANCE_EDGE_REQUIRED_FIELD_RULE_ID = "provenance_graph.edge_required_field"
 PROVENANCE_SNAPSHOT_REQUIRED_FIELD_RULE_ID = "provenance_graph.snapshot_required_field"
+PROVENANCE_JSON_PUBLICATION_RULE_ID = "provenance_graph.json_publication"
 _PRODUCER_KINDS = frozenset({"human", "llm", "service", "script", "institution"})
 _ProducerKind = Literal["human", "llm", "service", "script", "institution"]
 
@@ -885,6 +889,29 @@ def _deserialize_edge(d: Mapping[str, JsonValue]) -> GraphEdge:
 # ---------------------------------------------------------------------------
 
 
+def _unique_json_object(pairs: list[tuple[str, JsonValue]]) -> dict[str, JsonValue]:
+    row: dict[str, JsonValue] = {}
+    for key, value in pairs:
+        if key in row:
+            raise ValueError(f"duplicate JSON key: {key!r}")
+        row[key] = value
+    return row
+
+
+def _publication_content(data: JsonValue, unordered_fields: tuple[str, ...]) -> str:
+    if unordered_fields:
+        # Only the snapshot owner declares these two index collections unordered.
+        # Sort without deduplicating; all other fields and arrays remain exact.
+        row = _required_json_mapping(data, owner="graph publication")
+        for field in unordered_fields:
+            row[field] = sorted(_required_json_string_list(
+                row, field, owner="graph snapshot publication",
+                rule_id=PROVENANCE_SNAPSHOT_REQUIRED_FIELD_RULE_ID,
+            ))
+        data = row
+    return _canonical_json(data)
+
+
 class GraphStore:
     """Content-addressed object store for ProvenanceGraph artifacts.
 
@@ -910,16 +937,49 @@ class GraphStore:
     def _registry_dir(self) -> Path:
         return self._root / "registry"
 
-    def _write_json(self, path: Path, data: JsonValue) -> None:
+    def _write_json(
+        self, path: Path, data: JsonValue, *, unordered_fields: tuple[str, ...] = (),
+    ) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         # Storage is the true JSON boundary.  Serializers above this seam may
         # retain immutable nested carriers (for example GraphEdge.payload's
         # nested FrozenDict scope); project the complete shape here rather
         # than weakening in-memory immutability or using a string fallback.
         wire_data = to_wire_jsonable(data, path=f"GraphStore.{path.name}")
-        text = json.dumps(wire_data, indent=2, ensure_ascii=True)
-        if not path.exists():
-            path.write_text(text, encoding="utf-8")
+        encoded = json.dumps(wire_data, indent=2, ensure_ascii=True).encode("utf-8")
+        try:
+            existing = path.read_bytes()
+        except FileNotFoundError:
+            # Only complete bytes can acquire the final name. A hard link is
+            # atomic and refuses overwrite if another publisher wins the race.
+            with tempfile.TemporaryDirectory(
+                dir=path.parent, prefix=f".{path.name}.", suffix=".tmp",
+            ) as temporary:
+                staged = Path(temporary) / "publication"
+                # Ordinary creation preserves the previous writer's umask
+                # permissions; mkstemp's owner-only mode would narrow them.
+                staged.write_bytes(encoded)
+                with staged.open("rb") as handle:
+                    os.fsync(handle.fileno())
+                try:
+                    os.link(staged, path)
+                except FileExistsError:
+                    # The competing publication must pass the same comparison.
+                    pass
+            existing = path.read_bytes()
+        try:
+            received = json.loads(existing, object_pairs_hook=_unique_json_object)
+            received_content = _publication_content(received, unordered_fields)
+        except (UnicodeError, ValueError, TypeError) as exc:
+            raise RuntimeError(
+                f"GraphStore: existing JSON publication is invalid: {path}; "
+                f"rule_id={PROVENANCE_JSON_PUBLICATION_RULE_ID}"
+            ) from exc
+        if received_content != _publication_content(wire_data, unordered_fields):
+            raise RuntimeError(
+                f"GraphStore: existing JSON publication conflicts: {path}; "
+                f"rule_id={PROVENANCE_JSON_PUBLICATION_RULE_ID}"
+            )
 
     def _read_json(self, path: Path) -> JsonValue:
         if not path.exists():
@@ -1054,10 +1114,10 @@ class GraphStore:
             "nodes": [n.node_id for n in graph.nodes],
             "edges": [e.edge_id for e in graph.edges],
         }
-        self._write_json(snapshot_path, snapshot_data)
+        self._write_json(snapshot_path, snapshot_data, unordered_fields=("nodes", "edges"))
 
     def snapshot_exists(self, snapshot_hash: str) -> bool:
-        """Return True if a snapshot with the given hash exists in the store."""
+        """Test path existence only; read_graph verifies the complete snapshot."""
         snapshot_path = self._snapshots_dir() / f"{snapshot_hash}.json"
         return snapshot_path.exists()
 

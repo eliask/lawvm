@@ -39,6 +39,7 @@ from lawvm.core.provenance_graph_storage import (
     PROVENANCE_JSON_MAPPING_SHAPE_RULE_ID,
     PROVENANCE_NODE_REQUIRED_FIELD_RULE_ID,
     PROVENANCE_SNAPSHOT_REQUIRED_FIELD_RULE_ID,
+    PROVENANCE_JSON_PUBLICATION_RULE_ID,
     GraphStore,
     _deserialize_edge,
     _deserialize_assertion,
@@ -47,6 +48,169 @@ from lawvm.core.provenance_graph_storage import (
     _serialize_assertion,
     _serialize_attestation,
 )
+
+
+@pytest.mark.parametrize("failure", ("write", "fsync", "link"))
+def test_interrupted_assertion_publication_leaves_no_partial_final(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str,
+) -> None:
+    import lawvm.core.provenance_graph_storage as owner
+
+    store = GraphStore(tmp_path)
+    assertion = _make_valid_assertion()
+    path = store._objects_dir() / f"{assertion.assertion_id}.json"
+    with monkeypatch.context() as patch:
+        if failure == "write":
+            original = Path.write_bytes
+
+            def interrupted(path, data):
+                original(path, data[:6])
+                raise OSError("injected partial write")
+
+            patch.setattr(Path, "write_bytes", interrupted)
+        else:
+            def interrupted(*args):
+                raise OSError(f"injected {failure} failure")
+
+            patch.setattr(owner.os, failure, interrupted)
+        with pytest.raises(OSError, match="injected"):
+            store.write_assertion(assertion)
+    assert not path.exists()
+    assert list(path.parent.iterdir()) == []
+    store.write_assertion(assertion)
+    before = path.read_bytes()
+    store.write_assertion(assertion)
+    assert path.read_bytes() == before
+    assert store.read_assertion(assertion.assertion_id) == assertion
+
+
+def test_atomic_publication_preserves_json_bytes_and_creation_permissions(tmp_path: Path) -> None:
+    import stat
+
+    store = GraphStore(tmp_path)
+    edge = GraphEdge(
+        edge_id="publication-bytes", edge_type="validates",
+        src_node_id="source", dst_node_id="target", payload={"text": "Ä §", "n": 1},
+    )
+    expected = json.dumps({
+        "edge_id": edge.edge_id, "edge_type": edge.edge_type,
+        "src_node_id": edge.src_node_id, "dst_node_id": edge.dst_node_id,
+        "payload": {"text": "Ä §", "n": 1},
+    }, indent=2, ensure_ascii=True).encode("utf-8")
+    control = tmp_path / "ordinary-write"
+    control.write_bytes(expected)
+    store.write_edge(edge)
+    path = store._edges_dir() / f"{edge.edge_id}.json"
+    assert path.read_bytes() == expected
+    assert stat.S_IMODE(path.stat().st_mode) == stat.S_IMODE(control.stat().st_mode)
+    store.write_edge(edge)
+    assert store.read_edge(edge.edge_id) == edge
+
+
+@pytest.mark.parametrize("partial", (False, True))
+def test_graph_publication_refuses_existing_object_conflict_or_partial(
+    tmp_path: Path, partial: bool,
+) -> None:
+    from dataclasses import replace
+
+    store = GraphStore(tmp_path)
+    graph, = _make_simple_graph()
+    node = graph.nodes[0]
+    store.write_node(replace(node, payload_hash="another payload"))
+    path = store._nodes_dir() / f"{node.node_id}.json"
+    if partial:
+        path.write_bytes(b'{"node')
+    original = path.read_bytes()
+    with pytest.raises(RuntimeError, match=PROVENANCE_JSON_PUBLICATION_RULE_ID):
+        store.write_graph(graph)
+    assert path.read_bytes() == original
+    assert not store.snapshot_exists(graph.snapshot_hash)
+
+
+def test_snapshot_publication_failure_can_retry_after_object_closure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import lawvm.core.provenance_graph_storage as owner
+
+    store = GraphStore(tmp_path)
+    graph, = _make_simple_graph()
+    link = owner.os.link
+
+    def fail_snapshot(source, target):
+        if Path(target).parent == store._snapshots_dir():
+            raise OSError("snapshot publication interrupted")
+        link(source, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(owner.os, "link", fail_snapshot)
+        with pytest.raises(OSError, match="snapshot publication interrupted"):
+            store.write_graph(graph)
+    assert not store.snapshot_exists(graph.snapshot_hash)
+    for node in graph.nodes:
+        assert store.read_node(node.node_id) == node
+    for edge in graph.edges:
+        assert store.read_edge(edge.edge_id) == edge
+    store.write_graph(graph)
+    assert store.read_graph(graph.snapshot_hash) == graph
+
+
+def test_partial_snapshot_existence_does_not_mean_verified_closure(tmp_path: Path) -> None:
+    store = GraphStore(tmp_path)
+    graph, = _make_simple_graph()
+    store.write_graph(graph)
+    path = store._snapshots_dir() / f"{graph.snapshot_hash}.json"
+    path.write_bytes(b'{"snapshot')
+    with pytest.raises(RuntimeError, match="publication is invalid"):
+        store.write_graph(graph)
+    assert store.snapshot_exists(graph.snapshot_hash)
+    with pytest.raises(json.JSONDecodeError):
+        store.read_graph(graph.snapshot_hash)
+
+
+def _publish_graph_node_process(root: str, node: GraphNode, barrier, results) -> None:
+    store = GraphStore(Path(root))
+    barrier.wait(timeout=5)
+    try:
+        store.write_node(node)
+    except RuntimeError as exc:
+        results.put(("conflict", str(exc)))
+    else:
+        results.put(("ok", node.payload_hash))
+
+
+@pytest.mark.parametrize("conflicting", (False, True))
+def test_concurrent_graph_publishers_never_overwrite_complete_object(
+    tmp_path: Path, conflicting: bool,
+) -> None:
+    from dataclasses import replace
+    from multiprocessing import get_context
+
+    graph, = _make_simple_graph()
+    first = graph.nodes[0]
+    second = replace(first, payload_hash="competing payload") if conflicting else first
+    context = get_context("spawn")
+    barrier, results = context.Barrier(2), context.Queue()
+    processes = [
+        context.Process(target=_publish_graph_node_process, args=(str(tmp_path), node, barrier, results))
+        for node in (first, second)
+    ]
+    try:
+        for process in processes:
+            process.start()
+        for process in processes:
+            process.join(timeout=10)
+            assert not process.is_alive() and process.exitcode == 0
+        outcomes = [results.get(timeout=2) for _ in processes]
+        assert sorted(kind for kind, _ in outcomes) == (["conflict", "ok"] if conflicting else ["ok", "ok"])
+        recovered = GraphStore(tmp_path).read_node(first.node_id)
+        assert recovered in (first, second)
+        assert ("ok", recovered.payload_hash) in outcomes
+        assert list(tmp_path.rglob("*.tmp")) == []
+    finally:
+        for process in processes:
+            if process.is_alive():
+                process.kill()
+                process.join(timeout=2)
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -586,3 +750,129 @@ def test_graph_store_rejects_unknown_attestation_material_discriminator(
 
     with pytest.raises(ValueError, match="provenance_graph\\.material_discriminator"):
         store.read_attestation(attestation.attestation_id)
+
+
+@pytest.mark.parametrize("attestation", (False, True))
+def test_canonical_mapping_reorder_is_a_retry_preserving_first_bytes(tmp_path: Path, attestation: bool) -> None:
+    from dataclasses import replace
+    if attestation:
+        first = replace(_make_valid_attestation(), payload={"nested": {"x": 1, "y": True}, "z": "last"})
+        first = replace(first, attestation_id=_sha256(attestation_canonical_payload(first)))
+        second = replace(first, payload={"z": "last", "nested": {"y": True, "x": 1}})
+        key = first.attestation_id
+    else:
+        first = replace(_make_valid_assertion(), value={"nested": {"x": 1, "y": True}, "z": "last"})
+        first = replace(first, assertion_id=_sha256(assertion_canonical_payload(first)))
+        second = replace(first, value={"z": "last", "nested": {"y": True, "x": 1}})
+        key = first.assertion_id
+    store = GraphStore(tmp_path)
+    if attestation:
+        store.write_attestation(first)
+    else:
+        store.write_assertion(first)
+    path = store._objects_dir() / f"{key}.json"
+    original = path.read_bytes()
+    if attestation:
+        store.write_attestation(second)
+        assert store.read_attestation(key) == first == second
+    else:
+        store.write_assertion(second)
+        assert store.read_assertion(key) == first == second
+    assert path.read_bytes() == original
+
+
+def test_snapshot_declared_unordered_collections_preserve_first_bytes(tmp_path: Path) -> None:
+    from dataclasses import replace
+    graph, = _make_simple_graph()
+    builder = GraphBuilder(ATTESTATION_KIND_REGISTRY_V0_HASH)
+    for node in graph.nodes:
+        builder.add_node(node)
+    builder.add_edge(graph.edges[0])
+    builder.add_edge(replace(graph.edges[0], edge_id="other_edge"))
+    first = builder.finalize()
+    second = replace(first, nodes=tuple(reversed(first.nodes)), edges=tuple(reversed(first.edges)))
+    store = GraphStore(tmp_path)
+    store.write_graph(first)
+    path = store._snapshots_dir() / f"{first.snapshot_hash}.json"
+    original = path.read_bytes()
+    store.write_graph(second)
+    assert path.read_bytes() == original
+    assert store.read_graph(second.snapshot_hash) == first
+    # Sorting preserves multiplicity; a duplicated index member is not a retry.
+    wire = json.loads(original)
+    wire["nodes"].append(wire["nodes"][0])
+    path.write_text(json.dumps(wire))
+    with pytest.raises(RuntimeError, match="publication conflicts"):
+        store.write_graph(first)
+
+
+@pytest.mark.parametrize("change", ("bool", "array", "extra", "missing", "duplicate"))
+def test_canonical_retry_never_erases_scalar_array_or_field_difference(tmp_path: Path, change: str) -> None:
+    from dataclasses import replace
+    store = GraphStore(tmp_path)
+    edge = GraphEdge(edge_id="same_id", edge_type="validates", src_node_id="s", dst_node_id="t",
+                     payload={"count": 1, "nodes": ["a", "b"]})
+    store.write_edge(edge)
+    path = store._edges_dir() / f"{edge.edge_id}.json"
+    if change in {"bool", "array"}:
+        payload = {"count": True, "nodes": ["a", "b"]} if change == "bool" else {"count": 1, "nodes": ["b", "a"]}
+        candidate = replace(edge, payload=payload)
+    else:
+        wire = json.loads(path.read_bytes())
+        if change == "extra": wire["unclaimed_field"] = 1
+        elif change == "missing": del wire["payload"]
+        if change == "duplicate":
+            path.write_text(path.read_text().replace('"count": 1', '"count": 0, "count": 1'))
+        else:
+            path.write_text(json.dumps(wire))
+        candidate = edge
+    original = path.read_bytes()
+    with pytest.raises(RuntimeError, match=PROVENANCE_JSON_PUBLICATION_RULE_ID):
+        store.write_edge(candidate)
+    assert path.read_bytes() == original
+
+
+def _publish_reordered_edge_process(root, edge, barrier, published, wait_for_other, results):
+    import lawvm.core.provenance_graph_storage as owner
+    link = owner.os.link
+    def ordered_link(source, target):
+        barrier.wait(timeout=5)
+        if wait_for_other:
+            assert published.wait(timeout=5)
+        link(source, target)
+        if not wait_for_other:
+            published.set()
+    owner.os.link = ordered_link
+    try:
+        GraphStore(Path(root)).write_edge(edge)
+        results.put("ok")
+    finally:
+        owner.os.link = link
+
+
+@pytest.mark.parametrize("reversed_first", (False, True))
+def test_equal_mapping_race_both_winner_orders_preserve_first_publication(tmp_path: Path, reversed_first: bool) -> None:
+    from dataclasses import replace
+    from multiprocessing import get_context
+    edge = GraphEdge(edge_id="order_race", edge_type="validates", src_node_id="s", dst_node_id="t", payload={"a": 1, "b": 2})
+    other = replace(edge, payload={"b": 2, "a": 1})
+    first, second = (other, edge) if reversed_first else (edge, other)
+    context = get_context("spawn")
+    barrier, published, results = context.Barrier(2), context.Event(), context.Queue()
+    processes = [context.Process(target=_publish_reordered_edge_process, args=(str(tmp_path), value, barrier, published, wait, results))
+                 for value, wait in ((first, False), (second, True))]
+    try:
+        for process in processes: process.start()
+        for process in processes:
+            process.join(timeout=10)
+            assert not process.is_alive() and process.exitcode == 0
+        assert [results.get(timeout=2) for _ in processes] == ["ok", "ok"]
+        store = GraphStore(tmp_path)
+        assert store.read_edge(edge.edge_id) == first == second
+        payload_text = (store._edges_dir() / f"{edge.edge_id}.json").read_text()
+        assert (payload_text.index('"a"') < payload_text.index('"b"')) is (not reversed_first)
+    finally:
+        for process in processes:
+            if process.is_alive():
+                process.kill()
+                process.join(timeout=2)
