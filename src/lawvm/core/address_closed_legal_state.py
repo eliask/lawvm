@@ -409,11 +409,9 @@ def address_closed_profile_refusals(
                 )
             )
     occurrences: dict[str, set[str]] = {}
-    occurrence_counts: dict[str, int] = {}
+    occurrence_counts: Counter[str] = Counter()
     for locus in candidate.loci:
-        occurrence_counts[locus.occurrence_reference] = (
-            occurrence_counts.get(locus.occurrence_reference, 0) + 1
-        )
+        occurrence_counts[locus.occurrence_reference] += 1
         occurrences.setdefault(locus.occurrence_reference, set()).add(locus.locus_id)
     for occurrence, locus_ids in occurrences.items():
         if occurrence_counts[occurrence] > 1 and len(locus_ids) > 1:

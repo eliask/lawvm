@@ -769,7 +769,7 @@ def _duplicate_path_keys_have_stable_unique_shapes(
     return _identities_are_unique(before_identities)
 
 
-def _identities_are_unique(items: tuple[object, ...]) -> bool:
+def _identities_are_unique[T](items: tuple[T, ...]) -> bool:
     """True when every item occurs once. Equality-only if an item is unhashable."""
 
     try:
@@ -778,7 +778,7 @@ def _identities_are_unique(items: tuple[object, ...]) -> bool:
         return all(identity not in items[:index] for index, identity in enumerate(items))
 
 
-def _repeated_identities(items: tuple[object, ...]) -> tuple[object, ...]:
+def _repeated_identities[T](items: tuple[T, ...]) -> tuple[T, ...]:
     """Items whose value occurs more than once, in source order, repeats kept."""
 
     try:

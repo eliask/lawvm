@@ -825,11 +825,9 @@ def _effect_with_closed_payload(effect: CanonicalEffect) -> CanonicalEffect:
     )
 
 
-def _owned_sequence(values: Iterable[object]) -> tuple[object, ...]:
+def _owned_sequence[T](values: Iterable[T]) -> tuple[T, ...]:
     """Copy caller sequence storage. An exact tuple is already immutable."""
 
-    if type(values) is tuple:
-        return values
     return tuple(values)
 
 

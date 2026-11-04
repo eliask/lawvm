@@ -25,7 +25,8 @@ That path is still non-serving and mints no replay authority.
 """
 
 import datetime
-from collections.abc import Callable, Iterable, Mapping
+from collections import Counter
+from collections.abc import Callable, Hashable, Iterable, Mapping
 from itertools import pairwise
 from dataclasses import dataclass, field
 from enum import Enum, StrEnum
@@ -15609,14 +15610,14 @@ TimelineCheckedHistoryCompositionCheckResult = (
 _HistoryFindingT = TypeVar("_HistoryFindingT")
 
 
-def _history_ordered_population_finding(
-    actual: tuple[object, ...],
-    expected: tuple[object, ...],
+def _history_ordered_population_finding[PopulationT, FindingT](
+    actual: tuple[PopulationT, ...],
+    expected: tuple[PopulationT, ...],
     *,
     path: str,
     detail: str,
-    refuse: Callable[[str, str], _HistoryFindingT],
-) -> _HistoryFindingT | None:
+    refuse: Callable[[str, str], FindingT],
+) -> FindingT | None:
     """Exact ordered equality, including repeated occurrences."""
 
     if actual != expected:
@@ -15624,22 +15625,18 @@ def _history_ordered_population_finding(
     return None
 
 
-def _history_terminal_slot_bijection_finding(
-    actual_keys: tuple[object, ...],
-    expected_keys: tuple[object, ...],
+def _history_terminal_slot_bijection_finding[KeyT: Hashable, FindingT](
+    actual_keys: tuple[KeyT, ...],
+    expected_keys: tuple[KeyT, ...],
     *,
     path: str,
     detail: str,
-    refuse: Callable[[str, str], _HistoryFindingT],
-) -> _HistoryFindingT | None:
+    refuse: Callable[[str, str], FindingT],
+) -> FindingT | None:
     """One terminal per expected slot and one expected slot per terminal."""
 
-    actual_counts: dict[object, int] = {}
-    expected_counts: dict[object, int] = {}
-    for key in actual_keys:
-        actual_counts[key] = actual_counts.get(key, 0) + 1
-    for key in expected_keys:
-        expected_counts[key] = expected_counts.get(key, 0) + 1
+    actual_counts = Counter(actual_keys)
+    expected_counts = Counter(expected_keys)
     if actual_counts != expected_counts:
         return refuse(path, detail)
     return None
