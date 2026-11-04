@@ -547,6 +547,10 @@ stages one streaming generation before its existing destination replacement;
 this adds neither a source-language entailment claim nor public certificate
 admission. Its existing flattened/NFC content-leaf projection is unchanged: the
 original-subtree selection check does not assert raw source rendering equality.
+The experimental certificate-bundle writer uses the same original-subtree
+admission before its checkpoint maps and all artifact emission. Its retained
+writer self-check remains internal consistency evidence; source-language
+entailment and public certificate admission remain open.
 
 The frozen structural framing has a restricted supported field domain at
 current projection admission/receiving: U+0000, U+0001 and U+0002 are unsupported

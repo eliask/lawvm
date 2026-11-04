@@ -55,6 +55,7 @@ from lawvm.core.provenance import SourceAnchor
 from lawvm.core.stage_result import StageResult
 from lawvm.core.write_receipt import WriteReceipt, receipt_address_string
 from lawvm.provision_state_response import SPEC_VERSION as _SEAM_CONTRACT_VERSION
+from lawvm.substrate.transition_graph_replay import admitted_covering_units
 from lawvm.substrate.canonical_json import (
     canonical_json_bytes as _substrate_canonical_json_bytes,
 )
@@ -70,7 +71,6 @@ from lawvm.tools.export_transition_graph import (
     _index_ops_by_expiry_date,
     _legal_op_summary,
     _ops_for_covering,
-    covering_units,
     materialize_oracle_tree,
     run_engine_replay,
     structural_subtree_hash,
@@ -2376,7 +2376,7 @@ def build_certificate_bundle(
     for date in boundary:
         prev_states_by_date[date] = dict(prev_state)
         tree = materialize_oracle_tree(bundle, date)
-        units = covering_units(tree, "", granularity)
+        units = admitted_covering_units(tree, "", granularity)
         cur_state: Dict[str, str] = {}
         cur_order: List[str] = []
         for addr, node in units:

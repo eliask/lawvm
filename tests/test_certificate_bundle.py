@@ -3493,3 +3493,250 @@ def test_bundle_refuses_coherent_absent_to_selected_rehash(
     _reroot_after_seam_row_forge(tampered)
     with pytest.raises(BundleSelfCheckError, match="selected requires a version"):
         verify_bundle(tampered)
+
+
+# These tests control replay/materialization/seam-runtime INPUTS. Actual source
+# reads, surface/forest/projection accounts, writer, self-check, test-envelope
+# checker and provenance publication remain live. The fixture IR is not derived
+# from the bundled482 source: this qualifies the writer's representation cut,
+# not source-language meaning, current482 replay or public certification.
+def _certificate_source_node(kind: str, label: str | None = None, text: str = "", *children: IRNode) -> IRNode:
+    return IRNode(kind=IRNodeKind(kind), label=label, text=text, children=children)
+
+
+def _certificate_source_body(*children: IRNode, text: str = "") -> IRNode:
+    return _certificate_source_node("body", None, text, *children)
+
+
+def _install_certificate_source_inputs(monkeypatch, trees: tuple[IRNode, ...], *, module=None) -> list[str]:
+    from types import SimpleNamespace
+    from lawvm.core.stage_result import CoverageCertificate, StageResult
+    from lawvm.provision_state import ProvisionStateRuntime
+    from lawvm.substrate.transition_graph_replay import ReplayBundle
+    import lawvm.tools.certificate_bundle as cb
+
+    if not _CORPUS.exists():
+        pytest.skip("controlled certificate source accounts require local finlex.farchive; not a corpus-replay qualification")
+    if module is None:
+        module = cb
+    dates = ["2024-07-22", "2024-08-01"][:len(trees)]
+    calls: list[str] = []
+    statute = IRStatute(statute_id="2024/482", title="Controlled writer input", body=trees[-1])
+    stage = StageResult(value=statute, coverage=CoverageCertificate(unit="controlled-fixture", total=1, owned=1))
+    empty = StageResult(value=None, coverage=CoverageCertificate(unit="controlled-empty", total=0))
+    content = trees[0].children[0]
+    address = LegalAddress(path=(("section", "1"),))
+    timelines = {address: ProvisionTimeline(address=address, versions=(ProvisionVersion(effective=dates[0], enacted=dates[0], content=content),))}
+    products = SimpleNamespace(structural_stage=empty, canonical_op_stage=empty, apply_outcome_consistency=None)
+    result = SimpleNamespace(products=products, write_receipts=(), findings=())
+    bundle = ReplayBundle(statute_id="482/2024", engine_id="2024/482", title=statute.title, result=result, lo_ops=[], timelines=timelines, change_dates=dates)
+    runtime = ProvisionStateRuntime(statute_id="482/2024", title=statute.title, timelines=timelines, migration_events=(), absence_admission_context=None, base=statute, timeline_breaks=(), temporal_schedule_deltas=(), findings=(), source_xml_provider=lambda _: None)
+
+    def replay(_engine_id):
+        calls.append("replay")
+        return bundle
+
+    def materialize(_bundle, date):
+        calls.append(f"materialize:{date}")
+        return trees[dates.index(date)]
+
+    def materialization_stage(_bundle, date):
+        calls.append(f"stage:{date}")
+        return stage
+
+    def compiled_runtime(_statute_id):
+        calls.append("seam-runtime")
+        return runtime
+
+    monkeypatch.setattr(module, "run_engine_replay", replay)
+    monkeypatch.setattr(module, "materialize_oracle_tree", materialize)
+    monkeypatch.setattr(module, "_fi_materialization_stage", materialization_stage)
+    monkeypatch.setattr(module, "compile_seam_row_runtime", compiled_runtime)
+    return calls
+
+
+def _certificate_directory_bytes(path: Path) -> dict[str, bytes]:
+    return {str(p.relative_to(path)): p.read_bytes() for p in path.rglob("*") if p.is_file()}
+
+
+def test_certificate_source_admission_refuses_fine_and_retains_coarse(monkeypatch, tmp_path) -> None:
+    import lawvm.tools.certificate_bundle as cb
+    from lawvm.substrate.transition_graph_replay import TransitionGraphProjectionError
+
+    body = _certificate_source_body(_certificate_source_node("section", "1", "Parent original prose.", _certificate_source_node("subsection", "1", "Child text.")))
+    calls = _install_certificate_source_inputs(monkeypatch, (body,))
+    with pytest.raises(TransitionGraphProjectionError, match="covering_text_unrepresented"):
+        cb.build_certificate_bundle("482/2024", tmp_path / "fine", graph_store_root=tmp_path / "fine-graph")
+    assert not (tmp_path / "fine").exists()
+    assert not (tmp_path / "fine-graph").exists()
+    result = cb.build_certificate_bundle("482/2024", tmp_path / "coarse", granularity="section", graph_store_root=tmp_path / "coarse-graph")
+    blob = json.loads((tmp_path / "coarse/materialization/content_blobs.jsonl").read_text())
+    assert blob["content_json"]["text"] == "Parent original prose."
+    assert blob["content_json"]["children"][0]["text"] == "Child text."
+    assert cb.verify_bundle(tmp_path / "coarse")["certificate_root"] == result.roots["certificate_root"]
+    assert check_certificate_bundle(tmp_path / "coarse").status is CertificateEnvelopeCheckStatus.VALID
+    assert calls == ["replay", "stage:2024-07-22", "materialize:2024-07-22", "replay", "stage:2024-07-22", "materialize:2024-07-22", "seam-runtime"]
+    assert result.bundle_dir == str(tmp_path / "coarse")
+    assert result.build_id
+
+
+@pytest.mark.parametrize("existing", [False, True])
+@pytest.mark.parametrize("late", [False, True])
+def test_certificate_source_refusal_precedes_output_and_build_record(monkeypatch, tmp_path, existing, late) -> None:
+    import lawvm.tools.certificate_bundle as cb
+    from lawvm.substrate.transition_graph_replay import TransitionGraphProjectionError
+
+    good = _certificate_source_body(_certificate_source_node("section", "1", "ordinary"))
+    bad = _certificate_source_body(_certificate_source_node("section", "1", "lead", _certificate_source_node("subsection", "1", "child")))
+    out = tmp_path / "bundle"
+    if existing:
+        out.mkdir()
+        (out / "prior").write_bytes(b"independently held previous destination")
+    before = _certificate_directory_bytes(out)
+    calls = _install_certificate_source_inputs(monkeypatch, (good, bad) if late else (bad,))
+    with pytest.raises(TransitionGraphProjectionError, match="covering_text_unrepresented"):
+        cb.build_certificate_bundle("482/2024", out, graph_store_root=tmp_path / "graph")
+    assert _certificate_directory_bytes(out) == before
+    assert out.exists() is existing
+    assert not (tmp_path / "graph").exists()
+    assert calls == ["replay", f"stage:{'2024-08-01' if late else '2024-07-22'}", "materialize:2024-07-22"] + (["materialize:2024-08-01"] if late else [])
+
+
+@pytest.mark.parametrize("same_text", [True, False])
+def test_certificate_source_collision_refuses_before_keyed_reduction(monkeypatch, tmp_path, same_text) -> None:
+    import lawvm.tools.certificate_bundle as cb
+    from lawvm.substrate.transition_graph_replay import TransitionGraphProjectionError
+
+    body = _certificate_source_body(_certificate_source_node("section", "1", "", _certificate_source_node("subsection", "1", "first")), _certificate_source_node("section", "1/subsection:1", "first" if same_text else "second"))
+    _install_certificate_source_inputs(monkeypatch, (body,))
+    with pytest.raises(TransitionGraphProjectionError, match="covering_address_collision"):
+        cb.build_certificate_bundle("482/2024", tmp_path / "bundle", graph_store_root=tmp_path / "graph")
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("kind,text", [("content", " \n\t"), ("num", "1 §"), ("heading", "Heading")])
+def test_certificate_source_unrepresented_channel_refuses(monkeypatch, tmp_path, kind, text) -> None:
+    import lawvm.tools.certificate_bundle as cb
+    from lawvm.substrate.transition_graph_replay import TransitionGraphProjectionError
+
+    body = _certificate_source_body(_certificate_source_node("section", "1", "", _certificate_source_node(kind, text=text), _certificate_source_node("subsection", "1", "child")))
+    _install_certificate_source_inputs(monkeypatch, (body,))
+    with pytest.raises(TransitionGraphProjectionError, match="covering_text_unrepresented"):
+        cb.build_certificate_bundle("482/2024", tmp_path / "bundle", graph_store_root=tmp_path / "graph")
+
+
+@pytest.mark.parametrize("granularity", ["section", "subsection"])
+def test_certificate_root_prose_refuses_without_invented_unit(monkeypatch, tmp_path, granularity) -> None:
+    import lawvm.tools.certificate_bundle as cb
+    from lawvm.substrate.transition_graph_replay import TransitionGraphProjectionError
+
+    body = _certificate_source_body(_certificate_source_node("section", "1", "child"), text="root prose")
+    _install_certificate_source_inputs(monkeypatch, (body,))
+    with pytest.raises(TransitionGraphProjectionError, match="covering_text_unrepresented"):
+        cb.build_certificate_bundle("482/2024", tmp_path / "bundle", granularity=granularity, graph_store_root=tmp_path / "graph")
+
+
+@pytest.mark.parametrize("delimiter", ["\x00", "\x01", "\x02"])
+@pytest.mark.parametrize("field", ["label", "text", "nested_text"])
+def test_certificate_frozen_field_domain_refuses(monkeypatch, tmp_path, delimiter, field) -> None:
+    import lawvm.tools.certificate_bundle as cb
+    from lawvm.substrate.transition_graph_replay import TransitionGraphProjectionError
+
+    section = _certificate_source_node("section", "1" + delimiter if field == "label" else "1", "unsafe" + delimiter if field == "text" else "", _certificate_source_node("content", text="nested" + delimiter if field == "nested_text" else "ordinary"))
+    _install_certificate_source_inputs(monkeypatch, (_certificate_source_body(section),))
+    with pytest.raises(TransitionGraphProjectionError, match="structural_hash_reserved_delimiter"):
+        cb.build_certificate_bundle("482/2024", tmp_path / "bundle", graph_store_root=tmp_path / "graph")
+
+
+@pytest.mark.parametrize("text", ["ordinary é 😀\n\r\t", " \n\t", ""])
+def test_certificate_supported_text_keeps_original_blob_and_checks(monkeypatch, tmp_path, text) -> None:
+    import lawvm.tools.certificate_bundle as cb
+
+    _install_certificate_source_inputs(monkeypatch, (_certificate_source_body(_certificate_source_node("section", "1", text)),))
+    out = tmp_path / "bundle"
+    cb.build_certificate_bundle("482/2024", out, graph_store_root=tmp_path / "graph")
+    blob = json.loads((out / "materialization/content_blobs.jsonl").read_text())
+    assert blob["content_json"]["text"] == text
+    cb.verify_bundle(out)
+    assert check_certificate_bundle(out).status is CertificateEnvelopeCheckStatus.VALID
+
+
+def test_certificate_guard_disabled_restores_actual_omission(monkeypatch, tmp_path) -> None:
+    import lawvm.tools.certificate_bundle as cb
+    from lawvm.substrate.transition_graph_replay import covering_units
+
+    body = _certificate_source_body(_certificate_source_node("section", "1", "Parent original prose.", _certificate_source_node("subsection", "1", "Child text.")))
+    _install_certificate_source_inputs(monkeypatch, (body,))
+    monkeypatch.setattr(cb, "admitted_covering_units", covering_units)
+    out = tmp_path / "bundle"
+    cb.build_certificate_bundle("482/2024", out, graph_store_root=tmp_path / "graph")
+    blob = json.loads((out / "materialization/content_blobs.jsonl").read_text())
+    assert blob["content_json"]["text"] == "Child text."
+    assert "Parent original prose." not in json.dumps(blob)
+    cb.verify_bundle(out)
+    assert check_certificate_bundle(out).status is CertificateEnvelopeCheckStatus.VALID
+
+
+def test_certificate_raw_predecessor_unavailable_does_not_block_coarse(monkeypatch, tmp_path) -> None:
+    import lawvm.tools.certificate_bundle as cb
+
+    body = _certificate_source_body(_certificate_source_node("section", "1", "lead", _certificate_source_node("subsection", "1", "child")))
+    _install_certificate_source_inputs(monkeypatch, (body,))
+
+    def retired(*_args, **_kwargs):
+        raise AssertionError("certificate raw-selector predecessor reached")
+
+    # The previous module-global raw selector can be unavailable; canonical
+    # admission still legitimately calls the proposer in its owning module.
+    monkeypatch.setattr(cb, "covering_units", retired, raising=False)
+    out = tmp_path / "bundle"
+    cb.build_certificate_bundle("482/2024", out, granularity="section", graph_store_root=tmp_path / "graph")
+    cb.verify_bundle(out)
+    assert check_certificate_bundle(out).status is CertificateEnvelopeCheckStatus.VALID
+
+
+def test_certificate_supported_complete_artifacts_match_raw_predecessor(monkeypatch, tmp_path) -> None:
+    import lawvm.tools.certificate_bundle as cb
+    from lawvm.substrate.transition_graph_replay import covering_units
+
+    body = _certificate_source_body(_certificate_source_node("section", "1", "lead", _certificate_source_node("subsection", "1", "child")))
+    calls = _install_certificate_source_inputs(monkeypatch, (body, body))
+    original_admission = cb.admitted_covering_units
+    admitted = []
+
+    def counted_admission(tree, prefix, granularity):
+        assert prefix == "" and granularity == "section"
+        admitted.append(tree)
+        return original_admission(tree, prefix, granularity)
+
+    monkeypatch.setattr(cb, "admitted_covering_units", counted_admission)
+    current = cb.build_certificate_bundle("482/2024", tmp_path / "current", granularity="section", graph_store_root=tmp_path / "current-graph")
+    monkeypatch.setattr(cb, "admitted_covering_units", covering_units)
+    legacy = cb.build_certificate_bundle("482/2024", tmp_path / "legacy", granularity="section", graph_store_root=tmp_path / "legacy-graph")
+    assert _certificate_directory_bytes(tmp_path / "current") == _certificate_directory_bytes(tmp_path / "legacy")
+    assert len(admitted) == 2 and all(tree is body for tree in admitted)
+    assert current.roots == legacy.roots
+    assert current.certificate_id == legacy.certificate_id
+    assert current.build_id == legacy.build_id
+    assert _certificate_directory_bytes(tmp_path / "current-graph") == _certificate_directory_bytes(tmp_path / "legacy-graph")
+    assert calls == ["replay", "stage:2024-08-01", "materialize:2024-07-22", "materialize:2024-08-01", "seam-runtime"] * 2
+
+
+def test_certificate_late_refusal_preserves_actual_previous_bundle_and_graph(monkeypatch, tmp_path) -> None:
+    import lawvm.tools.certificate_bundle as cb
+    from lawvm.substrate.transition_graph_replay import TransitionGraphProjectionError
+
+    good = _certificate_source_body(_certificate_source_node("section", "1", "ordinary"))
+    bad = _certificate_source_body(_certificate_source_node("section", "1", "lead", _certificate_source_node("subsection", "1", "child")))
+    _install_certificate_source_inputs(monkeypatch, (good,))
+    out, graph = tmp_path / "bundle", tmp_path / "graph"
+    cb.build_certificate_bundle("482/2024", out, graph_store_root=graph)
+    previous_bundle = _certificate_directory_bytes(out)
+    previous_graph = _certificate_directory_bytes(graph)
+    _install_certificate_source_inputs(monkeypatch, (good, bad))
+    with pytest.raises(TransitionGraphProjectionError, match="covering_text_unrepresented"):
+        cb.build_certificate_bundle("482/2024", out, graph_store_root=graph)
+    assert _certificate_directory_bytes(out) == previous_bundle
+    assert _certificate_directory_bytes(graph) == previous_graph
+    cb.verify_bundle(out)
+    assert check_certificate_bundle(out).status is CertificateEnvelopeCheckStatus.VALID
