@@ -4,9 +4,15 @@ import datetime as dt
 import hashlib
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Literal, NamedTuple
+from collections.abc import Callable, Mapping
+from typing import TYPE_CHECKING, ClassVar, Literal, NamedTuple
+
+if TYPE_CHECKING:
+    from lawvm.core.timeline_results import TimelineInfluenceQuery, TimelineRequiredEffectInfluenceAccount
+
+from lawvm.core.branch_authority import BranchContext, DEFAULT_ENACTED_CONTEXT, branch_context_from_source
 
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
 from lawvm.core.ir import (
@@ -22,6 +28,7 @@ from lawvm.core.ir import (
 from lawvm.core.ir_helpers import irnode_content_hash
 from lawvm.core.provenance import OperationSource
 from lawvm.core.timeline_plan import TimelineHistoryOrderPolicy
+from lawvm.core.timeline_identity import timeline_identity_hash
 
 VersionSelectionStatus = Literal[
     "selected", "absent", "ambiguous_missing_scope", "ambiguous_equal_rank"
@@ -1677,3 +1684,548 @@ def select_active_version(
     if version is not None and version.effective > as_of:
         raise AssertionError("returned version (if any) must have effective <= as_of")
     return version
+
+
+# Materialization contract §13 stages 2–3: observation of an original-bound raw
+# population. These values do not authorize replay or qualify a legal state.
+RAW_QUERY_SCHEMA = "lawvm.timeline.raw_query_observation.v1"
+RAW_QUERY_MISSING_PREMISES = (
+    "checked_base_origin", "legal_topology", "negative_occupancy", "snapshot_composition",
+)
+
+
+class RawQueryExclusion(StrEnum):
+    FUTURE_EFFECTIVE = "future_effective"
+    FUTURE_ENACTED = "future_enacted"
+    EXPIRED = "expired"
+    TEMPORARY_ENDPOINT = "temporary_endpoint"
+
+
+class RawQueryFrontier(StrEnum):
+    EXCLUDED = "excluded"
+    LOWER_RANK = "lower_rank"
+    FRONTIER = "frontier"
+
+
+class RawQueryLocusOutcome(StrEnum):
+    EMPTY = "empty_locus"
+    NO_ELIGIBLE = "no_eligible_candidate"
+    CONTENT = "raw_content"
+    ABSENCE = "raw_content_none"
+    EQUIVALENT = "equivalent_frontier"
+    CONFLICT = "conflicting_frontier"
+    UNSUPPORTED = "unsupported"
+
+
+def _raw_digest(value: JsonValue) -> str:
+    return timeline_identity_hash(value, path="timeline.raw_query_observation")
+
+
+def _raw_root(value: str) -> None:
+    if type(value) is not str or len(value) != 71 or not value.startswith("sha256:"):
+        raise TypeError("raw-query commitment must be an exact sha256 root")
+    if any(char not in "0123456789abcdef" for char in value[7:]):
+        raise ValueError("raw-query commitment is not hexadecimal")
+
+
+def _raw_strings(values: tuple[str, ...]) -> None:
+    if type(values) is not tuple or any(type(item) is not str or not item for item in values):
+        raise TypeError("raw-query reasons must be an exact tuple of nonempty strings")
+    if tuple(sorted(set(values))) != values:
+        raise ValueError("raw-query reasons must be unique and sorted")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineRawQueryRequest:
+    query: TimelineInfluenceQuery
+    territory: str | None
+    expires_as_of: str
+    compiler_branch: BranchContext
+    normalization_policy_id: str | None
+    presentation_context_root: str | None = None
+
+    def __post_init__(self) -> None:
+        from lawvm.core.timeline_results import TimelineInfluenceQuery
+
+        if type(self.query) is not TimelineInfluenceQuery:
+            raise TypeError("raw query requires the exact influence query")
+        TimelineInfluenceQuery.__post_init__(self.query)
+        if type(self.compiler_branch) is not BranchContext:
+            raise TypeError("raw query requires its actual compiler BranchContext")
+        BranchContext.__post_init__(self.compiler_branch)
+        if any(type(value) is not str for value in (self.compiler_branch.authority_layer,
+            self.compiler_branch.legal_status, self.compiler_branch.branch_id, self.compiler_branch.scenario_id)):
+            raise TypeError("raw query compiler branch fields must be exact text")
+        if self.territory is not None and type(self.territory) is not str:
+            raise TypeError("raw query territory must be text or None")
+        if type(self.expires_as_of) is not str:
+            raise TypeError("raw query expiry horizon must be exact text")
+        validate_selection_query(as_of=self.query.instant, query_type=self.query.query_type.value,
+                                 expires_as_of=self.expires_as_of)
+        if self.normalization_policy_id is not None and type(self.normalization_policy_id) is not str:
+            raise TypeError("raw query normalization policy must be text or None")
+        if self.presentation_context_root is not None:
+            _raw_root(self.presentation_context_root)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineRawCandidateDecision:
+    output_occurrence_id: str
+    exclusions: tuple[RawQueryExclusion, ...]
+    frontier: RawQueryFrontier
+    unsupported_reasons: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        _raw_root(self.output_occurrence_id)
+        if type(self.exclusions) is not tuple or any(type(item) is not RawQueryExclusion or not any(item is member for member in RawQueryExclusion) for item in self.exclusions):
+            raise TypeError("raw exclusions require exact enum members")
+        if len(set(self.exclusions)) != len(self.exclusions):
+            raise ValueError("duplicate raw exclusion")
+        if type(self.frontier) is not RawQueryFrontier or not any(self.frontier is member for member in RawQueryFrontier):
+            raise TypeError("raw frontier requires an exact enum member")
+        _raw_strings(self.unsupported_reasons)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineRawLocusDecision:
+    address: LegalAddress
+    candidates: tuple[TimelineRawCandidateDecision, ...]
+    outcome: RawQueryLocusOutcome
+
+    def __post_init__(self) -> None:
+        if type(self.address) is not LegalAddress or type(self.outcome) is not RawQueryLocusOutcome or not any(self.outcome is member for member in RawQueryLocusOutcome):
+            raise TypeError("raw locus requires an exact address and outcome")
+        if type(self.candidates) is not tuple or any(type(row) is not TimelineRawCandidateDecision for row in self.candidates):
+            raise TypeError("raw locus requires exact candidate decisions")
+        for row in self.candidates:
+            TimelineRawCandidateDecision.__post_init__(row)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineRawProducerTerminal:
+    producer_root: str
+    terminal_root: str
+    output_count: int
+
+    def __post_init__(self) -> None:
+        _raw_root(self.producer_root)
+        _raw_root(self.terminal_root)
+        if type(self.output_count) is not int or self.output_count < 0:
+            raise TypeError("raw producer output count must be an exact nonnegative integer")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineRawInfluenceDecision:
+    influence_root: str
+    active: bool
+
+    def __post_init__(self) -> None:
+        _raw_root(self.influence_root)
+        if type(self.active) is not bool:
+            raise TypeError("raw influence activation must be an exact bool")
+
+
+def _raw_address(address: LegalAddress) -> JsonValue:
+    from lawvm.core.timeline_occurrence import _closed_address_projection_value
+    return _closed_address_projection_value(address)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineRawQueryObservation:
+    request: TimelineRawQueryRequest
+    input_root: str
+    output_root: str
+    serving_root: str
+    metadata_root: str
+    influence_root: str
+    loci: tuple[TimelineRawLocusDecision, ...]
+    producer_terminals: tuple[TimelineRawProducerTerminal, ...]
+    effects: tuple[TimelineRawInfluenceDecision, ...]
+    unsupported_reasons: tuple[str, ...]
+    observation_root: str = field(init=False)
+
+    authorizes_mutation: ClassVar[bool] = False
+    qualifies_legal_state: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.request) is not TimelineRawQueryRequest:
+            raise TypeError("raw observation requires its exact request")
+        TimelineRawQueryRequest.__post_init__(self.request)
+        for root in (self.input_root, self.output_root, self.serving_root, self.metadata_root, self.influence_root):
+            _raw_root(root)
+        for values, kind in ((self.loci, TimelineRawLocusDecision),
+                             (self.producer_terminals, TimelineRawProducerTerminal),
+                             (self.effects, TimelineRawInfluenceDecision)):
+            if type(values) is not tuple or any(type(item) is not kind for item in values):
+                raise TypeError("raw observation requires exact immutable row populations")
+            for item in values:
+                item.__post_init__()
+        _raw_strings(self.unsupported_reasons)
+        object.__setattr__(self, "observation_root", _raw_digest(timeline_raw_query_projection(self)))
+
+    @property
+    def locus_count(self) -> int:
+        return len(self.loci)
+
+    @property
+    def candidate_count(self) -> int:
+        return sum(len(row.candidates) for row in self.loci)
+
+    @property
+    def missing_complete_state_premises(self) -> tuple[str, ...]:
+        return RAW_QUERY_MISSING_PREMISES
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TimelineRawQueryRejection:
+    candidate: TimelineRawQueryObservation
+    request: TimelineRawQueryRequest
+    original_locus_count: int
+    original_candidate_count: int
+    disagreements: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.candidate) is not TimelineRawQueryObservation or type(self.request) is not TimelineRawQueryRequest:
+            raise TypeError("raw rejection retains the exact proposed observation and original request")
+        for count in (self.original_locus_count, self.original_candidate_count):
+            if type(count) is not int or count < 0:
+                raise TypeError("raw rejection requires original finite counts")
+        _raw_strings(self.disagreements)
+        if not self.disagreements:
+            raise ValueError("raw rejection needs an owning disagreement")
+
+    @property
+    def locus_count(self) -> int:
+        return self.original_locus_count
+
+
+def timeline_raw_query_projection(value: TimelineRawQueryObservation) -> JsonValue:
+    """Explicit internal observation codec; no historical account is widened."""
+    request = value.request
+    query = request.query
+    branch = request.compiler_branch
+    return {
+        "schema": RAW_QUERY_SCHEMA,
+        "request": {"work": query.affected_work_id, "instant": query.instant,
+                    "mode": query.query_type.value, "path": None if query.requested_path is None else [list(pair) for pair in query.requested_path],
+                    "territory": request.territory, "expires_as_of": request.expires_as_of,
+                    "compiler_branch": [branch.authority_layer, branch.legal_status, branch.branch_id, branch.scenario_id],
+                    "normalization_policy": request.normalization_policy_id,
+                    "presentation_context_root": request.presentation_context_root},
+        "input_root": value.input_root, "output_root": value.output_root,
+        "serving_root": value.serving_root, "metadata_root": value.metadata_root,
+        "influence_root": value.influence_root,
+        "loci": [{"address": _raw_address(row.address), "outcome": row.outcome.value,
+                  "candidates": [{"output": item.output_occurrence_id,
+                                  "exclusions": [reason.value for reason in item.exclusions],
+                                  "frontier": item.frontier.value, "unsupported": list(item.unsupported_reasons)}
+                                 for item in row.candidates]} for row in value.loci],
+        "producer_terminals": [{"producer": row.producer_root, "terminal": row.terminal_root,
+                                "output_count": row.output_count} for row in value.producer_terminals],
+        "effects": [{"influence": row.influence_root, "active": row.active} for row in value.effects],
+        "unsupported": list(value.unsupported_reasons),
+        "missing_complete_state_premises": list(RAW_QUERY_MISSING_PREMISES),
+    }
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _RawQueryCandidate:
+    """Boundary-local borrowed operands; never retained as another account."""
+    output_occurrence_id: str
+    version: ProvisionVersion
+    state_key: bytes
+    output_role: str
+    enrichment_chain_root: str | None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _RawQueryLocus:
+    address: LegalAddress
+    candidates: tuple[_RawQueryCandidate, ...]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _RawQueryPopulation:
+    request: TimelineRawQueryRequest
+    input_root: str
+    output_root: str
+    serving_root: str
+    metadata_root: str
+    loci: tuple[_RawQueryLocus, ...]
+    producer_terminals: tuple[TimelineRawProducerTerminal, ...]
+    influences: TimelineRequiredEffectInfluenceAccount
+    normalization_labels: tuple[str, ...]
+    label_norm: Callable[[str], str] | None
+    transformation_count: int
+
+
+def _raw_candidate_unsupported(row: _RawQueryCandidate) -> tuple[str, ...]:
+    version = row.version
+    reasons: set[str] = set()
+    if row.output_role not in {"base_structural_seed", "base_title_or_facet_seed", "operation_primary"}:
+        reasons.add("output_family")
+    if row.enrichment_chain_root is not None:
+        reasons.add("enrichment")
+    if version.variant_kind != "permanent" or version.expires:
+        reasons.add("temporary_or_expiry")
+    if version.applicability:
+        reasons.add("scoped_version")
+    if (row.output_role == "operation_primary" or version.source is not None) and branch_context_from_source(version.source) != DEFAULT_ENACTED_CONTEXT:
+        reasons.add("source_branch")
+    if version.content is not None and version.content.attrs.get("lawvm_materialize_as_absent_under_detached_horizon"):
+        reasons.add("negative_snapshot")
+    if version.snapshot_ownership not in {"complete_subtree", "unresolved"}:
+        reasons.add("snapshot_ownership")
+    return tuple(sorted(reasons))
+
+
+def _raw_subject_unsupported(population: _RawQueryPopulation) -> tuple[str, ...]:
+    request = population.request
+    reasons: set[str] = set()
+    if request.territory is not None:
+        reasons.add("territory")
+    if request.expires_as_of:
+        reasons.add("detached_expiry_horizon")
+    if request.compiler_branch != DEFAULT_ENACTED_CONTEXT:
+        reasons.add("compiler_branch")
+    if request.query.requested_path is not None:
+        reasons.add("partial_path")
+    if population.transformation_count:
+        reasons.add("transformations")
+    if population.label_norm is not None and any(population.label_norm(label) != label for label in population.normalization_labels):
+        reasons.add("normalization_dependent_original")
+    return tuple(sorted(reasons))
+
+
+def _raw_candidate_metadata(version: ProvisionVersion) -> JsonValue:
+    from lawvm.core.timeline_occurrence import _timeline_input_source_projection
+    from lawvm.core.timeline_results import _timeline_issue_candidate_replay_origin_commitment
+
+    if type(version.operation_sequence) is not int:
+        raise TypeError("raw query requires exact integer sequence metadata")
+    return {"source": None if version.source is None else _timeline_input_source_projection(version.source),
+            "sequence": version.operation_sequence,
+            "origin": _timeline_issue_candidate_replay_origin_commitment(version.replay_origin)}
+
+
+def _raw_candidate_metadata_root(version: ProvisionVersion) -> str:
+    return _raw_digest(_raw_candidate_metadata(version))
+
+
+def timeline_raw_query_operand_roots(timelines: Mapping[LegalAddress, ProvisionTimeline]) -> tuple[str, str]:
+    """Explicit historical read only: rebind mutable operands to the observation.
+
+    Reconstructs the existing value-map root preimage, not a new IR hash
+    recipe. The live modern builder reuses its independently checked root and
+    does not call this compatibility reconstruction.
+    """
+    from lawvm.core.timeline_occurrence import (
+        TIMELINE_VALUE_MAP_ROOT_PROFILE, TIMELINE_VALUE_MAP_ROOT_SCHEMA,
+        _provision_version_root, _timeline_value_map_root,
+    )
+
+    rows = sorted(timelines.items(), key=lambda item: canonical_json_bytes(_raw_address(item[0])))
+    value_root = _timeline_value_map_root(canonical_json_bytes({
+        "schema": TIMELINE_VALUE_MAP_ROOT_SCHEMA, "profile": TIMELINE_VALUE_MAP_ROOT_PROFILE,
+        "timelines": [{"address": _raw_address(address),
+                       "final_version_commitments": [_provision_version_root(version) for version in timeline.versions]}
+                      for address, timeline in rows],
+    }))
+    return (value_root,
+            _raw_digest([
+                {"address": _raw_address(address), "versions": [_raw_candidate_metadata_root(version) for version in timeline.versions]}
+                for address, timeline in rows]))
+
+
+def _raw_temporal_exclusions(version: ProvisionVersion, request: TimelineRawQueryRequest) -> tuple[RawQueryExclusion, ...]:
+    reasons: list[RawQueryExclusion] = []
+    instant = request.query.instant
+    if version.effective > instant:
+        reasons.append(RawQueryExclusion.FUTURE_EFFECTIVE)
+    if request.query.query_type.value == "in_force" and version.enacted and version.enacted > instant:
+        reasons.append(RawQueryExclusion.FUTURE_ENACTED)
+    if version.expires and version.expires <= (request.expires_as_of or instant):
+        reasons.append(RawQueryExclusion.EXPIRED)
+    if version.variant_kind == "temporary" and version.expires == instant:
+        reasons.append(RawQueryExclusion.TEMPORARY_ENDPOINT)
+    return tuple(reasons)
+
+
+def _raw_frontier_outcome(frontier: tuple[_RawQueryCandidate, ...], *, empty: bool,
+                          unsupported: bool) -> RawQueryLocusOutcome:
+    if unsupported:
+        return RawQueryLocusOutcome.UNSUPPORTED
+    if empty:
+        return RawQueryLocusOutcome.EMPTY
+    if not frontier:
+        return RawQueryLocusOutcome.NO_ELIGIBLE
+    if len({version_source_grouping_key(item.version) for item in frontier}) > 1 or len({item.state_key for item in frontier}) > 1:
+        return RawQueryLocusOutcome.CONFLICT
+    if len(frontier) > 1:
+        return RawQueryLocusOutcome.EQUIVALENT
+    return RawQueryLocusOutcome.ABSENCE if frontier[0].version.content is None else RawQueryLocusOutcome.CONTENT
+
+
+def _propose_timeline_raw_query(population: _RawQueryPopulation) -> TimelineRawQueryObservation:
+    from lawvm.core.timeline_results import TimelineInfluenceActivation, classify_timeline_required_effect_influence
+
+    loci: list[TimelineRawLocusDecision] = []
+    subject_unsupported = _raw_subject_unsupported(population)
+    for locus in population.loci:
+        exclusions = {row.output_occurrence_id: _raw_temporal_exclusions(row.version, population.request) for row in locus.candidates}
+        unsupported = {row.output_occurrence_id: _raw_candidate_unsupported(row) for row in locus.candidates}
+        eligible_rows = [row for row in locus.candidates if not exclusions[row.output_occurrence_id]]
+        latest = _latest_candidates([row.version for row in eligible_rows])
+        # Identity joins only already-borrowed local operands. The retained
+        # occurrence identity remains the verified OutputKey, including repeats.
+        latest_ids = {id(version) for version in latest}
+        frontier = tuple(row for row in eligible_rows if id(row.version) in latest_ids)
+        frontier_ids = {row.output_occurrence_id for row in frontier}
+        loci.append(TimelineRawLocusDecision(
+            address=locus.address,
+            candidates=tuple(TimelineRawCandidateDecision(
+                output_occurrence_id=row.output_occurrence_id,
+                exclusions=exclusions[row.output_occurrence_id],
+                frontier=(RawQueryFrontier.EXCLUDED if exclusions[row.output_occurrence_id]
+                          else RawQueryFrontier.FRONTIER if row.output_occurrence_id in frontier_ids else RawQueryFrontier.LOWER_RANK),
+                unsupported_reasons=unsupported[row.output_occurrence_id],
+            ) for row in locus.candidates),
+            outcome=_raw_frontier_outcome(frontier, empty=not locus.candidates,
+                unsupported=bool(subject_unsupported) or any(unsupported.values())),
+        ))
+    return TimelineRawQueryObservation(
+        request=population.request, input_root=population.input_root, output_root=population.output_root,
+        serving_root=population.serving_root, metadata_root=population.metadata_root,
+        influence_root=population.influences.influence_account_root, loci=tuple(loci),
+        producer_terminals=population.producer_terminals,
+        effects=tuple(TimelineRawInfluenceDecision(influence_root=influence.influence_root,
+            active=classify_timeline_required_effect_influence(influence=influence, query=population.request.query)
+            is TimelineInfluenceActivation.ACTIVE) for influence in population.influences.influences),
+        unsupported_reasons=subject_unsupported,
+    )
+
+
+def _check_timeline_raw_query(population: _RawQueryPopulation, candidate: TimelineRawQueryObservation) -> tuple[str, ...]:
+    """Independent finite relation; never calls proposal/selector/rank/materializer.
+
+    The original Core receiving boundary owns population admission. This private
+    function is not a portable check over an arbitrary retained replay product.
+    """
+    from lawvm.core.timeline_results import TimelineInfluenceActivation, classify_timeline_required_effect_influence
+
+    errors: set[str] = set()
+    if type(candidate) is not TimelineRawQueryObservation:
+        return ("candidate_species",)
+    # Revalidate transported shape/root without mutating the supplied object.
+    try:
+        rebuilt = TimelineRawQueryObservation(
+            request=candidate.request, input_root=candidate.input_root, output_root=candidate.output_root,
+            serving_root=candidate.serving_root, metadata_root=candidate.metadata_root,
+            influence_root=candidate.influence_root, loci=candidate.loci,
+            producer_terminals=candidate.producer_terminals, effects=candidate.effects,
+            unsupported_reasons=candidate.unsupported_reasons,
+        )
+        retained_root = candidate.observation_root
+    except (AttributeError, TypeError, ValueError):
+        return ("candidate_shape",)
+    if rebuilt.observation_root != retained_root:
+        errors.add("observation_root")
+    if (candidate.request != population.request or candidate.input_root != population.input_root
+        or candidate.output_root != population.output_root or candidate.serving_root != population.serving_root
+        or candidate.metadata_root != population.metadata_root
+        or candidate.influence_root != population.influences.influence_account_root):
+        errors.add("original_subject")
+    # Subject/family predicates read original borrowed operands, never a
+    # proposed reason/checked flag. These are finite raw-profile restrictions,
+    # not recognition of legal prose or a completed-state capability.
+    unsupported_subject = tuple(sorted(reason for reason, holds in (
+        ("territory", population.request.territory is not None),
+        ("detached_expiry_horizon", bool(population.request.expires_as_of)),
+        ("compiler_branch", population.request.compiler_branch != DEFAULT_ENACTED_CONTEXT),
+        ("partial_path", population.request.query.requested_path is not None),
+        ("transformations", bool(population.transformation_count)),
+        ("normalization_dependent_original", population.label_norm is not None and any(
+            population.label_norm(label) != label for label in population.normalization_labels)),
+    ) if holds))
+    if candidate.unsupported_reasons != unsupported_subject:
+        errors.add("unsupported_subject")
+    if candidate.producer_terminals != population.producer_terminals:
+        errors.add("producer_population")
+    if len(candidate.loci) != len(population.loci):
+        errors.add("locus_population")
+    request = population.request
+    instant = request.query.instant
+    for original, proposed in zip(population.loci, candidate.loci, strict=False):
+        if proposed.address != original.address:
+            errors.add("locus_address")
+        if tuple(row.output_occurrence_id for row in proposed.candidates) != tuple(row.output_occurrence_id for row in original.candidates):
+            errors.add("candidate_population")
+        eligible: list[_RawQueryCandidate] = []
+        exclusions: dict[str, tuple[RawQueryExclusion, ...]] = {}
+        unsupported: dict[str, tuple[str, ...]] = {}
+        for row in original.candidates:
+            version = row.version
+            unsupported[row.output_occurrence_id] = tuple(sorted(reason for reason, holds in (
+                ("output_family", row.output_role not in {"base_structural_seed", "base_title_or_facet_seed", "operation_primary"}),
+                ("enrichment", row.enrichment_chain_root is not None),
+                ("temporary_or_expiry", version.variant_kind != "permanent" or bool(version.expires)),
+                ("scoped_version", bool(version.applicability)),
+                ("source_branch", (row.output_role == "operation_primary" or version.source is not None) and branch_context_from_source(version.source) != DEFAULT_ENACTED_CONTEXT),
+                ("negative_snapshot", version.content is not None and bool(version.content.attrs.get("lawvm_materialize_as_absent_under_detached_horizon"))),
+                ("snapshot_ownership", version.snapshot_ownership not in {"complete_subtree", "unresolved"}),
+            ) if holds))
+            reasons = tuple(reason for reason, holds in (
+                (RawQueryExclusion.FUTURE_EFFECTIVE, version.effective > instant),
+                (RawQueryExclusion.FUTURE_ENACTED, request.query.query_type.value == "in_force" and bool(version.enacted) and version.enacted > instant),
+                (RawQueryExclusion.EXPIRED, bool(version.expires) and version.expires <= (request.expires_as_of or instant)),
+                (RawQueryExclusion.TEMPORARY_ENDPOINT, version.variant_kind == "temporary" and version.expires == instant),
+            ) if holds)
+            exclusions[row.output_occurrence_id] = reasons
+            if not reasons:
+                eligible.append(row)
+        # Independently order original eligible operands, then retain every
+        # maximal source-local sequence at the maximal moment. No incumbent
+        # rank/selector helper and no quadratic pairwise comparison.
+        ordered = sorted(eligible, key=lambda row: (row.version.effective, row.version.enacted), reverse=True)
+        at_moment: list[_RawQueryCandidate] = []
+        for row in ordered:
+            if (row.version.effective, row.version.enacted) != (ordered[0].version.effective, ordered[0].version.enacted):
+                break
+            at_moment.append(row)
+        maxima: dict[str, int] = {}
+        for row in at_moment:
+            group = version_source_grouping_key(row.version)
+            if group not in maxima or row.version.operation_sequence > maxima[group]:
+                maxima[group] = row.version.operation_sequence
+        frontier = [row for row in at_moment if row.version.operation_sequence == maxima[version_source_grouping_key(row.version)]]
+        frontier_ids = {row.output_occurrence_id for row in frontier}
+        for row, decision in zip(original.candidates, proposed.candidates, strict=False):
+            expected = (RawQueryFrontier.EXCLUDED if exclusions[row.output_occurrence_id]
+                        else RawQueryFrontier.FRONTIER if row.output_occurrence_id in frontier_ids else RawQueryFrontier.LOWER_RANK)
+            if decision.exclusions != exclusions[row.output_occurrence_id] or decision.frontier is not expected:
+                errors.add("candidate_temporal_frontier")
+            if decision.unsupported_reasons != unsupported[row.output_occurrence_id]:
+                errors.add("unsupported_candidate")
+        if unsupported_subject or any(unsupported.values()):
+            outcome = RawQueryLocusOutcome.UNSUPPORTED
+        elif not original.candidates:
+            outcome = RawQueryLocusOutcome.EMPTY
+        elif not frontier:
+            outcome = RawQueryLocusOutcome.NO_ELIGIBLE
+        elif any(version_source_grouping_key(row.version) != version_source_grouping_key(frontier[0].version)
+                 or row.state_key != frontier[0].state_key for row in frontier):
+            outcome = RawQueryLocusOutcome.CONFLICT
+        elif len(frontier) != 1:
+            outcome = RawQueryLocusOutcome.EQUIVALENT
+        elif frontier[0].version.content is None:
+            outcome = RawQueryLocusOutcome.ABSENCE
+        else:
+            outcome = RawQueryLocusOutcome.CONTENT
+        if proposed.outcome is not outcome:
+            errors.add("locus_outcome")
+    expected_effects = tuple(TimelineRawInfluenceDecision(influence_root=row.influence_root,
+        active=classify_timeline_required_effect_influence(influence=row, query=request.query)
+        is TimelineInfluenceActivation.ACTIVE) for row in population.influences.influences)
+    if candidate.effects != expected_effects:
+        errors.add("influence_population_activation")
+    return tuple(sorted(errors))

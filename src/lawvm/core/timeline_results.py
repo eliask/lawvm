@@ -85,6 +85,8 @@ from lawvm.core.temporal import TemporalEvent
 from lawvm.core.write_receipt import DivergenceKind, WriteReceipt
 from lawvm.core.quirks_disposition import QuirksDisposition
 from lawvm.core.timeline_selection import (
+    TimelineRawQueryObservation,
+    TimelineRawQueryRejection,
     VersionSelectionCandidateState,
     validate_selection_query,
 )
@@ -3094,9 +3096,16 @@ class MaterializationResult:
     # Internal typed evidence for temporary-expiry absences.  Optional keeps
     # the legacy wire shape unchanged when no candidate was selected.
     temporary_expiry_presence_account: "TemporaryExpiryPresenceAccount | None" = None  # pep649-forward-ref: import cycle with temporary_expiry_presence
+    # Internal §13 raw-query observation. Explicit historical/public account
+    # projections omit it; it does not qualify the compatibility statute.
+    raw_query_observation: TimelineRawQueryObservation | TimelineRawQueryRejection | None = None
     account: MaterializationAccount = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
+        if self.raw_query_observation is not None and type(self.raw_query_observation) not in {
+            TimelineRawQueryObservation, TimelineRawQueryRejection,
+        }:
+            raise TypeError("materialization raw query evidence must be an exact observation or rejection")
         if self.materialization_status not in _MATERIALIZATION_STATUSES:
             raise ValueError("MaterializationResult.materialization_status is not supported")
         if not isinstance(self.statute, IRStatute):

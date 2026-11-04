@@ -111,7 +111,8 @@ def fi_replay_subject_for_instant(bundle: ReplayBundle, as_of: str):
     A retained required-effect influence account is not rebuilt for a different
     instant or for a missing materialized-timeline population.
     """
-    from lawvm.finland.replay_products import ReplayProducts
+    from lawvm.finland.replay_products import ReplayProducts, MaterializationSpec, _fi_timeline_presentation_context
+    from lawvm.finland.statute_id import engine_statute_id
 
     products = bundle.result.products
     if type(products) is not ReplayProducts:
@@ -121,7 +122,25 @@ def fi_replay_subject_for_instant(bundle: ReplayBundle, as_of: str):
         )
     population = products.materialized_timeline_population
     influence = products.required_effect_influence_account
-    if population is not None and population.as_of == as_of:
+    from lawvm.core.timeline_selection import TimelineRawQueryObservation, TimelineRawQueryRejection
+
+    if type(population) in {TimelineRawQueryObservation, TimelineRawQueryRejection}:
+        request = population.request
+        spec = products.materialization_spec
+        if (type(spec) is MaterializationSpec and request.query.instant == as_of == spec.as_of
+            and request.query.query_type.value == spec.query_type
+            and request.query.affected_work_id == engine_statute_id(bundle.engine_id)
+            and products.timelines is not None and request.presentation_context_root is not None):
+            context, _migration = _fi_timeline_presentation_context(
+                statute_id=request.query.affected_work_id, timelines=products.timelines,
+                migration_events=products.migration_events, materialization_spec=spec,
+                query_type=spec.query_type, as_of=spec.as_of,
+                pit_input_source="raw" if spec.lineage_mode == "raw_with_migrations" else "rekeyed",
+                pit_input_adjustment=spec.pit_input_adjustment,
+            )
+            if context == request.presentation_context_root:
+                return products
+    elif population is not None and population.as_of == as_of:
         return products
     if influence is not None:
         raise FiRematerializationSubjectRefusal(

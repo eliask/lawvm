@@ -18,8 +18,11 @@ Executable temporal authority is carried by explicit temporal events.
 """
 
 from dataclasses import dataclass, replace as dc_replace
-from typing import Literal, NamedTuple, Never, cast, final
+from typing import TYPE_CHECKING, Literal, NamedTuple, Never, cast, final
 from collections.abc import Callable, Iterable, Sequence
+
+if TYPE_CHECKING:
+    from lawvm.core.timeline_selection import _RawQueryPopulation, TimelineRawQueryObservation, TimelineRawQueryRejection
 
 from lawvm.core.ir import (
     IRNode,
@@ -6514,6 +6517,8 @@ class VerifiedTimelineCompilationRefusal(ValueError):
 def _check_original_timeline_final_metadata(
     compiled: VerifiedTimelineCompilation,
     original: TimelineParentCompositionReceivingInput,
+    *,
+    placements: JsonValue | None = None,
 ) -> tuple[str, ...]:
     """Bind selector-read metadata omitted by historical frozen codecs.
 
@@ -6586,9 +6591,10 @@ def _check_original_timeline_final_metadata(
         expected[key] = metadata
         check_version(row.final_version, metadata, population="final")
 
-    placements = _decode_timeline_canonical_preimage(
-        compiled.frozen_output_product.placement_relation_projection
-    )
+    if placements is None:
+        placements = _decode_timeline_canonical_preimage(
+            compiled.frozen_output_product.placement_relation_projection
+        )
     if not isinstance(placements, dict) or "placements" not in placements or not isinstance(placements["placements"], list):
         return tuple(sorted((*errors, "placement_shape")))
     timelines = {
@@ -6814,6 +6820,106 @@ def _require_original_timeline_execution(
     if prestate_disagreements:
         refuse("execution.immediate_prestate", ", ".join(prestate_disagreements))
 
+def _original_timeline_raw_query_population(
+    compiled: VerifiedTimelineCompilation,
+    original: TimelineParentCompositionReceivingInput,
+    *,
+    placements: JsonValue,
+    base: IRStatute,
+    as_of: str,
+    territory: str | None,
+    query_type: Literal["governing", "in_force"],
+    expires_as_of: str,
+    label_norm: Callable[[str], str] | None,
+    presentation_context_root: str | None,
+) -> _RawQueryPopulation:
+    """Borrow the admitted primitive/typed join once inside this exact boundary.
+
+    Nothing in this context is a caller-provided permit or retained population.
+    Original receiving, execution, frozen primitives and full metadata have
+    already been independently checked by the enclosing entry.
+    """
+    from lawvm.core.timeline_results import TimelineInfluenceQuery, TimelineInfluenceQueryType
+    from lawvm.core.timeline_selection import (
+        TimelineRawProducerTerminal, TimelineRawQueryRequest, _RawQueryCandidate,
+        _RawQueryLocus, _RawQueryPopulation, _raw_address, _raw_candidate_metadata_root,
+        _raw_digest,
+    )
+
+    prepared = original.prepared_input_relation
+    if prepared is None:
+        raise ValueError("raw query requires its original prepared input")
+    request = TimelineRawQueryRequest(
+        query=TimelineInfluenceQuery(affected_work_id=base.statute_id, instant=as_of,
+            query_type=TimelineInfluenceQueryType(query_type), requested_path=None),
+        territory=territory, expires_as_of=expires_as_of,
+        compiler_branch=prepared.authority_context,
+        normalization_policy_id=prepared.label_normalization_policy_id,
+        presentation_context_root=presentation_context_root,
+    )
+    # Inspect original labels BEFORE the compiler's normalization, including
+    # future operations and destinations. Idempotence on a normalized map says
+    # nothing about the original family.
+    normalization_labels: list[str] = []
+    nodes = [base.body, *(operation.payload for operation in prepared.prepared_operations if operation.payload is not None)]
+    while nodes:
+        node = nodes.pop()
+        if node.label is not None:
+            normalization_labels.append(node.label)
+        nodes.extend(node.children)
+    for operation in prepared.prepared_operations:
+        for address in (operation.target, operation.destination, operation.anchor, operation.move_destination):
+            if address is not None:
+                normalization_labels.extend(label for _, label in address.path)
+
+    if not isinstance(placements, dict) or not isinstance(placements.get("placements"), list):
+        raise ValueError("admitted raw placement relation is unavailable")
+    outputs = {row.output_key.key_root: row for row in compiled.finish_bundle.produced_version_population.rows}
+    occurrence_at: dict[tuple[bytes, int], str] = {}
+    for placement in placements["placements"]:
+        if not isinstance(placement, dict):
+            raise TypeError("admitted placement must be an object")
+        address, coordinate, key = placement["address"], placement["coordinate"], placement["output_occurrence_id"]
+        if type(coordinate) is not int or type(key) is not str:
+            raise TypeError("admitted placement coordinate/key must be exact")
+        occurrence_at[(canonical_json_bytes(address), coordinate)] = key
+    loci: list[_RawQueryLocus] = []
+    metadata_rows: list[JsonValue] = []
+    for address, timeline in sorted(compiled.timelines.items(), key=lambda item: canonical_json_bytes(_raw_address(item[0]))):
+        address_value = _raw_address(address)
+        address_key = canonical_json_bytes(address_value)
+        candidates: list[_RawQueryCandidate] = []
+        metadata: list[JsonValue] = []
+        for coordinate, version in enumerate(timeline.versions):
+            key = occurrence_at[(address_key, coordinate)]
+            output = outputs[key]
+            full_metadata = _raw_candidate_metadata_root(version)
+            metadata.append(full_metadata)
+            candidates.append(_RawQueryCandidate(
+                output_occurrence_id=key, version=version,
+                state_key=canonical_json_bytes({"frozen_version": output.output_key.final_version_root,
+                                                "metadata": full_metadata}),
+                output_role=output.output_role.value,
+                enrichment_chain_root=output.enrichment_chain_root,
+            ))
+        metadata_rows.append({"address": address_value, "versions": metadata})
+        loci.append(_RawQueryLocus(address=address, candidates=tuple(candidates)))
+    return _RawQueryPopulation(
+        request=request, input_root=compiled.input_account.account_root,
+        output_root=compiled.frozen_output_product.root_inventory.output_account.baseline_root,
+        serving_root=compiled.frozen_output_product.root_inventory.value_map.baseline_root,
+        metadata_root=_raw_digest(metadata_rows), loci=tuple(loci),
+        producer_terminals=tuple(TimelineRawProducerTerminal(
+            producer_root=join.producer.producer_root,
+            terminal_root=join.terminal_receipt_root,
+            output_count=join.output_count,
+        ) for join in compiled.finish_bundle.join_populations.production_joins),
+        influences=compiled.required_effect_influence_account,
+        normalization_labels=tuple(normalization_labels), label_norm=label_norm,
+        transformation_count=len(compiled.finish_bundle.transformation_receipts),
+    )
+
+
 def materialize_verified_parent_pit_ex(
     compiled: VerifiedTimelineCompilation,
     original: TimelineParentCompositionReceivingInput,
@@ -6824,6 +6930,7 @@ def materialize_verified_parent_pit_ex(
     query_type: Literal["governing", "in_force"] = "governing",
     label_norm: Callable[[str], str] | None = None,
     expires_as_of: str = "",
+    presentation_context_root: str | None = None,
 ) -> MaterializationResult:
     """Query one original-bound parent finish without a substitutable map.
 
@@ -6951,10 +7058,28 @@ def materialize_verified_parent_pit_ex(
     if type(rebound) is not TimelineParentCompositionOutputBindingAgreement:
         refuse("parent_output_binding", "owning original-to-finish binder rejected this result")
     _require_original_timeline_execution(compiled, original, base=base, label_norm=label_norm)
-    metadata_disagreements = _check_original_timeline_final_metadata(compiled, original)
+    placements = _decode_timeline_canonical_preimage(compiled.frozen_output_product.placement_relation_projection)
+    metadata_disagreements = _check_original_timeline_final_metadata(compiled, original, placements=placements)
     if metadata_disagreements:
         refuse("selection.original_metadata", ", ".join(metadata_disagreements))
-    return materialize_pit_ex(
+    from lawvm.core.timeline_selection import (
+        TimelineRawQueryRejection, _propose_timeline_raw_query, _check_timeline_raw_query,
+    )
+
+    population = _original_timeline_raw_query_population(
+        compiled, original, placements=placements, base=base, as_of=as_of,
+        territory=territory, query_type=query_type, expires_as_of=expires_as_of,
+        label_norm=label_norm, presentation_context_root=presentation_context_root,
+    )
+    proposed = _propose_timeline_raw_query(population)
+    disagreements = _check_timeline_raw_query(population, proposed)
+    evidence = (TimelineRawQueryRejection(
+        candidate=proposed, request=population.request,
+        original_locus_count=len(population.loci),
+        original_candidate_count=sum(len(row.candidates) for row in population.loci),
+        disagreements=disagreements,
+    ) if disagreements else proposed)
+    return _materialize_pit_ex_captured(
         dict(compiled.timelines),
         as_of,
         base=base,
@@ -6969,6 +7094,7 @@ def materialize_verified_parent_pit_ex(
             for delta in outcome.deltas
         ),
         required_effect_influence_account=compiled.required_effect_influence_account,
+        _raw_query_observation=evidence,
     )
 
 
@@ -8274,6 +8400,7 @@ def _materialize_pit_ex_captured(
     ) = None,
     version_deltas: tuple[TimelineVersionDelta, ...] | None = None,
     *,
+    _raw_query_observation: TimelineRawQueryObservation | TimelineRawQueryRejection | None = None,
     _iter_seed_nodes: Callable[
         [IRStatute], tuple[tuple[LegalAddress, IRNode], ...]
     ] = _iter_timeline_base_seed_nodes,
@@ -9345,6 +9472,7 @@ def _materialize_pit_ex_captured(
     return MaterializationResult(
         materialization_status=materialization_status,
         statute=statute,
+        raw_query_observation=_raw_query_observation,
         required_dimensions=tuple(sorted(degraded_dimensions)),
         ambiguous_addresses=tuple(sorted(ambiguous_addresses, key=legal_address_sort_key)),
         issues=tuple(issues),

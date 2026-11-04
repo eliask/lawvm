@@ -337,7 +337,7 @@ def test_actual_fi_query_rejects_full_metadata_substitution_despite_same_old_roo
 def test_prestate_guard_is_live_at_actual_materialization_consumer(monkeypatch: pytest.MonkeyPatch) -> None:
     _permit_synthetic_parent_query_setup(monkeypatch)
     real_query = timeline.materialize_verified_parent_pit_ex
-    real_materializer = timeline.materialize_pit_ex
+    real_materializer = timeline._materialize_pit_ex_captured
     observed = []
 
     def query(compiled: VerifiedTimelineCompilation, *args: Any, **kwargs: Any) -> Any:
@@ -359,7 +359,7 @@ def test_prestate_guard_is_live_at_actual_materialization_consumer(monkeypatch: 
         "lawvm.core.timeline_occurrence.check_original_append_only_timeline_prestates", lambda *args, **kwargs: ()
     )
     monkeypatch.setattr(timeline, "materialize_verified_parent_pit_ex", query)
-    monkeypatch.setattr(timeline, "materialize_pit_ex", materializer)
+    monkeypatch.setattr(timeline, "_materialize_pit_ex_captured", materializer)
     _honest_ordinary_run(monkeypatch, mode="legal_pit")
     assert observed == [True]
 
@@ -761,7 +761,7 @@ def test_uncommitted_diagnostics_cannot_enter_modern_serving_view(
             "SYNTHETIC_PARENT_CHAPTER_BRIDGE_SOURCE_BYTES",
             fixtures.SYNTHETIC_PARENT_CHAPTER_BRIDGE_SOURCE_BYTES.replace(b"tammikuuta 2027", b"tammikuuta 2024"),
         )
-    real_query, real_pit = timeline.materialize_verified_parent_pit_ex, timeline.materialize_pit_ex
+    real_query, real_pit = timeline.materialize_verified_parent_pit_ex, timeline._materialize_pit_ex_captured
     observed = []
 
     def query(compiled: VerifiedTimelineCompilation, *args: Any, **kwargs: Any) -> Any:
@@ -794,7 +794,7 @@ def test_uncommitted_diagnostics_cannot_enter_modern_serving_view(
         return real_pit(*args, **kwargs)
 
     monkeypatch.setattr(timeline, "materialize_verified_parent_pit_ex", query)
-    monkeypatch.setattr(timeline, "materialize_pit_ex", materializer)
+    monkeypatch.setattr(timeline, "_materialize_pit_ex_captured", materializer)
     run, *_ = _honest_ordinary_run(monkeypatch, mode="legal_pit")
     assert observed == [("2024-01-01", "2024-01-01" if tied else "2027-01-01")]
     assert run.replay_result.products.materialization_stage is not None
@@ -830,7 +830,7 @@ def test_original_event_exclusion_check_is_live_at_actual_fi_consumer(monkeypatc
         "SYNTHETIC_PARENT_CHAPTER_BRIDGE_SOURCE_BYTES",
         fixtures.SYNTHETIC_PARENT_CHAPTER_BRIDGE_SOURCE_BYTES.replace(b"tammikuuta 2027", b"tammikuuta 2024"),
     )
-    real_query, real_pit = timeline.materialize_verified_parent_pit_ex, timeline.materialize_pit_ex
+    real_query, real_pit = timeline.materialize_verified_parent_pit_ex, timeline._materialize_pit_ex_captured
     observed = []
 
     def query(compiled: VerifiedTimelineCompilation, *args: Any, **kwargs: Any) -> Any:
@@ -855,7 +855,7 @@ def test_original_event_exclusion_check_is_live_at_actual_fi_consumer(monkeypatc
 
     monkeypatch.setattr(timeline, "_require_original_timeline_execution", lambda *args, **kwargs: None)
     monkeypatch.setattr(timeline, "materialize_verified_parent_pit_ex", query)
-    monkeypatch.setattr(timeline, "materialize_pit_ex", materializer)
+    monkeypatch.setattr(timeline, "_materialize_pit_ex_captured", materializer)
     _honest_ordinary_run(monkeypatch, mode="legal_pit")
     assert observed == [True]
 

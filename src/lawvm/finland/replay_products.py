@@ -115,6 +115,9 @@ from lawvm.core.timeline_addresses import (
 )
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
+from lawvm.core.timeline_selection import (
+    TimelineRawQueryObservation, TimelineRawQueryRejection, timeline_raw_query_operand_roots,
+)
 from lawvm.substrate.timeline_selection_account import (
     TimelineSelectionPopulation,
     TimelineSelectionTimelineInput,
@@ -564,6 +567,78 @@ class FiMaterializedTimelinePopulationProjection:
         }
 
 
+def _fi_timeline_presentation_context(
+    *, statute_id: str, timelines: Mapping[LegalAddress, ProvisionTimeline],
+    migration_events: tuple[MigrationEvent, ...], materialization_spec: MaterializationSpec,
+    query_type: Literal["governing", "in_force"], as_of: str,
+    pit_input_source: Literal["raw", "rekeyed", "unavailable"],
+    pit_input_adjustment: Literal["none", "oracle_reflected_section_versions"],
+) -> tuple[str, str]:
+    """Existing e1 context codec, without building/hashing a version population.
+
+    Captured before the Core query. Core binds this opaque input, while FI owns
+    its presentation meaning; it supplies no legal-state authority.
+    """
+    migration_projection: list[dict[str, JsonValue]] = [{
+        "event_id": event.event_id, "kind": event.kind,
+        "from": legal_address_identity_token(event.from_address),
+        "to": legal_address_identity_token(event.to_address),
+        "effective": event.effective, "source_statute": event.source_statute,
+    } for event in sorted(migration_events, key=lambda item: item.event_id)]
+    context = leaf_hash("fi_materialized_timeline_context", {
+        "work_id": statute_id, "query_type": query_type, "as_of": as_of,
+        "branch_id": _FI_MATERIALIZED_TIMELINE_BRANCH_ID,
+        "language_id": _FI_MATERIALIZED_TIMELINE_LANGUAGE_ID,
+        "addresses": [legal_address_identity_token(address) for address in sorted(timelines, key=legal_address_sort_key)],
+        "migration_events": migration_projection, "lineage_mode": materialization_spec.lineage_mode,
+        "lineage_reason": materialization_spec.lineage_reason,
+        "pit_input_source": pit_input_source, "pit_input_adjustment": pit_input_adjustment,
+    })
+    return context, leaf_hash("fi_materialized_timeline_migration_context", {"migration_events": migration_projection})
+
+
+def historical_fi_timeline_population(
+    products: "ReplayProducts", *, work_id: str,
+) -> FiMaterializedTimelinePopulationProjection | None:
+    """Explicit e1 view, only after binding current operands to captured input.
+
+    ReplayProducts is assignable. Its retained map/spec cannot independently
+    nominate a new original subject for historical selection evidence.
+    """
+    evidence = products.materialized_timeline_population
+    if type(evidence) is FiMaterializedTimelinePopulationProjection:
+        return evidence
+    if type(evidence) is not TimelineRawQueryObservation:
+        return None
+    request = evidence.request
+    spec = products.materialization_spec
+    timelines = products.timelines
+    if (timelines is None or type(spec) is not MaterializationSpec or request.query.affected_work_id != work_id
+        or request.query.instant != spec.as_of or request.query.query_type.value != spec.query_type
+        or spec.label_normalizer != _FI_LABEL_NORMALIZER_NAME or request.presentation_context_root is None
+        or any(event.witness is not None for event in products.migration_events)):
+        return None
+    historical_source: Literal["raw", "rekeyed"] = "raw" if spec.lineage_mode == "raw_with_migrations" else "rekeyed"
+    try:
+        roots = timeline_raw_query_operand_roots(timelines)
+        context, _migration = _fi_timeline_presentation_context(
+            statute_id=work_id, timelines=timelines, migration_events=products.migration_events,
+            materialization_spec=spec, query_type=spec.query_type, as_of=spec.as_of,
+            pit_input_source=historical_source, pit_input_adjustment=spec.pit_input_adjustment,
+        )
+    except (TypeError, ValueError):
+        # A malformed/foreign retained operand is explicitly unavailable; it
+        # does not fall back to a fresh candidate-selected denominator.
+        return None
+    if roots != (evidence.serving_root, evidence.metadata_root) or context != request.presentation_context_root:
+        return None
+    return _build_fi_materialized_timeline_population_projection(
+        statute_id=work_id, timelines=products.timelines, migration_events=products.migration_events,
+        materialization_spec=spec, query_type=spec.query_type, as_of=spec.as_of,
+        pit_input_source=historical_source, pit_input_adjustment=spec.pit_input_adjustment,
+    )
+
+
 def _build_fi_materialized_timeline_population_projection(
     *,
     statute_id: str,
@@ -639,18 +714,6 @@ def _build_fi_materialized_timeline_population_projection(
     )
     if any(type(address) is not LegalAddress or type(timeline) is not ProvisionTimeline for address, timeline in rows):
         raise TypeError("materialized timelines contain an untyped entry")
-    migration_projection: list[dict[str, JsonValue]] = []
-    for event in sorted(migration_events, key=lambda item: item.event_id):
-        migration_projection.append(
-            {
-                "event_id": event.event_id,
-                "kind": event.kind,
-                "from": legal_address_identity_token(event.from_address),
-                "to": legal_address_identity_token(event.to_address),
-                "effective": event.effective,
-                "source_statute": event.source_statute,
-            }
-        )
     lineage_plan = materialization_spec.lineage_plan
     from lawvm.finland.source_history_qualification import (
         FI_2026_87_AFFECTED_WORK_ID,
@@ -662,25 +725,10 @@ def _build_fi_materialized_timeline_population_projection(
         if statute_id == FI_2026_87_AFFECTED_WORK_ID
         else "fi.materialized_timeline_population.unregistered.v1"
     )
-    timeline_context_root = leaf_hash(
-        "fi_materialized_timeline_context",
-        {
-            "work_id": statute_id,
-            "query_type": query_type,
-            "as_of": as_of,
-            "branch_id": _FI_MATERIALIZED_TIMELINE_BRANCH_ID,
-            "language_id": _FI_MATERIALIZED_TIMELINE_LANGUAGE_ID,
-            "addresses": [legal_address_identity_token(address) for address, _ in rows],
-            "migration_events": migration_projection,
-            "lineage_mode": lineage_plan.mode,
-            "lineage_reason": materialization_spec.lineage_reason,
-            "pit_input_source": pit_input_source,
-            "pit_input_adjustment": pit_input_adjustment,
-        },
-    )
-    migration_context_root = leaf_hash(
-        "fi_materialized_timeline_migration_context",
-        {"migration_events": migration_projection},
+    timeline_context_root, migration_context_root = _fi_timeline_presentation_context(
+        statute_id=statute_id, timelines=timelines, migration_events=migration_events,
+        materialization_spec=materialization_spec, query_type=query_type, as_of=as_of,
+        pit_input_source=pit_input_source, pit_input_adjustment=pit_input_adjustment,
     )
     timeline_inputs = tuple(
         TimelineSelectionTimelineInput(
@@ -728,7 +776,9 @@ class ReplayProducts:
     # any finite-selection adapter runs.  ``None`` is retained for legacy
     # manually assembled products; production builders emit an available or
     # explicitly unavailable projection.
-    materialized_timeline_population: FiMaterializedTimelinePopulationProjection | None = None
+    # Closed evidence alternatives: modern §13 raw observation/rejection, or
+    # explicit historical/unmigrated e1 population. No parallel modern copy.
+    materialized_timeline_population: FiMaterializedTimelinePopulationProjection | TimelineRawQueryObservation | TimelineRawQueryRejection | None = None
     temporal_events: tuple[TemporalEvent, ...] = ()
     migration_events: tuple[MigrationEvent, ...] = ()
     source_effects: tuple[EffectRef, ...] = ()
@@ -842,7 +892,7 @@ class ReplayProducts:
     def __post_init__(self) -> None:
         if self.materialized_timeline_population is not None and type(
             self.materialized_timeline_population
-        ) is not FiMaterializedTimelinePopulationProjection:
+        ) not in {FiMaterializedTimelinePopulationProjection, TimelineRawQueryObservation, TimelineRawQueryRejection}:
             raise TypeError(
                 "ReplayProducts.materialized_timeline_population must contain "
                 "an exact FiMaterializedTimelinePopulationProjection or None"
@@ -5392,6 +5442,13 @@ def build_replay_products(
         if adjusted_timelines != materialize_timelines:
             pit_input_adjustment = "oracle_reflected_section_versions"
         materialize_timelines = adjusted_timelines
+    materialization_spec = MaterializationSpec(
+        as_of=as_of, query_type=query_type, label_normalizer=_FI_LABEL_NORMALIZER_NAME,
+        bridge_classification=bridge_classification, lineage_plan=lineage_decision.lineage_plan,
+        lineage_reason=cast(Literal["default_migration_projection", "native_rebirth_after_renumber",
+            "leaf_stable_scope_renumber", "destination_occupancy_collision", "scope_changing_migration_fallback"],
+            lineage_decision.reason), pit_input_adjustment=pit_input_adjustment,
+    )
     if type(compiled_absence) is VerifiedTimelineCompilation:
         if parent_composition_receiving_input is None:
             raise RuntimeError("FI verified parent query lost separately retained original custody")
@@ -5403,6 +5460,12 @@ def build_replay_products(
             query_type=query_type,
             label_norm=fi_label_norm,
             expires_as_of=expires_as_of,
+            presentation_context_root=_fi_timeline_presentation_context(
+                statute_id=statute_id, timelines=compiled_absence.timelines,
+                migration_events=migration_events, materialization_spec=materialization_spec,
+                query_type=query_type, as_of=as_of, pit_input_source=lineage_decision.timeline_source,
+                pit_input_adjustment=pit_input_adjustment,
+            )[0],
         )
     else:
         materialization_result = materialize_compiled_pit_ex(
@@ -5480,25 +5543,9 @@ def build_replay_products(
         materialized_state
     )
 
-    materialization_spec = MaterializationSpec(
-        as_of=as_of,
-        query_type=query_type,
-        label_normalizer=_FI_LABEL_NORMALIZER_NAME,
-        bridge_classification=bridge_classification,
-        lineage_plan=lineage_decision.lineage_plan,
-        lineage_reason=cast(
-            Literal[
-                "default_migration_projection",
-                "native_rebirth_after_renumber",
-                "leaf_stable_scope_renumber",
-                "destination_occupancy_collision",
-                "scope_changing_migration_fallback",
-            ],
-            lineage_decision.reason,
-        ),
-        pit_input_adjustment=pit_input_adjustment,
-    )
     materialized_timeline_population = (
+        materialization_result.raw_query_observation
+        if type(compiled_absence) is VerifiedTimelineCompilation else
         _build_fi_materialized_timeline_population_projection(
             statute_id=statute_id,
             timelines=materialize_timelines,

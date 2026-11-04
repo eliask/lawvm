@@ -220,10 +220,13 @@ def test_fi_raw_parent_receiver_guard_is_live(
 ) -> None:
     """Removing the receiver check lets the seeded empty influence reach PIT."""
     _permit_synthetic_parent_query_setup(monkeypatch)
-    real_materializer = timeline.materialize_pit_ex
+    real_materializer = timeline._materialize_pit_ex_captured
     observed: list[int] = []
 
     def unchecked_query(compiled: VerifiedTimelineCompilation, original: Any, as_of: str, **kwargs: Any) -> Any:
+        # Internal observation context is not an argument of the historical
+        # compatibility materializer whose receiving guard is disabled here.
+        kwargs.pop("presentation_context_root", None)
         empty = TimelineRequiredEffectInfluenceAccount(
             affected_work_id=compiled.input_account.base_statute_id,
             influences=(),
@@ -257,7 +260,7 @@ def test_fi_raw_parent_primary_output_join_is_live(
     """Disabling original execution admission exposes the swapped returned versions."""
     _permit_synthetic_parent_query_setup(monkeypatch)
     real_query = timeline.materialize_verified_parent_pit_ex
-    real_materializer = timeline.materialize_pit_ex
+    real_materializer = timeline._materialize_pit_ex_captured
     observed: list[list[str]] = []
 
     def materializer(*args: Any, **kwargs: Any) -> Any:
@@ -272,7 +275,7 @@ def test_fi_raw_parent_primary_output_join_is_live(
         return real_query(candidate, *args, **kwargs)
 
     monkeypatch.setattr(timeline, "_require_original_timeline_execution", lambda *args, **kwargs: None)
-    monkeypatch.setattr(timeline, "materialize_pit_ex", materializer)
+    monkeypatch.setattr(timeline, "_materialize_pit_ex_captured", materializer)
     monkeypatch.setattr(timeline, "materialize_verified_parent_pit_ex", query)
     _honest_ordinary_run(monkeypatch, mode="legal_pit")
     assert observed == [["2027-01-01", "2024-01-01"]]
@@ -400,8 +403,10 @@ def test_required_parent_matches_compatibility_frozen_history_and_query(
     )
     assert len(queries) == 1
     as_of, query_kwargs = queries[0]
+    query_kwargs = {key: value for key, value in query_kwargs.items() if key != "presentation_context_root"}
     compatibility_result = timeline.materialize_compiled_pit_ex(legacy, as_of, **query_kwargs)
-    assert actual_results == [compatibility_result]
+    assert actual_results[0].raw_query_observation is not None
+    assert replace(actual_results[0], raw_query_observation=None) == compatibility_result
 
 
 @pytest.mark.parametrize("attack", ("omit", "duplicate"))
@@ -576,7 +581,7 @@ def test_actual_fi_snapshot_consumer_uses_all_existing_deltas_without_indexes(
     monkeypatch.setattr(timeline, "assemble_timeline_version_index", forbidden)
     monkeypatch.setattr(occurrence, "assemble_timeline_version_index", forbidden)
     real_query = timeline.materialize_verified_parent_pit_ex
-    real_pit = timeline.materialize_pit_ex
+    real_pit = timeline._materialize_pit_ex_captured
     real_snapshot = timeline.selected_timeline_snapshot_ownership
     expected: list[Any] = []
     observed: list[tuple[str, tuple[str, ...]]] = []
@@ -616,7 +621,7 @@ def test_actual_fi_snapshot_consumer_uses_all_existing_deltas_without_indexes(
         return real_query(compiled, original, as_of, **kwargs)
 
     monkeypatch.setattr(timeline, "selected_timeline_snapshot_ownership", snapshot)
-    monkeypatch.setattr(timeline, "materialize_pit_ex", materializer)
+    monkeypatch.setattr(timeline, "_materialize_pit_ex_captured", materializer)
     monkeypatch.setattr(timeline, "materialize_verified_parent_pit_ex", query)
     run, _kwargs, _args, _original = _honest_ordinary_run(monkeypatch, mode="legal_pit")
     assert observed == [
@@ -1012,9 +1017,18 @@ def test_final_source_species_guard_is_live_at_actual_fi_materializer(
     _permit_synthetic_parent_query_setup(monkeypatch)
     _tie_original_parent_dates(monkeypatch)
     real_query = timeline.materialize_verified_parent_pit_ex
-    real_materializer = timeline.materialize_pit_ex
+    real_materializer = timeline._materialize_pit_ex_captured
     observed = []
     source_work = []
+    real_population = timeline._original_timeline_raw_query_population
+    original_populations = []
+
+    def retain_population(*args: Any, **kwargs: Any) -> Any:
+        value = real_population(*args, **kwargs)
+        original_populations.append(value)
+        return value
+
+    monkeypatch.setattr(timeline, "_original_timeline_raw_query_population", retain_population)
 
     def materializer(timelines: Any, *args: Any, **kwargs: Any) -> Any:
         observed.append([
@@ -1037,9 +1051,19 @@ def test_final_source_species_guard_is_live_at_actual_fi_materializer(
         assert observed == [[int]]
         with pytest.MonkeyPatch.context() as disabled:
             disabled.setattr(timeline, "_check_original_timeline_final_metadata", lambda *a, **k: ())
+            if field == "count_float":
+                # The new raw observation independently needs canonical full
+                # metadata bytes, whose scalar codec cannot encode a float.
+                # Disabling only the ancestor still stops at that later cut.
+                with pytest.raises(timeline.TimelineIdentityProjectionError, match="expected_apply_count"):
+                    real_query(candidate, *args, **kwargs)
+                # Also disable that observation's original operand capture to
+                # expose the incumbent materializer under this deliberate
+                # guard-disabled control. No positive observation is claimed.
+                disabled.setattr(timeline, "_original_timeline_raw_query_population", lambda *a, **k: original_populations[0])
             return real_query(candidate, *args, **kwargs)
 
-    monkeypatch.setattr(timeline, "materialize_pit_ex", materializer)
+    monkeypatch.setattr(timeline, "_materialize_pit_ex_captured", materializer)
     monkeypatch.setattr(timeline, "materialize_verified_parent_pit_ex", query)
     run, _kwargs, _args, _original = _honest_ordinary_run(monkeypatch, mode="legal_pit")
     assert observed == [[int], [species]]

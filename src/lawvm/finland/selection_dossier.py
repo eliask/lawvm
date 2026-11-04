@@ -39,7 +39,11 @@ from lawvm.finland.statute_id import engine_statute_id
 from lawvm.finland.replay_products import (
     FiMaterializedTimelinePopulationProjection,
     MaterializationSpec,
+    historical_fi_timeline_population,
 )
+from lawvm.core.timeline_selection import TimelineRawQueryObservation, TimelineRawQueryRejection
+
+
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.roots import leaf_hash
 from lawvm.substrate.timeline_selection_account import (
@@ -77,6 +81,16 @@ _FI_R4B_PIT_INPUT_SOURCE_BY_LINEAGE_MODE = {
 }
 
 _BOUNDARY_GUARD_FINDING = "fi_r4b.temporal_boundary_owner_not_qualified"
+
+
+def fi_timeline_raw_query_observation(replay: "ReplayResult") -> TimelineRawQueryObservation | TimelineRawQueryRejection | None:
+    """Read exact same-invocation Core evidence, without reselection/promotion."""
+    value = replay.products.materialized_timeline_population
+    if type(value) is TimelineRawQueryObservation:
+        return value
+    if type(value) is TimelineRawQueryRejection:
+        return value
+    return None
 
 
 def build_fi_2026_87_relative_selection_account(
@@ -117,7 +131,7 @@ def build_fi_2026_87_relative_selection_account(
         raise TypeError("ReplayResult.migration_events must be an exact MigrationEvent tuple")
 
     actual_work_id = engine_statute_id(replay.id)
-    population_projection = replay.products.materialized_timeline_population
+    population_projection = historical_fi_timeline_population(replay.products, work_id=actual_work_id)
     if population_projection is not None and type(population_projection) is not FiMaterializedTimelinePopulationProjection:
         raise TypeError("ReplayProducts carries an untyped materialized timeline population")
     population_input_mismatch = ""

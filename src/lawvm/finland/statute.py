@@ -1461,7 +1461,27 @@ def build_fi_replay_run_account(
         coverage=_component_coverage(unit="replay_fold", total=1, owned=1),
     )
     population = products.materialized_timeline_population
-    if population is None or not population.available:
+    from lawvm.core.timeline_selection import TimelineRawQueryObservation, TimelineRawQueryRejection
+
+    if isinstance(population, (TimelineRawQueryObservation, TimelineRawQueryRejection)):
+        if type(population) not in {TimelineRawQueryObservation, TimelineRawQueryRejection}:
+            raise TypeError("PIT input requires exact raw query evidence")
+        rejected = type(population) is TimelineRawQueryRejection
+        if isinstance(population, TimelineRawQueryObservation):
+            unsupported = bool(population.unsupported_reasons) or any(
+                row.outcome.value == "unsupported" for row in population.loci
+            )
+        else:
+            unsupported = True
+        pit_component = FiReplayRunComponentAccount(
+            component=FiReplayRunComponent.PIT_INPUT,
+            status=FiReplayComponentStatus.PARTIAL if unsupported else FiReplayComponentStatus.AVAILABLE,
+            coverage=_component_coverage(unit="timeline_row", total=population.locus_count,
+                owned=0 if unsupported else population.locus_count,
+                residual=population.locus_count if unsupported and not rejected else 0,
+                violation=population.locus_count if rejected else 0),
+        )
+    elif population is None or not population.available:
         pit_reason = (
             "materialized timeline population was not emitted"
             if population is None
