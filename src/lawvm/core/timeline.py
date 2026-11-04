@@ -6511,6 +6511,115 @@ class VerifiedTimelineCompilationRefusal(ValueError):
         )
 
 
+def _check_original_timeline_final_metadata(
+    compiled: VerifiedTimelineCompilation,
+    original: TimelineParentCompositionReceivingInput,
+) -> tuple[str, ...]:
+    """Bind selector-read metadata omitted by historical frozen codecs.
+
+    Producer custody and frozen consistency are admitted by the enclosing
+    receiver. Placement coordinates then bind each actual serving occurrence
+    to its own producer, including enriched copies. Enrichment may change
+    expiry/variant fields, never the creator's full source or local sequence.
+    """
+    prepared = original.prepared_input_relation
+    if prepared is None:
+        return ("original_unavailable",)
+    errors: set[str] = set()
+    expected: dict[str, tuple[bytes, int]] = {}
+    input_account_root = compiled.input_account.account_root
+
+    def source_value(source: OperationSource | None) -> bytes:
+        # Python JSON-value equality merges 1, 1.0 and True. The existing
+        # canonical source encoding preserves the original scalar species.
+        return canonical_json_bytes(None if source is None else _timeline_input_source_projection(source))
+
+    def check_version(
+        version: ProvisionVersion,
+        metadata: tuple[bytes, int],
+        *,
+        population: str,
+    ) -> None:
+        source, sequence = metadata
+        if type(version.operation_sequence) is not int or version.operation_sequence != sequence:
+            errors.add(f"{population}_sequence")
+        if version.source is not None and type(version.source) is not OperationSource:
+            errors.add(f"{population}_source")
+        elif source_value(version.source) != source:
+            errors.add(f"{population}_source")
+
+    for row in compiled.finish_bundle.produced_version_population.rows:
+        producer = row.producer
+        metadata: tuple[bytes, int]
+        if type(producer) is BaseVersionProducer:
+            metadata = (source_value(None), 0)
+        elif type(producer) is OperationVersionProducer:
+            ref = producer.input_occurrence_ref
+            if (
+                ref.input_account_root != input_account_root
+                or ref.population_kind is not TimelineInputPopulationKind.OPERATION_ROW
+                or not 0 <= ref.occurrence_coordinate < len(prepared.prepared_operations)
+            ):
+                errors.add("operation_original")
+                continue
+            operation = prepared.prepared_operations[ref.occurrence_coordinate]
+            metadata = (source_value(operation.source), operation.sequence)
+        elif type(producer) is TemporalEventVersionProducer:
+            ref = producer.event_occurrence_ref
+            if (
+                ref.input_account_root != input_account_root
+                or ref.population_kind is not TimelineInputPopulationKind.TEMPORAL_EVENT
+                or not 0 <= ref.occurrence_coordinate < len(prepared.prepared_temporal_events)
+            ):
+                errors.add("event_original")
+                continue
+            event = prepared.prepared_temporal_events[ref.occurrence_coordinate]
+            metadata = (source_value(event.source), 0)
+        else:
+            # Ordinary-parent history has no positive checked-contribution
+            # producer. A different species needs its own original binding.
+            errors.add("unsupported_producer")
+            continue
+        key = row.output_key.key_root
+        if key in expected:
+            errors.add("duplicate_output")
+        expected[key] = metadata
+        check_version(row.final_version, metadata, population="final")
+
+    placements = _decode_timeline_canonical_preimage(
+        compiled.frozen_output_product.placement_relation_projection
+    )
+    if not isinstance(placements, dict) or "placements" not in placements or not isinstance(placements["placements"], list):
+        return tuple(sorted((*errors, "placement_shape")))
+    timelines = {
+        canonical_json_bytes(_timeline_input_address_projection(address)): timeline
+        for address, timeline in compiled.timelines.items()
+    }
+    observed: set[tuple[bytes, int]] = set()
+    for placement in placements["placements"]:
+        if not isinstance(placement, dict) or not {"output_occurrence_id", "coordinate", "address"}.issubset(placement):
+            errors.add("placement_shape")
+            continue
+        key = placement["output_occurrence_id"]
+        coordinate = placement["coordinate"]
+        address = placement["address"]
+        if type(key) is not str or type(coordinate) is not int or not isinstance(address, dict):
+            errors.add("placement_shape")
+            continue
+        address_key = canonical_json_bytes(address)
+        if address_key not in timelines or key not in expected or not 0 <= coordinate < len(timelines[address_key].versions):
+            errors.add("placement_join")
+            continue
+        occurrence = (address_key, coordinate)
+        if occurrence in observed:
+            errors.add("duplicate_placement")
+        observed.add(occurrence)
+        check_version(timelines[address_key].versions[coordinate], expected[key], population="serving")
+    if len(observed) != len(expected) or len(observed) != sum(len(timeline.versions) for timeline in compiled.timelines.values()):
+        errors.add("serving_population")
+    return tuple(sorted(errors))
+
+
 def _require_original_timeline_execution(
     compiled: VerifiedTimelineCompilation,
     original: TimelineParentCompositionReceivingInput,
@@ -6842,6 +6951,9 @@ def materialize_verified_parent_pit_ex(
     if type(rebound) is not TimelineParentCompositionOutputBindingAgreement:
         refuse("parent_output_binding", "owning original-to-finish binder rejected this result")
     _require_original_timeline_execution(compiled, original, base=base, label_norm=label_norm)
+    metadata_disagreements = _check_original_timeline_final_metadata(compiled, original)
+    if metadata_disagreements:
+        refuse("selection.original_metadata", ", ".join(metadata_disagreements))
     return materialize_pit_ex(
         dict(compiled.timelines),
         as_of,

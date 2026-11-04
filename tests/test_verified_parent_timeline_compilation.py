@@ -825,3 +825,222 @@ def test_recorded_digest_receiving_checks_are_live_at_actual_fi_snapshot_consume
     assert len(originals) == 1
     assert reclassified == [originals[0].content_hash]
     assert run.replay_result.products.materialization_stage is not None
+
+
+def _replace_final_selection_metadata(
+    compiled: VerifiedTimelineCompilation,
+    *,
+    field: str,
+    layer: str,
+    base: bool = False,
+    replacement_source: timeline.OperationSource | None = None,
+) -> VerifiedTimelineCompilation:
+    """Keep original/landed metadata and historical roots while changing copies."""
+    from types import MappingProxyType
+
+    first = compiled.execution_account.operation_executions[0]
+    rows = []
+    old = None
+    changed = None
+    for row in compiled.finish_bundle.produced_version_population.rows:
+        producer = row.producer
+        target = (
+            type(producer) is timeline.BaseVersionProducer
+            if base
+            else type(producer) is OperationVersionProducer
+            and row.output_role is TimelineProducedVersionOutputRole.OPERATION_PRIMARY
+            and producer.input_occurrence_ref == first.occurrence_ref
+        )
+        if target and old is None:
+            old = row.final_version
+            if field == "sequence":
+                changed = replace(old, operation_sequence=9999)
+            elif field == "boolean_sequence":
+                changed = replace(old, operation_sequence=True)
+            else:
+                assert old.source is not None
+                if field == "count_bool":
+                    source = replace(old.source, expected_apply_count=True)
+                elif field == "count_float":
+                    source = replace(old.source, expected_apply_count=1.0)
+                elif field == "equal_source":
+                    assert replacement_source is not None
+                    assert replacement_source is not old.source
+                    source = replacement_source
+                else:
+                    source = replace(old.source, **{field: "foreign final metadata"})
+                changed = replace(old, source=source)
+            if layer != "serving":
+                row = copy.copy(row)
+                object.__setattr__(row, "final_version", changed)
+                object.__setattr__(row, "version", changed)
+        rows.append(row)
+    assert old is not None and changed is not None
+    assert timeline._provision_version_root(old) == timeline._provision_version_root(changed)
+    finish = copy.copy(compiled.finish_bundle)
+    if layer != "serving":
+        population = copy.copy(finish.produced_version_population)
+        object.__setattr__(population, "rows", tuple(rows))
+        object.__setattr__(finish, "produced_version_population", population)
+    if layer != "final":
+        object.__setattr__(finish, "timelines", MappingProxyType({
+            address: replace(value, versions=tuple(
+                changed if version is old or version == old else version
+                for version in value.versions
+            ))
+            for address, value in finish.timelines.items()
+        }))
+    candidate = copy.copy(compiled)
+    object.__setattr__(candidate, "finish_bundle", finish)
+    parent = copy.copy(compiled.parent_output_binding)
+    assert parent is not None
+    object.__setattr__(parent, "finish_bundle", finish)
+    object.__setattr__(parent, "returned_timelines", finish.timelines)
+    object.__setattr__(candidate, "parent_output_binding", parent)
+    assert candidate.frozen_output_product is compiled.frozen_output_product
+    assert candidate.execution_account is compiled.execution_account
+    return candidate
+
+
+@pytest.mark.parametrize("field", ("sequence", "boolean_sequence", "title", "raw_text", "count_bool", "count_float"))
+@pytest.mark.parametrize("layer", ("final", "serving", "both"))
+def test_actual_parent_query_binds_final_and_serving_metadata_to_originals(
+    monkeypatch: pytest.MonkeyPatch, field: str, layer: str,
+) -> None:
+    _permit_synthetic_parent_query_setup(monkeypatch)
+    _tie_original_parent_dates(monkeypatch)
+    real_query = timeline.materialize_verified_parent_pit_ex
+    reached = []
+
+    def query(compiled: VerifiedTimelineCompilation, *args: Any, **kwargs: Any) -> Any:
+        honest = real_query(compiled, *args, **kwargs)
+        assert honest.certificate is not None
+        reached.append(field)
+        candidate = _replace_final_selection_metadata(compiled, field=field, layer=layer)
+        return real_query(candidate, *args, **kwargs)
+
+    monkeypatch.setattr(timeline, "materialize_verified_parent_pit_ex", query)
+    error = timeline.TimelineIdentityProjectionError if field == "count_float" else timeline.VerifiedTimelineCompilationRefusal
+    with pytest.raises(error, match="selection.original_metadata|expected_apply_count"):
+        _honest_ordinary_run(monkeypatch, mode="legal_pit")
+    assert reached == [field]
+
+
+def test_actual_parent_query_binds_base_serving_sequence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _permit_synthetic_parent_query_setup(monkeypatch)
+    _tie_original_parent_dates(monkeypatch)
+    real_query = timeline.materialize_verified_parent_pit_ex
+
+    def query(compiled: VerifiedTimelineCompilation, *args: Any, **kwargs: Any) -> Any:
+        candidate = _replace_final_selection_metadata(compiled, field="sequence", layer="both", base=True)
+        return real_query(candidate, *args, **kwargs)
+
+    monkeypatch.setattr(timeline, "materialize_verified_parent_pit_ex", query)
+    with pytest.raises(timeline.VerifiedTimelineCompilationRefusal, match="selection.original_metadata"):
+        _honest_ordinary_run(monkeypatch, mode="legal_pit")
+
+
+def test_final_metadata_guard_is_live_at_returned_fi_conflict_evidence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests import test_fi_checked_transition_history_ingress_check as fixtures
+
+    _permit_synthetic_parent_query_setup(monkeypatch)
+    monkeypatch.setattr(
+        fixtures, "SYNTHETIC_PARENT_CHAPTER_BRIDGE_SOURCE_BYTES",
+        fixtures.SYNTHETIC_PARENT_CHAPTER_BRIDGE_SOURCE_BYTES
+        .replace(b"tammikuuta 2027", b"tammikuuta 2024")
+        .replace(b"2026-12-01", b"2023-12-01"),
+    )
+    real_query = timeline.materialize_verified_parent_pit_ex
+    honest_issues = []
+
+    def query(compiled: VerifiedTimelineCompilation, *args: Any, **kwargs: Any) -> Any:
+        honest = real_query(compiled, *args, **kwargs)
+        honest_issues.extend(issue for issue in honest.issues if "selection_conflict" in issue.kind)
+        candidate = _replace_final_selection_metadata(compiled, field="sequence", layer="both")
+        with pytest.raises(timeline.VerifiedTimelineCompilationRefusal, match="selection.original_metadata"):
+            real_query(candidate, *args, **kwargs)
+        with pytest.MonkeyPatch.context() as disabled:
+            disabled.setattr(timeline, "_check_original_timeline_final_metadata", lambda *a, **k: ())
+            return real_query(candidate, *args, **kwargs)
+
+    monkeypatch.setattr(timeline, "materialize_verified_parent_pit_ex", query)
+    run, _kwargs, _args, _original = _honest_ordinary_run(monkeypatch, mode="legal_pit")
+    assert len(honest_issues) == 1 and "(1,)" in honest_issues[0].message
+    actual = [issue for issue in run.replay_result.products.materialization_issues if "selection_conflict" in issue.kind]
+    assert len(actual) == 1 and "(1, 9999)" in actual[0].message
+
+
+def test_final_metadata_accepts_equal_source_from_independent_parse() -> None:
+    """Source equality does not substitute another invocation's custody."""
+    with pytest.MonkeyPatch.context() as first:
+        _permit_synthetic_parent_query_setup(first)
+        _tie_original_parent_dates(first)
+        baseline, _kwargs, _args, original = _honest_ordinary_run(first, mode="legal_pit")
+        assert original.prepared_input_relation is not None
+        parsed_source = original.prepared_input_relation.prepared_operations[0].source
+        assert parsed_source is not None
+
+    observed = []
+    real_query = timeline.materialize_verified_parent_pit_ex
+    with pytest.MonkeyPatch.context() as second:
+        _permit_synthetic_parent_query_setup(second)
+        _tie_original_parent_dates(second)
+
+        def query(compiled: VerifiedTimelineCompilation, *args: Any, **kwargs: Any) -> Any:
+            candidate = _replace_final_selection_metadata(
+                compiled, field="equal_source", layer="both", replacement_source=parsed_source,
+            )
+            result = real_query(candidate, *args, **kwargs)
+            observed.append(result)
+            return result
+
+        second.setattr(timeline, "materialize_verified_parent_pit_ex", query)
+        run, _kwargs, _args, _original = _honest_ordinary_run(second, mode="legal_pit")
+    assert len(observed) == 1
+    assert run.replay_result.products.materialized_state.ir == baseline.replay_result.products.materialized_state.ir
+    assert run.replay_result.products.materialization_issues == baseline.replay_result.products.materialization_issues
+
+
+@pytest.mark.parametrize("field, species", (("count_bool", bool), ("count_float", float)))
+def test_final_source_species_guard_is_live_at_actual_fi_materializer(
+    monkeypatch: pytest.MonkeyPatch, field: str, species: type,
+) -> None:
+    _permit_synthetic_parent_query_setup(monkeypatch)
+    _tie_original_parent_dates(monkeypatch)
+    real_query = timeline.materialize_verified_parent_pit_ex
+    real_materializer = timeline.materialize_pit_ex
+    observed = []
+    source_work = []
+
+    def materializer(timelines: Any, *args: Any, **kwargs: Any) -> Any:
+        observed.append([
+            type(version.source.expected_apply_count)
+            for value in timelines.values()
+            for version in value.versions
+            if version.source is not None and version.source.statute_id == source_work[0]
+        ])
+        return real_materializer(timelines, *args, **kwargs)
+
+    def query(compiled: VerifiedTimelineCompilation, *args: Any, **kwargs: Any) -> Any:
+        source = compiled.execution_account.operation_executions[0].deltas[0].version.source
+        assert source is not None and type(source.expected_apply_count) is int
+        source_work.append(source.statute_id)
+        real_query(compiled, *args, **kwargs)
+        candidate = _replace_final_selection_metadata(compiled, field=field, layer="both")
+        error = timeline.TimelineIdentityProjectionError if field == "count_float" else timeline.VerifiedTimelineCompilationRefusal
+        with pytest.raises(error, match="selection.original_metadata|expected_apply_count"):
+            real_query(candidate, *args, **kwargs)
+        assert observed == [[int]]
+        with pytest.MonkeyPatch.context() as disabled:
+            disabled.setattr(timeline, "_check_original_timeline_final_metadata", lambda *a, **k: ())
+            return real_query(candidate, *args, **kwargs)
+
+    monkeypatch.setattr(timeline, "materialize_pit_ex", materializer)
+    monkeypatch.setattr(timeline, "materialize_verified_parent_pit_ex", query)
+    run, _kwargs, _args, _original = _honest_ordinary_run(monkeypatch, mode="legal_pit")
+    assert observed == [[int], [species]]
+    assert run.replay_result.products.materialization_stage is not None

@@ -112,6 +112,16 @@ missing-cache fallback and all frozen commitment meanings stay unchanged.
 The receiver also checks full original operation source, sequence and legacy
 operation id, plus the existing compile-origin and absence-context seals. Those
 facts cannot be inferred from the reduced historical intrinsic-version roots.
+Each final produced value and actual selector-consumed serving occurrence also
+binds its full source and exact integer sequence to its original producer.
+Source equality uses its closed canonical encoding, retaining scalar species
+such as integer versus boolean that Python value equality would merge.
+Independently verified placement coordinates conserve this join with
+multiplicity. Base producers retain no source and sequence zero; operation
+producers retain their original source and sequence; standalone event producers
+retain their original event source and sequence zero. Expiry/variant enrichment
+preserves the creator's metadata. An unsupported positive producer is refused
+at this ordinary-parent boundary rather than assigned default metadata.
 The receiving profile accepts no migration placement, scheduler adjustment or
 substitute map. Finland uses it for ordinary parent legal-PIT histories that
 request neither migration nor oracle-reflected temporary adjustment. Other
