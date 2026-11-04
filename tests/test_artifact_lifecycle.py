@@ -6,8 +6,12 @@ a later withdrawal must not read as current status.
 
 from dataclasses import replace
 
+import pytest
+
 from lawvm.core.artifact_lifecycle import (
     ArtifactFamilyId,
+    ArtifactLifecycleAccount,
+    ArtifactLifecycleError,
     ArtifactLifecycleResidualCode,
     ArtifactLifecycleStore,
     LifecycleEventKind,
@@ -24,6 +28,7 @@ from lawvm.core.public_claim_evaluation import (
     manifest_rules,
 )
 from lawvm.core.public_claim_lifecycle import (
+    PublicClaimLifecycleError,
     make_lifecycle_event,
     project_lifecycle,
     publish_public_claim_events,
@@ -248,3 +253,184 @@ def test_store_replay_retains_tampered_root_as_residual() -> None:
     assert any(
         item.code is ArtifactLifecycleResidualCode.ACCOUNT_ROOT_MISMATCH for item in residuals
     )
+    assert store.get(ArtifactFamilyId.STAGE_ARTIFACT, owner.account_id) is account
+
+
+def _withdrawn_owner() -> tuple[StageArtifactLifecycleOwner, ArtifactLifecycleAccount]:
+    store = ArtifactLifecycleStore()
+    owner = StageArtifactLifecycleOwner(
+        store=store, stage_id="stage.adoption", request_root=_root("adoption-request"),
+    )
+    owner.publish(artifact_root=_root("adoption-artifact"), witness_root=_root("adoption-publish"))
+    prefix = store.get(ArtifactFamilyId.STAGE_ARTIFACT, owner.account_id)
+    assert prefix is not None
+    owner.record(
+        artifact_root=_root("adoption-artifact"), event_kind=LifecycleEventKind.WITHDRAWAL,
+        reason_code="source_retracted", witness_root=_root("adoption-withdraw"),
+    )
+    return owner, prefix
+
+
+@pytest.mark.parametrize("operation", ("install", "replay", "replay_bad_root"))
+def test_historical_recovery_cannot_rewind_actual_current_query(operation: str) -> None:
+    owner, prefix = _withdrawn_owner()
+    current = owner.store.get(ArtifactFamilyId.STAGE_ARTIFACT, owner.account_id)
+    before = owner.query_current()
+    subject = prefix.events[0].subject_id
+    assert before.latest_kind_for(subject) is LifecycleEventKind.WITHDRAWAL
+    assert not owner.query_current(events=prefix.events).claims_current
+    if operation == "install":
+        with pytest.raises(ArtifactLifecycleError, match="nonempty lifecycle account"):
+            owner.store.install_account(prefix)
+    else:
+        proposed = replace(prefix)
+        if operation == "replay_bad_root":
+            object.__setattr__(proposed, "account_root", _root("bad-persisted-root"))
+        rebuilt, residuals = owner.store.replay(proposed)
+        assert rebuilt == prefix
+        assert bool(residuals) is (operation == "replay_bad_root")
+        assert not owner.query_current(events=rebuilt.events).claims_current
+    assert owner.store.get(ArtifactFamilyId.STAGE_ARTIFACT, owner.account_id) is current
+    assert owner.query_current() == before
+
+
+@pytest.mark.parametrize("opened_empty", (False, True))
+def test_bootstrap_exact_retry_and_append_remain_positive(opened_empty: bool) -> None:
+    owner, prefix = _withdrawn_owner()
+    store = ArtifactLifecycleStore()
+    if opened_empty:
+        store.open_account(family_id=prefix.family_id, account_id=prefix.account_id)
+    rebuilt, residuals = store.replay(prefix)
+    assert not residuals and rebuilt == prefix
+    initial = store.get(prefix.family_id, prefix.account_id)
+    if opened_empty:
+        assert initial is not None and not initial.events
+    else:
+        assert initial is None
+    head = store.install_account(rebuilt)
+    assert head == store.install_account(replace(rebuilt))
+    restored_owner = StageArtifactLifecycleOwner(
+        store=store, stage_id=owner.stage_id, request_root=owner.request_root,
+    )
+    assert restored_owner.query_current().latest_kind_for(prefix.events[0].subject_id) is LifecycleEventKind.PUBLICATION
+    restored_owner.record(
+        artifact_root=_root("adoption-artifact"), event_kind=LifecycleEventKind.WITHDRAWAL,
+        reason_code="source_retracted", witness_root=_root("adoption-withdraw"),
+    )
+    assert restored_owner.query_current().latest_kind_for(prefix.events[0].subject_id) is LifecycleEventKind.WITHDRAWAL
+    assert store.current_head(prefix.family_id, prefix.account_id) == owner.current_head()
+
+
+@pytest.mark.parametrize("longer", (False, True))
+def test_install_refuses_divergent_history_without_changing_other_accounts(longer: bool) -> None:
+    owner, prefix = _withdrawn_owner()
+    before = owner.query_current()
+    fork_store = ArtifactLifecycleStore()
+    fork_store.install_account(prefix)
+    fork_owner = StageArtifactLifecycleOwner(
+        store=fork_store, stage_id=owner.stage_id, request_root=owner.request_root,
+    )
+    fork_owner.record(
+        artifact_root=_root("adoption-artifact"), event_kind=LifecycleEventKind.TAINT,
+        reason_code="different_history", witness_root=_root("fork-taint"),
+    )
+    if longer:
+        fork_owner.record(
+            artifact_root=_root("adoption-artifact"), event_kind=LifecycleEventKind.RESTORATION,
+            reason_code="fork_restored", witness_root=_root("fork-restore"),
+        )
+    fork = fork_store.get(prefix.family_id, prefix.account_id)
+    assert fork is not None
+    with pytest.raises(ArtifactLifecycleError, match="nonempty lifecycle account"):
+        owner.store.install_account(fork)
+    assert owner.query_current() == before
+    other = StageArtifactLifecycleOwner(
+        store=owner.store, stage_id="unrelated", request_root=_root("other-request"),
+    )
+    other.publish(artifact_root=_root("other-artifact"), witness_root=_root("other-publish"))
+    assert other.query_current().claims_current
+    assert owner.query_current() == before
+
+
+@pytest.mark.parametrize("field", ("event_root", "account_head_root", "account_root", "head_sequence", "head_sequence_bool"))
+def test_corrupted_persisted_fields_remain_evidence_without_adoption(field: str) -> None:
+    owner, prefix = _withdrawn_owner()
+    before = owner.query_current()
+    candidate = replace(prefix)
+    if field.startswith("head_sequence"):
+        object.__setattr__(candidate, "head_sequence", True if field.endswith("bool") else 99)
+    else:
+        object.__setattr__(candidate, field, _root("tampered-" + field))
+    rebuilt, residuals = owner.store.replay(candidate)
+    assert rebuilt == prefix and residuals
+    assert {row.subject for row in residuals} == {"head_sequence" if field.startswith("head_sequence") else field}
+    with pytest.raises(ArtifactLifecycleError, match="persisted account disagreements"):
+        owner.store.install_account(candidate)
+    assert owner.query_current() == before
+
+
+def test_invalid_history_cannot_initialize_an_account() -> None:
+    _owner, prefix = _withdrawn_owner()
+    invalid = ArtifactLifecycleAccount(
+        family_id=prefix.family_id, account_id=prefix.account_id,
+        events=(replace(prefix.events[0], sequence=2),),
+    )
+    store = ArtifactLifecycleStore()
+    with pytest.raises(ArtifactLifecycleError, match="account with residuals"):
+        store.install_account(invalid)
+    assert store.current_head(prefix.family_id, prefix.account_id) is None
+
+
+def test_replay_refuses_foreign_root_behavior_without_changing_head() -> None:
+    class HostileRoot:
+        def __eq__(self, other: object) -> bool:
+            raise AssertionError("unadmitted persisted root delegated equality")
+
+    owner, prefix = _withdrawn_owner()
+    before = owner.query_current()
+    candidate = replace(prefix)
+    object.__setattr__(candidate, "account_root", HostileRoot())
+    with pytest.raises(ArtifactLifecycleError, match="roots must be exact strings"):
+        owner.store.replay(candidate)
+    with pytest.raises(ArtifactLifecycleError, match="roots must be exact strings"):
+        owner.store.install_account(candidate)
+    assert owner.query_current() == before
+
+
+def test_install_guard_is_live_at_the_store_owned_current_query(monkeypatch: pytest.MonkeyPatch) -> None:
+    import lawvm.core.artifact_lifecycle.store as lifecycle_store
+
+    owner, prefix = _withdrawn_owner()
+    subject = prefix.events[0].subject_id
+    with pytest.raises(ArtifactLifecycleError, match="nonempty lifecycle account"):
+        owner.store.install_account(prefix)
+    assert owner.query_current().latest_kind_for(subject) is LifecycleEventKind.WITHDRAWAL
+    monkeypatch.setattr(lifecycle_store, "_installation_preserves_current_head", lambda *args: True)
+    owner.store.install_account(prefix)
+    unsafe = owner.query_current()
+    assert unsafe.claims_current and unsafe.latest_kind_for(subject) is LifecycleEventKind.PUBLICATION
+
+
+def test_public_publisher_and_query_keep_their_current_withdrawal() -> None:
+    evaluation = _evaluation()
+    registered = register_lifecycle_event(evaluation)
+    withdrawn = make_lifecycle_event(
+        evaluation, PublicClaimLifecycleStatus.WITHDRAWN, prior_events=(registered,),
+        evaluations=(evaluation,), reason_code="source_retracted",
+    )
+    store = ArtifactLifecycleStore()
+    head = publish_public_claim_events(store, (evaluation,), (registered, withdrawn))
+    current = store.get(head.family_id, head.account_id)
+    assert current is not None
+    prefix = ArtifactLifecycleAccount(
+        family_id=current.family_id, account_id=current.account_id, events=current.events[:1],
+    )
+    before = query_public_claim_current(store, (evaluation,))
+    with pytest.raises(PublicClaimLifecycleError, match="already has store-backed events"):
+        publish_public_claim_events(store, (evaluation,), (registered,))
+    with pytest.raises(ArtifactLifecycleError, match="nonempty lifecycle account"):
+        store.install_account(prefix)
+    rebuilt, residuals = store.replay(prefix)
+    assert rebuilt == prefix and not residuals
+    assert query_public_claim_current(store, (evaluation,)) == before
+    assert before.latest_kind_for(evaluation.evaluation_id) is LifecycleEventKind.WITHDRAWAL

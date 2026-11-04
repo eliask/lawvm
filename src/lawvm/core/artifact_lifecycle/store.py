@@ -1,9 +1,10 @@
 """In-memory durable append-only store for artifact-family lifecycle accounts.
 
 The store is the canonical current-head owner for registered family accounts.
-Replay rebuilds an account from its immutable event tuple and re-derives
-roots; a mutated persisted root becomes a typed residual rather than a silent
-rewrite.
+Replay rebuilds an account from its immutable event tuple without adopting
+it; a mutated persisted root remains a typed residual. Installation initializes
+an absent/empty account or repeats its exact current value. Existing accounts
+advance through append, never by replacing their history with a rebuilt prefix.
 """
 
 from collections.abc import Mapping, Sequence
@@ -122,6 +123,14 @@ def observe_dependency_staleness(
                 )
             )
     return tuple(observations)
+
+
+def _installation_preserves_current_head(
+    current: ArtifactLifecycleAccount | None,
+    candidate: ArtifactLifecycleAccount,
+) -> bool:
+    """Initialization or an exact retry cannot erase a known later event."""
+    return current is None or not current.events or current.account_root == candidate.account_root
 
 
 class ArtifactLifecycleStore:
@@ -255,14 +264,24 @@ class ArtifactLifecycleStore:
         return event, new_account.current_head_commitment()
 
     def install_account(self, account: ArtifactLifecycleAccount) -> CurrentHeadCommitment:
-        """Install a fully rebuilt account as the durable current head."""
+        """Initialize an absent/empty account or retry its exact current value.
+
+        A valid historical account is not permission to replace a nonempty
+        head. Use append to advance an existing account.
+        """
 
         if type(account) is not ArtifactLifecycleAccount:
             raise ArtifactLifecycleError("account must ArtifactLifecycleAccount")
+        rebuilt, root_residuals = self.replay(account)
+        if root_residuals:
+            raise ArtifactLifecycleError(
+                "cannot install an account with persisted account disagreements: "
+                + ", ".join(item.subject for item in root_residuals)
+            )
         check = project_artifact_lifecycle(
-            family_id=account.family_id,
-            account_id=account.account_id,
-            events=account.events,
+            family_id=rebuilt.family_id,
+            account_id=rebuilt.account_id,
+            events=rebuilt.events,
             view_kind=LifecycleViewKind.HISTORICAL,
         )
         if check.residuals:
@@ -270,15 +289,27 @@ class ArtifactLifecycleStore:
                 "cannot install an account with residuals: "
                 + ", ".join(item.code.value for item in check.residuals)
             )
-        self._accounts[(account.family_id, account.account_id)] = account
-        return account.current_head_commitment()
+        key = (rebuilt.family_id, rebuilt.account_id)
+        current = self.get(*key)
+        if not _installation_preserves_current_head(current, rebuilt):
+            raise ArtifactLifecycleError(
+                "cannot replace a nonempty lifecycle account; append new events"
+            )
+        self._accounts[key] = rebuilt
+        return rebuilt.current_head_commitment()
 
     def replay(
         self,
         account: ArtifactLifecycleAccount,
     ) -> tuple[ArtifactLifecycleAccount, tuple[ArtifactLifecycleResidual, ...]]:
-        """Rebuild an account from immutable rows and retain root mismatches."""
+        """Rebuild historical evidence without installing a current head."""
 
+        if type(account) is not ArtifactLifecycleAccount:
+            raise ArtifactLifecycleError("account must ArtifactLifecycleAccount")
+        if any(type(root) is not str for root in (
+            account.event_root, account.account_head_root, account.account_root,
+        )):
+            raise ArtifactLifecycleError("persisted account roots must be exact strings")
         rebuilt = ArtifactLifecycleAccount(
             family_id=account.family_id,
             account_id=account.account_id,
@@ -312,9 +343,21 @@ class ArtifactLifecycleStore:
                     references=(rebuilt.account_root, account.account_root),
                 )
             )
-        # Durable store adopts the rebuilt rows; mismatched persisted roots
-        # remain visible as residuals rather than silent acceptance.
-        self._accounts[(rebuilt.family_id, rebuilt.account_id)] = rebuilt
+        recorded_sequence = account.head_sequence
+        if type(recorded_sequence) is not int or recorded_sequence != rebuilt.head_sequence:
+            detail = (
+                f"persisted head sequence {recorded_sequence!r} differs from rebuilt {rebuilt.head_sequence}"
+                if type(recorded_sequence) in {int, bool}
+                else "persisted head sequence must be an exact integer"
+            )
+            residuals.append(
+                ArtifactLifecycleResidual(
+                    code=ArtifactLifecycleResidualCode.ACCOUNT_HEAD_MISMATCH,
+                    subject="head_sequence",
+                    detail=detail,
+                    references=(rebuilt.account_head_root, account.account_head_root),
+                )
+            )
         return rebuilt, tuple(residuals)
 
     def query_current(
