@@ -1,6 +1,9 @@
 """Conformance tests for the storage-neutral two-consumer stream boundary."""
 
 from datetime import UTC, datetime
+from dataclasses import replace
+import inspect
+import sys
 from pathlib import Path
 import hashlib
 import sqlite3
@@ -66,6 +69,208 @@ def _request(
         idempotency_key=key,
         actor="tests",
     )
+
+
+def test_requested_prefix_and_head_require_complete_population(tmp_path: Path) -> None:
+    store = SemanticStreamStore(tmp_path / "stream.sqlite", clock=_test_fixed_clock)
+    with pytest.raises(SemanticStoreError):
+        store.read_stream(stream_id="test:absent", target_generation=1)
+    assert store.read_stream(stream_id="test:absent", target_generation=0) == ()
+    ref = _payload_reference(store)
+    first = store.append(_request(ref))
+    store.append(_request(ref, head=first.head_hash, generation=1, key="request-2"))
+    with sqlite3.connect(store.path) as connection:
+        connection.execute("DELETE FROM semantic_requests WHERE generation = 2")
+        connection.execute("DELETE FROM semantic_events WHERE generation = 2")
+    assert len(store.read_stream(stream_id="test:stream", target_generation=1)) == 1
+    with pytest.raises(SemanticStoreError):
+        store.read_stream(stream_id="test:stream", target_generation=2)
+    # The hash agrees with event 1, but the recorded head generation does not.
+    with sqlite3.connect(store.path) as connection:
+        connection.execute("UPDATE semantic_streams SET head_hash = ?", (first.head_hash,))
+    with pytest.raises(SemanticStoreError):
+        store.read_stream(stream_id="test:stream")
+
+
+def test_append_rejects_reference_length_and_request_row_disagreement(tmp_path: Path) -> None:
+    store = SemanticStreamStore(tmp_path / "stream.sqlite", clock=_test_fixed_clock)
+    ref = _payload_reference(store)
+    with pytest.raises(SemanticStoreError):
+        store.append(_request(replace(ref, payload_length=ref.payload_length + 1)))
+    request = _request(ref)
+    store.append(request)
+    with sqlite3.connect(store.path) as connection:
+        connection.execute("UPDATE semantic_requests SET generation = 7")
+    with pytest.raises(SemanticStoreError):
+        store.read_stream(stream_id="test:stream")
+    with pytest.raises(SemanticStoreError):
+        store.append(request)
+
+
+def test_resealed_event_must_still_match_its_original_request(tmp_path: Path) -> None:
+    store = SemanticStreamStore(tmp_path / "stream.sqlite", clock=_test_fixed_clock)
+    request = _request(_payload_reference(store))
+    store.append(request)
+    event = store.read_stream(stream_id=request.stream_id)[0]
+    forged = replace(event, actor="foreign-actor", event_hash="")
+    with sqlite3.connect(store.path) as connection:
+        connection.execute(
+            "UPDATE semantic_events SET actor = ?, event_hash = ? WHERE event_hash = ?",
+            (forged.actor, forged.event_hash, event.event_hash),
+        )
+        connection.execute(
+            "UPDATE semantic_requests SET event_hash = ? WHERE event_hash = ?",
+            (forged.event_hash, event.event_hash),
+        )
+        connection.execute(
+            "UPDATE semantic_streams SET head_hash = ? WHERE stream_id = ?",
+            (forged.event_hash, event.stream_id),
+        )
+    with pytest.raises(SemanticStoreError):
+        store.read_stream(stream_id=request.stream_id)
+    with pytest.raises(SemanticStoreError):
+        store.append(request)
+
+
+@pytest.mark.parametrize("remove_head", (True, False))
+def test_fi_observation_reader_rejects_orphaned_current_events(
+    tmp_path: Path, remove_head: bool,
+) -> None:
+    store = SemanticStreamStore(tmp_path / "stream.sqlite", clock=_test_fixed_clock)
+    identity = build_finland_bench_verification_identity(
+        run_label="fixture",
+        inputs=FinlandBenchVerificationIdentityInputs(
+            corpus_snapshot=None, source_bundle_version=None, execution_environment=None,
+            capability_profile=None, checker_profile_id=None, checker_profile_root=None,
+            selection_policy_id=None, verification_scope=None,
+        ),
+    )
+    stream = "fi:verification:fixture"
+    FinlandBenchVerificationStreamAdapter.append_observation(
+        store=store, stream_id=stream, identity=identity,
+        expected_head=store.read_head(stream_id=stream), idempotency_key="one", actor="tests",
+    )
+    assert len(FinlandBenchVerificationStreamAdapter.read_observations(store=store, stream_id=stream)) == 1
+    with sqlite3.connect(store.path) as connection:
+        if remove_head:
+            connection.execute("DELETE FROM semantic_streams WHERE stream_id = ?", (stream,))
+        else:
+            connection.execute(
+                "UPDATE semantic_streams SET generation = 0, head_hash = NULL WHERE stream_id = ?",
+                (stream,),
+            )
+    with pytest.raises(SemanticStoreError):
+        FinlandBenchVerificationStreamAdapter.read_observations(store=store, stream_id=stream)
+    assert store.read_stream(stream_id=stream, target_generation=0) == ()
+
+
+def test_full_read_uses_one_snapshot_across_concurrent_append(tmp_path: Path) -> None:
+    path = tmp_path / "stream.sqlite"
+    reader = SemanticStreamStore(path, clock=_test_fixed_clock)
+    first = reader.append(_request(_payload_reference(reader)))
+    writer = SemanticStreamStore(path, clock=_test_fixed_clock)
+    second_ref = _payload_reference(writer, b"second")
+    second_request = _request(second_ref, head=first.head_hash, generation=1, key="two")
+    appended = False
+
+    def trace(statement: str) -> None:
+        nonlocal appended
+        if not appended and statement.startswith("SELECT * FROM semantic_events"):
+            appended = True
+            writer.append(second_request)
+
+    assert reader._connection is not None
+    reader._connection.set_trace_callback(trace)
+    try:
+        assert len(reader.read_stream(stream_id="test:stream")) == 1
+    finally:
+        reader._connection.set_trace_callback(None)
+    assert appended
+    assert len(reader.read_stream(stream_id="test:stream")) == 2
+
+
+def test_interrupted_snapshot_acquisition_does_not_leave_transaction_open(tmp_path: Path) -> None:
+    store = SemanticStreamStore(tmp_path / "stream.sqlite", clock=_test_fixed_clock)
+    ref = _payload_reference(store)
+    lines, first_line = inspect.getsourcelines(SemanticStreamStore.read_stream)
+    target = next(
+        first_line + offset
+        for offset, line in enumerate(lines)
+        if line.strip() == "stream_row = connection.execute("
+    )
+
+    def interrupt(frame, event, arg):
+        if frame.f_code is SemanticStreamStore.read_stream.__code__ and event == "line" and frame.f_lineno == target:
+            sys.settrace(None)
+            raise KeyboardInterrupt("after BEGIN")
+        return interrupt
+
+    try:
+        sys.settrace(interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            store.read_stream(stream_id="test:stream")
+    finally:
+        sys.settrace(None)
+    assert store._connection is not None and not store._connection.in_transaction
+    assert store.append(_request(ref)).generation == 1
+
+
+@pytest.mark.parametrize("fail_insert", (False, True))
+def test_reentrant_read_does_not_end_callers_write_transaction(
+    tmp_path: Path, fail_insert: bool,
+) -> None:
+    reading = False
+    observed: list[int] = []
+
+    def clock() -> datetime:
+        if reading:
+            observed.append(len(store.read_stream(stream_id="test:stream")))
+        return _TEST_FIXED_NOW
+
+    store = SemanticStreamStore(tmp_path / "stream.sqlite", clock=clock)
+    ref = _payload_reference(store)
+    if fail_insert:
+        with sqlite3.connect(store.path) as connection:
+            connection.execute(
+                "CREATE TRIGGER reject_request BEFORE INSERT ON semantic_requests "
+                "BEGIN SELECT RAISE(ABORT, 'injected failure'); END"
+            )
+    reading = True
+    if fail_insert:
+        with pytest.raises(SemanticStoreError):
+            store.append(_request(ref))
+    else:
+        assert store.append(_request(ref)).generation == 1
+    assert observed == [0]
+    assert len(store.read_stream(stream_id="test:stream")) == (0 if fail_insert else 1)
+
+
+@pytest.mark.parametrize("error_type", (ValueError, KeyboardInterrupt))
+@pytest.mark.parametrize("operation", ("object", "append"))
+def test_uncommitted_exit_is_rolled_back_before_next_write(
+    tmp_path: Path, error_type: type[BaseException], operation: str,
+) -> None:
+    fail = False
+
+    def clock() -> datetime:
+        if fail:
+            raise error_type("clock interrupted")
+        return _TEST_FIXED_NOW
+
+    store = SemanticStreamStore(tmp_path / "stream.sqlite", clock=clock)
+    ref = _payload_reference(store) if operation == "append" else None
+    fail = True
+    with pytest.raises(error_type):
+        if ref is None:
+            _payload_reference(store)
+        else:
+            store.append(_request(ref))
+    assert store._connection is not None and not store._connection.in_transaction
+    fail = False
+    if ref is None:
+        assert _payload_reference(store).payload_length == len(b"record-1")
+    else:
+        assert store.append(_request(ref)).generation == 1
 
 
 def test_object_publication_is_content_addressed_and_reopenable(tmp_path: Path) -> None:

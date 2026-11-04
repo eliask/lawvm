@@ -569,7 +569,11 @@ class SemanticStreamStore:
                 f"immutable object publication failed: {error}",
             ) from error
         finally:
-            self._release_connection()
+            try:
+                if connection.in_transaction:
+                    connection.rollback()
+            finally:
+                self._release_connection()
         return reference
 
     def read_object(self, *, schema_id: str, object_id: str) -> bytes:
@@ -665,6 +669,10 @@ class SemanticStreamStore:
                     event.stream_id != request.stream_id
                     or event.request_hash != request.request_hash
                     or event.record != request.record
+                    or stored_request["stream_id"] != event.stream_id
+                    or stored_request["generation"] != event.generation
+                    or stored_request["committed_at"] != event.committed_at
+                    or event.idempotency_key != request.idempotency_key
                 ):
                     raise SemanticStoreError(
                         SemanticStoreErrorCode.CORRUPT_STREAM,
@@ -796,7 +804,11 @@ class SemanticStreamStore:
                 f"stream append failed: {error}",
             ) from error
         finally:
-            self._release_connection()
+            try:
+                if connection.in_transaction:
+                    connection.rollback()
+            finally:
+                self._release_connection()
 
     def read_stream(
         self,
@@ -810,12 +822,30 @@ class SemanticStreamStore:
         if target_generation is not None:
             _generation(target_generation, "target_generation")
         connection = self._connect()
+        had_transaction = connection.in_transaction
         try:
+            # Head, event population and request closures must come from the
+            # same SQLite snapshot, including across other store instances. A
+            # reentrant read already belongs to its caller's transaction.
+            if not had_transaction:
+                connection.execute("BEGIN")
             stream_row = connection.execute(
                 "SELECT head_hash, generation FROM semantic_streams WHERE stream_id = ?",
                 (stream,),
             ).fetchone()
             if stream_row is None:
+                if target_generation is not None and target_generation != 0:
+                    raise SemanticStoreError(
+                        SemanticStoreErrorCode.STREAM_NOT_FOUND,
+                        f"stream {stream!r} has no generation {target_generation}",
+                    )
+                if target_generation is None and connection.execute(
+                    "SELECT 1 FROM semantic_events WHERE stream_id = ? LIMIT 1", (stream,)
+                ).fetchone() is not None:
+                    raise SemanticStoreError(
+                        SemanticStoreErrorCode.CORRUPT_STREAM,
+                        f"stream {stream!r} has events but no current head",
+                    )
                 return ()
             current_head = stream_row["head_hash"]
             current_head_hash = None if current_head is None else _sqlite_text(current_head, "stream head_hash")
@@ -826,11 +856,17 @@ class SemanticStreamStore:
                     SemanticStoreErrorCode.STREAM_NOT_FOUND,
                     f"stream {stream!r} has no generation {requested_generation}",
                 )
-            rows = connection.execute(
-                "SELECT * FROM semantic_events WHERE stream_id = ? "
-                "AND generation <= ? ORDER BY generation ASC",
-                (stream, requested_generation),
-            ).fetchall()
+            if target_generation is None:
+                rows = connection.execute(
+                    "SELECT * FROM semantic_events WHERE stream_id = ? ORDER BY generation ASC",
+                    (stream,),
+                ).fetchall()
+            else:
+                rows = connection.execute(
+                    "SELECT * FROM semantic_events WHERE stream_id = ? "
+                    "AND generation <= ? ORDER BY generation ASC",
+                    (stream, requested_generation),
+                ).fetchall()
             events: list[SemanticStreamEvent] = []
             previous: str | None = None
             for expected_generation, row in enumerate(rows, start=1):
@@ -845,27 +881,42 @@ class SemanticStreamStore:
                     )
                 self._verify_event_object(connection, event)
                 request_row = connection.execute(
-                    "SELECT request_hash, event_hash, stream_id, generation "
+                    "SELECT request_hash, event_hash, stream_id, generation, committed_at "
                     "FROM semantic_requests WHERE idempotency_key = ?",
                     (event.idempotency_key,),
                 ).fetchone()
-                if request_row is None or request_row["event_hash"] != event.event_hash:
+                if request_row is None or (
+                    request_row["event_hash"] != event.event_hash
+                    or request_row["request_hash"] != event.request_hash
+                    or request_row["stream_id"] != event.stream_id
+                    or request_row["generation"] != event.generation
+                    or request_row["committed_at"] != event.committed_at
+                ):
                     raise SemanticStoreError(
                         SemanticStoreErrorCode.CORRUPT_STREAM,
                         f"stream {stream!r} event {event.event_hash} has no request closure",
                     )
                 events.append(event)
                 previous = event.event_hash
+            if len(events) != requested_generation:
+                raise SemanticStoreError(
+                    SemanticStoreErrorCode.CORRUPT_STREAM,
+                    f"stream {stream!r} does not contain the complete requested prefix",
+                )
             expected_head = None if requested_generation == 0 else previous
             if target_generation is None:
-                if expected_head != current_head_hash or requested_generation != current_generation:
+                if expected_head != current_head_hash:
                     raise SemanticStoreError(
                         SemanticStoreErrorCode.CORRUPT_STREAM,
                         f"stream {stream!r} head does not match its verified event chain",
                     )
             return tuple(events)
         finally:
-            self._release_connection()
+            try:
+                if not had_transaction and connection.in_transaction:
+                    connection.rollback()
+            finally:
+                self._release_connection()
 
     def rebuild_projection(
         self,
@@ -908,7 +959,11 @@ class SemanticStreamStore:
         payload = _sqlite_bytes(row["payload"], "object payload")
         payload_length = row["payload_length"]
         payload_hash = _sqlite_text(row["payload_hash"], "object payload_hash")
-        if schema != reference.schema_id or payload_length != len(payload):
+        if (
+            schema != reference.schema_id
+            or payload_length != len(payload)
+            or reference.payload_length != len(payload)
+        ):
             raise SemanticStoreError(
                 SemanticStoreErrorCode.CORRUPT_OBJECT,
                 f"object {reference.object_id} schema/length disagrees with its reference",
@@ -949,7 +1004,7 @@ class SemanticStreamStore:
                 object_id=_sqlite_text(row["object_id"], "event object_id"),
                 payload_length=_generation(row["payload_length"], "event payload_length"),
             )
-            return SemanticStreamEvent(
+            event = SemanticStreamEvent(
                 stream_id=_sqlite_text(row["stream_id"], "event stream_id"),
                 generation=_generation(row["generation"], "event generation"),
                 previous_head_hash=previous,
@@ -960,6 +1015,18 @@ class SemanticStreamStore:
                 committed_at=_sqlite_text(row["committed_at"], "event committed_at"),
                 event_hash=_sqlite_text(row["event_hash"], "event_hash"),
             )
+            # The stored request hash commits the prior head and the actual
+            # event inputs, not merely the copy in the idempotency row.
+            SemanticStreamAppendRequest(
+                stream_id=event.stream_id,
+                expected_head_hash=event.previous_head_hash,
+                expected_generation=event.generation - 1,
+                record=event.record,
+                idempotency_key=event.idempotency_key,
+                actor=event.actor,
+                request_hash=event.request_hash,
+            )
+            return event
         except (TypeError, ValueError) as error:
             raise SemanticStoreError(
                 SemanticStoreErrorCode.CORRUPT_STREAM,
