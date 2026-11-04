@@ -1,5 +1,10 @@
 """Tests for lawvm.substrate.worker_pool — managed_executor and open_farchive_immutable."""
 import pickle
+import json
+import os
+import signal
+import subprocess
+import sys
 import time
 from concurrent.futures import as_completed
 from pathlib import Path
@@ -58,12 +63,105 @@ def test_managed_executor_signal_cleanup_does_not_wait_again(monkeypatch) -> Non
         def shutdown(self, *, wait: bool, cancel_futures: bool = False) -> None:
             shutdown_calls.append((wait, cancel_futures))
 
+        def kill_workers(self) -> None:
+            shutdown_calls.append((False, True))
+
     monkeypatch.setattr(worker_pool, "ProcessPoolExecutor", _FakeExecutor)
     with pytest.raises(KeyboardInterrupt):
         with worker_pool.managed_executor(2):
             raise KeyboardInterrupt
 
     assert shutdown_calls == [(False, True)]
+
+
+def _gated_stop_worker(directory: str) -> None:
+    root = Path(directory)
+    (root / "started").touch()
+    deadline = time.monotonic() + 10
+    while not (root / "release").exists():
+        if time.monotonic() > deadline:
+            return
+        time.sleep(0.01)
+    (root / "completed").touch()
+
+
+def _worker_stop_process_probe(mode: str, directory: str) -> None:
+    """Disposable parent observes its real child, independently of futures."""
+    root = Path(directory)
+    original = (signal.getsignal(signal.SIGINT), signal.getsignal(signal.SIGTERM))
+    child = None
+    stop_failure = None
+    if mode == "disabled":
+        # Predecessor control: cancelling pending work leaves the active call.
+        worker_pool.ProcessPoolExecutor.kill_workers = (
+            lambda self: self.shutdown(wait=False, cancel_futures=True)
+        )
+    elif mode == "failure":
+        def fail_kill(self) -> None:
+            raise OSError("injected worker kill failure")
+
+        worker_pool.ProcessPoolExecutor.kill_workers = fail_kill
+    try:
+        try:
+            with managed_executor(1) as pool:
+                future = pool.submit(_gated_stop_worker, directory)
+                deadline = time.monotonic() + 6
+                while not (root / "started").exists():
+                    if time.monotonic() > deadline:
+                        raise RuntimeError("child startup timeout")
+                    time.sleep(0.01)
+                # Observation only: production uses the public executor API.
+                child, = pool._processes.values()
+                if mode == "normal":
+                    (root / "release").touch()
+                elif mode in {"interrupt", "disabled", "failure"}:
+                    raise KeyboardInterrupt
+                else:
+                    os.kill(os.getpid(), getattr(signal, mode))
+        except KeyboardInterrupt:
+            pass
+        except SystemExit as exc:
+            assert mode == "SIGTERM" and exc.code == 128 + signal.SIGTERM
+        except RuntimeError as exc:
+            assert mode == "failure"
+            assert "worker exit is unconfirmed" in str(exc)
+            assert isinstance(exc.__cause__, OSError)
+            assert isinstance(exc.__cause__.__context__, KeyboardInterrupt)
+            stop_failure = str(exc)
+        assert child is not None
+        child.join(timeout=0.25 if mode in {"disabled", "failure"} else 5)
+        alive = child.is_alive()
+        if mode in {"disabled", "failure"}:
+            (root / "release").touch()
+            future.result(timeout=5)
+            pool.shutdown(wait=True)
+            child.join(timeout=5)
+        print(json.dumps({
+            "child_alive_after_stop": alive,
+            "child_completed": (root / "completed").exists(),
+            "stop_failure": stop_failure,
+            "handlers_restored": original == (
+                signal.getsignal(signal.SIGINT), signal.getsignal(signal.SIGTERM),
+            ),
+        }))
+    finally:
+        (root / "release").touch()
+        if child is not None and child.is_alive():
+            child.kill()
+            child.join(timeout=5)
+
+
+@pytest.mark.parametrize("mode", ("interrupt", "SIGINT", "SIGTERM", "normal", "disabled", "failure"))
+def test_managed_executor_real_active_child_stop(tmp_path: Path, mode: str) -> None:
+    completed = subprocess.run(
+        [sys.executable, __file__, "--stop-probe", mode, str(tmp_path)],
+        capture_output=True, text=True, timeout=20, check=True,
+    )
+    observed = json.loads(completed.stdout)
+    assert observed["handlers_restored"]
+    assert observed["child_alive_after_stop"] is (mode in {"disabled", "failure"})
+    assert observed["child_completed"] is (mode in {"normal", "disabled", "failure"})
+    assert bool(observed["stop_failure"]) is (mode == "failure")
 
 
 def _noop_init(val: int) -> None:
@@ -309,3 +407,7 @@ def test_us_bench_worker_init_is_picklable() -> None:
 
     pickled = pickle.dumps(us_worker_init)
     assert pickle.loads(pickled) is us_worker_init
+
+
+if __name__ == "__main__" and sys.argv[1:2] == ["--stop-probe"]:
+    _worker_stop_process_probe(sys.argv[2], sys.argv[3])

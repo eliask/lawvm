@@ -1,8 +1,8 @@
-"""Managed worker pool with cleanup guarantees.
+"""Managed worker pool with normal drain and explicit interruption cleanup.
 
-Provides a context manager for ProcessPoolExecutor that ensures worker
-processes are terminated on exit, signal (SIGTERM/SIGINT), or crash.
-Without this, workers forked from a killed parent survive as orphans.
+Normal context exit drains pending work. KeyboardInterrupt and handled
+SIGTERM/SIGINT request forcible worker shutdown. An exit hook is best effort;
+unhandled parent death, SIGKILL and interpreter crashes cannot run cleanup.
 
 Also provides :func:`open_farchive_immutable` for caller-owned sealed snapshots.
 Ordinary corpus readers must use WAL-aware read-only archive handles.
@@ -100,10 +100,12 @@ def managed_executor(
     initializer: Any | None = None,
     initargs: tuple[Any, ...] = (),
 ) -> Iterator[ProcessPoolExecutor]:
-    """Context manager wrapping ProcessPoolExecutor with guaranteed cleanup.
+    """Drain normal work; request worker kill on interruption or handled signal.
 
-    Registers an atexit handler and SIGTERM/SIGINT handlers so that worker
-    processes are forcibly terminated if the parent exits unexpectedly.
+    Python 3.14's public kill_workers() stops active workers as well as queued
+    work. Its return records a stop request, not observed process exit. The
+    atexit hook is best effort and does not cover abrupt parent death. A failed
+    kill request raises with its cause; worker exit remains unconfirmed.
 
     Usage::
 
@@ -112,8 +114,7 @@ def managed_executor(
             for f in as_completed(futures):
                 ...
 
-    The context manager also correctly handles KeyboardInterrupt: workers
-    are cancelled and the interrupt is re-raised to the caller.
+    KeyboardInterrupt requests worker kill and is re-raised to the caller.
     """
     kwargs: dict[str, Any] = {"max_workers": workers}
     if initializer is not None:
@@ -121,44 +122,23 @@ def managed_executor(
         kwargs["initargs"] = initargs
 
     executor = ProcessPoolExecutor(**kwargs)
-    terminated = False
+    stop_requested = False
 
     def _terminate() -> None:
-        nonlocal terminated
-        if terminated:
+        nonlocal stop_requested
+        if stop_requested:
             return
-        terminated = True
-        # ``executor.shutdown`` can race with signal-handler-driven teardown
-        # and raise acrossAsyncResult / BrokenProcessPool paths. Previously
-        # ``except Exception: pass`` silently swallowed to a no-op
-        # (AGENTS.md §1.10 silent-fallback). Now wrapped in ``named_swallow``
-        # so a typed Finding is logged at WARNING carrying the offending
-        # shutdown exception. The default is None (no return value used);
-        # emit-via-log keeps the swallow visible without aborting atexit-driven
-        # teardown during interpreter shutdown.
-        #
-        # log_emitter sanctioned (iter3 W2 §3.2 evidence-path audit):
-        # this swallow fires inside atexit + signal-handler-driven teardown
-        # paths (no caller-stack scope at all). There is no findings_out
-        # accumulator to plumb here — the teardown runs at process exit/signal,
-        # not within a per-statute compile fold. Per ``core/named_swallow.py``
-        # docstring's IO/utility-boundary sanctioned use, the swallow stays on
-        # the inline ``emit=lambda`` (stderr WARNING via ``_logger.warning``);
-        # per-statute evidence-ledger reach is structurally not applicable.
-        with named_swallow(
-            rule_id="tools_worker_pool_terminate_shutdown",
-            default=None,
-            jurisdiction=None,
-            clause_text=f"max_workers={workers} initializer={getattr(initializer, '__name__', None)}",
-            emit=lambda f: _logger.warning(
-                "named_swallow[%s] during executor shutdown: %s",
-                f.detail.get("rule_id", ""),
-                f.detail.get("exception_message", ""),
-            ),
-        ):
-            # cancel_futures=True requires Python 3.9+; available everywhere
-            # LawVM runs.
-            executor.shutdown(wait=False, cancel_futures=True)
+        stop_requested = True
+        try:
+            # shutdown(cancel_futures=True) leaves active calls running.
+            # Public since Python 3.14 (the project's minimum version).
+            executor.kill_workers()
+        except Exception as exc:
+            # A partial failure can occur after the executor discards its
+            # process handles. Do not claim exit or retry without custody.
+            raise RuntimeError(
+                "worker pool forcible shutdown failed; worker exit is unconfirmed"
+            ) from exc
 
     atexit.register(_terminate)
 
@@ -195,7 +175,7 @@ def managed_executor(
         raise
     finally:
         # Normal exit: clean shutdown (wait for in-flight work to finish).
-        # A signal path already performed non-waiting cancellation in
+        # A signal path already requested forcible worker shutdown in
         # ``_terminate``; waiting here would re-join every in-flight U.S. bench
         # worker and make Ctrl-C/timeout teardown appear hung.  Wrap in
         # ``named_swallow`` so a shutdown failure during finally is witnessed
@@ -212,7 +192,7 @@ def managed_executor(
         # use, the swallow stays on the inline ``emit=lambda`` (stderr WARNING
         # via ``_logger.warning``); per-statute evidence-ledger reach is
         # structurally not applicable.
-        if not terminated:
+        if not stop_requested:
             with named_swallow(
                 rule_id="tools_worker_pool_cleanup_shutdown",
                 default=None,
