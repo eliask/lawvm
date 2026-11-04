@@ -517,7 +517,11 @@ def test_compile_timelines_has_no_posthoc_plan_rail() -> None:
     assert "_append_observation_plan" not in source
     assert "candidate is cited" not in source
     assert "selected_iteration" in source
-    assert "_build_prewrite_compilation_plan" in source
+    assert "_build_prewrite_compilation_plan" not in source
+    assert "compute_incumbent_prewrite_plan" in source
+    assert "_project_prewrite_compilation_plan" in source
+    assert "_TimelineExecutionSelection" not in source
+    assert "prewrite_plan.observation_status" not in source
     assert "planner_input_out" not in source
     assert "TimelineBindingSeedInput" not in source
     assert "seed_timeline_target_binding_account" not in source
@@ -4156,8 +4160,9 @@ def test_timeline_observer_failure_is_unavailable_without_mutating_timelines() -
     assert dict(owned.finish_bundle.timelines) == ordinary
     assert owned.prewrite_plan.input_account_root.startswith("sha256:")
     assert owned.prewrite_plan.input_account_root != "not-a-root"
-    assert owned.prewrite_plan.declared_population_status == "complete"
-    assert owned.prewrite_plan.execution_observation_status == "not_observed"
+    assert owned.plan_observation is None
+    assert len(owned.prewrite_plan.operation_members) == len(owned.execution_account.original_operations)
+    assert owned.prewrite_plan.operation_members[0].selection_row.operation is operation
     assert owned.prewrite_plan.selected_operation_order
     assert owned.prewrite_plan.selected_operation_order[0].occurrence_index == 0
     rejected = cast(Any, compile_timelines_ex)
@@ -5214,3 +5219,151 @@ def test_timeline_identity_hash_captures_recursive_projection_guard(
     ):
         identity_module.timeline_identity_hash(projection)
     assert replacement_calls == 0
+
+
+def _incumbent_dependency_inputs():
+    address = LegalAddress(path=(("section", "1"),))
+    base = IRStatute(statute_id="test/incumbent-owned-plan", title="Plan", body=IRNode(
+        IRNodeKind.BODY, children=(IRNode(IRNodeKind.SECTION, label="1", text="base"),)))
+    producer = LegalOperation(op_id="producer", sequence=0, action=StructuralAction.REPLACE,
+        target=address, payload=IRNode(IRNodeKind.SECTION, label="1", text="producer"),
+        source=OperationSource(statute_id="2025/1", effective="2025-01-01"), group_id="producer-group")
+    dependent = LegalOperation(op_id="dependent", sequence=1, action=StructuralAction.REPLACE,
+        target=address, payload=IRNode(IRNodeKind.SECTION, label="1", text="dependent"),
+        source=OperationSource(statute_id="2025/2", effective="2025-01-01"), group_id="dependent-group",
+        target_version_dependency=TargetVersionDependency(source_statute_id="2025/1", target=address,
+            rule_id="test.incumbent.dependency", source_span=(0, 8)))
+    events = tuple(TemporalEvent(event_id="commence:" + operation.op_id, kind="commence",
+        scope=TemporalScope(target_statute=base.statute_id, exact_addresses=(address,)),
+        effective="2025-01-01", group_id=operation.group_id, source=operation.source)
+        for operation in (producer, dependent))
+    return base, (producer, dependent), events
+
+
+@pytest.mark.parametrize("mutation", ["order", "date", "drop", "exception"])
+def test_diagnostic_projection_cannot_change_actual_plan_execution_or_pit(monkeypatch, mutation):
+    base, operations, events = _incumbent_dependency_inputs()
+    baseline = compile_timelines_ex(base, list(operations), temporal_events=events, include_plan=True)
+    real = timeline_module.TimelineCompilationPlan
+
+    def project(**kwargs):
+        if kwargs.get("operations"):
+            if mutation == "exception":
+                raise ValueError("diagnostic projection unavailable")
+            if mutation == "order":
+                kwargs["selected_operation_order"] = tuple(reversed(kwargs["selected_operation_order"]))
+            elif mutation == "date":
+                kwargs["operations"] = tuple(dc_replace(row, effective="2099-01-01") for row in kwargs["operations"])
+            else:
+                kwargs["operations"] = ()
+                kwargs["selected_operation_order"] = ()
+                kwargs["dependencies"] = ()
+        return real(**kwargs)
+
+    monkeypatch.setattr(timeline_module, "TimelineCompilationPlan", project)
+    observed = compile_timelines_ex(base, list(operations), temporal_events=events, include_plan=True)
+    assert observed.timelines == baseline.timelines
+    assert observed.issues == baseline.issues
+    assert observed.frozen_output_product == baseline.frozen_output_product
+    before = baseline.version_index_account.execution_account
+    after = observed.version_index_account.execution_account
+    assert tuple((row.occurrence_ref, row.disposition, row.deltas) for row in after.operation_executions) == tuple(
+        (row.occurrence_ref, row.disposition, row.deltas) for row in before.operation_executions)
+    assert [ref.operation_id for ref in after.prewrite_plan.selected_operation_order] == ["producer", "dependent"]
+    for instant in ("2024-12-31", "2025-01-01", "2025-01-02"):
+        actual_pit = timeline_module.materialize_compiled_pit_ex(observed, instant, base=base)
+        baseline_pit = timeline_module.materialize_compiled_pit_ex(baseline, instant, base=base)
+        assert actual_pit.statute == baseline_pit.statute
+        assert actual_pit.issues == baseline_pit.issues
+        assert actual_pit.account == baseline_pit.account
+    assert any(issue.kind == "cross_source_same_moment_selection_conflict" for issue in actual_pit.issues)
+    if mutation == "order":
+        assert [ref.operation_id for ref in observed.timeline_plan.selected_operation_order] == ["dependent", "producer"]
+    elif mutation == "date":
+        assert all(row.effective == "2099-01-01" for row in observed.timeline_plan.operations)
+    elif mutation == "drop":
+        assert observed.timeline_plan.operations == ()
+    else:
+        assert observed.timeline_plan.observation_status == "unavailable"
+
+
+def test_no_legacy_observation_graph_on_default_actual_plan_path(monkeypatch):
+    import lawvm.core.timeline_plan as plan_owner
+    base, operations, events = _incumbent_dependency_inputs()
+
+    def forbidden(**kwargs):
+        pytest.fail("the default actual plan constructed a legacy observer")
+    monkeypatch.setattr(timeline_module, "TimelineCompilationPlan", forbidden)
+    monkeypatch.setattr(plan_owner, "TimelineCompilationPlan", forbidden)
+    assert not hasattr(timeline_module, "_TimelineExecutionSelection")
+    compiled = compile_timelines_ex(base, list(operations), temporal_events=events)
+    assert compiled.timeline_plan is None
+    assert compiled.version_index_account.execution_account.prewrite_plan.selected_operation_order
+    assert all(row.disposition is TimelineVersionExecutionDisposition.EXECUTED
+        for row in compiled.version_index_account.execution_account.operation_executions)
+    pit = timeline_module.materialize_compiled_pit_ex(compiled, "2025-01-01", base=base)
+    assert any(issue.kind == "cross_source_same_moment_selection_conflict" for issue in pit.issues)
+
+
+@pytest.mark.parametrize("mutation", ["root", "member", "order"])
+def test_incumbent_plan_refuses_substituted_original_or_order_before_operations(monkeypatch, mutation):
+    base, operations, events = _incumbent_dependency_inputs()
+    real = timeline_module.compute_incumbent_prewrite_plan
+    executions = []
+    execute = timeline_module.execute_timeline_version
+
+    def observe(*args, **kwargs):
+        executions.append(True)
+        return execute(*args, **kwargs)
+
+    def altered(**kwargs):
+        plan = real(**kwargs)
+        if mutation == "root":
+            return dc_replace(plan, input_account_root="sha256:" + "0" * 64)
+        if mutation == "order":
+            return dc_replace(plan, selected_operation_order=tuple(reversed(plan.selected_operation_order)))
+        member = plan.operation_members[0]
+        foreign = dc_replace(member.info.reference, operation_id="foreign")
+        info = dc_replace(member.info, reference=foreign)
+        dependency = dc_replace(member.dependency, dependent=foreign)
+        members = (dc_replace(member, info=info, dependency=dependency), *plan.operation_members[1:])
+        return dc_replace(plan, operation_members=members,
+            selected_operation_order=(foreign, *plan.selected_operation_order[1:]))
+
+    monkeypatch.setattr(timeline_module, "execute_timeline_version", observe)
+    monkeypatch.setattr(timeline_module, "compute_incumbent_prewrite_plan", altered)
+    with pytest.raises(ValueError, match="original|producers"):
+        compile_timelines_ex(base, list(operations), temporal_events=events)
+    assert executions == []  # Private base seeding is not an ordinary operation.
+
+
+def test_incumbent_source_sequence_is_only_a_same_moment_order_constraint():
+    base, operations, events = _incumbent_dependency_inputs()
+    earlier = dc_replace(operations[1], sequence=9, target_version_dependency=None,
+        source=dc_replace(operations[0].source, effective="2024-01-01"))
+    later = dc_replace(operations[0], sequence=0)
+    earlier_event = dc_replace(events[1], effective="2024-01-01", source=earlier.source)
+    compiled = compile_timelines_ex(base, [later, earlier], temporal_events=(events[0], earlier_event))
+    plan = compiled.version_index_account.execution_account.prewrite_plan
+    assert [ref.operation_id for ref in plan.selected_operation_order] == ["dependent", "producer"]
+    pit = timeline_module.materialize_compiled_pit_ex(compiled, "2024-06-01", base=base)
+    assert pit.statute.body.children[0].text == "dependent"
+    pit = timeline_module.materialize_compiled_pit_ex(compiled, "2025-06-01", base=base)
+    assert pit.statute.body.children[0].text == "producer"
+
+
+def test_actual_plan_uses_admitted_temporal_account_and_observer_keeps_full_input_context():
+    base, operations, events = _incumbent_dependency_inputs()
+    operation = dc_replace(operations[0], source=dc_replace(operations[0].source, effective=""))
+    proposal = dc_replace(events[0], source=dc_replace(events[0].source,
+        authority_layer="proposal", legal_status="pending_condition", branch_id="branch", scenario_id="scenario"))
+    compiled = compile_timelines_ex(base, [operation], temporal_events=(proposal,), include_plan=True)
+    actual = compiled.version_index_account.execution_account
+    assert actual.prewrite_plan.operation_members[0].info.effective == ""
+    assert actual.prewrite_plan.operation_members[0].info.selected_event_ids == ()
+    assert compiled.timeline_plan.operations[0].effective == "2025-01-01"
+    assert compiled.timeline_plan.operations[0].selected_event_ids == ("commence:producer",)
+    assert actual.operation_executions[0].disposition is TimelineVersionExecutionDisposition.SKIPPED_PREWRITE
+    assert actual.prewrite_plan.events[0].excluded_authority_context is True
+    pit = timeline_module.materialize_compiled_pit_ex(compiled, "2025-06-01", base=base)
+    assert pit.statute.body.children[0].text == "base"

@@ -190,10 +190,14 @@ def test_actual_fi_query_rejects_substituted_prestate_or_consumed_plan(
         elif attack == "plan_effective":
             plan_row = first.plan_occurrence
             changed_row = replace(plan_row, effective="2025-01-01")
-            changed_plan = replace(
-                history.prewrite_plan,
-                operations=tuple(changed_row if row is plan_row else row for row in history.prewrite_plan.operations),
+            members = tuple(
+                replace(member, info=changed_row,
+                    selection_row=replace(member.selection_row,
+                        resolution=replace(member.selection_row.resolution, effective="2025-01-01")))
+                if member.info is plan_row else member
+                for member in history.prewrite_plan.operation_members
             )
+            changed_plan = replace(history.prewrite_plan, operation_members=members)
             candidate = _replace_history(
                 compiled,
                 prewrite_plan=changed_plan,
@@ -868,3 +872,141 @@ def test_explicit_legacy_view_retains_raw_failure_diagnostics() -> None:
     assert failed.disposition is TimelineVersionExecutionDisposition.FAILED_MISSING_PAYLOAD
     assert failed.fold_issues[0].kind == "missing_replace_payload"
     assert failed.issues[0].kind == "missing_replace_payload"
+
+
+@pytest.mark.parametrize("mutation,disable_shape", [
+    ("honest", False),
+    ("operation_coordinate", False), ("operation_coordinate", True),
+    ("event_coordinate", False), ("event_coordinate", True),
+    ("foreign_id_subclass", False), ("foreign_id_subclass", True),
+    ("operation_sequence", False), ("event_selected", False),
+    ("selected_reference", False), ("cited_reference", False),
+    ("missing_members", False), ("missing_reference_id", False),
+    ("identity_schema", False), ("effective_subclass", False),
+    ("branch_subclass", False), ("missing_event_id", False),
+])
+def test_imported_query_receives_incumbent_atoms_before_equality_or_indexing(
+    monkeypatch: pytest.MonkeyPatch, mutation: str, disable_shape: bool,
+) -> None:
+    """Transport bypasses constructors; only the deciding shape guard is disabled."""
+    from lawvm.core.timeline_plan import IncumbentPrewritePlan
+
+    equality_calls: list[str] = []
+
+    class ForeignText(str):
+        def __eq__(self, other: object) -> bool:
+            equality_calls.append(str(self))
+            return True
+
+        __hash__ = str.__hash__
+
+    _permit_synthetic_parent_query_setup(monkeypatch)
+    real_query = timeline.materialize_verified_parent_pit_ex
+    received: list[str] = []
+
+    def query(compiled: VerifiedTimelineCompilation, *args: Any, **kwargs: Any) -> Any:
+        history = copy.copy(compiled.execution_account)
+        plan = copy.copy(history.prewrite_plan)
+        old_member = plan.operation_members[0]
+        info = copy.copy(old_member.info)
+        reference = copy.copy(info.reference)
+        if mutation in {"operation_coordinate", "operation_sequence", "foreign_id_subclass", "missing_reference_id"}:
+            if mutation == "operation_coordinate":
+                object.__setattr__(reference, "occurrence_index", False)
+            elif mutation == "operation_sequence":
+                object.__setattr__(reference, "sequence", False)
+            elif mutation == "foreign_id_subclass":
+                object.__setattr__(reference, "operation_id", ForeignText("foreign-operation"))
+            else:
+                object.__delattr__(reference, "operation_id")
+            object.__setattr__(info, "reference", reference)
+        elif mutation == "identity_schema":
+            identity = copy.copy(reference.identity)
+            object.__setattr__(identity, "identity_schema", ForeignText("foreign-schema"))
+            object.__setattr__(reference, "identity", identity)
+            object.__setattr__(info, "reference", reference)
+        elif mutation == "effective_subclass":
+            object.__setattr__(info, "effective", ForeignText("foreign-effective"))
+        elif mutation == "branch_subclass":
+            context = copy.copy(info.authority_context)
+            object.__setattr__(context, "authority_layer", ForeignText("foreign-authority"))
+            object.__setattr__(info, "authority_context", context)
+        dependency = copy.copy(old_member.dependency)
+        object.__setattr__(dependency, "dependent", info.reference)
+        if mutation == "cited_reference":
+            cited = copy.copy(reference)
+            object.__setattr__(cited, "occurrence_index", False)
+            object.__setattr__(dependency, "cited", (cited,))
+        member = copy.copy(old_member)
+        object.__setattr__(member, "info", info)
+        object.__setattr__(member, "dependency", dependency)
+        object.__setattr__(plan, "operation_members", (member, *plan.operation_members[1:]))
+        order = tuple(info.reference if row is old_member.info.reference else row for row in plan.selected_operation_order)
+        if mutation == "selected_reference":
+            selected = copy.copy(order[0])
+            object.__setattr__(selected, "occurrence_index", False)
+            order = (selected, *order[1:])
+        object.__setattr__(plan, "selected_operation_order", order)
+        operations = []
+        for outcome in history.operation_executions:
+            changed = copy.copy(outcome)
+            if outcome.plan_occurrence is old_member.info:
+                object.__setattr__(changed, "plan_occurrence", info)
+            operations.append(changed)
+        object.__setattr__(history, "operation_executions", tuple(operations))
+        if mutation in {"event_coordinate", "event_selected", "missing_event_id"}:
+            old_event = plan.events[0]
+            event = copy.copy(old_event)
+            if mutation == "event_coordinate":
+                object.__setattr__(event, "occurrence_coordinate", False)
+            elif mutation == "event_selected":
+                object.__setattr__(event, "selected", int(event.selected))
+            else:
+                object.__delattr__(event, "event_id")
+            object.__setattr__(plan, "events", (event, *plan.events[1:]))
+            event_outcomes = []
+            for outcome in history.event_executions:
+                changed = copy.copy(outcome)
+                if outcome.plan_occurrence is old_event:
+                    object.__setattr__(changed, "plan_occurrence", event)
+                event_outcomes.append(changed)
+            object.__setattr__(history, "event_executions", tuple(event_outcomes))
+        if mutation == "missing_members":
+            object.__delattr__(plan, "operation_members")
+        object.__setattr__(history, "prewrite_plan", plan)
+        candidate = copy.copy(compiled)
+        object.__setattr__(candidate, "execution_account", history)
+        if disable_shape:
+            monkeypatch.setattr(IncumbentPrewritePlan, "_require_atomic_shape", lambda self: None)
+        value = real_query(candidate, *args, **kwargs)
+        received.append(value.materialization_status)
+        return value
+
+    monkeypatch.setattr(timeline, "materialize_verified_parent_pit_ex", query)
+    if mutation == "honest" or disable_shape:
+        _honest_ordinary_run(monkeypatch, mode="legal_pit")
+        assert received == ["degraded_timeline_issues"]
+        if mutation == "foreign_id_subclass":
+            assert equality_calls  # The disabled guard exposes the original receiving failure.
+    else:
+        with pytest.raises((TypeError, ValueError, AttributeError)) as caught:
+            _honest_ordinary_run(monkeypatch, mode="legal_pit")
+        expected = {
+            "operation_coordinate": "occurrence_index must be a non-negative int",
+            "event_coordinate": "occurrence_coordinate must be a non-negative int",
+            "foreign_id_subclass": "operation_id must be a string",
+            "operation_sequence": "sequence must be a non-negative int",
+            "event_selected": "selected must be bool",
+            "selected_reference": "occurrence_index must be a non-negative int",
+            "cited_reference": "occurrence_index must be a non-negative int",
+            "missing_members": "operation_members",
+            "missing_reference_id": "operation_id",
+            "identity_schema": "identity_schema must be a string",
+            "effective_subclass": "effective must be a string",
+            "branch_subclass": "incumbent branch field must be a string",
+            "missing_event_id": "event_id",
+        }[mutation]
+        assert expected in str(caught.value)
+        assert received == []
+    if not disable_shape:
+        assert equality_calls == []

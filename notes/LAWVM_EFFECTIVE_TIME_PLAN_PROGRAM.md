@@ -407,21 +407,28 @@ checked wrapper required by its profile.
 
 ## 10. Current predecessor and migration
 
-At review base, `core.timeline_plan` explicitly exposes an observation-only
-`TimelineCompilationPlan`. `compile_timelines` remains the live owner of
-temporal selection, dependency and withholding decisions, target-version
-producer checks, execution order, and the `TimelineMapWorkspace`. The private
-`_TimelineExecutionSelection` is the consumed prewrite carrier; the diagnostic
-plan is reconstructed beside it and optionally projected through
-`include_plan`/`plan_out`.
+The incumbent prewrite decision is owned by private `IncumbentPrewritePlan`
+in `core.timeline_plan`. It retains the original operation/event population,
+authority exclusions, admitted temporal decisions, dependency dispositions,
+producer commitments and actual execution order. `compile_timelines` captures
+preseed touched-envelope observations and postseed presence/normalized-address
+facts at their existing cuts; the planner consumes those finite facts. The
+mutation loop and execution/history accounts consume the same plan directly.
+The former `_TimelineExecutionSelection` and diagnostic-order fallback are
+retired. `include_plan`/`plan_out` request a one-way legacy
+`TimelineCompilationPlan` projection; its failure or changed presentation does
+not change execution. The default path does not build that observation graph.
 
-This is useful witnessed predecessor behavior, not an implementation of this
-contract. In particular, live planning still reads seeded workspace state and
-does not consume a checked whole-work program, exact history domain, knowledge
-checkpoint, complete relation algebra, nominal computation, or independent
-semantic check.
+This is incumbent compatibility extraction, not the complete target contract.
+Planning still depends on observations of seeded workspace state and does not
+consume a checked whole-work program, exact history domain, knowledge
+checkpoint, complete relation algebra, nominal target computation, or
+independent semantic check. The all-original and authority-admitted temporal
+accounts remain distinct. The extraction does not qualify a checked base,
+origin, programme or legal-state result.
 
-Migration is in place and consumer-first:
+Migration remains in place and consumer-first; steps 1–5 are the incumbent
+extraction, and steps 6–8 remain target work:
 
 1. Census every embedded planning read, member disposition, relation, and
    consumer at the then-current head.

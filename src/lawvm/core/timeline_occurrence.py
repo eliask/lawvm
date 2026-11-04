@@ -77,7 +77,7 @@ from lawvm.core.timeline_addresses import (
     legal_address_identity_token,
 )
 from lawvm.core.timeline_plan import (
-    TimelineCompilationPlan,
+    IncumbentPrewritePlan,
     TimelinePlanEvent,
     TimelinePlanOperation,
 )
@@ -1103,7 +1103,7 @@ class TimelineVersionExecutionAccount:
     complete_history_input_account: TimelineCompleteHistoryInputAccount
     original_operations: tuple[LegalOperation, ...]
     original_temporal_events: tuple[TemporalEvent, ...]
-    prewrite_plan: TimelineCompilationPlan
+    prewrite_plan: IncumbentPrewritePlan
     operation_executions: tuple[TimelineVersionExecution, ...]
     event_executions: tuple[TimelineVersionExecution, ...]
 
@@ -1135,8 +1135,15 @@ class TimelineVersionExecutionAccount:
             raise ValueError(
                 "execution history original population does not match its independently captured input account"
             )
-        if type(self.prewrite_plan) is not TimelineCompilationPlan:
+        if type(self.prewrite_plan) is not IncumbentPrewritePlan:
             raise TypeError("execution history requires its actual consumed plan")
+        IncumbentPrewritePlan.__post_init__(self.prewrite_plan)
+        for member in self.prewrite_plan.operation_members:
+            coordinate = member.info.reference.occurrence_index
+            if coordinate >= len(self.original_operations):
+                raise ValueError("incumbent member is outside the original operation population")
+            if member.selection_row is not None and member.selection_row.operation is not self.original_operations[coordinate]:
+                raise ValueError("incumbent member changed its captured original operation")
         input_root = self.input_account_root
         if self.prewrite_plan.input_account_root != input_root:
             raise ValueError("execution history plan names another original input")
@@ -1241,26 +1248,25 @@ class TimelineVersionExecutionAccount:
         events = {row.occurrence_coordinate: row for row in self.prewrite_plan.events}
         if len(operations) != len(self.prewrite_plan.operations) or len(events) != len(self.prewrite_plan.events):
             raise ValueError("consumed plan repeats an original occurrence coordinate")
-        if self.prewrite_plan.observation_status != "unavailable":
-            if set(operations) != set(range(len(self.original_operations))) or set(events) != set(
-                range(len(self.original_temporal_events))
-            ):
-                raise ValueError("consumed plan does not conserve the original input population")
-            for outcome in (*self.operation_executions, *self.event_executions):
-                population = (
-                    operations
-                    if outcome.occurrence_ref.population_kind is TimelineInputPopulationKind.OPERATION_ROW
-                    else events
-                )
-                if outcome.plan_occurrence is not population.get(outcome.occurrence_ref.occurrence_coordinate):
-                    raise ValueError("execution outcome changed its captured consumed plan occurrence")
-            planned = tuple(
-                row.occurrence_ref.occurrence_coordinate
-                for row in self.operation_executions
-                if type(row.plan_occurrence) is TimelinePlanOperation and row.plan_occurrence.disposition == "planned"
+        if set(operations) != set(range(len(self.original_operations))) or set(events) != set(
+            range(len(self.original_temporal_events))
+        ):
+            raise ValueError("consumed plan does not conserve the original input population")
+        for outcome in (*self.operation_executions, *self.event_executions):
+            population = (
+                operations
+                if outcome.occurrence_ref.population_kind is TimelineInputPopulationKind.OPERATION_ROW
+                else events
             )
-            if planned != tuple(ref.occurrence_index for ref in self.prewrite_plan.selected_operation_order):
-                raise ValueError("execution outcomes do not reuse the actual consumed plan order")
+            if outcome.plan_occurrence is not population.get(outcome.occurrence_ref.occurrence_coordinate):
+                raise ValueError("execution outcome changed its captured consumed plan occurrence")
+        planned = tuple(
+            row.occurrence_ref.occurrence_coordinate
+            for row in self.operation_executions
+            if type(row.plan_occurrence) is TimelinePlanOperation and row.plan_occurrence.disposition == "planned"
+        )
+        if planned != tuple(ref.occurrence_index for ref in self.prewrite_plan.selected_operation_order):
+            raise ValueError("execution outcomes do not reuse the actual consumed plan order")
 
 def skip_timeline_version_execution(
     execution: TimelineVersionExecution,
@@ -13855,7 +13861,7 @@ def check_original_append_only_timeline_prestates(
     errors: list[str] = []
     if history.original_operations != operations or history.original_temporal_events != events:
         errors.append("original_execution_population")
-    if plan.observation_status == "unavailable" or plan.migrations or plan.standalone_event_ids:
+    if plan.standalone_event_ids:
         errors.append("original_consumed_plan")
     if tuple(ref.occurrence_index for ref in plan.selected_operation_order) != expected_order:
         errors.append("original_consumed_order")
