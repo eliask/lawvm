@@ -1428,6 +1428,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_original_body_programme.py",
         "test_fi_original_source_scope.py",
         "test_fi_original_package_scope.py",
+        "test_fi_reusable_documentary_fields.py",
         # Composition checker on the 2023/127 readiness opt-in. No origin mint.
         "test_fi_j3_composition_check.py",
         # External citation of that fragment programme. Full-work origin stays unset.

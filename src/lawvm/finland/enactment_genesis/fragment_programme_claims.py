@@ -13223,6 +13223,113 @@ class PreliminaryCitationEvidence:
 
 DocumentaryEvidence = FurnitureDocumentaryEvidence | WorkTitleEvidence | SignatoryEvidence | PreliminaryCitationEvidence
 
+# Boundary-local source applicability, not a retained account or authority.
+type _DeclaredDocumentaryFieldKind = Literal["work_title", "role", "person"]
+
+
+def _declared_documentary_field_slots(
+    units: dict[str, FinlandFrozenSyntaxUnit],
+    parents: dict[str, FinlandFrozenSyntaxUnit],
+    *, work_id: str,
+) -> dict[str, _DeclaredDocumentaryFieldKind]:
+    """Read the bounded Finlex declared-field frames once from original syntax.
+
+    Values remain source statements, never office identity, legal authority,
+    no-T/G classifications or a source-regime adequacy decision. Candidate
+    fields do not participate in this original applicability population. The
+    enclosing package owner already received this exact member's XML role,
+    work/expression and bytes; this private read adds the field-frame law.
+    """
+    def named(unit: FinlandFrozenSyntaxUnit, name: str) -> bool:
+        return (unit.kind is FrozenSyntaxUnitKind.ELEMENT
+                and unit.namespace_uri == AKN_NS and unit.local_name == name)
+
+    def white(text: str | None) -> bool:
+        return text is None or text.isspace() or text == ""
+
+    def unmodified(unit: FinlandFrozenSyntaxUnit) -> bool:
+        return not unit.attributes and white(unit.text) and white(unit.tail)
+
+    def wrapper(unit: FinlandFrozenSyntaxUnit, name: str) -> bool:
+        attrs = dict(unit.attributes)
+        return (named(unit, "hcontainer") and attrs.get("name") == name
+                and set(attrs) <= {"name", "{http://data.finlex.fi/schema/finlex}outline"}
+                and white(unit.text) and white(unit.tail))
+
+    roots = tuple(unit for unit in units.values() if unit.unit_id not in parents and named(unit, "akomaNtoso"))
+    if len(roots) != 1 or not unmodified(roots[0]) or len(roots[0].children) != 1:
+        return {}
+    root = roots[0]
+    acts = tuple(unit for unit in root.children if named(unit, "act"))
+    if (len(acts) != 1 or acts[0].attributes != (("contains", "originalVersion"), ("name", "main"))
+        or not white(acts[0].text) or not white(acts[0].tail)):
+        return {}
+    act = acts[0]
+    fields: dict[str, _DeclaredDocumentaryFieldKind] = {}
+    prefaces = tuple(unit for unit in act.children if named(unit, "preface"))
+    if len(prefaces) == 1:
+        preface = prefaces[0]
+        if unmodified(preface) and len(preface.children) == 1:
+            paragraph = preface.children[0]
+            if named(paragraph, "p") and unmodified(paragraph) and len(paragraph.children) == 2:
+                number, title = paragraph.children
+                year, separator, work_number = work_id.partition("/")
+                if (separator and named(number, "docNumber") and named(title, "docTitle")
+                    and not number.attributes and not title.attributes
+                    and not number.children and not title.children
+                    and number.text == f"{work_number}/{year}"
+                    and white(number.tail) and white(title.tail)
+                    and title.text is not None and not white(title.text)):
+                    fields[title.unit_id] = "work_title"
+    bodies = tuple(unit for unit in act.children if named(unit, "body"))
+    if len(bodies) != 1 or not unmodified(bodies[0]):
+        return fields
+    for conclusions in bodies[0].children:
+        if not wrapper(conclusions, "conclusions"):
+            continue
+        for signatures in conclusions.children:
+            if not wrapper(signatures, "signatures") or len(signatures.children) != 1:
+                continue
+            content = signatures.children[0]
+            if (not named(content, "content") or not unmodified(content)
+                or any(not named(child, "p") for child in content.children)):
+                continue
+            for paragraph in content.children:
+                if (not unmodified(paragraph) or not paragraph.children
+                    or any(not named(child, "signature") for child in paragraph.children)):
+                    continue
+                for signature in paragraph.children:
+                    if not unmodified(signature) or len(signature.children) != 2:
+                        continue
+                    role, person = signature.children
+                    if (not named(role, "role") or not named(person, "person")
+                        or role.children or person.children
+                        or role.attributes != (("refersTo", ""),) or person.attributes != (("refersTo", ""),)
+                        or role.text is None or white(role.text) or person.text is None or white(person.text)
+                        or not white(role.tail) or not white(person.tail)):
+                        continue
+                    fields[role.unit_id] = "role"
+                    fields[person.unit_id] = "person"
+    return fields
+
+
+def _propose_declared_documentary_field(
+    kind: _DeclaredDocumentaryFieldKind, text: str,
+) -> WorkTitleEvidence | SignatoryEvidence:
+    return WorkTitleEvidence(text) if kind == "work_title" else SignatoryEvidence(SignatoryFieldKind(kind), text)
+
+
+def _check_declared_documentary_field(
+    kind: _DeclaredDocumentaryFieldKind, text: str, value: DocumentaryEvidence | None,
+) -> DocumentaryCheckResult:
+    """Compare a supplied field directly to this freshly read original slot."""
+    if not documentary_evidence_species_holds(value):
+        return DocumentaryCheckResult.MISMATCH
+    matches = (type(value) is WorkTitleEvidence and value.title == text
+               if kind == "work_title" else
+               type(value) is SignatoryEvidence and value.kind.value == kind and value.text == text)
+    return DocumentaryCheckResult.MATCHES if matches else DocumentaryCheckResult.MISMATCH
+
 
 def documentary_evidence_species_holds(value: object) -> TypeIs[DocumentaryEvidence]:
     """Close the supplied evidence graph before comparison or source checking."""
@@ -13289,11 +13396,11 @@ def propose_documentary_evidence_in_units(
         or section_eid is not None or channel is not CoverageChannel.ELEMENT_TEXT):
         return None
     parents = _syntax_parents(units) if _source_parents is None else _source_parents
-    furniture = propose_furniture_documentary_evidence(
+    other = _propose_nonfield_documentary_evidence_in_units(
         units, unit_id=unit_id, text=text, work_id=work_id, revision_id=revision_id, _source_parents=parents,
     )
-    if furniture is not None:
-        return furniture
+    if other is not None:
+        return other
     if not _nonfurniture_documentary_context_holds(units, parents, unit_id):
         return None
     title = _work_title_source_leaf(units, unit_id=unit_id, section_eid=section_eid, channel=channel, text=text, _source_parents=parents)
@@ -13302,8 +13409,7 @@ def propose_documentary_evidence_in_units(
     signatory = _signatory_source_leaf(units, unit_id=unit_id, section_eid=section_eid, channel=channel, text=text, _source_parents=parents)
     if signatory is not None:
         return SignatoryEvidence(SignatoryFieldKind(signatory[0].local_name), text)
-    reference = _preliminary_source_reference(units, unit_id=unit_id, section_eid=section_eid, channel=channel, text=text, _source_parents=parents)
-    return None if reference is None else PreliminaryCitationEvidence(reference)
+    return None
 
 
 def check_documentary_evidence_in_units(
@@ -13323,12 +13429,12 @@ def check_documentary_evidence_in_units(
         or section_eid is not None or channel is not CoverageChannel.ELEMENT_TEXT):
         return DocumentaryCheckResult.NOT_APPLICABLE
     parents = _syntax_parents(units) if _source_parents is None else _source_parents
-    furniture = check_furniture_documentary_evidence(
-        units, value if furniture_documentary_species_holds(value) else None,
+    other = _check_nonfield_documentary_evidence_in_units(
+        units, value,
         unit_id=unit_id, text=text, work_id=work_id, revision_id=revision_id, _source_parents=parents,
     )
-    if furniture is not DocumentaryCheckResult.NOT_APPLICABLE:
-        return furniture
+    if other is not DocumentaryCheckResult.NOT_APPLICABLE:
+        return other
     if not _nonfurniture_documentary_context_holds(units, parents, unit_id):
         return DocumentaryCheckResult.NOT_APPLICABLE
     matches = False
@@ -13343,8 +13449,52 @@ def check_documentary_evidence_in_units(
                 and value.kind.value == signatory[0].local_name and value.text == signatory[0].text
             )
         else:
-            reference = _preliminary_source_reference(units, unit_id=unit_id, section_eid=section_eid, channel=channel, text=text, _source_parents=parents)
-            if reference is None:
-                return DocumentaryCheckResult.NOT_APPLICABLE
-            matches = type(value) is PreliminaryCitationEvidence and documentary_evidence_species_holds(value) and value.reference == reference
+            return DocumentaryCheckResult.NOT_APPLICABLE
+    return DocumentaryCheckResult.MATCHES if matches else DocumentaryCheckResult.MISMATCH
+
+
+def _propose_nonfield_documentary_evidence_in_units(
+    units: dict[str, FinlandFrozenSyntaxUnit],
+    *, unit_id: str, text: str, work_id: str, revision_id: str,
+    _source_parents: dict[str, FinlandFrozenSyntaxUnit],
+) -> FurnitureDocumentaryEvidence | PreliminaryCitationEvidence | None:
+    """Other explicitly exact-source families; no title/signatory recovery."""
+    if not _admits_original_source(work_id, revision_id):
+        return None
+    furniture = propose_furniture_documentary_evidence(
+        units, unit_id=unit_id, text=text, work_id=work_id, revision_id=revision_id, _source_parents=_source_parents,
+    )
+    if furniture is not None:
+        return furniture
+    if unit_id != _PRELIMINARY_CITATION_UNIT or not _nonfurniture_documentary_context_holds(units, _source_parents, unit_id):
+        return None
+    reference = _preliminary_source_reference(
+        units, unit_id=unit_id, section_eid=None, channel=CoverageChannel.ELEMENT_TEXT,
+        text=text, _source_parents=_source_parents,
+    )
+    return None if reference is None else PreliminaryCitationEvidence(reference)
+
+
+def _check_nonfield_documentary_evidence_in_units(
+    units: dict[str, FinlandFrozenSyntaxUnit], value: DocumentaryEvidence | None,
+    *, unit_id: str, text: str, work_id: str, revision_id: str,
+    _source_parents: dict[str, FinlandFrozenSyntaxUnit],
+) -> DocumentaryCheckResult:
+    if not _admits_original_source(work_id, revision_id):
+        return DocumentaryCheckResult.NOT_APPLICABLE
+    furniture = check_furniture_documentary_evidence(
+        units, value if furniture_documentary_species_holds(value) else None,
+        unit_id=unit_id, text=text, work_id=work_id, revision_id=revision_id, _source_parents=_source_parents,
+    )
+    if furniture is not DocumentaryCheckResult.NOT_APPLICABLE:
+        return furniture
+    if unit_id != _PRELIMINARY_CITATION_UNIT or not _nonfurniture_documentary_context_holds(units, _source_parents, unit_id):
+        return DocumentaryCheckResult.NOT_APPLICABLE
+    reference = _preliminary_source_reference(
+        units, unit_id=unit_id, section_eid=None, channel=CoverageChannel.ELEMENT_TEXT,
+        text=text, _source_parents=_source_parents,
+    )
+    if reference is None:
+        return DocumentaryCheckResult.NOT_APPLICABLE
+    matches = type(value) is PreliminaryCitationEvidence and documentary_evidence_species_holds(value) and value.reference == reference
     return DocumentaryCheckResult.MATCHES if matches else DocumentaryCheckResult.MISMATCH

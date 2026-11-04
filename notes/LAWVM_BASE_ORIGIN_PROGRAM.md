@@ -243,6 +243,17 @@ ZIP metadata/member failures retain unreadable population obligations, and known
 remote HTTP protocol failures retain unavailable request outcomes while the fixed
 two-request capture continues. Programming errors and interruptions still raise.
 
+The current package documentary profile derives declared title and printed
+role/person values from bounded canonical source frames, including the actual
+Finlex conclusions/signatures containers. It receives each exact field against
+its original physical occurrence, work, language and digest; it does not infer
+office identity, signature validity, authority or legal time. Failed modern
+frame qualification does not fall back to an older literal/coordinate pin.
+The earlier captured, documentary and package profiles remain explicit historical
+routes. Generic field evidence does not replace Source5's exact-source temporal
+and grouping propositions or close source-regime, compartment, transformation,
+initial-state or full-origin obligations.
+
 ## 4. Source normalization and legal elaboration
 
 ### 4.1 Total transformation classification

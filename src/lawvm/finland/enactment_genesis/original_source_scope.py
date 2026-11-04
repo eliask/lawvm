@@ -29,6 +29,11 @@ from lawvm.finland.enactment_genesis.fragment_programme_claims import (
     documentary_evidence_species_holds,
     propose_documentary_evidence_in_units,
     TEMPORAL_APPLICABILITY_POPULATION,
+    _declared_documentary_field_slots,
+    _propose_declared_documentary_field,
+    _check_declared_documentary_field,
+    _propose_nonfield_documentary_evidence_in_units,
+    _check_nonfield_documentary_evidence_in_units,
 )
 from lawvm.finland.enactment_genesis.request import FinlandEnactmentGenesisRequest
 from lawvm.finland.enactment_genesis.plain_section_content_syntax import index_syntax_units
@@ -86,6 +91,7 @@ class OriginalSourceScopeProfile(StrEnum):
     CAPTURED_CENSUS_V1 = "fi.original_source_scope.captured_census.v1"
     DOCUMENTARY_V2 = "fi.original_source_scope.documentary.v2"
     PACKAGED_V3 = "fi.original_source_scope.packaged.v3"
+    PACKAGED_V4 = "fi.original_source_scope.packaged.v4"
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,7 +103,7 @@ class OriginalSourceScopeRequest:
     def __post_init__(self) -> None:
         if self.profile is None:
             object.__setattr__(self, "profile", (
-                OriginalSourceScopeProfile.PACKAGED_V3
+                OriginalSourceScopeProfile.PACKAGED_V4
                 if type(self.capture) is CapturedOriginalPackagePopulation
                 else OriginalSourceScopeProfile.DOCUMENTARY_V2
             ))
@@ -157,11 +163,11 @@ def _source_scope_from_original(
         if len(owned) != 1:
             blockers.append(OriginalSourceScopeBlocker.SOURCE_CAPTURE_CONTRADICTED)
         if isinstance(request.capture, CapturedOriginalPackagePopulation):
-            if request.profile is not OriginalSourceScopeProfile.PACKAGED_V3:
+            if request.profile not in (OriginalSourceScopeProfile.PACKAGED_V3, OriginalSourceScopeProfile.PACKAGED_V4):
                 raise TypeError("package capture requires its explicit package profile")
             absence, package_contexts = assess_package_original_absence(request.capture, work_id=original.work_id)
         else:
-            if request.profile is OriginalSourceScopeProfile.PACKAGED_V3:
+            if request.profile in (OriginalSourceScopeProfile.PACKAGED_V3, OriginalSourceScopeProfile.PACKAGED_V4):
                 raise TypeError("package profile requires original package capture")
             assert isinstance(request.capture, CapturedOriginalPopulation)
             absence, contexts = _assess_captured_original_absence(
@@ -207,14 +213,22 @@ def _source_scope_from_original(
         revision_id: str | None,
         units: dict[str, FinlandFrozenSyntaxUnit],
         member: PackageMemberCoordinate | None = None,
+        declared_xml: bool = False,
     ) -> None:
         # The all-read freezer/index belongs to this immutable computation.
         # No submitted context or second parse participates in this projection.
         # Private scratch, computed only from this boundary's admitted units.
         source_parents = (
             _syntax_parents(units)
-            if revision_id is not None and request.profile is not OriginalSourceScopeProfile.CAPTURED_CENSUS_V1
+            if (revision_id is not None and request.profile is not OriginalSourceScopeProfile.CAPTURED_CENSUS_V1)
+            or (declared_xml and request.profile is OriginalSourceScopeProfile.PACKAGED_V4)
             else None
+        )
+        declared_fields = (
+            _declared_documentary_field_slots(units, source_parents, work_id=original.work_id)
+            if (request.profile is OriginalSourceScopeProfile.PACKAGED_V4
+                and declared_xml and language is not None and source_parents is not None)
+            else {}
         )
         for current in sorted(units.values(), key=lambda unit: unit.document_order_index):
             coordinate = current.unit_id if member is None else PackageSyntaxUnitCoordinate(member, current.unit_id)
@@ -236,7 +250,36 @@ def _source_scope_from_original(
                     evidence = assignment
                 else:
                     documentary = None
-                    if (request.profile is not OriginalSourceScopeProfile.CAPTURED_CENSUS_V1
+                    if request.profile is OriginalSourceScopeProfile.PACKAGED_V4:
+                        proposed = submitted_documentary.get((locator, language, digest, revision_id, coordinate, str(channel)))
+                        value = proposed if documentary_evidence_species_holds(proposed) else None
+                        field = declared_fields.get(current.unit_id) if channel is CoverageChannel.ELEMENT_TEXT else None
+                        if field is not None:
+                            if _documentary_receiving is None:
+                                documentary = _propose_declared_documentary_field(field, text)
+                            elif _check_declared_documentary_field(field, text, value) is DocumentaryCheckResult.MISMATCH:
+                                raise _DocumentarySourceMismatch(current.unit_id)
+                            else:
+                                documentary = value
+                        elif (atom is not None and atom.section_eid is None and revision_id is not None
+                              and channel is CoverageChannel.ELEMENT_TEXT and source_parents is not None):
+                            # These other exact-source families retain their own
+                            # meaning. Failed modern fields never retry pins.
+                            if _documentary_receiving is None:
+                                documentary = _propose_nonfield_documentary_evidence_in_units(
+                                    units, unit_id=current.unit_id, text=text, work_id=original.work_id,
+                                    revision_id=revision_id, _source_parents=source_parents,
+                                )
+                            else:
+                                checked = _check_nonfield_documentary_evidence_in_units(
+                                    units, value, unit_id=current.unit_id, text=text, work_id=original.work_id,
+                                    revision_id=revision_id, _source_parents=source_parents,
+                                )
+                                if checked is DocumentaryCheckResult.MISMATCH:
+                                    raise _DocumentarySourceMismatch(current.unit_id)
+                                if checked is DocumentaryCheckResult.MATCHES:
+                                    documentary = value
+                    elif (request.profile is not OriginalSourceScopeProfile.CAPTURED_CENSUS_V1
                         and atom is not None and revision_id is not None):
                         if _documentary_receiving is None:
                             documentary = propose_documentary_evidence_in_units(
@@ -274,7 +317,7 @@ def _source_scope_from_original(
                 ))
                 blockers.append(OriginalSourceScopeBlocker.DOCUMENTARY_SEMANTICS_UNQUALIFIED)
 
-    if request.profile is OriginalSourceScopeProfile.PACKAGED_V3:
+    if request.profile in (OriginalSourceScopeProfile.PACKAGED_V3, OriginalSourceScopeProfile.PACKAGED_V4):
         if absence is not None:
             for read in absence.reads:
                 assert type(read.read) is SourceReadResult
@@ -339,7 +382,8 @@ def _source_scope_from_original(
         for member in package_contexts:
             if member.units is not None:
                 append_units(locator=member.locator, language=member.language, digest=member.digest,
-                             revision_id=selected.get(member.coordinate), units=member.units, member=member.coordinate)
+                             revision_id=selected.get(member.coordinate), units=member.units, member=member.coordinate,
+                             declared_xml=member.coordinate in roles and roles[member.coordinate].format == "xml")
         blockers.append(OriginalSourceScopeBlocker.DOCUMENTARY_SEMANTICS_UNQUALIFIED)
     else:
         selected_contexts: set[int] = set()
@@ -422,10 +466,10 @@ def check_original_source_scope(
     ) or type(received_original) is not FinlandEnactmentGenesisRequest or received_original != original:
         return (OriginalSourceScopeViolation.ORIGINAL_SUBJECT,)
     if type(capture) is CapturedOriginalPackagePopulation:
-        if (profile is not OriginalSourceScopeProfile.PACKAGED_V3
+        if (profile not in (OriginalSourceScopeProfile.PACKAGED_V3, OriginalSourceScopeProfile.PACKAGED_V4)
             or not package_capture_graph_holds(capture)):
             return (OriginalSourceScopeViolation.ORIGINAL_SUBJECT,)
-    elif capture is not None and profile is OriginalSourceScopeProfile.PACKAGED_V3:
+    elif capture is not None and profile in (OriginalSourceScopeProfile.PACKAGED_V3, OriginalSourceScopeProfile.PACKAGED_V4):
         return (OriginalSourceScopeViolation.ORIGINAL_SUBJECT,)
     if check_finland_body_fragment_composition(original, composition):
         return (OriginalSourceScopeViolation.BODY_CONTRIBUTION,)
@@ -433,7 +477,7 @@ def check_original_source_scope(
         return (OriginalSourceScopeViolation.SOURCE_ACCOUNT,)
     try:
         # Close retained reads before generic absence validation compares joins.
-        if profile is OriginalSourceScopeProfile.PACKAGED_V3 and candidate.absence is not None:
+        if profile in (OriginalSourceScopeProfile.PACKAGED_V3, OriginalSourceScopeProfile.PACKAGED_V4) and candidate.absence is not None:
             if (type(candidate.absence) is not CapturedOriginalAbsenceAssessment
                 or type(candidate.absence.reads) is not tuple
                 or any(type(row) is not CapturedReadCompartmentAssessment
