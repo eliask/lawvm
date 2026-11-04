@@ -4,7 +4,6 @@ Archive-free. Replay and source-dump callees are replaced where the
 production path would otherwise read one.
 """
 
-from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import Any

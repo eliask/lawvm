@@ -1,6 +1,5 @@
 """Explicit TextSelector selection versus each frontend's legacy integer."""
 
-from __future__ import annotations
 
 import pytest
 

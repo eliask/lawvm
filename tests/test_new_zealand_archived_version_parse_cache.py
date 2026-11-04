@@ -5,7 +5,6 @@ locator and a different ``version_id`` must be parsed from its own bytes, and a
 cache miss must keep the text ``parse_nz_source_document`` produces.
 """
 
-from __future__ import annotations
 
 from lawvm.new_zealand.dry_run import _parse_archived_version
 from lawvm.new_zealand.source_tree import NZSourceDocument, parse_nz_source_document

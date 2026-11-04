@@ -4,7 +4,6 @@ Production path is ``materialize_pit_ex``. Direct timelines skip compile; the
 defects are in PIT materialization, not in landing.
 """
 
-from __future__ import annotations
 
 from typing import Literal
 

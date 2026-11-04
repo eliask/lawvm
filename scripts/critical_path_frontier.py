@@ -7,7 +7,6 @@ whether a legal construction is complete, and it does not require a frontier
 edit in every commit.
 """
 
-from __future__ import annotations
 
 import argparse
 import subprocess

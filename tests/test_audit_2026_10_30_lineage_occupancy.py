@@ -1,6 +1,5 @@
 """Occupancy and merge-bucket cleanup regressions for lineage segments."""
 
-from __future__ import annotations
 
 import pytest
 

@@ -4,7 +4,6 @@ Driven through LocalService timeline/history/document/provision_text/work_versio
 and RemoteService.search. These are the consumers the review named.
 """
 
-from __future__ import annotations
 
 import json
 import sqlite3

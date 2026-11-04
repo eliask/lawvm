@@ -5,7 +5,6 @@ wave record. This module is not that constructor. It exists so hostile tests
 can still name one flat field and receive a fresh closed outcome.
 """
 
-from __future__ import annotations
 
 from lawvm.core.ir import LegalOperation
 from lawvm.core.mutation_events import MutationEvent

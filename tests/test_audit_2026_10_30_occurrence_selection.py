@@ -1,6 +1,5 @@
 """Explicit occurrence selection survives selector rebuilds and UK text apply."""
 
-from __future__ import annotations
 
 from lawvm.core.ir import (
     IRNode,

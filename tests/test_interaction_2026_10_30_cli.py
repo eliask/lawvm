@@ -4,7 +4,6 @@ Archive-free. Commands that would replay or open projections are stopped at
 the new exit, or their callees are replaced before the call.
 """
 
-from __future__ import annotations
 
 import json
 from argparse import Namespace

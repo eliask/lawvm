@@ -4,7 +4,6 @@ Synthetic isolation for the owned fixes. Timing bounds are hostile controls
 for the rewritten classifiers, not corpus coverage.
 """
 
-from __future__ import annotations
 
 import datetime as dt
 import hashlib

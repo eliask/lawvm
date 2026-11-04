@@ -5,7 +5,6 @@ module ``__getattr__`` map, so callers import the owning module. Mint and
 transition-account validation stay loadable on that explicit import.
 """
 
-from __future__ import annotations
 
 import json
 import subprocess

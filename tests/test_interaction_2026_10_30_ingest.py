@@ -2,7 +2,6 @@
 
 Synthetic where the production function is called directly. Not a corpus proof.
 """
-from __future__ import annotations
 
 import importlib
 import json

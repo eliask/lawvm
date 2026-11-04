@@ -4,7 +4,6 @@ Synthetic drivers. They are not corpus proof. The authority failure is injected
 at the production post-write gate; the successor is the value the executor installs.
 """
 
-from __future__ import annotations
 
 import datetime as dt
 from typing import Any

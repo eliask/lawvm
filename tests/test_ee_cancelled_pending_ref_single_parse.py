@@ -6,7 +6,6 @@ paragraphs, and the repeal or rewrite walk. The filter decision is unchanged;
 each blob is parsed once.
 """
 
-from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 

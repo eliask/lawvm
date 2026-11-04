@@ -1,6 +1,5 @@
 """Interaction-review API fixes (2026-10-30), driven through service and HTTP."""
 
-from __future__ import annotations
 
 import json
 import sqlite3

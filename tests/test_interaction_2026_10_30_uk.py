@@ -3,7 +3,6 @@
 These tests call the owned helpers directly. They are not a corpus replay.
 """
 
-from __future__ import annotations
 
 import io
 from dataclasses import replace

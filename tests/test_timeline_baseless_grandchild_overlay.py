@@ -7,7 +7,6 @@ unlabeled intro. A built prefix set already did this; both paths are the
 production ``materialize_pit_ex`` consumer.
 """
 
-from __future__ import annotations
 
 from lawvm.core.ir import (
     IRNode,

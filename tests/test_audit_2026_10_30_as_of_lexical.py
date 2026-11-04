@@ -4,7 +4,6 @@ Basic dates, week dates, impossible dates, and surrounding whitespace are
 refused. They are not parsed and then rewritten.
 """
 
-from __future__ import annotations
 
 from types import SimpleNamespace
 
