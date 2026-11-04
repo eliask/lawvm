@@ -5568,3 +5568,218 @@ def test_hashed_and_emitted_projection_are_the_same_snapshot() -> None:
     )
     derived = _hashlib.sha256(encoded.encode("utf-8")).hexdigest()
     assert derived == payload["hashes"]["derived_state_hash"]
+
+
+def _source_custody_setup(monkeypatch, tmp_path):
+    """Synthetic replay setup; actual compiler, source archive and API consumers."""
+    from dataclasses import replace
+    import importlib
+    import os
+    from farchive import Farchive
+    from lawvm.corpus_store import statute_url
+
+    # Load the replay owner's module aliases before instrumenting the factory;
+    # an import during that patch would retain a test factory past its lifetime.
+    importlib.import_module("lawvm.finland.corpus")
+
+    quote = "Section 1 is replaced with a new duty."
+    sources = {
+        "2000/1": b'<akomaNtoso><act><body><chapter eId="chp_1"><section eId="chp_1__sec_1"><content>Initial duty.</content></section></chapter></body></act></akomaNtoso>',
+        "2019/1": f'<akomaNtoso><act><body><section><content>{quote}</content></section></body></act></akomaNtoso>'.encode(),
+        "2024/1": f'<akomaNtoso><act><body><section><heading>Future source</heading><content>{quote}</content></section></body></act></akomaNtoso>'.encode(),
+    }
+    path = tmp_path / "source.farchive"
+    with Farchive(path) as archive:
+        # Exercise the actual corpus factory's populated-file admission.
+        archive.store("test://padding", os.urandom(1_000_000))
+        for sid, value in sources.items():
+            archive.store(statute_url(sid), value)
+    monkeypatch.setenv("LAWVM_FARCHIVE_DB", str(path))
+    timelines = _timeline()
+    address, timeline = next(iter(timelines.items()))
+    current = timeline.versions[0]
+    initial = replace(current, effective="2000-01-01", enacted="2000-01-01", source=None)
+    future = replace(current, effective="2025-01-01", source=replace(current.source, statute_id="2024/1"))
+    timelines[address] = ProvisionTimeline(address=address, versions=(initial, current, future))
+    master = SimpleNamespace(
+        title="Source custody fixture", timelines=timelines, findings=(), migration_events=(),
+        ctx=SimpleNamespace(base_ir=_section("A provision duty.")),
+        products=SimpleNamespace(absence_admission_context=None, required_effect_influence_account=None),
+    )
+    monkeypatch.setattr("lawvm.finland.replay_request.call_replay_xml", lambda *_args, **_kwargs: master)
+    return path, sources
+
+
+def test_compiled_runtime_source_snapshot_reaches_actual_api_across_threads(monkeypatch, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+    from lawvm.api.domain import StateQuery
+    from lawvm.api.service import LocalService
+    import lawvm.corpus_store as corpus_owner
+
+    _path, sources = _source_custody_setup(monkeypatch, tmp_path)
+    factory = corpus_owner.get_corpus_store
+    reads, closes = [], []
+
+    def tracked_factory(*, readonly=False):
+        assert readonly
+        corpus = factory(readonly=readonly)
+        read, close = corpus.read_source, corpus.close
+        def tracked_read(sid):
+            reads.append((sid, threading.get_ident()))
+            return read(sid)
+        def tracked_close():
+            closes.append(threading.get_ident())
+            close()
+        monkeypatch.setattr(corpus, "read_source", tracked_read)
+        monkeypatch.setattr(corpus, "close", tracked_close)
+        return corpus
+
+    monkeypatch.setattr(corpus_owner, "get_corpus_store", tracked_factory)
+    service = LocalService(corpus_present=lambda _sid: True)
+    query = StateQuery(statute_id="1/2000", provision="section:1", as_of="2021-01-01")
+    first = service.state(query)
+    assert first.status == "selected"
+    assert first.payload["source_locator"]["artifact_digest"] == hashlib.sha256(sources["2019/1"]).hexdigest()
+    assert first.payload["source_locator"]["detail"]["operation_source_xml_span_status"] == "available"
+    compiler_thread = threading.get_ident()
+    assert reads == [(sid, compiler_thread) for sid in sorted(sources)]
+    assert closes == [compiler_thread]
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        answers = list(executor.map(lambda _: service.state(query), range(16)))
+    assert all(answer.payload == first.payload for answer in answers)
+    future = service.state(StateQuery(statute_id="1/2000", provision="section:1", as_of="2026-01-01"))
+    assert future.payload["source_locator"]["artifact_digest"] == hashlib.sha256(sources["2024/1"]).hexdigest()
+    base = service.state(StateQuery(statute_id="1/2000", provision="section:1", as_of="2001-01-01"))
+    assert base.payload["source_locator"]["artifact_digest"] == hashlib.sha256(sources["2000/1"]).hexdigest()
+    assert len(reads) == 3 and closes == [compiler_thread]
+
+
+def test_source_snapshot_keeps_old_context_and_new_compile_receives_replacement(monkeypatch, tmp_path):
+    import os
+    from farchive import Farchive
+    from lawvm.corpus_store import statute_url
+    from lawvm.provision_state import compile_provision_state_runtime
+
+    path, sources = _source_custody_setup(monkeypatch, tmp_path)
+    original = compile_provision_state_runtime(statute_id="2000/1")
+    replacement = sources["2019/1"].replace(b"<content>", b"<content>New archive context. ")
+    with Farchive(path) as archive:
+        archive.store(statute_url("2019/1"), replacement)
+        # The new read must see committed source bytes still held in live WAL.
+        assert path.with_name(path.name + "-wal").stat().st_size > 0
+        updated = compile_provision_state_runtime(statute_id="2000/1")
+    assert original.source_xml_provider("2019/1") == sources["2019/1"]
+    assert updated.source_xml_provider("2019/1") == replacement
+    other_path = tmp_path / "other.farchive"
+    other = replacement.replace(b"New archive context.", b"Different archive.")
+    with Farchive(other_path) as archive:
+        archive.store("test://padding", os.urandom(1_000_000))
+        for sid, value in sources.items():
+            archive.store(statute_url(sid), other if sid == "2019/1" else value)
+    monkeypatch.setenv("LAWVM_FARCHIVE_DB", str(other_path))
+    newest = compile_provision_state_runtime(statute_id="2000/1")
+    assert newest.source_xml_provider("2019/1") == other
+    os.replace(other_path, path)
+    monkeypatch.setenv("LAWVM_FARCHIVE_DB", str(path))
+    replaced = compile_provision_state_runtime(statute_id="2000/1")
+    assert replaced.source_xml_provider("2019/1") == other
+    path.unlink()
+    assert original.source_xml_provider("2019/1") == sources["2019/1"]
+    assert updated.source_xml_provider("2019/1") == replacement
+    assert newest.source_xml_provider("2019/1") == other
+    with pytest.raises(ValueError, match="provision_state.source_population"):
+        original.source_xml_provider("9999/999")
+
+
+@pytest.mark.parametrize("error", (OSError("source unavailable"), KeyboardInterrupt("source read interrupted")))
+def test_source_snapshot_preserves_none_empty_and_closes_on_read_error(monkeypatch, error):
+    from lawvm.provision_state import _source_xml_provider
+    calls = []
+    class Corpus:
+        def read_source(self, sid):
+            calls.append(sid)
+            return None if sid == "2000/1" else b""
+        def close(self):
+            calls.append("closed")
+    corpus = Corpus()
+    monkeypatch.setattr("lawvm.corpus_store.get_corpus_store", lambda **_kwargs: corpus)
+    provider = _source_xml_provider(statute_id="2000/1", timelines=_timeline())
+    assert provider("2000/1") is None and provider("2019/1") == b""
+    assert calls == ["2000/1", "2019/1", "closed"]
+    def interrupted(_sid):
+        raise error
+    monkeypatch.setattr(corpus, "read_source", interrupted)
+    calls.clear()
+    with pytest.raises(type(error), match=str(error)):
+        _source_xml_provider(statute_id="2000/1", timelines=_timeline())
+    assert calls == ["closed"]
+
+
+def test_source_snapshot_missing_archive_does_not_create_it(monkeypatch, tmp_path):
+    from lawvm.corpus_store import CorpusArchiveMissingError
+    from lawvm.provision_state import _source_xml_provider
+    path = tmp_path / "missing.farchive"
+    monkeypatch.setenv("LAWVM_FARCHIVE_DB", str(path))
+    with pytest.raises(CorpusArchiveMissingError):
+        _source_xml_provider(statute_id="2000/1", timelines=_timeline())
+    assert not path.exists()
+
+
+def test_source_snapshot_guard_liveness_at_real_api_thread_consumer(monkeypatch, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    import sqlite3
+    from lawvm.api.domain import StateQuery
+    from lawvm.api.service import LocalService
+    from lawvm.corpus_store import get_corpus_store
+
+    _source_custody_setup(monkeypatch, tmp_path)
+    corpus = get_corpus_store(readonly=True)
+    # Disable precisely snapshot ownership, exposing the previous live handle.
+    monkeypatch.setattr("lawvm.provision_state._source_xml_provider", lambda **_kwargs: corpus.read_source)
+    service = LocalService(corpus_present=lambda _sid: True)
+    query = StateQuery(statute_id="1/2000", provision="section:1", as_of="2021-01-01")
+    try:
+        assert service.state(query).status == "selected"
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            with pytest.raises(sqlite3.ProgrammingError, match="same thread"):
+                executor.submit(service.state, query).result(timeout=5)
+    finally:
+        corpus.close()
+
+
+def test_source_snapshot_survives_api_cache_eviction_during_active_borrow(monkeypatch, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event, get_ident
+    from lawvm.api.domain import StateQuery
+    from lawvm.api.service import LocalService, LocalServiceConfig, provision_runtime_cache_key
+    import lawvm.provision_state as owner
+
+    _source_custody_setup(monkeypatch, tmp_path)
+    provider_owner = owner._source_xml_provider
+    main_thread = get_ident()
+    entered, release = Event(), Event()
+
+    def observed_provider(**kwargs):
+        provider = provider_owner(**kwargs)
+        def read(sid):
+            if get_ident() != main_thread:
+                entered.set()
+                assert release.wait(timeout=5)
+            return provider(sid)
+        return read
+
+    monkeypatch.setattr(owner, "_source_xml_provider", observed_provider)
+    service = LocalService(config=LocalServiceConfig(runtime_cache_size=1), corpus_present=lambda _sid: True)
+    query = StateQuery(statute_id="1/2000", provision="section:1", as_of="2021-01-01")
+    first = service.state(query)
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        future = executor.submit(service.state, query)
+        try:
+            assert entered.wait(timeout=5)
+            assert service.state(StateQuery(statute_id="2/2000", provision="section:1", as_of="2021-01-01")).status == "selected"
+            old_key = provision_runtime_cache_key(service.current_release().release_id, "2000/1")
+            assert service._runtime_cache.get(old_key) is None
+        finally:
+            release.set()
+        assert future.result(timeout=5).payload == first.payload

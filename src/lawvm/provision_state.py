@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import cast, Any, TextIO
 
 from lawvm.core.ir import IRStatute, LegalAddress, LegalOperation, ProvisionTimeline
@@ -174,7 +175,6 @@ def compile_provision_state_runtime(
             lo_ops_out=lo_ops,
         ),
     )
-    source_xml_provider = _source_xml_provider()
     base_ir = IRStatute(
         statute_id=statute_id,
         title=master.title,
@@ -190,6 +190,9 @@ def compile_provision_state_runtime(
         master.timelines,
         lo_ops,
         timeline_breaks,
+    )
+    source_xml_provider = _source_xml_provider(
+        statute_id=statute_id, timelines=scheduled.timelines,
     )
     absence_admission_context = master.products.absence_admission_context
     return ProvisionStateRuntime(
@@ -209,8 +212,35 @@ def compile_provision_state_runtime(
     )
 
 
-def _source_xml_provider() -> Callable[[str], bytes | None]:
+def _source_xml_provider(
+    *, statute_id: str, timelines: Mapping[LegalAddress, ProvisionTimeline],
+) -> Callable[[str], bytes | None]:
+    """Capture this runtime's complete source lookup population, then close it.
+
+    The runtime can outlive its compiling thread and its archive context. Its
+    source locator reads either the base or a retained version's source; future
+    and nonwinning versions therefore belong to this population too. This is
+    source evidence custody, not source-horizon or legal-state admission.
+    """
     from lawvm.corpus_store import get_corpus_store
 
+    source_ids = {statute_id}
+    for timeline in timelines.values():
+        for version in timeline.versions:
+            if version.source is not None and version.source.statute_id:
+                source_ids.add(version.source.statute_id)
     corpus = get_corpus_store(readonly=True)
-    return corpus.read_source
+    try:
+        sources = MappingProxyType({sid: corpus.read_source(sid) for sid in sorted(source_ids)})
+    finally:
+        corpus.close()
+
+    def read_source(sid: str) -> bytes | None:
+        if sid not in sources:
+            raise ValueError(
+                f"source outside runtime population: {sid!r}; "
+                "rule_id=provision_state.source_population"
+            )
+        return sources[sid]
+
+    return read_source
