@@ -455,11 +455,14 @@ class _RuntimeCache:
                 self._flights[key] = flight
             flight.users += 1
 
-        flight.lock.acquire()
+        acquired = False
         try:
+            flight.lock.acquire()
+            acquired = True
             yield
         finally:
-            flight.lock.release()
+            if acquired:
+                flight.lock.release()
             with self._flights_guard:
                 flight.users -= 1
                 if flight.users == 0 and self._flights.get(key) is flight:

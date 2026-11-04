@@ -295,6 +295,27 @@ def test_state_compile_is_single_flight_per_statute(monkeypatch: pytest.MonkeyPa
     assert cache_stats["compiles"] == 1
 
 
+def test_compile_flight_retires_waiter_when_lock_acquisition_fails() -> None:
+    from lawvm.api.service import _CompileFlight, _RuntimeCache
+
+    class InterruptedLock:
+        def acquire(self) -> None:
+            raise InterruptedError("acquisition interrupted")
+
+        def release(self) -> None:
+            raise AssertionError("unacquired lock released")
+
+    cache = _RuntimeCache(maxsize=1)
+    cache._flights["work"] = _CompileFlight(lock=cast(Any, InterruptedLock()))
+    with pytest.raises(InterruptedError, match="acquisition interrupted"):
+        with cache.compile_flight("work"):
+            pytest.fail("the body must not run")
+    assert "work" not in cache._flights
+    with cache.compile_flight("work"):
+        assert cache._flights["work"].users == 1
+    assert "work" not in cache._flights
+
+
 def test_default_corpus_probe_uses_exact_source_lookup_only(monkeypatch: pytest.MonkeyPatch) -> None:
     source_lookups: list[str] = []
 
