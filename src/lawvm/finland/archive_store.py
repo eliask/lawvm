@@ -33,6 +33,9 @@ from lawvm.finland.consolidated_artifacts import (
 
 if TYPE_CHECKING:
     from lawvm.core.expression_account import LegalExpressionRef
+    from lawvm.finland.original_enactment_source_completeness.absence import (
+        CapturedOriginalPopulation,
+    )
 
 # ---------------------------------------------------------------------------
 # Finlex URL helpers
@@ -198,6 +201,45 @@ def corrigendum_media_url(sid: str, filename: str, lang: str = "fin", version: s
 # Backend: ArchiveCorpusStore
 # ---------------------------------------------------------------------------
 
+def capture_original_source_population(archive: ArchiveLike, work_id: str) -> CapturedOriginalPopulation:
+    """Capture original fin/swe locator reads in one backend read snapshot.
+
+    This backend owns Farchive interoperability; semantic consumers receive
+    owned bytes, not its connection. A caller transaction remains owned by
+    that caller. No archive is opened/created here and cache inventory is
+    not a source-regime completeness certificate.
+    """
+    from farchive import Farchive
+
+    from lawvm.finland.original_enactment_source_completeness.absence import (
+        CapturedOriginalPopulation,
+        CapturedOriginalQuery,
+        CapturedOriginalRead,
+        required_absence_patterns,
+    )
+
+    patterns = required_absence_patterns(work_id)
+    if type(archive) is not Farchive:
+        raise TypeError("original source capture requires the Farchive snapshot backend")
+    connection = archive._conn
+    inherited_transaction = connection.in_transaction
+    try:
+        if not inherited_transaction:
+            connection.execute("BEGIN")
+        queries = tuple(
+            CapturedOriginalQuery(
+                query_id, pattern,
+                tuple(CapturedOriginalRead(locator, archive.get(locator))
+                      for locator in archive.locators(pattern)),
+            )
+            for query_id, pattern in patterns
+        )
+        return CapturedOriginalPopulation(work_id, queries)
+    finally:
+        if not inherited_transaction and connection.in_transaction:
+            connection.rollback()
+
+
 class ArchiveCorpusStore(CorpusStore):
     """Read-only corpus store backed by Farchive (SQLite + zstd).
 
@@ -206,6 +248,9 @@ class ArchiveCorpusStore(CorpusStore):
 
     def __init__(self, archive: ArchiveLike) -> None:
         self._archive = archive
+
+    def capture_original_source_population(self, work_id: str) -> CapturedOriginalPopulation:
+        return capture_original_source_population(self._archive, work_id)
 
     # ------------------------------------------------------------------
     # CorpusStore interface

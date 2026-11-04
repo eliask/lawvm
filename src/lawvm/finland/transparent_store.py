@@ -45,8 +45,13 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, UTC
 from pathlib import Path
-from typing import Any, Protocol, Unpack, cast, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, Unpack, cast, runtime_checkable
 from collections.abc import Iterator
+
+if TYPE_CHECKING:
+    from lawvm.finland.original_enactment_source_completeness.absence import (
+        CapturedOriginalPopulation,
+    )
 
 from lxml import etree
 
@@ -1176,6 +1181,12 @@ class TransparentCorpusStore(CorpusStore):
     @override
     def read_locator(self, locator: str) -> bytes | None:
         return self._archive.get(locator)
+
+    def capture_original_source_population(self, work_id: str) -> CapturedOriginalPopulation:
+        """Archive-only original capture; no refresh, fallback or new source."""
+        from lawvm.finland.archive_store import capture_original_source_population
+
+        return capture_original_source_population(self._archive, work_id)
 
     # ------------------------------------------------------------------
     # Expression-aware source access (QA3 §10 Tranche 3 — D1)

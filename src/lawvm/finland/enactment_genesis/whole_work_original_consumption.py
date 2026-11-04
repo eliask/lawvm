@@ -54,6 +54,10 @@ from enum import StrEnum
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from lawvm.finland.enactment_genesis.original_source_scope import (
+        OriginalSourceScopeComputation,
+        OriginalSourceScopeRequest,
+    )
     from lawvm.finland.enactment_genesis.body_fragment_composition import (
         FinlandBaseBodyFragmentComputation,
     )
@@ -139,6 +143,7 @@ class WholeWorkOriginalWithholdReason(StrEnum):
     NO_ORIGINAL_SECTIONS = "no_original_sections"
     SOURCE_PLACEMENT_UNRESOLVED = "source_placement_unresolved"
     CONTRIBUTION_PROFILE_UNAVAILABLE = "contribution_profile_unavailable"
+    FULL_SOURCE_SCOPE_UNQUALIFIED = "full_source_scope_unqualified"
 
 
 @dataclass(frozen=True, slots=True)
@@ -1240,6 +1245,35 @@ def _plain_reading_witness(section_value: IRNode) -> str:
 
 
 _OWNED_ORIGINAL_TIP_PIN = "fi.whole_work_original.owned_bytes.v1"
+
+
+def consume_full_scope_whole_work_original(
+    request: OriginalSourceScopeRequest,
+    composition: FinlandBaseBodyFragmentComputation,
+    source_scope: OriginalSourceScopeComputation,
+) -> WholeWorkOriginalConsumption:
+    """Full-source eligibility is distinct from the existing reading receipt.
+
+    Original capture/expected inputs are held separately from the proposed
+    scope computation. Missing source-regime/documentary laws withhold here;
+    no citation, empty issues or retained BODY9 reading can stand in for them.
+    This entry does not mint a checked origin or change any planner status.
+    """
+    from lawvm.finland.enactment_genesis.original_source_scope import (
+        check_original_source_scope,
+    )
+
+    issues = check_original_source_scope(request, composition, source_scope)
+    if issues or source_scope.blockers:
+        return WholeWorkOriginalConsumption(
+            status=WholeWorkOriginalConsumptionStatus.WITHHELD,
+            work_id=request.original.work_id,
+            full_work_claim=EnactmentGenesisFullWorkClaim.WITHHELD_FRONTIER,
+            sections=(),
+            withhold_reason=(WholeWorkOriginalWithholdReason.CHECK_REFUSED if issues
+                             else WholeWorkOriginalWithholdReason.FULL_SOURCE_SCOPE_UNQUALIFIED),
+        )
+    return consume_whole_work_original(composition.observation_genesis)
 
 
 def owned_original_source_universe(work_id: str) -> OriginalEnactmentUniverse | None:

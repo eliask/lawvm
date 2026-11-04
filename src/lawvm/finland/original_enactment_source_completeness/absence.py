@@ -19,6 +19,7 @@ from lawvm.finland.exact_source_topology.syntax import (
     FinlandFrozenSyntaxUnit,
     admit_finland_frozen_source_syntax,
 )
+from lawvm.finland.exact_source_topology.population import AKN_NS
 from lawvm.finland.original_enactment_source_completeness.pins import (
     ABSENCE_SEARCH_RULE_ID,
     ORIGINAL_ENACTMENT_WORK_ID,
@@ -30,6 +31,8 @@ _ATTACHMENT_HCONTAINER_NAMES = frozenset(
     {"attachment", "attachments", "schedules", "annex"}
 )
 _SUPPLEMENT_HCONTAINER_NAMES = frozenset({"supplement", "supplements"})
+_FULL_SCOPE_ATTACHMENT_NAMES = frozenset({"annex", "annexes", "appendix", "appendices", "schedule"})
+CAPTURED_ORIGINAL_ABSENCE_RULE_ID = "fi.original_source_scope.compartment_absence.v1"
 
 
 class AbsenceLocatorSource(Protocol):
@@ -75,6 +78,48 @@ class AbsenceAssessment:
     supplement_status: AbsenceCompartmentStatus
 
 
+@dataclass(frozen=True, slots=True)
+class CapturedOriginalRead:
+    locator: str
+    owned_bytes: bytes | None
+
+
+@dataclass(frozen=True, slots=True)
+class CapturedOriginalQuery:
+    query_id: str
+    pattern: str
+    reads: tuple[CapturedOriginalRead, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class CapturedOriginalPopulation:
+    """Original acquisition operands, not a source-regime adequacy certificate.
+
+    The archive adapter captures queries and reads in one read transaction.
+    A receiver gets this original independently of the candidate assessment.
+    Neither these fields nor an empty assessment prove all original law exists
+    in a cache. The full-scope owner retains that separate frontier.
+    """
+
+    work_id: str
+    queries: tuple[CapturedOriginalQuery, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class CapturedReadCompartmentAssessment:
+    read: CapturedOriginalRead
+    declared_language: str | None
+    content_digest: str | None
+    syntax_root: str | None
+    hits: tuple[AbsenceHit, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class CapturedOriginalAbsenceAssessment:
+    assessment: AbsenceAssessment
+    reads: tuple[CapturedReadCompartmentAssessment, ...]
+
+
 def closed_work_key(work_id: str) -> str:
     """Return ``work_id`` when it cannot widen a SQL LIKE pattern."""
     year, separator, number = work_id.partition("/")
@@ -105,10 +150,16 @@ def _name_attr(unit: FinlandFrozenSyntaxUnit) -> str | None:
 
 def _element_hits(
     units: dict[str, FinlandFrozenSyntaxUnit],
+    *,
+    full_source_scope: bool = False,
 ) -> tuple[AbsenceHit, ...]:
+    # One canonical compartment-label law; the explicit modern scope admits
+    # additional annex spellings without altering historical J4's profile.
+    attachment_names = _ATTACHMENT_LOCAL_NAMES | (_FULL_SCOPE_ATTACHMENT_NAMES if full_source_scope else frozenset())
+    attachment_carriers = _ATTACHMENT_HCONTAINER_NAMES | (_FULL_SCOPE_ATTACHMENT_NAMES if full_source_scope else frozenset())
     hits: list[AbsenceHit] = []
     for unit in units.values():
-        if unit.local_name in _ATTACHMENT_LOCAL_NAMES:
+        if unit.local_name in attachment_names:
             hits.append(
                 AbsenceHit(
                     compartment="attachment",
@@ -127,7 +178,7 @@ def _element_hits(
         if unit.local_name != "hcontainer":
             continue
         name = _name_attr(unit)
-        if name in _ATTACHMENT_HCONTAINER_NAMES:
+        if name in attachment_carriers:
             hits.append(
                 AbsenceHit(
                     compartment="attachment",
@@ -348,3 +399,247 @@ def absence_compartment_is_checked(
         hit.compartment == blocked or hit.compartment == "both"
         for hit in assessment.hits
     )
+
+
+def _captured_shape(capture: CapturedOriginalPopulation) -> bool:
+    """Close primitive/slot shape before hashing, decoding or delegating reads."""
+    if type(capture) is not CapturedOriginalPopulation:
+        return False
+    try:
+        if type(capture.work_id) is not str or type(capture.queries) is not tuple:
+            return False
+        for query in capture.queries:
+            if (
+                type(query) is not CapturedOriginalQuery
+                or type(query.query_id) is not str
+                or type(query.pattern) is not str
+                or type(query.reads) is not tuple
+            ):
+                return False
+            for read in query.reads:
+                if (
+                    type(read) is not CapturedOriginalRead
+                    or type(read.locator) is not str
+                    or (read.owned_bytes is not None and type(read.owned_bytes) is not bytes)
+                ):
+                    return False
+    except AttributeError:
+        return False
+    return True
+
+
+def _original_read_context(
+    root: FinlandFrozenSyntaxUnit, *, work_id: str, language: str,
+) -> bool:
+    """Named Finlex original-AKN read profile, not a legal absence heuristic.
+
+    Fixed direct metadata slots bind expression identity before the existing
+    compartment law reads any XML. Unknown contexts remain unsupported.
+    """
+    def child(unit: FinlandFrozenSyntaxUnit, name: str) -> FinlandFrozenSyntaxUnit | None:
+        found = tuple(c for c in unit.children if c.namespace_uri == AKN_NS and c.local_name == name)
+        return found[0] if len(found) == 1 else None
+
+    if root.namespace_uri != AKN_NS or root.local_name != "akomaNtoso":
+        return False
+    act = child(root, "act")
+    if act is None or _name_attr(act) != "main":
+        return False
+    if dict(act.attributes).get("contains") != "originalVersion":
+        return False
+    meta = child(act, "meta")
+    identification = None if meta is None else child(meta, "identification")
+    work = None if identification is None else child(identification, "FRBRWork")
+    expression = None if identification is None else child(identification, "FRBRExpression")
+    work_this = None if work is None else child(work, "FRBRthis")
+    expression_this = None if expression is None else child(expression, "FRBRthis")
+    language_unit = None if expression is None else child(expression, "FRBRlanguage")
+    return (
+        work_this is not None and expression_this is not None and language_unit is not None
+        and dict(work_this.attributes).get("value") == f"/akn/fi/act/statute/{work_id}/!main"
+        and dict(expression_this.attributes).get("value") == f"/akn/fi/act/statute/{work_id}/{language}@/!main"
+        and dict(language_unit.attributes).get("language") == language
+    )
+
+
+def _assess_captured_original_absence(
+    capture: CapturedOriginalPopulation,
+    *,
+    selected_main_bytes: bytes | None,
+) -> tuple[
+    CapturedOriginalAbsenceAssessment,
+    tuple[tuple[CapturedReadCompartmentAssessment, dict[str, FinlandFrozenSyntaxUnit] | None], ...],
+]:
+    """Modern absence over ALL original returned XML reads, not readability.
+
+    Historical J4 functions above retain their exact proposition/wire. This
+    entry takes no locator source and cannot reopen acquisition. Every XML
+    read is frozen once and its hit provenance stays beside that exact read.
+    """
+    if not _captured_shape(capture) or (selected_main_bytes is not None and type(selected_main_bytes) is not bytes):
+        return CapturedOriginalAbsenceAssessment(
+            AbsenceAssessment(ABSENCE_SEARCH_RULE_ID, "", False, (), (),
+                              ("captured_population_shape_invalid",),
+                              AbsenceCompartmentStatus.NOT_PROVED,
+                              AbsenceCompartmentStatus.NOT_PROVED), (),
+        ), ()
+    work_id = capture.work_id
+    unresolved: list[str] = []
+    try:
+        required = required_absence_patterns(work_id)
+    except ValueError:
+        required = ()
+        unresolved.append("work_id_not_a_closed_locator_key")
+    queries: list[AbsenceQueryRecord] = []
+    reads: list[CapturedReadCompartmentAssessment] = []
+    contexts: list[tuple[CapturedReadCompartmentAssessment, dict[str, FinlandFrozenSyntaxUnit] | None]] = []
+    hits: list[AbsenceHit] = []
+    if tuple((query.query_id, query.pattern) for query in capture.queries) != required:
+        unresolved.append("captured_query_population_mismatch")
+    seen: set[str] = set()
+    main = f"finlex://sd/{work_id}/fin/main.xml"
+    main_count = 0
+    if selected_main_bytes is None:
+        unresolved.append("selected_main_bytes_unavailable")
+    for query in capture.queries:
+        readable: list[str] = []
+        unreadable: list[str] = []
+        prefix = query.pattern[:-1]
+        in_pattern = query.pattern.endswith("%")
+        for read in query.reads:
+            locator = read.locator
+            if locator in seen:
+                unresolved.append(f"duplicate_locator:{locator}")
+            seen.add(locator)
+            if not locator.startswith(prefix):
+                in_pattern = False
+                unresolved.append(f"out_of_pattern:{locator}")
+            if locator == main:
+                main_count += 1
+                if read.owned_bytes != selected_main_bytes:
+                    unresolved.append("selected_main_bytes_mismatch")
+            # Retain every original value before dispatch, including None,
+            # empty bytes and unsupported/media values. A non-XML value can
+            # have no XML occurrences without losing its exact byte binding.
+            admission = None if read.owned_bytes is None else admit_finland_frozen_source_syntax(read.owned_bytes)
+            syntax = None if admission is None else admission.syntax
+            units = None if syntax is None or syntax.document_element is None else index_syntax_units(syntax)
+            own_hits = () if units is None else _element_hits(units, full_source_scope=True)
+            observed = CapturedReadCompartmentAssessment(
+                read, {"sd_fin_tree": "fin", "sd_swe_tree": "swe"}.get(query.query_id),
+                None if admission is None else admission.owned_bytes_digest,
+                None if syntax is None else syntax.syntax_root, own_hits,
+            )
+            reads.append(observed)
+            contexts.append((observed, units))
+            hits.extend(AbsenceHit(hit.compartment, hit.kind,
+                                  f"{locator}|{observed.content_digest}|{hit.witness}")
+                        for hit in own_hits)
+            if not read.owned_bytes:
+                unreadable.append(locator)
+                unresolved.append(f"unreadable:{locator}")
+                continue
+            readable.append(locator)
+            kind = _classify_locator(locator, work_id)
+            if kind not in {"main_fi", "main_sv"}:
+                hits.append(AbsenceHit("attachment" if kind == "media" else "both",
+                                      "media" if kind == "media" else "unclassified_locator", locator))
+                unresolved.append(f"unsupported_locator:{locator}")
+                continue
+            if syntax is None or syntax.document_element is None:
+                unresolved.append(f"syntax_not_admitted:{locator}")
+            else:
+                if not _original_read_context(syntax.document_element, work_id=work_id,
+                                              language="fin" if kind == "main_fi" else "swe"):
+                    unresolved.append(f"source_expression_context_unqualified:{locator}")
+        queries.append(AbsenceQueryRecord(query.query_id, query.pattern,
+                                         in_pattern and not unreadable,
+                                         tuple(readable), tuple(unreadable)))
+    if main_count != 1:
+        unresolved.append("selected_main_population_mismatch")
+    closed = not unresolved and _queries_support_closed_absence(work_id, tuple(queries))
+    attachment_blocked = any(hit.compartment in {"attachment", "both"} for hit in hits)
+    supplement_blocked = any(hit.compartment in {"supplement", "both"} for hit in hits)
+    return CapturedOriginalAbsenceAssessment(
+        AbsenceAssessment(
+            CAPTURED_ORIGINAL_ABSENCE_RULE_ID, work_id, True, tuple(queries), tuple(hits),
+            tuple(unresolved),
+            AbsenceCompartmentStatus.CHECKED if closed and not attachment_blocked else AbsenceCompartmentStatus.NOT_PROVED,
+            AbsenceCompartmentStatus.CHECKED if closed and not supplement_blocked else AbsenceCompartmentStatus.NOT_PROVED,
+        ), tuple(reads),
+    ), tuple(contexts)
+
+
+def assess_captured_original_absence(
+    capture: CapturedOriginalPopulation,
+    *,
+    selected_main_bytes: bytes,
+) -> CapturedOriginalAbsenceAssessment:
+    """Public compact assessment; admission indexes stay boundary-local."""
+    assessment, _contexts = _assess_captured_original_absence(
+        capture, selected_main_bytes=selected_main_bytes,
+    )
+    return assessment
+
+
+def captured_read_species_holds(read: CapturedReadCompartmentAssessment) -> bool:
+    if type(read) is not CapturedReadCompartmentAssessment:
+        return False
+    try:
+        if (type(read.read) is not CapturedOriginalRead
+            or type(read.read.locator) is not str
+            or (read.read.owned_bytes is not None and type(read.read.owned_bytes) is not bytes)
+            or (read.declared_language is not None and type(read.declared_language) is not str)
+            or (read.content_digest is not None and type(read.content_digest) is not str)
+            or (read.syntax_root is not None and type(read.syntax_root) is not str)
+            or type(read.hits) is not tuple):
+            return False
+        return all(_captured_hit_species_holds(hit) for hit in read.hits)
+    except AttributeError:
+        return False
+
+
+def _captured_hit_species_holds(hit: AbsenceHit) -> bool:
+    if type(hit) is not AbsenceHit:
+        return False
+    try:
+        return (
+            type(hit.compartment) is str and hit.compartment in {"attachment", "supplement", "both"}
+            and type(hit.kind) is str and hit.kind in {"element", "hcontainer", "media", "unclassified_locator"}
+            and type(hit.witness) is str
+        )
+    except AttributeError:
+        return False
+
+
+def captured_absence_species_holds(candidate: CapturedOriginalAbsenceAssessment) -> bool:
+    """Only the declared immutable projection is received, before equality."""
+    if type(candidate) is not CapturedOriginalAbsenceAssessment:
+        return False
+    try:
+        account = candidate.assessment
+        if (
+            type(account) is not AbsenceAssessment
+            or type(account.rule_id) is not str or type(account.work_id) is not str
+            or type(account.search_ran) is not bool
+            or type(account.queries) is not tuple or type(account.hits) is not tuple
+            or type(account.unresolved_obligations) is not tuple
+            or any(type(item) is not str for item in account.unresolved_obligations)
+            or not any(account.attachment_status is member for member in AbsenceCompartmentStatus)
+            or not any(account.supplement_status is member for member in AbsenceCompartmentStatus)
+            or type(candidate.reads) is not tuple
+        ):
+            return False
+        for query in account.queries:
+            if (type(query) is not AbsenceQueryRecord or type(query.query_id) is not str
+                or type(query.pattern) is not str or type(query.enumeration_closed) is not bool
+                or type(query.locators) is not tuple or type(query.unreadable_locators) is not tuple
+                or any(type(value) is not str for value in (*query.locators, *query.unreadable_locators))):
+                return False
+        if not all(captured_read_species_holds(read) for read in candidate.reads):
+            return False
+        if not all(_captured_hit_species_holds(hit) for hit in account.hits):
+            return False
+    except AttributeError:
+        return False
+    return True
