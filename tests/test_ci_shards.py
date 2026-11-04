@@ -195,6 +195,16 @@ def test_test_shard_module_owns_collection_manifest_builder() -> None:
     assert "tools_audit_release" in module.affected_shards(["scripts/test_shard.py"])
 
 
+def test_pinned_manifestation_archive_maps_to_consumer_shard() -> None:
+    module = _load_test_shard_module()
+    for path in (
+        "tests/pinned_manifestation_archive.py",
+        "tests/test_fi_maintained_checked_history.py",
+        "tests/test_fi_amendment_selection_residuals.py",
+    ):
+        assert module.affected_shards([path]) == ["finland_sources"]
+
+
 def test_test_shard_assigns_every_bounded_file_once() -> None:
     module = _load_test_shard_module()
     assignments = module.shard_assignments()

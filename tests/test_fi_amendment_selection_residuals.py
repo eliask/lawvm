@@ -25,6 +25,7 @@ from lawvm.finland.corpus import (
     get_corpus_store,
 )
 from lawvm.finland.source_model import AmendmentSourceModel, SourceMetadataSeed
+from tests.pinned_manifestation_archive import PinnedManifestationArchive
 
 _PRESENT_XML = (
     b'<akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">'
@@ -837,7 +838,62 @@ def test_actual_exact_embedded_selector_prepares_plan_with_conserved_selection(
             )
         oracle_digest = hashlib.sha256(oracle_bytes).hexdigest()
         assert oracle_digest == oracle_ctx.manifestation_digest
-        assert oracle_digest == expected_oracle_digest
+        # The pin binds the manifestation OBSERVED for this locator — a span in
+        # the archive's own locator_span lineage — never "whatever bytes are
+        # current". Upstream consolidated republication legitimately advances
+        # the current manifestation; the retained observation must stay
+        # byte-exact and bound to this locator (evidence, not authority).
+        farchive = getattr(corpus, "_archive", None)
+        assert farchive is not None
+        spans = farchive.history(oracle_ctx.locator)
+        pin_span = next(
+            (span for span in spans if span.digest == expected_oracle_digest),
+            None,
+        )
+        assert pin_span is not None, (
+            "retained oracle witness manifestation absent from archive locator lineage"
+        )
+        retained_bytes = farchive.read(expected_oracle_digest)
+        assert type(retained_bytes) is bytes
+        assert hashlib.sha256(retained_bytes).hexdigest() == expected_oracle_digest
+        open_heads = [span for span in spans if span.observed_until is None]
+        assert len(open_heads) == 1
+        head = open_heads[0]
+        if head.digest != expected_oracle_digest:
+            # Republication drift: the pin must name the retained span the
+            # current head displaced — any earlier retained generation is a
+            # different witness. The checked attempt then consumes the pinned
+            # manifestation, not the live head.
+            assert pin_span.observed_until == head.observed_from, (
+                "pinned span is not the retained manifestation the current "
+                "head displaced"
+            )
+            temporal_bytes = farchive.get(
+                oracle_ctx.locator, at=pin_span.observed_from
+            )
+            assert type(temporal_bytes) is bytes
+            assert hashlib.sha256(temporal_bytes).hexdigest() == (
+                expected_oracle_digest
+            )
+            pinned_corpus = TransparentCorpusStore(
+                PinnedManifestationArchive(
+                    farchive,
+                    pinned_locator=oracle_ctx.locator,
+                    pinned_at=pin_span.observed_from,
+                ),
+                cache_only=True,
+            )
+            pinned_ctx = get_consolidated_oracle_context(
+                parent_id, pinned_corpus, selector
+            )
+            assert pinned_ctx.manifestation_digest == expected_oracle_digest
+            assert pinned_ctx.locator == oracle_ctx.locator
+            assert pinned_ctx.version_tag == oracle_ctx.version_tag
+            assert pinned_ctx.oracle_version_amendment_id == (
+                oracle_ctx.oracle_version_amendment_id
+            )
+            assert pinned_ctx.cutoff_date == oracle_ctx.cutoff_date
+            corpus = pinned_corpus
 
         observed_selections: list[sel.ApplicableAmendmentSelection] = []
         observed_candidate_reads: list[

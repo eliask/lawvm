@@ -9,6 +9,7 @@ observables, not independent before/after legal correctness or request neutralit
 Nonclaims: no corpus-wide coverage; no release/public-seam claim; no
 permission-from-evidence.
 """
+from tests.pinned_manifestation_archive import PinnedManifestationArchive
 from tests.test_parent_process_terminal_edits import (
     replace_parent_process_terminal,
 )
@@ -159,6 +160,8 @@ def _instants_from_qualified_effective(effective_date: str) -> tuple[str, str, s
 @contextmanager
 def _cache_only_corpus(
     monkeypatch: pytest.MonkeyPatch,
+    *,
+    pinned_case: "_OrdinaryWitnessCase | None" = None,
 ) -> Iterator[TransparentCorpusStore]:
     if not _farchive_available():
         pytest.skip(
@@ -171,6 +174,11 @@ def _cache_only_corpus(
         raise AssertionError(
             "maintained amendment index CSV/meta required for ordinary qualification"
         )
+    binding = (
+        _resolve_pinned_oracle_binding(pinned_case)
+        if pinned_case is not None
+        else None
+    )
     archive: Farchive | None = None
     corpus: TransparentCorpusStore | None = None
     try:
@@ -178,7 +186,21 @@ def _cache_only_corpus(
             for owner_name in _INDEX_MUTATION_OWNERS:
                 scoped.setattr(amendment_index, owner_name, _refuse_amendment_index_mutation)
             archive = Farchive(str(archive_path), readonly=True)
-            corpus = TransparentCorpusStore(archive, cache_only=True)
+            # When the authored witness predates an upstream consolidated
+            # republication, reads of the pinned locator resolve the retained
+            # manifestation — the bytes the checked attempt consumes are the
+            # witnessed bytes, not the republished head. Every other locator
+            # and archive surface stays live.
+            bound_archive: object = (
+                PinnedManifestationArchive(
+                    archive,
+                    pinned_locator=binding.locator,
+                    pinned_at=binding.pinned_at,
+                )
+                if binding is not None and binding.pinned_at is not None
+                else archive
+            )
+            corpus = TransparentCorpusStore(bound_archive, cache_only=True)
             if corpus._cache_only is not True:
                 raise AssertionError("corpus store is not cache-only")
             if amendment_index._default_cache_csv().resolve() != index_csv:
@@ -198,7 +220,31 @@ def _cache_only_corpus(
             archive.close()
 
 
-def _require_archived_oracle_selector(case: _OrdinaryWitnessCase) -> ConsolidatedArtifactSelector:
+@dataclasses.dataclass(frozen=True, slots=True)
+class _PinnedOracleBinding:
+    """Independently pinned facts about the witnessed manifestation.
+
+    ``pinned_at`` is the ``observed_from`` instant of the retained span the
+    current head displaced — the moment the witnessed manifestation became
+    live — or ``None`` when the pin still IS the live head (no republication
+    drift yet). ``live_head_digest`` records the current head the archive
+    serves today: live drift evidence, never the witness subject.
+
+    Scope: the binding covers the ``fin@`` consolidated oracle locator only.
+    The sibling ``swe@20260087`` locator has a single Nov-3 span — no
+    pre-republication baseline exists for it — so swe-language reads stay
+    live-current and unwitnessed by this carrier.
+    """
+
+    locator: str
+    pinned_at: dt.datetime | None
+    expected_digest: str
+    live_head_digest: str
+
+
+def _resolve_pinned_oracle_binding(
+    case: _OrdinaryWitnessCase,
+) -> _PinnedOracleBinding:
     selector = ConsolidatedArtifactSelector.exact_embedded_version(case.oracle_version_tag)
     archive = Farchive(str(_FINLEX_ARCHIVE_PATH.resolve(strict=True)), readonly=True)
     try:
@@ -223,13 +269,77 @@ def _require_archived_oracle_selector(case: _OrdinaryWitnessCase) -> Consolidate
             digest = hashlib.sha256(oracle_bytes).hexdigest()
             if digest != ctx.manifestation_digest:
                 raise AssertionError("oracle manifestation digest disagree")
-            if digest != case.expected_oracle_digest:
-                raise AssertionError("oracle digest drift from retained witness evidence")
+            # The witness pin binds the manifestation OBSERVED for this locator
+            # — a closed span in the archive's own locator_span lineage — never
+            # "whatever bytes are current". An upstream consolidated
+            # republication legitimately advances the current manifestation;
+            # the retained observation must stay byte-exact and bound to this
+            # locator (evidence, not authority over current bytes).
+            spans = archive.history(ctx.locator)
+            pin_span = next(
+                (
+                    span
+                    for span in spans
+                    if span.digest == case.expected_oracle_digest
+                ),
+                None,
+            )
+            if pin_span is None:
+                raise AssertionError(
+                    "retained oracle witness manifestation absent from archive "
+                    "locator lineage"
+                )
+            retained_bytes = archive.read(case.expected_oracle_digest)
+            if type(retained_bytes) is not bytes:
+                raise AssertionError("retained oracle witness bytes unavailable")
+            if hashlib.sha256(retained_bytes).hexdigest() != case.expected_oracle_digest:
+                raise AssertionError("retained oracle witness bytes corrupted")
+            open_heads = [span for span in spans if span.observed_until is None]
+            if len(open_heads) != 1:
+                raise AssertionError(
+                    "archive locator lineage lacks a unique open head span"
+                )
+            head = open_heads[0]
+            if head.digest != case.expected_oracle_digest:
+                # The pin must be the retained span the current head DISPLACED
+                # — the manifestation current when this witness was authored.
+                # Any earlier closed span is a different generation; accepting
+                # it would let a stale or wrong pin silently pass (ORL-SUBJECT).
+                if pin_span.observed_until != head.observed_from:
+                    raise AssertionError(
+                        "pinned oracle span is not the retained manifestation "
+                        "the current head displaced"
+                    )
+                pinned_at = pin_span.observed_from
+                # The temporal read at the pinned instant must return the same
+                # byte-exact manifestation as the digest read — the
+                # substitution the checked attempt consumes.
+                temporal_bytes = archive.get(ctx.locator, at=pinned_at)
+                if type(temporal_bytes) is not bytes or (
+                    hashlib.sha256(temporal_bytes).hexdigest()
+                    != case.expected_oracle_digest
+                ):
+                    raise AssertionError(
+                        "temporal read of pinned oracle span disagrees with "
+                        "retained witness bytes"
+                    )
+            else:
+                pinned_at = None
         finally:
             corpus.close()
     finally:
         archive.close()
-    return selector
+    return _PinnedOracleBinding(
+        locator=ctx.locator,
+        pinned_at=pinned_at,
+        expected_digest=case.expected_oracle_digest,
+        live_head_digest=head.digest,
+    )
+
+
+def _require_archived_oracle_selector(case: _OrdinaryWitnessCase) -> ConsolidatedArtifactSelector:
+    _resolve_pinned_oracle_binding(case)
+    return ConsolidatedArtifactSelector.exact_embedded_version(case.oracle_version_tag)
 
 
 def _section_replace_labels(ops: list[ResolvedOp]) -> tuple[str, ...]:
@@ -709,6 +819,90 @@ def _assert_pit_observable_parity(
         raise AssertionError("ordinary vs legacy/private PIT identity/metadata drifted")
 
 
+def test_oracle_witness_pin_resolves_retained_manifestation_via_lineage() -> None:
+    """Positive: the pin resolves to a byte-exact retained span in the
+    locator's own lineage after upstream consolidated republication."""
+    case = _ORDINARY_WITNESS_CASES[0]
+    selector = _require_archived_oracle_selector(case)
+    assert type(selector) is ConsolidatedArtifactSelector
+
+
+def test_oracle_witness_pin_refuses_wrong_retained_span_generation() -> None:
+    """Adverse: a digest that IS a retained span — but an earlier generation
+    than the one the current head displaced — must be refused. The witness
+    binds the manifestation current at authoring, not any retained span.
+    ``7648cd38…`` is the 2026-04→2026-06 generation of this locator."""
+    forged = dataclasses.replace(
+        _ORDINARY_WITNESS_CASES[0],
+        expected_oracle_digest=(
+            "7648cd38e706046db36f670c15d557dce67fbe0c18838ad507608a628672e9bb"
+        ),
+    )
+    with pytest.raises(
+        AssertionError, match="not the retained manifestation"
+    ):
+        _resolve_pinned_oracle_binding(forged)
+
+
+@pytest.mark.parametrize(
+    "case",
+    _ORDINARY_WITNESS_CASES,
+    ids=lambda case: f"{case.source_work_id.replace('/', '_')}_to_{case.parent_id.replace('/', '_')}",
+)
+def test_oracle_witness_binds_consumed_manifestation_and_records_drift(
+    case: _OrdinaryWitnessCase,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The pinned corpus consumes the retained (witnessed) manifestation —
+    not the republished head — while the live head stays visible evidence."""
+    binding = _resolve_pinned_oracle_binding(case)
+    if binding.pinned_at is None:
+        pytest.skip("no republication drift recorded in this capture")
+    assert binding.live_head_digest != binding.expected_digest
+    selector = ConsolidatedArtifactSelector.exact_embedded_version(
+        case.oracle_version_tag
+    )
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
+        ctx = get_consolidated_oracle_context(case.parent_id, corpus, selector)
+        # The per-corpus ctx cache means replay resolves this identical object:
+        # consumed manifestation == witnessed manifestation.
+        assert ctx.manifestation_digest == case.expected_oracle_digest
+        assert ctx.locator == binding.locator
+        assert ctx.version_tag == case.oracle_version_tag
+        assert ctx.oracle_version_amendment_id == case.source_work_id
+        assert ctx.cutoff_date is not None and ctx.cutoff_date.isoformat() == (
+            case.expected_oracle_cutoff
+        )
+        consumed_bytes = corpus.read_locator(ctx.locator)
+        assert type(consumed_bytes) is bytes
+        assert hashlib.sha256(consumed_bytes).hexdigest() == (
+            case.expected_oracle_digest
+        )
+        # The underlying archive still serves the republished head live —
+        # drift is recorded evidence, not silently reconciled. ``resolve`` is
+        # undelegated (live head); an explicit ``at=now`` read bypasses the pin.
+        live = corpus._archive.resolve(binding.locator)
+        assert live is not None and live.digest == binding.live_head_digest
+        live_bytes = corpus._archive.get(
+            binding.locator, at=dt.datetime.now(dt.timezone.utc)
+        )
+        assert type(live_bytes) is bytes
+        assert hashlib.sha256(live_bytes).hexdigest() == binding.live_head_digest
+
+
+def test_oracle_witness_pin_refuses_manifestation_absent_from_lineage() -> None:
+    """Adverse: a digest with no locator lineage refuses; no other bytes can
+    satisfy the retained-witness relation."""
+    forged = dataclasses.replace(
+        _ORDINARY_WITNESS_CASES[0],
+        expected_oracle_digest="0" * 64,
+    )
+    with pytest.raises(
+        AssertionError, match="absent from archive locator lineage"
+    ):
+        _require_archived_oracle_selector(forged)
+
+
 @pytest.mark.parametrize(
     "case",
     _ORDINARY_WITNESS_CASES,
@@ -721,7 +915,7 @@ def test_ordinary_entrypoint_checked_history_activation_witness(
     """Ordinary replay_xml activates checked history for one archived witness."""
 
     oracle_selector = _require_archived_oracle_selector(case)
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         ordinary = _run_ordinary_replay(
             monkeypatch=monkeypatch,
             corpus=corpus,
@@ -844,7 +1038,7 @@ def test_optional_observer_request_is_neutral_for_checked_parent_receiving(
             labels=("99",),
         ),
     )
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         _without_result, without_compiled = (
             _run_parent_replay_with_optional_observer_routes(
                 monkeypatch=monkeypatch,
@@ -943,7 +1137,7 @@ def test_optional_observer_request_is_neutral_for_influence_only_parent_receivin
             labels=case.expected_section_labels,
         ),
     )
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         without_result, without_compiled = (
             _run_parent_replay_with_optional_observer_routes(
                 monkeypatch=monkeypatch,
@@ -1015,7 +1209,7 @@ def test_parent_composition_fault_never_selects_ordinary_compilation(
     monkeypatch.setattr(timeline_module, "compile_timelines_ex", guarded_compile)
     case = _ORDINARY_WITNESS_CASES[0]
     selector = _require_archived_oracle_selector(case)
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         with pytest.raises(ValueError) as caught:
             _run_ordinary_replay(monkeypatch=monkeypatch, corpus=corpus, case=case, oracle_selector=selector)
     assert caught.value is error
@@ -1117,7 +1311,7 @@ def test_ordinary_archived_source_partition_custody_and_refusals(
         monkeypatch.setattr(product_owner, "_build_parent_checked_history_composition", forbid_downstream)
     case = _ORDINARY_WITNESS_CASES[0]
     selector = _require_archived_oracle_selector(case)
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         if mutation == "none":
             _run_ordinary_replay(monkeypatch=monkeypatch, corpus=corpus, case=case, oracle_selector=selector)
         else:
@@ -1201,7 +1395,7 @@ def test_fi_parent_zero_wave_composition_activates_v11_retained_influence(
         "_build_parent_checked_history_composition",
         observing_builder,
     )
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         _run_ordinary_replay(
             monkeypatch=monkeypatch,
             corpus=corpus,
@@ -1483,7 +1677,7 @@ def test_ordinary_influence_only_retains_attempted_process_custody_or_refuses(
         "process_muutoslaki_resolved",
         inject_attempted_process,
     )
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         with pytest.raises(
             replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
         ) as caught:
@@ -1600,7 +1794,7 @@ def test_ordinary_influence_only_refuses_multi_row_process_evidence_cardinality(
         "process_muutoslaki_resolved",
         inject_multi_row_process_evidence,
     )
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         with pytest.raises(
             replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
         ) as caught:
@@ -1698,7 +1892,7 @@ def test_ordinary_influence_only_refuses_attempted_revision_without_event_rails(
         "process_muutoslaki_resolved",
         inject_attempted_revision,
     )
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         with pytest.raises(
             replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
         ) as caught:
@@ -1816,7 +2010,7 @@ def test_ordinary_influence_only_refuses_multi_expected_checked_cardinality(
         "process_muutoslaki_resolved",
         inject_multi_expected_checked,
     )
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         with pytest.raises(
             replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
         ) as caught:
@@ -1904,7 +2098,7 @@ def test_ordinary_influence_only_refuses_process_checkpoints_not_joined_to_paren
         "process_muutoslaki_resolved",
         inject_peer_consistent_wrong_parent_revision,
     )
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         with pytest.raises(
             replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
         ) as caught:
@@ -2013,7 +2207,7 @@ def test_ordinary_influence_only_refuses_tampered_process_snapshot_commitment(
         "process_muutoslaki_resolved",
         inject_tampered_initial_snapshot_root,
     )
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         with pytest.raises(
             replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
         ) as caught:
@@ -2135,7 +2329,7 @@ def test_ordinary_influence_only_refuses_nonempty_non_event_process_populations(
         "process_muutoslaki_resolved",
         inject_nonempty_emitted_population,
     )
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         with pytest.raises(
             replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
         ) as caught:
@@ -2233,7 +2427,7 @@ def test_ordinary_influence_only_refuses_duplicate_parser_partition_cardinality(
         "process_muutoslaki_resolved",
         inject_duplicate_parser_partition,
     )
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         with pytest.raises(
             replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
         ) as caught:
@@ -2318,7 +2512,7 @@ def test_ordinary_influence_only_refuses_omitted_parent_selection_slot(
         "process_muutoslaki_resolved",
         inject_omitted_parent_slot,
     )
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         with pytest.raises(
             replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
         ) as caught:
@@ -2416,7 +2610,7 @@ def test_ordinary_influence_only_refuses_duplicate_source_construction_account(
         "process_muutoslaki_resolved",
         inject_duplicate_construction,
     )
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         with pytest.raises(
             replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
         ) as caught:
@@ -2506,7 +2700,7 @@ def test_ordinary_influence_only_refuses_nested_coalescence_account_without_inpu
         "process_muutoslaki_resolved",
         inject_nested_coalescence_account,
     )
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         with pytest.raises(
             replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
         ) as caught:
@@ -2600,7 +2794,7 @@ def test_ordinary_influence_only_refuses_candidate_admission_count_identity_drif
         "process_muutoslaki_resolved",
         inject_admission_count_identity_drift,
     )
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         with pytest.raises(
             replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
         ) as caught:
@@ -2700,7 +2894,7 @@ def test_ordinary_influence_only_refuses_tampered_process_snapshot_node_count(
         "process_muutoslaki_resolved",
         inject_tampered_node_count,
     )
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         with pytest.raises(
             replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
         ) as caught:
@@ -2784,7 +2978,7 @@ def test_ordinary_influence_only_refuses_absent_evidence_duplicate_parser_partit
         "process_muutoslaki_resolved",
         inject_absent_duplicate_parser_partition,
     )
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         with pytest.raises(
             replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
         ) as caught:
@@ -2861,7 +3055,7 @@ def test_ordinary_influence_only_refuses_absent_evidence_omitted_selection_slot(
         "process_muutoslaki_resolved",
         inject_absent_omitted_slot,
     )
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         with pytest.raises(
             replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
         ) as caught:
@@ -2953,7 +3147,7 @@ def test_ordinary_influence_only_refuses_absent_evidence_duplicate_construction(
         "process_muutoslaki_resolved",
         inject_absent_duplicate_construction,
     )
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         with pytest.raises(
             replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
         ) as caught:
@@ -3039,7 +3233,7 @@ def test_ordinary_influence_only_refuses_foreign_source_parser_partition(
             "process_muutoslaki_resolved",
             capture_foreign_partition,
         )
-        with _cache_only_corpus(capture_mp) as corpus:
+        with _cache_only_corpus(capture_mp, pinned_case=foreign_case) as corpus:
             _run_ordinary_replay(
                 monkeypatch=capture_mp,
                 corpus=corpus,
@@ -3099,7 +3293,7 @@ def test_ordinary_influence_only_refuses_foreign_source_parser_partition(
         "process_muutoslaki_resolved",
         inject_foreign_partition,
     )
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         with pytest.raises(
             replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
         ) as caught:
@@ -3210,7 +3404,7 @@ def test_ordinary_influence_only_refuses_construction_provenance_root_drift(
         "process_muutoslaki_resolved",
         inject_construction_root_drift,
     )
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         with pytest.raises(
             replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
         ) as caught:
@@ -3350,7 +3544,7 @@ def test_ordinary_influence_only_refuses_forged_acquired_revision_provenance(
         "process_muutoslaki_resolved",
         inject_forged_acquired_revision,
     )
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         with pytest.raises(
             replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
         ) as caught:
@@ -3446,7 +3640,7 @@ def test_ordinary_influence_only_refuses_retained_selected_ops_cleared(
         "process_muutoslaki_resolved",
         inject_cleared_selected_operations,
     )
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         with pytest.raises(
             replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
         ) as caught:
@@ -3544,7 +3738,7 @@ def test_ordinary_influence_only_refuses_construction_body_root_mismatch(
         "process_muutoslaki_resolved",
         inject_tampered_construction_body,
     )
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         with pytest.raises(
             replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
         ) as caught:
@@ -3643,7 +3837,7 @@ def test_ordinary_influence_only_refuses_empty_custody_partition_omission(
         "process_muutoslaki_resolved",
         inject_empty_custody_omission,
     )
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         with pytest.raises(
             replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
         ) as caught:
@@ -3778,7 +3972,7 @@ def test_ordinary_influence_only_refuses_empty_custody_omission_plus_reroot(
         "process_muutoslaki_resolved",
         inject_omission_plus_reroot,
     )
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         with pytest.raises(
             replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
         ) as caught:
@@ -3914,7 +4108,7 @@ def test_ordinary_influence_only_refuses_inflated_provenance_unit_weight(
         "process_muutoslaki_resolved",
         inject_inflated_unit_weight,
     )
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         with pytest.raises(
             replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
         ) as caught:
@@ -4047,7 +4241,7 @@ def test_ordinary_influence_only_refuses_forged_eligibility_terminal_root(
         "process_muutoslaki_resolved",
         inject_forged_eligibility_terminal,
     )
-    with _cache_only_corpus(monkeypatch) as corpus:
+    with _cache_only_corpus(monkeypatch, pinned_case=case) as corpus:
         with pytest.raises(
             replay_entrypoint_module.FinlandParentCompositionReceivingOutcomeRefusal
         ) as caught:
