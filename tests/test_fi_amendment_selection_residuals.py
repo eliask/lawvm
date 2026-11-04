@@ -972,7 +972,11 @@ def test_actual_exact_embedded_selector_prepares_plan_with_conserved_selection(
             include_attachment_supplements=False,
         )
 
-        assert len(observed_selections) == len(observed_candidate_reads) == 1
+        assert len(observed_selections) == 1
+        # The checked selector at resolve_applicable_amendment_records performs
+        # a second, independent candidate enumeration; both reads must agree.
+        assert len(observed_candidate_reads) == 2
+        assert observed_candidate_reads[0] == observed_candidate_reads[1]
         assert len(observed_resolutions) == 1
         selection = observed_selections[0]
         candidates, acquisition_residuals = observed_candidate_reads[0]

@@ -1289,6 +1289,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_machine_cue_account.py",
         "test_fi_substitutions_occurrence.py",
         "test_fi_amendment_selection_residuals.py",
+        "test_fi_applicable_amendment_selection_check.py",
         # W3A compiler-source selection (requirement/universe/read/input + C1
         # process WAIST #1 handoff). Interim pin on finland_sources until a
         # dedicated compiler_source_selection shard exists.

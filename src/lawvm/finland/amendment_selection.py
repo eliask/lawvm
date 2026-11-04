@@ -6,6 +6,7 @@ oracle-reflected source overrides out of the grafter orchestration layer.
 """
 
 import datetime as dt
+import hashlib
 from dataclasses import dataclass
 from typing import Any, Literal, NamedTuple, TypedDict
 
@@ -387,6 +388,284 @@ def select_applicable_amendments(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class ApplicableAmendmentSelectionCheckAgreement:
+    """Independent re-derivation agrees with the produced selection."""
+
+    parent_id: str
+    mode: ReplaySelectionMode
+    accepted_count: int
+    rejected_count: int
+    residual_count: int
+    check_root: str
+
+
+@dataclass(frozen=True, slots=True)
+class ApplicableAmendmentSelectionCheckDisagreement:
+    """Re-derivation disagrees; each code names one broken relation."""
+
+    parent_id: str
+    mode: ReplaySelectionMode
+    codes: tuple[str, ...]
+    detail: str
+
+
+ApplicableAmendmentSelectionCheckOutcome = (
+    ApplicableAmendmentSelectionCheckAgreement
+    | ApplicableAmendmentSelectionCheckDisagreement
+)
+
+
+class ApplicableAmendmentSelectionCheckRefusal(ValueError):
+    """Live consumer refusal when the checked selection disagrees."""
+
+
+def _expected_acceptance(
+    *,
+    parent_id: str,
+    mode: ReplaySelectionMode,
+    candidates: tuple[AmendmentSelectionCandidate, ...],
+    cutoff_date: dt.date | None,
+    oracle_version_amendment_id: str | None,
+    corpus: CorpusStore,
+    selector: ConsolidatedArtifactSelector | None,
+) -> tuple[frozenset[str], dt.date | None, dict[str, str]]:
+    """Independently re-derive the accepted id set for the declared rule.
+
+    The acceptance predicate is re-implemented here, not delegated to
+    ``_filter_candidates``: the produced partition must not be trusted.
+    This rule is deliberately paired with ``_filter_candidates`` /
+    ``_readmit_oracle_reflected_candidates`` — a rule change must land in
+    both or every live selection refuses.
+    """
+    if mode not in ("legal_pit", "official_consolidation"):
+        raise ValueError(f"Unknown mode: {mode}")
+    by_id = {candidate.amendment_id: candidate for candidate in candidates}
+    if oracle_version_amendment_id is not None:
+        version_key = _oracle_mode_sort_key(oracle_version_amendment_id)
+        accepted = {
+            candidate.amendment_id
+            for candidate in candidates
+            if _oracle_mode_sort_key(candidate.amendment_id) <= version_key
+        }
+        if mode == "legal_pit":
+            version_candidate = by_id.get(oracle_version_amendment_id)
+            if version_candidate is not None:
+                cutoff_date = version_candidate.ordering_date
+    elif cutoff_date is not None:
+        accepted = {
+            candidate.amendment_id
+            for candidate in candidates
+            if candidate.ordering_date <= cutoff_date
+        }
+    else:
+        accepted = set(by_id)
+    oracle_reflected = set(
+        get_consolidated_oracle_reflected_source_vts_children(
+            parent_id,
+            corpus=corpus,
+            selector=selector,
+        )
+    )
+    selection_basis: dict[str, str] = {}
+    for amendment_id, candidate in by_id.items():
+        if amendment_id in oracle_reflected and amendment_id not in accepted:
+            accepted.add(amendment_id)
+            selection_basis[amendment_id] = (
+                "oracle_editorial_repeal_stub_override"
+            )
+            if cutoff_date is None or candidate.ordering_date > cutoff_date:
+                cutoff_date = candidate.ordering_date
+    return frozenset(accepted), cutoff_date, selection_basis
+
+
+def check_finland_applicable_amendment_selection(
+    selection: ApplicableAmendmentSelection,
+    *,
+    parent_id: str,
+    mode: ReplaySelectionMode,
+    corpus: CorpusStore | None = None,
+    selector: ConsolidatedArtifactSelector | None = None,
+    apply_source_corrections: bool = True,
+) -> ApplicableAmendmentSelectionCheckOutcome:
+    """Re-derive the expected selection from re-enumerated candidates.
+
+    Acquisition (candidate enumeration, consolidated meta, oracle-reflected
+    children) is shared evidence input; the acceptance partition, ordering,
+    record fields, and residual conservation are re-derived here — the
+    produced selection is not trusted.
+    """
+    if type(selection) is not ApplicableAmendmentSelection:
+        raise TypeError(
+            "checked selection must be exactly ApplicableAmendmentSelection"
+        )
+    corpus = corpus or _get_corpus_store()
+    cutoff_date, oracle_version_amendment_id = get_consolidated_meta(
+        parent_id,
+        selector=selector or ConsolidatedArtifactSelector.latest_cached_editorial(),
+    )
+    candidates, expected_residuals = _read_amendment_candidates(
+        parent_id,
+        corpus,
+        apply_source_corrections=apply_source_corrections,
+    )
+    accepted_ids, expected_cutoff, expected_basis = _expected_acceptance(
+        parent_id=parent_id,
+        mode=mode,
+        candidates=candidates,
+        cutoff_date=cutoff_date,
+        oracle_version_amendment_id=oracle_version_amendment_id,
+        corpus=corpus,
+        selector=selector,
+    )
+    by_id = {candidate.amendment_id: candidate for candidate in candidates}
+    codes: list[str] = []
+
+    def _flag(code: str) -> None:
+        if code not in codes:
+            codes.append(code)
+
+    if selection.cutoff_date != expected_cutoff:
+        _flag("cutoff_mismatch")
+    if selection.oracle_version_amendment_id != oracle_version_amendment_id:
+        _flag("oracle_mismatch")
+    if tuple(selection.residuals) != tuple(expected_residuals):
+        _flag("residual_mismatch")
+
+    record_ids = [record["statute_id"] for record in selection.records]
+    if len(record_ids) != len(set(record_ids)):
+        _flag("duplicate_record")
+    if set(record_ids) != set(accepted_ids):
+        _flag("accepted_set_mismatch")
+    out_ids = [rejected.item.amendment_id for rejected in selection.out_of_scope]
+    expected_rejected_order = [
+        candidate.amendment_id
+        for candidate in candidates
+        if candidate.amendment_id not in accepted_ids
+    ]
+    expected_rejected = set(expected_rejected_order)
+    if len(out_ids) != len(set(out_ids)):
+        _flag("duplicate_out_of_scope")
+    if set(out_ids) != expected_rejected:
+        _flag("rejected_set_mismatch")
+    if out_ids != expected_rejected_order:
+        _flag("rejected_ordering_mismatch")
+    if set(record_ids) & set(out_ids):
+        _flag("partition_overlap")
+    if set(record_ids) | set(out_ids) != set(by_id):
+        _flag("population_gap")
+
+    expected_order = [
+        candidate.amendment_id
+        for candidate in sorted(
+            (c for c in candidates if c.amendment_id in accepted_ids),
+            key=lambda c: (
+                c.ordering_date,
+                c.issue_date or dt.date.min,
+                _statute_id_sort_key(c.amendment_id),
+            ),
+        )
+    ]
+    if record_ids != expected_order:
+        _flag("ordering_mismatch")
+
+    for idx, record in enumerate(selection.records, start=1):
+        candidate = by_id.get(record["statute_id"])
+        if candidate is None:
+            _flag("invented_record")
+            continue
+        expected_evidence = (
+            candidate.source_correction_evidence.as_jsonable()
+            if candidate.source_correction_evidence is not None
+            else None
+        )
+        expected_rejected_evidence = (
+            candidate.rejected_source_correction_evidence.as_jsonable()
+            if candidate.rejected_source_correction_evidence is not None
+            else None
+        )
+        if (
+            record["sequence"] != idx
+            or record["source_parent_id"] != parent_id
+            or record["title"] != candidate.title
+            or record["effective_date"]
+            != (
+                candidate.effective_date.isoformat()
+                if candidate.effective_date
+                else ""
+            )
+            or record["issue_date"]
+            != (
+                candidate.issue_date.isoformat()
+                if candidate.issue_date
+                else ""
+            )
+            or record["effective_date_step"] != candidate.effective_date_step
+            or record["edge_kind"] != candidate.edge_kind
+            or record["sort_mode"] != mode
+            or record["included"] is not True
+            or record["effective_date_qualification"]
+            != project_fixed_entry_into_force_qualification(
+                candidate.effective_date_qualification
+            )
+            or record["source_correction_evidence"] != expected_evidence
+            or record["rejected_source_correction_evidence"]
+            != expected_rejected_evidence
+            or record["selection_basis"]
+            != expected_basis.get(candidate.amendment_id, "")
+        ):
+            _flag("record_field_mismatch")
+    # The rejected lane feeds the live residuals_out ledger: every projected
+    # field — the full candidate, reason, reason_code, blocking — is
+    # re-derived against the independently enumerated population.
+    for rejected in selection.out_of_scope:
+        candidate = by_id.get(rejected.item.amendment_id)
+        if candidate is None:
+            _flag("invented_out_of_scope")
+        elif rejected.item != candidate:
+            _flag("rejected_item_mismatch")
+        if rejected.reason != AMENDMENT_OUT_OF_SCOPE_REASON:
+            _flag("rejected_reason_mismatch")
+        if rejected.reason_code != AMENDMENT_OUT_OF_SCOPE_REASON_CODE:
+            _flag("rejected_reason_code_mismatch")
+        if rejected.blocking is not False:
+            _flag("rejected_blocking_mismatch")
+
+    check_root = hashlib.sha256(
+        "|".join(
+            (
+                parent_id,
+                mode,
+                "" if expected_cutoff is None else expected_cutoff.isoformat(),
+                "" if oracle_version_amendment_id is None
+                else oracle_version_amendment_id,
+                str(apply_source_corrections),
+                *record_ids,
+                *out_ids,
+                *(
+                    f"{residual.rule_id}:{residual.amendment_id}"
+                    for residual in expected_residuals
+                ),
+            )
+        ).encode("utf-8")
+    ).hexdigest()
+    if codes:
+        return ApplicableAmendmentSelectionCheckDisagreement(
+            parent_id=parent_id,
+            mode=mode,
+            codes=tuple(codes),
+            detail=f"re-derived selection disagrees: {','.join(codes)}",
+        )
+    return ApplicableAmendmentSelectionCheckAgreement(
+        parent_id=parent_id,
+        mode=mode,
+        accepted_count=len(accepted_ids),
+        rejected_count=len(expected_rejected),
+        residual_count=len(expected_residuals),
+        check_root=check_root,
+    )
+
+
 def resolve_applicable_amendment_records(
     parent_id: str,
     mode: ReplaySelectionMode,
@@ -413,6 +692,19 @@ def resolve_applicable_amendment_records(
         selector=selector,
         apply_source_corrections=apply_source_corrections,
     )
+    check = check_finland_applicable_amendment_selection(
+        selection,
+        parent_id=parent_id,
+        mode=mode,
+        corpus=corpus,
+        selector=selector,
+        apply_source_corrections=apply_source_corrections,
+    )
+    if type(check) is ApplicableAmendmentSelectionCheckDisagreement:
+        raise ApplicableAmendmentSelectionCheckRefusal(
+            "FI_AMENDMENT_SELECTION_CHECK_REFUSED: "
+            f"{parent_id}:{mode}:{','.join(check.codes)}"
+        )
     if residuals_out is not None:
         residuals_out.extend(selection.residuals)
         residuals_out.extend(
