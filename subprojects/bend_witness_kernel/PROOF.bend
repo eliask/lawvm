@@ -2301,3 +2301,432 @@ def Laws.confined_remove_cone(t, s, q, pwf, puw, h):
 
 def Laws.confined_insert_cone(t, s, al, c, q, pwf, puw, h):
   cfCi(t, s, al, c, Nil{}, q, Nil{}, pwf, h)
+
+# ===========================================================================
+# POSITIONAL CONFINEMENT: the exact positional report (diff_positional,
+# no dup collapse) stays strictly inside the boundary under wf +
+# unique_walk alone.  The conservative diff's ancestor is an over-report.
+# Model-side claim only — no Python/legal actual-change equivalence.
+# ===========================================================================
+
+def pfx_base(+b: kernel.Path(), +q: kernel.Path(),
+             +h: {kernel.mem_path(q, b <> Nil{}) == True{} : Bool})
+          -> {kernel.is_prefix(b, q) == True{} : Bool}:
+  %Equal.sym(kernel.Path(), q, b, path_eq_eq(q, b, mem_single(q, b, h)))
+    : {kernel.is_prefix(b, _) == True{} : Bool}
+  prefix_refl(b)
+
+def dextE.shape(+sh: Bool, +ke: Bool, +base: kernel.Path(), +q: kernel.Path(),
+                +inner: +List<kernel.Path()>,
+                ih: {kernel.mem_path(q, inner) == True{} : Bool} -> {kernel.is_prefix(base, q) == True{} : Bool},
+                +h: {kernel.mem_path(q, kernel.diff_from.shape(sh, ke, base, inner)) == True{} : Bool})
+             -> {kernel.is_prefix(base, q) == True{} : Bool}:
+  match sh:
+    case False{}:
+      pfx_base(base, q, h)
+    case True{}:
+      match ke:
+        case False{}:
+          pfx_base(base, q, h)
+        case True{}:
+          ih(h)
+
+# dextE: every diff_positional emission extends its base path.
+def dextE(+b2: kernel.Tree, +a2: kernel.Tree, +base: kernel.Path(), +q: kernel.Path(),
+          +h: {kernel.mem_path(q, kernel.diff_positional(b2, a2, base)) == True{} : Bool})
+       -> {kernel.is_prefix(base, q) == True{} : Bool}:
+  match b2:
+    case kernel.N{+k, +l, +x, +a, +kids}:
+      match a2:
+        case kernel.N{+k2, +l2, +x2, +a2, +kids2}:
+          dextE.shape(kernel.shape_eq(kernel.N{k, l, x, a, kids}, kernel.N{k2, l2, x2, a2, kids2}),
+                      kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kids2)),
+                      base, q, kernel.diff_positional(kids, kids2, base),
+                      pm => dextE(kids, kids2, base, q, pm), h)
+        case kernel.K{+ah, +at}:
+          pfx_base(base, q, h)
+        case kernel.E{}:
+          pfx_base(base, q, h)
+    case kernel.K{+bh, +bt}:
+      match a2:
+        case kernel.K{+ah, +at}:
+          or_elim({kernel.is_prefix(base, q) == True{} : Bool},
+                  kernel.mem_path(q, kernel.diff_positional(bh, ah, kernel.steps_append(base, kernel.key_of(bh) <> Nil{}))),
+                  kernel.mem_path(q, kernel.diff_positional(bt, at, base)),
+                  mem_append(q, kernel.diff_positional(bh, ah, kernel.steps_append(base, kernel.key_of(bh) <> Nil{})),
+                             kernel.diff_positional(bt, at, base), h),
+                  pa => prefix_trans(base, kernel.steps_append(base, kernel.key_of(bh) <> Nil{}), q,
+                                     prefix_extend(base, kernel.key_of(bh) <> Nil{}),
+                                     dextE(bh, ah, kernel.steps_append(base, kernel.key_of(bh) <> Nil{}), q, pa)),
+                  pb => dextE(bt, at, base, q, pb))
+        case kernel.N{+k2, +l2, +x2, +a2, +kids2}:
+          pfx_base(base, q, h)
+        case kernel.E{}:
+          pfx_base(base, q, h)
+    case kernel.E{}:
+      match a2:
+        case kernel.E{}:
+          absurd({kernel.is_prefix(base, q) == True{} : Bool}, ft_empty(h))
+        case kernel.N{+k2, +l2, +x2, +a2, +kids2}:
+          pfx_base(base, q, h)
+        case kernel.K{+ah, +at}:
+          pfx_base(base, q, h)
+
+# bnd_eq: a [base] emission at a Nil-boundary satisfies prefix(ss(b,Nil), b).
+def bnd_eq(+b: kernel.Path(), +q: kernel.Path(),
+           +h: {kernel.mem_path(q, b <> Nil{}) == True{} : Bool})
+        -> {kernel.is_prefix(kernel.steps_append(b, Nil{}), q) == True{} : Bool}:
+  prefix_respect(b, kernel.steps_append(b, Nil{}), q, pfx_base(b, q, h),
+                 peq_of_eq(kernel.steps_append(b, Nil{}), b, sapp_nil(b)))
+
+# cfN.goE: N-level dispatch for diff_positional (no dup layer).
+def cfN.goE(+k: Nat, +l: Nat, +x: Nat, +a: +List<kernel.Attr>, +kids: kernel.Tree, +wkids: kernel.Tree,
+            +b: kernel.Path(), +q: kernel.Path(), +bd: kernel.Path(),
+            +sh: Bool, +ke: Bool,
+            +pse: {kernel.shape_eq(kernel.N{k, l, x, a, kids}, kernel.N{k, l, x, a, wkids}) == sh : Bool},
+            +pshv: {kernel.shape_eq(kernel.N{k, l, x, a, kids}, kernel.N{k, l, x, a, wkids}) == True{} : Bool},
+            +pke: {kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(wkids)) == ke : Bool},
+            ihk: {kernel.mem_path(q, kernel.diff_positional(kids, wkids, b)) == True{} : Bool} ->
+                 {kernel.is_prefix(kernel.steps_append(b, bd), q) == True{} : Bool},
+            kf: {kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(wkids)) == False{} : Bool} ->
+                {kernel.mem_path(q, b <> Nil{}) == True{} : Bool} ->
+                {kernel.is_prefix(kernel.steps_append(b, bd), q) == True{} : Bool},
+            +h: {kernel.mem_path(q, kernel.diff_from.shape(sh, ke, b, kernel.diff_positional(kids, wkids, b))) == True{} : Bool})
+         -> {kernel.is_prefix(kernel.steps_append(b, bd), q) == True{} : Bool}:
+  match sh:
+    case False{}:
+      absurd({kernel.is_prefix(kernel.steps_append(b, bd), q) == True{} : Bool},
+            ft_empty(Equal.trans(Bool, False{}, kernel.shape_eq(kernel.N{k, l, x, a, kids}, kernel.N{k, l, x, a, wkids}), True{},
+                                 Equal.sym(Bool, kernel.shape_eq(kernel.N{k, l, x, a, kids}, kernel.N{k, l, x, a, wkids}), False{}, pse),
+                                 pshv)))
+    case True{}:
+      match ke:
+        case False{}:
+          kf(pke, h)
+        case True{}:
+          ihk(h)
+
+
+def dseE.shape(+k: Nat, +l: Nat, +x: Nat, +a: +List<kernel.Attr>, +kids: kernel.Tree,
+               +sh: Bool, +ke: Bool, +base: kernel.Path(), +inner: +List<kernel.Path()>,
+               +psh: {kernel.shape_eq(kernel.N{k, l, x, a, kids}, kernel.N{k, l, x, a, kids}) == sh : Bool},
+               +pke: {kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kids)) == ke : Bool},
+               +pinner: {inner == Nil{} : +List<kernel.Path()>}) -> {kernel.diff_from.shape(sh, ke, base, inner) == Nil{} : +List<kernel.Path()>}:
+  match sh:
+    case False{}:
+      absurd({kernel.diff_from.shape(sh, ke, base, inner) == Nil{} : +List<kernel.Path()>},
+            ft_empty(Equal.trans(Bool, False{}, kernel.shape_eq(kernel.N{k, l, x, a, kids}, kernel.N{k, l, x, a, kids}), True{},
+                                 Equal.sym(Bool, kernel.shape_eq(kernel.N{k, l, x, a, kids}, kernel.N{k, l, x, a, kids}), False{}, psh),
+                                 shape_eq_top(k, l, x, a, kids, kids))))
+    case True{}:
+      match ke:
+        case False{}:
+          absurd({kernel.diff_from.shape(sh, ke, base, inner) == Nil{} : +List<kernel.Path()>},
+                ft_empty(Equal.trans(Bool, False{}, kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kids)), True{},
+                                     Equal.sym(Bool, kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kids)), False{}, pke),
+                                     keys_eq_refl(kernel.kids_keys(kids)))))
+        case True{}:
+          pinner
+
+def dseE.app(+a: +List<kernel.Path()>, +b: +List<kernel.Path()>,
+             +pa: {a == Nil{} : +List<kernel.Path()>},
+             +pb: {b == Nil{} : +List<kernel.Path()>}) -> {kernel.paths_append(a, b) == Nil{} : +List<kernel.Path()>}:
+  %Equal.sym(+List<kernel.Path()>, a, Nil{}, pa) : {kernel.paths_append(_, b) == Nil{} : +List<kernel.Path()>}
+  pb
+
+def dseE(t: kernel.Tree, +b: kernel.Path()) -> {kernel.diff_positional(t, t, b) == Nil{} : +List<kernel.Path()>}:
+  match t:
+    case kernel.N{+k, +l, +x, +a, +kids}:
+      dseE.shape(k, l, x, a, kids,
+                 kernel.shape_eq(kernel.N{k, l, x, a, kids}, kernel.N{k, l, x, a, kids}),
+                 kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kids)),
+                 b, kernel.diff_positional(kids, kids, b),
+                 {==}, {==},
+                 dseE(kids, b))
+    case kernel.K{+h2, +tl}:
+      dseE.app(kernel.diff_positional(h2, h2, kernel.steps_append(b, kernel.key_of(h2) <> Nil{})),
+               kernel.diff_positional(tl, tl, b),
+               dseE(h2, kernel.steps_append(b, kernel.key_of(h2) <> Nil{})),
+               dseE(tl, b))
+    case kernel.E{}:
+      {==}
+
+# cfK.lastE: terminal spine step, generic edit, exact goal.
+def cfK.lastE(+hk: Nat, +hl: Nat, +hx: Nat, +ha: +List<kernel.Attr>, +hkids: kernel.Tree,
+              +step: kernel.Step, +b: kernel.Path(), +q: kernel.Path(),
+              +hit: Bool, +phit: {kernel.step_raw_eq(hk, hl, step) == hit : Bool},
+              +e: kernel.Edit,
+              +tl: kernel.Tree, +tailw: kernel.Tree,
+              -goal: Type,
+              emit_pair: {kernel.step_raw_eq(hk, hl, step) == True{} : Bool} -> @w: kernel.Tree -> {kernel.mem_path(q, kernel.diff_positional(kernel.N{hk, hl, hx, ha, hkids}, w, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}))) == True{} : Bool} -> goal,
+              emit_any: {kernel.mem_path(q, kernel.diff_positional(kernel.K{kernel.N{hk, hl, hx, ha, hkids}, tl}, tl, b)) == True{} : Bool} -> goal,
+              ih_tl: {kernel.mem_path(q, kernel.diff_positional(tl, tailw, b)) == True{} : Bool} -> goal,
+              +h: {kernel.mem_path(q, kernel.diff_positional(kernel.K{kernel.N{hk, hl, hx, ha, hkids}, tl}, kernel.ws.hit.last(hit, tl, kernel.N{hk, hl, hx, ha, hkids}, e, tailw), b)) == True{} : Bool}) -> goal:
+  match hit:
+    case False{}:
+      or_elim(goal, kernel.mem_path(q, kernel.diff_positional(kernel.N{hk, hl, hx, ha, hkids}, kernel.N{hk, hl, hx, ha, hkids}, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}))),
+              kernel.mem_path(q, kernel.diff_positional(tl, tailw, b)),
+              mem_append(q, kernel.diff_positional(kernel.N{hk, hl, hx, ha, hkids}, kernel.N{hk, hl, hx, ha, hkids}, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{})),
+                         kernel.diff_positional(tl, tailw, b), h),
+              pa => mem_nil_absurd(goal, q, kernel.diff_positional(kernel.N{hk, hl, hx, ha, hkids}, kernel.N{hk, hl, hx, ha, hkids}, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{})),
+                                   dseE(kernel.N{hk, hl, hx, ha, hkids}, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{})), pa),
+              pb => ih_tl(pb))
+    case True{}:
+      match e:
+        case kernel.Replace{+c}:
+          or_elim(goal, kernel.mem_path(q, kernel.diff_positional(kernel.N{hk, hl, hx, ha, hkids}, c, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}))),
+                  kernel.mem_path(q, kernel.diff_positional(tl, tl, b)),
+                  mem_append(q, kernel.diff_positional(kernel.N{hk, hl, hx, ha, hkids}, c, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{})),
+                             kernel.diff_positional(tl, tl, b), h),
+                  pa => emit_pair(phit, c, pa),
+                  pb => mem_nil_absurd(goal, q, kernel.diff_positional(tl, tl, b), dseE(tl, b), pb))
+        case kernel.Remove{}:
+          emit_any(h)
+        case kernel.InsertAfter{+al, +c}:
+          or_elim(goal, kernel.mem_path(q, kernel.diff_positional(kernel.N{hk, hl, hx, ha, hkids}, kernel.ws.insert(kernel.N{hk, hl, hx, ha, hkids}, al, c), kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}))),
+                  kernel.mem_path(q, kernel.diff_positional(tl, tl, b)),
+                  mem_append(q, kernel.diff_positional(kernel.N{hk, hl, hx, ha, hkids}, kernel.ws.insert(kernel.N{hk, hl, hx, ha, hkids}, al, c), kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{})),
+                             kernel.diff_positional(tl, tl, b), h),
+                  pa => emit_pair(phit, kernel.ws.insert(kernel.N{hk, hl, hx, ha, hkids}, al, c), pa),
+                  pb => mem_nil_absurd(goal, q, kernel.diff_positional(tl, tl, b), dseE(tl, b), pb))
+
+# cfK.deepE: hit sibling-scan step at a non-terminal spine level.
+def cfK.deepE(+hk: Nat, +hl: Nat, +hx: Nat, +ha: +List<kernel.Attr>, +hkids: kernel.Tree,
+              +step: kernel.Step, +r0: kernel.Step, +rt: kernel.Path(), +e: kernel.Edit,
+              +b: kernel.Path(), +q: kernel.Path(),
+              +hit: Bool, +phit: {kernel.step_raw_eq(hk, hl, step) == hit : Bool},
+              +r: Maybe<&2, kernel.Tree>, +tl: kernel.Tree, +tailw: kernel.Tree, +deepw: kernel.Tree,
+              -goal: Type,
+              ih_h: {kernel.step_raw_eq(hk, hl, step) == True{} : Bool} ->
+                    {kernel.mem_path(q, kernel.diff_positional(kernel.N{hk, hl, hx, ha, hkids}, deepw, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}))) == True{} : Bool} -> goal,
+              ih_tl: {kernel.mem_path(q, kernel.diff_positional(tl, tailw, b)) == True{} : Bool} -> goal,
+              +h: {kernel.mem_path(q, kernel.diff_positional(kernel.K{kernel.N{hk, hl, hx, ha, hkids}, tl}, kernel.ws.hit.deep(hit, tl, kernel.N{hk, hl, hx, ha, hkids}, deepw, tailw, r), b)) == True{} : Bool}) -> goal:
+  match hit:
+    case False{}:
+      or_elim(goal, kernel.mem_path(q, kernel.diff_positional(kernel.N{hk, hl, hx, ha, hkids}, kernel.N{hk, hl, hx, ha, hkids}, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}))),
+              kernel.mem_path(q, kernel.diff_positional(tl, tailw, b)),
+              mem_append(q, kernel.diff_positional(kernel.N{hk, hl, hx, ha, hkids}, kernel.N{hk, hl, hx, ha, hkids}, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{})),
+                         kernel.diff_positional(tl, tailw, b), h),
+              pa => mem_nil_absurd(goal, q, kernel.diff_positional(kernel.N{hk, hl, hx, ha, hkids}, kernel.N{hk, hl, hx, ha, hkids}, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{})),
+                                   dseE(kernel.N{hk, hl, hx, ha, hkids}, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{})), pa),
+              pb => ih_tl(pb))
+    case True{}:
+      match r:
+        case Some{+n2}:
+          or_elim(goal, kernel.mem_path(q, kernel.diff_positional(kernel.N{hk, hl, hx, ha, hkids}, deepw, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}))),
+                  kernel.mem_path(q, kernel.diff_positional(tl, tl, b)),
+                  mem_append(q, kernel.diff_positional(kernel.N{hk, hl, hx, ha, hkids}, deepw, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{})),
+                             kernel.diff_positional(tl, tl, b), h),
+                  pa => ih_h(phit, pa),
+                  pb => mem_nil_absurd(goal, q, kernel.diff_positional(tl, tl, b), dseE(tl, b), pb))
+        case None{}:
+          or_elim(goal, kernel.mem_path(q, kernel.diff_positional(kernel.N{hk, hl, hx, ha, hkids}, kernel.N{hk, hl, hx, ha, hkids}, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}))),
+                  kernel.mem_path(q, kernel.diff_positional(tl, tailw, b)),
+                  mem_append(q, kernel.diff_positional(kernel.N{hk, hl, hx, ha, hkids}, kernel.N{hk, hl, hx, ha, hkids}, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{})),
+                             kernel.diff_positional(tl, tailw, b), h),
+                  pa => mem_nil_absurd(goal, q, kernel.diff_positional(kernel.N{hk, hl, hx, ha, hkids}, kernel.N{hk, hl, hx, ha, hkids}, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{})),
+                                       dseE(kernel.N{hk, hl, hx, ha, hkids}, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{})), pa),
+                  pb => ih_tl(pb))
+
+def pfx_nil(+b: kernel.Path(), +q: kernel.Path(),
+            +ih: {kernel.is_prefix(b, q) == True{} : Bool})
+         -> {kernel.is_prefix(kernel.steps_append(b, Nil{}), q) == True{} : Bool}:
+  prefix_respect(b, kernel.steps_append(b, Nil{}), q, ih,
+                 peq_of_eq(kernel.steps_append(b, Nil{}), b, sapp_nil(b)))
+
+# cfE: exact-report confinement — strict boundary, no nodup_spine needed.
+def cfE(+t: kernel.Tree, +s: kernel.Path(), +e: kernel.Edit, +b: kernel.Path(), +q: kernel.Path(),
+        +pwf: {kernel.wf(t) == True{} : Bool},
+        +h: {kernel.mem_path(q, kernel.diff_positional(t, kernel.ws(t, s, e), b)) == True{} : Bool})
+     -> {kernel.is_prefix(kernel.steps_append(b, kernel.path_parent(s)), q) == True{} : Bool}:
+  match t:
+    case kernel.E{}:
+      absurd({kernel.is_prefix(kernel.steps_append(b, kernel.path_parent(s)), q) == True{} : Bool}, ft_empty(h))
+    case kernel.N{+k, +l, +x, +a, +kids}:
+      match s:
+        case Nil{}:
+          match e:
+            case kernel.Replace{+c}:
+              pfx_nil(b, q, dextE(kernel.N{k, l, x, a, kids}, c, b, q, h))
+            case kernel.Remove{}:
+              mem_nil_absurd({kernel.is_prefix(kernel.steps_append(b, kernel.path_parent(s)), q) == True{} : Bool},
+                             q, kernel.diff_positional(kernel.N{k, l, x, a, kids}, kernel.N{k, l, x, a, kids}, b),
+                             dseE(kernel.N{k, l, x, a, kids}, b), h)
+            case kernel.InsertAfter{+al, +c}:
+              pfx_nil(b, q, dextE(kernel.N{k, l, x, a, kids}, kernel.ws.insert(kernel.N{k, l, x, a, kids}, al, c), b, q, h))
+        case Con{+step, +rest}:
+          match rest:
+            case Nil{}:
+              cfN.goE(k, l, x, a, kids, kernel.ws(kids, s, e), b, q, kernel.path_parent(s),
+                      kernel.shape_eq(kernel.N{k, l, x, a, kids}, kernel.N{k, l, x, a, kernel.ws(kids, s, e)}),
+                      kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kernel.ws(kids, s, e))),
+                      {==}, shape_eq_top(k, l, x, a, kids, kernel.ws(kids, s, e)), {==},
+                      pm => cfE(kids, s, e, b, q,
+                                and_r(kernel.is_KE(kids), kernel.wf(kids), pwf), pm),
+                      p2 => x2 => bnd_eq(b, q, x2),
+                      h)
+            case Con{+r0, +rt}:
+              cfN.goE(k, l, x, a, kids, kernel.ws(kids, s, e), b, q, kernel.path_parent(s),
+                      kernel.shape_eq(kernel.N{k, l, x, a, kids}, kernel.N{k, l, x, a, kernel.ws(kids, s, e)}),
+                      kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kernel.ws(kids, s, e))),
+                      {==}, shape_eq_top(k, l, x, a, kids, kernel.ws(kids, s, e)), {==},
+                      pm => cfE(kids, s, e, b, q,
+                                and_r(kernel.is_KE(kids), kernel.wf(kids), pwf), pm),
+                      p2 => x2 => absurd({kernel.is_prefix(kernel.steps_append(b, kernel.path_parent(s)), q) == True{} : Bool},
+                                         ft_empty(Equal.trans(Bool, False{}, kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kernel.ws(kids, s, e))), True{},
+                                                              Equal.sym(Bool, kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kernel.ws(kids, s, e))), False{}, p2),
+                                                              ws_keys(kids, step, r0, rt, e)))),
+                      h)
+    case kernel.K{+h2, +tl}:
+      match h2:
+        case kernel.N{+hk, +hl, +hx, +ha, +hkids}:
+          match s:
+            case Nil{}:
+              mem_nil_absurd({kernel.is_prefix(kernel.steps_append(b, kernel.path_parent(s)), q) == True{} : Bool},
+                             q, kernel.diff_positional(kernel.K{h2, tl}, kernel.K{h2, tl}, b),
+                             dseE(kernel.K{h2, tl}, b), h)
+            case Con{+step, +rest}:
+              match rest:
+                case Nil{}:
+                  cfK.lastE(hk, hl, hx, ha, hkids, step, b, q,
+                            kernel.step_raw_eq(hk, hl, step), {==}, e,
+                            tl, kernel.ws(tl, s, e),
+                            {kernel.is_prefix(kernel.steps_append(b, kernel.path_parent(s)), q) == True{} : Bool},
+                            ph => w => pm => bnd_deep(b, kernel.Step{hk, hl}, q,
+                                                      dextE(kernel.N{hk, hl, hx, ha, hkids}, w, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}), q, pm)),
+                            pm => prefix_respect(b, kernel.steps_append(b, Nil{}), q,
+                                                 dextE(kernel.K{kernel.N{hk, hl, hx, ha, hkids}, tl}, tl, b, q, pm),
+                                                 peq_of_eq(kernel.steps_append(b, Nil{}), b, sapp_nil(b))),
+                            pm => cfE(tl, s, e, b, q,
+                                      and_r(kernel.is_KE(hkids) && kernel.wf(hkids) && kernel.is_KE(tl), kernel.wf(tl), pwf), pm),
+                            h)
+                case Con{+r0, +rt}:
+                  cfK.deepE(hk, hl, hx, ha, hkids, step, r0, rt, e, b, q,
+                            kernel.step_raw_eq(hk, hl, step), {==},
+                            kernel.node_at(kernel.N{hk, hl, hx, ha, hkids}, r0 <> rt),
+                            tl, kernel.ws(tl, s, e), kernel.ws(kernel.N{hk, hl, hx, ha, hkids}, r0 <> rt, e),
+                            {kernel.is_prefix(kernel.steps_append(b, kernel.path_parent(s)), q) == True{} : Bool},
+                            ph => pm => cf_tr(b, step, kernel.Step{hk, hl}, kernel.path_parent(r0 <> rt), q,
+                                              hit_step_eq(hk, hl, step, ph),
+                                              cfE(kernel.N{hk, hl, hx, ha, hkids}, r0 <> rt, e, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}), q,
+                                                  and_l(kernel.is_KE(hkids) && kernel.wf(hkids), kernel.is_KE(tl), and_l(kernel.is_KE(hkids) && kernel.wf(hkids) && kernel.is_KE(tl), kernel.wf(tl), pwf)), pm)),
+                            pm => cfE(tl, s, e, b, q,
+                                      and_r(kernel.is_KE(hkids) && kernel.wf(hkids) && kernel.is_KE(tl), kernel.wf(tl), pwf), pm),
+                            h)
+        case kernel.K{+kh2, +kt2}:
+          absurd({kernel.is_prefix(kernel.steps_append(b, kernel.path_parent(s)), q) == True{} : Bool}, ft_empty(pwf))
+        case kernel.E{}:
+          absurd({kernel.is_prefix(kernel.steps_append(b, kernel.path_parent(s)), q) == True{} : Bool}, ft_empty(pwf))
+
+
+# cfK.lastEi: terminal spine step for InsertAfter under diff_positional.
+def cfK.lastEi(+hk: Nat, +hl: Nat, +hx: Nat, +ha: +List<kernel.Attr>, +hkids: kernel.Tree,
+               +step: kernel.Step, +al: Nat, +c: kernel.Tree, +b: kernel.Path(), +q: kernel.Path(),
+               +hit: Bool, +phit: {kernel.step_raw_eq(hk, hl, step) == hit : Bool},
+               +tl: kernel.Tree, +tailw: kernel.Tree,
+               -goal: Type,
+               emit_pair: {kernel.step_raw_eq(hk, hl, step) == True{} : Bool} -> {kernel.mem_path(q, kernel.diff_positional(kernel.N{hk, hl, hx, ha, hkids}, kernel.ws.insert(kernel.N{hk, hl, hx, ha, hkids}, al, c), kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}))) == True{} : Bool} -> goal,
+               ih_tl: {kernel.mem_path(q, kernel.diff_positional(tl, tailw, b)) == True{} : Bool} -> goal,
+               +h: {kernel.mem_path(q, kernel.diff_positional(kernel.K{kernel.N{hk, hl, hx, ha, hkids}, tl}, kernel.ws.hit.last(hit, tl, kernel.N{hk, hl, hx, ha, hkids}, kernel.InsertAfter{al, c}, tailw), b)) == True{} : Bool}) -> goal:
+  match hit:
+    case False{}:
+      or_elim(goal, kernel.mem_path(q, kernel.diff_positional(kernel.N{hk, hl, hx, ha, hkids}, kernel.N{hk, hl, hx, ha, hkids}, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}))),
+              kernel.mem_path(q, kernel.diff_positional(tl, tailw, b)),
+              mem_append(q, kernel.diff_positional(kernel.N{hk, hl, hx, ha, hkids}, kernel.N{hk, hl, hx, ha, hkids}, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{})),
+                         kernel.diff_positional(tl, tailw, b), h),
+              pa => mem_nil_absurd(goal, q, kernel.diff_positional(kernel.N{hk, hl, hx, ha, hkids}, kernel.N{hk, hl, hx, ha, hkids}, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{})),
+                                   dseE(kernel.N{hk, hl, hx, ha, hkids}, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{})), pa),
+              pb => ih_tl(pb))
+    case True{}:
+      or_elim(goal, kernel.mem_path(q, kernel.diff_positional(kernel.N{hk, hl, hx, ha, hkids}, kernel.ws.insert(kernel.N{hk, hl, hx, ha, hkids}, al, c), kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}))),
+              kernel.mem_path(q, kernel.diff_positional(tl, tl, b)),
+              mem_append(q, kernel.diff_positional(kernel.N{hk, hl, hx, ha, hkids}, kernel.ws.insert(kernel.N{hk, hl, hx, ha, hkids}, al, c), kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{})),
+                         kernel.diff_positional(tl, tl, b), h),
+              pa => emit_pair(phit, pa),
+              pb => mem_nil_absurd(goal, q, kernel.diff_positional(tl, tl, b), dseE(tl, b), pb))
+
+# cfEi: exact-report confinement for InsertAfter — boundary is the spine s.
+def cfEi(+t: kernel.Tree, +s: kernel.Path(), +al: Nat, +c: kernel.Tree, +b: kernel.Path(), +q: kernel.Path(),
+         +pwf: {kernel.wf(t) == True{} : Bool},
+         +h: {kernel.mem_path(q, kernel.diff_positional(t, kernel.ws(t, s, kernel.InsertAfter{al, c}), b)) == True{} : Bool})
+      -> {kernel.is_prefix(kernel.steps_append(b, s), q) == True{} : Bool}:
+  match t:
+    case kernel.E{}:
+      absurd({kernel.is_prefix(kernel.steps_append(b, s), q) == True{} : Bool}, ft_empty(h))
+    case kernel.N{+k, +l, +x, +a, +kids}:
+      match s:
+        case Nil{}:
+          pfx_nil(b, q, dextE(kernel.N{k, l, x, a, kids}, kernel.ws.insert(kernel.N{k, l, x, a, kids}, al, c), b, q, h))
+        case Con{+step, +rest}:
+          match rest:
+            case Nil{}:
+              cfN.goE(k, l, x, a, kids, kernel.ws(kids, s, kernel.InsertAfter{al, c}), b, q, s,
+                      kernel.shape_eq(kernel.N{k, l, x, a, kids}, kernel.N{k, l, x, a, kernel.ws(kids, s, kernel.InsertAfter{al, c})}),
+                      kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kernel.ws(kids, s, kernel.InsertAfter{al, c}))),
+                      {==}, shape_eq_top(k, l, x, a, kids, kernel.ws(kids, s, kernel.InsertAfter{al, c})), {==},
+                      pm => cfEi(kids, s, al, c, b, q,
+                                 and_r(kernel.is_KE(kids), kernel.wf(kids), pwf), pm),
+                      p2 => x2 => absurd({kernel.is_prefix(kernel.steps_append(b, s), q) == True{} : Bool},
+                                         ft_empty(Equal.trans(Bool, False{}, kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kernel.ws(kids, s, kernel.InsertAfter{al, c}))), True{},
+                                                              Equal.sym(Bool, kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kernel.ws(kids, s, kernel.InsertAfter{al, c}))), False{}, p2),
+                                                              ws_keys_ins(kids, step, al, c)))),
+                      h)
+            case Con{+r0, +rt}:
+              cfN.goE(k, l, x, a, kids, kernel.ws(kids, s, kernel.InsertAfter{al, c}), b, q, s,
+                      kernel.shape_eq(kernel.N{k, l, x, a, kids}, kernel.N{k, l, x, a, kernel.ws(kids, s, kernel.InsertAfter{al, c})}),
+                      kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kernel.ws(kids, s, kernel.InsertAfter{al, c}))),
+                      {==}, shape_eq_top(k, l, x, a, kids, kernel.ws(kids, s, kernel.InsertAfter{al, c})), {==},
+                      pm => cfEi(kids, s, al, c, b, q,
+                                 and_r(kernel.is_KE(kids), kernel.wf(kids), pwf), pm),
+                      p2 => x2 => absurd({kernel.is_prefix(kernel.steps_append(b, s), q) == True{} : Bool},
+                                         ft_empty(Equal.trans(Bool, False{}, kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kernel.ws(kids, s, kernel.InsertAfter{al, c}))), True{},
+                                                              Equal.sym(Bool, kernel.keys_eq(kernel.kids_keys(kids), kernel.kids_keys(kernel.ws(kids, s, kernel.InsertAfter{al, c}))), False{}, p2),
+                                                              ws_keys(kids, step, r0, rt, kernel.InsertAfter{al, c})))),
+                      h)
+    case kernel.K{+h2, +tl}:
+      match h2:
+        case kernel.N{+hk, +hl, +hx, +ha, +hkids}:
+          match s:
+            case Nil{}:
+              mem_nil_absurd({kernel.is_prefix(kernel.steps_append(b, s), q) == True{} : Bool},
+                             q, kernel.diff_positional(kernel.K{h2, tl}, kernel.K{h2, tl}, b),
+                             dseE(kernel.K{h2, tl}, b), h)
+            case Con{+step, +rest}:
+              match rest:
+                case Nil{}:
+                  cfK.lastEi(hk, hl, hx, ha, hkids, step, al, c, b, q,
+                             kernel.step_raw_eq(hk, hl, step), {==},
+                             tl, kernel.ws(tl, s, kernel.InsertAfter{al, c}),
+                             {kernel.is_prefix(kernel.steps_append(b, s), q) == True{} : Bool},
+                             ph => pm => cf_tr0(b, step, kernel.Step{hk, hl}, q,
+                                                hit_step_eq(hk, hl, step, ph),
+                                                dextE(kernel.N{hk, hl, hx, ha, hkids}, kernel.ws.insert(kernel.N{hk, hl, hx, ha, hkids}, al, c), kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}), q, pm)),
+                             pm => cfEi(tl, s, al, c, b, q,
+                                       and_r(kernel.is_KE(hkids) && kernel.wf(hkids) && kernel.is_KE(tl), kernel.wf(tl), pwf), pm),
+                            h)
+                case Con{+r0, +rt}:
+                  cfK.deepE(hk, hl, hx, ha, hkids, step, r0, rt, kernel.InsertAfter{al, c}, b, q,
+                            kernel.step_raw_eq(hk, hl, step), {==},
+                            kernel.node_at(kernel.N{hk, hl, hx, ha, hkids}, r0 <> rt),
+                            tl, kernel.ws(tl, s, kernel.InsertAfter{al, c}), kernel.ws(kernel.N{hk, hl, hx, ha, hkids}, r0 <> rt, kernel.InsertAfter{al, c}),
+                            {kernel.is_prefix(kernel.steps_append(b, s), q) == True{} : Bool},
+                            ph => pm => cf_tr(b, step, kernel.Step{hk, hl}, r0 <> rt, q,
+                                              hit_step_eq(hk, hl, step, ph),
+                                              cfEi(kernel.N{hk, hl, hx, ha, hkids}, r0 <> rt, al, c, kernel.steps_append(b, kernel.Step{hk, hl} <> Nil{}), q,
+                                                   and_l(kernel.is_KE(hkids) && kernel.wf(hkids), kernel.is_KE(tl), and_l(kernel.is_KE(hkids) && kernel.wf(hkids) && kernel.is_KE(tl), kernel.wf(tl), pwf)), pm)),
+                            pm => cfEi(tl, s, al, c, b, q,
+                                       and_r(kernel.is_KE(hkids) && kernel.wf(hkids) && kernel.is_KE(tl), kernel.wf(tl), pwf), pm),
+                            h)
+        case kernel.K{+kh2, +kt2}:
+          absurd({kernel.is_prefix(kernel.steps_append(b, s), q) == True{} : Bool}, ft_empty(pwf))
+        case kernel.E{}:
+          absurd({kernel.is_prefix(kernel.steps_append(b, s), q) == True{} : Bool}, ft_empty(pwf))
+
+def Laws.confined_replace_positional(t, s, c, q, pwf, puw, h):
+  cfE(t, s, kernel.Replace{c}, Nil{}, q, pwf, h)
+
+def Laws.confined_remove_positional(t, s, q, pwf, puw, h):
+  cfE(t, s, kernel.Remove{}, Nil{}, q, pwf, h)
+
+def Laws.confined_insert_positional(t, s, al, c, q, pwf, puw, h):
+  cfEi(t, s, al, c, Nil{}, q, pwf, h)

@@ -1421,3 +1421,29 @@ def apply_guarded.go(ok: Bool, +t: Tree, +declared: Path(), e: Edit) -> WriteRes
 
 def apply_guarded(+t: Tree, +declared: Path(), e: Edit) -> WriteResult:
   apply_guarded.go(in_profile(t), t, declared, e)
+
+# ---------------------------------------------------------------------------
+# diff_positional: the exact positional report — plain positional diff with
+# no duplicate-key collapse.  MODEL-SIDE report: it is not independently
+# proven to be Python or legal "actual change"; production equivalence is
+# not claimed.  Under a unique spine the ws write cannot change a duplicate
+# group, so this report (unlike the conservative diff) stays inside the
+# boundary: the conservative ancestor is an over-report of the observed
+# footprint, not an actual write — see LAWS confined_*_positional.
+# ---------------------------------------------------------------------------
+
+def diff_positional(+b: Tree, +a: Tree, +base: Path()) -> +List<Path()>:
+  match b a:
+    case N{+bk, +bl, +bx, +ba, +bkids} N{+ak, +al, +ax, +aa, +akids}:
+      diff_from.shape(shape_eq(b, a), keys_eq(kids_keys(bkids), kids_keys(akids)), base,
+                      diff_positional(bkids, akids, base))
+    case K{+bh, +bt} K{+ah, +at}:
+      paths_append(diff_positional(bh, ah, steps_append(base, key_of(bh) <> Nil{})),
+                   diff_positional(bt, at, base))
+    case E{} E{}:
+      Nil{}
+    case _ _:
+      base <> Nil{}
+
+def diff_pos(b: Tree, +a: Tree) -> +List<Path()>:
+  diff_positional(b, a, Nil{})

@@ -10,10 +10,14 @@ authority; nothing here has production authority.
 - `kernel.bend`  — typed carriers (Tree/Step/Edit/Bind/WriteResult),
   resolution, write, observed diff, partition, replay, and the enforced
   input profile (`in_profile`, `apply_guarded` -> `Rejected` terminal).
-- `LAWS.bend`    — the thirteen human-owned law statements.
-- `PROOF.bend`   — machine-checked proofs for all thirteen laws.
+- `LAWS.bend`    — the sixteen human-owned law statements.
+- `PROOF.bend`   — machine-checked proofs for all sixteen laws.
 - `checks.bend`  — executable witnesses (incl. norm-collision ambiguity,
-  nested spine, positional-reorder coarseness, RTRejected/RTWritten).
+  nested spine, positional-reorder coarseness, cone-domain dup cases,
+  strict-ancestor emission, and conservative-vs-exact divergence).
+- `kernel.bend` also defines `diff_positional`/`diff_pos` — the exact
+  positional report (no duplicate-key collapse).  MODEL-SIDE: not
+  independently proven to equal production/Python/legal actual change.
 - `diff_harness.py` — differential check vs production `tree_ops`.
 
 ## Reproduction (Bend 2.0.39, pinned)

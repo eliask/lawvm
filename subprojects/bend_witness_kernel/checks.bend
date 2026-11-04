@@ -85,6 +85,31 @@ def dpb() -> kernel.Tree:
 def w9() -> +List<kernel.Path()>:
   kernel.diff(dpa(), dpb())
 
+# W10 exact-vs-conservative on the w9 dup pair: the conservative diff
+# emits ancestor [L1]; the exact positional report descends into the changed
+# dup group and emits [L1,L2] — a strict extension of the ancestor.
+def w10() -> +List<kernel.Path()>:
+  kernel.diff_pos(dpa(), dpb())
+
+# W11 insert positional report: inserting kid7 after label-9 inside
+# child L1 changes that level's key sequence -> positional report emits
+# the level base [L1] (== the declared insert boundary).
+def ins_t() -> kernel.Tree:
+  root(kernel.K{kernel.N{1n, 1n, 0n, Nil{}, kernel.K{kid(9n), kernel.K{kid(3n), kernel.E{}}}}, kernel.E{}})
+
+def w11() -> +List<kernel.Path()>:
+  kernel.diff_pos(ins_t(), kernel.ws(ins_t(), L(1n) <> Nil{}, kernel.InsertAfter{9n, kid(7n)}))
+
+# W12 reorder positional report: a pure sibling reorder changes the key
+# SEQUENCE, so the positional report collapses to the root base [] —
+# production eId-stable pairing would emit nothing for eId-preserved
+# moves; the model report is coarser by design (documented limit).
+def swap_t() -> kernel.Tree:
+  root(kernel.K{kid(2n), kernel.K{kid(1n), kernel.E{}}})
+
+def w12() -> +List<kernel.Path()>:
+  kernel.diff_pos(root(sib(1n, 2n)), swap_t())
+
 def main() -> Bool:
   kernel.rtag_eq(kernel.result_tag(w1()), kernel.RTAmbiguous{})
   && kernel.rtag_eq(kernel.result_tag(w2()), kernel.RTMissing{})
@@ -101,3 +126,7 @@ def main() -> Bool:
   && kernel.mem_path(L(1n) <> Nil{}, w9())
   && kernel.is_prefix(L(1n) <> Nil{}, L(1n) <> L(2n) <> Nil{})
   && Bool.not(kernel.is_prefix(L(1n) <> L(2n) <> Nil{}, L(1n) <> Nil{}))
+  && kernel.mem_path(L(1n) <> L(2n) <> Nil{}, w10())
+  && Bool.not(kernel.mem_path(L(1n) <> Nil{}, w10()))
+  && kernel.mem_path(L(1n) <> Nil{}, w11())
+  && kernel.mem_path(Nil{}, w12())

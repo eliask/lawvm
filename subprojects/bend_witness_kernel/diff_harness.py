@@ -92,7 +92,27 @@ def main():
     except Exception as e:
         print(f"FAIL dup_deep_ancestor: {type(e).__name__}: {e}")
         fails.append(("dup_deep_ancestor", "ancestor-only", repr(e)))
-    n = len(_cases(T, IRNode, IRNodeKind)) + 1
+    try:
+        # dup_eid_pair: duplicate-keyed children carrying distinct stable
+        # ids.  Production's eId pairing needs identity-shared replay
+        # state; on hand-built pairs it also emits the ancestor — matching
+        # the model's conservative report.  The reorder/positional
+        # coarseness vs eId-stable pairing remains a documented limit.
+        from lawvm.core import mutation_boundary as MB
+        def echild(i, n):
+            return IRNode(kind=IRNodeKind.SECTION, label="2", text="", attrs={"id": i},
+                          children=(IRNode(kind=IRNodeKind.SECTION, label=str(n), text="", children=()),))
+        def etree(n):
+            inner = IRNode(kind=IRNodeKind.SECTION, label="1", text="", children=(echild("a", 9), echild("b", n)))
+            return IRNode(kind=IRNodeKind.PART, label="0", text="", children=(inner,))
+        ep = MB.diff_ir_paths_identity_pruned(etree(9), etree(7))
+        anc = any(len(p) <= 1 for p in ep)
+        print(f"{'PASS' if anc else 'FAIL'} dup_eid_pair: got={ep} (ancestor; eId pairing needs replay identity)")
+        if not anc: fails.append(("dup_eid_pair", "ancestor report", ep))
+    except Exception as e:
+        print(f"FAIL dup_eid_pair: {type(e).__name__}: {e}")
+        fails.append(("dup_eid_pair", "deep eId-paired path", repr(e)))
+    n = len(_cases(T, IRNode, IRNodeKind)) + 2
     print(f"{n-len(fails)}/{n} production-side cases match model verdicts")
     return 1 if fails else 0
 

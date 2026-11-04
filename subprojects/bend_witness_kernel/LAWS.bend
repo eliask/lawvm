@@ -168,3 +168,42 @@ law confined_insert_cone:
   {kernel.unique_walk(t, s) == True{} : Bool} ->
   {kernel.mem_path(q, kernel.diff(t, kernel.ws(t, s, kernel.InsertAfter{al, c}))) == True{} : Bool} ->
   {(kernel.is_prefix(q, s) || kernel.is_prefix(s, q)) == True{} : Bool}
+
+# ---------------------------------------------------------------------------
+# Positional-report confinement (§1.0): diff_positional — the exact
+# positional report, no duplicate collapse — extends the boundary under
+# wf + unique_walk alone, no nodup_spine.  The conservative diff's
+# ancestor is an over-report of the observed footprint; the positional
+# report stays strictly inside.  MODEL-SIDE: this is not independently
+# proven to equal Python/legal actual change.  Premises are executable.
+# ---------------------------------------------------------------------------
+
+law confined_replace_positional:
+  for +t: kernel.Tree
+  for +s: kernel.Path()
+  for +c: kernel.Tree
+  for +q: kernel.Path()
+  {kernel.wf(t) == True{} : Bool} ->
+  {kernel.unique_walk(t, s) == True{} : Bool} ->
+  {kernel.mem_path(q, kernel.diff_pos(t, kernel.ws(t, s, kernel.Replace{c}))) == True{} : Bool} ->
+  {kernel.is_prefix(kernel.path_parent(s), q) == True{} : Bool}
+
+law confined_remove_positional:
+  for +t: kernel.Tree
+  for +s: kernel.Path()
+  for +q: kernel.Path()
+  {kernel.wf(t) == True{} : Bool} ->
+  {kernel.unique_walk(t, s) == True{} : Bool} ->
+  {kernel.mem_path(q, kernel.diff_pos(t, kernel.ws(t, s, kernel.Remove{}))) == True{} : Bool} ->
+  {kernel.is_prefix(kernel.path_parent(s), q) == True{} : Bool}
+
+law confined_insert_positional:
+  for +t: kernel.Tree
+  for +s: kernel.Path()
+  for +al: Nat
+  for +c: kernel.Tree
+  for +q: kernel.Path()
+  {kernel.wf(t) == True{} : Bool} ->
+  {kernel.unique_walk(t, s) == True{} : Bool} ->
+  {kernel.mem_path(q, kernel.diff_pos(t, kernel.ws(t, s, kernel.InsertAfter{al, c}))) == True{} : Bool} ->
+  {kernel.is_prefix(s, q) == True{} : Bool}
