@@ -254,6 +254,16 @@ routes. Generic field evidence does not replace Source5's exact-source temporal
 and grouping propositions or close source-regime, compartment, transformation,
 initial-state or full-origin obligations.
 
+The captured-census route currently defaults to `DOCUMENTARY_V6`. In addition
+to its source-local references and canonical FRBR URI declarations, it receives
+declared source lifecycle dates and expression-local element identifiers at
+their original occurrences. A declared source date is not a planner-resolved
+legal instant, and an expression-local identifier is not legal entity identity
+or cross-expression equivalence. The explicit earlier documentary profiles
+remain available. This route still retains source-regime and other outstanding
+full-scope blockers; captured member accounting and matching source bytes do
+not establish publisher-product completeness or a checked full origin.
+
 ## 4. Source normalization and legal elaboration
 
 ### 4.1 Total transformation classification
