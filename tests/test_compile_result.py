@@ -9,8 +9,11 @@ Run:
 """
 
 import pytest
+from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any, cast
+
+from lawvm.core.frozen_values import FrozenDict
 
 from types import SimpleNamespace
 
@@ -1781,6 +1784,7 @@ class TestCanonicalBundleConstructionPurity:
         assert owned.effects == (effect,)
         assert owned.groups == (group,)
         assert owned.source is not caller_source
+        assert isinstance(owned.source, FrozenDict)
         assert owned.source["note"] == "owned"
         assert owned.temporal_events is not caller_events
         assert owned.effects is not caller_effects
@@ -1811,6 +1815,7 @@ class TestCanonicalEffectContracts:
 
         retained = bundle.effects[0].payload
         assert retained is not payload
+        assert isinstance(retained, Mapping)
         assert retained["replacement"] == ("original",)
 
     def test_canonical_effect_rejects_untyped_target(self) -> None:

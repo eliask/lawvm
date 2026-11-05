@@ -114,7 +114,11 @@ def test_repeated_frontier_keeps_the_selected_candidate() -> None:
         assert distinct_sources.selection_status == "ambiguous_equal_rank"
         assert distinct_sources.version is None
         source_states = distinct_sources.precedence_conflicts[0].candidate_states
-        source_order.append(tuple(state.source.raw_text for state in source_states))
+        seen_texts = []
+        for state in source_states:
+            assert state.source is not None
+            seen_texts.append(state.source.raw_text)
+        source_order.append(tuple(seen_texts))
         assert source_order[-1] == ("aaa witness", "zzz witness")
 
         absent_live = select_active_version_ex(

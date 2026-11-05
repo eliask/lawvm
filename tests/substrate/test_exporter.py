@@ -2153,7 +2153,7 @@ def _install_source_trees(monkeypatch, trees: tuple[IRNode, ...]) -> list[str]:
         calls.append(date)
         return trees[dates.index(date)]
 
-    adapter.replay_runner = replay
+    monkeypatch.setattr(adapter, "replay_runner", replay)
     adapter.tree_materializer = materialize
     monkeypatch.setattr(
         "lawvm.substrate.transition_graph_jurisdictions.transition_graph_adapter_for_jurisdiction",
