@@ -40,7 +40,7 @@ def test_unmatched_label_and_wrong_ordinal_do_not_add_a_child() -> None:
     )
     unmatched_node = IRNode(kind=IRNodeKind.SUBSECTION, label="9", text="unmatched")
     ordinal_node = IRNode(kind=IRNodeKind.SUBSECTION, label="1", text="ordinal three")
-    active = {
+    active: dict[LegalAddress, IRNode | None] = {
         parent_address: parent,
         unmatched: unmatched_node,
         wrong_ordinal: ordinal_node,
@@ -65,6 +65,7 @@ def test_unmatched_label_and_wrong_ordinal_do_not_add_a_child() -> None:
     finally:
         _SNAPSHOT_OWNERSHIP.reset(token)
 
+    assert result is not None
     assert [(child.label, child.text) for child in result.children] == [("1", "only")]
     refused = [issue.address for issue in issues if issue.kind == "missing_replace_target"]
     assert unmatched in refused
@@ -100,6 +101,7 @@ def test_wrong_ordinal_is_refused_without_appending_a_second_child() -> None:
         record_issue=_record_issue,
     )
 
+    assert result is not None
     assert _texts(result) == ["only"]
     assert [issue.kind for issue in issues] == ["missing_replace_target"]
     assert issues[0].address == wrong_ordinal
@@ -138,6 +140,7 @@ def test_unique_exact_anchor_still_installs() -> None:
     finally:
         _SNAPSHOT_OWNERSHIP.reset(token)
 
+    assert result is not None
     assert [(child.label, child.text) for child in result.children] == [
         ("1", "new"),
         ("2", "kept"),
@@ -182,6 +185,7 @@ def test_exact_second_duplicate_anchor_still_installs() -> None:
     finally:
         _SNAPSHOT_OWNERSHIP.reset(token)
 
+    assert result is not None
     assert _texts(result) == ["first", "new second"]
     assert issues == []
 

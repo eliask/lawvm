@@ -3015,6 +3015,7 @@ def test_typed_zero_wave_composition_compiles_freezes_and_verifies_v11() -> None
     assert type(compiled) is TimelineCompilationResult
     assert type(verified) is VerifiedTimelineCompilation
     assert type(verified.history_binding) is TimelineCheckedHistoryOutputBindingAgreement
+    assert compiled.finish_bundle is not None
     assert verified.timelines is compiled.finish_bundle.timelines
     assert verified.frozen_output_product is compiled.frozen_output_product
     assert (
