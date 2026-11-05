@@ -131,6 +131,7 @@ def test_selected_revision_digest_join_on_produced_unit(
         closed,
         _other_source_hash(relation.source_xml_hash),
     )
+    assert hash_closed.receiving_agreement is not None
     assert hash_closed.receiving_agreement.relation.affecting_work_id == (
         relation.affecting_work_id
     )

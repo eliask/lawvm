@@ -53,6 +53,8 @@ def test_historical_opt_in_and_current_source_account_both_check_without_origin(
     assert check_fragment_programme_checked_reference(request, old_reference, genesis, opted, checked_account_profile_id=FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_J3_CHECKED_ACCOUNT_READY) == ()
     assert check_fragment_programme_checked_reference(request, old_reference, genesis, opted)
     assert plain.fpcp.profile_id == FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V5
+    assert plain.cut4.commitment is not None
+    assert opted.cut4.commitment is not None
     assert len(plain.cut2.account.assignments) == len(plain.cut4.commitment.members) == 9
     assert len(opted.cut2.account.assignments) == len(opted.cut4.commitment.members) == 5
     assert plain.outcome is FragmentCompositionOutcome.PRODUCED

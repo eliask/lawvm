@@ -93,6 +93,7 @@ def test_actual_three_channels_are_fully_accounted_without_origin_promotion(nati
     assert [(r.section_eid, r.calendar_date) for r in closure.fixed_dates] == [("sec_9", "2023-01-31")]
     assert all(r.calendar_date is None for r in closure.represented_conditions)
     assert native.receipt.checked_programme is not None
+    assert native.composition.fpcp is not None
     assert native.composition.fpcp.profile_id == V4
     assert native.composition.fpcp.account.outcome is f.FragmentProgrammeClaimOutcome.PRODUCED
 
