@@ -56,6 +56,7 @@ if TYPE_CHECKING:
     from lawvm.finland.enactment_genesis.original_source_scope import (
         OriginalSourceScopeComputation,
         OriginalSourceScopeRequest,
+        QualifiedFinnishOriginalRegime,
     )
     from lawvm.finland.enactment_genesis.body_fragment_composition import (
         FinlandBaseBodyFragmentComputation,
@@ -220,6 +221,11 @@ class WholeWorkOriginalConsumption:
     source_owned_closure: "SourceOwnedProgrammeClosure | None" = None
     # Composition observation. Not hashed and not removal of a residual.
     sentence3_supersession_observation: "SpanSupersessionRecord | None" = None
+    # Exact-source component admission echoed from the checked scope result.
+    # Present only when the scope computation admitted it and this receiver
+    # freshly agreed; it never promotes a narrow component into the
+    # full-work claim, which still withholds on its own blockers.
+    qualified_source_regime: "QualifiedFinnishOriginalRegime | None" = None
 
     def __post_init__(self) -> None:
         if hasattr(self, "full_work_checked_origin"):
@@ -239,6 +245,13 @@ class WholeWorkOriginalConsumption:
 
             if type(self.sentence3_supersession_observation) is not SpanSupersessionRecord:
                 raise TypeError("sentence-3 supersession observation has the wrong species")
+        if self.qualified_source_regime is not None:
+            from lawvm.finland.enactment_genesis.original_source_scope import (
+                QualifiedFinnishOriginalRegime,
+            )
+
+            if type(self.qualified_source_regime) is not QualifiedFinnishOriginalRegime:
+                raise TypeError("qualified source regime has the wrong species")
         if self.status is WholeWorkOriginalConsumptionStatus.CONSUMED:
             if self.withhold_reason is not None or not self.sections:
                 raise ValueError("a consumed original has sections and no withhold reason")
@@ -698,6 +711,7 @@ def _original_receipt_header_species_holds(candidate: WholeWorkOriginalConsumpti
             and (candidate.withhold_reason is None or type(candidate.withhold_reason) is WholeWorkOriginalWithholdReason)
             and candidate.source_owned_closure is None
             and candidate.sentence3_supersession_observation is None
+            and candidate.qualified_source_regime is None
             and (candidate.checked_programme is None or type(candidate.checked_programme) is FragmentProgrammeCheckedReference)
         )
     except AttributeError:
@@ -1273,6 +1287,7 @@ def consume_full_scope_whole_work_original(
             sections=(),
             withhold_reason=(WholeWorkOriginalWithholdReason.CHECK_REFUSED if issues
                              else WholeWorkOriginalWithholdReason.FULL_SOURCE_SCOPE_UNQUALIFIED),
+            qualified_source_regime=None if issues else source_scope.qualified_regime,
         )
     return consume_whole_work_original(composition.observation_genesis)
 

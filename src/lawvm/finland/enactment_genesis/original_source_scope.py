@@ -44,7 +44,7 @@ from lawvm.finland.enactment_genesis.fragment_programme_claims import (
 from lawvm.finland.enactment_genesis.request import FinlandEnactmentGenesisRequest
 from lawvm.finland.enactment_genesis.plain_section_content_syntax import index_syntax_units
 from lawvm.finland.exact_source_topology.syntax import FinlandFrozenSyntaxUnit
-from lawvm.core.source_read_result import SourceReadResult
+from lawvm.core.source_read_result import SourceReadResult, SourceReadProduced
 from lawvm.finland.original_enactment_source_completeness.package import (
     CapturedOriginalPackagePopulation, PackageMemberCoordinate,
     PackageSyntaxUnitCoordinate, DeclaredOriginalManifestation,
@@ -127,6 +127,7 @@ class OriginalSourceScopeComputation:
     absence: CapturedOriginalAbsenceAssessment | None
     source_dispositions: tuple[OriginalSourceDisposition, ...]
     blockers: tuple[OriginalSourceScopeBlocker, ...]
+    qualified_regime: QualifiedFinnishOriginalRegime | None = None
 
 
 class OriginalSourceScopeViolation(StrEnum):
@@ -137,6 +138,184 @@ class OriginalSourceScopeViolation(StrEnum):
 
 class _DocumentarySourceMismatch(ValueError):
     """Internal receiving disagreement, emitted as the existing scope finding."""
+
+
+# Exact-source qualification for one 2023/127 source-regime admission
+# (root AGENTS.md §2.6c): the Finnish original expression as published.
+# This is evidence about this exact source revision and path, never general
+# language, PDF-equivalence, or correction-stream coverage. Replacement
+# criterion: reusable constructions for the same family admitted on a
+# materially different real enactment with no new statute-specific code.
+#
+# Frozen witnesses (recorded 2026-11-05; raw bytes/URLs/UTC/SHA256 in the
+# release manifest, never relabeled archive equality as fresh HTTP):
+# - Publisher statute-book collection: original statutes in text form and as
+#   print-form PDF (Finlex service description, fetched FI/SV 127/2023 pages;
+#   work membership via the saadoskokoelma/2023/127 collection href and the
+#   "Valtioneuvoston asetus luonnonhaittakorvauksesta | 127/2023" title).
+# - Governing provisions at the publication horizon: 188/2000 §§2, 11–13,
+#   16–18 including §17a ("Säädöskokoelmassa ja sopimussarjassa voidaan
+#   julkaista oikaisu ... ilmeinen kirjoitusvirhe ..."), §18 Ministry of
+#   Justice publication responsibility; version markers verify the relied
+#   sections are the 2000 original or v20101197 (in force 2011-01-01), with
+#   only §§1/19 touched by 1033/2024 (effective 2025-01-01).
+# - Bounded correction observation: one publisher §17a corrections-listing
+#   response retained on 2026-11-05 from
+#   https://www.finlex.fi/fi/lainsaadanto/oikaisut,
+#   SHA256 f5598ec636587c20bdb3487df863e57bd333408c4c1de2f813907f7d609833bb.
+#   No 2023/127 work link was observed in that response. This latest-listing
+#   sample is not a complete 2023–2026 correction population and establishes
+#   neither correction absence nor legal effect. The five tracked ledgers at
+#   filtered base 1cd5283 also have no exact 2023/127 row; their absence is not
+#   correction-stream completeness. These facts qualify only the fixed
+#   as-published product below, not a legally rectified product.
+# - Byte stability: two independent publisher fetches 24h apart serve
+#   byte-identical members; only ZIP entry timestamps differ, so member
+#   digests (never the ZIP blob digest) are the pinned source identity.
+# Nonclaims: no Swedish/PDF role qualification, no legal-effect adjudication,
+# no full-work or checked-origin admission. Opaque PDF and ancillary/Swedish
+# semantics keep their own blockers at the actual full-scope receiver.
+#
+# The qualification below is the checked admission proposition, not a portable
+# permit: a hash/population match establishes applicability to it, never the
+# legal/product disposition by itself. PACKAGED_V4 is the successor/default
+# scoped route for this admission; PACKAGED_V3 retains its historical
+# unconditional refusal, as does the package-less census route.
+_SOURCE_REGIME_CORRECTION_COLLECTION_URL = "https://www.finlex.fi/fi/lainsaadanto/oikaisut"
+_SOURCE_REGIME_CORRECTION_FETCH_UTC = "2026-11-05"
+_SOURCE_REGIME_CORRECTION_LISTING_DIGEST = (
+    "f5598ec636587c20bdb3487df863e57bd333408c4c1de2f813907f7d609833bb"
+)
+_SOURCE_REGIME_CORRECTION_LEDGER_BASE = (
+    "1cd528331a528c6f2ed6a9f137091842246a62cc"
+)
+
+
+class SourceRegimeProductKind(StrEnum):
+    """Closed vocabulary for the one exactly qualified source product."""
+
+    FINNISH_ORIGINAL_EXPRESSION_AS_PUBLISHED = "finnish_original_expression_as_published"
+
+
+@dataclass(frozen=True, slots=True)
+class QualifiedFinnishOriginalRegime:
+    """Checked admission proposition for one exact Finnish-expression product.
+
+    Carried on the scope computation and echoed by the whole-work receiver so
+    the receiving subject states what was qualified: the Finnish original
+    expression as published for one work/revision/horizon, with its
+    correction-horizon provenance. It never authorizes Swedish/PDF roles,
+    full-work admission, legal effect, or a checked origin.
+    """
+
+    work_id: str
+    product: SourceRegimeProductKind
+    source_horizon: BaseSourceHorizon
+    revision_id: str
+    fin_main_xml_digest: str
+    correction_collection_url: str
+    correction_collection_fetch_utc: str
+    correction_collection_digest: str
+    correction_ledger_base: str
+_SOURCE_REGIME_FI_AS_PUBLISHED_WORK_ID = "2023/127"
+_SOURCE_REGIME_FIN_PACKAGE_URL = (
+    "https://opendata.finlex.fi/finlex/avoindata/v1/akn/fi/act/statute/2023/127/fin%40/main.akn"
+)
+_SOURCE_REGIME_SWE_PACKAGE_URL = (
+    "https://opendata.finlex.fi/finlex/avoindata/v1/akn/fi/act/statute/2023/127/swe%40/main.akn"
+)
+_SOURCE_REGIME_FIN_MEMBER_DIGESTS = (
+    ("main.pdf", "677575b7be52dd227b73c70f157a0eff20f93ce8c1a469695fb73047bc8bc418"),
+    ("main.xml", "7e63b4f72a67c55813208b51cb6af4e232a79d90d6e41188aa5f692957163c39"),
+    ("main_pdf-wrapper.xml", "98d4e6096b5bdc77461ae86c857573c61bce0e07ea851761a187040fac34a5f2"),
+)
+_SOURCE_REGIME_SWE_MEMBER_DIGESTS = (
+    ("main.pdf", "f8f392cecd3e8a13b8e8873960f0d8af5a59b94f04f987df70a2b104408d7ed8"),
+    ("main.xml", "621dd1ec06568dea5ee1fbfc76d96e0a9d219f54b0e82fc5da1a0a32830920b0"),
+    ("main_pdf-wrapper.xml", "bf3ecfed26edbb84a4a8612be5409cf7a7767e9503587bb4858be521b2cb3d1d"),
+)
+_SOURCE_REGIME_FIN_MAIN_XML_DIGEST = (
+    "7e63b4f72a67c55813208b51cb6af4e232a79d90d6e41188aa5f692957163c39"
+)
+
+
+def _finnish_original_expression_regime_holds(
+    *,
+    work_id: object,
+    source_horizon: object,
+    profile: object,
+    capture_work_id: object,
+    assessment_work_id: object,
+    obligations_empty: object,
+    read_locators: object,
+    read_produced: object,
+    member_keys: object,
+    member_clean: object,
+    fin_main_digest: object,
+    fin_revision_id: object,
+    owned_digest: object,
+) -> bool:
+    """Decide the exact-source 2023/127 Finnish-expression adequacy premise.
+
+    Every operand is recomputed from the original request, capture, and
+    package absence assessment; the frozen record above is the checked
+    proposition, never a caller flag. The capture/assessment work binding
+    and the clean obligation population are required inputs: a contradictory
+    work label with unchanged bytes still fails closed. Only the
+    PACKAGED_V4 successor route may admit; PACKAGED_V3 keeps its historical
+    refusal. Any type surprise, population drift, digest mismatch, unbound
+    Finnish main or revision, or non-original horizon fails closed (blocker
+    stays), which is the strict-mode behavior: no silent pass exists on
+    this path.
+    """
+    if work_id != _SOURCE_REGIME_FI_AS_PUBLISHED_WORK_ID:
+        return False
+    if source_horizon is not BaseSourceHorizon.ORIGINAL_ENACTMENT:
+        return False
+    if profile is not OriginalSourceScopeProfile.PACKAGED_V4:
+        return False
+    if (capture_work_id != _SOURCE_REGIME_FI_AS_PUBLISHED_WORK_ID
+            or assessment_work_id != _SOURCE_REGIME_FI_AS_PUBLISHED_WORK_ID):
+        return False
+    if obligations_empty is not True:
+        return False
+    if (type(read_locators) is not tuple
+            or read_locators != (_SOURCE_REGIME_FIN_PACKAGE_URL, _SOURCE_REGIME_SWE_PACKAGE_URL)):
+        return False
+    if type(read_produced) is not tuple or read_produced != (True, True):
+        return False
+    if type(member_keys) is not tuple or len(member_keys) != 6:
+        return False
+    narrowed: list[tuple[int, str, str, str, str]] = []
+    for key in member_keys:
+        if type(key) is not tuple or len(key) != 5:
+            return False
+        index, locator, language, name, digest = key[0], key[1], key[2], key[3], key[4]
+        if (type(index) is not int or type(locator) is not str
+                or type(language) is not str or type(name) is not str or type(digest) is not str):
+            return False
+        narrowed.append((index, locator, language, name, digest))
+    if any(index not in (0, 1) for index, _locator, _language, _name, _digest in narrowed):
+        return False
+    fin_expected = sorted(
+        [(_SOURCE_REGIME_FIN_PACKAGE_URL, "fin", name, digest) for name, digest in _SOURCE_REGIME_FIN_MEMBER_DIGESTS]
+    )
+    swe_expected = sorted(
+        [(_SOURCE_REGIME_SWE_PACKAGE_URL, "swe", name, digest) for name, digest in _SOURCE_REGIME_SWE_MEMBER_DIGESTS]
+    )
+    fin_observed = sorted(key[1:] for key in narrowed if key[0] == 0)
+    swe_observed = sorted(key[1:] for key in narrowed if key[0] == 1)
+    if fin_observed != fin_expected or swe_observed != swe_expected:
+        return False
+    if type(member_clean) is not tuple or member_clean != (True,) * 6:
+        return False
+    if type(fin_main_digest) is not str or fin_main_digest != _SOURCE_REGIME_FIN_MAIN_XML_DIGEST:
+        return False
+    if type(fin_revision_id) is not str or not fin_revision_id:
+        return False
+    if type(owned_digest) is not str or owned_digest != _SOURCE_REGIME_FIN_MAIN_XML_DIGEST:
+        return False
+    return True
 
 
 def _source_scope_from_original(
@@ -162,12 +341,13 @@ def _source_scope_from_original(
         for row in _documentary_receiving
         if row.terminal is OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE
     }
-    blockers = [OriginalSourceScopeBlocker.SOURCE_REGIME_ADEQUACY_UNQUALIFIED]
+    blockers: list[OriginalSourceScopeBlocker] = []
     if original.source_horizon is not BaseSourceHorizon.ORIGINAL_ENACTMENT:
         blockers.append(OriginalSourceScopeBlocker.SOURCE_HORIZON_UNRESOLVED)
     rows: list[OriginalSourceDisposition] = []
     owned = original.exact_source_topology.request.owned_byte_rows
     absence = None
+    qualified_regime: QualifiedFinnishOriginalRegime | None = None
     package_contexts = ()
     contexts: tuple[tuple[CapturedReadCompartmentAssessment, dict[str, FinlandFrozenSyntaxUnit] | None], ...] = ()
     if request.capture is None:
@@ -538,6 +718,56 @@ def _source_scope_from_original(
                 append_units(locator=member.locator, language=member.language, digest=member.digest,
                              revision_id=selected.get(member.coordinate), units=member.units, member=member.coordinate,
                              declared_xml=member.coordinate in roles and roles[member.coordinate].format == "xml")
+        # The unconditional refusal is retired only for this exact supported
+        # source family on the PACKAGED_V4 successor route. Every other
+        # work, horizon, profile, population, or byte drift keeps
+        # SOURCE_REGIME_ADEQUACY_UNQUALIFIED. Census captures carry no
+        # package bytes, so their adequacy premise is unavailable by
+        # construction (see the unconditional blocker on that route below).
+        owned_digest = owned[0].observed_content_digest if len(owned) == 1 else None
+        selected_fin = tuple(
+            member for member in package_contexts
+            if member.coordinate in selected and member.language == "fin"
+        )
+        fin_revision = selected[selected_fin[0].coordinate] if len(selected_fin) == 1 else None
+        regime_holds = False
+        package_capture = request.capture
+        if type(package_capture) is CapturedOriginalPackagePopulation:
+            assessment = absence.assessment if absence is not None else None
+            regime_holds = _finnish_original_expression_regime_holds(
+                work_id=original.work_id,
+                source_horizon=original.source_horizon,
+                profile=request.profile,
+                capture_work_id=package_capture.work_id,
+                assessment_work_id=None if assessment is None else assessment.work_id,
+                obligations_empty=None if assessment is None else assessment.unresolved_obligations == (),
+                read_locators=tuple(read.claim.locator for read in package_capture.reads),
+                read_produced=tuple(type(read.value) is SourceReadProduced for read in package_capture.reads),
+                member_keys=tuple(
+                    (member.coordinate.read_index, member.locator, member.language,
+                     member.coordinate.exact_name, member.digest)
+                    for member in package_contexts
+                ),
+                member_clean=tuple(member.issue is None for member in package_contexts),
+                fin_main_digest=selected_fin[0].digest if len(selected_fin) == 1 else None,
+                fin_revision_id=fin_revision,
+                owned_digest=owned_digest,
+            )
+        if (regime_holds and type(fin_revision) is str
+                and type(owned_digest) is str):
+            qualified_regime = QualifiedFinnishOriginalRegime(
+                work_id=original.work_id,
+                product=SourceRegimeProductKind.FINNISH_ORIGINAL_EXPRESSION_AS_PUBLISHED,
+                source_horizon=original.source_horizon,
+                revision_id=fin_revision,
+                fin_main_xml_digest=owned_digest,
+                correction_collection_url=_SOURCE_REGIME_CORRECTION_COLLECTION_URL,
+                correction_collection_fetch_utc=_SOURCE_REGIME_CORRECTION_FETCH_UTC,
+                correction_collection_digest=_SOURCE_REGIME_CORRECTION_LISTING_DIGEST,
+                correction_ledger_base=_SOURCE_REGIME_CORRECTION_LEDGER_BASE,
+            )
+        else:
+            blockers.append(OriginalSourceScopeBlocker.SOURCE_REGIME_ADEQUACY_UNQUALIFIED)
         blockers.append(OriginalSourceScopeBlocker.DOCUMENTARY_SEMANTICS_UNQUALIFIED)
     else:
         selected_contexts: set[int] = set()
@@ -585,9 +815,14 @@ def _source_scope_from_original(
                 # revision or legal-contribution inference, even for equal text.
                 append_units(locator=source.locator, language=source.declared_language,
                              digest=source.content_digest, revision_id=None, units=units)
+        # Census captures carry no publisher package bytes, so the exact-source
+        # adequacy premise above is unavailable on this route by construction.
+        blockers.append(OriginalSourceScopeBlocker.SOURCE_REGIME_ADEQUACY_UNQUALIFIED)
     if any(row.terminal is OriginalSourceDispositionKind.UNSUPPORTED for row in rows):
         blockers.append(OriginalSourceScopeBlocker.SOURCE_MEMBER_UNSUPPORTED)
-    return OriginalSourceScopeComputation(absence, tuple(rows), tuple(dict.fromkeys(blockers)))
+    return OriginalSourceScopeComputation(
+        absence, tuple(rows), tuple(dict.fromkeys(blockers)), qualified_regime=qualified_regime,
+    )
 
 
 def produce_original_source_scope(
@@ -640,7 +875,18 @@ def check_original_source_scope(
         if (type(candidate.blockers) is not tuple
             or any(not any(item is member for member in OriginalSourceScopeBlocker) for item in candidate.blockers)
             or type(candidate.source_dispositions) is not tuple
-            or (candidate.absence is not None and not captured_absence_species_holds(candidate.absence))):
+            or (candidate.absence is not None and not captured_absence_species_holds(candidate.absence))
+            or (candidate.qualified_regime is not None and (
+                type(candidate.qualified_regime) is not QualifiedFinnishOriginalRegime
+                or type(candidate.qualified_regime.work_id) is not str
+                or not any(candidate.qualified_regime.product is member for member in SourceRegimeProductKind)
+                or candidate.qualified_regime.source_horizon is not BaseSourceHorizon.ORIGINAL_ENACTMENT
+                or type(candidate.qualified_regime.revision_id) is not str
+                or type(candidate.qualified_regime.fin_main_xml_digest) is not str
+                or type(candidate.qualified_regime.correction_collection_url) is not str
+                or type(candidate.qualified_regime.correction_collection_fetch_utc) is not str
+                or type(candidate.qualified_regime.correction_collection_digest) is not str
+                or type(candidate.qualified_regime.correction_ledger_base) is not str))):
             return (OriginalSourceScopeViolation.SOURCE_ACCOUNT,)
         for row in candidate.source_dispositions:
             if (type(row) is not OriginalSourceDisposition

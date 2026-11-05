@@ -5,7 +5,9 @@ from dataclasses import dataclass, fields, replace
 import pytest
 
 from lawvm.core.address_closed_legal_state import AdmittedContentKind
+from lawvm.finland.base_source_set.request import BaseSourceHorizon
 from lawvm.finland.enactment_genesis import body_fragment_composition as body
+from lawvm.finland.enactment_genesis import original_source_scope as regime
 from lawvm.finland.enactment_genesis import whole_work_original_consumption as original
 from lawvm.finland.enactment_genesis import fragment_programme_claims as claims
 from lawvm.finland.enactment_genesis import fragment_programme_checked_reference as citation
@@ -640,3 +642,80 @@ def test_modern_programme_receives_j4_without_full_body_shape_reentry(native, mo
     assert citation.check_fragment_programme_checked_reference(
         native.request, reference, value.observation_genesis, value,
     ) == ()
+
+
+def _foreign_qualification():
+    return regime.QualifiedFinnishOriginalRegime(
+        work_id="2099/999",
+        product=regime.SourceRegimeProductKind.FINNISH_ORIGINAL_EXPRESSION_AS_PUBLISHED,
+        source_horizon=BaseSourceHorizon.ORIGINAL_ENACTMENT,
+        revision_id="foreign-revision",
+        fin_main_xml_digest="0" * 64,
+        correction_collection_url="https://www.finlex.fi/fi/lainsaadanto/oikaisut",
+        correction_collection_fetch_utc="2099-01-01",
+        correction_collection_digest="0" * 64,
+        correction_ledger_base="0" * 64,
+    )
+
+
+def test_genuine_body9_receipt_carries_no_qualification_and_passes_checker(native: OriginalBodyNative):
+    assert native.composition.whole_work_original.status is original.WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert len(native.composition.whole_work_original.sections) == 9
+    assert native.composition.whole_work_original.qualified_source_regime is None
+    assert body.check_finland_body_fragment_composition(native.request, native.composition) == ()
+
+
+def test_foreign_qualification_graft_fails_modern_body_checker(native: OriginalBodyNative):
+    grafted = replace(
+        native.composition,
+        whole_work_original=replace(native.composition.whole_work_original, qualified_source_regime=_foreign_qualification()),
+    )
+    assert grafted.whole_work_original.qualified_source_regime is not None
+    assert body.FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH in body.check_finland_body_fragment_composition(native.request, grafted)
+
+
+def test_foreign_qualification_graft_fails_historical_body_checker(native: OriginalBodyNative):
+    historical = body.compute_finland_body_fragment_composition(
+        native.request, observation_genesis=native.composition.observation_genesis,
+        checked_account_profile_id=claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
+    )
+    assert body.check_finland_body_fragment_composition(
+        native.request, historical,
+        checked_account_profile_id=claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
+    ) == ()
+    grafted = replace(
+        historical,
+        whole_work_original=replace(historical.whole_work_original, qualified_source_regime=_foreign_qualification()),
+    )
+    assert body.FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH in body.check_finland_body_fragment_composition(
+        native.request, grafted,
+        checked_account_profile_id=claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
+    )
+
+
+def test_foreign_qualification_graft_fails_claims_body_original_receiver(native: OriginalBodyNative):
+    value = native.composition
+    assert value.fpcp is not None
+    grafted_receipt = replace(value.whole_work_original, qualified_source_regime=_foreign_qualification())
+    assert claims.check_fragment_programme_claims(
+        native.request, value.observation_genesis, value.fpcp.account,
+        cut2_account_root=value.cut2.account.account_root,
+        ordered_contribution_keys=value.cut2.account.ordered_contribution_keys,
+        source_bytes=native.payload, body_cut2=value.cut2, body_original=value.whole_work_original,
+    ) == ()
+    assert claims.FpcpCheckViolation.SUBJECT_MISMATCH in claims.check_fragment_programme_claims(
+        native.request, value.observation_genesis, value.fpcp.account,
+        cut2_account_root=value.cut2.account.account_root,
+        ordered_contribution_keys=value.cut2.account.ordered_contribution_keys,
+        source_bytes=native.payload, body_cut2=value.cut2, body_original=grafted_receipt,
+    )
+
+
+def test_disabled_receipt_header_guard_admits_graft_proving_liveness(native: OriginalBodyNative, monkeypatch):
+    grafted = replace(
+        native.composition,
+        whole_work_original=replace(native.composition.whole_work_original, qualified_source_regime=_foreign_qualification()),
+    )
+    assert body.FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH in body.check_finland_body_fragment_composition(native.request, grafted)
+    monkeypatch.setattr(original, "_original_receipt_header_species_holds", lambda _candidate: True)
+    assert body.check_finland_body_fragment_composition(native.request, grafted) == ()
