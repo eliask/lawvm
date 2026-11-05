@@ -39,6 +39,7 @@ from lawvm.core.ir import (
     OperationSource,
     ProvisionVersion,
     ProvisionWriteOrigin,
+    CommittedContributionWriteOrigin,
     ScopePredicate,
 )
 from lawvm.core.ir_helpers import irnode_to_text
@@ -75,6 +76,10 @@ from lawvm.core.timeline_results import (
     materialization_result_to_stage_account,
     require_materialized_statute,
 )
+from lawvm.core.timeline_output_verification import (
+    TimelineOutputVerificationAgreement,
+    verify_timeline_frozen_output,
+)
 from lawvm.core.timeline_materialization import (
     MaterializationSelectionProjection,
     MaterializationSelectionState,
@@ -100,7 +105,14 @@ from lawvm.finland.replay_products import (
     _rekey_timelines_with_migration_events as _finland_rekey_timelines,
 )
 from lawvm.tools.timeline import _cmd_as_of, _cmd_provision, _main as timeline_main
-from tests.test_timeline_history_input_account import _AFFECTED, _account, _unresolved
+from tests.test_timeline_history_input_account import (
+    _AFFECTED,
+    _account,
+    _unresolved,
+    _contribution_land_fixture,
+    _land_contribution_primary,
+    _origin_derivation,
+)
 
 _CORPUS = resolve_farchive_path("finlex.farchive")[0]
 _corpus_skip = pytest.mark.skipif(
@@ -1898,6 +1910,128 @@ def test_timeline_cli_provision_does_not_call_every_absence_repealed(
     output = capsys.readouterr().out
     assert "VACANCY (renumber; not a repeal)" in output
     assert "TOMBSTONE (repeal)" not in output
+
+
+def test_timeline_cli_provision_shows_checked_contribution_grouping_work(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Checked landed contribution keeps its grouping work in lineage display."""
+
+    _terminal, _producer, candidate, address, workspace = _contribution_land_fixture()
+    _land_contribution_primary(workspace, _producer, candidate, address)
+    bundle = workspace.finish()
+    verification = verify_timeline_frozen_output(bundle.frozen_product)
+    assert type(verification) is TimelineOutputVerificationAgreement
+
+    version = bundle.timelines[address].versions[0]
+    assert version.source is None
+    assert version.content is not None
+
+    _cmd_provision(bundle.timelines, "section:3")
+    output = capsys.readouterr().out
+    # ``2026/87`` is the canonical fixture affecting work (``_AFFECTING``),
+    # read off the rendered row — not computed from any narrowing helper.
+    assert "2026/87" in output
+    assert "TOMBSTONE" not in output
+    assert "unowned" not in output
+    assert "NO CONTENT" not in output
+    assert "repeal" not in output
+
+
+def test_timeline_cli_provision_none_contribution_renders_factual_row(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Synthetic content-None contribution adverse: no crash, provenance kept.
+
+    Constructor-admitted only (not a CORE-4 generated output, which copies
+    ``terminal.landed_section``); it cannot witness absence bindings or a
+    repeal tombstone. Same consumer and matching target/date as the checked
+    positive.
+    """
+
+    address = LegalAddress(path=(("section", "3"),))
+    origin = _origin_derivation().origin
+    assert type(origin) is CommittedContributionWriteOrigin
+    version = ProvisionVersion(
+        effective="2026-01-26", content=None, replay_origin=origin
+    )
+    timelines = {
+        address: ProvisionTimeline(address=address, versions=(version,)),
+    }
+
+    _cmd_provision(timelines, "section:3")
+    output = capsys.readouterr().out
+    assert "NO CONTENT (committed contribution origin)" in output
+    assert "2026/87" in output
+    assert "unowned" not in output
+    assert "TOMBSTONE" not in output
+    assert "VACANCY" not in output
+    assert "repeal" not in output
+
+
+def test_timeline_cli_provision_preserves_operation_and_unowned_rows(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Existing operation/unowned/content-present rows render unchanged."""
+
+    address = LegalAddress(path=(("section", "1"),))
+
+    def _operation_version(
+        action: StructuralAction, op_id: str, effective: str
+    ) -> ProvisionVersion:
+        operation = LegalOperation(
+            op_id=op_id,
+            sequence=1,
+            action=action,
+            target=address,
+            source=OperationSource(statute_id="2009/1", effective="2009-01-01"),
+        )
+        return ProvisionVersion(
+            effective=effective,
+            content=None,
+            source=operation.source,
+            operation_sequence=1,
+            replay_origin=ProvisionWriteOrigin.from_operation(
+                operation,
+                address,
+                resolved_effective=effective,
+            ),
+        )
+
+    timelines = {
+        address: ProvisionTimeline(
+            address=address,
+            versions=(
+                ProvisionVersion(effective="2009-01-01", content=None),
+                _operation_version(StructuralAction.REPLACE, "", "2010-01-01"),
+                _operation_version(StructuralAction.REPEAL, "x:repeal", "2011-01-01"),
+                _operation_version(StructuralAction.REPLACE, "x:replace", "2012-01-01"),
+                ProvisionVersion(
+                    effective="2013-01-01",
+                    content=IRNode(kind=IRNodeKind.SECTION, label="1", children=()),
+                    source=OperationSource(
+                        statute_id="2009/1", effective="2009-01-01"
+                    ),
+                    operation_sequence=1,
+                    replay_origin=None,
+                ),
+            ),
+        ),
+    }
+
+    _cmd_provision(timelines, "section:1")
+    output = capsys.readouterr().out
+    assert output.count("ABSENCE (unowned; not a repeal)") == 2
+    assert "TOMBSTONE (repeal)" in output
+    assert "ABSENCE (replace; not a repeal)" in output
+    assert "[2009/1]" in output
+    assert "NO CONTENT" not in output
+    assert "source-grouping work" not in output
+
+    with pytest.raises(SystemExit) as exc:
+        _cmd_provision(timelines, "section:9")
+    assert exc.value.code == 2
+    assert "LAWVM_TIMELINE_PROVISION_UNRESOLVED" in capsys.readouterr().err
 
 
 # ---------------------------------------------------------------------------

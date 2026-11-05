@@ -113,6 +113,11 @@ def _cmd_list(timelines) -> None:
 
 
 def _cmd_provision(timelines, addr_str: str) -> None:
+    from lawvm.core.ir import (
+        CommittedContributionWriteOrigin,
+        ProvisionWriteOrigin,
+        version_source_grouping_key,
+    )
     from lawvm.provision_state_response import resolve_address
 
     resolution = resolve_address(timelines, addr_str)
@@ -142,18 +147,46 @@ def _cmd_provision(timelines, addr_str: str) -> None:
     for v in tl.versions:
         if v.content is None:
             origin = v.replay_origin
-            if origin is None or not origin.op_id:
+            if type(origin) is CommittedContributionWriteOrigin:
+                # Factual row only: raw None content plus the typed origin
+                # species. Not an absence authorization, repeal, vacancy,
+                # or operative deletion; provenance rides the suffix below.
+                content_info = "NO CONTENT (committed contribution origin)"
+            elif origin is None or (
+                type(origin) is ProvisionWriteOrigin and not origin.op_id
+            ):
                 content_info = "ABSENCE (unowned; not a repeal)"
-            elif origin.action.value == "repeal":
+            elif (
+                type(origin) is ProvisionWriteOrigin
+                and origin.action.value == "repeal"
+            ):
                 content_info = "TOMBSTONE (repeal)"
-            elif origin.action.value == "renumber":
+            elif (
+                type(origin) is ProvisionWriteOrigin
+                and origin.action.value == "renumber"
+            ):
                 content_info = "VACANCY (renumber; not a repeal)"
-            else:
+            elif type(origin) is ProvisionWriteOrigin:
                 content_info = f"ABSENCE ({origin.action.value}; not a repeal)"
+            else:
+                raise TypeError(
+                    "timeline lineage origin must be exactly "
+                    "ProvisionWriteOrigin, CommittedContributionWriteOrigin, "
+                    f"or None, got {type(origin).__name__}"
+                )
         else:
             child_count = len(v.content.children)
             content_info = f"{v.content.kind} ({child_count} children)"
-        source_str = f"  [{v.source.statute_id}]" if v.source else ""
+        if v.source is not None:
+            source_str = f"  [{v.source.statute_id}]"
+        elif type(v.replay_origin) is CommittedContributionWriteOrigin:
+            # Retained provenance, not a locator: the canonical grouping work
+            # for a sourceless contribution version. Never an OperationSource.
+            source_str = (
+                f"  [source-grouping work {version_source_grouping_key(v)}]"
+            )
+        else:
+            source_str = ""
         print(f"  {v.effective or '0000-00-00'}  {content_info}{source_str}")
 
 
