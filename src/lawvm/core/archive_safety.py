@@ -238,7 +238,11 @@ def safe_zip_read(
         )
     with zf.open(info) as member:
         if info.compress_type == zipfile.ZIP_DEFLATED:
-            assert isinstance(member, zipfile.ZipExtFile)
+            if not isinstance(member, zipfile.ZipExtFile):
+                raise TypeError(
+                    "zip deflate member is not a ZipExtFile; the pinned "
+                    "decoder-slot adaptation cannot be bound safely"
+                )
             # LOCAL_PROTOCOL: Python3.14 ZipExtFile owns this exact decoder
             # slot. Only this fixed library slot is adapted; source data cannot
             # choose an attribute or a decoder. No dynamic shape leaves here.

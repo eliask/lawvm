@@ -482,9 +482,9 @@ class SemanticStreamStore:
             if self._connection is None:
                 self._connection = self._open_new()
             return self._connection
-        except BaseException:
-            self._lock.release()
-            raise
+        finally:
+            if self._connection is None:
+                self._lock.release()
 
     def _release_connection(self) -> None:
         self._lock.release()

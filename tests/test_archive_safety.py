@@ -402,3 +402,31 @@ def test_disabling_actual_decoder_limit_exposes_minimum_buffer_expansion(monkeyp
         with pytest.raises(zipfile.BadZipFile, match="CRC"):
             safe_zip_read(archive, "member", cap_bytes=32)
     assert sum(inflated) > 2  # expected bound is independently header1 +sentinel1
+
+
+def test_safe_zip_read_deflated_member_type_guard_fires(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Hostile: a DEFLATED member whose stream is not a ZipExtFile must refuse.
+
+    The decoder-slot adaptation is a pinned-CPython slot; if ``zf.open``
+    returns any other carrier the guard must raise explicitly (it cannot
+    rely on ``assert``, which ``python -O`` strips).
+    """
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("member.xml", b"<xml/>")
+    blob = buf.getvalue()
+
+    class _ForeignMember:
+        def __enter__(self) -> "_ForeignMember":
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+    with zipfile.ZipFile(io.BytesIO(blob), "r") as zf:
+        monkeypatch.setattr(zf, "open", lambda _info: _ForeignMember())
+        with pytest.raises(TypeError, match="ZipExtFile"):
+            safe_zip_read(zf, "member.xml", env=os.environ)
