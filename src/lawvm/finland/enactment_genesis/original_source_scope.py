@@ -245,7 +245,8 @@ def _source_scope_from_original(
         if request.profile in (OriginalSourceScopeProfile.DOCUMENTARY_V3,
                                OriginalSourceScopeProfile.DOCUMENTARY_V4,
                                OriginalSourceScopeProfile.DOCUMENTARY_V5,
-                               OriginalSourceScopeProfile.DOCUMENTARY_V6):
+                               OriginalSourceScopeProfile.DOCUMENTARY_V6,
+                               OriginalSourceScopeProfile.PACKAGED_V4):
             eid_counts = Counter(
                 attr_value for unit in units.values()
                     for attr_name, attr_value in unit.attributes if attr_name == "eId")
@@ -364,7 +365,8 @@ def _source_scope_from_original(
                         base_free_unit=not based_units or base_free.get(current.unit_id, False))
                     if (request.profile in (OriginalSourceScopeProfile.DOCUMENTARY_V4,
                                             OriginalSourceScopeProfile.DOCUMENTARY_V5,
-                                            OriginalSourceScopeProfile.DOCUMENTARY_V6)
+                                            OriginalSourceScopeProfile.DOCUMENTARY_V6,
+                                            OriginalSourceScopeProfile.PACKAGED_V4)
                         and revision_id is not None and name == "value")
                     else None
                 )
@@ -373,7 +375,8 @@ def _source_scope_from_original(
                         current,
                         None if source_parents is None else source_parents.get(current.unit_id))
                     if (request.profile in (OriginalSourceScopeProfile.DOCUMENTARY_V5,
-                                            OriginalSourceScopeProfile.DOCUMENTARY_V6)
+                                            OriginalSourceScopeProfile.DOCUMENTARY_V6,
+                                            OriginalSourceScopeProfile.PACKAGED_V4)
                         and revision_id is not None and name == "date")
                     else None
                 )
@@ -386,7 +389,8 @@ def _source_scope_from_original(
                     continue
                 element_id = (
                     original_expression_element_id(current, eid_counts=eid_counts)
-                    if (request.profile is OriginalSourceScopeProfile.DOCUMENTARY_V6
+                    if (request.profile in (OriginalSourceScopeProfile.DOCUMENTARY_V6,
+                                            OriginalSourceScopeProfile.PACKAGED_V4)
                         and revision_id is not None and name == "eId")
                     else None
                 )
