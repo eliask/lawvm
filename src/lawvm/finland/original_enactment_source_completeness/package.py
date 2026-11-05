@@ -6,7 +6,7 @@ scratch for one scope computation and are not another retained source account.
 """
 
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, fields
 import hashlib
 import io
@@ -28,6 +28,7 @@ from lawvm.core.stage_result import AuthoritySurface, CoverageAssertionState, Co
 from lawvm.core.phase_result import Finding
 from lawvm.core.source_witness import SourceWitness, DigestWitness
 from lawvm.core.source_acquisition import SourceBundleAdmission
+from lawvm.core.source_document.ir import SourceDocumentNode
 from lawvm.core.frozen_values import FrozenDict
 from lawvm.finland.enactment_genesis.plain_section_content_syntax import index_syntax_units
 from lawvm.finland.exact_source_topology.syntax import (
@@ -179,9 +180,22 @@ class _PackageMemberSource:
     language: str | None
     digest: str | None
     raw_xml: bytes | None
+    raw_pdf: bytes | None
     syntax: FinlandFrozenSourceSyntax | None
     units: dict[str, FinlandFrozenSyntaxUnit] | None
     issue: str | None
+
+    def __post_init__(self) -> None:
+        if self.raw_xml is not None and (self.syntax is None or self.digest is None):
+            raise TypeError("xml member bytes require admitted syntax and digest")
+        if self.raw_pdf is not None and (
+            not self.raw_pdf.startswith(b"%PDF-")
+            or self.digest is None
+            or hashlib.sha256(self.raw_pdf).hexdigest() != self.digest
+        ):
+            raise TypeError("pdf member bytes require PDF magic and matching digest")
+        if self.raw_xml is not None and self.raw_pdf is not None:
+            raise TypeError("a member admits exactly one of xml or pdf bytes")
 
 
 def package_coordinate_species_holds(value: object) -> TypeIs[PackageMemberCoordinate]:
@@ -277,6 +291,140 @@ def check_original_manifestation(
             else ManifestationCheckResult.MISMATCH)
 
 
+@dataclass(frozen=True, slots=True)
+class PackagePdfPageAccount:
+    """Member-bound PDF page/residual account at the existing ingest owner.
+
+    Byte custody plus total page accounting for one PDF physical member:
+    the exact member bytes were presented to ``ingest_pdf_manifestation``
+    and every page in the processed scope is owned or residual. This is
+    source accounting, not a role, meaning, or adequacy claim: region/frame
+    roles, cross-language equivalence, correction effect and legal content
+    stay unqualified. Lifetime is one produce/check invocation; the checker
+    recomputes from the same original capture bytes.
+    """
+
+    member_digest: str
+    page_count: int
+    owned_pages: tuple[int, ...]
+    residual_pages: tuple[int, ...]
+    backend_id: str
+    backend_version: str
+    output_digest: str
+
+    def __post_init__(self) -> None:
+        if type(self.member_digest) is not str or not self.member_digest:
+            raise TypeError("pdf page account requires the exact member digest")
+        if type(self.page_count) is not int or self.page_count < 0:
+            raise TypeError("pdf page account requires an exact nonnegative page count")
+        if (type(self.owned_pages) is not tuple or type(self.residual_pages) is not tuple
+                or any(type(page) is not int or page < 1 for page in (*self.owned_pages, *self.residual_pages))):
+            raise TypeError("pdf page account requires exact 1-based page populations")
+        if (set(self.owned_pages) & set(self.residual_pages)
+                or set(self.owned_pages) | set(self.residual_pages) != set(range(1, self.page_count + 1))):
+            raise TypeError("pdf page account requires total owned/residual page coverage")
+        if (type(self.backend_id) is not str or not self.backend_id
+                or type(self.backend_version) is not str or not self.backend_version
+                or type(self.output_digest) is not str or not self.output_digest):
+            raise TypeError("pdf page account requires exact backend and output identity")
+
+
+def package_pdf_page_account_species_holds(value: object) -> TypeIs[PackagePdfPageAccount]:
+    if type(value) is not PackagePdfPageAccount:
+        return False
+    try:
+        PackagePdfPageAccount(
+            value.member_digest, value.page_count, value.owned_pages,
+            value.residual_pages, value.backend_id, value.backend_version, value.output_digest,
+        )
+        return True
+    except (AttributeError, TypeError, ValueError):
+        return False
+
+
+# Intake issue kinds scoped to one member's own bytes/name. Any other
+# recorded refusal (response/member-count/expanded budgets, unavailable
+# ZIP/read, request/population mismatch, unknown kinds) rejects the whole
+# population: fail closed, never let refused bytes reach the PDF backend.
+_MEMBER_SCOPED_INTAKE_ISSUES = (
+    "package_duplicate_name",
+    "package_member_name_unsupported",
+    "package_nonregular_member",
+    "package_encrypted_member",
+    "package_compression_unsupported",
+    "package_stored_size_mismatch",
+    "package_member_length_mismatch",
+    "package_member_read",
+    "package_member_syntax_unavailable",
+    "package_expression_context_unqualified",
+)
+
+
+def _is_member_scoped_intake_refusal(entry: str) -> bool:
+    """True only for positively member-scoped intake issue kinds."""
+    return any(entry == kind or entry.startswith(kind + ":") for kind in _MEMBER_SCOPED_INTAKE_ISSUES)
+
+
+def package_intake_refuses_pdf_observation(unresolved: tuple[str, ...]) -> bool:
+    """True when an aggregate (non-member-scoped) intake refusal is recorded.
+
+    Read/aggregate refusals (response budget, member-count budget, expanded
+    budget, unavailable ZIP/read, request/population mismatch) mean the
+    population itself is untrusted: no PDF bytes reach the backend. Member-
+    scoped issues exclude only their own member; sibling members stay covered.
+    """
+    return any(not _is_member_scoped_intake_refusal(entry) for entry in unresolved)
+
+
+def project_member_pdf_account(
+    *, member_bytes: bytes | None, member_digest: str | None,
+) -> PackagePdfPageAccount | None:
+    """One canonical byte-to-page projection at the existing ingest owner.
+
+    Returns None exactly for uncoverable input (missing digest/bytes,
+    non-PDF magic, digest mismatch): the intake-admitted member population
+    carries no account there in either produce or receive mode. The existing
+    ingest owner's typed blocked/unavailable outcome (layout None) yields a
+    deterministic empty account. Unexpected ingest software faults propagate
+    to the caller and fail loudly; they are never converted to absence.
+    """
+    from lawvm.finland.source_document.pdf_profiles import ingest_pdf_manifestation
+    from lawvm.core.source_document.extraction import SourceManifestation
+    import datetime
+    if type(member_digest) is not str or type(member_bytes) is not bytes:
+        return None
+    if not member_bytes.startswith(b"%PDF-"):
+        return None
+    if hashlib.sha256(member_bytes).hexdigest() != member_digest:
+        return None
+    manifestation = SourceManifestation(
+        artifact_digest=member_digest, source_bytes=member_bytes,
+        locator="package_pdf_member", source_role="original_enactment_package",
+        fetched_at=datetime.datetime.now(datetime.timezone.utc), media_type="application/pdf",
+    )
+    result = ingest_pdf_manifestation(manifestation)
+    owned = sorted({node.anchor.page_num for node in _walk_ingest_nodes(result.root)
+                    if node.anchor is not None and node.anchor.page_num is not None})
+    residual = sorted({res.anchor.page_num for res in result.residuals
+                       if res.anchor is not None and res.anchor.page_num is not None})
+    return PackagePdfPageAccount(
+        member_digest=member_digest, page_count=result.page_count,
+        owned_pages=tuple(owned), residual_pages=tuple(residual),
+        backend_id=result.run.producer.producer_id,
+        backend_version=result.run.backend_version,
+        output_digest=result.run.output_digest,
+    )
+
+
+def _walk_ingest_nodes(root: SourceDocumentNode) -> Iterator[SourceDocumentNode]:
+    """Local immutable traversal of the produced ingest tree only."""
+    from lawvm.core.source_document.ir import SourceDocumentNode as _Node
+    assert type(root) is _Node
+    yield root
+    for child in root.children:
+        yield from _walk_ingest_nodes(child)
+
+
 def assess_package_original_absence(
     capture: CapturedOriginalPackagePopulation, *, work_id: str,
 ) -> tuple[CapturedOriginalAbsenceAssessment, tuple[_PackageMemberSource, ...]]:
@@ -345,8 +493,10 @@ def assess_package_original_absence(
                             except (ArchiveMemberTooLarge, zipfile.BadZipFile, NotImplementedError, UnicodeDecodeError, zlib.error) as exc:
                                 issue = f"package_member_read:{type(exc).__name__}"
                         member_digest = None
+                        raw_pdf = None
                         if raw is not None and raw.startswith(b"%PDF-"):
                             member_digest = hashlib.sha256(raw).hexdigest()
+                            raw_pdf = raw
                         syntax = None
                         units = None
                         raw_xml = None
@@ -367,7 +517,7 @@ def assess_package_original_absence(
                             read_hits.append(AbsenceHit("both", "media", f"{locator}|{read_index}:{member_index}:{name}|{member_digest}"))
                         if issue is not None:
                             unresolved.append(f"{issue}:{read_index}:{member_index}")
-                        members.append(_PackageMemberSource(coordinate, locator, language, member_digest, raw_xml, syntax, units, issue))
+                        members.append(_PackageMemberSource(coordinate, locator, language, member_digest, raw_xml, raw_pdf, syntax, units, issue))
             except (zipfile.BadZipFile, EOFError, UnicodeDecodeError, NotImplementedError) as exc:
                 unresolved.append(f"package_zip_unavailable:{read_index}:{type(exc).__name__}")
         observed_reads.append(CapturedReadCompartmentAssessment(read, language, digest, None, tuple(read_hits)))

@@ -48,8 +48,11 @@ from lawvm.core.source_read_result import SourceReadResult
 from lawvm.finland.original_enactment_source_completeness.package import (
     CapturedOriginalPackagePopulation, PackageMemberCoordinate,
     PackageSyntaxUnitCoordinate, DeclaredOriginalManifestation,
+    PackagePdfPageAccount,
     assess_package_original_absence, propose_original_manifestation, index_package_members,
     check_original_manifestation, ManifestationCheckResult,
+    project_member_pdf_account, package_intake_refuses_pdf_observation,
+    package_pdf_page_account_species_holds,
     package_unit_species_holds, manifestation_species_holds, package_read_graph_holds, package_capture_graph_holds,
 )
 from lawvm.finland.original_enactment_source_completeness.absence import (
@@ -90,7 +93,7 @@ class OriginalSourceDisposition:
     unit_id: str | PackageSyntaxUnitCoordinate | None
     channel: str
     terminal: OriginalSourceDispositionKind
-    construction_ref: str | DocumentaryEvidence | DeclaredOriginalManifestation | None
+    construction_ref: str | DocumentaryEvidence | DeclaredOriginalManifestation | PackagePdfPageAccount | None
 
 
 class OriginalSourceScopeProfile(StrEnum):
@@ -456,6 +459,50 @@ def _source_scope_from_original(
             elif member.syntax is not None:
                 blockers.append(OriginalSourceScopeBlocker.SOURCE_MEMBER_UNSUPPORTED)
         linked = {role.component_target for role in roles.values() if role.component_target is not None}
+        # Member-bound PDF page/residual accounts at the existing ingest owner.
+        # Byte custody plus total page coverage per PDF member; region/frame
+        # roles stay unqualified. One canonical byte-to-page projection per
+        # boundary: produce observes once, receive freshly checks once against
+        # the same original bytes. Aggregate intake refusals admit no PDF
+        # backend calls at all; unexpected ingest faults propagate loudly.
+        submitted_pdf = {} if _documentary_receiving is None else {
+            row.unit_id: row.construction_ref for row in _documentary_receiving if row.channel == "pdf_page_account"
+        }
+        pdf_rows: list[OriginalSourceDisposition] = []
+        # Fail closed: without the checked intake decision no PDF bytes are
+        # observed. (Absence is set on every packaged path that admits members.)
+        intake_refused = True
+        if absence is not None:
+            intake_refused = package_intake_refuses_pdf_observation(absence.assessment.unresolved_obligations)
+        if not intake_refused:
+            for member in package_contexts:
+                coordinate = PackageSyntaxUnitCoordinate(member.coordinate, None)
+                if member.issue is not None or member.syntax is not None or member.digest is None:
+                    if _documentary_receiving is not None:
+                        proposed = submitted_pdf.get(coordinate)
+                        if proposed is not None and package_pdf_page_account_species_holds(proposed):
+                            raise _DocumentarySourceMismatch(str(coordinate))
+                    continue
+                member_bytes = member.raw_pdf
+                expected = project_member_pdf_account(member_bytes=member_bytes, member_digest=member.digest)
+                if _documentary_receiving is None:
+                    if expected is None:
+                        continue
+                    accepted = expected
+                else:
+                    proposed = submitted_pdf.get(coordinate)
+                    value = proposed if package_pdf_page_account_species_holds(proposed) else None
+                    if expected is None:
+                        if value is not None:
+                            raise _DocumentarySourceMismatch(str(coordinate))
+                        continue
+                    if value is None or value != expected:
+                        raise _DocumentarySourceMismatch(str(coordinate))
+                    accepted = value
+                pdf_rows.append(OriginalSourceDisposition(
+                    member.locator, member.language, member.digest, None, coordinate, "pdf_page_account",
+                    OriginalSourceDispositionKind.EVIDENCE_RETAINED_SEMANTICS_UNQUALIFIED, accepted,
+                ))
         # Complete read/member population precedes every source unit/channel.
         for member in package_contexts:
             coordinate = PackageSyntaxUnitCoordinate(member.coordinate, None)
@@ -466,6 +513,7 @@ def _source_scope_from_original(
                 else OriginalSourceDispositionKind.EVIDENCE_RETAINED_SEMANTICS_UNQUALIFIED, None,
             ))
         rows.extend(role_rows)
+        rows.extend(pdf_rows)
         xml_counts = Counter(coordinate.read_index for coordinate, role in roles.items() if role.format == "xml")
         selected: dict[PackageMemberCoordinate, str] = {}
         for binding in original.revision_syntax_bindings:
@@ -605,13 +653,17 @@ def check_original_source_scope(
                 or not any(row.terminal is member for member in OriginalSourceDispositionKind)
                 or (row.construction_ref is not None and type(row.construction_ref) is not str
                     and not documentary_evidence_species_holds(row.construction_ref)
-                    and not manifestation_species_holds(row.construction_ref))
+                    and not manifestation_species_holds(row.construction_ref)
+                    and not package_pdf_page_account_species_holds(row.construction_ref))
                 or (row.terminal is OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE
                     and not documentary_evidence_species_holds(row.construction_ref))
                 or (row.terminal is not OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE
                     and row.construction_ref is not None and type(row.construction_ref) is not str
                     and not (row.channel == "manifestation" and row.terminal is OriginalSourceDispositionKind.SOURCE_REPRESENTATION
-                             and manifestation_species_holds(row.construction_ref)))):
+                             and manifestation_species_holds(row.construction_ref))
+                    and not (row.channel == "pdf_page_account"
+                             and row.terminal is OriginalSourceDispositionKind.EVIDENCE_RETAINED_SEMANTICS_UNQUALIFIED
+                             and package_pdf_page_account_species_holds(row.construction_ref)))):
                 return (OriginalSourceScopeViolation.SOURCE_ACCOUNT,)
     except AttributeError:
         return (OriginalSourceScopeViolation.SOURCE_ACCOUNT,)
