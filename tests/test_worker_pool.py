@@ -6,7 +6,7 @@ import signal
 import subprocess
 import sys
 import time
-from concurrent.futures import as_completed
+from concurrent.futures import Future, ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 import pytest
@@ -91,20 +91,28 @@ def _worker_stop_process_probe(mode: str, directory: str) -> None:
     original = (signal.getsignal(signal.SIGINT), signal.getsignal(signal.SIGTERM))
     child = None
     stop_failure = None
+    acquired_future: Future[None] | None = None
+    acquired_pool: ProcessPoolExecutor | None = None
+    class_patch = pytest.MonkeyPatch()
+    drain_patch: pytest.MonkeyPatch | None = None
     if mode == "disabled":
         # Predecessor control: cancelling pending work leaves the active call.
-        worker_pool.ProcessPoolExecutor.kill_workers = (
-            lambda self: self.shutdown(wait=False, cancel_futures=True)
+        class_patch.setattr(
+            worker_pool.ProcessPoolExecutor,
+            "kill_workers",
+            lambda self: self.shutdown(wait=False, cancel_futures=True),
         )
     elif mode == "failure":
         def fail_kill(self) -> None:
             raise OSError("injected worker kill failure")
 
-        worker_pool.ProcessPoolExecutor.kill_workers = fail_kill
+        class_patch.setattr(worker_pool.ProcessPoolExecutor, "kill_workers", fail_kill)
     try:
         try:
             with managed_executor(1) as pool:
                 future = pool.submit(_gated_stop_worker, directory)
+                acquired_future = future
+                acquired_pool = pool
                 deadline = time.monotonic() + 6
                 while not (root / "started").exists():
                     if time.monotonic() > deadline:
@@ -116,13 +124,15 @@ def _worker_stop_process_probe(mode: str, directory: str) -> None:
                     (root / "release").touch()
                 elif mode in {"drain_SIGINT", "drain_SIGTERM"}:
                     original_shutdown = pool.shutdown
+                    shutdown_patch = pytest.MonkeyPatch()
+                    drain_patch = shutdown_patch
 
                     def interrupted_shutdown(*, wait: bool, cancel_futures: bool = False) -> None:
-                        pool.shutdown = original_shutdown
+                        shutdown_patch.setattr(pool, "shutdown", original_shutdown)
                         os.kill(os.getpid(), getattr(signal, mode.removeprefix("drain_")))
                         original_shutdown(wait=wait, cancel_futures=cancel_futures)
 
-                    pool.shutdown = interrupted_shutdown
+                    shutdown_patch.setattr(pool, "shutdown", interrupted_shutdown)
                 elif mode in {"interrupt", "disabled", "failure"}:
                     raise KeyboardInterrupt
                 else:
@@ -142,8 +152,10 @@ def _worker_stop_process_probe(mode: str, directory: str) -> None:
         alive = child.is_alive()
         if mode in {"disabled", "failure"}:
             (root / "release").touch()
-            future.result(timeout=5)
-            pool.shutdown(wait=True)
+            assert acquired_future is not None
+            assert acquired_pool is not None
+            acquired_future.result(timeout=5)
+            acquired_pool.shutdown(wait=True)
             child.join(timeout=5)
         print(json.dumps({
             "child_alive_after_stop": alive,
@@ -154,6 +166,9 @@ def _worker_stop_process_probe(mode: str, directory: str) -> None:
             ),
         }))
     finally:
+        if drain_patch is not None:
+            drain_patch.undo()
+        class_patch.undo()
         (root / "release").touch()
         if child is not None and child.is_alive():
             child.kill()
