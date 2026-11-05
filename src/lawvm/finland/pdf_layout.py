@@ -274,6 +274,28 @@ def _apply_mojibake_decode(chars: list, deltas: dict[str, int]) -> list:
     return out
 
 
+# A glyph test against *emitted cell* geometry in the backend's canonical
+# coordinates.
+#
+# pdfplumber 0.11 derives char ``x0/x1/top/bottom`` and cell bboxes from the
+# same page objects, so both live in one top-origin page space by
+# construction — origin/crop correct with no page-height reconstruction
+# (``Page.process_object``: ``top = height - y1 + mediabox_top``). The
+# predicate below is the same midpoint containment the backend's own
+# ``Table.extract`` uses to assign chars to rows/cells (lower-inclusive,
+# upper-exclusive), applied to the original unrounded floats: rounded line
+# keys stay the grouping/anchor currency, but ownership never rounds.
+def _glyph_in_emitted_table(
+    char: dict, cell_regions: list[tuple[float, float, float, float]]
+) -> bool:
+    h_mid = (char["x0"] + char["x1"]) / 2
+    v_mid = (char["top"] + char["bottom"]) / 2
+    return any(
+        bbox[0] <= h_mid < bbox[2] and bbox[1] <= v_mid < bbox[3]
+        for bbox in cell_regions
+    )
+
+
 def extract_pdf_layout(pdf_bytes: bytes, *, max_pages: int = 5000) -> AttachmentLayout | None:
     """Extract structured layout from a Finlex attachment PDF."""
     import importlib
@@ -308,26 +330,42 @@ def extract_pdf_layout(pdf_bytes: bytes, *, max_pages: int = 5000) -> Attachment
         # noqa: F841 — page_width used for column detection in follow-up
         page_height = page.height
 
-        # --- Extract tables ---
-        try:
-            page_tables = page.extract_tables()
-        except Exception:  # lawvm-failloud: page table extraction may fail on malformed PDFs
-            page_tables = []
-
+        # --- Extract tables (one canonical detection/emission relation) ---
+        # ``Page.extract_tables()`` is exactly ``[t.extract() for t in
+        # find_tables()]`` under the same default settings, so iterate the
+        # detected tables once. Exclusion binds ONLY to glyphs in actually
+        # emitted non-None cells that retain material: ``Table.extract``
+        # iterates ``self.rows`` in order appending one entry per
+        # ``row.cells`` element, so ``rows_text[r][c]`` joins exactly to
+        # ``tbl.rows[r].cells[c]`` (shape-guarded below). A detected-but-
+        # skipped one-row/empty table, a ``None`` hole, an empty cell, or a
+        # failed ``extract()`` owns no exclusion — unowned material stays in
+        # body rather than authorizing its deletion.
         table_regions: list[tuple[float, float, float, float]] = []
         try:
-            tbl_bboxes = page.find_tables()
-            for tb in tbl_bboxes:
-                table_regions.append(tb.bbox)
-        except Exception:  # lawvm-failloud: table-region hints are optional layout evidence
-            pass
+            found_tables = page.find_tables()
+        except Exception:  # lawvm-failloud: table detection may fail on malformed PDFs
+            found_tables = []
 
-        for tbl_idx, tbl in enumerate(page_tables):
-            if not tbl or len(tbl) < 2:
+        for tbl in found_tables:
+            try:
+                rows_text = tbl.extract()
+            except Exception:  # lawvm-failloud: keep unextractable text in body
                 continue
+            if not rows_text or len(rows_text) < 2:
+                continue
+            row_geoms = tbl.rows
+            shape_ok = len(row_geoms) == len(rows_text) and all(
+                len(row_cells) == len(text_row)
+                for row_cells, text_row in zip(
+                    (row.cells for row in row_geoms), rows_text, strict=True
+                )
+            )
             cells: list[TableCell] = []
-            for row_idx, row in enumerate(tbl):
-                for col_idx, cell_text in enumerate(row):
+            regions: list[tuple[float, float, float, float]] = []
+            for row_idx, text_row in enumerate(rows_text):
+                geo_cells = row_geoms[row_idx].cells if shape_ok else ()
+                for col_idx, cell_text in enumerate(text_row):
                     if cell_text is None:
                         continue
                     text = str(cell_text).strip()
@@ -337,7 +375,12 @@ def extract_pdf_layout(pdf_bytes: bytes, *, max_pages: int = 5000) -> Attachment
                     cells.append(TableCell(
                         text=text, row=row_idx, col=col_idx, is_header=is_header,
                     ))
+                    if shape_ok:
+                        cell_bbox = geo_cells[col_idx]
+                        if cell_bbox is not None:
+                            regions.append(cell_bbox)
             if cells:
+                table_regions.extend(regions)
                 tables.append(ExtractedTable(cells=tuple(cells), page_num=page_idx + 1))
 
         # --- Separate footnotes from body text ---
@@ -382,17 +425,26 @@ def extract_pdf_layout(pdf_bytes: bytes, *, max_pages: int = 5000) -> Attachment
                         marker=fn_marker, text=text, page_num=page_idx + 1,
                     ))
             else:
-                in_table = any(
-                    bbox[0] <= min(c["x0"] for c in line_chars) <= bbox[2]
-                    and bbox[1] <= y <= bbox[3]
-                    for bbox in table_regions
-                ) if table_regions else False
-
-                if not in_table:
-                    body_blocks.append(BodyBlock(
-                        text=text, page_num=page_idx + 1,
-                        y_position=y, font_size=avg_size,
-                    ))
+                # Partition the line's own glyphs in canonical coordinates:
+                # glyphs inside an *emitted cell* are owned by that cell; every
+                # other glyph stays body — including prose in holes that no
+                # emitted cell covers. A whole-line test would let one
+                # inside-table word mask outside prose sharing its baseline.
+                # Genuine table-only lines still vanish from body; mixed lines
+                # keep their non-table portion.
+                kept = (
+                    line_chars
+                    if not table_regions
+                    else [c for c in line_chars if not _glyph_in_emitted_table(c, table_regions)]
+                )
+                kept_text = "".join(c["text"] for c in kept).strip()
+                if not kept_text:
+                    continue
+                kept_size = sum(c.get("size", body_font_size) for c in kept) / max(len(kept), 1)
+                body_blocks.append(BodyBlock(
+                    text=kept_text, page_num=page_idx + 1,
+                    y_position=y, font_size=kept_size,
+                ))
 
     pdf.close()
     return AttachmentLayout(
