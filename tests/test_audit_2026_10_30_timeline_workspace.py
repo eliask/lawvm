@@ -11,6 +11,7 @@ from lawvm.core.timeline_occurrence import (
     TimelineInputOccurrenceRef,
     TimelineInputPopulationKind,
     TimelineMapWorkspace,
+    _MapVersionSlot,
 )
 
 _INPUT = "sha256:" + ("11" * 32)
@@ -87,15 +88,20 @@ def _land(
     )
 
 
-def _slot_lists(workspace: TimelineMapWorkspace) -> dict[LegalAddress, list[object]]:
+def _slot_lists(workspace: TimelineMapWorkspace) -> dict[LegalAddress, list[_MapVersionSlot]]:
     return dict(workspace._state.slots)
 
 
 def _version_texts(workspace: TimelineMapWorkspace) -> tuple[tuple[object, ...], ...]:
-    return tuple(
-        (address.path, tuple(version.content.text for version in timeline.versions))
-        for address, timeline in workspace.iter_timeline_items()
-    )
+    rows = []
+    for address, timeline in workspace.iter_timeline_items():
+        texts = []
+        for version in timeline.versions:
+            content = version.content
+            assert content is not None
+            texts.append(content.text)
+        rows.append((address.path, tuple(texts)))
+    return tuple(rows)
 
 
 def test_n_and_2n_landings_share_untouched_slot_lists_and_fault_preserves_prior_state() -> None:
@@ -113,7 +119,7 @@ def test_n_and_2n_landings_share_untouched_slot_lists_and_fault_preserves_prior_
     first_versions = tuple(_version(f"first-{index}") for index in range(count))
     second_versions = tuple(_version(f"second-{index}") for index in range(count))
 
-    retained: dict[LegalAddress, list[object]] = {}
+    retained: dict[LegalAddress, list[_MapVersionSlot]] = {}
     for index, address in enumerate(addresses):
         before = _slot_lists(faulted)
         _land(
@@ -195,10 +201,14 @@ def test_n_and_2n_landings_share_untouched_slot_lists_and_fault_preserves_prior_
 
     faulted_bundle = faulted.finish()
     clean_bundle = clean.finish()
-    assert _version_texts(faulted) == tuple(
-        (address.path, (first_versions[index].content.text, second_versions[index].content.text))
-        for index, address in enumerate(addresses)
-    )
+    expected_texts = []
+    for index, address in enumerate(addresses):
+        first_content = first_versions[index].content
+        assert first_content is not None
+        second_content = second_versions[index].content
+        assert second_content is not None
+        expected_texts.append((address.path, (first_content.text, second_content.text)))
+    assert _version_texts(faulted) == tuple(expected_texts)
     assert faulted_bundle.produced_version_population.row_count == 2 * count
     assert (
         faulted_bundle.produced_version_population.population_root
