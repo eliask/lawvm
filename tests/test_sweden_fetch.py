@@ -260,6 +260,9 @@ class _FakeArchive(_ArchiveLike):
     fetched: dict[str, bytes] = field(default_factory=dict)
     stored: dict[str, bytes] = field(default_factory=dict)
     fetch_calls: list[tuple[str, str, float]] = field(default_factory=list)
+    # Duck-typed read-only flag honored via getattr(..., False) by
+    # _se_archive_is_writable; False is the documented absent-flag default.
+    _readonly: bool = False
 
     def fetch(
         self, url: str, max_age_hours: float = 168.0, headers: dict | None = None, content_type: str = "auto"

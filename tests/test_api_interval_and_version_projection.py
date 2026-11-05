@@ -7,12 +7,19 @@ and RemoteService.search. These are the consumers the review named.
 
 import json
 import sqlite3
+from collections.abc import Iterable
 from pathlib import Path
 
 import pytest
 
 from lawvm.api.app import create_app
-from lawvm.api.domain import QueryValidationError, SearchQuery, TimelineQuery
+from lawvm.api.domain import (
+    ProvisionHistoryVersion,
+    QueryValidationError,
+    SearchQuery,
+    TimelineQuery,
+    TimelineVersion,
+)
 from lawvm.api.profiles import adapter_for
 from lawvm.api.sdk import ProjectedDetail, RemoteService
 from lawvm.api.service import (
@@ -24,14 +31,16 @@ from lawvm.api.service import (
 from tests.api_support import SYNTHETIC_CONTENT_HASH, make_synthetic_transition_db, make_transition_dir, serve_app
 
 
-def _covers(version: object, day: str) -> bool:
-    effective = version.effective  # type: ignore[attr-defined]
-    expires = version.expires  # type: ignore[attr-defined]
+def _covers(version: TimelineVersion | ProvisionHistoryVersion, day: str) -> bool:
+    effective = version.effective
+    expires = version.expires
     return effective <= day and (expires is None or day < expires)
 
 
-def _bounds(versions: object) -> list[tuple[str, str | None]]:
-    return [(version.effective, version.expires) for version in versions]  # type: ignore[attr-defined]
+def _bounds(
+    versions: Iterable[TimelineVersion | ProvisionHistoryVersion],
+) -> list[tuple[str, str | None]]:
+    return [(version.effective, version.expires) for version in versions]
 
 
 def _gap_database(tmp_path: Path) -> Path:

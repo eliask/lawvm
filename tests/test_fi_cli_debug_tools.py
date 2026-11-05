@@ -2,7 +2,9 @@ from argparse import Namespace
 from functools import lru_cache
 from types import SimpleNamespace
 import json
+import sqlite3
 import sys
+from contextlib import closing
 from typing import Any, cast
 
 import pytest
@@ -2466,6 +2468,34 @@ def test_fault_amendment_body_keeps_a_named_part() -> None:
     assert "PARTONE" not in part_two["body_text"]
 
 
+def _evidence_row(values: dict[str, object]) -> sqlite3.Row:
+    """A real sqlite3.Row carrying the fault-evidence columns.
+
+    ``_build_evidence_bundle`` reads its input by column name; only a genuine
+    row exercises that contract (a plain dict never reaches production).
+    """
+    columns = (
+        "statute_id",
+        "section",
+        "diagnosis",
+        "section_score",
+        "blame_source",
+        "blame_title",
+        "replay_text",
+        "oracle_text",
+    )
+    with closing(sqlite3.connect(":memory:")) as conn:
+        conn.row_factory = sqlite3.Row
+        conn.execute(f"CREATE TABLE evidence ({', '.join(columns)})")
+        conn.execute(
+            f"INSERT INTO evidence ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",
+            tuple(values[name] for name in columns),
+        )
+        row = conn.execute("SELECT * FROM evidence").fetchone()
+    assert row is not None
+    return row
+
+
 def test_fault_evidence_bundle_reads_the_named_section(monkeypatch) -> None:
     from lawvm.tools import faults
 
@@ -2479,16 +2509,18 @@ def test_fault_evidence_bundle_reads_the_named_section(monkeypatch) -> None:
     )
     monkeypatch.setattr(faults, "_load_amendment_xml", lambda _amendment_id: root)
     bundle = faults._build_evidence_bundle(
-        {
-            "statute_id": "1999/1",
-            "section": "chapter:4/section:12",
-            "diagnosis": "REPLAY_MISSING",
-            "section_score": 0.2,
-            "blame_source": "2020/5",
-            "blame_title": "Muutoslaki",
-            "replay_text": "replay",
-            "oracle_text": "oracle",
-        }
+        _evidence_row(
+            {
+                "statute_id": "1999/1",
+                "section": "chapter:4/section:12",
+                "diagnosis": "REPLAY_MISSING",
+                "section_score": 0.2,
+                "blame_source": "2020/5",
+                "blame_title": "Muutoslaki",
+                "replay_text": "replay",
+                "oracle_text": "oracle",
+            }
+        )
     )
     amendment = bundle["evidence"]["amendment"]
     assert bundle["section"] == "chapter:4/section:12"

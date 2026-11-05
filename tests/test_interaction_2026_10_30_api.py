@@ -5,6 +5,7 @@ import json
 import sqlite3
 import threading
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -563,8 +564,10 @@ def test_summary_search_keeps_cursor_and_audit_note_survives_batch(tmp_path: Pat
         assert compared.note
         assert "change_atoms" in compared.data
         resumed = remote.search(SearchQuery(q="metsätuhojen", max_hits=1, detail="summary"))
-        assert resumed["has_more"] is True
-        assert resumed["next_cursor"]
+        assert isinstance(resumed, ProjectedDetail)
+        assert resumed.provided == "summary"
+        assert resumed.data["has_more"] is True
+        assert resumed.data["next_cursor"]
         page = remote.batch(
             (
                 BatchItem(
@@ -588,7 +591,7 @@ def test_source_tree_cache_includes_release_and_skips_misses(tmp_path: Path) -> 
     from lawvm.api.service import SourceDocumentReader
     from tests.test_api_service import _synthetic_akn
 
-    box = {"xml": _synthetic_akn("fi", "1 luku"), "calls": 0, "misses": 0}
+    box: dict[str, Any] = {"xml": _synthetic_akn("fi", "1 luku"), "calls": 0, "misses": 0}
 
     def present(_locator: str) -> bytes:
         box["calls"] += 1

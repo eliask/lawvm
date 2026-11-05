@@ -2,9 +2,16 @@ import importlib
 
 from lxml import etree
 
-from lawvm.core.locator import get_section_resolver, parse_locator_string
+from lawvm.core.locator import HierarchicalLocator, get_section_resolver, parse_locator_string
 
 importlib.import_module("lawvm.finland.section_resolver")
+
+
+def _must_parse_locator(locator_str: str) -> HierarchicalLocator:
+    """Parse a locator string the suite requires to be valid."""
+    locator = parse_locator_string(locator_str)
+    assert locator is not None
+    return locator
 
 
 def _resolve(xml_bytes: bytes, locator_str: str):
@@ -119,13 +126,13 @@ def test_qualified_locator_does_not_use_another_sections_num_text() -> None:
     """
     root = etree.fromstring(xml)
     resolver = get_section_resolver("fi")
-    assert resolver.resolve(root, parse_locator_string("chapter:2/section:12")) is None
-    assert resolver.resolve(root, parse_locator_string("part:1/chapter:2/section:12")) is None
-    bare = resolver.resolve(root, parse_locator_string("section:12"))
+    assert resolver.resolve(root, _must_parse_locator("chapter:2/section:12")) is None
+    assert resolver.resolve(root, _must_parse_locator("part:1/chapter:2/section:12")) is None
+    bare = resolver.resolve(root, _must_parse_locator("section:12"))
     assert bare is not None and bare.get("eId") == "other_12"
-    wide = resolver.resolve(root, parse_locator_string("section:120"))
+    wide = resolver.resolve(root, _must_parse_locator("section:120"))
     assert wide is not None and wide.get("eId") == "other_120"
-    letter = resolver.resolve(root, parse_locator_string("section:12a"))
+    letter = resolver.resolve(root, _must_parse_locator("section:12a"))
     assert letter is not None and letter.get("eId") == "other_12a"
 
 
@@ -139,13 +146,13 @@ def test_chapter_locator_keeps_that_chapters_section() -> None:
     """
     root = etree.fromstring(xml)
     resolver = get_section_resolver("fi")
-    chapter_two = resolver.resolve(root, parse_locator_string("chapter:2/section:12"))
+    chapter_two = resolver.resolve(root, _must_parse_locator("chapter:2/section:12"))
     assert chapter_two is not None and chapter_two.get("eId") == "chp_2__sec_12"
-    chapter_one = resolver.resolve(root, parse_locator_string("chapter:1/section:12"))
+    chapter_one = resolver.resolve(root, _must_parse_locator("chapter:1/section:12"))
     assert chapter_one is not None and chapter_one.get("eId") == "chp_1__sec_12"
-    wide = resolver.resolve(root, parse_locator_string("chapter:1/section:120"))
+    wide = resolver.resolve(root, _must_parse_locator("chapter:1/section:120"))
     assert wide is not None and wide.get("eId") == "chp_1__sec_120"
-    bare = resolver.resolve(root, parse_locator_string("section:12"))
+    bare = resolver.resolve(root, _must_parse_locator("section:12"))
     assert bare is not None and bare.get("eId") == "chp_1__sec_12"
 
 
@@ -159,9 +166,9 @@ def test_one_part_keeps_the_newer_suffix_version() -> None:
     """
     root = etree.fromstring(xml)
     resolver = get_section_resolver("fi")
-    el = resolver.resolve(root, parse_locator_string("chapter:11/section:3"))
+    el = resolver.resolve(root, _must_parse_locator("chapter:11/section:3"))
     assert el is not None and el.get("eId") == "part_5__chp_11__sec_3v20230049"
-    wide = resolver.resolve(root, parse_locator_string("chapter:11/section:30"))
+    wide = resolver.resolve(root, _must_parse_locator("chapter:11/section:30"))
     assert wide is not None and wide.get("eId") == "part_5__chp_11__sec_30"
 
 
@@ -175,10 +182,10 @@ def test_two_parts_do_not_pick_a_chapter_section_by_version() -> None:
     """
     root = etree.fromstring(xml)
     resolver = get_section_resolver("fi")
-    assert resolver.resolve(root, parse_locator_string("chapter:2/section:12")) is None
-    wide = resolver.resolve(root, parse_locator_string("chapter:2/section:120"))
+    assert resolver.resolve(root, _must_parse_locator("chapter:2/section:12")) is None
+    wide = resolver.resolve(root, _must_parse_locator("chapter:2/section:120"))
     assert wide is not None and wide.get("eId") == "part_2__chp_2__sec_120"
-    named = resolver.resolve(root, parse_locator_string("part:1/chapter:2/section:12"))
+    named = resolver.resolve(root, _must_parse_locator("part:1/chapter:2/section:12"))
     assert named is not None and named.get("eId") == "part_1__chp_2__sec_12"
 
 

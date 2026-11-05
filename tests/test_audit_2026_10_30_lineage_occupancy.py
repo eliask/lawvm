@@ -3,6 +3,8 @@
 
 import pytest
 
+from typing import Literal
+
 from lawvm.core.ir import (
     IRNode,
     LegalAddress,
@@ -69,7 +71,7 @@ def _version(
     content_hash: str = "",
     applicability: tuple[ScopePredicate, ...] = (),
     operation_sequence: int = 0,
-    variant_kind: str = "permanent",
+    variant_kind: Literal["permanent", "temporary"] = "permanent",
     snapshot_ownership: str = "unresolved",
     replay_origin: ProvisionWriteOrigin | None = None,
     branch_id: str = "",
