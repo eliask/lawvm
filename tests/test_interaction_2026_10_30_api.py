@@ -52,7 +52,7 @@ def _service(tmp_path: Path) -> LocalService:
     return LocalService(LocalServiceConfig(transition_dir=make_transition_dir(tmp_path)))
 
 
-def test_include_ir_reaches_the_runtime(tmp_path: Path) -> None:
+def test_include_ir_reaches_the_runtime(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     service = _service(tmp_path)
     seen: dict[str, object] = {}
 
@@ -61,7 +61,7 @@ def test_include_ir_reaches_the_runtime(tmp_path: Path) -> None:
             seen.update(kwargs)
             return _selected_payload("9/2023", str(kwargs["provision"]), str(kwargs["as_of"]), str(kwargs["query_type"]))
 
-    service._runtime_for = lambda _engine: _Runtime()  # type: ignore[method-assign]
+    monkeypatch.setattr(service, "_runtime_for", lambda _engine: _Runtime())
     service._corpus_present = lambda _engine: True
     service.state(
         StateQuery(statute_id="9/2023", provision="section:1", as_of="2024-01-01", include_ir=True)
@@ -262,7 +262,7 @@ def _fake_resolver(engine_id, provision, as_of, jurisdiction, query_type, territ
     return _selected_payload(engine_id, provision, as_of, query_type)
 
 
-def test_work_languages_readyz_and_summary_detail(tmp_path: Path) -> None:
+def test_work_languages_readyz_and_summary_detail(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.api_support import serve_app
     from tests.test_api_service import _bilingual_service
 
@@ -288,7 +288,7 @@ def test_work_languages_readyz_and_summary_detail(tmp_path: Path) -> None:
         health = remote.healthz()
         assert health.ok is True
         assert health.checks == (("healthz", "ok"),)
-        remote.current_release = lambda: (_ for _ in ()).throw(AssertionError("release refetched"))  # type: ignore[method-assign]
+        monkeypatch.setattr(remote, "current_release", lambda: (_ for _ in ()).throw(AssertionError("release refetched")))
         state = remote.state(StateQuery(statute_id="9/2023", provision="section:1", as_of="2024-01-01"))
         assert not isinstance(state, ProjectedDetail)
         assert state.release.release_id == service.current_release().release_id
@@ -396,7 +396,7 @@ def _blob(text: str) -> bytes:
     return json.dumps({"text": text, "children": [], "kind": "content", "attrs": {}, "label": None}).encode()
 
 
-def test_history_and_structure_follow_rowid_not_address_text(tmp_path: Path) -> None:
+def test_history_and_structure_follow_rowid_not_address_text(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Unpadded kind:label text sorts section 10 before section 2.
 
     The exporter stores document order as active_at / display_nodes rowid.
@@ -433,7 +433,7 @@ def test_history_and_structure_follow_rowid_not_address_text(tmp_path: Path) -> 
     con.commit()
     con.close()
     service = LocalService(LocalServiceConfig(transition_dir=directory))
-    service._source_for("fi").tree = lambda *_args, **_kwargs: None  # type: ignore[method-assign]
+    monkeypatch.setattr(service._source_for("fi"), "tree", lambda *_args, **_kwargs: None)
     outlined = service.structure(StructureQuery(statute_id="9/2023", as_of="2024-01-01"))
     assert [node.label for node in outlined.nodes] == ["1", "2", "10"]
     assert outlined.nodes[2].heading == "Tenth"
@@ -619,11 +619,11 @@ def test_source_tree_cache_includes_release_and_skips_misses(tmp_path: Path) -> 
 
 
 
-def test_unreadable_export_is_named_and_download_is_not_a_missing_id(tmp_path: Path) -> None:
+def test_unreadable_export_is_named_and_download_is_not_a_missing_id(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     directory = make_transition_dir(tmp_path)
     service = LocalService(LocalServiceConfig(transition_dir=directory))
     assert service._reader is not None
-    service._reader._file_meta = lambda _path: None  # type: ignore[method-assign]
+    monkeypatch.setattr(service._reader, "_file_meta", lambda _path: None)
     listed = service.exports()
     assert listed.artifacts == ()
     assert listed.residuals[0].export_id == "tg-9-2023"

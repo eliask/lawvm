@@ -131,12 +131,11 @@ def test_read_exit_2_statuses_do_not_claim_in_force_text(
             "diagnostic": {"message": kwargs["mark"]},
         }
 
-    monkeypatch.setattr(
-        "lawvm.provision_state.resolve_provision_state",
-        lambda **kwargs: fake_resolve(**kwargs, mark=fake_resolve.mark),  # type: ignore[attr-defined]
-    )
     for status in ("unsupported_jurisdiction", "ambiguous_address"):
-        fake_resolve.mark = status  # type: ignore[attr-defined]
+        monkeypatch.setattr(
+            "lawvm.provision_state.resolve_provision_state",
+            lambda _status=status, **kwargs: fake_resolve(**kwargs, mark=_status),
+        )
         with pytest.raises(SystemExit) as exc:
             rp.main(SimpleNamespace(
                 statute_id="2011/805",

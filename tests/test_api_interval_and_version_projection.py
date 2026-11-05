@@ -222,7 +222,7 @@ def test_absent_graph_keeps_source_inventory_and_unreadable_graph_does_not(tmp_p
         service.work_versions("9/2023", jurisdiction="fi")
 
 
-def test_document_dates_use_the_calendar_rule_before_replay(tmp_path: Path) -> None:
+def test_document_dates_use_the_calendar_rule_before_replay(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     service = _inventory_service(tmp_path, transition=False)
     tree = service._source_for("fi").tree(  # type: ignore[attr-defined]
         "2023/9", "fi", release_id=service.current_release().release_id
@@ -234,7 +234,7 @@ def test_document_dates_use_the_calendar_rule_before_replay(tmp_path: Path) -> N
         seen.append(str(kwargs["as_of"]))
         return tree
 
-    service._pit_tree = fake_pit_tree  # type: ignore[method-assign]
+    monkeypatch.setattr(service, "_pit_tree", fake_pit_tree)
     accepted = service.document("9/2023", jurisdiction="fi", language="fi", as_of="2024-01-01")
     assert accepted.as_of == "2024-01-01"
     assert seen == ["2024-01-01"]
