@@ -29,8 +29,11 @@ typed note, never a silent drop and never a crash.
 import hashlib
 import io
 from dataclasses import dataclass, field
-from typing import cast
+from typing import TYPE_CHECKING, cast
 from collections.abc import Mapping, Sequence
+
+if TYPE_CHECKING:
+    from PIL import Image
 
 from lawvm.core.source_document.anchors import BBox
 from lawvm.ingest.struct_wire import ImageElement
@@ -1207,7 +1210,7 @@ class PageElementProducer:
 
     def _rendered_page(
         self, page: object
-    ) -> tuple[object, float, float] | None:
+    ) -> tuple["Image.Image", float, float] | None:
         """Render ``page`` once per enumeration. Later crops reuse that bitmap."""
         cached = getattr(self, "_page_bitmap", None)
         if cached is not None and cached[0] is page:

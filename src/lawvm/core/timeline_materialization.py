@@ -949,7 +949,7 @@ def _base_child_matches_active_descendant(
 def _filtered_active_for_base_child(
     child: IRNode,
     child_path: TreePath,
-    active: dict[LegalAddress, IRNode | None],
+    active: Mapping[LegalAddress, IRNode | None],
     *,
     child_address: LegalAddress | None = None,
     active_child_overrides: _ActiveChildOverrides | None = None,
@@ -1017,7 +1017,7 @@ def _active_ordinal_path_prefixes(
 
 
 def _build_active_child_overrides(
-    active: dict[LegalAddress, IRNode | None],
+    active: Mapping[LegalAddress, IRNode | None],
 ) -> _ActiveChildOverrides:
     by_parent: dict[
         LegalAddress,

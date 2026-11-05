@@ -109,7 +109,7 @@ class AmendmentEdge:
         """The date this edge orders by: date-of-application, else entry-into-force."""
         return self.date_of_application or self.entry_into_force
 
-    def to_dict(self) -> dict[str, str]:
+    def to_dict(self) -> dict[str, str | list[str]]:
         return {
             "amending_celex": self.amending_celex,
             "base_celex": self.base_celex,

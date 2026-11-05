@@ -1234,6 +1234,21 @@ class _TargetLookupSelf(Protocol):
         label: str,
     ) -> NodeLookupResult: ...
 
+    def _refuse_ambiguous_direct_siblings(
+        self,
+        *,
+        target: LegalAddress,
+        op: LegalOperation | None,
+        matches: list[UKCanonicalNodeMatch],
+        step_kind: str,
+        step_label: str,
+    ) -> None: ...
+
+    def _unordinaled_direct_sibling_collision(
+        self,
+        target: LegalAddress,
+    ) -> bool: ...
+
 
 class UKReplayTargetLookupMixin:
     statute: IRStatute
