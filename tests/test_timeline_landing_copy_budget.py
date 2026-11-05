@@ -6,11 +6,14 @@ and a missed draft identity index is refused before publication.
 """
 
 from dataclasses import replace
+from typing import Protocol, runtime_checkable
 from unittest.mock import patch
 
 import pytest
 
-from lawvm.core.ir import IRNode, LegalAddress, ProvisionVersion
+from collections.abc import Mapping
+
+from lawvm.core.ir import IRNode, LegalAddress, ProvisionTimeline, ProvisionVersion
 from lawvm.core.ir_helpers import irnode_content_hash
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.timeline_identity import timeline_identity_hash
@@ -29,6 +32,13 @@ from lawvm.core.timeline_occurrence import (
 )
 
 _INPUT = "sha256:" + ("11" * 32)
+
+
+@runtime_checkable
+class _ClearableTimelineMap(Protocol):
+    """Observed clear capability of the detached finish-validation map."""
+
+    def clear(self) -> None: ...
 
 
 def _account_root(index: int) -> str:
@@ -241,8 +251,9 @@ def test_landing_shares_untouched_map_leaf_and_slot_list() -> None:
     assert workspace._state.slots[first] is slot_list
     assert workspace._state.slots[extra] is not slot_list
     assert len(slot_list) == 1
-    assert workspace.read_timelines()[extra].versions[0].content is not None
-    assert workspace.read_timelines()[extra].versions[0].content.text == "extra"
+    extra_content = workspace.read_timelines()[extra].versions[0].content
+    assert extra_content is not None
+    assert extra_content.text == "extra"
 
     backward = _workspace(producer)
     for address, version in zip(reversed(addresses), reversed(versions), strict=True):
@@ -291,9 +302,10 @@ def test_publication_fault_keeps_the_prior_map_and_a_clear_stays_local() -> None
     assert slot_list[0].version.content is not None
     assert slot_list[0].version.content.text == "kept"
 
-    def clear_then_raise(timelines: object) -> None:
+    def clear_then_raise(timelines: Mapping[LegalAddress, ProvisionTimeline]) -> None:
         assert timelines is not prior.timelines
-        timelines.clear()  # type: ignore[attr-defined]
+        assert isinstance(timelines, _ClearableTimelineMap)
+        timelines.clear()
         raise RuntimeError("detached timeline-validation failure")
 
     with pytest.raises(RuntimeError, match="detached timeline-validation failure"):
@@ -301,8 +313,9 @@ def test_publication_fault_keeps_the_prior_map_and_a_clear_stays_local() -> None
     assert workspace._state is prior
     assert address in prior.timelines
     bundle = workspace.finish()
-    assert bundle.timelines[address].versions[0].content is not None
-    assert bundle.timelines[address].versions[0].content.text == "kept"
+    kept_content = bundle.timelines[address].versions[0].content
+    assert kept_content is not None
+    assert kept_content.text == "kept"
 
 
 def test_recorded_content_digest_is_the_landed_root_and_a_lie_is_refused() -> None:
@@ -320,9 +333,9 @@ def test_recorded_content_digest_is_the_landed_root_and_a_lie_is_refused() -> No
 
     calls: list[object] = []
 
-    def record(content: object) -> str:
+    def record(content: IRNode | None) -> str:
         calls.append(content)
-        return irnode_content_hash(content)  # type: ignore[arg-type]
+        return irnode_content_hash(content)
 
     unrecorded = replace(version, content_hash="")
     unrecorded_projection = _intrinsic_final_version_projection(
@@ -511,6 +524,7 @@ def test_standalone_replace_copies_only_the_written_slot_list() -> None:
     assert workspace._state.slots[second] is untouched_slots
     assert workspace._state.timelines._value_node(second) is untouched_leaf
     assert workspace._state.slots[first] is not untouched_slots
-    assert workspace.read_timelines()[second].versions[0].content is not None
-    assert workspace.read_timelines()[second].versions[0].content.text == "second"
+    second_content = workspace.read_timelines()[second].versions[0].content
+    assert second_content is not None
+    assert second_content.text == "second"
     assert workspace.read_timelines()[first].versions[0].expires == "2000-01-01"
