@@ -10609,9 +10609,9 @@ class TimelineParentCompositionAgreement:
                 raise TypeError(f"Core parent agreement {name} must be exact refs")
         history = self.history
         match history:
-            case TimelineParentCheckedCompositionRelation() if (
-                type(history) is TimelineParentCheckedCompositionRelation
-            ):
+            case TimelineParentCheckedCompositionRelation():
+                if type(history) is not TimelineParentCheckedCompositionRelation:
+                    raise TypeError("Core parent agreement history must be the exact checked relation")
                 composition = history.composition
                 expected_population = history.expected_population
                 if type(composition) is not TimelineCheckedHistoryComposition:
@@ -10626,9 +10626,9 @@ class TimelineParentCompositionAgreement:
                     raise ValueError(
                         "Core parent agreement changed the separate history expectation"
                     )
-            case TimelineParentOrdinaryCompositionRelation() if (
-                type(history) is TimelineParentOrdinaryCompositionRelation
-            ):
+            case TimelineParentOrdinaryCompositionRelation():
+                if type(history) is not TimelineParentOrdinaryCompositionRelation:
+                    raise TypeError("Core parent agreement history must be the exact ordinary relation")
                 ordinary_composition = history.composition
                 ordinary_expected = history.expected_population
                 if type(ordinary_composition) is not TimelineOrdinaryHistoryComposition:
@@ -10643,8 +10643,8 @@ class TimelineParentCompositionAgreement:
                     raise ValueError(
                         "Core parent agreement changed the separate ordinary expectation"
                     )
-            case _:
-                raise TypeError("Core parent agreement history must be one closed composition")
+            case _ as unreachable:
+                assert_never(unreachable)
 class TimelineParentOutputBindingDisagreementCode(Enum):
     FOREIGN_PRODUCT = "parent_output_foreign_product"
     OUTPUT_VERIFICATION = "parent_output_verification_mismatch"
@@ -10695,9 +10695,9 @@ class TimelineParentCompositionOutputBindingAgreement:
         output_composition = self.output_composition
         history = self.parent_agreement.history
         match output_composition:
-            case TimelineParentCheckedOutputComposition() if (
-                type(output_composition) is TimelineParentCheckedOutputComposition
-            ):
+            case TimelineParentCheckedOutputComposition():
+                if type(output_composition) is not TimelineParentCheckedOutputComposition:
+                    raise TypeError("parent output binding requires the exact checked composition")
                 if type(history) is not TimelineParentCheckedCompositionRelation or (
                     output_composition.relation is not history
                 ):
@@ -10720,9 +10720,9 @@ class TimelineParentCompositionOutputBindingAgreement:
                     raise ValueError(
                         "parent output binding does not join the checked composition to the finished product"
                     )
-            case TimelineParentOrdinaryOutputComposition() if (
-                type(output_composition) is TimelineParentOrdinaryOutputComposition
-            ):
+            case TimelineParentOrdinaryOutputComposition():
+                if type(output_composition) is not TimelineParentOrdinaryOutputComposition:
+                    raise TypeError("parent output binding requires the exact ordinary composition")
                 if type(history) is not TimelineParentOrdinaryCompositionRelation or (
                     output_composition.relation is not history
                 ):
@@ -10745,8 +10745,8 @@ class TimelineParentCompositionOutputBindingAgreement:
                     raise ValueError(
                         "parent output binding does not join the ordinary composition to the finished product"
                     )
-            case _:
-                raise TypeError("parent output binding requires one closed composition")
+            case _ as unreachable:
+                assert_never(unreachable)
         if (
             composition.parent_receiving_input
             is not self.parent_agreement.parent_receiving_input

@@ -19,7 +19,7 @@ Executable temporal authority is carried by explicit temporal events.
 
 from dataclasses import dataclass, replace as dc_replace
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Literal, NamedTuple, Never, final
+from typing import TYPE_CHECKING, Literal, NamedTuple, Never, assert_never, final
 from collections.abc import Callable, Iterable, Sequence
 
 if TYPE_CHECKING:
@@ -7425,26 +7425,34 @@ def _compile_timelines_ex_captured(
             raise RuntimeError("Core parent output binding lost its checked input agreement")
         agreed_history = parent_composition_agreement.history
         match agreed_history:
-            case TimelineParentOrdinaryCompositionRelation() if (
-                type(agreed_history) is TimelineParentOrdinaryCompositionRelation
-                and ordinary_output_binding is not None
-            ):
+            case TimelineParentOrdinaryCompositionRelation():
+                if type(agreed_history) is not TimelineParentOrdinaryCompositionRelation:
+                    raise TypeError(
+                        "agreed history must be the exact ordinary relation"
+                    )
+                if ordinary_output_binding is None:
+                    raise TypeError(
+                        "ordinary output binding does not match the agreed history"
+                    )
                 parent_output_composition = TimelineParentOrdinaryOutputComposition(
                     relation=agreed_history,
                     output_binding=ordinary_output_binding,
                 )
-            case TimelineParentCheckedCompositionRelation() if (
-                type(agreed_history) is TimelineParentCheckedCompositionRelation
-                and ordinary_output_binding is None
-            ):
+            case TimelineParentCheckedCompositionRelation():
+                if type(agreed_history) is not TimelineParentCheckedCompositionRelation:
+                    raise TypeError(
+                        "agreed history must be the exact checked relation"
+                    )
+                if ordinary_output_binding is not None:
+                    raise TypeError(
+                        "checked output binding does not match the agreed history"
+                    )
                 parent_output_composition = TimelineParentCheckedOutputComposition(
                     relation=agreed_history,
                     output_binding=output_binding,
                 )
-            case _:
-                raise TypeError(
-                    "parent output binding composition does not match the agreed history"
-                )
+            case _ as unreachable:
+                assert_never(unreachable)
         parent_binding_result = bind_timeline_parent_composition_to_frozen_output(
             parent_agreement=parent_composition_agreement,
             input_account=input_account,
