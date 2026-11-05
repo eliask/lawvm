@@ -128,6 +128,7 @@ def test_resealed_positive_evidence_is_rechecked_against_actual_source(native: N
         if family == "grid":
             candidate = replace(candidate, section_occurrence_id="foreign:section")
         else:
+            assert isinstance(candidate, f.ListCandidateV1)
             candidate = replace(candidate, j4_contribution=replace(candidate.j4_contribution, subsection_occurrence_id="foreign:subsection"))
     elif mutation == "bindings":
         bindings = candidate.bindings
@@ -231,7 +232,9 @@ def test_nested_receiver_cannot_admit_a_positive_current_source_account(native: 
         body._check_depth.reset(token)
     assert body.FragmentCompositionCheckViolation.PROFILE_PAIRING_MISMATCH in violations
     assert body.FragmentCompositionCheckViolation.CUT4_CHECK_FAILED in violations
-    assert f.source_revision_inline_condition_atom(native.request).unit_id == NATIVE_UNIT_ID
+    atom = f.source_revision_inline_condition_atom(native.request)
+    assert atom is not None
+    assert atom.unit_id == NATIVE_UNIT_ID
 
 
 @pytest.mark.parametrize("revision", ["rev:farchive:2023/127:7e63b4f72a67c558", "rev:owned:2023/127"])
