@@ -3878,7 +3878,9 @@ def test_requested_process_retains_checked_helper_after_producer_alias_rebind(
     assert len(run.member_effect_populations) == 1
 
 
-def _execution_observation(result: FinlandProcessPhaseResult) -> tuple[object, ...]:
+def _execution_observation(
+    result: FinlandProcessPhaseResult,
+) -> tuple[int, tuple[tuple[object, ...], ...], tuple[tuple[object, ...], ...]]:
     """Terminals, state revision, and unresolved influence. Not the observation account."""
 
     checked_rows: list[tuple[object, ...]] = []

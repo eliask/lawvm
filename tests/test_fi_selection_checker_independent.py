@@ -362,6 +362,7 @@ def test_false_no_eligible_row_rejected_when_roots_are_recomputed(
     forged = _false_no_eligible(honest, recompute_roots=True)
     assert forged.account.selection_decision_root != honest.account.selection_decision_root
     assert forged.selected_set is not None
+    assert honest.selected_set is not None
     assert forged.selected_set.selected_set_root != honest.selected_set.selected_set_root
     _echo_producer(monkeypatch, forged)
     violations = check_compiler_source_selection(universe, forged)

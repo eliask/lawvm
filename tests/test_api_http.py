@@ -227,7 +227,9 @@ def test_download_holds_the_admitted_resource_and_closes_on_delivery_failure(tmp
         file = await original_open(*args, **kwargs)
         opened.append(file.wrapped)
         if failure == "acquire_cancel":
-            asyncio.current_task().cancel()
+            current = asyncio.current_task()
+            assert current is not None
+            current.cancel()
         return file
 
     monkeypatch.setattr(anyio, "open_file", observe_open)
@@ -929,22 +931,20 @@ def test_remote_sdk_empty_as_of_is_not_a_source_document_request() -> None:
         "http://lawvm-test",
         transport=httpx.MockTransport(handler),
     )
-    for call in (
-        remote.document,
-        remote.document_node,
-        remote.flat_document,
-        remote.akn_document,
-        remote.provision_text,
-    ):
-        kwargs = {
-            "jurisdiction": "fi",
-            "language": "fi",
-            "as_of": "",
-        }
-        if call in {remote.document_node, remote.provision_text}:
-            kwargs["address"] = "section:1"
+    calls_under_test = (
+        lambda: remote.document("9/2023", jurisdiction="fi", language="fi", as_of=""),
+        lambda: remote.document_node(
+            "9/2023", jurisdiction="fi", language="fi", as_of="", address="section:1"
+        ),
+        lambda: remote.flat_document("9/2023", jurisdiction="fi", language="fi", as_of=""),
+        lambda: remote.akn_document("9/2023", jurisdiction="fi", language="fi", as_of=""),
+        lambda: remote.provision_text(
+            "9/2023", jurisdiction="fi", language="fi", as_of="", address="section:1"
+        ),
+    )
+    for call in calls_under_test:
         with pytest.raises(ValueError, match="as_of"):
-            call("9/2023", **kwargs)
+            call()
     assert calls == []
 
     remote.document("9/2023", jurisdiction="fi", language="fi")
@@ -2115,7 +2115,9 @@ def test_remote_sdk_parity(tmp_path: Path) -> None:
     with serve_app(app) as base_url:
         remote = RemoteService(base_url)
         state_query = StateQuery(statute_id="9/2023", provision="section:1", as_of="2026-01-01")
-        assert dict(remote.state(state_query).payload) == dict(service.state(state_query).payload)
+        remote_state = remote.state(state_query)
+        assert isinstance(remote_state, StateResult)
+        assert dict(remote_state.payload) == dict(service.state(state_query).payload)
         assert to_jsonable(remote.resolve(ResolveQuery(reference="9/2023"))) == to_jsonable(
             service.resolve(ResolveQuery(reference="9/2023"))
         )

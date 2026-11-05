@@ -305,7 +305,9 @@ def test_contradiction_is_absorbing_and_preserves_first_pair(tmp_path: Path, mem
     observed = store.read(first.identity)
     store.record_contradiction(first, second)
     def evidence():
-        return store._contradictions[first.key] if memory else (store.quarantine / f"{first.key}.json").read_bytes()
+        if isinstance(store, InMemoryStageArtifactStore):
+            return store._contradictions[first.key]
+        return (store.quarantine / f"{first.key}.json").read_bytes()
     original = evidence()
     store.record_contradiction(first, third)
     assert evidence() == original

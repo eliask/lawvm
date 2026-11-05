@@ -142,7 +142,7 @@ def test_cmd_verify_keeps_the_named_chapter(monkeypatch, tmp_path, capsys) -> No
     )
 
     class _Master:
-        pass
+        ir: IRNode
 
     master = _Master()
     master.ir = ir

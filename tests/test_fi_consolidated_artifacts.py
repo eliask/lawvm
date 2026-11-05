@@ -829,6 +829,7 @@ def test_warm_reread_keeps_the_selected_byte_commitment(tmp_path: Path) -> None:
         assert torn[1] != "20190112"
         public = store.select_oracle(sid, selector)
         assert public == torn[0]
+        assert public is not None
         assert _bound_version(public) == torn[1]
         expression = LegalExpressionRef(
             work=finland_sid_to_work_ref(sid),
