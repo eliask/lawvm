@@ -1703,6 +1703,7 @@ def test_j4_shape_uses_actual_cuts_with_full_body_predecessor_unavailable(spans,
     monkeypatch.setattr(owner, "compute_finland_body_fragment_composition", forbidden, raising=False)
     result = _compute(spans[ORIGINAL_ENACTMENT_LOCATOR])
     assert check_original_enactment_source_completeness(result) == ()
+    assert result.account is not None
     assert result.account.fragment_claimed_scope == FRAGMENT_CLAIMED_SCOPE
     assert result.account.fragment_composition_outcome == "FragmentCompositionWithheld"
     assert result.account.fragment_contribution_eids == _EMITTED
@@ -1720,6 +1721,7 @@ def test_j4_projects_actual_nonproduced_cut3_without_inventing_scope(spans, monk
         return replace(cut, outcome=body.ContributionConstructionOutcome[status], product=None)
     monkeypatch.setattr(owner, "_seal_cut3", unavailable)
     result = _compute(spans[ORIGINAL_ENACTMENT_LOCATOR])
+    assert result.account is not None
     assert result.account.fragment_claimed_scope is None
     expected = "FragmentCompositionContradicted" if status == "CONTRADICTED" else "FragmentCompositionWithheld"
     assert result.account.fragment_composition_outcome == expected
