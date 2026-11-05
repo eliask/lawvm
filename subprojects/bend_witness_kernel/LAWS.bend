@@ -258,3 +258,38 @@ law replay_tree_content:
   for +t: kernel.Tree
   for +ops: +List<kernel.ROp>
   {kernel.rout.tree(kernel.replay(t, ops)) == kernel.rfinal(ops, t) : kernel.Tree}
+
+# ---------------------------------------------------------------------------
+# Encoding-boundary classes (production-bridge premise): the Nat label
+# codes the model quantifies over are an encoding of a bounded source
+# label plane (kernel.Lbl).  These laws pin the EXACT conflation classes
+# of that encoding and of model normalization on encoded labels, so the
+# differential bridge's faithfulness boundary is proved, not asserted.
+#
+#   enc_class_eq   = same code ("20" ~ "2.", "0d" ~ "d", "0" ~ "0.")
+#   norm_class_eq  = same model normalization — digit-sum on 2-digit codes
+#                    ("23" ~ "5", "23" ~ "32", "5." ~ "23", "55" ~ "64")
+#
+# Both classes are strictly coarser than production _norm on the same
+# labels — these laws bound the model's blindness precisely; they are
+# descriptive model facts, not legal or production equivalence.
+# ---------------------------------------------------------------------------
+
+law enc_class_exact:
+  for +a: kernel.Lbl
+  for +b: kernel.Lbl
+  {kernel.lbl_ok(a) == True{} : Bool} ->
+  {kernel.lbl_ok(b) == True{} : Bool} ->
+  {Nat.is_eq(kernel.enc(a), kernel.enc(b)) == kernel.enc_class_eq(a, b) : Bool}
+
+law norm_code_exact:
+  for +l: kernel.Lbl
+  {kernel.lbl_ok(l) == True{} : Bool} ->
+  {kernel.norm(kernel.enc(l)) == kernel.nl(l) : Nat}
+
+law norm_code_class:
+  for +a: kernel.Lbl
+  for +b: kernel.Lbl
+  {kernel.lbl_ok(a) == True{} : Bool} ->
+  {kernel.lbl_ok(b) == True{} : Bool} ->
+  {Nat.is_eq(kernel.norm(kernel.enc(a)), kernel.norm(kernel.enc(b))) == kernel.norm_class_eq(a, b) : Bool}

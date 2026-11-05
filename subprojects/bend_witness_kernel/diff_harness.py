@@ -6,11 +6,18 @@ src/lawvm/core/tree_ops.py — no host paths, works wherever the repo lives.
 Heavy imports are lazy so gate-routing tests can import this module
 hermetically.
 
-Code->label map (declared profile):
+Code->label map (declared profile — the Lbl plane of kernel.bend):
   kind code 0 -> "part", 1 -> "section";
-  label n < 10 -> str(n);  10 <= n <= 19 -> str(n-10)+"." (ASCII norm
-  collisions: model norm(12)=2 mirrors production _norm("2.")="2");
-  20 <= n <= 99 -> "s"+str(n);  n >= 100 out of profile (non-ASCII stand-in).
+  label n < 10  -> str(n)               D1{d}   enc=d    nl=d
+        10 <= n <= 19 -> str(n-10)+"."  DT{d}   enc=10d  nl=d
+        20 <= n <= 119 -> str(n-20).zfill(2)
+                                        D2{t,o} enc=10t+o nl=t+o
+        n >= 120 out of profile.
+  Every label above encodes through _lcode; the earlier "s"+n stand-in was
+  dead domain (_lcode could not parse it) and is removed.  The proved
+  classes: enc_class_eq == Nat.is_eq of enc codes (leading-zero and
+  trailing-zero-vs-dot conflations production _norm distinguishes);
+  norm_class_eq == equal digit sums (strictly coarser than _norm).
 """
 import os
 import sys
@@ -36,7 +43,7 @@ def _cases(T, IRNode, IRNodeKind):
     def lab(n):
         if n < 10: return str(n)
         if n < 20: return str(n - 10) + "."
-        if n < 100: return "s" + str(n)
+        if n < 120: return str(n - 20).zfill(2)
         raise ValueError("out of profile")
     def kin(k): return "section" if k == 1 else "part"
     def N(k, l, x, kids=()): return IRNode(kind=IRNodeKind(kin(k)), label=lab(l), text=str(x), children=tuple(kids))
@@ -101,7 +108,7 @@ def _bend_eval(body_src):
     b = _bend_bin()
     if b is None:
         return False, "BEND unset: cannot execute model side"
-    src = "import Base\nimport ./kernel.bend as kernel\ndef h_at(+rs: +List<kernel.WriteResult>, +n: Nat) -> kernel.WriteResult:\n  match rs:\n    case Nil{}:\n      kernel.Missing{Nil{}}\n    case Con{+h, +t}:\n      match n:\n        case 0n:\n          h\n        case 1n+k:\n          h_at(t, k)\n" + body_src
+    src = "import Base\nimport ./kernel.bend as kernel\ndef h_at(+rs: +List<kernel.WriteResult>, +n: Nat) -> kernel.WriteResult:\n  match rs:\n    case Nil{}:\n      kernel.Missing{Nil{}}\n    case Con{+h, +t}:\n      match n:\n        case 0n:\n          h\n        case 1n+k:\n          h_at(t, k)\ndef beq(+a: Bool, +b: Bool) -> Bool:\n  (a && b) || (Bool.not(a) && Bool.not(b))\ndef chk2(+xs: +List<kernel.Lbl>, +ys: +List<kernel.Lbl>, +e1: +List<Bool>, +e2: +List<Bool>) -> Bool:\n  match xs ys e1 e2:\n    case Con{+x, +xt} Con{+y, +yt} Con{+a, +at} Con{+b, +bt}:\n      beq(kernel.enc_class_eq(x, y), a) && beq(kernel.norm_class_eq(x, y), b) && chk2(xt, yt, at, bt)\n    case _ _ _ _:\n      True{}\ndef chkR(+xs: +List<kernel.Tree>, +os: +List<kernel.ROp>, +et: +List<kernel.RTag>, +ef: +List<kernel.Tree>, +ek: +List<Bool>) -> Bool:\n  match xs os et ef ek:\n    case Con{+x, +xt} Con{+o, +ot} Con{+e, +et2} Con{+f, +ft} Con{+k, +kt}:\n      kernel.rtag_eq(kernel.result_tag(h_at(kernel.rout.results(kernel.replay(x, o <> Nil{})), 0n)), e) && (Bool.not(k) || Nat.is_eq(kernel.paths_length(kernel.diff_positional(kernel.rout.tree(kernel.replay(x, o <> Nil{})), f, Nil{})), 0n)) && chkR(xt, ot, et2, ft, kt)\n    case _ _ _ _ _:\n      True{}\n" + body_src
     here = _os.path.dirname(_os.path.abspath(__file__))
     fd, path = _tmp.mkstemp(suffix=".bend", dir=here)
     try:
@@ -137,6 +144,64 @@ def _lcode(label):
 
 def _bnat(code):
     return f"{code}n"
+
+def _lbl_domain():
+    """Every label the declared Lbl plane encodes (10 + 10 + 100 = 120)."""
+    return ([str(d) for d in range(10)]
+            + [str(d) + "." for d in range(10)]
+            + [str(n).zfill(2) for n in range(100)])
+
+def _blbl(s):
+    """Emit the kernel.Lbl source term for a domain label."""
+    if s.endswith("."):
+        return f"kernel.DT{{{_bnat(int(s[:-1]))}}}"
+    if len(s) == 1:
+        return f"kernel.D1{{{_bnat(int(s))}}}"
+    return f"kernel.D2{{{_bnat(int(s[0]))}, {_bnat(int(s[1]))}}}"
+
+def _dsum(s):
+    """Model-side nl(l): the digit-sum value the model normalizes to."""
+    if s.endswith("."):
+        return int(s[:-1])
+    if len(s) == 1:
+        return int(s)
+    return int(s[0]) + int(s[1])
+
+def _blst(v):
+    return " <> ".join(v) + " <> Nil{}"
+
+def _lbl_plane_check(T, fails):
+    """Bounded-exhaustive same-input check over the whole declared Lbl
+    domain (120 labels x 120 = 14400 pairs): Bend's enc_class_eq must
+    agree pointwise with _lcode equality, and norm_class_eq must agree
+    pointwise with the digit-sum relation.  Production _norm is strictly
+    finer than both; the pair counts below MEASURE that partition —
+    they are disclosed, not asserted."""
+    dom = _lbl_domain()
+    xs, ys, e1, e2 = [], [], [], []
+    for a in dom:
+        for b in dom:
+            xs.append(_blbl(a)); ys.append(_blbl(b))
+            e1.append("True{}" if _lcode(a) == _lcode(b) else "False{}")
+            e2.append("True{}" if _dsum(a) == _dsum(b) else "False{}")
+    # bounded batches: Bend's machine stack overflows on a single 14400-deep
+    # chk2 recursion, so the full domain is covered in slices.
+    step, calls = 600, []
+    for i in range(0, len(xs), step):
+        calls.append(f"chk2({_blst(xs[i:i+step])}, {_blst(ys[i:i+step])}, "
+                     f"{_blst(e1[i:i+step])}, {_blst(e2[i:i+step])})")
+    src = "def main() -> Bool:\n  " + " &&\n  ".join(calls) + "\n"
+    ok, out = _bend_eval(src)
+    norm = T._norm
+    coarser = sum(1 for a in dom for b in dom
+                  if _dsum(a) == _dsum(b) and norm(a) != norm(b))
+    blind = sum(1 for a in dom for b in dom
+                if _lcode(a) == _lcode(b) and norm(a) != norm(b))
+    print(f"{'PASS' if ok else 'FAIL'} lbl_plane_exhaustive: 14400 pairs — "
+          f"enc/norm classes agree pointwise; model coarser than prod _norm "
+          f"on {coarser} pairs, encoding-blind on {blind} ({out[:30]})")
+    if not ok:
+        fails.append(("lbl_plane_exhaustive", "True{}", out[:80]))
 
 def _bpath(path):
     steps = " <> ".join(f"kernel.Step{{{_bnat(_kcode(k))}, {_bnat(_lcode(l))}}}" for k, l in path)
@@ -192,6 +257,135 @@ def _bridge_case(name, prod_tree, ops, expected_tags, fails, want_tree=True):
     except Exception as e:
         print(f"FAIL {name}: {type(e).__name__}: {e}")
         fails.append((name, "bridge", repr(e)))
+
+
+def _mnorm(code):
+    """Model norm on Nat codes: n - 9*(n//10) (digit-sum on 2-digit codes)."""
+    return code - 9 * (code // 10)
+
+def _model_bind(node, path):
+    """Python emulation of kernel bind over IRNode: exact res_walk +
+    collide semantics.  Returns "Bound"|"Missing"|"Ambiguous" + node."""
+    cur = node
+    for i, (skind, slab) in enumerate(path):
+        sk, sl = _kcode(skind), _lcode(slab)
+        kids = list(getattr(cur, "children", ()))
+        nm = [k for k in kids
+              if _kcode(k.kind) == sk and _mnorm(_lcode(k.label)) == _mnorm(sl)]
+        if len(set(_lcode(k.label) for k in nm)) > 1:
+            return "Ambiguous", None
+        # first norm-match whose rest resolves (res_walk first-with-rest);
+        # a deeper Ambiguous is a definite answer and propagates rather
+        # than falling through to the next candidate.
+        rest = path[i + 1:]
+        for k in nm:
+            if not rest:
+                return "Bound", k
+            tag, n = _model_bind(k, rest)
+            if tag != "Missing":
+                return tag, n
+        return "Missing", None
+    return "Bound", cur
+
+def _model_pred(node_, path, op):
+    """Predicted model tag for one (tree,path,op): bind outcome -> tag.
+    Remove at the empty spine has no parent to remove from: the model
+    reports Missing (verified against kernel.replay)."""
+    tag, _ = _model_bind(node_, path)
+    if tag != "Bound":
+        return tag                # Missing | Ambiguous
+    if op[0] == "remove" and not path:
+        return "Missing"
+    if op[0] == "insert":
+        # Model resolves path ++ [anchor] under an exactly-one rule
+        # (verified against kernel.replay): zero or >=2 kids matching
+        # (kind_of(content), norm(anchor)) -> Ambiguous, else Written.
+        tag2, bn = _model_bind(node_, path)
+        if bn is None:
+            return tag2
+        ac = _mnorm(_lcode(op[1]))
+        n = sum(1 for k in getattr(bn, "children", ())
+                if _kcode(k.kind) == _kcode(op[2].kind)
+                and _mnorm(_lcode(k.label)) == ac)
+        return "Written" if n == 1 else "Ambiguous"
+    return "Written"
+
+def _replay_profile_check(IRNode, IRNodeKind, T, node, rt, fails):
+    """Bounded-exhaustive replay correspondence over a declared profile:
+    sibling-label domain x path-depth x op.  Each case asserts the Bend
+    replay tag == Python emulation of the kernel bind rules (exact
+    res_walk + normalized-collision refusal), and, where production
+    agrees, equality of the final tree via diff_positional.  Divergence
+    classes are measured and reported, not smoothed over."""
+    labels = ["1", "2", "2.", "3", "5", "23"]
+    trees = [rt((node(a), node(b))) for a in labels for b in labels]
+    trees += [rt((node("2"), node("2."), node("5"))),
+              rt((node("2"), node("5"), node("23")))]
+    nested = [rt((node("1", "", (node(c),)), node("4"))) for c in ["2", "2.", "23"]]
+    trees += nested
+    ops = [("replace", node("7")), ("remove",)] + [
+        ("insert", a, node("8")) for a in ["1", "2", "2.", "9"]]
+    xs, os_, et, ef, ek = [], [], [], [], []
+    cls = {"agree": 0, "diverge": 0}
+    for t in trees:
+        paths = [()] + [(("section", l),) for l in labels]
+        if t in nested:
+            paths += [(("section", "1"), ("section", l)) for l in labels]
+        for path in paths:
+            for op in ops:
+                # production sequential outcome; exceptions are their own
+                # disclosed class (production refuses where model answers).
+                try:
+                    tgt = T.resolve(t, path)
+                    if tgt is None:
+                        ptag, fin = "Missing", t
+                    elif op[0] == "replace":
+                        ptag, fin = "Written", T.replace_at(t, path, op[1])
+                    elif op[0] == "insert":
+                        try:
+                            ptag, fin = "Written", T.insert_after(t, path, op[1], op[2])
+                        except ValueError:
+                            ptag, fin = "Ambiguous", t
+                    else:
+                        ptag, fin = "Written", T.remove_at(t, path)
+                except Exception:
+                    ptag, fin = "Exception", t
+                mtag = _model_pred(t, path, op)
+                # For inserts: the model anchors after the first kid
+                # matching (kind_of(content), norm(anchor)) via
+                # ws.insert_scan; production anchors by its own key rule
+                # and refuses multi-candidates.  Final-tree equality is
+                # only asserted when the model anchor match is unique;
+                # otherwise same-tag different-shape is a measured class.
+                if (mtag, ptag) == ("Written", "Written") and path:
+                    # Within the decodable label domain, a unique
+                    # production _match_label hit implies a unique model
+                    # norm-match at the same index — so insert final-tree
+                    # shape IS asserted here.  A failure would be a real
+                    # positional divergence, surfaced by chkR=False.
+                    cls["agree"] += 1; chk_tree = True; fenc = _btree(fin)
+                elif mtag == ptag:
+                    cls["agree"] += 1; chk_tree = False; fenc = _btree(t)
+                else:
+                    cls["diverge"] += 1; chk_tree = False; fenc = _btree(t)
+                xs.append(_btree(t))
+                os_.append(_bops([(path, op)]).removesuffix(" <> Nil{}"))
+                et.append(f"kernel.RT{mtag}{{}}")
+                ef.append(fenc)
+                ek.append("True{}" if chk_tree else "False{}")
+    calls = []
+    step = 500
+    for i in range(0, len(xs), step):
+        calls.append(f"chkR({_blst(xs[i:i+step])}, {_blst(os_[i:i+step])}, "
+                     f"{_blst(et[i:i+step])}, {_blst(ef[i:i+step])}, {_blst(ek[i:i+step])})")
+    src = "def main() -> Bool:\n  " + " &&\n  ".join(calls) + "\n"
+    ok, out = _bend_eval(src)
+    print(f"{'PASS' if ok else 'FAIL'} replay_profile_exhaustive: "
+          f"{len(xs)} cases — model tag == bind emulation on all; "
+          f"prod agreement {cls['agree']}, declared divergence {cls['diverge']} "
+          f"({out[:30]})")
+    if not ok:
+        fails.append(("replay_profile_exhaustive", "True{}", out[:120]))
 
 def main():
     IRNode, IRNodeKind, T = _load()
@@ -297,7 +491,9 @@ def main():
     ok = (not ok) and "False{}" in out
     print(f"{'PASS' if ok else 'FAIL'} bridge_adversarial: wrong-tag detected={ok} ({out[:50]})")
     if not ok: fails.append(("bridge_adversarial", "False{}", out[:80]))
-    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5
+    _replay_profile_check(IRNode, IRNodeKind, T, node, rt, fails)
+    _lbl_plane_check(T, fails)
+    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5 + 2
     agree = n - 2          # all but the disclosed-divergence + adversarial cases
     print(f"{n-len(fails)}/{n} checks passed "
           f"({agree} agreement, 1 disclosed divergence, 1 negative control)")

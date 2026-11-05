@@ -1518,3 +1518,117 @@ def diff_positional(+b: Tree, +a: Tree, +base: Path()) -> +List<Path()>:
 
 def diff_pos(b: Tree, +a: Tree) -> +List<Path()>:
   diff_positional(b, a, Nil{})
+
+# ---------------------------------------------------------------------------
+# Source-label plane (bounded): the Nat label codes 0..99 stand for the
+# ASCII digit labels admitted by the declared encoding profile (the
+# production label fragment diff_harness._lcode can encode):
+#   "0".."9"     -> D1 d  -> code d
+#   "00".."99"   -> D2 t o -> code 10*t+o   (leading zeros included)
+#   "0.".."9."   -> DT d  -> code 10*d      (dotted forms)
+#
+# The encoding is NOT injective on this domain, and it is injective nowhere
+# else either: "20" and "2." share code 20, "0" and "0." share code 0, and
+# "0d" shares code d with "d".  Lbl makes the SOURCE side of the encoding a
+# first-class model value so the exact conflation classes are proved, not
+# asserted: enc_class_eq / norm_class_eq are the named relations that
+# LAWS.bend ties to Nat.is_eq on enc and on nl.
+#
+# nl(l) is the model normalization of an admitted label, stated
+# constructor-wise; LAWS.norm_code_exact proves nl(l) == norm(enc(l)),
+# i.e. digit-sum normalization on 2-digit codes — strictly coarser than
+# production _norm ("23" ~ "5" in the model; production keeps "23"/"5"
+# distinct).  This plane is descriptive evidence about the encoding
+# boundary; it has no production authority.
+# ---------------------------------------------------------------------------
+
+type Lbl is Data:
+  D1{d: Nat}
+  D2{t: Nat, o: Nat}
+  DT{d: Nat}
+
+def enc(+l: Lbl) -> Nat:
+  match l:
+    case D1{+d}:
+      d
+    case D2{+t, +o}:
+      (10n * t + o : Nat)
+    case DT{+d}:
+      (10n * d : Nat)
+
+def digit(+d: Nat) -> Bool:
+  Nat.is_le(d, 9n)
+
+# lbl_ok: digits are single-place — the D2 tens/ones and the DT digit
+# positions must each be < 10 for the code map above to be the declared
+# encoding (otherwise enc(D2 1 10) etc. would silently overlap other codes).
+def lbl_ok(+l: Lbl) -> Bool:
+  match l:
+    case D1{+d}:
+      digit(d)
+    case D2{+t, +o}:
+      digit(t) && digit(o)
+    case DT{+d}:
+      digit(d)
+
+def nl(+l: Lbl) -> Nat:
+  match l:
+    case D1{+d}:
+      d
+    case D2{+t, +o}:
+      (t + o : Nat)
+    case DT{+d}:
+      d
+
+# enc_class_eq: the named "same Nat code" relation on source labels —
+# equal digits modulo leading zeros ("d" ~ "0d"), plus the
+# dot-vs-trailing-zero conflation ("d0" ~ "d.", and "0" ~ "0.").  These are
+# exactly the labels the model cannot tell apart although production _norm
+# CAN ("20" vs "2." normalize to "20"/"2" in production but encode to 20).
+def enc_class_eq(+a: Lbl, +b: Lbl) -> Bool:
+  match a b:
+    case D1{+x} D1{+y}:
+      Nat.is_eq(x, y)
+    case D1{+x} D2{+t, +o}:
+      Nat.is_eq(t, 0n) && Nat.is_eq(x, o)
+    case D2{+t, +o} D1{+x}:
+      Nat.is_eq(t, 0n) && Nat.is_eq(o, x)
+    case D2{+t, +o} D2{+t2, +o2}:
+      Nat.is_eq(t, t2) && Nat.is_eq(o, o2)
+    case D1{+x} DT{+d}:
+      Nat.is_eq(x, 0n) && Nat.is_eq(d, 0n)
+    case DT{+d} D1{+x}:
+      Nat.is_eq(d, 0n) && Nat.is_eq(x, 0n)
+    case D2{+t, +o} DT{+d}:
+      Nat.is_eq(o, 0n) && Nat.is_eq(t, d)
+    case DT{+d} D2{+t, +o}:
+      Nat.is_eq(o, 0n) && Nat.is_eq(d, t)
+    case DT{+d} DT{+d2}:
+      Nat.is_eq(d, d2)
+
+# norm_class_eq: the named "model-normalizes-equal" relation on admitted
+# source labels — equal digit sums ("to" ~ "t'o'" iff t+o == t'+o'),
+# single-digit equality with both ("d" ~ "to" iff d == t+o, "d" ~ "e."
+# iff d == e), and dotted equality with digit sums ("e." ~ "to" iff
+# e == t+o).  LAWS.norm_code_class proves this coincides with
+# Nat.is_eq(norm(enc a), norm(enc b)).
+def norm_class_eq(+a: Lbl, +b: Lbl) -> Bool:
+  match a b:
+    case D1{+x} D1{+y}:
+      Nat.is_eq(x, y)
+    case D1{+x} D2{+t, +o}:
+      Nat.is_eq(x, (t + o : Nat))
+    case D2{+t, +o} D1{+x}:
+      Nat.is_eq((t + o : Nat), x)
+    case D2{+t, +o} D2{+t2, +o2}:
+      Nat.is_eq((t + o : Nat), (t2 + o2 : Nat))
+    case D1{+x} DT{+d}:
+      Nat.is_eq(x, d)
+    case DT{+d} D1{+x}:
+      Nat.is_eq(d, x)
+    case D2{+t, +o} DT{+d}:
+      Nat.is_eq((t + o : Nat), d)
+    case DT{+d} D2{+t, +o}:
+      Nat.is_eq(d, (t + o : Nat))
+    case DT{+d} DT{+d2}:
+      Nat.is_eq(d, d2)

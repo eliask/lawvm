@@ -10,8 +10,8 @@ authority; nothing here has production authority.
 - `kernel.bend`  — typed carriers (Tree/Step/Edit/Bind/WriteResult),
   resolution, write, observed diff, partition, replay, and the enforced
   input profile (`in_profile`, `apply_guarded` -> `Rejected` terminal).
-- `LAWS.bend`    — the sixteen human-owned law statements.
-- `PROOF.bend`   — machine-checked proofs for all sixteen laws.
+- `LAWS.bend`    — the 24 human-owned law statements.
+- `PROOF.bend`   — machine-checked proofs for all 24 laws.
 - `checks.bend`  — executable witnesses (incl. norm-collision ambiguity,
   nested spine, positional-reorder coarseness, cone-domain dup cases,
   strict-ancestor emission, and conservative-vs-exact divergence).
@@ -137,7 +137,7 @@ Executable witness w14 asserts concrete occurrence counts; production
 Both are premise-free (total over `ps`, `al`, `q`); executable witnesses
 w13 (duplicate/omitted/misclassified/reordered inputs) and the production
 `partition_account` differential (12/12) corroborate the shape only — no
-Python or legal equivalence is claimed. All 16 landed laws are preserved.
+Python or legal equivalence is claimed. All previously landed laws are preserved.
 
 ## Content-sensitive transition/history (delta)
 
@@ -163,8 +163,8 @@ PINNED Bend binary on the same encoded inputs that the Python harness
 receives.  The Python side is a sequential harness over production
 `tree_ops` primitives — it is NOT a production replay entry point and its
 composite behavior is not generalized to legal replay.  Output counts are
-separated: 15 agreement cases, 1 disclosed divergence, 1 adversarial
-negative control.
+separated: 17 agreement checks, 1 disclosed divergence, 1 adversarial
+negative control (19 total).
 
 - Production receivers are real `tree_ops` primitives: `resolve`
   (missing), `replace_at`/`remove_at`/`insert_after` (Written),
@@ -183,3 +183,32 @@ negative control.
 
 Model agreement is not legal correctness; the divergence case documents a
 real semantic difference.  Model-side only.
+
+## Encoding boundary — the `Lbl` plane (proved, model-side)
+
+`kernel.bend` now carries a first-class source-label type `Lbl`
+(`D1{d}` one digit, `D2{t,o}` two digits incl. leading zeros, `DT{d}`
+dotted `"d."`) with `enc : Lbl -> Nat`, `lbl_ok : Lbl -> Bool`, and
+`nl : Lbl -> Nat` (the model digit-sum normalization).  Three laws tie
+the named relations to equality, all proved in `PROOF.bend`:
+
+- `enc_class_exact`: `Nat.is_eq(enc a, enc b) == enc_class_eq(a,b)` —
+  the encoding's *exact* conflation classes: leading zeros (`"05" ~ "5"`),
+  trailing-zero-vs-dot (`"20" ~ "2."`, `"0" ~ "0."`).  Production `_norm`
+  distinguishes all of these — the model is provably encoding-blind there.
+- `norm_code_exact`: `nl(l) == norm(enc(l))` — `norm(10a+b) = a+b`
+  (digit-sum), proved via `Nat.divmod` phase lemmas.
+- `norm_code_class`: `Nat.is_eq(norm(enc a), norm(enc b)) == norm_class_eq(a,b)`
+  — strictly coarser than `_norm` (`"23" ~ "5"` in the model; production
+  keeps them distinct).
+
+The harness' `lbl_plane_exhaustive` check evaluates both relations
+pointwise on all 120x120 = 14400 admitted label pairs (batched — a single
+14400-deep `chk2` recursion overflows Bend's machine stack) against the
+Python-side `_lcode`/`_dsum` characterizations and reports, measured not
+asserted: the model norm-class is coarser than production `_norm` on
+790 pairs, and the encoding is blind to `_norm`-distinct labels on
+40 pairs.  These are model theorems about the declared encoding only;
+no Python or legal equivalence is claimed.  `lab` now emits only labels
+inside this domain (the earlier `"s"+n` stand-in could not round-trip
+through `_lcode` and was dead domain).

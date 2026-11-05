@@ -3097,3 +3097,826 @@ def Laws.replay_tree_content(t, ops):
   %Equal.sym(kernel.ReplayOut, kernel.replay.go(ops, t, Nil{}), kernel.ROut{kernel.rfinal(ops, t), kernel.apply_seq(ops, t)}, rac(ops, t, Nil{}))
   : {kernel.rout.tree(_) == kernel.rfinal(ops, t) : kernel.Tree}
   {==}
+# ---------------------------------------------------------------------------
+# Encoding-boundary arithmetic — Nat lemmas for the Lbl class laws.
+# ---------------------------------------------------------------------------
+
+def nat_add_assoc(+a: Nat, +b: Nat, +c: Nat) -> {Nat.add(Nat.add(a, b), c) == Nat.add(a, Nat.add(b, c)) : Nat}:
+  match a:
+    case 0n:
+      {==}
+    case 1n+p:
+      Equal.cong(Nat, Nat, u => (1n + u : Nat), Nat.add(Nat.add(p, b), c), Nat.add(p, Nat.add(b, c)), nat_add_assoc(p, b, c))
+
+def add_swap(+a: Nat, +b: Nat, +c: Nat) -> {Nat.add(a, Nat.add(b, c)) == Nat.add(b, Nat.add(a, c)) : Nat}:
+  Equal.trans(Nat, Nat.add(a, Nat.add(b, c)), Nat.add(Nat.add(a, b), c), Nat.add(b, Nat.add(a, c)),
+              Equal.sym(Nat, Nat.add(Nat.add(a, b), c), Nat.add(a, Nat.add(b, c)), nat_add_assoc(a, b, c)),
+              Equal.trans(Nat, Nat.add(Nat.add(a, b), c), Nat.add(Nat.add(b, a), c), Nat.add(b, Nat.add(a, c)),
+                          Equal.cong(Nat, Nat, u => Nat.add(u, c), Nat.add(a, b), Nat.add(b, a), nat_add_comm(a, b)),
+                          nat_add_assoc(b, a, c)))
+
+def mul_succ(+a: Nat, +p: Nat) -> {Nat.mul(a, Nat.add(1n, p)) == Nat.add(a, Nat.mul(a, p)) : Nat}:
+  match a:
+    case 0n:
+      {==}
+    case 1n+q:
+      Equal.cong(Nat, Nat, u => Nat.add(1n, u),
+                 Nat.add(p, Nat.mul(q, Nat.add(1n, p))),
+                 Nat.add(q, Nat.add(p, Nat.mul(q, p))),
+                 Equal.trans(Nat, Nat.add(p, Nat.mul(q, Nat.add(1n, p))), Nat.add(p, Nat.add(q, Nat.mul(q, p))), Nat.add(q, Nat.add(p, Nat.mul(q, p))),
+                             Equal.cong(Nat, Nat, u => Nat.add(p, u), Nat.mul(q, Nat.add(1n, p)), Nat.add(q, Nat.mul(q, p)), mul_succ(q, p)),
+                             add_swap(p, q, Nat.mul(q, p))))
+
+def nat_sub_0(+a: Nat) -> {Nat.sub(a, 0n) == a : Nat}:
+  match a:
+    case 0n:
+      {==}
+    case 1n+p:
+      {==}
+
+def sub_add_r(+a: Nat, +b: Nat) -> {Nat.sub(Nat.add(a, b), b) == a : Nat}:
+  match b:
+    case 0n:
+      Equal.trans(Nat, Nat.sub(Nat.add(a, 0n), 0n), Nat.sub(a, 0n), a,
+                  Equal.cong(Nat, Nat, u => Nat.sub(u, 0n), Nat.add(a, 0n), a, nat_add_0(a)),
+                  nat_sub_0(a))
+    case 1n+bp:
+      Equal.trans(Nat, Nat.sub(Nat.add(a, Nat.add(1n, bp)), Nat.add(1n, bp)), Nat.sub(Nat.add(a, bp), bp), a,
+                  Equal.cong(Nat, Nat, u => Nat.sub(u, Nat.add(1n, bp)), Nat.add(a, Nat.add(1n, bp)), Nat.add(1n, Nat.add(a, bp)), nat_add_succ_r(a, bp)),
+                  sub_add_r(a, bp))
+
+def le_succ(+a: Nat, +b: Nat,
+            h: {Nat.is_le(a, b) == True{} : Bool}) -> {Nat.is_le(a, Nat.add(1n, b)) == True{} : Bool}:
+  match a b:
+    case 0n _:
+      {==}
+    case 1n+ap 0n:
+      absurd({Nat.is_le(a, Nat.add(1n, b)) == True{} : Bool}, ft_empty(h))
+    case 1n+ap 1n+bp:
+      le_succ(ap, bp, h)
+
+def le_add_r(+m: Nat, +r: Nat) -> {Nat.is_le(r, Nat.add(m, r)) == True{} : Bool}:
+  match m:
+    case 0n:
+      nat_le_refl(r)
+    case 1n+mp:
+      le_succ(r, Nat.add(mp, r), le_add_r(mp, r))
+
+def le_of_add_eq(+m: Nat, +r: Nat, h: {Nat.add(m, r) == 9n : Nat}) -> {Nat.is_le(r, 9n) == True{} : Bool}:
+  %h : {Nat.is_le(r, _) == True{} : Bool}
+  le_add_r(m, r)
+
+def eq_le_succ(+b: Nat, +x: Nat, +Y: Nat,
+               h: {Nat.is_le(x, b) == True{} : Bool}) -> {Nat.is_eq(x, Nat.add(Nat.add(1n, b), Y)) == False{} : Bool}:
+  match b x:
+    case 0n 0n:
+      {==}
+    case 0n 1n+xp:
+      absurd({Nat.is_eq(x, Nat.add(Nat.add(1n, b), Y)) == False{} : Bool}, ft_empty(h))
+    case 1n+bp 0n:
+      {==}
+    case 1n+bp 1n+xp:
+      eq_le_succ(bp, xp, Y, h)
+
+def eq_succ_le(+b: Nat, +x: Nat, +Y: Nat,
+               h: {Nat.is_le(x, b) == True{} : Bool}) -> {Nat.is_eq(Nat.add(Nat.add(1n, b), Y), x) == False{} : Bool}:
+  match b x:
+    case 0n 0n:
+      {==}
+    case 0n 1n+xp:
+      absurd({Nat.is_eq(Nat.add(Nat.add(1n, b), Y), x) == False{} : Bool}, ft_empty(h))
+    case 1n+bp 0n:
+      {==}
+    case 1n+bp 1n+xp:
+      eq_succ_le(bp, xp, Y, h)
+
+def bool_iff(x: Bool, y: Bool,
+             f: {x == True{} : Bool} -> {y == True{} : Bool},
+             g: {y == True{} : Bool} -> {x == True{} : Bool}) -> {x == y : Bool}:
+  match x:
+    case True{}:
+      Equal.sym(Bool, y, True{}, f({==}))
+    case False{}:
+      match y:
+        case True{}:
+          absurd({x == y : Bool}, ft_empty(g({==})))
+        case False{}:
+          {==}
+
+def nat_eq_is_eq(+a: Nat, +b: Nat, h: {a == b : Nat}) -> {Nat.is_eq(a, b) == True{} : Bool}:
+  %h : {Nat.is_eq(a, _) == True{} : Bool}
+  nat_is_eq_refl(a)
+
+def tf_empty(h: {True{} == False{} : Bool}) -> Empty:
+  ft_empty(Equal.sym(Bool, True{}, False{}, h))
+
+def and_false_l(+a: Bool, +b: Bool, h: {a == False{} : Bool}) -> {(a && b) == False{} : Bool}:
+  match a:
+    case True{}:
+      absurd({(a && b) == False{} : Bool}, tf_empty(h))
+    case False{}:
+      {==}
+
+def and_false_r(+a: Bool, +b: Bool, h: {b == False{} : Bool}) -> {(a && b) == False{} : Bool}:
+  match a b:
+    case True{} True{}:
+      absurd({(a && b) == False{} : Bool}, tf_empty(h))
+    case True{} False{}:
+      {==}
+    case False{} _:
+      {==}
+
+def add_one(+a: Nat) -> {Nat.add(a, 1n) == Nat.add(1n, a) : Nat}:
+  Equal.trans(Nat, Nat.add(a, 1n), Nat.add(1n, Nat.add(a, 0n)), Nat.add(1n, a),
+              nat_add_succ_r(a, 0n),
+              Equal.cong(Nat, Nat, u => Nat.add(1n, u), Nat.add(a, 0n), a, nat_add_0(a)))
+
+# ---------------------------------------------------------------------------
+# divmod/10 arithmetic: the machine-checked basis for norm(enc(l)).
+# ---------------------------------------------------------------------------
+
+def dm_go_small(+n: Nat, +m: Nat, +d: Nat, +r: Nat,
+                h: {Nat.is_le(n, m) == True{} : Bool}) -> {Nat.divmod.go(n, m, d, r) == (d, Nat.add(n, r)) : Nat & Nat}:
+  match n m:
+    case 0n _:
+      {==}
+    case 1n+np 0n:
+      absurd({Nat.divmod.go(n, m, d, r) == (d, Nat.add(n, r)) : Nat & Nat}, ft_empty(h))
+    case 1n+np 1n+mp:
+      Equal.trans(Nat & Nat, Nat.divmod.go(Nat.add(1n, np), Nat.add(1n, mp), d, r), Nat.divmod.go(np, mp, d, Nat.add(1n, r)), (d, Nat.add(Nat.add(1n, np), r)),
+                  {==},
+                  Equal.trans(Nat & Nat, Nat.divmod.go(np, mp, d, Nat.add(1n, r)), (d, Nat.add(np, Nat.add(1n, r))), (d, Nat.add(Nat.add(1n, np), r)),
+                              dm_go_small(np, mp, d, Nat.add(1n, r), h),
+                              Equal.cong(Nat, Nat & Nat, u => (d, u), Nat.add(np, Nat.add(1n, r)), Nat.add(Nat.add(1n, np), r),
+                                         Equal.trans(Nat, Nat.add(np, Nat.add(1n, r)), Nat.add(1n, Nat.add(np, r)), Nat.add(Nat.add(1n, np), r),
+                                                     nat_add_succ_r(np, r), {==}))))
+
+# Phase A: m+1 steps of go cycle the counter m to 0 and reset it to r+m.
+def goA(+n: Nat, +m: Nat, +d: Nat, +r: Nat) -> {Nat.divmod.go(Nat.add(n, Nat.add(1n, m)), m, d, r) == Nat.divmod.go(n, Nat.add(r, m), Nat.add(d, 1n), 0n) : Nat & Nat}:
+  match m:
+    case 0n:
+      Equal.trans(Nat & Nat,
+                  Nat.divmod.go(Nat.add(n, 1n), 0n, d, r),
+                  Nat.divmod.go(n, r, Nat.add(1n, d), 0n),
+                  Nat.divmod.go(n, Nat.add(r, 0n), Nat.add(d, 1n), 0n),
+                  Equal.trans(Nat & Nat,
+                              Nat.divmod.go(Nat.add(n, 1n), 0n, d, r),
+                              Nat.divmod.go(Nat.add(1n, n), 0n, d, r),
+                              Nat.divmod.go(n, r, Nat.add(1n, d), 0n),
+                              Equal.cong(Nat, Nat & Nat, u => Nat.divmod.go(u, 0n, d, r), Nat.add(n, 1n), Nat.add(1n, n), add_one(n)),
+                              {==}),
+                  Equal.trans(Nat & Nat,
+                              Nat.divmod.go(n, r, Nat.add(1n, d), 0n),
+                              Nat.divmod.go(n, r, Nat.add(d, 1n), 0n),
+                              Nat.divmod.go(n, Nat.add(r, 0n), Nat.add(d, 1n), 0n),
+                              Equal.cong(Nat, Nat & Nat, u => Nat.divmod.go(n, r, u, 0n), Nat.add(1n, d), Nat.add(d, 1n),
+                                         Equal.sym(Nat, Nat.add(d, 1n), Nat.add(1n, d), add_one(d))),
+                              Equal.cong(Nat, Nat & Nat, u => Nat.divmod.go(n, u, Nat.add(d, 1n), 0n), r, Nat.add(r, 0n), Equal.sym(Nat, Nat.add(r, 0n), r, nat_add_0(r)))))
+    case 1n+mp:
+      Equal.trans(Nat & Nat,
+                  Nat.divmod.go(Nat.add(n, Nat.add(1n, Nat.add(1n, mp))), Nat.add(1n, mp), d, r),
+                  Nat.divmod.go(Nat.add(n, Nat.add(1n, mp)), mp, d, Nat.add(1n, r)),
+                  Nat.divmod.go(n, Nat.add(r, Nat.add(1n, mp)), Nat.add(d, 1n), 0n),
+                  Equal.trans(Nat & Nat,
+                              Nat.divmod.go(Nat.add(n, Nat.add(1n, Nat.add(1n, mp))), Nat.add(1n, mp), d, r),
+                              Nat.divmod.go(Nat.add(1n, Nat.add(1n, Nat.add(n, mp))), Nat.add(1n, mp), d, r),
+                              Nat.divmod.go(Nat.add(n, Nat.add(1n, mp)), mp, d, Nat.add(1n, r)),
+                              Equal.cong(Nat, Nat & Nat, u => Nat.divmod.go(u, Nat.add(1n, mp), d, r),
+                                         Nat.add(n, Nat.add(1n, Nat.add(1n, mp))), Nat.add(1n, Nat.add(1n, Nat.add(n, mp))),
+                                         Equal.trans(Nat, Nat.add(n, Nat.add(1n, Nat.add(1n, mp))), Nat.add(1n, Nat.add(n, Nat.add(1n, mp))), Nat.add(1n, Nat.add(1n, Nat.add(n, mp))),
+                                                     nat_add_succ_r(n, Nat.add(1n, mp)),
+                                                     Equal.cong(Nat, Nat, u => Nat.add(1n, u), Nat.add(n, Nat.add(1n, mp)), Nat.add(1n, Nat.add(n, mp)), nat_add_succ_r(n, mp)))),
+                              Equal.cong(Nat, Nat & Nat, u => Nat.divmod.go(u, mp, d, Nat.add(1n, r)),
+                                         Nat.add(1n, Nat.add(n, mp)), Nat.add(n, Nat.add(1n, mp)),
+                                         Equal.sym(Nat, Nat.add(n, Nat.add(1n, mp)), Nat.add(1n, Nat.add(n, mp)), nat_add_succ_r(n, mp)))),
+                  Equal.trans(Nat & Nat,
+                              Nat.divmod.go(Nat.add(n, Nat.add(1n, mp)), mp, d, Nat.add(1n, r)),
+                              Nat.divmod.go(n, Nat.add(Nat.add(1n, r), mp), Nat.add(d, 1n), 0n),
+                              Nat.divmod.go(n, Nat.add(r, Nat.add(1n, mp)), Nat.add(d, 1n), 0n),
+                              goA(n, mp, d, Nat.add(1n, r)),
+                              Equal.cong(Nat, Nat & Nat, u => Nat.divmod.go(n, u, Nat.add(d, 1n), 0n),
+                                         Nat.add(Nat.add(1n, r), mp), Nat.add(r, Nat.add(1n, mp)),
+                                         Equal.trans(Nat, Nat.add(Nat.add(1n, r), mp), Nat.add(1n, Nat.add(r, mp)), Nat.add(r, Nat.add(1n, mp)),
+                                                     {==}, Equal.sym(Nat, Nat.add(r, Nat.add(1n, mp)), Nat.add(1n, Nat.add(r, mp)), nat_add_succ_r(r, mp))))))
+
+# Phase B: r further steps restore r0 + r to the remainder counter.
+def goB(+n: Nat, +m0: Nat, +r0: Nat, +r: Nat, +d: Nat,
+        hle: {Nat.is_le(r, m0) == True{} : Bool}) -> {Nat.divmod.go(Nat.add(n, r), m0, d, r0) == Nat.divmod.go(n, Nat.sub(m0, r), d, Nat.add(r0, r)) : Nat & Nat}:
+  match m0 r:
+    case 0n 0n:
+      Equal.trans(Nat & Nat, Nat.divmod.go(Nat.add(n, 0n), 0n, d, r0), Nat.divmod.go(n, 0n, d, r0), Nat.divmod.go(n, Nat.sub(0n, 0n), d, Nat.add(r0, 0n)),
+                  Equal.cong(Nat, Nat & Nat, u => Nat.divmod.go(u, 0n, d, r0), Nat.add(n, 0n), n, nat_add_0(n)),
+                  Equal.cong(Nat, Nat & Nat, u => Nat.divmod.go(n, 0n, d, u), r0, Nat.add(r0, 0n), Equal.sym(Nat, Nat.add(r0, 0n), r0, nat_add_0(r0))))
+    case 0n 1n+rp:
+      absurd({Nat.divmod.go(Nat.add(n, r), m0, d, r0) == Nat.divmod.go(n, Nat.sub(m0, r), d, Nat.add(r0, r)) : Nat & Nat}, ft_empty(hle))
+    case 1n+m0p 0n:
+      Equal.trans(Nat & Nat, Nat.divmod.go(Nat.add(n, 0n), m0, d, r0), Nat.divmod.go(n, m0, d, r0), Nat.divmod.go(n, Nat.sub(m0, 0n), d, Nat.add(r0, 0n)),
+                  Equal.cong(Nat, Nat & Nat, u => Nat.divmod.go(u, m0, d, r0), Nat.add(n, 0n), n, nat_add_0(n)),
+                  Equal.cong(Nat, Nat & Nat, u => Nat.divmod.go(n, m0, d, u), r0, Nat.add(r0, 0n), Equal.sym(Nat, Nat.add(r0, 0n), r0, nat_add_0(r0))))
+    case 1n+m0p 1n+rp:
+      Equal.trans(Nat & Nat,
+                  Nat.divmod.go(Nat.add(n, Nat.add(1n, rp)), Nat.add(1n, m0p), d, r0),
+                  Nat.divmod.go(Nat.add(n, rp), m0p, d, Nat.add(1n, r0)),
+                  Nat.divmod.go(n, Nat.sub(m0, r), d, Nat.add(r0, r)),
+                  Equal.trans(Nat & Nat,
+                              Nat.divmod.go(Nat.add(n, Nat.add(1n, rp)), Nat.add(1n, m0p), d, r0),
+                              Nat.divmod.go(Nat.add(1n, Nat.add(n, rp)), Nat.add(1n, m0p), d, r0),
+                              Nat.divmod.go(Nat.add(n, rp), m0p, d, Nat.add(1n, r0)),
+                              Equal.cong(Nat, Nat & Nat, u => Nat.divmod.go(u, Nat.add(1n, m0p), d, r0),
+                                         Nat.add(n, Nat.add(1n, rp)), Nat.add(1n, Nat.add(n, rp)), nat_add_succ_r(n, rp)),
+                              {==}),
+                  Equal.trans(Nat & Nat,
+                              Nat.divmod.go(Nat.add(n, rp), m0p, d, Nat.add(1n, r0)),
+                              Nat.divmod.go(n, Nat.sub(m0p, rp), d, Nat.add(Nat.add(1n, r0), rp)),
+                              Nat.divmod.go(n, Nat.sub(m0, r), d, Nat.add(r0, r)),
+                              goB(n, m0p, Nat.add(1n, r0), rp, d, hle),
+                              Equal.cong(Nat, Nat & Nat, u => Nat.divmod.go(n, Nat.sub(m0, r), d, u),
+                                         Nat.add(Nat.add(1n, r0), rp), Nat.add(r0, Nat.add(1n, rp)),
+                                         Equal.trans(Nat, Nat.add(Nat.add(1n, r0), rp), Nat.add(1n, Nat.add(r0, rp)), Nat.add(r0, Nat.add(1n, rp)),
+                                                     {==}, Equal.sym(Nat, Nat.add(r0, Nat.add(1n, rp)), Nat.add(1n, Nat.add(r0, rp)), nat_add_succ_r(r0, rp))))))
+
+# add(m,r) == 9 reshuffles n+10 into (n+r)+(m+1) for phase A (uses h once).
+def add10_arith(+n: Nat, +m: Nat, +r: Nat,
+                h: {Nat.add(m, r) == 9n : Nat}) -> {Nat.add(n, 10n) == Nat.add(Nat.add(n, r), Nat.add(1n, m)) : Nat}:
+  Equal.trans(Nat, Nat.add(n, 10n), Nat.add(n, Nat.add(r, Nat.add(1n, m))), Nat.add(Nat.add(n, r), Nat.add(1n, m)),
+              Equal.cong(Nat, Nat, u => Nat.add(n, u), 10n, Nat.add(r, Nat.add(1n, m)),
+                         Equal.sym(Nat, Nat.add(r, Nat.add(1n, m)), 10n,
+                                   Equal.trans(Nat, Nat.add(r, Nat.add(1n, m)), Nat.add(1n, Nat.add(r, m)), 10n,
+                                               nat_add_succ_r(r, m),
+                                               Equal.cong(Nat, Nat, u => Nat.add(1n, u), Nat.add(r, m), 9n,
+                                                          Equal.trans(Nat, Nat.add(r, m), Nat.add(m, r), 9n, nat_add_comm(r, m), h))))),
+              Equal.sym(Nat, Nat.add(Nat.add(n, r), Nat.add(1n, m)), Nat.add(n, Nat.add(r, Nat.add(1n, m))),
+                        nat_add_assoc(n, r, Nat.add(1n, m))))
+
+# The 10-step reduction: go(n+10, m, d, r) == go(n, m, d+1, r) when the
+# cycle counter is r steps from reset (m + r == 9).  Uses h once.
+def go10(+n: Nat, +m: Nat, +d: Nat, +r: Nat,
+         h: {Nat.add(m, r) == 9n : Nat}) -> {Nat.divmod.go(Nat.add(n, 10n), m, d, r) == Nat.divmod.go(n, m, Nat.add(d, 1n), r) : Nat & Nat}:
+  Equal.trans(Nat & Nat,
+              Nat.divmod.go(Nat.add(n, 10n), m, d, r),
+              Nat.divmod.go(Nat.add(Nat.add(n, r), Nat.add(1n, m)), m, d, r),
+              Nat.divmod.go(n, m, Nat.add(d, 1n), r),
+              Equal.cong(Nat, Nat & Nat, u => Nat.divmod.go(u, m, d, r),
+                         Nat.add(n, 10n), Nat.add(Nat.add(n, r), Nat.add(1n, m)), add10_arith(n, m, r, h)),
+              Equal.trans(Nat & Nat,
+                          Nat.divmod.go(Nat.add(Nat.add(n, r), Nat.add(1n, m)), m, d, r),
+                          Nat.divmod.go(Nat.add(n, r), Nat.add(r, m), Nat.add(d, 1n), 0n),
+                          Nat.divmod.go(n, m, Nat.add(d, 1n), r),
+                          goA(Nat.add(n, r), m, d, r),
+                          Equal.trans(Nat & Nat,
+                                      Nat.divmod.go(Nat.add(n, r), Nat.add(r, m), Nat.add(d, 1n), 0n),
+                                      Nat.divmod.go(Nat.add(n, r), Nat.add(m, r), Nat.add(d, 1n), 0n),
+                                      Nat.divmod.go(n, m, Nat.add(d, 1n), r),
+                                      Equal.cong(Nat, Nat & Nat, u => Nat.divmod.go(Nat.add(n, r), u, Nat.add(d, 1n), 0n),
+                                                 Nat.add(r, m), Nat.add(m, r), nat_add_comm(r, m)),
+                                      Equal.trans(Nat & Nat,
+                                                  Nat.divmod.go(Nat.add(n, r), Nat.add(m, r), Nat.add(d, 1n), 0n),
+                                                  Nat.divmod.go(n, Nat.sub(Nat.add(m, r), r), Nat.add(d, 1n), Nat.add(0n, r)),
+                                                  Nat.divmod.go(n, m, Nat.add(d, 1n), r),
+                                                  goB(n, Nat.add(m, r), 0n, r, Nat.add(d, 1n), le_add_r(m, r)),
+                                                  Equal.cong(Nat, Nat & Nat, u => Nat.divmod.go(n, u, Nat.add(d, 1n), r),
+                                                             Nat.sub(Nat.add(m, r), r), m, sub_add_r(m, r))))))
+
+# divmod(10*t + o, 10) == (d + t, o) for o <= 9 — the code-plane division.
+def dm10_go(+t: Nat, +o: Nat, +d: Nat,
+            h: {Nat.is_le(o, 9n) == True{} : Bool}) -> {Nat.divmod.go(Nat.add(Nat.mul(10n, t), o), 9n, d, 0n) == (Nat.add(d, t), o) : Nat & Nat}:
+  match t:
+    case 0n:
+      Equal.trans(Nat & Nat,
+                  Nat.divmod.go(Nat.add(Nat.mul(10n, 0n), o), 9n, d, 0n),
+                  (d, Nat.add(o, 0n)),
+                  (Nat.add(d, 0n), o),
+                  dm_go_small(o, 9n, d, 0n, h),
+                  Equal.trans(Nat & Nat, (d, Nat.add(o, 0n)), (d, o), (Nat.add(d, 0n), o),
+                              Equal.cong(Nat, Nat & Nat, u => (d, u), Nat.add(o, 0n), o, nat_add_0(o)),
+                              Equal.cong(Nat, Nat & Nat, u => (u, o), d, Nat.add(d, 0n), Equal.sym(Nat, Nat.add(d, 0n), d, nat_add_0(d)))))
+    case 1n+tp:
+      Equal.trans(Nat & Nat,
+                  Nat.divmod.go(Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), 9n, d, 0n),
+                  Nat.divmod.go(Nat.add(Nat.add(Nat.mul(10n, tp), o), 10n), 9n, d, 0n),
+                  (Nat.add(d, Nat.add(1n, tp)), o),
+                  Equal.cong(Nat, Nat & Nat, u => Nat.divmod.go(u, 9n, d, 0n),
+                             Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), Nat.add(Nat.add(Nat.mul(10n, tp), o), 10n),
+                             Equal.trans(Nat, Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), Nat.add(Nat.add(10n, Nat.mul(10n, tp)), o), Nat.add(Nat.add(Nat.mul(10n, tp), o), 10n),
+                                         Equal.cong(Nat, Nat, u => Nat.add(u, o), Nat.mul(10n, Nat.add(1n, tp)), Nat.add(10n, Nat.mul(10n, tp)), mul_succ(10n, tp)),
+                                         Equal.trans(Nat, Nat.add(Nat.add(10n, Nat.mul(10n, tp)), o), Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)), Nat.add(Nat.add(Nat.mul(10n, tp), o), 10n),
+                                                     nat_add_assoc(10n, Nat.mul(10n, tp), o),
+                                                     nat_add_comm(10n, Nat.add(Nat.mul(10n, tp), o))))),
+                  Equal.trans(Nat & Nat,
+                              Nat.divmod.go(Nat.add(Nat.add(Nat.mul(10n, tp), o), 10n), 9n, d, 0n),
+                              Nat.divmod.go(Nat.add(Nat.mul(10n, tp), o), 9n, Nat.add(d, 1n), 0n),
+                              (Nat.add(d, Nat.add(1n, tp)), o),
+                              go10(Nat.add(Nat.mul(10n, tp), o), 9n, d, 0n, {==}),
+                              Equal.trans(Nat & Nat,
+                                          Nat.divmod.go(Nat.add(Nat.mul(10n, tp), o), 9n, Nat.add(d, 1n), 0n),
+                                          (Nat.add(Nat.add(d, 1n), tp), o),
+                                          (Nat.add(d, Nat.add(1n, tp)), o),
+                                          dm10_go(tp, o, Nat.add(d, 1n), h),
+                                          Equal.cong(Nat, Nat & Nat, u => (u, o), Nat.add(Nat.add(d, 1n), tp), Nat.add(d, Nat.add(1n, tp)),
+                                                     Equal.trans(Nat, Nat.add(Nat.add(d, 1n), tp), Nat.add(Nat.add(1n, d), tp), Nat.add(d, Nat.add(1n, tp)),
+                                                                 Equal.cong(Nat, Nat, u => Nat.add(u, tp), Nat.add(d, 1n), Nat.add(1n, d), add_one(d)),
+                                                                 Equal.sym(Nat, Nat.add(d, Nat.add(1n, tp)), Nat.add(Nat.add(1n, d), tp), Equal.trans(Nat, Nat.add(d, Nat.add(1n, tp)), Nat.add(1n, Nat.add(d, tp)), Nat.add(Nat.add(1n, d), tp), nat_add_succ_r(d, tp), {==})))))))
+
+# div/mod projections and the small-dividend case.
+def div10(+t: Nat, +o: Nat,
+          h: {Nat.is_le(o, 9n) == True{} : Bool}) -> {Nat.div(Nat.add(Nat.mul(10n, t), o), 10n) == t : Nat}:
+  Equal.trans(Nat, Nat.div(Nat.add(Nat.mul(10n, t), o), 10n), Pair.fst(Nat, Nat, (Nat.add(0n, t), o)), t,
+              Equal.cong(Nat & Nat, Nat, u => Pair.fst(Nat, Nat, u),
+                         Nat.divmod.go(Nat.add(Nat.mul(10n, t), o), 9n, 0n, 0n), (Nat.add(0n, t), o),
+                         dm10_go(t, o, 0n, h)),
+              {==})
+
+def mod10(+t: Nat, +o: Nat,
+          h: {Nat.is_le(o, 9n) == True{} : Bool}) -> {Nat.mod(Nat.add(Nat.mul(10n, t), o), 10n) == o : Nat}:
+  Equal.trans(Nat, Nat.mod(Nat.add(Nat.mul(10n, t), o), 10n), Pair.snd(Nat, Nat, (Nat.add(0n, t), o)), o,
+              Equal.cong(Nat & Nat, Nat, u => Pair.snd(Nat, Nat, u),
+                         Nat.divmod.go(Nat.add(Nat.mul(10n, t), o), 9n, 0n, 0n), (Nat.add(0n, t), o),
+                         dm10_go(t, o, 0n, h)),
+              {==})
+
+def mod_small(+n: Nat,
+              h: {Nat.is_le(n, 9n) == True{} : Bool}) -> {Nat.mod(n, 10n) == n : Nat}:
+  Equal.trans(Nat, Nat.mod(n, 10n), Pair.snd(Nat, Nat, (0n, Nat.add(n, 0n))), n,
+              Equal.cong(Nat & Nat, Nat, u => Pair.snd(Nat, Nat, u),
+                         Nat.divmod.go(n, 9n, 0n, 0n), (0n, Nat.add(n, 0n)),
+                         dm_go_small(n, 9n, 0n, 0n, h)),
+              nat_add_0(n))
+
+def div_small(+n: Nat,
+              h: {Nat.is_le(n, 9n) == True{} : Bool}) -> {Nat.div(n, 10n) == 0n : Nat}:
+  Equal.trans(Nat, Nat.div(n, 10n), Pair.fst(Nat, Nat, (0n, Nat.add(n, 0n))), 0n,
+              Equal.cong(Nat & Nat, Nat, u => Pair.fst(Nat, Nat, u),
+                         Nat.divmod.go(n, 9n, 0n, 0n), (0n, Nat.add(n, 0n)),
+                         dm_go_small(n, 9n, 0n, 0n, h)),
+              {==})
+
+def div10d(+d: Nat) -> {Nat.div(Nat.mul(10n, d), 10n) == d : Nat}:
+  Equal.trans(Nat, Nat.div(Nat.mul(10n, d), 10n), Nat.div(Nat.add(Nat.mul(10n, d), 0n), 10n), d,
+              Equal.cong(Nat, Nat, u => Nat.div(u, 10n), Nat.mul(10n, d), Nat.add(Nat.mul(10n, d), 0n), Equal.sym(Nat, Nat.add(Nat.mul(10n, d), 0n), Nat.mul(10n, d), nat_add_0(Nat.mul(10n, d)))),
+              div10(d, 0n, {==}))
+
+def mod10d(+d: Nat) -> {Nat.mod(Nat.mul(10n, d), 10n) == 0n : Nat}:
+  Equal.trans(Nat, Nat.mod(Nat.mul(10n, d), 10n), Nat.mod(Nat.add(Nat.mul(10n, d), 0n), 10n), 0n,
+              Equal.cong(Nat, Nat, u => Nat.mod(u, 10n), Nat.mul(10n, d), Nat.add(Nat.mul(10n, d), 0n), Equal.sym(Nat, Nat.add(Nat.mul(10n, d), 0n), Nat.mul(10n, d), nat_add_0(Nat.mul(10n, d)))),
+              mod10(d, 0n, {==}))
+
+# ---------------------------------------------------------------------------
+# The Lbl class laws — proved by structural induction on the label digits,
+# so the declared conflation classes match Nat.is_eq exactly (model-side).
+# ---------------------------------------------------------------------------
+
+def and_true_r(+a: Bool) -> {(a && True{}) == a : Bool}:
+  match a:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
+
+def bool_eq_false(+x: Bool, +y: Bool,
+                  hx: {x == False{} : Bool}, hy: {y == False{} : Bool}) -> {x == y : Bool}:
+  Equal.trans(Bool, x, False{}, y, hx, Equal.sym(Bool, y, False{}, hy))
+
+def is_eq_comm(+a: Nat, +b: Nat) -> {Nat.is_eq(a, b) == Nat.is_eq(b, a) : Bool}:
+  match a b:
+    case 0n 0n:
+      {==}
+    case 0n 1n+bp:
+      {==}
+    case 1n+ap 0n:
+      {==}
+    case 1n+ap 1n+bp:
+      is_eq_comm(ap, bp)
+
+# ---- enc_class_exact helpers ----------------------------------------------
+# Each direction uses its hypothesis exactly once (Bend is affine).
+
+# D1 x vs D2 (1+tp) o: code equality is False and the class test is False.
+def ec_d1d2_gt(+x: Nat, +tp: Nat, +o: Nat,
+               plx: {Nat.is_le(x, 9n) == True{} : Bool}) -> {Nat.is_eq(x, Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o)) == (Nat.is_eq(Nat.add(1n, tp), 0n) && Nat.is_eq(x, o)) : Bool}:
+  bool_eq_false(Nat.is_eq(x, Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o)), Nat.is_eq(Nat.add(1n, tp), 0n) && Nat.is_eq(x, o),
+                Equal.trans(Bool, Nat.is_eq(x, Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o)), Nat.is_eq(x, Nat.add(10n, Nat.add(Nat.mul(10n, tp), o))), False{},
+                            Equal.cong(Nat, Bool, u => Nat.is_eq(x, u), Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)),
+                                       Equal.trans(Nat, Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), Nat.add(Nat.add(10n, Nat.mul(10n, tp)), o), Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)),
+                                                   Equal.cong(Nat, Nat, u => Nat.add(u, o), Nat.mul(10n, Nat.add(1n, tp)), Nat.add(10n, Nat.mul(10n, tp)), mul_succ(10n, tp)),
+                                                   nat_add_assoc(10n, Nat.mul(10n, tp), o))),
+                            eq_le_succ(9n, x, Nat.add(Nat.mul(10n, tp), o), plx)),
+                and_false_l(Nat.is_eq(Nat.add(1n, tp), 0n), Nat.is_eq(x, o), {==}))
+
+# D2 (1+tp) o vs D1 x: mirror.
+def ec_d2d1_gt(+x: Nat, +tp: Nat, +o: Nat,
+               plx: {Nat.is_le(x, 9n) == True{} : Bool}) -> {Nat.is_eq(Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), x) == (Nat.is_eq(Nat.add(1n, tp), 0n) && Nat.is_eq(o, x)) : Bool}:
+  bool_eq_false(Nat.is_eq(Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), x), Nat.is_eq(Nat.add(1n, tp), 0n) && Nat.is_eq(o, x),
+                Equal.trans(Bool, Nat.is_eq(Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), x), Nat.is_eq(Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)), x), False{},
+                            Equal.cong(Nat, Bool, u => Nat.is_eq(u, x), Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)),
+                                       Equal.trans(Nat, Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), Nat.add(Nat.add(10n, Nat.mul(10n, tp)), o), Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)),
+                                                   Equal.cong(Nat, Nat, u => Nat.add(u, o), Nat.mul(10n, Nat.add(1n, tp)), Nat.add(10n, Nat.mul(10n, tp)), mul_succ(10n, tp)),
+                                                   nat_add_assoc(10n, Nat.mul(10n, tp), o))),
+                            eq_succ_le(9n, x, Nat.add(Nat.mul(10n, tp), o), plx)),
+                and_false_l(Nat.is_eq(Nat.add(1n, tp), 0n), Nat.is_eq(o, x), {==}))
+
+# D2 vs D2: induction on the tens digit.
+def ec_d2d2(+t: Nat, +o: Nat, +t2: Nat, +o2: Nat,
+            plo: {Nat.is_le(o, 9n) == True{} : Bool},
+            plo2: {Nat.is_le(o2, 9n) == True{} : Bool}) -> {Nat.is_eq(Nat.add(Nat.mul(10n, t), o), Nat.add(Nat.mul(10n, t2), o2)) == (Nat.is_eq(t, t2) && Nat.is_eq(o, o2)) : Bool}:
+  match t t2:
+    case 0n 0n:
+      {==}
+    case 0n 1n+tp2:
+      bool_eq_false(Nat.is_eq(o, Nat.add(Nat.mul(10n, Nat.add(1n, tp2)), o2)), Nat.is_eq(0n, Nat.add(1n, tp2)) && Nat.is_eq(o, o2),
+                    Equal.trans(Bool, Nat.is_eq(o, Nat.add(Nat.mul(10n, Nat.add(1n, tp2)), o2)), Nat.is_eq(o, Nat.add(10n, Nat.add(Nat.mul(10n, tp2), o2))), False{},
+                                Equal.cong(Nat, Bool, u => Nat.is_eq(o, u), Nat.add(Nat.mul(10n, Nat.add(1n, tp2)), o2), Nat.add(10n, Nat.add(Nat.mul(10n, tp2), o2)),
+                                           Equal.trans(Nat, Nat.add(Nat.mul(10n, Nat.add(1n, tp2)), o2), Nat.add(Nat.add(10n, Nat.mul(10n, tp2)), o2), Nat.add(10n, Nat.add(Nat.mul(10n, tp2), o2)),
+                                                       Equal.cong(Nat, Nat, u => Nat.add(u, o2), Nat.mul(10n, Nat.add(1n, tp2)), Nat.add(10n, Nat.mul(10n, tp2)), mul_succ(10n, tp2)),
+                                                       nat_add_assoc(10n, Nat.mul(10n, tp2), o2))),
+                                eq_le_succ(9n, o, Nat.add(Nat.mul(10n, tp2), o2), plo)),
+                    and_false_l(Nat.is_eq(0n, Nat.add(1n, tp2)), Nat.is_eq(o, o2), {==}))
+    case 1n+tp 0n:
+      bool_eq_false(Nat.is_eq(Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), o2), Nat.is_eq(Nat.add(1n, tp), 0n) && Nat.is_eq(o, o2),
+                    Equal.trans(Bool, Nat.is_eq(Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), o2), Nat.is_eq(Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)), o2), False{},
+                                Equal.cong(Nat, Bool, u => Nat.is_eq(u, o2), Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)),
+                                           Equal.trans(Nat, Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), Nat.add(Nat.add(10n, Nat.mul(10n, tp)), o), Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)),
+                                                       Equal.cong(Nat, Nat, u => Nat.add(u, o), Nat.mul(10n, Nat.add(1n, tp)), Nat.add(10n, Nat.mul(10n, tp)), mul_succ(10n, tp)),
+                                                       nat_add_assoc(10n, Nat.mul(10n, tp), o))),
+                                eq_succ_le(9n, o2, Nat.add(Nat.mul(10n, tp), o), plo2)),
+                    and_false_l(Nat.is_eq(Nat.add(1n, tp), 0n), Nat.is_eq(o, o2), {==}))
+    case 1n+tp 1n+tp2:
+      Equal.trans(Bool,
+                  Nat.is_eq(Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), Nat.add(Nat.mul(10n, Nat.add(1n, tp2)), o2)),
+                  Nat.is_eq(Nat.add(Nat.mul(10n, tp), o), Nat.add(Nat.mul(10n, tp2), o2)),
+                  (Nat.is_eq(Nat.add(1n, tp), Nat.add(1n, tp2)) && Nat.is_eq(o, o2)),
+                  Equal.trans(Bool,
+                              Nat.is_eq(Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), Nat.add(Nat.mul(10n, Nat.add(1n, tp2)), o2)),
+                              Nat.is_eq(Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)), Nat.add(Nat.mul(10n, Nat.add(1n, tp2)), o2)),
+                              Nat.is_eq(Nat.add(Nat.mul(10n, tp), o), Nat.add(Nat.mul(10n, tp2), o2)),
+                              Equal.cong(Nat, Bool, u => Nat.is_eq(u, Nat.add(Nat.mul(10n, Nat.add(1n, tp2)), o2)),
+                                         Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)),
+                                         Equal.trans(Nat, Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), Nat.add(Nat.add(10n, Nat.mul(10n, tp)), o), Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)),
+                                                     Equal.cong(Nat, Nat, u => Nat.add(u, o), Nat.mul(10n, Nat.add(1n, tp)), Nat.add(10n, Nat.mul(10n, tp)), mul_succ(10n, tp)),
+                                                     nat_add_assoc(10n, Nat.mul(10n, tp), o))),
+                              Equal.trans(Bool,
+                                          Nat.is_eq(Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)), Nat.add(Nat.mul(10n, Nat.add(1n, tp2)), o2)),
+                                          Nat.is_eq(Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)), Nat.add(10n, Nat.add(Nat.mul(10n, tp2), o2))),
+                                          Nat.is_eq(Nat.add(Nat.mul(10n, tp), o), Nat.add(Nat.mul(10n, tp2), o2)),
+                                          Equal.cong(Nat, Bool, u => Nat.is_eq(Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)), u),
+                                                     Nat.add(Nat.mul(10n, Nat.add(1n, tp2)), o2), Nat.add(10n, Nat.add(Nat.mul(10n, tp2), o2)),
+                                                     Equal.trans(Nat, Nat.add(Nat.mul(10n, Nat.add(1n, tp2)), o2), Nat.add(Nat.add(10n, Nat.mul(10n, tp2)), o2), Nat.add(10n, Nat.add(Nat.mul(10n, tp2), o2)),
+                                                                 Equal.cong(Nat, Nat, u => Nat.add(u, o2), Nat.mul(10n, Nat.add(1n, tp2)), Nat.add(10n, Nat.mul(10n, tp2)), mul_succ(10n, tp2)),
+                                                                 nat_add_assoc(10n, Nat.mul(10n, tp2), o2))),
+                                          {==})),
+                  ec_d2d2(tp, o, tp2, o2, plo, plo2))
+
+# DT vs DT: induction on the tens digit.
+def ec_dtdt(+d: Nat, +d2: Nat) -> {Nat.is_eq(Nat.mul(10n, d), Nat.mul(10n, d2)) == Nat.is_eq(d, d2) : Bool}:
+  match d d2:
+    case 0n 0n:
+      {==}
+    case 0n 1n+dp2:
+      bool_eq_false(Nat.is_eq(0n, Nat.mul(10n, Nat.add(1n, dp2))), Nat.is_eq(0n, Nat.add(1n, dp2)),
+                    Equal.trans(Bool, Nat.is_eq(0n, Nat.mul(10n, Nat.add(1n, dp2))), Nat.is_eq(0n, Nat.add(10n, Nat.mul(10n, dp2))), False{},
+                                Equal.cong(Nat, Bool, u => Nat.is_eq(0n, u), Nat.mul(10n, Nat.add(1n, dp2)), Nat.add(10n, Nat.mul(10n, dp2)), mul_succ(10n, dp2)),
+                                eq_le_succ(9n, 0n, Nat.mul(10n, dp2), {==})),
+                    {==})
+    case 1n+dp 0n:
+      bool_eq_false(Nat.is_eq(Nat.mul(10n, Nat.add(1n, dp)), 0n), Nat.is_eq(Nat.add(1n, dp), 0n),
+                    Equal.trans(Bool, Nat.is_eq(Nat.mul(10n, Nat.add(1n, dp)), 0n), Nat.is_eq(Nat.add(10n, Nat.mul(10n, dp)), 0n), False{},
+                                Equal.cong(Nat, Bool, u => Nat.is_eq(u, 0n), Nat.mul(10n, Nat.add(1n, dp)), Nat.add(10n, Nat.mul(10n, dp)), mul_succ(10n, dp)),
+                                eq_succ_le(9n, 0n, Nat.mul(10n, dp), {==})),
+                    {==})
+    case 1n+dp 1n+dp2:
+      Equal.trans(Bool,
+                  Nat.is_eq(Nat.mul(10n, Nat.add(1n, dp)), Nat.mul(10n, Nat.add(1n, dp2))),
+                  Nat.is_eq(Nat.mul(10n, dp), Nat.mul(10n, dp2)),
+                  Nat.is_eq(Nat.add(1n, dp), Nat.add(1n, dp2)),
+                  Equal.trans(Bool,
+                              Nat.is_eq(Nat.mul(10n, Nat.add(1n, dp)), Nat.mul(10n, Nat.add(1n, dp2))),
+                              Nat.is_eq(Nat.add(10n, Nat.mul(10n, dp)), Nat.mul(10n, Nat.add(1n, dp2))),
+                              Nat.is_eq(Nat.mul(10n, dp), Nat.mul(10n, dp2)),
+                              Equal.cong(Nat, Bool, u => Nat.is_eq(u, Nat.mul(10n, Nat.add(1n, dp2))), Nat.mul(10n, Nat.add(1n, dp)), Nat.add(10n, Nat.mul(10n, dp)), mul_succ(10n, dp)),
+                              Equal.trans(Bool,
+                                          Nat.is_eq(Nat.add(10n, Nat.mul(10n, dp)), Nat.mul(10n, Nat.add(1n, dp2))),
+                                          Nat.is_eq(Nat.add(10n, Nat.mul(10n, dp)), Nat.add(10n, Nat.mul(10n, dp2))),
+                                          Nat.is_eq(Nat.mul(10n, dp), Nat.mul(10n, dp2)),
+                                          Equal.cong(Nat, Bool, u => Nat.is_eq(Nat.add(10n, Nat.mul(10n, dp)), u), Nat.mul(10n, Nat.add(1n, dp2)), Nat.add(10n, Nat.mul(10n, dp2)), mul_succ(10n, dp2)),
+                                          {==})),
+                  ec_dtdt(dp, dp2))
+
+# D2 t o vs DT d: induction on t.
+def ec_d2dt(+t: Nat, +o: Nat, +d: Nat,
+            plo: {Nat.is_le(o, 9n) == True{} : Bool}) -> {Nat.is_eq(Nat.add(Nat.mul(10n, t), o), Nat.mul(10n, d)) == (Nat.is_eq(o, 0n) && Nat.is_eq(t, d)) : Bool}:
+  match t d:
+    case 0n 0n:
+      Equal.trans(Bool, Nat.is_eq(o, 0n), (Nat.is_eq(o, 0n) && True{}), (Nat.is_eq(o, 0n) && Nat.is_eq(0n, 0n)),
+                  Equal.sym(Bool, (Nat.is_eq(o, 0n) && True{}), Nat.is_eq(o, 0n), and_true_r(Nat.is_eq(o, 0n))),
+                  {==})
+    case 0n 1n+dp:
+      bool_eq_false(Nat.is_eq(o, Nat.mul(10n, Nat.add(1n, dp))), (Nat.is_eq(o, 0n) && Nat.is_eq(0n, Nat.add(1n, dp))),
+                    Equal.trans(Bool, Nat.is_eq(o, Nat.mul(10n, Nat.add(1n, dp))), Nat.is_eq(o, Nat.add(10n, Nat.mul(10n, dp))), False{},
+                                Equal.cong(Nat, Bool, u => Nat.is_eq(o, u), Nat.mul(10n, Nat.add(1n, dp)), Nat.add(10n, Nat.mul(10n, dp)), mul_succ(10n, dp)),
+                                eq_le_succ(9n, o, Nat.mul(10n, dp), plo)),
+                    and_false_r(Nat.is_eq(o, 0n), Nat.is_eq(0n, Nat.add(1n, dp)), {==}))
+    case 1n+tp 0n:
+      bool_eq_false(Nat.is_eq(Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), 0n), (Nat.is_eq(o, 0n) && Nat.is_eq(Nat.add(1n, tp), 0n)),
+                    Equal.trans(Bool, Nat.is_eq(Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), 0n), Nat.is_eq(Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)), 0n), False{},
+                                Equal.cong(Nat, Bool, u => Nat.is_eq(u, 0n), Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)),
+                                           Equal.trans(Nat, Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), Nat.add(Nat.add(10n, Nat.mul(10n, tp)), o), Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)),
+                                                       Equal.cong(Nat, Nat, u => Nat.add(u, o), Nat.mul(10n, Nat.add(1n, tp)), Nat.add(10n, Nat.mul(10n, tp)), mul_succ(10n, tp)),
+                                                       nat_add_assoc(10n, Nat.mul(10n, tp), o))),
+                                eq_succ_le(9n, 0n, Nat.add(Nat.mul(10n, tp), o), {==})),
+                    and_false_r(Nat.is_eq(o, 0n), Nat.is_eq(Nat.add(1n, tp), 0n), {==}))
+    case 1n+tp 1n+dp:
+      Equal.trans(Bool,
+                  Nat.is_eq(Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), Nat.mul(10n, Nat.add(1n, dp))),
+                  Nat.is_eq(Nat.add(Nat.mul(10n, tp), o), Nat.mul(10n, dp)),
+                  (Nat.is_eq(o, 0n) && Nat.is_eq(Nat.add(1n, tp), Nat.add(1n, dp))),
+                  Equal.trans(Bool,
+                              Nat.is_eq(Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), Nat.mul(10n, Nat.add(1n, dp))),
+                              Nat.is_eq(Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)), Nat.mul(10n, Nat.add(1n, dp))),
+                              Nat.is_eq(Nat.add(Nat.mul(10n, tp), o), Nat.mul(10n, dp)),
+                              Equal.cong(Nat, Bool, u => Nat.is_eq(u, Nat.mul(10n, Nat.add(1n, dp))),
+                                         Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)),
+                                         Equal.trans(Nat, Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), Nat.add(Nat.add(10n, Nat.mul(10n, tp)), o), Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)),
+                                                     Equal.cong(Nat, Nat, u => Nat.add(u, o), Nat.mul(10n, Nat.add(1n, tp)), Nat.add(10n, Nat.mul(10n, tp)), mul_succ(10n, tp)),
+                                                     nat_add_assoc(10n, Nat.mul(10n, tp), o))),
+                              Equal.trans(Bool,
+                                          Nat.is_eq(Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)), Nat.mul(10n, Nat.add(1n, dp))),
+                                          Nat.is_eq(Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)), Nat.add(10n, Nat.mul(10n, dp))),
+                                          Nat.is_eq(Nat.add(Nat.mul(10n, tp), o), Nat.mul(10n, dp)),
+                                          Equal.cong(Nat, Bool, u => Nat.is_eq(Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)), u), Nat.mul(10n, Nat.add(1n, dp)), Nat.add(10n, Nat.mul(10n, dp)), mul_succ(10n, dp)),
+                                          {==})),
+                  ec_d2dt(tp, o, dp, plo))
+
+# DT d vs D2 t o: induction on d (mirror of ec_d2dt).
+def ec_dtd2(+d: Nat, +t: Nat, +o: Nat,
+            plo: {Nat.is_le(o, 9n) == True{} : Bool}) -> {Nat.is_eq(Nat.mul(10n, d), Nat.add(Nat.mul(10n, t), o)) == (Nat.is_eq(o, 0n) && Nat.is_eq(d, t)) : Bool}:
+  match d t:
+    case 0n 0n:
+      Equal.trans(Bool, Nat.is_eq(0n, o), (Nat.is_eq(o, 0n) && True{}), (Nat.is_eq(o, 0n) && Nat.is_eq(0n, 0n)),
+                  Equal.trans(Bool, Nat.is_eq(0n, o), Nat.is_eq(o, 0n), (Nat.is_eq(o, 0n) && True{}),
+                              is_eq_comm(0n, o), Equal.sym(Bool, (Nat.is_eq(o, 0n) && True{}), Nat.is_eq(o, 0n), and_true_r(Nat.is_eq(o, 0n)))),
+                  {==})
+    case 0n 1n+tp:
+      bool_eq_false(Nat.is_eq(0n, Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o)), (Nat.is_eq(o, 0n) && Nat.is_eq(0n, Nat.add(1n, tp))),
+                    Equal.trans(Bool, Nat.is_eq(0n, Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o)), Nat.is_eq(0n, Nat.add(10n, Nat.add(Nat.mul(10n, tp), o))), False{},
+                                Equal.cong(Nat, Bool, u => Nat.is_eq(0n, u), Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)),
+                                           Equal.trans(Nat, Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), Nat.add(Nat.add(10n, Nat.mul(10n, tp)), o), Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)),
+                                                       Equal.cong(Nat, Nat, u => Nat.add(u, o), Nat.mul(10n, Nat.add(1n, tp)), Nat.add(10n, Nat.mul(10n, tp)), mul_succ(10n, tp)),
+                                                       nat_add_assoc(10n, Nat.mul(10n, tp), o))),
+                                eq_le_succ(9n, 0n, Nat.add(Nat.mul(10n, tp), o), {==})),
+                    and_false_r(Nat.is_eq(o, 0n), Nat.is_eq(0n, Nat.add(1n, tp)), {==}))
+    case 1n+dp 0n:
+      bool_eq_false(Nat.is_eq(Nat.mul(10n, Nat.add(1n, dp)), o), (Nat.is_eq(o, 0n) && Nat.is_eq(Nat.add(1n, dp), 0n)),
+                    Equal.trans(Bool, Nat.is_eq(Nat.mul(10n, Nat.add(1n, dp)), o), Nat.is_eq(Nat.add(10n, Nat.mul(10n, dp)), o), False{},
+                                Equal.cong(Nat, Bool, u => Nat.is_eq(u, o), Nat.mul(10n, Nat.add(1n, dp)), Nat.add(10n, Nat.mul(10n, dp)), mul_succ(10n, dp)),
+                                eq_succ_le(9n, o, Nat.mul(10n, dp), plo)),
+                    and_false_r(Nat.is_eq(o, 0n), Nat.is_eq(Nat.add(1n, dp), 0n), {==}))
+    case 1n+dp 1n+tp:
+      Equal.trans(Bool,
+                  Nat.is_eq(Nat.mul(10n, Nat.add(1n, dp)), Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o)),
+                  Nat.is_eq(Nat.mul(10n, dp), Nat.add(Nat.mul(10n, tp), o)),
+                  (Nat.is_eq(o, 0n) && Nat.is_eq(Nat.add(1n, dp), Nat.add(1n, tp))),
+                  Equal.trans(Bool,
+                              Nat.is_eq(Nat.mul(10n, Nat.add(1n, dp)), Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o)),
+                              Nat.is_eq(Nat.add(10n, Nat.mul(10n, dp)), Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o)),
+                              Nat.is_eq(Nat.mul(10n, dp), Nat.add(Nat.mul(10n, tp), o)),
+                              Equal.cong(Nat, Bool, u => Nat.is_eq(u, Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o)), Nat.mul(10n, Nat.add(1n, dp)), Nat.add(10n, Nat.mul(10n, dp)), mul_succ(10n, dp)),
+                              Equal.trans(Bool,
+                                          Nat.is_eq(Nat.add(10n, Nat.mul(10n, dp)), Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o)),
+                                          Nat.is_eq(Nat.add(10n, Nat.mul(10n, dp)), Nat.add(10n, Nat.add(Nat.mul(10n, tp), o))),
+                                          Nat.is_eq(Nat.mul(10n, dp), Nat.add(Nat.mul(10n, tp), o)),
+                                          Equal.cong(Nat, Bool, u => Nat.is_eq(Nat.add(10n, Nat.mul(10n, dp)), u),
+                                                     Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)),
+                                                     Equal.trans(Nat, Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), Nat.add(Nat.add(10n, Nat.mul(10n, tp)), o), Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)),
+                                                                 Equal.cong(Nat, Nat, u => Nat.add(u, o), Nat.mul(10n, Nat.add(1n, tp)), Nat.add(10n, Nat.mul(10n, tp)), mul_succ(10n, tp)),
+                                                                 nat_add_assoc(10n, Nat.mul(10n, tp), o))),
+                                          {==})),
+                  ec_dtd2(dp, tp, o, plo))
+
+# D1 x vs DT d and DT d vs D1 x: match on the tens digit.
+def ec_d1dt(+x: Nat, +d: Nat,
+            plx: {Nat.is_le(x, 9n) == True{} : Bool}) -> {Nat.is_eq(x, Nat.mul(10n, d)) == (Nat.is_eq(x, 0n) && Nat.is_eq(d, 0n)) : Bool}:
+  match d:
+    case 0n:
+      Equal.trans(Bool, Nat.is_eq(x, 0n), (Nat.is_eq(x, 0n) && True{}), (Nat.is_eq(x, 0n) && Nat.is_eq(0n, 0n)),
+                  Equal.sym(Bool, (Nat.is_eq(x, 0n) && True{}), Nat.is_eq(x, 0n), and_true_r(Nat.is_eq(x, 0n))),
+                  {==})
+    case 1n+dp:
+      bool_eq_false(Nat.is_eq(x, Nat.mul(10n, Nat.add(1n, dp))), (Nat.is_eq(x, 0n) && Nat.is_eq(Nat.add(1n, dp), 0n)),
+                    Equal.trans(Bool, Nat.is_eq(x, Nat.mul(10n, Nat.add(1n, dp))), Nat.is_eq(x, Nat.add(10n, Nat.mul(10n, dp))), False{},
+                                Equal.cong(Nat, Bool, u => Nat.is_eq(x, u), Nat.mul(10n, Nat.add(1n, dp)), Nat.add(10n, Nat.mul(10n, dp)), mul_succ(10n, dp)),
+                                eq_le_succ(9n, x, Nat.mul(10n, dp), plx)),
+                    and_false_r(Nat.is_eq(x, 0n), Nat.is_eq(Nat.add(1n, dp), 0n), {==}))
+
+def ec_dtd1(+d: Nat, +x: Nat,
+            plx: {Nat.is_le(x, 9n) == True{} : Bool}) -> {Nat.is_eq(Nat.mul(10n, d), x) == (Nat.is_eq(d, 0n) && Nat.is_eq(x, 0n)) : Bool}:
+  match d:
+    case 0n:
+      Equal.trans(Bool, Nat.is_eq(0n, x), Nat.is_eq(x, 0n), (Nat.is_eq(0n, 0n) && Nat.is_eq(x, 0n)),
+                  is_eq_comm(0n, x), {==})
+    case 1n+dp:
+      bool_eq_false(Nat.is_eq(Nat.mul(10n, Nat.add(1n, dp)), x), (Nat.is_eq(Nat.add(1n, dp), 0n) && Nat.is_eq(x, 0n)),
+                    Equal.trans(Bool, Nat.is_eq(Nat.mul(10n, Nat.add(1n, dp)), x), Nat.is_eq(Nat.add(10n, Nat.mul(10n, dp)), x), False{},
+                                Equal.cong(Nat, Bool, u => Nat.is_eq(u, x), Nat.mul(10n, Nat.add(1n, dp)), Nat.add(10n, Nat.mul(10n, dp)), mul_succ(10n, dp)),
+                                eq_succ_le(9n, x, Nat.mul(10n, dp), plx)),
+                    and_false_l(Nat.is_eq(Nat.add(1n, dp), 0n), Nat.is_eq(x, 0n), {==}))
+
+
+def ec_d1d2(+x: Nat, +t: Nat, +o: Nat,
+            plx: {Nat.is_le(x, 9n) == True{} : Bool}) -> {Nat.is_eq(x, Nat.add(Nat.mul(10n, t), o)) == (Nat.is_eq(t, 0n) && Nat.is_eq(x, o)) : Bool}:
+  match t:
+    case 0n:
+      Equal.trans(Bool, Nat.is_eq(x, Nat.add(Nat.mul(10n, 0n), o)), Nat.is_eq(x, o), (Nat.is_eq(0n, 0n) && Nat.is_eq(x, o)),
+                  {==}, {==})
+    case 1n+tp:
+      ec_d1d2_gt(x, tp, o, plx)
+
+def ec_d2d1(+x: Nat, +t: Nat, +o: Nat,
+            plx: {Nat.is_le(x, 9n) == True{} : Bool}) -> {Nat.is_eq(Nat.add(Nat.mul(10n, t), o), x) == (Nat.is_eq(t, 0n) && Nat.is_eq(o, x)) : Bool}:
+  match t:
+    case 0n:
+      Equal.trans(Bool, Nat.is_eq(Nat.add(Nat.mul(10n, 0n), o), x), Nat.is_eq(o, x), (Nat.is_eq(0n, 0n) && Nat.is_eq(o, x)),
+                  {==}, {==})
+    case 1n+tp:
+      ec_d2d1_gt(x, tp, o, plx)
+
+def Laws.enc_class_exact(a, b, pa, pb):
+  match a b:
+    case kernel.D1{+x} kernel.D1{+y}:
+      {==}
+    case kernel.D1{+x} kernel.D2{+t, +o}:
+      ec_d1d2(x, t, o, pa)
+    case kernel.D2{+t, +o} kernel.D1{+x}:
+      ec_d2d1(x, t, o, pb)
+    case kernel.D2{+t, +o} kernel.D2{+t2, +o2}:
+      ec_d2d2(t, o, t2, o2, and_r(Nat.is_le(t, 9n), Nat.is_le(o, 9n), pa), and_r(Nat.is_le(t2, 9n), Nat.is_le(o2, 9n), pb))
+    case kernel.D1{+x} kernel.DT{+d}:
+      ec_d1dt(x, d, pa)
+    case kernel.DT{+d} kernel.D1{+x}:
+      ec_dtd1(d, x, pb)
+    case kernel.D2{+t, +o} kernel.DT{+d}:
+      ec_d2dt(t, o, d, and_r(Nat.is_le(t, 9n), Nat.is_le(o, 9n), pa))
+    case kernel.DT{+d} kernel.D2{+t, +o}:
+      ec_dtd2(d, t, o, and_r(Nat.is_le(t, 9n), Nat.is_le(o, 9n), pb))
+    case kernel.DT{+d} kernel.DT{+d2}:
+      ec_dtdt(d, d2)
+
+
+# ---- norm_code_exact --------------------------------------------------------
+# fst of go ignores nothing: incrementing the quotient accumulator increments
+# the returned quotient.
+def fst_shift(+n: Nat, +m: Nat, +d: Nat, +r: Nat) -> {Pair.fst(Nat, Nat, Nat.divmod.go(n, m, Nat.add(d, 1n), r)) == Nat.add(1n, Pair.fst(Nat, Nat, Nat.divmod.go(n, m, d, r))) : Nat}:
+  match n m:
+    case 0n _:
+      add_one(d)
+    case 1n+np 0n:
+      Equal.trans(Nat, Pair.fst(Nat, Nat, Nat.divmod.go(np, r, Nat.add(1n, Nat.add(d, 1n)), 0n)), Pair.fst(Nat, Nat, Nat.divmod.go(np, r, Nat.add(Nat.add(d, 1n), 1n), 0n)), Nat.add(1n, Pair.fst(Nat, Nat, Nat.divmod.go(np, r, Nat.add(1n, d), 0n))),
+                  Equal.cong(Nat, Nat, u => Pair.fst(Nat, Nat, Nat.divmod.go(np, r, u, 0n)), Nat.add(1n, Nat.add(d, 1n)), Nat.add(Nat.add(d, 1n), 1n), Equal.sym(Nat, Nat.add(Nat.add(d, 1n), 1n), Nat.add(1n, Nat.add(d, 1n)), add_one(Nat.add(d, 1n)))),
+                  Equal.trans(Nat, Pair.fst(Nat, Nat, Nat.divmod.go(np, r, Nat.add(Nat.add(d, 1n), 1n), 0n)), Nat.add(1n, Pair.fst(Nat, Nat, Nat.divmod.go(np, r, Nat.add(d, 1n), 0n))), Nat.add(1n, Pair.fst(Nat, Nat, Nat.divmod.go(np, r, Nat.add(1n, d), 0n))),
+                              fst_shift(np, r, Nat.add(d, 1n), 0n),
+                              Equal.cong(Nat, Nat, u => Nat.add(1n, Pair.fst(Nat, Nat, Nat.divmod.go(np, r, u, 0n))), Nat.add(d, 1n), Nat.add(1n, d), add_one(d))))
+    case 1n+np 1n+mp:
+      fst_shift(np, mp, d, Nat.add(1n, r))
+
+# div(n+10, 10) == 1 + div(n, 10) via go10.
+def div10_step(+n: Nat) -> {Nat.div(Nat.add(n, 10n), 10n) == Nat.add(1n, Nat.div(n, 10n)) : Nat}:
+  Equal.trans(Nat, Nat.div(Nat.add(n, 10n), 10n), Pair.fst(Nat, Nat, Nat.divmod.go(n, 9n, Nat.add(0n, 1n), 0n)), Nat.add(1n, Nat.div(n, 10n)),
+              Equal.cong(Nat & Nat, Nat, u => Pair.fst(Nat, Nat, u),
+                         Nat.divmod.go(Nat.add(n, 10n), 9n, 0n, 0n), Nat.divmod.go(n, 9n, Nat.add(0n, 1n), 0n),
+                         go10(n, 9n, 0n, 0n, {==})),
+              fst_shift(n, 9n, 0n, 0n))
+
+def div10_step_l(+n: Nat) -> {Nat.div(Nat.add(10n, n), 10n) == Nat.add(1n, Nat.div(n, 10n)) : Nat}:
+  Equal.trans(Nat, Nat.div(Nat.add(10n, n), 10n), Nat.div(Nat.add(n, 10n), 10n), Nat.add(1n, Nat.div(n, 10n)),
+              Equal.cong(Nat, Nat, u => Nat.div(u, 10n), Nat.add(10n, n), Nat.add(n, 10n), nat_add_comm(10n, n)),
+              div10_step(n))
+
+# sub(1+y, w) == 1 + sub(y, w) when w <= y (saturation does not trigger).
+def sub_succ_ge(+w: Nat, +y: Nat,
+                hle: {Nat.is_le(w, y) == True{} : Bool}) -> {Nat.sub(Nat.add(1n, y), w) == Nat.add(1n, Nat.sub(y, w)) : Nat}:
+  match w y:
+    case 0n _:
+      Equal.trans(Nat, Nat.sub(Nat.add(1n, y), 0n), Nat.add(1n, y), Nat.add(1n, Nat.sub(y, 0n)),
+                  {==},
+                  Equal.cong(Nat, Nat, u => Nat.add(1n, u), y, Nat.sub(y, 0n), Equal.sym(Nat, Nat.sub(y, 0n), y, nat_sub_0(y))))
+    case 1n+wp 0n:
+      absurd({Nat.sub(Nat.add(1n, y), w) == Nat.add(1n, Nat.sub(y, w)) : Nat}, ft_empty(hle))
+    case 1n+wp 1n+yp:
+      sub_succ_ge(wp, yp, hle)
+
+# m <= m + o
+def le_self_add(+m: Nat, +o: Nat) -> {Nat.is_le(m, Nat.add(m, o)) == True{} : Bool}:
+  Equal.trans(Bool, Nat.is_le(m, Nat.add(m, o)), Nat.is_le(m, Nat.add(o, m)), True{},
+              Equal.cong(Nat, Bool, u => Nat.is_le(m, u), Nat.add(m, o), Nat.add(o, m), nat_add_comm(m, o)),
+              le_add_r(o, m))
+
+# 9*t <= 10*t (mul(10,t) reduces to add(t, mul(9,t))).
+def le_9_10(+t: Nat) -> {Nat.is_le(Nat.mul(9n, t), Nat.mul(10n, t)) == True{} : Bool}:
+  le_add_r(t, Nat.mul(9n, t))
+
+# norm(add(mul(10,t),o)) == t + o for o <= 9 — induction on the tens digit.
+def nce_d2(+t: Nat, +o: Nat,
+           plo: {Nat.is_le(o, 9n) == True{} : Bool}) -> {kernel.norm(Nat.add(Nat.mul(10n, t), o)) == Nat.add(t, o) : Nat}:
+  match t:
+    case 0n:
+      Equal.trans(Nat, kernel.norm(Nat.add(Nat.mul(10n, 0n), o)), Nat.sub(o, Nat.mul(9n, Nat.div(o, 10n))), o,
+                  Equal.cong(Nat, Nat, u => Nat.sub(u, Nat.mul(9n, Nat.div(u, 10n))), Nat.add(Nat.mul(10n, 0n), o), o, {==}),
+                  Equal.trans(Nat, Nat.sub(o, Nat.mul(9n, Nat.div(o, 10n))), Nat.sub(o, Nat.mul(9n, 0n)), o,
+                              Equal.cong(Nat, Nat, u => Nat.sub(o, Nat.mul(9n, u)), Nat.div(o, 10n), 0n, div_small(o, plo)),
+                              Equal.trans(Nat, Nat.sub(o, Nat.mul(9n, 0n)), Nat.sub(o, 0n), o,
+                                          {==}, nat_sub_0(o))))
+    case 1n+tp:
+      Equal.trans(Nat,
+                  kernel.norm(Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o)),
+                  Nat.sub(Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)), Nat.mul(9n, Nat.div(Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)), 10n))),
+                  Nat.add(Nat.add(1n, tp), o),
+                  Equal.cong(Nat, Nat, u => Nat.sub(u, Nat.mul(9n, Nat.div(u, 10n))),
+                             Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)),
+                             Equal.trans(Nat, Nat.add(Nat.mul(10n, Nat.add(1n, tp)), o), Nat.add(Nat.add(10n, Nat.mul(10n, tp)), o), Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)),
+                                         Equal.cong(Nat, Nat, u => Nat.add(u, o), Nat.mul(10n, Nat.add(1n, tp)), Nat.add(10n, Nat.mul(10n, tp)), mul_succ(10n, tp)),
+                                         nat_add_assoc(10n, Nat.mul(10n, tp), o))),
+                  Equal.trans(Nat,
+                              Nat.sub(Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)), Nat.mul(9n, Nat.div(Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)), 10n))),
+                              Nat.sub(Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)), Nat.add(9n, Nat.mul(9n, tp))),
+                              Nat.add(Nat.add(1n, tp), o),
+                              Equal.cong(Nat, Nat, u => Nat.sub(Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)), u),
+                                         Nat.mul(9n, Nat.div(Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)), 10n)), Nat.add(9n, Nat.mul(9n, tp)),
+                                         Equal.trans(Nat, Nat.mul(9n, Nat.div(Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)), 10n)), Nat.mul(9n, Nat.add(1n, Nat.div(Nat.add(Nat.mul(10n, tp), o), 10n))), Nat.add(9n, Nat.mul(9n, tp)),
+                                                     Equal.cong(Nat, Nat, u => Nat.mul(9n, u), Nat.div(Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)), 10n), Nat.add(1n, Nat.div(Nat.add(Nat.mul(10n, tp), o), 10n)),
+                                                                div10_step_l(Nat.add(Nat.mul(10n, tp), o))),
+                                                     Equal.trans(Nat, Nat.mul(9n, Nat.add(1n, Nat.div(Nat.add(Nat.mul(10n, tp), o), 10n))), Nat.mul(9n, Nat.add(1n, tp)), Nat.add(9n, Nat.mul(9n, tp)),
+                                                                 Equal.cong(Nat, Nat, u => Nat.mul(9n, u), Nat.add(1n, Nat.div(Nat.add(Nat.mul(10n, tp), o), 10n)), Nat.add(1n, tp), Equal.cong(Nat, Nat, u => Nat.add(1n, u), Nat.div(Nat.add(Nat.mul(10n, tp), o), 10n), tp, div10(tp, o, plo))),
+                                                                 mul_succ(9n, tp)))),
+                              Equal.trans(Nat,
+                                          Nat.sub(Nat.add(10n, Nat.add(Nat.mul(10n, tp), o)), Nat.add(9n, Nat.mul(9n, tp))),
+                                          Nat.sub(Nat.add(1n, Nat.add(Nat.mul(10n, tp), o)), Nat.mul(9n, tp)),
+                                          Nat.add(Nat.add(1n, tp), o),
+                                          {==},
+                                          Equal.trans(Nat,
+                                                      Nat.sub(Nat.add(1n, Nat.add(Nat.mul(10n, tp), o)), Nat.mul(9n, tp)),
+                                                      Nat.add(1n, Nat.sub(Nat.add(Nat.mul(10n, tp), o), Nat.mul(9n, tp))),
+                                                      Nat.add(Nat.add(1n, tp), o),
+                                                      sub_succ_ge(Nat.mul(9n, tp), Nat.add(Nat.mul(10n, tp), o),
+                                                                  nat_le_trans(Nat.mul(9n, tp), Nat.mul(10n, tp), Nat.add(Nat.mul(10n, tp), o),
+                                                                               le_9_10(tp), le_self_add(Nat.mul(10n, tp), o))),
+                                                      Equal.cong(Nat, Nat, u => Nat.add(1n, u),
+                                                                 Nat.sub(Nat.add(Nat.mul(10n, tp), o), Nat.mul(9n, tp)), Nat.add(tp, o),
+                                                                 Equal.trans(Nat, Nat.sub(Nat.add(Nat.mul(10n, tp), o), Nat.mul(9n, tp)), Nat.sub(Nat.add(Nat.add(tp, o), Nat.mul(9n, tp)), Nat.mul(9n, tp)), Nat.add(tp, o),
+                                                                             Equal.cong(Nat, Nat, u => Nat.sub(u, Nat.mul(9n, tp)), Nat.add(Nat.mul(10n, tp), o), Nat.add(Nat.add(tp, o), Nat.mul(9n, tp)),
+                                                                                        Equal.trans(Nat, Nat.add(Nat.mul(10n, tp), o), Nat.add(Nat.add(tp, Nat.mul(9n, tp)), o), Nat.add(Nat.add(tp, o), Nat.mul(9n, tp)),
+                                                                                                    {==},
+                                                                                                    Equal.trans(Nat, Nat.add(Nat.add(tp, Nat.mul(9n, tp)), o), Nat.add(tp, Nat.add(Nat.mul(9n, tp), o)), Nat.add(Nat.add(tp, o), Nat.mul(9n, tp)),
+                                                                                                                nat_add_assoc(tp, Nat.mul(9n, tp), o),
+                                                                                                                Equal.trans(Nat, Nat.add(tp, Nat.add(Nat.mul(9n, tp), o)), Nat.add(tp, Nat.add(o, Nat.mul(9n, tp))), Nat.add(Nat.add(tp, o), Nat.mul(9n, tp)),
+                                                                                                                            Equal.cong(Nat, Nat, u => Nat.add(tp, u), Nat.add(Nat.mul(9n, tp), o), Nat.add(o, Nat.mul(9n, tp)), nat_add_comm(Nat.mul(9n, tp), o)),
+                                                                                                                            Equal.sym(Nat, Nat.add(Nat.add(tp, o), Nat.mul(9n, tp)), Nat.add(tp, Nat.add(o, Nat.mul(9n, tp))), nat_add_assoc(tp, o, Nat.mul(9n, tp))))))),
+                                                                             sub_add_r(Nat.add(tp, o), Nat.mul(9n, tp))))))))
+
+def Laws.norm_code_exact(l, pl):
+  match l:
+    case kernel.D1{+d}:
+      Equal.trans(Nat, kernel.norm(d), Nat.sub(d, Nat.mul(9n, 0n)), d,
+                  Equal.cong(Nat, Nat, u => Nat.sub(d, Nat.mul(9n, u)), Nat.div(d, 10n), 0n, div_small(d, pl)),
+                  Equal.trans(Nat, Nat.sub(d, Nat.mul(9n, 0n)), Nat.sub(d, 0n), d,
+                              {==}, nat_sub_0(d)))
+    case kernel.D2{+t, +o}:
+      nce_d2(t, o, and_r(Nat.is_le(t, 9n), Nat.is_le(o, 9n), pl))
+    case kernel.DT{+d}:
+      Equal.trans(Nat, kernel.norm(Nat.mul(10n, d)), Nat.sub(Nat.mul(10n, d), Nat.mul(9n, d)), d,
+                  Equal.cong(Nat, Nat, u => Nat.sub(Nat.mul(10n, d), Nat.mul(9n, u)), Nat.div(Nat.mul(10n, d), 10n), d, div10d(d)),
+                  Equal.trans(Nat, Nat.sub(Nat.mul(10n, d), Nat.mul(9n, d)), Nat.sub(Nat.add(d, Nat.mul(9n, d)), Nat.mul(9n, d)), d,
+                              {==}, sub_add_r(d, Nat.mul(9n, d))))
+
+# ---- norm_code_class --------------------------------------------------------
+
+def ncc_tail(+a: kernel.Lbl, +b: kernel.Lbl) -> {Nat.is_eq(kernel.nl(a), kernel.nl(b)) == kernel.norm_class_eq(a, b) : Bool}:
+  match a b:
+    case kernel.D1{+x} kernel.D1{+y}:
+      {==}
+    case kernel.D1{+x} kernel.D2{+t, +o}:
+      {==}
+    case kernel.D2{+t, +o} kernel.D1{+x}:
+      {==}
+    case kernel.D2{+t, +o} kernel.D2{+t2, +o2}:
+      {==}
+    case kernel.D1{+x} kernel.DT{+d}:
+      {==}
+    case kernel.DT{+d} kernel.D1{+x}:
+      {==}
+    case kernel.D2{+t, +o} kernel.DT{+d}:
+      {==}
+    case kernel.DT{+d} kernel.D2{+t, +o}:
+      {==}
+    case kernel.DT{+d} kernel.DT{+d2}:
+      {==}
+
+def Laws.norm_code_class(a, b, pa, pb):
+  Equal.trans(Bool,
+              Nat.is_eq(kernel.norm(kernel.enc(a)), kernel.norm(kernel.enc(b))),
+              Nat.is_eq(kernel.nl(a), kernel.nl(b)),
+              kernel.norm_class_eq(a, b),
+              Equal.trans(Bool,
+                          Nat.is_eq(kernel.norm(kernel.enc(a)), kernel.norm(kernel.enc(b))),
+                          Nat.is_eq(kernel.nl(a), kernel.norm(kernel.enc(b))),
+                          Nat.is_eq(kernel.nl(a), kernel.nl(b)),
+                          Equal.cong(Nat, Bool, u => Nat.is_eq(u, kernel.norm(kernel.enc(b))), kernel.norm(kernel.enc(a)), kernel.nl(a), Laws.norm_code_exact(a, pa)),
+                          Equal.cong(Nat, Bool, u => Nat.is_eq(kernel.nl(a), u), kernel.norm(kernel.enc(b)), kernel.nl(b), Laws.norm_code_exact(b, pb))),
+              ncc_tail(a, b))

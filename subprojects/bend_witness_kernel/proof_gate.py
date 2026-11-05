@@ -23,7 +23,7 @@ Checks — output required, never exit-code alone:
      contains "ALL PROOFS CHECK".
   2. checks.bend: exit 0 AND stdout is exactly "True{}" — a False{}
      witness FAILS even though bend exits 0.
-  3. diff_harness.py: exit 0 AND "9/9" in output (exit semantics preserved).
+  3. diff_harness.py: exit 0 AND "19/19" in output (exit semantics preserved).
 
 FAIL-CLOSED: missing/wrong/fake toolchain or any check deviation -> nonzero.
 Usage: BEND_HOME=<home> | BEND=<binary> python3 proof_gate.py
@@ -85,7 +85,7 @@ def main():
         run([bend, "kernel.bend", "--verdict"], want_substr="ALL PROOFS CHECK"),
         run([bend, "PROOF.bend", "--verdict"], want_substr="ALL PROOFS CHECK"),
         run([bend, "checks.bend"], want_exact="True{}"),
-        run([sys.executable, "diff_harness.py"], want_substr="17/17 checks passed"),
+        run([sys.executable, "diff_harness.py"], want_substr="19/19 checks passed"),
     ]
     print(f"{'PASS' if all(checks) else 'FAIL'}: {sum(checks)}/{len(checks)} checks verified")
     return 0 if all(checks) else 1
