@@ -2874,3 +2874,72 @@ def test_inline_duplicate_source_eid_refuses_exact_anchor(
         for a in loaded.correspondence.anchors
         if a.source_eid == "sec_1"
     )
+
+
+def test_malformed_base_payload_reports_base_payload_unreadable() -> None:
+    primary = read_banked_capture(PRIMARY_WORK_ID)
+    malformed_base = replace(
+        primary.old_base_product,
+        payload={"kind": "not-a-kind"},
+    )
+    candidate = replace(primary, old_base_product=malformed_base)
+    with _read_capture_from_wire(candidate) as path:
+        with pytest.raises(AssertionError) as exc:
+            read_capture(path, validate=True)
+    assert "base_payload_unreadable" in str(exc.value)
+
+
+def test_unexpected_irnode_decode_fault_propagates_through_reader(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _raise(_payload: object) -> object:
+        raise RuntimeError("injected decode fault")
+
+    primary = read_banked_capture(PRIMARY_WORK_ID)
+    monkeypatch.setattr(
+        "lawvm.finland.independent_predecessor_capture.validate.irnode_from_dict",
+        _raise,
+    )
+    with _read_capture_from_wire(primary) as path:
+        with pytest.raises(RuntimeError, match="injected decode fault"):
+            read_capture(path, validate=True)
+
+
+def test_unexpected_timeline_rederive_fault_propagates_through_reader(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _raise(_statute: object, *, label_norm: object = None) -> object:
+        raise RuntimeError("injected timeline fault")
+
+    primary = read_banked_capture(PRIMARY_WORK_ID)
+    monkeypatch.setattr(
+        "lawvm.finland.independent_predecessor_capture.validate._timeline_base_seed_rows",
+        _raise,
+    )
+    with _read_capture_from_wire(primary) as path:
+        with pytest.raises(RuntimeError, match="injected timeline fault"):
+            read_capture(path, validate=True)
+
+
+def test_unexpected_timeline_nodes_rederive_fault_propagates_through_reader(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    primary = read_banked_capture(PRIMARY_WORK_ID)
+
+    def _rows(_statute: object, *, label_norm: object = None) -> object:
+        return primary.old_seed_product.rows
+
+    def _raise_nodes(_statute: object) -> object:
+        raise RuntimeError("injected nodes fault")
+
+    monkeypatch.setattr(
+        "lawvm.finland.independent_predecessor_capture.validate._timeline_base_seed_rows",
+        _rows,
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.independent_predecessor_capture.validate._iter_timeline_base_seed_nodes",
+        _raise_nodes,
+    )
+    with _read_capture_from_wire(primary) as path:
+        with pytest.raises(RuntimeError, match="injected nodes fault"):
+            read_capture(path, validate=True)

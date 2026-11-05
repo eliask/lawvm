@@ -2259,7 +2259,7 @@ def _validate_seed_population_against_base(
     assert base.payload is not None
     try:
         body = irnode_from_dict(base.payload)
-    except Exception as exc:  # noqa: BLE001
+    except (TypeError, ValueError) as exc:
         _fail(
             violations,
             "base_payload_unreadable",
@@ -2275,17 +2275,12 @@ def _validate_seed_population_against_base(
         supplements=(),
         metadata={},
     )
-    try:
-        expected_rows = _timeline_base_seed_rows(statute, label_norm=None)
-        expected_nodes = _iter_timeline_base_seed_nodes(statute)
-    except Exception as exc:  # noqa: BLE001
-        _fail(
-            violations,
-            "seed_population_rederive_failed",
-            "old_seed_product",
-            f"{type(exc).__name__}: {exc}",
-        )
-        return
+    # Timeline base-seed rederivation is deterministic over an already-decoded
+    # IRNode. It has no documented malformed-input contract of its own; a failure
+    # here is a software defect and must propagate rather than be reported as an
+    # ordinary malformed capture.
+    expected_rows = _timeline_base_seed_rows(statute, label_norm=None)
+    expected_nodes = _iter_timeline_base_seed_nodes(statute)
     if len(expected_rows) != len(seed.rows):
         _fail(
             violations,
