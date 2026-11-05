@@ -5,7 +5,7 @@ production path would otherwise read one.
 """
 
 
-from types import SimpleNamespace
+from argparse import Namespace
 from typing import Any
 
 import pytest
@@ -13,7 +13,12 @@ import pytest
 from lawvm.core.ir import LegalAddress
 from lawvm.tools import cli, cmd_pit_diff, cmd_pit_timeline, uk_replay
 from lawvm.tools.uk_structural_review import _render_v2_diff
-from lawvm.uk_legislation.structural_comparison_v2 import UKComparisonDisposition
+from lawvm.uk_legislation.structural_comparison_v2 import (
+    UKComparisonDisposition,
+    UKComparisonNodeKey,
+    UKComparisonRow,
+    UKNodeSurface,
+)
 
 
 def _run_cli(monkeypatch: pytest.MonkeyPatch, argv: list[str]) -> int | str | None:
@@ -25,12 +30,38 @@ def _run_cli(monkeypatch: pytest.MonkeyPatch, argv: list[str]) -> int | str | No
     return None
 
 
-def _row(label: str) -> SimpleNamespace:
-    return SimpleNamespace(
-        key=SimpleNamespace(address=LegalAddress(path=(("section", label),))),
+def _row(label: str) -> UKComparisonRow:
+    key = UKComparisonNodeKey(
+        statute_id="ukpga/2020/1",
+        address=LegalAddress(path=(("section", label),)),
+    )
+    return UKComparisonRow(
+        key=key,
         disposition=UKComparisonDisposition.TEXT_DIFF,
-        replay=SimpleNamespace(own_text="replay"),
-        oracle=SimpleNamespace(own_text="oracle"),
+        replay=UKNodeSurface(
+            key=key,
+            kind="section",
+            label=label,
+            raw_eid=f"section-{label}",
+            heading_text="",
+            own_text="replay",
+            table_text="",
+            table_cells=(),
+            topology_digest="",
+            structural_digest="",
+        ),
+        oracle=UKNodeSurface(
+            key=key,
+            kind="section",
+            label=label,
+            raw_eid=f"section-{label}",
+            heading_text="",
+            own_text="oracle",
+            table_text="",
+            table_cells=(),
+            topology_digest="",
+            structural_digest="",
+        ),
         collision=None,
     )
 
@@ -234,7 +265,7 @@ def test_uk_replay_does_not_treat_a_path_as_the_score_lane(
 ) -> None:
     with pytest.raises(SystemExit) as exc:
         uk_replay.main(
-            SimpleNamespace(
+            Namespace(
                 commencement="commencement.json",
                 index=None,
                 statute_id="ukpga/2020/1",
@@ -243,24 +274,24 @@ def test_uk_replay_does_not_treat_a_path_as_the_score_lane(
     assert exc.value.code == 2
     assert "LAWVM_REPLAY_NORWAY_FLAG_UNSUPPORTED" in capsys.readouterr().err
     assert uk_replay._reject_norway_replay_files(
-        SimpleNamespace(commencement=True, index=None)
+        Namespace(commencement=True, index=None)
     ) is True
     assert uk_replay._reject_norway_replay_files(
-        SimpleNamespace(commencement=False, index=None)
+        Namespace(commencement=False, index=None)
     ) is False
 
 
 def test_uk_diff_address_is_exact_and_a_miss_is_an_error() -> None:
     rows = (_row("9"), _row("9a"))
     rendered = "\n".join(
-        _render_v2_diff(rows, compact=True, section_filter="section:9")  # type: ignore[arg-type]
+        _render_v2_diff(rows, compact=True, section_filter="section:9")
     )
     assert "section:9" in rendered
     assert "section:9a" not in rendered
     assert "UK structural review ERROR" not in rendered
 
     missed = "\n".join(
-        _render_v2_diff(rows, compact=True, section_filter="section:8")  # type: ignore[arg-type]
+        _render_v2_diff(rows, compact=True, section_filter="section:8")
     )
     assert "UK structural review ERROR" in missed
     assert "LAWVM_UK_DIFF_ADDRESS_MATCH" in missed
@@ -268,7 +299,7 @@ def test_uk_diff_address_is_exact_and_a_miss_is_an_error() -> None:
     assert "(no divergences)" not in missed
 
     many = "\n".join(
-        _render_v2_diff((_row("9"), _row("9")), compact=True, section_filter="section:9")  # type: ignore[arg-type]
+        _render_v2_diff((_row("9"), _row("9")), compact=True, section_filter="section:9")
     )
     assert "matched 2" in many
     assert "UK structural review ERROR" in many

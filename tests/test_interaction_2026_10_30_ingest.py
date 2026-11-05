@@ -7,6 +7,7 @@ import importlib
 import json
 from datetime import datetime, timezone
 from types import SimpleNamespace
+from typing import Any, BinaryIO
 
 import pytest
 
@@ -132,9 +133,9 @@ def test_whole_page_raster_is_a_named_finding(monkeypatch: pytest.MonkeyPatch) -
         width = 8
         height = 8
 
-        def save(self, buf: object, format: str) -> None:  # noqa: A002
+        def save(self, buf: BinaryIO, format: str) -> None:  # noqa: A002
             del format
-            buf.write(b"png-page")  # type: ignore[attr-defined]
+            buf.write(b"png-page")
 
     class _Render:
         def to_pil(self) -> _Image:
@@ -167,7 +168,7 @@ def test_whole_page_raster_is_a_named_finding(monkeypatch: pytest.MonkeyPatch) -
 
 def test_two_region_crops_render_the_page_once() -> None:
     pytest.importorskip("PIL")
-    renders = {"n": 0}
+    renders: dict[str, Any] = {"n": 0}
 
     class _Image:
         width = 100
@@ -177,9 +178,9 @@ def test_two_region_crops_render_the_page_once() -> None:
             renders.setdefault("boxes", []).append(box)
             return self
 
-        def save(self, buf: object, format: str) -> None:  # noqa: A002
+        def save(self, buf: BinaryIO, format: str) -> None:  # noqa: A002
             del format
-            buf.write(b"png-crop")  # type: ignore[attr-defined]
+            buf.write(b"png-crop")
 
     class _Render:
         def to_pil(self) -> _Image:
@@ -360,7 +361,9 @@ def test_docling_missing_page_raises_and_drops_are_findings(monkeypatch: pytest.
     views = _docling_document_to_page_views(_Doc())
     assert 1 not in views
     assert "missing provenance" in views.unplaced_findings[0]
-    assert views[2].elements[0].text == "kept on two"
+    first_kept = views[2].elements[0]
+    assert isinstance(first_kept, DoclingBlockView)
+    assert first_kept.text == "kept on two"
     assert any("empty-text" in finding for finding in views[2].findings)
     assert _docling_item_page(_Missing()) is None
 
@@ -908,9 +911,9 @@ def test_region_crops_reuse_one_page_bitmap(monkeypatch: pytest.MonkeyPatch) -> 
         def crop(self, box: tuple[int, int, int, int]) -> "_Image":
             return _Image(box[2] - box[0], box[3] - box[1], box)
 
-        def save(self, buf: object, format: str) -> None:  # noqa: A002
+        def save(self, buf: BinaryIO, format: str) -> None:  # noqa: A002
             del format
-            buf.write(repr(self.box).encode())  # type: ignore[attr-defined]
+            buf.write(repr(self.box).encode())
 
     class _Render:
         def to_pil(self) -> _Image:
@@ -945,7 +948,7 @@ def test_region_crops_reuse_one_page_bitmap(monkeypatch: pytest.MonkeyPatch) -> 
     fake_pdfium = types.SimpleNamespace(PdfDocument=_Document)
     real_import = importlib.import_module
 
-    def _fake_import(name: str, *args: object, **kwargs: object) -> object:
+    def _fake_import(name: str, *args: str | None, **kwargs: object) -> object:
         if name == "pypdfium2":
             return fake_pdfium
         return real_import(name, *args, **kwargs)

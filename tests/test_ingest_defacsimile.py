@@ -14,12 +14,15 @@ Covers (spec §2 / the Track-C gate list):
 """
 import pytest
 
+from collections.abc import Sequence
+
 from lawvm.core.source_document.anchors import SourceAnchor
 from lawvm.core.source_document.ir import (
     AssuranceTier,
     SourceDocumentNode,
     SourceDocumentNodeKind,
 )
+from lawvm.ingest.blackboard import ViewObservation
 from lawvm.ingest.defacsimile import (
     DeFacsimileClaim,
     DeFacsimileLedger,
@@ -276,7 +279,7 @@ class _MockAdjudicator(DeFacsimileAdjudicator):
     def is_available(self) -> bool:
         return True
 
-    def _chat(self, system: str, user: str, *, window: str) -> str:
+    def _chat(self, system: str, user: str, *, window: str, views: Sequence[ViewObservation] = ()) -> str:
         if isinstance(self._replies, str):
             return self._replies
         return self._replies[window]
@@ -362,7 +365,7 @@ def test_adjudicator_truncation_falls_back_per_window() -> None:
         def is_available(self) -> bool:
             return True
 
-        def _chat(self, system: str, user: str, *, window: str) -> str:
+        def _chat(self, system: str, user: str, *, window: str, views: Sequence[ViewObservation] = ()) -> str:
             from lawvm.ingest.llm_backends.defacsimile_adjudicator import (
                 AdjudicationTruncated,
             )

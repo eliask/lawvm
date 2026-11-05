@@ -13,6 +13,7 @@ import pytest
 
 from lawvm.estonia.fetch import AmendmentRef
 from lawvm.estonia.replay import _ee_filter_cancelled_pending_refs
+from lawvm.replay_adjudication import CompileAdjudication
 
 _SOURCE_XML = """
 <oigusakt xmlns="akt_1_10.06.2010">
@@ -69,13 +70,13 @@ def test_cancelled_pending_ref_filter_parses_each_amendment_once(
         lambda akt_viide, archive: xml_by_id[akt_viide],
     )
     parsed = _count_parses(monkeypatch)
-    adjudications: list[object] = []
+    adjudications: list[CompileAdjudication] = []
 
     filtered = _ee_filter_cancelled_pending_refs(
         [_ref("108072025001"), _ref("118122025003")],
         target_title="Ettevõtlustulu lihtsustatud maksustamise seadus",
         archive=None,
-        adjudications_out=adjudications,  # type: ignore[arg-type]
+        adjudications_out=adjudications,
     )
 
     assert parsed == [_SOURCE_XML, _REPEALER_XML]
@@ -95,13 +96,13 @@ def test_cancelled_pending_ref_filter_does_not_reparse_a_malformed_amendment(
         lambda akt_viide, archive: b"<oigusakt>" if akt_viide == "bad" else good,
     )
     parsed = _count_parses(monkeypatch)
-    adjudications: list[object] = []
+    adjudications: list[CompileAdjudication] = []
 
     filtered = _ee_filter_cancelled_pending_refs(
         [_ref("bad"), _ref("good")],
         target_title="Ettevõtlustulu lihtsustatud maksustamise seadus",
         archive=None,
-        adjudications_out=adjudications,  # type: ignore[arg-type]
+        adjudications_out=adjudications,
     )
 
     assert parsed == [b"<oigusakt>", good]

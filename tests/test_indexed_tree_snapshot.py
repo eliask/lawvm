@@ -1,7 +1,9 @@
 """Parity and ambiguity witnesses for the indexed IR snapshot shadow."""
 
 from dataclasses import replace
+from collections.abc import Mapping
 from types import MappingProxyType
+from typing import TypeVar
 
 import pytest
 
@@ -9,6 +11,9 @@ from lawvm.core.indexed_tree_snapshot import IndexedTreeSnapshot, SiblingFacts, 
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.tree_ops import resolve
+
+_K = TypeVar("_K")
+_V = TypeVar("_V")
 
 def _tree_with_duplicates() -> IRNode:
     return IRNode(
@@ -380,11 +385,11 @@ def _without_entry(
 
     kept = tuple(entry for entry in snapshot.entries if entry is not omitted)
 
-    def drop_address(mapping: MappingProxyType) -> dict:
+    def drop_address(mapping: Mapping[_K, _V]) -> dict[_K, _V]:
         return {key: value for key, value in mapping.items() if key != omitted.address}
 
-    def drop_entry(mapping: MappingProxyType) -> dict:
-        projected = {}
+    def drop_entry(mapping: Mapping[_K, tuple[_V, ...]]) -> dict[_K, tuple[_V, ...]]:
+        projected: dict[_K, tuple[_V, ...]] = {}
         for key, values in mapping.items():
             kept_values = tuple(entry for entry in values if entry is not omitted)
             if kept_values:

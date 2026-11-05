@@ -17,7 +17,7 @@ Usage:
 """
 import re
 import sys
-from typing import cast
+from typing import TYPE_CHECKING, Any, TypedDict, cast
 
 from lxml import etree
 
@@ -40,6 +40,13 @@ from lawvm.finland.statute import ReplayState
 from lawvm.core.clause_ast import (
     ClauseAST, VerbGroup, ScopedBlock, RefAmend, TextAmend, LabelAmend, MetaClause,
 )
+
+if TYPE_CHECKING:
+    from lawvm.core.ir import IRStatute
+    from lawvm.core.timeline_results import (
+        TimelineAbsenceAdmissionContext,
+        TimelineRequiredEffectInfluenceAccount,
+    )
 
 # ---------------------------------------------------------------------------
 # ClauseAST formatter
@@ -466,7 +473,22 @@ def _comparison_ir(master, as_of: str = ""):
     return comparison_ir_for_pit(master, as_of=as_of, query_type="in_force")
 
 
-def _dump_materialization_inputs(master, statute_id: str) -> dict[str, object]:
+class _DumpMaterializationInputs(TypedDict):
+    """Static row for `_dump_materialization_inputs` (annotation only).
+
+    Keys mirror the keyword parameters of `build_statute_dump_response` that
+    this helper supplies via `**` unpack. Fully-quoted field annotations keep
+    the row lazy under PEP 649 (bare annotations would evaluate at class
+    creation); all three names resolve for checkers via the `TYPE_CHECKING`
+    imports above. The function body and every runtime value are unchanged.
+    """
+
+    base: "IRStatute | None"
+    admission_context: "TimelineAbsenceAdmissionContext | None"
+    required_effect_influence_account: "TimelineRequiredEffectInfluenceAccount | None"
+
+
+def _dump_materialization_inputs(master, statute_id: str) -> _DumpMaterializationInputs:
     """Base and compile-produced influence carried by a replay master.
 
     ``base`` matches the provision-state construction when the replay context
@@ -501,7 +523,7 @@ def _dump_materialization_inputs(master, statute_id: str) -> dict[str, object]:
     }
 
 
-def _print_dump_influence_disposition(disposition: dict[str, object]) -> None:
+def _print_dump_influence_disposition(disposition: dict[str, Any]) -> None:
     text = disposition["text"]
     rendered = ""
     available = False

@@ -1764,7 +1764,7 @@ class RemoteService:
                 item_detail = item.get("detail")
                 provided = "standard"
                 if isinstance(item_detail, Mapping):
-                    raw_provided = item_detail.get("provided")
+                    raw_provided = cast("Mapping[str, object]", item_detail).get("provided")
                     if isinstance(raw_provided, str):
                         provided = raw_provided
                 # A summary is not the seam payload. audit_unavailable is a

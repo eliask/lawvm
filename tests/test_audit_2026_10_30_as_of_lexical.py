@@ -5,6 +5,7 @@ refused. They are not parsed and then rewritten.
 """
 
 
+from argparse import Namespace
 from types import SimpleNamespace
 
 import pytest
@@ -19,7 +20,7 @@ def test_calendar_entry_points_keep_exact_canonical_spelling() -> None:
     assert reconcile._calendar_as_of(_VALID) == _VALID
     assert provenance._calendar_as_of(_VALID) == _VALID
     assert read_provision._require_explicit_as_of(SimpleNamespace(as_of=_VALID)) == _VALID
-    cli._require_explicit_legal_as_of(SimpleNamespace(as_of=_VALID), command="reconcile")
+    cli._require_explicit_legal_as_of(Namespace(as_of=_VALID), command="reconcile")
 
 
 @pytest.mark.parametrize("as_of", _REFUSED)
@@ -33,7 +34,7 @@ def test_calendar_entry_points_refuse_noncanonical_spellings(
     with pytest.raises(SystemExit) as read_exc:
         read_provision._require_explicit_as_of(SimpleNamespace(as_of=as_of))
     with pytest.raises(SystemExit) as cli_exc:
-        cli._require_explicit_legal_as_of(SimpleNamespace(as_of=as_of), command="provenance")
+        cli._require_explicit_legal_as_of(Namespace(as_of=as_of), command="provenance")
 
     assert read_exc.value.code == 2
     assert cli_exc.value.code == 2
