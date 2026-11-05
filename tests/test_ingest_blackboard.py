@@ -1184,7 +1184,9 @@ def test_view_reaches_actual_http_payload_with_asymmetric_pdf_bottom_left_crop(m
     assert raw == result.views[0].png
     crop = Image.open(io.BytesIO(raw)).convert("RGB")
     assert crop.size == (35, 50)
-    red, green, blue = crop.getpixel((10, 10))
+    actual_pixel = crop.getpixel((10, 10))
+    assert isinstance(actual_pixel, tuple)
+    red, green, blue = actual_pixel
     assert blue > 200 and red < 30 and green < 30  # bottom-left PDF crop is blue
     assert result.termination == "fixpoint"
     reduced = apply_ledger(pages, result.ledger, _ROOT_ANCHOR)
