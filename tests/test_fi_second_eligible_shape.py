@@ -22,6 +22,7 @@ from lawvm.finland.amendment_member_effect_check import (
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.process_pipeline import process_muutoslaki
+from lawvm.finland.strict_profile import default_finland_strict_profile
 from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks
 from lawvm.finland.source_formula_carriage import (
@@ -73,6 +74,23 @@ def _second_request() -> FinlandSourceFormulaOccurrenceRequest:
     )
 
 
+def _second_bundle():
+    """Real maintained selected-family bundle for the advertised route."""
+
+    from lawvm.finland.compiler_source_selection.construct_process_handoff import (
+        construct_selected_compiler_source_process_handoff,
+    )
+    from lawvm.finland.corpus import get_corpus_store
+
+    bundle = construct_selected_compiler_source_process_handoff(
+        get_corpus_store(),
+        amendment_id=_SECOND_AFFECTING,
+        parent_id=_SECOND_AFFECTED,
+    )
+    assert bundle is not None
+    return bundle
+
+
 def _run_second_shape() -> tuple[
     FinlandSourceFormulaOccurrenceResult,
     FinlandAmendmentMemberEffectPopulation,
@@ -98,6 +116,8 @@ def _run_second_shape() -> tuple[
             parent_id=_SECOND_AFFECTED,
             corpus=corpus,
             source_formula_occurrence_request=_second_request(),
+            compiler_source_handoff=_second_bundle(),
+            strict_profile=default_finland_strict_profile(),
         ),
         ProcessAmendmentSinks(
             source_formula_occurrence_results_out=formula_rows,
@@ -214,6 +234,8 @@ def test_second_shape_compiled_path_omits_covered_resolvedop() -> None:
             parent_id=_SECOND_AFFECTED,
             corpus=corpus,
             source_formula_occurrence_request=_second_request(),
+            compiler_source_handoff=_second_bundle(),
+            strict_profile=default_finland_strict_profile(),
         ),
         ProcessAmendmentSinks(
             source_formula_occurrence_results_out=formula_rows,
@@ -265,6 +287,8 @@ def test_hostile_id_keyed_request_mismatch_does_not_select_family() -> None:
                 parent_id=_SECOND_AFFECTED,
                 corpus=corpus,
                 source_formula_occurrence_request=request,
+                compiler_source_handoff=_second_bundle(),
+                strict_profile=default_finland_strict_profile(),
             ),
             ProcessAmendmentSinks(
                 source_formula_occurrence_results_out=(

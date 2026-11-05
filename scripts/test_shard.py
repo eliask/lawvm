@@ -1363,6 +1363,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_binder_terminal_first.py",
         "test_fi_structural_replace_consumer.py",
         "test_fi_selected_family_predecessor_absence.py",
+        # Selected-binding completer exception-surface + account-conservation
+        # adversarial tests — same selected-family/shard owner.
+        "test_fi_selected_binding_exception_surface.py",
         "test_fi_second_eligible_shape.py",
         "test_fi_history_pit_e2.py",
         # Checked-transition history ingress: the Finland adapter and its

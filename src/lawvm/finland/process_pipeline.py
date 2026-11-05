@@ -132,6 +132,7 @@ from lawvm.finland.actual_enacted_fixed_date_plan import (
     FinlandActualEnactedFixedDateClosureProposition,
     FinlandActualEnactedFixedDateClosureReason,
     FinlandActualEnactedFixedDateClosedInput,
+    FinlandActualEnactedFixedDateClosureAdmissionError,
     FinlandActualEnactedFixedDatePlan,
     FinlandActualEnactedFixedDatePlanAccount,
     FinlandActualEnactedFixedDatePlanInput,
@@ -1638,10 +1639,23 @@ def _build_checked_fixed_date_plan(
             "product",
             "return Produced, PlanUnavailable, or PlanContradicted before verification",
         )
-    verification = verify_finland_actual_enacted_fixed_date_plan(
-        closed_input=closed_input,
-        product=product,
-    )
+    try:
+        verification = verify_finland_actual_enacted_fixed_date_plan(
+            closed_input=closed_input,
+            product=product,
+        )
+    except FinlandFixedDatePlanRouteAdmissionError:
+        raise
+    except ValueError as verify_error:
+        # Checked-plan verification refusals belong to the route-admission
+        # surface; the typed family keeps their verbatim detail so the
+        # selected-binding exception completer can pass them through
+        # instead of masking them as compilation failures.
+        raise FinlandFixedDatePlanRouteAdmissionError(
+            "FI_FIXED_DATE_PLAN_ROUTE_CHECKED_PLAN_VERIFY",
+            "checked_plan.verification",
+            str(verify_error),
+        ) from verify_error
     if type(verification) is FinlandActualEnactedFixedDatePlanVerificationDisagreement:
         raise FinlandFixedDatePlanRouteDisagreement(
             disagreement=verification,
@@ -1656,12 +1670,23 @@ def _build_checked_fixed_date_plan(
             "return the exact typed plan Agreement or Disagreement",
         )
     programme_consumption = product.programme_consumption
-    checked_plan = FinlandCheckedActualEnactedFixedDatePlan(
-        closed_input=closed_input,
-        product=product,
-        agreement=verification,
-        programme_consumption=programme_consumption,
-    )
+    try:
+        checked_plan = FinlandCheckedActualEnactedFixedDatePlan(
+            closed_input=closed_input,
+            product=product,
+            agreement=verification,
+            programme_consumption=programme_consumption,
+        )
+    except FinlandFixedDatePlanRouteAdmissionError:
+        raise
+    except ValueError as checked_error:
+        # The checked report's own consistency guard belongs to the same
+        # route-admission surface; verbatim detail is preserved.
+        raise FinlandFixedDatePlanRouteAdmissionError(
+            "FI_FIXED_DATE_PLAN_ROUTE_CHECKED_PLAN_SUBJECT",
+            "checked_plan.agreement",
+            str(checked_error),
+        ) from checked_error
     return checked_plan
 
 
@@ -2486,7 +2511,7 @@ def process_muutoslaki(
             ):
                 process_call.selected_compilation_binding_out.append(selected_binding)
             result = process_muutoslaki_resolved(process_call)
-        except BaseException as upstream_error:
+        except Exception as upstream_error:
             try:
                 complete_finland_source_formula_occurrence_slot(
                     source_formula_request,
@@ -2517,6 +2542,35 @@ def process_muutoslaki(
                     if selected_binding.account is None:
                         selected_binding.account = upstream_error.account
                         selected_binding.unpublished_terminal = None
+                    mirror_selected_account_to_sink(
+                        selected_binding, selected_accounts_sink
+                    )
+                    raise
+                if isinstance(
+                    upstream_error,
+                    (
+                        FinlandFixedDatePlanRouteBlocked,
+                        FinlandFixedDatePlanRouteAdmissionError,
+                        FinlandFixedDatePlanRouteDisagreement,
+                        FinlandActualEnactedFixedDateClosureAdmissionError,
+                        FinlandCompiledExactSectionReplaceHandoffDisagreement,
+                        FinlandCompiledExactSectionReplaceUnknownVerificationResult,
+                        AssertionError,
+                        KeyError,
+                        TypeError,
+                        IndexError,
+                        AttributeError,
+                        RuntimeError,
+                        OSError,
+                    ),
+                ):
+                    # Typed fixed-date route refusals are not compilation
+                    # failures: complete the still-open attempt for total
+                    # seed->terminal accounting, then propagate the original
+                    # surface so route consumers keep the advertised block.
+                    complete_selected_binding_for_exception(
+                        selected_binding, upstream_error
+                    )
                     mirror_selected_account_to_sink(
                         selected_binding, selected_accounts_sink
                     )
@@ -2668,7 +2722,7 @@ def process_muutoslaki_resolved(
             ),
             selected_binding=selected_binding,
         )
-    except BaseException as upstream_error:
+    except Exception as upstream_error:
         if selected_binding is None:
             raise
         from lawvm.finland.compiler_source_selection.process_handoff import (
@@ -2691,6 +2745,27 @@ def process_muutoslaki_resolved(
             selected_binding, upstream_error
         )
         mirror_selected_account_to_sink(selected_binding, selected_accounts_sink)
+        if isinstance(
+            upstream_error,
+            (
+                FinlandFixedDatePlanRouteBlocked,
+                FinlandFixedDatePlanRouteAdmissionError,
+                FinlandFixedDatePlanRouteDisagreement,
+                FinlandActualEnactedFixedDateClosureAdmissionError,
+                FinlandCompiledExactSectionReplaceHandoffDisagreement,
+                FinlandCompiledExactSectionReplaceUnknownVerificationResult,
+                AssertionError,
+                KeyError,
+                TypeError,
+                IndexError,
+                AttributeError,
+                RuntimeError,
+                OSError,
+            ),
+        ):
+            # Typed fixed-date route refusals keep their original surface
+            # after accounting; they are not compilation failures.
+            raise
         raise SelectedCompilerSourceCompilationFailure(
             account=account,
             staged_result=selected_binding.staged_result,

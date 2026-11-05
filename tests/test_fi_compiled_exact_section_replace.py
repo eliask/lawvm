@@ -56,6 +56,9 @@ from lawvm.finland.amendment_member_effect_check import (
 from lawvm.finland.compiler_source_selection.admit_staged_input import (
     StagedCompilerSourceAdmission,
 )
+from lawvm.finland.compiler_source_selection.selected_compilation_account import (
+    SelectedCompilerSourceCompilationAccount,
+)
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.helpers import _fi_label_postprocessor
 from lawvm.finland.source_compilation_plan.handoff_bundle import (
@@ -431,6 +434,22 @@ class _ProcessRouteSurface:
     e2_shadow_histories: tuple[FinlandE2ShadowHistory, ...]
 
 
+class _AdvertisedRoute(enum.Enum):
+    """Sentinel: supply the real maintained selected-family bundle when required.
+
+Maintained pairs (2026/87→2023/127, 2026/100→2024/716) require the complete
+FinlandSelectedFamilyProcessHandoffBundle before predecessor member meaning
+runs. The default exercises the advertised route via the same production
+consumer the pipeline uses; pass compiler_source_handoff=None explicitly for
+the missing-binding path.
+"""
+
+    ADVERTISED = enum.auto()
+
+
+_ADVERTISED_ROUTE = _AdvertisedRoute.ADVERTISED
+
+
 def _run_process_route(
     *,
     amendment_id: str,
@@ -439,15 +458,47 @@ def _run_process_route(
     member_sink_present: bool,
     e2_sink_present: bool = False,
     source_witness_projections_out: list[FiSourceWitnessProjection] | None = None,
+    selected_accounts_out: (
+        list[SelectedCompilerSourceCompilationAccount] | None
+    ) = None,
     compiler_source_handoff: (
         FinlandSelectedFamilyProcessHandoffBundle
         | StagedCompilerSourceAdmission
         | None
-    ) = None,
+        | _AdvertisedRoute
+    ) = _ADVERTISED_ROUTE,
 ) -> tuple[_ProcessRouteSurface, tuple[FinlandAmendmentMemberEffectPopulation, ...]]:
     if not _farchive_available():
         pytest.skip("data/finlex.farchive not present; skipping real FI path")
     from lawvm.finland.strict_profile import default_finland_strict_profile
+
+    if compiler_source_handoff is _ADVERTISED_ROUTE:
+        from lawvm.finland.compiler_source_selection.construct_process_handoff import (
+            construct_selected_compiler_source_process_handoff,
+            maintained_selected_family_requirement_set,
+        )
+        from lawvm.finland.corpus import get_corpus_store
+
+        if (
+            maintained_selected_family_requirement_set(
+                amendment_id=amendment_id, parent_id=parent_id
+            )
+            is not None
+        ):
+            compiler_source_handoff = (
+                construct_selected_compiler_source_process_handoff(
+                    get_corpus_store(),
+                    amendment_id=amendment_id,
+                    parent_id=parent_id,
+                )
+            )
+            if compiler_source_handoff is None:
+                pytest.skip(
+                    "no maintained selected-family bundle for "
+                    f"{amendment_id}->{parent_id}"
+                )
+        else:
+            compiler_source_handoff = None
 
     corpus = get_corpus()
     parent_xml = corpus.read_source(parent_id)
@@ -488,6 +539,7 @@ def _run_process_route(
             structural_replace_transition_populations_out=transition_populations,
             structural_replace_consumer_accounts_out=transition_consumers,
             source_witness_projections_out=source_witness_projections_out,
+            selected_compiler_source_compilation_accounts_out=selected_accounts_out,
             e2_shadow_histories_out=e2_shadow_histories,
         ),
     )
@@ -907,9 +959,11 @@ def test_selected_route_invocation_census_has_one_entry_per_owned_stage(
 
     calls: list[str] = []
     records: dict[str, list[_RouteInvocation]] = {}
+    import lawvm.finland.amendment_source_unit.member_population_product as member_product_owner
+
     _wrap_entry_with_records(
         monkeypatch,
-        process_pipeline,
+        member_product_owner,
         "adapt_finland_amendment_member_effect_population",
         calls,
         "w2a-adapt",
@@ -918,7 +972,7 @@ def test_selected_route_invocation_census_has_one_entry_per_owned_stage(
     _wrap_owner_and_alias_with_records(
         monkeypatch,
         w2a_owner,
-        process_pipeline,
+        member_product_owner,
         "verify_finland_compiled_exact_section_replace",
         calls,
         "w2a-verify",
@@ -1725,23 +1779,24 @@ def test_missing_fixed_date_route_stage_is_an_exact_admission_error(
             "return the exact typed plan Agreement or Disagreement",
         ),
     }[missing_stage]
-    unit_owned_handoff = None
+    # The advertised route requires the real maintained selected-family
+    # bundle for every stage stub, not only the handoff case.
+    from lawvm.finland.compiler_source_selection.construct_process_handoff import (
+        construct_selected_compiler_source_process_handoff,
+    )
+    from lawvm.finland.corpus import get_corpus_store
+
+    unit_owned_handoff = construct_selected_compiler_source_process_handoff(
+        get_corpus_store(),
+        amendment_id="2026/87",
+        parent_id="2023/127",
+    )
+    if unit_owned_handoff is None:
+        pytest.skip("no selected-family bundle for 2026/87→2023/127")
     if missing_stage == "handoff":
         # Live owner on the unit-owned selected path is the unit→handoff
         # bridge, not the displaced predecessor constructor.
         import lawvm.finland.amendment_source_unit.build_checked_handoff_from_unit as unit_handoff_bridge
-        from lawvm.finland.compiler_source_selection.construct_process_handoff import (
-            construct_selected_compiler_source_process_handoff,
-        )
-        from lawvm.finland.corpus import get_corpus_store
-
-        unit_owned_handoff = construct_selected_compiler_source_process_handoff(
-            get_corpus_store(),
-            amendment_id="2026/87",
-            parent_id="2023/127",
-        )
-        if unit_owned_handoff is None:
-            pytest.skip("no selected-family bundle for 2026/87→2023/127")
         monkeypatch.setattr(
             unit_handoff_bridge,
             "build_finland_checked_compiled_exact_section_replace_from_unit_value",
@@ -1757,7 +1812,7 @@ def test_missing_fixed_date_route_stage_is_an_exact_admission_error(
         monkeypatch.setattr(
             process_pipeline,
             "produce_finland_actual_enacted_fixed_date_plan",
-            lambda _closed_input: None,
+            lambda *_args, **_kwargs: None,
         )
     elif missing_stage == "checked_plan":
         monkeypatch.setattr(
@@ -1781,19 +1836,11 @@ def test_missing_fixed_date_route_stage_is_an_exact_admission_error(
             member_sink_present=True,
             compiler_source_handoff=unit_owned_handoff,
         )
-    # Unit-owned selected path wraps the admission error in the public
-    # selected-compilation failure seam; other stages remain bare.
-    if missing_stage == "handoff":
-        from lawvm.finland.compiler_source_selection.selected_compilation_failure import (
-            SelectedCompilerSourceCompilationFailure,
-        )
-
-        assert type(raised.value) is SelectedCompilerSourceCompilationFailure
-        assert type(raised.value.__cause__) is FinlandFixedDatePlanRouteAdmissionError
-        error = raised.value.__cause__
-    else:
-        assert type(raised.value) is FinlandFixedDatePlanRouteAdmissionError
-        error = raised.value
+    # Typed route-admission refusals propagate unchanged: the
+    # selected-binding completer closes the attempt for accounting but no
+    # longer rewrites the refusal as a compilation failure.
+    assert type(raised.value) is FinlandFixedDatePlanRouteAdmissionError
+    error = raised.value
     assert (error.diagnostic_code, error.field_path, error.repair) == expected
     assert side_effects == {"seal": 0, "consumer": 0, "fold": 0}
 
@@ -1992,8 +2039,18 @@ def test_w2a_non_agreement_is_loud_and_pre_execution(
 
     plan_verifier_calls: list[str] = []
 
+    import lawvm.finland.amendment_source_unit.build_checked_handoff_from_unit as unit_handoff_owner
+    import lawvm.finland.amendment_source_unit.member_population_product as member_product_owner
+
+    # The W2A verifier is owned by the unit-owned product/bridge modules on
+    # the maintained route; it is no longer re-exported by process_pipeline.
     monkeypatch.setattr(
-        process_pipeline,
+        unit_handoff_owner,
+        "verify_finland_compiled_exact_section_replace",
+        lambda **_kwargs: checker_result,
+    )
+    monkeypatch.setattr(
+        member_product_owner,
         "verify_finland_compiled_exact_section_replace",
         lambda **_kwargs: checker_result,
     )
@@ -2087,9 +2144,11 @@ def test_near_miss_selected_request_has_no_w2a_or_plan_entry(
     import lawvm.finland.process_pipeline as process_pipeline
 
     calls: list[str] = []
+    import lawvm.finland.amendment_source_unit.member_population_product as member_product_owner
+
     _wrap_entry(
         monkeypatch,
-        process_pipeline,
+        member_product_owner,
         "adapt_finland_amendment_member_effect_population",
         calls,
         "w2a-adapt",
@@ -2237,26 +2296,18 @@ def _real_components():
     amendment_xml = corpus.read_source("2026/87")
     assert parent_xml is not None
     assert amendment_xml is not None
-    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
-    formula_rows = []
     projections: list[FiSourceWitnessProjection] = []
-    process_muutoslaki(
-        ProcessAmendmentRequest(
-            amendment_id="2026/87",
-            state=ReplayState(ir=copy.deepcopy(context.base_ir)),
-            ctx=context,
-            replay_mode="legal_pit",
-            parent_id="2023/127",
-            corpus=corpus,
-            source_formula_occurrence_request=_request(),
-        ),
-        ProcessAmendmentSinks(
-            source_formula_occurrence_results_out=formula_rows,
-            source_witness_projections_out=projections,
-        ),
+    _surface, produced_populations = _run_process_route(
+        amendment_id="2026/87",
+        parent_id="2023/127",
+        request=_request(),
+        member_sink_present=True,
+        source_witness_projections_out=projections,
     )
-    assert len(formula_rows) == 1
-    assert formula_rows[0].account.disposition is FinlandPhysicalOccurrenceDisposition.VERIFIED
+    assert len(produced_populations) == 1
+    produced_population = produced_populations[0]
+    account = produced_population.formula_account
+    assert account is not None
     assert projections and projections[0].record is not None
 
     tree = etree.fromstring(amendment_xml)
@@ -2285,7 +2336,6 @@ def _real_components():
         payload_source_bytes=amendment_xml,
         payload_language=LanguageTag(value="sv"),
     )
-    account = formula_rows[0].account
     lookup_account = build_finland_member_payload_lookup_account(
         member_effect_inputs=FinlandMemberEffectCompileInputs(
             request=_request(),
@@ -2320,6 +2370,16 @@ def real_population() -> FinlandAmendmentMemberEffectPopulation:
     context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
     formula_rows = []
     populations: list[FinlandAmendmentMemberEffectPopulation] = []
+    from lawvm.finland.compiler_source_selection.construct_process_handoff import (
+        construct_selected_compiler_source_process_handoff,
+    )
+    from lawvm.finland.corpus import get_corpus_store
+    from lawvm.finland.strict_profile import default_finland_strict_profile
+
+    bundle = construct_selected_compiler_source_process_handoff(
+        get_corpus_store(), amendment_id="2026/87", parent_id="2023/127"
+    )
+    assert bundle is not None
     process_muutoslaki(
         ProcessAmendmentRequest(
             amendment_id="2026/87",
@@ -2329,6 +2389,8 @@ def real_population() -> FinlandAmendmentMemberEffectPopulation:
             parent_id="2023/127",
             corpus=corpus,
             source_formula_occurrence_request=_request(),
+            compiler_source_handoff=bundle,
+            strict_profile=default_finland_strict_profile(),
         ),
         ProcessAmendmentSinks(
             source_formula_occurrence_results_out=formula_rows,

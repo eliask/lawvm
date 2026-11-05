@@ -752,6 +752,7 @@ _PLANNER_ENUM_SPECIES = frozenset(
 _RICH_INPUT_CARRIER_SPECIES = frozenset(
     {
         "FinlandActualEnactedFixedDatePlanProfile",
+        "FinlandActualEnactedFixedDateProgrammeReceipt",
         "FinlandActualEnactedFixedDateFactInput",
         "FinlandActualEnactedFixedDateFactPopulation",
         "FinlandActualEnactedFixedDatePlanInput",
