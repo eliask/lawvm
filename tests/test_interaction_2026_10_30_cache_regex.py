@@ -122,28 +122,33 @@ def test_scope_label_patterns_are_compiled_once() -> None:
 
 
 def test_nz_parse_cache_misses_when_bytes_differ() -> None:
-    class _Parsed:
-        def __init__(self, payload: bytes) -> None:
-            self.payload = payload
+    from lawvm.new_zealand.source_tree import (
+        NZSourceDocument,
+        _parse_nz_source_document_uncached,
+    )
 
     seen: list[bytes] = []
 
-    def parser(xml_bytes: bytes, *, xml_locator: str, version_id: str) -> _Parsed:
-        del xml_locator, version_id
+    def parser(
+        xml_bytes: bytes, *, xml_locator: str, version_id: str
+    ) -> NZSourceDocument:
         seen.append(xml_bytes)
-        return _Parsed(xml_bytes)
+        return _parse_nz_source_document_uncached(
+            xml_bytes, xml_locator=xml_locator, version_id=version_id
+        )
 
     cache = CorpusRunCache()
     first = cache.parse_document(b"<a/>", xml_locator="loc", version_id="v1", parser=parser)
     second = cache.parse_document(b"<b/>", xml_locator="loc", version_id="v1", parser=parser)
     third = cache.parse_document(b"<b/>", xml_locator="loc", version_id="v1", parser=parser)
-    assert first.payload == b"<a/>"
-    assert second.payload == b"<b/>"
+    assert isinstance(first, NZSourceDocument)
+    assert isinstance(second, NZSourceDocument)
+    assert first is not second
     assert third is second
     assert seen == [b"<a/>", b"<b/>"]
     empty_a = cache.parse_document(b"<a/>", xml_locator="", version_id="v1", parser=parser)
     empty_b = cache.parse_document(b"<a/>", xml_locator="", version_id="v1", parser=parser)
-    assert empty_a.payload == empty_b.payload == b"<a/>"
+    assert empty_a == empty_b
     assert empty_a is not empty_b
 
 

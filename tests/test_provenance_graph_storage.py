@@ -766,13 +766,13 @@ def test_canonical_mapping_reorder_is_a_retry_preserving_first_bytes(tmp_path: P
         second = replace(first, value={"z": "last", "nested": {"y": True, "x": 1}})
         key = first.assertion_id
     store = GraphStore(tmp_path)
-    if attestation:
+    if isinstance(first, ProvenanceAttestation):
         store.write_attestation(first)
     else:
         store.write_assertion(first)
     path = store._objects_dir() / f"{key}.json"
     original = path.read_bytes()
-    if attestation:
+    if isinstance(second, ProvenanceAttestation):
         store.write_attestation(second)
         assert store.read_attestation(key) == first == second
     else:
