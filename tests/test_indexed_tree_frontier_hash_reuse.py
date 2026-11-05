@@ -8,6 +8,8 @@ from lawvm.core.semantic_types import IRNodeKind
 class _CountingLabel(str):
     """Count structural-hash encodings of one label without changing its text."""
 
+    encodes: int
+
     def __new__(cls, value: str) -> "_CountingLabel":
         label = str.__new__(cls, value)
         label.encodes = 0

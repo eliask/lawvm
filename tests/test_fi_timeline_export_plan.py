@@ -7256,6 +7256,7 @@ def test_fragmentary_shell_keeps_subsection_omitted_by_a_new_heading() -> None:
     assert pathologies == []
     assert len(rows) == 1
     assert rows[0].payload == kept
+    assert rows[0].payload is not None
     assert rows[0].payload != source_payload
     assert "old 2" in irnode_to_text(rows[0].payload)
     assert "new 1" in irnode_to_text(rows[0].payload)
@@ -7598,6 +7599,7 @@ def test_fragmentary_shell_does_not_keep_a_tail_apply_drops() -> None:
     assert pathologies == []
     assert len(rows) == 1
     assert rows[0].payload == dropped
+    assert rows[0].payload is not None
     assert "old 2" not in irnode_to_text(rows[0].payload)
     assert FI_FRAGMENTARY_SECTION_SHELL_PROJECTION_RULE_ID in rows[0].provenance_tags
 

@@ -179,10 +179,6 @@ def test_live_gate_refuses_wrong_root_ordinal_and_chapter_without_deleting() -> 
 
     body = _occupied_body()
     before = _texts(body)
-    open_dates = {
-        "effective": _OPEN_OCCUPANT_EFFECTIVE,
-        "expires": "",
-    }
     cases = [
         LegalAddress(path=_SLOT.path, root="supplements"),
         LegalAddress(path=_SLOT.path, ordinals=((1, 2),)),
@@ -191,7 +187,7 @@ def test_live_gate_refuses_wrong_root_ordinal_and_chapter_without_deleting() -> 
     for address in cases:
         state, findings = _gate(
             _insert_rop(address),
-            [_row(_SLOT, **open_dates)],
+            [_row(_SLOT, effective=_OPEN_OCCUPANT_EFFECTIVE, expires="")],
             body,
         )
         _assert_blocked(findings)

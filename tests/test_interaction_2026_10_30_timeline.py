@@ -770,8 +770,9 @@ def test_base_seed_iterator_keeps_the_appendix_out_of_the_body() -> None:
         root="supplements",
     )
     assert appendix_section in timelines
-    assert timelines[appendix_section].versions[0].content is not None
-    assert timelines[appendix_section].versions[0].content.text == "APPENDIX_KEEP"
+    appendix_content = timelines[appendix_section].versions[0].content
+    assert appendix_content is not None
+    assert appendix_content.text == "APPENDIX_KEEP"
     pit = materialize_pit(timelines, _AS_OF, base=base)
     _assert_appendix_once(pit, body_text="BODY_OLD")
 

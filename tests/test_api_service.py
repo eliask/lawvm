@@ -1964,7 +1964,7 @@ def test_compare_result_rejects_a_selected_side_with_a_blocking_account() -> Non
 def test_remote_sdk_state_conserves_a_valid_blocking_account(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from lawvm.api.domain import StateQuery
+    from lawvm.api.domain import StateQuery, StateResult
     from lawvm.api.sdk import RemoteService
     from lawvm.api.service import default_release
 
@@ -1977,6 +1977,7 @@ def test_remote_sdk_state_conserves_a_valid_blocking_account(
     result = remote.state(
         StateQuery(statute_id="9/2023", provision="section:1", as_of="2024-01-01")
     )
+    assert isinstance(result, StateResult)
     assert result.status == "materialization_unverified"
     from lawvm.api.domain import to_jsonable as _tj3
 
@@ -1986,7 +1987,7 @@ def test_remote_sdk_state_conserves_a_valid_blocking_account(
 def test_remote_sdk_compare_validates_the_wire_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from lawvm.api.sdk import RemoteService
+    from lawvm.api.sdk import ProjectedDetail, RemoteService
 
     remote = RemoteService("http://lawvm.invalid")
     laundered = {
@@ -2012,6 +2013,7 @@ def test_remote_sdk_compare_validates_the_wire_result(
     }
     monkeypatch.setattr(remote, "_post", lambda _path, _body, **_kwargs: {"data": coherent})
     result = remote.compare({"left": {}, "right": {}})
+    assert isinstance(result, Mapping) and not isinstance(result, ProjectedDetail)
     assert result["comparison_status"] == "unavailable_state"
 
 
@@ -2332,7 +2334,7 @@ def test_remote_sdk_compare_returns_the_validated_snapshot(
     """The compare boundary admits only the closed JSON carrier grammar: a
     two-faced Mapping subclass is refused outright at the freeze boundary,
     and an honest payload comes back as the frozen rebuilt snapshot."""
-    from lawvm.api.sdk import RemoteService
+    from lawvm.api.sdk import ProjectedDetail, RemoteService
 
     coherent = {
         "comparison_status": "unavailable_state",
@@ -2356,6 +2358,7 @@ def test_remote_sdk_compare_returns_the_validated_snapshot(
     honest = {k: v for k, v in coherent.items()}
     monkeypatch.setattr(remote, "_post", lambda _path, _body, **_kwargs: {"data": honest})
     result = remote.compare({})
+    assert isinstance(result, Mapping) and not isinstance(result, ProjectedDetail)
     assert result is not honest
     assert result["comparison_status"] == "unavailable_state"
     assert result["left_status"] == "materialization_unverified"
