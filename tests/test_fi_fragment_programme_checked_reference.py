@@ -5,7 +5,7 @@ without a checked origin. ``2024/716`` and abridged ``1990/1295`` stay withheld.
 The reference authorizes no mutation and is not a full-work origin.
 """
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 import pytest
 
@@ -296,7 +296,7 @@ def test_unready_and_abridged_works_stay_withheld() -> None:
         ) == ()
 
 
-def test_one_citation_checks_the_ready_account_once() -> None:
+def test_one_citation_checks_the_ready_account_once(monkeypatch: pytest.MonkeyPatch) -> None:
     """The citation checks one account once. A later receive checks again.
 
     The checked-account predicate still recomputes. This does not cache that
@@ -306,47 +306,60 @@ def test_one_citation_checks_the_ready_account_once() -> None:
     import traceback
 
     import lawvm.finland.enactment_genesis.fragment_programme_claims as claims
+    from lawvm.finland.enactment_genesis.account import FinlandEnactmentGenesisComputation
+    from lawvm.finland.enactment_genesis.request import FinlandEnactmentGenesisRequest
+
+    @dataclass(frozen=True)
+    class _ObservedCitationCall:
+        """One atomic actual citation-check call retained for the receiving consumer."""
+
+        account: claims.FragmentProgrammeClaimAccount
+        request: FinlandEnactmentGenesisRequest
+        genesis: FinlandEnactmentGenesisComputation
+        cut2_account_root: str
+        ordered_contribution_keys: tuple[str, ...]
 
     real = claims.check_fragment_programme_claims
     citation_roots: list[str] = []
-    captured: dict[str, object] = {}
+    captured: _ObservedCitationCall | None = None
     receiving = False
     receive_roots: list[str] = []
 
     def wrapped(*args, **kwargs):
+        nonlocal captured
         names = [frame.name for frame in traceback.extract_stack()[:-1]]
         account = args[2]
         direct = names[-1] == "_receive_exact_claim_account"
         if direct and "fragment_programme_citation_subject" in names:
             citation_roots.append(account.account_root)
-            captured["request"] = args[0]
-            captured["genesis"] = args[1]
-            captured["account"] = account
-            captured["cut2_account_root"] = kwargs["cut2_account_root"]
-            captured["ordered_contribution_keys"] = kwargs["ordered_contribution_keys"]
+            captured = _ObservedCitationCall(
+                account=args[2],
+                request=args[0],
+                genesis=args[1],
+                cut2_account_root=kwargs["cut2_account_root"],
+                ordered_contribution_keys=kwargs["ordered_contribution_keys"],
+            )
         elif receiving and names[-1] == "shared_exact_checked_account_ready":
             receive_roots.append(account.account_root)
         return real(*args, **kwargs)
 
     request, _genesis = _request_for("2023/127")
-    claims.check_fragment_programme_claims = wrapped
-    try:
-        reference = cite_fragment_programme_checked_reference(request)
-        assert reference.outcome is FragmentProgrammeCitationOutcome.CITED
-        assert reference.full_work_checked_origin is None
-        assert reference.authorizes_mutation is False
-        assert citation_roots == [reference.fpcp_account_root]
-        receiving = True
-        ready = claims.shared_exact_checked_account_ready(
-            captured["account"],
-            (),
-            captured["request"],
-            captured["genesis"],
-            cut2_account_root=captured["cut2_account_root"],
-            ordered_contribution_keys=captured["ordered_contribution_keys"],
-        )
-    finally:
-        claims.check_fragment_programme_claims = real
+    monkeypatch.setattr(claims, "check_fragment_programme_claims", wrapped)
+    reference = cite_fragment_programme_checked_reference(request)
+    assert reference.outcome is FragmentProgrammeCitationOutcome.CITED
+    assert reference.full_work_checked_origin is None
+    assert reference.authorizes_mutation is False
+    assert citation_roots == [reference.fpcp_account_root]
+    receiving = True
+    assert captured is not None
+    ready = claims.shared_exact_checked_account_ready(
+        captured.account,
+        (),
+        captured.request,
+        captured.genesis,
+        cut2_account_root=captured.cut2_account_root,
+        ordered_contribution_keys=captured.ordered_contribution_keys,
+    )
     assert ready is True
     assert receive_roots == [reference.fpcp_account_root]
 
