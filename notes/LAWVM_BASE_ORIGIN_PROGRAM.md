@@ -285,6 +285,13 @@ withholds at that boundary. A consumer receives the origin only by
 `check_finland_base_origin`, which recomputes it from the original operands.
 The origin carries the cited programme and its source-owned temporal claims;
 it plans no genesis wave and is not a `BaseHistoryOrigin`.
+`checked_base_legal_state` is the cut owner's base adapter: it recomputes the
+origin, closes title, body sections and proved-absent attachments through
+`close_address_closed_legal_state` into one full-work V1 value (documentary
+compartments as evidence outside it), and returns
+`CheckedBaseLegalState(value, ENACTMENT_GENESIS, origin_root)` or
+`BaseOriginUnavailable`. The serving route does not yet reach it: no archived
+publisher package capture forms the scope request there.
 
 The current package documentary profile derives declared title and printed
 role/person values from bounded canonical source frames, including the actual

@@ -61,6 +61,8 @@ if TYPE_CHECKING:
         QualifiedFinnishOriginalRegime,
         SourceRegimeProductKind,
     )
+    from lawvm.core.address_closed_legal_state import DocumentaryCompartmentEvidence
+    from lawvm.core.selected_legal_state_cut import BaseOriginUnavailable, CheckedBaseLegalState
     from lawvm.finland.enactment_genesis.body_fragment_composition import (
         FinlandBaseBodyFragmentComputation,
         SourceOwnedProgrammeClosure,
@@ -221,7 +223,8 @@ class CheckedFinlandBaseOrigin:
     and ``source_owned_closure`` its source-owned temporal claims; neither is
     a planned genesis wave or an effective legal state. The product is the
     Finnish expression as published, never multilingual or rectified.
-    A consumer receives an origin only through ``check_finland_base_origin``.
+    A consumer receives an origin only through ``check_finland_base_origin``,
+    and the cut owner's base slot only through ``checked_base_legal_state``.
     """
 
     profile_id: str
@@ -234,6 +237,9 @@ class CheckedFinlandBaseOrigin:
     operative_attachments: tuple[()]
     programme: "FragmentProgrammeCheckedReference"
     source_owned_closure: "SourceOwnedProgrammeClosure"
+    # Each present preface/preamble/conclusions compartment, bound to the
+    # frozen syntax: evidence outside the value.
+    documentary_compartments: tuple["DocumentaryCompartmentEvidence", ...]
     origin_root: str = field(init=False)
 
     def __post_init__(self) -> None:
@@ -259,6 +265,9 @@ class CheckedFinlandBaseOrigin:
             "operative_attachments": [],
             "programme_reference_root": self.programme.reference_root,
             "source_owned_closure_root": self.source_owned_closure.owner_account_root,
+            "documentary_compartments": [
+                [item.kind.value, item.source_root] for item in self.documentary_compartments
+            ],
         }))
 
 
@@ -1434,6 +1443,7 @@ def _checked_finnish_base_origin(
     from lawvm.finland.enactment_genesis.original_source_scope import (
         FI_LEGAL_STATE_PROFILE_PREMISE,
         OriginalSourceDispositionKind,
+        documentary_compartment_evidence,
         selected_body_section_eids,
     )
 
@@ -1488,6 +1498,7 @@ def _checked_finnish_base_origin(
         or len({section.section_occurrence_id for section in sections}) != len(sections)
         or any(section.revision_id != regime.revision_id for section in sections)
         or [section.source_order for section in sections] != list(range(len(sections)))
+        or any(section.section_value is None for section in sections)
     ):
         return None
     return CheckedFinlandBaseOrigin(
@@ -1501,6 +1512,62 @@ def _checked_finnish_base_origin(
         operative_attachments=(),
         programme=programme,
         source_owned_closure=composition.source_owned_closure,
+        documentary_compartments=documentary_compartment_evidence(syntax),
+    )
+
+
+def checked_base_legal_state(
+    request: OriginalSourceScopeRequest,
+    composition: FinlandBaseBodyFragmentComputation,
+    source_scope: OriginalSourceScopeComputation,
+) -> "CheckedBaseLegalState | BaseOriginUnavailable":
+    """The cut owner's base slot, from the origin this receiver recomputes.
+
+    The checked origin's title, body sections and proved-absent attachments
+    close through ``close_address_closed_legal_state`` into one full-work V1
+    value; its documentary compartments ride along as evidence outside it.
+    No origin, or a value that does not close, is ``BaseOriginUnavailable``
+    bound to the receipt or the origin root. This is not a parallel value.
+    """
+    from lawvm.core.address_closed_legal_state import (
+        AddressClosedClosureProduced,
+        AddressClosedForestInput,
+        AttachmentCompleteness,
+        LegalStateScope,
+        LegalTitleText,
+        close_address_closed_legal_state,
+    )
+    from lawvm.core.selected_legal_state_cut import (
+        BaseOriginMode,
+        BaseOriginUnavailable,
+        CheckedBaseLegalState,
+    )
+
+    received = consume_full_scope_whole_work_original(request, composition, source_scope)
+    origin = received.full_work_checked_origin
+    if origin is None:
+        return BaseOriginUnavailable(evidence_root=leaf_hash(_CHECKED_BASE_ORIGIN_DOMAIN, {
+            "work_id": received.work_id,
+            "withhold_reason": None if received.withhold_reason is None else received.withhold_reason.value,
+        }))
+    values = tuple(section.section_value for section in origin.sections)
+    body = tuple(value for value in values if value is not None)
+    if len(body) != len(values):
+        return BaseOriginUnavailable(evidence_root=origin.origin_root)
+    closed = close_address_closed_legal_state(AddressClosedForestInput(
+        work_reference=origin.work_id,
+        expression_reference=origin.source_regime.revision_id,
+        scope=LegalStateScope.FULL_WORK,
+        title=LegalTitleText(text=origin.title),
+        body=IRNode(kind=IRNodeKind.BODY, children=body),
+        attachments=origin.operative_attachments,
+        attachment_completeness=AttachmentCompleteness.COMPLETE,
+        documentary=origin.documentary_compartments,
+    ))
+    if type(closed) is not AddressClosedClosureProduced:
+        return BaseOriginUnavailable(evidence_root=origin.origin_root)
+    return CheckedBaseLegalState(
+        value=closed.value, origin_mode=BaseOriginMode.ENACTMENT_GENESIS, origin_root=origin.origin_root,
     )
 
 

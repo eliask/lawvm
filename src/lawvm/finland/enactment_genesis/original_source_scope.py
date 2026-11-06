@@ -67,6 +67,8 @@ from lawvm.finland.exact_source_topology.syntax import (
     FrozenSyntaxUnitKind,
 )
 from lawvm.core.source_read_result import SourceReadResult, SourceReadProduced
+from lawvm.core.address_closed_legal_state import DocumentaryCompartmentEvidence, DocumentaryCompartmentKind
+from lawvm.substrate.roots import leaf_hash
 from lawvm.finland.original_enactment_source_completeness.package import (
     CapturedOriginalPackagePopulation, PackageMemberCoordinate,
     PackageSyntaxUnitCoordinate, DeclaredOriginalManifestation,
@@ -612,6 +614,30 @@ def selected_body_section_eids(syntax: FinlandFrozenSourceSyntax) -> tuple[str, 
                 return None
             eids.append(eid)
     return tuple(eids)
+
+
+_DOCUMENTARY_EVIDENCE_DOMAIN = "lawvm.fi.original_source_scope.documentary_compartment_evidence.v1"
+
+
+def documentary_compartment_evidence(syntax: FinlandFrozenSourceSyntax) -> tuple[DocumentaryCompartmentEvidence, ...]:
+    """One source root per present preface/preamble/conclusions compartment.
+
+    The root binds the exact frozen syntax and that compartment's element
+    occurrences, in document order. It is evidence outside the value.
+    """
+    units = index_syntax_units(syntax)
+    index = _legal_state_profile_index(units)
+    ordered = sorted(units.values(), key=lambda item: item.document_order_index)
+    out: list[DocumentaryCompartmentEvidence] = []
+    for kind in DocumentaryCompartmentKind:
+        compartment = OriginalSourceCompartment(kind.value)
+        members = [unit.unit_id for unit in ordered if index.compartments.get(unit.unit_id) is compartment]
+        if members:
+            out.append(DocumentaryCompartmentEvidence(kind=kind, source_root=leaf_hash(
+                _DOCUMENTARY_EVIDENCE_DOMAIN,
+                {"syntax_root": syntax.syntax_root, "compartment": kind.value, "units": members},
+            )))
+    return tuple(out)
 
 
 def _source_scope_from_original(

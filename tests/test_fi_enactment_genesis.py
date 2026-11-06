@@ -517,15 +517,18 @@ def test_land_modules_do_not_call_seed_or_replay_or_checked_origin() -> None:
         "residual_decision_for_occurrence",
         "_qualify_direct_section_wrapper",
     }
+    # The full-scope receiver is the one owner that mints the checked origin.
+    origin_owner = "whole_work_original_consumption.py"
     for path in package.glob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"))
+        forbidden = forbidden_names - {"CheckedFinlandBaseOrigin"} if path.name == origin_owner else forbidden_names
         for node in ast.walk(tree):
             if isinstance(node, ast.Name):
-                assert node.id not in forbidden_names, path.name
+                assert node.id not in forbidden, path.name
                 if path.name in {"check.py", "interpretation_check.py"}:
                     assert node.id not in checker_forbidden_names, path.name
             elif isinstance(node, ast.Attribute):
-                assert node.attr not in forbidden_names, path.name
+                assert node.attr not in forbidden, path.name
                 if path.name in {"check.py", "interpretation_check.py"}:
                     assert node.attr not in checker_forbidden_names, path.name
             elif isinstance(node, ast.ImportFrom) and node.module:
