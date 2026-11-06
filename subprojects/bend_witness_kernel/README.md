@@ -22,6 +22,8 @@ authority; nothing here has production authority.
   frontier, withheld equal rank, retained base vs selected version).
 - `rail.bend`    — temporary activation and cessation (two-rail
   overlay/background PIT selection).
+- `sorted_insert.bend` — sorted child insertion (the primitive behind
+  insert_sorted and move).
 - `query.bend`   — selection model (derived label index vs traversal) and
   commitment strength (attrs-blind V0 projection vs full value).
 - `LAWS.bend`    — the human-owned law statements (count: `grep -c '^law '`).
@@ -65,7 +67,7 @@ exits nonzero (never a silent skip).
     bend kernel.bend --verdict     # -> ALL PROOFS CHECK (exit 0)
     bend PROOF.bend  --verdict     # -> ALL PROOFS CHECK (exit 0)
     bend checks.bend               # -> True{}
-    uv run python diff_harness.py  # -> 35/35 checks passed (production side on host)
+    uv run python diff_harness.py  # -> 36/36 checks passed (production side on host)
 
 **Sandbox (owner rule)**: the downloaded binary is never executed on the
 host. `sandbox.py` runs every `bend` invocation (including `bend version`)
@@ -96,7 +98,7 @@ Runs all four checks above and fails closed:
   * binary sha256 != pinned, or `bend version` != `bend 2.0.39` -> exit 2
     (`/bin/true` and arbitrary substitutes are rejected before checks run);
   * any check's exit code or required output (`ALL PROOFS CHECK`, exact
-    `True{}`, `35/35 checks passed`) deviates -> exit 1, with command stderr printed.
+    `True{}`, `36/36 checks passed`) deviates -> exit 1, with command stderr printed.
 
 **CI opt-in limitation (explicit)**: this gate is NOT invoked by
 `--affected` subproject routing and is NOT part of any default gate. The
@@ -604,12 +606,37 @@ Not modeled, and outside the differential domain:
 - repeal placeholders and the detached expiry horizon;
 - overlay conflicts.
 
+## Sorted insertion — `sorted_insert.bend` (proved; production-differential)
+
+`sorted_insert.bend` transcribes `tree_ops._insert_child_sorted`, the
+child-list primitive behind `insert_sorted` and `move_at_witnessed`. The new
+child goes immediately before the first sibling of the same kind whose sort
+key is strictly greater than its own; with no such sibling it is appended.
+
+| law | statement |
+| --- | --- |
+| `ins_length` | insertion adds exactly one child |
+| `ins_conserves_siblings` | removing the inserted child gives back the original sibling list, so no other sibling is dropped, duplicated or reordered |
+| `ins_lands_once` | the inserted identity occurs exactly once in the result |
+| `ins_keeps_sorted` | if the children of kind k are in non-decreasing key order, they still are after any insertion |
+
+Production differential (`insert_sorted_differential`). Sibling lists have
+length 0..3, drawn from {section, chapter} x labels {"1", "2", "2a", "10"}
+(585 lists). Each is tried with every inserted (kind, label) of that domain,
+for 4680 rows. The model key is the rank of production
+`default_label_sort_key` over the label domain. On every row, the child
+order from `si.ins` equals production `insert_sorted`.
+
+Not modeled: the Roman-numeral run key (`_run_aware_sort_key_fn`),
+jurisdiction sort keys, and the path walk to the parent.
+
 ## Status of the laws added for the core architecture
 
 | area | law(s) | status |
 | --- | --- | --- |
 | mutation boundary (§1.0) | `boundary_remove_explained`, `boundary_insert_explained`, `boundary_replace_rekey_explained`, `boundary_replace_same_key_explained` | proved; production-differential |
 | migration (§1.6) | RENUMBER/MOVE | no law; model-accounting differential on production moves (footprint, content conservation, vacated source) |
+| sorted insertion | `ins_length`, `ins_conserves_siblings`, `ins_lands_once`, `ins_keeps_sorted` | proved; production-differential (default label sort key) |
 | transition protocol | `derive_*`, `seam_*` (8 laws) | proved; production-differential |
 | transition protocol | `seam_stale_not_adopted` | proved; MODEL-ONLY (production enforces it by interface construction, not by a check: measured) |
 | selection | `index_lookup_agrees`, `scoped_index_agrees` | proved; production-differential (production no-index scoped traversal diverges: disclosed) |

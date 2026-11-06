@@ -24,6 +24,7 @@ import ./pit.bend as pit
 import ./legal_state.bend as ls
 import ./cut.bend as cut
 import ./rail.bend as rl
+import ./sorted_insert.bend as si
 
 # ---------------------------------------------------------------------------
 # Gating: unresolved or ambiguous bindings cannot mutate.  A typed terminal
@@ -739,3 +740,35 @@ law cessation_is_background_selection:
   for +q: Nat
   {rl.all_expired(vs, q) == True{} : Bool} ->
   {rl.sel(vs, q) == rl.bsel(vs, q) : rl.R}
+
+# ---------------------------------------------------------------------------
+# Sorted insertion (sorted_insert.bend; production differential against
+# tree_ops.insert_sorted and move_at_witnessed).  Insertion adds exactly one
+# child, removing that child gives back the original sibling list (no other
+# sibling is dropped, duplicated or reordered), the inserted identity occurs
+# exactly once, and insertion keeps a sorted kind run sorted.
+# ---------------------------------------------------------------------------
+
+law ins_length:
+  for +cs: +List<si.C>
+  for +x: si.C
+  {si.len(si.ins(cs, x)) == (1n + si.len(cs) : Nat) : Nat}
+
+law ins_conserves_siblings:
+  for +cs: +List<si.C>
+  for +x: si.C
+  {si.mem_id(cs, si.c.id(x)) == False{} : Bool} ->
+  {si.rm1(si.ins(cs, x), si.c.id(x)) == cs : +List<si.C>}
+
+law ins_lands_once:
+  for +cs: +List<si.C>
+  for +x: si.C
+  {si.mem_id(cs, si.c.id(x)) == False{} : Bool} ->
+  {si.count_id(si.ins(cs, x), si.c.id(x)) == 1n : Nat}
+
+law ins_keeps_sorted:
+  for +k: Nat
+  for +cs: +List<si.C>
+  for +x: si.C
+  {si.sorted(k, cs) == True{} : Bool} ->
+  {si.sorted(k, si.ins(cs, x)) == True{} : Bool}

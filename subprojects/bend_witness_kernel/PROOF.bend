@@ -18,6 +18,7 @@ import ./pit.bend as pit
 import ./legal_state.bend as ls
 import ./cut.bend as cut
 import ./rail.bend as rl
+import ./sorted_insert.bend as si
 
 # ---------------------------------------------------------------------------
 # Proof infrastructure
@@ -5742,3 +5743,257 @@ def rq.cease(+vs: +List<rl.V>, +q: Nat, +h: {rl.all_expired(vs, q) == True{} : B
 
 def Laws.cessation_is_background_selection(vs, q, h):
   rq.cease(vs, q, h)
+
+# ---------------------------------------------------------------------------
+# Sorted insertion proofs (iq.*)
+# ---------------------------------------------------------------------------
+
+def iq.len_go(b: Bool, +c: si.C, +t: +List<si.C>, +x: si.C,
+              +ih: {si.len(si.ins(t, x)) == (1n + si.len(t) : Nat) : Nat}) -> {si.len(si.ins.go(b, c, t, x, si.ins(t, x))) == (1n + (1n + si.len(t) : Nat) : Nat) : Nat}:
+  match b:
+    case True{}:
+      {==}
+    case False{}:
+      %Equal.sym(Nat, si.len(si.ins(t, x)), (1n + si.len(t) : Nat), ih) : {(1n + _ : Nat) == (1n + (1n + si.len(t) : Nat) : Nat) : Nat}
+      {==}
+
+def iq.len(cs: +List<si.C>, +x: si.C) -> {si.len(si.ins(cs, x)) == (1n + si.len(cs) : Nat) : Nat}:
+  match cs:
+    case Nil{}:
+      {==}
+    case Con{+c, +t}:
+      iq.len_go(si.before(c, x), c, t, x, iq.len(t, x))
+
+def Laws.ins_length(cs, x):
+  iq.len(cs, x)
+
+def iq.rm_self(+x: si.C, +r: +List<si.C>, +rest: +List<si.C>) -> {si.rm1.go(Nat.is_eq(si.c.id(x), si.c.id(x)), x, r, rest) == r : +List<si.C>}:
+  %Equal.sym(Bool, Nat.is_eq(si.c.id(x), si.c.id(x)), True{}, nat_is_eq_refl(si.c.id(x))) : {si.rm1.go(_, x, r, rest) == r : +List<si.C>}
+  {==}
+
+def iq.cons_go(b: Bool, +c: si.C, +t: +List<si.C>, +x: si.C,
+               +hc: {Nat.is_eq(si.c.id(c), si.c.id(x)) == False{} : Bool},
+               +ih: {si.rm1(si.ins(t, x), si.c.id(x)) == t : +List<si.C>}) -> {si.rm1(si.ins.go(b, c, t, x, si.ins(t, x)), si.c.id(x)) == Con{c, t} : +List<si.C>}:
+  match b:
+    case True{}:
+      iq.rm_self(x, Con{c, t}, si.rm1(Con{c, t}, si.c.id(x)))
+    case False{}:
+      %Equal.sym(Bool, Nat.is_eq(si.c.id(c), si.c.id(x)), False{}, hc) : {si.rm1.go(_, c, si.ins(t, x), si.rm1(si.ins(t, x), si.c.id(x))) == Con{c, t} : +List<si.C>}
+      %Equal.sym(+List<si.C>, si.rm1(si.ins(t, x), si.c.id(x)), t, ih) : {Con{c, _} == Con{c, t} : +List<si.C>}
+      {==}
+
+def iq.cons(cs: +List<si.C>, +x: si.C, +h: {si.mem_id(cs, si.c.id(x)) == False{} : Bool}) -> {si.rm1(si.ins(cs, x), si.c.id(x)) == cs : +List<si.C>}:
+  match cs:
+    case Nil{}:
+      iq.rm_self(x, Nil{}, si.rm1(Nil{}, si.c.id(x)))
+    case Con{+c, +t}:
+      iq.cons_go(si.before(c, x), c, t, x,
+                 or_false_l(Nat.is_eq(si.c.id(c), si.c.id(x)), si.mem_id(t, si.c.id(x)), h),
+                 iq.cons(t, x, or_false_r(Nat.is_eq(si.c.id(c), si.c.id(x)), si.mem_id(t, si.c.id(x)), h)))
+
+def Laws.ins_conserves_siblings(cs, x, h):
+  iq.cons(cs, x, h)
+
+def iq.cnt0(xs: +List<si.C>, +i: Nat, +h: {si.mem_id(xs, i) == False{} : Bool}) -> {si.count_id(xs, i) == 0n : Nat}:
+  match xs:
+    case Nil{}:
+      {==}
+    case Con{+c, +t}:
+      %Equal.sym(Bool, Nat.is_eq(si.c.id(c), i), False{}, or_false_l(Nat.is_eq(si.c.id(c), i), si.mem_id(t, i), h)) : {si.count_id.hit(_, si.count_id(t, i)) == 0n : Nat}
+      iq.cnt0(t, i, or_false_r(Nat.is_eq(si.c.id(c), i), si.mem_id(t, i), h))
+
+def iq.cnt_self(+x: si.C, +rest: +List<si.C>, +h: {si.mem_id(rest, si.c.id(x)) == False{} : Bool}) -> {si.count_id(Con{x, rest}, si.c.id(x)) == 1n : Nat}:
+  %Equal.sym(Bool, Nat.is_eq(si.c.id(x), si.c.id(x)), True{}, nat_is_eq_refl(si.c.id(x))) : {si.count_id.hit(_, si.count_id(rest, si.c.id(x))) == 1n : Nat}
+  %Equal.sym(Nat, si.count_id(rest, si.c.id(x)), 0n, iq.cnt0(rest, si.c.id(x), h)) : {si.count_id.hit(True{}, _) == 1n : Nat}
+  {==}
+
+def iq.once_go(b: Bool, +c: si.C, +t: +List<si.C>, +x: si.C,
+               +h: {si.mem_id(Con{c, t}, si.c.id(x)) == False{} : Bool},
+               +ih: {si.count_id(si.ins(t, x), si.c.id(x)) == 1n : Nat}) -> {si.count_id(si.ins.go(b, c, t, x, si.ins(t, x)), si.c.id(x)) == 1n : Nat}:
+  match b:
+    case True{}:
+      iq.cnt_self(x, Con{c, t}, h)
+    case False{}:
+      %Equal.sym(Bool, Nat.is_eq(si.c.id(c), si.c.id(x)), False{}, or_false_l(Nat.is_eq(si.c.id(c), si.c.id(x)), si.mem_id(t, si.c.id(x)), h)) : {si.count_id.hit(_, si.count_id(si.ins(t, x), si.c.id(x))) == 1n : Nat}
+      ih
+
+def iq.once(cs: +List<si.C>, +x: si.C, +h: {si.mem_id(cs, si.c.id(x)) == False{} : Bool}) -> {si.count_id(si.ins(cs, x), si.c.id(x)) == 1n : Nat}:
+  match cs:
+    case Nil{}:
+      iq.cnt_self(x, Nil{}, {==})
+    case Con{+c, +t}:
+      iq.once_go(si.before(c, x), c, t, x, h,
+                 iq.once(t, x, or_false_r(Nat.is_eq(si.c.id(c), si.c.id(x)), si.mem_id(t, si.c.id(x)), h)))
+
+def Laws.ins_lands_once(cs, x, h):
+  iq.once(cs, x, h)
+
+# --- insertion keeps a sorted kind run sorted --------------------------------
+
+def iq.le_flip(+a: Nat, +b: Nat, +h: {Nat.is_le(a, b) == False{} : Bool}) -> {Nat.is_le(b, a) == True{} : Bool}:
+  match a:
+    case 0n:
+      absurd({Nat.is_le(b, 0n) == True{} : Bool}, ft_empty(Equal.trans(Bool, False{}, Nat.is_le(0n, b), True{}, Equal.sym(Bool, Nat.is_le(0n, b), False{}, h), nat_le_0(b))))
+    case 1n+p:
+      match b:
+        case 0n:
+          nat_le_0((1n + p : Nat))
+        case 1n+q:
+          iq.le_flip(p, q, h)
+
+def iq.w1(e: Bool, +m1: Nat, +m2: Nat, +y: Nat,
+          +h12: {Nat.is_le(m1, m2) == True{} : Bool},
+          +h: {(Bool.not(e) || Nat.is_le(m2, y)) == True{} : Bool}) -> {(Bool.not(e) || Nat.is_le(m1, y)) == True{} : Bool}:
+  match e:
+    case True{}:
+      nat_le_trans(m1, m2, y, h12, h)
+    case False{}:
+      {==}
+
+def iq.wk(+k: Nat, +m1: Nat, +m2: Nat, xs: +List<si.C>,
+          +h12: {Nat.is_le(m1, m2) == True{} : Bool},
+          +h: {si.all_ge(k, m2, xs) == True{} : Bool}) -> {si.all_ge(k, m1, xs) == True{} : Bool}:
+  match xs:
+    case Nil{}:
+      {==}
+    case Con{+c, +t}:
+      and_true(Bool.not(Nat.is_eq(si.c.kind(c), k)) || Nat.is_le(m1, si.c.key(c)), si.all_ge(k, m1, t),
+               iq.w1(Nat.is_eq(si.c.kind(c), k), m1, m2, si.c.key(c), h12,
+                     and_l(Bool.not(Nat.is_eq(si.c.kind(c), k)) || Nat.is_le(m2, si.c.key(c)), si.all_ge(k, m2, t), h)),
+               iq.wk(k, m1, m2, t, h12, and_r(Bool.not(Nat.is_eq(si.c.kind(c), k)) || Nat.is_le(m2, si.c.key(c)), si.all_ge(k, m2, t), h)))
+
+def iq.gi_go(b: Bool, +k: Nat, +m: Nat, +c: si.C, +t: +List<si.C>, +x: si.C,
+             +hx: {(Bool.not(Nat.is_eq(si.c.kind(x), k)) || Nat.is_le(m, si.c.key(x))) == True{} : Bool},
+             +h: {si.all_ge(k, m, Con{c, t}) == True{} : Bool},
+             +ih: {si.all_ge(k, m, si.ins(t, x)) == True{} : Bool}) -> {si.all_ge(k, m, si.ins.go(b, c, t, x, si.ins(t, x))) == True{} : Bool}:
+  match b:
+    case True{}:
+      and_true(Bool.not(Nat.is_eq(si.c.kind(x), k)) || Nat.is_le(m, si.c.key(x)), si.all_ge(k, m, Con{c, t}), hx, h)
+    case False{}:
+      and_true(Bool.not(Nat.is_eq(si.c.kind(c), k)) || Nat.is_le(m, si.c.key(c)), si.all_ge(k, m, si.ins(t, x)),
+               and_l(Bool.not(Nat.is_eq(si.c.kind(c), k)) || Nat.is_le(m, si.c.key(c)), si.all_ge(k, m, t), h), ih)
+
+def iq.gi(+k: Nat, +m: Nat, cs: +List<si.C>, +x: si.C,
+          +hx: {(Bool.not(Nat.is_eq(si.c.kind(x), k)) || Nat.is_le(m, si.c.key(x))) == True{} : Bool},
+          +h: {si.all_ge(k, m, cs) == True{} : Bool}) -> {si.all_ge(k, m, si.ins(cs, x)) == True{} : Bool}:
+  match cs:
+    case Nil{}:
+      and_true(Bool.not(Nat.is_eq(si.c.kind(x), k)) || Nat.is_le(m, si.c.key(x)), True{}, hx, {==})
+    case Con{+c, +t}:
+      iq.gi_go(si.before(c, x), k, m, c, t, x, hx, h,
+               iq.gi(k, m, t, x, hx, and_r(Bool.not(Nat.is_eq(si.c.kind(c), k)) || Nat.is_le(m, si.c.key(c)), si.all_ge(k, m, t), h)))
+
+def iq.or_nf(e: Bool, +a: Bool, +he: {e == True{} : Bool},
+             +h: {(Bool.not(e) || a) == True{} : Bool}) -> {a == True{} : Bool}:
+  match e:
+    case True{}:
+      h
+    case False{}:
+      absurd({a == True{} : Bool}, ft_empty(he))
+
+def iq.nf(y: Bool, +h: {Bool.not(y) == False{} : Bool}) -> {y == True{} : Bool}:
+  match y:
+    case True{}:
+      {==}
+    case False{}:
+      absurd({False{} == True{} : Bool}, ft_empty(Equal.sym(Bool, True{}, False{}, h)))
+
+def iq.andl_t(a: Bool, +b: Bool, +ha: {a == True{} : Bool},
+              +h: {(a && b) == False{} : Bool}) -> {b == False{} : Bool}:
+  match a:
+    case True{}:
+      h
+    case False{}:
+      absurd({b == False{} : Bool}, ft_empty(ha))
+
+def iq.eqk(+a: Nat, +b: Nat, +e: {a == b : Nat}) -> {Nat.is_eq(a, b) == True{} : Bool}:
+  %Equal.sym(Nat, a, b, e) : {Nat.is_eq(_, b) == True{} : Bool}
+  nat_is_eq_refl(b)
+
+def iq.first_t1(+k: Nat, +c: si.C, +t: +List<si.C>, +x: si.C,
+                +ekx: {si.c.kind(x) == k : Nat},
+                +hb: {si.before(c, x) == True{} : Bool},
+                +h: {si.sorted(k, Con{c, t}) == True{} : Bool}) -> {si.all_ge(k, si.c.key(x), Con{c, t}) == True{} : Bool}:
+  and_true(Bool.not(Nat.is_eq(si.c.kind(c), k)) || Nat.is_le(si.c.key(x), si.c.key(c)), si.all_ge(k, si.c.key(x), t),
+           or_self_r(Bool.not(Nat.is_eq(si.c.kind(c), k)), Nat.is_le(si.c.key(x), si.c.key(c)),
+                     iq.le_flip(si.c.key(c), si.c.key(x),
+                                not_true_false(Nat.is_le(si.c.key(c), si.c.key(x)),
+                                               and_r(Nat.is_eq(si.c.kind(c), si.c.kind(x)), Bool.not(Nat.is_le(si.c.key(c), si.c.key(x))), hb)))),
+           iq.wk(k, si.c.key(x), si.c.key(c), t,
+                 iq.le_flip(si.c.key(c), si.c.key(x),
+                            not_true_false(Nat.is_le(si.c.key(c), si.c.key(x)),
+                                           and_r(Nat.is_eq(si.c.kind(c), si.c.kind(x)), Bool.not(Nat.is_le(si.c.key(c), si.c.key(x))), hb))),
+                 iq.or_nf(Nat.is_eq(si.c.kind(c), k), si.all_ge(k, si.c.key(c), t),
+                          iq.eqk(si.c.kind(c), k,
+                                 Equal.trans(Nat, si.c.kind(c), si.c.kind(x), k,
+                                             nat_is_eq_eq(si.c.kind(c), si.c.kind(x),
+                                                          and_l(Nat.is_eq(si.c.kind(c), si.c.kind(x)), Bool.not(Nat.is_le(si.c.key(c), si.c.key(x))), hb)),
+                                             ekx)),
+                          and_l(Bool.not(Nat.is_eq(si.c.kind(c), k)) || si.all_ge(k, si.c.key(c), t), si.sorted(k, t), h))))
+
+def iq.first_t(ex: Bool, +k: Nat, +c: si.C, +t: +List<si.C>, +x: si.C,
+               +hex: {ex == Nat.is_eq(si.c.kind(x), k) : Bool},
+               +hb: {si.before(c, x) == True{} : Bool},
+               +h: {si.sorted(k, Con{c, t}) == True{} : Bool}) -> {(Bool.not(ex) || si.all_ge(k, si.c.key(x), Con{c, t})) == True{} : Bool}:
+  match ex:
+    case False{}:
+      {==}
+    case True{}:
+      iq.first_t1(k, c, t, x,
+                  nat_is_eq_eq(si.c.kind(x), k, Equal.sym(Bool, True{}, Nat.is_eq(si.c.kind(x), k), hex)), hb, h)
+
+def iq.condx(ex: Bool, +k: Nat, +c: si.C, +x: si.C,
+             +hex: {ex == Nat.is_eq(si.c.kind(x), k) : Bool},
+             +ekc: {si.c.kind(c) == k : Nat},
+             +hb: {si.before(c, x) == False{} : Bool}) -> {(Bool.not(ex) || Nat.is_le(si.c.key(c), si.c.key(x))) == True{} : Bool}:
+  match ex:
+    case False{}:
+      {==}
+    case True{}:
+      iq.nf(Nat.is_le(si.c.key(c), si.c.key(x)),
+            iq.andl_t(Nat.is_eq(si.c.kind(c), si.c.kind(x)), Bool.not(Nat.is_le(si.c.key(c), si.c.key(x))),
+                      iq.eqk(si.c.kind(c), si.c.kind(x),
+                             Equal.trans(Nat, si.c.kind(c), k, si.c.kind(x), ekc,
+                                         Equal.sym(Nat, si.c.kind(x), k,
+                                                   nat_is_eq_eq(si.c.kind(x), k, Equal.sym(Bool, True{}, Nat.is_eq(si.c.kind(x), k), hex))))),
+                      hb))
+
+def iq.first_f(ec: Bool, +k: Nat, +c: si.C, +t: +List<si.C>, +x: si.C,
+               +hec: {ec == Nat.is_eq(si.c.kind(c), k) : Bool},
+               +hb: {si.before(c, x) == False{} : Bool},
+               +h: {si.sorted(k, Con{c, t}) == True{} : Bool}) -> {(Bool.not(ec) || si.all_ge(k, si.c.key(c), si.ins(t, x))) == True{} : Bool}:
+  match ec:
+    case False{}:
+      {==}
+    case True{}:
+      iq.gi(k, si.c.key(c), t, x,
+            iq.condx(Nat.is_eq(si.c.kind(x), k), k, c, x, {==},
+                     nat_is_eq_eq(si.c.kind(c), k, Equal.sym(Bool, True{}, Nat.is_eq(si.c.kind(c), k), hec)), hb),
+            iq.or_nf(Nat.is_eq(si.c.kind(c), k), si.all_ge(k, si.c.key(c), t),
+                     Equal.sym(Bool, True{}, Nat.is_eq(si.c.kind(c), k), hec),
+                     and_l(Bool.not(Nat.is_eq(si.c.kind(c), k)) || si.all_ge(k, si.c.key(c), t), si.sorted(k, t), h)))
+
+def iq.srt_go(b: Bool, +k: Nat, +c: si.C, +t: +List<si.C>, +x: si.C,
+              +hb: {b == si.before(c, x) : Bool},
+              +h: {si.sorted(k, Con{c, t}) == True{} : Bool},
+              +ih: {si.sorted(k, si.ins(t, x)) == True{} : Bool}) -> {si.sorted(k, si.ins.go(b, c, t, x, si.ins(t, x))) == True{} : Bool}:
+  match b:
+    case True{}:
+      and_true(Bool.not(Nat.is_eq(si.c.kind(x), k)) || si.all_ge(k, si.c.key(x), Con{c, t}), si.sorted(k, Con{c, t}),
+               iq.first_t(Nat.is_eq(si.c.kind(x), k), k, c, t, x, {==}, Equal.sym(Bool, True{}, si.before(c, x), hb), h), h)
+    case False{}:
+      and_true(Bool.not(Nat.is_eq(si.c.kind(c), k)) || si.all_ge(k, si.c.key(c), si.ins(t, x)), si.sorted(k, si.ins(t, x)),
+               iq.first_f(Nat.is_eq(si.c.kind(c), k), k, c, t, x, {==}, Equal.sym(Bool, False{}, si.before(c, x), hb), h), ih)
+
+def iq.srt(+k: Nat, cs: +List<si.C>, +x: si.C,
+           +h: {si.sorted(k, cs) == True{} : Bool}) -> {si.sorted(k, si.ins(cs, x)) == True{} : Bool}:
+  match cs:
+    case Nil{}:
+      and_true(Bool.not(Nat.is_eq(si.c.kind(x), k)) || True{}, True{},
+               or_self_r(Bool.not(Nat.is_eq(si.c.kind(x), k)), True{}, {==}), {==})
+    case Con{+c, +t}:
+      iq.srt_go(si.before(c, x), k, c, t, x, {==}, h,
+                iq.srt(k, t, x, and_r(Bool.not(Nat.is_eq(si.c.kind(c), k)) || si.all_ge(k, si.c.key(c), t), si.sorted(k, t), h)))
+
+def Laws.ins_keeps_sorted(k, cs, x, h):
+  iq.srt(k, cs, x, h)

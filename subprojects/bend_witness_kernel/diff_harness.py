@@ -109,7 +109,7 @@ def _bend_eval(body_src):
     b = _bend_bin()
     if b is None:
         return False, "BEND unset: cannot execute model side"
-    src = "import Base\nimport ./kernel.bend as kernel\nimport ./seam.bend as seam\nimport ./query.bend as query\nimport ./temporal.bend as tm\nimport ./legal_state.bend as ls\nimport ./cut.bend as cut\nimport ./rail.bend as rl\ndef h_at(+rs: +List<kernel.WriteResult>, +n: Nat) -> kernel.WriteResult:\n  match rs:\n    case Nil{}:\n      kernel.Missing{Nil{}}\n    case Con{+h, +t}:\n      match n:\n        case 0n:\n          h\n        case 1n+k:\n          h_at(t, k)\ndef beq(+a: Bool, +b: Bool) -> Bool:\n  (a && b) || (Bool.not(a) && Bool.not(b))\ndef chk2(+xs: +List<kernel.Lbl>, +ys: +List<kernel.Lbl>, +e1: +List<Bool>, +e2: +List<Bool>) -> Bool:\n  match xs ys e1 e2:\n    case Con{+x, +xt} Con{+y, +yt} Con{+a, +at} Con{+b, +bt}:\n      beq(kernel.enc_class_eq(x, y), a) && beq(kernel.norm_class_eq(x, y), b) && chk2(xt, yt, at, bt)\n    case _ _ _ _:\n      True{}\ndef chkR(+xs: +List<kernel.Tree>, +os: +List<kernel.ROp>, +et: +List<kernel.RTag>, +ef: +List<kernel.Tree>, +ek: +List<Bool>) -> Bool:\n  match xs os et ef ek:\n    case Con{+x, +xt} Con{+o, +ot} Con{+e, +et2} Con{+f, +ft} Con{+k, +kt}:\n      kernel.rtag_eq(kernel.result_tag(h_at(kernel.rout.results(kernel.replay(x, o <> Nil{})), 0n)), e) && (Bool.not(k) || Nat.is_eq(kernel.paths_length(kernel.diff_positional(kernel.rout.tree(kernel.replay(x, o <> Nil{})), f, Nil{})), 0n)) && chkR(xt, ot, et2, ft, kt)\n    case _ _ _ _ _:\n      True{}\n" + body_src
+    src = "import Base\nimport ./kernel.bend as kernel\nimport ./seam.bend as seam\nimport ./query.bend as query\nimport ./temporal.bend as tm\nimport ./legal_state.bend as ls\nimport ./cut.bend as cut\nimport ./rail.bend as rl\nimport ./sorted_insert.bend as si\ndef h_at(+rs: +List<kernel.WriteResult>, +n: Nat) -> kernel.WriteResult:\n  match rs:\n    case Nil{}:\n      kernel.Missing{Nil{}}\n    case Con{+h, +t}:\n      match n:\n        case 0n:\n          h\n        case 1n+k:\n          h_at(t, k)\ndef beq(+a: Bool, +b: Bool) -> Bool:\n  (a && b) || (Bool.not(a) && Bool.not(b))\ndef chk2(+xs: +List<kernel.Lbl>, +ys: +List<kernel.Lbl>, +e1: +List<Bool>, +e2: +List<Bool>) -> Bool:\n  match xs ys e1 e2:\n    case Con{+x, +xt} Con{+y, +yt} Con{+a, +at} Con{+b, +bt}:\n      beq(kernel.enc_class_eq(x, y), a) && beq(kernel.norm_class_eq(x, y), b) && chk2(xt, yt, at, bt)\n    case _ _ _ _:\n      True{}\ndef chkR(+xs: +List<kernel.Tree>, +os: +List<kernel.ROp>, +et: +List<kernel.RTag>, +ef: +List<kernel.Tree>, +ek: +List<Bool>) -> Bool:\n  match xs os et ef ek:\n    case Con{+x, +xt} Con{+o, +ot} Con{+e, +et2} Con{+f, +ft} Con{+k, +kt}:\n      kernel.rtag_eq(kernel.result_tag(h_at(kernel.rout.results(kernel.replay(x, o <> Nil{})), 0n)), e) && (Bool.not(k) || Nat.is_eq(kernel.paths_length(kernel.diff_positional(kernel.rout.tree(kernel.replay(x, o <> Nil{})), f, Nil{})), 0n)) && chkR(xt, ot, et2, ft, kt)\n    case _ _ _ _ _:\n      True{}\n" + body_src
     here = _os.path.dirname(_os.path.abspath(__file__))
     fd, path = _tmp.mkstemp(suffix=".bend", dir=here)
     try:
@@ -1263,6 +1263,52 @@ def _commitment_check(IRNode, IRNodeKind, fails):
             f"{conflated} which the full root separates ({out[:30] if ok else out})", fails)
 
 
+def _insert_sorted_check(IRNode, IRNodeKind, T, fails):
+    """Sorted insertion (sorted_insert.bend) vs production tree_ops.insert_sorted
+    with the default label sort key, exhaustive over sibling lists of length
+    0..3 drawn from {section, chapter} x labels {"1", "2", "2a", "10"} (585
+    lists) x every inserted (kind, label) of that domain = 4680 rows.  The
+    model key is the rank of production default_label_sort_key over the label
+    domain.  Compared: the identity order of the resulting children."""
+    import itertools
+    kinds = {"section": 0, "chapter": 1}
+    labels = ["1", "2", "2a", "10"]
+    keys = sorted({T.default_label_sort_key(lb) for lb in labels})
+    rank = {lb: keys.index(T.default_label_sort_key(lb)) for lb in labels}
+    dom = list(itertools.product(kinds, labels))
+
+    def node(k, lb, i):
+        return IRNode(kind=IRNodeKind(k), label=lb, text=f"n{i}")
+
+    terms, unexpected = [], []
+    for n in range(4):
+        for seq in itertools.product(dom, repeat=n):
+            kids = [node(k, lb, i) for i, (k, lb) in enumerate(seq)]
+            parent = IRNode(kind=IRNodeKind.BODY, label="0", children=tuple(kids))
+            cs = _blst([f"si.C{{{kinds[k]}n, {rank[lb]}n, {i}n}}" for i, (k, lb) in enumerate(seq)]) if seq else "Nil{}"
+            for k, lb in dom:
+                x = node(k, lb, 99)
+                try:
+                    out = T.insert_sorted(parent, (), x)
+                except Exception as e:
+                    unexpected.append((seq, k, lb, repr(e)[:80]))
+                    continue
+                ids = []
+                for c in out.children:
+                    hit = [i for i, kid in enumerate(kids) if kid is c]
+                    ids.append(99 if c is x else hit[0] if hit else -1)
+                if -1 in ids:
+                    unexpected.append((seq, k, lb, "child not traceable"))
+                    continue
+                terms.append(f"nleq(si.ids(si.ins({cs}, si.C{{{kinds[k]}n, {rank[lb]}n, 99n}})), "
+                             f"{_blst([f'{i}n' for i in ids])})")
+    ok, out_s = _bend_eval(_CUT_DEFS + _bend_conj(terms, chunk=64))
+    _report("insert_sorted_differential", ok and not unexpected and len(terms) == 4680,
+            f"{len(terms)}/4680 (siblings, inserted child) rows: model si.ins child order == production "
+            f"tree_ops.insert_sorted on all; unexpected={unexpected[:1]} ({out_s[:30] if ok else out_s[:300]})",
+            fails)
+
+
 def _rail_check(IRNode, IRNodeKind, fails):
     """Temporary activation and cessation (rail.bend) vs production
     timeline_selection.select_active_version_ex, exhaustive over timelines
@@ -1666,7 +1712,8 @@ def main():
     _fragment_slot_check(IRNode, IRNodeKind, fails)
     _cut_check(IRNode, IRNodeKind, fails)
     _rail_check(IRNode, IRNodeKind, fails)
-    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5 + 2 + 3 + 1 + 4 + 1 + 1 + 1 + 5
+    _insert_sorted_check(IRNode, IRNodeKind, T, fails)
+    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5 + 2 + 3 + 1 + 4 + 1 + 1 + 1 + 6
     negatives = 3          # bridge_adversarial, seam_derive_adversarial, query_index_adversarial
     divergences = 2        # bridge_divergence_ambiguous, query_index_traversal_divergence
     agree = n - divergences - negatives
