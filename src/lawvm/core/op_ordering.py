@@ -53,6 +53,7 @@ delegates to the very detector SE calls today with identical arguments. The
 parallel-run equality gate (old direct-detector path vs ``order_ops``) is the
 proof; see ``tests/test_se_order_ops_parallel_run.py``.
 """
+from collections import Counter
 from collections.abc import Sequence as AbcSequence
 from dataclasses import dataclass
 from typing import Literal, NamedTuple, TypeVar
@@ -742,10 +743,7 @@ def _operation_identity_defects(
     ops: Sequence[LegalOperation],
 ) -> tuple[_OperationIdentityDefect, ...]:
     """Return every occurrence with a blank or shared stripped ``op_id``."""
-    counts: dict[str, int] = {}
-    for op in ops:
-        key = op.op_id.strip()
-        counts[key] = counts.get(key, 0) + 1
+    counts = Counter(op.op_id.strip() for op in ops)
     return tuple(
         _OperationIdentityDefect(
             operation=op,
