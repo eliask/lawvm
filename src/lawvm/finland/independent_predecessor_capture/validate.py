@@ -1,10 +1,13 @@
 """Validation and linkage falsifiers for independent predecessor captures."""
 
+import sqlite3
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import assert_never, cast
+
+from lxml import etree
 
 from lawvm.core.ir import IRStatute
 from lawvm.core.ir_helpers import irnode_content_hash, irnode_from_dict
@@ -35,7 +38,7 @@ from lawvm.core.timeline_occurrence import (
     _iter_timeline_base_seed_nodes,
     _timeline_base_seed_rows,
 )
-from lawvm.corpus_store import get_corpus_store
+from lawvm.corpus_store import CorpusArchiveMissingError, get_corpus_store
 from lawvm.finland.independent_predecessor_capture.carriers import (
     AssessedSourceHorizon,
     CaptureOverallDisposition,
@@ -2228,7 +2231,9 @@ def _validate_retained_products(
             )
         try:
             recomputed_root = timeline_identity_hash(row)
-        except Exception as exc:  # noqa: BLE001 — retain concrete failure
+        # Projection refusals are TimelineIdentityProjectionError (TypeError)
+        # or CanonicalJsonError (ValueError); any other exception propagates.
+        except (TypeError, ValueError) as exc:
             _fail(
                 violations,
                 "seed_row_identity_invalid",
@@ -2348,7 +2353,9 @@ def _source_eids_from_corpus(
     try:
         store = get_corpus_store(readonly=True)
         staged = store.read_source_staged(capture.work_id)
-    except Exception as exc:  # noqa: BLE001
+    # The corpus is unavailable (missing/stub archive, file or SQLite access
+    # failure); any other exception is a defect and propagates.
+    except (CorpusArchiveMissingError, OSError, sqlite3.Error) as exc:
         _fail(
             violations,
             "frozen_source_rebind_unavailable",
@@ -2438,7 +2445,9 @@ def _validate_correspondence(
             metadata={},
         )
         seed_nodes = _iter_timeline_base_seed_nodes(statute)
-    except Exception as exc:  # noqa: BLE001
+    # A payload that does not decode to an IR body is a violation; any other
+    # exception is a defect and propagates.
+    except (KeyError, TypeError, ValueError) as exc:
         _fail(
             violations,
             "correspondence_rederive_failed",
@@ -2595,7 +2604,9 @@ def _validate_frozen_source_rebind(
     try:
         store = get_corpus_store(readonly=True)
         staged = store.read_source_staged(capture.work_id)
-    except Exception as exc:  # noqa: BLE001
+    # The corpus is unavailable (missing/stub archive, file or SQLite access
+    # failure); any other exception is a defect and propagates.
+    except (CorpusArchiveMissingError, OSError, sqlite3.Error) as exc:
         _fail(
             violations,
             "frozen_source_rebind_unavailable",
@@ -2649,7 +2660,9 @@ def _validate_frozen_source_rebind(
             label_postprocessor=None,
             normalization_profile=SourceNormalizationProfile.NATIVE_FINLEX,
         )
-    except Exception as exc:  # noqa: BLE001
+    # Malformed XML (XMLSyntaxError) or a source the reader refuses as
+    # Key/Type/ValueError is a violation; any other exception propagates.
+    except (etree.XMLSyntaxError, KeyError, TypeError, ValueError) as exc:
         _fail(
             violations,
             "frozen_source_reparse_failed",

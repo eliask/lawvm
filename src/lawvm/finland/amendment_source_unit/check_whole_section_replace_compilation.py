@@ -642,7 +642,9 @@ def check_finland_amendment_whole_section_replace_compilation(
     else:
         try:
             check_finland_amendment_member_effect_population(population)
-        except Exception as exc:  # noqa: BLE001 — surface as violation
+        # The population checker reports a non-reconstructible population as
+        # TypeError/ValueError; any other exception is a defect and propagates.
+        except (TypeError, ValueError) as exc:
             violations.append(f"member_population_check_failed:{type(exc).__name__}")
 
     try:
@@ -650,7 +652,9 @@ def check_finland_amendment_whole_section_replace_compilation(
             closed_evidence.formula_account,
             request=population.request,
         )
-    except Exception as exc:  # noqa: BLE001 — surface as violation
+    # Formula-account rejections are FinlandSourceFormulaAccountError
+    # (ValueError) or TypeError; any other exception is a defect and propagates.
+    except (TypeError, ValueError) as exc:
         violations.append(
             f"formula_account_validation_failed:{type(exc).__name__}"
         )
