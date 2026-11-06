@@ -1023,9 +1023,10 @@ def test_documentary_v4_frbr_identity_attributes_are_work_bound(native, capture)
                 if type(row.construction_ref) is OriginalFrbrUriIdentity
                 and row.channel.startswith("attribute:")]
     assert identity
-    assert all(row.construction_ref.level in ("FRBRWork", "FRBRExpression", "FRBRManifestation")
-               and row.construction_ref.role in ("FRBRthis", "FRBRuri", "FRBRalias")
-               for row in identity)
+    for row in identity:
+        assert type(row.construction_ref) is OriginalFrbrUriIdentity
+        assert row.construction_ref.level in ("FRBRWork", "FRBRExpression", "FRBRManifestation")
+        assert row.construction_ref.role in ("FRBRthis", "FRBRuri", "FRBRalias")
     assert scope.check_original_source_scope(request, native.composition, value) == ()
     # Explicit V3 predecessor carries no attribute identity evidence.
     v3_request = replace(request, profile=scope.OriginalSourceScopeProfile.DOCUMENTARY_V3)
@@ -1174,7 +1175,9 @@ def test_documentary_v4_uri_identity_independent_of_printed_identity(native, cap
     # Canonical URIs still qualify; the printed 127/2023 rows are gone
     # (the mutated printed number is not this work's printed identity).
     assert len(uri_rows) == 9
-    assert all(row.construction_ref.number != "127/2023" for row in printed)
+    for row in printed:
+        assert type(row.construction_ref) is DocumentIdentityEvidence
+        assert row.construction_ref.number != "127/2023"
     # A candidate claiming the unchanged printed value is refused.
     forged_printed = [row for row in value.source_dispositions
                       if row.terminal is scope.OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE
@@ -1195,8 +1198,12 @@ def test_documentary_v5_frbrdate_declarations_are_level_bound(native, capture):
     dates = [row for row in value.source_dispositions
              if type(row.construction_ref) is OriginalFrbrDateDeclaration]
     assert len(dates) == 6
-    levels = {row.construction_ref.level for row in dates}
-    names = {row.construction_ref.name for row in dates}
+    levels = set()
+    names = set()
+    for row in dates:
+        assert type(row.construction_ref) is OriginalFrbrDateDeclaration
+        levels.add(row.construction_ref.level)
+        names.add(row.construction_ref.name)
     assert levels == {"FRBRWork", "FRBRExpression", "FRBRManifestation"}
     assert names <= {"dateIssued", "datePublished", "dateProduced"}
     assert all(row.channel == "attribute:date" for row in dates)
