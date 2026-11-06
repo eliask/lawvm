@@ -302,7 +302,6 @@ from lawvm.finland.source_group_binding import (
 )
 from lawvm.finland.fi_member_slot_scope_account import (
     FI_MEMBER_SLOT_AFFECTING_WORK_ID,
-    FiMemberSlotScopeAccount,
     build_fi_member_slot_scope_account,
 )
 from lawvm.finland.fi_creation_population import (
@@ -2918,7 +2917,6 @@ def _process_muutoslaki_resolved_body(
     )
     fi_member_slot_accounts_out = process_call.fi_member_slot_accounts_out
     ordinary_candidate_dossier_for_apply: FiOrdinaryCandidateDossier | None = None
-    fi_member_slot_account_for_apply: FiMemberSlotScopeAccount | None = None
     source_witness_projections_out = (
         process_call.source_witness_projections_out
     )
@@ -3336,15 +3334,12 @@ def _process_muutoslaki_resolved_body(
         ordinary_candidate_dossiers_out is not None
         and amendment_id == FI_2026_87_AFFECTING_WORK_ID
     )
-    # The registered 2022/526→2021/978 member-slot owner also feeds the
-    # apply-owned occurrence sink.  Requesting that sink alone must still
-    # build and wire the account for apply; the accounts sink remains the
-    # only destination that retains the account itself.
+    # The registered 2022/526→2021/978 member-slot account is evidence
+    # only.  It is built solely when the caller opts into its own sink;
+    # default replay (which always supplies the occurrence sink) never
+    # builds it, and apply never consumes it.
     fi_member_slot_account_requested = (
-        (
-            fi_member_slot_accounts_out is not None
-            or promotion_apply_occurrences_out is not None
-        )
+        fi_member_slot_accounts_out is not None
         and amendment_id == FI_MEMBER_SLOT_AFFECTING_WORK_ID
         and parent_id == "2021/978"
         and engine_statute_id(ctx.id) == "2021/978"
@@ -6661,8 +6656,12 @@ def _process_muutoslaki_resolved_body(
                         target_unit_kind=blocked_op.target_unit_kind,
                     )
                 )
-    if fi_member_slot_account_requested and not amendment_vertical_stage_unavailable_emitted:
-        fi_member_slot_account_for_apply = (
+    if (
+        fi_member_slot_account_requested
+        and fi_member_slot_accounts_out is not None
+        and not amendment_vertical_stage_unavailable_emitted
+    ):
+        fi_member_slot_accounts_out.append(
             build_fi_member_slot_scope_account(
                 canonical_parse_result,
                 tuple(canonical_stage_capture or ()),
@@ -6671,10 +6670,6 @@ def _process_muutoslaki_resolved_body(
                 ),
             )
         )
-        if fi_member_slot_accounts_out is not None:
-            fi_member_slot_accounts_out.append(
-                fi_member_slot_account_for_apply
-            )
     if source_group_binding_requested and not amendment_vertical_stage_unavailable_emitted:
         source_group_binding_result = (
             bind_fi_source_groups_to_canonical_stage(
@@ -7196,7 +7191,6 @@ def _process_muutoslaki_resolved_body(
                     process_call.draft_local_namespace_owner
                 ),
                 ordinary_candidate_dossier=ordinary_candidate_dossier_for_apply,
-                fi_member_slot_account=fi_member_slot_account_for_apply,
                 target_version_recovery_bindings=target_version_recovery_bindings,
                 expression_source_gap=process_call.expression_source_gap,
             ),
@@ -7274,7 +7268,6 @@ def _process_muutoslaki_resolved_body(
                 process_call.draft_local_namespace_owner
             ),
             ordinary_candidate_dossier=ordinary_candidate_dossier_for_apply,
-            fi_member_slot_account=fi_member_slot_account_for_apply,
             target_version_recovery_bindings=target_version_recovery_bindings,
             expression_source_gap=process_call.expression_source_gap,
             subsection_replace_compile_evidence=(
