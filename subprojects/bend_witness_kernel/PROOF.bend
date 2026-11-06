@@ -17,6 +17,7 @@ import ./temporal.bend as tm
 import ./pit.bend as pit
 import ./legal_state.bend as ls
 import ./cut.bend as cut
+import ./rail.bend as rl
 
 # ---------------------------------------------------------------------------
 # Proof infrastructure
@@ -5317,6 +5318,28 @@ def tq.withheld(c: Bool, +l: tm.Op, +r: tm.Op,
 def Laws.conflict_withheld_without_precedence(l, r, h):
   tq.withheld(tm.conflict(l, r), l, r, {==}, h)
 
+def tq.wlast(+l: tm.Op, +r: tm.Op, +w: Nat,
+             +hc: {tm.conflict(l, r) == True{} : Bool},
+             +hw: {Nat.is_eq(w, tm.op.act(l)) == True{} : Bool}) -> {tm.plan2(l, r, w) == tm.Last{tm.op.id(l)} : tm.Plan}:
+  %Equal.sym(Bool, tm.conflict(l, r), True{}, hc) : {tm.plan.pick(_, l, r, w) == tm.Last{tm.op.id(l)} : tm.Plan}
+  %Equal.sym(Bool, Nat.is_eq(w, tm.op.act(l)), True{}, hw) : {tm.plan.win(_, Nat.is_eq(w, tm.op.act(r)), tm.op.id(l), tm.op.id(r)) == tm.Last{tm.op.id(l)} : tm.Plan}
+  {==}
+
+def Laws.precedence_winner_last(l, r, w, hc, hw):
+  tq.wlast(l, r, w, hc, hw)
+
+def tq.wnone(+l: tm.Op, +r: tm.Op, +w: Nat,
+             +hc: {tm.conflict(l, r) == True{} : Bool},
+             +hl: {Nat.is_eq(w, tm.op.act(l)) == False{} : Bool},
+             +hr: {Nat.is_eq(w, tm.op.act(r)) == False{} : Bool}) -> {tm.plan2(l, r, w) == tm.Withheld{} : tm.Plan}:
+  %Equal.sym(Bool, tm.conflict(l, r), True{}, hc) : {tm.plan.pick(_, l, r, w) == tm.Withheld{} : tm.Plan}
+  %Equal.sym(Bool, Nat.is_eq(w, tm.op.act(l)), False{}, hl) : {tm.plan.win(_, Nat.is_eq(w, tm.op.act(r)), tm.op.id(l), tm.op.id(r)) == tm.Withheld{} : tm.Plan}
+  %Equal.sym(Bool, Nat.is_eq(w, tm.op.act(r)), False{}, hr) : {tm.plan.win(False{}, _, tm.op.id(l), tm.op.id(r)) == tm.Withheld{} : tm.Plan}
+  {==}
+
+def Laws.precedence_nonparticipant_withheld(l, r, w, hc, hl, hr):
+  tq.wnone(l, r, w, hc, hl, hr)
+
 # ---------------------------------------------------------------------------
 # Point-in-time selection proofs (pq.*)
 # ---------------------------------------------------------------------------
@@ -5632,3 +5655,90 @@ def Laws.cut_successor_on_instant(n):
   %Equal.sym(Nat, cut.fc(cut.two(n), (1n + n : Nat), (1n + n : Nat)), 1n, cq.s_fc(n)) : {cut.out.go(False{}, _, cut.fbase(cut.two(n), (1n + n : Nat), (1n + n : Nat))) == cut.OSelected{} : cut.Out}
   %Equal.sym(Bool, cut.fbase(cut.two(n), (1n + n : Nat), (1n + n : Nat)), False{}, cq.s_fbase(n)) : {cut.out.go(False{}, 1n, _) == cut.OSelected{} : cut.Out}
   {==}
+
+# ---------------------------------------------------------------------------
+# Temporary activation and cessation proofs (rq.*)
+# ---------------------------------------------------------------------------
+
+# the base state is the background frontier of tw at every day
+def rq.bg0(+e: Nat, +x: Nat, +s: Nat, +q: Nat) -> {rl.best(rl.tw(e, x, s), q, False{}) == rl.BOne{rl.V{0n, 0n, 0n, False{}, 0n}} : rl.Best}:
+  %Equal.sym(Bool, Nat.is_le(0n, q), True{}, nat_le_0(q)) : {rl.step(_ && (Bool.not(_) || True{}), rl.BNone{}, rl.V{0n, 0n, 0n, False{}, 0n}) == rl.BOne{rl.V{0n, 0n, 0n, False{}, 0n}} : rl.Best}
+  {==}
+
+def rq.ov_ny(+e: Nat, +x: Nat, +s: Nat, +q: Nat, +h: {Nat.is_le(e, q) == False{} : Bool}) -> {rl.best(rl.tw(e, x, s), q, True{}) == rl.BNone{} : rl.Best}:
+  %Equal.sym(Bool, Nat.is_le(e, q), False{}, h) : {rl.step(_ && (Bool.not(Nat.is_le(x, q)) || Nat.is_eq(x, 0n)), rl.BNone{}, rl.V{1n, e, x, True{}, s}) == rl.BNone{} : rl.Best}
+  {==}
+
+def rq.not_yet(+e: Nat, +x: Nat, +s: Nat, +q: Nat, +h: {Nat.is_le(e, q) == False{} : Bool}) -> {rl.sel(rl.tw(e, x, s), q) == rl.RPick{0n} : rl.R}:
+  %Equal.sym(rl.Best, rl.best(rl.tw(e, x, s), q, True{}), rl.BNone{}, rq.ov_ny(e, x, s, q, h)) : {rl.sel.go(_, rl.best(rl.tw(e, x, s), q, False{})) == rl.RPick{0n} : rl.R}
+  %Equal.sym(rl.Best, rl.best(rl.tw(e, x, s), q, False{}), rl.BOne{rl.V{0n, 0n, 0n, False{}, 0n}}, rq.bg0(e, x, s, q)) : {rl.sel.go(rl.BNone{}, _) == rl.RPick{0n} : rl.R}
+  {==}
+
+def Laws.temporary_not_yet_before_activation(e, x, s, q, h):
+  rq.not_yet(e, x, s, q, h)
+
+def rq.ov_in(+e: Nat, +x: Nat, +s: Nat, +q: Nat,
+             +he: {Nat.is_le(e, q) == True{} : Bool},
+             +hx: {Nat.is_le(x, q) == False{} : Bool}) -> {rl.best(rl.tw(e, x, s), q, True{}) == rl.BOne{rl.V{1n, e, x, True{}, s}} : rl.Best}:
+  %Equal.sym(Bool, Nat.is_le(e, q), True{}, he) : {rl.step(_ && (Bool.not(Nat.is_le(x, q)) || Nat.is_eq(x, 0n)), rl.BNone{}, rl.V{1n, e, x, True{}, s}) == rl.BOne{rl.V{1n, e, x, True{}, s}} : rl.Best}
+  %Equal.sym(Bool, Nat.is_le(x, q), False{}, hx) : {rl.step(True{} && (Bool.not(_) || Nat.is_eq(x, 0n)), rl.BNone{}, rl.V{1n, e, x, True{}, s}) == rl.BOne{rl.V{1n, e, x, True{}, s}} : rl.Best}
+  {==}
+
+# the base state (effective 0n) never supersedes the overlay
+def rq.nosup(+e: Nat, +x: Nat, +s: Nat) -> {rl.supersedes(rl.V{1n, e, x, True{}, s}, rl.V{0n, 0n, 0n, False{}, 0n}) == False{} : Bool}:
+  %Equal.sym(Bool, Nat.is_le(0n, e), True{}, nat_le_0(e)) : {(Bool.not(_) && rl.sup_rest(rl.V{1n, e, x, True{}, s}, rl.V{0n, 0n, 0n, False{}, 0n})) == False{} : Bool}
+  {==}
+
+def rq.window(+e: Nat, +x: Nat, +s: Nat, +q: Nat,
+              +he: {Nat.is_le(e, q) == True{} : Bool},
+              +hx: {Nat.is_le(x, q) == False{} : Bool}) -> {rl.sel(rl.tw(e, x, s), q) == rl.RPick{1n} : rl.R}:
+  %Equal.sym(rl.Best, rl.best(rl.tw(e, x, s), q, True{}), rl.BOne{rl.V{1n, e, x, True{}, s}}, rq.ov_in(e, x, s, q, he, hx)) : {rl.sel.go(_, rl.best(rl.tw(e, x, s), q, False{})) == rl.RPick{1n} : rl.R}
+  %Equal.sym(rl.Best, rl.best(rl.tw(e, x, s), q, False{}), rl.BOne{rl.V{0n, 0n, 0n, False{}, 0n}}, rq.bg0(e, x, s, q)) : {rl.sel.go(rl.BOne{rl.V{1n, e, x, True{}, s}}, _) == rl.RPick{1n} : rl.R}
+  %Equal.sym(Bool, rl.supersedes(rl.V{1n, e, x, True{}, s}, rl.V{0n, 0n, 0n, False{}, 0n}), False{}, rq.nosup(e, x, s)) : {rl.sel.pick(_, rl.V{1n, e, x, True{}, s}, rl.V{0n, 0n, 0n, False{}, 0n}) == rl.RPick{1n} : rl.R}
+  {==}
+
+def Laws.temporary_governs_in_window(e, x, s, q, he, hx):
+  rq.window(e, x, s, q, he, hx)
+
+# --- cessation ---------------------------------------------------------------
+
+def rq.andf(b: Bool) -> {(b && False{}) == False{} : Bool}:
+  match b:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
+
+def rq.expired_in(+e: Nat, +x: Nat, +q: Nat,
+                  +h: {(rl.nz(x) && Nat.is_le(x, q)) == True{} : Bool}) -> {(Nat.is_le(e, q) && (Bool.not(Nat.is_le(x, q)) || Nat.is_eq(x, 0n))) == False{} : Bool}:
+  %Equal.sym(Bool, Nat.is_le(x, q), True{}, and_r(rl.nz(x), Nat.is_le(x, q), h)) : {(Nat.is_le(e, q) && (Bool.not(_) || Nat.is_eq(x, 0n))) == False{} : Bool}
+  %Equal.sym(Bool, Nat.is_eq(x, 0n), False{}, not_true_false(Nat.is_eq(x, 0n), and_l(rl.nz(x), Nat.is_le(x, q), h))) : {(Nat.is_le(e, q) && (False{} || _)) == False{} : Bool}
+  rq.andf(Nat.is_le(e, q))
+
+# an expired temporary version (or a permanent one) is not in the overlay
+def rq.excl(+v: rl.V, +q: Nat,
+            +h: {(Bool.not(rl.v.temp(v)) || (rl.nz(rl.v.exp(v)) && Nat.is_le(rl.v.exp(v), q))) == True{} : Bool}) -> {(rl.v.temp(v) && rl.elig(v, q)) == False{} : Bool}:
+  match v:
+    case rl.V{+i, +e, +x, +t, +s}:
+      match t:
+        case False{}:
+          {==}
+        case True{}:
+          rq.expired_in(e, x, q, h)
+
+def rq.ov_none(vs: +List<rl.V>, +q: Nat, +acc: rl.Best,
+               +h: {rl.all_expired(vs, q) == True{} : Bool}) -> {rl.best.go(vs, q, True{}, acc) == acc : rl.Best}:
+  match vs:
+    case Nil{}:
+      {==}
+    case Con{+v, +t}:
+      %Equal.sym(Bool, rl.v.temp(v) && rl.elig(v, q), False{},
+                 rq.excl(v, q, and_l(Bool.not(rl.v.temp(v)) || (rl.nz(rl.v.exp(v)) && Nat.is_le(rl.v.exp(v), q)), rl.all_expired(t, q), h))) : {rl.best.go(t, q, True{}, rl.step(_, acc, v)) == acc : rl.Best}
+      rq.ov_none(t, q, acc, and_r(Bool.not(rl.v.temp(v)) || (rl.nz(rl.v.exp(v)) && Nat.is_le(rl.v.exp(v), q)), rl.all_expired(t, q), h))
+
+def rq.cease(+vs: +List<rl.V>, +q: Nat, +h: {rl.all_expired(vs, q) == True{} : Bool}) -> {rl.sel(vs, q) == rl.bsel(vs, q) : rl.R}:
+  %Equal.sym(rl.Best, rl.best(vs, q, True{}), rl.BNone{}, rq.ov_none(vs, q, rl.BNone{}, h)) : {rl.sel.go(_, rl.best(vs, q, False{})) == rl.bsel(vs, q) : rl.R}
+  {==}
+
+def Laws.cessation_is_background_selection(vs, q, h):
+  rq.cease(vs, q, h)

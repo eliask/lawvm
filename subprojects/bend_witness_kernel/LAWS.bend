@@ -23,6 +23,7 @@ import ./temporal.bend as tm
 import ./pit.bend as pit
 import ./legal_state.bend as ls
 import ./cut.bend as cut
+import ./rail.bend as rl
 
 # ---------------------------------------------------------------------------
 # Gating: unresolved or ambiguous bindings cannot mutate.  A typed terminal
@@ -553,6 +554,26 @@ law conflict_withheld_without_precedence:
   {tm.conflict(l, r) == True{} : Bool} ->
   {tm.plan2(l, r, 0n) == tm.Withheld{} : tm.Plan}
 
+# The winner branch: a validated winner naming a participant's act makes that
+# participant the final write; a "winner" that is neither participant's act
+# authorizes nothing and the conflict stays withheld.
+law precedence_winner_last:
+  for +l: tm.Op
+  for +r: tm.Op
+  for +w: Nat
+  {tm.conflict(l, r) == True{} : Bool} ->
+  {Nat.is_eq(w, tm.op.act(l)) == True{} : Bool} ->
+  {tm.plan2(l, r, w) == tm.Last{tm.op.id(l)} : tm.Plan}
+
+law precedence_nonparticipant_withheld:
+  for +l: tm.Op
+  for +r: tm.Op
+  for +w: Nat
+  {tm.conflict(l, r) == True{} : Bool} ->
+  {Nat.is_eq(w, tm.op.act(l)) == False{} : Bool} ->
+  {Nat.is_eq(w, tm.op.act(r)) == False{} : Bool} ->
+  {tm.plan2(l, r, w) == tm.Withheld{} : tm.Plan}
+
 # ---------------------------------------------------------------------------
 # Point-in-time selection (pit.bend; MODEL-ONLY).  A committed transition is
 # the selected successor ON its instant, NOT_YET strictly before it, and a
@@ -685,3 +706,36 @@ law cut_base_retained_before_instant:
 law cut_successor_on_instant:
   for +n: Nat
   {cut.out(cut.two(n), (1n + n : Nat)) == cut.OSelected{} : cut.Out}
+
+# ---------------------------------------------------------------------------
+# Temporary activation and cessation (rail.bend; production differential
+# against timeline_selection.select_active_version_ex).  A temporary version
+# is not yet in force before its activation day and governs inside its
+# window; once every temporary version has expired the selection is exactly
+# the background (permanent) selection at that day.  Cessation closes the
+# temporary assignment; it does not undo the history: every permanent change
+# made during the window stays in the background frontier.
+# ---------------------------------------------------------------------------
+
+law temporary_not_yet_before_activation:
+  for +e: Nat
+  for +x: Nat
+  for +s: Nat
+  for +q: Nat
+  {Nat.is_le(e, q) == False{} : Bool} ->
+  {rl.sel(rl.tw(e, x, s), q) == rl.RPick{0n} : rl.R}
+
+law temporary_governs_in_window:
+  for +e: Nat
+  for +x: Nat
+  for +s: Nat
+  for +q: Nat
+  {Nat.is_le(e, q) == True{} : Bool} ->
+  {Nat.is_le(x, q) == False{} : Bool} ->
+  {rl.sel(rl.tw(e, x, s), q) == rl.RPick{1n} : rl.R}
+
+law cessation_is_background_selection:
+  for +vs: +List<rl.V>
+  for +q: Nat
+  {rl.all_expired(vs, q) == True{} : Bool} ->
+  {rl.sel(vs, q) == rl.bsel(vs, q) : rl.R}

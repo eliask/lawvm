@@ -109,7 +109,7 @@ def _bend_eval(body_src):
     b = _bend_bin()
     if b is None:
         return False, "BEND unset: cannot execute model side"
-    src = "import Base\nimport ./kernel.bend as kernel\nimport ./seam.bend as seam\nimport ./query.bend as query\nimport ./temporal.bend as tm\nimport ./legal_state.bend as ls\nimport ./cut.bend as cut\ndef h_at(+rs: +List<kernel.WriteResult>, +n: Nat) -> kernel.WriteResult:\n  match rs:\n    case Nil{}:\n      kernel.Missing{Nil{}}\n    case Con{+h, +t}:\n      match n:\n        case 0n:\n          h\n        case 1n+k:\n          h_at(t, k)\ndef beq(+a: Bool, +b: Bool) -> Bool:\n  (a && b) || (Bool.not(a) && Bool.not(b))\ndef chk2(+xs: +List<kernel.Lbl>, +ys: +List<kernel.Lbl>, +e1: +List<Bool>, +e2: +List<Bool>) -> Bool:\n  match xs ys e1 e2:\n    case Con{+x, +xt} Con{+y, +yt} Con{+a, +at} Con{+b, +bt}:\n      beq(kernel.enc_class_eq(x, y), a) && beq(kernel.norm_class_eq(x, y), b) && chk2(xt, yt, at, bt)\n    case _ _ _ _:\n      True{}\ndef chkR(+xs: +List<kernel.Tree>, +os: +List<kernel.ROp>, +et: +List<kernel.RTag>, +ef: +List<kernel.Tree>, +ek: +List<Bool>) -> Bool:\n  match xs os et ef ek:\n    case Con{+x, +xt} Con{+o, +ot} Con{+e, +et2} Con{+f, +ft} Con{+k, +kt}:\n      kernel.rtag_eq(kernel.result_tag(h_at(kernel.rout.results(kernel.replay(x, o <> Nil{})), 0n)), e) && (Bool.not(k) || Nat.is_eq(kernel.paths_length(kernel.diff_positional(kernel.rout.tree(kernel.replay(x, o <> Nil{})), f, Nil{})), 0n)) && chkR(xt, ot, et2, ft, kt)\n    case _ _ _ _ _:\n      True{}\n" + body_src
+    src = "import Base\nimport ./kernel.bend as kernel\nimport ./seam.bend as seam\nimport ./query.bend as query\nimport ./temporal.bend as tm\nimport ./legal_state.bend as ls\nimport ./cut.bend as cut\nimport ./rail.bend as rl\ndef h_at(+rs: +List<kernel.WriteResult>, +n: Nat) -> kernel.WriteResult:\n  match rs:\n    case Nil{}:\n      kernel.Missing{Nil{}}\n    case Con{+h, +t}:\n      match n:\n        case 0n:\n          h\n        case 1n+k:\n          h_at(t, k)\ndef beq(+a: Bool, +b: Bool) -> Bool:\n  (a && b) || (Bool.not(a) && Bool.not(b))\ndef chk2(+xs: +List<kernel.Lbl>, +ys: +List<kernel.Lbl>, +e1: +List<Bool>, +e2: +List<Bool>) -> Bool:\n  match xs ys e1 e2:\n    case Con{+x, +xt} Con{+y, +yt} Con{+a, +at} Con{+b, +bt}:\n      beq(kernel.enc_class_eq(x, y), a) && beq(kernel.norm_class_eq(x, y), b) && chk2(xt, yt, at, bt)\n    case _ _ _ _:\n      True{}\ndef chkR(+xs: +List<kernel.Tree>, +os: +List<kernel.ROp>, +et: +List<kernel.RTag>, +ef: +List<kernel.Tree>, +ek: +List<Bool>) -> Bool:\n  match xs os et ef ek:\n    case Con{+x, +xt} Con{+o, +ot} Con{+e, +et2} Con{+f, +ft} Con{+k, +kt}:\n      kernel.rtag_eq(kernel.result_tag(h_at(kernel.rout.results(kernel.replay(x, o <> Nil{})), 0n)), e) && (Bool.not(k) || Nat.is_eq(kernel.paths_length(kernel.diff_positional(kernel.rout.tree(kernel.replay(x, o <> Nil{})), f, Nil{})), 0n)) && chkR(xt, ot, et2, ft, kt)\n    case _ _ _ _ _:\n      True{}\n" + body_src
     here = _os.path.dirname(_os.path.abspath(__file__))
     fd, path = _tmp.mkstemp(suffix=".bend", dir=here)
     try:
@@ -981,6 +981,116 @@ def _same_moment_check(IRNode, IRNodeKind, fails):
             f"(no precedence claims) on all; classes={classes}; unexpected={unexpected[:1]} "
             f"({out[:30] if ok else out[:300]})", fails)
 
+_PREC_DEFS = """def pwin(p: tm.Plan) -> Nat:
+  match p:
+    case tm.Withheld{}:
+      0n
+    case tm.Last{i}:
+      (2n + i : Nat)
+    case tm.Independent{}:
+      1n
+"""
+
+def _precedence_check(IRNode, IRNodeKind, fails):
+    """The precedence-winner branch of tm.plan2 vs production order_ops with
+    one SameMomentPrecedenceClaim, over the same 81-op domain as
+    same_moment_differential: all 6561 ordered pairs x claimed winner act
+    {A, B, C} (C is never a participant).  The claim names the pair's two
+    affecting acts, the pair's date and target, and a recognized basis;
+    production validation decides whether it binds.  Observed: both withheld
+    (0), both accepted in temporal order (Independent, 1), or both accepted
+    under validated_same_moment_precedence with the winner last (Last{id},
+    2+id).  Extra rows: two validated claims naming different winners for one
+    conflict; production must withhold, which the model states as w = 0n (no
+    validated winner).  A winner_op_id is not modeled."""
+    import itertools
+    from lawvm.core import cross_act_same_moment as X
+    from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource, StructuralAction
+    from lawvm.core.op_ordering import OrderingProfile, order_ops
+
+    dates = {"": 0, "2020-01-01": 1, "2021-01-01": 2}
+    targets = {(): 0, (("section", "1"),): 1, (("section", "2"),): 2}
+    acts = {"": 0, "act/A": 1, "act/B": 2}
+    winners = {"act/A": 1, "act/B": 2, "act/C": 3}
+    kinds = {StructuralAction.REPEAL: "tm.Repeal{}", StructuralAction.REPLACE: "tm.Replace{}",
+             StructuralAction.INSERT: "tm.Other{}"}
+    dom = list(itertools.product(dates, targets, acts, kinds))
+    defs = [f"def so{i}() -> tm.Op:\n  tm.Op{{{i}n, {dates[d]}n, {targets[t]}n, {acts[a]}n, {kinds[k]}}}\n"
+            for i, (d, t, a, k) in enumerate(dom)]
+
+    def mk(i, seq):
+        d, t, a, k = dom[i]
+        payload = IRNode(kind=IRNodeKind.SECTION, label="9", text="p") if k is not StructuralAction.REPEAL else None
+        return LegalOperation(op_id=f"o{i}-{seq}", sequence=seq, action=k, target=LegalAddress(path=t),
+                              payload=payload, source=OperationSource(statute_id=a, effective=d))
+
+    def claim(cid, l, r, w):
+        det = X.detected_same_moment_conflicts_from_ops([l, r])
+        target = det[0].affected_target if det else str(l.target)
+        return X.SameMomentPrecedenceClaim(
+            claim_id=cid, claim_kind=X.SAME_MOMENT_PRECEDENCE_CLAIM_KIND,
+            effective_date=l.source.effective, affected_target=target,
+            conflicting_affecting_acts=(l.source.statute_id, r.source.statute_id),
+            winner_affecting_act_id=w, basis=X.BASIS_LATER_ENACTMENT)
+
+    def observe(l, r, claims, i, j):
+        res = order_ops([l, r], OrderingProfile(finder_kind_prefix="bend", precedence_claims=tuple(claims)))
+        acc = [op.op_id for op in res.ops]
+        stages = {d.stage for d in res.justification}
+        if not acc:
+            return 0
+        if sorted(acc) != sorted([l.op_id, r.op_id]):
+            return None
+        if stages == {"validated_same_moment_precedence"}:
+            return 2 + (i if acc[-1] == l.op_id else j)
+        if stages == {"temporal_sequence_stable"}:
+            return 1
+        return None
+
+    terms, unexpected, classes = [], [], {}
+    for i in range(len(dom)):
+        for j in range(len(dom)):
+            l, r = mk(i, 1), mk(j, 2)
+            for wn, wc in winners.items():
+                try:
+                    code = observe(l, r, [claim("c1", l, r, wn)], i, j)
+                except Exception as e:
+                    unexpected.append((i, j, wn, repr(e)[:100]))
+                    continue
+                if code is None:
+                    unexpected.append((i, j, wn, "unclassified production outcome"))
+                    continue
+                key = "withheld" if code == 0 else "independent" if code == 1 else "winner_last"
+                classes[key] = classes.get(key, 0) + 1
+                terms.append(f"Nat.is_eq(pwin(tm.plan2(so{i}(), so{j}(), {wc}n)), {code}n)")
+    disagree = 0
+    for i in range(len(dom)):
+        for j in range(len(dom)):
+            l, r = mk(i, 1), mk(j, 2)
+            if not X.detected_same_moment_conflicts_from_ops([l, r]):
+                continue
+            try:
+                code = observe(l, r, [claim("c1", l, r, l.source.statute_id),
+                                      claim("c2", l, r, r.source.statute_id)], i, j)
+            except Exception as e:
+                unexpected.append((i, j, "disagree", repr(e)[:100]))
+                continue
+            if code is None:
+                unexpected.append((i, j, "disagree", "unclassified production outcome"))
+                continue
+            disagree += 1
+            classes["disagree_withheld" if code == 0 else "disagree_other"] = classes.get(
+                "disagree_withheld" if code == 0 else "disagree_other", 0) + 1
+            terms.append(f"Nat.is_eq(pwin(tm.plan2(so{i}(), so{j}(), 0n)), {code}n)")
+    src = _PREC_DEFS + "\n".join(defs) + "\n" + _bend_conj(terms, chunk=64)
+    ok, out = _bend_eval(src)
+    want = 3 * len(dom) ** 2 + disagree
+    _report("precedence_winner_differential", ok and not unexpected and len(terms) == want and disagree > 0,
+            f"{len(terms)}/{want} rows (6561 pairs x winner {{A, B, C}} + {disagree} disagreeing-claim "
+            f"conflicts): model tm.plan2 == production order_ops with the claim(s) (withheld / "
+            f"independent / validated winner last) on all; classes={classes}; "
+            f"unexpected={unexpected[:1]} ({out[:30] if ok else out[:300]})", fails)
+
 def _bplist(paths):
     return " <> ".join(f"({_bpath(p)})" for p in paths) + " <> Nil{}" if paths else "Nil{}"
 
@@ -1151,6 +1261,69 @@ def _commitment_check(IRNode, IRNodeKind, fails):
             ok and len(terms) == len(pairs) and conflated == ["restrict_start_date", "attr_absent_vs_present"],
             f"(name, V0-equal, root-equal)={obs}; model erase/node_eq agree on all; V0 conflates "
             f"{conflated} which the full root separates ({out[:30] if ok else out})", fails)
+
+
+def _rail_check(IRNode, IRNodeKind, fails):
+    """Temporary activation and cessation (rail.bend) vs production
+    timeline_selection.select_active_version_ex, exhaustive over timelines
+    of a base permanent version B0 (day 0, no source), one temporary version
+    T [e, x) from act T (1 <= e < x <= 5), and an optional later permanent
+    version B1 at day b in 1..5 from act T (same source) or act P (an
+    independent source): 10 x 11 timelines x query days 0..6 = 770 rows.
+    Compared: absent, or which version is selected."""
+    import datetime as dt
+    from lawvm.core.ir import LegalAddress, OperationSource, ProvisionTimeline, ProvisionVersion
+    from lawvm.core.timeline_selection import select_active_version_ex
+
+    def day(n):
+        return (dt.date(2020, 1, 1) + dt.timedelta(days=n)).isoformat()
+
+    def node(t):
+        return IRNode(kind=IRNodeKind.SECTION, label="1", text=t)
+
+    srcs = {"act/T": 1, "act/P": 2}
+    addr = LegalAddress(path=(("section", "1"),))
+    terms, unexpected, classes = [], [], {}
+    total = 0
+    windows = [(e, x) for e in range(1, 5) for x in range(e + 1, 6)]
+    later = [None] + [(b, s) for b in range(1, 6) for s in srcs]
+    for e, x in windows:
+        for b1 in later:
+            vs = [ProvisionVersion(effective=day(0), content=node("b0")),
+                  ProvisionVersion(effective=day(e), expires=day(x), variant_kind="temporary", content=node("t"),
+                                   source=OperationSource(statute_id="act/T", effective=day(e)))]
+            mv = ["rl.V{0n, 0n, 0n, False{}, 0n}", f"rl.V{{1n, {e}n, {x}n, True{{}}, 1n}}"]
+            if b1 is not None:
+                b, s = b1
+                vs.append(ProvisionVersion(effective=day(b), content=node("b1"),
+                                           source=OperationSource(statute_id=s, effective=day(b))))
+                mv.append(f"rl.V{{2n, {b}n, 0n, False{{}}, {srcs[s]}n}}")
+            tl = ProvisionTimeline(address=addr, versions=tuple(vs))
+            for q in range(7):
+                total += 1
+                try:
+                    res = select_active_version_ex(tl, day(q))
+                except Exception as exc:
+                    unexpected.append((e, x, b1, q, repr(exc)[:100]))
+                    continue
+                if res.selection_status == "absent":
+                    code, key = 0, "absent"
+                elif res.selection_status == "selected":
+                    idx = [i for i, v in enumerate(vs) if v is res.version]
+                    if len(idx) != 1:
+                        unexpected.append((e, x, b1, q, "selected version is not a timeline member"))
+                        continue
+                    code, key = 2 + idx[0], ("b0", "t", "b1")[idx[0]]
+                else:
+                    unexpected.append((e, x, b1, q, res.selection_status))
+                    continue
+                classes[key] = classes.get(key, 0) + 1
+                terms.append(f"Nat.is_eq(rl.rcode(rl.sel({_blst(mv)}, {q}n)), {code}n)")
+    ok, out = _bend_eval(_bend_conj(terms, chunk=64))
+    _report("temporary_rail_differential", ok and not unexpected and len(terms) == total == 770,
+            f"{len(terms)}/{total} (timeline, query day) rows: model rl.sel == production "
+            f"select_active_version_ex (absent / selected version) on all; selected={classes}; "
+            f"unexpected={unexpected[:1]} ({out[:30] if ok else out[:300]})", fails)
 
 
 # ---------------------------------------------------------------------------
@@ -1485,13 +1658,15 @@ def main():
     _boundary_check(IRNode, IRNodeKind, T, fails)
     _move_check(IRNode, IRNodeKind, T, fails)
     _same_moment_check(IRNode, IRNodeKind, fails)
+    _precedence_check(IRNode, IRNodeKind, fails)
     _query_check(IRNode, IRNodeKind, T, fails)
     _query_divergence_check(IRNode, IRNodeKind, T, fails)
     _commitment_check(IRNode, IRNodeKind, fails)
     _occupancy_check(fails)
     _fragment_slot_check(IRNode, IRNodeKind, fails)
     _cut_check(IRNode, IRNodeKind, fails)
-    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5 + 2 + 3 + 1 + 4 + 1 + 1 + 1 + 3
+    _rail_check(IRNode, IRNodeKind, fails)
+    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5 + 2 + 3 + 1 + 4 + 1 + 1 + 1 + 5
     negatives = 3          # bridge_adversarial, seam_derive_adversarial, query_index_adversarial
     divergences = 2        # bridge_divergence_ambiguous, query_index_traversal_divergence
     agree = n - divergences - negatives

@@ -20,6 +20,8 @@ authority; nothing here has production authority.
   partition, profile/slot rule).
 - `cut.bend`     — selected legal-state cut, per-locus selection (NOT_YET,
   frontier, withheld equal rank, retained base vs selected version).
+- `rail.bend`    — temporary activation and cessation (two-rail
+  overlay/background PIT selection).
 - `query.bend`   — selection model (derived label index vs traversal) and
   commitment strength (attrs-blind V0 projection vs full value).
 - `LAWS.bend`    — the human-owned law statements (count: `grep -c '^law '`).
@@ -63,7 +65,7 @@ exits nonzero (never a silent skip).
     bend kernel.bend --verdict     # -> ALL PROOFS CHECK (exit 0)
     bend PROOF.bend  --verdict     # -> ALL PROOFS CHECK (exit 0)
     bend checks.bend               # -> True{}
-    uv run python diff_harness.py  # -> 33/33 checks passed (production side on host)
+    uv run python diff_harness.py  # -> 35/35 checks passed (production side on host)
 
 **Sandbox (owner rule)**: the downloaded binary is never executed on the
 host. `sandbox.py` runs every `bend` invocation (including `bend version`)
@@ -94,7 +96,7 @@ Runs all four checks above and fails closed:
   * binary sha256 != pinned, or `bend version` != `bend 2.0.39` -> exit 2
     (`/bin/true` and arbitrary substitutes are rejected before checks run);
   * any check's exit code or required output (`ALL PROOFS CHECK`, exact
-    `True{}`, `33/33 checks passed`) deviates -> exit 1, with command stderr printed.
+    `True{}`, `35/35 checks passed`) deviates -> exit 1, with command stderr printed.
 
 **CI opt-in limitation (explicit)**: this gate is NOT invoked by
 `--affected` subproject routing and is NOT part of any default gate. The
@@ -421,16 +423,36 @@ and `op_ordering._admit_same_moment_conflicts`.
 | `same_act_never_conflicts` | two ops of one affecting act never conflict |
 | `plan_order_independent` | the planner's outcome for a same-moment pair (withheld / named winner last / independent) is the same for both input orders and every winner choice |
 | `conflict_withheld_without_precedence` | a conflict with no validated winner is withheld, never resolved by list order |
+| `precedence_winner_last` | a validated winner naming a participant's act makes that participant the final write |
+| `precedence_nonparticipant_withheld` | a "winner" that is neither participant's act authorizes nothing; the conflict stays withheld |
 
 `same_moment_differential`: 81 ops (date {"", d1, d2} x target {(), s1, s2}
 x act {"", A, B} x {REPEAL, REPLACE, INSERT}), all 6561 ordered pairs.
 Production `detected_same_moment_conflicts_from_ops` equals `tm.conflict`
 and production `order_ops` with no precedence claims (both accepted / both
 withheld) equals `tm.plan2(.., 0n)` on every pair (24 conflicts, all
-withheld).  Declared limits: the winner branch (validated precedence
-claims) is MODEL-ONLY — no production claim objects are constructed; pairs
-only (n-ary buckets, effective-time sorting across instants, and
-temporary activation/cessation are not modeled).
+withheld).
+
+`precedence_winner_differential` covers the winner branch. It runs the same
+6561 pairs, each with one real `SameMomentPrecedenceClaim` naming winner act
+A, B or C, where C is never a participant. The claim carries the pair's
+date, target and two acts, plus a recognized basis, and production
+validation decides whether it binds. Another 24 rows give each conflict two
+validated claims naming different winners. That gives 19707 rows. On every
+row, production `order_ops` with the claims equals `tm.plan2`:
+- both withheld;
+- independent (both accepted, `temporal_sequence_stable`);
+- the winner placed last under `validated_same_moment_precedence`.
+
+Each conflict yields 2 winner-last rows and 1 withheld row (from C). The
+disagreeing pairs are all withheld; the model states them as no validated
+winner (`w = 0n`), not as a model of claim composition.
+
+Declared limits:
+- `winner_op_id` is not modeled;
+- the model handles pairs only, not n-ary buckets;
+- effective-time sorting across instants is not modeled. Temporary
+  activation and cessation are in `rail.bend`.
 
 ## Point-in-time selection — `pit.bend` (proved; MODEL-ONLY)
 
@@ -536,6 +558,52 @@ assembly are outside the model.
 This is the core selected-cut relation. `pit.bend` transcribes a different
 owner (the Finland owned-history selector) and stays model-only.
 
+## Temporary activation and cessation — `rail.bend` (proved; production-differential)
+
+`rail.bend` transcribes the two-rail active-frontier decision of
+`lawvm.core.timeline_selection.select_active_version_ex`:
+- a version is eligible at day q when it is effective on or before q and
+  has no expiry, or its exclusive expiry is after q;
+- the overlay is the latest eligible temporary version, and the background
+  is the latest eligible permanent version;
+- the overlay governs unless the background supersedes it. That happens
+  when the background version is later and comes from an independent
+  source, or takes effect on or after the overlay's last in-force day;
+- otherwise the background governs, and with neither the address is absent.
+
+| law | statement |
+| --- | --- |
+| `temporary_not_yet_before_activation` | before its activation day a temporary version is not in force; the base state governs |
+| `temporary_governs_in_window` | inside its window `[e, x)` the temporary version governs over the base state |
+| `cessation_is_background_selection` | once every temporary version has expired, the selection is exactly the background (permanent-only) selection at that day |
+
+`cessation_is_background_selection` is the "cessation, not undo" rule. When
+a temporary assignment ends, it is closed. The successor is the background
+frontier at that day, and that frontier keeps every permanent change made
+during the window. The pre-start statute is never restored wholesale. A
+probe that restates each law with a wrong outcome is rejected.
+
+Production differential (`temporary_rail_differential`). Each timeline has
+three parts:
+- a base permanent version (day 0, no source);
+- one temporary version `[e, x)` from act T, with 1 <= e < x <= 5;
+- optionally, a later permanent version at day 1..5, from act T (the same
+  source) or act P (an independent source).
+
+There are 10 x 11 such timelines, queried on days 0..6, for 770 rows. On
+every row, model `rl.sel` equals production `select_active_version_ex`:
+either absent, or the same selected version. The selections are base 250,
+temporary 199 and later permanent 321. A mutation probe that disables the
+supersede rule fails the differential.
+
+Not modeled, and outside the differential domain:
+- equal effective dates within one rail (the model withholds; production
+  ranks by source and operation sequence);
+- territory and applicability;
+- in-force enactment dates;
+- repeal placeholders and the detached expiry horizon;
+- overlay conflicts.
+
 ## Status of the laws added for the core architecture
 
 | area | law(s) | status |
@@ -546,7 +614,8 @@ owner (the Finland owned-history selector) and stays model-only.
 | transition protocol | `seam_stale_not_adopted` | proved; MODEL-ONLY (production enforces it by interface construction, not by a check: measured) |
 | selection | `index_lookup_agrees`, `scoped_index_agrees` | proved; production-differential (production no-index scoped traversal diverges: disclosed) |
 | zero-output vs unresolved | `derive_noop_requires_declaration` | proved; production-differential |
-| same-instant planning (§1.7) | `conflict_symmetric`, `same_act_never_conflicts`, `plan_order_independent`, `conflict_withheld_without_precedence` | proved; production-differential (winner branch model-only) |
+| same-instant planning (§1.7) | `conflict_symmetric`, `same_act_never_conflicts`, `plan_order_independent`, `conflict_withheld_without_precedence`, `precedence_winner_last`, `precedence_nonparticipant_withheld` | proved; production-differential (winner branch with real precedence claims; `winner_op_id` not modeled) |
+| temporary activation / cessation | `temporary_not_yet_before_activation`, `temporary_governs_in_window`, `cessation_is_background_selection` | proved; production-differential (two-rail selection) |
 | PIT selection | `successor_on_instant`, `not_yet_before_instant`, `successor_persists`, `unresolved_never_successor`, `unknown_activation_never_not_yet`, `select_order_independent` | proved; MODEL-ONLY |
 | commitment strength | `full_root_refines_v0`, `v0_conflates_restrict_start_date` | proved; production-differential |
 | address-closed legal-state value | `produced_locus_partitioned`, `missing_locus_not_produced`, `stray_entry_not_produced`, `fragment_cannot_fill_full_slot` | proved; production-differential (positive occupancy and the body domain only) |

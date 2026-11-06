@@ -12,7 +12,8 @@
 #
 # Encoding: Nat codes, 0 = absent ("" date / empty path / "" act id).
 # Laws (LAWS.bend): conflict_symmetric, same_act_never_conflicts,
-# plan_order_independent, conflict_withheld_without_precedence.
+# plan_order_independent, conflict_withheld_without_precedence,
+# precedence_winner_last, precedence_nonparticipant_withheld.
 # ============================================================================
 
 import Base
