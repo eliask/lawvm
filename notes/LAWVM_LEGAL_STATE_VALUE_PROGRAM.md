@@ -188,6 +188,22 @@ Source spans and `eId` values, parser findings, cleanup rules, operation
 selectors, recovery flags, workspace handles, oracle status, and publication
 hints are excluded.
 
+Profile-specific supersession: for the Finnish legal-state profile, the owner
+ruling of 2026-11-06
+
+supersedes the `eId` exclusion. Element identifiers are meaning-bearing there
+and stay in the value, and the address-closed V1 attr profile
+(`ADDRESS_CLOSED_ATTR_DISPOSITIONS_V1`) commits them with the restriction
+dates. The other exclusions stand. Presentational attrs are projection
+evidence outside the value: `class`, and a `lawvm_source_inline_tags` record
+whose every tag is presentational (`b`, `em`, `i`, `span`, `strong`, `u`); a
+record naming `sub`, `sup` or another tag withholds the value. That record is
+a V1 acceptance-set change of one key: it was unclassified and withheld every
+forest carrying it, and V1 now admits it as projection evidence under the
+same profile id, so no V1 root changes. The acceptance revision is
+`ADDRESS_CLOSED_ATTR_ACCEPTANCE_V1`, and a persisted closure refusal binds it
+with the profile id.
+
 For V1, legal topology is an ordered forest of declared legal loci, not merely
 the current parent-child shape of positive nodes. It owns compartments, loci,
 parent relations, complete ordered child-locus populations, and positive node

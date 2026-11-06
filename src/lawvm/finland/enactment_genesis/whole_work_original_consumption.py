@@ -61,7 +61,11 @@ if TYPE_CHECKING:
         QualifiedFinnishOriginalRegime,
         SourceRegimeProductKind,
     )
-    from lawvm.core.address_closed_legal_state import DocumentaryCompartmentEvidence
+    from lawvm.core.address_closed_legal_state import (
+        AddressClosedClosureProduced,
+        AddressClosedClosureUnavailable,
+        DocumentaryCompartmentEvidence,
+    )
     from lawvm.finland.exact_source_topology.syntax import FinlandFrozenSyntaxUnit
     from lawvm.core.ir import IRStatute
     from lawvm.core.selected_legal_state_cut import BaseOriginUnavailable, CheckedBaseLegalState
@@ -98,6 +102,7 @@ from lawvm.finland.enactment_genesis.account import (
 )
 from lawvm.finland.enactment_genesis.plain_section_content_syntax import (
     POSITIVE_ELEMENT_NAMESPACES,
+    PROVISIONS_WRAPPER_NAME_ATTR,
     SECTION_LOCAL_NAME,
     index_syntax_units,
 )
@@ -1589,7 +1594,11 @@ def _source_element_identifiers(
     return tuple(item for item, _unit in found), tuple(unit for _item, unit in found)
 
 
+FI_CHECKED_BASE_DERIVED_PARSE_RULE_ID = "fi.checked_base_origin.derived_parse.v1"
+FI_CHECKED_BASE_VALUE_FRAME_RULE_ID = "fi.checked_base_origin.value_frame_placement.v1"
 FI_CHECKED_BASE_REPLAY_BASE_AGREEMENT_RULE_ID = "fi.checked_base_origin.replay_base_agreement.v1"
+FI_CHECKED_BASE_REPLAY_BASE_EQUALITY_RULE_ID = "fi.checked_base_origin.replay_base_forest_equality.v1"
+FI_CHECKED_BASE_SLOT_RECEIPT_RULE_ID = "fi.checked_base_origin.slot_receipt.v1"
 
 
 def _non_whitespace_reading(node: IRNode) -> str:
@@ -1605,8 +1614,46 @@ def _non_whitespace_reading(node: IRNode) -> str:
     return "".join("".join(parts).split())
 
 
+_FRAME_ATTRS = frozenset({"name", "outline"})
+
+
+def _value_sections(body: IRNode) -> tuple[IRNode, ...] | None:
+    """The value's sections in source order, iff the parse places them only in the value frame.
+
+    The scope disposes the AKN body and its statute-provisions wrapper as the
+    value frame (source representation) and the body's conclusions container
+    as documentary. So a section sits directly in the body or directly in a
+    provisions wrapper, the frame carries no label, text or other attr, and
+    the documentary conclusions follow the last section. Any other placement
+    (a chapter, part, loose node, or a section after the conclusions) is not
+    this profile's value and gets no sections.
+    """
+
+    def frame(node: IRNode, name: str) -> bool:
+        return (node.kind is IRNodeKind.HCONTAINER and node.label is None and node.text == ""
+                and node.attrs.get("name") == name and set(node.attrs) <= _FRAME_ATTRS)
+
+    if body.kind is not IRNodeKind.BODY or body.label is not None or body.text != "" or body.attrs:
+        return None
+    sections: list[IRNode] = []
+    concluded = False
+    for child in body.children:
+        if frame(child, "conclusions"):
+            concluded = True
+        elif concluded:
+            return None
+        elif child.kind is IRNodeKind.SECTION:
+            sections.append(child)
+        elif (frame(child, PROVISIONS_WRAPPER_NAME_ATTR) and child.children
+                and all(section.kind is IRNodeKind.SECTION for section in child.children)):
+            sections.extend(child.children)
+        else:
+            return None
+    return tuple(sections)
+
+
 def _replay_base_sections(origin: CheckedFinlandBaseOrigin, replay_base: "IRStatute") -> tuple[IRNode, ...] | None:
-    """The replay base's own section nodes, iff they agree with the checked origin.
+    """The parse's own section nodes, iff they agree with the checked origin.
 
     The canonical FI parse that replay seeds history from owns the value's
     representation (labels, numbering, kinds, identifiers); the checked origin
@@ -1617,16 +1664,9 @@ def _replay_base_sections(origin: CheckedFinlandBaseOrigin, replay_base: "IRStat
     """
     if replay_base.statute_id != origin.work_id:
         return None
-    sections: list[IRNode] = []
-
-    def collect(node: IRNode) -> None:
-        if node.kind is IRNodeKind.SECTION:
-            sections.append(node)
-            return
-        for child in node.children:
-            collect(child)
-
-    collect(replay_base.body)
+    sections = _value_sections(replay_base.body)
+    if sections is None:
+        return None
     if [node.attrs.get("eId") for node in sections] != [section.section_eid for section in origin.sections]:
         return None
 
@@ -1645,7 +1685,58 @@ def _replay_base_sections(origin: CheckedFinlandBaseOrigin, replay_base: "IRStat
             return None
         if _non_whitespace_reading(node) != _non_whitespace_reading(section.section_value):
             return None
-    return tuple(sections)
+    return sections
+
+
+def _derived_replay_base(
+    request: OriginalSourceScopeRequest, origin: CheckedFinlandBaseOrigin,
+) -> "IRStatute | None":
+    """The canonical FI base parse of the origin's own bytes.
+
+    The one owned byte row of the request must be the bytes whose digest the
+    exact-source regime qualified. They are parsed by
+    ``StatuteContext.from_xml`` with ``_fi_label_postprocessor``, the base
+    parse ``prepare_replay_plan`` runs for an FI parent. Source corrections
+    are not applied: the product is the expression as published, so a replay
+    base built over corrected bytes is not this parse and is refused at the
+    forest-equality rule.
+    """
+    from lawvm.core.ir import IRStatute
+    from lawvm.finland.helpers import _fi_label_postprocessor
+    from lawvm.finland.source_model import content_digest_witness
+    from lawvm.finland.statute import StatuteContext
+
+    rows = request.original.exact_source_topology.request.owned_byte_rows
+    if len(rows) != 1 or rows[0].revision_id != origin.source_regime.revision_id:
+        return None
+    owned = rows[0].owned_bytes
+    if content_digest_witness(owned).digest != origin.source_regime.fin_main_xml_digest:
+        return None
+    body = StatuteContext.from_xml(owned, _fi_label_postprocessor).base_ir
+    return IRStatute(statute_id=origin.work_id, title="", body=body, supplements=())
+
+
+def _close_checked_base(
+    origin: CheckedFinlandBaseOrigin, sections: tuple[IRNode, ...],
+) -> "AddressClosedClosureProduced | AddressClosedClosureUnavailable":
+    from lawvm.core.address_closed_legal_state import (
+        AddressClosedForestInput,
+        AttachmentCompleteness,
+        LegalStateScope,
+        LegalTitleText,
+        close_address_closed_legal_state,
+    )
+
+    return close_address_closed_legal_state(AddressClosedForestInput(
+        work_reference=origin.work_id,
+        expression_reference=origin.source_regime.revision_id,
+        scope=LegalStateScope.FULL_WORK,
+        title=LegalTitleText(text=origin.title),
+        body=IRNode(kind=IRNodeKind.BODY, children=sections),
+        attachments=origin.operative_attachments,
+        attachment_completeness=AttachmentCompleteness.COMPLETE,
+        documentary=origin.documentary_compartments,
+    ))
 
 
 def checked_base_legal_state(
@@ -1653,27 +1744,30 @@ def checked_base_legal_state(
     composition: FinlandBaseBodyFragmentComputation,
     source_scope: OriginalSourceScopeComputation,
     *,
-    replay_base: "IRStatute",
+    replay_base: "IRStatute | None" = None,
 ) -> "CheckedBaseLegalState | BaseOriginUnavailable":
-    """The cut owner's base slot: the replay base, qualified by the checked origin.
+    """The cut owner's base slot, derived here from the checked origin's bytes.
 
-    ``replay_base`` is the canonical FI parse history was compiled against.
-    Its own section nodes become the full-work V1 value body, with the
-    origin's title and proved-absent attachments; the closure adds
-    commitments and reparses nothing. The origin is recomputed here and must
-    agree with those nodes section by section
-    (``FI_CHECKED_BASE_REPLAY_BASE_AGREEMENT_RULE_ID``). Documentary
-    compartments ride along as evidence outside the value. No origin, a
-    disagreeing base, or a value that does not close is
-    ``BaseOriginUnavailable`` bound to that reason.
+    The origin is recomputed, then the base is derived from the bytes it
+    qualified (``FI_CHECKED_BASE_DERIVED_PARSE_RULE_ID``), and that parse's
+    section nodes must agree with the origin section by section
+    (``FI_CHECKED_BASE_REPLAY_BASE_AGREEMENT_RULE_ID``). They become the
+    full-work V1 value body, with the origin's title and proved-absent
+    attachments; documentary compartments ride along as evidence outside the
+    value. The parse must place its sections only in the value frame
+    (``FI_CHECKED_BASE_VALUE_FRAME_RULE_ID``). A caller's ``replay_base`` (the
+    base its history was compiled against) is never the value: it is admitted
+    only when its complete body forest (frame, placement, order, attrs,
+    documentary containers) is exactly the derived parse's
+    (``FI_CHECKED_BASE_REPLAY_BASE_EQUALITY_RULE_ID``), which also fixes the
+    value root and projection evidence. Each refusal is
+    ``BaseOriginUnavailable`` bound to its reason; closure refusals bind the
+    attr profile and its acceptance revision.
     """
     from lawvm.core.address_closed_legal_state import (
+        ADDRESS_CLOSED_ATTR_ACCEPTANCE_V1,
+        ADDRESS_CLOSED_ATTR_PROFILE_V1,
         AddressClosedClosureProduced,
-        AddressClosedForestInput,
-        AttachmentCompleteness,
-        LegalStateScope,
-        LegalTitleText,
-        close_address_closed_legal_state,
     )
     from lawvm.core.selected_legal_state_cut import (
         BaseOriginMode,
@@ -1688,29 +1782,61 @@ def checked_base_legal_state(
             "work_id": received.work_id,
             "withhold_reason": None if received.withhold_reason is None else received.withhold_reason.value,
         }))
-    sections = _replay_base_sections(origin, replay_base)
-    if sections is None:
+
+    def refused(rule_id: str) -> BaseOriginUnavailable:
         return BaseOriginUnavailable(evidence_root=leaf_hash(_CHECKED_BASE_ORIGIN_DOMAIN, {
-            "origin_root": origin.origin_root, "refused_by": FI_CHECKED_BASE_REPLAY_BASE_AGREEMENT_RULE_ID,
+            "origin_root": origin.origin_root, "refused_by": rule_id,
         }))
-    closed = close_address_closed_legal_state(AddressClosedForestInput(
-        work_reference=origin.work_id,
-        expression_reference=origin.source_regime.revision_id,
-        scope=LegalStateScope.FULL_WORK,
-        title=LegalTitleText(text=origin.title),
-        body=IRNode(kind=IRNodeKind.BODY, children=sections),
-        attachments=origin.operative_attachments,
-        attachment_completeness=AttachmentCompleteness.COMPLETE,
-        documentary=origin.documentary_compartments,
-    ))
+
+    derived = _derived_replay_base(request, origin)
+    if derived is None:
+        return refused(FI_CHECKED_BASE_DERIVED_PARSE_RULE_ID)
+    if _value_sections(derived.body) is None:
+        return refused(FI_CHECKED_BASE_VALUE_FRAME_RULE_ID)
+    sections = _replay_base_sections(origin, derived)
+    if sections is None:
+        return refused(FI_CHECKED_BASE_REPLAY_BASE_AGREEMENT_RULE_ID)
+    closed = _close_checked_base(origin, sections)
     if type(closed) is not AddressClosedClosureProduced:
         return BaseOriginUnavailable(evidence_root=leaf_hash(_CHECKED_BASE_ORIGIN_DOMAIN, {
             "origin_root": origin.origin_root,
+            "attr_profile": ADDRESS_CLOSED_ATTR_PROFILE_V1,
+            "attr_acceptance": ADDRESS_CLOSED_ATTR_ACCEPTANCE_V1,
             "refusals": [[refusal.code.value, refusal.locus_id, refusal.detail] for refusal in closed.refusals],
         }))
+    if replay_base is not None and (replay_base.statute_id != origin.work_id or replay_base.body != derived.body):
+        return refused(FI_CHECKED_BASE_REPLAY_BASE_EQUALITY_RULE_ID)
     return CheckedBaseLegalState(
         value=closed.value, origin_mode=BaseOriginMode.ENACTMENT_GENESIS, origin_root=origin.origin_root,
     )
+
+
+def receive_checked_base_legal_state(
+    request: OriginalSourceScopeRequest,
+    composition: FinlandBaseBodyFragmentComputation,
+    source_scope: OriginalSourceScopeComputation,
+    received: object,
+) -> "CheckedBaseLegalState | BaseOriginUnavailable":
+    """The receiver a route handing a Finnish base slot to the cut owner calls.
+
+    No src route calls it yet; the route that wires the slot to the cut owner
+    must pass the slot through here. The slot is recomputed from the original operands through
+    ``checked_base_legal_state``; only the exactly equal recomputed slot
+    passes. Any other value, including a self-consistent slot built or
+    replaced elsewhere, is ``BaseOriginUnavailable`` under
+    ``FI_CHECKED_BASE_SLOT_RECEIPT_RULE_ID``, so the cut owner reports a
+    missing checked base origin rather than reading it.
+    """
+    from lawvm.core.selected_legal_state_cut import BaseOriginUnavailable, CheckedBaseLegalState
+
+    recomputed = checked_base_legal_state(request, composition, source_scope)
+    if type(recomputed) is not CheckedBaseLegalState:
+        return recomputed
+    if type(received) is CheckedBaseLegalState and received == recomputed:
+        return recomputed
+    return BaseOriginUnavailable(evidence_root=leaf_hash(_CHECKED_BASE_ORIGIN_DOMAIN, {
+        "origin_root": recomputed.origin_root, "refused_by": FI_CHECKED_BASE_SLOT_RECEIPT_RULE_ID,
+    }))
 
 
 def owned_original_source_universe(work_id: str) -> OriginalEnactmentUniverse | None:

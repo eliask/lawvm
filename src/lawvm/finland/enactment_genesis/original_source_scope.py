@@ -468,11 +468,13 @@ _EMPTY_PROFILE_INDEX = _LegalStateProfileIndex({}, frozenset(), frozenset(), fro
 
 # Closed documentary element families of metadata. Temporal data, lifecycle,
 # analysis and every other metadata family can carry legal time or status:
-# they receive no documentary disposition and stay unqualified.
+# they receive no documentary disposition and stay unqualified. References
+# admit only the witnessed ``TLC*`` ontology leaves. ``hasAttachment`` and
+# ``attachmentOf`` name an attachment the absence proof would otherwise
+# contradict, and ``activeRef``/``passiveRef``/``original`` name modification
+# or source relations with no construction here: each stays unqualified, so
+# the origin is withheld rather than asserting attachments absent.
 _META_IDENTIFICATION_PREFIX = "FRBR"
-_META_REFERENCE_NAMES = frozenset({
-    "original", "passiveRef", "activeRef", "jurisprudence", "hasAttachment", "attachmentOf",
-})
 _META_REFERENCE_PREFIX = "TLC"
 _META_PROPRIETARY_NAMES = frozenset({"typeStatute", "categoryStatute", "documentYear"})
 # Closed documentary element families of conclusions: preliminary-work
@@ -520,8 +522,7 @@ def _admitted_meta_family(unit: FinlandFrozenSyntaxUnit) -> tuple[FinlandFrozenS
             admitted.extend(family)
         return tuple(admitted)
     if _akn(unit, "references"):
-        return _leaf_family(unit, lambda child: _akn_prefixed(child, _META_REFERENCE_PREFIX)
-                            or _akn(child, *_META_REFERENCE_NAMES))
+        return _leaf_family(unit, lambda child: _akn_prefixed(child, _META_REFERENCE_PREFIX))
     if _akn(unit, "publication"):
         return _leaf_family(unit, lambda _child: False)
     if _akn(unit, "proprietary"):

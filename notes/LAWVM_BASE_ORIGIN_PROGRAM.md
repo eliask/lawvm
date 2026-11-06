@@ -300,27 +300,56 @@ withholds at that boundary. A consumer receives the origin only by
 `check_finland_base_origin`, which recomputes it from the original operands.
 The origin carries the cited programme and its source-owned temporal claims;
 it plans no genesis wave and is not a `BaseHistoryOrigin`.
-`checked_base_legal_state(..., replay_base=...)` is the cut owner's base
-adapter. `replay_base` is the canonical FI parse that replay seeds history
-from (`ReplayPlan.ctx.base_ir`); its own section nodes are the value body, so
-labels, numbering, kinds and identifiers are the parse's and the closure adds
-commitments without reparsing. The adapter recomputes the origin and admits
-the base only under `fi.checked_base_origin.replay_base_agreement.v1`: the
-base's body sections are exactly the origin's, in order, each carrying exactly
-the source identifiers on nodes of their family's parse kind and the checked
-construction's non-whitespace reading. It then closes title, those sections
-and the proved-absent attachments through `close_address_closed_legal_state`
+`checked_base_legal_state(request, composition, source_scope, *,
+replay_base=None)` is the cut owner's base adapter. It recomputes the origin
+and derives the base itself (`fi.checked_base_origin.derived_parse.v1`): the
+request's one owned byte row must be the bytes whose digest the exact-source
+regime qualified, and they are parsed by `StatuteContext.from_xml` with
+`_fi_label_postprocessor`, the base parse `prepare_replay_plan` runs for an FI
+parent. Source corrections are not applied, since the product is the
+expression as published. The parse must place its sections only in the
+value frame (`fi.checked_base_origin.value_frame_placement.v1`): the scope
+disposes the AKN body and its statute-provisions wrapper as the frame and the
+body's conclusions container as documentary, so a section sits directly in
+the body or the wrapper, the frame carries no label, text or other attr, and
+the conclusions follow the last section; a chapter, part, loose node or
+reordered conclusions gets no value. The parse's section nodes are the value
+body, so labels, numbering, kinds and identifiers are the parse's. They must
+agree with the origin under `fi.checked_base_origin.replay_base_agreement.v1`: exactly
+the origin's sections, in order, each carrying exactly the source identifiers
+on nodes of their family's parse kind and the checked construction's
+non-whitespace reading. The adapter closes title, those sections and the
+proved-absent attachments through `close_address_closed_legal_state`
 (documentary compartments as evidence outside the value) into
-`CheckedBaseLegalState(value, ENACTMENT_GENESIS, origin_root)`, or returns
-`BaseOriginUnavailable` bound to the missing origin, the agreement refusal or
-the closure refusals. For `2023/127` the agreement holds at all 25 seeded
-loci and the slot fills; the cut owner's remaining prerequisite is the
-uncompiled history. The parse's inline-markup record
-`lawvm_source_inline_tags` (value `("i",)`) on section 1's content is named
-projection evidence in the core V1 attr profile (owner ruling item 3): it
-stays on the node, outside the value root, and its text stays in the value.
-The serving route does not yet reach the adapter: no archived publisher
-package capture forms the scope request there.
+`CheckedBaseLegalState(value, ENACTMENT_GENESIS, origin_root)`. A caller's
+`replay_base` (the base its history was compiled against) is never the value:
+it is admitted only when its complete body forest (frame, placement, order,
+attrs and documentary containers) is exactly the derived parse's
+(`fi.checked_base_origin.replay_base_forest_equality.v1`), which also fixes
+the value root and projection evidence. A root comparison alone would not do:
+sections regrouped into invented chapters close to the same root once
+flattened. Every refusal is `BaseOriginUnavailable` bound to the missing
+origin, the rule that refused, or the closure refusals together with the attr
+profile and its acceptance revision. `receive_checked_base_legal_state` is the
+receiver a route that hands a Finnish slot to the cut owner must call: it
+recomputes the slot and passes only the exactly equal one, otherwise
+`fi.checked_base_origin.slot_receipt.v1` withholds it and the cut owner reports
+a missing checked base origin. It has no src caller yet; only tests drive it,
+and no route reaches the cut owner with a Finnish slot. The core cut owner
+cannot recompute a Finnish origin itself. A source scan of slot construction
+routes is a secondary ratchet only.
+
+For `2023/127` the derived parse equals the replay base, every one of the 25
+seeded loci reaches an equal value node, and the slot fills; the cut owner's
+remaining prerequisite is the uncompiled history. The parse's inline-markup
+record `lawvm_source_inline_tags` (value `("i",)`) on section 1's content is
+named projection evidence in the core V1 attr profile (owner ruling item 3)
+when every recorded tag is presentational; `sub`, `sup` or an unknown tag
+withholds. Non-claim: the agreement rule does not check labels or table-cell
+boundaries against an independent reading of the source, so the value's
+labels and cell splits are those of the canonical FI parse. The serving route
+does not yet reach the adapter: no archived publisher package capture forms
+the scope request there.
 
 The current package documentary profile derives declared title and printed
 role/person values from bounded canonical source frames, including the actual

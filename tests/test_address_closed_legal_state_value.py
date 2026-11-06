@@ -239,6 +239,27 @@ def test_unknown_attr_withholds_whatever_its_shape(attrs: dict[str, object]) -> 
     assert _codes(outcome) == {AddressClosedClosureRefusalCode.UNCLASSIFIED_ATTRIBUTE}
 
 
+@pytest.mark.parametrize("tags", [("sub",), ("sup",), ("i", "sub"), ("b", "sup"), ("mark",)])
+def test_inline_markup_that_can_carry_meaning_is_unclassified(tags: tuple[str, ...]) -> None:
+    """``x<sup>2</sup>`` flattens to ``x2``: a record naming sub, sup or an unknown
+    tag is not presentational, so the value withholds rather than lose it."""
+    outcome = close_address_closed_legal_state(_forest(_marked("x2", {"lawvm_source_inline_tags": tags})))
+    assert _codes(outcome) == {AddressClosedClosureRefusalCode.UNCLASSIFIED_ATTRIBUTE}
+    assert type(outcome) is AddressClosedClosureUnavailable
+    assert outcome.refusals[0].locus_id == "body:0/0"
+    with pytest.raises(ValueError, match="not classified"):
+        ProjectionAttributeEvidence(locus_id="body:0/0", key="lawvm_source_inline_tags", value=tags)
+
+
+def test_every_presentational_inline_tag_is_projection() -> None:
+    tags = ("b", "em", "i", "span", "strong", "u")
+    produced = close_address_closed_legal_state(_forest(_marked("x", {"lawvm_source_inline_tags": tags})))
+    plain = close_address_closed_legal_state(_forest(_marked("x", {})))
+    assert type(produced) is AddressClosedClosureProduced and type(plain) is AddressClosedClosureProduced
+    assert produced.value.value_root == plain.value.value_root
+    assert [row.value for row in produced.projection] == [tags]
+
+
 @pytest.mark.parametrize(
     "key, first, second",
     [("eId", "sec_1", "sec_1a"), ("RestrictStartDate", "2024-01-01", "2024-02-01")],

@@ -369,25 +369,97 @@ def test_masking_relation_is_explicit_and_overlay_is_withheld() -> None:
     assert [r.kind for r in relate("2100-01-01").relations] == [SnapshotRelationKind.CONFLICT_WITHHELD]
 
 
+_SLOT = "CheckedBaseLegalState"
+_COPY_NAMES = frozenset({"replace", "copy", "deepcopy"})
+
+
+def _slot_routes(tree: ast.AST) -> list[tuple[str, str | None]]:
+    """Every route that can produce a slot value: a construction, an alias of
+    the class (renamed import, binding, ``getattr``), or a dataclass
+    replace/copy inside a function that names the slot."""
+
+    routes: list[tuple[str, str | None]] = []
+
+    def names_slot(node: ast.AST) -> bool:
+        return any(
+            (isinstance(item, ast.Name) and item.id == _SLOT)
+            or (isinstance(item, ast.Attribute) and item.attr == _SLOT)
+            or (isinstance(item, ast.Constant) and isinstance(item.value, str) and _SLOT in item.value)
+            for item in ast.walk(node)
+        )
+
+    def is_slot(node: ast.AST | None) -> bool:
+        return (isinstance(node, ast.Name) and node.id == _SLOT) or (isinstance(node, ast.Attribute) and node.attr == _SLOT)
+
+    def is_copy(func: ast.AST) -> bool:
+        if isinstance(func, ast.Name):
+            return func.id in _COPY_NAMES
+        return isinstance(func, ast.Attribute) and (
+            func.attr == "__replace__"
+            or (func.attr in _COPY_NAMES and isinstance(func.value, ast.Name) and func.value.id in {"dataclasses", "copy"}))
+
+    def visit(node: ast.AST, function: str | None, slot_scope: bool) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            function, slot_scope = node.name, names_slot(node)
+        if isinstance(node, ast.Call):
+            if is_slot(node.func):
+                routes.append(("construct", function))
+            elif (isinstance(node.func, ast.Name) and node.func.id == "getattr" and len(node.args) > 1
+                  and isinstance(node.args[1], ast.Constant) and node.args[1].value == _SLOT):
+                routes.append(("getattr", function))
+            elif slot_scope and is_copy(node.func):
+                routes.append(("copy", function))
+        elif isinstance(node, ast.ImportFrom):
+            if any(alias.name == _SLOT and alias.asname not in (None, _SLOT) for alias in node.names):
+                routes.append(("alias_import", function))
+        elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and is_slot(node.value):
+            routes.append(("alias_binding", function))
+        for child in ast.iter_child_nodes(node):
+            visit(child, function, slot_scope)
+
+    visit(tree, None, False)
+    return routes
+
+
+@pytest.mark.parametrize(
+    "source, route",
+    [
+        ("def f(v):\n    return CheckedBaseLegalState(value=v)\n", "construct"),
+        ("from lawvm.core.selected_legal_state_cut import CheckedBaseLegalState as Slot\n", "alias_import"),
+        ("def f(m):\n    Slot = m.CheckedBaseLegalState\n    return Slot\n", "alias_binding"),
+        ("def f(m):\n    return getattr(m, 'CheckedBaseLegalState')\n", "getattr"),
+        ("def f(base: 'CheckedBaseLegalState'):\n    return replace(base, origin_root='x')\n", "copy"),
+        ("import dataclasses\ndef f(base: CheckedBaseLegalState):\n    return dataclasses.replace(base)\n", "copy"),
+        ("import copy\ndef f(base: CheckedBaseLegalState):\n    return copy.copy(base)\n", "copy"),
+        ("def f(base: CheckedBaseLegalState):\n    return base.__replace__(origin_root='x')\n", "copy"),
+    ],
+)
+def test_slot_route_scan_sees_every_minting_route(source: str, route: str) -> None:
+    assert [kind for kind, _function in _slot_routes(ast.parse(source))] == [route]
+
+
+def test_slot_route_scan_ignores_reads_and_unrelated_copies() -> None:
+    source = (
+        "def f(base: CheckedBaseLegalState, text: str):\n"
+        "    return type(base) is CheckedBaseLegalState and text.replace('a', 'b')\n"
+        "def g(x):\n    return replace(x, y=1)\n"
+    )
+    assert _slot_routes(ast.parse(source)) == []
+
+
 def test_only_the_base_origin_owner_mints_the_checked_base_slot() -> None:
-    """The slot is filled by exactly one src owner: the Finnish checked-origin adapter."""
+    """A secondary ratchet: exactly one src route produces a slot, the Finnish
+    checked-origin adapter's construction. The primary guard is the receiver
+    ``receive_checked_base_legal_state``, which recomputes the slot
+    (``test_cut_consumer_receives_only_the_recomputed_slot``); no src route
+    calls it yet."""
 
     root = Path(owner.__file__).resolve().parents[1]
-    minting: list[tuple[str, str | None]] = []
-
-    def visit(node: ast.AST, function: str | None, path: Path) -> None:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            function = node.name
-        if isinstance(node, ast.Call):
-            func = node.func
-            name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else None
-            if name == "CheckedBaseLegalState":
-                minting.append((str(path.relative_to(root)), function))
-        for child in ast.iter_child_nodes(node):
-            visit(child, function, path)
-
-    for path in sorted(root.rglob("*.py")):
-        visit(ast.parse(path.read_text(encoding="utf-8")), None, path)
-    assert minting == [
-        ("finland/enactment_genesis/whole_work_original_consumption.py", "checked_base_legal_state"),
+    routes = [
+        (kind, str(path.relative_to(root)), function)
+        for path in sorted(root.rglob("*.py"))
+        for kind, function in _slot_routes(ast.parse(path.read_text(encoding="utf-8")))
+    ]
+    assert routes == [
+        ("construct", "finland/enactment_genesis/whole_work_original_consumption.py", "checked_base_legal_state"),
     ]
