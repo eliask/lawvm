@@ -74,6 +74,7 @@ def test_native_body_contribution_cuts_cover_all_original_requirements(native: O
     assert [row.source_section_occurrence_id for row in cut2.account.assignments] == [row.occurrence.occurrence_id for row in inputs.sources]
     cut3 = body._seal_cut3(native.request, native.composition.observation_genesis, cut2, original_inputs=inputs)
     assert cut3.outcome is body.ContributionConstructionOutcome.PRODUCED
+    assert cut3.product is not None
     assert cut3.product.claimed_scope == "original_body_section_contributions"
     assert len(cut3.product.contribution_keys) == 9
     assert not cut3.product.occupancy_asserted
@@ -111,6 +112,7 @@ def test_cut3_commits_actual_profile_and_its_comparison_is_live(native: Original
 
     def wrong_kind(*args):
         value = project(*args)
+        assert value is not None
         first = value.loci[0]
         altered = replace(first, content=(replace(first.content[0], kind=AdmittedContentKind.TEXT),))
         return replace(value, loci=(altered, *value.loci[1:]))
@@ -123,6 +125,8 @@ def test_cut3_commits_actual_profile_and_its_comparison_is_live(native: Original
     monkeypatch.setattr(body, "address_closed_profile_refusals", lambda *args: ())
     unsafe = body._seal_cut3(native.request, native.composition.observation_genesis, cut2, original_inputs=inputs)
     assert unsafe.outcome is body.ContributionConstructionOutcome.PRODUCED
+    assert unsafe.product is not None
+    assert good.product is not None
     assert unsafe.product.legal_value_root != good.product.legal_value_root
 
 
@@ -144,6 +148,8 @@ def _public_cut4(value):
 
 def test_default_owned_original_has_nine_received_programme_members(native: OriginalBodyNative):
     value = native.composition
+    assert value.cut4.commitment is not None
+    assert value.fpcp is not None
     assert len(value.cut2.account.assignments) == len(value.cut4.commitment.members) == 9
     assert len(value.fpcp.account.member_bundles) == 9
     assert len(value.fpcp.account.coverage_atoms) == 396
