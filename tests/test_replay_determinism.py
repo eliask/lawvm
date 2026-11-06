@@ -631,7 +631,7 @@ def test_repeated_pit_loop_catches_transient_drift() -> None:
     # 1 and 3 but DRIFTS on iteration 2 (a transient that re-converges). The
     # drift lands on whichever outcome the statute actually reaches.
     drifted: ReplayOutcomeFingerprint
-    if type(baseline) is ReplayFingerprint:
+    if isinstance(baseline, ReplayFingerprint):
         drifted_text = baseline.serialized_text + "\n<<transient-drift>>"
         drifted = replace(
             baseline,
