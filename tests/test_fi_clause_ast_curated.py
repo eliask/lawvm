@@ -780,7 +780,7 @@ class TestMetaClauseCases:
         meta_nodes = [n for n in all_nodes if isinstance(n, MetaClause)]
         for mn in meta_nodes:
             kind_val = mn.kind.value if isinstance(mn.kind, MetaClauseKind) else mn.kind
-            assert kind_val, f"MetaClause.kind must have a non-empty value, got {mn.kind!r}"
+            assert kind_val != "", f"MetaClause.kind must have a non-empty value, got {mn.kind!r}"
 
     def test_parsed_ops_empty_for_pure_meta_text(self):
         """ParsedOps must be empty for a pure meta text (no structural verb).

@@ -1391,7 +1391,7 @@ def _eu_emit_one_op_receipt(
         # carry the witness instead.
         return None
 
-    action_value = legacy_text_action_value(op) if op.action else "unknown"
+    action_value = legacy_text_action_value(op)
     leaf_kind = op.target.leaf_kind() or "unknown"
     helper = f"apply_eu_ops::{action_value}::{leaf_kind}"
     bound_target_path = _eu_legal_path_to_tree_path(op.target)

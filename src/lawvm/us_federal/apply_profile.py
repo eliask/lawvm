@@ -517,6 +517,6 @@ def us_coverage_claim_for_op(op: LegalOperation) -> CoverageClaim | None:
         covered_unit_ids=frozenset({unit_id}),
         evidence=(
             f"op_id={op.op_id or ''}",
-            f"action={op.action.value if op.action else ''}",
+            f"action={op.action.value}",
         ),
     )

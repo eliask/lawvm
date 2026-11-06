@@ -556,7 +556,7 @@ def _xml_table_to_ir(el: etree._Element) -> IRNode:
 
 
 def _require_irnode_kind(node: IRNode) -> IRNode:
-    if not node.kind:
+    if node.kind is None or node.kind == "":
         raise ValueError("resulting IRNode must have a kind")
     return node
 

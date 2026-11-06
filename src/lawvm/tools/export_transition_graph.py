@@ -454,7 +454,7 @@ def run_engine_replay(
 def _op_variant_kind(op: Any) -> str:
     """Return 'temporary' when the op carries a source-side expiry, else 'permanent'."""
     src = op.source
-    if src is not None and (src.expires or ""):
+    if src is not None and src.expires:
         return "temporary"
     return "permanent"
 

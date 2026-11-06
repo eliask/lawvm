@@ -68,7 +68,7 @@ def test_module_imports_eagerly() -> None:
     intact.
     """
     assert _KNOWN_REFUSAL_RULES, "expected at least one known refusal rule_id"
-    assert NZ_ACTUAL_REPLAY_DEFAULT_FAMILIES  # imports load cleanly
+    assert len(NZ_ACTUAL_REPLAY_DEFAULT_FAMILIES) > 0  # imports load cleanly
 
 
 @pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="archived NZ farchive not present")

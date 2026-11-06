@@ -681,7 +681,7 @@ def _ancestor_owned_insert_descendant_witness(
                 return None
             (only_match,) = matches
             frontier = (only_match,)
-        return frontier[0] if frontier else None
+        return frontier[0]
 
     # Prefer the nearest owner.  A parent-created snapshot is the only
     # authority we need; allowing a farther base ancestor would hide a real

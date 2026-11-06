@@ -34,7 +34,7 @@ class StageArtifactMismatch:
     actual: str
 
     def __post_init__(self) -> None:
-        if not self.field:
+        if self.field == "":
             raise ValueError("StageArtifactMismatch.field must be non-empty")
         if not isinstance(self.expected, str) or not isinstance(self.actual, str):
             raise TypeError("StageArtifactMismatch values must be strings")

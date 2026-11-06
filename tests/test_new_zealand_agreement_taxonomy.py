@@ -259,7 +259,7 @@ def test_from_actual_replay_feeds_materialized_after_tree_against_oracle() -> No
     assert all(family != "" for family in transition_families)
     for transition in report.transitions:
         for residual in transition.report.agreement_residuals():
-            assert residual.family  # no untyped row
+            assert residual.family != ""  # no untyped row
         # This comparator never applies an op, so it never emits a replay bug.
         assert "replay_bug" not in {r.family for r in transition.report.agreement_residuals()}
 

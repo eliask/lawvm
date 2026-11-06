@@ -178,7 +178,7 @@ def test_unattributed_witness_is_loud_never_blank() -> None:
     record = records[0]
     assert record.witness_attributed is False
     assert record.witness_rule_id == UNATTRIBUTED_WITNESS_BLIND_SPOT
-    assert record.witness_rule_id  # never empty
+    assert record.witness_rule_id != ""  # never empty
 
 
 def test_every_record_witness_nonempty_or_tagged() -> None:

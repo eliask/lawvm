@@ -254,7 +254,7 @@ def _build_assertion_from_proposed(
         normalization_policy_id="fi.v1.propose-claims",
         byte_range=(
             (proposed.cited_source_span[0], proposed.cited_source_span[1])
-            if proposed.cited_source_span and len(proposed.cited_source_span) == 2
+            if len(proposed.cited_source_span) == 2
             else (0, 0)
         ),
     )
