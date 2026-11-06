@@ -110,6 +110,14 @@ Hermetic routing/negative tests (no Bend needed):
 - **Numeric encoding**: Step/Attr/text are Nat codes, not strings.
   `norm(n)=n-9*floor(n/10)` models ASCII `_norm` collisions (code 12 ~ "2."
   -> 2). This is a proof-oriented representation, not production identity.
+- **Exact label plane (harness)**: the production differentials encode each
+  raw label through a per-run codebook. Each production
+  `normalized_label_key` class gets an index k (at most 19 classes), and
+  each distinct raw label in that class gets a distinct code c < 100 with
+  `norm(c) = k`. Within one run, equal raw codes mean equal raw labels, and
+  equal model norms mean equal production `_norm`. A run that exceeds this
+  capacity fails loud. The older numeric encoding (`"2."` -> 20) survives
+  only in the `Lbl`-plane check, which characterizes that encoding.
 - **Rejected-input profile (enforced)**: label codes >=100 stand for
   inputs whose production `_norm` is Unicode-aware (`\w` keeps ä/ö);
   `apply_guarded` returns `Rejected` instead of silently modeling them.
@@ -240,7 +248,10 @@ asserted: the model norm-class is coarser than production `_norm` on
 40 pairs.  These are model theorems about the declared encoding only;
 no Python or legal equivalence is claimed.  `lab` now emits only labels
 inside this domain (the earlier `"s"+n` stand-in could not round-trip
-through `_lcode` and was dead domain).
+through the numeric encoding and was dead domain).  The digit-sum coarseness
+above is a property of the numeric `Lbl` plane only; the production
+differentials use the exact label plane (see Assumptions), which has no
+`"23" ~ "5"` conflation.
 
 Harness encoding: node text and string attributes are encoded through a
 per-run codebook (equal code <=> equal string), so tree comparisons see
@@ -288,19 +299,21 @@ rekey replace, repeal, insert}.  On every applicable row (449; 853
 unresolved/refused rows are counted as n/a, any other production exception
 fails) the model's diff+partition on the PRODUCTION before/after pair
 agrees with production on "unexplained is empty".  The 6 adverse rows
-(write under host 1, declared under host 4) are flagged by both.  On 336
+(write under host 1, declared under host 4) are flagged by both.  On 338
 of the 347 rows where the law premises hold (including the replace key
 premise, evaluated per row), the model's own write equals the production
 write, so the proved conclusion transfers to that production write (80
-same-key replace, 80 rekey replace, 80 repeal, 96 insert).  On every write
+same-key replace, 80 rekey replace, 80 repeal, 98 insert).  On every write
 row the model's `allowed_prefixes` equals production
 `operation_storage_boundary_prefixes` for the real `LegalOperation`
-(443/443), so the law's boundary is production's, not a transcription.  The 11 premise-holding rows where the writes differ are
-measured and printed: unwitnessed production primitives resolve a raw
-`"2."` step to the first normalized match `"2"` (writing a node whose raw
-label differs from the declared step — the known collision class the
-witnessed `*_witnessed` primitives reject), and the model's digit-sum
-norm conflates `"5"`/`"23"` for insert anchors (model coarseness).
+(443/443), so the law's boundary is production's, not a transcription.  The 9 premise-holding rows where the writes differ are
+measured and printed. All 9 come from one production behaviour:
+unwitnessed production primitives resolve a raw `"2"`/`"2."` step to the
+first normalized match among the siblings `"2"` and `"2."`. They write a
+node whose raw label differs from the declared step, which is the known
+collision class that the witnessed `*_witnessed` primitives reject. The
+`"5"`/`"23"` insert-anchor gap that the numeric encoding produced (model
+coarseness) is gone under the exact label plane.
 
 ## Transition protocol — `seam.bend` (proved; production-differential)
 

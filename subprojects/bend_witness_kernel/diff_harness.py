@@ -163,11 +163,44 @@ def _kcode(kind):
         raise ValueError(f"out of profile: kind {kind!r}")
     return _KIND_CODES[k]
 
-def _lcode(label):
+def _lcode_numeric(label):
+    """Superseded numeric encoding ('2.'->20, '23'->23), kept ONLY for the Lbl
+    plane check, which characterizes that encoding (digit-sum coarseness)."""
     s = str(label or "")
     if s.endswith("."):
-        return int(s[:-1]) * 10   # model normalized-collision code: '2.'->20, norm(20)=2
+        return int(s[:-1]) * 10
     return int(s)
+
+# Exact label plane.  kernel.norm(10a+b) = a+b on codes < 100 (the profile
+# bound).  Each production normalized class (tree_ops.normalized_label_key)
+# gets a class index k in 0..18; each distinct raw label in that class gets a
+# distinct code whose kernel.norm is k.  So within one harness run:
+#   raw codes equal  <=> raw labels equal          (production raw key)
+#   norm codes equal <=> production _norm equal    (production match key)
+# Exceeding a class's capacity, or more than 19 classes, fails loud.
+_LBL_CLASS = {"": 0}
+_LBL_CODE = {}
+
+def _class_codes(k):
+    return [10 * (k - b) + b for b in range(10) if 0 <= k - b <= 9]
+
+def _lcode(label):
+    from lawvm.core.tree_ops import normalized_label_key
+    raw = str(label or "")
+    if raw in _LBL_CODE:
+        return _LBL_CODE[raw]
+    cls = normalized_label_key(raw)
+    if cls not in _LBL_CLASS:
+        if len(_LBL_CLASS) > 18:
+            raise ValueError(f"out of profile: more than 19 normalized label classes ({raw!r})")
+        _LBL_CLASS[cls] = len(_LBL_CLASS)
+    k = _LBL_CLASS[cls]
+    used = {c for r, c in _LBL_CODE.items() if _LBL_CLASS[normalized_label_key(r)] == k}
+    free = [c for c in _class_codes(k) if c not in used]
+    if not free:
+        raise ValueError(f"out of profile: normalized class {cls!r} has no free code for {raw!r}")
+    _LBL_CODE[raw] = free[0]
+    return free[0]
 
 def _bnat(code):
     return f"{code}n"
@@ -209,7 +242,7 @@ def _lbl_plane_check(T, fails):
     for a in dom:
         for b in dom:
             xs.append(_blbl(a)); ys.append(_blbl(b))
-            e1.append("True{}" if _lcode(a) == _lcode(b) else "False{}")
+            e1.append("True{}" if _lcode_numeric(a) == _lcode_numeric(b) else "False{}")
             e2.append("True{}" if _dsum(a) == _dsum(b) else "False{}")
     # bounded batches: Bend's machine stack overflows on a single 14400-deep
     # chk2 recursion, so the full domain is covered in slices.
@@ -223,7 +256,7 @@ def _lbl_plane_check(T, fails):
     coarser = sum(1 for a in dom for b in dom
                   if _dsum(a) == _dsum(b) and norm(a) != norm(b))
     blind = sum(1 for a in dom for b in dom
-                if _lcode(a) == _lcode(b) and norm(a) != norm(b))
+                if _lcode_numeric(a) == _lcode_numeric(b) and norm(a) != norm(b))
     print(f"{'PASS' if ok else 'FAIL'} lbl_plane_exhaustive: 14400 pairs — "
           f"enc/norm classes agree pointwise; model coarser than prod _norm "
           f"on {coarser} pairs, encoding-blind on {blind} ({out[:30]})")
