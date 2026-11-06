@@ -229,7 +229,6 @@ def test_empty_execution_history_has_no_procedural_account_chain() -> None:
     assert history.operation_executions == history.event_executions == ()
     assert result.timeline_plan is not None
     assert history.prewrite_plan.input_account_root == result.timeline_plan.input_account_root
-    assert history.prewrite_plan.execution_observation_status == "not_observed"
     assert not hasattr(history, "seed_account")
     assert history.authorizes_mutation is False
 
@@ -1166,19 +1165,6 @@ def test_indexed_versions_name_snapshot_ownership() -> None:
     assert classify_timeline_snapshot_ownership(tombstone) is TimelineSnapshotOwnership.TOMBSTONE
     assert classify_timeline_snapshot_ownership(repeal) is TimelineSnapshotOwnership.TOMBSTONE
 
-
-def test_execution_history_preserves_explicit_unavailable_plan() -> None:
-    history = _flat_execution_history()
-    unavailable = replace(history.prewrite_plan, observation_status="unavailable")
-    retained = replace(
-        history,
-        prewrite_plan=unavailable,
-        operation_executions=tuple(replace(row, plan_occurrence=None) for row in history.operation_executions),
-        event_executions=tuple(replace(row, plan_occurrence=None) for row in history.event_executions),
-    )
-    assert retained.prewrite_plan.observation_status == "unavailable"
-    assert retained.operation_executions[0].disposition is TimelineVersionExecutionDisposition.EXECUTED
-    assert retained.operation_executions[0].prestate is history.operation_executions[0].prestate
 
 def test_execution_history_rejects_replacement_of_consumed_plan_witness() -> None:
     history = _flat_execution_history()

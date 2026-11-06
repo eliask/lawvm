@@ -73,6 +73,21 @@ from lawvm.finland.replay_pipeline import ReplayPlan
 from lawvm.finland.replay_request import ReplayXmlRequest
 from lawvm.finland.statute import FiReplayRunAccount, ReplayResult, ReplayState
 from lawvm.finland.transparent_store import TransparentCorpusStore
+from lawvm.finland.parser_operation_partition_check import (
+    ParserOperationOutsideFamilyAgreement,
+    ParserOperationPartitionAgreement,
+    ParserOperationPartitionDisagreement,
+    ParserOperationPartitionResult,
+)
+
+def _predecessor_partition_row(row: object) -> ParserOperationPartitionResult:
+    """These tests exercise the predecessor partition rows; a selected-unit row here is a test-premise failure."""
+    assert isinstance(
+        row,
+        (ParserOperationPartitionAgreement, ParserOperationOutsideFamilyAgreement, ParserOperationPartitionDisagreement),
+    ), type(row)
+    return row
+
 
 _FINLEX_ARCHIVE_PATH = resolve_farchive_path("finlex.farchive")[0]
 _AMENDMENT_INDEX_CSV = amendment_index._default_cache_csv()
@@ -3197,7 +3212,6 @@ def test_ordinary_influence_only_refuses_foreign_source_parser_partition(
     real_process = process_pipeline_module.process_muutoslaki_resolved
     from lawvm.finland.parser_operation_partition_check import (
         ParserOperationPartitionAgreement,
-        ParserOperationPartitionResult,
     )
 
     foreign_partition: list[ParserOperationPartitionResult] = []
@@ -3218,7 +3232,7 @@ def test_ordinary_influence_only_refuses_foreign_source_parser_partition(
             rows = result.parser_operation_partition_results
             assert len(rows) == 1
             foreign_partition.clear()
-            foreign_partition.append(rows[0])
+            foreign_partition.append(_predecessor_partition_row(rows[0]))
         return result
 
     capture_mp = MonkeyPatch()
@@ -3313,7 +3327,7 @@ def test_ordinary_influence_only_refuses_foreign_source_parser_partition(
     assert retained.process_evidence is not None
     assert len(retained.parser_operation_partition_results) == 1
     assert (
-        retained.parser_operation_partition_results[0].evidence.inputs.affecting_work_id
+        _predecessor_partition_row(retained.parser_operation_partition_results[0]).evidence.inputs.affecting_work_id
         == foreign_case.source_work_id
     )
     finding_codes = {finding.code for finding in refusal.finland_disagreement.findings}
@@ -3505,7 +3519,7 @@ def test_ordinary_influence_only_refuses_forged_acquired_revision_provenance(
         parts = result.parser_operation_partition_results
         assert len(hist) == 1
         assert len(parts) == 1
-        raw_bytes = parts[0].evidence.inputs.raw_source_bytes
+        raw_bytes = _predecessor_partition_row(parts[0]).evidence.inputs.raw_source_bytes
         live_hash = "sha256:" + hashlib.sha256(raw_bytes).hexdigest()
         old = hist[0].source_compilation_provenance
         assert old is not None
@@ -3916,7 +3930,7 @@ def test_ordinary_influence_only_refuses_empty_custody_omission_plus_reroot(
         assert provenance is not None
         live_hash = (
             "sha256:"
-            + hashlib.sha256(parts[0].evidence.inputs.raw_source_bytes).hexdigest()
+            + hashlib.sha256(_predecessor_partition_row(parts[0]).evidence.inputs.raw_source_bytes).hexdigest()
         )
         assert provenance.acquired_revision_root == live_hash
         forged = TimelineSourceCompilationProvenanceRoots(
