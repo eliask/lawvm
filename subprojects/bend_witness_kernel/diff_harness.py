@@ -109,7 +109,7 @@ def _bend_eval(body_src):
     b = _bend_bin()
     if b is None:
         return False, "BEND unset: cannot execute model side"
-    src = "import Base\nimport ./kernel.bend as kernel\nimport ./seam.bend as seam\nimport ./query.bend as query\nimport ./temporal.bend as tm\ndef h_at(+rs: +List<kernel.WriteResult>, +n: Nat) -> kernel.WriteResult:\n  match rs:\n    case Nil{}:\n      kernel.Missing{Nil{}}\n    case Con{+h, +t}:\n      match n:\n        case 0n:\n          h\n        case 1n+k:\n          h_at(t, k)\ndef beq(+a: Bool, +b: Bool) -> Bool:\n  (a && b) || (Bool.not(a) && Bool.not(b))\ndef chk2(+xs: +List<kernel.Lbl>, +ys: +List<kernel.Lbl>, +e1: +List<Bool>, +e2: +List<Bool>) -> Bool:\n  match xs ys e1 e2:\n    case Con{+x, +xt} Con{+y, +yt} Con{+a, +at} Con{+b, +bt}:\n      beq(kernel.enc_class_eq(x, y), a) && beq(kernel.norm_class_eq(x, y), b) && chk2(xt, yt, at, bt)\n    case _ _ _ _:\n      True{}\ndef chkR(+xs: +List<kernel.Tree>, +os: +List<kernel.ROp>, +et: +List<kernel.RTag>, +ef: +List<kernel.Tree>, +ek: +List<Bool>) -> Bool:\n  match xs os et ef ek:\n    case Con{+x, +xt} Con{+o, +ot} Con{+e, +et2} Con{+f, +ft} Con{+k, +kt}:\n      kernel.rtag_eq(kernel.result_tag(h_at(kernel.rout.results(kernel.replay(x, o <> Nil{})), 0n)), e) && (Bool.not(k) || Nat.is_eq(kernel.paths_length(kernel.diff_positional(kernel.rout.tree(kernel.replay(x, o <> Nil{})), f, Nil{})), 0n)) && chkR(xt, ot, et2, ft, kt)\n    case _ _ _ _ _:\n      True{}\n" + body_src
+    src = "import Base\nimport ./kernel.bend as kernel\nimport ./seam.bend as seam\nimport ./query.bend as query\nimport ./temporal.bend as tm\nimport ./legal_state.bend as ls\nimport ./cut.bend as cut\ndef h_at(+rs: +List<kernel.WriteResult>, +n: Nat) -> kernel.WriteResult:\n  match rs:\n    case Nil{}:\n      kernel.Missing{Nil{}}\n    case Con{+h, +t}:\n      match n:\n        case 0n:\n          h\n        case 1n+k:\n          h_at(t, k)\ndef beq(+a: Bool, +b: Bool) -> Bool:\n  (a && b) || (Bool.not(a) && Bool.not(b))\ndef chk2(+xs: +List<kernel.Lbl>, +ys: +List<kernel.Lbl>, +e1: +List<Bool>, +e2: +List<Bool>) -> Bool:\n  match xs ys e1 e2:\n    case Con{+x, +xt} Con{+y, +yt} Con{+a, +at} Con{+b, +bt}:\n      beq(kernel.enc_class_eq(x, y), a) && beq(kernel.norm_class_eq(x, y), b) && chk2(xt, yt, at, bt)\n    case _ _ _ _:\n      True{}\ndef chkR(+xs: +List<kernel.Tree>, +os: +List<kernel.ROp>, +et: +List<kernel.RTag>, +ef: +List<kernel.Tree>, +ek: +List<Bool>) -> Bool:\n  match xs os et ef ek:\n    case Con{+x, +xt} Con{+o, +ot} Con{+e, +et2} Con{+f, +ft} Con{+k, +kt}:\n      kernel.rtag_eq(kernel.result_tag(h_at(kernel.rout.results(kernel.replay(x, o <> Nil{})), 0n)), e) && (Bool.not(k) || Nat.is_eq(kernel.paths_length(kernel.diff_positional(kernel.rout.tree(kernel.replay(x, o <> Nil{})), f, Nil{})), 0n)) && chkR(xt, ot, et2, ft, kt)\n    case _ _ _ _ _:\n      True{}\n" + body_src
     here = _os.path.dirname(_os.path.abspath(__file__))
     fd, path = _tmp.mkstemp(suffix=".bend", dir=here)
     try:
@@ -1153,6 +1153,226 @@ def _commitment_check(IRNode, IRNodeKind, fails):
             f"{conflated} which the full root separates ({out[:30] if ok else out})", fails)
 
 
+# ---------------------------------------------------------------------------
+# Address-closed legal-state value (legal_state.bend) vs the core owner
+# lawvm.core.address_closed_legal_state and the selected-cut slot premise.
+# ---------------------------------------------------------------------------
+
+_LS_DEFS = """def lmiss(us: +List<Nat>, +es: +List<ls.Entry>) -> Bool:
+  match us:
+    case Nil{}:
+      False{}
+    case Con{+u, +t}:
+      Nat.is_eq(ls.count(u, es), 0n) || lmiss(t, es)
+def ldup(us: +List<Nat>, +es: +List<ls.Entry>) -> Bool:
+  match us:
+    case Nil{}:
+      False{}
+    case Con{+u, +t}:
+      Nat.is_le(2n, ls.count(u, es)) || ldup(t, es)
+"""
+
+def _occupancy_check(fails):
+    """Occupancy partition (ls.produced and its facets) vs production
+    check_address_closed_profile / address_closed_profile_refusals, exhaustive
+    over declared universes {a}, {a,b}, {a,b,c} (flat body loci) x every
+    candidate locus sequence of length 0..4 over {a,b,c,d} (d is outside every
+    universe) = 3 x 341 = 1023 rows.  Candidate loci are exact copies of the
+    declared loci, so only population defects can fire.  V1 has positive
+    occupancy only (NegativeOccupancyOutsideProfile), so every model entry is
+    Pos; Neg/Unres entries have no production counterpart."""
+    import itertools
+    from lawvm.core import address_closed_legal_state as A
+
+    ids = ["a", "b", "c", "d"]
+
+    def locus(x):
+        i = ids.index(x)
+        return A.AddressClosedLocus(
+            locus_id=f"body:{i}", compartment_id="body",
+            parent=A.CompartmentParent(compartment_id="body"), sibling_order=i,
+            occurrence_reference=f"occurrence:{x}",
+            content=(A.AdmittedContentComponent(kind=A.AdmittedContentKind.TEXT, commitment=f"text-{x}"),))
+
+    facet_of = {A.AddressClosedRefusalFacet.ABSENT_LOCUS: "missing",
+                A.AddressClosedRefusalFacet.OUTSIDE_LOCUS: "stray",
+                A.AddressClosedRefusalFacet.REPEATED_LOCUS: "duplicate"}
+    terms, unexpected, classes = [], [], {}
+    total = 0
+    for n in (1, 2, 3):
+        universe = ids[:n]
+        profile = A.AddressClosedProfile(work_reference="w", expression_reference="w@fin",
+                                         compartments=("body",), loci=tuple(locus(x) for x in universe))
+        us = _blst([f"{ids.index(x)}n" for x in universe])
+        for k in range(5):
+            for seq in itertools.product(ids, repeat=k):
+                total += 1
+                try:
+                    cand = A.AddressClosedCandidate(work_reference="w", expression_reference="w@fin",
+                                                    compartments=("body",), loci=tuple(locus(x) for x in seq))
+                    res = A.check_address_closed_profile(profile, cand)
+                    refs = A.address_closed_profile_refusals(profile, cand)
+                except Exception as e:
+                    unexpected.append((universe, seq, repr(e)[:100]))
+                    continue
+                produced = type(res) is A.AddressClosedProfileCheckProduced
+                facets = {r.facet for r in refs}
+                if facets - set(facet_of) or produced == bool(refs):
+                    unexpected.append((universe, seq, sorted(f.value for f in facets)))
+                    continue
+                if produced and [l.locus_id for l in res.state.loci] != [l.locus_id for l in profile.loci]:
+                    unexpected.append((universe, seq, "produced state is not the declared population"))
+                    continue
+                got = {facet_of[f] for f in facets}
+                key = "produced" if produced else "+".join(sorted(got))
+                classes[key] = classes.get(key, 0) + 1
+                es = _blst([f"ls.Entry{{{ids.index(x)}n, ls.Pos{{}}}}" for x in seq]) if seq else "Nil{}"
+                terms.append(f"(beq(ls.produced({us}, {es}), {_bbool(produced)}) && "
+                             f"beq(lmiss({us}, {es}), {_bbool('missing' in got)}) && "
+                             f"beq(ls.closed({es}, {us}), {_bbool('stray' not in got)}) && "
+                             f"beq(ldup({us}, {es}), {_bbool('duplicate' in got)}))")
+    ok, out = _bend_eval(_LS_DEFS + _bend_conj(terms, chunk=64))
+    _report("occupancy_partition_differential",
+            ok and not unexpected and len(terms) == total == 1023,
+            f"{len(terms)}/{total} (universe, candidate) rows: model ls.produced == production "
+            f"check_address_closed_profile, and model missing/stray/duplicate == production "
+            f"ABSENT_LOCUS/OUTSIDE_LOCUS/REPEATED_LOCUS on all; classes={classes}; "
+            f"unexpected={unexpected[:1]} ({out[:30] if ok else out[:300]})", fails)
+
+
+def _fragment_slot_check(IRNode, IRNodeKind, fails):
+    """ls.fills vs the selected-cut slot premise: a value fills a request slot
+    iff selected_legal_state_premise_prerequisites reports no
+    BASE_SCOPE_MISMATCH.  Profiles {full work, body fragment} x slots
+    {FULL_WORK, BODY_FRAGMENT}.  V1 has one fragment domain (the body), so the
+    model domain is 0n on both sides; other domains are model-only."""
+    from lawvm.core import address_closed_legal_state as A
+    from lawvm.core import selected_legal_state_cut as S
+
+    body = IRNode(kind=IRNodeKind.BODY, label=None, text="",
+                  children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="x", children=()),))
+
+    def close(scope, title, completeness):
+        return A.close_address_closed_legal_state(A.AddressClosedForestInput(
+            work_reference="w", expression_reference="w@fin", scope=scope, title=title, body=body,
+            attachments=(), attachment_completeness=completeness, documentary=()))
+
+    terms, obs, unexpected = [], [], []
+    try:
+        full = close(A.LegalStateScope.FULL_WORK, A.LegalTitleText(text="T"), A.AttachmentCompleteness.COMPLETE)
+        frag = close(A.LegalStateScope.BODY_FRAGMENT, A.TitleNotEstablished(reason="r"),
+                     A.AttachmentCompleteness.UNRESOLVED)
+        as_full = close(A.LegalStateScope.FULL_WORK, A.TitleNotEstablished(reason="r"),
+                        A.AttachmentCompleteness.UNRESOLVED)
+        if type(full) is not A.AddressClosedClosureProduced or type(frag) is not A.AddressClosedClosureProduced:
+            raise ValueError("closure did not produce the two profile values")
+        # The fragment-shaped forest cannot be closed as a full work either.
+        if type(as_full) is not A.AddressClosedClosureUnavailable:
+            unexpected.append("fragment-shaped forest closed as FULL_WORK")
+        profiles = {"full": (full.value, "ls.Full{}"), "fragment": (frag.value, "ls.Fragment{0n}")}
+        slots = {"full": (A.LegalStateScope.FULL_WORK, "ls.FullSlot{}"),
+                 "fragment": (A.LegalStateScope.BODY_FRAGMENT, "ls.FragmentSlot{0n}")}
+        for pn, (value, mp) in profiles.items():
+            base = S.CheckedBaseLegalState(value=value, origin_mode=S.BaseOriginMode.IMPORTED_SNAPSHOT,
+                                           origin_root="bend-harness-asserted-origin")
+            for sn, (scope, ms) in slots.items():
+                pre = S.selected_legal_state_premise_prerequisites(
+                    work_id="w", scope=scope, base=base, history=S.HistoryNotCompiled())
+                if S.SelectedLegalStatePrerequisite.HISTORY_NOT_COMPILED not in pre:
+                    unexpected.append((pn, sn, "history premise not reported"))
+                fills = S.SelectedLegalStatePrerequisite.BASE_SCOPE_MISMATCH not in pre
+                obs.append((pn, sn, fills))
+                terms.append(f"beq(ls.fills({ms}, {mp}), {_bbool(fills)})")
+    except Exception as e:
+        unexpected.append(repr(e)[:120])
+    ok, out = _bend_eval(_bend_conj(terms))
+    want = [("full", "full", True), ("full", "fragment", False), ("fragment", "full", False),
+            ("fragment", "fragment", True)]
+    _report("fragment_slot_differential", ok and not unexpected and obs == want,
+            f"(profile, slot, fills)={obs}: model ls.fills == production slot premise (no "
+            f"BASE_SCOPE_MISMATCH) on all 4; the fragment-shaped forest is refused as FULL_WORK; "
+            f"unexpected={unexpected[:1]} ({out[:30] if ok else out[:300]})", fails)
+
+
+_CUT_DEFS = """def nleq(xs: List<Nat>, ys: List<Nat>) -> Bool:
+  match xs ys:
+    case Con{x, xt} Con{y, yt}:
+      Nat.is_eq(x, y) && nleq(xt, yt)
+    case Nil{} Nil{}:
+      True{}
+    case _ _:
+      False{}
+"""
+
+def _cut_check(IRNode, IRNodeKind, fails):
+    """Per-locus selection of the selected legal-state cut (cut.bend) vs
+    production selected_legal_state_cut._select_locus AND its independent
+    checker _check_locus, exhaustive over candidate lists of length 0..3 drawn
+    from effective {2001, 2002, 2003} x {base role, complete snapshot,
+    temporary snapshot} (9 candidates, 820 lists) x query instants
+    {2000..2004} = 4100 rows.  Compared: the locus outcome and every
+    candidate's disposition.  The two production functions are the owner's
+    private per-locus relation (the same seam its own tests drive); the public
+    entry needs a VerifiedTimelineCompilation the harness does not build."""
+    import itertools
+    from dataclasses import replace
+    from lawvm.core import selected_legal_state_cut as S
+    from lawvm.core.ir import LegalAddress, ProvisionVersion
+    from lawvm.core.timeline_occurrence import TimelineProducedVersionOutputRole as Role
+
+    node = IRNode(kind=IRNodeKind.SECTION, label="1", text="base")
+    kinds = {"base": ("True{}", "True{}"), "snap": ("True{}", "False{}"), "temp": ("False{}", "False{}")}
+    dom = list(itertools.product((1, 2, 3), kinds))
+    oc = {S.LocusOutcome.SELECTED_VERSION: 0, S.LocusOutcome.RETAIN_BASE_STATE: 1,
+          S.LocusOutcome.WITHHELD_AMBIGUOUS: 2, S.LocusOutcome.UNAVAILABLE: 3}
+    dc = {S.CandidateDisposition.INACTIVE_BEFORE_QUERY: 0, S.CandidateDisposition.UNAVAILABLE_FACT: 1,
+          S.CandidateDisposition.ELIGIBLE_SELECTED: 2, S.CandidateDisposition.WITHHELD_CONFLICT: 3,
+          S.CandidateDisposition.SUPERSEDED_BY_EXPLICIT_RELATION: 4}
+
+    def cand(i, e, k):
+        date = f"{2000 + e}-01-01"
+        if k == "base":
+            role, ver = Role.BASE_STRUCTURAL_SEED, ProvisionVersion(effective=date, content=node)
+        else:
+            role = Role.OPERATION_PRIMARY
+            ver = ProvisionVersion(effective=date, content=replace(node, text=f"v{i}"),
+                                   snapshot_ownership="complete_subtree",
+                                   variant_kind="temporary" if k == "temp" else "permanent")
+        return S._SubjectCandidate(output_occurrence_id=f"sha256:{i}", role=role, enriched=False, version=ver)
+
+    terms, unexpected, classes = [], [], {}
+    total = 0
+    for k in range(4):
+        for seq in itertools.product(dom, repeat=k):
+            row = S._SubjectLocus(address=LegalAddress(path=(("section", "1"),)), state_locus="body:0",
+                                  crosswalk_reasons=(), base_node=node, base_title=None,
+                                  candidates=tuple(cand(i, e, kd) for i, (e, kd) in enumerate(seq)))
+            cs = _blst([f"cut.Cand{{{e}n, {kinds[kd][0]}, {kinds[kd][1]}}}" for e, kd in seq]) if seq else "Nil{}"
+            for q in range(5):
+                total += 1
+                instant = f"{2000 + q}-01-01"
+                try:
+                    sel, chk = S._select_locus(row, instant), S._check_locus(row, instant)
+                except Exception as e:
+                    unexpected.append((seq, q, repr(e)[:100]))
+                    continue
+                if sel != chk:
+                    unexpected.append((seq, q, "selector != independent checker"))
+                    continue
+                o = oc[sel.outcome]
+                ds = [dc[c.disposition] for c in sel.candidates]
+                classes[sel.outcome.value] = classes.get(sel.outcome.value, 0) + 1
+                dl = _blst([f"{d}n" for d in ds]) if ds else "Nil{}"
+                terms.append(f"(Nat.is_eq(cut.ocode(cut.out({cs}, {q}n)), {o}n) && "
+                             f"nleq(cut.dcodes(cut.at({cs}, {q}n)), {dl}))")
+    ok, out = _bend_eval(_CUT_DEFS + _bend_conj(terms, chunk=64))
+    _report("selected_cut_differential", ok and not unexpected and len(terms) == total == 4100,
+            f"{len(terms)}/{total} (candidates, instant) rows: production _select_locus == "
+            f"_check_locus, and model cut.out / cut.at == production locus outcome and every "
+            f"candidate disposition on all; outcomes={classes}; unexpected={unexpected[:1]} "
+            f"({out[:30] if ok else out[:300]})", fails)
+
+
 def main():
     IRNode, IRNodeKind, T = _load()
     fails = []
@@ -1268,7 +1488,10 @@ def main():
     _query_check(IRNode, IRNodeKind, T, fails)
     _query_divergence_check(IRNode, IRNodeKind, T, fails)
     _commitment_check(IRNode, IRNodeKind, fails)
-    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5 + 2 + 3 + 1 + 4 + 1 + 1 + 1
+    _occupancy_check(fails)
+    _fragment_slot_check(IRNode, IRNodeKind, fails)
+    _cut_check(IRNode, IRNodeKind, fails)
+    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5 + 2 + 3 + 1 + 4 + 1 + 1 + 1 + 3
     negatives = 3          # bridge_adversarial, seam_derive_adversarial, query_index_adversarial
     divergences = 2        # bridge_divergence_ambiguous, query_index_traversal_divergence
     agree = n - divergences - negatives

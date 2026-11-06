@@ -22,6 +22,7 @@ import ./query.bend as query
 import ./temporal.bend as tm
 import ./pit.bend as pit
 import ./legal_state.bend as ls
+import ./cut.bend as cut
 
 # ---------------------------------------------------------------------------
 # Gating: unresolved or ambiguous bindings cannot mutate.  A typed terminal
@@ -643,3 +644,44 @@ law fragment_fills_only_its_domain:
   for +d2: Nat
   {ls.fills(ls.FragmentSlot{d1}, ls.Fragment{d2}) == True{} : Bool} ->
   {d1 == d2 : Nat}
+
+# ---------------------------------------------------------------------------
+# Selected legal-state cut, per-locus selection (cut.bend; production
+# differential against selected_legal_state_cut._select_locus and
+# _check_locus).  A candidate after the query instant is NOT_YET; a locus
+# selects at most one candidate; an equal-rank frontier selects none (it is
+# withheld, never resolved by position); a base state with one later complete
+# snapshot is retained strictly before the snapshot instant and the snapshot
+# is the selected successor ON that instant.
+# ---------------------------------------------------------------------------
+
+law cut_inactive_before_instant:
+  for +e: Nat
+  for +ok: Bool
+  for +b: Bool
+  for +q: Nat
+  for +l: Nat
+  for +f1: Bool
+  {Nat.is_le(e, q) == False{} : Bool} ->
+  {cut.disp(cut.Cand{e, ok, b}, q, l, f1) == cut.Inactive{} : cut.Disp}
+
+law cut_at_most_one_selected:
+  for +cs: +List<cut.Cand>
+  for +q: Nat
+  {Nat.is_le(cut.nseld(cut.at(cs, q)), 1n) == True{} : Bool}
+
+law cut_equal_rank_selects_none:
+  for +cs: +List<cut.Cand>
+  for +q: Nat
+  {Nat.is_le(2n, cut.fc(cs, q, cut.latest(cs, q))) == True{} : Bool} ->
+  {cut.nseld(cut.at(cs, q)) == 0n : Nat}
+
+law cut_base_retained_before_instant:
+  for +n: Nat
+  for +q: Nat
+  {Nat.is_le((1n + n : Nat), q) == False{} : Bool} ->
+  {cut.out(cut.two(n), q) == cut.ORetain{} : cut.Out}
+
+law cut_successor_on_instant:
+  for +n: Nat
+  {cut.out(cut.two(n), (1n + n : Nat)) == cut.OSelected{} : cut.Out}

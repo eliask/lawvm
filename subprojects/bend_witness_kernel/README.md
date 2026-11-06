@@ -18,6 +18,8 @@ authority; nothing here has production authority.
   status: NOT_YET / TRANSITION_SUCCESSOR / UNRESOLVED / EXCLUDED).
 - `legal_state.bend` — address-closed legal-state value model (occupancy
   partition, profile/slot rule).
+- `cut.bend`     — selected legal-state cut, per-locus selection (NOT_YET,
+  frontier, withheld equal rank, retained base vs selected version).
 - `query.bend`   — selection model (derived label index vs traversal) and
   commitment strength (attrs-blind V0 projection vs full value).
 - `LAWS.bend`    — the human-owned law statements (count: `grep -c '^law '`).
@@ -61,7 +63,7 @@ exits nonzero (never a silent skip).
     bend kernel.bend --verdict     # -> ALL PROOFS CHECK (exit 0)
     bend PROOF.bend  --verdict     # -> ALL PROOFS CHECK (exit 0)
     bend checks.bend               # -> True{}
-    uv run python diff_harness.py  # -> 30/30 checks passed (production side on host)
+    uv run python diff_harness.py  # -> 33/33 checks passed (production side on host)
 
 **Sandbox (owner rule)**: the downloaded binary is never executed on the
 host. `sandbox.py` runs every `bend` invocation (including `bend version`)
@@ -92,7 +94,7 @@ Runs all four checks above and fails closed:
   * binary sha256 != pinned, or `bend version` != `bend 2.0.39` -> exit 2
     (`/bin/true` and arbitrary substitutes are rejected before checks run);
   * any check's exit code or required output (`ALL PROOFS CHECK`, exact
-    `True{}`, `30/30 checks passed`) deviates -> exit 1, with command stderr printed.
+    `True{}`, `33/33 checks passed`) deviates -> exit 1, with command stderr printed.
 
 **CI opt-in limitation (explicit)**: this gate is NOT invoked by
 `--affected` subproject routing and is NOT part of any default gate. The
@@ -448,7 +450,7 @@ MODEL-ONLY: no production differential — the selector's input carriers
 (consumed programme history, typed terminals with roots) are not built by
 the harness.  The correspondence is a transcription of the decision code.
 
-## Address-closed legal-state value — `legal_state.bend` (proved; MODEL-ONLY)
+## Address-closed legal-state value — `legal_state.bend` (proved; production-differential for positive occupancy)
 
 Models the contract in `notes/LAWVM_LEGAL_STATE_VALUE_PROGRAM.md` §2/§6
 (declared loci = positively occupied disjoint-union explicitly negative):
@@ -462,9 +464,77 @@ Models the contract in `notes/LAWVM_LEGAL_STATE_VALUE_PROGRAM.md` §2/§6
 | `fragment_cannot_fill_full_slot` | a fragment profile never fills a complete-statute slot |
 | `fragment_fills_only_its_domain` | a fragment slot accepts only a fragment of exactly its domain |
 
-MODEL-ONLY: topology closure (ordered locus forest) is not modeled, and the
-occupancy partition is being built in core by the legal-state lane; the
-differential against that owner is added when the code lands.
+Production differential (`occupancy_partition_differential`) against
+`lawvm.core.address_closed_legal_state`. The run is exhaustive over the
+declared universes {a}, {a,b} and {a,b,c} of flat body loci, times every
+candidate locus sequence of length 0..4 over {a,b,c,d}, where d lies
+outside every universe. That gives 1023 rows. Candidate loci are exact
+copies of the declared loci, so only population defects can fire. On every
+row:
+- model `ls.produced` equals production `check_address_closed_profile`
+  returning `AddressClosedProfileCheckProduced`;
+- the model facets missing / stray / duplicate equal the production
+  refusal facets `ABSENT_LOCUS` / `OUTSIDE_LOCUS` / `REPEATED_LOCUS`;
+- a produced state's locus population is exactly the declared one.
+
+All seven nonempty refusal-facet combinations occur, and 9 rows are produced. V1 has positive
+occupancy only (`NegativeOccupancyOutsideProfile`), so every model entry is
+`Pos`. `unresolved_locus_not_produced` and the explicit-negative half of
+`produced_locus_partitioned` have no production counterpart and stay
+model-only.
+
+`fragment_slot_differential` compares `ls.fills` with the slot premise of
+`lawvm.core.selected_legal_state_cut`. A value fills a request slot iff
+`selected_legal_state_premise_prerequisites` reports no
+`BASE_SCOPE_MISMATCH`. The values compared are a closed full-work value and
+a closed body fragment, against the `FULL_WORK` and `BODY_FRAGMENT` slots;
+all 4 agree. The same fragment-shaped forest closed as `FULL_WORK` is
+refused. V1 has one fragment domain (the body), so the model domain is `0n`
+on both sides, and the cross-domain half of
+`fragment_fills_only_its_domain` is model-only.
+
+Not modeled: topology closure (parent, legal sibling order, content,
+occurrence references, documentary compartments, the attr profile).
+
+## Selected legal-state cut — `cut.bend` (proved; production-differential)
+
+`cut.bend` transcribes the first-profile per-locus selection of
+`lawvm.core.selected_legal_state_cut`, both `_select_locus` and its
+independent restatement `_check_locus`. A candidate is `Cand{eff, ok, base}`,
+where `ok` means "no unavailable fact" and `base` means "base role". The
+model computes the locus outcome (`cut.out`) and every candidate's
+disposition (`cut.at`).
+
+| law | statement |
+| --- | --- |
+| `cut_inactive_before_instant` | a candidate effective after the query instant is `INACTIVE_BEFORE_QUERY` (NOT_YET) |
+| `cut_at_most_one_selected` | a locus has at most one `ELIGIBLE_SELECTED` candidate at any instant |
+| `cut_equal_rank_selects_none` | a frontier of two or more equal-rank candidates selects none (withheld, never resolved by position) |
+| `cut_base_retained_before_instant` | a base state with one later complete snapshot is retained at every instant strictly before the snapshot instant |
+| `cut_successor_on_instant` | that snapshot is the selected version ON its instant |
+
+`cut_at_most_one_selected` and `cut_equal_rank_selects_none` follow from one
+counting lemma: the number of selected candidates equals the frontier size
+when the frontier has exactly one member, and is 0 otherwise.
+`--check-only` and `--verdict` both pass. A probe that restates
+`cut_successor_on_instant` with a retained outcome is rejected.
+
+Production differential (`selected_cut_differential`): exhaustive over
+candidate lists of length 0..3, drawn from effective dates {2001, 2002, 2003}
+x {base role, complete snapshot, temporary snapshot}, x query instants
+{2000..2004}. That gives 4100 rows. On every row, production
+`_select_locus` equals `_check_locus`, and model `cut.out` / `cut.at` equal
+the production locus outcome and every candidate disposition. All four
+outcomes occur (unavailable 2898, retained 391, selected 391, withheld 420).
+
+The differential drives the owner's private per-locus relation, which is the
+same seam its own tests use. The public `compute_selected_legal_state` needs
+a `VerifiedTimelineCompilation`, which the harness does not build. The
+crosswalk, facet loci, base-content mismatch, snapshot relations and
+assembly are outside the model.
+
+This is the core selected-cut relation. `pit.bend` transcribes a different
+owner (the Finland owned-history selector) and stays model-only.
 
 ## Status of the laws added for the core architecture
 
@@ -479,7 +549,9 @@ differential against that owner is added when the code lands.
 | same-instant planning (§1.7) | `conflict_symmetric`, `same_act_never_conflicts`, `plan_order_independent`, `conflict_withheld_without_precedence` | proved; production-differential (winner branch model-only) |
 | PIT selection | `successor_on_instant`, `not_yet_before_instant`, `successor_persists`, `unresolved_never_successor`, `unknown_activation_never_not_yet`, `select_order_independent` | proved; MODEL-ONLY |
 | commitment strength | `full_root_refines_v0`, `v0_conflates_restrict_start_date` | proved; production-differential |
-| address-closed legal-state value | `produced_locus_partitioned`, `missing_locus_not_produced`, `unresolved_locus_not_produced`, `stray_entry_not_produced`, `fragment_cannot_fill_full_slot`, `fragment_fills_only_its_domain` | proved; MODEL-ONLY (topology closure not modeled; differential pending the core owner) |
+| address-closed legal-state value | `produced_locus_partitioned`, `missing_locus_not_produced`, `stray_entry_not_produced`, `fragment_cannot_fill_full_slot` | proved; production-differential (positive occupancy and the body domain only) |
+| address-closed legal-state value | `unresolved_locus_not_produced`, `fragment_fills_only_its_domain` (cross-domain half) | proved; MODEL-ONLY (V1 has no unresolved or negative occupancy and one fragment domain) |
+| selected legal-state cut | `cut_inactive_before_instant`, `cut_at_most_one_selected`, `cut_equal_rank_selects_none`, `cut_base_retained_before_instant`, `cut_successor_on_instant` | proved; production-differential (per-locus relation) |
 
 Nothing in this table is verified by CI: the gate stays opt-in (see
 "Named proof gate").  "Production-differential" means bounded,

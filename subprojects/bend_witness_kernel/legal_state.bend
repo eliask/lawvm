@@ -10,8 +10,9 @@
 # prevents LegalStateProduced.  A missing positive entry never becomes an
 # invented negative.  A body fragment names its domain and cannot fill a
 # complete-statute slot.
-# MODEL-ONLY: the occupancy partition is being built in core by the
-# legal-state lane; a differential is added when that code lands.
+# Production differential: diff_harness.py _occupancy_check (vs
+# check_address_closed_profile) and _fragment_slot_check (vs the selected-cut
+# slot premise).  V1 has positive occupancy only: Neg/Unres are model-only.
 # ============================================================================
 
 import Base

@@ -16,6 +16,7 @@ import ./query.bend as query
 import ./temporal.bend as tm
 import ./pit.bend as pit
 import ./legal_state.bend as ls
+import ./cut.bend as cut
 
 # ---------------------------------------------------------------------------
 # Proof infrastructure
@@ -5470,3 +5471,164 @@ def Laws.fragment_cannot_fill_full_slot(d):
 
 def Laws.fragment_fills_only_its_domain(d1, d2, h):
   nat_is_eq_eq(d1, d2, h)
+
+# ---------------------------------------------------------------------------
+# Selected legal-state cut proofs (cq.*)
+# ---------------------------------------------------------------------------
+
+def Laws.cut_inactive_before_instant(e, ok, b, q, l, f1, h):
+  %Equal.sym(Bool, Nat.is_le(e, q), False{}, h) : {cut.disp.act(_, ok, Nat.is_eq(e, l), f1) == cut.Inactive{} : cut.Disp}
+  {==}
+
+def cq.sel_act(a: Bool, ok: Bool, ee: Bool, f1: Bool) -> {cut.is_sel(cut.disp.act(a, ok, ee, f1)) == (f1 && ((a && ok) && ee)) : Bool}:
+  match a:
+    case True{}:
+      match ok:
+        case True{}:
+          match ee:
+            case True{}:
+              match f1:
+                case True{}:
+                  {==}
+                case False{}:
+                  {==}
+            case False{}:
+              match f1:
+                case True{}:
+                  {==}
+                case False{}:
+                  {==}
+        case False{}:
+          match f1:
+            case True{}:
+              {==}
+            case False{}:
+              {==}
+    case False{}:
+      match f1:
+        case True{}:
+          {==}
+        case False{}:
+          {==}
+
+def cq.sel(+c: cut.Cand, +q: Nat, +l: Nat, +f1: Bool) -> {cut.is_sel(cut.disp(c, q, l, f1)) == (f1 && cut.hit(c, q, l)) : Bool}:
+  match c:
+    case cut.Cand{+e, +ok, +b}:
+      cq.sel_act(Nat.is_le(e, q), ok, Nat.is_eq(e, l), f1)
+
+def cq.cg(f1: Bool, +h: Bool, +n: Nat) -> {cut.cnt(f1 && h, cut.gate(f1, n)) == cut.gate(f1, cut.cnt(h, n)) : Nat}:
+  match f1:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
+
+def cq.gate0(f1: Bool) -> {0n == cut.gate(f1, 0n) : Nat}:
+  match f1:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
+
+# the selected count is the frontier size when the frontier is one, else 0
+def cq.count(cs: +List<cut.Cand>, +q: Nat, +l: Nat, +f1: Bool) -> {cut.nseld(cut.disps(cs, q, l, f1)) == cut.gate(f1, cut.fc(cs, q, l)) : Nat}:
+  match cs:
+    case Nil{}:
+      cq.gate0(f1)
+    case Con{+c, +t}:
+      %Equal.sym(Bool, cut.is_sel(cut.disp(c, q, l, f1)), f1 && cut.hit(c, q, l), cq.sel(c, q, l, f1)) : {cut.cnt(_, cut.nseld(cut.disps(t, q, l, f1))) == cut.gate(f1, cut.cnt(cut.hit(c, q, l), cut.fc(t, q, l))) : Nat}
+      %Equal.sym(Nat, cut.nseld(cut.disps(t, q, l, f1)), cut.gate(f1, cut.fc(t, q, l)), cq.count(t, q, l, f1)) : {cut.cnt(f1 && cut.hit(c, q, l), _) == cut.gate(f1, cut.cnt(cut.hit(c, q, l), cut.fc(t, q, l))) : Nat}
+      cq.cg(f1, cut.hit(c, q, l), cut.fc(t, q, l))
+
+def cq.g1(+n: Nat) -> {Nat.is_le(cut.gate(cut.one(n), n), 1n) == True{} : Bool}:
+  match n:
+    case 0n:
+      {==}
+    case 1n+k:
+      match k:
+        case 0n:
+          {==}
+        case 1n+j:
+          {==}
+
+def Laws.cut_at_most_one_selected(cs, q):
+  %Equal.sym(Nat, cut.nseld(cut.at(cs, q)), cut.gate(cut.one(cut.fc(cs, q, cut.latest(cs, q))), cut.fc(cs, q, cut.latest(cs, q))),
+             cq.count(cs, q, cut.latest(cs, q), cut.one(cut.fc(cs, q, cut.latest(cs, q))))) : {Nat.is_le(_, 1n) == True{} : Bool}
+  cq.g1(cut.fc(cs, q, cut.latest(cs, q)))
+
+def cq.g2(+n: Nat, h: {Nat.is_le(2n, n) == True{} : Bool}) -> {cut.gate(cut.one(n), n) == 0n : Nat}:
+  match n:
+    case 0n:
+      absurd({cut.gate(cut.one(0n), 0n) == 0n : Nat}, ft_empty(h))
+    case 1n+k:
+      match k:
+        case 0n:
+          absurd({cut.gate(cut.one(1n), 1n) == 0n : Nat}, ft_empty(h))
+        case 1n+j:
+          {==}
+
+def Laws.cut_equal_rank_selects_none(cs, q, h):
+  %Equal.sym(Nat, cut.nseld(cut.at(cs, q)), cut.gate(cut.one(cut.fc(cs, q, cut.latest(cs, q))), cut.fc(cs, q, cut.latest(cs, q))),
+             cq.count(cs, q, cut.latest(cs, q), cut.one(cut.fc(cs, q, cut.latest(cs, q))))) : {_ == 0n : Nat}
+  cq.g2(cut.fc(cs, q, cut.latest(cs, q)), h)
+
+# --- base retained strictly before the snapshot instant ---------------------
+
+def cq.r_anyun(+n: Nat, +q: Nat, +h: {Nat.is_le((1n + n : Nat), q) == False{} : Bool}) -> {cut.anyun(cut.two(n), q) == False{} : Bool}:
+  %Equal.sym(Bool, Nat.is_le(0n, q), True{}, nat_le_0(q)) : {((_ && False{}) || ((Nat.is_le((1n + n : Nat), q) && False{}) || False{})) == False{} : Bool}
+  %Equal.sym(Bool, Nat.is_le((1n + n : Nat), q), False{}, h) : {((True{} && False{}) || ((_ && False{}) || False{})) == False{} : Bool}
+  {==}
+
+def cq.r_latest(+n: Nat, +q: Nat, +h: {Nat.is_le((1n + n : Nat), q) == False{} : Bool}) -> {cut.latest(cut.two(n), q) == 0n : Nat}:
+  %Equal.sym(Bool, Nat.is_le(0n, q), True{}, nat_le_0(q)) : {cut.latest.hit(_ && True{}, 0n, cut.latest.hit(Nat.is_le((1n + n : Nat), q) && True{}, (1n + n : Nat), 0n)) == 0n : Nat}
+  %Equal.sym(Bool, Nat.is_le((1n + n : Nat), q), False{}, h) : {cut.latest.hit(True{} && True{}, 0n, cut.latest.hit(_ && True{}, (1n + n : Nat), 0n)) == 0n : Nat}
+  {==}
+
+def cq.r_fc(+n: Nat, +q: Nat, +h: {Nat.is_le((1n + n : Nat), q) == False{} : Bool}) -> {cut.fc(cut.two(n), q, 0n) == 1n : Nat}:
+  %Equal.sym(Bool, Nat.is_le(0n, q), True{}, nat_le_0(q)) : {cut.cnt(((_ && True{}) && Nat.is_eq(0n, 0n)), cut.cnt(((Nat.is_le((1n + n : Nat), q) && True{}) && Nat.is_eq((1n + n : Nat), 0n)), 0n)) == 1n : Nat}
+  %Equal.sym(Bool, Nat.is_le((1n + n : Nat), q), False{}, h) : {cut.cnt(((True{} && True{}) && Nat.is_eq(0n, 0n)), cut.cnt(((_ && True{}) && Nat.is_eq((1n + n : Nat), 0n)), 0n)) == 1n : Nat}
+  {==}
+
+def cq.r_fbase(+n: Nat, +q: Nat) -> {cut.fbase(cut.two(n), q, 0n) == True{} : Bool}:
+  %Equal.sym(Bool, Nat.is_le(0n, q), True{}, nat_le_0(q)) : {((((_ && True{}) && Nat.is_eq(0n, 0n)) && True{}) || cut.fbase(cut.Cand{(1n + n : Nat), True{}, False{}} <> Nil{}, q, 0n)) == True{} : Bool}
+  {==}
+
+def cq.retain(+n: Nat, +q: Nat, +h: {Nat.is_le((1n + n : Nat), q) == False{} : Bool}) -> {cut.out(cut.two(n), q) == cut.ORetain{} : cut.Out}:
+  %Equal.sym(Nat, cut.latest(cut.two(n), q), 0n, cq.r_latest(n, q, h)) : {cut.out.go(cut.anyun(cut.two(n), q), cut.fc(cut.two(n), q, _), cut.fbase(cut.two(n), q, _)) == cut.ORetain{} : cut.Out}
+  %Equal.sym(Bool, cut.anyun(cut.two(n), q), False{}, cq.r_anyun(n, q, h)) : {cut.out.go(_, cut.fc(cut.two(n), q, 0n), cut.fbase(cut.two(n), q, 0n)) == cut.ORetain{} : cut.Out}
+  %Equal.sym(Nat, cut.fc(cut.two(n), q, 0n), 1n, cq.r_fc(n, q, h)) : {cut.out.go(False{}, _, cut.fbase(cut.two(n), q, 0n)) == cut.ORetain{} : cut.Out}
+  %Equal.sym(Bool, cut.fbase(cut.two(n), q, 0n), True{}, cq.r_fbase(n, q)) : {cut.out.go(False{}, 1n, _) == cut.ORetain{} : cut.Out}
+  {==}
+
+def Laws.cut_base_retained_before_instant(n, q, h):
+  cq.retain(n, q, h)
+
+# --- the snapshot is the selected successor on its instant ------------------
+
+def cq.s_anyun(+n: Nat) -> {cut.anyun(cut.two(n), (1n + n : Nat)) == False{} : Bool}:
+  %Equal.sym(Bool, Nat.is_le((1n + n : Nat), (1n + n : Nat)), True{}, nat_le_refl((1n + n : Nat))) : {((Nat.is_le(0n, (1n + n : Nat)) && False{}) || ((_ && False{}) || False{})) == False{} : Bool}
+  {==}
+
+def cq.s_latest(+n: Nat) -> {cut.latest(cut.two(n), (1n + n : Nat)) == (1n + n : Nat) : Nat}:
+  %Equal.sym(Bool, Nat.is_le((1n + n : Nat), (1n + n : Nat)), True{}, nat_le_refl((1n + n : Nat))) : {cut.latest.hit(Nat.is_le(0n, (1n + n : Nat)) && True{}, 0n, cut.latest.hit(_ && True{}, (1n + n : Nat), 0n)) == (1n + n : Nat) : Nat}
+  {==}
+
+def cq.s_hit1(+n: Nat) -> {cut.hit(cut.Cand{(1n + n : Nat), True{}, False{}}, (1n + n : Nat), (1n + n : Nat)) == True{} : Bool}:
+  %Equal.sym(Bool, Nat.is_le((1n + n : Nat), (1n + n : Nat)), True{}, nat_le_refl((1n + n : Nat))) : {((_ && True{}) && Nat.is_eq((1n + n : Nat), (1n + n : Nat))) == True{} : Bool}
+  %Equal.sym(Bool, Nat.is_eq((1n + n : Nat), (1n + n : Nat)), True{}, nat_is_eq_refl((1n + n : Nat))) : {((True{} && True{}) && _) == True{} : Bool}
+  {==}
+
+def cq.s_fc(+n: Nat) -> {cut.fc(cut.two(n), (1n + n : Nat), (1n + n : Nat)) == 1n : Nat}:
+  %Equal.sym(Bool, cut.hit(cut.Cand{(1n + n : Nat), True{}, False{}}, (1n + n : Nat), (1n + n : Nat)), True{}, cq.s_hit1(n)) : {cut.cnt(cut.hit(cut.Cand{0n, True{}, True{}}, (1n + n : Nat), (1n + n : Nat)), cut.cnt(_, 0n)) == 1n : Nat}
+  {==}
+
+def cq.s_fbase(+n: Nat) -> {cut.fbase(cut.two(n), (1n + n : Nat), (1n + n : Nat)) == False{} : Bool}:
+  %Equal.sym(Bool, cut.hit(cut.Cand{(1n + n : Nat), True{}, False{}}, (1n + n : Nat), (1n + n : Nat)), True{}, cq.s_hit1(n)) : {((cut.hit(cut.Cand{0n, True{}, True{}}, (1n + n : Nat), (1n + n : Nat)) && True{}) || ((_ && False{}) || False{})) == False{} : Bool}
+  {==}
+
+def Laws.cut_successor_on_instant(n):
+  %Equal.sym(Nat, cut.latest(cut.two(n), (1n + n : Nat)), (1n + n : Nat), cq.s_latest(n)) : {cut.out.go(cut.anyun(cut.two(n), (1n + n : Nat)), cut.fc(cut.two(n), (1n + n : Nat), _), cut.fbase(cut.two(n), (1n + n : Nat), _)) == cut.OSelected{} : cut.Out}
+  %Equal.sym(Bool, cut.anyun(cut.two(n), (1n + n : Nat)), False{}, cq.s_anyun(n)) : {cut.out.go(_, cut.fc(cut.two(n), (1n + n : Nat), (1n + n : Nat)), cut.fbase(cut.two(n), (1n + n : Nat), (1n + n : Nat))) == cut.OSelected{} : cut.Out}
+  %Equal.sym(Nat, cut.fc(cut.two(n), (1n + n : Nat), (1n + n : Nat)), 1n, cq.s_fc(n)) : {cut.out.go(False{}, _, cut.fbase(cut.two(n), (1n + n : Nat), (1n + n : Nat))) == cut.OSelected{} : cut.Out}
+  %Equal.sym(Bool, cut.fbase(cut.two(n), (1n + n : Nat), (1n + n : Nat)), False{}, cq.s_fbase(n)) : {cut.out.go(False{}, 1n, _) == cut.OSelected{} : cut.Out}
+  {==}
