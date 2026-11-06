@@ -2442,10 +2442,6 @@ _BATCH6_BANKED_NAMED_KEYS: tuple[str, ...] = (
     "lawvm.core.promotion_chain_carriers.evidence:AuthorizationAssessment",
     "lawvm.core.promotion_chain_carriers.evidence:DryRunTransitionProof",
     "lawvm.core.promotion_chain_carriers.execution_subject:ExecutionSubjectDescriptor",
-    "lawvm.core.promotion_chain_carriers.permit:LegacyExecutionPermitV1",
-    "lawvm.core.promotion_chain_carriers.permit:PermitMintRejection",
-    "lawvm.core.promotion_chain_carriers.permit:PermitMintResult",
-    "lawvm.core.promotion_chain_carriers.source_account_dependency:SourceAccountPromotionDependency",
     "lawvm.core.promotion_chain_carriers.source_set:SourceWitnessRecord",
     "lawvm.core.promotion_chain_carriers.source_set:SourceWitnessSet",
     "lawvm.core.promotion_chain_carriers.transition_account:AcceptedAccountItem",
@@ -2473,7 +2469,7 @@ class TestNamedSuccessorBatch6BankedSlice:
     def test_slice_keys_remain_without_with_fields(self) -> None:
         records, _summary, _register = scan_with_register()
         by_key = {record.key: record for record in records}
-        assert len(_BATCH6_BANKED_NAMED_KEYS) == 45
+        assert len(_BATCH6_BANKED_NAMED_KEYS) == 41
         for key in _BATCH6_BANKED_NAMED_KEYS:
             record = by_key[key]
             assert record.disposition == "NAMED_SUCCESSOR_ONLY", key

@@ -25,11 +25,6 @@ from lawvm.core.promotion_chain_carriers.hashing import (
     content_address,
     is_content_hash,
 )
-from lawvm.core.promotion_chain_carriers.mint import mint_execution_permit
-from lawvm.core.promotion_chain_carriers.permit import (
-    LegacyExecutionPermitV1,
-    PermitMintResult,
-)
 from lawvm.core.promotion_chain_carriers.source_set import (
     SourceWitnessRecord,
     SourceWitnessSet,
@@ -42,8 +37,6 @@ from lawvm.core.promotion_chain_carriers.types import (
     DryRunStatus,
     EffectiveTimeScope,
     PayloadMaterialityKind,
-    PermitMintRejectionCode,
-    PermitMintStatus,
     PromotionResidual,
     ProofCheckStatus,
 )
@@ -289,57 +282,6 @@ def _promotion_fixture():
     return dependency, claim, assessment, proof, decision, dossier
 
 
-def _reject_valid_dossier() -> PermitMintResult:
-    """A fully structurally-valid dossier now yields VERIFIER_ABSENT, not a permit.
-
-    The minter is REJECTION-ONLY until an independent PROMOTION_VERIFIER_V0 exists
-    (sol dup-fork adjudication 2026-07-16 §3 step 1): every structural check passes,
-    so the only remaining rejection is the absent independent verifier.
-    """
-    *_, dossier = _promotion_fixture()
-    result = mint_execution_permit(dossier, issued_at="2026-07-16T09:00:00Z")
-    assert result.status is PermitMintStatus.REJECTED
-    assert result.permit is None
-    assert result.rejection is not None
-    assert result.rejection.code is PermitMintRejectionCode.VERIFIER_ABSENT
-    return result
-
-
-def _sample_execution_permit() -> LegacyExecutionPermitV1:
-    """Construct a LegacyExecutionPermitV1 directly to exercise the CARRIER's properties.
-
-    The minter no longer mints (rejection-only until VERIFIER_V0), so permit
-    identity/binding properties are unit-tested on a directly-constructed carrier
-    rather than through mint success. NOTE: this builds the CURRENT permit shape;
-    the four-root/no-status redesign (consolidation step 3) updates this one helper.
-    """
-    _, claim, _, proof, _, dossier = _promotion_fixture()
-    return LegacyExecutionPermitV1(
-        promotion_dossier_root=dossier.promotion_dossier_root,
-        candidate_claim_id=claim.candidate_claim_id,
-        candidate_id=claim.candidate_id,
-        operation_materiality_commitment=claim.operation_materiality_commitment,
-        before_state_root=proof.before_state_root,
-        expected_after_state_root=proof.after_state_root,
-        predicted_receipt_set_root=proof.predicted_receipt_set_root,
-        mutation_region=claim.target_region,
-        declared_migration_paths=claim.expected_migration_paths,
-        declared_recovery_paths=claim.expected_recovery_paths,
-        declared_editorial_projection_paths=claim.expected_editorial_projection_paths,
-        branch_id=claim.branch_id,
-        profile_id=dossier.profile_id,
-        policy_id=dossier.policy_id,
-        policy_profile_fingerprint=dossier.policy_profile_fingerprint,
-        checker_id=dossier.checker_id,
-        authority_regime=dossier.authority_regime,
-        jurisdiction=dossier.jurisdiction,
-        effective_time_scope=claim.effective_time_scope,
-        issued_at="2026-07-16T09:00:00Z",
-        expires_at="",
-        dependency_heads=dossier.dependencies,
-    )
-
-
 # ---------------------------------------------------------------------------
 # Canonical JSON and content-address identity
 # ---------------------------------------------------------------------------
@@ -386,8 +328,6 @@ def test_canonical_json_helpers_match_substrate_trust_spine() -> None:
 
 def test_all_promotion_carriers_recompute_their_content_ids() -> None:
     _, claim, assessment, proof, decision, dossier = _promotion_fixture()
-    result = _reject_valid_dossier()
-    permit = _sample_execution_permit()
     assert dossier.source_witness_set is not None
     assert dossier.candidate_set is not None
     identities = (
@@ -404,8 +344,6 @@ def test_all_promotion_carriers_recompute_their_content_ids() -> None:
         (proof.dry_run_proof_id, proof.recompute_id()),
         (decision.adjudication_decision_id, decision.recompute_id()),
         (dossier.promotion_dossier_root, dossier.recompute_root()),
-        (permit.permit_id, permit.recompute_id()),
-        (result.permit_mint_result_id, result.recompute_id()),
     )
     for declared, recomputed in identities:
         assert declared == recomputed
@@ -430,8 +368,6 @@ def test_requested_carriers_are_frozen_and_slotted() -> None:
         DryRunTransitionProof,
         AdjudicationDecision,
         PromotionDossier,
-        LegacyExecutionPermitV1,
-        PermitMintResult,
     ):
         params = carrier.__dataclass_params__
         assert params.frozen, carrier.__name__
@@ -439,7 +375,7 @@ def test_requested_carriers_are_frozen_and_slotted() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Authority firewall and successful mint
+# Authority firewall
 # ---------------------------------------------------------------------------
 
 
@@ -453,29 +389,6 @@ def test_assessment_and_dry_run_are_evidence_only() -> None:
     assessment_wire = assessment.to_canonical_dict()
     assert assessment_wire["grants_execution_permit"] is False
     assert "effect_execution_authorization" not in assessment_wire
-
-
-def test_legacy_permit_is_permanently_non_authorizing() -> None:
-    # AUTHORITY CONTAINMENT (S0): the legacy permit can NEVER authorize a mutation,
-    # even when constructed with permit_status=VALID. The runtime property is a hard
-    # False; the content-address body byte stays True ONLY for old-artifact
-    # addressability (the permit_id must remain stable), never as a capability.
-    result = _reject_valid_dossier()
-    permit = _sample_execution_permit()
-    assert result.authorizes_mutation is False
-    assert permit.authorizes_mutation is False
-    # Body byte preserved for addressability; the runtime capability is severed.
-    assert permit.to_canonical_dict()["authorizes_mutation"] is True
-
-
-def test_complete_dossier_is_rejected_verifier_absent() -> None:
-    # A structurally-complete dossier passes every check but still does NOT mint:
-    # the minter is rejection-only until an independent verifier exists.
-    result = _reject_valid_dossier()
-    assert result.status is PermitMintStatus.REJECTED
-    assert result.permit is None
-    assert result.rejection is not None
-    assert result.rejection.code is PermitMintRejectionCode.VERIFIER_ABSENT
 
 
 def test_dossier_v2_requires_six_carriers_for_completeness() -> None:
@@ -505,74 +418,12 @@ def test_dossier_v2_requires_six_carriers_for_completeness() -> None:
 
 
 @pytest.mark.parametrize("field_name", ("source_witness_set", "candidate_set"))
-def test_dossier_missing_first_link_carrier_is_missing_and_rejects_mint(
+def test_dossier_missing_first_link_carrier_is_missing(
     field_name: str,
 ) -> None:
     *_, dossier = _promotion_fixture()
     incomplete = replace(dossier, **{field_name: None, f"{field_name}_id": ""})
     assert field_name in incomplete.missing_carriers()
-    result = mint_execution_permit(incomplete, issued_at="2026-07-16T09:00:00Z")
-    assert result.status is PermitMintStatus.REJECTED
-    assert result.permit is None
-    assert result.rejection is not None
-    assert result.rejection.code is PermitMintRejectionCode.MISSING_CARRIER
-    assert field_name in result.rejection.carrier
-
-
-def test_execution_permit_binds_dossier_and_proof_fields() -> None:
-    _, claim, assessment, proof, _, dossier = _promotion_fixture()
-    permit = _sample_execution_permit()
-    assert permit.promotion_dossier_root == dossier.promotion_dossier_root
-    assert permit.candidate_claim_id == claim.candidate_claim_id
-    assert permit.candidate_id == claim.candidate_id
-    assert permit.before_state_root == proof.before_state_root
-    assert permit.expected_after_state_root == proof.after_state_root
-    assert permit.predicted_receipt_set_root == proof.predicted_receipt_set_root
-    assert permit.profile_id == assessment.profile_id
-    assert permit.policy_id == assessment.policy_id
-
-
-def test_permit_identity_binds_every_required_subject_dimension() -> None:
-    permit = _sample_execution_permit()
-    variants = (
-        replace(permit, promotion_dossier_root=_hash("other-dossier")),
-        replace(permit, candidate_claim_id=_hash("other-claim")),
-        replace(permit, candidate_id="candidate:fi:2"),
-        replace(
-            permit,
-            operation_materiality_commitment=_hash("other-materiality"),
-        ),
-        replace(permit, before_state_root=_hash("other-before")),
-        replace(permit, expected_after_state_root=_hash("other-after")),
-        replace(
-            permit,
-            predicted_receipt_set_root=_hash("other-receipt-set"),
-        ),
-        replace(permit, mutation_region=("section:2",)),
-        replace(permit, branch_id="draft"),
-        replace(permit, profile_id="profile:strict:v2"),
-        replace(permit, policy_id="policy:promotion:strict:v2"),
-        replace(
-            permit,
-            policy_profile_fingerprint=_hash("other-policy-profile"),
-        ),
-        replace(
-            permit,
-            effective_time_scope=EffectiveTimeScope(valid_from="2027-01-01"),
-        ),
-        replace(permit, issued_at="2026-07-16T10:00:00Z"),
-        replace(
-            permit,
-            dependency_heads=(
-                DependencyHead(
-                    dependency_id="source-ledger:fi:2",
-                    head_hash=_hash("other-dependency"),
-                ),
-            ),
-        ),
-    )
-    ids = {permit.permit_id, *(variant.permit_id for variant in variants)}
-    assert len(ids) == len(variants) + 1
 
 
 __all__ = [

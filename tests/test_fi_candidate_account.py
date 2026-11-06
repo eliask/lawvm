@@ -36,7 +36,6 @@ from lawvm.core.promotion_chain_carriers.dossier import (
     validate_first_link_bindings,
 )
 from lawvm.core.promotion_chain_carriers.evidence import AuthorizationAssessment
-from lawvm.core.promotion_chain_carriers.mint import mint_execution_permit
 from lawvm.core.promotion_chain_carriers.hashing import (
     SCHEMA_PINNED_STATE_CHECKPOINT_V2,
     SCHEMA_SEMANTIC_REGISTRY_SNAPSHOT,
@@ -57,7 +56,6 @@ from lawvm.core.promotion_chain_carriers.types import (
     DeterminismStatus,
     DryRunStatus,
     PermitMintRejectionCode,
-    PermitMintStatus,
     ProofCheckStatus,
     PromotionResidual,
     PromotionResidualDisposition,
@@ -5601,14 +5599,6 @@ def test_production_chain_cannot_silently_discharge_pilot_claim_residuals() -> N
         "dry_run_transition_proof",
         "adjudication_decision",
     )
-    mint = mint_execution_permit(
-        dossier,
-        issued_at="2026-07-29T12:00:00Z",
-    )
-    assert mint.status is PermitMintStatus.REJECTED
-    assert mint.permit is None
-    assert mint.rejection is not None
-    assert mint.rejection.code is PermitMintRejectionCode.MISSING_CARRIER
 
     cleared_claim = replace(claim, residual_ids=())
     assert cleared_claim.candidate_claim_id != claim.candidate_claim_id
@@ -5757,22 +5747,7 @@ def test_production_chain_projects_complete_phase_admission_dossier() -> None:
         for disposition in dossier.residual_dispositions
     }
 
-    mint = mint_execution_permit(
-        dossier,
-        issued_at="2026-07-30T12:00:00Z",
-    )
-    assert mint.status is PermitMintStatus.REJECTED
-    assert mint.permit is None
-    assert mint.rejection is not None
-    # The legacy portable permit lane deliberately does not understand this
-    # evolved process-local dossier and remains rejection-only.
-    assert mint.rejection.code in {
-        PermitMintRejectionCode.CARRIER_FIELD_INVALID,
-        PermitMintRejectionCode.CARRIER_HASH_MISMATCH,
-    }
     assert all(residual.is_open_blocking for residual in dossier.residuals)
-    assert mint.rejection.rejection_id == mint.rejection.recompute_id()
-    assert mint.permit_mint_result_id == mint.recompute_id()
     assert "_captured_content" not in inspect.getsource(
         project_fi_draft_promotion_dossier
     )

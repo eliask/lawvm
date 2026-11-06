@@ -3,8 +3,9 @@
 > **Status (2026-07-29):** Normative architecture and current migration
 > contract. This replaces the superseded portable-`ExecutionPermit` target.
 > `ExecutionAuthorization` is non-granting assessment/reporting evidence.
-> `LegacyExecutionPermitV1` is permanently non-authorizing compatibility
-> evidence. No current serialized object is a mutation capability.
+> `LegacyExecutionPermitV1` and its minter were retired and deleted
+> (no production importer); no portable permit exists.
+> No current serialized object is a mutation capability.
 > This specification owns promotion evidence and exact process-local
 > admission for that proposition. Its `PromotionDossier` is not the universal
 > phase-result, account, checker-result, or seal carrier; those distinctions
@@ -372,9 +373,10 @@ No current type may be described as supplying an item in the second list.
 
 1. Keep `ExecutionAuthorization` as non-granting compatibility/reporting
    evidence; remove any control flow that treats its flags as permission.
-2. Keep `LegacyExecutionPermitV1` loadable and permanently non-authorizing;
-   any future strict consumer must reject it. No strict consolidated-law
-   consumer exists today, and the rejection helper has no production caller.
+2. `LegacyExecutionPermitV1`, its minter, and its rejection helper were
+   retired and deleted (no production importer); any future strict consumer
+   must reject the legacy schema. No strict consolidated-law consumer exists
+   today.
 3. Preserve the landed exact-singleton FI source, candidate, account,
    validation, reconstruction, admission, receipt, timeline, and adjudication
    composition; extend it to heterogeneous production cases without adding

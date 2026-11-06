@@ -2002,7 +2002,6 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Source-history/correction account and the non-FI crosswalk remain
         # evidence-plane qualification, not replay authority.
         "test_source_account_checker.py",
-        "test_source_account_promotion_dependency.py",
         "test_source_history.py",
         "test_source_acquisition_crosswalk.py",
         "test_source_acquisition_frozen_detail.py",
@@ -2154,11 +2153,12 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # Import of promotion-chain hashing must not load transition-account
         # validation. Same promotion-chain owner as the integrity row above.
         "test_promotion_chain_hashing_import.py",
-        # Authority containment (S0, Pro 2026-07-17 §1): legacy permit is
-        # non-authorizing + exact-schema rejected; minter terminally VERIFIER_ABSENT;
-        # apply-outcome consistency is evidence-not-authority; negative-reachability
-        # ratchet (no strict consolidated-law publisher; apply path never imports the
-        # legacy authority carriers).
+        # Authority containment (S0, Pro 2026-07-17 §1): the unwired
+        # execution-permit minter and its legacy permit carrier were deleted
+        # (no production importer); the no-call-site fence pins the absence
+        # of legacy-permit names in production code; apply-outcome consistency
+        # is evidence-not-authority; negative-reachability ratchet
+        # (no strict consolidated-law publisher).
         "test_authority_containment.py",
         # Consolidation step 2: the canonical OLD package's two first-link carriers
         # (SourceWitnessSet + CandidateSet) — correspondence safety, typed residuals,

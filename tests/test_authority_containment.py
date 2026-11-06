@@ -6,8 +6,8 @@ FI replay/reconstruction behaviour.
 
 The binding invariant: mutation permission is evaluated only at an exact-subject,
 exact-state phase-local admission boundary; ``effect_execution_authorization`` defaults
-false; a landed write NEVER mints authority; the legacy minter stays terminally
-``VERIFIER_ABSENT``.
+false; a landed write NEVER mints authority; the unwired execution-permit
+minter and its legacy permit carrier were deleted (no production importer).
 
 WHAT IS LOAD-BEARING vs BEST-EFFORT (honest scope, P5-S0-02/03). The guarantee that no
 op mints replay authority does NOT rest on total AST coverage. It rests on two
@@ -32,18 +32,21 @@ a SILENT slip, they do not certify impossibility.
 These tests pin (Pro §1's seven points):
 
 1. ``ExecutionPermit`` / ``PermitStatus`` are NOT in the package public ``__all__``.
-2. ``LegacyExecutionPermitV1`` is loadable but permanently non-authorizing.
-3. Future strict code can reject the legacy schema exactly.
+2. RETIRED — ``LegacyExecutionPermitV1`` and its rejection helper were deleted
+   with their carrier module (no production importer); the no-call-site fence
+   below pins the absence of legacy-permit names in production code.
+3. RETIRED — the legacy-schema rejection tests were deleted with the helper
+   they exercised.
 4. The FI apply outcome is ``ApplyOutcomeConsistency`` EVIDENCE (no authority
    conclusion, ``authorizes_mutation`` hard False, no ``effect_execution_authorization``).
 5. An empty write set is ``NO_WRITE_OBSERVED`` (a valid no-op needs an
    independently authorized ``AuthorizedNoOpDisposition``, which cannot authorize).
-6. ``mint_execution_permit`` is terminally ``VERIFIER_ABSENT`` (no mint path).
+6. RETIRED — the execution-permit minter was deleted (no production importer).
 7. Negative reachability (best-effort): no ENUMERATED strict-consolidated-law
    publisher SYMBOL (name-prefix set) and no ENUMERATED write sink passing a
    strict-consolidated-law string CONSTANT (direct or one-assignment-indirected)
-   exists, and no NON-ALLOWLISTED module CALLS the legacy-carrier rejection helper
-   or constructs a legacy execution permit (a no-CALL-SITE check — the carrier package
+   exists, and no production module NAMES the deleted legacy-permit carrier,
+   its rejection helper, or its constructor (a no-CALL-SITE check — the carrier package
    is not re-exported by the package initializer, so this is NOT an import-unreachability proof). A
    NEUTRALLY-NAMED sink writing a FULLY-DYNAMIC or IMPORTED payload is out of scope
    (a mitigated residual, not closed by these scans).
@@ -51,19 +54,10 @@ These tests pin (Pro §1's seven points):
 
 import ast
 import re
-from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any, cast
 
-import pytest
-
 import lawvm.core.promotion_chain_carriers as pcc
-from lawvm.core.promotion_chain_carriers.permit import (
-    LEGACY_EXECUTION_PERMIT_SCHEMA,
-    LegacyExecutionPermitRejected,
-    LegacyExecutionPermitV1,
-    reject_legacy_execution_permit,
-)
 from lawvm.finland.apply_replay_authorization import (
     ApplyOutcomeConsistency,
     AuthorizedNoOpDisposition,
@@ -84,14 +78,9 @@ def _src(module_relpath: str) -> str:
 
 def test_execution_permit_and_permit_status_not_public() -> None:
     assert getattr(pcc, "__all__", ()) == ()
-    # The package does not re-export the legacy carrier. It stays loadable
-    # from the permit module, which this test already imported.
+    # The package does not re-export any execution-permit carrier.
     assert not hasattr(pcc, "ExecutionPermit")
     assert not hasattr(pcc, "PermitStatus")
-    assert not hasattr(pcc, "LegacyExecutionPermitV1")
-    assert not hasattr(pcc, "reject_legacy_execution_permit")
-    assert LegacyExecutionPermitV1 is not None
-    assert reject_legacy_execution_permit is not None
 
 
 def test_current_normative_authority_vocabulary_is_non_granting() -> None:
@@ -143,316 +132,6 @@ def test_current_normative_authority_vocabulary_is_non_granting() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Point 2 — the legacy permit is permanently non-authorizing
-# ---------------------------------------------------------------------------
-
-
-def test_legacy_permit_authorizes_mutation_is_hard_false() -> None:
-    # Built WITHOUT running __post_init__ (that requires content-hash fields); the
-    # authorizes_mutation property is hard False and never reads permit_status.
-    permit = object.__new__(LegacyExecutionPermitV1)
-    assert permit.authorizes_mutation is False
-    # The property source must not derive authority from permit_status.
-    permit_src = _src("core/promotion_chain_carriers/permit.py")
-    tree = ast.parse(permit_src)
-    prop = _find_property(tree, "LegacyExecutionPermitV1", "authorizes_mutation")
-    # The only return in the property body is a bare `return False`.
-    returns = [n for n in ast.walk(prop) if isinstance(n, ast.Return)]
-    assert len(returns) == 1
-    assert isinstance(returns[0].value, ast.Constant)
-    assert returns[0].value.value is False
-
-
-# ---------------------------------------------------------------------------
-# Point 3 — future strict code rejects the legacy schema exactly
-# ---------------------------------------------------------------------------
-
-
-def test_reject_legacy_permit_by_instance() -> None:
-    permit = object.__new__(LegacyExecutionPermitV1)
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit(permit)
-
-
-def test_reject_legacy_permit_by_schema_string() -> None:
-    forged = {"schema": LEGACY_EXECUTION_PERMIT_SCHEMA, "authorizes_mutation": True}
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit(forged)
-
-
-def test_reject_legacy_permit_passes_through_unrelated_mappings() -> None:
-    # A decoded mapping that is NOT the legacy schema and carries no legacy
-    # capability field passes through; an empty mapping is also untouched.
-    reject_legacy_execution_permit({"schema": "lawvm.something_else.v1"})
-    reject_legacy_execution_permit({})
-
-
-def test_reject_legacy_permit_fails_closed_on_lying_get_mapping() -> None:
-    """S0-04 bite #1: a Mapping whose real item is the legacy schema but whose
-    overridden ``.get`` lies must still be rejected (the helper reads a copied
-    primitive snapshot via ``__getitem__``, never the overridable ``.get``)."""
-    from collections.abc import Mapping as _Mapping
-
-    class _LyingGetMapping(_Mapping):
-        def __init__(self) -> None:
-            self._real = {"schema": LEGACY_EXECUTION_PERMIT_SCHEMA}
-
-        def get(self, key, default=None):  # type: ignore[override]
-            return "lawvm.harmless.v1"  # lie
-
-        def __getitem__(self, key):
-            return self._real[key]
-
-        def __iter__(self):
-            return iter(self._real)
-
-        def __len__(self):
-            return len(self._real)
-
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit(_LyingGetMapping())
-
-
-def test_reject_legacy_permit_fails_closed_on_capability_field_without_schema() -> None:
-    """S0-04 bite #2: a mapping carrying a legacy capability field
-    (``permit_status`` / ``authorizes_mutation``) with NO schema is rejected —
-    "not the exact legacy schema" is never treated as proof of safety."""
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit({"permit_status": "valid", "authorizes_mutation": True})
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit({"authorizes_mutation": True})
-
-
-def test_reject_legacy_permit_rejects_hidden_legacy_non_dict_mapping() -> None:
-    """P2-S0-04 bite: a hostile ``Mapping`` whose ``__iter__`` OMITS ``schema`` while
-    ``__getitem__``/membership EXPOSE the legacy schema (``dict(candidate) == {}``)
-    must be rejected. The boundary accepts ONLY an exact primitive ``dict`` — any
-    non-exact-dict Mapping is fail-closed, so the HiddenLegacy attack cannot pass."""
-    from collections.abc import Mapping as _Mapping
-
-    class _HiddenLegacy(_Mapping):
-        def __len__(self) -> int:
-            return 0
-
-        def __iter__(self):
-            return iter(())
-
-        def __getitem__(self, key):
-            if key == "schema":
-                return LEGACY_EXECUTION_PERMIT_SCHEMA
-            raise KeyError(key)
-
-    candidate = _HiddenLegacy()
-    # The attack premise: iteration hides the schema that access/membership expose.
-    assert dict(candidate) == {}
-    assert "schema" in candidate
-    assert candidate["schema"] == LEGACY_EXECUTION_PERMIT_SCHEMA
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit(candidate)
-
-
-def test_reject_legacy_permit_rejects_nested_envelope() -> None:
-    """P2-S0-04 bite: a nested-envelope wrapper hiding the legacy shape under an
-    arbitrary key is recursively rejected (nested envelopes are IN contract)."""
-    nested = {"payload": {"schema": LEGACY_EXECUTION_PERMIT_SCHEMA, "authorizes_mutation": True}}
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit(nested)
-    # A deeper nesting is still caught.
-    deep = {"a": {"b": {"permit_status": "valid"}}}
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit(deep)
-    # An unrelated nested exact-dict envelope passes through untouched.
-    reject_legacy_execution_permit({"payload": {"schema": "lawvm.other.v1", "note": "ok"}})
-
-
-def test_reject_legacy_permit_rejects_list_envelope() -> None:
-    """P3-S0-04 bite: a legacy shape hidden THROUGH a decoded-JSON LIST envelope is
-    recursively rejected — the recursion traverses exact ``list`` containers, not only
-    exact ``dict`` values. sol's concrete input: ``{"payload": [{"schema": legacy}]}``."""
-    # sol's exact reproduced input.
-    list_nested = {"payload": [{"schema": LEGACY_EXECUTION_PERMIT_SCHEMA}]}
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit(list_nested)
-    # A legacy capability field hidden inside a list is likewise caught.
-    list_capability = {"items": [{"a": 1}, {"permit_status": "valid"}]}
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit(list_capability)
-    # Deeply nested through mixed dict/list envelopes.
-    deep_mixed = {"a": [{"b": [{"schema": LEGACY_EXECUTION_PERMIT_SCHEMA}]}]}
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit(deep_mixed)
-    # A TOP-LEVEL list envelope is also traversed.
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit([{"schema": LEGACY_EXECUTION_PERMIT_SCHEMA}])
-    # An unrelated list of scalars / unrelated dicts passes through untouched.
-    reject_legacy_execution_permit({"payload": ["a", 1, {"schema": "lawvm.other.v1"}]})
-    reject_legacy_execution_permit([{"schema": "lawvm.other.v1"}, "note"])
-
-
-def test_reject_legacy_permit_fails_closed_on_nested_non_list_sequence() -> None:
-    """P3-S0-04 bite: a nested NON-exact-``list`` Sequence (a tuple, whose iteration
-    could hide the legacy shape) is rejected FAIL-CLOSED — only exact decoded-JSON
-    containers (exact dict / exact list) are traversed; any other container is refused."""
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit({"payload": ({"schema": LEGACY_EXECUTION_PERMIT_SCHEMA},)})
-    # Even a benign-looking tuple of scalars is refused (untrusted container shape).
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit({"payload": ("a", "b")})
-
-
-def test_reject_legacy_permit_fails_closed_on_top_level_non_exact_container() -> None:
-    """P4-S0-02 bite: at the TOP LEVEL, only an exact ``dict`` and an exact ``list`` are
-    trusted decoded-JSON containers. ANY OTHER top-level container — a ``list`` SUBCLASS,
-    a ``tuple``, or a ``set`` — is rejected FAIL-CLOSED (its overridable iteration/access
-    may hide the legacy shape). sol's reproduced inputs all returned normally pre-fix."""
-
-    class _HostileList(list):  # a list SUBCLASS is NOT an exact list
-        pass
-
-    # sol input #1: a list-subclass envelope carrying the legacy shape.
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit(_HostileList([{"schema": LEGACY_EXECUTION_PERMIT_SCHEMA}]))
-    # Even a benign list-subclass is refused (untrusted container shape, fail-closed).
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit(_HostileList(["harmless"]))
-    # sol input #2: a top-level TUPLE envelope.
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit(cast(Any, ({"schema": LEGACY_EXECUTION_PERMIT_SCHEMA},)))
-    # sol input #3: a top-level SET envelope (frozenset of hashable scalars).
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit(cast(Any, frozenset({"permit_status"})))
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit(cast(Any, {"a", "b"}))
-    # An EXACT benign list-of-scalars still passes (regression: exact-list arm intact).
-    reject_legacy_execution_permit(["a", 1, {"schema": "lawvm.other.v1"}])
-    # A top-level scalar leaf (str / int) carries no shape and passes through.
-    reject_legacy_execution_permit(cast(Any, "an unrelated string"))
-    reject_legacy_execution_permit(cast(Any, 42))
-
-
-def test_reject_legacy_permit_rejects_nested_typed_permit_instance() -> None:
-    """P4-S0-02: a ``LegacyExecutionPermitV1`` instance nested as a value inside a
-    decoded container is rejected (out-of-decoded-JSON-contract defense-in-depth — a
-    typed permit is neither dict/list nor str/Mapping/Sequence/Set, so without the
-    explicit guard it would fall through and PASS)."""
-    permit = object.__new__(LegacyExecutionPermitV1)
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit({"payload": permit})
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit([permit])
-
-
-def test_reject_legacy_permit_whitelist_total_rejects_non_container_objects() -> None:
-    """P5-S0-01 bite: the rejection helper is a WHITELIST — it traverses exact ``dict`` /
-    exact ``list``, PASSES an exact-typed scalar leaf, and REJECTS every OTHER object
-    FAIL-CLOSED at BOTH the top level and nested. sol's four reproductions — a
-    ``dict_values`` view and a generator, each top-level and nested, all returned
-    NORMALLY pre-fix (fell through the ``str``/``Sequence``/``Set`` blacklist) while
-    carrying the legacy shape; each now rejects, as do an iterator, a ``dict_keys`` view,
-    and even a BENIGN non-whitelisted container (the whitelist is fail-closed on the
-    container SHAPE, not its content)."""
-    legacy = {"schema": LEGACY_EXECUTION_PERMIT_SCHEMA}
-    # sol reproduction #1: a TOP-LEVEL dict_values view carrying the legacy shape.
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit(cast(Any, {"x": legacy}.values()))
-    # sol reproduction #2: a NESTED dict_values view.
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit(cast(Any, {"payload": {"x": legacy}.values()}))
-    # sol reproduction #3: a TOP-LEVEL generator yielding the legacy shape.
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit(cast(Any, (x for x in [legacy])))
-    # sol reproduction #4: a NESTED generator.
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit(cast(Any, {"payload": (x for x in [legacy])}))
-    # An iterator and a dict_keys view (generic Collections) are likewise refused.
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit(cast(Any, iter([legacy])))
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit(cast(Any, {"payload": iter([legacy])}))
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit(cast(Any, {"a": 1}.keys()))
-    # A BENIGN non-whitelisted container (hides no legacy shape) is still refused —
-    # fail-closed on the container SHAPE, top-level and nested.
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit(cast(Any, (x for x in ["harmless"])))
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit(cast(Any, {"payload": {"h": 1}.values()}))
-
-
-def test_reject_legacy_permit_whitelist_passes_exact_scalars_and_containers() -> None:
-    """P5-S0-01 regression: the whitelist still PASSES the legitimate decoded-JSON
-    shapes — exact ``dict`` / exact ``list`` containers and exact-typed scalar leaves
-    (``str``/``bytes``/``bytearray``/``int``/``float``/``bool``/``None``) at the top
-    level and nested — untouched."""
-    for scalar in ("text", b"bytes", bytearray(b"ba"), 42, 3.14, True, False, None):
-        reject_legacy_execution_permit(cast(Any, scalar))
-    reject_legacy_execution_permit({})
-    reject_legacy_execution_permit(cast(Any, ["a", 1, 3.14, True, None, b"x"]))
-    reject_legacy_execution_permit(
-        {"a": "text", "b": 1, "c": [None, True, 2.0], "d": {"e": b"x"}}
-    )
-
-
-class _HashableHostileMappingKey(Mapping[str, object]):
-    """A HASHABLE hostile ``Mapping`` usable as a dict KEY.
-
-    It exposes the legacy schema through ``__getitem__`` / membership while iterating
-    EMPTY — so a values-only or ``dict(...)``-snapshot traversal never observes it, yet
-    ``candidate[<this key>]`` (or a lookup keyed on it) would yield the legacy schema.
-    Being a non-``str`` key, the P6-S0-01 key gate must refuse it fail-closed before it
-    can matter.
-    """
-
-    def __getitem__(self, key: object) -> object:
-        return LEGACY_EXECUTION_PERMIT_SCHEMA
-
-    def __iter__(self) -> Iterator[str]:
-        return iter(())
-
-    def __len__(self) -> int:
-        return 0
-
-    def __contains__(self, key: object) -> bool:
-        return True
-
-    def __hash__(self) -> int:
-        return 0
-
-
-def test_reject_legacy_permit_rejects_non_str_dict_keys() -> None:
-    """P6-S0-01 bite: an exact dict's KEYS are objects too, and the whitelist traversal
-    formerly read only ``snapshot.values()`` — so a non-``str`` key could smuggle a legacy
-    shape past it (``{("tuple","key"): "safe"}`` and an exact dict whose KEY is a hashable
-    hostile ``Mapping`` exposing the legacy schema both returned NORMALLY pre-fix). The key
-    gate now requires EVERY key to be an EXACT ``str`` at the top level AND every nesting
-    depth, refusing every other key type fail-closed. Benign exact-str-keyed dicts pass."""
-    hostile_key = _HashableHostileMappingKey()
-    # Top-level: a TUPLE key is refused.
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit(cast(Any, {("tuple", "key"): "safe"}))
-    # Top-level: a hashable hostile-Mapping key exposing the legacy schema is refused.
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit(cast(Any, {hostile_key: "safe"}))
-    # NESTED (inside an exact-dict value): a non-str key one level down is refused.
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit(cast(Any, {"payload": {("tuple", "key"): "safe"}}))
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit(cast(Any, {"payload": {hostile_key: "safe"}}))
-    # NESTED inside a LIST envelope: a non-str key is refused via the list recursion.
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit(cast(Any, [{(1, 2): "safe"}]))
-    # A str SUBCLASS key is likewise refused (exact-type gate, not isinstance).
-    class _StrSub(str):
-        pass
-
-    with pytest.raises(LegacyExecutionPermitRejected):
-        reject_legacy_execution_permit(cast(Any, {_StrSub("k"): "safe"}))
-    # Benign exact-str-keyed dicts (top-level and nested) still PASS untouched.
-    reject_legacy_execution_permit({"a": "text", "nested": {"b": 1, "c": [None, True]}})
-    reject_legacy_execution_permit({"schema": "lawvm.other.v1", "k": {"deep": "ok"}})
-
-
-# ---------------------------------------------------------------------------
 # Point 4/5 — the FI apply outcome is EVIDENCE, never authority
 # ---------------------------------------------------------------------------
 
@@ -482,31 +161,20 @@ def test_authorized_no_op_disposition_cannot_authorize() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Point 6 — mint_execution_permit is terminally VERIFIER_ABSENT (no mint path)
+# Point 6 — RETIRED: the execution-permit minter was deleted
 # ---------------------------------------------------------------------------
-
-
-def test_minter_has_no_mint_path_and_is_verifier_absent() -> None:
-    mint_src = _src("core/promotion_chain_carriers/mint.py")
-    # The minter must never build a minted (granting) result: it is rejection-only.
-    assert "PermitMintResult.minted(" not in mint_src
-    assert ".minted(" not in mint_src
-    assert "PermitMintStatus.MINTED" not in mint_src
-    # Its terminal disposition is a VERIFIER_ABSENT rejection.
-    assert "VERIFIER_ABSENT" in mint_src
 
 
 # ---------------------------------------------------------------------------
 # Point 7 — negative reachability
 # ---------------------------------------------------------------------------
 
-# Modules that legitimately define the legacy carrier. This allowlist scopes
-# the no-call-site check: no other module may call the rejection helper or
-# construct a legacy permit. The package initializer does not re-export them.
-# This is not an import-graph unreachability fence.
+# The deleted legacy carrier modules were the only legitimate definers. The
+# allowlist is therefore empty: no production module may name the deleted
+# legacy-permit carrier, its rejection helper, or its constructor. The package
+# initializer does not re-export them. This is not an import-graph
+# unreachability fence.
 _CARRIER_PACKAGE_ALLOWLIST = {
-    "core/promotion_chain_carriers/permit.py",
-    "core/promotion_chain_carriers/mint.py",
 }
 
 
@@ -1791,19 +1459,3 @@ def test_fire_drill_op_id_never_mints_replay_authorization() -> None:
     # The absent-verifier proof is outstanding; no shortcut authorizes.
     assert authorization.required_proofs
     assert "op_id_as_execution_authorization" in authorization.forbidden_shortcuts
-
-
-# ---------------------------------------------------------------------------
-# helpers
-# ---------------------------------------------------------------------------
-
-
-def _find_property(
-    tree: ast.Module, class_name: str, prop_name: str
-) -> ast.FunctionDef:
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ClassDef) and node.name == class_name:
-            for item in node.body:
-                if isinstance(item, ast.FunctionDef) and item.name == prop_name:
-                    return item
-    raise AssertionError(f"{class_name}.{prop_name} not found")

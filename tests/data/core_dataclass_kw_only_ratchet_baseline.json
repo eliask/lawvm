@@ -125,8 +125,6 @@
     "src/lawvm/core/promotion_chain_carriers/dossier.py": 2,
     "src/lawvm/core/promotion_chain_carriers/evidence.py": 3,
     "src/lawvm/core/promotion_chain_carriers/execution_subject.py": 2,
-    "src/lawvm/core/promotion_chain_carriers/permit.py": 3,
-    "src/lawvm/core/promotion_chain_carriers/source_account_dependency.py": 1,
     "src/lawvm/core/promotion_chain_carriers/source_set.py": 2,
     "src/lawvm/core/promotion_chain_carriers/state_snapshot.py": 1,
     "src/lawvm/core/promotion_chain_carriers/transition_account.py": 14,
@@ -204,5 +202,5 @@
     "src/lawvm/core/verification_contracts.py": 7,
     "src/lawvm/core/write_receipt.py": 1
   },
-  "total_missing_kw_only": 869
+  "total_missing_kw_only": 865
 }
