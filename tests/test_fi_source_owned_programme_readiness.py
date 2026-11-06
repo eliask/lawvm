@@ -202,6 +202,7 @@ def test_each_untrusted_boundary_freshly_checks_owner_once(native: NativeOrigina
     ],
 )
 def test_resealed_account_cannot_supply_its_own_ready_population(native: NativeOriginal, mutation):
+    assert native.composition.fpcp is not None
     a = native.composition.fpcp.account
     changes = {
         "work": {"work_id": "2024/716"},
@@ -233,6 +234,7 @@ def test_resealed_account_cannot_supply_its_own_ready_population(native: NativeO
 
 
 def test_coherent_profile_downgrade_does_not_select_historical_receiver(native: NativeOriginal):
+    assert native.composition.fpcp is not None
     forged = _with_account(native, _reseal(native.composition.fpcp.account, profile_id=J3))
     assert (
         body.FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH
@@ -244,6 +246,7 @@ def test_coherent_profile_downgrade_does_not_select_historical_receiver(native: 
 
 
 def test_body_and_citation_rejection_observe_live_owner_not_carried_empty_tuple(native: NativeOriginal, monkeypatch):
+    assert native.composition.fpcp is not None
     a = native.composition.fpcp.account
     from lawvm.finland.enactment_genesis.operative_source_construction import (
         SEC2_TEMPORAL_RETAINED,
@@ -298,6 +301,7 @@ def test_citation_receives_original_membership_and_sections_independently(native
         body.FragmentCompositionCheckViolation.WHOLE_WORK_ORIGINAL_MISMATCH
         in body.check_finland_body_fragment_composition(native.request, changed, checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4)
     )
+    assert changed.whole_work_original.checked_programme is not None
     assert citation.check_fragment_programme_checked_reference(
         native.request, changed.whole_work_original.checked_programme, changed.observation_genesis, changed
     , checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4)
@@ -370,7 +374,9 @@ def test_first_citation_cannot_lose_its_nonready_blocker_from_favorable_unreceiv
     old = body.compute_finland_body_fragment_composition(
         native.request, observation_genesis=native.composition.observation_genesis, checked_account_profile_id=first
     )
+    assert native.composition.fpcp is not None
     a = _reseal(native.composition.fpcp.account, profile_id=first, table_extensions=(), payment_list_extensions=())
+    assert old.fpcp is not None
     forged = replace(old, fpcp=replace(old.fpcp, account=a, check_violations=()))
     assert body.check_finland_body_fragment_composition(native.request, forged, checked_account_profile_id=first) == ()
     assert f.check_fragment_programme_claims(
@@ -459,6 +465,7 @@ def test_public_historical_predicate_preserves_subject_and_root_early_refusals(
 ):
     """The standalone J3 boundary still owns its full integrity check."""
     c = native.composition
+    assert c.fpcp is not None
     a = replace(c.fpcp.account, profile_id=J3)
     changes = {
         "profile": {"profile_id": V4},
@@ -489,6 +496,7 @@ def test_public_historical_predicate_preserves_subject_and_root_early_refusals(
 
 
 def test_modern_owner_independently_checks_root_without_post_owner_rehash(native: NativeOriginal, monkeypatch):
+    assert native.composition.fpcp is not None
     a = replace(native.composition.fpcp.account, account_root="sha256:" + "bc" * 32)
     forged = _with_account(native, a)
     assert (
