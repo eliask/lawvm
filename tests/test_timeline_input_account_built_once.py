@@ -1,5 +1,7 @@
 """One compile attempt builds one timeline input account."""
 
+from collections.abc import Callable
+
 import lawvm.core.timeline as timeline_module
 import pytest
 
@@ -27,12 +29,17 @@ def test_compile_attempt_builds_the_input_account_once(
     calls = 0
     built: list[object] = []
 
-    def counting(*args: object, **kwargs: object) -> object:
-        nonlocal calls
-        calls += 1
-        account = real(*args, **kwargs)
-        built.append(account)
-        return account
+    def observe[**P, R](builder: Callable[P, R]) -> Callable[P, R]:
+        def counting(*args: P.args, **kwargs: P.kwargs) -> R:
+            nonlocal calls
+            calls += 1
+            account = builder(*args, **kwargs)
+            built.append(account)
+            return account
+
+        return counting
+
+    counting = observe(real)
 
     for function in (
         timeline_module._compile_timelines_ex_captured,
