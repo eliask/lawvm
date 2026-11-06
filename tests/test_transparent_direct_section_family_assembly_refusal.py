@@ -804,6 +804,50 @@ def test_selected_state_presence_is_the_cut_owner_answer_not_a_constant(
     assert raised.value.evaluation.admission is TransparentFamilyAdmissionDisposition.WITHHELD
 
 
+def test_conclusions_residuals_are_documentary_outside_the_value_and_stay_accounted() -> None:
+    """Owner ruling 2026-11-06 §2: conclusions are documentary, not unresolved.
+
+    2023/127: every outside-fragment row is in the conclusions subtree.
+    2024/716 (adverse): its operative attachment subtree stays unresolved.
+    Renaming the 2023/127 compartment (adverse): the same publication-only
+    rows are no longer documentary.
+    """
+    from lawvm.core.address_closed_legal_state import DocumentaryCompartmentKind
+
+    def classified(work_id: str, owned: bytes) -> tuple[int, int]:
+        evaluation = evaluate_transparent_direct_section_family_assembly(
+            work_id=work_id, owned_bytes=owned
+        )
+        rows = evaluation.outside_fragment_residuals
+        documentary = evaluation.documentary_outside_value_residuals
+        # Classification drops nothing: each documentary row binds one retained row.
+        roots = [row.residual_root for row in documentary]
+        assert len(set(roots)) == len(roots)
+        assert set(roots) <= {row.residual_root for row in rows}
+        assert {row.rule_id for row in documentary} <= {"fi_documentary_compartment_residual_v1"}
+        assert {row.compartment.kind for row in documentary} <= {
+            DocumentaryCompartmentKind.CONCLUSIONS
+        }
+        unresolved = len(rows) - len(documentary)
+        assert (
+            f"outside_fragment_residuals={len(rows)}:documentary={len(documentary)},"
+            f"unresolved={unresolved}"
+        ) in evaluation.reason_code
+        assert evaluation.admission is TransparentFamilyAdmissionDisposition.WITHHELD
+        return len(documentary), unresolved
+
+    owned_127 = get_corpus().read_source("2023/127")
+    owned_716 = get_corpus().read_source("2024/716")
+    assert owned_127 is not None and owned_716 is not None
+    assert classified("2023/127", owned_127) == (14, 0)
+    documentary_716, unresolved_716 = classified("2024/716", owned_716)
+    assert documentary_716 > 0 and unresolved_716 > 0
+    marker = b' name="conclusions">'
+    assert owned_127.count(marker) == 1
+    renamed = owned_127.replace(marker, b' name="signatures">')
+    assert classified("2023/127", renamed) == (0, 14)
+
+
 def test_bq3_to_bq5_corpus_receiving_path_records_scoped_topology_evidence() -> None:
     """B-Q3..Q5 receiving path: corpus subjects record scoped topology evidence."""
     from lawvm.finland.scoped_source_legal_topology import ScopedSourceToLegalOutcome

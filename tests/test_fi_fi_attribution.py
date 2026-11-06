@@ -2035,6 +2035,7 @@ def _synthetic_assembly_evaluation(
         positive_carrier_count=positive_carrier_count,
         outside_fragment_residual_count=declared,
         outside_fragment_residuals=residuals,
+        documentary_outside_value_residuals=(),
         outside_family_residual_ids=outside_family_residual_ids,
         topology_check_violations=topology_check_violations,
         scoped_source_legal_topology_outcome=None,

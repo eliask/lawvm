@@ -14,10 +14,16 @@ witnesses only.
 """
 
 import hashlib
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
+from types import MappingProxyType
 
-from lawvm.core.address_closed_legal_state import LegalStateScope
+from lawvm.core.address_closed_legal_state import (
+    DocumentaryCompartmentEvidence,
+    DocumentaryCompartmentKind,
+    LegalStateScope,
+)
 from lawvm.core.selected_legal_state_cut import (
     BaseOriginUnavailable,
     HistoryNotCompiled,
@@ -61,16 +67,26 @@ from lawvm.finland.exact_source_topology import (
     compute_finland_exact_source_topology,
     make_exact_source_topology_request,
 )
+from lawvm.finland.exact_source_topology.account import FinlandExactSourceTopologyComputation
+from lawvm.finland.exact_source_topology.population import AKN_NS
 from lawvm.finland.exact_source_topology.syntax import (
     FI_EXACT_SOURCE_SYNTAX_FREEZE_ORIGINAL_ENACTMENT_V0,
+    FinlandFrozenSyntaxUnit,
+    admit_finland_frozen_source_syntax,
 )
 from lawvm.finland.scoped_source_legal_topology import (
     FI_SCOPED_SOURCE_LEGAL_TOPOLOGY_TRANSPARENT_DIRECT_SECTION_V0,
+    FinlandScopedSourceToLegalTopologyComputation,
+    ScopedSourceLegalDispositionKind,
     ScopedSourceLegalTopologyCheckViolation,
     ScopedSourceToLegalOutcome,
     check_finland_scoped_source_legal_topology,
     compute_finland_scoped_source_legal_topology,
     make_scoped_source_legal_topology_request,
+)
+from lawvm.finland.scoped_source_legal_topology.profile import (
+    PROVISIONS_WRAPPER_LOCAL_NAME,
+    WRAPPER_NAME_ATTR_EXPANDED,
 )
 
 # Declared consumer binding tip / assembly profile (refusal owner; not a mint).
@@ -89,6 +105,22 @@ _OUTSIDE_FAMILY_RESIDUALS = frozenset(
         InterpretationResidualRuleId.MIXED_OR_NONSECTION_WRAPPER_CHILDREN,
         InterpretationResidualRuleId.OUTSIDE_FIRST_FAMILY,
         InterpretationResidualRuleId.NESTED_OR_FOREIGN_WRAPPER,
+    }
+)
+
+# Owner ruling 2026-11-06 §2
+#: preface,
+# preamble and conclusions are documentary source evidence outside the
+# Finnish legal-state value, retained and accounted. A compartment is read
+# from the exact element name, or from the exact ``name`` attribute of a
+# Finlex ``hcontainer``, of the root the scoped topology owner already
+# classifies as publication-only.
+FI_DOCUMENTARY_COMPARTMENT_RESIDUAL_V1 = "fi_documentary_compartment_residual_v1"
+_DOCUMENTARY_COMPARTMENTS: Mapping[str, DocumentaryCompartmentKind] = MappingProxyType(
+    {
+        "preface": DocumentaryCompartmentKind.PREFACE,
+        "preamble": DocumentaryCompartmentKind.PREAMBLE,
+        "conclusions": DocumentaryCompartmentKind.CONCLUSIONS,
     }
 )
 
@@ -147,6 +179,22 @@ class TransparentFamilyAssemblyBinding:
 
 
 @dataclass(frozen=True, slots=True)
+class DocumentaryOutsideValueResidual:
+    """One outside-fragment residual inside a documentary compartment.
+
+    The residual row stays in ``outside_fragment_residuals``; this row only
+    classifies it under ``rule_id`` (``FI_DOCUMENTARY_COMPARTMENT_RESIDUAL_V1``). The
+    compartment evidence binds the scoped publication-only disposition of the
+    compartment root.
+    """
+
+    rule_id: str
+    residual_root: str
+    compartment_root_occurrence_id: str
+    compartment: DocumentaryCompartmentEvidence
+
+
+@dataclass(frozen=True, slots=True)
 class TransparentFamilyAssemblyEvaluation:
     """Route + non-positive admission account for one exact binding.
 
@@ -163,6 +211,7 @@ class TransparentFamilyAssemblyEvaluation:
     positive_carrier_count: int
     outside_fragment_residual_count: int
     outside_fragment_residuals: tuple[InterpretationResidualWitnessRow, ...]
+    documentary_outside_value_residuals: tuple[DocumentaryOutsideValueResidual, ...]
     outside_family_residual_ids: tuple[str, ...]
     topology_check_violations: tuple[ExactSourceTopologyCheckViolation, ...]
     scoped_source_legal_topology_outcome: ScopedSourceToLegalOutcome | None
@@ -238,6 +287,7 @@ def _protective_unavailable(
     detail: str,
     positive_carrier_count: int = 0,
     outside_fragment_residuals: tuple[InterpretationResidualWitnessRow, ...] = (),
+    documentary_outside_value_residuals: tuple[DocumentaryOutsideValueResidual, ...] = (),
     outside_family_residual_ids: tuple[str, ...] = (),
     topology_check_violations: tuple[ExactSourceTopologyCheckViolation, ...] = (),
     scoped_source_legal_topology_outcome: ScopedSourceToLegalOutcome | None = None,
@@ -262,6 +312,7 @@ def _protective_unavailable(
         positive_carrier_count=positive_carrier_count,
         outside_fragment_residual_count=len(outside_fragment_residuals),
         outside_fragment_residuals=outside_fragment_residuals,
+        documentary_outside_value_residuals=documentary_outside_value_residuals,
         outside_family_residual_ids=outside_family_residual_ids,
         topology_check_violations=topology_check_violations,
         scoped_source_legal_topology_outcome=scoped_source_legal_topology_outcome,
@@ -489,6 +540,13 @@ def evaluate_transparent_direct_section_family_assembly(
         if row.scope_kind
         is InterpretationResidualScopeKind.NONCANDIDATE_SIBLING_SOURCE_SUBTREE
     )
+    documentary_residuals = _classify_documentary_residuals(
+        rows=outside_fragment_residuals,
+        topology=topology,
+        scoped_topology=scoped_topology,
+        owned_bytes=owned_bytes,
+        parser_freeze_policy_id=binding.parser_freeze_policy_id,
+    )
     first_family_carriers = tuple(
         row
         for row in facet.transparent_carriers
@@ -508,6 +566,7 @@ def evaluate_transparent_direct_section_family_assembly(
             positive_carrier_count=positive_carrier_count,
             outside_fragment_residual_count=len(outside_fragment_residuals),
             outside_fragment_residuals=outside_fragment_residuals,
+            documentary_outside_value_residuals=documentary_residuals,
             outside_family_residual_ids=outside_family_ids,
             topology_check_violations=(),
             scoped_source_legal_topology_outcome=scoped_outcome,
@@ -554,6 +613,7 @@ def evaluate_transparent_direct_section_family_assembly(
             positive_carrier_count=positive_carrier_count,
             outside_fragment_residual_count=len(outside_fragment_residuals),
             outside_fragment_residuals=outside_fragment_residuals,
+            documentary_outside_value_residuals=documentary_residuals,
             outside_family_residual_ids=outside_family_ids,
             topology_check_violations=(),
             scoped_source_legal_topology_outcome=scoped_outcome,
@@ -578,6 +638,7 @@ def evaluate_transparent_direct_section_family_assembly(
             positive_carrier_count=positive_carrier_count,
             outside_fragment_residual_count=len(outside_fragment_residuals),
             outside_fragment_residuals=outside_fragment_residuals,
+            documentary_outside_value_residuals=documentary_residuals,
             outside_family_residual_ids=outside_family_ids,
             topology_check_violations=(),
             scoped_source_legal_topology_outcome=scoped_outcome,
@@ -613,6 +674,7 @@ def evaluate_transparent_direct_section_family_assembly(
             positive_carrier_count=positive_carrier_count,
             outside_fragment_residual_count=len(outside_fragment_residuals),
             outside_fragment_residuals=outside_fragment_residuals,
+            documentary_outside_value_residuals=documentary_residuals,
             outside_family_residual_ids=outside_family_ids,
             topology_check_violations=(),
             scoped_source_legal_topology_outcome=scoped_outcome,
@@ -657,10 +719,13 @@ def evaluate_transparent_direct_section_family_assembly(
         )
 
     if outside_fragment_residuals and route is TransparentFamilyRouteMembership.IN_FAMILY:
-        # Outside-fragment obligations remain visible on the refusal account.
+        # Outside-fragment obligations remain visible on the refusal account;
+        # documentary rows are outside the value, the rest stay unresolved.
+        unresolved = len(outside_fragment_residuals) - len(documentary_residuals)
         admission_reason = (
             f"{admission_reason};outside_fragment_residuals="
-            f"{len(outside_fragment_residuals)}"
+            f"{len(outside_fragment_residuals)}:documentary="
+            f"{len(documentary_residuals)},unresolved={unresolved}"
         )
 
     return TransparentFamilyAssemblyEvaluation(
@@ -673,6 +738,7 @@ def evaluate_transparent_direct_section_family_assembly(
         positive_carrier_count=positive_carrier_count,
         outside_fragment_residual_count=len(outside_fragment_residuals),
         outside_fragment_residuals=outside_fragment_residuals,
+        documentary_outside_value_residuals=documentary_residuals,
         outside_family_residual_ids=outside_family_ids,
         topology_check_violations=(),
         scoped_source_legal_topology_outcome=scoped_outcome,
@@ -690,6 +756,94 @@ def evaluate_transparent_direct_section_family_assembly(
             f"scoped_topology={scoped_outcome.value}"
         ),
     )
+
+
+def _classify_documentary_residuals(
+    *,
+    rows: tuple[InterpretationResidualWitnessRow, ...],
+    topology: FinlandExactSourceTopologyComputation,
+    scoped_topology: FinlandScopedSourceToLegalTopologyComputation,
+    owned_bytes: bytes,
+    parser_freeze_policy_id: str,
+) -> tuple[DocumentaryOutsideValueResidual, ...]:
+    """Classify the outside-fragment rows that sit in a documentary compartment.
+
+    A row qualifies only when its region root and its own occurrence are
+    publication-only under the scoped topology owner, the occurrence descends
+    from that root in the exact source topology, and the root's frozen syntax
+    names a documentary compartment. Every other row stays unresolved.
+    """
+    if not rows:
+        return ()
+    syntax = admit_finland_frozen_source_syntax(
+        owned_bytes, parser_freeze_policy_id=parser_freeze_policy_id
+    ).syntax
+    if syntax is None:
+        return ()
+    units: dict[str, FinlandFrozenSyntaxUnit] = {}
+    stack = [
+        *((syntax.document_element,) if syntax.document_element is not None else ()),
+        *syntax.leading_units,
+        *syntax.trailing_units,
+    ]
+    while stack:
+        unit = stack.pop()
+        units[unit.unit_id] = unit
+        stack.extend(unit.children)
+    occurrences = {
+        (occurrence.revision_id, occurrence.occurrence_id): occurrence
+        for attempt in topology.account.attempts
+        for occurrence in attempt.occurrences
+    }
+    publication_only = {
+        (row.revision_id, row.source_occurrence_id): row
+        for row in scoped_topology.account.dispositions
+        if row.kind is ScopedSourceLegalDispositionKind.SOURCE_NODE_MAPS_TO_PUBLICATION_ONLY
+    }
+    classified: list[DocumentaryOutsideValueResidual] = []
+    for row in rows:
+        root_id = row.source_region_root_occurrence_id
+        if root_id is None:
+            continue
+        root = occurrences.get((row.revision_id, root_id))
+        root_disposition = publication_only.get((row.revision_id, root_id))
+        if (
+            root is None
+            or root_disposition is None
+            or (row.revision_id, row.occurrence_id) not in publication_only
+        ):
+            continue
+        cursor = occurrences.get((row.revision_id, row.occurrence_id))
+        while cursor is not None and cursor.occurrence_id != root_id:
+            parent = cursor.parent_occurrence_id
+            cursor = None if parent is None else occurrences.get((row.revision_id, parent))
+        if cursor is None:
+            continue
+        kind = _documentary_compartment(units.get(root.syntax_unit_id))
+        if kind is None:
+            continue
+        classified.append(
+            DocumentaryOutsideValueResidual(
+                rule_id=FI_DOCUMENTARY_COMPARTMENT_RESIDUAL_V1,
+                residual_root=row.residual_root,
+                compartment_root_occurrence_id=root_id,
+                compartment=DocumentaryCompartmentEvidence(
+                    kind=kind, source_root=root_disposition.disposition_root
+                ),
+            )
+        )
+    return tuple(classified)
+
+
+def _documentary_compartment(
+    unit: FinlandFrozenSyntaxUnit | None,
+) -> DocumentaryCompartmentKind | None:
+    if unit is None or unit.namespace_uri != AKN_NS:
+        return None
+    if unit.local_name == PROVISIONS_WRAPPER_LOCAL_NAME:
+        names = [value for key, value in unit.attributes if key == WRAPPER_NAME_ATTR_EXPANDED]
+        return _DOCUMENTARY_COMPARTMENTS.get(names[0]) if len(names) == 1 else None
+    return _DOCUMENTARY_COMPARTMENTS.get(unit.local_name)
 
 
 def _checked_base_premise(
@@ -728,6 +882,9 @@ def refuse_protected_transparent_family_assembly(
                 ),
                 positive_carrier_count=evaluation.positive_carrier_count,
                 outside_fragment_residuals=evaluation.outside_fragment_residuals,
+                documentary_outside_value_residuals=(
+                    evaluation.documentary_outside_value_residuals
+                ),
                 outside_family_residual_ids=evaluation.outside_family_residual_ids,
                 topology_check_violations=evaluation.topology_check_violations,
                 scoped_source_legal_topology_outcome=(
