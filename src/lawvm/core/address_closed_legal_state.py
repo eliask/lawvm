@@ -8,15 +8,30 @@ source, assign an effective date, materialize a statute, or serve a result.
 
 A misplaced child fails the check. It is not reparented, reordered, dropped,
 or copied into a produced state.
+
+``close_address_closed_legal_state`` closes one complete positive forest
+(title, body and operative attachments, or a declared body fragment) into
+``AddressClosedLegalStateValue``. The value keeps the immutable ``IRNode``
+roots it was closed from, so successors share unchanged subtrees. Its root
+commits every locus, the legal order, node kind, label, text and each attr the
+V1 attr profile admits. Documentary compartments and presentational attrs are
+retained on the closure outcome as evidence outside the root (owner ruling of
+2026-11-06, ).
+``structural_subtree_hash`` (the attrs-blind V0 trace hash) is not this root
+and is not reinterpreted.
 """
 
 import unicodedata
 from collections import Counter
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
+from types import MappingProxyType
 from typing import assert_never, final
 
 from lawvm.core.certificate_hashing import leaf_hash
+from lawvm.core.ir import IRNode, IRStatute
+from lawvm.core.semantic_types import IRNodeKind
 
 ADDRESS_CLOSED_LEGAL_STATE_PROFILE_V1 = "address-closed-legal-state-profile-v1"
 _ROOT_DOMAIN = "address-closed-legal-state-root-v1"
@@ -835,9 +850,628 @@ def _token(value: str, *, label: str) -> str:
     return normalized
 
 
+def _require_token(value: str, *, label: str) -> None:
+    """Validate without rewriting: a carrier refuses a non-NFC or empty token."""
+    if _token(value, label=label) != value:
+        raise ValueError(f"{label} must be NFC-normalized")
+
+
 def _sibling_order(value: int) -> int:
     if type(value) is not int:
         raise TypeError("sibling_order must be an int")
     if value < 0:
         raise ValueError("sibling_order is negative")
     return value
+
+
+# ---------------------------------------------------------------------------
+# Address-closed legal-state value V1: closure of one complete positive forest
+# ---------------------------------------------------------------------------
+
+ADDRESS_CLOSED_LEGAL_STATE_VALUE_V1 = "address-closed-legal-state-value-v1"
+ADDRESS_CLOSED_ATTR_PROFILE_V1 = "address-closed-attr-profile-v1"
+# Compartment profile ratified by the owner on 2026-11-06
+#: title, body
+# and operative attachments are legal compartments; preface, preamble and
+# conclusions are documentary source evidence outside the value, retained and
+# accounted, never dropped.
+ADDRESS_CLOSED_COMPARTMENT_PROFILE_V1 = "address-closed-compartment-profile-v1"
+TITLE_COMPARTMENT = "title"
+BODY_COMPARTMENT = "body"
+ATTACHMENTS_COMPARTMENT = "attachments"
+_NODE_COMMITMENT_DOMAIN_V1 = "address-closed-legal-node-commitment-v1"
+_TITLE_COMMITMENT_DOMAIN_V1 = "address-closed-legal-title-commitment-v1"
+_VALUE_ROOT_DOMAIN_V1 = "address-closed-legal-state-value-root-v1"
+_NEGATIVE_OCCUPANCY_OUTSIDE_PROFILE_V1 = "negative-occupancy-outside-profile-v1"
+_DOCUMENTARY_NODE_KINDS = frozenset({IRNodeKind.PREAMBLE})
+
+
+@final
+class LegalStateScope(Enum):
+    """The exact value domain. A body fragment is not a complete statute."""
+
+    FULL_WORK = "full_work"
+    BODY_FRAGMENT = "body_fragment"
+
+
+@final
+class AddressClosedAttrDisposition(Enum):
+    """Closed V1 classification of one ``IRNode.attrs`` key."""
+
+    ADMITTED_LEGAL = "admitted_legal"
+    PROJECTION_EVIDENCE = "projection_evidence"
+
+
+# Attr profile under the owner ruling of 2026-11-06
+#.
+# Meaning-bearing attrs stay in the value: the restriction dates (read by
+# ``materialize_irnode_as_of``) and the element identifier. A presentational
+# ``class`` is projection evidence: outside the root, accounted on the
+# closure. Every other key is unclassified and withholds the value; a new
+# key needs a new profile.
+ADDRESS_CLOSED_ATTR_DISPOSITIONS_V1: Mapping[str, AddressClosedAttrDisposition] = MappingProxyType(
+    {
+        "RestrictStartDate": AddressClosedAttrDisposition.ADMITTED_LEGAL,
+        "RestrictEndDate": AddressClosedAttrDisposition.ADMITTED_LEGAL,
+        "eId": AddressClosedAttrDisposition.ADMITTED_LEGAL,
+        "class": AddressClosedAttrDisposition.PROJECTION_EVIDENCE,
+    }
+)
+
+
+@final
+class DocumentaryCompartmentKind(Enum):
+    PREFACE = "preface"
+    PREAMBLE = "preamble"
+    CONCLUSIONS = "conclusions"
+
+
+@final
+class AttachmentCompleteness(Enum):
+    """Upstream claim about the operative attachment population."""
+
+    COMPLETE = "complete"
+    UNRESOLVED = "unresolved"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class LegalTitleText:
+    """A title an upstream owner established as legal content."""
+
+    text: str
+
+    def __post_init__(self) -> None:
+        _require_token(self.text, label="title text")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class TitleNotEstablished:
+    """No upstream owner established the title. Not an empty title."""
+
+    reason: str
+
+    def __post_init__(self) -> None:
+        _require_token(self.reason, label="title reason")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class DocumentaryCompartmentEvidence:
+    """A documentary compartment kept as source evidence, outside the value."""
+
+    kind: DocumentaryCompartmentKind
+    source_root: str
+
+    def __post_init__(self) -> None:
+        if type(self.kind) is not DocumentaryCompartmentKind:
+            raise TypeError("documentary kind must be a DocumentaryCompartmentKind")
+        _require_token(self.source_root, label="source_root")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class AddressClosedForestInput:
+    """One complete positive forest offered for closure.
+
+    A full work needs an established title and a complete attachment
+    population. A body fragment carries neither and closes only the body.
+    """
+
+    work_reference: str
+    expression_reference: str
+    scope: LegalStateScope
+    title: LegalTitleText | TitleNotEstablished
+    body: IRNode
+    attachments: tuple[IRNode, ...]
+    attachment_completeness: AttachmentCompleteness
+    documentary: tuple[DocumentaryCompartmentEvidence, ...]
+
+    def __post_init__(self) -> None:
+        _require_token(self.work_reference, label="work_reference")
+        _require_token(self.expression_reference, label="expression_reference")
+        if type(self.scope) is not LegalStateScope:
+            raise TypeError("scope must be a LegalStateScope")
+        if type(self.title) is not LegalTitleText and type(self.title) is not TitleNotEstablished:
+            raise TypeError("title must be LegalTitleText or TitleNotEstablished")
+        if type(self.body) is not IRNode:
+            raise TypeError("body must be an exact IRNode")
+        if type(self.attachments) is not tuple or any(type(node) is not IRNode for node in self.attachments):
+            raise TypeError("attachments must be a tuple of exact IRNode roots")
+        if type(self.attachment_completeness) is not AttachmentCompleteness:
+            raise TypeError("attachment_completeness must be an AttachmentCompleteness")
+        if type(self.documentary) is not tuple or any(
+            type(item) is not DocumentaryCompartmentEvidence for item in self.documentary
+        ):
+            raise TypeError("documentary must be a tuple of DocumentaryCompartmentEvidence")
+
+
+@final
+class AddressClosedClosureRefusalCode(Enum):
+    BODY_ROOT_KIND = "body_root_kind"
+    TITLE_NOT_ESTABLISHED = "title_not_established"
+    ATTACHMENTS_UNRESOLVED = "attachments_unresolved"
+    FRAGMENT_CARRIES_FULL_WORK_COMPARTMENT = "fragment_carries_full_work_compartment"
+    DOCUMENTARY_NODE_IN_LEGAL_COMPARTMENT = "documentary_node_in_legal_compartment"
+    UNCLASSIFIED_ATTRIBUTE = "unclassified_attribute"
+    ATTRIBUTE_SHAPE = "attribute_shape"
+    NODE_TEXT_SHAPE = "node_text_shape"
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class AddressClosedClosureRefusal:
+    code: AddressClosedClosureRefusalCode
+    locus_id: str
+    detail: str
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class NegativeOccupancyOutsideProfile:
+    """Nominal negative side of the V1 occupancy partition.
+
+    V1 represents no explicitly negative locus. A locus outside the positive
+    population is therefore neither present nor proved absent; it is not an
+    empty negative set.
+    """
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class AddressClosedLegalStateValue:
+    """One complete immutable V1 legal value.
+
+    ``body`` and ``attachments`` are the positive forest; ``state`` is its
+    closed locus population and ``value_root`` commits the domain and that
+    population. Construction recomputes both from the forest, so a value
+    cannot carry loci its forest does not have. Identity is outside the
+    profile.
+
+    Occupancy is explicit: the declared loci are the positive population
+    (``state.loci``) and the negative side is ``negative_occupancy``. The root
+    commits both, so a later profile with explicit negatives has another root.
+    """
+
+    scope: LegalStateScope
+    title: LegalTitleText | None
+    body: IRNode
+    attachments: tuple[IRNode, ...]
+    state: AddressClosedLegalState
+    negative_occupancy: NegativeOccupancyOutsideProfile
+    value_root: str
+
+    def __post_init__(self) -> None:
+        if type(self.scope) is not LegalStateScope:
+            raise TypeError("scope must be a LegalStateScope")
+        if self.scope is LegalStateScope.FULL_WORK:
+            if type(self.title) is not LegalTitleText:
+                raise ValueError("a full-work value has an established title")
+        elif self.title is not None or self.attachments:
+            raise ValueError("a body fragment carries no title or attachment compartment")
+        if type(self.state) is not AddressClosedLegalState:
+            raise TypeError("state must be an AddressClosedLegalState")
+        if type(self.negative_occupancy) is not NegativeOccupancyOutsideProfile:
+            raise TypeError("V1 negative occupancy is NegativeOccupancyOutsideProfile")
+        loci, refusals, _projection = _forest_loci(self.scope, self.title, self.body, self.attachments)
+        if refusals:
+            raise ValueError("forest is not closed under the V1 profile")
+        if self.state.compartments != _scope_compartments(self.scope) or self.state.loci != loci:
+            raise ValueError("state is not the locus population of the forest")
+        if self.value_root != _legal_value_root(self.scope, self.state):
+            raise ValueError("value root does not commit this domain and state")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class ProjectionAttributeEvidence:
+    """One presentational attr kept as projection evidence, outside the root."""
+
+    locus_id: str
+    key: str
+    value: str
+
+    def __post_init__(self) -> None:
+        _require_token(self.locus_id, label="locus_id")
+        if ADDRESS_CLOSED_ATTR_DISPOSITIONS_V1.get(self.key) is not AddressClosedAttrDisposition.PROJECTION_EVIDENCE:
+            raise ValueError("projection evidence names a projection-evidence attr")
+        if type(self.value) is not str:
+            raise TypeError("projection evidence value must be a str")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class AddressClosedClosureProduced:
+    """The only positive closure outcome.
+
+    Documentary compartments and presentational attrs are account only: they
+    are retained here and are outside ``value``.
+    """
+
+    value: AddressClosedLegalStateValue
+    documentary: tuple[DocumentaryCompartmentEvidence, ...]
+    projection: tuple[ProjectionAttributeEvidence, ...]
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class AddressClosedClosureUnavailable:
+    """No value. Every refusal names its locus."""
+
+    refusals: tuple[AddressClosedClosureRefusal, ...]
+
+    def __post_init__(self) -> None:
+        if type(self.refusals) is not tuple or not self.refusals:
+            raise ValueError("an unavailable closure names at least one refusal")
+
+
+AddressClosedClosureOutcome = AddressClosedClosureProduced | AddressClosedClosureUnavailable
+
+
+def close_address_closed_legal_state(forest: AddressClosedForestInput) -> AddressClosedClosureOutcome:
+    """Close one forest into a V1 value, or name every reason it cannot be.
+
+    The closure does not clean, reorder, drop or reclassify a node. A
+    documentary node inside the legal forest, an unclassified attr, an
+    unestablished title or an unresolved attachment population withholds the
+    value.
+    """
+
+    if type(forest) is not AddressClosedForestInput:
+        raise TypeError("closure requires an AddressClosedForestInput")
+    refusals: list[AddressClosedClosureRefusal] = []
+    title: LegalTitleText | None = None
+    if forest.scope is LegalStateScope.FULL_WORK:
+        if type(forest.title) is TitleNotEstablished:
+            refusals.append(
+                _closure_refusal(
+                    AddressClosedClosureRefusalCode.TITLE_NOT_ESTABLISHED, _TITLE_LOCUS, forest.title.reason
+                )
+            )
+        elif type(forest.title) is LegalTitleText:
+            title = forest.title
+        if forest.attachment_completeness is not AttachmentCompleteness.COMPLETE:
+            refusals.append(
+                _closure_refusal(
+                    AddressClosedClosureRefusalCode.ATTACHMENTS_UNRESOLVED,
+                    ATTACHMENTS_COMPARTMENT + ":",
+                    "the operative attachment population is not complete",
+                )
+            )
+    elif forest.attachments or type(forest.title) is LegalTitleText:
+        refusals.append(
+            _closure_refusal(
+                AddressClosedClosureRefusalCode.FRAGMENT_CARRIES_FULL_WORK_COMPARTMENT,
+                BODY_COMPARTMENT + ":",
+                "a body fragment declares a title or attachments",
+            )
+        )
+    loci, forest_refusals, projection = _forest_loci(forest.scope, title, forest.body, forest.attachments)
+    refusals.extend(forest_refusals)
+    if refusals:
+        return AddressClosedClosureUnavailable(refusals=tuple(refusals))
+    state = _owned_state(
+        AddressClosedProfile(
+            work_reference=forest.work_reference,
+            expression_reference=forest.expression_reference,
+            compartments=_scope_compartments(forest.scope),
+            loci=loci,
+        )
+    )
+    return AddressClosedClosureProduced(
+        value=AddressClosedLegalStateValue(
+            scope=forest.scope,
+            title=title,
+            body=forest.body,
+            attachments=forest.attachments,
+            state=state,
+            negative_occupancy=NegativeOccupancyOutsideProfile(),
+            value_root=_legal_value_root(forest.scope, state),
+        ),
+        documentary=forest.documentary,
+        projection=projection,
+    )
+
+
+def _closure_refusal(
+    code: AddressClosedClosureRefusalCode,
+    locus_id: str,
+    detail: str,
+) -> AddressClosedClosureRefusal:
+    return AddressClosedClosureRefusal(code=code, locus_id=locus_id, detail=detail)
+
+
+def address_closed_legal_node_commitment(node: IRNode) -> str:
+    """V1 node-local commitment: kind, label, text and admitted attrs.
+
+    Children are committed by the locus topology, not here. Raises when the
+    node is outside the V1 attr profile; closure reports that as a refusal.
+    """
+
+    commitment, refusals, _projection = _node_commitment(node, locus_id="node")
+    if commitment is None:
+        raise ValueError("node is outside the V1 attr profile: " + ", ".join(r.detail for r in refusals))
+    return commitment
+
+
+def address_closed_title_commitment(title: LegalTitleText) -> str:
+    """V1 commitment of the title compartment's one locus."""
+
+    if type(title) is not LegalTitleText:
+        raise TypeError("title commitment requires LegalTitleText")
+    return leaf_hash(_TITLE_COMMITMENT_DOMAIN_V1, {"title": title.text})
+
+
+def same_address_closed_legal_value(
+    left: AddressClosedLegalStateValue,
+    right: AddressClosedLegalStateValue,
+) -> bool:
+    """Named V1 value equality. Dataclass equality is not this relation."""
+
+    if type(left) is not AddressClosedLegalStateValue or type(right) is not AddressClosedLegalStateValue:
+        raise TypeError("V1 value equality requires two AddressClosedLegalStateValue")
+    return left.value_root == right.value_root
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class AddressClosedLegalValueIndex:
+    """Derived index over one value. Rebuilding it changes nothing it answers."""
+
+    value_root: str
+    node_by_locus: Mapping[str, IRNode]
+    children_by_locus: Mapping[str, tuple[str, ...]]
+
+
+def index_address_closed_legal_value(value: AddressClosedLegalStateValue) -> AddressClosedLegalValueIndex:
+    """Recompute the locus-to-node and child indexes from the value alone."""
+
+    if type(value) is not AddressClosedLegalStateValue:
+        raise TypeError("index requires an AddressClosedLegalStateValue")
+    nodes: dict[str, IRNode] = {}
+    children: dict[str, tuple[str, ...]] = {}
+    for compartment, roots in _scope_roots(value.scope, value.body, value.attachments):
+        for index, root in enumerate(roots):
+            stack: list[tuple[str, IRNode]] = [(address_closed_root_locus(compartment, index), root)]
+            while stack:
+                locus_id, node = stack.pop()
+                nodes[locus_id] = node
+                kids = tuple(address_closed_child_locus(locus_id, position) for position in range(len(node.children)))
+                children[locus_id] = kids
+                stack.extend(zip(reversed(kids), reversed(node.children), strict=True))
+    return AddressClosedLegalValueIndex(
+        value_root=value.value_root,
+        node_by_locus=MappingProxyType(nodes),
+        children_by_locus=MappingProxyType(children),
+    )
+
+
+def project_address_closed_value_to_ir_statute(value: AddressClosedLegalStateValue) -> IRStatute:
+    """One-way compatibility projection for the incumbent ``IRStatute`` reader.
+
+    Only a full-work value projects. A body fragment cannot fill a
+    full-statute slot; the projection never invents a title or attachments.
+    """
+
+    if type(value) is not AddressClosedLegalStateValue:
+        raise TypeError("projection requires an AddressClosedLegalStateValue")
+    if value.scope is not LegalStateScope.FULL_WORK or value.title is None:
+        raise ValueError("a body-fragment value cannot fill a full-statute slot")
+    return IRStatute(
+        statute_id=value.state.work_reference,
+        title=value.title.text,
+        body=value.body,
+        supplements=value.attachments,
+    )
+
+
+def address_closed_root_locus(compartment: str, index: int) -> str:
+    """State-local locus of one compartment root (the body has one root)."""
+
+    return f"{compartment}:" if compartment == BODY_COMPARTMENT else f"{compartment}:{index}"
+
+
+def address_closed_child_locus(parent_locus: str, position: int) -> str:
+    """State-local locus of the child at ``position`` under ``parent_locus``."""
+
+    separator = "" if parent_locus.endswith(":") else "/"
+    return f"{parent_locus}{separator}{position}"
+
+
+_TITLE_LOCUS = TITLE_COMPARTMENT + ":"
+
+
+def _scope_compartments(scope: LegalStateScope) -> tuple[str, ...]:
+    if scope is LegalStateScope.FULL_WORK:
+        return (TITLE_COMPARTMENT, BODY_COMPARTMENT, ATTACHMENTS_COMPARTMENT)
+    if scope is LegalStateScope.BODY_FRAGMENT:
+        return (BODY_COMPARTMENT,)
+    assert_never(scope)
+
+
+def _scope_roots(
+    scope: LegalStateScope,
+    body: IRNode,
+    attachments: tuple[IRNode, ...],
+) -> tuple[tuple[str, tuple[IRNode, ...]], ...]:
+    if scope is LegalStateScope.FULL_WORK:
+        return ((BODY_COMPARTMENT, (body,)), (ATTACHMENTS_COMPARTMENT, attachments))
+    return ((BODY_COMPARTMENT, (body,)),)
+
+
+def _forest_loci(
+    scope: LegalStateScope,
+    title: LegalTitleText | None,
+    body: IRNode,
+    attachments: tuple[IRNode, ...],
+) -> tuple[
+    tuple[AddressClosedLocus, ...],
+    tuple[AddressClosedClosureRefusal, ...],
+    tuple[ProjectionAttributeEvidence, ...],
+]:
+    """Return every locus in legal pre-order, every refusal, and the projection evidence."""
+
+    loci: list[AddressClosedLocus] = []
+    refusals: list[AddressClosedClosureRefusal] = []
+    projection: list[ProjectionAttributeEvidence] = []
+    if title is not None:
+        loci.append(
+            AddressClosedLocus(
+                locus_id=_TITLE_LOCUS,
+                compartment_id=TITLE_COMPARTMENT,
+                parent=CompartmentParent(TITLE_COMPARTMENT),
+                sibling_order=0,
+                occurrence_reference="occurrence:" + _TITLE_LOCUS,
+                content=(AdmittedContentComponent(AdmittedContentKind.TEXT, address_closed_title_commitment(title)),),
+            )
+        )
+    if body.kind is not IRNodeKind.BODY:
+        refusals.append(
+            _closure_refusal(
+                AddressClosedClosureRefusalCode.BODY_ROOT_KIND,
+                BODY_COMPARTMENT + ":",
+                f"body root kind is {body.kind.value}",
+            )
+        )
+    for compartment, roots in _scope_roots(scope, body, attachments):
+        for index, root in enumerate(roots):
+            stack: list[tuple[str, AddressClosedParent, int, IRNode]] = [
+                (address_closed_root_locus(compartment, index), CompartmentParent(compartment), index, root)
+            ]
+            while stack:
+                locus_id, parent, order, node = stack.pop()
+                commitment, node_refusals, node_projection = _node_commitment(node, locus_id=locus_id)
+                refusals.extend(node_refusals)
+                projection.extend(node_projection)
+                if commitment is not None:
+                    loci.append(
+                        AddressClosedLocus(
+                            locus_id=locus_id,
+                            compartment_id=compartment,
+                            parent=parent,
+                            sibling_order=order,
+                            occurrence_reference="occurrence:" + locus_id,
+                            content=(AdmittedContentComponent(AdmittedContentKind.TEXT, commitment),),
+                        )
+                    )
+                host = LocusParent(locus_id)
+                stack.extend(
+                    (address_closed_child_locus(locus_id, position), host, position, child)
+                    for position, child in reversed(tuple(enumerate(node.children)))
+                )
+    return tuple(loci), tuple(refusals), tuple(projection)
+
+
+def _node_commitment(
+    node: IRNode,
+    *,
+    locus_id: str,
+) -> tuple[str | None, tuple[AddressClosedClosureRefusal, ...], tuple[ProjectionAttributeEvidence, ...]]:
+    if type(node) is not IRNode or type(node.kind) is not IRNodeKind:
+        raise TypeError("legal forest requires exact IRNode values")
+    refusals: list[AddressClosedClosureRefusal] = []
+    if node.kind in _DOCUMENTARY_NODE_KINDS:
+        refusals.append(
+            _closure_refusal(
+                AddressClosedClosureRefusalCode.DOCUMENTARY_NODE_IN_LEGAL_COMPARTMENT,
+                locus_id,
+                f"{node.kind.value} is documentary under the compartment profile",
+            )
+        )
+    if (node.label is not None and type(node.label) is not str) or type(node.text) is not str:
+        refusals.append(
+            _closure_refusal(
+                AddressClosedClosureRefusalCode.NODE_TEXT_SHAPE, locus_id, "label or text is not exact text"
+            )
+        )
+    admitted: dict[str, str] = {}
+    projection: list[ProjectionAttributeEvidence] = []
+    for key in sorted(node.attrs):
+        disposition = ADDRESS_CLOSED_ATTR_DISPOSITIONS_V1.get(key)
+        if disposition is None:
+            refusals.append(
+                _closure_refusal(
+                    AddressClosedClosureRefusalCode.UNCLASSIFIED_ATTRIBUTE, locus_id, f"attr {key!r}"
+                )
+            )
+            continue
+        value = node.attrs[key]
+        if type(value) is not str:
+            refusals.append(
+                _closure_refusal(
+                    AddressClosedClosureRefusalCode.ATTRIBUTE_SHAPE, locus_id, f"attr {key!r}"
+                )
+            )
+            continue
+        if disposition is AddressClosedAttrDisposition.PROJECTION_EVIDENCE:
+            projection.append(ProjectionAttributeEvidence(locus_id=locus_id, key=key, value=value))
+            continue
+        admitted[key] = value
+    if refusals:
+        return None, tuple(refusals), ()
+    body = {
+        "attr_profile": ADDRESS_CLOSED_ATTR_PROFILE_V1,
+        "attrs": admitted,
+        "kind": node.kind.value,
+        "label": node.label,
+        "text": node.text,
+    }
+    return leaf_hash(_NODE_COMMITMENT_DOMAIN_V1, body), (), tuple(projection)
+
+
+def address_closed_legal_value_root(
+    *,
+    scope: LegalStateScope,
+    work_reference: str,
+    expression_reference: str,
+    loci: tuple[AddressClosedLocus, ...],
+) -> str:
+    """Canonical V1 value root of one declared locus population.
+
+    The population is normalized and closed exactly as a produced value's
+    state is, so an independent checker can compute the root it expects
+    without building a tree.
+    """
+
+    profile = AddressClosedProfile(
+        work_reference=work_reference,
+        expression_reference=expression_reference,
+        compartments=_scope_compartments(scope),
+        loci=loci,
+    )
+    return _legal_value_root(scope, _owned_state(profile))
+
+
+def _legal_value_root(scope: LegalStateScope, state: AddressClosedLegalState) -> str:
+    return leaf_hash(
+        _VALUE_ROOT_DOMAIN_V1,
+        {
+            "attr_profile": ADDRESS_CLOSED_ATTR_PROFILE_V1,
+            "compartment_profile": ADDRESS_CLOSED_COMPARTMENT_PROFILE_V1,
+            "negative_occupancy": _NEGATIVE_OCCUPANCY_OUTSIDE_PROFILE_V1,
+            "profile": ADDRESS_CLOSED_LEGAL_STATE_VALUE_V1,
+            "scope": scope.value,
+            "state_root": state.value_root,
+        },
+    )

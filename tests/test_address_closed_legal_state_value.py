@@ -1,0 +1,250 @@
+"""Address-closed legal-state value V1: closure of one complete positive forest.
+
+Synthetic forests only. The real-path exercise is in
+``test_selected_legal_state_cut.py``.
+"""
+
+from dataclasses import replace
+
+import pytest
+
+from lawvm.core.address_closed_legal_state import (
+    ADDRESS_CLOSED_ATTR_DISPOSITIONS_V1,
+    AddressClosedClosureProduced,
+    AddressClosedClosureRefusalCode,
+    AddressClosedClosureUnavailable,
+    AddressClosedForestInput,
+    AddressClosedLegalStateValue,
+    AttachmentCompleteness,
+    DocumentaryCompartmentEvidence,
+    DocumentaryCompartmentKind,
+    LegalStateScope,
+    LegalTitleText,
+    NegativeOccupancyOutsideProfile,
+    ProjectionAttributeEvidence,
+    TitleNotEstablished,
+    address_closed_legal_node_commitment,
+    close_address_closed_legal_state,
+    index_address_closed_legal_value,
+    project_address_closed_value_to_ir_statute,
+    same_address_closed_legal_value,
+)
+from lawvm.core.ir import IRNode
+from lawvm.core.ir_helpers import materialize_irnode_as_of, structural_subtree_hash
+from lawvm.core.semantic_types import IRNodeKind
+from lawvm.core.state_head import canonical_state_head
+
+
+_TITLE = LegalTitleText(text="Laki kokeesta")
+
+
+def _section(label: str, text: str, **attrs: str) -> IRNode:
+    return IRNode(
+        kind=IRNodeKind.SECTION,
+        label=label,
+        attrs={"eId": f"sec_{label}", **attrs},
+        children=(IRNode(kind=IRNodeKind.CONTENT, text=text),),
+    )
+
+
+def _forest(
+    *sections: IRNode,
+    scope: LegalStateScope = LegalStateScope.FULL_WORK,
+    title: LegalTitleText | TitleNotEstablished = _TITLE,
+    attachments: tuple[IRNode, ...] = (),
+    completeness: AttachmentCompleteness = AttachmentCompleteness.COMPLETE,
+    documentary: tuple[DocumentaryCompartmentEvidence, ...] = (),
+) -> AddressClosedForestInput:
+    return AddressClosedForestInput(
+        work_reference="2099/1",
+        expression_reference="2099/1@fin",
+        scope=scope,
+        title=title,
+        body=IRNode(kind=IRNodeKind.BODY, children=sections),
+        attachments=attachments,
+        attachment_completeness=completeness,
+        documentary=documentary,
+    )
+
+
+def _value(forest: AddressClosedForestInput) -> AddressClosedLegalStateValue:
+    outcome = close_address_closed_legal_state(forest)
+    assert type(outcome) is AddressClosedClosureProduced
+    return outcome.value
+
+
+def _codes(outcome: object) -> set[AddressClosedClosureRefusalCode]:
+    assert type(outcome) is AddressClosedClosureUnavailable
+    return {refusal.code for refusal in outcome.refusals}
+
+
+def test_full_work_value_closes_title_body_and_attachments_with_explicit_order() -> None:
+    annex = IRNode(kind=IRNodeKind.ANNEX, label="1", children=(IRNode(kind=IRNodeKind.P, text="Liite"),))
+    value = _value(_forest(_section("1", "Yksi"), _section("2", "Kaksi"), attachments=(annex,)))
+    assert value.state.compartments == ("title", "body", "attachments")
+    assert [locus.locus_id for locus in value.state.loci] == [
+        "title:",
+        "body:",
+        "body:0",
+        "body:0/0",
+        "body:1",
+        "body:1/0",
+        "attachments:0",
+        "attachments:0/0",
+    ]
+    # Explicit occupancy: every forest node has exactly one positive locus, and
+    # the negative side is the nominal outside-profile variant, not an empty set.
+    assert len({locus.locus_id for locus in value.state.loci}) == len(value.state.loci)
+    assert type(value.negative_occupancy) is NegativeOccupancyOutsideProfile
+    assert project_address_closed_value_to_ir_statute(value).supplements == (annex,)
+    swapped = _value(_forest(_section("2", "Kaksi"), _section("1", "Yksi"), attachments=(annex,)))
+    assert not same_address_closed_legal_value(value, swapped)
+
+
+def test_restrict_start_date_changes_the_v1_root_but_not_structural_subtree_hash_v0() -> None:
+    early = _section("1", "Sama", RestrictStartDate="2020-01-01")
+    late = _section("1", "Sama", RestrictStartDate="2030-01-01")
+    # MIN-ROOT-01: the attrs-blind V0 trace hash is equal and stays so.
+    assert structural_subtree_hash(early) == structural_subtree_hash(late)
+    # ...while the shared restriction primitive distinguishes the two states.
+    assert materialize_irnode_as_of(early, "2026-01-01") is not None
+    assert materialize_irnode_as_of(late, "2026-01-01") is None
+    assert address_closed_legal_node_commitment(early) != address_closed_legal_node_commitment(late)
+    assert not same_address_closed_legal_value(_value(_forest(early)), _value(_forest(late)))
+
+
+def test_commitment_strength_v1_refines_v0_and_differs_from_canonical_state_head_only_by_profile() -> None:
+    """The Bend commitment-strength pairs, read at the V1 node commitment.
+
+    V0 conflates the RestrictStartDate pair and attr absent vs present; V1 and
+    ``canonical_state_head`` separate both. ``canonical_state_head`` cannot be
+    the V1 root: it also commits presentational ``class``, which the owner
+    ruling of 2026-11-06 places outside the value.
+    """
+
+    def node(attrs: dict[str, str], text: str = "x") -> IRNode:
+        return IRNode(kind=IRNodeKind.SECTION, label="1", text=text, attrs=attrs)
+
+    pairs = {
+        "restrict_start_date": (
+            node({"RestrictStartDate": "2020-01-01"}),
+            node({"RestrictStartDate": "2021-06-01"}),
+        ),
+        "attr_absent_vs_present": (node({}), node({"RestrictStartDate": "2020-01-01"})),
+        "text_differs": (node({}, "x"), node({}, "y")),
+        "identical": (node({"RestrictStartDate": "2020-01-01"}), node({"RestrictStartDate": "2020-01-01"})),
+        "presentational_class": (node({}), node({"class": "border"})),
+    }
+    observed = {
+        name: (
+            structural_subtree_hash(a) == structural_subtree_hash(b),
+            address_closed_legal_node_commitment(a) == address_closed_legal_node_commitment(b),
+            canonical_state_head(a) == canonical_state_head(b),
+        )
+        for name, (a, b) in pairs.items()
+    }
+    assert observed == {
+        "restrict_start_date": (True, False, False),
+        "attr_absent_vs_present": (True, False, False),
+        "text_differs": (False, False, False),
+        "identical": (True, True, True),
+        "presentational_class": (True, True, False),
+    }
+
+
+def test_element_identifier_is_legal_and_presentational_class_is_accounted_projection() -> None:
+    """Owner ruling 2026-11-06 §3: identifiers stay in the value; ``class`` is projection evidence."""
+    first = _value(_forest(_section("1", "Sama")))
+    renamed = _value(_forest(replace(_section("1", "Sama"), attrs={"eId": "sec_other"})))
+    assert ADDRESS_CLOSED_ATTR_DISPOSITIONS_V1["eId"].value == "admitted_legal"
+    assert not same_address_closed_legal_value(first, renamed)
+
+    bordered = close_address_closed_legal_state(_forest(_section("1", "Sama", **{"class": "border"})))
+    plain = close_address_closed_legal_state(_forest(_section("1", "Sama")))
+    assert type(bordered) is AddressClosedClosureProduced
+    assert type(plain) is AddressClosedClosureProduced
+    assert same_address_closed_legal_value(bordered.value, plain.value)
+    assert [(row.locus_id, row.key, row.value) for row in bordered.projection] == [("body:0", "class", "border")]
+    assert plain.projection == ()
+    with pytest.raises(ValueError, match="projection-evidence attr"):
+        ProjectionAttributeEvidence(locus_id="body:0", key="eId", value="sec_1")
+
+
+def test_absent_label_and_empty_label_are_distinct_legal_values() -> None:
+    absent = IRNode(kind=IRNodeKind.SECTION, label=None, children=(IRNode(kind=IRNodeKind.P, text="x"),))
+    empty = replace(absent, label="")
+    assert structural_subtree_hash(absent) == structural_subtree_hash(empty)
+    assert address_closed_legal_node_commitment(absent) != address_closed_legal_node_commitment(empty)
+
+
+def test_unclassified_attr_withholds_the_value_and_names_its_locus() -> None:
+    outcome = close_address_closed_legal_state(_forest(_section("1", "x", lawvm_private_marker="1")))
+    assert _codes(outcome) == {AddressClosedClosureRefusalCode.UNCLASSIFIED_ATTRIBUTE}
+    assert type(outcome) is AddressClosedClosureUnavailable
+    assert outcome.refusals[0].locus_id == "body:0"
+
+
+def test_full_work_requires_an_established_title_and_complete_attachments() -> None:
+    outcome = close_address_closed_legal_state(
+        _forest(
+            _section("1", "x"),
+            title=TitleNotEstablished(reason="compatibility default title"),
+            completeness=AttachmentCompleteness.UNRESOLVED,
+        )
+    )
+    assert _codes(outcome) == {
+        AddressClosedClosureRefusalCode.TITLE_NOT_ESTABLISHED,
+        AddressClosedClosureRefusalCode.ATTACHMENTS_UNRESOLVED,
+    }
+
+
+def test_documentary_node_in_the_legal_forest_withholds_and_declared_evidence_stays_outside() -> None:
+    preamble = IRNode(kind=IRNodeKind.PREAMBLE, children=(IRNode(kind=IRNodeKind.P, text="Johtolause"),))
+    assert _codes(close_address_closed_legal_state(_forest(preamble, _section("1", "x")))) == {
+        AddressClosedClosureRefusalCode.DOCUMENTARY_NODE_IN_LEGAL_COMPARTMENT
+    }
+    evidence = (
+        DocumentaryCompartmentEvidence(kind=DocumentaryCompartmentKind.PREAMBLE, source_root="sha256:preamble"),
+    )
+    with_evidence = close_address_closed_legal_state(_forest(_section("1", "x"), documentary=evidence))
+    assert type(with_evidence) is AddressClosedClosureProduced
+    assert with_evidence.documentary == evidence
+    assert same_address_closed_legal_value(with_evidence.value, _value(_forest(_section("1", "x"))))
+
+
+def test_a_body_fragment_cannot_fill_a_full_statute_slot() -> None:
+    body = (_section("1", "x"),)
+    fragment = _value(_forest(*body, scope=LegalStateScope.BODY_FRAGMENT, title=TitleNotEstablished(reason="fragment")))
+    full = _value(_forest(*body))
+    assert fragment.state.compartments == ("body",)
+    assert not same_address_closed_legal_value(fragment, full)
+    with pytest.raises(ValueError, match="cannot fill a full-statute slot"):
+        project_address_closed_value_to_ir_statute(fragment)
+    carrying = close_address_closed_legal_state(
+        _forest(*body, scope=LegalStateScope.BODY_FRAGMENT, attachments=(IRNode(kind=IRNodeKind.ANNEX),))
+    )
+    assert _codes(carrying) == {AddressClosedClosureRefusalCode.FRAGMENT_CARRIES_FULL_WORK_COMPARTMENT}
+
+
+def test_hand_built_value_cannot_carry_a_population_its_forest_lacks() -> None:
+    value = _value(_forest(_section("1", "x"), _section("2", "y")))
+    other = _value(_forest(_section("1", "x")))
+    with pytest.raises(ValueError, match="locus population of the forest"):
+        replace(value, state=other.state)
+    with pytest.raises(ValueError, match="value root"):
+        replace(value, value_root=other.value_root)
+    with pytest.raises(ValueError, match="established title"):
+        replace(value, title=None)
+
+
+def test_deleting_and_rebuilding_the_derived_index_answers_identically() -> None:
+    value = _value(_forest(_section("1", "x"), _section("2", "y")))
+    first = index_address_closed_legal_value(value)
+    rebuilt = index_address_closed_legal_value(value)
+    assert first is not rebuilt
+    assert dict(first.node_by_locus) == dict(rebuilt.node_by_locus)
+    assert dict(first.children_by_locus) == dict(rebuilt.children_by_locus)
+    assert first.node_by_locus["body:1"] is value.body.children[1]
+    assert set(first.node_by_locus) == {locus.locus_id for locus in value.state.loci if locus.locus_id != "title:"}
+    del first
+    assert index_address_closed_legal_value(value).value_root == value.value_root

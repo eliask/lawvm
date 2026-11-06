@@ -2497,6 +2497,8 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_address_closed_legal_state.py",
         # Hand-built address-closed state must store the normalized profile fields.
         "test_address_closed_state_normalized_fields.py",
+        # Address-closed V1 value: forest closure, versioned root, index law.
+        "test_address_closed_legal_state_value.py",
     ),
     "core_tree_apply": (
         # Rooted IRStatute compartment accounting exercises the core apply seam
