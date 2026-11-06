@@ -22,7 +22,8 @@ from enum import Enum
 class _TextPatchKindCarrier(Protocol):
     """Structural view of a ``TextPatchSpec`` for the text-patch predicates."""
 
-    kind: TextPatchKindEnum
+    @property
+    def kind(self) -> TextPatchKindEnum: ...
 
 
 class _TextActionOpCarrier(Protocol):
