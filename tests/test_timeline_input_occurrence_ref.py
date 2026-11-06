@@ -847,9 +847,11 @@ def _flat_execution_history(*, missing_payload: bool = False) -> TimelineVersion
         source=source,
         scope=TemporalScope(target_statute=base.statute_id),
     )
-    return compile_timelines_ex(
+    compilation = compile_timelines_ex(
         base, (operation,), temporal_events=(event,), include_plan=True
-    ).version_index_account.execution_account
+    )
+    assert compilation.version_index_account is not None
+    return compilation.version_index_account.execution_account
 
 def _empty_plan(*, observation_status: Literal["complete", "unavailable"] = "complete"):
     from lawvm.core.timeline_plan import TimelineCompilationPlan
@@ -904,8 +906,12 @@ def test_named_binding_and_flat_executor_preserve_actual_facts() -> None:
     returned = history.operation_executions[0]
     original = history.original_operations[0]
     address = original.target
+    assert returned.named_binding is not None
     assert returned.named_binding.method is TimelineTargetBindingMethod.EXACT
-    assert returned.prestate.versions[0].content.text == "old"
+    assert type(returned.prestate) is ProvisionTimeline
+    old_content = returned.prestate.versions[0].content
+    assert old_content is not None
+    assert old_content.text == "old"
     draft = replace(
         returned,
         disposition=TimelineVersionExecutionDisposition.SKIPPED_PREWRITE,
@@ -913,34 +919,70 @@ def test_named_binding_and_flat_executor_preserve_actual_facts() -> None:
         descendant_policy=TimelineVersionDescendantPolicy.NONE,
         issues=(),
     )
-    arguments = dict(
+    effective = "2024-01-01"
+    enacted = "2024-01-01"
+    temporal_expires = ""
+    temporal_applicability = ()
+    operation_applicability = ()
+    replay_origin = None
+    executed = execute_timeline_version(
+        draft,
+        original,
         write_address=address,
-        effective="2024-01-01",
-        enacted="2024-01-01",
-        temporal_expires="",
-        temporal_applicability=(),
-        operation_applicability=(),
-        replay_origin=None,
+        effective=effective,
+        enacted=enacted,
+        temporal_expires=temporal_expires,
+        temporal_applicability=temporal_applicability,
+        operation_applicability=operation_applicability,
+        replay_origin=replay_origin,
     )
-    executed = execute_timeline_version(draft, original, **arguments)
-    assert executed.deltas[0].version.content.text == "new"
+    executed_content = executed.deltas[0].version.content
+    assert executed_content is not None
+    assert executed_content.text == "new"
     assert executed.prestate is returned.prestate
     assert executed.occurrence_ref is returned.occurrence_ref
-    failed = execute_timeline_version(draft, replace(original, payload=None), **arguments)
+    failed = execute_timeline_version(
+        draft,
+        replace(original, payload=None),
+        write_address=address,
+        effective=effective,
+        enacted=enacted,
+        temporal_expires=temporal_expires,
+        temporal_applicability=temporal_applicability,
+        operation_applicability=operation_applicability,
+        replay_origin=replay_origin,
+    )
+    assert executed.prestate is returned.prestate
+    assert executed.occurrence_ref is returned.occurrence_ref
     assert failed.disposition is TimelineVersionExecutionDisposition.FAILED_MISSING_PAYLOAD
     assert failed.issues[0].kind == "missing_replace_payload"
     assert failed.deltas == ()
     renumber = execute_timeline_version(
         draft,
         replace(original, action=StructuralAction.RENUMBER, destination=LegalAddress(path=(("section", "2"),))),
-        **arguments,
+        write_address=address,
+        effective=effective,
+        enacted=enacted,
+        temporal_expires=temporal_expires,
+        temporal_applicability=temporal_applicability,
+        operation_applicability=operation_applicability,
+        replay_origin=replay_origin,
     )
     assert renumber.disposition is TimelineVersionExecutionDisposition.SKIPPED_RENUMBER_FAMILY
     with pytest.raises(ValueError, match="bound execution address"):
         execute_timeline_version(
-            draft, original, **{**arguments, "write_address": LegalAddress(path=(("section", "99"),))}
+            draft,
+            original,
+            write_address=LegalAddress(path=(("section", "99"),)),
+            effective=effective,
+            enacted=enacted,
+            temporal_expires=temporal_expires,
+            temporal_applicability=temporal_applicability,
+            operation_applicability=operation_applicability,
+            replay_origin=replay_origin,
         )
     with pytest.raises(ValueError, match="not present at the write address"):
+        assert type(returned.prestate) is ProvisionTimeline
         assemble_timeline_version_index(history, versions_by_address={address: returned.prestate})
     unbound = bind_timeline_named_source_target(
         LegalAddress(path=(("section", "99"),)), owned_addresses={address: returned.prestate}
