@@ -45,6 +45,7 @@ from lawvm.core.timeline_results import (
     TimelineCheckedTransitionSourceAccountRoots,
     TimelineCommittedVersionInput,
     TimelineHistoryInputTerminal,
+    TimelineInvalidOrUnreadableInput,
     TimelineProvedExclusionInput,
     TimelineRequiredEffectUnresolvedInput,
     UnknownEffectiveInstant,
@@ -570,11 +571,9 @@ def _occurrence_id(terminal: object) -> str:
     raise ValueError("history terminal has no occurrence identity")
 
 
-def _ordered_rows(
-    rows: list[ExcludedHistoryInputProjection] | list[TransitionOwnedUnresolved],
-) -> tuple[ExcludedHistoryInputProjection, ...] | tuple[TransitionOwnedUnresolved, ...] | (
-    EffectiveTimeProgrammeWithholdReason
-):
+def _ordered_rows[RowT: (ExcludedHistoryInputProjection, TransitionOwnedUnresolved)](
+    rows: list[RowT],
+) -> tuple[RowT, ...] | EffectiveTimeProgrammeWithholdReason:
     orders = [row.source_member_order for row in rows]
     if len(orders) != len(set(orders)):
         return EffectiveTimeProgrammeWithholdReason.UNORDERED_HISTORY_FACT
@@ -603,7 +602,7 @@ def _history_facts(
                 ExcludedHistoryInputProjection(
                     occurrence_id=_occurrence_id(terminal),
                     source_member_order=terminal.source_member_order,
-                    affected_work_id=affected,
+                    affected_work_id=terminal.affected_work_id,
                     exclusion_relation_root=terminal.exclusion_relation_root,
                     terminal_root=terminal.terminal_root,
                 )
@@ -620,23 +619,26 @@ def _history_facts(
             TransitionOwnedUnresolved(
                 occurrence_id=_occurrence_id(terminal),
                 source_member_order=terminal.source_member_order,
-                affected_work_id=affected,
+                affected_work_id=terminal.affected_work_id,
                 checked_transition_outcome_root=outcome,
                 terminal_root=terminal.terminal_root,
                 reason_codes=terminal.reason_codes,
             )
         )
     ordered_excluded = _ordered_rows(excluded_inputs)
-    if type(ordered_excluded) is not tuple:
+    if isinstance(ordered_excluded, EffectiveTimeProgrammeWithholdReason):
         return ordered_excluded
     ordered_unresolved = _ordered_rows(unresolved)
-    if type(ordered_unresolved) is not tuple:
+    if isinstance(ordered_unresolved, EffectiveTimeProgrammeWithholdReason):
         return ordered_unresolved
     return ordered_excluded, ordered_unresolved
 
 
 def _same_identity(
-    terminal: TimelineHistoryInputTerminal,
+    terminal: TimelineCommittedVersionInput
+    | TimelineBenignNoWriteInput
+    | TimelineProvedExclusionInput
+    | TimelineRequiredEffectUnresolvedInput,
     row: FinlandActualEnactedFixedDateInputCrosswalkRow,
     *,
     work_id: str,
@@ -722,6 +724,8 @@ def _terminal_joins_row(
             member is None and type(relation.terminal) is IncludedFixedDateOccurrence
         ):
             return False
+        # The invalid-or-unreadable arm's constructor admits no instance.
+        assert not isinstance(terminal, TimelineInvalidOrUnreadableInput)
         if not _same_identity(terminal, row, work_id=work_id):
             return False
         if terminal.input_owner_ref != row.owner_ref:
@@ -836,6 +840,8 @@ def _history_attachment(
         relation = None
         member = None
         if row.owner_kind is FinlandPlanInputOwnerKind.POSITIVE_OCCURRENCE:
+            if row.owner_ref is None:
+                return EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
             relation = relations.get((row.input_ref, row.owner_ref))
             member = members.get((row.input_ref, row.owner_ref))
             if relation is None:
@@ -944,7 +950,7 @@ def assemble_effective_time_programme_consumption(
             withhold_reason=attachment,
         )
     facts = _history_facts(history_account, work_id=programme.work_id)
-    if type(facts) is not tuple:
+    if isinstance(facts, EffectiveTimeProgrammeWithholdReason):
         return consumption(
             programme_status=EffectiveTimeProgrammeStatus.WITHHELD,
             history_projection=None,
@@ -1036,11 +1042,11 @@ def select_owned_history_point_in_time(
         | TimelineProvedExclusionInput
     ] = []
     for terminal in history.member_terminals:
-        if type(terminal) not in (
-            TimelineRequiredEffectUnresolvedInput,
-            TimelineCommittedVersionInput,
-            TimelineBenignNoWriteInput,
-            TimelineProvedExclusionInput,
+        if not (
+            type(terminal) is TimelineRequiredEffectUnresolvedInput
+            or type(terminal) is TimelineCommittedVersionInput
+            or type(terminal) is TimelineBenignNoWriteInput
+            or type(terminal) is TimelineProvedExclusionInput
         ):
             continue
         if _occurrence_id(terminal) != occurrence_id:

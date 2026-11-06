@@ -836,9 +836,9 @@ def _owned_source(
 ) -> OperationSource | FrozenDict | None:
     """Copy a caller mapping. ``OperationSource`` is already an owned record."""
 
-    if isinstance(value, Mapping):
-        return freeze_mapping(value, path="CanonicalBundle.source")
-    return value
+    if isinstance(value, OperationSource) or not isinstance(value, Mapping):
+        return value
+    return freeze_mapping(value, path="CanonicalBundle.source")
 
 
 def _merge_executable_temporal_events(

@@ -759,7 +759,7 @@ def original_frbr_date_declaration(
 def original_expression_element_id(
     unit: FinlandFrozenSyntaxUnit,
     *,
-    eid_counts: Counter,
+    eid_counts: Counter[str] | dict[str, int],
 ) -> str | None:
     """The element's declared id iff it is unique within this expression's
     eId population and in the ASCII-anchored identifier subset

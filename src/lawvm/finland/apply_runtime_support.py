@@ -5104,6 +5104,10 @@ def _emit_section_snapshot(
             )
         return
 
+    # Only a refused container binding clears the path; that refusal returned
+    # above, so every later read sees the bound or constructed path.
+    assert resolved_path is not None
+
     if payload is None and _whole_target_repeal():
         if target_unit_kind == "section":
             sec1_fallback_repeal = any(rop.uses_sec1_body_johto_fallback for rop in group_rops)

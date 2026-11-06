@@ -3,7 +3,7 @@
 from dataclasses import dataclass, replace as dc_replace
 from functools import lru_cache
 from typing import Protocol
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 
 from lawvm.core.filter_result import RejectedItem
 from lawvm.core.ir import (
@@ -1690,7 +1690,8 @@ class RekeyedTimelines(dict[LegalAddress, ProvisionTimeline]):
 
     def __init__(
         self,
-        timelines: Mapping[LegalAddress, ProvisionTimeline] = (),
+        timelines: Mapping[LegalAddress, ProvisionTimeline]
+        | Iterable[tuple[LegalAddress, ProvisionTimeline]] = (),
         rejected_items: tuple[RejectedItem[MigrationRekeySkip], ...] = (),
     ) -> None:
         super().__init__(timelines)

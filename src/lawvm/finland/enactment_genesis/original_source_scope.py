@@ -459,7 +459,7 @@ def _source_scope_from_original(
                                OriginalSourceScopeProfile.DOCUMENTARY_V5,
                                OriginalSourceScopeProfile.DOCUMENTARY_V6,
                                OriginalSourceScopeProfile.PACKAGED_V4):
-            eid_counts = Counter(
+            eid_counts: Counter[str] | dict[str, int] = Counter(
                 attr_value for unit in units.values()
                     for attr_name, attr_value in unit.attributes if attr_name == "eId")
             # #id is internal only with no xml:base in scope: an in-scope base

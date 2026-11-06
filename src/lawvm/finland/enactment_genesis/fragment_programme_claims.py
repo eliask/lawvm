@@ -3192,7 +3192,7 @@ def _source_revision_inline_atom_ids(
         atoms_by_slot.setdefault((atom.revision_id, atom.unit_id, atom.channel), []).append(atom)
     bound: list[CoverageAtom] = []
     for unit_id, channel, text in expected:
-        matches = atoms_by_slot.get((source_binding.revision_id, unit_id, channel), ())
+        matches = atoms_by_slot.get((source_binding.revision_id, unit_id, channel), [])
         if len(matches) != 1 or matches[0].section_eid != "sec_1" or _atom_text(request, matches[0]) != text:
             return None
         bound.append(matches[0])
