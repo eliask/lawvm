@@ -259,19 +259,31 @@ The owner ruled on 2026-11-06
 that the checked original of `2023/127` claims the Finnish expression as
 published in the main Finlex XML, and that its legal-state value is title +
 body + operative attachments. The source-scope owner applies that ruling as a
-reusable construction over the selected expression's syntax: the AKN `act`
-compartments (`meta`, `preface`, `preamble`, `conclusions`, and the Finlex
-`hcontainer name="conclusions"` in the body) and the document frame are
-documentary source evidence; `class`, `style` and `finlex:outline` on body or
-attachment elements are projection evidence; the body container, its
-transparent provisions wrapper and the title element are value frames; element
-occurrences inside admitted sections are legal content. Each disposition cites
-the ruling as its premise. Meaning-bearing value attributes (dates, element
+reusable construction over the selected expression's syntax. `preface` and
+`preamble` are documentary compartments, except the title element, whose
+received text is a legal contribution of the value. Metadata and conclusions
+(the AKN `act` child or the Finlex `hcontainer name="conclusions"` in the body)
+are read by element family: only the closed identification (`FRBR*`),
+publication, references (`TLC*`, document references) and Finlex-proprietary
+(`typeStatute`, `categoryStatute`, `documentYear`) families of metadata, and
+the closed preliminary-work (`content`/`p`/`ref`) and signatures
+(`content`/`p`/`signature`/`role`/`person`) families of conclusions, are
+documentary. Their text needs its own typed documentary construction. Any other
+element there, such as temporal data, lifecycle, or legal text in a
+conclusions container, stays unqualified and blocks. The document frame is
+documentary; `class`, `style` and `finlex:outline` on body or attachment
+elements are projection evidence; the body container and its transparent
+provisions wrapper are value frames; element occurrences inside admitted
+sections are legal content, and so are the identifiers of their section,
+subsection, intro and paragraph elements. Each disposition cites the ruling as
+its premise. Other meaning-bearing value attributes (dates, other element
 identifiers, temporal restrictions, references, omission and entry-into-force
-markers) receive no such disposition and keep the documentary-semantics
-blocker unless their own construction carries them. `2023/301` exercises the
-same construction with no statute-specific code and keeps exactly its six
-meaning-bearing body attributes unqualified.
+markers) keep the documentary-semantics blocker unless their own construction
+carries them. `2023/301` exercises the same classification with no
+statute-specific code and keeps exactly its seven meaning-bearing body
+attributes unqualified. That is reuse of the classification only; the origin
+below is exact-source qualification of `2023/127`, reachable only through its
+digest pins.
 
 When the declared product's scope is checked with no blocker, the full-scope
 receiver mints `CheckedFinlandBaseOrigin` on the receipt's
@@ -279,19 +291,35 @@ receiver mints `CheckedFinlandBaseOrigin` on the receipt's
 product, work and one revision binding; exactly one received work title; the
 composition's cited programme receipt holds exactly the selected expression's
 AKN body sections, once each, in source order, on that revision, with one
-programme member per section; operative attachments are proved absent. Any
+programme member per section; every body identifier the scope disposed as
+legal contribution is read once from its source section into the origin's
+`section_identifiers`, and nothing else is; operative attachments are proved
+absent. Any
 refused account, remaining blocker, undeclared product, or failed origin check
 withholds at that boundary. A consumer receives the origin only by
 `check_finland_base_origin`, which recomputes it from the original operands.
 The origin carries the cited programme and its source-owned temporal claims;
 it plans no genesis wave and is not a `BaseHistoryOrigin`.
-`checked_base_legal_state` is the cut owner's base adapter: it recomputes the
-origin, closes title, body sections and proved-absent attachments through
-`close_address_closed_legal_state` into one full-work V1 value (documentary
-compartments as evidence outside it), and returns
-`CheckedBaseLegalState(value, ENACTMENT_GENESIS, origin_root)` or
-`BaseOriginUnavailable`. The serving route does not yet reach it: no archived
-publisher package capture forms the scope request there.
+`checked_base_legal_state(..., replay_base=...)` is the cut owner's base
+adapter. `replay_base` is the canonical FI parse that replay seeds history
+from (`ReplayPlan.ctx.base_ir`); its own section nodes are the value body, so
+labels, numbering, kinds and identifiers are the parse's and the closure adds
+commitments without reparsing. The adapter recomputes the origin and admits
+the base only under `fi.checked_base_origin.replay_base_agreement.v1`: the
+base's body sections are exactly the origin's, in order, each carrying exactly
+the source identifiers on nodes of their family's parse kind and the checked
+construction's non-whitespace reading. It then closes title, those sections
+and the proved-absent attachments through `close_address_closed_legal_state`
+(documentary compartments as evidence outside the value) into
+`CheckedBaseLegalState(value, ENACTMENT_GENESIS, origin_root)`, or returns
+`BaseOriginUnavailable` bound to the missing origin, the agreement refusal or
+the closure refusals. For `2023/127` the agreement holds at all 25 seeded
+loci, and the closure refuses one: the parse's source-witness attr
+`lawvm_source_inline_tags` (value `("i",)`) on section 1's content is not
+classified by the core V1 attr profile. The slot stays empty until the core
+legal-state owner classifies that witness; the value never diverges from the
+base. The serving route does not yet reach the adapter: no archived publisher
+package capture forms the scope request there.
 
 The current package documentary profile derives declared title and printed
 role/person values from bounded canonical source frames, including the actual

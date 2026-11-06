@@ -15,6 +15,7 @@ them. Unqualified remaining material and the source regime still block.
 """
 
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TypeIs
@@ -34,6 +35,7 @@ from lawvm.finland.enactment_genesis.fragment_programme_claims import (
     OriginalExpressionElementId,
     OriginalFrbrDateDeclaration,
     OriginalFrbrUriIdentity,
+    WorkTitleEvidence,
     _syntax_parents,
     DocumentaryCheckResult,
     DocumentaryEvidence,
@@ -60,7 +62,7 @@ from lawvm.finland.enactment_genesis.plain_section_content_syntax import (
     WRAPPER_OUTLINE_ATTR_EXPANDED,
     index_syntax_units,
 )
-from lawvm.finland.exact_source_topology.population import AKN_NS
+from lawvm.finland.exact_source_topology.population import AKN_NS, FINLEX_NS
 from lawvm.finland.exact_source_topology.syntax import (
     FinlandFrozenSourceSyntax,
     FinlandFrozenSyntaxUnit,
@@ -68,6 +70,7 @@ from lawvm.finland.exact_source_topology.syntax import (
 )
 from lawvm.core.source_read_result import SourceReadResult, SourceReadProduced
 from lawvm.core.address_closed_legal_state import DocumentaryCompartmentEvidence, DocumentaryCompartmentKind
+from lawvm.core.semantic_types import IRNodeKind
 from lawvm.substrate.roots import leaf_hash
 from lawvm.finland.original_enactment_source_completeness.package import (
     CapturedOriginalPackagePopulation, PackageMemberCoordinate,
@@ -140,12 +143,26 @@ _DOCUMENTARY_COMPARTMENTS = frozenset({
     OriginalSourceCompartment.PREFACE, OriginalSourceCompartment.PREAMBLE,
     OriginalSourceCompartment.CONCLUSIONS,
 })
+# Compartments whose otherwise-unconstructed text is documentary by compartment.
+_TEXT_COMPARTMENTS = frozenset({OriginalSourceCompartment.PREFACE, OriginalSourceCompartment.PREAMBLE})
+# Body element families whose identifier is legal-state value (ruling item 3),
+# with the canonical FI parse's node kind that carries it. A body identifier on
+# any other element has no value node.
+CARRIED_ELEMENT_ID_KINDS: dict[str, IRNodeKind] = {
+    "section": IRNodeKind.SECTION,
+    "subsection": IRNodeKind.SUBSECTION,
+    "intro": IRNodeKind.INTRO,
+    "paragraph": IRNodeKind.PARAGRAPH,
+}
 
 
 class LegalStateProfileFamily(StrEnum):
     """Closed source-structure families the legal-state profile disposes of."""
 
-    # Any occurrence in a documentary compartment (ruling items 2 and 3).
+    # An admitted documentary element family (ruling items 2 and 3): any
+    # occurrence of preface or preamble, the closed identification /
+    # publication / references / Finlex-proprietary families of metadata, and
+    # the closed preliminary-work and signature families of conclusions.
     DOCUMENTARY_COMPARTMENT = "documentary_compartment"
     # ``class``/``style``/``finlex:outline`` on a value-compartment element.
     PRESENTATIONAL_ATTRIBUTE = "presentational_attribute"
@@ -449,14 +466,126 @@ class _LegalStateProfileIndex:
 _EMPTY_PROFILE_INDEX = _LegalStateProfileIndex({}, frozenset(), frozenset(), frozenset(), {})
 
 
+# Closed documentary element families of metadata. Temporal data, lifecycle,
+# analysis and every other metadata family can carry legal time or status:
+# they receive no documentary disposition and stay unqualified.
+_META_IDENTIFICATION_PREFIX = "FRBR"
+_META_REFERENCE_NAMES = frozenset({
+    "original", "passiveRef", "activeRef", "jurisprudence", "hasAttachment", "attachmentOf",
+})
+_META_REFERENCE_PREFIX = "TLC"
+_META_PROPRIETARY_NAMES = frozenset({"typeStatute", "categoryStatute", "documentYear"})
+# Closed documentary element families of conclusions: preliminary-work
+# references and signatures (signing place/date, role, person).
+_CONCLUSIONS_PART_NAMES = frozenset({"preliminaryWork", "signatures"})
+_CONCLUSIONS_PART_ATTRS = frozenset({WRAPPER_NAME_ATTR_EXPANDED, WRAPPER_OUTLINE_ATTR_EXPANDED})
+
+
+def _akn(unit: FinlandFrozenSyntaxUnit, *names: str) -> bool:
+    return (unit.kind is FrozenSyntaxUnitKind.ELEMENT and unit.namespace_uri == AKN_NS
+            and unit.local_name in names)
+
+
+def _elements(unit: FinlandFrozenSyntaxUnit) -> tuple[FinlandFrozenSyntaxUnit, ...]:
+    return tuple(child for child in unit.children if child.kind is FrozenSyntaxUnitKind.ELEMENT)
+
+
+def _attrs_within(unit: FinlandFrozenSyntaxUnit, allowed: frozenset[str]) -> bool:
+    return all(name in allowed for name, _value in unit.attributes)
+
+
+def _leaf_family(
+    parent: FinlandFrozenSyntaxUnit, holds: Callable[[FinlandFrozenSyntaxUnit], bool],
+) -> tuple[FinlandFrozenSyntaxUnit, ...]:
+    """``parent`` and its element children, each an admitted childless leaf, else ()."""
+    children = _elements(parent)
+    if not all(holds(child) and not _elements(child) for child in children):
+        return ()
+    return (parent, *children)
+
+
+def _akn_prefixed(unit: FinlandFrozenSyntaxUnit, prefix: str) -> bool:
+    return (unit.kind is FrozenSyntaxUnitKind.ELEMENT and unit.namespace_uri == AKN_NS
+            and unit.local_name.startswith(prefix))
+
+
+def _admitted_meta_family(unit: FinlandFrozenSyntaxUnit) -> tuple[FinlandFrozenSyntaxUnit, ...]:
+    """The admitted element occurrences of one metadata child, whole, else ()."""
+    if _akn(unit, "identification"):
+        admitted: list[FinlandFrozenSyntaxUnit] = [unit]
+        for frbr in _elements(unit):
+            family = _leaf_family(frbr, lambda child: _akn_prefixed(child, _META_IDENTIFICATION_PREFIX))
+            if not _akn_prefixed(frbr, _META_IDENTIFICATION_PREFIX) or not family:
+                return ()
+            admitted.extend(family)
+        return tuple(admitted)
+    if _akn(unit, "references"):
+        return _leaf_family(unit, lambda child: _akn_prefixed(child, _META_REFERENCE_PREFIX)
+                            or _akn(child, *_META_REFERENCE_NAMES))
+    if _akn(unit, "publication"):
+        return _leaf_family(unit, lambda _child: False)
+    if _akn(unit, "proprietary"):
+        return _leaf_family(unit, lambda child: child.kind is FrozenSyntaxUnitKind.ELEMENT
+                            and child.namespace_uri == FINLEX_NS and child.local_name in _META_PROPRIETARY_NAMES)
+    return ()
+
+
+def _admitted_conclusions_part(part: FinlandFrozenSyntaxUnit) -> tuple[FinlandFrozenSyntaxUnit, ...]:
+    """One preliminary-work or signatures part, whole, else ().
+
+    ``hcontainer`` > ``content`` > ``p``; a preliminary-work ``p`` may hold
+    ``ref href`` leaves, a signatures ``p`` may hold ``signature`` >
+    ``role``/``person`` (``refersTo``) leaves.
+    """
+    name = dict(part.attributes).get(WRAPPER_NAME_ATTR_EXPANDED)
+    if not (_akn(part, "hcontainer") and name in _CONCLUSIONS_PART_NAMES
+            and _attrs_within(part, _CONCLUSIONS_PART_ATTRS)):
+        return ()
+
+    def leaf(unit: FinlandFrozenSyntaxUnit, local: str, attrs: frozenset[str]) -> bool:
+        return _akn(unit, local) and _attrs_within(unit, attrs) and not _elements(unit)
+
+    admitted: list[FinlandFrozenSyntaxUnit] = [part]
+    for content in _elements(part):
+        if not (_akn(content, "content") and not content.attributes):
+            return ()
+        admitted.append(content)
+        for paragraph in _elements(content):
+            if not (_akn(paragraph, "p") and not paragraph.attributes):
+                return ()
+            admitted.append(paragraph)
+            for inline in _elements(paragraph):
+                if name == "preliminaryWork":
+                    if not leaf(inline, "ref", frozenset({"href"})):
+                        return ()
+                    admitted.append(inline)
+                    continue
+                if not (_akn(inline, "signature") and not inline.attributes):
+                    return ()
+                admitted.append(inline)
+                for signatory in _elements(inline):
+                    if not (leaf(signatory, "role", frozenset({"refersTo"}))
+                            or leaf(signatory, "person", frozenset({"refersTo"}))):
+                        return ()
+                    admitted.append(signatory)
+    return tuple(admitted)
+
+
+def _admitted_conclusions(container: FinlandFrozenSyntaxUnit) -> tuple[FinlandFrozenSyntaxUnit, ...]:
+    """The container and its admitted parts; any other part stays unqualified."""
+    return (container, *(unit for part in _elements(container) for unit in _admitted_conclusions_part(part)))
+
+
 def _legal_state_profile_index(units: dict[str, FinlandFrozenSyntaxUnit]) -> _LegalStateProfileIndex:
     """Read the compartment structure once from the frozen original syntax.
 
     One AKN ``akomaNtoso`` root with one ``act``; the act's AKN children name
     their compartments. A Finlex ``hcontainer name="conclusions"`` directly in
     the body, carrying only ``name``/``finlex:outline``, is the conclusions
-    compartment. Any other root shape, act child or namespace leaves its
-    occurrences without a compartment, so they stay unqualified.
+    compartment. Metadata and conclusions are read by element family: only
+    their closed documentary families receive the compartment. Any other root
+    shape, act child, family or namespace leaves its occurrences without a
+    compartment, so they stay unqualified.
     """
     compartments: dict[str, OriginalSourceCompartment] = {}
     titles: set[str] = set()
@@ -494,16 +623,24 @@ def _legal_state_profile_index(units: dict[str, FinlandFrozenSyntaxUnit]) -> _Le
     compartments[root.unit_id] = OriginalSourceCompartment.DOCUMENT_FRAME
     compartments[act.unit_id] = OriginalSourceCompartment.DOCUMENT_FRAME
     by_name = {
-        "meta": OriginalSourceCompartment.METADATA,
         "preface": OriginalSourceCompartment.PREFACE,
         "preamble": OriginalSourceCompartment.PREAMBLE,
-        "conclusions": OriginalSourceCompartment.CONCLUSIONS,
         "attachments": OriginalSourceCompartment.ATTACHMENTS,
     }
+    def admit(admitted: tuple[FinlandFrozenSyntaxUnit, ...], compartment: OriginalSourceCompartment) -> None:
+        for unit in admitted:
+            compartments[unit.unit_id] = compartment
+
     for child in act.children:
         if child.kind is not FrozenSyntaxUnitKind.ELEMENT or child.namespace_uri != AKN_NS:
             continue
-        if child.local_name in by_name:
+        if child.local_name == "meta":
+            compartments[child.unit_id] = OriginalSourceCompartment.METADATA
+            for family in _elements(child):
+                admit(_admitted_meta_family(family), OriginalSourceCompartment.METADATA)
+        elif child.local_name == "conclusions":
+            admit(_admitted_conclusions(child), OriginalSourceCompartment.CONCLUSIONS)
+        elif child.local_name in by_name:
             mark(child, by_name[child.local_name], None)
         elif child.local_name == "body":
             compartments[child.unit_id] = OriginalSourceCompartment.BODY
@@ -512,7 +649,7 @@ def _legal_state_profile_index(units: dict[str, FinlandFrozenSyntaxUnit]) -> _Le
                 attrs = dict(part.attributes)
                 if (element(part, "hcontainer") and attrs.get(WRAPPER_NAME_ATTR_EXPANDED) == "conclusions"
                         and set(attrs) <= {WRAPPER_NAME_ATTR_EXPANDED, WRAPPER_OUTLINE_ATTR_EXPANDED}):
-                    mark(part, OriginalSourceCompartment.CONCLUSIONS, None)
+                    admit(_admitted_conclusions(part), OriginalSourceCompartment.CONCLUSIONS)
                     continue
                 if (element(part, "hcontainer")
                         and attrs.get(WRAPPER_NAME_ATTR_EXPANDED) == PROVISIONS_WRAPPER_NAME_ATTR
@@ -594,7 +731,7 @@ def _structure_disposition(
     return OriginalSourceDisposition(locator, language, digest, revision_id, coordinate, "structure", terminal, evidence)
 
 
-def selected_body_section_eids(syntax: FinlandFrozenSourceSyntax) -> tuple[str, ...] | None:
+def selected_body_sections(syntax: FinlandFrozenSourceSyntax) -> tuple[FinlandFrozenSyntaxUnit, ...] | None:
     """Every AKN section of the expression's body compartment, in document order.
 
     None when the compartment structure is unreadable or a body section has
@@ -604,7 +741,7 @@ def selected_body_section_eids(syntax: FinlandFrozenSourceSyntax) -> tuple[str, 
     index = _legal_state_profile_index(units)
     if not index.compartments:
         return None
-    eids: list[str] = []
+    sections: list[FinlandFrozenSyntaxUnit] = []
     for unit in sorted(units.values(), key=lambda item: item.document_order_index):
         if (unit.kind is FrozenSyntaxUnitKind.ELEMENT and unit.namespace_uri == AKN_NS
                 and unit.local_name == SECTION_LOCAL_NAME
@@ -612,8 +749,13 @@ def selected_body_section_eids(syntax: FinlandFrozenSourceSyntax) -> tuple[str, 
             eid = dict(unit.attributes).get(SECTION_EID_ATTR)
             if type(eid) is not str or not eid:
                 return None
-            eids.append(eid)
-    return tuple(eids)
+            sections.append(unit)
+    return tuple(sections)
+
+
+def selected_body_section_eids(syntax: FinlandFrozenSourceSyntax) -> tuple[str, ...] | None:
+    sections = selected_body_sections(syntax)
+    return None if sections is None else tuple(dict(unit.attributes)[SECTION_EID_ATTR] for unit in sections)
 
 
 _DOCUMENTARY_EVIDENCE_DOMAIN = "lawvm.fi.original_source_scope.documentary_compartment_evidence.v1"
@@ -669,6 +811,8 @@ def _source_scope_from_original(
          row.revision_id, row.unit_id, row.channel): row.construction_ref
         for row in _documentary_receiving
         if row.terminal is OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE
+        or (row.terminal is OriginalSourceDispositionKind.LEGAL_CONTRIBUTION
+            and type(row.construction_ref) is WorkTitleEvidence)
     }
     blockers: list[OriginalSourceScopeBlocker] = []
     if original.source_horizon is not BaseSourceHorizon.ORIGINAL_ENACTMENT:
@@ -856,15 +1000,25 @@ def _source_scope_from_original(
                             if checked is DocumentaryCheckResult.MATCHES:
                                 documentary = value
                     if documentary is None and profile is not None and source_parents is not None:
-                        # Remaining documentary-compartment text is documentary
-                        # source evidence; a tail belongs to its parent's context.
+                        # Remaining preface/preamble text is documentary source
+                        # evidence; a tail belongs to its parent's context.
+                        # Metadata and conclusions text needs its own typed
+                        # documentary construction.
                         context = current if channel is CoverageChannel.ELEMENT_TEXT else source_parents.get(current.unit_id)
                         compartment = None if context is None else _documentary_compartment(profile, context.unit_id)
-                        if compartment is not None:
+                        if compartment in _TEXT_COMPARTMENTS:
                             documentary = LegalStateProfileDisposition(
                                 LegalStateProfileFamily.DOCUMENTARY_COMPARTMENT, compartment)
                     if documentary is not None:
-                        terminal = OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE
+                        # The received work title is legal-state value (ruling
+                        # item 2); every other typed field stays documentary.
+                        terminal = (
+                            OriginalSourceDispositionKind.LEGAL_CONTRIBUTION
+                            if (type(documentary) is WorkTitleEvidence and profile is not None
+                                and channel is CoverageChannel.ELEMENT_TEXT
+                                and current.unit_id in profile.title_units)
+                            else OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE
+                        )
                         evidence = documentary
                     elif outside_ref is not None and revision_id is None:
                         terminal = OriginalSourceDispositionKind.OUTSIDE_CLAIMED_PRODUCT
@@ -907,9 +1061,27 @@ def _source_scope_from_original(
                         OriginalFrbrDateDeclaration(*date_decl),
                     ))
                     continue
+                if revision_id is not None and name == "eId" and profile is not None:
+                    # A body identifier of a carried family inside an admitted
+                    # section is that section's legal contribution: the checked
+                    # origin binds it and the base value must carry it. No other
+                    # body or unadmitted identifier is documentary.
+                    # Well-formedness and uniqueness are the identifier
+                    # construction's; only the disposition differs.
+                    section = profile.section_eids.get(current.unit_id)
+                    if (profile.compartments.get(current.unit_id) is OriginalSourceCompartment.BODY
+                            and current.namespace_uri == AKN_NS and current.local_name in CARRIED_ELEMENT_ID_KINDS
+                            and original_expression_element_id(current, eid_counts=eid_counts) is not None
+                            and section is not None and (revision_id, section) in legal_sections):
+                        rows.append(OriginalSourceDisposition(
+                            locator, language, digest, revision_id, coordinate, f"attribute:{name}",
+                            OriginalSourceDispositionKind.LEGAL_CONTRIBUTION, legal_sections[(revision_id, section)],
+                        ))
+                        continue
                 element_id = (
                     original_expression_element_id(current, eid_counts=eid_counts)
-                    if revision_id is not None and name == "eId"
+                    if (revision_id is not None and name == "eId" and profile is not None
+                        and _documentary_compartment(profile, current.unit_id) is not None)
                     else None
                 )
                 if element_id is not None:
@@ -1288,6 +1460,10 @@ def check_original_source_scope(
                 or (row.terminal is not OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE
                     and row.construction_ref is not None and type(row.construction_ref) is not str
                     and not legal_state_profile_species_holds(row.construction_ref)
+                    and not (row.terminal is OriginalSourceDispositionKind.LEGAL_CONTRIBUTION
+                             and row.channel == str(CoverageChannel.ELEMENT_TEXT)
+                             and type(row.construction_ref) is WorkTitleEvidence
+                             and documentary_evidence_species_holds(row.construction_ref))
                     and not (row.channel == "manifestation" and row.terminal is OriginalSourceDispositionKind.SOURCE_REPRESENTATION
                              and manifestation_species_holds(row.construction_ref))
                     and not (row.channel == "pdf_page_account"

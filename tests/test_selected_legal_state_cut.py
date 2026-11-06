@@ -368,14 +368,25 @@ def test_masking_relation_is_explicit_and_overlay_is_withheld() -> None:
     assert [r.kind for r in relate("2100-01-01").relations] == [SnapshotRelationKind.CONFLICT_WITHHELD]
 
 
-def test_no_src_owner_mints_the_checked_base_slot() -> None:
-    """The slot is filled only by the base-origin owner; none exists at this head."""
+def test_only_the_base_origin_owner_mints_the_checked_base_slot() -> None:
+    """The slot is filled by exactly one src owner: the Finnish checked-origin adapter."""
 
     root = Path(owner.__file__).resolve().parents[1]
-    minting: list[str] = []
+    minting: list[tuple[str, str | None]] = []
+
+    def visit(node: ast.AST, function: str | None, path: Path) -> None:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            function = node.name
+        if isinstance(node, ast.Call):
+            func = node.func
+            name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else None
+            if name == "CheckedBaseLegalState":
+                minting.append((str(path.relative_to(root)), function))
+        for child in ast.iter_child_nodes(node):
+            visit(child, function, path)
+
     for path in sorted(root.rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if type(node) is ast.Call and type(node.func) is ast.Name and node.func.id == "CheckedBaseLegalState":
-                minting.append(str(path.relative_to(root)))
-    assert minting == []
+        visit(ast.parse(path.read_text(encoding="utf-8")), None, path)
+    assert minting == [
+        ("finland/enactment_genesis/whole_work_original_consumption.py", "checked_base_legal_state"),
+    ]

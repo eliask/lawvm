@@ -62,6 +62,8 @@ if TYPE_CHECKING:
         SourceRegimeProductKind,
     )
     from lawvm.core.address_closed_legal_state import DocumentaryCompartmentEvidence
+    from lawvm.finland.exact_source_topology.syntax import FinlandFrozenSyntaxUnit
+    from lawvm.core.ir import IRStatute
     from lawvm.core.selected_legal_state_cut import BaseOriginUnavailable, CheckedBaseLegalState
     from lawvm.finland.enactment_genesis.body_fragment_composition import (
         FinlandBaseBodyFragmentComputation,
@@ -115,6 +117,7 @@ from lawvm.finland.enactment_genesis.original_section_construction import (
     read_rich_section_source,
 )
 from lawvm.finland.exact_source_topology.population import (
+    AKN_NS,
     FinlandSourceStructuralOccurrence,
     SourcePopulationChannel,
     SourceRegionKind,
@@ -206,6 +209,16 @@ class ConsumedOriginalSection:
 
 
 FI_CHECKED_BASE_ORIGIN_FINNISH_EXPRESSION_V1 = "fi.checked_base_origin.finnish_expression_as_published.v1"
+
+
+@dataclass(frozen=True, slots=True)
+class SourceElementIdentifier:
+    """One body element identifier of the checked source and the parse kind of its node."""
+
+    kind: IRNodeKind
+    eid: str
+
+
 _CHECKED_BASE_ORIGIN_DOMAIN = "lawvm.fi.checked_base_origin.v1"
 
 
@@ -234,6 +247,9 @@ class CheckedFinlandBaseOrigin:
     legal_state_profile_premise: str
     title: str
     sections: tuple["ConsumedOriginalSection | ConstructedOriginalSection", ...]
+    # Per section, every source element identifier the scope disposed as legal
+    # contribution, in document order, with the parse kind that carries it.
+    section_identifiers: tuple[tuple["SourceElementIdentifier", ...], ...]
     operative_attachments: tuple[()]
     programme: "FragmentProgrammeCheckedReference"
     source_owned_closure: "SourceOwnedProgrammeClosure"
@@ -249,6 +265,8 @@ class CheckedFinlandBaseOrigin:
             raise ValueError("checked base origin carries no unconstructed attachment")
         if type(self.title) is not str or not self.title or not self.sections:
             raise ValueError("checked base origin requires its title and body")
+        if len(self.section_identifiers) != len(self.sections):
+            raise ValueError("checked base origin carries one identifier sequence per section")
         object.__setattr__(self, "origin_root", leaf_hash(_CHECKED_BASE_ORIGIN_DOMAIN, {
             "profile_id": self.profile_id,
             "work_id": self.work_id,
@@ -261,6 +279,9 @@ class CheckedFinlandBaseOrigin:
             "sections": [
                 [section.section_eid, section.section_occurrence_id, section.source_order, section.content_root]
                 for section in self.sections
+            ],
+            "section_identifiers": [
+                [[item.kind.value, item.eid] for item in identifiers] for identifiers in self.section_identifiers
             ],
             "operative_attachments": [],
             "programme_reference_root": self.programme.reference_root,
@@ -1445,7 +1466,9 @@ def _checked_finnish_base_origin(
         OriginalSourceDispositionKind,
         documentary_compartment_evidence,
         selected_body_section_eids,
+        selected_body_sections,
     )
+    from lawvm.finland.original_enactment_source_completeness.package import PackageSyntaxUnitCoordinate
 
     original = request.original
     regime = source_scope.qualified_regime
@@ -1469,7 +1492,7 @@ def _checked_finnish_base_origin(
     titles = tuple(
         row.construction_ref for row in source_scope.source_dispositions
         if row.revision_id == regime.revision_id and row.channel == "element_text"
-        and row.terminal is OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE
+        and row.terminal is OriginalSourceDispositionKind.LEGAL_CONTRIBUTION
         and type(row.construction_ref) is WorkTitleEvidence
     )
     if len(titles) != 1:
@@ -1490,9 +1513,11 @@ def _checked_finnish_base_origin(
     ):
         return None
     eids = tuple(section.section_eid for section in sections)
-    expected_eids = selected_body_section_eids(syntax)
+    body_sections = selected_body_sections(syntax)
+    expected_eids = None if body_sections is None else selected_body_section_eids(syntax)
     if (
-        expected_eids is None
+        body_sections is None
+        or expected_eids is None
         or eids != expected_eids
         or len(set(eids)) != len(eids)
         or len({section.section_occurrence_id for section in sections}) != len(sections)
@@ -1500,6 +1525,24 @@ def _checked_finnish_base_origin(
         or [section.source_order for section in sections] != list(range(len(sections)))
         or any(section.section_value is None for section in sections)
     ):
+        return None
+    # Every body identifier the scope disposed as legal contribution is read
+    # once from its section, and nothing else is.
+    disposed = {
+        row.unit_id.unit_id if isinstance(row.unit_id, PackageSyntaxUnitCoordinate) else row.unit_id
+        for row in source_scope.source_dispositions
+        if row.revision_id == regime.revision_id and row.channel == "attribute:eId"
+        and row.terminal is OriginalSourceDispositionKind.LEGAL_CONTRIBUTION
+    }
+    identifiers: list[tuple[SourceElementIdentifier, ...]] = []
+    carried_units: list[str] = []
+    for unit in body_sections:
+        read = _source_element_identifiers(unit)
+        if read is None:
+            return None
+        identifiers.append(read[0])
+        carried_units.extend(read[1])
+    if len(set(carried_units)) != len(carried_units) or set(carried_units) != disposed:
         return None
     return CheckedFinlandBaseOrigin(
         profile_id=FI_CHECKED_BASE_ORIGIN_FINNISH_EXPRESSION_V1,
@@ -1509,6 +1552,7 @@ def _checked_finnish_base_origin(
         legal_state_profile_premise=FI_LEGAL_STATE_PROFILE_PREMISE,
         title=title.title,
         sections=sections,
+        section_identifiers=tuple(identifiers),
         operative_attachments=(),
         programme=programme,
         source_owned_closure=composition.source_owned_closure,
@@ -1516,18 +1560,112 @@ def _checked_finnish_base_origin(
     )
 
 
+def _source_element_identifiers(
+    section_unit: "FinlandFrozenSyntaxUnit",
+) -> tuple[tuple[SourceElementIdentifier, ...], tuple[str, ...]] | None:
+    """Every identified element of one AKN body section, in document order.
+
+    Each must be of a carried family, and every carried-family element must be
+    identified. Returns the identifiers and their unit ids, else None.
+    """
+    from lawvm.finland.enactment_genesis.original_source_scope import CARRIED_ELEMENT_ID_KINDS
+    from lawvm.finland.exact_source_topology.syntax import FrozenSyntaxUnitKind
+
+    found: list[tuple[SourceElementIdentifier, str]] = []
+
+    def read(unit: "FinlandFrozenSyntaxUnit") -> bool:
+        if unit.kind is not FrozenSyntaxUnitKind.ELEMENT:
+            return True
+        eid = dict(unit.attributes).get("eId")
+        kind = CARRIED_ELEMENT_ID_KINDS.get(unit.local_name) if unit.namespace_uri == AKN_NS else None
+        if (eid is None) is not (kind is None) or eid == "":
+            return False
+        if kind is not None and eid is not None:
+            found.append((SourceElementIdentifier(kind, eid), unit.unit_id))
+        return all(read(child) for child in unit.children)
+
+    if not read(section_unit):
+        return None
+    return tuple(item for item, _unit in found), tuple(unit for _item, unit in found)
+
+
+FI_CHECKED_BASE_REPLAY_BASE_AGREEMENT_RULE_ID = "fi.checked_base_origin.replay_base_agreement.v1"
+
+
+def _non_whitespace_reading(node: IRNode) -> str:
+    """Every text leaf in document order with all whitespace removed."""
+    parts: list[str] = []
+
+    def walk(current: IRNode) -> None:
+        parts.append(current.text)
+        for child in current.children:
+            walk(child)
+
+    walk(node)
+    return "".join("".join(parts).split())
+
+
+def _replay_base_sections(origin: CheckedFinlandBaseOrigin, replay_base: "IRStatute") -> tuple[IRNode, ...] | None:
+    """The replay base's own section nodes, iff they agree with the checked origin.
+
+    The canonical FI parse that replay seeds history from owns the value's
+    representation (labels, numbering, kinds, identifiers); the checked origin
+    qualifies it. The base's body sections are exactly the origin's, in order,
+    each carrying exactly the source identifiers on nodes of their family's
+    parse kind, in document order, with the checked construction's
+    non-whitespace reading. Nothing is rebuilt: the nodes are the base's.
+    """
+    if replay_base.statute_id != origin.work_id:
+        return None
+    sections: list[IRNode] = []
+
+    def collect(node: IRNode) -> None:
+        if node.kind is IRNodeKind.SECTION:
+            sections.append(node)
+            return
+        for child in node.children:
+            collect(child)
+
+    collect(replay_base.body)
+    if [node.attrs.get("eId") for node in sections] != [section.section_eid for section in origin.sections]:
+        return None
+
+    def identified(node: IRNode, out: list[SourceElementIdentifier]) -> list[SourceElementIdentifier]:
+        eid = node.attrs.get("eId")
+        if eid is not None:
+            if type(eid) is not str:
+                return []
+            out.append(SourceElementIdentifier(node.kind, eid))
+        for child in node.children:
+            identified(child, out)
+        return out
+
+    for node, section, identifiers in zip(sections, origin.sections, origin.section_identifiers, strict=True):
+        if section.section_value is None or tuple(identified(node, [])) != identifiers:
+            return None
+        if _non_whitespace_reading(node) != _non_whitespace_reading(section.section_value):
+            return None
+    return tuple(sections)
+
+
 def checked_base_legal_state(
     request: OriginalSourceScopeRequest,
     composition: FinlandBaseBodyFragmentComputation,
     source_scope: OriginalSourceScopeComputation,
+    *,
+    replay_base: "IRStatute",
 ) -> "CheckedBaseLegalState | BaseOriginUnavailable":
-    """The cut owner's base slot, from the origin this receiver recomputes.
+    """The cut owner's base slot: the replay base, qualified by the checked origin.
 
-    The checked origin's title, body sections and proved-absent attachments
-    close through ``close_address_closed_legal_state`` into one full-work V1
-    value; its documentary compartments ride along as evidence outside it.
-    No origin, or a value that does not close, is ``BaseOriginUnavailable``
-    bound to the receipt or the origin root. This is not a parallel value.
+    ``replay_base`` is the canonical FI parse history was compiled against.
+    Its own section nodes become the full-work V1 value body, with the
+    origin's title and proved-absent attachments; the closure adds
+    commitments and reparses nothing. The origin is recomputed here and must
+    agree with those nodes section by section
+    (``FI_CHECKED_BASE_REPLAY_BASE_AGREEMENT_RULE_ID``). Documentary
+    compartments ride along as evidence outside the value. No origin, a
+    disagreeing base, or a value that does not close is
+    ``BaseOriginUnavailable`` bound to that reason.
     """
     from lawvm.core.address_closed_legal_state import (
         AddressClosedClosureProduced,
@@ -1550,22 +1688,26 @@ def checked_base_legal_state(
             "work_id": received.work_id,
             "withhold_reason": None if received.withhold_reason is None else received.withhold_reason.value,
         }))
-    values = tuple(section.section_value for section in origin.sections)
-    body = tuple(value for value in values if value is not None)
-    if len(body) != len(values):
-        return BaseOriginUnavailable(evidence_root=origin.origin_root)
+    sections = _replay_base_sections(origin, replay_base)
+    if sections is None:
+        return BaseOriginUnavailable(evidence_root=leaf_hash(_CHECKED_BASE_ORIGIN_DOMAIN, {
+            "origin_root": origin.origin_root, "refused_by": FI_CHECKED_BASE_REPLAY_BASE_AGREEMENT_RULE_ID,
+        }))
     closed = close_address_closed_legal_state(AddressClosedForestInput(
         work_reference=origin.work_id,
         expression_reference=origin.source_regime.revision_id,
         scope=LegalStateScope.FULL_WORK,
         title=LegalTitleText(text=origin.title),
-        body=IRNode(kind=IRNodeKind.BODY, children=body),
+        body=IRNode(kind=IRNodeKind.BODY, children=sections),
         attachments=origin.operative_attachments,
         attachment_completeness=AttachmentCompleteness.COMPLETE,
         documentary=origin.documentary_compartments,
     ))
     if type(closed) is not AddressClosedClosureProduced:
-        return BaseOriginUnavailable(evidence_root=origin.origin_root)
+        return BaseOriginUnavailable(evidence_root=leaf_hash(_CHECKED_BASE_ORIGIN_DOMAIN, {
+            "origin_root": origin.origin_root,
+            "refusals": [[refusal.code.value, refusal.locus_id, refusal.detail] for refusal in closed.refusals],
+        }))
     return CheckedBaseLegalState(
         value=closed.value, origin_mode=BaseOriginMode.ENACTMENT_GENESIS, origin_root=origin.origin_root,
     )

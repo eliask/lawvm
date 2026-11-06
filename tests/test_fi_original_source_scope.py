@@ -84,7 +84,12 @@ def test_native_all_read_absence_positive_is_not_source_regime_or_semantic_closu
     assert not any(row.terminal is scope.OriginalSourceDispositionKind.LEGAL_CONTRIBUTION for row in ancillary)
     assignment_roots = {row.assignment_root for row in native.composition.cut2.account.assignments}
     legal = [row for row in candidate.source_dispositions if row.terminal is scope.OriginalSourceDispositionKind.LEGAL_CONTRIBUTION]
-    assert legal and all(row.construction_ref in assignment_roots for row in legal)
+    # Body rows cite their section assignment; the received title is value too.
+    from lawvm.finland.enactment_genesis import fragment_programme_claims as claims
+    assert legal and all(row.construction_ref in assignment_roots for row in legal
+                         if type(row.construction_ref) is not claims.WorkTitleEvidence)
+    assert [row.construction_ref.title for row in legal if type(row.construction_ref) is claims.WorkTitleEvidence] == [
+        "Valtioneuvoston asetus luonnonhaittakorvauksesta"]
     # Signing and enacting authority are received as typed documentary values
     # of the selected expression, not as retained T/G classifications.
     from lawvm.finland.enactment_genesis import furniture_source_construction as furniture
@@ -541,8 +546,8 @@ def test_native_documentary_values_reach_actual_scope_without_origin(native, doc
         "DocumentIdentityEvidence": 2, "SigningIssuanceEvidence": 1,
         "OriginalFrbrUriIdentity": 9,
         "OriginalFrbrDateDeclaration": 6,
-        "OriginalExpressionElementId": 31,
-        "EnactingAuthorityEvidence": 1, "WorkTitleEvidence": 1,
+        "OriginalExpressionElementId": 5,
+        "EnactingAuthorityEvidence": 1,
         "SignatoryEvidence": 4, "PreliminaryCitationEvidence": 1,
     }
     assert values.count(furniture.DocumentIdentityEvidence("2023", "127/2023")) == 2
@@ -550,7 +555,9 @@ def test_native_documentary_values_reach_actual_scope_without_origin(native, doc
     assert signing.issued_on == date(2023, 1, 26) and signing.place == "Helsingissä "
     authority = next(value for value in values if type(value) is furniture.EnactingAuthorityEvidence)
     assert (authority.basis.year, authority.basis.num, authority.basis.section_labels) == ("2022", "1333", ())
-    title = next(value for value in values if type(value) is claims.WorkTitleEvidence)
+    # The title is legal-state value, not a documentary row (ruling item 2).
+    title = next(row.construction_ref for row in candidate.source_dispositions
+                 if type(row.construction_ref) is claims.WorkTitleEvidence)
     assert title.title == "Valtioneuvoston asetus luonnonhaittakorvauksesta"
     ref = next(value.reference for value in values if type(value) is claims.PreliminaryCitationEvidence)
     assert ref.canonical_id == "eu.celex.32021R2115" and ref.oj_date == date(2021, 12, 6)
@@ -584,7 +591,7 @@ def test_documentary_candidates_do_not_define_full_source_denominator(native, do
         if text is None or text.isspace():
             assert row.terminal is scope.OriginalSourceDispositionKind.SOURCE_REPRESENTATION
             assert row.construction_ref is None
-    assert len(_documentary_rows(candidate)) == 56
+    assert len(_documentary_rows(candidate)) == 29
 
 
 @pytest.mark.parametrize("attack", ("omit", "duplicate", "swap", "channel", "ancillary", "wrong_kind", "wrong_value", "bool_basis", "bool_reference", "missing_slot"))
@@ -761,7 +768,7 @@ def test_ancillary_whitespace_values_stay_original_evidence(native, capture, doc
     request, old = documentary
     new_request = replace(request, capture=changed)
     new = scope.produce_original_source_scope(new_request, native.composition)
-    assert len(_documentary_rows(new)) == 56
+    assert len(_documentary_rows(new)) == 29
     assert new != old
     assert original.consume_full_scope_whole_work_original(new_request, native.composition, new).withhold_reason is original.WholeWorkOriginalWithholdReason.FULL_SOURCE_SCOPE_UNQUALIFIED
     assert original.consume_full_scope_whole_work_original(new_request, native.composition, old).withhold_reason is original.WholeWorkOriginalWithholdReason.CHECK_REFUSED
@@ -1229,7 +1236,7 @@ def test_documentary_v6_unique_declared_element_ids(native, capture):
     value = scope.produce_original_source_scope(request, native.composition)
     eids = [row for row in value.source_dispositions
             if type(row.construction_ref) is OriginalExpressionElementId]
-    assert len(eids) == 31  # revision-bound declared eIds on real 127 fin
+    assert len(eids) == 5  # revision-bound declared metadata eIds on real 127 fin; body eIds are value
     assert all(row.channel == "attribute:eId" for row in eids)
     assert scope.check_original_source_scope(request, native.composition, value) == ()
     # Per-expression scoping: a duplicate in the swe expression cannot defeat
