@@ -25,6 +25,10 @@ authority; nothing here has production authority.
 - `lineage.bend` — migration lineage waves (the address an occupant holds
   after renumber/move events, with prefix rewriting) and provision_lineage.
 - `bucket.bend` — n-ary same-moment buckets and `winner_op_id`.
+- `frame.bend` — the two production occupant resolvers for one migration
+  wave (exact-wave and prefix/specificity), and a proposed canonical
+  resolver that refuses when the pre-act and post-act frame readings
+  differ.
 - `sorted_insert.bend` — sorted child insertion (the primitive behind
   insert_sorted and move).
 - `shadow_check.py` — opt-in shadow checker: Bend kernels recheck the
@@ -72,7 +76,7 @@ exits nonzero (never a silent skip).
     bend kernel.bend --verdict     # -> ALL PROOFS CHECK (exit 0)
     bend PROOF.bend  --verdict     # -> ALL PROOFS CHECK (exit 0)
     bend checks.bend               # -> True{}
-    uv run python diff_harness.py  # -> 41/41 checks passed (production side on host)
+    uv run python diff_harness.py  # -> 42/42 checks passed (production side on host)
 
 **Sandbox (owner rule)**: the downloaded binary is never executed on the
 host. `sandbox.py` runs every `bend` invocation (including `bend version`)
@@ -103,7 +107,7 @@ Runs all four checks above and fails closed:
   * binary sha256 != pinned, or `bend version` != `bend 2.0.39` -> exit 2
     (`/bin/true` and arbitrary substitutes are rejected before checks run);
   * any check's exit code or required output (`ALL PROOFS CHECK`, exact
-    `True{}`, `41/41 checks passed`) deviates -> exit 1, with command stderr printed.
+    `True{}`, `42/42 checks passed`) deviates -> exit 1, with command stderr printed.
 
 **CI opt-in limitation (explicit)**: this gate is NOT invoked by
 `--affected` subproject routing and is NOT part of any default gate. The
@@ -786,7 +790,7 @@ Production observations (findings report):
   frame, specificity order). It answers some same-date waves differently
   from the modeled owner. In one case both answer, with different
   addresses: chapter 2 -> chapter 1 plus 1:1 -> 2:2 gives 2:2 here and 1:2
-  there. That resolver is not modeled.
+  there. `frame.bend` (next section) models both resolvers for one wave.
 - O11: `provision_lineage` emits no residual for a content version at the
   vacated address dated on the move date. The version belongs to no
   window.
@@ -796,10 +800,108 @@ Not modeled:
 - cross-level events (a section moved to a chapter-level address);
 - undated events;
 - the witness event of a segment;
-- the prefix/specificity resolver (O10);
+- the prefix/specificity resolver across several waves (`frame.bend`
+  models it for one wave, O10);
 - the tree-side move. The move itself has only the model-accounting
   differential (footprint, content conservation, vacated source) and the
   sorted-insertion laws.
+
+## Same-wave frames and a canonical resolver — `frame.bend` (bounded-exhaustive; production-differential; no theorem)
+
+One wave is the migration events of one effective date. Production has two
+occupant resolvers for a wave (O10), and `frame.bend` transcribes both:
+- `fr.exact` is `timeline_lineage.lineage_segments` for one wave (the
+  relation behind `current_address_from_migration_events`). Every event
+  whose source is a prefix of the pre-wave address proposes a successor.
+  More than one distinct successor is `LineageBranchAmbiguityError`. A
+  destination is read literally: the post-act frame.
+- `fr.prefix` is
+  `current_address_with_prefix_migrations_from_event_signatures` for one
+  wave, without the FI label normalizer. It runs a same-source branch
+  check, then applies the events that match the pre-wave address one
+  after another, most specific first. Then an ancestor pass relabels the
+  destination by same-wave events on its containers. A destination is
+  read in the pre-act frame. Its refusals are a branch, a cycle
+  (`LineageCycleError`) and, in the ancestor pass, a bare `ValueError`
+  from `replace_address_prefix` (O13).
+
+`fr.canon` is the single resolver proposed for the owner decision:
+- the most specific event that moves the address gives the post-act
+  reading `q` (its literal destination);
+- relabelling `q` by the shallower same-wave events on its containers,
+  deepest first, gives the pre-act reading `p`;
+- `p == q`: answer `q`;
+- `p != q`: refuse with `OFrame{p, q}`, a typed reason carrying both
+  readings;
+- a source given two different successors (an identity event included)
+  is a branch refusal.
+
+`fr.cls` classifies each row by the exact answer, the prefix answer and
+canon. The claim is that class 9 (violation) never occurs:
+
+| class | production | canon |
+| --- | --- | --- |
+| agree | both answer the same address | the same address |
+| both_refuse | both refuse | refuses |
+| frame_dependent | they differ | `OFrame{p, q}`, where every production answer is one of the readings: prefix answers `p` or refuses, exact answers `q` or refuses |
+| exact_over_refuses | exact refuses, prefix answers | prefix's address |
+| prefix_over_refuses | prefix refuses, exact answers | exact's address |
+| branch | one refuses | branch refusal |
+
+Production differential `frame_canonical_differential`, single waves of
+same-depth renumbers:
+- A: chapter / chapter-section, labels 1..3 (90 events). Every wave of
+  0..2 distinct events, from chapter 1 and from 1/1 (8192 rows).
+- B: part / chapter / section, labels 1..2 (84 events). Every wave of
+  0..2 distinct events, from part 1, 1/1 and 1/1/1 (10713 rows).
+- C: the B events, 4000 seeded waves of 3 distinct events, from the same
+  three starts (12000 rows).
+- D: the pinned O13 wave (1 row).
+
+Labels are interchangeable in both resolvers, so starting at label 1 is
+without loss of generality. Results over 30906 rows:
+- `fr.exact` equals production exact on every row;
+- `fr.prefix` equals production prefix on every row (refusals by class:
+  exact 254 branch; prefix 222 branch, 27 cycle, 1 ValueError);
+- the claim holds on every row: 30461 agree, 139 both_refuse, 144
+  frame_dependent, 79 exact_over_refuses, 0 prefix_over_refuses, 83
+  branch, 0 violations. The 445 rows that are not `agree`:
+
+  | exact | prefix | canon class | rows |
+  | --- | --- | --- | --- |
+  | answers | answers, a different address (O10 case (a)) | frame_dependent | 80 |
+  | answers | cycle | frame_dependent | 27 |
+  | answers | ValueError (O13) | frame_dependent | 1 |
+  | answers | branch | branch | 83 |
+  | branch | answers | exact_over_refuses (nested event, frames agree) | 79 |
+  | branch | answers | frame_dependent (nested event, frames differ) | 36 |
+  | branch | branch | both_refuse | 139 |
+
+- controls: putting exact in canon's place violates the claim on 80 rows,
+  putting prefix there on 108. The claim is not vacuous.
+
+Real FI ledgers (measured 2026-11-06 on master 219f94a95; scratch
+evaluator, not part of the gate). The migration ledgers recorded by 54
+sampled FI replays give 2473 (ledger, start) walks, one wave per
+effective date. On every walk, the Bend exact walk equals production
+exact and the Bend prefix walk equals production prefix. Canon agrees on
+2471. The other 2 are the one real frame-dependent start found:
+kuluttajansuojalaki 1978/38, `chapter:6/section:1a`, in the 1994-07-01
+wave of act 1994/16. At that wave canon refuses with
+`OFrame{p = chapter:11/section:1a, q = chapter:9/section:1a}`, and prefix
+answers `p` while exact answers `q`. The census, the sample and the
+clause witness are in the findings report (O10, round 6).
+
+What this establishes, and what it does not:
+- it is a bounded-exhaustive check on the stated domain (part C is a
+  sample), plus a same-input production differential. It is not a general
+  theorem;
+- canon is a proposal. Whether a frame-dependent row should refuse, or
+  take one frame, is the owner's decision. The real-corpus evidence is in
+  the findings report (O10 census);
+- not modeled: several waves (the walk is `lineage.bend`), the FI label
+  normalizer, facets, ordinals, compartments, cross-depth events,
+  `not_before` and `as_of`.
 
 ## Shadow checker over real replays — `shadow_check.py` (opt-in; evidence only)
 
@@ -856,6 +958,7 @@ reasons and base content mismatch. The checker is not part of any gate.
 | mutation boundary (§1.0) | `boundary_remove_explained`, `boundary_insert_explained`, `boundary_replace_rekey_explained`, `boundary_replace_same_key_explained` | proved; production-differential |
 | migration (§1.6) | RENUMBER/MOVE | no law; model-accounting differential on production moves (footprint, content conservation, vacated source) |
 | migration lineage (§1.6) | `lineage_no_events`, `wave_ignores_other_source`, `wave_ignores_after_query`, `wave_order_independent`, `same_wave_chain_stays`, `prefix_carries_descendant`, `branch_is_terminal`, `lineage_waves_compose`, `provision_unmoved_keeps_history`, `move_date_repeal_stays_in_closed_window`, `move_date_content_leaves_closed_window` | proved; production-differential (two-level paths, dated events, provision windows; the FI prefix/specificity resolver is not modeled, O10) |
+| same-wave frames (§1.1, §1.6) | `fr.cls` claim (no law in LAWS.bend) | bounded-exhaustive, production-differential (both production resolvers for one wave; canonical resolver proposed, not adopted, O10/O13) |
 | sorted insertion | `ins_length`, `ins_conserves_siblings`, `ins_lands_once`, `ins_keeps_sorted` | proved; production-differential (default label sort key) |
 | transition protocol | `derive_*`, `seam_*` (8 laws) | proved; production-differential |
 | transition protocol | `seam_stale_not_adopted` | proved; MODEL-ONLY (production enforces it by interface construction, not by a check: measured) |

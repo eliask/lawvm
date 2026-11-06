@@ -109,7 +109,7 @@ def _bend_eval(body_src):
     b = _bend_bin()
     if b is None:
         return False, "BEND unset: cannot execute model side"
-    src = "import Base\nimport ./kernel.bend as kernel\nimport ./seam.bend as seam\nimport ./query.bend as query\nimport ./temporal.bend as tm\nimport ./legal_state.bend as ls\nimport ./cut.bend as cut\nimport ./rail.bend as rl\nimport ./sorted_insert.bend as si\nimport ./lineage.bend as lin\nimport ./bucket.bend as bk\ndef h_at(+rs: +List<kernel.WriteResult>, +n: Nat) -> kernel.WriteResult:\n  match rs:\n    case Nil{}:\n      kernel.Missing{Nil{}}\n    case Con{+h, +t}:\n      match n:\n        case 0n:\n          h\n        case 1n+k:\n          h_at(t, k)\ndef beq(+a: Bool, +b: Bool) -> Bool:\n  (a && b) || (Bool.not(a) && Bool.not(b))\ndef chk2(+xs: +List<kernel.Lbl>, +ys: +List<kernel.Lbl>, +e1: +List<Bool>, +e2: +List<Bool>) -> Bool:\n  match xs ys e1 e2:\n    case Con{+x, +xt} Con{+y, +yt} Con{+a, +at} Con{+b, +bt}:\n      beq(kernel.enc_class_eq(x, y), a) && beq(kernel.norm_class_eq(x, y), b) && chk2(xt, yt, at, bt)\n    case _ _ _ _:\n      True{}\ndef chkR(+xs: +List<kernel.Tree>, +os: +List<kernel.ROp>, +et: +List<kernel.RTag>, +ef: +List<kernel.Tree>, +ek: +List<Bool>) -> Bool:\n  match xs os et ef ek:\n    case Con{+x, +xt} Con{+o, +ot} Con{+e, +et2} Con{+f, +ft} Con{+k, +kt}:\n      kernel.rtag_eq(kernel.result_tag(h_at(kernel.rout.results(kernel.replay(x, o <> Nil{})), 0n)), e) && (Bool.not(k) || Nat.is_eq(kernel.paths_length(kernel.diff_positional(kernel.rout.tree(kernel.replay(x, o <> Nil{})), f, Nil{})), 0n)) && chkR(xt, ot, et2, ft, kt)\n    case _ _ _ _ _:\n      True{}\n" + body_src
+    src = "import Base\nimport ./kernel.bend as kernel\nimport ./seam.bend as seam\nimport ./query.bend as query\nimport ./temporal.bend as tm\nimport ./legal_state.bend as ls\nimport ./cut.bend as cut\nimport ./rail.bend as rl\nimport ./sorted_insert.bend as si\nimport ./lineage.bend as lin\nimport ./bucket.bend as bk\nimport ./frame.bend as fr\ndef h_at(+rs: +List<kernel.WriteResult>, +n: Nat) -> kernel.WriteResult:\n  match rs:\n    case Nil{}:\n      kernel.Missing{Nil{}}\n    case Con{+h, +t}:\n      match n:\n        case 0n:\n          h\n        case 1n+k:\n          h_at(t, k)\ndef beq(+a: Bool, +b: Bool) -> Bool:\n  (a && b) || (Bool.not(a) && Bool.not(b))\ndef chk2(+xs: +List<kernel.Lbl>, +ys: +List<kernel.Lbl>, +e1: +List<Bool>, +e2: +List<Bool>) -> Bool:\n  match xs ys e1 e2:\n    case Con{+x, +xt} Con{+y, +yt} Con{+a, +at} Con{+b, +bt}:\n      beq(kernel.enc_class_eq(x, y), a) && beq(kernel.norm_class_eq(x, y), b) && chk2(xt, yt, at, bt)\n    case _ _ _ _:\n      True{}\ndef chkR(+xs: +List<kernel.Tree>, +os: +List<kernel.ROp>, +et: +List<kernel.RTag>, +ef: +List<kernel.Tree>, +ek: +List<Bool>) -> Bool:\n  match xs os et ef ek:\n    case Con{+x, +xt} Con{+o, +ot} Con{+e, +et2} Con{+f, +ft} Con{+k, +kt}:\n      kernel.rtag_eq(kernel.result_tag(h_at(kernel.rout.results(kernel.replay(x, o <> Nil{})), 0n)), e) && (Bool.not(k) || Nat.is_eq(kernel.paths_length(kernel.diff_positional(kernel.rout.tree(kernel.replay(x, o <> Nil{})), f, Nil{})), 0n)) && chkR(xt, ot, et2, ft, kt)\n    case _ _ _ _ _:\n      True{}\n" + body_src
     here = _os.path.dirname(_os.path.abspath(__file__))
     fd, path = _tmp.mkstemp(suffix=".bend", dir=here)
     try:
@@ -1647,6 +1647,173 @@ def _bucket_multi_check(IRNode, IRNodeKind, fails):
             fails)
 
 
+_FR_CLASSES = {1: "agree", 2: "both_refuse", 3: "frame_dependent", 4: "prefix_over_refuses",
+               5: "exact_over_refuses", 6: "branch", 9: "VIOLATION"}
+
+
+def _fr_codes(address):
+    """Step codes of a synthetic frame address: the label 1..3 (the level
+    is the depth: every event is same-depth)."""
+    return [int(lb) for _k, lb in address.path]
+
+
+def _fr_code(address):
+    return 10 + sum(c * 4 ** i for i, c in enumerate(_fr_codes(address)))
+
+
+def _fr_path(address):
+    return _blst([f"{c}n" for c in _fr_codes(address)])
+
+
+def _fr_production(start, evs):
+    """Production answers for one wave as fr.ocode codes: exact
+    (core.timeline.current_address_from_migration_events) and prefix
+    (core.timeline_lineage.current_address_with_prefix_migrations_from_events,
+    no normalizer).  0 = LineageBranchAmbiguityError, 1 = LineageCycleError,
+    2 = any other ValueError, else 10 + path code."""
+    from lawvm.core.timeline import current_address_from_migration_events
+    from lawvm.core.timeline_lineage import (LineageBranchAmbiguityError, LineageCycleError,
+                                             current_address_with_prefix_migrations_from_events)
+    out = []
+    for fn in (current_address_from_migration_events, current_address_with_prefix_migrations_from_events):
+        try:
+            out.append(_fr_code(fn(start, evs)))
+        except LineageBranchAmbiguityError:
+            out.append(0)
+        except LineageCycleError:
+            out.append(1)
+        except ValueError:
+            out.append(2)
+    return out
+
+
+def _frame_rows():
+    """The wave domain: same-depth renumbers on one date.
+    A: chapter / chapter-section, labels 1..3 (90 events): every wave of 0..2
+       distinct events, from chapter 1 and from chapter 1 / section 1.
+    B: part / part-chapter / part-chapter-section, labels 1..2 (84 events):
+       every wave of 0..2 distinct events, from part 1, 1/1 and 1/1/1.
+    C: the B events, 4000 seeded (20261106) waves of 3 distinct events, from
+       the same three starts.
+    D: the pinned O13 wave (production prefix raises a bare ValueError).
+    Labels are interchangeable in both resolvers, so starting at label 1 is
+    without loss of generality."""
+    import itertools
+    import random
+    from lawvm.core.ir import LegalAddress
+
+    def addrs(kinds, labels):
+        out = []
+        for d in range(1, len(kinds) + 1):
+            for lbs in itertools.product(labels, repeat=d):
+                out.append(LegalAddress(path=tuple(zip(kinds[:d], lbs))))
+        return out
+
+    def events(kinds, labels):
+        a = addrs(kinds, labels)
+        return [(x, y) for x in a for y in a if len(x.path) == len(y.path)]
+
+    rows = []
+    ka, kb = ("chapter", "section"), ("part", "chapter", "section")
+    ea, eb = events(ka, ("1", "2", "3")), events(kb, ("1", "2"))
+    sa = [LegalAddress(path=tuple(zip(ka[:d], ("1",) * d))) for d in (1, 2)]
+    sb = [LegalAddress(path=tuple(zip(kb[:d], ("1",) * d))) for d in (1, 2, 3)]
+    for n in range(3):
+        for w in itertools.combinations(ea, n):
+            rows += [("A", w, s) for s in sa]
+        for w in itertools.combinations(eb, n):
+            rows += [("B", w, s) for s in sb]
+    rng = random.Random(20261106)
+    for _ in range(4000):
+        w = tuple(rng.sample(eb, 3))
+        rows += [("C", w, s) for s in sb]
+    # D: pinned O13 witness -- the ancestor pass applies chapter 2/2 -> 1/2,
+    # then part 2 -> 1 is no longer a prefix: production raises ValueError
+    p = {lbs: LegalAddress(path=tuple(zip(kb, lbs))) for lbs in (("1", "1", "1"), ("2", "2", "1"), ("2", "2"),
+                                                               ("1", "2"), ("2",), ("1",))}
+    rows.append(("D", ((p[("1", "1", "1")], p[("2", "2", "1")]), (p[("2", "2")], p[("1", "2")]),
+                       (p[("2",)], p[("1",)])), sb[2]))
+    return rows
+
+
+def _frame_check(fails):
+    """Same-wave frames (frame.bend) vs production, on _frame_rows():
+    fr.exact == production exact resolver and fr.prefix == production prefix
+    resolver on every row, and the canonical resolver fr.canon satisfies the
+    claim fr.cls on every row (class 9 = violation never occurs).  Controls:
+    putting either production resolver in canon's place must violate the
+    claim on some row.  Class counts are disclosed, not asserted."""
+    import re
+    from lawvm.core.provenance import MigrationEvent
+    rows = _frame_rows()
+    want, terms, unexpected = [], [], []
+    for part, w, s in rows:
+        evs = tuple(MigrationEvent(event_id=f"e{i}", kind="renumber", from_address=a, to_address=b,
+                                   effective="2001-01-01") for i, (a, b) in enumerate(w))
+        try:
+            want.append(_fr_production(s, evs))
+        except Exception as e:  # noqa: BLE001 - an unclassified production failure is reported
+            unexpected.append((part, [(str(a), str(b)) for a, b in w], str(s), repr(e)[:80]))
+            want.append(None)
+        es = _blst([f"lin.Ev{{1n, {_fr_path(a)}, {_fr_path(b)}}}" for a, b in w]) if w else "Nil{}"
+        terms.append((es, _fr_path(s)))
+    # batches: one Bend run per 1500 rows (a longer result list overflows
+    # the machine stack); inside a run, defs of 50 rows chained tail-first
+    got, out, batch, chunk = [], "", 1500, 50
+    for b0 in range(0, len(terms), batch):
+        part_terms = terms[b0:b0 + batch]
+        n_chunks = (len(part_terms) + chunk - 1) // chunk
+        defs = [f"def k{n_chunks}() -> +List<Nat>:\n  Nil{{}}\n"]
+        for i in reversed(range(n_chunks)):
+            acc = f"k{i + 1}()"
+            for es, s in reversed(part_terms[i * chunk:(i + 1) * chunk]):
+                acc = f"fr.row({es}, {s}, 3n, {acc})"
+            defs.append(f"def k{i}() -> +List<Nat>:\n  {acc}\n")
+        _ok, out = _bend_eval("\n".join(defs) + "\ndef main() -> +List<Nat>:\n  k0()\n")
+        line = next((ln for ln in out.splitlines() if ln.startswith("[")), "")
+        vals = [int(x) for x in re.findall(r"(\d+)n", line)]
+        if len(vals) != 6 * len(part_terms):
+            break
+        got += [vals[i:i + 6] for i in range(0, len(vals), 6)]
+    complete = len(got) == len(rows) and not unexpected
+    model_eq = complete and all(g[:2] == p for g, p in zip(got, want))
+    classes, ctl_exact, ctl_prefix, by_part, viol = {}, 0, 0, {}, []
+    refusals, both_answer_frame, witness, witness_valueerror, combos = {}, 0, [], [], {}
+    for (part, w, s), g in zip(rows, got):
+        name = _FR_CLASSES.get(g[3], f"?{g[3]}")
+        if g[3] == 9:
+            viol.append((part, [(str(a), str(b)) for a, b in w], str(s), g[:3]))
+        classes[name] = classes.get(name, 0) + 1
+        by_part[(part, name)] = by_part.get((part, name), 0) + 1
+        ctl_exact += g[4] == 9
+        ctl_prefix += g[5] == 9
+        refusals[("exact", g[0])] = refusals.get(("exact", g[0]), 0) + (g[0] < 10)
+        refusals[("prefix", g[1])] = refusals.get(("prefix", g[1]), 0) + (g[1] < 10)
+        if g[3] != 1:
+            how = ("exact:" + ("answers" if g[0] >= 10 else f"refuses{g[0]}") + ",prefix:"
+                   + ("answers" if g[1] >= 10 else f"refuses{g[1]}") + "->" + name)
+            combos[how] = combos.get(how, 0) + 1
+        if g[3] == 3 and g[0] >= 10 and g[1] >= 10:
+            both_answer_frame += 1
+            if len(witness) < 2:
+                witness.append((part, [(str(a), str(b)) for a, b in w], str(s)))
+        if g[1] == 2 and len(witness_valueerror) < 1:
+            witness_valueerror.append((part, [(str(a), str(b)) for a, b in w], str(s)))
+    claim = complete and classes.get("VIOLATION", 0) == 0 and all(not k.startswith("?") for k in classes)
+    _report("frame_canonical_differential",
+            model_eq and claim and ctl_exact > 0 and ctl_prefix > 0 and len(rows) == 30906
+            and refusals.get(("prefix", 2), 0) >= 1,
+            f"{len(got)}/{len(rows)} single-wave rows: fr.exact == production exact and fr.prefix == "
+            f"production prefix on all={model_eq}; canon claim holds on all={claim}; classes={classes}; "
+            f"controls violate: exact-as-canon {ctl_exact}, prefix-as-canon {ctl_prefix}; "
+            f"production refusals (0 branch, 1 cycle, 2 ValueError)="
+            f"{ {f'{k[0]}:{k[1]}': v for k, v in sorted(refusals.items()) if v} }; "
+            f"non-agree rows (exact, prefix -> canon class)={dict(sorted(combos.items()))}; "
+            f"frame rows where both production resolvers answer, differently: {both_answer_frame} "
+            f"e.g. {witness[:1]}; prefix ValueError e.g. {witness_valueerror}; "
+            f"violations={viol[:3]}; unexpected={unexpected[:1]} ({out[:200] if not got else 'ok'})", fails)
+
+
 def _rail_check(IRNode, IRNodeKind, fails):
     """Temporary activation and cessation (rail.bend) vs production
     timeline_selection.select_active_version_ex, exhaustive over timelines
@@ -2056,7 +2223,8 @@ def main():
     _provision_lineage_check(IRNode, IRNodeKind, fails)
     _bucket_check(IRNode, IRNodeKind, fails)
     _bucket_multi_check(IRNode, IRNodeKind, fails)
-    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5 + 2 + 3 + 1 + 4 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 6
+    _frame_check(fails)
+    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5 + 2 + 3 + 1 + 4 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 7
     negatives = 3          # bridge_adversarial, seam_derive_adversarial, query_index_adversarial
     divergences = 2        # bridge_divergence_ambiguous, query_index_traversal_divergence
     agree = n - divergences - negatives
