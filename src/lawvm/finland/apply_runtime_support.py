@@ -76,7 +76,7 @@ _CONTAINER_SNAPSHOT_PART_MISMATCH_RULE_ID = "container_snapshot_part_mismatch"
 class _ContainerSnapshotBinding:
     """One chapter or part snapshot target, or a refusal to take the first hit."""
 
-    status: Literal["unique", "ambiguous", "part_mismatch", "missing"]
+    binding_status: Literal["unique", "ambiguous", "part_mismatch", "missing"]
     path: Path | None = None
 
 
@@ -4577,21 +4577,21 @@ def _emit_section_snapshot(
                 path for path in scoped if path_matches_part_scope(path, target_part)
             )
         if len(scoped) == 1:
-            return _ContainerSnapshotBinding(status="unique", path=scoped[0])
+            return _ContainerSnapshotBinding(binding_status="unique", path=scoped[0])
         if len(scoped) > 1:
-            return _ContainerSnapshotBinding(status="ambiguous")
+            return _ContainerSnapshotBinding(binding_status="ambiguous")
         if target_part and found:
-            return _ContainerSnapshotBinding(status="part_mismatch")
-        return _ContainerSnapshotBinding(status="missing")
+            return _ContainerSnapshotBinding(binding_status="part_mismatch")
+        return _ContainerSnapshotBinding(binding_status="missing")
 
     def _lookup_container_path_in_tree(tree: IRNode, kind_name: str) -> Path | None:
         binding = _bind_container_path_in_tree(tree, kind_name)
-        return binding.path if binding.status == "unique" else None
+        return binding.path if binding.binding_status == "unique" else None
 
-    def _refuse_container_snapshot(status: str) -> None:
+    def _refuse_container_snapshot(binding_status: str) -> None:
         nonlocal container_snapshot_refusal
-        if status in {"ambiguous", "part_mismatch"}:
-            container_snapshot_refusal = status
+        if binding_status in {"ambiguous", "part_mismatch"}:
+            container_snapshot_refusal = binding_status
 
     base_resolved_path_cache: tuple[bool, Path | None] = (False, None)
 
@@ -4878,8 +4878,8 @@ def _emit_section_snapshot(
                     resolved_path = _timeline_path(emitted_path)
     elif target_unit_kind == "chapter":
         chapter_binding = _bind_container_path_in_tree(state.ir, "chapter")
-        _refuse_container_snapshot(chapter_binding.status)
-        raw_path = chapter_binding.path if chapter_binding.status == "unique" else None
+        _refuse_container_snapshot(chapter_binding.binding_status)
+        raw_path = chapter_binding.path if chapter_binding.binding_status == "unique" else None
         if raw_path:
             emitted_path = _project_snapshot_path(raw_path) or raw_path
             payload = _tops.resolve(state.ir, emitted_path)
@@ -4889,8 +4889,8 @@ def _emit_section_snapshot(
                 resolved_path = _timeline_path(emitted_path)
     elif target_unit_kind == "part":
         part_binding = _bind_container_path_in_tree(state.ir, "part")
-        _refuse_container_snapshot(part_binding.status)
-        raw_path = part_binding.path if part_binding.status == "unique" else None
+        _refuse_container_snapshot(part_binding.binding_status)
+        raw_path = part_binding.path if part_binding.binding_status == "unique" else None
         if raw_path:
             emitted_path = _project_snapshot_path(raw_path) or raw_path
             payload = _tops.resolve(state.ir, emitted_path)
@@ -4991,8 +4991,8 @@ def _emit_section_snapshot(
         else:
             kind_name = "chapter" if target_unit_kind == "chapter" else "part"
             fallback_binding = _bind_container_path_in_tree(state.ir, kind_name)
-            _refuse_container_snapshot(fallback_binding.status)
-            raw_path = fallback_binding.path if fallback_binding.status == "unique" else None
+            _refuse_container_snapshot(fallback_binding.binding_status)
+            raw_path = fallback_binding.path if fallback_binding.binding_status == "unique" else None
             if raw_path:
                 emitted_path = _project_snapshot_path(raw_path) or raw_path
                 payload = _tops.resolve(state.ir, emitted_path)
@@ -5055,11 +5055,11 @@ def _emit_section_snapshot(
         # A destination path or path hint can already have resolved to the
         # first DFS container. Re-bind here so that result is not emitted.
         container_binding = _bind_container_path_in_tree(state.ir, target_unit_kind)
-        if container_binding.status in {"ambiguous", "part_mismatch"}:
-            _refuse_container_snapshot(container_binding.status)
+        if container_binding.binding_status in {"ambiguous", "part_mismatch"}:
+            _refuse_container_snapshot(container_binding.binding_status)
             resolved_path = None
             payload = None
-        elif container_binding.status == "unique" and container_binding.path is not None:
+        elif container_binding.binding_status == "unique" and container_binding.path is not None:
             bound_matches_scope = resolved_path is not None and (
                 not target_part or path_matches_part_scope(resolved_path, target_part)
             )

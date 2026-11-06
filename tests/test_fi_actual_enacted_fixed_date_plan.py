@@ -3377,7 +3377,7 @@ def _excluded_programme_plan() -> tuple[object, object, object, object]:
     )
     produced = Produced(plan=plan, account=account)
     programme = WholeWorkOriginalConsumption(
-        status=WholeWorkOriginalConsumptionStatus.CONSUMED,
+        consumption_status=WholeWorkOriginalConsumptionStatus.CONSUMED,
         work_id="1999/1",
         full_work_claim=EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY,
         sections=(
@@ -3448,7 +3448,7 @@ def test_all_excluded_plan_keeps_excluded_history_input() -> None:
         history_account=history,
     )
     assert consumed is not None
-    assert consumed.status is EffectiveTimeProgrammeStatus.CONSUMED
+    assert consumed.programme_status is EffectiveTimeProgrammeStatus.CONSUMED
     assert consumed.withhold_reason is None
     assert tuple(member.name for member in FinlandPlanComputationStatus) == (
         "NOT_COMPUTED",
@@ -3471,7 +3471,7 @@ def test_all_excluded_plan_keeps_excluded_history_input() -> None:
         as_of="2026-01-01",
         occurrence_id=excluded.occurrence_id,
     )
-    assert selected.status is OwnedHistorySelectionStatus.EXCLUDED_HISTORY_INPUT
+    assert selected.selection_status is OwnedHistorySelectionStatus.EXCLUDED_HISTORY_INPUT
     assert selected.claims_negative_occupancy is False
     assert selected.exclusion_relation_root == excluded.exclusion_relation_root
 
@@ -3500,7 +3500,7 @@ def test_programme_history_refuses_omitted_member_and_foreign_work() -> None:
         history_account=omitted,
     )
     assert omitted_result is not None
-    assert omitted_result.status is EffectiveTimeProgrammeStatus.WITHHELD
+    assert omitted_result.programme_status is EffectiveTimeProgrammeStatus.WITHHELD
     assert omitted_result.withhold_reason is (
         EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
     )
@@ -3676,7 +3676,7 @@ def _included_programme_on_plan_date(work_id: str = "1999/1"):
     assert type(produced) is Produced
     member = produced.plan.members[0]
     programme = WholeWorkOriginalConsumption(
-        status=WholeWorkOriginalConsumptionStatus.CONSUMED,
+        consumption_status=WholeWorkOriginalConsumptionStatus.CONSUMED,
         work_id=work_id,
         full_work_claim=EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY,
         sections=(
@@ -3815,7 +3815,7 @@ def test_programme_history_withholds_a_terminal_outside_the_plan_date() -> None:
 
     consumed = attach(committed)
     assert consumed is not None
-    assert consumed.status is EffectiveTimeProgrammeStatus.CONSUMED
+    assert consumed.programme_status is EffectiveTimeProgrammeStatus.CONSUMED
     assert consumed.withhold_reason is None
     assert consumed.history_projection is not None
     assert consumed.history_projection.claims_negative_occupancy is False
@@ -3824,12 +3824,12 @@ def test_programme_history_withholds_a_terminal_outside_the_plan_date() -> None:
         as_of="2026-03-01",
         occurrence_id=committed.compiled_occurrence_root,
     )
-    assert selected.status is OwnedHistorySelectionStatus.TRANSITION_SUCCESSOR
+    assert selected.selection_status is OwnedHistorySelectionStatus.TRANSITION_SUCCESSOR
     assert selected.claims_negative_occupancy is False
     late = dataclasses.replace(committed, transition_instant="2027-03-01")
     withheld = attach(late)
     assert withheld is not None
-    assert withheld.status is EffectiveTimeProgrammeStatus.WITHHELD
+    assert withheld.programme_status is EffectiveTimeProgrammeStatus.WITHHELD
     assert withheld.withhold_reason is (
         EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
     )
@@ -3848,7 +3848,7 @@ def test_programme_history_withholds_a_terminal_outside_the_plan_date() -> None:
     assert foreign_closure.history_projection is None
     matching_scope = attach(rejected)
     assert matching_scope is not None
-    assert matching_scope.status is EffectiveTimeProgrammeStatus.CONSUMED
+    assert matching_scope.programme_status is EffectiveTimeProgrammeStatus.CONSUMED
     foreign_scope = dataclasses.replace(
         rejected,
         scope=ExactInfluenceScope(
@@ -3886,7 +3886,7 @@ def test_programme_history_withholds_a_terminal_outside_the_plan_date() -> None:
     )
     matching_benign = attach(benign)
     assert matching_benign is not None
-    assert matching_benign.status is EffectiveTimeProgrammeStatus.CONSUMED
+    assert matching_benign.programme_status is EffectiveTimeProgrammeStatus.CONSUMED
     assert matching_benign.history_projection is not None
     substituted_committed = dataclasses.replace(
         committed,
@@ -4213,7 +4213,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     composition = compute_finland_body_fragment_composition(request, observation_genesis=genesis)
     received = composition.whole_work_original
     closure = composition.source_owned_closure
-    assert received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert received.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert closure.closed is True
     assert closure.claims_effective_state is False
     assert closure.value_query_withheld is True
@@ -4247,7 +4247,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     )
     assert type(missing) is Produced
     assert missing.programme_consumption is not None
-    assert missing.programme_consumption.status is EffectiveTimeProgrammeStatus.CONSUMED
+    assert missing.programme_consumption.programme_status is EffectiveTimeProgrammeStatus.CONSUMED
     assert missing.programme_consumption.source_owned_closure_projection is None
     assert missing.programme_consumption.history_projection is not None
     assert missing.programme_consumption.source_owned_closure_projection is not (
@@ -4276,7 +4276,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     assert "2023-01-31" not in projected_result.plan.waves[0].effective_dates
     consumption = projected_result.programme_consumption
     assert consumption is not None
-    assert consumption.status is EffectiveTimeProgrammeStatus.CONSUMED
+    assert consumption.programme_status is EffectiveTimeProgrammeStatus.CONSUMED
     assert consumption.history_projection is not None
     assert consumption.history_projection.whole_work_programme is FinlandPlanComputationStatus.NOT_COMPUTED
     assert consumption.history_projection.base_origin is FinlandPlanComputationStatus.NOT_COMPUTED
@@ -4341,7 +4341,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     assert abridged_result.account.closed_input_root == closed.closed_input_root
     abridged_consumption = abridged_result.programme_consumption
     assert abridged_consumption is not None
-    assert abridged_consumption.status is EffectiveTimeProgrammeStatus.CONSUMED
+    assert abridged_consumption.programme_status is EffectiveTimeProgrammeStatus.CONSUMED
     assert abridged_consumption.history_projection is not None
     abridged_projection = abridged_consumption.source_owned_closure_projection
     assert type(abridged_projection) is SourceOwnedClosureProjection
@@ -4662,7 +4662,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     assert all("2023-01-26" not in wave.effective_dates for wave in owned_result.plan.waves)
     owned_consumption = owned_result.programme_consumption
     assert owned_consumption is not None
-    assert owned_consumption.status is EffectiveTimeProgrammeStatus.CONSUMED
+    assert owned_consumption.programme_status is EffectiveTimeProgrammeStatus.CONSUMED
     assert without.programme_consumption is not None
     assert owned_consumption.history_projection is not None
     assert without.programme_consumption.history_projection is not None

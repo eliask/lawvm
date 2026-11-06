@@ -4095,7 +4095,7 @@ def test_verified_maintained_subject_activates_without_an_observation_request(
         assert evidence[0].wave_evidence.process_post_revision == 1
         consumption = evidence[0].programme_consumption
         assert consumption is not None
-        assert consumption.status is EffectiveTimeProgrammeStatus.CONSUMED
+        assert consumption.programme_status is EffectiveTimeProgrammeStatus.CONSUMED
         output_sections = extract_ir_sections(result.output.ir)
         for terminal in committed:
             assert terminal.resolved_target_path[-1][0] == "section"
@@ -4111,14 +4111,14 @@ def test_verified_maintained_subject_activates_without_an_observation_request(
                 as_of=effective,
                 occurrence_id=terminal.compiled_occurrence_root,
             )
-            assert successor.status is OwnedHistorySelectionStatus.TRANSITION_SUCCESSOR
+            assert successor.selection_status is OwnedHistorySelectionStatus.TRANSITION_SUCCESSOR
             assert successor.terminal_root == terminal.terminal_root
             prior = select_owned_history_point_in_time(
                 consumption,
                 as_of="2026-01-25",
                 occurrence_id=terminal.compiled_occurrence_root,
             )
-            assert prior.status is OwnedHistorySelectionStatus.NOT_YET
+            assert prior.selection_status is OwnedHistorySelectionStatus.NOT_YET
 
     compiled_inputs.clear()
     selected_run = _run_process(

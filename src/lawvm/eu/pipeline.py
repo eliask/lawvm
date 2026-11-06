@@ -650,10 +650,10 @@ def apply_eu_ops(
         def _reject_unbound_target(
             verb: str,
             structural: StructuralAction,
-            status: str,
+            match_status: str,
         ) -> MaterializeResult[IRNode]:
             nonlocal skipped
-            if status == "ambiguous":
+            if match_status == "ambiguous":
                 _append_eu_replay_adjudication(
                     adjudications_out,
                     kind=EU_REPLAY_TARGET_PATH_AMBIGUOUS,

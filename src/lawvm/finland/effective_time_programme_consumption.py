@@ -501,7 +501,7 @@ def _project_source_owned_closure(
 class EffectiveTimeProgrammeConsumption:
     """Planner receipt. One history projection, or a withhold with none."""
 
-    status: EffectiveTimeProgrammeStatus
+    programme_status: EffectiveTimeProgrammeStatus
     programme: WholeWorkOriginalConsumption
     plan_result: FinlandActualEnactedFixedDatePlanResult
     history_account: TimelineCheckedTransitionHistoryInputAccount | None
@@ -520,7 +520,7 @@ class EffectiveTimeProgrammeConsumption:
             and type(self.source_owned_closure_projection) is not SourceOwnedClosureProjection
         ):
             raise TypeError("source-owned closure projection has the wrong species")
-        if self.status is EffectiveTimeProgrammeStatus.CONSUMED:
+        if self.programme_status is EffectiveTimeProgrammeStatus.CONSUMED:
             if self.history_projection is None or self.withhold_reason is not None:
                 raise ValueError("a consumed programme plan has one history projection")
             if self.history_projection.whole_work_programme is not (
@@ -542,7 +542,7 @@ class OwnedHistoryPointInTime:
     exclusion_relation_root: str | None
     terminal_root: str
     reason_codes: tuple[str, ...]
-    status: OwnedHistorySelectionStatus
+    selection_status: OwnedHistorySelectionStatus
 
     authorizes_mutation: ClassVar[bool] = False
     executes_operations: ClassVar[bool] = False
@@ -891,12 +891,12 @@ def assemble_effective_time_programme_consumption(
 
     def consumption(
         *,
-        status: EffectiveTimeProgrammeStatus,
+        programme_status: EffectiveTimeProgrammeStatus,
         history_projection: ProgrammeHistoryProjection | None,
         withhold_reason: EffectiveTimeProgrammeWithholdReason | None,
     ) -> EffectiveTimeProgrammeConsumption:
         return EffectiveTimeProgrammeConsumption(
-            status=status,
+            programme_status=programme_status,
             programme=programme,
             plan_result=plan_result,
             history_account=history_account,
@@ -905,15 +905,15 @@ def assemble_effective_time_programme_consumption(
             source_owned_closure_projection=closure_projection,
         )
 
-    if programme.status is not WholeWorkOriginalConsumptionStatus.CONSUMED:
+    if programme.consumption_status is not WholeWorkOriginalConsumptionStatus.CONSUMED:
         return consumption(
-            status=EffectiveTimeProgrammeStatus.WITHHELD,
+            programme_status=EffectiveTimeProgrammeStatus.WITHHELD,
             history_projection=None,
             withhold_reason=EffectiveTimeProgrammeWithholdReason.PROGRAMME_WITHHELD,
         )
     if type(plan_result) is not Produced:
         return consumption(
-            status=EffectiveTimeProgrammeStatus.WITHHELD,
+            programme_status=EffectiveTimeProgrammeStatus.WITHHELD,
             history_projection=None,
             withhold_reason=EffectiveTimeProgrammeWithholdReason.PLAN_NOT_PRODUCED,
         )
@@ -926,7 +926,7 @@ def assemble_effective_time_programme_consumption(
     member_works = {member.affected_work_id for member in plan_result.plan.members}
     if member_works and member_works != {programme.work_id}:
         return consumption(
-            status=EffectiveTimeProgrammeStatus.WITHHELD,
+            programme_status=EffectiveTimeProgrammeStatus.WITHHELD,
             history_projection=None,
             withhold_reason=EffectiveTimeProgrammeWithholdReason.WORK_MISMATCH,
         )
@@ -939,14 +939,14 @@ def assemble_effective_time_programme_consumption(
     )
     if attachment is not None:
         return consumption(
-            status=EffectiveTimeProgrammeStatus.WITHHELD,
+            programme_status=EffectiveTimeProgrammeStatus.WITHHELD,
             history_projection=None,
             withhold_reason=attachment,
         )
     facts = _history_facts(history_account, work_id=programme.work_id)
     if type(facts) is not tuple:
         return consumption(
-            status=EffectiveTimeProgrammeStatus.WITHHELD,
+            programme_status=EffectiveTimeProgrammeStatus.WITHHELD,
             history_projection=None,
             withhold_reason=facts,
         )
@@ -1000,7 +1000,7 @@ def assemble_effective_time_programme_consumption(
         projection_root=projection_root,
     )
     return consumption(
-        status=EffectiveTimeProgrammeStatus.CONSUMED,
+        programme_status=EffectiveTimeProgrammeStatus.CONSUMED,
         history_projection=history_projection,
         withhold_reason=None,
     )
@@ -1024,7 +1024,7 @@ def select_owned_history_point_in_time(
     projection = consumption.history_projection
     history = consumption.history_account
     if (
-        consumption.status is not EffectiveTimeProgrammeStatus.CONSUMED
+        consumption.programme_status is not EffectiveTimeProgrammeStatus.CONSUMED
         or projection is None
         or history is None
     ):
@@ -1063,7 +1063,7 @@ def select_owned_history_point_in_time(
             exclusion_relation_root=chosen.exclusion_relation_root,
             terminal_root=chosen.terminal_root,
             reason_codes=(),
-            status=OwnedHistorySelectionStatus.EXCLUDED_HISTORY_INPUT,
+            selection_status=OwnedHistorySelectionStatus.EXCLUDED_HISTORY_INPUT,
         )
     outcome = chosen.checked_transition_outcome_root
     if type(outcome) is not str or not outcome:
@@ -1099,5 +1099,5 @@ def select_owned_history_point_in_time(
         exclusion_relation_root=None,
         terminal_root=chosen.terminal_root,
         reason_codes=reason_codes,
-        status=status,
+        selection_status=status,
     )

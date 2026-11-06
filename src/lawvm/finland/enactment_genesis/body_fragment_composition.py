@@ -1272,7 +1272,7 @@ def _cut2_outcome_from_original(
         or len(set(admitted_keys)) != len(admitted_keys)
         or set(admitted_keys) != set(required_keys)
         or len(admitted_keys) != len(required_keys)
-        or inputs.original.status is not WholeWorkOriginalConsumptionStatus.CONSUMED
+        or inputs.original.consumption_status is not WholeWorkOriginalConsumptionStatus.CONSUMED
     ):
         return _FragmentSourcePopulation(FragmentElaborationOutcome.WITHHELD, carrier_ids, (), "original_body_contribution_population_incomplete")
     return _FragmentSourcePopulation(FragmentElaborationOutcome.PRODUCED, carrier_ids, _original_body_assignments(request, inputs), None)
@@ -4072,7 +4072,7 @@ def _compute_finland_body_fragment_composition(
         from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import _citation_subject_from_received_composition, _reference_from_subject
         from lawvm.finland.enactment_genesis.whole_work_original_consumption import WholeWorkOriginalConsumptionStatus
 
-        if cut4.outcome is ProgrammeClosureOutcome.PRODUCED and whole_work_original.status is WholeWorkOriginalConsumptionStatus.CONSUMED:
+        if cut4.outcome is ProgrammeClosureOutcome.PRODUCED and whole_work_original.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED:
             reference = _reference_from_subject(_citation_subject_from_received_composition(request, genesis, provisional, blockers=()))
             whole_work_original = replace(whole_work_original, checked_programme=reference)
             provisional = replace(provisional, whole_work_original=whole_work_original)
@@ -4678,7 +4678,7 @@ def _check_finland_body_fragment_composition(
         from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import _citation_subject_from_received_composition, _reference_from_subject
         from lawvm.finland.enactment_genesis.whole_work_original_consumption import WholeWorkOriginalConsumptionStatus
 
-        if received.status is WholeWorkOriginalConsumptionStatus.CONSUMED and computation.outcome is FragmentCompositionOutcome.PRODUCED:
+        if received.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED and computation.outcome is FragmentCompositionOutcome.PRODUCED:
             expected_reference = _reference_from_subject(_citation_subject_from_received_composition(request, genesis, computation, blockers=()))
     if modern:
         # Genesis was freshly checked in this boundary. Directly receive the

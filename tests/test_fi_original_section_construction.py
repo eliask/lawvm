@@ -62,7 +62,7 @@ def _faulty_application(native: NativeOriginal, eid: str, monkeypatch, alter: Ca
 
 def test_native_original_has_nine_source_bound_legal_contributions(native: NativeOriginal):
     receipt = native.composition.whole_work_original
-    assert receipt.status is original.WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert receipt.consumption_status is original.WholeWorkOriginalConsumptionStatus.CONSUMED
     assert [row.section_eid for row in receipt.sections] == [f"sec_{n}" for n in range(1, 10)]
     assert all(row.section_value is not None for row in receipt.sections)
     plain = native.composition.observation_genesis.elaboration.account.plain_section_content.contributions
@@ -438,7 +438,7 @@ def test_owned_original_and_actual_plan_observe_live_rich_admission(native: Nati
 
     healthy = native.composition.whole_work_original
     positive = plan(healthy)
-    assert positive.programme_consumption.status is EffectiveTimeProgrammeStatus.CONSUMED
+    assert positive.programme_consumption.programme_status is EffectiveTimeProgrammeStatus.CONSUMED
     assert positive.programme_consumption.programme is healthy
     assert positive.programme_consumption.programme.sections[5].section_value == healthy.sections[5].section_value
     assert len(healthy.sections) == 9
@@ -459,17 +459,17 @@ def test_owned_original_and_actual_plan_observe_live_rich_admission(native: Nati
         )
 
     refused = receive_owned()
-    assert refused.status is original.WholeWorkOriginalConsumptionStatus.WITHHELD
+    assert refused.consumption_status is original.WholeWorkOriginalConsumptionStatus.WITHHELD
     assert refused.withhold_reason is original.WholeWorkOriginalWithholdReason.CHECK_REFUSED
     rejected_plan = plan(refused)
-    assert rejected_plan.programme_consumption.status is EffectiveTimeProgrammeStatus.WITHHELD
+    assert rejected_plan.programme_consumption.programme_status is EffectiveTimeProgrammeStatus.WITHHELD
 
     monkeypatch.setattr(original, "check_constructed_original_section", lambda *args, **kwargs: True)
     monkeypatch.setattr(original, "_receive_constructed_original_value", lambda source, candidate, **kwargs: (candidate.section_value, structural_subtree_hash(candidate.section_value)))
     unsafe = receive_owned()
-    assert unsafe.status is original.WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert unsafe.consumption_status is original.WholeWorkOriginalConsumptionStatus.CONSUMED
     unsafe_plan = plan(unsafe)
-    assert unsafe_plan.programme_consumption.status is EffectiveTimeProgrammeStatus.CONSUMED
+    assert unsafe_plan.programme_consumption.programme_status is EffectiveTimeProgrammeStatus.CONSUMED
     assert unsafe_plan.programme_consumption.programme is unsafe
     table = next(node for node in unsafe.sections[5].section_value.children[2].children if node.kind is IRNodeKind.TABLE)
     assert table.children[0].children[0].text == "invented empty-cell content"
@@ -481,7 +481,7 @@ def test_default_original_construction_runs_without_source_only_predecessor(nati
         raise AssertionError("modern original construction used the source-only rich builder")
     monkeypatch.setattr(original, "_projected_section", forbidden)
     received = original.consume_whole_work_original(native.composition.observation_genesis)
-    assert received.status is original.WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert received.consumption_status is original.WholeWorkOriginalConsumptionStatus.CONSUMED
     assert len(received.sections) == 9 and all(row.section_value is not None for row in received.sections)
 
 
@@ -513,7 +513,7 @@ def test_synthetic_cell_channel_coalescence_and_header_are_explicit(cell_kind):
     # real receiving cut; exact-source qualification is stated honestly.
     genesis = compute_finland_enactment_genesis(request)
     refused = original.consume_whole_work_original(genesis, content_profile_id=construction.FI_ORIGINAL_SECTION_LEGAL_CONTRIBUTION_V1)
-    assert refused.status is original.WholeWorkOriginalConsumptionStatus.WITHHELD
+    assert refused.consumption_status is original.WholeWorkOriginalConsumptionStatus.WITHHELD
     assert refused.withhold_reason is original.WholeWorkOriginalWithholdReason.CONTRIBUTION_PROFILE_UNAVAILABLE
 
 

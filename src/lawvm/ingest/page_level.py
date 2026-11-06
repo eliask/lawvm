@@ -1405,11 +1405,11 @@ def _select_region_text(
 
 
 def _region_coverage_finding(
-    page_num: int, region_index: int, bbox: object, status: str, source: str
+    page_num: int, region_index: int, bbox: object, coverage_status: str, source: str
 ) -> str:
     return (
         f"region_coverage page={page_num} region={region_index} "
-        f"bbox={_region_bbox_token(bbox)} status={status} source={source}"
+        f"bbox={_region_bbox_token(bbox)} status={coverage_status} source={source}"
     )
 
 

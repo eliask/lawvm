@@ -284,7 +284,7 @@ def test_actual_legal_profile_controls_owned_original_and_plan_citation(native: 
 
     monkeypatch.setattr(body, "_original_body_candidate_profile", wrong_family)
     rejected = owned()
-    assert rejected.status is original.WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert rejected.consumption_status is original.WholeWorkOriginalConsumptionStatus.CONSUMED
     assert len(rejected.sections) == 9
     assert rejected.checked_programme is None
     rejected_plan = plan(rejected)
@@ -693,7 +693,7 @@ def _foreign_qualification():
 
 
 def test_genuine_body9_receipt_carries_no_qualification_and_passes_checker(native: OriginalBodyNative):
-    assert native.composition.whole_work_original.status is original.WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert native.composition.whole_work_original.consumption_status is original.WholeWorkOriginalConsumptionStatus.CONSUMED
     assert len(native.composition.whole_work_original.sections) == 9
     assert native.composition.whole_work_original.qualified_source_regime is None
     assert body.check_finland_body_fragment_composition(native.request, native.composition) == ()

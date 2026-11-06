@@ -145,6 +145,11 @@ def create_app(
 
     svc: LawVMService = service or LocalService()
 
+    async def _send_response_start(send: Send, status_code: int, raw_headers: list[tuple[bytes, bytes]]) -> None:
+        # ASGI ``http.response.start`` requires this exact key; it is the
+        # protocol's wire field, not a LawVM schema field.
+        await send({"type": "http.response.start", "status": status_code, "headers": raw_headers})
+
     class DescriptorBoundFileResponse(FileResponse):
         """One immutable export handle, admitted before any response headers.
 
@@ -233,7 +238,7 @@ def create_app(
 
         @override
         async def _handle_simple(self, send: Send, send_header_only: bool, send_pathsend: bool) -> None:
-            await send({"type": "http.response.start", "status": self.status_code, "headers": self.raw_headers})
+            await _send_response_start(send, self.status_code, self.raw_headers)
             if send_header_only:
                 await send({"type": "http.response.body", "body": b"", "more_body": False})
             else:
@@ -244,7 +249,7 @@ def create_app(
             headers = MutableHeaders(raw=list(self.raw_headers))
             headers["content-range"] = f"bytes {start}-{end - 1}/{file_size}"
             headers["content-length"] = str(end - start)
-            await send({"type": "http.response.start", "status": 206, "headers": headers.raw})
+            await _send_response_start(send, 206, headers.raw)
             if send_header_only:
                 await send({"type": "http.response.body", "body": b"", "more_body": False})
             else:
@@ -257,7 +262,7 @@ def create_app(
             headers = MutableHeaders(raw=list(self.raw_headers))
             headers["content-type"] = f"multipart/byteranges; boundary={boundary}"
             headers["content-length"] = str(content_length)
-            await send({"type": "http.response.start", "status": 206, "headers": headers.raw})
+            await _send_response_start(send, 206, headers.raw)
             if send_header_only:
                 await send({"type": "http.response.body", "body": b"", "more_body": False})
             else:

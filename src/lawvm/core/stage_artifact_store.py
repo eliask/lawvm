@@ -50,7 +50,7 @@ STORE_SCHEMA = "lawvm.stage_artifact_store.v1"
 IDENTITY_SCHEMA = "lawvm.stage_artifact_identity.v1"
 ARTIFACT_SCHEMA = "lawvm.stage_artifact.v1"
 RUNTIME_SCHEMA = "lawvm.stage_artifact_runtime.v1"
-CONTRADICTION_SCHEMA = "lawvm.stage_artifact_contradiction.v1"
+CONTRADICTION_SCHEMA = "lawvm.stage_artifact_contradiction.internal.v0"  # store-local quarantine record
 _QUARANTINE_REASON = "artifact_contradiction"
 
 

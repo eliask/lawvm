@@ -1122,7 +1122,7 @@ def replace_at_required(tree: IRNode, path: Sequence[PathStep], content: IRNode)
 class _SiblingResolution(NamedTuple):
     """One same-parent lookup: absent, one child, or several normalized matches."""
 
-    status: Literal["missing", "unique", "ambiguous"]
+    resolution_status: Literal["missing", "unique", "ambiguous"]
     index: int | None
 
 
@@ -1241,12 +1241,12 @@ def relabel_range_atomic(
     for step in spec.steps:
         resolved = resolve_child(step.source)
         index = resolved.index
-        if resolved.status == "missing":
+        if resolved.resolution_status == "missing":
             return blocked(
                 "core_range_migration_source_unresolved",
                 f"range migration source is missing: {step.source!s}",
             )
-        if resolved.status != "unique" or index is None:
+        if resolved.resolution_status != "unique" or index is None:
             return blocked(
                 "core_range_migration_source_ambiguous",
                 f"range migration source is not one child: {step.source!s}",
@@ -1277,7 +1277,7 @@ def relabel_range_atomic(
         # Punctuation of a source is that source. Ambiguous with a stayer is
         # occupied; matches that are all sources in this batch are an overlap.
         if step.destination in source_indexes and (
-            resolved.status != "unique"
+            resolved.resolution_status != "unique"
             or resolved.index != source_indexes[step.destination]
         ):
             return blocked(
@@ -1285,7 +1285,7 @@ def relabel_range_atomic(
                 "an overlapping destination is not one unique source: "
                 f"{step.destination!s}",
             )
-        if resolved.status == "ambiguous":
+        if resolved.resolution_status == "ambiguous":
             if any(
                 index not in claimed_source_indexes
                 for index in matching_indexes(step.destination)
@@ -1295,7 +1295,7 @@ def relabel_range_atomic(
                     "range migration destination is ambiguously occupied: "
                     f"{step.destination!s}",
                 )
-        elif resolved.status == "unique" and (
+        elif resolved.resolution_status == "unique" and (
             resolved.index not in claimed_source_indexes
         ):
             return blocked(

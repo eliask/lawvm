@@ -6684,7 +6684,7 @@ def test_whole_work_programme_consumes_checked_original_content_and_placement() 
     request = _genesis_request(bss, raw, revision_id)
     composition = compute_finland_body_fragment_composition(request)
     received = composition.whole_work_original
-    assert received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert received.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert received.work_id == request.work_id == "2023/127"
     assert received.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
     assert (
@@ -6837,7 +6837,7 @@ def test_receiver_keeps_source_order_when_eid_order_differs() -> None:
     request = _genesis_request(bss, raw, revision_id)
     computation = compute_finland_enactment_genesis(request)
     received = consume_whole_work_original(computation)
-    assert received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert received.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert received.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
     assert not hasattr(received, "full_work_checked_origin")
     assert computation.account.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
@@ -6897,7 +6897,7 @@ def test_receiver_keeps_source_order_when_eid_order_differs() -> None:
         + ((BaseSourceRole.ATTACHMENT_SOURCE, "rev:a-annex", annex),)
     )
     placed = consume_whole_work_original(later_revision)
-    assert placed.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert placed.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert [row.section_eid for row in placed.sections] == ["sec_2", "sec_1", "sec_3"]
     assert [row.revision_id for row in placed.sections] == [
         "rev:z-body",
@@ -7028,7 +7028,7 @@ def test_owned_bytes_join_leaves_source_horizon_unresolved_without_a_matching_di
     section_texts: dict[str, tuple[str, ...]] = {}
     for work_id in ("2023/127", "2010/373"):
         received, computation = _join(work_id, payload)
-        assert received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+        assert received.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
         assert received.work_id == work_id
         assert [row.section_eid for row in received.sections] == ["sec_1"]
         assert received.sections[0].content_text
@@ -7041,7 +7041,7 @@ def test_owned_bytes_join_leaves_source_horizon_unresolved_without_a_matching_di
         payload,
         _universe("2023/127", payload_digest),
     )
-    assert matched.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert matched.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert matched_computation.account.source_horizon is (
         BaseSourceHorizon.ORIGINAL_ENACTMENT
     )
@@ -7057,7 +7057,7 @@ def test_owned_bytes_join_leaves_source_horizon_unresolved_without_a_matching_di
         payload,
         _universe("2010/373", payload_digest),
     )
-    assert other_work.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert other_work.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert other_work_computation.account.source_horizon is (
         BaseSourceHorizon.ORIGINAL_ENACTMENT
     )
@@ -7071,7 +7071,7 @@ def test_owned_bytes_join_leaves_source_horizon_unresolved_without_a_matching_di
         payload,
         _universe("2023/127", foreign),
     )
-    assert mismatched.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert mismatched.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert mismatched_computation.account.source_horizon is BaseSourceHorizon.UNRESOLVED
     assert tuple(row.content_text for row in mismatched.sections) == (
         section_texts["2023/127"]
@@ -7092,7 +7092,7 @@ def test_owned_bytes_join_leaves_source_horizon_unresolved_without_a_matching_di
         payload,
         _universe("2010/373", payload_digest, foreign),
     )
-    assert ambiguous.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert ambiguous.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert ambiguous_computation.account.source_horizon is BaseSourceHorizon.UNRESOLVED
     assert tuple(row.content_text for row in ambiguous.sections) == (
         section_texts["2010/373"]
@@ -7101,7 +7101,7 @@ def test_owned_bytes_join_leaves_source_horizon_unresolved_without_a_matching_di
 
     pinned = original_enactment_universe(fi_original_enactment_source_w3a_primary_v0())
     pinned_on_other, pinned_on_other_computation = _join("2010/373", payload, pinned)
-    assert pinned_on_other.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert pinned_on_other.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert pinned_on_other_computation.account.source_horizon is (
         BaseSourceHorizon.UNRESOLVED
     )
@@ -7117,7 +7117,7 @@ def test_owned_bytes_join_leaves_source_horizon_unresolved_without_a_matching_di
         "</hcontainer>"
     )
     withheld, withheld_computation = _join("2023/127", incomplete)
-    assert withheld.status is WholeWorkOriginalConsumptionStatus.WITHHELD
+    assert withheld.consumption_status is WholeWorkOriginalConsumptionStatus.WITHHELD
     assert withheld.withhold_reason is (
         WholeWorkOriginalWithholdReason.MISSING_REQUIRED_CONTRIBUTION
     )
@@ -7136,7 +7136,7 @@ def test_owned_bytes_join_leaves_source_horizon_unresolved_without_a_matching_di
         assert archive_payload is not None
         assert marker in archive_payload.decode("utf-8")
         archive_received, archive_computation = _join(work_id, archive_payload)
-        assert archive_received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+        assert archive_received.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
         assert archive_received.work_id == work_id
         assert [row.section_eid for row in archive_received.sections] == [
             f"sec_{index}" for index in range(1, section_count + 1)
@@ -7156,7 +7156,7 @@ def test_owned_bytes_join_leaves_source_horizon_unresolved_without_a_matching_di
     assert archive_2023 is not None and archive_2010 is not None
     assert content_digest_witness(archive_2023).digest == ORIGINAL_ENACTMENT_DIGEST
     pinned_received, pinned_computation = _join("2023/127", archive_2023, pinned)
-    assert pinned_received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert pinned_received.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert len(pinned_received.sections) == 9
     assert pinned_computation.account.source_horizon is (
         BaseSourceHorizon.ORIGINAL_ENACTMENT
@@ -7170,7 +7170,7 @@ def test_owned_bytes_join_leaves_source_horizon_unresolved_without_a_matching_di
         selected=True,
     )
     held, held_computation = _join("2010/373", archive_2010, pinned)
-    assert held.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert held.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert len(held.sections) == 5
     assert held_computation.account.source_horizon is BaseSourceHorizon.UNRESOLVED
     _assert_unminted(
@@ -7184,7 +7184,7 @@ def test_owned_bytes_join_leaves_source_horizon_unresolved_without_a_matching_di
         archive_2010,
         _universe("2010/373", own_digest),
     )
-    assert own_received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert own_received.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert len(own_received.sections) == 5
     assert own_computation.account.source_horizon is (
         BaseSourceHorizon.ORIGINAL_ENACTMENT
@@ -7212,7 +7212,7 @@ def test_whole_work_programme_withholds_a_missing_required_contribution() -> Non
     request = _genesis_request(bss, raw, revision_id)
     composition = compute_finland_body_fragment_composition(request)
     received = composition.whole_work_original
-    assert received.status is WholeWorkOriginalConsumptionStatus.WITHHELD
+    assert received.consumption_status is WholeWorkOriginalConsumptionStatus.WITHHELD
     assert received.withhold_reason is (
         WholeWorkOriginalWithholdReason.MISSING_REQUIRED_CONTRIBUTION
     )
@@ -7311,7 +7311,7 @@ def test_operative_table_reading_witness_follows_content_child_order() -> None:
     _programme, produced, history, _assemble = _excluded_programme_plan()
     for name, payload in payloads.items():
         received = _consume_owned_original(payload)
-        assert received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+        assert received.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
         assert received.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
         assert not hasattr(received, "full_work_checked_origin")
         assert [row.section_eid for row in received.sections] == ["sec_1"]
@@ -7343,7 +7343,7 @@ def test_operative_table_reading_witness_follows_content_child_order() -> None:
             history_account=history,
         )
         assert planned is not None
-        assert planned.status is EffectiveTimeProgrammeStatus.CONSUMED
+        assert planned.programme_status is EffectiveTimeProgrammeStatus.CONSUMED
         projection = planned.history_projection
         assert type(projection) is ProgrammeHistoryProjection
         assert projection.whole_work_programme is FinlandPlanComputationStatus.NOT_COMPUTED
@@ -7378,7 +7378,7 @@ def test_operative_table_reading_witness_follows_content_child_order() -> None:
         + "</hcontainer>"
     )
     withheld = _consume_owned_original(incomplete)
-    assert withheld.status is WholeWorkOriginalConsumptionStatus.WITHHELD
+    assert withheld.consumption_status is WholeWorkOriginalConsumptionStatus.WITHHELD
     assert withheld.withhold_reason is (
         WholeWorkOriginalWithholdReason.MISSING_REQUIRED_CONTRIBUTION
     )
@@ -7390,7 +7390,7 @@ def test_operative_table_reading_witness_follows_content_child_order() -> None:
         history_account=history,
     )
     assert planned_withheld is not None
-    assert planned_withheld.status is EffectiveTimeProgrammeStatus.WITHHELD
+    assert planned_withheld.programme_status is EffectiveTimeProgrammeStatus.WITHHELD
     assert planned_withheld.withhold_reason is (
         EffectiveTimeProgrammeWithholdReason.PROGRAMME_WITHHELD
     )
@@ -7450,7 +7450,7 @@ def test_table_header_and_data_cells_keep_distinct_section_roots() -> None:
     projections = {}
     for role, payload in payloads.items():
         received = _consume_owned_original(payload)
-        assert received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+        assert received.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
         assert received.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
         assert not hasattr(received, "full_work_checked_origin")
         assert [row.section_eid for row in received.sections] == ["sec_1"]
@@ -7574,7 +7574,7 @@ def test_table_header_and_data_cells_keep_distinct_section_roots() -> None:
             history_account=history,
         )
         assert planned is not None
-        assert planned.status is EffectiveTimeProgrammeStatus.CONSUMED
+        assert planned.programme_status is EffectiveTimeProgrammeStatus.CONSUMED
         projection = planned.history_projection
         assert type(projection) is ProgrammeHistoryProjection
         assert projection.whole_work_programme is FinlandPlanComputationStatus.NOT_COMPUTED
@@ -7610,7 +7610,7 @@ def test_whole_work_programme_withholds_substituted_later_amendment_bytes() -> N
     composition = compute_finland_body_fragment_composition(request)
     received = composition.whole_work_original
     assert composition.observation_genesis.outcome is EnactmentGenesisOutcome.CONTRADICTED
-    assert received.status is WholeWorkOriginalConsumptionStatus.WITHHELD
+    assert received.consumption_status is WholeWorkOriginalConsumptionStatus.WITHHELD
     assert received.withhold_reason is WholeWorkOriginalWithholdReason.OUTCOME_NOT_PRODUCED
     assert received.sections == ()
     assert composition.source_owned_closure.closed is False
@@ -7639,7 +7639,7 @@ def test_whole_work_programme_accepts_a_source_that_lacks_one_family() -> None:
     composition = compute_finland_body_fragment_composition(request)
     assert composition.observation_genesis.original_content_membership is None
     received = composition.whole_work_original
-    assert received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert received.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert received.work_id == "1999/1"
     assert [row.section_eid for row in received.sections] == ["sec_1"]
     assert "termi" in received.sections[0].content_text
@@ -7679,7 +7679,7 @@ def test_same_joined_inline_text_keeps_distinct_span_roots() -> None:
         bss, raw, revision_id = _closed_bss(payload=payload, work_id=work_id)
         request = _genesis_request(bss, raw, revision_id)
         received = compute_finland_body_fragment_composition(request).whole_work_original
-        assert received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+        assert received.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
         return received.sections[0]
 
     first = _received("ennen <i>termi</i> jälkeen", "1999/1")
@@ -8114,7 +8114,7 @@ def test_process_programme_uses_admitted_parent_body_not_a_corpus_reread(
     assert parent_rereads == []
     assert received
     programme = received[0]
-    assert programme.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert programme.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert programme.work_id == parent_id
     assert programme.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
     assert not hasattr(programme, "full_work_checked_origin")
@@ -8258,7 +8258,7 @@ def test_process_pinned_universe_names_original_enactment_and_keeps_other_work_c
     assert compose_calls[0]["work_id"] == "2023/127"
     assert compose_calls[0]["payload"] == payload_2023
     assert compose_calls[0]["source_universe"] == pinned
-    assert programme_2023.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert programme_2023.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert programme_2023.work_id == "2023/127"
     assert len(programme_2023.sections) == 9
     assert {
@@ -8282,7 +8282,7 @@ def test_process_pinned_universe_names_original_enactment_and_keeps_other_work_c
     assert compose_calls[0]["work_id"] == "2010/373"
     assert compose_calls[0]["payload"] == payload_2010
     assert compose_calls[0]["source_universe"] == pinned
-    assert programme_2010.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert programme_2010.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert programme_2010.work_id == "2010/373"
     assert [section.section_eid for section in programme_2010.sections] == [
         f"sec_{index}" for index in range(1, 6)
@@ -8373,9 +8373,9 @@ def test_effective_time_planner_consumes_programme_and_selects_owned_history(
     assert planned.withhold_reason is not (
         EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
     )
-    assert planned.programme.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert planned.programme.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert planned.programme.work_id == "2023/127"
-    assert planned.status is EffectiveTimeProgrammeStatus.CONSUMED
+    assert planned.programme_status is EffectiveTimeProgrammeStatus.CONSUMED
     assert type(planned.plan_result) is Produced
     assert planned.plan_result.account.account_root == (
         evidence.ingress.checked_plan.product.account.account_root
@@ -8480,7 +8480,7 @@ def test_effective_time_planner_consumes_programme_and_selects_owned_history(
         as_of=chosen.transition_instant,
         occurrence_id=chosen.compiled_occurrence_root,
     )
-    assert selected.status is OwnedHistorySelectionStatus.TRANSITION_SUCCESSOR
+    assert selected.selection_status is OwnedHistorySelectionStatus.TRANSITION_SUCCESSOR
     assert selected.exclusion_relation_root is None
     assert selected.checked_transition_outcome_root == chosen.checked_transition_outcome_root
     assert selected.terminal_root == chosen.terminal_root
@@ -8490,7 +8490,7 @@ def test_effective_time_planner_consumes_programme_and_selects_owned_history(
         as_of="2000-01-01",
         occurrence_id=chosen.compiled_occurrence_root,
     )
-    assert earlier.status is OwnedHistorySelectionStatus.NOT_YET
+    assert earlier.selection_status is OwnedHistorySelectionStatus.NOT_YET
     assert earlier.terminal_root == chosen.terminal_root
     assert selected.projection_root == state.projection_root
     assert selected.claims_legal_state is False
@@ -8545,12 +8545,12 @@ def test_effective_time_planner_withholds_an_incomplete_programme() -> None:
     evidence = run.result.checked_transition_history_evidence[0]
     planned = evidence.programme_consumption
     assert planned is not None
-    assert planned.status is EffectiveTimeProgrammeStatus.WITHHELD
+    assert planned.programme_status is EffectiveTimeProgrammeStatus.WITHHELD
     assert planned.withhold_reason is (
         EffectiveTimeProgrammeWithholdReason.PROGRAMME_WITHHELD
     )
     assert planned.history_projection is None
-    assert planned.programme.status is WholeWorkOriginalConsumptionStatus.WITHHELD
+    assert planned.programme.consumption_status is WholeWorkOriginalConsumptionStatus.WITHHELD
     assert planned.programme.withhold_reason is (
         WholeWorkOriginalWithholdReason.MISSING_REQUIRED_CONTRIBUTION
     )
@@ -8767,7 +8767,7 @@ def test_archive_statute_repeats_programme_history_and_planner_consumers(
         EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
     )
     received = planned.programme
-    assert received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert received.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert received.work_id == parent_id
     assert received.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
     assert not hasattr(received, "full_work_checked_origin")
@@ -8781,7 +8781,7 @@ def test_archive_statute_repeats_programme_history_and_planner_consumers(
     assert any(
         "Tuomioistuimen on ilmoitettava" in row.content_text for row in received.sections
     )
-    assert planned.status is EffectiveTimeProgrammeStatus.CONSUMED
+    assert planned.programme_status is EffectiveTimeProgrammeStatus.CONSUMED
     assert type(planned.plan_result) is Produced
     assert planned.plan_result.account.whole_work_programme is (
         FinlandPlanComputationStatus.NOT_COMPUTED
@@ -8845,7 +8845,7 @@ def test_archive_statute_repeats_programme_history_and_planner_consumers(
         as_of=history_terminal.transition_instant,
         occurrence_id=history_terminal.compiled_occurrence_root,
     )
-    assert selected.status is OwnedHistorySelectionStatus.TRANSITION_SUCCESSOR
+    assert selected.selection_status is OwnedHistorySelectionStatus.TRANSITION_SUCCESSOR
     assert selected.exclusion_relation_root is None
     assert (
         selected.checked_transition_outcome_root
@@ -8858,7 +8858,7 @@ def test_archive_statute_repeats_programme_history_and_planner_consumers(
         as_of="2000-01-01",
         occurrence_id=history_terminal.compiled_occurrence_root,
     )
-    assert earlier.status is OwnedHistorySelectionStatus.NOT_YET
+    assert earlier.selection_status is OwnedHistorySelectionStatus.NOT_YET
     assert selected.projection_root == state.projection_root
     assert selected.claims_legal_state is False
     assert selected.claims_negative_occupancy is False
@@ -9022,7 +9022,7 @@ def test_evidence_only_revision_stays_out_of_original_and_planner_projection() -
     assert crosswalk.genesis_member_id is None
 
     received = consume_whole_work_original(computation)
-    assert received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert received.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert received.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
     assert not hasattr(received, "full_work_checked_origin")
     assert [row.section_eid for row in received.sections] == ["sec_1"]
@@ -9047,7 +9047,7 @@ def test_evidence_only_revision_stays_out_of_original_and_planner_projection() -
         history_account=history,
     )
     assert planned is not None
-    assert planned.status is EffectiveTimeProgrammeStatus.CONSUMED
+    assert planned.programme_status is EffectiveTimeProgrammeStatus.CONSUMED
     assert planned.claims_legal_state is False
     projection = planned.history_projection
     assert type(projection) is ProgrammeHistoryProjection
@@ -9066,7 +9066,7 @@ def test_evidence_only_revision_stays_out_of_original_and_planner_projection() -
     )
     assert body_only.outcome is EnactmentGenesisOutcome.PRODUCED
     body_received = consume_whole_work_original(body_only)
-    assert body_received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert body_received.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert [row.section_eid for row in body_received.sections] == ["sec_1"]
 
     annex = _numbered_section_act("sec_2", "2", "liite")
@@ -9076,7 +9076,7 @@ def test_evidence_only_revision_stays_out_of_original_and_planner_projection() -
     )
     assert attachment.outcome is EnactmentGenesisOutcome.PRODUCED
     attachment_received = consume_whole_work_original(attachment)
-    assert attachment_received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert attachment_received.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
     attachment_by_eid = {row.section_eid: row for row in attachment_received.sections}
     assert set(attachment_by_eid) == {"sec_1", "sec_2"}
     assert attachment_by_eid["sec_1"].revision_id == "rev:body"
@@ -9093,7 +9093,7 @@ def test_evidence_only_revision_stays_out_of_original_and_planner_projection() -
     )
     assert composite.outcome is EnactmentGenesisOutcome.PRODUCED
     composite_received = consume_whole_work_original(composite)
-    assert composite_received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert composite_received.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert [row.section_eid for row in composite_received.sections] == [
         "sec_1",
         "sec_3",
@@ -9118,7 +9118,7 @@ def test_evidence_only_revision_stays_out_of_original_and_planner_projection() -
     )
     assert duplicated.outcome is EnactmentGenesisOutcome.PRODUCED
     withheld = consume_whole_work_original(duplicated)
-    assert withheld.status is WholeWorkOriginalConsumptionStatus.WITHHELD
+    assert withheld.consumption_status is WholeWorkOriginalConsumptionStatus.WITHHELD
     assert (
         withheld.withhold_reason is WholeWorkOriginalWithholdReason.DUPLICATE_SECTION
     )
@@ -9184,7 +9184,7 @@ def test_source_owned_closure_retains_owner_dispositions_for_pinned_original() -
         request, observation_genesis=genesis
     )
     received = composition.whole_work_original
-    assert received.status is WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert received.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert received.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
     assert composition.account.checked_finland_base_origin is None
     assert [row.section_eid for row in received.sections] == [

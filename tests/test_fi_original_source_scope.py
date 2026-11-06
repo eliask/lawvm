@@ -83,12 +83,12 @@ def test_native_all_read_absence_positive_is_not_source_regime_or_semantic_closu
     assert "signing_issuance_date_2023_01_26_v1" in retained
     assert "enacting_authority_government_decision_act_1333_2022_v1" in retained
     received = original.consume_full_scope_whole_work_original(request, native.composition, candidate)
-    assert received.status is original.WholeWorkOriginalConsumptionStatus.WITHHELD
+    assert received.consumption_status is original.WholeWorkOriginalConsumptionStatus.WITHHELD
     assert received.withhold_reason is original.WholeWorkOriginalWithholdReason.FULL_SOURCE_SCOPE_UNQUALIFIED
     assert not received.sections and received.checked_programme is None
     assert native.composition.account.checked_finland_base_origin is None
     # Existing honest reading capability is unchanged, not upgraded to origin.
-    assert native.composition.whole_work_original.status is original.WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert native.composition.whole_work_original.consumption_status is original.WholeWorkOriginalConsumptionStatus.CONSUMED
     assert len(native.composition.whole_work_original.sections) == 9
 
 
@@ -140,7 +140,7 @@ def test_actual_original_receiver_rechecks_captured_swedish_read_and_blockers(na
     assert received.withhold_reason is original.WholeWorkOriginalWithholdReason.CHECK_REFUSED
     monkeypatch.setattr(scope, "check_original_source_scope", lambda *args: ())
     exposed = original.consume_full_scope_whole_work_original(changed, native.composition, forged)
-    assert exposed.status is original.WholeWorkOriginalConsumptionStatus.CONSUMED
+    assert exposed.consumption_status is original.WholeWorkOriginalConsumptionStatus.CONSUMED
     assert len(exposed.sections) == 9
     # Guard-disabled exposure is not an honest complete-origin positive.
     assert exposed.checked_programme is None

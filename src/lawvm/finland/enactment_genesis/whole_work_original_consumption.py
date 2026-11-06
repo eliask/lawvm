@@ -210,7 +210,7 @@ class WholeWorkOriginalConsumption:
     is a missing observation, not a proved vacancy.
     """
 
-    status: WholeWorkOriginalConsumptionStatus
+    consumption_status: WholeWorkOriginalConsumptionStatus
     work_id: str
     full_work_claim: EnactmentGenesisFullWorkClaim
     sections: tuple[ConsumedOriginalSection | ConstructedOriginalSection, ...]
@@ -252,7 +252,7 @@ class WholeWorkOriginalConsumption:
 
             if type(self.qualified_source_regime) is not QualifiedFinnishOriginalRegime:
                 raise TypeError("qualified source regime has the wrong species")
-        if self.status is WholeWorkOriginalConsumptionStatus.CONSUMED:
+        if self.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED:
             if self.withhold_reason is not None or not self.sections:
                 raise ValueError("a consumed original has sections and no withhold reason")
         elif self.sections or self.withhold_reason is None:
@@ -267,7 +267,7 @@ class WholeWorkOriginalConsumption:
         programme = self.checked_programme
         if (
             type(programme) is not FragmentProgrammeCheckedReference
-            or self.status is not WholeWorkOriginalConsumptionStatus.CONSUMED
+            or self.consumption_status is not WholeWorkOriginalConsumptionStatus.CONSUMED
             or programme.outcome is not FragmentProgrammeCitationOutcome.CITED
             or programme.full_work_checked_origin is not None
             or programme.authorizes_mutation
@@ -307,7 +307,7 @@ def _checked_programme_can_attach(
         return False
     if (
         _checked_programme_depth.get()
-        or received.status is not WholeWorkOriginalConsumptionStatus.CONSUMED
+        or received.consumption_status is not WholeWorkOriginalConsumptionStatus.CONSUMED
     ):
         return False
     return True
@@ -332,7 +332,7 @@ def attach_independently_checked_programme(
     """
     if (
         _checked_programme_depth.get()
-        or received.status is not WholeWorkOriginalConsumptionStatus.CONSUMED
+        or received.consumption_status is not WholeWorkOriginalConsumptionStatus.CONSUMED
     ):
         return received
     from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import (
@@ -613,7 +613,7 @@ def _construct_modern_original_inputs(
         values.append(value)
         structural_roots.append(core)
     original = WholeWorkOriginalConsumption(
-        status=WholeWorkOriginalConsumptionStatus.CONSUMED,
+        consumption_status=WholeWorkOriginalConsumptionStatus.CONSUMED,
         work_id=computation.request.work_id, full_work_claim=computation.account.full_work_claim,
         sections=tuple(sections), withhold_reason=None,
     )
@@ -639,10 +639,10 @@ def _receive_original_body_inputs(
         return None
     sources, reason = _modern_original_source_inputs(computation)
     if reason is not None:
-        if candidate.status is WholeWorkOriginalConsumptionStatus.WITHHELD and candidate.withhold_reason is reason and not candidate.sections:
+        if candidate.consumption_status is WholeWorkOriginalConsumptionStatus.WITHHELD and candidate.withhold_reason is reason and not candidate.sections:
             return _OriginalBodyInputs(candidate, (), ())
         return None
-    if candidate.status is not WholeWorkOriginalConsumptionStatus.CONSUMED or candidate.withhold_reason is not None or len(candidate.sections) != len(sources):
+    if candidate.consumption_status is not WholeWorkOriginalConsumptionStatus.CONSUMED or candidate.withhold_reason is not None or len(candidate.sections) != len(sources):
         return None
     values: list[IRNode] = []
     structural_roots: list[str] = []
@@ -706,7 +706,7 @@ def _original_receipt_header_species_holds(candidate: WholeWorkOriginalConsumpti
         return (
             type(candidate.work_id) is str
             and type(candidate.full_work_claim) is EnactmentGenesisFullWorkClaim
-            and type(candidate.status) is WholeWorkOriginalConsumptionStatus
+            and type(candidate.consumption_status) is WholeWorkOriginalConsumptionStatus
             and type(candidate.sections) is tuple
             and (candidate.withhold_reason is None or type(candidate.withhold_reason) is WholeWorkOriginalWithholdReason)
             and candidate.source_owned_closure is None
@@ -729,7 +729,7 @@ def _withheld_original_receipt_holds(
         _original_receipt_header_species_holds(candidate)
         and candidate.work_id == computation.request.work_id
         and candidate.full_work_claim is computation.account.full_work_claim
-        and candidate.status is WholeWorkOriginalConsumptionStatus.WITHHELD
+        and candidate.consumption_status is WholeWorkOriginalConsumptionStatus.WITHHELD
         and candidate.withhold_reason is reason
         and not candidate.sections
         and candidate.checked_programme is None
@@ -757,8 +757,8 @@ def _modern_original_receipt_holds(
         return False
     sources, reason = _modern_original_source_inputs(computation)
     if reason is not None:
-        return candidate.status is WholeWorkOriginalConsumptionStatus.WITHHELD and candidate.withhold_reason is reason and not candidate.sections
-    if candidate.status is not WholeWorkOriginalConsumptionStatus.CONSUMED or candidate.withhold_reason is not None or len(candidate.sections) != len(sources):
+        return candidate.consumption_status is WholeWorkOriginalConsumptionStatus.WITHHELD and candidate.withhold_reason is reason and not candidate.sections
+    if candidate.consumption_status is not WholeWorkOriginalConsumptionStatus.CONSUMED or candidate.withhold_reason is not None or len(candidate.sections) != len(sources):
         return False
     for source, section in zip(sources, candidate.sections, strict=True):
         if source.plain is not None:
@@ -937,7 +937,7 @@ def _consume_original_from_qualified_genesis(
         )
     ordered = tuple(section for _order, section in sorted(collected, key=lambda item: item[0]))
     return WholeWorkOriginalConsumption(
-        status=WholeWorkOriginalConsumptionStatus.CONSUMED,
+        consumption_status=WholeWorkOriginalConsumptionStatus.CONSUMED,
         work_id=request.work_id,
         full_work_claim=claim,
         sections=ordered,
@@ -951,7 +951,7 @@ def _withheld(
     reason: WholeWorkOriginalWithholdReason,
 ) -> WholeWorkOriginalConsumption:
     return WholeWorkOriginalConsumption(
-        status=WholeWorkOriginalConsumptionStatus.WITHHELD,
+        consumption_status=WholeWorkOriginalConsumptionStatus.WITHHELD,
         work_id=work_id,
         full_work_claim=claim,
         sections=(),
@@ -1283,7 +1283,7 @@ def consume_full_scope_whole_work_original(
     # account is evidence for a scoped receiver, never a full-scope admission.
     if issues or source_scope.blockers or request.claimed_product is not None:
         return WholeWorkOriginalConsumption(
-            status=WholeWorkOriginalConsumptionStatus.WITHHELD,
+            consumption_status=WholeWorkOriginalConsumptionStatus.WITHHELD,
             work_id=request.original.work_id,
             full_work_claim=EnactmentGenesisFullWorkClaim.WITHHELD_FRONTIER,
             sections=(),
