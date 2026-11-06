@@ -24,6 +24,8 @@ authority; nothing here has production authority.
   overlay/background PIT selection).
 - `sorted_insert.bend` — sorted child insertion (the primitive behind
   insert_sorted and move).
+- `shadow_check.py` — opt-in shadow checker: Bend kernels recheck the
+  decisions production owners make during real replays (evidence only).
 - `query.bend`   — selection model (derived label index vs traversal) and
   commitment strength (attrs-blind V0 projection vs full value).
 - `LAWS.bend`    — the human-owned law statements (count: `grep -c '^law '`).
@@ -629,6 +631,54 @@ order from `si.ins` equals production `insert_sorted`.
 
 Not modeled: the Roman-numeral run key (`_run_aware_sort_key_fn`),
 jurisdiction sort keys, and the path walk to the parent.
+
+## Shadow checker over real replays — `shadow_check.py` (opt-in; evidence only)
+
+`shadow_check.py` runs real Finland replays in-process on the host (through
+`lv`) and observes, with `sys.setprofile`, every call to a production owner
+that has a Bend kernel. It matches calls by code object, so calls through
+any import alias are seen. Nothing in `src/` is changed or wrapped. Each
+observed decision (inputs plus the production answer) is encoded as Nat
+records, and the pinned Bend binary recomputes the answer in the offline
+sandbox. Every decision is accounted for: either checked (model ==
+production) or out of profile with a named reason. A checked disagreement
+fails the run. For each owner that has a checked decision, one corrupted
+production answer is also submitted, and it must be refuted (negative
+control).
+
+| production owner | kernel |
+| --- | --- |
+| `address_closed_profile_refusals` | `legal_state.bend` |
+| `timeline_selection._select_active_version_after_scope_gate` | `rail.bend` |
+| `operation_calculus.derive_operation_outcome` | `seam.bend` |
+| `selected_legal_state_cut._select_locus` | `cut.bend` |
+| `op_ordering._admit_same_moment_conflicts` | census only (no kernel input) |
+
+Usage: `shadow_check.py <parent>@<as_of> ...`, or
+`controlled:single@2100-01-01` / `controlled:dependent@2102-01-01`.
+
+Measured on master 61954c2c8 (2023/127, 2024/716, 2009/1, 2010/1,
+2015/1301, 2016/258 and 2002/738, official_consolidation):
+
+- Every real replay refuses. The transparent-direct-section family refuses
+  with `selected_legal_state_cut_unavailable` (`missing_checked_base_origin`,
+  `history_not_compiled`). 2002/738 refuses at parent composition.
+- Before refusing, the only modeled-owner decisions are 3 occupancy checks
+  on 2023/127. All 3 agree, and the corrupted answer is refuted.
+- The FI path never calls `derive_operation_outcome` or same-moment
+  admission. Those two kernels have no real-replay subject.
+- CONTROLLED subjects (not real replays): the test fixtures of
+  `tests/test_selected_legal_state_cut.py` (`_capture` +
+  `compute_selected_legal_state`). These give 17/17 selection decisions and
+  5/5 in-profile cut-locus decisions in agreement; 1 locus is out of profile
+  (a facet locus).
+
+Honest limits: this is a bridge, not a check of production. With master
+refusing before selection and apply, the real-replay coverage is 3
+decisions. Selection is out of profile for territory, applicability,
+expiring repeal placeholders, non-ISO expiries and equal effective dates
+within one rail. The cut is out of profile for facet loci, crosswalk
+reasons and base content mismatch. The checker is not part of any gate.
 
 ## Status of the laws added for the core architecture
 
