@@ -18,6 +18,10 @@ set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 
+# Every `uv run`/`uv sync` in the gate uses uv.lock exactly. A pyproject edit
+# without a matching lock refresh fails here instead of re-resolving silently.
+export UV_LOCKED=1
+
 # The canonical gate is one aggregate workload: ruff, ty, ownership/boundary
 # checks, the selected xdist shard(s), and release hygiene.  Cap that workload
 # once at the process-group boundary.  A per-shard wrapper is not equivalent:

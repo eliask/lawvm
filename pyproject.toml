@@ -89,6 +89,8 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.uv]
+# Oldest uv verified to honour the relative exclude-newer cooldown below.
+required-version = ">=0.13.7"
 exclude-newer = "1 day"
 constraint-dependencies = [
   "certifi>=2026.10.23",
