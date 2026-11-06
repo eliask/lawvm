@@ -3,7 +3,7 @@
 //   uv run python scripts/generate_viewer_finding_catalog.py
 // or the matching registry ratchet test.
 window.LAWVM_FINDING_CATALOG = {
-  "count": 435,
+  "count": 432,
   "findings": {
     "APPLY.ATOMIC_SUBSECTION_RELABEL_EXPIRED_TERMINAL_CONSUMED": {
       "description": "an atomic subsection relabel consumed one occupied terminal slot whose exact typed replay-history owner had expired",
@@ -3116,30 +3116,6 @@ window.LAWVM_FINDING_CATALOG = {
       "owner": "compile_result",
       "phase": "timeline",
       "role": "obligation"
-    },
-    "TIME.FI_RECOGNIZER_EFFECT_HISTORY_COALESCED": {
-      "description": "Finland primary and uncovered-repeal recognizer emissions of one closed repeal-family pair, proven to share one source occurrence, were conserved in one typed history-coalescence account",
-      "enforcement": "info",
-      "family": "audit",
-      "owner": "apply_loop_state",
-      "phase": "temporal_postprocessing",
-      "role": "observation"
-    },
-    "TIME.FI_SNAPSHOT_OWNERSHIP_ASYMMETRY_MERGED": {
-      "description": "Finland same-effect replacement emissions of one proven source occurrence with unresolved versus complete-subtree snapshot ownership were conserved under complete-subtree semantics",
-      "enforcement": "info",
-      "family": "audit",
-      "owner": "apply_loop_state",
-      "phase": "temporal_postprocessing",
-      "role": "observation"
-    },
-    "TIME.FI_SOURCE_COMPLETE_SCAFFOLD_HISTORY_MERGED": {
-      "description": "Finland source-complete chapter insert and redundant uncovered scaffold emissions of one proven source occurrence were conserved under the source-complete row's ownership semantics",
-      "enforcement": "info",
-      "family": "audit",
-      "owner": "apply_loop_state",
-      "phase": "temporal_postprocessing",
-      "role": "observation"
     },
     "TIME.MATERIALIZATION_BASE_IDENTITY_MISSING": {
       "description": "base-less PIT materialization used the compatibility statute-id placeholder because no authoritative base statute identity was provided",

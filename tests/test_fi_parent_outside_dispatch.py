@@ -762,7 +762,6 @@ def _empty_zero_output_process_evidence(
     """Empty ordinary rails for a ZERO_OUTPUT co-parent sibling."""
 
     from lawvm.finland.apply_loop_state import (
-        FinlandTimelineHistoryCoalescenceResult,
         admit_final_timeline_candidates,
     )
     from lawvm.finland.process_result_builder import FinlandCompositionProcessEvidence
@@ -778,13 +777,6 @@ def _empty_zero_output_process_evidence(
         returned_revision=revision,
         resolved_operations=(),
         applied_members=(),
-        coalescence=FinlandTimelineHistoryCoalescenceResult(
-            input_items=(),
-            candidates=(),
-            recognizer_accounts=(),
-            snapshot_ownership_accounts=(),
-            source_complete_scaffold_accounts=(),
-        ),
         candidate_admission=admit_final_timeline_candidates(
             (),
             amendment_id=amendment_id,

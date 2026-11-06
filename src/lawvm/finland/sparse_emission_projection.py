@@ -400,7 +400,7 @@ def check_finland_emission_projection(
     for rop in (*process.resolved_operations, *(m.rop for m in process.applied_members), *(m.source_rop for m in process.applied_members if m.source_rop is not None)):
         if rop.op.lo is not None and not any(rop.op.lo is op for op in affected):
             affected.append(rop.op.lo)
-    for operation in (*process.coalescence.input_items, *process.coalescence.candidates, *process.candidate_admission.input_items, *process.candidate_admission.accepted_items, *(r.item for r in process.candidate_admission.rejected_items), *process.emitted_operations):
+    for operation in (*process.candidate_admission.input_items, *process.candidate_admission.accepted_items, *(r.item for r in process.candidate_admission.rejected_items), *process.emitted_operations):
         if not any(operation is op for op in affected):
             affected.append(operation)
     affected_operations = tuple(affected)
@@ -439,8 +439,6 @@ def check_finland_emission_projection(
         refuse(FiSparseProjectionReason.PAIR_MISSING, "pairs.missing", "an accepted occurrence, including identity, lacks its actual pair")
     if not same(inputs, process.candidate_admission.accepted_items) or not same(outputs, process.emitted_operations):
         refuse(FiSparseProjectionReason.POPULATION, "population", "pair inputs/outputs differ from ordered accepted/final occurrences")
-    if not same(process.coalescence.input_items, process.coalescence.candidates) or not same(process.coalescence.candidates, process.candidate_admission.input_items):
-        refuse(FiSparseProjectionReason.POPULATION, "population.coalescence", "non-identity coalescence is outside this projection relation")
     if len({id(op) for op in inputs}) != len(inputs) or len({id(op) for op in outputs}) != len(outputs):
         refuse(FiSparseProjectionReason.ENDPOINT_MISMATCH, "pairs.endpoints", "pair endpoints repeat actual occurrences")
     if any(any(pair.candidate_operation is rejected.item for rejected in process.candidate_admission.rejected_items) for pair in pairs):

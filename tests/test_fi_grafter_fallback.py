@@ -88,7 +88,6 @@ from lawvm.finland.amendment_chapter_precreate import _pre_create_amendment_chap
 from lawvm.finland.apply_ops_executor import _apply_ops_to_tree_typed
 from lawvm.finland.apply_loop_state import (
     AmendmentOpIdPopulationAccount,
-    FI_TIMELINE_HISTORY_SOURCE_COMPLETE_SCAFFOLD_MERGE_FINDING_KIND,
     PrimaryTimelineOwnership,
 )
 from lawvm.finland.apply_payload_ops import (
@@ -10513,13 +10512,6 @@ def test_combined_root_insert_ranges_keep_trailing_sections_under_source_chapter
     assert "chapter:5c/section:20h" in sections
     assert "chapter:6/section:20a" not in sections
     assert "chapter:6/section:20h" not in sections
-    # The 2014/250 chapter 5c scaffold pair carries no source anchor, so it is
-    # not proven to be one source occurrence and is not merged.
-    assert not any(
-        finding.kind
-        == FI_TIMELINE_HISTORY_SOURCE_COMPLETE_SCAFFOLD_MERGE_FINDING_KIND
-        for finding in master.findings
-    )
 
 
 @pytest.mark.parametrize(

@@ -1,3 +1,4 @@
+from collections.abc import Iterator
 import copy
 import datetime as dt
 import hashlib
@@ -66,6 +67,8 @@ from lawvm.finland.process_temporal_postprocessing import (
 )
 from tests.corpus_pin_helpers import replay_xml_for_test
 from lawvm.core.timeline import compile_timelines
+from lawvm.core.timeline import compile_timelines_ex
+from lawvm.core.timeline_occurrence import TimelineProducerIdentityCollisionError
 from lawvm.core.timeline import materialize_pit_ex
 from lawvm.core.timeline import select_active_version
 from lawvm.core.timeline import materialize_pit
@@ -124,12 +127,7 @@ from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks
 from lawvm.finland.johtolause.totality import ParseTotalityPolicy
 from lawvm.core.timeline_addresses import _retarget_root_node
-from lawvm.finland.apply_loop_state import (
-    FI_TIMELINE_HISTORY_RECOGNIZER_EFFECT_COALESCENCE_FINDING_KIND,
-    FI_TIMELINE_HISTORY_SNAPSHOT_OWNERSHIP_ASYMMETRY_FINDING_KIND,
-    FinlandTimelineHistoryCoalescenceResult,
-    FinlandTimelineHistoryCoalescenceSubject,
-)
+from lawvm.finland.apply_loop_state import TimelineCandidateIdentityAdmission
 from tests.corpus_pin_helpers import pinned_replay
 from lawvm.finland.statute import ReplayResult, ReplayState, StatuteContext
 from lawvm.finland.xml_ir import fi_xml_to_ir_node
@@ -3331,11 +3329,6 @@ def test_replay_xml_cross_layout_wrapper_exclusion_reaches_full_process() -> Non
     assert hashlib.sha256(materialized_bytes).hexdigest() == (
         "779563ddeb2db0ae73df5112e4278dffae6ff735dfedaa411ea511c15074f040"
     )
-    assert not any(
-        finding.kind == FI_TIMELINE_HISTORY_RECOGNIZER_EFFECT_COALESCENCE_FINDING_KIND
-        for finding in replay.findings
-    )
-
     wrapper_exclusions = tuple(
         finding
         for finding in replay.findings
@@ -6599,11 +6592,6 @@ def test_replay_xml_2009_617_moves_sections_39_to_41_into_inserted_chapter_4a() 
     assert hashlib.sha256(materialized_bytes).hexdigest() == (
         "d49444b24206911c340c1e7b81f10f95cf1715ced5a736636379da75efcfcd58"
     )
-    assert not any(
-        finding.kind == FI_TIMELINE_HISTORY_SNAPSHOT_OWNERSHIP_ASYMMETRY_FINDING_KIND
-        for finding in replay.findings
-    )
-
     for label in ("39", "40", "41"):
         sec_in_4a = replay.materialized_state.find_section(label, "4a")
         assert sec_in_4a is not None, f"§{label} must be moved into chapter 4a after 2016/533"
@@ -6612,12 +6600,11 @@ def test_replay_xml_2009_617_moves_sections_39_to_41_into_inserted_chapter_4a() 
         assert sec_in_4 is None, f"§{label} must not remain in chapter 4 after move to 4a"
 
 
-# Test-side reference oracle: the 41 same-effect pairs that the retired
-# production statute manifest used to coalesce.  Production coalesces only
-# a pair proven to be one source occurrence; this table checks that the
-# real reference pairs reach the merge without that proof and stay two
+# Test-side reference: the 41 same-effect pairs that the retired production
+# statute manifest used to merge.  Production no longer merges any pair;
+# this table names the real subjects the corpus regression checks stay two
 # rows.  src/ never imports it.
-_FI_HISTORY_COALESCENCE_REFERENCE_ROWS: tuple[
+_FI_HISTORY_REFERENCE_ROWS: tuple[
     tuple[str, str, StructuralAction, tuple[tuple[str, str], ...], str, str],
     ...,
 ] = (
@@ -6665,20 +6652,28 @@ _FI_HISTORY_COALESCENCE_REFERENCE_ROWS: tuple[
 )
 
 
-def _fi_history_coalescence_reference_subjects() -> frozenset[
-    FinlandTimelineHistoryCoalescenceSubject
-]:
-    return frozenset(
-        FinlandTimelineHistoryCoalescenceSubject(
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _FiHistoryReferencePair:
+    """One same-effect pair the retired statute manifest used to merge."""
+
+    parent_statute_id: str
+    amendment_id: str
+    action: StructuralAction
+    target: LegalAddress
+    recognizer_rule_ids: frozenset[str]
+
+
+def _fi_history_reference_pairs() -> tuple[_FiHistoryReferencePair, ...]:
+    return tuple(
+        _FiHistoryReferencePair(
             parent_statute_id=parent,
             amendment_id=amendment,
             action=action,
             target=LegalAddress(path=target_path),
-            retained_recognizer_rule_id=retained,
-            coalesced_recognizer_rule_id=coalesced,
+            recognizer_rule_ids=frozenset({first_rule, second_rule}),
         )
-        for parent, amendment, action, target_path, retained, coalesced in (
-            _FI_HISTORY_COALESCENCE_REFERENCE_ROWS
+        for parent, amendment, action, target_path, first_rule, second_rule in (
+            _FI_HISTORY_REFERENCE_ROWS
         )
     )
 
@@ -6688,112 +6683,104 @@ def _fi_history_coalescence_reference_subjects() -> frozenset[
 # artifact flip from rejected to accepted at a calendar rollover (2013/588
 # flipped at 2026-09-01), changing the replayed population with no code or
 # data change.
-_FI_HISTORY_MIGRATION_PIN_AS_OF = dt.date(2026, 8, 31)
+_FI_HISTORY_REFERENCE_PIN_AS_OF = dt.date(2026, 8, 31)
 
 
 @pytest.fixture
-def fi_history_migration_pinned_as_of() -> Any:
-    previous = pin_selection_as_of(_FI_HISTORY_MIGRATION_PIN_AS_OF)
+def fi_history_reference_pinned_as_of() -> Iterator[None]:
+    previous = pin_selection_as_of(_FI_HISTORY_REFERENCE_PIN_AS_OF)
     try:
         yield
     finally:
         pin_selection_as_of(previous)
 
 
-class _ReferencePairsObservedAtMerge(BaseException):
-    """Private stop signal: every reference amendment reached the merge."""
+class _ReferencePairsObservedAtAdmission(BaseException):
+    """Private stop signal: every reference amendment reached admission."""
 
 
-# One real parent per recognizer family.  Each reaches the final history merge
-# on the pinned corpus; neither emission of any reference pair there carries a
-# source anchor, so no pair is proven to be one source occurrence.
-_FI_HISTORY_UNPROVEN_OCCURRENCE_CORPUS_PARENTS = (
+# One real parent per recognizer family (repeal, snapshot ownership, source-
+# complete scaffold), plus 1982/710 with two amendments.  Each reaches final
+# candidate admission on the pinned corpus.
+_FI_HISTORY_REFERENCE_CORPUS_PARENTS = (
     "1963/473",
     "1965/219",
+    "1982/710",
     "2009/617",
 )
 
 
+def _fi_history_reference_base() -> IRStatute:
+    return IRStatute(
+        statute_id="reference-base",
+        title="History reference base",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+    )
+
+
 @pytest.mark.parametrize(
     "reference_parent_id",
-    _FI_HISTORY_UNPROVEN_OCCURRENCE_CORPUS_PARENTS,
+    _FI_HISTORY_REFERENCE_CORPUS_PARENTS,
 )
-def test_fi_history_reference_pairs_without_one_proven_occurrence_stay_two_rows(
+def test_fi_history_reference_pairs_stay_two_rows_and_collide(
     reference_parent_id: str,
     monkeypatch: pytest.MonkeyPatch,
-    fi_history_migration_pinned_as_of: None,
+    fi_history_reference_pinned_as_of: None,
 ) -> None:
-    """The retired manifest's real pairs are not coalesced by the generic rule.
+    """The retired manifest's real pairs reach admission unmerged.
 
-    Each reference pair reaches the production merge as two same-effect rows of
-    the recognizer family the retired manifest named, with no resolved source
-    occurrence.  The merge keeps both rows and records no account, leaving the
-    pair to the producer-identity check downstream.
+    Each reference pair arrives at final candidate admission as two
+    same-effect rows of two recognizers with no resolved source occurrence.
+    Admission accepts both (distinct operation ids), and the core
+    producer-identity check refuses the pair.  The upstream frontier is that
+    recovery re-emits an effect the primary lane already covers.
     """
 
     import lawvm.finland.process_pipeline as process_pipeline
 
-    subjects = tuple(
-        subject
-        for subject in _fi_history_coalescence_reference_subjects()
-        if subject.parent_statute_id == reference_parent_id
+    pairs = tuple(
+        pair
+        for pair in _fi_history_reference_pairs()
+        if pair.parent_statute_id == reference_parent_id
     )
-    assert subjects
-    pending_amendments = {subject.amendment_id for subject in subjects}
+    assert pairs
+    pending_amendments = {pair.amendment_id for pair in pairs}
     observed: dict[
-        FinlandTimelineHistoryCoalescenceSubject,
-        tuple[
-            tuple[LegalOperation, ...],
-            FinlandTimelineHistoryCoalescenceResult,
-        ],
+        _FiHistoryReferencePair,
+        tuple[tuple[LegalOperation, ...], TimelineCandidateIdentityAdmission],
     ] = {}
-    real_coalescer = process_pipeline.coalesce_final_timeline_history_candidates
+    real_admission = process_pipeline.admit_final_timeline_candidates
 
-    def observing_coalescer(
+    def observing_admission(
         candidates: tuple[LegalOperation, ...],
         *,
-        parent_statute_id: str,
         amendment_id: str,
-        strict_profile: StrictProfile | None = None,
-    ) -> FinlandTimelineHistoryCoalescenceResult:
-        result = real_coalescer(
-            candidates,
-            parent_statute_id=parent_statute_id,
-            amendment_id=amendment_id,
-            strict_profile=strict_profile,
-        )
-        for subject in subjects:
-            if (
-                subject.parent_statute_id != parent_statute_id
-                or subject.amendment_id != amendment_id
-                or subject in observed
-            ):
+    ) -> TimelineCandidateIdentityAdmission:
+        admission = real_admission(candidates, amendment_id=amendment_id)
+        for pair in pairs:
+            if pair.amendment_id != amendment_id or pair in observed:
                 continue
-            recognizers = {
-                subject.retained_recognizer_rule_id,
-                subject.coalesced_recognizer_rule_id,
-            }
-            observed[subject] = (
+            observed[pair] = (
                 tuple(
                     operation
                     for operation in candidates
-                    if operation.target == subject.target
-                    and operation.action is subject.action
-                    and operation.witness_rule_id in recognizers
+                    if operation.target == pair.target
+                    and operation.action is pair.action
+                    and operation.witness_rule_id in pair.recognizer_rule_ids
                 ),
-                result,
+                admission,
             )
             pending_amendments.discard(amendment_id)
         if not pending_amendments:
-            raise _ReferencePairsObservedAtMerge
-        return result
+            raise _ReferencePairsObservedAtAdmission
+        return admission
 
     monkeypatch.setattr(
         process_pipeline,
-        "coalesce_final_timeline_history_candidates",
-        observing_coalescer,
+        "admit_final_timeline_candidates",
+        observing_admission,
     )
-    with pytest.raises(_ReferencePairsObservedAtMerge):
+    with pytest.raises(_ReferencePairsObservedAtAdmission):
         replay_xml_for_test(
             reference_parent_id,
             mode="official_consolidation",
@@ -6801,28 +6788,100 @@ def test_fi_history_reference_pairs_without_one_proven_occurrence_stay_two_rows(
             oracle_selector=ConsolidatedArtifactSelector.bench_comparable(),
         )
 
-    assert set(observed) == set(subjects)
-    for subject, (rows, result) in observed.items():
-        assert sorted(operation.witness_rule_id or "" for operation in rows) == sorted(
-            (
-                subject.retained_recognizer_rule_id,
-                subject.coalesced_recognizer_rule_id,
-            )
+    assert set(observed) == set(pairs)
+    for pair, (rows, admission) in observed.items():
+        assert frozenset(operation.witness_rule_id for operation in rows) == (
+            pair.recognizer_rule_ids
         )
+        assert len(rows) == 2
         identities = tuple(project_operation_identity(operation) for operation in rows)
         assert identities[0].effect_id
-        assert {identity.effect_id for identity in identities} == {
-            identities[0].effect_id
-        }
+        assert identities[0].effect_id == identities[1].effect_id
         assert all(identity.occurrence_id is None for identity in identities)
         assert all(
-            any(candidate is operation for candidate in result.candidates)
+            any(accepted is operation for accepted in admission.accepted_items)
             for operation in rows
         )
-        assert result.candidates == result.input_items
-        assert result.recognizer_accounts == ()
-        assert result.snapshot_ownership_accounts == ()
-        assert result.source_complete_scaffold_accounts == ()
+        with pytest.raises(TimelineProducerIdentityCollisionError):
+            compile_timelines_ex(_fi_history_reference_base(), list(rows))
+
+
+def test_fi_history_duplicate_pair_is_recovery_lane_only_and_absent_under_strict(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Process 1992/321 on the 1965/219 base, default and strict.
+
+    Default processing reaches final candidate admission with both the
+    source-complete chapter 3a insert and the uncovered-recovery scaffold for
+    the same effect, unmerged.  The strict ingestion profile forbids
+    uncovered-body recovery, so only the primary row reaches admission and no
+    duplicate arises.
+    """
+
+    import lawvm.finland.process_pipeline as process_pipeline
+    from lawvm.finland.corpus import get_corpus_store
+    from lawvm.finland.helpers import _fi_label_postprocessor
+    from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
+
+    store = get_corpus_store()
+    parent_xml = store.read_source("1965/219")
+    assert parent_xml is not None
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    real_admission = process_pipeline.admit_final_timeline_candidates
+    chapter_3a = LegalAddress(path=(("chapter", "3a"),))
+
+    def admitted_chapter_3a_rows(
+        strict_profile: StrictProfile | None,
+    ) -> tuple[LegalOperation, ...]:
+        seen: list[tuple[LegalOperation, ...]] = []
+
+        def observing_admission(
+            candidates: tuple[LegalOperation, ...],
+            *,
+            amendment_id: str,
+        ) -> TimelineCandidateIdentityAdmission:
+            seen.append(tuple(candidates))
+            return real_admission(candidates, amendment_id=amendment_id)
+
+        monkeypatch.setattr(
+            process_pipeline,
+            "admit_final_timeline_candidates",
+            observing_admission,
+        )
+        process_pipeline.process_muutoslaki(
+            ProcessAmendmentRequest(
+                amendment_id="1992/321",
+                state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+                ctx=context,
+                replay_mode="legal_pit",
+                parent_id="1965/219",
+                corpus=store,
+                strict_profile=strict_profile,
+            ),
+            ProcessAmendmentSinks(),
+        )
+        assert len(seen) == 1
+        return tuple(
+            operation
+            for operation in seen[0]
+            if operation.target == chapter_3a
+            and operation.action is StructuralAction.INSERT
+        )
+
+    default_rows = admitted_chapter_3a_rows(None)
+    assert {operation.witness_rule_id for operation in default_rows} == {
+        "fi.timeline.source_complete_chapter_insert_occupied_replacement.v1",
+        "fi.recovery.uncovered_chapter_scaffold",
+    }
+    identities = tuple(project_operation_identity(row) for row in default_rows)
+    assert len(identities) == 2
+    assert identities[0].effect_id == identities[1].effect_id
+    assert all(identity.occurrence_id is None for identity in identities)
+
+    strict_rows = admitted_chapter_3a_rows(FINLAND_INGESTION_V1)
+    assert [operation.witness_rule_id for operation in strict_rows] == [
+        "fi.timeline.source_complete_chapter_insert_occupied_replacement.v1",
+    ]
 
 
 @pytest.mark.slow

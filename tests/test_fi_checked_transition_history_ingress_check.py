@@ -3516,7 +3516,7 @@ def _run_parent_receiving_replay(
                                     ),
                                     sum(
                                         operation is capture.emitted_operation
-                                        for operation in terminal.process_evidence.coalescence.input_items
+                                        for operation in terminal.process_evidence.candidate_admission.input_items
                                     ),
                                     type(
                                         ingress_check._finland_parent_member_emission_correspondence_from_capture(
@@ -18934,7 +18934,7 @@ def test_fi_projection_empty_with_incomplete_ordinary_coverage_still_core_refuse
     _assert_unresolved_reference_custody(
         execution,
         expected_constructed_members=process.applied_members,
-        expected_coalescence=process.coalescence.input_items,
+        expected_coalescence=process.candidate_admission.input_items,
         expected_emissions=process.emitted_operations,
     )
     core_findings = _findings(execution)
@@ -22340,7 +22340,6 @@ def test_nonzero_wave_conserves_checked_wave_and_parser_origin_accounts(
 
     from lawvm.finland import replay_products as product_owner
     from lawvm.finland.apply_loop_state import (
-        FinlandTimelineHistoryCoalescenceResult,
         admit_final_timeline_candidates,
     )
     from lawvm.finland.parser_operation_partition_check import (
@@ -22371,13 +22370,6 @@ def test_nonzero_wave_conserves_checked_wave_and_parser_origin_accounts(
         returned_revision=initial_rev,
         resolved_operations=(),
         applied_members=(),
-        coalescence=FinlandTimelineHistoryCoalescenceResult(
-            input_items=(),
-            candidates=(),
-            recognizer_accounts=(),
-            snapshot_ownership_accounts=(),
-            source_complete_scaffold_accounts=(),
-        ),
         candidate_admission=admit_final_timeline_candidates(
             (),
             amendment_id=outside_t.source_work_id,

@@ -35,7 +35,6 @@ if TYPE_CHECKING:
     from lawvm.finland.apply_loop_state import (
         AppliedGroupMemberEvidence,
         AmendmentTransactionRollback,
-        FinlandTimelineHistoryCoalescenceResult,
         TimelineCandidateIdentityAdmission,
     )
     from lawvm.finland.checked_transition_history_ingress import (
@@ -405,7 +404,6 @@ class FinlandCompositionProcessEvidence:
     returned_revision: int
     resolved_operations: tuple["ResolvedOp", ...]
     applied_members: tuple["AppliedGroupMemberEvidence", ...]
-    coalescence: "FinlandTimelineHistoryCoalescenceResult"
     candidate_admission: "TimelineCandidateIdentityAdmission"
     emitted_operations: tuple[LegalOperation, ...]
     member_emission_captures: tuple[FiAppliedMemberEmissionCapture | FiProjectedSparseMemberEmissionCapture, ...]
@@ -427,7 +425,6 @@ class FinlandCompositionProcessEvidence:
         from lawvm.finland.apply_loop_state import (
             AppliedGroupMemberEvidence,
             AmendmentTransactionRollback,
-            FinlandTimelineHistoryCoalescenceResult,
             TimelineCandidateIdentityAdmission,
         )
         from lawvm.finland.ops import ResolvedOp
@@ -463,8 +460,6 @@ class FinlandCompositionProcessEvidence:
             for member in self.applied_members
         ):
             raise TypeError("process composition applied members must be exact member evidence")
-        if type(self.coalescence) is not FinlandTimelineHistoryCoalescenceResult:
-            raise TypeError("process composition requires the exact coalescence result")
         if type(self.candidate_admission) is not TimelineCandidateIdentityAdmission:
             raise TypeError("process composition requires the exact candidate admission")
         if type(self.emitted_operations) is not tuple or not all(

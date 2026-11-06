@@ -1527,23 +1527,16 @@ def _snapshot_commitment_matches_owned_tree(
 def _nested_process_accounting_is_benign_empty(
     evidence: "FinlandCompositionProcessEvidence",
 ) -> bool:
-    """Reconstruct coalescence/admission bodies before proving benign emptiness."""
+    """Reconstruct the admission body before proving benign emptiness."""
 
     from lawvm.finland.apply_loop_state import (
-        FinlandTimelineHistoryCoalescenceResult,
         TimelineCandidateIdentityAdmission,
         admit_final_timeline_candidates,
     )
 
-    coalescence = evidence.coalescence
     admission = evidence.candidate_admission
     if (
-        coalescence.input_items
-        or coalescence.candidates
-        or coalescence.recognizer_accounts
-        or coalescence.snapshot_ownership_accounts
-        or coalescence.source_complete_scaffold_accounts
-        or admission.input_items
+        admission.input_items
         or admission.accepted_items
         or admission.rejected_items
         or admission.findings
@@ -1554,26 +1547,6 @@ def _nested_process_accounting_is_benign_empty(
     ):
         return False
     try:
-        rebuilt_coalescence = FinlandTimelineHistoryCoalescenceResult(
-            input_items=coalescence.input_items,
-            candidates=coalescence.candidates,
-            recognizer_accounts=coalescence.recognizer_accounts,
-            snapshot_ownership_accounts=coalescence.snapshot_ownership_accounts,
-            source_complete_scaffold_accounts=(
-                coalescence.source_complete_scaffold_accounts
-            ),
-        )
-        if (
-            rebuilt_coalescence.input_items != coalescence.input_items
-            or rebuilt_coalescence.candidates != coalescence.candidates
-            or rebuilt_coalescence.recognizer_accounts
-            != coalescence.recognizer_accounts
-            or rebuilt_coalescence.snapshot_ownership_accounts
-            != coalescence.snapshot_ownership_accounts
-            or rebuilt_coalescence.source_complete_scaffold_accounts
-            != coalescence.source_complete_scaffold_accounts
-        ):
-            return False
         rebuilt_admission = admit_final_timeline_candidates(
             admission.input_items,
             amendment_id=admission.amendment_id,
@@ -1616,7 +1589,6 @@ def _process_evidence_holds_non_benign_process_custody(
 
     from lawvm.core.promotion_chain_carriers.state_snapshot import IRStateSnapshotError
 
-    coalescence = evidence.coalescence
     admission = evidence.candidate_admission
     if (
         evidence.rollback is not None
@@ -1629,11 +1601,6 @@ def _process_evidence_holds_non_benign_process_custody(
         or bool(evidence.applied_members)
         or bool(evidence.member_emission_captures)
         or bool(evidence.emitted_operations)
-        or bool(coalescence.input_items)
-        or bool(coalescence.candidates)
-        or bool(coalescence.recognizer_accounts)
-        or bool(coalescence.snapshot_ownership_accounts)
-        or bool(coalescence.source_complete_scaffold_accounts)
         or bool(admission.input_items)
         or bool(admission.accepted_items)
         or bool(admission.rejected_items)
@@ -1977,7 +1944,7 @@ def _original_process_custody_admits_influence_only_absence(
         return False
     evidence = process_evidence_rows[0]
     # Complete benign emptiness of process populations, including nested
-    # coalescence/admission accounting bodies — not event rails only.
+    # admission accounting bodies — not event rails only.
     if _process_evidence_holds_non_benign_process_custody(evidence):
         return False
     # Live snapshot commitments (root + node_count) and join to actual parent.

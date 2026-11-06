@@ -112,12 +112,9 @@ from lawvm.finland.apply_loop_state import (
     AppliedGroupMemberEvidence,
     AmendmentTransactionRollback,
     AmendmentOpIdPopulationAccount,
-    FinlandTimelineHistoryCoalescenceResult,
     PrimaryTimelineOwnership,
     TimelineCandidateIdentityAdmission,
     admit_final_timeline_candidates,
-    coalesce_final_timeline_history_candidates,
-    timeline_history_coalescence_findings,
 )
 from lawvm.finland.apply_ops_executor import _apply_ops_to_tree_typed
 from lawvm.finland.citation_routing import (
@@ -7738,23 +7735,6 @@ def _process_muutoslaki_resolved_body(
             parent_id=parent_id,
             amendment_id=amendment_id,
         )
-    timeline_history_coalescence = (
-        coalesce_final_timeline_history_candidates(
-            tuple(amendment_timeline_candidates),
-            parent_statute_id=parent_id,
-            amendment_id=amendment_id,
-            strict_profile=strict_profile,
-        )
-    )
-    process_findings.extend(
-        timeline_history_coalescence_findings(
-            timeline_history_coalescence,
-            amendment_id=amendment_id,
-        )
-    )
-    amendment_timeline_candidates[:] = (
-        timeline_history_coalescence.candidates
-    )
     final_candidate_admission = admit_final_timeline_candidates(
         tuple(amendment_timeline_candidates),
         amendment_id=amendment_id,
@@ -8087,10 +8067,6 @@ def _process_muutoslaki_resolved_body(
             raise RuntimeError(
                 "FI_COMPOSITION_PROCESS_CAPTURE_MISSING: opt-in capture was not initialized"
             )
-        if type(timeline_history_coalescence) is not FinlandTimelineHistoryCoalescenceResult:
-            raise RuntimeError(
-                "FI_COMPOSITION_PROCESS_COALESCENCE_MISSING: completed process lacks its owner result"
-            )
         if type(final_candidate_admission) is not TimelineCandidateIdentityAdmission:
             raise RuntimeError(
                 "FI_COMPOSITION_PROCESS_ADMISSION_MISSING: completed process lacks its owner result"
@@ -8128,7 +8104,6 @@ def _process_muutoslaki_resolved_body(
             returned_revision=final_state.revision,
             resolved_operations=tuple(resolved),
             applied_members=tuple(composition_member_evidence),
-            coalescence=timeline_history_coalescence,
             candidate_admission=final_candidate_admission,
             emitted_operations=tuple(amendment_timeline_candidates),
             member_emission_captures=final_emission_captures,
