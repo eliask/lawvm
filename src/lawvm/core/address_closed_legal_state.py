@@ -1340,10 +1340,10 @@ def _forest_loci(
             AddressClosedLocus(
                 locus_id=_TITLE_LOCUS,
                 compartment_id=TITLE_COMPARTMENT,
-                parent=CompartmentParent(TITLE_COMPARTMENT),
+                parent=CompartmentParent(compartment_id=TITLE_COMPARTMENT),
                 sibling_order=0,
                 occurrence_reference="occurrence:" + _TITLE_LOCUS,
-                content=(AdmittedContentComponent(AdmittedContentKind.TEXT, address_closed_title_commitment(title)),),
+                content=(AdmittedContentComponent(kind=AdmittedContentKind.TEXT, commitment=address_closed_title_commitment(title)),),
             )
         )
     if body.kind is not IRNodeKind.BODY:
@@ -1357,7 +1357,7 @@ def _forest_loci(
     for compartment, roots in _scope_roots(scope, body, attachments):
         for index, root in enumerate(roots):
             stack: list[tuple[str, AddressClosedParent, int, IRNode]] = [
-                (address_closed_root_locus(compartment, index), CompartmentParent(compartment), index, root)
+                (address_closed_root_locus(compartment, index), CompartmentParent(compartment_id=compartment), index, root)
             ]
             while stack:
                 locus_id, parent, order, node = stack.pop()
@@ -1372,10 +1372,10 @@ def _forest_loci(
                             parent=parent,
                             sibling_order=order,
                             occurrence_reference="occurrence:" + locus_id,
-                            content=(AdmittedContentComponent(AdmittedContentKind.TEXT, commitment),),
+                            content=(AdmittedContentComponent(kind=AdmittedContentKind.TEXT, commitment=commitment),),
                         )
                     )
-                host = LocusParent(locus_id)
+                host = LocusParent(locus_id=locus_id)
                 stack.extend(
                     (address_closed_child_locus(locus_id, position), host, position, child)
                     for position, child in reversed(tuple(enumerate(node.children)))

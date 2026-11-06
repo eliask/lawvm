@@ -1079,7 +1079,7 @@ def _expected_value_root(base: AddressClosedLegalStateValue, installed: Mapping[
                 if not head:
                     head, _, tail = locus_id.partition(":")
                     head += ":"
-                parent, order = LocusParent(head), int(tail)
+                parent, order = LocusParent(locus_id=head), int(tail)
             loci.append(
                 AddressClosedLocus(
                     locus_id=locus_id,
@@ -1088,7 +1088,7 @@ def _expected_value_root(base: AddressClosedLegalStateValue, installed: Mapping[
                     sibling_order=order,
                     occurrence_reference="occurrence:" + locus_id,
                     content=(
-                        AdmittedContentComponent(AdmittedContentKind.TEXT, address_closed_legal_node_commitment(node)),
+                        AdmittedContentComponent(kind=AdmittedContentKind.TEXT, commitment=address_closed_legal_node_commitment(node)),
                     ),
                 )
             )
