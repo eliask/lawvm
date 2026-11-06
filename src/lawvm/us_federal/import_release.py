@@ -47,7 +47,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 
 from lawvm.us_federal.sources import (
     content_digest,
@@ -222,7 +222,7 @@ def _looks_like_zip(data: bytes) -> bool:
 
 
 @contextmanager
-def _http_stream(url: str) -> Iterator[Any]:
+def _http_stream(url: str) -> Generator[Any]:
     """Stream an HTTPS URL into a spooled temporary file.
 
     Surfaces ``urllib.error.HTTPError`` to the caller for typed handling (404

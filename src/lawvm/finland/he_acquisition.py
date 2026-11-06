@@ -42,7 +42,7 @@ import threading
 import urllib.request
 import zipfile
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -592,7 +592,7 @@ def _open_zip_for_ingest(
     stream_mode: str,
     keep_tempfile: bool,
     sha256_out: list[str],
-) -> Iterator[tuple[zipfile.ZipFile, str]]:
+) -> Generator[tuple[zipfile.ZipFile, str]]:
     """Yield (ZipFile, resolved_source_uri).
 
     Local paths: opened directly. Caller pre-computes sha256.

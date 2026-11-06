@@ -21,7 +21,7 @@ import hashlib
 import inspect
 import sqlite3
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, cast
@@ -177,7 +177,7 @@ def _cache_only_corpus(
     monkeypatch: pytest.MonkeyPatch,
     *,
     pinned_case: "_OrdinaryWitnessCase | None" = None,
-) -> Iterator[TransparentCorpusStore]:
+) -> Generator[TransparentCorpusStore]:
     if not _farchive_available():
         pytest.skip(
             "data/finlex.farchive not present; skipping ordinary cutover qualification"

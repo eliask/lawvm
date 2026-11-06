@@ -23,7 +23,7 @@ import datetime as dt
 import json
 import threading
 from collections import OrderedDict
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -452,7 +452,7 @@ class _RuntimeCache:
                 self._items.popitem(last=False)
 
     @contextmanager
-    def compile_flight(self, key: str) -> Iterator[None]:
+    def compile_flight(self, key: str) -> Generator[None]:
         """Serialize one key's compile and retire its lock after the last waiter."""
         with self._flights_guard:
             flight = self._flights.get(key)

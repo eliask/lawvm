@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from functools import lru_cache, wraps
 from typing import TYPE_CHECKING, Literal, NamedTuple, ParamSpec, Protocol, TypeVar, cast, runtime_checkable
-from collections.abc import Callable, Iterator, Iterable
+from collections.abc import Callable, Generator, Iterable, Iterator
 
 import lxml.etree as etree
 
@@ -1812,7 +1812,7 @@ _SEPARATE_COMMENCEMENT_TARGET_CACHE: weakref.WeakKeyDictionary[
 
 
 @contextmanager
-def separate_commencement_witness_batch_scope() -> Iterator[None]:
+def separate_commencement_witness_batch_scope() -> Generator[None]:
     """Enable a bounded replay-local cache for batched commencement witnesses."""
 
     existing = _SEPARATE_COMMENCEMENT_BATCH.get()

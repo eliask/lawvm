@@ -25,7 +25,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 import tempfile
 import urllib.request
 import zipfile
@@ -96,7 +96,7 @@ def _zip_source_label(zip_source: Path | str) -> str:
 
 
 @contextmanager
-def _open_zip_source(zip_source: Path | str) -> Iterator[Any]:
+def _open_zip_source(zip_source: Path | str) -> Generator[Any]:
     """Yield a seekable binary file object for a ZIP source (local or HTTPS)."""
     if not _is_http_url(zip_source):
         with Path(zip_source).open("rb") as fp:

@@ -16,7 +16,7 @@ each cache owner names the state it releases, and the ``finally`` guarantee
 also covers rejected/missing-source and exception paths.
 """
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from functools import wraps
 from typing import ParamSpec, TypeVar
@@ -46,7 +46,7 @@ def clear_fi_replay_local_caches() -> None:
 
 
 @contextmanager
-def fi_amendment_cache_scope() -> Iterator[None]:
+def fi_amendment_cache_scope() -> Generator[None]:
     """Release FI amendment-local caches on every exit path."""
 
     try:

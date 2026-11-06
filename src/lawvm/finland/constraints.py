@@ -18,7 +18,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import TYPE_CHECKING, cast
-from collections.abc import Iterator
+from collections.abc import Generator
 
 import lxml.etree as etree
 
@@ -172,7 +172,7 @@ _MUUTOS_NODE_LOOKUP_CACHE: ContextVar[_MuutosNodeLookupCache | None] = ContextVa
 
 
 @contextmanager
-def muutos_node_lookup_cache_scope() -> Iterator[None]:
+def muutos_node_lookup_cache_scope() -> Generator[None]:
     """Enable a temporary XML lookup cache for one frontend normalization run."""
     token = _MUUTOS_NODE_LOOKUP_CACHE.set(
         _MuutosNodeLookupCache(node_queries={}, all_part_nodes={})
