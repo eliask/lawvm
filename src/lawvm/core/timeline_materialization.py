@@ -965,11 +965,13 @@ def _filtered_active_for_base_child(
     filtered_prefixes: set[TreePath] = set()
     prefix_len = len(child_path)
     if active_child_overrides is not None and prefix_len > 0:
+        by_path_prefix = active_child_overrides.by_path_prefix
+        # The prefix index holds only paths with at least one active
+        # descendant; an absent path has no candidate.
         candidates = (
             (address, active[address])
-            for address, _indexed_content in active_child_overrides.by_path_prefix.get(
-                child_path,
-                (),
+            for address, _indexed_content in (
+                by_path_prefix[child_path] if child_path in by_path_prefix else ()
             )
             if address in active and len(address.path) > prefix_len
         )

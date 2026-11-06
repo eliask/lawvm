@@ -1,10 +1,13 @@
 """Validation and linkage falsifiers for independent predecessor captures."""
 
+import sqlite3
 from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import cast
+from typing import assert_never, cast
+
+from lxml import etree
 
 from lawvm.core.ir import IRStatute
 from lawvm.core.ir_helpers import irnode_content_hash, irnode_from_dict
@@ -35,7 +38,7 @@ from lawvm.core.timeline_occurrence import (
     _iter_timeline_base_seed_nodes,
     _timeline_base_seed_rows,
 )
-from lawvm.corpus_store import get_corpus_store
+from lawvm.corpus_store import CorpusArchiveMissingError, get_corpus_store
 from lawvm.finland.independent_predecessor_capture.carriers import (
     AssessedSourceHorizon,
     CaptureOverallDisposition,
@@ -1254,9 +1257,19 @@ def _admission_from_upstream_projection(
     )
     if type(safe_default) is not str:
         raise TypeError(f"{path}.safe_default must be str")
-    missing_raw = raw.get("missing_attestation_kinds", [])
-    blocking_raw = raw.get("blocking_attestation_ids", [])
-    forbidden_raw = raw.get("forbidden_shortcuts", ())
+    # SourceBundleAdmission.to_dict always writes these fields. An absent one
+    # is a malformed projection, not an empty or default value.
+    for required_key in (
+        "missing_attestation_kinds",
+        "blocking_attestation_ids",
+        "forbidden_shortcuts",
+        "detail",
+    ):
+        if required_key not in raw:
+            raise KeyError(f"{path}.{required_key} is required")
+    missing_raw = raw["missing_attestation_kinds"]
+    blocking_raw = raw["blocking_attestation_ids"]
+    forbidden_raw = raw["forbidden_shortcuts"]
     if not isinstance(missing_raw, list) or not all(
         type(item) is str for item in missing_raw
     ):
@@ -1269,7 +1282,7 @@ def _admission_from_upstream_projection(
         type(item) is str for item in forbidden_raw
     ):
         raise TypeError(f"{path}.forbidden_shortcuts must be list[str]")
-    detail_raw = raw.get("detail", {})
+    detail_raw = raw["detail"]
     if not isinstance(detail_raw, Mapping):
         raise TypeError(f"{path}.detail must be a mapping")
     return SourceBundleAdmission(
@@ -1965,6 +1978,12 @@ def _validate_phase_population(
                 "accounting.overall_disposition",
                 "missing overall requires a missing phase row",
             )
+    elif overall is CaptureOverallDisposition.COMPLETE:
+        # A complete capture needs no failed/mismatched/missing phase row;
+        # its product obligations are checked with the retained products.
+        pass
+    else:
+        assert_never(overall)
 
 
 def _validate_base_payload_integrity(
@@ -2212,7 +2231,9 @@ def _validate_retained_products(
             )
         try:
             recomputed_root = timeline_identity_hash(row)
-        except Exception as exc:  # noqa: BLE001 — retain concrete failure
+        # Projection refusals are TimelineIdentityProjectionError (TypeError)
+        # or CanonicalJsonError (ValueError); any other exception propagates.
+        except (TypeError, ValueError) as exc:
             _fail(
                 violations,
                 "seed_row_identity_invalid",
@@ -2332,7 +2353,9 @@ def _source_eids_from_corpus(
     try:
         store = get_corpus_store(readonly=True)
         staged = store.read_source_staged(capture.work_id)
-    except Exception as exc:  # noqa: BLE001
+    # The corpus is unavailable (missing/stub archive, file or SQLite access
+    # failure); any other exception is a defect and propagates.
+    except (CorpusArchiveMissingError, OSError, sqlite3.Error) as exc:
         _fail(
             violations,
             "frozen_source_rebind_unavailable",
@@ -2422,7 +2445,9 @@ def _validate_correspondence(
             metadata={},
         )
         seed_nodes = _iter_timeline_base_seed_nodes(statute)
-    except Exception as exc:  # noqa: BLE001
+    # A payload that does not decode to an IR body is a violation; any other
+    # exception is a defect and propagates.
+    except (KeyError, TypeError, ValueError) as exc:
         _fail(
             violations,
             "correspondence_rederive_failed",
@@ -2579,7 +2604,9 @@ def _validate_frozen_source_rebind(
     try:
         store = get_corpus_store(readonly=True)
         staged = store.read_source_staged(capture.work_id)
-    except Exception as exc:  # noqa: BLE001
+    # The corpus is unavailable (missing/stub archive, file or SQLite access
+    # failure); any other exception is a defect and propagates.
+    except (CorpusArchiveMissingError, OSError, sqlite3.Error) as exc:
         _fail(
             violations,
             "frozen_source_rebind_unavailable",
@@ -2633,7 +2660,9 @@ def _validate_frozen_source_rebind(
             label_postprocessor=None,
             normalization_profile=SourceNormalizationProfile.NATIVE_FINLEX,
         )
-    except Exception as exc:  # noqa: BLE001
+    # Malformed XML (XMLSyntaxError) or a source the reader refuses as
+    # Key/Type/ValueError is a violation; any other exception propagates.
+    except (etree.XMLSyntaxError, KeyError, TypeError, ValueError) as exc:
         _fail(
             violations,
             "frozen_source_reparse_failed",

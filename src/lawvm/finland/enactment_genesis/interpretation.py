@@ -7,6 +7,7 @@ split/collapse/proved-absence positives.
 """
 
 from dataclasses import dataclass
+from typing import assert_never
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
@@ -1566,12 +1567,21 @@ def _try_build_plain_section(
             return None
         old_terminal = str(structural.terminal)
         old_terminal_root = structural.terminal_root
-        if role is PlainSectionComponentRole.SECTION:
-            new_disp = PlainSectionContentDispositionKind.EMITTED_SECTION_CONTENT
-        elif role is PlainSectionComponentRole.TRANSPARENT_CONTENT_CARRIER:
-            new_disp = PlainSectionContentDispositionKind.TRANSPARENT_CARRIER
-        else:
-            new_disp = PlainSectionContentDispositionKind.MAPPED_COMPONENT
+        match role:
+            case PlainSectionComponentRole.SECTION:
+                new_disp = PlainSectionContentDispositionKind.EMITTED_SECTION_CONTENT
+            case PlainSectionComponentRole.TRANSPARENT_CONTENT_CARRIER:
+                new_disp = PlainSectionContentDispositionKind.TRANSPARENT_CARRIER
+            case (
+                PlainSectionComponentRole.NUM
+                | PlainSectionComponentRole.HEADING
+                | PlainSectionComponentRole.SUBSECTION
+                | PlainSectionComponentRole.CONTENT_TEXT
+                | PlainSectionComponentRole.TRANSPARENT_WRAPPER_CONTEXT
+            ):
+                new_disp = PlainSectionContentDispositionKind.MAPPED_COMPONENT
+            case _:
+                assert_never(role)
         res_root = plain_section_resolution_root_for(
             revision_id=occ.revision_id,
             occurrence_id=occ_id,

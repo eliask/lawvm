@@ -761,7 +761,10 @@ def _ordered_loci(
     ordered: list[AddressClosedLocus] = []
 
     def walk(parent: AddressClosedParent) -> None:
-        for child in grouped.get(parent, ()):
+        # The index holds only parents that have children; a leaf is absent.
+        if parent not in grouped:
+            return
+        for child in grouped[parent]:
             ordered.append(child)
             walk(LocusParent(locus_id=child.locus_id))
 
@@ -1074,8 +1077,9 @@ class AddressClosedLegalStateValue:
             raise TypeError("state must be an AddressClosedLegalState")
         if type(self.negative_occupancy) is not NegativeOccupancyOutsideProfile:
             raise TypeError("V1 negative occupancy is NegativeOccupancyOutsideProfile")
-        loci, refusals, _projection = _forest_loci(self.scope, self.title, self.body, self.attachments)
-        if refusals:
+        forest_loci = _forest_loci(self.scope, self.title, self.body, self.attachments)
+        loci = forest_loci.loci
+        if forest_loci.refusals:
             raise ValueError("forest is not closed under the V1 profile")
         if self.state.compartments != _scope_compartments(self.scope) or self.state.loci != loci:
             raise ValueError("state is not the locus population of the forest")
@@ -1167,8 +1171,9 @@ def close_address_closed_legal_state(forest: AddressClosedForestInput) -> Addres
                 "a body fragment declares a title or attachments",
             )
         )
-    loci, forest_refusals, projection = _forest_loci(forest.scope, title, forest.body, forest.attachments)
-    refusals.extend(forest_refusals)
+    forest_loci = _forest_loci(forest.scope, title, forest.body, forest.attachments)
+    loci, projection = forest_loci.loci, forest_loci.projection
+    refusals.extend(forest_loci.refusals)
     if refusals:
         return AddressClosedClosureUnavailable(refusals=tuple(refusals))
     state = _owned_state(
@@ -1209,10 +1214,12 @@ def address_closed_legal_node_commitment(node: IRNode) -> str:
     node is outside the V1 attr profile; closure reports that as a refusal.
     """
 
-    commitment, refusals, _projection = _node_commitment(node, locus_id="node")
-    if commitment is None:
-        raise ValueError("node is outside the V1 attr profile: " + ", ".join(r.detail for r in refusals))
-    return commitment
+    node_commitment = _node_commitment(node, locus_id="node")
+    if node_commitment.commitment is None:
+        raise ValueError(
+            "node is outside the V1 attr profile: " + ", ".join(r.detail for r in node_commitment.refusals)
+        )
+    return node_commitment.commitment
 
 
 def address_closed_title_commitment(title: LegalTitleText) -> str:
@@ -1320,16 +1327,32 @@ def _scope_roots(
     return ((BODY_COMPARTMENT, (body,)),)
 
 
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _ForestLoci:
+    """Every locus in legal pre-order, every closure refusal, and the projection evidence."""
+
+    loci: tuple[AddressClosedLocus, ...]
+    refusals: tuple[AddressClosedClosureRefusal, ...]
+    projection: tuple[ProjectionAttributeEvidence, ...]
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _NodeCommitment:
+    """One node's V1 commitment, or ``None`` with the refusals that withheld it."""
+
+    commitment: str | None
+    refusals: tuple[AddressClosedClosureRefusal, ...]
+    projection: tuple[ProjectionAttributeEvidence, ...]
+
+
 def _forest_loci(
     scope: LegalStateScope,
     title: LegalTitleText | None,
     body: IRNode,
     attachments: tuple[IRNode, ...],
-) -> tuple[
-    tuple[AddressClosedLocus, ...],
-    tuple[AddressClosedClosureRefusal, ...],
-    tuple[ProjectionAttributeEvidence, ...],
-]:
+) -> _ForestLoci:
     """Return every locus in legal pre-order, every refusal, and the projection evidence."""
 
     loci: list[AddressClosedLocus] = []
@@ -1361,9 +1384,10 @@ def _forest_loci(
             ]
             while stack:
                 locus_id, parent, order, node = stack.pop()
-                commitment, node_refusals, node_projection = _node_commitment(node, locus_id=locus_id)
-                refusals.extend(node_refusals)
-                projection.extend(node_projection)
+                node_commitment = _node_commitment(node, locus_id=locus_id)
+                commitment = node_commitment.commitment
+                refusals.extend(node_commitment.refusals)
+                projection.extend(node_commitment.projection)
                 if commitment is not None:
                     loci.append(
                         AddressClosedLocus(
@@ -1380,14 +1404,14 @@ def _forest_loci(
                     (address_closed_child_locus(locus_id, position), host, position, child)
                     for position, child in reversed(tuple(enumerate(node.children)))
                 )
-    return tuple(loci), tuple(refusals), tuple(projection)
+    return _ForestLoci(loci=tuple(loci), refusals=tuple(refusals), projection=tuple(projection))
 
 
 def _node_commitment(
     node: IRNode,
     *,
     locus_id: str,
-) -> tuple[str | None, tuple[AddressClosedClosureRefusal, ...], tuple[ProjectionAttributeEvidence, ...]]:
+) -> _NodeCommitment:
     if type(node) is not IRNode or type(node.kind) is not IRNodeKind:
         raise TypeError("legal forest requires exact IRNode values")
     refusals: list[AddressClosedClosureRefusal] = []
@@ -1429,7 +1453,7 @@ def _node_commitment(
             continue
         admitted[key] = value
     if refusals:
-        return None, tuple(refusals), ()
+        return _NodeCommitment(commitment=None, refusals=tuple(refusals), projection=())
     body = {
         "attr_profile": ADDRESS_CLOSED_ATTR_PROFILE_V1,
         "attrs": admitted,
@@ -1437,7 +1461,9 @@ def _node_commitment(
         "label": node.label,
         "text": node.text,
     }
-    return leaf_hash(_NODE_COMMITMENT_DOMAIN_V1, body), (), tuple(projection)
+    return _NodeCommitment(
+        commitment=leaf_hash(_NODE_COMMITMENT_DOMAIN_V1, body), refusals=(), projection=tuple(projection)
+    )
 
 
 def address_closed_legal_value_root(
