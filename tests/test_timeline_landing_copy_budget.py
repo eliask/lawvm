@@ -163,6 +163,41 @@ def test_shared_order_map_keeps_insertion_order_and_untouched_leaves() -> None:
     assert list(colliding) == [left, right]
 
 
+def test_shared_order_map_iteration_fails_loud_when_the_map_grows_or_clears() -> None:
+    """Iteration binds the order when it starts; growth or clear mid-way raises.
+
+    The former generator bound its order lazily on the first ``next`` and then
+    silently finished over a stale order. Value replacement stays allowed.
+    """
+
+    stored: _SharedOrderMap[int, str] = _SharedOrderMap()
+    for index in range(3):
+        stored[index] = f"v{index}"
+
+    started = iter(stored)
+    stored[3] = "late"
+    with pytest.raises(RuntimeError, match="changed size during iteration"):
+        next(started)
+
+    keys = iter(stored)
+    assert next(keys) == 0
+    stored[1] = "replaced"
+    assert list(keys) == [1, 2, 3]
+
+    cleared = iter(stored)
+    assert next(cleared) == 0
+    stored.clear()
+    with pytest.raises(RuntimeError, match="changed size during iteration"):
+        next(cleared)
+
+    detached_source: _SharedOrderMap[int, str] = _SharedOrderMap()
+    detached_source[0] = "a"
+    detached = detached_source.detached()
+    over_source = iter(detached_source)
+    detached[1] = "only-detached"
+    assert list(over_source) == [0]
+
+
 @pytest.mark.parametrize("count", (33, 1057, 32801))
 def test_order_vector_keeps_tuple_payloads_and_shared_growth_snapshots(monkeypatch, count) -> None:
     from lawvm.core.timeline_occurrence import _PVec, _PVecLeaf

@@ -10549,9 +10549,7 @@ class _SharedOrderMap(Mapping[_MK, _MV]):
         return self._len
 
     def __iter__(self) -> Iterator[_MK]:
-        order = self._order
-        for index in range(self._len):
-            yield order[index]
+        return _SharedOrderKeys(self)
 
     def __getitem__(self, key: _MK) -> _MV:
         return _pmap_get(self._root, hash(key), key, 0)
@@ -10574,6 +10572,35 @@ class _SharedOrderMap(Mapping[_MK, _MV]):
 
     def _value_node(self, key: _MK) -> _PMapLeaf[_MK, _MV] | _PMapCollision[_MK, _MV]:
         return _pmap_value_node(self._root, hash(key), key, 0)
+
+
+@final
+class _SharedOrderKeys[K, V](Iterator[K]):
+    """Key order of one map generation, bound when iteration starts.
+
+    A key insertion or ``clear`` on the map during iteration raises, as a
+    ``dict`` does, instead of finishing over a stale or partial order.
+    """
+
+    __slots__ = ("_map", "_order", "_len", "_index")
+
+    def __init__(self, owner: _SharedOrderMap[K, V]) -> None:
+        self._map = owner
+        self._order = owner._order
+        self._len = owner._len
+        self._index = 0
+
+    def __iter__(self) -> _SharedOrderKeys[K, V]:
+        return self
+
+    def __next__(self) -> K:
+        if self._map._order is not self._order or self._map._len != self._len:
+            raise RuntimeError("timeline map changed size during iteration")
+        index = self._index
+        if index >= self._len:
+            raise StopIteration
+        self._index = index + 1
+        return self._order[index]
 
 
 @final

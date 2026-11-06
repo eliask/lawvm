@@ -9,7 +9,6 @@
     "src/lawvm/core/regex_safety.py:PrefilteredPattern.finditer:lazy_return_iterator:finditer->finditer:ast=58892c759b7c3b1b": 1,
     "src/lawvm/core/regex_safety.py:PrefilteredPattern.finditer:lazy_return_iterator:finditer->iter:ast=f08df1d8b96a8900": 1,
     "src/lawvm/core/stage_artifact_store.py:LocalStageArtifactStore:lazy_contextmanager_yield:_publication_lock:ast=02f9f4bea08858ab": 1,
-    "src/lawvm/core/timeline_occurrence.py:_SharedOrderMap:lazy_private_generator:__iter__:ast=737b3e7f326c18b2": 1,
     "src/lawvm/core/totalization.py:_FrozenTotalizationRows.__iter__:lazy_return_iterator:__iter__->iter:ast=8a4c2f8b40579fc8": 1
   },
   "banked_sites": [
@@ -21,7 +20,6 @@
     "src/lawvm/core/regex_safety.py:PrefilteredPattern.finditer:lazy_return_iterator:finditer->finditer:ast=58892c759b7c3b1b",
     "src/lawvm/core/regex_safety.py:PrefilteredPattern.finditer:lazy_return_iterator:finditer->iter:ast=f08df1d8b96a8900",
     "src/lawvm/core/stage_artifact_store.py:LocalStageArtifactStore:lazy_contextmanager_yield:_publication_lock:ast=02f9f4bea08858ab",
-    "src/lawvm/core/timeline_occurrence.py:_SharedOrderMap:lazy_private_generator:__iter__:ast=737b3e7f326c18b2",
     "src/lawvm/core/totalization.py:_FrozenTotalizationRows.__iter__:lazy_return_iterator:__iter__->iter:ast=8a4c2f8b40579fc8"
   ],
   "scan_roots": [
@@ -38,7 +36,6 @@
     "src/lawvm/core/regex_safety.py:PrefilteredPattern.finditer:lazy_return_iterator:finditer->finditer:ast=58892c759b7c3b1b": "Banked PY-204 iterator escape on return; materialize the complete population before the semantic waist, or confine streaming to an owned boundary protocol (return-escape rule).",
     "src/lawvm/core/regex_safety.py:PrefilteredPattern.finditer:lazy_return_iterator:finditer->iter:ast=f08df1d8b96a8900": "Banked PY-204 iterator escape on return; materialize the complete population before the semantic waist, or confine streaming to an owned boundary protocol (return-escape rule).",
     "src/lawvm/core/stage_artifact_store.py:LocalStageArtifactStore:lazy_contextmanager_yield:_publication_lock:ast=02f9f4bea08858ab": "Mechanical @contextmanager yield (not a lazy semantic API); keep resource/lifetime scope local and non-semantic.",
-    "src/lawvm/core/timeline_occurrence.py:_SharedOrderMap:lazy_private_generator:__iter__:ast=737b3e7f326c18b2": "Protocol-required __iter__ over a persistent immutable _PVec order spine; yields bounded order keys only, no live mutation surface.",
     "src/lawvm/core/totalization.py:_FrozenTotalizationRows.__iter__:lazy_return_iterator:__iter__->iter:ast=8a4c2f8b40579fc8": "Banked PY-204 iterator escape on return; materialize the complete population before the semantic waist, or confine streaming to an owned boundary protocol (return-escape rule)."
   }
 }
