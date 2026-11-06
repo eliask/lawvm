@@ -6039,10 +6039,6 @@ def _process_muutoslaki_resolved_body(
             from lawvm.finland.amendment_source_unit.build_checked_handoff_from_unit import (
                 build_finland_checked_compiled_exact_section_replace_from_unit_value,
             )
-            from lawvm.finland.amendment_source_unit.check_whole_section_replace_compilation import (
-                FinlandAmendmentUnitCompilationCheckOutcome,
-                check_finland_amendment_whole_section_replace_compilation,
-            )
             from lawvm.finland.amendment_source_unit.compile_whole_section_replace import (
                 FinlandAmendmentUnitCompileRequest,
                 compile_finland_amendment_whole_section_replace,
@@ -6056,9 +6052,10 @@ def _process_muutoslaki_resolved_body(
             from lawvm.finland.amendment_source_unit.compilation_account import (
                 FinlandAmendmentUnitCompilationOutcome,
             )
-            from lawvm.finland.source_compilation_plan.ordinary_remainder import (
-                FinlandAmendmentVerticalOrdinaryRemainderOutcome,
-                check_finland_amendment_vertical_ordinary_remainder_v0,
+            from lawvm.finland.amendment_source_unit.selected_unit_partition import (
+                FinlandSelectedUnitPartitionAgreement,
+                FinlandSelectedUnitPartitionInputs,
+                check_finland_selected_unit_partition,
             )
             from lawvm.finland.source_compilation_plan.shadow_observation import (
                 FinlandAmendmentVerticalShadowObservation,
@@ -6113,41 +6110,44 @@ def _process_muutoslaki_resolved_body(
                 raise TypeError(
                     "selected Ready path requires SourceWitness for unit check"
                 )
-            unit_check = check_finland_amendment_whole_section_replace_compilation(
-                plan_account=plan_account,
-                plan_check=plan_check,
-                ready=ready_gate,
-                input_computation=(
-                    selected_binding.handoff.input_computation
-                ),
-                owned_bytes=ready_gate.xml_bytes,
-                source_witness=ready_witness,
-                producer_value=unit_value,
-                producer_account=unit_account,
-                requirement_id=req_id,
-                closed_evidence=closed_evidence,
+            # The selected unit is this invocation's parser/operation
+            # partition: one owning checker recomputes plan, unit and
+            # ordinary-remainder relations from the operands supplied above,
+            # and the same retained operands are rechecked at the parent
+            # receiving boundary.
+            selected_partition = check_finland_selected_unit_partition(
+                FinlandSelectedUnitPartitionInputs(
+                    amendment_id=amendment_id,
+                    parent_id=parent_id,
+                    handoff_bundle=handoff_bundle,
+                    ready=ready_gate,
+                    plan_account=plan_account,
+                    requirement_id=req_id,
+                    closed_evidence=closed_evidence,
+                    unit_value=unit_value,
+                    unit_account=unit_account,
+                )
             )
+            unit_check = selected_partition.unit_check
+            remainder = selected_partition.ordinary_remainder
+            if unit_check is None or remainder is None:
+                raise TypeError(
+                    "selected unit partition lost its unit check on a witnessed read"
+                )
+            if result_builder.parser_operation_partition_results:
+                raise RuntimeError(
+                    "FI_PARSER_OPERATION_PARTITION_RESULT_DUPLICATE: "
+                    "one process invocation already retained its partition result"
+                )
+            result_builder.parser_operation_partition_results = (selected_partition,)
             selected_binding.amendment_source_unit_account = unit_account
             selected_binding.amendment_source_unit_check = unit_check
-            remainder = check_finland_amendment_vertical_ordinary_remainder_v0(
-                plan_account=plan_account,
-                plan_check=plan_check,
-                unit_account=unit_account,
-                unit_check=unit_check,
-                receiving_agreement=closed_evidence.receiving_agreement,
-                eligibility_agreement=closed_evidence.eligibility_agreement,
-                ordinary_op_count=0,
-            )
             selected_binding.ordinary_remainder_account = remainder
             unit_ok = (
-                unit_account.outcome is FinlandAmendmentUnitCompilationOutcome.PRODUCED
+                type(selected_partition) is FinlandSelectedUnitPartitionAgreement
                 and unit_value is not None
-                and unit_check.outcome
-                is FinlandAmendmentUnitCompilationCheckOutcome.AGREED
-                and remainder.outcome
-                is FinlandAmendmentVerticalOrdinaryRemainderOutcome.PASS
             )
-            if unit_ok:
+            if unit_ok and unit_value is not None:
                 checked_handoff = (
                     build_finland_checked_compiled_exact_section_replace_from_unit_value(
                         value=unit_value,

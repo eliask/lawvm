@@ -38,7 +38,6 @@ from lawvm.finland.parser_operation_partition_check import (
     ParserOperationPartitionAgreement,
     ParserOperationOutsideFamilyAgreement,
     ParserOperationPartitionDisagreement,
-    ParserOperationPartitionResult,
     check_parser_operation_partition,
 )
 
@@ -2418,31 +2417,17 @@ def _check_parent_source_input_chain(
             f"{path}.terminal_kind",
             f"selected source ended as {terminal.terminal_kind.value}",
         )
-    # Claimed selected-consumed evidence rides the unresolved disposition:
-    # the annotation refines but never replaces the true unresolved account
-    # emitted above. The terminal's retained account is bound only to its
-    # own candidate-carried process return; the receiver cannot re-derive
-    # it against real process custody, so the consumption claim stays
-    # candidate-claimed evidence beside the unresolved disposition.
-    if terminal.selected_compilation_account is not None:
-        _check_parent_selected_consumed_terminal(
-            index=index,
-            slot=slot,
-            terminal=terminal,
-            expected_population=expected_population,
-            findings=findings,
-        )
-        _append_parent_receiving_finding(findings,
-            FinlandParentReceivingFindingCode.SOURCE_TERMINAL_SELECTED_OWNED,
-            f"{path}.selected_compilation_account",
-            "candidate retains selected-consumed custody evidence (claimed "
-            "process return, not independently bound at this boundary); "
-            "checked-composition custody does not own selected member meaning",
-        )
+    _check_parent_selected_unit_partition(
+        index=index,
+        slot=slot,
+        terminal=terminal,
+        expected_population=expected_population,
+        findings=findings,
+    )
     return expected_formula_request_present
 
 
-def _check_parent_selected_consumed_terminal(
+def _check_parent_selected_unit_partition(
     *,
     index: int,
     slot: FinlandParentSourcePlanSlot,
@@ -2450,85 +2435,241 @@ def _check_parent_selected_consumed_terminal(
     expected_population: FinlandParentSourcePopulation,
     findings: list[FinlandParentReceivingFinding],
 ) -> None:
-    """Independently rebind a selected-consumed terminal to process custody.
+    """Receive one source's actual invocation subject and selected unit partition.
 
-    Checks the retained account against the frozen slot and the original
-    process return: exact type, self-recomputing roots, CONSUMED outcome,
-    complete occurrence population, work-id joins, and identity with the
-    original process custody row (never a second carried copy).
+    Whether the selected unit must own this source is read from the maintained
+    requirement registry for the frozen slot's work pair, a fact fixed before
+    execution. Candidate field presence never selects or waives the check. A
+    checked maintained source must retain exactly one selected unit partition
+    Agreement whose operands recheck through the owning checker, whose handoff
+    is the one the actual invocation received, and whose unit product and
+    member population are the bodies its checked history consumed.
     """
 
+    from lawvm.finland.amendment_source_unit.selected_unit_partition import (
+        SELECTED_UNIT_PARTITION_RESULT_TYPES,
+        FinlandSelectedUnitPartitionAgreement,
+        FinlandSelectedUnitPartitionDisagreement,
+        check_finland_selected_unit_partition,
+    )
+    from lawvm.finland.checked_transition_history_ingress import (
+        FinlandParentSourceInvocationSubject,
+    )
+    from lawvm.finland.compiler_source_selection.construct_process_handoff import (
+        maintained_selected_family_requirement_set,
+    )
     from lawvm.finland.compiler_source_selection.selected_compilation_account import (
         SelectedCompilerSourceCompilationAccount,
         SelectedSourceCompilationOutcome,
         validate_selected_compiler_source_compilation_account,
     )
     from lawvm.finland.process_result_builder import FinlandProcessPhaseResult
+    from lawvm.finland.source_compilation_plan.handoff_bundle import (
+        FinlandSelectedFamilyProcessHandoffBundle,
+    )
 
-    path = f"source_terminals[{index}].selected_compilation_account"
-    account = terminal.selected_compilation_account
+    path = f"source_terminals[{index}]"
+
+    def refuse(code: FinlandParentReceivingFindingCode, subject: str, detail: str) -> None:
+        _append_parent_receiving_finding(findings, code, f"{path}.{subject}", detail)
+
+    unit_code = FinlandParentReceivingFindingCode.SELECTED_UNIT_PARTITION
+    invocation_code = FinlandParentReceivingFindingCode.INVOCATION_SUBJECT
+    requirement_set = maintained_selected_family_requirement_set(
+        amendment_id=slot.source_work_id,
+        parent_id=expected_population.parent_id,
+    )
+    entered_process = (
+        terminal.terminal_kind is not FinlandParentSourceTerminalKind.UNAVAILABLE
+    )
+    invocation = terminal.invocation_subject
+    if invocation is None:
+        # The selected unit relation consumes the actual invocation subject;
+        # a maintained slot that entered the process cannot omit it.
+        if entered_process and requirement_set is not None:
+            refuse(
+                invocation_code,
+                "invocation_subject",
+                "source entered the process without its captured invocation subject",
+            )
+    elif type(invocation) is not FinlandParentSourceInvocationSubject:
+        refuse(invocation_code, "invocation_subject", "invocation subject is not exact")
+        invocation = None
+    else:
+        if invocation.source_slot is not slot:
+            refuse(
+                invocation_code,
+                "invocation_subject.source_slot",
+                "actual invocation did not receive this frozen source slot",
+            )
+        if (
+            invocation.amendment_id != slot.source_work_id
+            or invocation.parent_id != expected_population.parent_id
+            or invocation.replay_mode != expected_population.replay_mode
+        ):
+            refuse(
+                invocation_code,
+                "invocation_subject.request",
+                "actual invocation work pair or replay mode differs from the frozen population",
+            )
+        if invocation.input_revision != terminal.input_revision or not (
+            invocation.input_state.same_canonical_tree(terminal.input_state)
+        ):
+            refuse(
+                invocation_code,
+                "invocation_subject.input_state",
+                "actual invocation input differs from the terminal's retained input",
+            )
+        handoff = invocation.compiler_source_handoff
+        if requirement_set is None:
+            if handoff is not None:
+                refuse(
+                    invocation_code,
+                    "invocation_subject.compiler_source_handoff",
+                    "unmaintained source invocation received a selected-family handoff",
+                )
+        elif (
+            type(handoff) is not FinlandSelectedFamilyProcessHandoffBundle
+            or handoff.selection_computation.requirement_set != requirement_set
+        ):
+            refuse(
+                invocation_code,
+                "invocation_subject.compiler_source_handoff",
+                "maintained source invocation did not receive its maintained handoff bundle",
+            )
+
+    rows = terminal.parser_operation_partition_results
+    selected_rows = tuple(
+        row for row in rows if type(row) in SELECTED_UNIT_PARTITION_RESULT_TYPES
+    )
+    if requirement_set is None:
+        if selected_rows:
+            refuse(
+                unit_code,
+                "parser_operation_partition_results",
+                "selected unit partition retained for a slot with no maintained requirement",
+            )
+        return
+    if terminal.terminal_kind not in {
+        FinlandParentSourceTerminalKind.CHECKED,
+        FinlandParentSourceTerminalKind.ORDINARY,
+        FinlandParentSourceTerminalKind.ZERO_OUTPUT,
+    }:
+        # The unresolved/unavailable/rejected disposition is already refused.
+        return
+    if terminal.terminal_kind is not FinlandParentSourceTerminalKind.CHECKED:
+        refuse(
+            unit_code,
+            "terminal_kind",
+            "maintained selected-family source returned without checked participation",
+        )
+        return
+    if len(rows) != 1 or type(rows[0]) is not FinlandSelectedUnitPartitionAgreement:
+        refuse(
+            unit_code,
+            "parser_operation_partition_results",
+            "checked maintained source requires exactly one selected unit partition Agreement",
+        )
+        return
+    agreement = rows[0]
+    original = terminal.original_process_result
+    if type(original) is not FinlandProcessPhaseResult:
+        refuse(
+            unit_code,
+            "original_process_result",
+            "selected unit partition requires the exact original FI process return",
+        )
+        return
+    if (
+        len(original.parser_operation_partition_results) != 1
+        or original.parser_operation_partition_results[0] is not agreement
+    ):
+        refuse(
+            unit_code,
+            "parser_operation_partition_results[0]",
+            "selected unit partition is not the original process partition row",
+        )
+    if len(original.parent_source_slots) != 1 or original.parent_source_slots[0] is not slot:
+        refuse(
+            unit_code,
+            "original_process_result.parent_source_slots",
+            "original process return does not retain this frozen source slot",
+        )
+    inputs = agreement.inputs
+    if (
+        inputs.amendment_id != slot.source_work_id
+        or inputs.parent_id != expected_population.parent_id
+    ):
+        refuse(
+            unit_code,
+            "parser_operation_partition_results[0].inputs",
+            "selected unit partition names a foreign work pair",
+        )
+    if invocation is None or inputs.handoff_bundle is not invocation.compiler_source_handoff:
+        refuse(
+            unit_code,
+            "parser_operation_partition_results[0].inputs.handoff_bundle",
+            "selected unit partition handoff is not the actual invocation handoff",
+        )
+    fresh = check_finland_selected_unit_partition(inputs)
+    if type(fresh) is FinlandSelectedUnitPartitionDisagreement:
+        refuse(
+            unit_code,
+            "parser_operation_partition_results[0]",
+            "selected unit partition does not recheck: " + ",".join(fresh.violations),
+        )
+        return
+    unit_value = inputs.unit_value
+    checked = terminal.checked_wave_evidence
+    if checked is None or unit_value is None:
+        refuse(
+            unit_code,
+            "checked_wave_evidence",
+            "checked maintained source has no checked history for its unit product",
+        )
+    else:
+        bodies = checked.ingress.transition_bodies
+        if (
+            checked.ingress.checked_handoff.account is not unit_value.compiled_product
+            or bodies is None
+            or bodies.member_effect_population is not unit_value.member_population
+        ):
+            refuse(
+                unit_code,
+                "checked_wave_evidence.ingress",
+                "checked history did not consume the selected unit product and members",
+            )
+    accounts = original.selected_compiler_source_compilation_accounts
+    account = accounts[0] if len(accounts) == 1 else None
     if type(account) is not SelectedCompilerSourceCompilationAccount:
-        _append_parent_receiving_finding(findings,
-            FinlandParentReceivingFindingCode.SOURCE_TERMINAL_MISSING,
-            path,
-            "selected-consumed terminal requires the exact selected-compilation account",
+        refuse(
+            unit_code,
+            "selected_compiler_source_compilation_accounts",
+            "checked maintained source requires exactly one selected compilation account",
         )
         return
     try:
         validate_selected_compiler_source_compilation_account(account)
     except ValueError:
-        _append_parent_receiving_finding(findings,
-            FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
-            path,
-            "selected-compilation account does not recompute its own roots",
+        refuse(
+            unit_code,
+            "selected_compiler_source_compilation_accounts[0]",
+            "selected compilation account does not recompute its own roots",
         )
-    if account.outcome is not SelectedSourceCompilationOutcome.CONSUMED:
-        _append_parent_receiving_finding(findings,
-            FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
-            f"{path}.outcome",
-            "retained selected account is not a consumed compilation outcome",
-        )
+    read_account = inputs.handoff_bundle.staged_admission.input_computation.read_account
     if (
-        account.occurrence_population_kind != "complete"
+        account.outcome is not SelectedSourceCompilationOutcome.CONSUMED
+        or account.occurrence_population_kind != "complete"
         or account.occurrence_count < 1
         or account.occurrence_count != len(account.occurrence_ids)
-    ):
-        _append_parent_receiving_finding(findings,
-            FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
-            f"{path}.occurrence_ids",
-            "selected occurrence population does not conserve its complete ids",
-        )
-    if (
-        account.selected_amendment_id != terminal.source_work_id
         or account.selected_amendment_id != slot.source_work_id
+        or account.parent_id != expected_population.parent_id
+        or account.read_account_root != read_account.account_root
     ):
-        _append_parent_receiving_finding(findings,
-            FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
-            f"{path}.selected_amendment_id",
-            "selected account does not join its source terminal work id",
-        )
-    if account.parent_id != expected_population.parent_id:
-        _append_parent_receiving_finding(findings,
-            FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
-            f"{path}.parent_id",
-            "selected account does not join the parent affected work",
-        )
-    original = terminal.original_process_result
-    if type(original) is not FinlandProcessPhaseResult:
-        _append_parent_receiving_finding(findings,
-            FinlandParentReceivingFindingCode.SOURCE_TERMINAL_MISSING,
-            f"source_terminals[{index}].original_process_result",
-            "selected-consumed terminal requires the exact original FI process "
-            "returned body",
-        )
-    elif (
-        len(original.selected_compiler_source_compilation_accounts) != 1
-        or account is not original.selected_compiler_source_compilation_accounts[0]
-    ):
-        _append_parent_receiving_finding(findings,
-            FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN,
-            path,
-            "retained selected account is not the original process custody row",
+        refuse(
+            unit_code,
+            "selected_compiler_source_compilation_accounts[0]",
+            "selected compilation account is not the complete consumed read of this handoff",
         )
 
 
@@ -3089,12 +3230,18 @@ def _check_parent_outside_source_proofs(
         )
         return
     retained = rows[0]
-    if type(retained) is ParserOperationPartitionAgreement:
+    from lawvm.finland.amendment_source_unit.selected_unit_partition import (
+        SELECTED_UNIT_PARTITION_RESULT_TYPES,
+    )
+
+    if type(retained) is ParserOperationPartitionAgreement or type(retained) in (
+        SELECTED_UNIT_PARTITION_RESULT_TYPES
+    ):
         _append_parent_receiving_finding(
             findings,
             FinlandParentReceivingFindingCode.OUTSIDE_SELECTED_PARTICIPATION,
             f"{path}.parser_operation_partition_results[0]",
-            "selected-family partition Agreement cannot use the Outside arm",
+            "selected-family partition result cannot use the Outside arm",
         )
         return
     if type(retained) is ParserOperationPartitionDisagreement:
@@ -3589,6 +3736,9 @@ def check_finland_parent_outside_composition_receiving(
 
 
 if TYPE_CHECKING:
+    from lawvm.finland.amendment_source_unit.selected_unit_partition import (
+        FinlandSourcePartitionResult,
+    )
     from lawvm.finland.ops import (
         ResolvedOp,
     )
@@ -3625,7 +3775,7 @@ class FiNeutralSourceCompilationBinding:
     """Same-invocation parser result custody beside its neutral source terminal."""
 
     original_terminal: FinlandParentSourceProcessTerminal
-    original_parser_operation_partition_results: tuple[ParserOperationPartitionResult, ...]
+    original_parser_operation_partition_results: tuple["FinlandSourcePartitionResult", ...]
     neutral_terminal: TimelineParentCompositionProcessTerminal
     original_source_formula_construction_accounts: tuple[FinlandSourceFormulaOccurrenceAccount, ...] = ()
 
@@ -3635,10 +3785,14 @@ class FiNeutralSourceCompilationBinding:
     executes_operations: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
+        from lawvm.finland.amendment_source_unit.selected_unit_partition import (
+            SOURCE_PARTITION_RESULT_TYPES,
+        )
+
         if type(self.original_terminal) is not FinlandParentSourceProcessTerminal:
             raise TypeError("source binding requires the exact FI source terminal")
         if type(self.original_parser_operation_partition_results) is not tuple or any(
-            type(result) not in (ParserOperationPartitionAgreement, ParserOperationOutsideFamilyAgreement, ParserOperationPartitionDisagreement)
+            type(result) not in SOURCE_PARTITION_RESULT_TYPES
             for result in self.original_parser_operation_partition_results
         ):
             raise TypeError("source binding requires exact parser partition results")
@@ -5412,6 +5566,9 @@ def check_finland_parent_neutral_original_copy(
     from lawvm.finland._receipt_path_norm import (
         _qualify_canonical_receipt_storage_path,
     )
+    from lawvm.finland.amendment_source_unit.selected_unit_partition import (
+        FinlandSelectedUnitPartitionAgreement,
+    )
     from lawvm.finland.process_result_builder import FinlandCompositionProcessEvidence
     from lawvm.finland.replay_history_emission import (
         FiAppliedMemberEmissionCapture,
@@ -5792,7 +5949,16 @@ def check_finland_parent_neutral_original_copy(
                 FinlandParentSourceTerminalKind.ZERO_OUTPUT,
             }:
                 rows = original.parser_operation_partition_results
-                if len(rows) != 1 or type(rows[0]) not in (ParserOperationPartitionAgreement, ParserOperationOutsideFamilyAgreement):
+                if len(rows) == 1 and type(rows[0]) is FinlandSelectedUnitPartitionAgreement:
+                    # The FI receiver rechecked this selected unit partition
+                    # against the frozen slot and actual invocation in this
+                    # same computation; consume that result, do not rerun it.
+                    if type(receiver_result) is not FinlandParentCompositionReceivingAgreement:
+                        refuse(path, "selected unit partition was not admitted by the FI receiver")
+                elif len(rows) != 1 or not isinstance(
+                    rows[0],
+                    (ParserOperationPartitionAgreement, ParserOperationOutsideFamilyAgreement),
+                ):
                     refuse(path, "successful source process lacks one actual partition or outside-family Agreement")
                 else:
                     retained = rows[0]

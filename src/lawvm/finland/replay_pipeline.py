@@ -13,6 +13,9 @@ if TYPE_CHECKING:
         FinlandSourceFormulaOccurrenceAccount,
     )
     from lawvm.finland.parser_operation_partition_check import ParserOperationPartitionResult
+    from lawvm.finland.amendment_source_unit.selected_unit_partition import (
+        FinlandSourcePartitionResult,
+    )
     from lawvm.core.source_read_result import SourceReadResult
     from lawvm.core.stage_result import StageResult
     from lawvm.finland.replay_products import FiSourceCompilationStage
@@ -59,6 +62,7 @@ if TYPE_CHECKING:
         FinlandParentCompositionReceivingCandidate,
         FinlandParentCompositionReceivingDisagreement,
         FinlandParentFinalizationObservation,
+        FinlandParentSourceInvocationSubject,
         FinlandParentSourcePlanSlot,
         FinlandParentSourcePopulation,
         FinlandParentSourceProcessTerminal,
@@ -210,6 +214,40 @@ class _ParentSourceProcessOffsets:
     checked_wave_start: int
     process_evidence_start: int
     source_formula_result_start: int
+
+
+def _capture_parent_source_invocation_subject(
+    request: ProcessAmendmentRequest,
+    *,
+    input_state: ImmutableIRStateSnapshot,
+    input_revision: int,
+) -> "FinlandParentSourceInvocationSubject":
+    """Read the actual call operands from the request before the process runs."""
+
+    from lawvm.finland.checked_transition_history_ingress import (
+        FinlandParentSourceInvocationSubject,
+    )
+
+    slot = request.parent_source_slot
+    if slot is None:
+        raise RuntimeError(
+            "FI_PARENT_SOURCE_INVOCATION_CUSTODY: a parent source slot was "
+            "planned but the actual request carries none"
+        )
+    if request.state.revision != input_revision:
+        raise RuntimeError(
+            "FI_PARENT_SOURCE_INVOCATION_CUSTODY: the actual request state "
+            "revision differs from the pre-call snapshot"
+        )
+    return FinlandParentSourceInvocationSubject(
+        source_slot=slot,
+        amendment_id=request.amendment_id,
+        parent_id=request.parent_id,
+        replay_mode=request.replay_mode,
+        compiler_source_handoff=request.compiler_source_handoff,
+        input_state=input_state,
+        input_revision=input_revision,
+    )
 
 
 def _sv_label_postprocessor_for_expression_lane(
@@ -1626,7 +1664,7 @@ def _process_evidence_holds_non_benign_process_custody(
 
 def _influence_only_original_custody_populations_join(
     *,
-    parser_operation_partition_results: tuple["ParserOperationPartitionResult", ...],
+    parser_operation_partition_results: tuple["FinlandSourcePartitionResult", ...],
     source_formula_construction_accounts: tuple[
         "FinlandSourceFormulaOccurrenceAccount", ...
     ],
@@ -1672,6 +1710,7 @@ def _influence_only_original_custody_populations_join(
     from lawvm.finland.parser_operation_partition_check import (
         ParserOperationOutsideFamilyAgreement,
         ParserOperationPartitionAgreement,
+        ParserOperationPartitionDisagreement,
         check_parser_operation_partition,
     )
     from lawvm.finland.source_revision_physical_occurrence import (
@@ -1807,6 +1846,18 @@ def _influence_only_original_custody_populations_join(
     if not parser_operation_partition_results:
         return False
     retained = parser_operation_partition_results[0]
+    if not isinstance(
+        retained,
+        (
+            ParserOperationPartitionAgreement,
+            ParserOperationOutsideFamilyAgreement,
+            ParserOperationPartitionDisagreement,
+        ),
+    ):
+        # Final predecessor partition species only. A selected unit
+        # partition owns checked member meaning; it is never influence-only
+        # source-negative absence.
+        return False
     proof_inputs = retained.evidence.inputs
     if (
         proof_inputs.affecting_work_id != parent_slot.source_work_id
@@ -1877,7 +1928,7 @@ def _original_process_custody_admits_influence_only_absence(
     expected_waves: tuple["TimelineHistoryCompositionExpectedWave", ...],
     checked_waves: tuple["FinlandCheckedTransitionHistoryProcessEvidence", ...],
     process_evidence_rows: tuple["FinlandCompositionProcessEvidence", ...],
-    parser_operation_partition_results: tuple["ParserOperationPartitionResult", ...],
+    parser_operation_partition_results: tuple["FinlandSourcePartitionResult", ...],
     source_formula_construction_accounts: tuple[
         "FinlandSourceFormulaOccurrenceAccount", ...
     ],
@@ -2345,7 +2396,8 @@ def execute_replay_plan(
         input_revision: int,
         returned_state: ReplayState | None,
         offsets: _ParentSourceProcessOffsets,
-        parser_operation_partition_results: tuple["ParserOperationPartitionResult", ...] = (),
+        invocation_subject: "FinlandParentSourceInvocationSubject | None" = None,
+        parser_operation_partition_results: tuple["FinlandSourcePartitionResult", ...] = (),
         source_formula_construction_accounts: tuple["FinlandSourceFormulaOccurrenceAccount", ...] = (),
         original_process_result: "FinlandProcessPhaseResult | None" = None,
         unresolved_detail: str = "",
@@ -2362,6 +2414,9 @@ def execute_replay_plan(
             raise TypeError("parent process custody requires its frozen source slot")
         from lawvm.finland.parser_operation_partition_check import (
             ParserOperationPartitionAgreement, ParserOperationOutsideFamilyAgreement,
+        )
+        from lawvm.finland.amendment_source_unit.selected_unit_partition import (
+            FinlandSelectedUnitPartitionAgreement,
         )
         if type(terminal_kind) is not FinlandParentSourceTerminalKind:
             raise TypeError("parent process custody requires a closed terminal kind")
@@ -2401,11 +2456,24 @@ def execute_replay_plan(
             FinlandParentSourceTerminalKind.ZERO_OUTPUT,
         } and (
             len(parser_operation_partition_results) != 1
-            or type(parser_operation_partition_results[0]) not in (ParserOperationPartitionAgreement, ParserOperationOutsideFamilyAgreement)
+            or type(parser_operation_partition_results[0]) not in (
+                ParserOperationPartitionAgreement,
+                ParserOperationOutsideFamilyAgreement,
+                FinlandSelectedUnitPartitionAgreement,
+            )
         ):
             terminal_kind = FinlandParentSourceTerminalKind.UNRESOLVED
             suffix = "source process parser operation partition result is missing or disagreed"
             detail = f"{detail[:400 - len(suffix) - 3]} | {suffix}" if detail else suffix
+        if (
+            terminal_kind is not FinlandParentSourceTerminalKind.CHECKED
+            and terminal_kind is not FinlandParentSourceTerminalKind.UNRESOLVED
+            and len(parser_operation_partition_results) == 1
+            and type(parser_operation_partition_results[0])
+            is FinlandSelectedUnitPartitionAgreement
+        ):
+            terminal_kind = FinlandParentSourceTerminalKind.UNRESOLVED
+            detail = "selected unit partition returned without checked-wave participation"
         if (
             terminal_kind is FinlandParentSourceTerminalKind.CHECKED
             and len(parser_operation_partition_results) == 1
@@ -2566,56 +2634,6 @@ def execute_replay_plan(
                 source_compilation_account = (
                     original_process_result.source_compilation_history_accounts[0]
                 )
-        selected_compilation_account = None
-        if (
-            terminal_kind is FinlandParentSourceTerminalKind.UNRESOLVED
-            and source_compilation_account is None
-            and original_process_result is not None
-            and not parser_operation_partition_results
-        ):
-            from lawvm.finland.compiler_source_selection.selected_compilation_account import (
-                SelectedCompilerSourceCompilationAccount,
-                SelectedSourceCompilationOutcome,
-                validate_selected_compiler_source_compilation_account,
-            )
-
-            selected_accounts = (
-                original_process_result.selected_compiler_source_compilation_accounts
-            )
-            if len(selected_accounts) == 1:
-                account = selected_accounts[0]
-                try:
-                    if type(account) is SelectedCompilerSourceCompilationAccount:
-                        validate_selected_compiler_source_compilation_account(account)
-                    valid_selected_account = (
-                        type(account) is SelectedCompilerSourceCompilationAccount
-                    )
-                except ValueError:
-                    valid_selected_account = False
-                if (
-                    valid_selected_account
-                    and account.outcome is SelectedSourceCompilationOutcome.CONSUMED
-                    and account.occurrence_population_kind == "complete"
-                    and account.occurrence_count >= 1
-                    and account.occurrence_count == len(account.occurrence_ids)
-                    and account.selected_amendment_id == slot.source_work_id
-                    and account.parent_id == slot.source_parent_id
-                ):
-                    selected_compilation_account = account
-                    selected_suffix = (
-                        "maintained selected lane consumed this source occurrence; "
-                        "checked partition custody is absent by predecessor poisoning"
-                    )
-                    if detail:
-                        prefix_limit = 400 - len(selected_suffix) - 3
-                        detail = f"{detail[:prefix_limit]} | {selected_suffix}"
-                    else:
-                        detail = selected_suffix
-            elif len(selected_accounts) > 1:
-                detail = (
-                    "one source process returned multiple selected compilation "
-                    "accounts where the bounded parent receiver retains one"
-                )
         # Influence-only source-negative: omit process rails so receiving does
         # not invent EMPTY_CAPTURE unresolved member-emission custody. Admit
         # only after one deterministic validator over the original custody
@@ -2686,7 +2704,7 @@ def execute_replay_plan(
                 source_formula_construction_accounts=source_formula_construction_accounts,
                 original_process_result=original_process_result,
                 source_compilation_history_account=source_compilation_account,
-                selected_compilation_account=selected_compilation_account,
+                invocation_subject=invocation_subject,
                 unresolved_detail=detail,
             )
         )
@@ -2978,6 +2996,10 @@ def execute_replay_plan(
                 parser_operation_partition_results_out=parent_source_parser_partition_sink,
             )
 
+        # Every actual process call on a planned slot is captured here before
+        # it runs; the terminal joins the sole captured subject.
+        parent_invocation_subjects: list["FinlandParentSourceInvocationSubject"] = []
+
         def invoke_amendment_process(
             process_request_for_source: ProcessAmendmentRequest = process_request,
             process_sinks_for_source: ProcessAmendmentSinks = process_sinks,
@@ -2986,7 +3008,16 @@ def execute_replay_plan(
             input_revision: int = parent_input_revision,
             source_offsets: _ParentSourceProcessOffsets = parent_process_offsets,
             source_partition_results: list["ParserOperationPartitionResult"] | None = parent_source_parser_partition_sink,
+            invocation_subjects_out: list["FinlandParentSourceInvocationSubject"] = parent_invocation_subjects,
         ) -> PhaseResult[ReplayState]:
+            if source_slot is not None and input_state is not None:
+                invocation_subjects_out.append(
+                    _capture_parent_source_invocation_subject(
+                        process_request_for_source,
+                        input_state=input_state,
+                        input_revision=input_revision,
+                    )
+                )
             try:
                 result = process_muutoslaki(
                     process_request_for_source,
@@ -3006,6 +3037,7 @@ def execute_replay_plan(
                         input_revision=input_revision,
                         returned_state=None,
                         offsets=source_offsets,
+                        invocation_subject=invocation_subjects_out[-1],
                         parser_operation_partition_results=tuple(source_partition_results or ()),
                         unresolved_detail=(
                             "process_muutoslaki raised at the retained source boundary: "
@@ -3226,6 +3258,11 @@ def execute_replay_plan(
                         terminal_kind = FinlandParentSourceTerminalKind.ZERO_OUTPUT
                 else:
                     terminal_kind = FinlandParentSourceTerminalKind.ORDINARY
+            if len(parent_invocation_subjects) != 1:
+                raise RuntimeError(
+                    "FI_PARENT_SOURCE_INVOCATION_CUSTODY: one parent source slot "
+                    "requires exactly one captured process invocation"
+                )
             append_parent_source_terminal(
                 slot=parent_slot,
                 terminal_kind=terminal_kind,
@@ -3233,6 +3270,7 @@ def execute_replay_plan(
                 input_revision=parent_input_revision,
                 returned_state=state,
                 offsets=parent_process_offsets,
+                invocation_subject=parent_invocation_subjects[0],
                 parser_operation_partition_results=source_partition_rows,
                 source_formula_construction_accounts=(
                     original_fi_result.source_formula_construction_accounts

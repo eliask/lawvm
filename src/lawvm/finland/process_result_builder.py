@@ -105,6 +105,9 @@ if TYPE_CHECKING:
         FinlandSourceFormulaOccurrenceResult,
     )
     from lawvm.finland.parser_operation_partition_check import ParserOperationPartitionResult
+    from lawvm.finland.amendment_source_unit.selected_unit_partition import (
+        FinlandSourcePartitionResult,
+    )
     from lawvm.finland.frontend_compile import FiOriginalOperationCaptureRefusalCustody
     from lawvm.finland.amendment_member_effect import (
         FinlandAmendmentMemberEffectPopulation,
@@ -512,7 +515,7 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
     selected_compiler_source_compilation_accounts: tuple[
         "SelectedCompilerSourceCompilationAccount", ...
     ]
-    parser_operation_partition_results: tuple["ParserOperationPartitionResult", ...]
+    parser_operation_partition_results: tuple["FinlandSourcePartitionResult", ...]
     original_operation_capture_refusal_accounts: tuple[
         "FiOriginalOperationCaptureRefusalCustody", ...
     ]
@@ -546,7 +549,7 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
             "SelectedCompilerSourceCompilationAccount", ...
         ] = (),
         parser_operation_partition_results: tuple[
-            "ParserOperationPartitionResult", ...
+            "FinlandSourcePartitionResult", ...
         ] = (),
         original_operation_capture_refusal_accounts: tuple[
             "FiOriginalOperationCaptureRefusalCustody", ...
@@ -570,10 +573,8 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
         from lawvm.finland.frontend_compile import (
             FiOriginalOperationCaptureRefusalCustody,
         )
-        from lawvm.finland.parser_operation_partition_check import (
-            ParserOperationOutsideFamilyAgreement,
-            ParserOperationPartitionAgreement,
-            ParserOperationPartitionDisagreement,
+        from lawvm.finland.amendment_source_unit.selected_unit_partition import (
+            SOURCE_PARTITION_RESULT_TYPES,
         )
         from lawvm.finland.source_compilation_plan.shadow_observation import (
             FinlandAmendmentVerticalShadowObservation,
@@ -607,12 +608,7 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
                 "selected compiler source compilation accounts must be an exact typed tuple"
             )
         if type(parser_operation_partition_results) is not tuple or any(
-            type(result)
-            not in (
-                ParserOperationPartitionAgreement,
-                ParserOperationOutsideFamilyAgreement,
-                ParserOperationPartitionDisagreement,
-            )
+            type(result) not in SOURCE_PARTITION_RESULT_TYPES
             for result in parser_operation_partition_results
         ):
             raise TypeError(
@@ -746,7 +742,7 @@ class FinlandProcessPhaseResult(PhaseResult[ReplayState]):
         other_selected_accounts: tuple[
             "SelectedCompilerSourceCompilationAccount", ...
         ] = ()
-        other_partition_results: tuple["ParserOperationPartitionResult", ...] = ()
+        other_partition_results: tuple["FinlandSourcePartitionResult", ...] = ()
         other_refusal_accounts: tuple[
             "FiOriginalOperationCaptureRefusalCustody", ...
         ] = ()
@@ -1218,7 +1214,7 @@ class ProcessResultBuilder:
     selected_compiler_source_compilation_accounts: tuple[
         "SelectedCompilerSourceCompilationAccount", ...
     ] = ()
-    parser_operation_partition_results: tuple["ParserOperationPartitionResult", ...] = ()
+    parser_operation_partition_results: tuple["FinlandSourcePartitionResult", ...] = ()
     original_operation_capture_refusal_accounts: tuple[
         "FiOriginalOperationCaptureRefusalCustody", ...
     ] = ()

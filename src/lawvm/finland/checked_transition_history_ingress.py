@@ -134,12 +134,17 @@ from lawvm.finland.structural_replace_transition_consumer import (
 from lawvm.substrate.roots import leaf_hash
 
 if TYPE_CHECKING:
-    from lawvm.finland.compiler_source_selection.selected_compilation_account import (
-        SelectedCompilerSourceCompilationAccount,
+    from lawvm.finland.amendment_source_unit.selected_unit_partition import (
+        FinlandSourcePartitionResult,
+    )
+    from lawvm.finland.compiler_source_selection.admit_staged_input import (
+        StagedCompilerSourceAdmission,
+    )
+    from lawvm.finland.source_compilation_plan.handoff_bundle import (
+        FinlandSelectedFamilyProcessHandoffBundle,
     )
     from lawvm.finland.parser_operation_partition_check import (
         ParserOperationPartitionDisagreement,
-        ParserOperationPartitionResult,
     )
     from lawvm.core.observed_write_audit import ObservedWriteAudit
     from lawvm.finland.parser_operation_partition import (
@@ -1601,7 +1606,8 @@ class FinlandParentReceivingFindingCode(Enum):
     OUTSIDE_EMPTY_DENOMINATOR = "parent_outside_empty_denominator"
     OUTSIDE_CHECKED_PARTICIPATION = "parent_outside_checked_participation"
     OUTSIDE_MALFORMED_RESULT = "parent_outside_malformed_result"
-    SOURCE_TERMINAL_SELECTED_OWNED = "parent_source_terminal_selected_owned"
+    SELECTED_UNIT_PARTITION = "parent_selected_unit_partition"
+    INVOCATION_SUBJECT = "parent_source_invocation_subject"
 
 
 @final
@@ -1705,6 +1711,59 @@ class FinlandParentSourcePopulation:
 
 @final
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class FinlandParentSourceInvocationSubject:
+    """Actual process-call operands, read from the request immediately before the call.
+
+    The parent loop captures the request's own work ids, replay mode, frozen
+    slot and selected handoff before ``process_muutoslaki`` runs, beside the
+    pre-call state snapshot. It records which subject the producer invoked;
+    it is not an execution credential and does not select a receiving arm.
+    """
+
+    source_slot: FinlandParentSourcePlanSlot
+    amendment_id: str
+    parent_id: str
+    replay_mode: str
+    compiler_source_handoff: (
+        "FinlandSelectedFamilyProcessHandoffBundle | StagedCompilerSourceAdmission | None"
+    )
+    input_state: ImmutableIRStateSnapshot
+    input_revision: int
+
+    authorizes_mutation: ClassVar[bool] = False
+    replay_authorized: ClassVar[bool] = False
+    grants_execution_permit: ClassVar[bool] = False
+    executes_operations: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        from lawvm.finland.compiler_source_selection.admit_staged_input import (
+            StagedCompilerSourceAdmission,
+        )
+        from lawvm.finland.source_compilation_plan.handoff_bundle import (
+            FinlandSelectedFamilyProcessHandoffBundle,
+        )
+
+        if type(self.source_slot) is not FinlandParentSourcePlanSlot:
+            raise TypeError("invocation subject requires the exact frozen source slot")
+        for field_name, value in (
+            ("amendment_id", self.amendment_id),
+            ("parent_id", self.parent_id),
+            ("replay_mode", self.replay_mode),
+        ):
+            if type(value) is not str or not value:
+                raise ValueError(f"invocation subject {field_name} must be exact text")
+        if self.compiler_source_handoff is not None and type(
+            self.compiler_source_handoff
+        ) not in (FinlandSelectedFamilyProcessHandoffBundle, StagedCompilerSourceAdmission):
+            raise TypeError("invocation subject handoff must be an exact handoff carrier")
+        if type(self.input_state) is not ImmutableIRStateSnapshot:
+            raise TypeError("invocation subject requires the pre-call state snapshot")
+        if type(self.input_revision) is not int or self.input_revision < 0:
+            raise ValueError("invocation subject revision must be non-negative")
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class FinlandParentSourceProcessTerminal:
     """Actual process return and local receipts joined to one selected slot."""
 
@@ -1731,7 +1790,7 @@ class FinlandParentSourceProcessTerminal:
     ] = ()
     unresolved_detail: str = ""
 
-    parser_operation_partition_results: tuple["ParserOperationPartitionResult", ...] = ()
+    parser_operation_partition_results: tuple["FinlandSourcePartitionResult", ...] = ()
     source_formula_construction_accounts: tuple[FinlandSourceFormulaOccurrenceAccount, ...] = ()
     # Internal original FI process return body; not a second author-carried
     # crosswalk. Exception/unavailable terminals leave this None.
@@ -1739,9 +1798,8 @@ class FinlandParentSourceProcessTerminal:
     source_compilation_history_account: (
         TimelineCheckedTransitionHistoryInputAccount | None
     ) = None
-    selected_compilation_account: (
-        "SelectedCompilerSourceCompilationAccount | None"
-    ) = None
+    # Actual call operands; None only for a slot that never entered the process.
+    invocation_subject: FinlandParentSourceInvocationSubject | None = None
 
     authorizes_mutation: ClassVar[bool] = False
     replay_authorized: ClassVar[bool] = False
@@ -1758,10 +1816,8 @@ class FinlandParentSourceProcessTerminal:
         from lawvm.finland.source_formula_carriage import (
             FinlandSourceFormulaOccurrenceResult,
         )
-        from lawvm.finland.parser_operation_partition_check import (
-            ParserOperationPartitionAgreement,
-            ParserOperationOutsideFamilyAgreement,
-            ParserOperationPartitionDisagreement,
+        from lawvm.finland.amendment_source_unit.selected_unit_partition import (
+            SOURCE_PARTITION_RESULT_TYPES,
         )
 
         if type(self.source_work_id) is not str or not self.source_work_id:
@@ -1804,10 +1860,14 @@ class FinlandParentSourceProcessTerminal:
         ):
             raise TypeError("parent process terminal has inexact source formula result rows")
         if type(self.parser_operation_partition_results) is not tuple or any(
-            type(result) not in (ParserOperationPartitionAgreement, ParserOperationOutsideFamilyAgreement, ParserOperationPartitionDisagreement)
+            type(result) not in SOURCE_PARTITION_RESULT_TYPES
             for result in self.parser_operation_partition_results
         ):
             raise TypeError("parent process terminal has inexact parser partition result rows")
+        if self.invocation_subject is not None and type(
+            self.invocation_subject
+        ) is not FinlandParentSourceInvocationSubject:
+            raise TypeError("parent process terminal invocation subject must be exact")
         if type(self.source_formula_construction_accounts) is not tuple or any(
             type(account) is not FinlandSourceFormulaOccurrenceAccount
             for account in self.source_formula_construction_accounts
@@ -1832,24 +1892,6 @@ class FinlandParentSourceProcessTerminal:
         ):
             raise ValueError(
                 "parent process source_compilation_history_account requires provenance"
-            )
-        from lawvm.finland.compiler_source_selection.selected_compilation_account import (
-            SelectedCompilerSourceCompilationAccount,
-        )
-
-        if self.selected_compilation_account is not None and type(
-            self.selected_compilation_account
-        ) is not SelectedCompilerSourceCompilationAccount:
-            raise TypeError(
-                "parent process terminal selected_compilation_account must be exact"
-            )
-        if (
-            self.selected_compilation_account is not None
-            and self.terminal_kind is not FinlandParentSourceTerminalKind.UNRESOLVED
-        ):
-            raise ValueError(
-                "claimed selected-compilation evidence is retained only on an "
-                "unresolved terminal disposition"
             )
         if self.original_process_result is not None:
             original_rows = self.original_process_result.parser_operation_partition_results
@@ -1882,17 +1924,6 @@ class FinlandParentSourceProcessTerminal:
             ):
                 raise ValueError(
                     "parent process terminal source-compilation account must be "
-                    "the original returned body"
-                )
-            original_selected = (
-                self.original_process_result.selected_compiler_source_compilation_accounts
-            )
-            if self.selected_compilation_account is not None and (
-                len(original_selected) != 1
-                or self.selected_compilation_account is not original_selected[0]
-            ):
-                raise ValueError(
-                    "parent process terminal selected-compilation account must be "
                     "the original returned body"
                 )
         if len(self.source_formula_occurrence_results) == 1:

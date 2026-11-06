@@ -1372,9 +1372,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         # receiving checker reseal the same real fixtures as the 2C tests.
         "test_fi_checked_transition_history_ingress.py",
         "test_fi_checked_transition_history_ingress_check.py",
-        # Selected-consumed source terminal conservation at the same FI
-        # receiving owner (real maintained pairs + forged custody adversarial).
-        "test_fi_selected_consumed_source_terminal.py",
+        # Selected unit partition and actual invocation subject at the same
+        # FI receiving owner (real maintained pairs + substitution adversarial).
+        "test_fi_selected_unit_partition_receiving.py",
         "test_fi_unassigned_sparse_emission.py",
         # FI source-LO transport, emission-projection custody, commitment
         # seals, and native process-return controls for unassigned sparse
