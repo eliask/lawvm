@@ -2424,3 +2424,16 @@ def test_frozen_snapshot_enforces_the_closed_json_carrier_grammar() -> None:
     inner = cast("Mapping[str, object]", snapshot["inner"])
     assert inner["list"] == (1, 2)
     assert snapshot["flag"] is True
+
+
+def test_summary_projection_fails_loud_on_a_non_list_member() -> None:
+    from lawvm.api.domain import DETAIL_SUMMARY
+    from lawvm.api.projection import project_detail
+
+    # An absent list member projects as empty; a present non-list member is a
+    # malformed result, never iterated character by character or sized as a string.
+    absent, _, _ = project_detail("effects", {"document_id": "d"}, DETAIL_SUMMARY)
+    assert isinstance(absent, dict)
+    assert absent["effect_count"] == 0
+    with pytest.raises(TypeError, match="effects"):
+        project_detail("effects", {"document_id": "d", "effects": "not-a-list"}, DETAIL_SUMMARY)
