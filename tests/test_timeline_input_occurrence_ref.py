@@ -349,8 +349,18 @@ def test_compile_timelines_keeps_distinct_occurrence_indexes_and_event_membershi
     assert execution_account.original_operations == (first_op, second_op)
     assert execution_account.original_temporal_events == (enacted_event, draft_event)
     assert [row.occurrence_ref.occurrence_coordinate for row in execution_account.operation_executions] == [0, 1]
-    assert [row.named_binding.bound_target for row in execution_account.operation_executions] == [first_address, second_address]
-    assert [row.prestate.versions[0].content.text for row in execution_account.operation_executions] == ["old-1", "old-2"]
+    bound_targets = []
+    for row in execution_account.operation_executions:
+        assert row.named_binding is not None
+        bound_targets.append(row.named_binding.bound_target)
+    assert bound_targets == [first_address, second_address]
+    prestate_texts = []
+    for row in execution_account.operation_executions:
+        assert type(row.prestate) is ProvisionTimeline
+        prestate_content = row.prestate.versions[0].content
+        assert prestate_content is not None
+        prestate_texts.append(prestate_content.text)
+    assert prestate_texts == ["old-1", "old-2"]
     assert type(execution_account) is TimelineVersionExecutionAccount
     assert execution_account.executes_versions is True
     assert execution_account.authorizes_mutation is False
@@ -372,7 +382,11 @@ def test_compile_timelines_keeps_distinct_occurrence_indexes_and_event_membershi
     assert first_delta.content.text == "new-1"
     assert second_delta.content is not None
     assert second_delta.content.text == "new-2"
-    assert execution_account.operation_executions[0].prestate.versions[0].content.text == "old-1"
+    first_prestate = execution_account.operation_executions[0].prestate
+    assert type(first_prestate) is ProvisionTimeline
+    first_prestate_content = first_prestate.versions[0].content
+    assert first_prestate_content is not None
+    assert first_prestate_content.text == "old-1"
     assert [
         item.disposition for item in execution_account.event_executions
     ] == [
