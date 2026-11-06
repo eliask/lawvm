@@ -697,9 +697,13 @@ wheels = [
 [[package]]
 name = "farchive"
 version = "3.1.1"
-source = { git = "https://github.com/eliask/farchive.git?rev=5ec162e9d80a1ba96b0e6116198bc396b2950430#5ec162e9d80a1ba96b0e6116198bc396b2950430" }
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "zstandard" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/e6/16/d53cce79e7a76d2ef9740df6cb84b6452a938c6a9adb1752be5d93837a37/farchive-3.1.1.tar.gz", hash = "sha256:4f2ca0648421550d3abf20b38a45d1f0fc0b7f04633f4b92de701a7047fb700b", size = 89551, upload-time = "2026-04-15T05:08:30.018Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c9/ec/7696bbfd40a104ada477420293f7e1b6a1e70a0fe1234699ad078214c757/farchive-3.1.1-py3-none-any.whl", hash = "sha256:be0e479f32d86c13451b4e5ec4b06765542af60973e5a4ce7ad3786fbf741946", size = 48218, upload-time = "2026-04-15T05:08:28.671Z" },
 ]
 
 [[package]]
@@ -1085,7 +1089,7 @@ requires-dist = [
     { name = "cryptography", marker = "extra == 'test'", specifier = "==49.0.0" },
     { name = "docling", marker = "extra == 'docling'", specifier = "==2.108.0" },
     { name = "duckdb", marker = "extra == 'analytics'", specifier = ">=1.0" },
-    { name = "farchive", git = "https://github.com/eliask/farchive.git?rev=5ec162e9d80a1ba96b0e6116198bc396b2950430" },
+    { name = "farchive", specifier = "==3.1.1" },
     { name = "fastapi", marker = "extra == 'api'", specifier = ">=0.115" },
     { name = "hypothesis", marker = "extra == 'test'", specifier = ">=6.100" },
     { name = "lxml", specifier = ">=6.0.0" },

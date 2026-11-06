@@ -13,7 +13,7 @@ dependencies = [
   "rapidfuzz",
   "zstandard>=0.21",
   "ortools>=9.15.6755",
-  "farchive @ git+https://github.com/eliask/farchive.git@5ec162e9d80a1ba96b0e6116198bc396b2950430",
+  "farchive == 3.1.1",
   "pyarrow>=24.0.0",
 ]
 
@@ -89,19 +89,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.uv]
-# Suspended 2026-10-22: exclude-newer = "7 days" rejected certifi 2026.10.19
-# (GHSA-6q48-6c7w-9gw2 / emSign root removal, published 2026-10-20) and plain
-# `uv run` / `uv sync` silently downgraded the lock to 2026.7.22. Checked
-# 2026-10-30: every currently locked upload-time is older than seven days (the
-# only October lock upload-times are certifi 2026.10.19's sdist
-# 2026-10-20T02:24:16.604Z and wheel 2026-10-20T02:24:15.072Z), so restoring
-# exclude-newer = "7 days" would not downgrade a pin. uv.lock still carries
-# exclude-newer-span = "P1D" from the user/global cooldown
-# (~/.config/uv/uv.toml exclude-newer = "P1D"), which `uv lock --check` treats
-# as active. The cooldown is not off. Uncommenting "7 days" would change the
-# span from P1D to P7D. Floor remains certifi>=2026.10.19 via the constraint
-# below. The line stays commented.
-# exclude-newer = "7 days"
+exclude-newer = "1 day"
 constraint-dependencies = [
   "certifi>=2026.10.19",
 ]
