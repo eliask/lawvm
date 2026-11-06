@@ -38,6 +38,14 @@ v1 algebra composition (fixed precedence):
   6. **same-moment admission** — unresolved participants are withheld; validated
      precedence is imposed after generic ordering so no later tiebreak can undo it.
 
+Operation identity is checked on the input population before any op-id-keyed
+step.  Every occurrence whose ``op_id`` is blank or shared is withheld with an
+``APPLY.OPERATION_IDENTITY_AMBIGUOUS`` receipt, and so is every participant of
+a same-moment conflict that contains such an occurrence: no precedence claim
+binds that conflict, and withholding only the ambiguous side would let the
+other side win by omission.  The other stages order instances, not ids, so
+the remaining operations keep their order.
+
 The kernel is grounding-neutral by construction for SE: with the default
 temporal key, ``lex_posterior=False`` and both optional hooks unset, step 1 is a
 stable sort whose key is constant across ops (so order == input order) and step 3
@@ -72,6 +80,7 @@ from lawvm.core.ir import LegalAddress, LegalOperation
 from lawvm.core.population_admission import require_unique_element
 from lawvm.core.semantic_types import StructuralAction
 from lawvm.replay_adjudication import CompileAdjudication
+from lawvm.substrate.canonical_json import JsonValue
 
 __all__ = [
     "PayloadPredicate",
@@ -94,6 +103,12 @@ PayloadPredicate = Callable[[LegalOperation, LegalOperation], bool]
 # stable across frontend prefixes so receipts and strict-mode inventories can
 # classify the ambiguity without relying on prose.
 DUPLICATE_RENUMBER_TARGET_REASON_CODE = "duplicate_renumber_target_ambiguous"
+
+# An op population whose ``op_id`` values are missing or shared cannot key
+# receipts, joins, or precedence binding.  Registered in
+# ``observation_registry.FINDING_REGISTRY``; frontend-neutral because the
+# defect is in the population handed to the kernel, not in a frontend idiom.
+OPERATION_IDENTITY_AMBIGUOUS_RULE_ID = "APPLY.OPERATION_IDENTITY_AMBIGUOUS"
 
 # The opaque key the temporal sort orders by. It must be a stable, comparable
 # value (any tuple of comparables). The kernel never interprets its internals.
@@ -324,6 +339,19 @@ def order_ops(
     precedence of the composed stages.
     """
     ops_list = list(ops)
+    # Identity is a property of the declared input population, established
+    # before the prospective filter or any op-id-keyed step.
+    identity_defects = _operation_identity_defects(ops_list)
+    identity_ambiguous_instances = frozenset(
+        id(defect.operation) for defect in identity_defects
+    )
+    operation_identity_status: OperationIdentityStatus = (
+        "not_applicable"
+        if not ops_list
+        else "missing_or_duplicate_op_ids"
+        if identity_defects
+        else "unique_nonempty_op_ids"
+    )
 
     # ── Stage 1: temporal sort (stable; secondary key is op.sequence). ───────
     # ``sorted`` is stable, so equal (temporal_key, sequence) pairs keep their
@@ -356,25 +384,49 @@ def order_ops(
     # because it appeared in the pre-gate input stream.
     conflict_input = tuple(ordered)
     adjudications_out: list[CompileAdjudication] = []
-    detect_cross_act_same_moment_conflicts(
-        conflict_input,
-        finder_kind_prefix=profile.finder_kind_prefix,
-        precedence_claims=profile.precedence_claims,
-        incompatible_payload_predicate=profile.incompatible_payload_predicate,
-        fragment_action_allowlist=profile.fragment_action_allowlist,
-        unproven_resolution_label=profile.unproven_resolution_label,
-        adjudications_out=adjudications_out,
-        effective_date_of=profile.same_moment_effective_date_of,
-    )
     detected_conflicts = detected_same_moment_conflicts_from_ops(
         conflict_input,
         incompatible_payload_predicate=profile.incompatible_payload_predicate,
         fragment_action_allowlist=profile.fragment_action_allowlist,
         effective_date_of=profile.same_moment_effective_date_of,
     )
+    # A conflict with an identity-ambiguous participant cannot be resolved by
+    # any claim: the claim's binding and the winner order key on op ids.  Its
+    # claims are not admitted, so the detector reports it as unresolved and
+    # the identity stage below withholds every participant.
+    identity_tainted_conflicts = tuple(
+        conflict
+        for conflict in detected_conflicts
+        if any(id(op) in identity_ambiguous_instances for op in conflict.conflicting_ops)
+    )
+    untainted_conflicts = tuple(
+        conflict
+        for conflict in detected_conflicts
+        if not any(conflict is tainted for tainted in identity_tainted_conflicts)
+    )
+    tainted_conflict_keys = frozenset(
+        (conflict.effective_date, conflict.affected_target.strip())
+        for conflict in identity_tainted_conflicts
+    )
+    admitted_claims = tuple(
+        claim
+        for claim in profile.precedence_claims
+        if (claim.effective_date, claim.affected_target.strip())
+        not in tainted_conflict_keys
+    )
+    detect_cross_act_same_moment_conflicts(
+        conflict_input,
+        finder_kind_prefix=profile.finder_kind_prefix,
+        precedence_claims=admitted_claims,
+        incompatible_payload_predicate=profile.incompatible_payload_predicate,
+        fragment_action_allowlist=profile.fragment_action_allowlist,
+        unproven_resolution_label=profile.unproven_resolution_label,
+        adjudications_out=adjudications_out,
+        effective_date_of=profile.same_moment_effective_date_of,
+    )
     validated_resolutions = validated_same_moment_precedence_resolutions(
         detected_conflicts,
-        profile.precedence_claims,
+        admitted_claims,
         finder_kind_prefix=profile.finder_kind_prefix,
     )
 
@@ -443,15 +495,32 @@ def order_ops(
     # ── Stage 6: conflict admission is final. ────────────────────────────────
     # Generic sorts happen first; then the validated claim ordering is imposed
     # and unresolved participants are withheld. No later Python tiebreak may
-    # override the legal precedence proof.
+    # override the legal precedence proof.  Identity refusal comes first: an
+    # operation withheld for identity is never also a conflict receipt.
+    identity_rejections, identity_findings = _operation_identity_receipts(
+        identity_defects,
+        tainted_conflicts=identity_tainted_conflicts,
+        unadmitted_claims=tuple(
+            claim
+            for claim in profile.precedence_claims
+            if (claim.effective_date, claim.affected_target.strip())
+            in tainted_conflict_keys
+        ),
+        admitted_instances=frozenset(id(op) for op in ordered),
+        finder_kind_prefix=profile.finder_kind_prefix,
+    )
+    adjudications_out.extend(identity_findings)
+    identity_rejected_instances = frozenset(
+        id(rejected.item) for rejected in identity_rejections
+    )
     (
         ordered,
         conflict_rejections,
         conflict_findings,
         precedence_ordered_instances,
     ) = _admit_same_moment_conflicts(
-        ordered,
-        detected_conflicts=detected_conflicts,
+        [op for op in ordered if id(op) not in identity_rejected_instances],
+        detected_conflicts=untainted_conflicts,
         validated_resolutions=validated_resolutions,
         finder_kind_prefix=profile.finder_kind_prefix,
     )
@@ -463,7 +532,8 @@ def order_ops(
     structural_rejections, structural_findings = _renumber_ambiguity_receipts(
         ambiguous_renumber_targets,
         finder_kind_prefix=profile.finder_kind_prefix,
-        already_rejected_instances=conflict_rejected_instances,
+        already_rejected_instances=conflict_rejected_instances
+        | identity_rejected_instances,
     )
     if ambiguous_renumber_targets:
         ambiguous_instances = frozenset(
@@ -490,20 +560,13 @@ def order_ops(
         accepted_items=tuple(ordered),
         rejected_items=(
             *dispositions.rejected_items,
+            *identity_rejections,
             *conflict_rejections,
             *structural_rejections,
         ),
         pending_items=dispositions.pending_items,
     )
     conservation_report = assert_filter_result_conservation(ops_list, dispositions)
-    op_ids = tuple(op.op_id.strip() for op in ops_list)
-    operation_identity_status: OperationIdentityStatus = (
-        "not_applicable"
-        if not op_ids
-        else "unique_nonempty_op_ids"
-        if all(op_ids) and len(set(op_ids)) == len(op_ids)
-        else "missing_or_duplicate_op_ids"
-    )
     resolved_conflict_count = len(validated_resolutions)
     withheld_conflict_count = len(detected_conflicts) - resolved_conflict_count
     same_moment_conflict_status: SameMomentConflictStatus
@@ -654,6 +717,177 @@ def _admit_same_moment_conflicts(
         findings,
         frozenset(precedence_ordered_instances),
     )
+
+
+OperationIdentityDefect = Literal["missing_op_id", "duplicate_op_id"]
+
+
+@dataclass(frozen=True, slots=True, match_args=False)
+class _OperationIdentityDefect:
+    """One input occurrence whose ``op_id`` cannot key a receipt.
+
+    ``input_occurrence_index`` is a witness that tells occurrences sharing one
+    ``op_id`` apart in the evidence; it is never used as an operation identity.
+    ``occurrence_count`` is how many input occurrences carry the same
+    stripped ``op_id`` (the blank id included).
+    """
+
+    operation: LegalOperation
+    input_occurrence_index: int
+    defect: OperationIdentityDefect
+    occurrence_count: int
+
+
+def _operation_identity_defects(
+    ops: Sequence[LegalOperation],
+) -> tuple[_OperationIdentityDefect, ...]:
+    """Return every occurrence with a blank or shared stripped ``op_id``."""
+    counts: dict[str, int] = {}
+    for op in ops:
+        key = op.op_id.strip()
+        counts[key] = counts.get(key, 0) + 1
+    return tuple(
+        _OperationIdentityDefect(
+            operation=op,
+            input_occurrence_index=index,
+            defect="missing_op_id" if not op.op_id.strip() else "duplicate_op_id",
+            occurrence_count=counts[op.op_id.strip()],
+        )
+        for index, op in enumerate(ops)
+        if not op.op_id.strip() or counts[op.op_id.strip()] > 1
+    )
+
+
+def _operation_identity_receipts(
+    defects: Sequence[_OperationIdentityDefect],
+    *,
+    tainted_conflicts: Sequence[DetectedSameMomentConflict],
+    unadmitted_claims: Sequence[SameMomentPrecedenceClaim],
+    admitted_instances: frozenset[int],
+    finder_kind_prefix: str,
+) -> tuple[tuple[RejectedItem[LegalOperation], ...], tuple[CompileAdjudication, ...]]:
+    """Withhold identity-ambiguous occurrences and their conflict partners.
+
+    Every defective occurrence gets a finding, including one the prospective
+    gate already kept out of replay.  Each one still in ``admitted_instances``
+    also gets a blocking rejection.  A participant of a same-moment conflict
+    that contains a defective occurrence is withheld under the same rule: no
+    claim may bind that conflict, and replaying the partner alone would make
+    it the winner by omission.  Findings for defective occurrences carry an
+    empty ``op_id`` so no consumer can join on the ambiguous key; the raw id
+    and the occurrence witness are in the detail.
+    """
+    if not defects:
+        return (), ()
+    rule_id = OPERATION_IDENTITY_AMBIGUOUS_RULE_ID
+    reason = (
+        "The operation population carries a missing or duplicated op_id; "
+        "receipts, joins and precedence binding cannot tell these operations "
+        "apart, so replay is withheld before ordering."
+    )
+    partner_reason = (
+        "A same-moment conflict participant carries a missing or duplicated "
+        "op_id; no precedence claim can bind the conflict, so every participant "
+        "is withheld rather than letting the other side win by omission."
+    )
+    defect_by_instance = {id(defect.operation): defect for defect in defects}
+    conflict_by_instance = {
+        id(op): conflict
+        for conflict in tainted_conflicts
+        for op in conflict.conflicting_ops
+    }
+
+    def _claim_ids(conflict: DetectedSameMomentConflict | None) -> tuple[str, ...]:
+        if conflict is None:
+            return ()
+        key = (conflict.effective_date, conflict.affected_target.strip())
+        return tuple(
+            claim.claim_id
+            for claim in unadmitted_claims
+            if (claim.effective_date, claim.affected_target.strip()) == key
+        )
+
+    def _detail(op: LegalOperation, role: str) -> dict[str, JsonValue]:
+        conflict = conflict_by_instance.get(id(op))
+        source = op.source
+        detail: dict[str, JsonValue] = {
+            "raw_op_id": op.op_id,
+            "role": role,
+            "finder_kind_prefix": finder_kind_prefix,
+            "sequence": op.sequence,
+            "action": op.action.value,
+            "target": str(op.target),
+            "affecting_act_id": _affecting_act_id(op),
+            "effective": source.effective if source is not None else "",
+            "same_moment_conflict_target": (
+                conflict.affected_target if conflict is not None else ""
+            ),
+            "unadmitted_precedence_claim_ids": _claim_ids(conflict),
+            "replay_authorized": False,
+            "safe_default": "over_retain_until_operation_identity_is_unique",
+        }
+        defect = defect_by_instance.get(id(op))
+        if defect is not None:
+            detail["identity_defect"] = defect.defect
+            detail["input_occurrence_index"] = defect.input_occurrence_index
+            detail["occurrence_count"] = defect.occurrence_count
+        if conflict is not None:
+            detail["ambiguous_partner_input_occurrence_indexes"] = tuple(
+                defect_by_instance[id(partner)].input_occurrence_index
+                for partner in conflict.conflicting_ops
+                if id(partner) in defect_by_instance and partner is not op
+            )
+        return detail
+
+    def _finding(op: LegalOperation, *, partner: bool, admitted: bool) -> CompileAdjudication:
+        role = (
+            "same_moment_conflict_partner"
+            if partner
+            else "ambiguous_identity"
+            if admitted
+            else "ambiguous_identity_not_admitted_by_prospective_gate"
+        )
+        message = partner_reason if partner else reason
+        return CompileAdjudication(
+            kind=rule_id,
+            message=message,
+            source_statute=_affecting_act_id(op),
+            op_id=op.op_id if partner else "",
+            blocking=True,
+            phase="apply",
+            detail=diagnostic_detail(
+                rule_id=rule_id,
+                family="operation_identity",
+                phase="apply",
+                reason=message,
+                blocking=True,
+                detail=_detail(op, role),
+            ),
+        )
+
+    rejected: list[RejectedItem[LegalOperation]] = []
+    findings: list[CompileAdjudication] = []
+    for defect in defects:
+        op = defect.operation
+        admitted = id(op) in admitted_instances
+        findings.append(_finding(op, partner=False, admitted=admitted))
+        if admitted:
+            rejected.append(
+                RejectedItem(item=op, reason=reason, reason_code=rule_id, blocking=True)
+            )
+    seen_partners: set[int] = set()
+    for conflict in tainted_conflicts:
+        for op in conflict.conflicting_ops:
+            if id(op) in defect_by_instance or id(op) in seen_partners:
+                continue
+            seen_partners.add(id(op))
+            findings.append(_finding(op, partner=True, admitted=True))
+            rejected.append(
+                RejectedItem(
+                    item=op, reason=partner_reason, reason_code=rule_id, blocking=True
+                )
+            )
+    return tuple(rejected), tuple(findings)
 
 
 def _affecting_act_id(op: LegalOperation) -> str:

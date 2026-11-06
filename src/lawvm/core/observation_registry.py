@@ -595,6 +595,12 @@ FINDING_REGISTRY: dict[str, FindingSpec] = {f.code: f for f in (
                 "violation", "hard_fail", "apply_resolved_op",
                 "an exact same-parent subsection relabel wave failed typed preflight; every member was withheld before mutation",
                 ("safety_invariant", "preservation", "migration", "strictness"), role="violation"),
+    FindingSpec("APPLY.OPERATION_IDENTITY_AMBIGUOUS", "apply",
+                "violation", "hard_fail", "op_ordering",
+                "an operation population carried a missing or duplicated op_id; every such occurrence, "
+                "and every participant of a same-moment conflict containing one, was withheld before "
+                "ordering so no receipt, join or precedence claim keys on an ambiguous identity",
+                ("safety_invariant", "preservation", "strictness"), role="violation"),
     FindingSpec("APPLY.ATOMIC_SUBSECTION_RELABEL_EXPIRED_TERMINAL_CONSUMED", "apply",
                 "recovery", "warn", "apply_typed_dispatch",
                 "an atomic subsection relabel consumed one occupied terminal slot whose exact typed replay-history owner had expired",
