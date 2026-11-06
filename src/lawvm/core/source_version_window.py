@@ -58,21 +58,33 @@ class SourceVersionChangeWindow[T]:
 
 
 class SourceVersionDateWindowLike(Protocol[T]):
-    requested_version_date: str
-    on_or_before: T | None
-    on_or_after: T | None
-    rule_id: str
-    truth_claim: str
-    replay_claims: bool
+    @property
+    def requested_version_date(self) -> str: ...
+    @property
+    def on_or_before(self) -> T | None: ...
+    @property
+    def on_or_after(self) -> T | None: ...
+    @property
+    def rule_id(self) -> str: ...
+    @property
+    def truth_claim(self) -> str: ...
+    @property
+    def replay_claims(self) -> bool: ...
 
 
 class SourceVersionChangeWindowLike(Protocol[T]):
-    requested_version_date: str
-    before: T | None
-    on_or_after: T | None
-    rule_id: str
-    truth_claim: str
-    replay_claims: bool
+    @property
+    def requested_version_date(self) -> str: ...
+    @property
+    def before(self) -> T | None: ...
+    @property
+    def on_or_after(self) -> T | None: ...
+    @property
+    def rule_id(self) -> str: ...
+    @property
+    def truth_claim(self) -> str: ...
+    @property
+    def replay_claims(self) -> bool: ...
 
 
 def select_source_version_date_window(

@@ -49,7 +49,8 @@ class _LawDataArchive(Protocol):
 
 
 class _LawDataClient(Protocol):
-    base_url: str
+    @property
+    def base_url(self) -> str: ...
 
     def fetch_law_data_response(self, identifier: str) -> JapanHttpResponse: ...
 

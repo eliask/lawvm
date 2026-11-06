@@ -55,8 +55,10 @@ class DerivationResidualProtocol(Protocol):
     the exporter still performs an exact concrete-type check before projection.
     """
 
-    kind: str
-    detail: str
+    @property
+    def kind(self) -> str: ...
+    @property
+    def detail(self) -> str: ...
 
     def to_json(self) -> dict[str, JsonValue]:
         """Return the canonical, self-evidencing residual payload."""

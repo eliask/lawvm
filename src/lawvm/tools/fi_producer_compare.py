@@ -252,7 +252,8 @@ class Level1Producer(Protocol):
     union per page and the whole-doc text is a simple join. Raises on a real
     backend failure (the harness turns that into a typed ``failed`` row)."""
 
-    name: str
+    @property
+    def name(self) -> str: ...
 
     def is_available(self) -> bool: ...
 

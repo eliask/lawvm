@@ -617,7 +617,8 @@ class LocalStageArtifactStore:
 class StagePayloadCodec(Protocol[PayloadT]):
     """Explicit serializer/decoder for one typed stage payload."""
 
-    payload_schema: str
+    @property
+    def payload_schema(self) -> str: ...
 
     def encode(self, value: PayloadT) -> bytes:
         """Encode a validated payload deterministically."""
