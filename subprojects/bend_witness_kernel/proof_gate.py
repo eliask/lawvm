@@ -25,8 +25,14 @@ Checks — output required, never exit-code alone:
      witness FAILS even though bend exits 0.
   3. diff_harness.py: exit 0 AND "19/19" in output (exit semantics preserved).
 
+SANDBOX (owner rule): the pinned binary is never executed on the host. The
+host only reads its bytes for the sha256 pin; `bend version` and every check
+run inside a rootless offline podman container (see sandbox.py). No podman
+-> exit 2. `--verdict` needs BENDTT=<prebuilt kernel> (built once inside the
+same sandbox; provenance in the README).
+
 FAIL-CLOSED: missing/wrong/fake toolchain or any check deviation -> nonzero.
-Usage: BEND_HOME=<home> | BEND=<binary> python3 proof_gate.py
+Usage: BEND_HOME=<home> | BEND=<binary> [BENDTT=<kernel>] uv run python proof_gate.py
 """
 import hashlib
 import os
@@ -35,6 +41,8 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+from sandbox import SandboxUnavailable, bend_argv  # noqa: E402
 PINNED_VERSION = "bend 2.0.39"
 # sha256 of the official bend 2.0.39 Linux-x86_64 binary (see header).
 PINNED_SHA256 = "2ec160fa4486d33aff51e9eedcc294d6b531dc10c279c00b0c00685dae2045cd"
@@ -53,7 +61,11 @@ def verify_toolchain(bend):
     with open(bend, "rb") as f:
         if hashlib.sha256(f.read()).hexdigest() != PINNED_SHA256:
             return f"binary sha256 != pinned ({PINNED_SHA256[:16]}...)"
-    r = subprocess.run([bend, "version"], capture_output=True, text=True)
+    try:
+        argv = bend_argv(bend, ["version"])
+    except SandboxUnavailable as e:
+        return f"sandbox unavailable: {e}"
+    r = subprocess.run(argv, capture_output=True, text=True)
     if r.stdout.strip() != PINNED_VERSION:
         return f"`bend version` != {PINNED_VERSION!r} (got {r.stdout.strip()!r})"
     return None
@@ -82,9 +94,9 @@ def main():
               "requires the pinned binary, not an arbitrary substitute.", file=sys.stderr)
         return 2
     checks = [
-        run([bend, "kernel.bend", "--verdict"], want_substr="ALL PROOFS CHECK"),
-        run([bend, "PROOF.bend", "--verdict"], want_substr="ALL PROOFS CHECK"),
-        run([bend, "checks.bend"], want_exact="True{}"),
+        run(bend_argv(bend, ["kernel.bend", "--verdict"]), want_substr="ALL PROOFS CHECK"),
+        run(bend_argv(bend, ["PROOF.bend", "--verdict"]), want_substr="ALL PROOFS CHECK"),
+        run(bend_argv(bend, ["checks.bend"]), want_exact="True{}"),
         run([sys.executable, "diff_harness.py"], want_substr="19/19 checks passed"),
     ]
     print(f"{'PASS' if all(checks) else 'FAIL'}: {sum(checks)}/{len(checks)} checks verified")

@@ -47,7 +47,22 @@ exits nonzero (never a silent skip).
     bend kernel.bend --verdict     # -> ALL PROOFS CHECK (exit 0)
     bend PROOF.bend  --verdict     # -> ALL PROOFS CHECK (exit 0)
     bend checks.bend               # -> True{}
-    python3 diff_harness.py        # -> 8/8 cases match
+    uv run python diff_harness.py  # -> all checks passed (production side on host)
+
+**Sandbox (owner rule)**: the downloaded binary is never executed on the
+host. `sandbox.py` runs every `bend` invocation (including `bend version`)
+as `podman run --rm --pull=never --network=none --memory=8g` with the
+release dir, the optional BendTT kernel dir and this subproject mounted
+read-only (default image `docker.io/library/python:3.12-slim`, override with
+`BEND_SANDBOX_IMAGE`; it must already be local). The host only reads the
+binary bytes for the sha256 pin. Release assets are fetched as plain bytes
+(`curl -fL -o`), sha256-checked against the GitHub release API `digest`
+and the pins here, and unpacked with `tar`; no installer runs. The BendTT
+kernel for `--verdict` is built once INSIDE the sandbox from the archive's
+`bend2/bendtt.lean` with the Lean 4.34.0 release tarball
+(`lean-4.34.0-linux.tar.zst`, sha256
+`caaa98356098c85dc0fcbbd28e1ec66f39eb6551829972b752ff20e1286b646b`) on PATH
+and a dedicated scratch HOME, then passed as `BENDTT=<path>`.
 
 `--verdict` rechecks every law through the Lean-proven BendTT kernel;
 the checker fails closed (exit 1) on any unproved law — green cannot be

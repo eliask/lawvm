@@ -58,3 +58,32 @@ def test_gate_rejects_false_witness():
 def test_output_requirements_are_explicit():
     src = open(GATE).read()
     assert "ALL PROOFS CHECK" in src and "True{}" in src and "2.0.39" in src
+
+def test_sandbox_argv_is_offline_readonly_and_confined():
+    sys.path.insert(0, ROOT)
+    import sandbox
+    home = tempfile.mkdtemp()
+    os.makedirs(os.path.join(home, "bin"))
+    bend = os.path.join(home, "bin", "bend")
+    open(bend, "w").close()
+    argv = sandbox.bend_argv(bend, [os.path.join(ROOT, "kernel.bend"), "--verdict"])
+    assert "--network=none" in argv and "--pull=never" in argv
+    assert f"{home}:/opt/bend:ro" in argv and f"{ROOT}:/work:ro" in argv
+    assert argv[-2:] == ["/work/kernel.bend", "--verdict"]
+    try:
+        sandbox.bend_argv(bend, ["/etc/passwd"])
+    except sandbox.SandboxUnavailable:
+        pass
+    else:
+        raise AssertionError("host path outside the subproject must be refused")
+
+def test_sandbox_requires_podman(monkeypatch):
+    sys.path.insert(0, ROOT)
+    import sandbox
+    monkeypatch.setattr(sandbox.shutil, "which", lambda _name: None)
+    try:
+        sandbox.bend_argv("/x/bin/bend", ["version"])
+    except sandbox.SandboxUnavailable as e:
+        assert "podman" in str(e)
+    else:
+        raise AssertionError("missing podman must fail closed")

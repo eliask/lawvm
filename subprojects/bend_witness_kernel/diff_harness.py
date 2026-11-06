@@ -34,6 +34,7 @@ def _repo_src():
         d = p
 
 def _load():
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     sys.path.insert(0, os.environ.get("LAWVM_SRC", _repo_src()))
     from lawvm.core.ir import IRNode, IRNodeKind
     from lawvm.core import tree_ops as T
@@ -114,7 +115,8 @@ def _bend_eval(body_src):
     try:
         with _os.fdopen(fd, "w") as f:
             f.write(src)
-        r = _sub.run([b, path], capture_output=True, text=True, timeout=60)
+        from sandbox import bend_argv
+        r = _sub.run(bend_argv(b, [path]), capture_output=True, text=True, timeout=600)
         return r.returncode == 0 and "True{}" in r.stdout, (r.stdout + r.stderr).strip()[-200:]
     finally:
         _os.unlink(path)
