@@ -89,8 +89,8 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.uv]
-# Oldest uv verified to honour the relative exclude-newer cooldown below.
-required-version = ">=0.13.7"
+# Relative exclude-newer durations ("1 day") need uv 0.9.17 (astral-sh/uv#16814).
+required-version = ">=0.9.17"
 exclude-newer = "1 day"
 constraint-dependencies = [
   "certifi>=2026.10.23",
