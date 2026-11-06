@@ -7,7 +7,7 @@ scratch for one scope computation and are not another retained source account.
 
 from collections import Counter
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, fields
+from dataclasses import dataclass
 import hashlib
 import io
 from math import isfinite
@@ -52,11 +52,38 @@ _MEMBER_PATH_CHARACTERS = frozenset(string.ascii_letters + string.digits + "/-._
 # LOCAL_SCHEMA: only these existing source-read owners and their declared
 # dataclass slots are traversed. This is not a general object validator/codec;
 # no caller-selected attribute, class, constructor or normalized value escapes.
-_READ_GRAPH_NODES = (
-    SourceReadResult, SourceReadClaim, SourceReadProducer, SourceReadProduced,
-    SourceReadUnavailable, SourceReadAccount, AuthoritySurface, CoverageCertificate,
-    EvidenceBundle, Residual, Finding, SourceWitness, DigestWitness, SourceBundleAdmission,
-)
+# Every read-graph node species and its complete constructor field list, in
+# declaration order. Explicit, not reflected; the package-scope tests pin each
+# list to the carrier's declared fields so a new field cannot be skipped.
+_READ_GRAPH_NODE_FIELDS: Mapping[type, tuple[str, ...]] = {
+    SourceReadResult: ("claim", "producer", "value", "account"),
+    SourceReadClaim: ("request_id", "source_role", "provider_profile_id", "locator", "source_lane"),
+    SourceReadProducer: ("producer_id", "producer_revision"),
+    SourceReadProduced: ("data",),
+    SourceReadUnavailable: ("disposition", "reason"),
+    SourceReadAccount: (
+        "request_population_id", "terminal_disposition", "evidence", "residuals", "findings",
+        "coverage", "authority",
+    ),
+    AuthoritySurface: ("authorization", "source_admission"),
+    CoverageCertificate: (
+        "unit", "total", "owned", "benign", "residual", "violation", "totality_claimed",
+        "assertion_state", "universe_identity", "universe_enumeration_root",
+    ),
+    EvidenceBundle: ("witnesses",),
+    Residual: ("kind", "reason", "scope", "source_unit_id", "char_start", "char_end", "text", "blocking"),
+    Finding: ("kind", "role", "stage", "detail", "source_statute", "blocking"),
+    SourceWitness: (
+        "source_role", "artifact_id", "source_unit_id", "locator", "version_id", "source_path",
+        "digest", "bounded_preview", "preview_digest", "source_lane", "metadata",
+    ),
+    DigestWitness: ("digest_algorithm", "digest"),
+    SourceBundleAdmission: (
+        "assertion_id", "admitted", "admission_status", "policy_id", "source_lane",
+        "missing_attestation_kinds", "blocking_attestation_ids", "safe_default",
+        "forbidden_shortcuts", "detail",
+    ),
+}
 _READ_GRAPH_ENUMS = (SourceReadDisposition, CoverageAssertionState)
 
 
@@ -92,9 +119,11 @@ def package_read_graph_holds(read: object) -> TypeIs[SourceReadResult]:
                 return all(closed(item) for item in value)
             if type(value) is FrozenDict:
                 return all(type(key) is str and closed(item) for key, item in value.items())
-            if type(value) not in _READ_GRAPH_NODES:
+            if type(value) not in _READ_GRAPH_NODE_FIELDS:
                 return False
-            members = {field.name: object.__getattribute__(value, field.name) for field in fields(type(value))}
+            members = {
+                name: object.__getattribute__(value, name) for name in _READ_GRAPH_NODE_FIELDS[type(value)]
+            }
             if not all(closed(item) for item in members.values()):
                 return False
             # These two SourceBundleAdmission slots are not species-checked
