@@ -525,7 +525,11 @@ def test_body_programme_shares_local_value_work_and_freshly_receives_each_bounda
         real = getattr(body, name)
 
         def observed(*args, **kwargs):
-            caller = inspect.currentframe().f_back
+            frame = inspect.currentframe()
+            assert frame is not None
+            caller = frame.f_back
+            del frame
+            assert caller is not None
             assert caller.f_locals.get(context_name) is None, "discarded historical projection on modern inputs"
             historical_calls[key] += 1
             return real(*args, **kwargs)
@@ -541,11 +545,13 @@ def test_body_programme_shares_local_value_work_and_freshly_receives_each_bounda
     assert received.checked_programme is not None
     assert historical_calls["order"] > 0 and historical_calls["outcome"] > 0
     assert counts == dict(applications=12, rich_hashes=12, plain_hashes=10, source_checks=2, populations=3, profile_checks=2, readiness_laws=0)
+    reference = native.composition.whole_work_original.checked_programme
+    assert reference is not None
     for receive in (
         lambda: body.check_finland_body_fragment_composition(native.request, native.composition),
         lambda: _public_cut4(native.composition),
         lambda: citation.check_fragment_programme_checked_reference(
-            native.request, native.composition.whole_work_original.checked_programme,
+            native.request, reference,
             native.composition.observation_genesis, native.composition,
         ),
     ):
@@ -576,6 +582,7 @@ def test_actual_receivers_refuse_malformed_composition_without_projecting_it(nat
         object.__delattr__(child, slot.split(".")[1])
         supplied = replace(supplied, cut4=child)
     elif slot.startswith("fpcp."):
+        assert value.fpcp is not None
         child = replace(value.fpcp)
         fields = slot.split(".")
         if len(fields) == 3:
@@ -595,6 +602,7 @@ def test_actual_receivers_refuse_malformed_composition_without_projecting_it(nat
     assert subject.temporal_projections == subject.calendar_dates == ()
     assert subject.composition_root is subject.composition_claim_root is subject.cut4_closure_root is None
     assert subject.fpcp_profile_id is subject.fpcp_account_root is None
+    assert value.whole_work_original.checked_programme is not None
     assert citation.FragmentProgrammeReferenceCheckViolation.REFERENCE_MISMATCH in citation.check_fragment_programme_checked_reference(
         native.request, value.whole_work_original.checked_programme, value.observation_genesis, supplied,
     )
@@ -652,6 +660,9 @@ def test_modern_programme_receives_j4_without_full_body_shape_reentry(native, mo
         native.request, observation_genesis=native.composition.observation_genesis,
     )
     assert body.check_finland_body_fragment_composition(native.request, value) == ()
+    assert value.fpcp is not None
+    assert value.cut4.commitment is not None
+    assert native.composition.fpcp is not None
     assert value.fpcp.account.account_root == native.composition.fpcp.account.account_root
     assert value.composition_root == native.composition.composition_root
     assert value.claim_root == native.composition.claim_root
