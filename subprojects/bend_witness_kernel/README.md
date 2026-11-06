@@ -55,7 +55,7 @@ exits nonzero (never a silent skip).
     bend kernel.bend --verdict     # -> ALL PROOFS CHECK (exit 0)
     bend PROOF.bend  --verdict     # -> ALL PROOFS CHECK (exit 0)
     bend checks.bend               # -> True{}
-    uv run python diff_harness.py  # -> 28/28 checks passed (production side on host)
+    uv run python diff_harness.py  # -> 29/29 checks passed (production side on host)
 
 **Sandbox (owner rule)**: the downloaded binary is never executed on the
 host. `sandbox.py` runs every `bend` invocation (including `bend version`)
@@ -86,7 +86,7 @@ Runs all four checks above and fails closed:
   * binary sha256 != pinned, or `bend version` != `bend 2.0.39` -> exit 2
     (`/bin/true` and arbitrary substitutes are rejected before checks run);
   * any check's exit code or required output (`ALL PROOFS CHECK`, exact
-    `True{}`, `28/28 checks passed`) deviates -> exit 1, with command stderr printed.
+    `True{}`, `29/29 checks passed`) deviates -> exit 1, with command stderr printed.
 
 **CI opt-in limitation (explicit)**: this gate is NOT invoked by
 `--affected` subproject routing and is NOT part of any default gate. The
@@ -259,7 +259,20 @@ path against the kernel's `allowed_prefixes`, which mirror
 `confined_replace_same_key` sharpens `confined_replace` when the payload
 keeps the target's raw key: every emitted path extends the target path,
 because the parent's child-key sequence is unchanged and the parent never
-emits.  RENUMBER / MOVE (two-container migration prefixes) are not modeled.
+emits.
+
+RENUMBER / MOVE (AGENTS §1.6) have NO law: the model has no sorted-insert
+write.  `move_accounting_differential` covers them by model accounting on
+production outputs: `tree_ops.move_at_witnessed` moves a section across
+chapters (MOVE) or relabels it in place (RENUMBER), with the real
+`LegalOperation` prefixes [source parent, destination parent].  On every
+receipt (76; 4 production guard refusals n/a) the model's diff+partition of
+the production pair agrees with the production report; the landed node is
+the source node relabelled (content conserved under the raw lookup) and the
+source is vacated; MOVE rows declaring the wrong destination chapter are
+flagged by both (32/32).  The PIT-side rule that a RENUMBER vacancy needs a
+unique matching migration event (`timeline_materialization`) is not
+modeled.
 
 `boundary_receipt_differential`: production `tree_ops` writes and
 `build_operation_mutation_boundary_report` with the real
@@ -379,7 +392,7 @@ SHA-256 recipes themselves are not modeled (no collision-freedom claim).
 | area | law(s) | status |
 | --- | --- | --- |
 | mutation boundary (§1.0) | `boundary_remove_explained`, `boundary_insert_explained`, `boundary_replace_rekey_explained`, `boundary_replace_same_key_explained` | proved; production-differential |
-| mutation boundary (§1.0) | RENUMBER/MOVE | open frontier, no law |
+| migration (§1.6) | RENUMBER/MOVE | no law; model-accounting differential on production moves (footprint, content conservation, vacated source) |
 | transition protocol | `derive_*`, `seam_*` (8 laws) | proved; production-differential |
 | transition protocol | `seam_stale_not_adopted` | proved; MODEL-ONLY (production enforces it by interface construction, not by a check: measured) |
 | selection | `index_lookup_agrees`, `scoped_index_agrees` | proved; production-differential (production no-index scoped traversal diverges: disclosed) |

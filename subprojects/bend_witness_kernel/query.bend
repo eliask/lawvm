@@ -202,3 +202,18 @@ def rsd_a() -> kernel.Tree:
 
 def rsd_b() -> kernel.Tree:
   kernel.N{1n, 1n, 0n, kernel.Attr{1n, 3n} <> Nil{}, kernel.E{}}
+
+# raw-path lookup outcomes, for differentials (node_at is the raw unique walk)
+def at_is(+m: Maybe<&2, kernel.Tree>, +n: kernel.Tree) -> Bool:
+  match m:
+    case Some{+x}:
+      kernel.node_eq(x, n)
+    case None{}:
+      False{}
+
+def at_none(+m: Maybe<&2, kernel.Tree>) -> Bool:
+  match m:
+    case Some{+x}:
+      False{}
+    case None{}:
+      True{}

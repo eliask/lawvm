@@ -813,6 +813,86 @@ def _boundary_check(IRNode, IRNodeKind, T, fails):
             f"({out[:30] if ok else out})", fails)
 
 
+def _move_check(IRNode, IRNodeKind, T, fails):
+    """MOVE / RENUMBER (AGENTS §1.6), model-accounting differential — NO law.
+    Same-container relabels are declared RENUMBER, cross-container MOVE.  Production
+    tree_ops.move_at_witnessed moves one section between chapters (with and
+    without relabel); the real MOVE LegalOperation's
+    operation_storage_boundary_prefixes are [source parent, destination
+    parent].  Model side on the PRODUCTION before/after pair: kernel diff +
+    partition agrees with the production report on "unexplained is empty";
+    the landed node is the source node relabelled (content conserved, raw
+    lookup); the source is vacated.  Adverse rows declare the wrong
+    destination container and must be flagged by both."""
+    from lawvm.core.ir import LegalAddress, LegalOperation, StructuralAction
+    from lawvm.core import mutation_boundary as MB
+
+    def sec(label, txt="", kids=()):
+        return IRNode(kind=IRNodeKind.SECTION, label=label, text=txt, children=tuple(kids))
+
+    def ch(label, kids):
+        return IRNode(kind=IRNodeKind.CHAPTER, label=label, text="", children=tuple(kids))
+
+    def rt(kids):
+        return IRNode(kind=IRNodeKind.PART, label="0", text="", children=tuple(kids))
+
+    terms, rows, refused, unexpected, adverse_flagged, adverse = [], 0, 0, [], 0, 0
+    for a in ("1", "2", "3"):
+        for b in ("1", "5"):
+            t = rt([ch("1", (sec(a, "moving", (sec("9", "inner"),)), sec("4", "stay"))),
+                    ch("2", (sec(b, "there"),)), ch("3", ())])
+            src = (("chapter", "1"), ("section", a))
+            for dest_ch in ("1", "2", "3"):
+                for lbl in (None, "7", "5"):
+                    if dest_ch == "1" and lbl is None:
+                        continue          # same container, same label: not a migration
+                    dparent = (("chapter", dest_ch),)
+                    action = StructuralAction.RENUMBER if dest_ch == "1" else StructuralAction.MOVE
+                    landed = lbl if lbl is not None else a
+                    try:
+                        out = T.move_at_witnessed(t, src, dparent, destination_label=lbl)
+                    except ValueError:
+                        refused += 1          # occupied destination / guard: declared n/a
+                        continue
+                    except Exception as e:
+                        unexpected.append((a, b, dest_ch, lbl, repr(e)[:100]))
+                        continue
+                    # adverse (MOVE only): declare the OTHER destination chapter.  A
+                    # RENUMBER's changes stay under the source parent, which every
+                    # declaration covers, so a wrong destination is not adverse there.
+                    decls = [(dest_ch, False)]
+                    if dest_ch != "1":
+                        decls.append(("3" if dest_ch == "2" else "2", True))
+                    for declared_ch, is_adverse in decls:
+                        op = LegalOperation(op_id="mv", sequence=1, action=action,
+                                            target=LegalAddress(path=src),
+                                            destination=LegalAddress(path=(("chapter", declared_ch), ("section", landed))))
+                        rep = MB.build_operation_mutation_boundary_report(t, out.tree, op)
+                        prod_empty = not rep.unexplained_changed_paths
+                        rows += 1
+                        if is_adverse:
+                            adverse += 1
+                            adverse_flagged += not prod_empty
+                        al = rep.allowed_prefixes
+                        al_src = " <> ".join(f"({_bpath(p)})" for p in al) + " <> Nil{}" if al else "Nil{}"
+                        t0, a0 = _btree(t), _btree(out.tree)
+                        terms.append(f"beq(kernel.paths_empty(kernel.ppart.un(kernel.partition(kernel.diff({t0}, {a0}), {al_src}))), {_bbool(prod_empty)})")
+                    moved = T.resolve(t, src)
+                    relab = IRNode(kind=moved.kind, label=landed, text=moved.text, attrs=moved.attrs, children=moved.children)
+                    dpath = dparent + (("section", landed),)
+                    terms.append(f"query.at_is(kernel.node_at({_btree(out.tree)}, {_bpath(dpath)}), {_btree(relab)})")
+                    terms.append(f"query.at_none(kernel.node_at({_btree(out.tree)}, {_bpath(src)}))")
+                    terms.append(f"query.at_is(kernel.node_at({_btree(t)}, {_bpath(src)}), {_btree(moved)})")
+                    if out.audit.audit_status == "violation":
+                        unexpected.append((a, b, dest_ch, lbl, "witnessed receipt audit violation"))
+    ok, out_s = _bend_eval(_bend_conj(terms))
+    _report("move_accounting_differential",
+            ok and rows > 0 and not unexpected and adverse > 0 and adverse_flagged == adverse,
+            f"{rows} move receipts compared ({refused} production refusals n/a): model diff+partition "
+            f"== production report on all; landed node == relabelled source and source vacated "
+            f"(raw lookup) on every move; adverse wrong-destination rows flagged {adverse_flagged}/{adverse}; "
+            f"unexpected={unexpected[:1]} ({out_s[:30] if ok else out_s})", fails)
+
 def _bplist(paths):
     return " <> ".join(f"({_bpath(p)})" for p in paths) + " <> Nil{}" if paths else "Nil{}"
 
@@ -1095,10 +1175,11 @@ def main():
     _seam_apply_check(IRNode, IRNodeKind, fails)
     _seam_stale_check(IRNode, IRNodeKind, fails)
     _boundary_check(IRNode, IRNodeKind, T, fails)
+    _move_check(IRNode, IRNodeKind, T, fails)
     _query_check(IRNode, IRNodeKind, T, fails)
     _query_divergence_check(IRNode, IRNodeKind, T, fails)
     _commitment_check(IRNode, IRNodeKind, fails)
-    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5 + 2 + 3 + 1 + 4 + 1
+    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5 + 2 + 3 + 1 + 4 + 1 + 1
     negatives = 3          # bridge_adversarial, seam_derive_adversarial, query_index_adversarial
     divergences = 2        # bridge_divergence_ambiguous, query_index_traversal_divergence
     agree = n - divergences - negatives
