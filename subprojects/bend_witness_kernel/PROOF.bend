@@ -14,6 +14,7 @@ import ./kernel.bend as kernel
 import ./seam.bend as seam
 import ./query.bend as query
 import ./temporal.bend as tm
+import ./pit.bend as pit
 
 # ---------------------------------------------------------------------------
 # Proof infrastructure
@@ -5313,3 +5314,98 @@ def tq.withheld(c: Bool, +l: tm.Op, +r: tm.Op,
 
 def Laws.conflict_withheld_without_precedence(l, r, h):
   tq.withheld(tm.conflict(l, r), l, r, {==}, h)
+
+# ---------------------------------------------------------------------------
+# Point-in-time selection proofs (pq.*)
+# ---------------------------------------------------------------------------
+
+def Laws.successor_on_instant(o, i):
+  %Equal.sym(Bool, Nat.is_le(i, i), True{}, nat_le_refl(i)) : {pit.at_instant(_) == pit.Successor{} : pit.St}
+  {==}
+
+def Laws.not_yet_before_instant(o, i, a, h):
+  %Equal.sym(Bool, Nat.is_le(i, a), False{}, h) : {pit.at_instant(_) == pit.NotYet{} : pit.St}
+  {==}
+
+def pq.ai_true(bl: Bool, h: {pit.is_successor(pit.at_instant(bl)) == True{} : Bool}) -> {bl == True{} : Bool}:
+  match bl:
+    case True{}:
+      {==}
+    case False{}:
+      absurd({False{} == True{} : Bool}, ft_empty(h))
+
+def pq.ai_succ(+i: Nat, +b: Nat, h: {Nat.is_le(i, b) == True{} : Bool}) -> {pit.is_successor(pit.at_instant(Nat.is_le(i, b))) == True{} : Bool}:
+  %Equal.sym(Bool, Nat.is_le(i, b), True{}, h) : {pit.is_successor(pit.at_instant(_)) == True{} : Bool}
+  {==}
+
+def pq.uk_ns(b: Bool) -> {pit.is_successor(pit.unres_known(b)) == False{} : Bool}:
+  match b:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
+
+def pq.unres_ns(+act: pit.Inst, +a: Nat) -> {pit.is_successor(pit.unres_at(act, a)) == False{} : Bool}:
+  match act:
+    case pit.Known{+t}:
+      pq.uk_ns(Nat.is_le(t, a))
+    case pit.Unknown{}:
+      {==}
+
+def Laws.successor_persists(f, a, b, h1, h2):
+  match f:
+    case pit.Excl{+o}:
+      absurd({pit.is_successor(pit.status(pit.Excl{o}, b)) == True{} : Bool}, ft_empty(h1))
+    case pit.Committed{+o, +i}:
+      pq.ai_succ(i, b, nat_le_trans(i, a, b, pq.ai_true(Nat.is_le(i, a), h1), h2))
+    case pit.Benign{+o, +i}:
+      pq.ai_succ(i, b, nat_le_trans(i, a, b, pq.ai_true(Nat.is_le(i, a), h1), h2))
+    case pit.Unres{+o, +act}:
+      absurd({pit.is_successor(pit.status(pit.Unres{o, act}, b)) == True{} : Bool},
+             ft_empty(Equal.trans(Bool, False{}, pit.is_successor(pit.unres_at(act, a)), True{},
+                                  Equal.sym(Bool, pit.is_successor(pit.unres_at(act, a)), False{}, pq.unres_ns(act, a)), h1)))
+
+def Laws.unresolved_never_successor(o, act, a):
+  pq.unres_ns(act, a)
+
+def Laws.unknown_activation_never_not_yet(o, a):
+  {==}
+
+def pq.le_flip(+x: Nat, +y: Nat, +hne: {Nat.is_eq(x, y) == False{} : Bool}) -> {Nat.is_le(x, y) == Bool.not(Nat.is_le(y, x)) : Bool}:
+  match x:
+    case 0n:
+      match y:
+        case 0n:
+          absurd({Nat.is_le(0n, 0n) == Bool.not(Nat.is_le(0n, 0n)) : Bool}, ft_empty(Equal.sym(Bool, True{}, False{}, hne)))
+        case 1n+q:
+          {==}
+    case 1n+p:
+      match y:
+        case 0n:
+          {==}
+        case 1n+q:
+          pq.le_flip(p, q, hne)
+
+def pq.go2(l1: Bool, l2: Bool, +a: pit.Fact, +b: pit.Fact,
+           +h: {l1 == Bool.not(l2) : Bool}) -> {pit.select2.go(False{}, l1, a, b) == pit.select2.go(False{}, l2, b, a) : pit.Sel}:
+  match l2:
+    case True{}:
+      %Equal.sym(Bool, l1, False{}, h) : {pit.select2.go(False{}, _, a, b) == pit.select2.go(False{}, True{}, b, a) : pit.Sel}
+      {==}
+    case False{}:
+      %Equal.sym(Bool, l1, True{}, h) : {pit.select2.go(False{}, _, a, b) == pit.select2.go(False{}, False{}, b, a) : pit.Sel}
+      {==}
+
+def pq.sel_sw(e: Bool, +a: pit.Fact, +b: pit.Fact,
+              +he: {e == Nat.is_eq(pit.order(a), pit.order(b)) : Bool})
+           -> {pit.select2.go(e, Nat.is_le(pit.order(a), pit.order(b)), a, b) == pit.select2.go(e, Nat.is_le(pit.order(b), pit.order(a)), b, a) : pit.Sel}:
+  match e:
+    case True{}:
+      {==}
+    case False{}:
+      pq.go2(Nat.is_le(pit.order(a), pit.order(b)), Nat.is_le(pit.order(b), pit.order(a)), a, b,
+             pq.le_flip(pit.order(a), pit.order(b), Equal.sym(Bool, False{}, Nat.is_eq(pit.order(a), pit.order(b)), he)))
+
+def Laws.select_order_independent(x, y):
+  %tq.eq_sym(pit.order(x), pit.order(y)) : {pit.select2(x, y) == pit.select2.go(_, Nat.is_le(pit.order(y), pit.order(x)), y, x) : pit.Sel}
+  pq.sel_sw(Nat.is_eq(pit.order(x), pit.order(y)), x, y, {==})

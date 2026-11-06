@@ -14,6 +14,8 @@ authority; nothing here has production authority.
   derive_operation_outcome).
 - `temporal.bend` — same-moment planning model (conflict detection and the
   withhold-unless-validated-precedence planner).
+- `pit.bend`     — point-in-time selection model (owned-history selector
+  status: NOT_YET / TRANSITION_SUCCESSOR / UNRESOLVED / EXCLUDED).
 - `query.bend`   — selection model (derived label index vs traversal) and
   commitment strength (attrs-blind V0 projection vs full value).
 - `LAWS.bend`    — the human-owned law statements (count: `grep -c '^law '`).
@@ -413,6 +415,24 @@ claims) is MODEL-ONLY — no production claim objects are constructed; pairs
 only (n-ary buckets, effective-time sorting across instants, and
 temporary activation/cessation are not modeled).
 
+## Point-in-time selection — `pit.bend` (proved; MODEL-ONLY)
+
+Transcribes the decision core of the FI owned-history point-in-time selector
+(`finland/effective_time_programme_consumption.py`, `OwnedHistorySelectionStatus`).
+
+| law | statement |
+| --- | --- |
+| `successor_on_instant` | a committed transition is TRANSITION_SUCCESSOR on its own instant |
+| `not_yet_before_instant` | strictly before the instant it is NOT_YET |
+| `successor_persists` | for every fact kind, once a successor at `a`, a successor at every `b >= a` |
+| `unresolved_never_successor` | an unresolved required effect is never a successor |
+| `unknown_activation_never_not_yet` | an unknown activation never fabricates NOT_YET |
+| `select_order_independent` | the selected cut between two owned facts does not depend on their order; equal source orders are ambiguous |
+
+MODEL-ONLY: no production differential — the selector's input carriers
+(consumed programme history, typed terminals with roots) are not built by
+the harness.  The correspondence is a transcription of the decision code.
+
 ## Status of the laws added for the core architecture
 
 | area | law(s) | status |
@@ -424,6 +444,7 @@ temporary activation/cessation are not modeled).
 | selection | `index_lookup_agrees`, `scoped_index_agrees` | proved; production-differential (production no-index scoped traversal diverges: disclosed) |
 | zero-output vs unresolved | `derive_noop_requires_declaration` | proved; production-differential |
 | same-instant planning (§1.7) | `conflict_symmetric`, `same_act_never_conflicts`, `plan_order_independent`, `conflict_withheld_without_precedence` | proved; production-differential (winner branch model-only) |
+| PIT selection | `successor_on_instant`, `not_yet_before_instant`, `successor_persists`, `unresolved_never_successor`, `unknown_activation_never_not_yet`, `select_order_independent` | proved; MODEL-ONLY |
 | commitment strength | `full_root_refines_v0`, `v0_conflates_restrict_start_date` | proved; production-differential |
 | address-closed legal-state value | occupancy partition, topology closure, fragment-vs-full-statute slot | NOT formalized: no law, no differential against `check_address_closed_profile`; the V1 code also has no positive/negative occupancy partition to bind an occupancy law against |
 

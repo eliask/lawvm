@@ -20,6 +20,7 @@ import ./kernel.bend as kernel
 import ./seam.bend as seam
 import ./query.bend as query
 import ./temporal.bend as tm
+import ./pit.bend as pit
 
 # ---------------------------------------------------------------------------
 # Gating: unresolved or ambiguous bindings cannot mutate.  A typed terminal
@@ -549,3 +550,48 @@ law conflict_withheld_without_precedence:
   for +r: tm.Op
   {tm.conflict(l, r) == True{} : Bool} ->
   {tm.plan2(l, r, 0n) == tm.Withheld{} : tm.Plan}
+
+# ---------------------------------------------------------------------------
+# Point-in-time selection (pit.bend; MODEL-ONLY).  A committed transition is
+# the selected successor ON its instant, NOT_YET strictly before it, and a
+# successor stays a successor at every later instant; an unresolved required
+# effect is never a successor and an unknown activation never fabricates
+# NOT_YET; selection between two owned facts does not depend on their order
+# (equal source orders are ambiguous, never resolved by position).
+# ---------------------------------------------------------------------------
+
+law successor_on_instant:
+  for +o: Nat
+  for +i: Nat
+  {pit.status(pit.Committed{o, i}, i) == pit.Successor{} : pit.St}
+
+law not_yet_before_instant:
+  for +o: Nat
+  for +i: Nat
+  for +a: Nat
+  {Nat.is_le(i, a) == False{} : Bool} ->
+  {pit.status(pit.Committed{o, i}, a) == pit.NotYet{} : pit.St}
+
+law successor_persists:
+  for +f: pit.Fact
+  for +a: Nat
+  for +b: Nat
+  {pit.is_successor(pit.status(f, a)) == True{} : Bool} ->
+  {Nat.is_le(a, b) == True{} : Bool} ->
+  {pit.is_successor(pit.status(f, b)) == True{} : Bool}
+
+law unresolved_never_successor:
+  for +o: Nat
+  for +act: pit.Inst
+  for +a: Nat
+  {pit.is_successor(pit.status(pit.Unres{o, act}, a)) == False{} : Bool}
+
+law unknown_activation_never_not_yet:
+  for +o: Nat
+  for +a: Nat
+  {pit.status(pit.Unres{o, pit.Unknown{}}, a) == pit.Unresolved{} : pit.St}
+
+law select_order_independent:
+  for +x: pit.Fact
+  for +y: pit.Fact
+  {pit.select2(x, y) == pit.select2(y, x) : pit.Sel}
