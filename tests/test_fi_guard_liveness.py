@@ -3943,9 +3943,15 @@ def drill_replay_nondeterminism_replay_twice_gate() -> None:
         assert_replay_deterministic,
     )
     from lawvm.finland import statute as statute_module
-    from tests.test_replay_determinism import SAMPLE_STATUTES, compute_fingerprint
+    from tests.test_replay_determinism import (
+        SAMPLE_STATUTES,
+        require_materialized_fingerprint,
+        compute_fingerprint,
+    )
 
     statute_id = SAMPLE_STATUTES[0]
+    # This drill perturbs the materialized-text spine; it needs a tree.
+    require_materialized_fingerprint(statute_id)
 
     # Baseline: the production replay (pinned_replay-backed compute_fingerprint)
     # is deterministic, so the audit is silent — the finding below is the leak.

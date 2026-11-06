@@ -38,7 +38,11 @@ from lawvm.core.replay_determinism_audit import (
     assert_replay_deterministic,
 )
 
-from tests.test_replay_determinism import SAMPLE_STATUTES, compute_fingerprint
+from tests.test_replay_determinism import (
+    SAMPLE_STATUTES,
+    require_materialized_fingerprint,
+    compute_fingerprint,
+)
 
 def test_replay_determinism_audit_emits_finding_on_perturbed_production_replay(
     monkeypatch: pytest.MonkeyPatch,
@@ -54,6 +58,8 @@ def test_replay_determinism_audit_emits_finding_on_perturbed_production_replay(
     must EMIT one ``REPLAY.NONDETERMINISM`` finding.
     """
     statute_id = SAMPLE_STATUTES[0]
+    # This drill perturbs the materialized-text spine; it needs a tree.
+    require_materialized_fingerprint(statute_id)
 
     # Sanity: with NO perturbation the audit is silent over the real replay (the
     # corpus is deterministic), so the finding below is caused by the injected

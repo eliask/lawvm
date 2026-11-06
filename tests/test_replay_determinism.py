@@ -27,6 +27,13 @@ oracle version so the input triple is itself frozen). Two flavours:
 The comparison is STRUCTURAL + BYTE (canonical JSON over the materialized tree
 and every root), not merely "no exception was raised".
 
+A typed replay refusal is a replay OUTCOME, not an absence of one. The same
+frozen triple must then refuse identically: same refusal type, message and
+typed reason (``ReplayRefusalFingerprint``). A refusal is compared, never
+skipped; any other exception propagates and fails the gate. The tree/root
+arm needs a statute that materializes; a test that needs one fails loud when
+the sample has none, so an all-refusing sample never passes that arm.
+
 Self-test (acceptance proof): ``test_perturbation_makes_the_gate_go_red`` injects
 a nondeterminism source onto the materialization/serialization spine and asserts
 the fingerprint comparison turns RED — proving the gate would CATCH real replay
@@ -47,6 +54,15 @@ from lawvm.core.replay_determinism_audit import (
     REPLAY_NONDETERMINISM,
     assert_replay_deterministic,
 )
+from lawvm.finland.checked_transition_history_ingress_check import (
+    FinlandParentOutsideOrdinaryCompositionOutcomeRefusal,
+)
+from lawvm.finland.replay_entrypoint import (
+    FinlandParentCompositionReceivingOutcomeRefusal,
+)
+from lawvm.finland.transparent_direct_section_family_assembly import (
+    TransparentDirectSectionFamilyAssemblyRefusal,
+)
 from lawvm.tools.certificate_bundle import (
     build_stage_account_row,
     stage_accounts_root,
@@ -62,7 +78,12 @@ from tests.corpus_pin_helpers import (
 #   * replays in well under a second and actually FOLDS amendments (non-trivial
 #     structural/canonical stages), so the certificate root is discriminating
 #     rather than the empty-stage constant.
-# Receipt counts (observed): 2020/87 -> 1, 2010/76 -> 61, 1999/488 -> 102.
+# Receipt counts (observed when they materialized): 2020/87 -> 1,
+# 2010/76 -> 61, 1999/488 -> 102. On the 2026-11-06 tip all three refuse
+# with a protected typed refusal (transparent direct-section family;
+# parent outside ordinary composition; parent composition receiving), and
+# no other probed pinned statute materializes. The refusal arm is compared;
+# the tests that need a materialized tree fail loud via require_materialized_fingerprint.
 SAMPLE_STATUTES: Tuple[str, ...] = ("2020/87", "2010/76", "1999/488")
 
 # --------------------------------------------------------------------------- #
@@ -105,6 +126,7 @@ class ReplayFingerprint:
         return json.dumps(
             {
                 "statute_id": self.statute_id,
+                "outcome": "materialized",
                 "materialized_tree_json": self.materialized_tree_json,
                 "serialized_text": self.serialized_text,
                 "materialization_root": self.materialization_root,
@@ -117,8 +139,68 @@ class ReplayFingerprint:
         )
 
 
+@dataclass(frozen=True)
+class ReplayRefusalFingerprint:
+    """Byte-comparable summary of one typed replay refusal.
+
+    ``reason`` is the refusal's own typed account: the transparent-family
+    evaluation, or the retained parent-receiving findings. The same frozen
+    triple must refuse with the same type, message and reason.
+    """
+
+    statute_id: str
+    refusal_type: str
+    message: str
+    reason: str
+
+    def as_json(self) -> str:
+        return json.dumps(
+            {
+                "statute_id": self.statute_id,
+                "outcome": "refused",
+                "refusal_type": self.refusal_type,
+                "message": self.message,
+                "reason": self.reason,
+            },
+            sort_keys=True,
+            ensure_ascii=True,
+        )
+
+
+ReplayOutcomeFingerprint = ReplayFingerprint | ReplayRefusalFingerprint
+
+# The typed replay refusals this gate compares as outcomes. Any other
+# exception is not an outcome and propagates.
+_TYPED_REPLAY_REFUSALS = (
+    TransparentDirectSectionFamilyAssemblyRefusal,
+    FinlandParentCompositionReceivingOutcomeRefusal,
+    FinlandParentOutsideOrdinaryCompositionOutcomeRefusal,
+)
+
+
 def _canonical_json(obj: Any) -> str:
     return json.dumps(obj, sort_keys=True, ensure_ascii=True)
+
+
+def _refusal_reason(
+    refusal: TransparentDirectSectionFamilyAssemblyRefusal
+    | FinlandParentCompositionReceivingOutcomeRefusal
+    | FinlandParentOutsideOrdinaryCompositionOutcomeRefusal,
+) -> str:
+    if type(refusal) is TransparentDirectSectionFamilyAssemblyRefusal:
+        # Frozen evaluation of enums, strings, counts and tuples of frozen rows.
+        return repr(refusal.evaluation)
+    if (
+        type(refusal) is FinlandParentCompositionReceivingOutcomeRefusal
+        or type(refusal) is FinlandParentOutsideOrdinaryCompositionOutcomeRefusal
+    ):
+        return _canonical_json(
+            [
+                [finding.code.value, finding.path, finding.detail]
+                for finding in refusal.finland_disagreement.findings
+            ]
+        )
+    raise TypeError(f"unregistered replay refusal type {type(refusal).__name__}")
 
 
 def _certificate_root(result: Any) -> str:
@@ -174,9 +256,17 @@ def _transition_trace_root(result: Any) -> str:
     return "sha256:" + hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def compute_fingerprint(statute_id: str) -> ReplayFingerprint:
-    """Replay one pinned statute and project it onto its replay fingerprint."""
-    result = pinned_replay(statute_id, quiet=True)
+def compute_fingerprint(statute_id: str) -> ReplayOutcomeFingerprint:
+    """Replay one pinned statute and project its outcome onto a fingerprint."""
+    try:
+        result = pinned_replay(statute_id, quiet=True)
+    except _TYPED_REPLAY_REFUSALS as refusal:
+        return ReplayRefusalFingerprint(
+            statute_id=statute_id,
+            refusal_type=type(refusal).__qualname__,
+            message=str(refusal),
+            reason=_refusal_reason(refusal),
+        )
     materialized_ir = result.ir
     tree_json = _canonical_json(materialized_ir.to_jsonable_dict())
     serialized_text = result.serialize_text()
@@ -208,6 +298,16 @@ def compute_fingerprint(statute_id: str) -> ReplayFingerprint:
     )
 
 
+def require_materialized_fingerprint(statute_id: str) -> ReplayFingerprint:
+    """The materialized fingerprint, or a loud failure naming the refusal."""
+    outcome = compute_fingerprint(statute_id)
+    assert type(outcome) is ReplayFingerprint, (
+        f"{statute_id} does not materialize on this tip, so the "
+        f"materialized-tree arm is unexercised (not skipped): {outcome.as_json()}"
+    )
+    return outcome
+
+
 # --------------------------------------------------------------------------- #
 # LS-30 — IN-PROCESS replay-twice byte-identity.
 # --------------------------------------------------------------------------- #
@@ -223,22 +323,29 @@ def test_replay_twice_is_byte_identical(statute_id: str) -> None:
     first = compute_fingerprint(statute_id)
     second = compute_fingerprint(statute_id)
 
-    # Materialized tree: structural bytes AND operative text.
-    assert first.materialized_tree_json == second.materialized_tree_json, (
-        f"{statute_id}: materialized tree bytes drifted across replays"
+    # Same outcome kind: a replay that materializes once and refuses once
+    # is nondeterministic.
+    assert type(first) is type(second), (
+        f"{statute_id}: replay outcome kind drifted across replays "
+        f"({type(first).__name__} vs {type(second).__name__})"
     )
-    assert first.serialized_text == second.serialized_text, (
-        f"{statute_id}: serialized operative text drifted across replays"
-    )
-    # Certificate / transition-trace roots.
-    assert first.materialization_root == second.materialization_root
-    assert first.certificate_root == second.certificate_root
-    assert first.transition_trace_root == second.transition_trace_root
-    # Composite same-PIT materialization hash.
-    assert (
-        first.same_pit_materialization_hash == second.same_pit_materialization_hash
-    )
-    # Whole fingerprint is byte-identical.
+    if type(first) is ReplayFingerprint and type(second) is ReplayFingerprint:
+        # Materialized tree: structural bytes AND operative text.
+        assert first.materialized_tree_json == second.materialized_tree_json, (
+            f"{statute_id}: materialized tree bytes drifted across replays"
+        )
+        assert first.serialized_text == second.serialized_text, (
+            f"{statute_id}: serialized operative text drifted across replays"
+        )
+        # Certificate / transition-trace roots.
+        assert first.materialization_root == second.materialization_root
+        assert first.certificate_root == second.certificate_root
+        assert first.transition_trace_root == second.transition_trace_root
+        # Composite same-PIT materialization hash.
+        assert (
+            first.same_pit_materialization_hash == second.same_pit_materialization_hash
+        )
+    # Whole fingerprint (materialized or refused) is byte-identical.
     assert first.as_json() == second.as_json()
 
 
@@ -255,6 +362,7 @@ def test_opt_in_pinned_replay_dossier_returns_fresh_verified_result(
 
     import tests.corpus_pin_helpers as pin_helpers
 
+    require_materialized_fingerprint(SAMPLE_STATUTES[0])
     clear_pinned_replay_dossier_cache()
     original = pin_helpers.replay_xml_for_test
     calls = 0
@@ -266,9 +374,9 @@ def test_opt_in_pinned_replay_dossier_returns_fresh_verified_result(
 
     monkeypatch.setattr(pin_helpers, "replay_xml_for_test", counted_replay)
     monkeypatch.setenv("LAWVM_TEST_REPLAY_CACHE", "write")
-    first = pin_helpers.pinned_replay("2020/87", quiet=True)
+    first = pin_helpers.pinned_replay(SAMPLE_STATUTES[0], quiet=True)
     monkeypatch.setenv("LAWVM_TEST_REPLAY_CACHE", "read")
-    second = pin_helpers.pinned_replay("2020/87", quiet=True)
+    second = pin_helpers.pinned_replay(SAMPLE_STATUTES[0], quiet=True)
 
     assert calls == 1
     assert first is not second
@@ -276,13 +384,13 @@ def test_opt_in_pinned_replay_dossier_returns_fresh_verified_result(
     assert first.ir.to_jsonable_dict() == second.ir.to_jsonable_dict()
 
     monkeypatch.setenv("LAWVM_TEST_REPLAY_CACHE", "verify")
-    verified = pin_helpers.pinned_replay("2020/87", quiet=True)
+    verified = pin_helpers.pinned_replay(SAMPLE_STATUTES[0], quiet=True)
     assert calls == 2
     assert verified.ir.to_jsonable_dict() == first.ir.to_jsonable_dict()
 
     sink: list[object] = []
     uncached = pin_helpers.pinned_replay(
-        "2020/87",
+        SAMPLE_STATUTES[0],
         quiet=True,
         lo_ops_out=sink,
     )
@@ -336,10 +444,26 @@ def test_certificate_root_discriminates_between_statutes() -> None:
     trivially true regardless of correctness. We pin that the sample exercises
     non-empty stage accounts.
     """
-    roots = {sid: compute_fingerprint(sid).certificate_root for sid in SAMPLE_STATUTES}
-    assert len(set(roots.values())) == len(SAMPLE_STATUTES), (
+    outcomes = {sid: compute_fingerprint(sid) for sid in SAMPLE_STATUTES}
+    roots = {
+        sid: outcome.certificate_root
+        for sid, outcome in outcomes.items()
+        if type(outcome) is ReplayFingerprint
+    }
+    # The materialization arm must be exercised: refusals alone would leave
+    # the tree/root comparison vacuous.
+    assert roots, (
+        "no sampled statute materializes; the tree/root determinism arm is "
+        f"unexercised: {sorted(outcomes)}"
+    )
+    empty_root = stage_accounts_root([])
+    assert empty_root not in roots.values(), (
+        f"a sampled certificate root is the empty-stage constant: {roots}"
+    )
+    assert len(set(roots.values())) == len(roots), (
         f"certificate roots are not discriminating across the sample: {roots}"
     )
+    assert len({outcome.as_json() for outcome in outcomes.values()}) == len(outcomes)
 
 
 # --------------------------------------------------------------------------- #
@@ -436,6 +560,13 @@ def test_same_pit_materialization_hash_stable_across_processes(statute_id: str) 
 _PIT_REMATERIALIZE_ITERATIONS: int = 4
 
 
+def _outcome_hash(outcome: ReplayOutcomeFingerprint) -> str:
+    """The same-PIT hash of a materialized outcome, or a refusal's digest."""
+    if type(outcome) is ReplayFingerprint:
+        return outcome.same_pit_materialization_hash
+    return "sha256:" + hashlib.sha256(outcome.as_json().encode("utf-8")).hexdigest()
+
+
 @pytest.mark.parametrize("statute_id", SAMPLE_STATUTES)
 def test_repeated_pit_rematerialization_does_not_drift(statute_id: str) -> None:
     """LS-34: re-materialize the same PIT N>=3 times; every hash equals the first.
@@ -456,7 +587,7 @@ def test_repeated_pit_rematerialization_does_not_drift(statute_id: str) -> None:
     baseline = compute_fingerprint(statute_id)
     baseline_json = baseline.as_json()
 
-    seen_hashes: set[str] = {baseline.same_pit_materialization_hash}
+    seen_hashes: set[str] = {_outcome_hash(baseline)}
     for iteration in range(1, _PIT_REMATERIALIZE_ITERATIONS):
         current = compute_fingerprint(statute_id)
         # Per-iteration byte identity against the FIRST materialization — not
@@ -465,10 +596,10 @@ def test_repeated_pit_rematerialization_does_not_drift(statute_id: str) -> None:
             f"PIT_HASH_DRIFT: {statute_id} re-materialization iteration "
             f"{iteration} produced a fingerprint that differs from iteration 0 "
             f"(repeated-PIT hash did not stay byte-identical; LS-34). "
-            f"hash[0]={baseline.same_pit_materialization_hash} "
-            f"hash[{iteration}]={current.same_pit_materialization_hash}"
+            f"hash[0]={_outcome_hash(baseline)} "
+            f"hash[{iteration}]={_outcome_hash(current)}"
         )
-        seen_hashes.add(current.same_pit_materialization_hash)
+        seen_hashes.add(_outcome_hash(current))
 
     # The composite same-PIT hash must have exactly ONE value across all
     # iterations — convergence to a single hash is REQUIRED, but it must be the
@@ -490,24 +621,28 @@ def test_repeated_pit_loop_catches_transient_drift() -> None:
     iteration to iteration 0, so a transient (drift-then-reconverge) pattern
     fails. We simulate exactly that pattern and assert the LS-34 assertion fires.
     """
+    from dataclasses import replace
+
     statute_id = SAMPLE_STATUTES[0]
     baseline = compute_fingerprint(statute_id)
     baseline_json = baseline.as_json()
 
     # Construct a fingerprint stream that matches the baseline on iterations
-    # 1 and 3 but DRIFTS on iteration 2 (a transient that re-converges).
-    drifted_text = baseline.serialized_text + "\n<<transient-drift>>"
-    drifted = ReplayFingerprint(
-        statute_id=baseline.statute_id,
-        materialized_tree_json=baseline.materialized_tree_json,
-        serialized_text=drifted_text,
-        materialization_root=baseline.materialization_root,
-        certificate_root=baseline.certificate_root,
-        transition_trace_root=baseline.transition_trace_root,
-        same_pit_materialization_hash=(
-            "sha256:" + hashlib.sha256(drifted_text.encode("utf-8")).hexdigest()
-        ),
-    )
+    # 1 and 3 but DRIFTS on iteration 2 (a transient that re-converges). The
+    # drift lands on whichever outcome the statute actually reaches.
+    drifted: ReplayOutcomeFingerprint
+    if type(baseline) is ReplayFingerprint:
+        drifted_text = baseline.serialized_text + "\n<<transient-drift>>"
+        drifted = replace(
+            baseline,
+            serialized_text=drifted_text,
+            same_pit_materialization_hash=(
+                "sha256:" + hashlib.sha256(drifted_text.encode("utf-8")).hexdigest()
+            ),
+        )
+    else:
+        drifted = replace(baseline, reason=baseline.reason + "<<transient-drift>>")
+    assert _outcome_hash(drifted) != _outcome_hash(baseline)
     stream = [baseline, baseline, drifted, baseline]
 
     # Replay the loop's per-iteration pinning over the simulated stream; the
@@ -546,7 +681,7 @@ def test_perturbation_makes_the_gate_go_red(monkeypatch: pytest.MonkeyPatch) -> 
 
     # Baseline: with NO perturbation the gate is green (sanity — the corpus is
     # deterministic today).
-    clean_a = compute_fingerprint(statute_id)
+    clean_a = require_materialized_fingerprint(statute_id)
     clean_b = compute_fingerprint(statute_id)
     assert clean_a.as_json() == clean_b.as_json()
 
@@ -567,6 +702,8 @@ def test_perturbation_makes_the_gate_go_red(monkeypatch: pytest.MonkeyPatch) -> 
 
     perturbed_a = compute_fingerprint(statute_id)
     perturbed_b = compute_fingerprint(statute_id)
+    assert type(perturbed_a) is ReplayFingerprint
+    assert type(perturbed_b) is ReplayFingerprint
 
     # The serialized-text surface must now differ between the two replays...
     assert perturbed_a.serialized_text != perturbed_b.serialized_text
@@ -590,3 +727,66 @@ def test_perturbation_makes_the_gate_go_red(monkeypatch: pytest.MonkeyPatch) -> 
     restored_a = compute_fingerprint(statute_id)
     restored_b = compute_fingerprint(statute_id)
     assert restored_a.as_json() == restored_b.as_json()
+
+
+def test_refusal_perturbation_makes_the_gate_go_red(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A run-to-run-varying refusal fails the gate; refusals are not skipped.
+
+    The protected transparent-family evaluation is perturbed with a per-call
+    counter in its detail, a stand-in for an order or clock leak into the
+    refusal account. The deterministic refusal compares equal; the perturbed
+    one does not, and the F audit emits ``REPLAY.NONDETERMINISM``.
+    """
+    from dataclasses import replace
+
+    from lawvm.finland import replay_product_assembly
+
+    refusing = [
+        sid
+        for sid in SAMPLE_STATUTES
+        if type(outcome := compute_fingerprint(sid)) is ReplayRefusalFingerprint
+        and outcome.refusal_type == TransparentDirectSectionFamilyAssemblyRefusal.__qualname__
+    ]
+    # Never skipped: without a refusing witness on this route the refusal arm
+    # has no fire-drill, which is itself a gate failure.
+    assert refusing, (
+        "no sampled statute refuses on the protected transparent-family route; "
+        "the refusal-arm fire-drill is unexercised"
+    )
+    statute_id = refusing[0]
+
+    clean = assert_replay_deterministic(
+        lambda: compute_fingerprint(statute_id).as_json(),
+        (statute_id,),
+        source_statute=statute_id,
+    )
+    assert clean == ()
+
+    counter = {"n": 0}
+    original_evaluate = replay_product_assembly.evaluate_transparent_direct_section_family_assembly
+
+    def _nondeterministic_evaluate(*args: Any, **kwargs: Any) -> Any:
+        counter["n"] += 1
+        evaluation = original_evaluate(*args, **kwargs)
+        return replace(evaluation, detail=evaluation.detail + f"<<perturb:{counter['n']}>>")
+
+    monkeypatch.setattr(
+        replay_product_assembly,
+        "evaluate_transparent_direct_section_family_assembly",
+        _nondeterministic_evaluate,
+    )
+    first = compute_fingerprint(statute_id)
+    second = compute_fingerprint(statute_id)
+    assert type(first) is ReplayRefusalFingerprint
+    assert type(second) is ReplayRefusalFingerprint
+    assert first.reason != second.reason
+    assert first.as_json() != second.as_json()
+
+    findings = assert_replay_deterministic(
+        lambda: compute_fingerprint(statute_id).as_json(),
+        (statute_id,),
+        source_statute=statute_id,
+    )
+    assert len(findings) == 1
+    assert findings[0].kind == REPLAY_NONDETERMINISM
+    assert findings[0].detail["content_hash_diverged"] is True
