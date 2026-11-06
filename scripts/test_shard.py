@@ -1756,7 +1756,6 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_apply_guard_envelope.py",
         "test_fi_apply_guard_mutation_witness.py",
         "test_fi_apply_guard_mutation_runner.py",
-        "test_fi_member_slot_scope_account.py",
         "test_filter_conservation_ratchet.py",
         "test_scope_source_ratchet.py",
         "test_fi_post_process_repeal_consolidation.py",

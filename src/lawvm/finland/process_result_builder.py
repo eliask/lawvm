@@ -64,7 +64,6 @@ if TYPE_CHECKING:
         OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0,
         SourceGroupBindingUnavailable,
     )
-    from lawvm.finland.fi_member_slot_scope_account import FiMemberSlotScopeAccount
     from lawvm.finland.process_acquisition import FiSourceWitnessProjection
     from lawvm.finland.fi_dry_run_admission_assessment import (
         FiAuthorizationAssessmentResult,
@@ -1098,9 +1097,6 @@ class ProcessAmendmentSinks:
     ordinary_candidate_dossiers_out: list[
         "FiOrdinaryCandidateDossierResult | OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0"
     ] | None = None
-    # Evidence-only fixed 2022/526 member/slot/scope account.  Replay never
-    # consumes it and it carries no candidate, subject, or mutation authority.
-    fi_member_slot_accounts_out: list["FiMemberSlotScopeAccount"] | None = None
     # Evidence-only source-root projection from the real staged acquisition.
     # This is not consumed by replay or promotion admission.
     source_witness_projections_out: list["FiSourceWitnessProjection"] | None = None

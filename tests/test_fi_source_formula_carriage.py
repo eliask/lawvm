@@ -428,7 +428,6 @@ _SOURCE_FORMULA_ALIAS_SINK_NAMES = (
     "canonical_op_stages",
     "source_group_binding_results_out",
     "ordinary_candidate_dossiers_out",
-    "fi_member_slot_accounts_out",
     "source_witness_projections_out",
     "source_read_results_out",
     "draft_occurrence_scopes_out",

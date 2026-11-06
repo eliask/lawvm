@@ -487,10 +487,6 @@ def test_typed_sink_presence_does_not_activate_optional_a3_capture(
             "source_group_binding_results_out",
         ),
         (
-            "lawvm.finland.process_pipeline.build_fi_member_slot_scope_account",
-            "fi_member_slot_accounts_out",
-        ),
-        (
             "lawvm.finland.selection_dossier.build_fi_2026_87_relative_selection_account",
             "fi_r4b_selection_accounts_out",
         ),
@@ -516,8 +512,6 @@ def test_typed_sink_presence_does_not_activate_other_optional_captures(
     destination: list[Any] = ["destination-sentinel"]
     if sink_field == "source_group_binding_results_out":
         sinks = ReplayXmlSinks(source_group_binding_results_out=destination)
-    elif sink_field == "fi_member_slot_accounts_out":
-        sinks = ReplayXmlSinks(fi_member_slot_accounts_out=destination)
     elif sink_field == "fi_r4b_selection_accounts_out":
         sinks = ReplayXmlSinks(fi_r4b_selection_accounts_out=destination)
     else:
@@ -542,8 +536,6 @@ def test_typed_sink_presence_does_not_activate_other_optional_captures(
         "source_group_binding_results_out",
         "fi_r4b_selection_accounts_out",
         "ordinary_candidate_dossiers_out",
-        "fi_member_slot_accounts_out",
-        "fi_member_slot_group_apply_accounts_out",
         "source_witness_projections_out",
         "promotion_apply_occurrences_out",
         "ordinary_operation_account_results_out",

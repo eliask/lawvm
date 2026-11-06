@@ -297,10 +297,6 @@ from lawvm.finland.source_group_binding import (
     FI_SOURCE_GROUP_BINDING_PILOT_AMENDMENT_ID,
     bind_fi_source_groups_to_canonical_stage,
 )
-from lawvm.finland.fi_member_slot_scope_account import (
-    FI_MEMBER_SLOT_AFFECTING_WORK_ID,
-    build_fi_member_slot_scope_account,
-)
 from lawvm.finland.fi_creation_population import (
     project_fi_creation_canonical_member,
 )
@@ -2912,7 +2908,6 @@ def _process_muutoslaki_resolved_body(
     ordinary_candidate_dossiers_out = (
         process_call.ordinary_candidate_dossiers_out
     )
-    fi_member_slot_accounts_out = process_call.fi_member_slot_accounts_out
     ordinary_candidate_dossier_for_apply: FiOrdinaryCandidateDossier | None = None
     source_witness_projections_out = (
         process_call.source_witness_projections_out
@@ -3330,16 +3325,6 @@ def _process_muutoslaki_resolved_body(
     ordinary_candidate_dossier_requested = (
         ordinary_candidate_dossiers_out is not None
         and amendment_id == FI_2026_87_AFFECTING_WORK_ID
-    )
-    # The registered 2022/526→2021/978 member-slot account is evidence
-    # only.  It is built solely when the caller opts into its own sink;
-    # default replay (which always supplies the occurrence sink) never
-    # builds it, and apply never consumes it.
-    fi_member_slot_account_requested = (
-        fi_member_slot_accounts_out is not None
-        and amendment_id == FI_MEMBER_SLOT_AFFECTING_WORK_ID
-        and parent_id == "2021/978"
-        and engine_statute_id(ctx.id) == "2021/978"
     )
     ordinary_candidate_dossier_terminal_emitted = False
 
@@ -5777,7 +5762,6 @@ def _process_muutoslaki_resolved_body(
         )
         or source_group_binding_requested
         or ordinary_candidate_dossier_requested
-        or fi_member_slot_account_requested
         or canonical_op_stages is not None
     )
     amendment_vertical_stage_unavailable_emitted = False
@@ -5811,7 +5795,6 @@ def _process_muutoslaki_resolved_body(
             )
             or source_group_binding_requested
             or ordinary_candidate_dossier_requested
-            or fi_member_slot_account_requested
             else None
         )
         canonical_stage_sink = (
@@ -6653,20 +6636,6 @@ def _process_muutoslaki_resolved_body(
                         target_unit_kind=blocked_op.target_unit_kind,
                     )
                 )
-    if (
-        fi_member_slot_account_requested
-        and fi_member_slot_accounts_out is not None
-        and not amendment_vertical_stage_unavailable_emitted
-    ):
-        fi_member_slot_accounts_out.append(
-            build_fi_member_slot_scope_account(
-                canonical_parse_result,
-                tuple(canonical_stage_capture or ()),
-                source_artifact_hash=(
-                    "sha256:" + hashlib.sha256(xml_bytes).hexdigest()
-                ),
-            )
-        )
     if source_group_binding_requested and not amendment_vertical_stage_unavailable_emitted:
         source_group_binding_result = (
             bind_fi_source_groups_to_canonical_stage(

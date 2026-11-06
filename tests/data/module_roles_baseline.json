@@ -2,13 +2,13 @@
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
     "dead": 117,
-    "live": 1736,
+    "live": 1735,
     "test_only_live": 87
   },
   "replay_counts": {
     "exercised": 241,
-    "cold": 417,
-    "in_scope": 658
+    "cold": 416,
+    "in_scope": 657
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -327,7 +327,6 @@
     "lawvm.finland.fi_fi_checkpoints",
     "lawvm.finland.fi_local_execution_admission",
     "lawvm.finland.fi_machine_cue_account",
-    "lawvm.finland.fi_member_slot_scope_account",
     "lawvm.finland.fi_product_construction",
     "lawvm.finland.fi_section_apply_capture",
     "lawvm.finland.fi_substitutions_occurrence",
@@ -964,7 +963,6 @@
     "lawvm.finland.fi_fi_dossiers": false,
     "lawvm.finland.fi_local_execution_admission": false,
     "lawvm.finland.fi_machine_cue_account": false,
-    "lawvm.finland.fi_member_slot_scope_account": false,
     "lawvm.finland.fi_product_construction": false,
     "lawvm.finland.fi_section_apply_capture": false,
     "lawvm.finland.fi_source_corrections": false,

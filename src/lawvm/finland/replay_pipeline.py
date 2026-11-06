@@ -28,7 +28,6 @@ if TYPE_CHECKING:
         OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0,
         SourceGroupBindingUnavailable,
     )
-    from lawvm.finland.fi_member_slot_scope_account import FiMemberSlotScopeAccount
     from lawvm.finland.fi_local_execution_admission import (
         FiLocalCommitResult,
         FiMainFoldPublicationResult,
@@ -419,7 +418,6 @@ class ReplaySignalBuffers:
     ordinary_candidate_dossiers: list[
         "FiOrdinaryCandidateDossierResult | OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0"
     ]
-    fi_member_slot_accounts: list["FiMemberSlotScopeAccount"]
     source_witness_projections: list["FiSourceWitnessProjection"]
     # Exact per-amendment source-read accounts returned by the acquisition
     # waist.  This is immutable-result plumbing only; replay never consumes it.
@@ -487,7 +485,6 @@ class ReplaySignalBuffers:
             source_compilation_stages=[],
             source_group_binding_results=[],
             ordinary_candidate_dossiers=[],
-            fi_member_slot_accounts=[],
             source_witness_projections=[],
             source_read_results=[],
             checked_transition_history_expectations=[],
@@ -572,7 +569,6 @@ class ReplaySignalBuffers:
             source_compilation_stages=[],
             source_group_binding_results=[],
             ordinary_candidate_dossiers=[],
-            fi_member_slot_accounts=[],
             source_witness_projections=[],
             source_read_results=[],
             checked_transition_history_expectations=[],
@@ -648,7 +644,6 @@ class ReplaySignalBuffers:
         ordinary_candidate_dossiers_out: list[
             "FiOrdinaryCandidateDossierResult | OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0"
         ] | None = None,
-        fi_member_slot_accounts_out: list["FiMemberSlotScopeAccount"] | None = None,
         promotion_apply_occurrences_out: list["FiPromotionApplyOccurrence"] | None = None,
         ordinary_apply_subject_crosswalk_rejections_out: list["FiOrdinaryApplySubjectCrosswalkRejection"] | None = None,
         promotion_apply_terminal_residuals_out: list["FiPromotionApplyTerminalResidual"] | None = None,
@@ -725,11 +720,6 @@ class ReplaySignalBuffers:
                 if ordinary_candidate_dossiers_out is not None
                 else None
             ),
-            # S2 is an explicitly requested evidence population.  Do not
-            # substitute the private buffer when the caller did not opt in:
-            # that would make a missing capture-policy bit silently activate
-            # the producer and manufacture an unowned account population.
-            fi_member_slot_accounts_out=fi_member_slot_accounts_out,
             source_witness_projections_out=self.source_witness_projections,
             source_read_results_out=self.source_read_results,
             draft_local_transition_commits_out=(
@@ -2029,7 +2019,6 @@ def execute_replay_plan(
     draft_evidence_inputs: "FiReplayEvidenceInputs | None" = None,
     capture_source_group_bindings: bool = False,
     capture_ordinary_candidate_dossiers: bool = False,
-    capture_fi_member_slot_accounts: bool = False,
     retain_history_composition_process_evidence: bool = False,
     _parent_source_formula_routes: tuple["_ReplayParentSourceFormulaRoute", ...] = (),
 ) -> ReplayState:
@@ -2934,11 +2923,6 @@ def execute_replay_plan(
                 ordinary_candidate_dossiers_out=(
                     signals.ordinary_candidate_dossiers
                     if capture_ordinary_candidate_dossiers
-                    else None
-                ),
-                fi_member_slot_accounts_out=(
-                    signals.fi_member_slot_accounts
-                    if capture_fi_member_slot_accounts
                     else None
                 ),
                 promotion_apply_occurrences_out=(

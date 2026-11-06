@@ -317,7 +317,6 @@ def replay_xml(
     capture_ordinary_candidate_dossiers = (
         capture_policy.ordinary_candidate_dossiers
     )
-    capture_fi_member_slot_accounts = capture_policy.fi_member_slot_accounts
     capture_fi_r4b_selection_accounts = (
         capture_policy.fi_r4b_selection_accounts
     )
@@ -325,8 +324,6 @@ def replay_xml(
     ordinary_candidate_dossiers_out = (
         replay_call.ordinary_candidate_dossiers_out
     )
-    fi_member_slot_accounts_out = replay_call.fi_member_slot_accounts_out
-    fi_member_slot_group_apply_accounts_out = replay_call.fi_member_slot_group_apply_accounts_out
     ordinary_operation_account_results_out = (
         replay_call.ordinary_operation_account_results_out
     )
@@ -354,14 +351,6 @@ def replay_xml(
         if (
             capture_fi_r4b_selection_accounts
             and replay_call.fi_r4b_selection_accounts_out is not None
-        )
-        else None
-    )
-    fi_member_slot_group_apply_accounts_capture = (
-        []
-        if (
-            capture_fi_member_slot_accounts
-            and replay_call.fi_member_slot_group_apply_accounts_out is not None
         )
         else None
     )
@@ -395,8 +384,6 @@ def replay_xml(
 
     verbose_token = _set_replay_verbose(not quiet)
     ordinary_candidate_dossiers_exported = False
-    fi_member_slot_accounts_exported = False
-    fi_member_slot_group_apply_accounts_exported = False
     ordinary_operation_accounts_exported = False
     replay_result_exported = False
     projection_failures: list[ReplayProjectionFailure] = []
@@ -593,9 +580,6 @@ def replay_xml(
                 ),
                 capture_ordinary_candidate_dossiers=(
                     capture_ordinary_candidate_dossiers
-                ),
-                capture_fi_member_slot_accounts=(
-                    capture_fi_member_slot_accounts
                 ),
                 retain_history_composition_process_evidence=(
                     # Ordinary checked composition retains process evidence for
@@ -927,18 +911,6 @@ def replay_xml(
                     "FI pilot replay execution rejected after emitting its "
                     f"typed terminal: {draft_terminal.code.value}"
                 )
-        if fi_member_slot_group_apply_accounts_capture is not None:
-            from lawvm.finland.fi_member_slot_scope_account import (
-                build_fi_member_slot_group_apply_account,
-            )
-
-            fi_member_slot_group_apply_accounts_capture.extend(
-                build_fi_member_slot_group_apply_account(
-                    account,
-                    tuple(signals.promotion_apply_occurrences),
-                )
-                for account in signals.fi_member_slot_accounts
-            )
         if ordinary_operation_accounts_capture is not None:
             from lawvm.finland.ordinary_candidate_population import (
                 FiOrdinaryCandidateDossier,
@@ -1132,26 +1104,6 @@ def replay_xml(
                 destination_name="ordinary_candidate_dossiers_out",
             )
             ordinary_candidate_dossiers_exported = True
-        if (
-            capture_fi_member_slot_accounts
-            and replay_call.fi_member_slot_accounts_out is not None
-        ):
-            _record_replay_projection(
-                projection_failures,
-                replay_call.fi_member_slot_accounts_out,
-                signals.fi_member_slot_accounts,
-                destination_name="fi_member_slot_accounts_out",
-            )
-            fi_member_slot_accounts_exported = True
-        if fi_member_slot_group_apply_accounts_capture is not None:
-            assert replay_call.fi_member_slot_group_apply_accounts_out is not None
-            _record_replay_projection(
-                projection_failures,
-                replay_call.fi_member_slot_group_apply_accounts_out,
-                fi_member_slot_group_apply_accounts_capture,
-                destination_name="fi_member_slot_group_apply_accounts_out",
-            )
-            fi_member_slot_group_apply_accounts_exported = True
         if replay_call.source_witness_projections_out is not None:
             _record_replay_projection(
                 projection_failures,
@@ -1427,41 +1379,6 @@ def replay_xml(
                 signals.ordinary_candidate_dossiers,
                 destination_name="ordinary_candidate_dossiers_out",
             )
-        if (
-            capture_fi_member_slot_accounts
-            and fi_member_slot_accounts_out is not None
-            and not fi_member_slot_accounts_exported
-            and signals.fi_member_slot_accounts
-        ):
-            _record_replay_projection(
-                projection_failures,
-                fi_member_slot_accounts_out,
-                signals.fi_member_slot_accounts,
-                destination_name="fi_member_slot_accounts_out",
-            )
-        if (
-            capture_fi_member_slot_accounts
-            and fi_member_slot_group_apply_accounts_out is not None
-            and not fi_member_slot_group_apply_accounts_exported
-            and signals.fi_member_slot_accounts
-        ):
-            from lawvm.finland.fi_member_slot_scope_account import (
-                build_fi_member_slot_group_apply_account,
-            )
-
-            _record_replay_projection(
-                projection_failures,
-                fi_member_slot_group_apply_accounts_out,
-                [
-                    build_fi_member_slot_group_apply_account(
-                        account,
-                        tuple(signals.promotion_apply_occurrences),
-                    )
-                    for account in signals.fi_member_slot_accounts
-                ],
-                destination_name="fi_member_slot_group_apply_accounts_out",
-            )
-            fi_member_slot_group_apply_accounts_exported = True
         if (
             capture_ordinary_candidate_dossiers
             and ordinary_operation_account_results_out is not None

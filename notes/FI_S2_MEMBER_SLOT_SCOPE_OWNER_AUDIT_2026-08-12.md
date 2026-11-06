@@ -1,3 +1,10 @@
+> **Status (2026-11-07):** Historical.  The production builder for this
+> fixed `2022/526 -> 2021/978` account, its replay sinks and its apply
+> adapter are deleted: they were a statute-specific profile with no
+> reusable construction.  The two S2 apply-occurrence observations it
+> produced are retired deliberately; replay output, receipts and findings
+> for `2021/978` were unchanged.  The audit below records what was observed.
+>
 > **Status (2026-08-12):** R3a account banked.  This is an evidence-plane
 > composition decision for the fixed `2022/526 -> 2021/978` witness; it does
 > not qualify §45a, create an entity identity, or grant replay authority.

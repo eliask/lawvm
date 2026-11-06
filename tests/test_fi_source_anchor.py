@@ -34,7 +34,7 @@ from lawvm.core.provenance import (
 from lawvm.core.ir import IRNode, LegalOperation
 from lawvm.core.operation_calculus import project_operation_identity
 from lawvm.core.parse_witness import ParseWitness
-from lawvm.core.phase_result import Finding, PhaseResult
+from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland import frontend_compile
@@ -611,88 +611,6 @@ def test_real_fi_2026_process_binds_two_contextual_anchors_and_receipts() -> Non
     )
     assert len(source_receipts) == 2
     assert all(receipt.source_anchor == anchors[0] for receipt in source_receipts)
-
-
-@pytest.mark.skipif(
-    not _FINLEX_ARCHIVE.exists(),
-    reason="data/finlex.farchive not present; skipping real-corpus test",
-)
-def test_default_process_shape_never_builds_or_applies_member_slot_account(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """2022/526 -> 2021/978 with only the occurrence sink runs no S2 code.
-
-    Default replay always supplies ``promotion_apply_occurrences_out``.  That
-    sink alone used to build the fixed member-slot account and thread it into
-    apply, which re-ran section resolution and could raise mid-fold.  Now the
-    account is built only for its own explicit sink, apply never consumes it,
-    and both shapes produce the same operations, receipts and state.
-    """
-    from lawvm.finland import process_pipeline
-
-    corpus = get_corpus()
-    parent_id = "2021/978"
-    amendment_id = "2022/526"
-    parent_xml = corpus.read_source(parent_id)
-    assert parent_xml is not None
-    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
-
-    def run(sinks: ProcessAmendmentSinks) -> PhaseResult[ReplayState]:
-        return process_muutoslaki(
-            ProcessAmendmentRequest(
-                amendment_id=amendment_id,
-                state=ReplayState(ir=copy.deepcopy(context.base_ir)),
-                ctx=context,
-                replay_mode="legal_pit",
-                parent_id=parent_id,
-                corpus=corpus,
-            ),
-            sinks,
-        )
-
-    def refuse_account(*_args: object, **_kwargs: object) -> object:
-        raise AssertionError("default process shape built the S2 account")
-
-    default_operations: list[LegalOperation] = []
-    default_receipts: list[WriteReceipt] = []
-    occurrences: list[Any] = []
-    with monkeypatch.context() as patch:
-        patch.setattr(
-            process_pipeline,
-            "build_fi_member_slot_scope_account",
-            refuse_account,
-        )
-        default = run(
-            ProcessAmendmentSinks(
-                lo_ops_out=default_operations,
-                write_receipts_out=default_receipts,
-                promotion_apply_occurrences_out=occurrences,
-            )
-        )
-    assert default_operations
-    assert occurrences == []
-
-    accounts: list[Any] = []
-    opted_operations: list[LegalOperation] = []
-    opted_receipts: list[WriteReceipt] = []
-    opted_in = run(
-        ProcessAmendmentSinks(
-            lo_ops_out=opted_operations,
-            write_receipts_out=opted_receipts,
-            fi_member_slot_accounts_out=accounts,
-        )
-    )
-    assert len(accounts) == 1
-    assert opted_operations == default_operations
-    assert opted_receipts == default_receipts
-    assert opted_in.output.ir == default.output.ir
-    assert opted_in.finding_ledger == default.finding_ledger
-
-
-# ---------------------------------------------------------------------------
-# 3. the certificate writer flips SOURCE_ANCHOR_UNAVAILABLE -> certified anchor
-#    end-to-end (real bundle build), only when the anchor re-verifies.
-# ---------------------------------------------------------------------------
 
 
 def _patched_replay_with_anchor(monkeypatch: Any, anchor: SourceAnchor) -> None:
