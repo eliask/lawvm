@@ -143,7 +143,9 @@ def test_fi_raw_parent_query_refuses_substituted_owned_fact(
                         and row.output_role is TimelineProducedVersionOutputRole.OPERATION_PRIMARY
                     ):
                         row = copy.copy(row)
-                        coordinate = row.producer.input_occurrence_ref.occurrence_coordinate
+                        producer = row.producer
+                        assert type(producer) is OperationVersionProducer
+                        coordinate = producer.input_occurrence_ref.occurrence_coordinate
                         object.__setattr__(row, "initial_version", by_coordinate[coordinate])
                     rows.append(row)
                 population = copy.copy(compiled.finish_bundle.produced_version_population)
@@ -352,6 +354,7 @@ def test_required_parent_uses_admitted_writer_with_captured_adapter_unavailable(
     assert len(observed) == 1
     assert observed[0].relation.composition.parent_receiving_input is original
     assert run.replay_result.products.materialization_stage is not None
+    assert run.compilation_results[0].required_effect_influence_account is not None
     assert run.compilation_results[0].required_effect_influence_account.influence_count == 2
     # The poison is the actual captured dispatch and remains live for legacy
     # entries; patching only the global adapter name would not establish this.
@@ -456,6 +459,7 @@ def test_required_result_projects_exact_execution_owned_complete_input(
     assert {"input_account", "complete_history_input_account"}.isdisjoint(
         field.name for field in fields(compiled)
     )
+    assert type(compiled) is VerifiedTimelineCompilation
     assert "input_account" not in {field.name for field in fields(compiled.execution_account)}
     for removed in ("input_account", "complete_history_input_account"):
         with pytest.raises(TypeError, match=removed):
@@ -629,6 +633,7 @@ def test_actual_fi_snapshot_consumer_uses_all_existing_deltas_without_indexes(
         ("2025-01-01", ("2024-01-01", "2027-01-01")),
         ("2102-01-01", ("2024-01-01", "2027-01-01")),
     ]
+    assert run.compilation_results[0].required_effect_influence_account is not None
     assert run.compilation_results[0].required_effect_influence_account.influence_count == 2
     assert run.replay_result.products.materialization_stage is not None
 
