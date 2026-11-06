@@ -72,7 +72,7 @@ exits nonzero (never a silent skip).
     bend kernel.bend --verdict     # -> ALL PROOFS CHECK (exit 0)
     bend PROOF.bend  --verdict     # -> ALL PROOFS CHECK (exit 0)
     bend checks.bend               # -> True{}
-    uv run python diff_harness.py  # -> 40/40 checks passed (production side on host)
+    uv run python diff_harness.py  # -> 41/41 checks passed (production side on host)
 
 **Sandbox (owner rule)**: the downloaded binary is never executed on the
 host. `sandbox.py` runs every `bend` invocation (including `bend version`)
@@ -103,7 +103,7 @@ Runs all four checks above and fails closed:
   * binary sha256 != pinned, or `bend version` != `bend 2.0.39` -> exit 2
     (`/bin/true` and arbitrary substitutes are rejected before checks run);
   * any check's exit code or required output (`ALL PROOFS CHECK`, exact
-    `True{}`, `40/40 checks passed`) deviates -> exit 1, with command stderr printed.
+    `True{}`, `41/41 checks passed`) deviates -> exit 1, with command stderr printed.
 
 **CI opt-in limitation (explicit)**: this gate is NOT invoked by
 `--affected` subproject routing and is NOT part of any default gate. The
@@ -468,7 +468,8 @@ target) bucket of any size. The rules it models:
 - an op is a participant when it conflicts (`tm.conflict`) with some op of
   the bucket;
 - a claim (winner act w, winner op wo) binds when w is a participant act
-  and wo is absent (`0n`) or the id of a participant of act w;
+  and wo is absent (`0n`) or the id of exactly one participant, which
+  belongs to act w;
 - without a binding claim, every participant is withheld and the other ops
   keep their order;
 - with a binding claim, the participants are reordered inside their own
@@ -498,12 +499,58 @@ a recognized basis, and production validation decides whether it binds. On
 every row, the accepted op ids, in order, from production `order_ops` equal
 `bk.plan`.
 
+### Several buckets, several claims, duplicate op ids — `bk.mplan`
+
+`bk.mplan` composes the same per-bucket reorder over a whole op list:
+- every (date, target) bucket is resolved on its own;
+- a claim binds its bucket when its act set equals the bucket's
+  participant acts and `bk.binds` holds;
+- a bucket is resolved when its binding claims name exactly one distinct
+  (winner act, winner op);
+- resolved buckets reorder their own participants in their own slots, and
+  unresolved buckets withhold theirs.
+
+Output entries are op codes (id * 100 + act * 10 + kind), so ops that share
+an op id stay distinguishable.
+
+| law | statement |
+| --- | --- |
+| `duplicate_winner_op_never_binds` | a winner_op_id that is not unique among the participants never binds |
+| `claim_for_other_bucket_ignored` | a claim for another (date, target) does not touch a bucket's resolution |
+| `claim_order_independent` | swapping two adjacent claims, at any position, gives the same resolution: claim list order never chooses a winner |
+| `disagreement_stays_unresolved` | once two binding claims disagree, no further claim resolves the bucket |
+
+Production differential (`bucket_multi_differential`), against
+`order_ops` with real claims. 69202 rows in two parts.
+
+Part 1, several buckets and claims:
+- ops are drawn from target section 1/2 x act {A, B} x
+  {REPEAL, REPLACE, INSERT}, in every list of length 0..3, with unique ids;
+- claim sets: none; every single claim (target x winner {A, B} x
+  winner_op_id {absent, each op}, plus one claim per target with the act
+  set {A, C}); and every pair of the winner_op_id-free claims (agreeing,
+  disagreeing and cross-bucket pairs).
+
+Part 2, duplicate op ids: lists of length 2..3 whose op-id patterns repeat
+an id, with claims naming each id.
+
+Rows by class:
+- part 1: 52582 in order, 8340 withheld, 2484 reordered;
+- part 2: 4132 in order, 1140 withheld, 524 reordered.
+
+On every row, the accepted ops in order equal `bk.mplan`.
+
+Production observation (O12, findings report): duplicate op ids do not
+refuse. Only a winner_op_id naming a duplicated id is rejected. Otherwise
+the conflict is reordered, and the only trace is
+`operation_identity_status = "missing_or_duplicate_op_ids"`.
+
 Not modeled:
-- several (date, target) buckets in one list, each with its own claim;
-- several claims for one bucket (the pair differential covers disagreeing
-  claims);
-- duplicate op ids (the validator's uniqueness branch);
-- claim schema errors, and claims whose acts differ from the detected set.
+- claim schema errors (non-ISO date, empty target, fewer than two acts);
+- buckets on several dates in one list (the differential uses one date;
+  the model keys on (date, target));
+- `bk.plan` (one bucket) is not proved equal to `bk.mplan` on a
+  one-bucket list. The differential covers both.
 
 ## Point-in-time selection — `pit.bend` (proved; MODEL-ONLY)
 
@@ -815,7 +862,7 @@ reasons and base content mismatch. The checker is not part of any gate.
 | selection | `index_lookup_agrees`, `scoped_index_agrees` | proved; production-differential (production no-index scoped traversal diverges: disclosed) |
 | zero-output vs unresolved | `derive_noop_requires_declaration` | proved; production-differential |
 | same-instant planning (§1.7) | `conflict_symmetric`, `same_act_never_conflicts`, `plan_order_independent`, `conflict_withheld_without_precedence`, `precedence_winner_last`, `precedence_nonparticipant_withheld` | proved; production-differential (winner branch with real precedence claims) |
-| same-instant buckets (§1.7) | `bucket_reorder_conserves`, `bucket_winner_op_last`, `bucket_unbound_withholds`, `bucket_bound_keeps_others` | proved; production-differential (one bucket of up to 4 ops, real claims with `winner_op_id`) |
+| same-instant buckets (§1.7) | `bucket_reorder_conserves`, `bucket_winner_op_last`, `bucket_unbound_withholds`, `bucket_bound_keeps_others`, `duplicate_winner_op_never_binds`, `claim_for_other_bucket_ignored`, `claim_order_independent`, `disagreement_stays_unresolved` | proved; production-differential (one bucket of up to 4 ops; several buckets and claims; duplicate op ids, O12) |
 | temporary activation / cessation | `temporary_not_yet_before_activation`, `temporary_governs_in_window`, `cessation_is_background_selection` | proved; production-differential (two-rail selection) |
 | PIT selection | `successor_on_instant`, `not_yet_before_instant`, `successor_persists`, `unresolved_never_successor`, `unknown_activation_never_not_yet`, `select_order_independent` | proved; MODEL-ONLY |
 | commitment strength | `full_root_refines_v0`, `v0_conflates_restrict_start_date` | proved; production-differential |

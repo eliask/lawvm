@@ -1553,6 +1553,100 @@ def _bucket_check(IRNode, IRNodeKind, fails):
             f"({out[:30] if ok else out[:300]})", fails)
 
 
+def _bucket_multi_check(IRNode, IRNodeKind, fails):
+    """Several buckets, several claims and duplicate op ids (bk.mplan) vs
+    production order_ops with real SameMomentPrecedenceClaims.
+
+    Part 1, several buckets and claims: ops share one effective date, with
+    target section 1/2 x affecting act {A, B} x {REPEAL, REPLACE, INSERT}
+    (12 ops), in every list of length 0..3 (1885 lists), with unique op ids.
+    Claim sets: none; every single claim (target x winner {A, B} x
+    winner_op_id {absent, each op}, plus one claim per target naming the act
+    set {A, C}); and every pair of the six winner_op_id-free claims (agreeing,
+    disagreeing, and cross-bucket pairs).
+
+    Part 2, duplicate op ids: target section 1, lists of length 2..3 of the
+    six act x kind ops, with op-id patterns that repeat an id; claim sets
+    none and one claim per winner {A, B} x winner_op_id {absent, each id}.
+
+    Compared: the accepted ops in order, as codes id * 100 + act * 10 + kind."""
+    import itertools
+    from lawvm.core import cross_act_same_moment as X
+    from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource, StructuralAction
+    from lawvm.core.op_ordering import OrderingProfile, order_ops
+
+    date = "2020-01-01"
+    targets = {1: (("section", "1"),), 2: (("section", "2"),)}
+    acts = {1: "act/A", 2: "act/B", 3: "act/C"}
+    kinds = {StructuralAction.REPEAL: (1, "tm.Repeal{}"), StructuralAction.REPLACE: (2, "tm.Replace{}"),
+             StructuralAction.INSERT: (3, "tm.Other{}")}
+
+    def mk(pos, oid, t, a, k):
+        payload = IRNode(kind=IRNodeKind.SECTION, label="9", text="p") if k is not StructuralAction.REPEAL else None
+        return LegalOperation(op_id=f"o{oid}", sequence=pos + 1, action=k, target=LegalAddress(path=targets[t]),
+                              payload=payload, source=OperationSource(statute_id=acts[a], effective=date))
+
+    def code(op):
+        a = {v: k for k, v in acts.items()}[op.source.statute_id]
+        return int(op.op_id[1:]) * 100 + a * 10 + kinds[op.action][0]
+
+    def claim(i, t, cacts, w, wo):
+        prod = X.SameMomentPrecedenceClaim(
+            claim_id=f"c{i}", claim_kind=X.SAME_MOMENT_PRECEDENCE_CLAIM_KIND, effective_date=date,
+            affected_target=str(targets[t]),
+            conflicting_affecting_acts=tuple(acts[a] for a in cacts), winner_affecting_act_id=acts[w],
+            winner_op_id=f"o{wo}" if wo else "", basis=X.BASIS_LATER_ENACTMENT)
+        model = f"bk.Cl{{1n, {t}n, {_blst([f'{a}n' for a in cacts])}, {w}n, {wo}n}}"
+        return prod, model
+
+    rows = []
+    dom1 = list(itertools.product(targets, (1, 2), kinds))
+    free = [(t, (1, 2), w, 0) for t in targets for w in (1, 2)] + [(t, (1, 3), 1, 0) for t in targets]
+    for n in range(4):
+        for seq in itertools.product(dom1, repeat=n):
+            ids = list(range(1, n + 1))
+            singles = [(t, (1, 2), w, wo) for t in targets for w in (1, 2) for wo in [0] + ids] + \
+                      [(t, (1, 3), 1, 0) for t in targets]
+            sets = [[]] + [[c] for c in singles] + [list(p) for p in itertools.combinations(free, 2)]
+            rows += [("multi", seq, ids, cs) for cs in sets]
+    dom2 = list(itertools.product((1,), (1, 2), kinds))
+    patterns = {2: [[1, 1]], 3: [[1, 1, 2], [1, 2, 1], [2, 1, 1], [1, 1, 1]]}
+    for n in (2, 3):
+        for seq in itertools.product(dom2, repeat=n):
+            for ids in patterns[n]:
+                sets = [[]] + [[(1, (1, 2), w, wo)] for w in (1, 2) for wo in [0] + sorted(set(ids))]
+                rows += [("dup_ids", seq, ids, cs) for cs in sets]
+
+    defs, def_of, terms, unexpected, classes = [], {}, [], [], {}
+    for part, seq, ids, cs in rows:
+        key = (tuple(seq), tuple(ids))
+        if key not in def_of:
+            def_of[key] = len(defs)
+            body = _blst([f"tm.Op{{{oid}n, 1n, {t}n, {a}n, {kinds[k][1]}}}"
+                          for oid, (t, a, k) in zip(ids, seq)]) if seq else "Nil{}"
+            defs.append(f"def ml{def_of[key]}() -> +List<tm.Op>:\n  {body}\n")
+        ops = [mk(p, oid, t, a, k) for p, (oid, (t, a, k)) in enumerate(zip(ids, seq))]
+        built = [claim(i, *c) for i, c in enumerate(cs)]
+        try:
+            res = order_ops(ops, OrderingProfile(finder_kind_prefix="bend",
+                                                 precedence_claims=tuple(p for p, _ in built)))
+            got = [code(op) for op in res.ops]
+        except Exception as e:
+            unexpected.append((part, seq, ids, cs, repr(e)[:100]))
+            continue
+        want = [code(op) for op in ops]
+        kind = "withheld" if len(got) < len(ops) else "reordered" if got != want else "in_order"
+        classes[f"{part}/{kind}"] = classes.get(f"{part}/{kind}", 0) + 1
+        cls = _blst([m for _, m in built]) if built else "Nil{}"
+        terms.append(f"lin.leq(bk.mplan(ml{def_of[key]}(), {cls}), {_blst([f'{c}n' for c in got]) if got else 'Nil{}'})")
+    src = "\n".join(defs) + "\n" + _bend_conj(terms, chunk=64)
+    ok, out = _bend_eval(src)
+    _report("bucket_multi_differential", ok and not unexpected and len(terms) == len(rows) == 69202,
+            f"{len(terms)}/{len(rows)} (ops, claims) rows: model bk.mplan == production order_ops accepted "
+            f"order on all; classes={classes}; unexpected={unexpected[:1]} ({out[:30] if ok else out[:300]})",
+            fails)
+
+
 def _rail_check(IRNode, IRNodeKind, fails):
     """Temporary activation and cessation (rail.bend) vs production
     timeline_selection.select_active_version_ex, exhaustive over timelines
@@ -1961,7 +2055,8 @@ def main():
     _lineage_prefix_check(fails)
     _provision_lineage_check(IRNode, IRNodeKind, fails)
     _bucket_check(IRNode, IRNodeKind, fails)
-    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5 + 2 + 3 + 1 + 4 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 6
+    _bucket_multi_check(IRNode, IRNodeKind, fails)
+    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5 + 2 + 3 + 1 + 4 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 6
     negatives = 3          # bridge_adversarial, seam_derive_adversarial, query_index_adversarial
     divergences = 2        # bridge_divergence_ambiguous, query_index_traversal_divergence
     agree = n - divergences - negatives

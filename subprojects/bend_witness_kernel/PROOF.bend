@@ -6527,3 +6527,142 @@ def Laws.bucket_bound_keeps_others(ops, w, wo, h):
               bk.keepf(bk.flags(ops, ops), ops), bk.keep(ops, ops),
               bq.ok(bk.flags(ops, ops), ops, bk.reorder(bk.parts(ops, ops), w, wo)),
               bq.kf(ops, ops))
+
+# ---------------------------------------------------------------------------
+# Several buckets and claims (bucket.bend mplan).
+# ---------------------------------------------------------------------------
+
+def Laws.duplicate_winner_op_never_binds(ps, w, wo, h0, h1):
+  and_false_r(bk.has_act(w, ps), Nat.is_eq(wo, 0n) || (Nat.is_eq(bk.cnt(wo, ps), 1n) && bk.has_op(w, wo, ps)),
+              or_false(Nat.is_eq(wo, 0n), Nat.is_eq(bk.cnt(wo, ps), 1n) && bk.has_op(w, wo, ps), h0,
+                       and_false_l(Nat.is_eq(bk.cnt(wo, ps), 1n), bk.has_op(w, wo, ps), h1)))
+
+def bm.skip(b: Bool, +r: bk.Res, +c: bk.Cl, +cs: +List<bk.Cl>, +all: +List<tm.Op>, +d: Nat, +t: Nat,
+            +h: {b == False{} : Bool}) -> {bk.resolve(cs, all, d, t, bk.res.step(b, r, c)) == bk.resolve(cs, all, d, t, r) : bk.Res}:
+  match b:
+    case True{}:
+      absurd({bk.resolve(cs, all, d, t, bk.res.step(True{}, r, c)) == bk.resolve(cs, all, d, t, r) : bk.Res}, tf_empty(h))
+    case False{}:
+      {==}
+
+def Laws.claim_for_other_bucket_ignored(c, cs, all, d, t, r, h):
+  bm.skip(bk.cl.at(c, d, t) && bk.valid(c, all), r, c, cs, all, d, t,
+          and_false_l(bk.cl.at(c, d, t), bk.valid(c, all), h))
+
+def bm.pair_eq(e: Bool, f: Bool, +a: Nat, +b: Nat, +w: Nat, +o: Nat,
+               +he: {Nat.is_eq(a, w) == e : Bool}, +hf: {Nat.is_eq(b, o) == f : Bool},
+               +ht: {(e && f) == True{} : Bool}) -> {bk.ROne{a, b} == bk.ROne{w, o} : bk.Res}:
+  match e:
+    case False{}:
+      absurd({bk.ROne{a, b} == bk.ROne{w, o} : bk.Res}, ft_empty(ht))
+    case True{}:
+      match f:
+        case False{}:
+          absurd({bk.ROne{a, b} == bk.ROne{w, o} : bk.Res}, ft_empty(ht))
+        case True{}:
+          %nat_is_eq_eq(a, w, he) : {bk.ROne{a, b} == bk.ROne{_, o} : bk.Res}
+          %nat_is_eq_eq(b, o, hf) : {bk.ROne{a, b} == bk.ROne{a, _} : bk.Res}
+          {==}
+
+def bm.and_sym(+a: Nat, +b: Nat, +w: Nat, +o: Nat,
+               +h: {(Nat.is_eq(a, w) && Nat.is_eq(b, o)) == True{} : Bool}) -> {(Nat.is_eq(w, a) && Nat.is_eq(o, b)) == True{} : Bool}:
+  and_true(Nat.is_eq(w, a), Nat.is_eq(o, b),
+           nat_eq_is_eq(w, a, Equal.sym(Nat, a, w, nat_is_eq_eq(a, w, and_l(Nat.is_eq(a, w), Nat.is_eq(b, o), h)))),
+           nat_eq_is_eq(o, b, Equal.sym(Nat, b, o, nat_is_eq_eq(b, o, and_r(Nat.is_eq(a, w), Nat.is_eq(b, o), h)))))
+
+# res.same is symmetric for a fresh pair: ROne{w1,o1} + (w2,o2) == ROne{w2,o2} + (w1,o1)
+def bm.same_sym(e1: Bool, e2: Bool, +w1: Nat, +o1: Nat, +w2: Nat, +o2: Nat,
+                +h1: {(Nat.is_eq(w1, w2) && Nat.is_eq(o1, o2)) == e1 : Bool},
+                +h2: {(Nat.is_eq(w2, w1) && Nat.is_eq(o2, o1)) == e2 : Bool}) ->
+               {bk.res.same(e1, w1, o1) == bk.res.same(e2, w2, o2) : bk.Res}:
+  match e1 e2:
+    case True{} True{}:
+      bm.pair_eq(Nat.is_eq(w1, w2), Nat.is_eq(o1, o2), w1, o1, w2, o2, {==}, {==}, h1)
+    case True{} False{}:
+      absurd({bk.res.same(True{}, w1, o1) == bk.res.same(False{}, w2, o2) : bk.Res},
+             tf_empty(Equal.trans(Bool, True{}, Nat.is_eq(w2, w1) && Nat.is_eq(o2, o1), False{},
+                                  Equal.sym(Bool, Nat.is_eq(w2, w1) && Nat.is_eq(o2, o1), True{}, bm.and_sym(w1, o1, w2, o2, h1)),
+                                  h2)))
+    case False{} True{}:
+      absurd({bk.res.same(False{}, w1, o1) == bk.res.same(True{}, w2, o2) : bk.Res},
+             tf_empty(Equal.trans(Bool, True{}, Nat.is_eq(w1, w2) && Nat.is_eq(o1, o2), False{},
+                                  Equal.sym(Bool, Nat.is_eq(w1, w2) && Nat.is_eq(o1, o2), True{}, bm.and_sym(w2, o2, w1, o1, h2)),
+                                  h1)))
+    case False{} False{}:
+      {==}
+
+def bm.one_comm(e1: Bool, e2: Bool, +a: Nat, +b: Nat, +w1: Nat, +o1: Nat, +w2: Nat, +o2: Nat,
+                +h1: {(Nat.is_eq(a, w1) && Nat.is_eq(b, o1)) == e1 : Bool},
+                +h2: {(Nat.is_eq(a, w2) && Nat.is_eq(b, o2)) == e2 : Bool}) ->
+               {bk.res.add(bk.res.same(e1, a, b), w2, o2) == bk.res.add(bk.res.same(e2, a, b), w1, o1) : bk.Res}:
+  match e1 e2:
+    case True{} True{}:
+      %Equal.sym(Bool, Nat.is_eq(a, w2) && Nat.is_eq(b, o2), True{}, h2) :
+        {bk.res.same(_, a, b) == bk.res.same(Nat.is_eq(a, w1) && Nat.is_eq(b, o1), a, b) : bk.Res}
+      %Equal.sym(Bool, Nat.is_eq(a, w1) && Nat.is_eq(b, o1), True{}, h1) :
+        {bk.res.same(True{}, a, b) == bk.res.same(_, a, b) : bk.Res}
+      {==}
+    case True{} False{}:
+      %Equal.sym(Bool, Nat.is_eq(a, w2) && Nat.is_eq(b, o2), False{}, h2) :
+        {bk.res.same(_, a, b) == bk.RMany{} : bk.Res}
+      {==}
+    case False{} True{}:
+      %Equal.sym(Bool, Nat.is_eq(a, w1) && Nat.is_eq(b, o1), False{}, h1) :
+        {bk.RMany{} == bk.res.same(_, a, b) : bk.Res}
+      {==}
+    case False{} False{}:
+      {==}
+
+def bm.add_comm(+r: bk.Res, +w1: Nat, +o1: Nat, +w2: Nat, +o2: Nat) ->
+               {bk.res.add(bk.res.add(r, w1, o1), w2, o2) == bk.res.add(bk.res.add(r, w2, o2), w1, o1) : bk.Res}:
+  match r:
+    case bk.RNone{}:
+      bm.same_sym(Nat.is_eq(w1, w2) && Nat.is_eq(o1, o2), Nat.is_eq(w2, w1) && Nat.is_eq(o2, o1), w1, o1, w2, o2, {==}, {==})
+    case bk.ROne{+a, +b}:
+      bm.one_comm(Nat.is_eq(a, w1) && Nat.is_eq(b, o1), Nat.is_eq(a, w2) && Nat.is_eq(b, o2), a, b, w1, o1, w2, o2, {==}, {==})
+    case bk.RMany{}:
+      {==}
+
+def bm.step_comm(b1: Bool, b2: Bool, +r: bk.Res, +c1: bk.Cl, +c2: bk.Cl) ->
+                {bk.res.step(b2, bk.res.step(b1, r, c1), c2) == bk.res.step(b1, bk.res.step(b2, r, c2), c1) : bk.Res}:
+  match b1 b2:
+    case True{} True{}:
+      match c1 c2:
+        case bk.Cl{+d1, +t1, +a1, +w1, +o1} bk.Cl{+d2, +t2, +a2, +w2, +o2}:
+          bm.add_comm(r, w1, o1, w2, o2)
+    case True{} False{}:
+      {==}
+    case False{} True{}:
+      {==}
+    case False{} False{}:
+      {==}
+
+def Laws.claim_order_independent(c1, c2, cs, all, d, t, r):
+  %Equal.sym(bk.Res,
+             bk.res.step(bk.cl.at(c2, d, t) && bk.valid(c2, all), bk.res.step(bk.cl.at(c1, d, t) && bk.valid(c1, all), r, c1), c2),
+             bk.res.step(bk.cl.at(c1, d, t) && bk.valid(c1, all), bk.res.step(bk.cl.at(c2, d, t) && bk.valid(c2, all), r, c2), c1),
+             bm.step_comm(bk.cl.at(c1, d, t) && bk.valid(c1, all), bk.cl.at(c2, d, t) && bk.valid(c2, all), r, c1, c2)) :
+    {bk.resolve(cs, all, d, t, _) == bk.resolve(cs, all, d, t, bk.res.step(bk.cl.at(c1, d, t) && bk.valid(c1, all), bk.res.step(bk.cl.at(c2, d, t) && bk.valid(c2, all), r, c2), c1)) : bk.Res}
+  {==}
+
+def bm.many_step(b: Bool, +c: bk.Cl) -> {bk.res.step(b, bk.RMany{}, c) == bk.RMany{} : bk.Res}:
+  match b:
+    case True{}:
+      match c:
+        case bk.Cl{+cd, +ct, +acts, +w, +wo}:
+          {==}
+    case False{}:
+      {==}
+
+def bm.many(cs: +List<bk.Cl>, +all: +List<tm.Op>, +d: Nat, +t: Nat) -> {bk.resolve(cs, all, d, t, bk.RMany{}) == bk.RMany{} : bk.Res}:
+  match cs:
+    case Nil{}:
+      {==}
+    case Con{+c, +rest}:
+      %Equal.sym(bk.Res, bk.res.step(bk.cl.at(c, d, t) && bk.valid(c, all), bk.RMany{}, c), bk.RMany{},
+                 bm.many_step(bk.cl.at(c, d, t) && bk.valid(c, all), c)) :
+        {bk.resolve(rest, all, d, t, _) == bk.RMany{} : bk.Res}
+      bm.many(rest, all, d, t)
+
+def Laws.disagreement_stays_unresolved(cs, all, d, t):
+  bm.many(cs, all, d, t)

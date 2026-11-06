@@ -927,3 +927,46 @@ law bucket_bound_keeps_others:
   for +wo: Nat
   {bk.binds(bk.parts(ops, ops), w, wo) == True{} : Bool} ->
   {bk.others(bk.flags(ops, ops), bk.plan(ops, w, wo)) == bk.keep(ops, ops) : List<Nat>}
+
+# ---------------------------------------------------------------------------
+# Several buckets and claims (bucket.bend mplan; production differential
+# against order_ops).  A winner_op_id that is not unique among the
+# participants never binds.  Claims for another bucket do not touch a
+# bucket's resolution.  Claim list order never chooses a winner, and once two
+# binding claims disagree no further claim resolves the bucket.
+# ---------------------------------------------------------------------------
+
+law duplicate_winner_op_never_binds:
+  for +ps: +List<tm.Op>
+  for +w: Nat
+  for +wo: Nat
+  {Nat.is_eq(wo, 0n) == False{} : Bool} ->
+  {Nat.is_eq(bk.cnt(wo, ps), 1n) == False{} : Bool} ->
+  {bk.binds(ps, w, wo) == False{} : Bool}
+
+law claim_for_other_bucket_ignored:
+  for +c: bk.Cl
+  for +cs: +List<bk.Cl>
+  for +all: +List<tm.Op>
+  for +d: Nat
+  for +t: Nat
+  for +r: bk.Res
+  {bk.cl.at(c, d, t) == False{} : Bool} ->
+  {bk.resolve(Con{c, cs}, all, d, t, r) == bk.resolve(cs, all, d, t, r) : bk.Res}
+
+law claim_order_independent:
+  for +c1: bk.Cl
+  for +c2: bk.Cl
+  for +cs: +List<bk.Cl>
+  for +all: +List<tm.Op>
+  for +d: Nat
+  for +t: Nat
+  for +r: bk.Res
+  {bk.resolve(Con{c1, Con{c2, cs}}, all, d, t, r) == bk.resolve(Con{c2, Con{c1, cs}}, all, d, t, r) : bk.Res}
+
+law disagreement_stays_unresolved:
+  for +cs: +List<bk.Cl>
+  for +all: +List<tm.Op>
+  for +d: Nat
+  for +t: Nat
+  {bk.resolve(cs, all, d, t, bk.RMany{}) == bk.RMany{} : bk.Res}
