@@ -15,9 +15,10 @@ them. Unqualified remaining material and the source regime still block.
 """
 
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
+from types import MappingProxyType
 from typing import TypeIs
 
 from lawvm.finland.base_source_set.request import BaseSourceHorizon
@@ -446,7 +447,23 @@ def _finnish_original_expression_regime_holds(
     return True
 
 
-_PRESENTATIONAL_ATTRIBUTES = frozenset({"class", "style", WRAPPER_OUTLINE_ATTR_EXPANDED})
+# Presentational attribute VALUES of a value compartment, closed. A ``class``
+# is presentational only when every space-separated token is a CALS table
+# ruling token on its table element (2023/127 carries ``frame-all`` on
+# ``table`` and ``colsep-1 rowsep-1`` on ``td``). The provisions wrapper's
+# ``finlex:outline`` is presentational only as the witnessed publisher caption
+# of each expression. Every other value stays unqualified: ``class="omission"``
+# marks omitted text and ``class="corrigendum"`` marks rectified text, which
+# the as-published product must not drop, and no ``style`` value is witnessed.
+_CALS_FRAME_TOKENS = frozenset({"frame-all", "frame-bottom", "frame-none", "frame-sides", "frame-top", "frame-topbot"})
+_CALS_SEPARATOR_TOKENS = frozenset({"colsep-0", "colsep-1", "rowsep-0", "rowsep-1"})
+_PRESENTATIONAL_CLASS_TOKENS: Mapping[str, frozenset[str]] = MappingProxyType({
+    "table": _CALS_FRAME_TOKENS | _CALS_SEPARATOR_TOKENS,
+    "tr": _CALS_SEPARATOR_TOKENS,
+    "td": _CALS_SEPARATOR_TOKENS,
+    "th": _CALS_SEPARATOR_TOKENS,
+})
+_PROVISIONS_WRAPPER_OUTLINES = frozenset({"Säädöksen teksti", "Förordningens text"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -670,6 +687,25 @@ def _documentary_compartment(index: _LegalStateProfileIndex | None, unit_id: str
     return compartment if compartment in _DOCUMENTARY_COMPARTMENTS else None
 
 
+def _presentational_attribute_value(
+    index: _LegalStateProfileIndex, unit: FinlandFrozenSyntaxUnit, name: str,
+) -> bool:
+    """The attribute's value is in the closed presentational value set."""
+    if unit.namespace_uri != AKN_NS:
+        return False
+    values = [value for attribute, value in unit.attributes if attribute == name]
+    if len(values) != 1:
+        return False
+    value = values[0]
+    if name == "class":
+        tokens = value.split()
+        allowed = _PRESENTATIONAL_CLASS_TOKENS.get(unit.local_name, frozenset())
+        return bool(tokens) and all(token in allowed for token in tokens)
+    if name == WRAPPER_OUTLINE_ATTR_EXPANDED:
+        return unit.unit_id in index.wrapper_units and value in _PROVISIONS_WRAPPER_OUTLINES
+    return False
+
+
 def _attribute_profile_disposition(
     index: _LegalStateProfileIndex | None, unit: FinlandFrozenSyntaxUnit, name: str,
 ) -> LegalStateProfileDisposition | None:
@@ -687,7 +723,7 @@ def _attribute_profile_disposition(
     compartment = index.compartments.get(unit.unit_id)
     if compartment is not OriginalSourceCompartment.BODY and compartment is not OriginalSourceCompartment.ATTACHMENTS:
         return None
-    if unit.namespace_uri == AKN_NS and name in _PRESENTATIONAL_ATTRIBUTES:
+    if _presentational_attribute_value(index, unit, name):
         return LegalStateProfileDisposition(LegalStateProfileFamily.PRESENTATIONAL_ATTRIBUTE, compartment)
     if unit.unit_id in index.wrapper_units and name == WRAPPER_NAME_ATTR_EXPANDED:
         return LegalStateProfileDisposition(LegalStateProfileFamily.VALUE_FRAME, compartment)

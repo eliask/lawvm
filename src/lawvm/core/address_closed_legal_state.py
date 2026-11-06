@@ -917,7 +917,9 @@ class AddressClosedAttrDisposition(Enum):
 # inline markup whose text the node's own text already carries, but only when
 # every recorded tag is presentational (``_PRESENTATIONAL_INLINE_TAGS_V1``):
 # ``sub``, ``sup`` or any other tag can carry meaning the flattened text
-# loses, so such a record is unclassified. V1 acceptance-set change: this one
+# loses, so such a record is unclassified. ``span`` is not presentational:
+# the record keeps only tag names, and a source span can carry a meaningful
+# class (``corrigendum``), so a recorded span withholds the value. V1 acceptance-set change: this one
 # key was unclassified and withheld every forest carrying it; V1 now admits it
 # as projection evidence. Root semantics are unchanged: no V1 root committed
 # it, and it stays outside the root. Every other key is unclassified and
@@ -934,7 +936,7 @@ ADDRESS_CLOSED_ATTR_DISPOSITIONS_V1: Mapping[str, AddressClosedAttrDisposition] 
 # The one tuple-shaped key: a non-empty tuple of non-empty markup names. Every
 # other classified key carries an exact str.
 _TUPLE_VALUED_ATTRS_V1 = frozenset({"lawvm_source_inline_tags"})
-_PRESENTATIONAL_INLINE_TAGS_V1 = frozenset({"b", "em", "i", "span", "strong", "u"})
+_PRESENTATIONAL_INLINE_TAGS_V1 = frozenset({"b", "em", "i", "strong", "u"})
 
 
 def _attr_value_holds(value: object, key: str) -> TypeIs[str | tuple[str, ...]]:

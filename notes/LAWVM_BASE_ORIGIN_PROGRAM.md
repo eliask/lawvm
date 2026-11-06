@@ -334,18 +334,35 @@ profile and its acceptance revision. `receive_checked_base_legal_state` is the
 receiver a route that hands a Finnish slot to the cut owner must call: it
 recomputes the slot and passes only the exactly equal one, otherwise
 `fi.checked_base_origin.slot_receipt.v1` withholds it and the cut owner reports
-a missing checked base origin. It has no src caller yet; only tests drive it,
-and no route reaches the cut owner with a Finnish slot. The core cut owner
-cannot recompute a Finnish origin itself. A source scan of slot construction
-routes is a secondary ratchet only.
+a missing checked base origin. The core cut owner cannot recompute a Finnish
+origin itself. A source scan of slot construction routes is a secondary
+ratchet only.
+
+Frontiers carried with this adapter:
+
+- No production caller. Only tests drive `checked_base_legal_state` and
+  `receive_checked_base_legal_state`, and the cut consumer accepts any slot it
+  is handed. The serving route that wires the slot must check its real history
+  base against the derived forest (pass it as `replay_base`) and hand the cut
+  owner only what `receive_checked_base_legal_state` returns. That wiring needs
+  a positive test and a mismatched-base negative, both observed at the final
+  consumer with the predecessor route unavailable.
+- Refusal custody. The adapter binds the attr profile and its acceptance
+  revision into a persisted closure refusal; the generic
+  `AddressClosedClosureUnavailable` has no revision field, so any other
+  persisted refusal must carry the revision itself.
 
 For `2023/127` the derived parse equals the replay base, every one of the 25
 seeded loci reaches an equal value node, and the slot fills; the cut owner's
 remaining prerequisite is the uncompiled history. The parse's inline-markup
 record `lawvm_source_inline_tags` (value `("i",)`) on section 1's content is
 named projection evidence in the core V1 attr profile (owner ruling item 3)
-when every recorded tag is presentational; `sub`, `sup` or an unknown tag
-withholds. Non-claim: the agreement rule does not check labels or table-cell
+when every recorded tag is presentational; `sub`, `sup`, `span` or an unknown
+tag withholds. Source `class`, `style` and wrapper-outline attributes are
+projection evidence by value: CALS table-ruling tokens (`frame-*`, `colsep-*`,
+`rowsep-*`) on table elements and the witnessed provisions-wrapper caption.
+`class="omission"`, `class="corrigendum"`, any other class value and any
+`style` stay unqualified and block the origin. Non-claim: the agreement rule does not check labels or table-cell
 boundaries against an independent reading of the source, so the value's
 labels and cell splits are those of the canonical FI parse. The serving route
 does not yet reach the adapter: no archived publisher package capture forms

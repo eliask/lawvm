@@ -196,13 +196,20 @@ and stay in the value, and the address-closed V1 attr profile
 (`ADDRESS_CLOSED_ATTR_DISPOSITIONS_V1`) commits them with the restriction
 dates. The other exclusions stand. Presentational attrs are projection
 evidence outside the value: `class`, and a `lawvm_source_inline_tags` record
-whose every tag is presentational (`b`, `em`, `i`, `span`, `strong`, `u`); a
-record naming `sub`, `sup` or another tag withholds the value. That record is
+whose every tag is presentational (`b`, `em`, `i`, `strong`, `u`); a record
+naming `sub`, `sup`, `span` (whose source class the record drops) or another
+tag withholds the value. Which source attribute values are presentational is
+decided upstream by value, not by name: the Finnish scope admits a `class`
+only as CALS table-ruling tokens on table elements and the provisions-wrapper
+caption only as the witnessed publisher caption, so `class="omission"` or
+`class="corrigendum"` stays unqualified. That record is
 a V1 acceptance-set change of one key: it was unclassified and withheld every
 forest carrying it, and V1 now admits it as projection evidence under the
 same profile id, so no V1 root changes. The acceptance revision is
-`ADDRESS_CLOSED_ATTR_ACCEPTANCE_V1`, and a persisted closure refusal binds it
-with the profile id.
+`ADDRESS_CLOSED_ATTR_ACCEPTANCE_V1`, and the Finnish base adapter's persisted
+closure refusal binds it with the profile id. Frontier: the generic
+`AddressClosedClosureUnavailable` carries no acceptance revision, so any other
+route that persists a closure refusal must bind the revision itself.
 
 For V1, legal topology is an ordered forest of declared legal loci, not merely
 the current parent-child shape of positive nodes. It owns compartments, loci,
