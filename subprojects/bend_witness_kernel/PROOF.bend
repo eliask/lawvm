@@ -15,6 +15,7 @@ import ./seam.bend as seam
 import ./query.bend as query
 import ./temporal.bend as tm
 import ./pit.bend as pit
+import ./legal_state.bend as ls
 
 # ---------------------------------------------------------------------------
 # Proof infrastructure
@@ -5409,3 +5410,63 @@ def pq.sel_sw(e: Bool, +a: pit.Fact, +b: pit.Fact,
 def Laws.select_order_independent(x, y):
   %tq.eq_sym(pit.order(x), pit.order(y)) : {pit.select2(x, y) == pit.select2.go(_, Nat.is_le(pit.order(y), pit.order(x)), y, x) : pit.Sel}
   pq.sel_sw(Nat.is_eq(pit.order(x), pit.order(y)), x, y, {==})
+
+# ---------------------------------------------------------------------------
+# Address-closed legal-state proofs (lq.*)
+# ---------------------------------------------------------------------------
+
+def lq.tr(+u: Nat, +v: Nat, +es: +List<ls.Entry>, e: {u == v : Nat},
+          h: {ls.locus_ok(v, es) == True{} : Bool}) -> {ls.locus_ok(u, es) == True{} : Bool}:
+  %Equal.sym(Nat, u, v, e) : {ls.locus_ok(_, es) == True{} : Bool}
+  h
+
+def lq.ok(us: +List<Nat>, +u: Nat, +es: +List<ls.Entry>,
+          +hp: {ls.all_ok(us, es) == True{} : Bool},
+          +hm: {ls.mem_nat(u, us) == True{} : Bool}) -> {ls.locus_ok(u, es) == True{} : Bool}:
+  match us:
+    case Nil{}:
+      absurd({ls.locus_ok(u, es) == True{} : Bool}, ft_empty(hm))
+    case Con{+v, +t}:
+      or_elim({ls.locus_ok(u, es) == True{} : Bool}, Nat.is_eq(u, v), ls.mem_nat(u, t), hm,
+              l => lq.tr(u, v, es, nat_is_eq_eq(u, v, l), and_l(ls.locus_ok(v, es), ls.all_ok(t, es), hp)),
+              r => lq.ok(t, u, es, and_r(ls.locus_ok(v, es), ls.all_ok(t, es), hp), r))
+
+def Laws.produced_locus_partitioned(us, es, u, h1, h2):
+  lq.ok(us, u, es, and_l(ls.all_ok(us, es), ls.closed(es, us), h1), h2)
+
+def lq.false_of(b: Bool, f: {b == True{} : Bool} -> Empty) -> {b == False{} : Bool}:
+  match b:
+    case True{}:
+      absurd({True{} == False{} : Bool}, f({==}))
+    case False{}:
+      {==}
+
+def lq.c0(+u: Nat, +es: +List<ls.Entry>, h: {ls.count(u, es) == 0n : Nat},
+          x: {Nat.is_eq(ls.count(u, es), 1n) == True{} : Bool}) -> {False{} == True{} : Bool}:
+  %h : {Nat.is_eq(_, 1n) == True{} : Bool}
+  x
+
+def Laws.missing_locus_not_produced(us, es, u, h1, h2):
+  lq.false_of(ls.produced(us, es),
+              p => ft_empty(lq.c0(u, es, h2,
+                                  and_l(Nat.is_eq(ls.count(u, es), 1n), ls.all_decided(u, es),
+                                        lq.ok(us, u, es, and_l(ls.all_ok(us, es), ls.closed(es, us), p), h1)))))
+
+def Laws.unresolved_locus_not_produced(us, es, u, h1, h2):
+  lq.false_of(ls.produced(us, es),
+              p => ft_empty(Equal.trans(Bool, False{}, ls.all_decided(u, es), True{},
+                                        Equal.sym(Bool, ls.all_decided(u, es), False{}, h2),
+                                        and_r(Nat.is_eq(ls.count(u, es), 1n), ls.all_decided(u, es),
+                                              lq.ok(us, u, es, and_l(ls.all_ok(us, es), ls.closed(es, us), p), h1)))))
+
+def Laws.stray_entry_not_produced(us, es, h):
+  lq.false_of(ls.produced(us, es),
+              p => ft_empty(Equal.trans(Bool, False{}, ls.closed(es, us), True{},
+                                        Equal.sym(Bool, ls.closed(es, us), False{}, h),
+                                        and_r(ls.all_ok(us, es), ls.closed(es, us), p))))
+
+def Laws.fragment_cannot_fill_full_slot(d):
+  {==}
+
+def Laws.fragment_fills_only_its_domain(d1, d2, h):
+  nat_is_eq_eq(d1, d2, h)

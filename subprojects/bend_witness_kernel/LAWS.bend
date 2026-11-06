@@ -21,6 +21,7 @@ import ./seam.bend as seam
 import ./query.bend as query
 import ./temporal.bend as tm
 import ./pit.bend as pit
+import ./legal_state.bend as ls
 
 # ---------------------------------------------------------------------------
 # Gating: unresolved or ambiguous bindings cannot mutate.  A typed terminal
@@ -595,3 +596,50 @@ law select_order_independent:
   for +x: pit.Fact
   for +y: pit.Fact
   {pit.select2(x, y) == pit.select2(y, x) : pit.Sel}
+
+# ---------------------------------------------------------------------------
+# Address-closed legal-state value (legal_state.bend; MODEL-ONLY).  A
+# produced state partitions its declared loci: each has exactly one decided
+# entry.  A missing, unresolved or stray entry blocks production (never an
+# invented negative), and a fragment cannot fill a complete-statute slot.
+# ---------------------------------------------------------------------------
+
+law produced_locus_partitioned:
+  for +us: +List<Nat>
+  for +es: +List<ls.Entry>
+  for +u: Nat
+  {ls.produced(us, es) == True{} : Bool} ->
+  {ls.mem_nat(u, us) == True{} : Bool} ->
+  {ls.locus_ok(u, es) == True{} : Bool}
+
+law missing_locus_not_produced:
+  for +us: +List<Nat>
+  for +es: +List<ls.Entry>
+  for +u: Nat
+  {ls.mem_nat(u, us) == True{} : Bool} ->
+  {ls.count(u, es) == 0n : Nat} ->
+  {ls.produced(us, es) == False{} : Bool}
+
+law unresolved_locus_not_produced:
+  for +us: +List<Nat>
+  for +es: +List<ls.Entry>
+  for +u: Nat
+  {ls.mem_nat(u, us) == True{} : Bool} ->
+  {ls.all_decided(u, es) == False{} : Bool} ->
+  {ls.produced(us, es) == False{} : Bool}
+
+law stray_entry_not_produced:
+  for +us: +List<Nat>
+  for +es: +List<ls.Entry>
+  {ls.closed(es, us) == False{} : Bool} ->
+  {ls.produced(us, es) == False{} : Bool}
+
+law fragment_cannot_fill_full_slot:
+  for +d: Nat
+  {ls.fills(ls.FullSlot{}, ls.Fragment{d}) == False{} : Bool}
+
+law fragment_fills_only_its_domain:
+  for +d1: Nat
+  for +d2: Nat
+  {ls.fills(ls.FragmentSlot{d1}, ls.Fragment{d2}) == True{} : Bool} ->
+  {d1 == d2 : Nat}

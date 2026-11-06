@@ -16,6 +16,8 @@ authority; nothing here has production authority.
   withhold-unless-validated-precedence planner).
 - `pit.bend`     — point-in-time selection model (owned-history selector
   status: NOT_YET / TRANSITION_SUCCESSOR / UNRESOLVED / EXCLUDED).
+- `legal_state.bend` — address-closed legal-state value model (occupancy
+  partition, profile/slot rule).
 - `query.bend`   — selection model (derived label index vs traversal) and
   commitment strength (attrs-blind V0 projection vs full value).
 - `LAWS.bend`    — the human-owned law statements (count: `grep -c '^law '`).
@@ -433,6 +435,24 @@ MODEL-ONLY: no production differential — the selector's input carriers
 (consumed programme history, typed terminals with roots) are not built by
 the harness.  The correspondence is a transcription of the decision code.
 
+## Address-closed legal-state value — `legal_state.bend` (proved; MODEL-ONLY)
+
+Models the contract in `notes/LAWVM_LEGAL_STATE_VALUE_PROGRAM.md` §2/§6
+(declared loci = positively occupied disjoint-union explicitly negative):
+
+| law | statement |
+| --- | --- |
+| `produced_locus_partitioned` | in a produced state every declared locus has exactly one entry and it is decided (positive or explicit negative) |
+| `missing_locus_not_produced` | a declared locus with no entry blocks production (a missing positive entry is never an invented negative) |
+| `unresolved_locus_not_produced` | an unresolved / unavailable / contradicted locus blocks production |
+| `stray_entry_not_produced` | an entry outside the declared universe blocks production |
+| `fragment_cannot_fill_full_slot` | a fragment profile never fills a complete-statute slot |
+| `fragment_fills_only_its_domain` | a fragment slot accepts only a fragment of exactly its domain |
+
+MODEL-ONLY: topology closure (ordered locus forest) is not modeled, and the
+occupancy partition is being built in core by the legal-state lane; the
+differential against that owner is added when the code lands.
+
 ## Status of the laws added for the core architecture
 
 | area | law(s) | status |
@@ -446,7 +466,7 @@ the harness.  The correspondence is a transcription of the decision code.
 | same-instant planning (§1.7) | `conflict_symmetric`, `same_act_never_conflicts`, `plan_order_independent`, `conflict_withheld_without_precedence` | proved; production-differential (winner branch model-only) |
 | PIT selection | `successor_on_instant`, `not_yet_before_instant`, `successor_persists`, `unresolved_never_successor`, `unknown_activation_never_not_yet`, `select_order_independent` | proved; MODEL-ONLY |
 | commitment strength | `full_root_refines_v0`, `v0_conflates_restrict_start_date` | proved; production-differential |
-| address-closed legal-state value | occupancy partition, topology closure, fragment-vs-full-statute slot | NOT formalized: no law, no differential against `check_address_closed_profile`; the V1 code also has no positive/negative occupancy partition to bind an occupancy law against |
+| address-closed legal-state value | `produced_locus_partitioned`, `missing_locus_not_produced`, `unresolved_locus_not_produced`, `stray_entry_not_produced`, `fragment_cannot_fill_full_slot`, `fragment_fills_only_its_domain` | proved; MODEL-ONLY (topology closure not modeled; differential pending the core owner) |
 
 Nothing in this table is verified by CI: the gate stays opt-in (see
 "Named proof gate").  "Production-differential" means bounded,
