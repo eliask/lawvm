@@ -147,7 +147,7 @@ with zipfile.ZipFile(wheel_paths[0]) as wheel:
 
 required_metadata = (
     "License-Expression: MIT",
-    "Requires-Dist: farchive @ git+https://github.com/eliask/farchive.git@5ec162e9d80a1ba96b0e6116198bc396b2950430",
+    "Requires-Dist: farchive==3.1.1",
     'Provides-Extra: analytics',
     'Requires-Dist: duckdb>=1.0; extra == "analytics"',
     'Requires-Dist: pyarrow>=15.0; extra == "analytics"',
