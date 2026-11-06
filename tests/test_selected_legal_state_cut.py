@@ -4,9 +4,10 @@ Real-path subjects use the archived ``2023/127`` base and the controlled
 checked-source histories of ``test_verified_checked_parent_timeline_compilation``
 (the separate protected-family setup guard disabled there, as in that file).
 The compatibility base title is the ``Unknown`` default, so the honest real
-value is a BODY_FRAGMENT. Its checked-base slot is asserted by these tests:
-no src owner produces ``CheckedBaseLegalState`` at this head. None of this is
-genesis, a checked origin, or a protected W2D positive.
+value is a BODY_FRAGMENT. Its checked-base slot is asserted by these tests;
+the one src minter (the Finnish checked-origin adapter) is exercised in
+``test_fi_original_package_scope.py``. None of this is genesis, a checked
+origin, or a protected W2D positive.
 """
 
 import ast
@@ -98,7 +99,7 @@ def _fragment(base: IRStatute, body: IRNode | None = None) -> AddressClosedLegal
 
 
 def _asserted(value: AddressClosedLegalStateValue) -> CheckedBaseLegalState:
-    """Test-asserted base-origin premise; no src owner produces this at this head."""
+    """Test-asserted base-origin premise, not the Finnish checked-origin adapter's."""
 
     return CheckedBaseLegalState(
         value=value, origin_mode=BaseOriginMode.IMPORTED_SNAPSHOT, origin_root=_ASSERTED_ORIGIN

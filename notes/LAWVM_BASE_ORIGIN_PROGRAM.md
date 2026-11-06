@@ -314,11 +314,12 @@ and the proved-absent attachments through `close_address_closed_legal_state`
 `CheckedBaseLegalState(value, ENACTMENT_GENESIS, origin_root)`, or returns
 `BaseOriginUnavailable` bound to the missing origin, the agreement refusal or
 the closure refusals. For `2023/127` the agreement holds at all 25 seeded
-loci, and the closure refuses one: the parse's source-witness attr
-`lawvm_source_inline_tags` (value `("i",)`) on section 1's content is not
-classified by the core V1 attr profile. The slot stays empty until the core
-legal-state owner classifies that witness; the value never diverges from the
-base. The serving route does not yet reach the adapter: no archived publisher
+loci and the slot fills; the cut owner's remaining prerequisite is the
+uncompiled history. The parse's inline-markup record
+`lawvm_source_inline_tags` (value `("i",)`) on section 1's content is named
+projection evidence in the core V1 attr profile (owner ruling item 3): it
+stays on the node, outside the value root, and its text stays in the value.
+The serving route does not yet reach the adapter: no archived publisher
 package capture forms the scope request there.
 
 The current package documentary profile derives declared title and printed

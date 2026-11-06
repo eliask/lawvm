@@ -907,16 +907,30 @@ class AddressClosedAttrDisposition(Enum):
 # Meaning-bearing attrs stay in the value: the restriction dates (read by
 # ``materialize_irnode_as_of``) and the element identifier. A presentational
 # ``class`` is projection evidence: outside the root, accounted on the
-# closure. Every other key is unclassified and withholds the value; a new
-# key needs a new profile.
+# closure. So is ``lawvm_source_inline_tags``: the FI parse's record of the
+# inline presentational markup (``i`` and the like) whose text the node's own
+# text already carries; naming it changes no root a V1 closure produced, it
+# only closes forests that withheld on it. Every other key is unclassified and
+# withholds the value; a new admitted key needs a new profile.
 ADDRESS_CLOSED_ATTR_DISPOSITIONS_V1: Mapping[str, AddressClosedAttrDisposition] = MappingProxyType(
     {
         "RestrictStartDate": AddressClosedAttrDisposition.ADMITTED_LEGAL,
         "RestrictEndDate": AddressClosedAttrDisposition.ADMITTED_LEGAL,
         "eId": AddressClosedAttrDisposition.ADMITTED_LEGAL,
         "class": AddressClosedAttrDisposition.PROJECTION_EVIDENCE,
+        "lawvm_source_inline_tags": AddressClosedAttrDisposition.PROJECTION_EVIDENCE,
     }
 )
+# The one tuple-shaped key: a non-empty tuple of non-empty markup names. Every
+# other classified key carries an exact str.
+_TUPLE_VALUED_ATTRS_V1 = frozenset({"lawvm_source_inline_tags"})
+
+
+def _attr_value_holds(key: str, value: object) -> bool:
+    if key in _TUPLE_VALUED_ATTRS_V1:
+        return (type(value) is tuple and bool(value)
+                and all(type(item) is str and item != "" for item in value))
+    return type(value) is str
 
 
 @final
@@ -1090,14 +1104,14 @@ class ProjectionAttributeEvidence:
 
     locus_id: str
     key: str
-    value: str
+    value: str | tuple[str, ...]
 
     def __post_init__(self) -> None:
         _require_token(self.locus_id, label="locus_id")
         if ADDRESS_CLOSED_ATTR_DISPOSITIONS_V1.get(self.key) is not AddressClosedAttrDisposition.PROJECTION_EVIDENCE:
             raise ValueError("projection evidence names a projection-evidence attr")
-        if type(self.value) is not str:
-            raise TypeError("projection evidence value must be a str")
+        if not _attr_value_holds(self.key, self.value):
+            raise TypeError("projection evidence value does not have its attr's shape")
 
 
 @final
@@ -1417,7 +1431,7 @@ def _node_commitment(
             )
             continue
         value = node.attrs[key]
-        if type(value) is not str:
+        if not _attr_value_holds(key, value):
             refusals.append(
                 _closure_refusal(
                     AddressClosedClosureRefusalCode.ATTRIBUTE_SHAPE, locus_id, f"attr {key!r}"

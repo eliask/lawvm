@@ -170,6 +170,91 @@ def test_element_identifier_is_legal_and_presentational_class_is_accounted_proje
         ProjectionAttributeEvidence(locus_id="body:0", key="eId", value="sec_1")
 
 
+def _marked(text: str, attrs: dict[str, object]) -> IRNode:
+    return IRNode(
+        kind=IRNodeKind.SECTION,
+        label="1",
+        attrs={"eId": "sec_1"},
+        children=(IRNode(kind=IRNodeKind.CONTENT, text=text, attrs=attrs),),
+    )
+
+
+def test_inline_markup_record_is_named_tuple_valued_projection_outside_the_root() -> None:
+    """Owner ruling 2026-11-06 §3: the FI parse's inline-markup record is presentational."""
+    italic = close_address_closed_legal_state(_forest(_marked("Sama", {"lawvm_source_inline_tags": ("i",)})))
+    bold_italic = close_address_closed_legal_state(
+        _forest(_marked("Sama", {"lawvm_source_inline_tags": ("b", "i")}))
+    )
+    plain = close_address_closed_legal_state(_forest(_marked("Sama", {})))
+    assert ADDRESS_CLOSED_ATTR_DISPOSITIONS_V1["lawvm_source_inline_tags"].value == "projection_evidence"
+    assert type(italic) is AddressClosedClosureProduced
+    assert type(bold_italic) is AddressClosedClosureProduced
+    assert type(plain) is AddressClosedClosureProduced
+    assert italic.value.value_root == bold_italic.value.value_root == plain.value.value_root
+    assert [(row.locus_id, row.key, row.value) for row in italic.projection] == [
+        ("body:0/0", "lawvm_source_inline_tags", ("i",))
+    ]
+    assert italic.value.body.children[0].children[0].attrs == {"lawvm_source_inline_tags": ("i",)}
+    retexted = _value(_forest(_marked("Toinen", {"lawvm_source_inline_tags": ("i",)})))
+    assert retexted.value_root != italic.value.value_root
+
+
+@pytest.mark.parametrize(
+    "key, value",
+    [
+        ("lawvm_source_inline_tags", ()),
+        ("lawvm_source_inline_tags", ("i", "")),
+        ("lawvm_source_inline_tags", ("i", 1)),
+        ("lawvm_source_inline_tags", "i"),
+        ("class", ("border",)),
+        ("eId", ("sec_1",)),
+    ],
+)
+def test_classified_attr_of_the_wrong_shape_withholds(key: str, value: object) -> None:
+    outcome = close_address_closed_legal_state(_forest(_marked("x", {key: value})))
+    assert _codes(outcome) == {AddressClosedClosureRefusalCode.ATTRIBUTE_SHAPE}
+
+
+@pytest.mark.parametrize(
+    "key, value",
+    [("lawvm_source_inline_tags", ()), ("lawvm_source_inline_tags", ("i", "")), ("lawvm_source_inline_tags", "i"),
+     ("class", ("border",))],
+)
+def test_projection_evidence_row_carries_its_attrs_shape(key: str, value: str | tuple[str, ...]) -> None:
+    with pytest.raises(TypeError, match="attr's shape"):
+        ProjectionAttributeEvidence(locus_id="body:0/0", key=key, value=value)
+    assert ProjectionAttributeEvidence(locus_id="body:0/0", key="lawvm_source_inline_tags", value=("i",)).value == ("i",)
+
+
+@pytest.mark.parametrize(
+    "attrs",
+    [
+        {"lawvm_private_marker": "1"},
+        {"lawvm_source_inline_marks": ("i",)},
+        {"lawvm_source_inline_tags": ("i",), "lawvm_private_marker": ("i",)},
+    ],
+)
+def test_unknown_attr_withholds_whatever_its_shape(attrs: dict[str, object]) -> None:
+    outcome = close_address_closed_legal_state(_forest(_marked("x", attrs)))
+    assert _codes(outcome) == {AddressClosedClosureRefusalCode.UNCLASSIFIED_ATTRIBUTE}
+
+
+@pytest.mark.parametrize(
+    "key, first, second",
+    [("eId", "sec_1", "sec_1a"), ("RestrictStartDate", "2024-01-01", "2024-02-01")],
+)
+def test_meaning_bearing_attr_beside_inline_markup_still_changes_the_root(
+    key: str, first: str, second: str
+) -> None:
+    def root(value: str) -> str:
+        return _value(
+            _forest(_marked("x", {"lawvm_source_inline_tags": ("i",), key: value}))
+        ).value_root
+
+    assert ADDRESS_CLOSED_ATTR_DISPOSITIONS_V1[key].value == "admitted_legal"
+    assert root(first) != root(second)
+
+
 def test_absent_label_and_empty_label_are_distinct_legal_values() -> None:
     absent = IRNode(kind=IRNodeKind.SECTION, label=None, children=(IRNode(kind=IRNodeKind.P, text="x"),))
     empty = replace(absent, label="")
