@@ -389,7 +389,11 @@ def test_batch_release_header_and_snapshot_failure_on_result(tmp_path: Path, mon
     assert versions.snapshot_failures[0].detail == "OSError: archive unavailable"
     wire = to_jsonable(versions)
     assert isinstance(wire, dict)
-    assert wire["snapshot_failures"][0]["rule_id"] == "lawvm_snapshot_discovery_failed"
+    wire_failures = wire["snapshot_failures"]
+    assert isinstance(wire_failures, list)
+    first_failure = wire_failures[0]
+    assert isinstance(first_failure, dict)
+    assert first_failure["rule_id"] == "lawvm_snapshot_discovery_failed"
     assert wire["best_effort"] is False
 
 def _blob(text: str) -> bytes:

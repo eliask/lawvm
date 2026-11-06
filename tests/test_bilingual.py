@@ -20,7 +20,7 @@ def test_reader_close_retains_typed_failure() -> None:
             raise OSError("close failed")
 
     reader = object.__new__(bilingual._FarchiveBilingualReader)
-    reader._cs = SimpleNamespace(_archive=_Archive())
+    object.__setattr__(reader, "_cs", SimpleNamespace(_archive=_Archive()))
     reader.close_failure = None
 
     reader.close()

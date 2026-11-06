@@ -2917,8 +2917,7 @@ def test_step3_identity_hash_surface_has_one_checked_owner() -> None:
             ):
                 continue
             for alias in node.names:
-                imported_names = {alias.name, alias.asname}
-                imported_names.discard(None)
+                imported_names = {name for name in (alias.name, alias.asname) if name is not None}
                 closed_imports = imported_names & closed_semantic_helpers
                 diagnostics.extend(
                     f"{source_name}:{node.lineno}: call-time import {name}" for name in sorted(closed_imports)

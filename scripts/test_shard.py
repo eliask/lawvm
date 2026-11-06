@@ -5322,7 +5322,7 @@ def shard_timing_balance_report(
         for record in latest_by_shard.values()
         if isinstance((run_id := record.get("run_id")), str) and run_id
     })
-    shard_rows = [
+    shard_rows: list[dict[str, object]] = [
         {
             "shard": shard,
             "elapsed_seconds": round(float(record["elapsed_seconds"]), 3),
@@ -5337,7 +5337,13 @@ def shard_timing_balance_report(
         }
         for shard, record in sorted(latest_by_shard.items())
     ]
-    shard_rows.sort(key=lambda row: (-float(row["elapsed_seconds"]), str(row["shard"])))
+    def _elapsed_desc_key(row: dict[str, object]) -> tuple[float, str]:
+        elapsed = row["elapsed_seconds"]
+        if not isinstance(elapsed, float):
+            raise TypeError("shard row elapsed_seconds must be a float")
+        return (-elapsed, str(row["shard"]))
+
+    shard_rows.sort(key=_elapsed_desc_key)
     elapsed_values = [
         value
         for row in shard_rows

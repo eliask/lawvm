@@ -6927,11 +6927,12 @@ def test_normalize_and_compile_ops_2014_120_2017_601_keeps_minus_range_subsectio
     )
 
     section3_inserts = sorted(
-        _target_paragraph(op)
+        paragraph
         for op in phase2.output
         if op.op_type == "INSERT"
         and _target_unit_kind(op) == "section"
         and _target_section(op) == "3"
+        and (paragraph := _target_paragraph(op)) is not None
     )
     assert section3_inserts == [8, 9, 10]
     assert any(

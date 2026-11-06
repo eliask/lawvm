@@ -58,5 +58,6 @@ def test_compile_attempt_builds_the_input_account_once(
     extended = compile_timelines_ex(base, [])
     assert calls == 1
     assert built[0] is extended.input_account
+    assert extended.complete_history_input_account is not None
     assert extended.complete_history_input_account.legacy_input_account is built[0]
     assert dict(extended.timelines) == supported

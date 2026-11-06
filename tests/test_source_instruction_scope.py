@@ -1098,7 +1098,7 @@ class TestPass5FinalMetaclassAndRescueBoundary:
         assert type(PilotScopeManifest) is _FinalMeta
         assert type(DenominatorResult) is _FinalMeta
 
-    def _rescued_manifest_subclass(self) -> type:
+    def _rescued_manifest_subclass(self) -> type[PilotScopeManifest]:
         """Bind a hostile rescued PilotScopeManifest subclass via the ONLY residual
         route: a metaclass that IS a subclass of _FinalMeta (so no metaclass conflict),
         neuters its guard by calling ``type.__new__`` directly, and catches the base

@@ -145,7 +145,7 @@ def test_determinism() -> None:
     rows_b = graph_to_overlay_rows(graph)
     assert rows_a == rows_b
     # Sorted by node_id.
-    node_ids = [r["node_id"] for r in rows_a]
+    node_ids = [str(r["node_id"]) for r in rows_a]
     assert node_ids == sorted(node_ids)
     # Rebuilding the graph from the same bytes reproduces the same rows.
     graph2 = build_legal_surface_graph(_RICH_STATUTE, "2020/1")

@@ -412,16 +412,29 @@ def test_snapshot_copies_owned_and_proxy_maps_before_later_reads() -> None:
     snapshot = IndexedTreeSnapshot.build(_tree_with_duplicates())
     root_address = snapshot.entries[0].address
     section = LegalAddress(path=(("section", "9"),))
+    by_address = dict(snapshot.by_address)
+    by_path = dict(snapshot.by_path)
+    by_kind_label = dict(snapshot.by_kind_label)
+    subtree_hashes = dict(snapshot.subtree_hashes)
+    subtree_node_counts = dict(snapshot.subtree_node_counts)
+    sibling_facts = dict(snapshot.sibling_facts)
     maps = {
-        "by_address": dict(snapshot.by_address),
-        "by_path": dict(snapshot.by_path),
-        "by_kind_label": dict(snapshot.by_kind_label),
-        "subtree_hashes": dict(snapshot.subtree_hashes),
-        "subtree_node_counts": dict(snapshot.subtree_node_counts),
-        "sibling_facts": dict(snapshot.sibling_facts),
+        "by_address": by_address,
+        "by_path": by_path,
+        "by_kind_label": by_kind_label,
+        "subtree_hashes": subtree_hashes,
+        "subtree_node_counts": subtree_node_counts,
+        "sibling_facts": sibling_facts,
     }
     owned = replace(snapshot, **maps)
-    proxies = {name: MappingProxyType(values) for name, values in maps.items()}
+    proxies = {
+        "by_address": MappingProxyType(by_address),
+        "by_path": MappingProxyType(by_path),
+        "by_kind_label": MappingProxyType(by_kind_label),
+        "subtree_hashes": MappingProxyType(subtree_hashes),
+        "subtree_node_counts": MappingProxyType(subtree_node_counts),
+        "sibling_facts": MappingProxyType(sibling_facts),
+    }
     wrapped = replace(snapshot, **proxies)
     for values in maps.values():
         values.clear()

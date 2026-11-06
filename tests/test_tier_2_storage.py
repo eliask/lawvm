@@ -811,6 +811,7 @@ class TestPerformanceGate:
             schema_version=sv,
         )
         inc_rebuilt = len(result_inc["rebuilt"])
+        inc_rebuilt_floor = max(inc_rebuilt, 1)
         inc_skipped = len(result_inc["skipped"])
         assert calls == [], "Incremental with all-fresh state must dispatch nothing"
 
@@ -832,7 +833,7 @@ class TestPerformanceGate:
         assert full_attempted == n_projections
 
         # Ratio: full_attempted / max(inc_rebuilt, 1) >= 10
-        ratio = full_attempted / max(inc_rebuilt, 1)
+        ratio = full_attempted / inc_rebuilt_floor
         assert ratio >= 10, (
             f"Performance gate failed: incremental rebuilt {inc_rebuilt}, "
             f"full attempted {full_attempted}, ratio={ratio:.1f} (need >=10)"

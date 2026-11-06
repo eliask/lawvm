@@ -283,7 +283,7 @@ def _replace_guard_target(
             object.__setattr__(
                 owner,
                 field_name,
-                _replace_indexed_value(owner.__getattribute__(field_name), indexes, replacement),
+                _replace_indexed_value(getattr(owner, field_name), indexes, replacement),
             )
     else:
         raise AssertionError(f"guard path does not end in a dataclass field: {field_path!r}")

@@ -80,14 +80,15 @@ def _type_name(value: object) -> str:
 
 
 def _sequence_projection(values: Iterable[object], *, tag: str) -> dict[str, JsonValue]:
-    return {tag: [_project_value(value) for value in values]}
+    projected: list[JsonValue] = [_project_value(value) for value in values]
+    return {tag: projected}
 
 
 def _mapping_projection(value: Mapping[object, object]) -> dict[str, JsonValue]:
-    rows: list[list[JsonValue]] = []
+    rows: list[JsonValue] = []
     for key, item in value.items():
         rows.append([_project_value(key), _project_value(item)])
-    rows.sort(key=lambda row: _canonical_json(cast(JsonValue, row)))
+    rows.sort(key=lambda row: _canonical_json(row))
     return {"$mapping": rows}
 
 
@@ -129,16 +130,17 @@ def _project_value(value: object) -> JsonValue:
     from lawvm.finland.payload_normalize import SubsectionSlotMap
 
     if type(value) is SubsectionSlotMap:
-        stable_rows = [
+        stable_rows: list[JsonValue] = [
             [op_id, _project_value(node)]
             for op_id, node in value._by_stable_op_id.items()
         ]
         if stable_rows:
-            stable_rows.sort(key=lambda row: _canonical_json(cast(JsonValue, row)))
+            stable_rows.sort(key=lambda row: _canonical_json(row))
             return {"$subsection_slot_map": {"stable": stable_rows}}
-        nodes = [_project_value(node) for node in value._by_op_id.values()]
+        nodes: list[JsonValue] = [_project_value(node) for node in value._by_op_id.values()]
         nodes.sort(key=_canonical_json)
-        return {"$subsection_slot_map": {"unbound": nodes}}
+        unbound_slots: dict[str, JsonValue] = {"unbound": nodes}
+        return {"$subsection_slot_map": unbound_slots}
 
     if isinstance(value, Mapping):
         return _mapping_projection(cast(Mapping[object, object], value))

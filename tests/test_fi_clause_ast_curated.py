@@ -169,7 +169,7 @@ class TestRenumberDestination:
         renumbers = [n for n in nodes if isinstance(n, LabelAmend) and n.action == LabelAction.RENUMBER]
         assert len(renumbers) == 3, f"Expected 3 renumber nodes, got {len(renumbers)}"
 
-        new_labels = sorted(r.new_label for r in renumbers)
+        new_labels = sorted(r.new_label for r in renumbers if r.new_label is not None)
         assert new_labels == ["3", "4", "5"], f"Expected destinations 3,4,5 — got {new_labels}"
 
     def test_renumber_plural_backref_otsikot_heading_action(self):

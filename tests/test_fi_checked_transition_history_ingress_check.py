@@ -17708,7 +17708,7 @@ def test_composition_carriers_reject_wrong_species_and_mutable_aliases(
     def assert_no_mutable_container(value: object) -> None:
         assert type(value) not in {dict, list, set}
         if dataclasses.is_dataclass(value):
-            for item in dataclasses.fields(type(value)):
+            for item in dataclasses.fields(value):
                 assert_no_mutable_container(getattr(value, item.name))
         elif type(value) is tuple:
             for child in value:

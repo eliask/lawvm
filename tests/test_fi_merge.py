@@ -1612,7 +1612,7 @@ class TestOmissionMergeInvariants:
         assert result is not None
         labels = [c.label for c in result.children if c.kind is IRNodeKind.PARAGRAPH]
         # Amendment item 1 comes first, then preserved 2, 3, 4 in order
-        preserved = [l for l in labels if l != "1"]
+        preserved = [l for l in labels if l is not None and l != "1"]
         assert preserved == sorted(preserved, key=lambda x: int(x)), f"Out of order: {preserved}"
 
     def test_invariant5_labels_coherent(self):

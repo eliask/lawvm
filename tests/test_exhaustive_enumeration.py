@@ -29,7 +29,7 @@ from lawvm.core.ir import (
     TextPatchSpec,
     TextSelector,
 )
-from lawvm.core.scope_confidence import UnregisteredScopeConfidence
+from lawvm.core.scope_confidence import ScopeConfidence, UnregisteredScopeConfidence
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction, TextPatchKindEnum
 from lawvm.norway.scope_confidence import NOScopeConfidence
 from lawvm.core.tree_ops import (
@@ -424,7 +424,7 @@ class TestIRNodeValidationExhaustive:
                 sequence=1,
                 action=StructuralAction.REPLACE,
                 target=LegalAddress(path=(("section", "1"),)),
-                scope_confidence="explicit_source",
+                scope_confidence=cast(ScopeConfidence, "explicit_source"),  # forged bare string
             )
 
 

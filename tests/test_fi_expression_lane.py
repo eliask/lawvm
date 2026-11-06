@@ -2620,7 +2620,7 @@ def test_native_profile_keeps_positional_label_witness_out_of_ir_identity() -> N
             paragraphs.append(node)
         pending.extend(node.children)
 
-    assert sorted(paragraph.label for paragraph in paragraphs) == ["1", "2"]
+    assert sorted(paragraph.label for paragraph in paragraphs if paragraph.label is not None) == ["1", "2"]
     assert all(
         "lawvm_source_positional_label" not in paragraph.attrs
         for paragraph in paragraphs

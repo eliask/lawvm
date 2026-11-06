@@ -37,7 +37,7 @@ def test_compile_ops_for_statute_prefixes_opids_with_affecting_celex(monkeypatch
     pipe = EUReplayPipeline.__new__(EUReplayPipeline)
     pipe.diagnostics = []
     pipe.parser_diagnostics = []
-    pipe.parser = _StubParser()
+    object.__setattr__(pipe, "parser", _StubParser())
     # Two distinct affecting acts, each yielding the same raw op_id "eu-compat-1-0".
     monkeypatch.setattr(pipe, "discover_affecting_acts", lambda celex: ["32001R0001", "32002R0002"])
     # fetch_amendment_text returns the section label the stub parser targets.
@@ -51,7 +51,8 @@ def test_compile_ops_for_statute_prefixes_opids_with_affecting_celex(monkeypatch
     assert len(set(op_ids)) == 2, op_ids
     assert set(op_ids) == {"32001R0001-eu-compat-1-0", "32002R0002-eu-compat-1-0"}
     # Source is still rewritten to the affecting act.
-    assert {op.source.statute_id for op in ops} == {"32001R0001", "32002R0002"}
+    assert all(op.source is not None for op in ops)
+    assert {op.source.statute_id for op in ops if op.source is not None} == {"32001R0001", "32002R0002"}
 
     # The conserved partition no longer raises on the assembled set (it would have
     # raised ValueError "Duplicate op_ids" on the pre-fix collision).
