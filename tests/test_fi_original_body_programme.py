@@ -278,6 +278,7 @@ def test_actual_legal_profile_controls_owned_original_and_plan_citation(native: 
 
     def wrong_family(*args):
         value = project(*args)
+        assert value is not None
         first = value.loci[0]
         return replace(value, loci=(replace(first, content=(replace(first.content[0], kind=AdmittedContentKind.TEXT),)), *value.loci[1:]))
 
@@ -427,6 +428,7 @@ def test_unavailable_ancestor_cannot_carry_an_unreceived_favourable_account(nati
 def test_modern_public_cuts_require_original_subject_and_reject_legacy_downgrade(native: OriginalBodyNative):
     value = native.composition
     profile = body.FI_ORIGINAL_BODY_GENESIS_PROGRAMME_V1
+    assert value.fpcp is not None
     assert body.check_fragment_elaboration(native.request, value.observation_genesis, value.cut2, expected_profile_id=profile)
     assert body.check_contribution_construction(native.request, value.observation_genesis, value.cut2, value.cut3, expected_profile_id=profile)
     assert claims.check_fragment_programme_claims(
@@ -469,6 +471,10 @@ def test_coherent_revision_rekey_keeps_legal_contribution_without_inventing_prog
     request = _genesis_request(bss, raw, revision)
     value = body.compute_finland_body_fragment_composition(request)
     assert value.check_violations == ()
+    assert value.cut4.commitment is not None
+    assert value.fpcp is not None
+    assert value.cut3.product is not None
+    assert native.composition.cut3.product is not None
     assert len(value.cut4.commitment.members) == 9
     assert {atom.revision_id for atom in value.fpcp.account.coverage_atoms} == {revision}
     assert all(revision in row.contribution_key for row in value.cut2.account.assignments)
