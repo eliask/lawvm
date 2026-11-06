@@ -1,14 +1,14 @@
 {
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
-    "dead": 119,
+    "dead": 117,
     "live": 1737,
     "test_only_live": 93
   },
   "replay_counts": {
     "exercised": 241,
-    "cold": 419,
-    "in_scope": 660
+    "cold": 417,
+    "in_scope": 658
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -33,8 +33,6 @@
     "lawvm.estonia.source_consumer_census",
     "lawvm.estonia.witness_attribution",
     "lawvm.eu.acquire_corpus",
-    "lawvm.finland.e2_index_checker",
-    "lawvm.finland.e2_parity_disposition",
     "lawvm.finland.editorial_adjudication",
     "lawvm.finland.expected_expression",
     "lawvm.finland.fi_assumptions",
@@ -902,9 +900,7 @@
     "lawvm.finland.delegation": false,
     "lawvm.finland.divergence_core": false,
     "lawvm.finland.divergence_heuristics": false,
-    "lawvm.finland.e2_index_checker": false,
     "lawvm.finland.e2_index_projector": false,
-    "lawvm.finland.e2_parity_disposition": false,
     "lawvm.finland.e2_shadow_history": false,
     "lawvm.finland.editorial_adjudication": false,
     "lawvm.finland.editorial_num_label": false,

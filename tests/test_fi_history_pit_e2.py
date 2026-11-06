@@ -1,7 +1,7 @@
 """Finland history/PIT no-reexecution (E2) for exact whole-section REPLACE.
 
 Private shadow capture at the sealed write boundary, field-preserving
-projection, independent checker, and typed disposition vs serving B.
+projection, and PIT selection over the committed rails.
 Observation ≠ authority; B remains serving; no portable permit.
 """
 
@@ -14,19 +14,11 @@ from pathlib import Path
 import pytest
 
 from lawvm.corpus_store import resolve_farchive_path
-from lawvm.core.ir import IRStatute
-from lawvm.core.timeline import compile_timelines_ex
 from lawvm.finland.corpus import get_corpus
-from lawvm.finland.e2_index_checker import check_finland_e2_index_projection
 from lawvm.finland.e2_index_projector import (
     content_resolver_from_shadow,
     project_e2_index,
     project_e2_pit_selection,
-)
-from lawvm.finland.e2_parity_disposition import (
-    FinlandE2DispositionKind,
-    diagnose_e2_projection_gaps,
-    evaluate_e2_serving_timeline_parity,
 )
 from lawvm.finland.e2_shadow_history import (
     FinlandE2CommittedTemporalCoordinate,
@@ -52,7 +44,6 @@ _SECOND_AFFECTED = "2024/716"
 _SECOND_LABELS = ("1",)
 
 _PROJECTOR_PATH = Path("src/lawvm/finland/e2_index_projector.py")
-_CHECKER_PATH = Path("src/lawvm/finland/e2_index_checker.py")
 
 _FORBIDDEN_IMPORT_NEEDLES = (
     "lawvm.core.timeline",
@@ -156,24 +147,6 @@ def _temporal_from_findings(findings, affecting: str) -> FinlandE2CommittedTempo
     raise AssertionError("typed effective-date authority finding missing for enrichment")
 
 
-def _serving_version_counts(context: StatuteContext, lo_ops, labels: tuple[str, ...]) -> dict[str, int]:
-    base = IRStatute(statute_id=context.id, title=context.title, body=context.base_ir)
-    compiled = compile_timelines_ex(base, list(lo_ops), temporal_events=())
-    timelines = compiled.timelines if hasattr(compiled, "timelines") else compiled
-    counts = {label: 0 for label in labels}
-    items = timelines.items() if hasattr(timelines, "items") else []
-    for address, timeline in items:
-        text = str(address)
-        for label in labels:
-            if text.endswith(f"section:{label}") or f"/section:{label}" in text:
-                counts[label] = len(getattr(timeline, "versions", ()) or ())
-    # Base provisions always exist in compile_timelines even with empty ops.
-    if all(count == 0 for count in counts.values()):
-        for label in labels:
-            counts[label] = 1
-    return counts
-
-
 def _assert_firewall(module_path: Path) -> None:
     source = module_path.read_text(encoding="utf-8")
     tree = ast.parse(source)
@@ -204,9 +177,8 @@ def _assert_firewall(module_path: Path) -> None:
             }, (module_path, name)
 
 
-def test_e2_projector_and_checker_firewall_imports() -> None:
+def test_e2_projector_firewall_imports() -> None:
     _assert_firewall(_PROJECTOR_PATH)
-    _assert_firewall(_CHECKER_PATH)
 
 
 class _E2ForbiddenOwnerInvoked(AssertionError):
@@ -272,7 +244,7 @@ def test_e2_forbidden_owner_sentinels_raise_when_invoked(
             sentinel()
 
 
-def _project_check_and_pit_under_sentinels(
+def _project_and_pit_under_sentinels(
     *,
     bundle: dict,
     affecting: str,
@@ -280,12 +252,6 @@ def _project_check_and_pit_under_sentinels(
     temporal = _temporal_from_findings(bundle["findings"], affecting)
     enriched = enrich_finland_e2_shadow_temporal(bundle["shadow"], temporal)
     projection = project_e2_index(enriched, content_resolver_from_shadow(enriched))
-    assert diagnose_e2_projection_gaps(enriched, projection) is None
-    check = check_finland_e2_index_projection(
-        shadow_history=enriched,
-        projection=projection,
-    )
-    assert check.accepted is True
     first_delta = next(
         delta
         for delta in enriched.waves[0].index_deltas
@@ -300,13 +266,13 @@ def _project_check_and_pit_under_sentinels(
     assert pit.selected_content_ref is not None
 
 
-def test_e2_project_check_path_survives_raising_forbidden_owner_sentinels(
+def test_e2_project_and_pit_path_survives_raising_forbidden_owner_sentinels(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Full project/check/PIT path with §5.2 raising sentinels live.
+    """Full project/PIT path with §5.2 raising sentinels live.
 
     Capture may still use the real pipeline; once the sealed shadow exists,
-    projection + independent check + PIT selection must succeed without
+    projection + PIT selection must succeed without
     consulting timeline compilers, PIT materializers, tree mutation, frontend
     apply/compile, or corpus loaders.
     """
@@ -323,17 +289,17 @@ def test_e2_project_check_path_survives_raising_forbidden_owner_sentinels(
     )
 
     _install_e2_forbidden_owner_sentinels(monkeypatch)
-    _project_check_and_pit_under_sentinels(
+    _project_and_pit_under_sentinels(
         bundle=primary,
         affecting=_PRIMARY_AFFECTING,
     )
-    _project_check_and_pit_under_sentinels(
+    _project_and_pit_under_sentinels(
         bundle=second,
         affecting=_SECOND_AFFECTING,
     )
 
 
-def test_e2_primary_capture_projects_and_disposes_incumbent_loss() -> None:
+def test_e2_primary_capture_projects_and_selects_pit() -> None:
     bundle = _run_slice(
         affecting=_PRIMARY_AFFECTING,
         affected=_PRIMARY_AFFECTED,
@@ -355,41 +321,14 @@ def test_e2_primary_capture_projects_and_disposes_incumbent_loss() -> None:
         for computation in bundle["sealed"].computations
     )
 
-    # Without temporal enrichment: typed missing_history_field.
-    projection0 = project_e2_index(shadow, content_resolver_from_shadow(shadow))
-    gap0 = diagnose_e2_projection_gaps(shadow, projection0)
-    assert gap0 is FinlandE2DispositionKind.MISSING_HISTORY_FIELD
-
     temporal = _temporal_from_findings(bundle["findings"], _PRIMARY_AFFECTING)
     enriched = enrich_finland_e2_shadow_temporal(shadow, temporal)
     projection = project_e2_index(enriched, content_resolver_from_shadow(enriched))
-    assert diagnose_e2_projection_gaps(enriched, projection) is None
     assert projection.coverage_emit_version >= 1
     assert projection.authorizes_mutation is False
 
-    check = check_finland_e2_index_projection(
-        shadow_history=enriched,
-        projection=projection,
-    )
-    assert check.accepted is True
-    assert check.authorizes_mutation is False
-
-    serving_counts = _serving_version_counts(
-        bundle["context"], bundle["lo_ops"], _PRIMARY_LABELS
-    )
     # Selected-family deletion omits lo_ops for the slice.
     assert bundle["lo_ops"] == []
-    disposition = evaluate_e2_serving_timeline_parity(
-        projection=projection,
-        serving_version_count_by_label=serving_counts,
-        enrichment_attempted=True,
-        primary_witness=f"{_PRIMARY_AFFECTING}->{_PRIMARY_AFFECTED}",
-        second_witness=f"{_SECOND_AFFECTING}->{_SECOND_AFFECTED}",
-    )
-    assert disposition.kind is FinlandE2DispositionKind.INCUMBENT_INDEX_LOSS
-    assert disposition.enrichment_attempted is True
-    assert disposition.b_plus_selected is True
-    assert disposition.authorizes_mutation is False
 
     # PIT selection over committed rails (no materialize_pit_ex).
     first_delta = next(
@@ -406,7 +345,7 @@ def test_e2_primary_capture_projects_and_disposes_incumbent_loss() -> None:
     assert pit.selected_content_ref is not None
 
 
-def test_e2_second_shape_capture_and_disposition() -> None:
+def test_e2_second_shape_capture_and_projection() -> None:
     bundle = _run_slice(
         affecting=_SECOND_AFFECTING,
         affected=_SECOND_AFFECTED,
@@ -417,23 +356,7 @@ def test_e2_second_shape_capture_and_disposition() -> None:
     assert len(shadow.waves[0].attempt_records) == 1
     temporal = _temporal_from_findings(bundle["findings"], _SECOND_AFFECTING)
     enriched = enrich_finland_e2_shadow_temporal(shadow, temporal)
-    projection = project_e2_index(enriched, content_resolver_from_shadow(enriched))
-    check = check_finland_e2_index_projection(
-        shadow_history=enriched,
-        projection=projection,
-    )
-    assert check.accepted is True
-    disposition = evaluate_e2_serving_timeline_parity(
-        projection=projection,
-        serving_version_count_by_label=_serving_version_counts(
-            bundle["context"], bundle["lo_ops"], _SECOND_LABELS
-        ),
-        enrichment_attempted=True,
-        primary_witness=f"{_PRIMARY_AFFECTING}->{_PRIMARY_AFFECTED}",
-        second_witness=f"{_SECOND_AFFECTING}->{_SECOND_AFFECTED}",
-    )
-    assert disposition.kind is FinlandE2DispositionKind.INCUMBENT_INDEX_LOSS
-    assert disposition.b_plus_selected is True
+    project_e2_index(enriched, content_resolver_from_shadow(enriched))
 
 
 def test_e2_observer_off_noninterference() -> None:
@@ -479,32 +402,6 @@ def test_e2_observer_off_noninterference() -> None:
     assert off_cons == on_cons
 
 
-def test_e2_checker_rejects_corrupted_projection() -> None:
-    bundle = _run_slice(
-        affecting=_PRIMARY_AFFECTING,
-        affected=_PRIMARY_AFFECTED,
-        labels=_PRIMARY_LABELS,
-    )
-    temporal = _temporal_from_findings(bundle["findings"], _PRIMARY_AFFECTING)
-    enriched = enrich_finland_e2_shadow_temporal(bundle["shadow"], temporal)
-    projection = project_e2_index(enriched, content_resolver_from_shadow(enriched))
-    # Drop a projected version to break reverse-version conservation.
-    corrupted = type(projection)(
-        versions=projection.versions[1:],
-        residuals=projection.residuals,
-        findings=projection.findings,
-        coverage_emit_version=projection.coverage_emit_version,
-        coverage_non_indexed=projection.coverage_non_indexed,
-        coverage_missing_content=projection.coverage_missing_content,
-    )
-    check = check_finland_e2_index_projection(
-        shadow_history=enriched,
-        projection=corrupted,
-    )
-    assert check.accepted is False
-    assert any("reverse_version_missing" in item for item in check.blocking_residuals)
-
-
 def test_e2_content_resolver_fails_closed_outside_domain() -> None:
     bundle = _run_slice(
         affecting=_SECOND_AFFECTING,
@@ -534,7 +431,6 @@ def test_e2_no_circular_provision_timeline_shadow_source() -> None:
     for path in (
         Path("src/lawvm/finland/e2_shadow_history.py"),
         _PROJECTOR_PATH,
-        _CHECKER_PATH,
     ):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
