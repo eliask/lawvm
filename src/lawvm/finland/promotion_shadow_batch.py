@@ -579,7 +579,7 @@ def _shadow_candidate_reconciliation_failure(
         or artifacts.occurrences != batch.ordered_occurrences
         or batch.execution_status
         is not FiPromotionBatchExecutionStatus.ALL_MEMBERS_APPLIED
-        or not batch.coverage.is_partition
+        or not batch.coverage.is_partition()
         or batch.coverage.owned != batch.coverage.total
         or batch.coverage.residual != 0
         or batch.coverage.violation != 0

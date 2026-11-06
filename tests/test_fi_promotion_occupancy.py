@@ -4509,7 +4509,7 @@ def test_apply_batch_finalizer_closes_real_production_occurrence() -> None:
     )
     assert result.landed_evidence.authorizes_mutation is False
     assert result.landed_evidence.proves_mutation_boundary is False
-    assert result.coverage.is_partition
+    assert result.coverage.is_partition()
     assert result.coverage.owned == 1
     assert result.authorizes_mutation is False
     assert result.proves_occupancy_transition is False
