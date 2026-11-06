@@ -147,6 +147,7 @@ def test_actual_checked_parent_default_consumes_required_finish_without_permissi
     run = _run(monkeypatch)
     assert type(run.compiled) is VerifiedTimelineCompilation
     assert type(run.compiled.history_input) is TimelineParentCheckedCompositionRelation
+    assert run.compiled.parent_output_binding is not None
     assert run.compiled.parent_output_binding.parent_agreement.parent_receiving_input is run.original
     assert run.compiled.timelines is run.compiled.finish_bundle.timelines
     assert len(run.compiled.execution_account.original_operations) == 0
@@ -163,6 +164,7 @@ def test_actual_checked_parent_default_consumes_required_finish_without_permissi
     assert type(observation) is TimelineRawQueryObservation
     assert sum(row.outcome is RawQueryLocusOutcome.UNSUPPORTED for row in observation.loci) == 2
     assert observation.qualifies_legal_state is False
+    assert run.result.run_account is not None
     component = next(row for row in run.result.run_account.component_accounts if row.component is FiReplayRunComponent.PIT_INPUT)
     assert component.status is FiReplayComponentStatus.PARTIAL
 
@@ -228,6 +230,7 @@ def test_original_contribution_guard_is_live_at_actual_materializer(monkeypatch)
 
 def test_public_checked_projection_still_recomputes_its_owning_checker(monkeypatch):
     run = _run(monkeypatch)
+    assert type(run.compiled.history_input) is TimelineParentCheckedCompositionRelation
     composition = run.compiled.history_input.composition
     expected = run.compiled.history_input.expected_population
     good = timeline_results.timeline_checked_history_composition_output_projection(composition, expected_population=expected)
@@ -246,8 +249,10 @@ def test_checked_finish_preserves_legacy_before_on_after_materialization(monkeyp
     run = _run(monkeypatch)
     context = replace(run.query, instant=instant, presentation_context_root=None)
     current = context.receive(run.compiled, run.original)
+    assert type(run.compiled.history_input) is TimelineParentCheckedCompositionRelation
     history = run.compiled.history_input
     prepared = run.original.prepared_input_relation
+    assert prepared is not None
     legacy = timeline.compile_timelines_ex(run.query.base, [],
         parent_composition_receiving_input=run.original, checked_history_composition=history.composition,
         checked_history_composition_expected_population=history.expected_population,
@@ -263,6 +268,7 @@ def test_checked_finish_preserves_legacy_before_on_after_materialization(monkeyp
 @pytest.mark.parametrize("control", ["dependent", "benign", "zero"])
 def test_multiple_waves_and_zero_output_checked_terminals_keep_original_denominator(monkeypatch, control):
     run = _run(monkeypatch, control=control)
+    assert type(run.compiled.history_input) is TimelineParentCheckedCompositionRelation
     composition = run.compiled.history_input.composition
     assert len(composition.waves) == (1 if control == "zero" else 2)
     counts = [(wave.account.committed_version_terminal_count, wave.account.benign_no_write_terminal_count) for wave in composition.waves]
@@ -287,6 +293,7 @@ def test_required_query_refuses_original_or_complete_wave_substitution(monkeypat
         with pytest.raises(timeline.VerifiedTimelineCompilationRefusal, match="parent_output_binding"):
             run.query.receive(candidate, original)
     else:
+        assert type(candidate.history_input) is TimelineParentCheckedCompositionRelation
         history = copy.copy(candidate.history_input)
         if attack == "missing_slot":
             object.__delattr__(history, "composition")
@@ -320,6 +327,7 @@ def test_mixed_source_member_emission_refusal_is_preserved_without_prestates_pro
 @pytest.mark.parametrize("attack", ["duplicate_wave", "foreign_work", "wrong_expectation"])
 def test_carried_history_headers_cannot_replace_original_source_population(monkeypatch, attack):
     run = _run(monkeypatch, control="dependent")
+    assert type(run.compiled.history_input) is TimelineParentCheckedCompositionRelation
     history = copy.copy(run.compiled.history_input)
     composition = copy.copy(history.composition)
     if attack == "duplicate_wave":
