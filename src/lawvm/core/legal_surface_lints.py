@@ -61,9 +61,12 @@ class SurfaceLintPass(Protocol):
     are source-surface observations, never legal/replay claims.
     """
 
-    lint_pass_id: str
-    jurisdiction: str | None
-    surface_only: bool
+    @property
+    def lint_pass_id(self) -> str: ...
+    @property
+    def jurisdiction(self) -> str | None: ...
+    @property
+    def surface_only(self) -> bool: ...
 
     def run(self, graph: LegalSurfaceGraph) -> tuple[SurfaceLint, ...]: ...
 

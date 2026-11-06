@@ -60,50 +60,82 @@ _REPLAY_ADJUDICATION_KIND_ALIASES: dict[str, tuple[str, ...]] = {
 }
 
 class _BenchResultLike(Protocol):
-    statute_id: str
-    act_type: str
-    year: int
-    n_effects: int
-    n_enacted_eids: int
-    n_oracle_eids: int
-    score: float
+    @property
+    def statute_id(self) -> str: ...
+    @property
+    def act_type(self) -> str: ...
+    @property
+    def year(self) -> int: ...
+    @property
+    def n_effects(self) -> int: ...
+    @property
+    def n_enacted_eids(self) -> int: ...
+    @property
+    def n_oracle_eids(self) -> int: ...
+    @property
+    def score(self) -> float: ...
     # Mirrors _BenchResult.bench_status (typed-open bench-result boundary str).
-    bench_status: str
-    replay_score: float
-    commencement_score: float
-    n_commenced_eids: int
-    replay_commencement_score: float
-    comparison_class: str
-    replay_adjudication_count: int
-    replay_adjudication_kind_counts: Mapping[str, int]
-    replay_adjudications: Sequence[Mapping[str, Any]]
-    effect_feed_observations: Sequence[Mapping[str, Any]]
+    @property
+    def bench_status(self) -> str: ...
+    @property
+    def replay_score(self) -> float: ...
+    @property
+    def commencement_score(self) -> float: ...
+    @property
+    def n_commenced_eids(self) -> int: ...
+    @property
+    def replay_commencement_score(self) -> float: ...
+    @property
+    def comparison_class(self) -> str: ...
+    @property
+    def replay_adjudication_count(self) -> int: ...
+    @property
+    def replay_adjudication_kind_counts(self) -> Mapping[str, int]: ...
+    @property
+    def replay_adjudications(self) -> Sequence[Mapping[str, Any]]: ...
+    @property
+    def effect_feed_observations(self) -> Sequence[Mapping[str, Any]]: ...
 
 
 class _ReplayApplicableEffectLike(Protocol):
-    applied: bool
+    @property
+    def applied(self) -> bool: ...
 
     def is_applicable_for_replay(self, *, applicability_mode: str) -> bool: ...
 
 
 class _ResidualAnalysisContextLike(Protocol):
-    enacted_missing: bool
-    enacted_ir: object | None
-    oracle_missing: bool
-    oracle_eids: set[str]
+    @property
+    def enacted_missing(self) -> bool: ...
+    @property
+    def enacted_ir(self) -> object | None: ...
+    @property
+    def oracle_missing(self) -> bool: ...
+    @property
+    def oracle_eids(self) -> set[str]: ...
 
 
 class _EffectSummaryLike(Protocol):
-    resolver_eids: tuple[str, ...]
-    n_ops: int
-    source_pathology: str
-    compare_shape: str
-    candidate: bool
-    lowering_rejections: tuple[dict[str, Any], ...]
-    source_acquisition_rejections: tuple[dict[str, Any], ...]
-    manual_compile_status: str
-    manual_compile_rule_id: str
-    manual_compile_owner_phase: str
+    @property
+    def resolver_eids(self) -> tuple[str, ...]: ...
+    @property
+    def n_ops(self) -> int: ...
+    @property
+    def source_pathology(self) -> str: ...
+    @property
+    def compare_shape(self) -> str: ...
+    @property
+    def candidate(self) -> bool: ...
+    @property
+    def lowering_rejections(self) -> tuple[dict[str, Any], ...]: ...
+    @property
+    def source_acquisition_rejections(self) -> tuple[dict[str, Any], ...]: ...
+    @property
+    def manual_compile_status(self) -> str: ...
+    @property
+    def manual_compile_rule_id(self) -> str: ...
+    @property
+    def manual_compile_owner_phase(self) -> str: ...
 
 
 _TReplayEffect = TypeVar("_TReplayEffect", bound=_ReplayApplicableEffectLike)

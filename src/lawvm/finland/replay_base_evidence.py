@@ -11,9 +11,12 @@ from lawvm.core.semantic_types import SourceNormalizationFact
 class _ReplayBaseObservation(Protocol):
     """Typed shape for an elaboration observation carried by a base context."""
 
-    kind: str
-    stage: str
-    detail: Mapping[str, object] | None
+    @property
+    def kind(self) -> str: ...
+    @property
+    def stage(self) -> str: ...
+    @property
+    def detail(self) -> Mapping[str, object] | None: ...
 
 
 @dataclass(frozen=True, slots=True)

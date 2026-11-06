@@ -28,9 +28,12 @@ from lawvm.korea.observed_state import (
 class KoreanObservedHistorySpan(Protocol):
     """Structural subset of an farchive ``StateSpan`` used by the index."""
 
-    digest: str
-    observed_from: datetime
-    last_metadata: Mapping[str, object]
+    @property
+    def digest(self) -> str: ...
+    @property
+    def observed_from(self) -> datetime: ...
+    @property
+    def last_metadata(self) -> Mapping[str, object]: ...
 
 
 class KoreanHistoricalArchive(KoreanArchive, Protocol):

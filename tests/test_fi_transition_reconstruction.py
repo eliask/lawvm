@@ -74,7 +74,8 @@ class _TamperCase:
 
 
 class _WrappedPreparation(Protocol):
-    __wrapped__: Callable[[], None]
+    @property
+    def __wrapped__(self) -> Callable[[], None]: ...
 
 
 @pytest.fixture(scope="module")

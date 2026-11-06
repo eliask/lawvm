@@ -221,7 +221,8 @@ class _ScheduleTableAnchorRowMatch(NamedTuple):
 
 
 class _ScheduleListReplaySelf(Protocol):
-    adjudications_out: list[CompileAdjudication]
+    @property
+    def adjudications_out(self) -> list[CompileAdjudication]: ...
 
     def _find_node_by_target(
         self,

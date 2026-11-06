@@ -93,9 +93,12 @@ _UK_CROSSHEADING_PARENT_KINDS = frozenset(
 )
 
 class _InsertReplaySelf(Protocol):
-    statute: IRStatute
-    eid_map: dict[str, str]
-    adjudications_out: list[CompileAdjudication]
+    @property
+    def statute(self) -> IRStatute: ...
+    @property
+    def eid_map(self) -> dict[str, str]: ...
+    @property
+    def adjudications_out(self) -> list[CompileAdjudication]: ...
 
     def _record_invariant_violations(self, op: LegalOperation) -> None: ...
 

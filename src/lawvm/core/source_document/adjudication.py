@@ -141,7 +141,8 @@ class Adjudicator(Protocol):
     region and MUST NOT invent content absent from all candidates + the region.
     """
 
-    adjudicator_id: str
+    @property
+    def adjudicator_id(self) -> str: ...
 
     def adjudicate(
         self,

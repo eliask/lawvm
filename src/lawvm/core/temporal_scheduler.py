@@ -110,16 +110,26 @@ class TemporalWindowPayload:
 
 @runtime_checkable
 class _TimelineBreakLike(Protocol):
-    amendment_id: str
-    diagnostic_code: str
-    scope: str
-    target_section: str
-    reason: str
-    window_start: str
-    window_end: str
-    occupant_source_statute: str
-    occupant_effective: str
-    rule_id: str
+    @property
+    def amendment_id(self) -> str: ...
+    @property
+    def diagnostic_code(self) -> str: ...
+    @property
+    def scope(self) -> str: ...
+    @property
+    def target_section(self) -> str: ...
+    @property
+    def reason(self) -> str: ...
+    @property
+    def window_start(self) -> str: ...
+    @property
+    def window_end(self) -> str: ...
+    @property
+    def occupant_source_statute(self) -> str: ...
+    @property
+    def occupant_effective(self) -> str: ...
+    @property
+    def rule_id(self) -> str: ...
 
 
 def _is_timeline_break_like(item) -> TypeIs[_TimelineBreakLike]:

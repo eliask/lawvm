@@ -57,9 +57,12 @@ from lawvm.core.manual_claims.kind_registry import (
 
 @runtime_checkable
 class _InlineStatuteResolutionClaim(Protocol):
-    cited_source_span: tuple[int, int]
-    cited_source_hash: str
-    value: tuple[tuple[str, object], ...]
+    @property
+    def cited_source_span(self) -> tuple[int, int]: ...
+    @property
+    def cited_source_hash(self) -> str: ...
+    @property
+    def value(self) -> tuple[tuple[str, object], ...]: ...
 
 
 def _as_inline_statute_resolution_claim(claim: object) -> _InlineStatuteResolutionClaim:

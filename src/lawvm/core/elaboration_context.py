@@ -63,7 +63,8 @@ def clear_replay_lookup_caches() -> None:
 
 @runtime_checkable
 class _TargetSnapshotStateLike(Protocol):
-    ir: IRNode
+    @property
+    def ir(self) -> IRNode: ...
 
     def find_section_path(
         self,

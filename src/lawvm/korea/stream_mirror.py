@@ -81,8 +81,10 @@ class MirrorSourceRole(StrEnum):
 
 
 class MirrorArchiveState(Protocol):
-    digest: str
-    last_confirmed_at: datetime
+    @property
+    def digest(self) -> str: ...
+    @property
+    def last_confirmed_at(self) -> datetime: ...
 
 
 class MirrorArchive(KoreanArchive, Protocol):

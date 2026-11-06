@@ -24,12 +24,18 @@ from lawvm.tools.ops import _fmt_target, _matches_source, _matches_target
 from lawvm.finland.corpus import get_corpus
 
 class _ReplayOpLike(Protocol):
-    op_id: str
-    sequence: int
-    action: str
-    target: LegalAddress
-    payload: IRNode | None
-    source: OperationSource | None
+    @property
+    def op_id(self) -> str: ...
+    @property
+    def sequence(self) -> int: ...
+    @property
+    def action(self) -> str: ...
+    @property
+    def target(self) -> LegalAddress: ...
+    @property
+    def payload(self) -> IRNode | None: ...
+    @property
+    def source(self) -> OperationSource | None: ...
 
 
 def _serialize_replay_op(op: _ReplayOpLike) -> dict[str, Any]:

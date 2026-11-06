@@ -30,7 +30,8 @@ from lawvm.core.timeline_selection import _materialization_hash
 
 
 class _SelectionResult(Protocol):
-    version: ProvisionVersion | None
+    @property
+    def version(self) -> ProvisionVersion | None: ...
 
 
 @dataclass(frozen=True, slots=True, match_args=False)

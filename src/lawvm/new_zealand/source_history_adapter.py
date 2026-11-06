@@ -522,8 +522,10 @@ class NZSourceHistoryStreamAdapter:
 class _ArchiveHistorySpan(Protocol):
     """The small farchive observation waist used by this adapter."""
 
-    digest: str
-    observed_from: datetime
+    @property
+    def digest(self) -> str: ...
+    @property
+    def observed_from(self) -> datetime: ...
 
 
 class _ArchiveWithHistory(ArchiveStore, Protocol):

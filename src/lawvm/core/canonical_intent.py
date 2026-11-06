@@ -98,25 +98,34 @@ class PlaceholderPolicy(StrEnum):
 class _TextSelector(Protocol):
     """Minimal selector contract shared by text patch variants."""
 
-    match_text: str
-    occurrence: int
+    @property
+    def match_text(self) -> str: ...
+    @property
+    def occurrence(self) -> int: ...
 
 
 class _IRNodeLike(Protocol):
     """Minimal structural contract for tree payloads carried by Replace/Insert."""
 
-    kind: str
-    children: tuple["_IRNodeLike", ...]
-    label: str | None
-    text: str
+    @property
+    def kind(self) -> str: ...
+    @property
+    def children(self) -> tuple["_IRNodeLike", ...]: ...
+    @property
+    def label(self) -> str | None: ...
+    @property
+    def text(self) -> str: ...
 
 
 class _TextPatchLike(Protocol):
     """Minimal contract for text-level patch payloads."""
 
-    kind: str
-    selector: _TextSelector
-    replacement: str | None
+    @property
+    def kind(self) -> str: ...
+    @property
+    def selector(self) -> _TextSelector: ...
+    @property
+    def replacement(self) -> str | None: ...
 
 
 # ---------------------------------------------------------------------------

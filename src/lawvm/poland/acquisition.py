@@ -95,7 +95,8 @@ class PLArchive(PLArchiveWriter, Protocol):
 
 
 class PLArchiveHistoryRow(Protocol):
-    last_metadata: Mapping[str, object] | None
+    @property
+    def last_metadata(self) -> Mapping[str, object] | None: ...
 
 
 class PLArchiveFactory(Protocol):

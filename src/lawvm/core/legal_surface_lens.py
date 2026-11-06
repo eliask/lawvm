@@ -242,12 +242,18 @@ class SurfaceLens(Protocol):
     computed by edge passes in the assembler (§D5).
     """
 
-    lens_id: str
-    jurisdiction: str
-    schema_version: str
-    produces_node_kinds: tuple[str, ...]
-    produces_edge_kinds: tuple[str, ...]
-    required_views: tuple[str, ...]  # "raw_text" in v0; "token_tape"/"morph_overlay" later
+    @property
+    def lens_id(self) -> str: ...
+    @property
+    def jurisdiction(self) -> str: ...
+    @property
+    def schema_version(self) -> str: ...
+    @property
+    def produces_node_kinds(self) -> tuple[str, ...]: ...
+    @property
+    def produces_edge_kinds(self) -> tuple[str, ...]: ...
+    @property
+    def required_views(self) -> tuple[str, ...]: ...
 
     def analyze(
         self,

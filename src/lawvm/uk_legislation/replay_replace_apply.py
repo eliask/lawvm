@@ -49,11 +49,14 @@ _UK_REPLAY_HISTORICAL_TABLE_REPLACE_UNRESOLVED_RULE_ID = (
 
 
 class _ReplaceReplaySelf(Protocol):
-    statute: IRStatute
-    adjudications_out: list[CompileAdjudication]
+    @property
+    def statute(self) -> IRStatute: ...
+    @property
+    def adjudications_out(self) -> list[CompileAdjudication]: ...
     # §2.9 per-op carrier (reset in ``apply_op``): authorized recovery-retarget
     # write-parent tree paths surfaced to the per-op mutation-boundary audit.
-    _uk_declared_recovery_paths: list[tuple[tuple[str, str], ...]]
+    @property
+    def _uk_declared_recovery_paths(self) -> list[tuple[tuple[str, str], ...]]: ...
 
     def _declare_uk_recovery_path(
         self,

@@ -91,7 +91,8 @@ class _PendingTableColumnCellInsertion(NamedTuple):
 
 
 class _TableReplaySelf(Protocol):
-    adjudications_out: list[CompileAdjudication]
+    @property
+    def adjudications_out(self) -> list[CompileAdjudication]: ...
 
     def _cached_node_tree_path(
         self,

@@ -111,7 +111,8 @@ logger = logging.getLogger(__name__)
 _RESTRUCTURE_RELABEL_DESTINATION_SCAFFOLD_ATTR = "lawvm_restructure_relabel_destination_scaffold"
 
 class _IRStateLike(Protocol):
-    ir: IRNode
+    @property
+    def ir(self) -> IRNode: ...
 
 # Strict-mode blocking code for an unexplained bound→landed mutation-boundary
 # divergence surfaced by the structural StageResult account. Reuses the

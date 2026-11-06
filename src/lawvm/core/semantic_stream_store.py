@@ -367,7 +367,8 @@ class SemanticStreamCommitReceipt:
 class SemanticObjectCodec(Protocol[CodecValueT]):
     """Domain-owned codec protocol; the store sees only bytes."""
 
-    schema_id: ClassVar[str]
+    @property
+    def schema_id(self) -> ClassVar[str]: ...
 
     def encode(self, value: CodecValueT) -> bytes: ...
 
