@@ -407,6 +407,17 @@ def _migration_time_can_follow(preceding: str, following: str) -> bool:
     return following > preceding
 
 
+@dataclass(frozen=True, slots=True, order=True, match_args=False)
+class _MigrationFollowKey:
+    """Deterministic follow order of migration events; field order is sort order."""
+
+    effective: str
+    from_address: str
+    to_address: str
+    source_statute: str
+    event_id: str
+
+
 def check_lineage_acyclic(
     migration_events: tuple[MigrationEvent, ...],
 ) -> LineageAcyclicityResult:
@@ -431,14 +442,14 @@ def check_lineage_acyclic(
     for index, event in enumerate(indexed):
         by_source.setdefault(event.from_address, []).append(index)
 
-    def _follow_key(index: int) -> tuple[str, str, str, str, str]:
+    def _follow_key(index: int) -> _MigrationFollowKey:
         event = indexed[index]
-        return (
-            event.effective,
-            str(event.from_address),
-            str(event.to_address),
-            event.source_statute,
-            event.event_id,
+        return _MigrationFollowKey(
+            effective=event.effective,
+            from_address=str(event.from_address),
+            to_address=str(event.to_address),
+            source_statute=event.source_statute,
+            event_id=event.event_id,
         )
 
     follow: list[tuple[int, ...]] = []

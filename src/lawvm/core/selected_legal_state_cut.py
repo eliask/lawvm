@@ -749,13 +749,23 @@ def _install(root: IRNode, path: tuple[int, ...], content: IRNode) -> IRNode:
     return with_children(root, children)
 
 
-def _locus_path(locus: str) -> tuple[str, int, tuple[int, ...]]:
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _ForestLocusPath:
+    """Where one closed locus sits: compartment, root index, child path."""
+
+    compartment: str
+    root_index: int
+    path: tuple[int, ...]
+
+
+def _locus_path(locus: str) -> _ForestLocusPath:
     compartment, _, tail = locus.partition(":")
     steps = tuple(int(step) for step in tail.split("/")) if tail else ()
     if compartment == BODY_COMPARTMENT:
-        return compartment, 0, steps
+        return _ForestLocusPath(compartment=compartment, root_index=0, path=steps)
     if compartment == ATTACHMENTS_COMPARTMENT and steps:
-        return compartment, steps[0], steps[1:]
+        return _ForestLocusPath(compartment=compartment, root_index=steps[0], path=steps[1:])
     raise ValueError(f"selected snapshot names no forest locus: {locus}")
 
 
@@ -776,11 +786,11 @@ def _assemble(
         snapshot = content[locus]
         if snapshot is None:
             raise ValueError("selected snapshot has no content")
-        compartment, root_index, path = _locus_path(locus)
-        if compartment == BODY_COMPARTMENT:
-            body = _install(body, path, snapshot)
+        place = _locus_path(locus)
+        if place.compartment == BODY_COMPARTMENT:
+            body = _install(body, place.path, snapshot)
         else:
-            attachments[root_index] = _install(attachments[root_index], path, snapshot)
+            attachments[place.root_index] = _install(attachments[place.root_index], place.path, snapshot)
     return close_address_closed_legal_state(
         AddressClosedForestInput(
             work_reference=base.state.work_reference,
