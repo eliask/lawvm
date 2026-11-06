@@ -2415,3 +2415,39 @@ def test_sparse_finalize_failure_aborts_remaining_streams_once(monkeypatch, tmp_
     assert all(writer._fh.closed for writer in opened)
     assert _pack_bytes(out) == before
     assert sorted(p.name for p in tmp_path.iterdir()) == ["pack"]
+
+
+def test_sparse_release_failure_still_releases_every_earlier_stream(monkeypatch, tmp_path) -> None:
+    """A failing release of the newest stream does not skip the earlier ones.
+
+    The failure propagates with the export failure as its context, as stacked
+    ``with`` blocks and ``ExitStack`` do; nothing is suppressed.
+    """
+    from lawvm.substrate.transition_graph_replay import TransitionGraphProjectionError
+
+    bad = _source_tree(_source_node("section", "1", "lead", _source_node("subsection", "1", "child")))
+    _install_source_trees(monkeypatch, (bad,))
+    opened = []
+    released = []
+    original_init = exporter_mod._LayerWriter.__init__
+    original_abort = exporter_mod._LayerWriter.abort
+
+    def capture(self, *args, **kwargs):
+        original_init(self, *args, **kwargs)
+        opened.append(self)
+
+    def abort_newest_fails(self):
+        released.append(self)
+        original_abort(self)
+        if self is opened[-1]:
+            raise OSError("newest release failed")
+
+    monkeypatch.setattr(exporter_mod._LayerWriter, "__init__", capture)
+    monkeypatch.setattr(exporter_mod._LayerWriter, "abort", abort_newest_fails)
+    with pytest.raises(OSError, match="newest release failed") as raised:
+        export_work_pack("1/2000", tmp_path / "pack", quiet=True)
+    assert type(raised.value.__context__) is TransitionGraphProjectionError
+    assert len(opened) == len(exporter_mod._FILLED_LAYERS)
+    assert released == list(reversed(opened))
+    assert all(writer._fh.closed for writer in opened)
+    assert list(tmp_path.iterdir()) == []

@@ -35,12 +35,12 @@ reserve-created empty so omission of a whole family is itself committed to.
 import datetime as _dt
 import hashlib
 import json
-from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import shutil
-from typing import Any, cast
+from types import TracebackType
+from typing import Any, cast, final
 from collections.abc import Mapping
 
 from lawvm.substrate.canonical_json import JsonValue
@@ -511,6 +511,54 @@ def _coverage_body(coverage_class: str, count: int, detail: str) -> dict[str, Js
 # --------------------------------------------------------------------------- #
 
 
+@final
+class _LayerWriterScope:
+    """Every layer writer opened for one pack attempt, released on exit.
+
+    Release runs newest-first and continues past a failing release, so every
+    earlier stream still closes. A release failure propagates with the prior
+    failure as its ``__context__``, as stacked ``with`` blocks do. Exit never
+    suppresses. An adopted writer is released at most once.
+    """
+
+    __slots__ = ("_writers", "_open")
+
+    def __init__(self) -> None:
+        self._writers: list[_LayerWriter] = []
+        self._open = False
+
+    def __enter__(self) -> _LayerWriterScope:
+        if self._open:
+            raise RuntimeError("layer writer scope is already open")
+        self._open = True
+        return self
+
+    def adopt(self, writer: _LayerWriter) -> None:
+        if not self._open:
+            raise RuntimeError("layer writer scope is not open")
+        self._writers.append(writer)
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        writers = tuple(self._writers)
+        self._writers.clear()
+        self._open = False
+        _abort_newest_first(writers)
+
+
+def _abort_newest_first(writers: tuple[_LayerWriter, ...]) -> None:
+    if not writers:
+        return
+    try:
+        writers[-1].abort()
+    finally:
+        _abort_newest_first(writers[:-1])
+
+
 class _LayerWriter:
     """Streams ``{object_hash, object}`` rows to a layer JSONL file.
 
@@ -521,7 +569,7 @@ class _LayerWriter:
 
     def __init__(
         self, path: Path, root_fn: str, codec: str = IDENTITY_CODEC,
-        *, resources: ExitStack | None = None,
+        *, resources: _LayerWriterScope | None = None,
     ) -> None:
         # ``path`` is the CANONICAL (uncompressed) JSONL path. Rows stream here as
         # plaintext; on close a non-identity codec re-frames the file on disk to
@@ -534,7 +582,7 @@ class _LayerWriter:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._fh = self.path.open("w", encoding="utf-8")
         if resources is not None:
-            resources.callback(self.abort)
+            resources.adopt(self)
         self._hashes: list[str] = []
         self._seen: set[str] = set()
         self._byte_hasher = hashlib.sha256()
@@ -670,7 +718,7 @@ def export_work_pack(
     out.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=f".{out.name}.", dir=out.parent) as temporary:
         staged = Path(temporary) / "pack"
-        with ExitStack() as resources:
+        with _LayerWriterScope() as resources:
             result = _export_work_pack(
                 work_id_input, staged, jurisdiction=jurisdiction,
                 slice_prefix=slice_prefix, granularity=granularity,
@@ -691,7 +739,7 @@ def _export_work_pack(
     granularity: str = "subsection",
     quiet: bool = False,
     storage_codec: str = STORAGE_CODEC,
-    resources: ExitStack,
+    resources: _LayerWriterScope,
 ) -> ExporterResult:
     """Stream one generation into its private destination."""
     from lawvm.substrate.transition_graph_replay import (

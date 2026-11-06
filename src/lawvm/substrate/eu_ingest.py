@@ -55,7 +55,6 @@ import datetime as _dt
 import json
 import re
 import xml.etree.ElementTree as ET
-from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -68,6 +67,7 @@ from lawvm.substrate.exporter import (
     IDENTITY_ENCODING,
     STORAGE_CODEC,
     _LayerWriter,
+    _LayerWriterScope,
     _coverage_body,
     _git_commit,
     _work_body,
@@ -677,7 +677,7 @@ def export_eu_regulation_pack(
     quiet: bool = False,
 ) -> tuple[EuIngestResult, IngestedEuWork]:
     """Emit an EU snapshot pack, retiring layer handles on every exit."""
-    with ExitStack() as resources:
+    with _LayerWriterScope() as resources:
         return _export_eu_regulation_pack(
             formex_path, celex=celex, out_dir=out_dir, title=title, nodes=nodes,
             ingest_date=ingest_date, created_at=created_at, quiet=quiet,
@@ -695,7 +695,7 @@ def _export_eu_regulation_pack(
     ingest_date: str = DEFAULT_INGEST_DATE,
     created_at: str | None = None,
     quiet: bool = False,
-    resources: ExitStack,
+    resources: _LayerWriterScope,
 ) -> tuple[EuIngestResult, IngestedEuWork]:
     """Ingest a consolidated EU regulation Formex → addressable snapshot pack.
 

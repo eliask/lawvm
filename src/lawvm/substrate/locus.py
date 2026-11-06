@@ -38,7 +38,6 @@ firewall, design §22.3 — they MUST NOT enter any legal-state / selection root
 import datetime as _dt
 import json
 import re
-from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -50,6 +49,7 @@ from lawvm.substrate.exporter import (
     IDENTITY_ENCODING,
     STORAGE_CODEC,
     _LayerWriter,
+    _LayerWriterScope,
     _address_node_body,
     _coverage_body,
     _git_commit,
@@ -681,7 +681,7 @@ def export_snapshot_pack(
     quiet: bool = False,
 ) -> SnapshotResult:
     """Emit a LOCUS snapshot pack, retiring layer handles on every exit."""
-    with ExitStack() as resources:
+    with _LayerWriterScope() as resources:
         return _export_snapshot_pack(
             parquet_glob, key, out_dir, rows=rows, emit_overlay=emit_overlay,
             quiet=quiet, resources=resources,
@@ -696,7 +696,7 @@ def _export_snapshot_pack(
     rows: Sequence[LocusRow] | None = None,
     emit_overlay: bool = True,
     quiet: bool = False,
-    resources: ExitStack,
+    resources: _LayerWriterScope,
 ) -> SnapshotResult:
     """Read one LOCUS work, induce its address tree, emit a sparse snapshot pack.
 
