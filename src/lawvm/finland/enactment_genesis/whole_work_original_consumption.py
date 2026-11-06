@@ -305,7 +305,7 @@ class WholeWorkOriginalConsumption:
         origin = self.full_work_checked_origin
         if origin is not None and (
             type(origin) is not CheckedFinlandBaseOrigin
-            or self.status is not WholeWorkOriginalConsumptionStatus.CONSUMED
+            or self.consumption_status is not WholeWorkOriginalConsumptionStatus.CONSUMED
             or origin.work_id != self.work_id
             or origin.sections != self.sections
             or origin.programme != self.checked_programme
@@ -1480,7 +1480,7 @@ def _checked_finnish_base_origin(
     programme = received.checked_programme
     sections = received.sections
     if (
-        received.status is not WholeWorkOriginalConsumptionStatus.CONSUMED
+        received.consumption_status is not WholeWorkOriginalConsumptionStatus.CONSUMED
         or received.work_id != original.work_id
         or programme is None
         or programme.outcome is not FragmentProgrammeCitationOutcome.CITED
