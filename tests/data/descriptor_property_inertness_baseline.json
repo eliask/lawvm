@@ -111,7 +111,6 @@
     "src/lawvm/core/identity_ledger.py:IdentityLedger.event_count",
     "src/lawvm/core/identity_ledger.py:IdentityLedger.intrinsic_identity_residuals",
     "src/lawvm/core/identity_ledger.py:IdentityNotComputedReport.sealed",
-    "src/lawvm/core/immutable_source_snapshot/snapshot.py:SnapshotSupportDecision.is_supported",
     "src/lawvm/core/indexed_tree_snapshot.py:SnapshotLookup.entry",
     "src/lawvm/core/invariant_generator.py:GeneratedObligation.discharged",
     "src/lawvm/core/invariant_generator.py:GeneratedObligation.obligation_body_hash",

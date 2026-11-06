@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Any, Literal
 
 import pytest
 from scripts import inventory_module_roles as _INV
@@ -610,29 +610,6 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
         deletion_trigger="Delete or wire only after a canonical transition account preserves operation population, receipt crosswalk, and state-root parity.",
     ),
     FrontierOwnership(
-        module="lawvm.finland.source_coordinate_provenance",
-        classification=cast(Any, "live"),
-        owner="finland/source-coordinate-evidence",
-        expires_on=date(2026, 11, 30),
-        stop_condition=(
-            "Keep the selected-clause coordinate seam detached until a maintained "
-            "source-expression consumer and exact qualification owner are named."
-        ),
-        banked_artifact=(
-            "tests/test_fi_source_coordinate_provenance.py"
-        ),
-        parity_or_replacement=(
-            "The seam joins acquisition-selected XML coordinates to parser-owned "
-            "evidence only; it cannot lower an operation, select a target, or "
-            "authorize replay."
-        ),
-        deletion_trigger=(
-            "Delete or replace the detached seam when a maintained source-expression "
-            "owner preserves its structural, byte-span, residual, and non-authorizing "
-            "evidence without a second recognizer."
-        ),
-    ),
-    FrontierOwnership(
         module="lawvm.tools.fi_pipeline_gold_batch",
         classification="dead",
         owner="complexity-reduction/fi-batch-accounting",
@@ -1091,118 +1068,6 @@ FRONTIER_OWNERSHIP: tuple[FrontierOwnership, ...] = (
     # ``require_checked_exact_node_replace_for_applied_seal`` accepts (evidence
     # only; never mutation authority). Legitimate one-way ratchet shrink:
     # frontier wired to production sealing.
-    FrontierOwnership(
-        module="lawvm.core.exact_node_replace_translation",
-        classification="test_only_live",
-        owner="ops/exact-node-replace-translation",
-        expires_on=date(2026, 11, 30),
-        stop_condition=(
-            "Stop widening reference obligations beyond the closed exact "
-            "whole-node REPLACE family until a production sealing/account "
-            "consumer admits the translation-validation account."
-        ),
-        banked_artifact="tests/test_exact_node_replace_translation.py",
-        parity_or_replacement=(
-            "Constructive reference cut + differential account are evidence "
-            "only; agreement never grants mutation, replay, or serving authority."
-        ),
-        deletion_trigger=(
-            "Wire through a maintained sealing/account consumer and shrink "
-            "this frontier, or delete when a successor owner replaces it with parity."
-        ),
-    ),
-    FrontierOwnership(
-        module="lawvm.core.exact_node_replace_translation.carriers",
-        classification="test_only_live",
-        owner="ops/exact-node-replace-translation",
-        expires_on=date(2026, 11, 30),
-        stop_condition=(
-            "Stop adding public schema fields; keep *.internal.v0 carriers "
-            "non-authorizing until an owned production consumer admits them."
-        ),
-        banked_artifact="tests/test_exact_node_replace_translation.py",
-        parity_or_replacement=(
-            "Translation-account carriers remain internal.v0 evidence objects."
-        ),
-        deletion_trigger=(
-            "Retire with the package frontier when production admission binds "
-            "these carriers."
-        ),
-    ),
-    FrontierOwnership(
-        module="lawvm.core.exact_node_replace_translation.reference",
-        classification="test_only_live",
-        owner="ops/exact-node-replace-translation",
-        expires_on=date(2026, 11, 30),
-        stop_condition=(
-            "Stop merging the reference cut into the Packet 1 checker "
-            "implementation; the deliberate trust-cut split is the product."
-        ),
-        banked_artifact="tests/test_exact_node_replace_translation.py",
-        parity_or_replacement=(
-            "Reference semantics stay generative and root-recompute-free."
-        ),
-        deletion_trigger=(
-            "Retire with the package frontier when production admission binds "
-            "the reference cut, or delete if a successor replaces it with parity."
-        ),
-    ),
-    FrontierOwnership(
-        module="lawvm.core.exact_node_replace_translation.validate",
-        classification="test_only_live",
-        owner="ops/exact-node-replace-translation",
-        expires_on=date(2026, 11, 30),
-        stop_condition=(
-            "Stop treating TranslationCutsAgree as sealing permission; "
-            "agreement is differential evidence only."
-        ),
-        banked_artifact="tests/test_exact_node_replace_translation.py",
-        parity_or_replacement=(
-            "Validator wraps the live Packet 1 checker as one cut only."
-        ),
-        deletion_trigger=(
-            "Retire with the package frontier when a production consumer owns "
-            "translation validation, or delete under parity replacement."
-        ),
-    ),
-    FrontierOwnership(
-        module="lawvm.core.immutable_source_snapshot",
-        classification="test_only_live",
-        owner="ops/immutable-source-snapshot",
-        expires_on=date(2026, 11, 30),
-        stop_condition=(
-            "Stop widening supported snapshot kinds until a production "
-            "acquisition/compile consumer admits SupportedImmutableSourceSnapshot."
-        ),
-        banked_artifact="tests/test_immutable_source_snapshot.py",
-        parity_or_replacement=(
-            "Supported immutable snapshots bind exact-byte or sealed "
-            "bundle-version identity only; live locators and designation "
-            "axes remain unsupported residuals."
-        ),
-        deletion_trigger=(
-            "Wire through a maintained source-admission consumer and shrink "
-            "this frontier, or delete if a successor owner replaces it with parity."
-        ),
-    ),
-    FrontierOwnership(
-        module="lawvm.core.immutable_source_snapshot.snapshot",
-        classification="test_only_live",
-        owner="ops/immutable-source-snapshot",
-        expires_on=date(2026, 11, 30),
-        stop_condition=(
-            "Stop adding snapshot residual codes until production admission "
-            "consumes SnapshotSupportDecision."
-        ),
-        banked_artifact="tests/test_immutable_source_snapshot.py",
-        parity_or_replacement=(
-            "Admission decisions are evidence only and never authorize replay."
-        ),
-        deletion_trigger=(
-            "Retire with the package frontier when production admission binds "
-            "these carriers."
-        ),
-    ),
     FrontierOwnership(
         module="lawvm.core.address_label_residue",
         classification="test_only_live",

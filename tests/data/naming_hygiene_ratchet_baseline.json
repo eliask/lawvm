@@ -14,7 +14,6 @@
     "src/lawvm/core/cnf_selected_state_adapter.py": 2,
     "src/lawvm/core/cnf_selected_state_qualification.py": 2,
     "src/lawvm/core/expression_account.py": 1,
-    "src/lawvm/core/immutable_source_snapshot/snapshot.py": 2,
     "src/lawvm/core/indexed_tree_snapshot.py": 1,
     "src/lawvm/core/operation_account.py": 1,
     "src/lawvm/core/operation_account_checker.py": 1,
@@ -551,5 +550,5 @@
     "lawvm.work_inventory_row.v0",
     "lawvm.work_versions.v1"
   ],
-  "total_bare_status": 373
+  "total_bare_status": 371
 }

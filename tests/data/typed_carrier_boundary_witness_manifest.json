@@ -15,7 +15,6 @@
     "source_formula": {"witness_test": "tests/test_typed_carrier_boundary_witnesses.py::test_source_formula_cleanup_adapter_is_executable", "marker": "source-formula-cleanup-adapter", "witness_mode": "direct"},
     "expat": {"witness_test": "tests/test_fi_source_revision_physical_occurrence.py::test_entity_bearing_source_is_withheld_before_anchor_creation", "marker": "expat-reject-path", "witness_mode": "production_path"},
     "metamorphic": {"witness_test": "tests/test_determinism_matrix.py::test_stage_cas_identity_still_excludes_worker_count_under_quarantine", "marker": "metamorphic-boundary", "witness_mode": "direct"},
-    "exact": {"witness_test": "tests/test_typed_carrier_boundary_witnesses.py::test_exact_replace_translation_boundaries_are_executable", "marker": "exact-replace-translation-boundaries", "witness_mode": "direct"},
     "payload": {"witness_test": "tests/test_fi_amendment_member_effect.py::test_proved_payload_binding_success_returns_observation_with_none_disposition", "marker": "payload-binding-proof", "witness_mode": "direct"},
     "semantic": {"witness_test": "tests/test_typed_carrier_boundary_witnesses.py::test_semantic_comparison_reflection_is_executable", "marker": "semantic-comparison-reflection", "witness_mode": "direct"},
     "section": {"witness_test": "tests/test_typed_carrier_boundary_witnesses.py::test_section_identity_adapters_are_executable", "marker": "section-identity-adapters", "witness_mode": "direct"},

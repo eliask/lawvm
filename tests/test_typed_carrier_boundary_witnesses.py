@@ -21,12 +21,7 @@ from lawvm.core.determinism_matrix import (
     assert_metamorphic_irrelevance,
 )
 from lawvm.core.compile_result import CompileFailure
-from lawvm.core.exact_node_replace_check import check_exact_node_replace_transition
 from lawvm.core.exact_node_replace_check import InvalidInput
-from lawvm.core.exact_node_replace_translation import (
-    match_transition_to_closed_replace_reference,
-    translation_validate_exact_node_replace_transition,
-)
 from lawvm.core.projection_rows import (
     require_mapping_rows,
     require_mapping_string,
@@ -185,14 +180,6 @@ def test_semantic_comparison_reflection_is_executable() -> None:
             detail="witness",
         )
     assert ExactNodeReplaceSealRejected(result=InvalidInput(detail="witness")).detail_text()
-
-
-def test_exact_replace_translation_boundaries_are_executable() -> None:
-    assert _marker("exact-replace-translation-boundaries") == "exact-replace-translation-boundaries"
-    assert type(check_exact_node_replace_transition(cast(Any, object()))).__name__ == "InvalidInput"
-    assert type(match_transition_to_closed_replace_reference(cast(Any, object()))).__name__ == "ReferenceReject"
-    with pytest.raises(TypeError, match="transition must be exactly"):
-        translation_validate_exact_node_replace_transition(cast(Any, object()))
 
 
 def test_section_identity_adapters_are_executable() -> None:
