@@ -6140,6 +6140,10 @@ def _process_muutoslaki_resolved_body(
                     "one process invocation already retained its partition result"
                 )
             result_builder.parser_operation_partition_results = (selected_partition,)
+            # The optional sink receives the same occurrence so an exception
+            # terminal retains the attempted selected partition.
+            if parser_operation_partition_results_out is not None:
+                parser_operation_partition_results_out.append(selected_partition)
             selected_binding.amendment_source_unit_account = unit_account
             selected_binding.amendment_source_unit_check = unit_check
             selected_binding.ordinary_remainder_account = remainder

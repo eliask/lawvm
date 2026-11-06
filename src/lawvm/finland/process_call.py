@@ -63,7 +63,9 @@ if TYPE_CHECKING:
     )
     from lawvm.finland.fi_creation_population import FiCreationApplyObservation
     from lawvm.finland.fi_creation_population import FiCreationCanonicalMember
-    from lawvm.finland.parser_operation_partition_check import ParserOperationPartitionResult
+    from lawvm.finland.amendment_source_unit.selected_unit_partition import (
+        FinlandSourcePartitionResult,
+    )
     from lawvm.finland.compiler_source_selection.admit_staged_input import (
         StagedCompilerSourceAdmission,
     )
@@ -200,7 +202,7 @@ class ResolvedProcessAmendmentCall:
     fi_creation_canonical_members_out: list["FiCreationCanonicalMember"] | None
     source_formula_occurrence_request: FinlandSourceFormulaOccurrenceRequest | None = None
     source_formula_occurrence_sink: _FinlandSourceFormulaOccurrenceSink | None = None
-    parser_operation_partition_results_out: list["ParserOperationPartitionResult"] | None = None
+    parser_operation_partition_results_out: list["FinlandSourcePartitionResult"] | None = None
     member_effect_populations_out: list["FinlandAmendmentMemberEffectPopulation"] | None = None
     replace_attempt_populations_out: list["FinlandReplaceAttemptPopulation"] | None = None
     structural_replace_transition_populations_out: (

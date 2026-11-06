@@ -12,7 +12,6 @@ if TYPE_CHECKING:
     from lawvm.finland.source_revision_physical_occurrence import (
         FinlandSourceFormulaOccurrenceAccount,
     )
-    from lawvm.finland.parser_operation_partition_check import ParserOperationPartitionResult
     from lawvm.finland.amendment_source_unit.selected_unit_partition import (
         FinlandSourcePartitionResult,
     )
@@ -656,7 +655,7 @@ class ReplaySignalBuffers:
         source_formula_occurrence_results_out: list[
             "FinlandSourceFormulaOccurrenceResult"
         ] | None = None,
-        parser_operation_partition_results_out: list["ParserOperationPartitionResult"] | None = None,
+        parser_operation_partition_results_out: list["FinlandSourcePartitionResult"] | None = None,
         fi_creation_observations_out: list["FiCreationApplyObservation"] | None = None,
         fi_creation_canonical_members_out: list["FiCreationCanonicalMember"] | None = None,
     ) -> ProcessAmendmentSinks:
@@ -2745,7 +2744,7 @@ def execute_replay_plan(
             list["FinlandSourceFormulaOccurrenceResult"] | None
         ) = [] if parent_slot is not None else None
         parent_source_formula_results_transferred = False
-        parent_source_parser_partition_sink: list["ParserOperationPartitionResult"] | None = (
+        parent_source_parser_partition_sink: list["FinlandSourcePartitionResult"] | None = (
             [] if parent_slot is not None else None
         )
 
@@ -3007,7 +3006,7 @@ def execute_replay_plan(
             input_state: ImmutableIRStateSnapshot | None = parent_input_state,
             input_revision: int = parent_input_revision,
             source_offsets: _ParentSourceProcessOffsets = parent_process_offsets,
-            source_partition_results: list["ParserOperationPartitionResult"] | None = parent_source_parser_partition_sink,
+            source_partition_results: list["FinlandSourcePartitionResult"] | None = parent_source_parser_partition_sink,
             invocation_subjects_out: list["FinlandParentSourceInvocationSubject"] = parent_invocation_subjects,
         ) -> PhaseResult[ReplayState]:
             if source_slot is not None and input_state is not None:

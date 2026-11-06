@@ -2443,7 +2443,9 @@ def _check_parent_selected_unit_partition(
     checked maintained source must retain exactly one selected unit partition
     Agreement whose operands recheck through the owning checker, whose handoff
     is the one the actual invocation received, and whose unit product and
-    member population are the bodies its checked history consumed.
+    member population are the bodies its checked history consumed. The
+    consumed selected compilation account joins the rechecked ready input and
+    the occurrence population recomputed from the unit's formula account.
     """
 
     from lawvm.finland.amendment_source_unit.selected_unit_partition import (
@@ -2461,6 +2463,7 @@ def _check_parent_selected_unit_partition(
     from lawvm.finland.compiler_source_selection.selected_compilation_account import (
         SelectedCompilerSourceCompilationAccount,
         SelectedSourceCompilationOutcome,
+        complete_occurrence_population_from_formula_occurrence_account,
         validate_selected_compiler_source_compilation_account,
     )
     from lawvm.finland.process_result_builder import FinlandProcessPhaseResult
@@ -2484,9 +2487,9 @@ def _check_parent_selected_unit_partition(
     )
     invocation = terminal.invocation_subject
     if invocation is None:
-        # The selected unit relation consumes the actual invocation subject;
-        # a maintained slot that entered the process cannot omit it.
-        if entered_process and requirement_set is not None:
+        # Every planned slot that entered the process captured its actual
+        # invocation subject before the call; a terminal cannot omit it.
+        if entered_process:
             refuse(
                 invocation_code,
                 "invocation_subject",
@@ -2550,14 +2553,9 @@ def _check_parent_selected_unit_partition(
                 "selected unit partition retained for a slot with no maintained requirement",
             )
         return
-    if terminal.terminal_kind not in {
-        FinlandParentSourceTerminalKind.CHECKED,
-        FinlandParentSourceTerminalKind.ORDINARY,
-        FinlandParentSourceTerminalKind.ZERO_OUTPUT,
-    }:
-        # The unresolved/unavailable/rejected disposition is already refused.
-        return
     if terminal.terminal_kind is not FinlandParentSourceTerminalKind.CHECKED:
+        # The registry, not the candidate's terminal kind, fixes the
+        # obligation: no influence-only or ordinary disposition waives it.
         refuse(
             unit_code,
             "terminal_kind",
@@ -2657,19 +2655,48 @@ def _check_parent_selected_unit_partition(
             "selected compilation account does not recompute its own roots",
         )
     read_account = inputs.handoff_bundle.staged_admission.input_computation.read_account
+    selected_input = inputs.ready.selected_input
     if (
         account.outcome is not SelectedSourceCompilationOutcome.CONSUMED
         or account.occurrence_population_kind != "complete"
-        or account.occurrence_count < 1
-        or account.occurrence_count != len(account.occurrence_ids)
         or account.selected_amendment_id != slot.source_work_id
         or account.parent_id != expected_population.parent_id
         or account.read_account_root != read_account.account_root
+        or account.read_account_root != selected_input.read_account_root
+        or account.input_root != selected_input.input_root
+        or selected_input.effective_policy_fingerprint is None
+        or account.effective_policy_fingerprint
+        != selected_input.effective_policy_fingerprint
     ):
         refuse(
             unit_code,
             "selected_compiler_source_compilation_accounts[0]",
             "selected compilation account is not the complete consumed read of this handoff",
+        )
+    # The consumed population is recomputed from the formula account the
+    # rechecked unit consumed; the account's own roots are not that proof.
+    formula_account = inputs.closed_evidence.formula_account
+    try:
+        consumed = (
+            None
+            if formula_account is None
+            else complete_occurrence_population_from_formula_occurrence_account(
+                formula_account
+            )
+        )
+    except (TypeError, ValueError):
+        consumed = None
+    if (
+        consumed is None
+        or account.occurrence_ids != consumed.occurrence_ids
+        or account.occurrence_count != len(consumed.occurrence_ids)
+        or account.occurrence_population_root != consumed.population_root
+        or account.occurrence_owner_commitment_root != consumed.owner_commitment_root
+    ):
+        refuse(
+            unit_code,
+            "selected_compiler_source_compilation_accounts[0].occurrence_population_root",
+            "consumed occurrence population is not the rechecked unit's formula occurrence",
         )
 
 
@@ -5568,6 +5595,7 @@ def check_finland_parent_neutral_original_copy(
     )
     from lawvm.finland.amendment_source_unit.selected_unit_partition import (
         FinlandSelectedUnitPartitionAgreement,
+        check_finland_selected_unit_partition,
     )
     from lawvm.finland.process_result_builder import FinlandCompositionProcessEvidence
     from lawvm.finland.replay_history_emission import (
@@ -5950,11 +5978,12 @@ def check_finland_parent_neutral_original_copy(
             }:
                 rows = original.parser_operation_partition_results
                 if len(rows) == 1 and type(rows[0]) is FinlandSelectedUnitPartitionAgreement:
-                    # The FI receiver rechecked this selected unit partition
-                    # against the frozen slot and actual invocation in this
-                    # same computation; consume that result, do not rerun it.
-                    if type(receiver_result) is not FinlandParentCompositionReceivingAgreement:
-                        refuse(path, "selected unit partition was not admitted by the FI receiver")
+                    # A caller can construct the receiver result; recompute the
+                    # owning checker from the retained operands instead.
+                    if type(
+                        check_finland_selected_unit_partition(rows[0].inputs)
+                    ) is not FinlandSelectedUnitPartitionAgreement:
+                        refuse(path, "retained selected unit partition no longer rechecks")
                 elif len(rows) != 1 or not isinstance(
                     rows[0],
                     (ParserOperationPartitionAgreement, ParserOperationOutsideFamilyAgreement),

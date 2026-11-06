@@ -16,7 +16,8 @@ unstubbed production checker. No serving result is asserted.
 """
 
 import dataclasses
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from typing import NoReturn
 
 import pytest
 
@@ -39,8 +40,11 @@ from lawvm.finland.checked_transition_history_ingress import (
     FinlandParentSourceTerminalKind,
 )
 from lawvm.finland.checked_transition_history_ingress_check import (
+    FinlandParentCompositionReceivingAgreement,
     FinlandParentCompositionReceivingDisagreement,
+    adapt_finland_parent_receiving_to_core_input,
     check_finland_parent_composition_receiving,
+    check_finland_parent_neutral_original_copy,
 )
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.amendment_source_unit.selected_unit_partition import (
@@ -48,6 +52,17 @@ from lawvm.finland.amendment_source_unit.selected_unit_partition import (
 )
 from lawvm.finland.compiler_source_selection.selected_compilation_account import (
     SelectedCompilerSourceCompilationAccount,
+    build_selected_compilation_account_consumed,
+    recompute_occurrence_population_root,
+)
+from lawvm.core.branch_authority import BranchContext
+from lawvm.core.timeline_results import TimelineParentCompilerInputRelation
+from lawvm.finland import checked_transition_history_ingress as ingress_module
+from lawvm.finland.amendment_source_unit import (
+    build_checked_handoff_from_unit as checked_handoff_module,
+)
+from lawvm.finland.amendment_source_unit import (
+    selected_unit_partition as selected_unit_partition_module,
 )
 from lawvm.finland.process_result_builder import FinlandProcessPhaseResult
 from lawvm.finland.replay_product_assembly import ReplayProductAssemblyRequest
@@ -388,13 +403,19 @@ def test_removed_selected_compilation_account_refused(
     ) in findings
 
 
+@pytest.mark.parametrize(
+    "kind",
+    (FinlandParentSourceTerminalKind.ORDINARY, FinlandParentSourceTerminalKind.UNRESOLVED),
+)
 def test_downgraded_kind_with_selected_partition_refused(
-    captures: dict[str, _Capture],
+    captures: dict[str, _Capture], kind: FinlandParentSourceTerminalKind
 ) -> None:
+    """The registry fixes the obligation; no non-checked disposition waives it."""
+
     population, candidate = captures["2023/127"]
     terminal = dataclasses.replace(
         candidate.source_terminals[0],
-        terminal_kind=FinlandParentSourceTerminalKind.ORDINARY,
+        terminal_kind=kind,
         checked_wave_evidence=None,
         expected_source_wave=None,
     )
@@ -424,3 +445,182 @@ def test_withheld_selected_compilation_stays_unresolved_without_partition() -> N
     assert terminal.checked_wave_evidence is None
     codes = _selected_unit_codes(_receive(population, candidate))
     assert FinlandParentReceivingFindingCode.SOURCE_TERMINAL_UNRESOLVED in codes
+
+
+_FAKE_IDS = ("sha256:" + "0" * 64, "sha256:" + "1" * 64)
+
+
+@pytest.mark.parametrize("forge_roots", (True, False), ids=("full_forgery", "population_only"))
+def test_forged_self_consistent_consumed_account_refused(
+    captures: dict[str, _Capture], forge_roots: bool
+) -> None:
+    """A self-consistent CONSUMED account must be the population the unit consumed.
+
+    The account's own roots recompute and the read root is the real one; the
+    occurrence population (and, in the full forgery, the input root and policy
+    fingerprint) is fabricated.
+    """
+
+    population, candidate = captures["2023/127"]
+    terminal = candidate.source_terminals[0]
+    original = terminal.original_process_result
+    assert original is not None
+    (genuine,) = original.selected_compiler_source_compilation_accounts
+    assert genuine.read_account_root is not None
+    assert genuine.input_root is not None
+    assert genuine.effective_policy_fingerprint is not None
+    owner_root = "forged-owner"
+    forged = build_selected_compilation_account_consumed(
+        selected_amendment_id=genuine.selected_amendment_id,
+        parent_id=genuine.parent_id,
+        input_root="sha256:" + "f" * 64 if forge_roots else genuine.input_root,
+        read_account_root=genuine.read_account_root,
+        effective_policy_fingerprint=(
+            {"forged": True} if forge_roots else genuine.effective_policy_fingerprint
+        ),
+        occurrence_population_root=recompute_occurrence_population_root(
+            _FAKE_IDS, owner_commitment_root=owner_root
+        ),
+        occurrence_owner_commitment_root=owner_root,
+        occurrence_ids=_FAKE_IDS,
+    )
+    terminal = dataclasses.replace(
+        terminal,
+        original_process_result=_rebuild_original(original, selected_accounts=(forged,)),
+    )
+    findings = _receive(population, _with_terminal(candidate, terminal))
+    account_path = "source_terminals[0].selected_compiler_source_compilation_accounts[0]"
+    unit_code = FinlandParentReceivingFindingCode.SELECTED_UNIT_PARTITION
+    assert (unit_code, account_path + ".occurrence_population_root") in findings
+    assert ((unit_code, account_path) in findings) is forge_roots
+
+
+def _neutral_copy_findings(
+    population: FinlandParentSourcePopulation,
+    candidate: FinlandParentCompositionReceivingCandidate,
+) -> tuple[str, ...]:
+    """Run the real neutral-copy check under a caller-built receiver Agreement."""
+
+    badge = FinlandParentCompositionReceivingAgreement(
+        expected_population=population,
+        candidate=candidate,
+        prepared_input_relation=TimelineParentCompilerInputRelation(
+            source_operations=(),
+            operations_before_preparation=(),
+            prepared_operations=(),
+            operation_occurrences=(),
+            temporal_events_before_preparation=(),
+            prepared_temporal_events=(),
+            temporal_event_occurrences=(),
+            migrations_before_preparation=(),
+            prepared_migrations=(),
+            migration_occurrences=(),
+            base_state=candidate.source_terminals[0].input_state,
+            base_date="2023-01-01",
+            base_enacted_date="2023-01-01",
+            authority_context=BranchContext(),
+            authorizations=(),
+            label_normalization_policy_id=None,
+        ),
+    )
+    projection = adapt_finland_parent_receiving_to_core_input(badge)
+    findings = check_finland_parent_neutral_original_copy(
+        expected_population=population,
+        candidate=candidate,
+        receiver_result=badge,
+        prepared_input_relation=badge.prepared_input_relation,
+        proposed_input=projection.receiving_input,
+        emission_bindings=projection.emission_bindings,
+        source_bindings=projection.source_bindings,
+    )
+    return tuple(
+        finding.detail
+        for finding in findings
+        if finding.path == "neutral_original_copy.source_bindings[0]"
+    )
+
+
+def test_neutral_copy_rechecks_selected_partition_under_built_agreement(
+    captures: dict[str, _Capture],
+) -> None:
+    """A caller-built receiver Agreement does not stand for the selected recheck."""
+
+    population, candidate = captures["2023/127"]
+    (row,) = candidate.source_terminals[0].parser_operation_partition_results
+    assert type(row) is FinlandSelectedUnitPartitionAgreement
+    assert _neutral_copy_findings(population, candidate) == ()
+    closed = row.inputs.closed_evidence
+    stripped = dataclasses.replace(
+        row,
+        inputs=dataclasses.replace(
+            row.inputs,
+            closed_evidence=FinlandAmendmentUnitClosedEvidence(
+                receiving_agreement=closed.receiving_agreement,
+                eligibility_agreement=closed.eligibility_agreement,
+                formula_account=None,
+            ),
+        ),
+    )
+    assert _neutral_copy_findings(
+        population, _with_partition_rows(candidate, (stripped,))
+    ) == ("retained selected unit partition no longer rechecks",)
+
+
+def _observing[**P, R](function: Callable[P, R], out: list[R]) -> Callable[P, R]:
+    def observed(*args: P.args, **kwargs: P.kwargs) -> R:
+        result = function(*args, **kwargs)
+        out.append(result)
+        return result
+
+    return observed
+
+
+def test_failed_selected_attempt_keeps_its_partition_on_exception_terminal() -> None:
+    """A raise after the selected partition is computed keeps it on the terminal."""
+
+    if not resolve_farchive_path("finlex.farchive")[0].is_file():
+        pytest.skip("data/finlex.farchive not present; corpus capture skipped")
+    computed: list[selected_unit_partition_module.FinlandSelectedUnitPartitionResult] = []
+    terminals: list[FinlandParentSourceProcessTerminal] = []
+
+    def failing_handoff(**_kwargs: object) -> NoReturn:
+        raise RuntimeError("injected failure after the selected partition was computed")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            selected_unit_partition_module,
+            "check_finland_selected_unit_partition",
+            _observing(
+                selected_unit_partition_module.check_finland_selected_unit_partition,
+                computed,
+            ),
+        )
+        patch.setattr(
+            checked_handoff_module,
+            "build_finland_checked_compiled_exact_section_replace_from_unit_value",
+            failing_handoff,
+        )
+        patch.setattr(
+            ingress_module,
+            "FinlandParentSourceProcessTerminal",
+            _observing(ingress_module.FinlandParentSourceProcessTerminal, terminals),
+        )
+        with pytest.raises(RuntimeError, match="injected failure"):
+            replay_xml(
+                request=ReplayXmlRequest(
+                    parent_id="2023/127",
+                    mode="official_consolidation",
+                    corpus=None,
+                    quiet=True,
+                    strict_profile=FINLAND_INGESTION_V1,
+                    oracle_selector=(
+                        ConsolidatedArtifactSelector.exact_embedded_version("20260087")
+                    ),
+                )
+            )
+    (selected,) = computed
+    assert type(selected) is FinlandSelectedUnitPartitionAgreement
+    (terminal,) = terminals
+    assert terminal.terminal_kind is FinlandParentSourceTerminalKind.UNRESOLVED
+    assert len(terminal.parser_operation_partition_results) == 1
+    assert terminal.parser_operation_partition_results[0] is selected

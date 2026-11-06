@@ -104,7 +104,6 @@ if TYPE_CHECKING:
     from lawvm.finland.source_formula_carriage import (
         FinlandSourceFormulaOccurrenceResult,
     )
-    from lawvm.finland.parser_operation_partition_check import ParserOperationPartitionResult
     from lawvm.finland.amendment_source_unit.selected_unit_partition import (
         FinlandSourcePartitionResult,
     )
@@ -1166,7 +1165,7 @@ class ProcessAmendmentSinks:
     # Evidence-only carriage of the existing source formula occurrence account.
     # The private process sink appends exactly one row when explicitly requested.
     source_formula_occurrence_results_out: list["FinlandSourceFormulaOccurrenceResult"] | None = None
-    parser_operation_partition_results_out: list["ParserOperationPartitionResult"] | None = None
+    parser_operation_partition_results_out: list["FinlandSourcePartitionResult"] | None = None
     member_effect_populations_out: list["FinlandAmendmentMemberEffectPopulation"] | None = None
     # Evidence-only exact-prestate + phase-local admission attempt accounts for
     # closed Replace members. Replay never consumes this sink; it grants no
