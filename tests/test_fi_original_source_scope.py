@@ -72,7 +72,7 @@ def test_native_all_read_absence_positive_is_not_source_regime_or_semantic_closu
     assert value.assessment.supplement_status is absence.AbsenceCompartmentStatus.CHECKED
     assert {_captured(row.read).locator for row in value.reads} == {FI, SV}
     assert all(row.syntax_root and not row.hits for row in value.reads)
-    request = scope.OriginalSourceScopeRequest(native.request, capture, scope.OriginalSourceScopeProfile.CAPTURED_CENSUS_V1)
+    request = scope.OriginalSourceScopeRequest(native.request, capture)
     candidate = scope.produce_original_source_scope(request, native.composition)
     assert scope.check_original_source_scope(request, native.composition, candidate) == ()
     assert scope.OriginalSourceScopeBlocker.SOURCE_REGIME_ADEQUACY_UNQUALIFIED in candidate.blockers
@@ -85,10 +85,12 @@ def test_native_all_read_absence_positive_is_not_source_regime_or_semantic_closu
     assignment_roots = {row.assignment_root for row in native.composition.cut2.account.assignments}
     legal = [row for row in candidate.source_dispositions if row.terminal is scope.OriginalSourceDispositionKind.LEGAL_CONTRIBUTION]
     assert legal and all(row.construction_ref in assignment_roots for row in legal)
-    retained = {row.construction_ref for row in candidate.source_dispositions
-                if row.terminal is scope.OriginalSourceDispositionKind.EVIDENCE_RETAINED_SEMANTICS_UNQUALIFIED}
-    assert "signing_issuance_date_2023_01_26_v1" in retained
-    assert "enacting_authority_government_decision_act_1333_2022_v1" in retained
+    # Signing and enacting authority are received as typed documentary values
+    # of the selected expression, not as retained T/G classifications.
+    from lawvm.finland.enactment_genesis import furniture_source_construction as furniture
+    documentary = {type(row.construction_ref) for row in selected
+                   if row.terminal is scope.OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE}
+    assert {furniture.SigningIssuanceEvidence, furniture.EnactingAuthorityEvidence} <= documentary
     received = original.consume_full_scope_whole_work_original(request, native.composition, candidate)
     assert received.consumption_status is original.WholeWorkOriginalConsumptionStatus.WITHHELD
     assert received.withhold_reason is original.WholeWorkOriginalWithholdReason.FULL_SOURCE_SCOPE_UNQUALIFIED
@@ -521,8 +523,10 @@ def documentary(native, capture):
 
 
 def _documentary_rows(candidate):
+    """Typed documentary values; legal-state profile rows are counted separately."""
     return [row for row in candidate.source_dispositions
-            if row.terminal is scope.OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE]
+            if row.terminal is scope.OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE
+            and scope.documentary_evidence_species_holds(row.construction_ref)]
 
 
 def test_native_documentary_values_reach_actual_scope_without_origin(native, documentary):
@@ -583,7 +587,7 @@ def test_documentary_candidates_do_not_define_full_source_denominator(native, do
     assert len(_documentary_rows(candidate)) == 56
 
 
-@pytest.mark.parametrize("attack", ("omit", "duplicate", "swap", "channel", "ancillary", "downgrade", "wrong_kind", "wrong_value", "bool_basis", "bool_reference", "missing_slot"))
+@pytest.mark.parametrize("attack", ("omit", "duplicate", "swap", "channel", "ancillary", "wrong_kind", "wrong_value", "bool_basis", "bool_reference", "missing_slot"))
 def test_wrong_documentary_values_refuse_at_actual_owned_original(native, documentary, attack):
     import copy
     from lawvm.finland.enactment_genesis import furniture_source_construction as furniture
@@ -607,10 +611,6 @@ def test_wrong_documentary_values_refuse_at_actual_owned_original(native, docume
         rows[first] = replace(rows[first], channel="element_tail")
     elif attack == "ancillary":
         rows[first] = replace(rows[first], source_locator=SV, declared_language="swe", revision_id=None)
-    elif attack == "downgrade":
-        # The caller's modern expectation cannot be nominated by candidate.
-        old = scope.produce_original_source_scope(replace(request, profile=scope.OriginalSourceScopeProfile.CAPTURED_CENSUS_V1), native.composition)
-        rows = list(old.source_dispositions)
     elif attack == "wrong_kind":
         rows[first] = replace(rows[first], construction_ref=claims.WorkTitleEvidence("2023"))
     elif attack == "wrong_value":
@@ -715,16 +715,6 @@ def test_whole_documentary_atoms_cannot_be_stripped(native, documentary, affix):
                 work_id=WORK,
                 revision_id=row.revision_id,
             ) is scope.DocumentaryCheckResult.NOT_APPLICABLE
-
-
-def test_explicit_census_profile_keeps_historical_rows(native, capture, documentary):
-    request, modern = documentary
-    old_request = replace(request, profile=scope.OriginalSourceScopeProfile.CAPTURED_CENSUS_V1)
-    old = scope.produce_original_source_scope(old_request, native.composition)
-    assert not _documentary_rows(old) and len(old.source_dispositions) == len(modern.source_dispositions)
-    assert scope.check_original_source_scope(old_request, native.composition, old) == ()
-    assert scope.check_original_source_scope(request, native.composition, old) == (scope.OriginalSourceScopeViolation.SOURCE_ACCOUNT,)
-    assert scope.check_original_source_scope(old_request, native.composition, modern) == (scope.OriginalSourceScopeViolation.SOURCE_ACCOUNT,)
 
 
 @pytest.mark.parametrize("family", ("title", "signatory", "signing", "authority", "preliminary"))
@@ -881,7 +871,8 @@ def test_documentary_expanded_names_bind_actual_original_and_receiver(native, ca
     request = scope.OriginalSourceScopeRequest(changed_original, changed_capture)
     honest = scope.produce_original_source_scope(request, composition)
     selected = next(row for row in honest.source_dispositions if row.source_locator == FI and row.unit_id == value_id and row.channel == "element_text")
-    assert selected.terminal is not scope.OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE
+    # No typed value; at most the generic documentary-compartment disposition.
+    assert not scope.documentary_evidence_species_holds(selected.construction_ref)
     assert scope.check_original_source_scope(request, composition, honest) == ()
     assert original.consume_full_scope_whole_work_original(request, composition, honest).withhold_reason is original.WholeWorkOriginalWithholdReason.FULL_SOURCE_SCOPE_UNQUALIFIED
     # Produce the false account via the precise missing relation, then restore
@@ -890,7 +881,7 @@ def test_documentary_expanded_names_bind_actual_original_and_receiver(native, ca
         patch.setattr(furniture, "_documentary_expanded_context_holds", lambda *args: True)
         forged = scope.produce_original_source_scope(request, composition)
     false_row = next(row for row in forged.source_dispositions if row.source_locator == FI and row.unit_id == value_id and row.channel == "element_text")
-    assert false_row.terminal is scope.OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE
+    assert scope.documentary_evidence_species_holds(false_row.construction_ref)
     refused = original.consume_full_scope_whole_work_original(request, composition, forged)
     assert refused.withhold_reason is original.WholeWorkOriginalWithholdReason.CHECK_REFUSED
     monkeypatch.setattr(furniture, "_documentary_expanded_context_holds", lambda *args: True)
@@ -906,16 +897,12 @@ def test_documentary_v3_resolves_verified_internal_references(native, capture):
                 and row.terminal is scope.OriginalSourceDispositionKind.SOURCE_REPRESENTATION]
     assert resolved
     assert all(type(row.construction_ref) is str for row in resolved)
-    # The verified relation is the only change: every other row is identical
-    # to the explicit historical profile.
-    v2_request = replace(request, profile=scope.OriginalSourceScopeProfile.DOCUMENTARY_V2)
-    v2 = scope.produce_original_source_scope(v2_request, native.composition)
-    old_rows = {(row.source_locator, row.unit_id, row.channel) for row in v2.source_dispositions}
-    assert all((row.source_locator, row.unit_id, row.channel) in old_rows for row in resolved)
-    assert not any(row.channel.startswith("attribute:") and row.construction_ref is not None
-                   for row in v2.source_dispositions)
     assert scope.check_original_source_scope(request, native.composition, value) == ()
-    assert scope.check_original_source_scope(v2_request, native.composition, value) == (
+    # A resolved reference relabelled as unqualified is refused.
+    first = resolved[0]
+    unresolved = tuple(replace(row, terminal=scope.OriginalSourceDispositionKind.EVIDENCE_RETAINED_SEMANTICS_UNQUALIFIED,
+                               construction_ref=None) if row is first else row for row in value.source_dispositions)
+    assert scope.check_original_source_scope(request, native.composition, replace(value, source_dispositions=unresolved)) == (
         scope.OriginalSourceScopeViolation.SOURCE_ACCOUNT,)
     received = original.consume_full_scope_whole_work_original(request, native.composition, value)
     assert received.withhold_reason is original.WholeWorkOriginalWithholdReason.FULL_SOURCE_SCOPE_UNQUALIFIED
@@ -1037,11 +1024,6 @@ def test_documentary_v4_frbr_identity_attributes_are_work_bound(native, capture)
         assert row.construction_ref.level in ("FRBRWork", "FRBRExpression", "FRBRManifestation")
         assert row.construction_ref.role in ("FRBRthis", "FRBRuri", "FRBRalias")
     assert scope.check_original_source_scope(request, native.composition, value) == ()
-    # Explicit V3 predecessor carries no attribute identity evidence.
-    v3_request = replace(request, profile=scope.OriginalSourceScopeProfile.DOCUMENTARY_V3)
-    v3 = scope.produce_original_source_scope(v3_request, native.composition)
-    assert not any(type(row.construction_ref) is OriginalFrbrUriIdentity
-                   and row.channel.startswith("attribute:") for row in v3.source_dispositions)
     # References still resolve under the successor.
     assert any(row.construction_ref is not None and type(row.construction_ref) is str
                for row in value.source_dispositions)
@@ -1218,11 +1200,6 @@ def test_documentary_v5_frbrdate_declarations_are_level_bound(native, capture):
     assert all(row.channel == "attribute:date" for row in dates)
     assert all(row.revision_id is not None for row in dates)
     assert scope.check_original_source_scope(request, native.composition, value) == ()
-    # V4 predecessor carries no date declarations.
-    v4 = scope.produce_original_source_scope(
-        replace(request, profile=scope.OriginalSourceScopeProfile.DOCUMENTARY_V4), native.composition)
-    assert not any(type(row.construction_ref) is OriginalFrbrDateDeclaration
-                   for row in v4.source_dispositions)
 
 
 @pytest.mark.parametrize("attack,mutate", (
@@ -1238,7 +1215,6 @@ def test_documentary_v5_frbrdate_declarations_are_level_bound(native, capture):
 def test_documentary_v5_noncanonical_date_stays_unqualified(native, capture, attack, mutate):
     from lawvm.finland.enactment_genesis.fragment_programme_claims import OriginalFrbrDateDeclaration
     request, composition = _v4_changed_original(native, capture, mutate)
-    request = replace(request, profile=scope.OriginalSourceScopeProfile.DOCUMENTARY_V5)
     value = scope.produce_original_source_scope(request, composition)
     dates = [row for row in value.source_dispositions
              if type(row.construction_ref) is OriginalFrbrDateDeclaration]
@@ -1291,7 +1267,6 @@ def test_documentary_v6_duplicate_id_in_selected_expression(native, capture):
         return payload.replace(
             b'<meta>', b'<meta><temporalData eId="decree"/>', 1)
     request, composition = _v4_changed_original(native, capture, inject)
-    request = replace(request, profile=scope.OriginalSourceScopeProfile.DOCUMENTARY_V6)
     value = scope.produce_original_source_scope(request, composition)
     decree = [row for row in value.source_dispositions
               if type(row.construction_ref) is OriginalExpressionElementId

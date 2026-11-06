@@ -224,12 +224,13 @@ The current Finland package-scope construction receives the independently
 requested original Finnish and Swedish publisher responses and every physical
 member before source-role filtering. It binds the Finnish main XML to the
 separately selected Body bytes and checks declared AKN manifestation/local
-component references. The earlier captured-census and documentary profiles
-remain explicit historical routes. Complete captured package accounting does
-not establish source-regime adequacy, interpret an opaque PDF, prove attachment
-absence across opaque media, or elaborate another language. The full-scope
-original receiver retains those blockers and does not acquire a checked origin
-or planner result from this source-only progress.
+component references. Each capture species has one current profile, derived
+from the capture; the earlier captured-census, documentary and package profiles
+were retired with no committed wire or root depending on them. Complete
+captured package accounting does not establish source-regime adequacy,
+interpret an opaque PDF, prove attachment absence across opaque media, or
+elaborate another language. For the whole captured source the full-scope
+original receiver retains those blockers and acquires no checked origin.
 
 The package boundary closes original and retained source-read graphs before
 request/profile comparisons, hashing or member decoding. Existing child owners
@@ -252,9 +253,38 @@ over the selected member's own carriers; the package-wide account still records
 every hit. A member with a read issue or an unclassified role is never outside
 the product. This is a scope declaration, not a finding that the excluded
 expression or manifestation is legally irrelevant, and a scoped account is
-never a whole-work admission: the whole-work consumer withholds it. Whether a
-Finnish-expression product is an acceptable claim for a checked origin is a
-product-definition decision reserved to the owner.
+never a multilingual admission.
+
+The owner ruled on 2026-11-06
+that the checked original of `2023/127` claims the Finnish expression as
+published in the main Finlex XML, and that its legal-state value is title +
+body + operative attachments. The source-scope owner applies that ruling as a
+reusable construction over the selected expression's syntax: the AKN `act`
+compartments (`meta`, `preface`, `preamble`, `conclusions`, and the Finlex
+`hcontainer name="conclusions"` in the body) and the document frame are
+documentary source evidence; `class`, `style` and `finlex:outline` on body or
+attachment elements are projection evidence; the body container, its
+transparent provisions wrapper and the title element are value frames; element
+occurrences inside admitted sections are legal content. Each disposition cites
+the ruling as its premise. Meaning-bearing value attributes (dates, element
+identifiers, temporal restrictions, references, omission and entry-into-force
+markers) receive no such disposition and keep the documentary-semantics
+blocker unless their own construction carries them. `2023/301` exercises the
+same construction with no statute-specific code and keeps exactly its six
+meaning-bearing body attributes unqualified.
+
+When the declared product's scope is checked with no blocker, the full-scope
+receiver mints `CheckedFinlandBaseOrigin` on the receipt's
+`full_work_checked_origin`, after its own checks: the regime names the declared
+product, work and one revision binding; exactly one received work title; the
+composition's cited programme receipt holds exactly the selected expression's
+AKN body sections, once each, in source order, on that revision, with one
+programme member per section; operative attachments are proved absent. Any
+refused account, remaining blocker, undeclared product, or failed origin check
+withholds at that boundary. A consumer receives the origin only by
+`check_finland_base_origin`, which recomputes it from the original operands.
+The origin carries the cited programme and its source-owned temporal claims;
+it plans no genesis wave and is not a `BaseHistoryOrigin`.
 
 The current package documentary profile derives declared title and printed
 role/person values from bounded canonical source frames, including the actual
@@ -262,18 +292,16 @@ Finlex conclusions/signatures containers. It receives each exact field against
 its original physical occurrence, work, language and digest; it does not infer
 office identity, signature validity, authority or legal time. Failed modern
 frame qualification does not fall back to an older literal/coordinate pin.
-The earlier captured, documentary and package profiles remain explicit historical
-routes. Generic field evidence does not replace Source5's exact-source temporal
+Generic field evidence does not replace Source5's exact-source temporal
 and grouping propositions or close source-regime, compartment, transformation,
 initial-state or full-origin obligations.
 
-The captured-census route currently defaults to `DOCUMENTARY_V6`. In addition
+The captured-census route uses `DOCUMENTARY_V6`. In addition
 to its source-local references and canonical FRBR URI declarations, it receives
 declared source lifecycle dates and expression-local element identifiers at
 their original occurrences. A declared source date is not a planner-resolved
 legal instant, and an expression-local identifier is not legal entity identity
-or cross-expression equivalence. The explicit earlier documentary profiles
-remain available. This route still retains source-regime and other outstanding
+or cross-expression equivalence. This route still retains source-regime and other outstanding
 full-scope blockers; captured member accounting and matching source bytes do
 not establish publisher-product completeness or a checked full origin.
 

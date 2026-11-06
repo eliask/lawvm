@@ -2,8 +2,10 @@
 
 The receiver reads the genesis computation the programme already holds.
 It returns that original's legal content and structural placement, or
-withholds the original. It does not change ``OBSERVATION_ONLY``, set
-``full_work_checked_origin``, or mint ``CheckedFinlandBaseOrigin``.
+withholds the original. It does not change ``OBSERVATION_ONLY``. Only the
+full-scope receiver sets ``full_work_checked_origin`` and mints
+``CheckedFinlandBaseOrigin``, for a declared and exactly qualified product
+whose checked source scope has no blocker.
 
 Owned bytes are not original-enactment source selection. The join leaves
 the base-source-set horizon unresolved unless
@@ -48,7 +50,7 @@ original effective on its retained date.
 
 
 import contextvars
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
@@ -57,6 +59,7 @@ if TYPE_CHECKING:
         OriginalSourceScopeComputation,
         OriginalSourceScopeRequest,
         QualifiedFinnishOriginalRegime,
+        SourceRegimeProductKind,
     )
     from lawvm.finland.enactment_genesis.body_fragment_composition import (
         FinlandBaseBodyFragmentComputation,
@@ -146,6 +149,7 @@ class WholeWorkOriginalWithholdReason(StrEnum):
     SOURCE_PLACEMENT_UNRESOLVED = "source_placement_unresolved"
     CONTRIBUTION_PROFILE_UNAVAILABLE = "contribution_profile_unavailable"
     FULL_SOURCE_SCOPE_UNQUALIFIED = "full_source_scope_unqualified"
+    CHECKED_ORIGIN_UNQUALIFIED = "checked_origin_unqualified"
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,9 +203,68 @@ class ConsumedOriginalSection:
                 raise ValueError("original section has no source order")
 
 
+FI_CHECKED_BASE_ORIGIN_FINNISH_EXPRESSION_V1 = "fi.checked_base_origin.finnish_expression_as_published.v1"
+_CHECKED_BASE_ORIGIN_DOMAIN = "lawvm.fi.checked_base_origin.v1"
+
+
+@dataclass(frozen=True, slots=True)
+class CheckedFinlandBaseOrigin:
+    """Checked full-work base origin of one declared Finnish-expression product.
+
+    Minted only by ``consume_full_scope_whole_work_original`` after the
+    source-scope checker recomputed the scope from the original operands,
+    every scope blocker cleared, and this receiver's own population checks
+    passed. The legal-state value is ``title`` + ``sections`` (the body) +
+    ``operative_attachments``, proved absent over the selected expression.
+    Documentary compartments and presentational attributes stay on the
+    source account as evidence. ``programme`` is the cited genesis programme
+    and ``source_owned_closure`` its source-owned temporal claims; neither is
+    a planned genesis wave or an effective legal state. The product is the
+    Finnish expression as published, never multilingual or rectified.
+    A consumer receives an origin only through ``check_finland_base_origin``.
+    """
+
+    profile_id: str
+    work_id: str
+    product: "SourceRegimeProductKind"
+    source_regime: "QualifiedFinnishOriginalRegime"
+    legal_state_profile_premise: str
+    title: str
+    sections: tuple["ConsumedOriginalSection | ConstructedOriginalSection", ...]
+    operative_attachments: tuple[()]
+    programme: "FragmentProgrammeCheckedReference"
+    source_owned_closure: "SourceOwnedProgrammeClosure"
+    origin_root: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        if self.profile_id != FI_CHECKED_BASE_ORIGIN_FINNISH_EXPRESSION_V1:
+            raise ValueError("checked base origin profile")
+        if self.operative_attachments != ():
+            raise ValueError("checked base origin carries no unconstructed attachment")
+        if type(self.title) is not str or not self.title or not self.sections:
+            raise ValueError("checked base origin requires its title and body")
+        object.__setattr__(self, "origin_root", leaf_hash(_CHECKED_BASE_ORIGIN_DOMAIN, {
+            "profile_id": self.profile_id,
+            "work_id": self.work_id,
+            "product": self.product.value,
+            "revision_id": self.source_regime.revision_id,
+            "fin_main_xml_digest": self.source_regime.fin_main_xml_digest,
+            "correction_collection_digest": self.source_regime.correction_collection_digest,
+            "legal_state_profile_premise": self.legal_state_profile_premise,
+            "title": self.title,
+            "sections": [
+                [section.section_eid, section.section_occurrence_id, section.source_order, section.content_root]
+                for section in self.sections
+            ],
+            "operative_attachments": [],
+            "programme_reference_root": self.programme.reference_root,
+            "source_owned_closure_root": self.source_owned_closure.owner_account_root,
+        }))
+
+
 @dataclass(frozen=True, slots=True)
 class WholeWorkOriginalConsumption:
-    """Programme receipt of one original. Not a checked-origin mint.
+    """Programme receipt of one original.
 
     ``source_owned_closure`` is present only when the one composition already
     admitted a fixed date. That date is not an effective state. The
@@ -226,10 +289,20 @@ class WholeWorkOriginalConsumption:
     # freshly agreed; it never promotes a narrow component into the
     # full-work claim, which still withholds on its own blockers.
     qualified_source_regime: "QualifiedFinnishOriginalRegime | None" = None
+    # Set only by the full-scope receiver for a declared, qualified product.
+    full_work_checked_origin: CheckedFinlandBaseOrigin | None = None
 
     def __post_init__(self) -> None:
-        if hasattr(self, "full_work_checked_origin"):
-            raise ValueError("full_work_checked_origin is not this receipt")
+        origin = self.full_work_checked_origin
+        if origin is not None and (
+            type(origin) is not CheckedFinlandBaseOrigin
+            or self.status is not WholeWorkOriginalConsumptionStatus.CONSUMED
+            or origin.work_id != self.work_id
+            or origin.sections != self.sections
+            or origin.programme != self.checked_programme
+            or origin.source_regime != self.qualified_source_regime
+        ):
+            raise ValueError("full_work_checked_origin does not join this receipt")
         if self.source_owned_closure is not None:
             from lawvm.finland.enactment_genesis.body_fragment_composition import (
                 SourceOwnedProgrammeClosure,
@@ -1267,31 +1340,168 @@ def consume_full_scope_whole_work_original(
     composition: FinlandBaseBodyFragmentComputation,
     source_scope: OriginalSourceScopeComputation,
 ) -> WholeWorkOriginalConsumption:
-    """Full-source eligibility is distinct from the existing reading receipt.
+    """Full-source eligibility, and the checked origin for a declared product.
 
     Original capture/expected inputs are held separately from the proposed
-    scope computation. Missing source-regime/documentary laws withhold here;
-    no citation, empty issues or retained BODY9 reading can stand in for them.
-    This entry does not mint a checked origin or change any planner status.
+    scope computation, which the scope checker recomputes. Any refusal or
+    remaining scope blocker withholds here; no citation, empty issues or
+    retained BODY9 reading can stand in for them. A declared and exactly
+    qualified product whose scope has no blocker receives the composition's
+    checked programme receipt with ``full_work_checked_origin`` set, but only
+    when this receiver's own title, section-population and programme checks
+    pass; otherwise it withholds with ``CHECKED_ORIGIN_UNQUALIFIED``. This
+    entry changes no planner status and plans no genesis wave.
     """
     from lawvm.finland.enactment_genesis.original_source_scope import (
         check_original_source_scope,
     )
 
     issues = check_original_source_scope(request, composition, source_scope)
-    # A declared product is a narrower claim than this whole-work relation: its
-    # account is evidence for a scoped receiver, never a full-scope admission.
-    if issues or source_scope.blockers or request.claimed_product is not None:
-        return WholeWorkOriginalConsumption(
-            consumption_status=WholeWorkOriginalConsumptionStatus.WITHHELD,
-            work_id=request.original.work_id,
-            full_work_claim=EnactmentGenesisFullWorkClaim.WITHHELD_FRONTIER,
-            sections=(),
-            withhold_reason=(WholeWorkOriginalWithholdReason.CHECK_REFUSED if issues
-                             else WholeWorkOriginalWithholdReason.FULL_SOURCE_SCOPE_UNQUALIFIED),
-            qualified_source_regime=None if issues else source_scope.qualified_regime,
+    if issues or source_scope.blockers:
+        return _withheld_full_scope(
+            request.original.work_id,
+            WholeWorkOriginalWithholdReason.CHECK_REFUSED if issues
+            else WholeWorkOriginalWithholdReason.FULL_SOURCE_SCOPE_UNQUALIFIED,
+            None if issues else source_scope.qualified_regime,
         )
-    return consume_whole_work_original(composition.observation_genesis)
+    if request.claimed_product is None:
+        return consume_whole_work_original(composition.observation_genesis)
+    origin = _checked_finnish_base_origin(request, composition, source_scope)
+    if origin is None:
+        return _withheld_full_scope(
+            request.original.work_id, WholeWorkOriginalWithholdReason.CHECKED_ORIGIN_UNQUALIFIED,
+            source_scope.qualified_regime,
+        )
+    return replace(
+        composition.whole_work_original,
+        qualified_source_regime=origin.source_regime,
+        full_work_checked_origin=origin,
+    )
+
+
+def check_finland_base_origin(
+    request: OriginalSourceScopeRequest,
+    composition: FinlandBaseBodyFragmentComputation,
+    source_scope: OriginalSourceScopeComputation,
+    origin: object,
+) -> bool:
+    """Receive a checked origin: recompute it from the original operands.
+
+    The supplied value is compared with the origin this receiver derives;
+    an equal hash or a self-consistent carrier is not that acceptance.
+    """
+    if type(origin) is not CheckedFinlandBaseOrigin:
+        return False
+    received = consume_full_scope_whole_work_original(request, composition, source_scope)
+    return received.full_work_checked_origin is not None and received.full_work_checked_origin == origin
+
+
+def _withheld_full_scope(
+    work_id: str,
+    reason: WholeWorkOriginalWithholdReason,
+    regime: "QualifiedFinnishOriginalRegime | None",
+) -> WholeWorkOriginalConsumption:
+    return WholeWorkOriginalConsumption(
+        consumption_status=WholeWorkOriginalConsumptionStatus.WITHHELD,
+        work_id=work_id,
+        full_work_claim=EnactmentGenesisFullWorkClaim.WITHHELD_FRONTIER,
+        sections=(),
+        withhold_reason=reason,
+        qualified_source_regime=regime,
+    )
+
+
+def _checked_finnish_base_origin(
+    request: OriginalSourceScopeRequest,
+    composition: FinlandBaseBodyFragmentComputation,
+    source_scope: OriginalSourceScopeComputation,
+) -> CheckedFinlandBaseOrigin | None:
+    """The receiver's own origin checks over an already-checked clean scope.
+
+    The exact-source regime must name the declared product, this work and
+    one revision binding with its digest. The title is the one received
+    work-title occurrence of that revision. The body is the composition's
+    checked programme receipt, whose sections must be exactly the selected
+    expression's AKN body sections, once each, in source order, all on that
+    revision, with one programme member per section. Operative attachments
+    are absent: the scope proved their absence over this expression and every
+    attachment occurrence would otherwise have stayed unqualified.
+    """
+    from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import (
+        FragmentProgrammeCitationOutcome,
+    )
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import WorkTitleEvidence
+    from lawvm.finland.enactment_genesis.original_source_scope import (
+        FI_LEGAL_STATE_PROFILE_PREMISE,
+        OriginalSourceDispositionKind,
+        selected_body_section_eids,
+    )
+
+    original = request.original
+    regime = source_scope.qualified_regime
+    if (
+        regime is None
+        or regime.product is not request.claimed_product
+        or regime.work_id != original.work_id
+        or regime.source_horizon is not original.source_horizon
+    ):
+        return None
+    bindings = tuple(
+        binding for binding in original.revision_syntax_bindings
+        if binding.revision_id == regime.revision_id
+        and binding.owned_bytes_digest == regime.fin_main_xml_digest
+        and binding.syntax is not None
+    )
+    if len(bindings) != 1 or len(original.revision_syntax_bindings) != 1:
+        return None
+    syntax = bindings[0].syntax
+    assert syntax is not None
+    titles = tuple(
+        row.construction_ref for row in source_scope.source_dispositions
+        if row.revision_id == regime.revision_id and row.channel == "element_text"
+        and row.terminal is OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE
+        and type(row.construction_ref) is WorkTitleEvidence
+    )
+    if len(titles) != 1:
+        return None
+    title = titles[0]
+    assert type(title) is WorkTitleEvidence
+    received = composition.whole_work_original
+    programme = received.checked_programme
+    sections = received.sections
+    if (
+        received.status is not WholeWorkOriginalConsumptionStatus.CONSUMED
+        or received.work_id != original.work_id
+        or programme is None
+        or programme.outcome is not FragmentProgrammeCitationOutcome.CITED
+        or programme.blockers
+        or programme.work_id != original.work_id
+        or len(programme.temporal_projections) != len(sections)
+    ):
+        return None
+    eids = tuple(section.section_eid for section in sections)
+    expected_eids = selected_body_section_eids(syntax)
+    if (
+        expected_eids is None
+        or eids != expected_eids
+        or len(set(eids)) != len(eids)
+        or len({section.section_occurrence_id for section in sections}) != len(sections)
+        or any(section.revision_id != regime.revision_id for section in sections)
+        or [section.source_order for section in sections] != list(range(len(sections)))
+    ):
+        return None
+    return CheckedFinlandBaseOrigin(
+        profile_id=FI_CHECKED_BASE_ORIGIN_FINNISH_EXPRESSION_V1,
+        work_id=original.work_id,
+        product=regime.product,
+        source_regime=regime,
+        legal_state_profile_premise=FI_LEGAL_STATE_PROFILE_PREMISE,
+        title=title.title,
+        sections=sections,
+        operative_attachments=(),
+        programme=programme,
+        source_owned_closure=composition.source_owned_closure,
+    )
 
 
 def owned_original_source_universe(work_id: str) -> OriginalEnactmentUniverse | None:
