@@ -6666,3 +6666,49 @@ def bm.many(cs: +List<bk.Cl>, +all: +List<tm.Op>, +d: Nat, +t: Nat) -> {bk.resol
 
 def Laws.disagreement_stays_unresolved(cs, all, d, t):
   bm.many(cs, all, d, t)
+
+# ---------------------------------------------------------------------------
+# Operation identity (bucket.bend uniq / mslot.id / mslot.tnt).
+# ---------------------------------------------------------------------------
+
+def bi.id_skip(u: Bool, +cs: +List<bk.Cl>, +all: +List<tm.Op>, +o: tm.Op, +before: +List<tm.Op>, +rest: +List<Nat>,
+               +h: {u == False{} : Bool}) -> {bk.mslot.id(u, cs, all, o, before, rest) == rest : +List<Nat>}:
+  match u:
+    case True{}:
+      absurd({bk.mslot.id(True{}, cs, all, o, before, rest) == rest : +List<Nat>}, tf_empty(h))
+    case False{}:
+      {==}
+
+def Laws.ambiguous_identity_slot_withheld(o, t, cs, all, before, h):
+  bi.id_skip(bk.uniq(o, all), cs, all, o, before, bk.mplan.go(t, cs, all, bk.snoc(before, o)), h)
+
+def bi.tnt_skip(u: Bool, +cs: +List<bk.Cl>, +all: +List<tm.Op>, +o: tm.Op, +before: +List<tm.Op>, +rest: +List<Nat>,
+                +h: {u == False{} : Bool}) -> {bk.mslot.tnt(u, cs, all, o, before, rest) == rest : +List<Nat>}:
+  match u:
+    case True{}:
+      absurd({bk.mslot.tnt(True{}, cs, all, o, before, rest) == rest : +List<Nat>}, tf_empty(h))
+    case False{}:
+      {==}
+
+def bi.part_skip(b: Bool, +cs: +List<bk.Cl>, +all: +List<tm.Op>, +o: tm.Op, +before: +List<tm.Op>, +rest: +List<Nat>,
+                 +hc: {b == True{} : Bool},
+                 +ht: {bk.all_uniq(bk.kparts(all, all, tm.op.date(o), tm.op.target(o)), all) == False{} : Bool}) ->
+                {bk.mslot(b, cs, all, o, before, rest) == rest : +List<Nat>}:
+  match b:
+    case True{}:
+      bi.tnt_skip(bk.all_uniq(bk.kparts(all, all, tm.op.date(o), tm.op.target(o)), all), cs, all, o, before, rest, ht)
+    case False{}:
+      absurd({bk.mslot(False{}, cs, all, o, before, rest) == rest : +List<Nat>}, ft_empty(hc))
+
+def bi.slot_skip(u: Bool, +cs: +List<bk.Cl>, +all: +List<tm.Op>, +o: tm.Op, +before: +List<tm.Op>, +rest: +List<Nat>,
+                 +hc: {bk.conf_any(o, all) == True{} : Bool},
+                 +ht: {bk.all_uniq(bk.kparts(all, all, tm.op.date(o), tm.op.target(o)), all) == False{} : Bool}) ->
+                {bk.mslot.id(u, cs, all, o, before, rest) == rest : +List<Nat>}:
+  match u:
+    case True{}:
+      bi.part_skip(bk.conf_any(o, all), cs, all, o, before, rest, hc, ht)
+    case False{}:
+      {==}
+
+def Laws.ambiguous_bucket_participant_withheld(o, t, cs, all, before, hc, ht):
+  bi.slot_skip(bk.uniq(o, all), cs, all, o, before, bk.mplan.go(t, cs, all, bk.snoc(before, o)), hc, ht)

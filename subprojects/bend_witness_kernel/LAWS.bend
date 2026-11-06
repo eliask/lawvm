@@ -970,3 +970,29 @@ law disagreement_stays_unresolved:
   for +d: Nat
   for +t: Nat
   {bk.resolve(cs, all, d, t, bk.RMany{}) == bk.RMany{} : bk.Res}
+
+# ---------------------------------------------------------------------------
+# Operation identity (bucket.bend uniq / mslot.id / mslot.tnt; production
+# differential against order_ops, part 2 of bucket_multi_differential).  An
+# op whose id is missing (0n) or shared adds no accepted entry, and neither
+# does a participant of a bucket that holds such an op.
+# ---------------------------------------------------------------------------
+
+law ambiguous_identity_slot_withheld:
+  for +o: tm.Op
+  for +t: +List<tm.Op>
+  for +cs: +List<bk.Cl>
+  for +all: +List<tm.Op>
+  for +before: +List<tm.Op>
+  {bk.uniq(o, all) == False{} : Bool} ->
+  {bk.mplan.go(Con{o, t}, cs, all, before) == bk.mplan.go(t, cs, all, bk.snoc(before, o)) : +List<Nat>}
+
+law ambiguous_bucket_participant_withheld:
+  for +o: tm.Op
+  for +t: +List<tm.Op>
+  for +cs: +List<bk.Cl>
+  for +all: +List<tm.Op>
+  for +before: +List<tm.Op>
+  {bk.conf_any(o, all) == True{} : Bool} ->
+  {bk.all_uniq(bk.kparts(all, all, tm.op.date(o), tm.op.target(o)), all) == False{} : Bool} ->
+  {bk.mplan.go(Con{o, t}, cs, all, before) == bk.mplan.go(t, cs, all, bk.snoc(before, o)) : +List<Nat>}

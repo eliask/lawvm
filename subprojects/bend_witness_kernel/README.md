@@ -503,9 +503,13 @@ a recognized basis, and production validation decides whether it binds. On
 every row, the accepted op ids, in order, from production `order_ops` equal
 `bk.plan`.
 
-### Several buckets, several claims, duplicate op ids — `bk.mplan`
+### Several buckets, several claims, duplicate and missing op ids — `bk.mplan`
 
 `bk.mplan` composes the same per-bucket reorder over a whole op list:
+- an op whose id is missing (`0n`) or held by another op of the list is
+  withheld (`bk.uniq`), and so is every participant of a bucket that has
+  such a participant (`bk.all_uniq` over `bk.kparts`): no claim binds that
+  bucket;
 - every (date, target) bucket is resolved on its own;
 - a claim binds its bucket when its act set equals the bucket's
   participant acts and `bk.binds` holds;
@@ -523,9 +527,11 @@ an op id stay distinguishable.
 | `claim_for_other_bucket_ignored` | a claim for another (date, target) does not touch a bucket's resolution |
 | `claim_order_independent` | swapping two adjacent claims, at any position, gives the same resolution: claim list order never chooses a winner |
 | `disagreement_stays_unresolved` | once two binding claims disagree, no further claim resolves the bucket |
+| `ambiguous_identity_slot_withheld` | an op whose id is missing or shared adds no accepted entry |
+| `ambiguous_bucket_participant_withheld` | a participant of a bucket that holds an op with a missing or shared id adds no accepted entry |
 
 Production differential (`bucket_multi_differential`), against
-`order_ops` with real claims. 69202 rows in two parts.
+`order_ops` with real claims. 72514 rows in two parts.
 
 Part 1, several buckets and claims:
 - ops are drawn from target section 1/2 x act {A, B} x
@@ -535,18 +541,22 @@ Part 1, several buckets and claims:
   set {A, C}); and every pair of the winner_op_id-free claims (agreeing,
   disagreeing and cross-bucket pairs).
 
-Part 2, duplicate op ids: lists of length 2..3 whose op-id patterns repeat
-an id, with claims naming each id.
+Part 2, duplicate and missing op ids: lists of length 2..3 whose op-id
+patterns repeat an id or leave it empty, with claims naming each non-empty
+id.
 
 Rows by class:
 - part 1: 52582 in order, 8340 withheld, 2484 reordered;
-- part 2: 4132 in order, 1140 withheld, 524 reordered.
+- part 2: 3216 with every op withheld, 5892 with some op kept (a
+  unique-id op outside the ambiguous op's bucket); none reordered.
 
 On every row, the accepted ops in order equal `bk.mplan`.
 
-Production observation (O12, findings report): duplicate op ids do not
-refuse. Only a winner_op_id naming a duplicated id is rejected. Otherwise
-the conflict is reordered, and the only trace is
+O12 (findings report) is closed in production: `order_ops` withholds
+every occurrence with a missing or duplicated op id, and every participant
+of a same-moment conflict that contains one, under
+`APPLY.OPERATION_IDENTITY_AMBIGUOUS`. Before the fix such a conflict was
+reordered under a claim (524 part-2 rows), and the only trace was
 `operation_identity_status = "missing_or_duplicate_op_ids"`.
 
 Not modeled:
@@ -965,7 +975,7 @@ reasons and base content mismatch. The checker is not part of any gate.
 | selection | `index_lookup_agrees`, `scoped_index_agrees` | proved; production-differential (production no-index scoped traversal diverges: disclosed) |
 | zero-output vs unresolved | `derive_noop_requires_declaration` | proved; production-differential |
 | same-instant planning (§1.7) | `conflict_symmetric`, `same_act_never_conflicts`, `plan_order_independent`, `conflict_withheld_without_precedence`, `precedence_winner_last`, `precedence_nonparticipant_withheld` | proved; production-differential (winner branch with real precedence claims) |
-| same-instant buckets (§1.7) | `bucket_reorder_conserves`, `bucket_winner_op_last`, `bucket_unbound_withholds`, `bucket_bound_keeps_others`, `duplicate_winner_op_never_binds`, `claim_for_other_bucket_ignored`, `claim_order_independent`, `disagreement_stays_unresolved` | proved; production-differential (one bucket of up to 4 ops; several buckets and claims; duplicate op ids, O12) |
+| same-instant buckets (§1.7) | `bucket_reorder_conserves`, `bucket_winner_op_last`, `bucket_unbound_withholds`, `bucket_bound_keeps_others`, `duplicate_winner_op_never_binds`, `claim_for_other_bucket_ignored`, `claim_order_independent`, `disagreement_stays_unresolved`, `ambiguous_identity_slot_withheld`, `ambiguous_bucket_participant_withheld` | proved; production-differential (one bucket of up to 4 ops; several buckets and claims; duplicate and missing op ids, O12) |
 | temporary activation / cessation | `temporary_not_yet_before_activation`, `temporary_governs_in_window`, `cessation_is_background_selection` | proved; production-differential (two-rail selection) |
 | PIT selection | `successor_on_instant`, `not_yet_before_instant`, `successor_persists`, `unresolved_never_successor`, `unknown_activation_never_not_yet`, `select_order_independent` | proved; MODEL-ONLY |
 | commitment strength | `full_root_refines_v0`, `v0_conflates_restrict_start_date` | proved; production-differential |

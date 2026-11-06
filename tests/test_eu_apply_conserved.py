@@ -617,6 +617,74 @@ def test_replay_statute_withholds_same_moment_conflicts_before_apply_and_timelin
     )
 
 
+def test_replay_statute_withholds_duplicate_op_ids_before_apply(monkeypatch, tmp_path) -> None:
+    """§1.8/§2.9: a population with a shared op_id reaches the public replay
+    entry, and ordering withholds both occurrences before any op-id-keyed
+    consumer (the conserved apply partition, the timeline input).  The unique
+    operation still replays; nothing is silently dropped."""
+    from lawvm.core.op_ordering import OPERATION_IDENTITY_AMBIGUOUS_RULE_ID
+    from lawvm.eu.pipeline import EUReplayPipeline
+
+    baseline = _baseline_statute()
+    (tmp_path / "32000R0000_baseline.xhtml").write_text("<dummy/>")
+    first_dup = _replace_op(
+        op_id="dup", sequence=1, section_label="1", text="Text from act 488.", source_id="32017R0488"
+    )
+    # Same affecting act: no cross-act same-moment conflict, so only the
+    # identity check stands between the shared id and the apply partition.
+    second_dup = _replace_op(
+        op_id="dup", sequence=2, section_label="1", text="Second text from act 488.",
+        source_id="32017R0488",
+    )
+    solo = _replace_op(
+        op_id="solo", sequence=3, section_label="2", text="Solo replacement.", source_id="32017R0489"
+    )
+    first_dup, second_dup, solo = (
+        replace(op, source=OperationSource(statute_id=op.source.statute_id, effective="2017-03-23"))
+        for op in (first_dup, second_dup, solo)
+        if op.source is not None
+    )
+    synthesized_ops = [first_dup, second_dup, solo]
+
+    monkeypatch.setattr(
+        EUReplayPipeline, "compile_ops_for_statute", lambda _self, _celex: synthesized_ops
+    )
+    monkeypatch.setattr(
+        "lawvm.eu.pipeline.parse_eu_regulation_ir", lambda _path, celex: baseline
+    )
+    apply_inputs: list[list[str]] = []
+
+    def spy_apply_eu_ops_conserved(base_arg, ops, **kwargs):
+        apply_inputs.append([op.op_id for op in ops])
+        return apply_eu_ops_conserved(base_arg, ops, **kwargs)
+
+    monkeypatch.setattr("lawvm.eu.pipeline.apply_eu_ops_conserved", spy_apply_eu_ops_conserved)
+
+    result = EUReplayPipeline(cache_dir=tmp_path).replay_statute("32000R0000")
+
+    assert result.error is None
+    assert [op.op_id for op in result.ops] == ["solo"]
+    assert result.apply_filter_result is not None
+    assert result.apply_filter_result.accepted_items == (solo,)
+    rejected = result.apply_filter_result.rejected_items
+    assert [item.item for item in rejected] == [first_dup, second_dup]
+    assert {item.reason_code for item in rejected} == {OPERATION_IDENTITY_AMBIGUOUS_RULE_ID}
+    assert all(item.blocking for item in rejected)
+    identity_rows = [
+        row for row in result.adjudications if row.kind == OPERATION_IDENTITY_AMBIGUOUS_RULE_ID
+    ]
+    assert [row.detail["input_occurrence_index"] for row in identity_rows] == [0, 1]
+    assert [row.detail["target"] for row in identity_rows] == [
+        str(first_dup.target),
+        str(second_dup.target),
+    ]
+    assert [row.op_id for row in identity_rows] == ["", ""]
+    # The op-id-keyed conserved apply partition saw only the unique id; it
+    # used to raise on the shared one and abort the whole replay.
+    assert apply_inputs == [["solo"]]
+    assert result.replayed is not None
+
+
 def test_replay_statute_propagates_partial_adjudications_on_apply_raise(
     monkeypatch, tmp_path
 ) -> None:
