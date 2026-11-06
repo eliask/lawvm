@@ -351,6 +351,10 @@ Frontiers carried with this adapter:
   revision into a persisted closure refusal; the generic
   `AddressClosedClosureUnavailable` has no revision field, so any other
   persisted refusal must carry the revision itself.
+- Core class predicate. The core V1 attr profile still treats a source `class`
+  attribute as projection evidence whatever its value; only the FI scope
+  closes `class` by value. Any other minter must classify `class` by value
+  before core, or core needs its own value predicate.
 
 For `2023/127` the derived parse equals the replay base, every one of the 25
 seeded loci reaches an equal value node, and the slot fills; the cut owner's
