@@ -197,14 +197,18 @@ def _alter_ancillary(payload, mutation):
         child = etree.SubElement(root[0], f"{{{ns}}}p")
         child.text = "Unclassified added Swedish source evidence."
     elif mutation == "metadata":
-        root.find(f".//{{{ns}}}FRBRWork/{{{ns}}}FRBRdate").set("unclassified", "extra")
+        date = root.find(f".//{{{ns}}}FRBRWork/{{{ns}}}FRBRdate")
+        assert date is not None
+        date.set("unclassified", "extra")
     elif mutation == "namespace":
         root[0].set("{urn:scope-review}extra", "unclassified")
     elif mutation == "outside":
         root.addprevious(etree.ProcessingInstruction("scope-review", "unknown leading instruction"))
         root.addnext(etree.Comment("unknown trailing comment"))
     elif mutation == "tail":
-        root[0].find(f"{{{ns}}}preamble").tail = "Unknown ancillary tail."
+        preamble = root[0].find(f"{{{ns}}}preamble")
+        assert preamble is not None
+        preamble.tail = "Unknown ancillary tail."
     else:
         raise AssertionError(mutation)
     return etree.tostring(root.getroottree())
@@ -267,6 +271,7 @@ def test_identical_finnish_bytes_at_swedish_locator_cannot_gain_finnish_legal_jo
     assert ancillary and all(row.source_digest == hashlib.sha256(native.payload).hexdigest() for row in ancillary)
     assert all(row.revision_id is None for row in ancillary)
     assert not any(row.terminal is scope.OriginalSourceDispositionKind.LEGAL_CONTRIBUTION for row in ancillary)
+    assert candidate.absence is not None
     assert any("source_expression_context_unqualified" in value for value in candidate.absence.assessment.unresolved_obligations)
     assert original.consume_full_scope_whole_work_original(request, native.composition, candidate).withhold_reason is original.WholeWorkOriginalWithholdReason.FULL_SOURCE_SCOPE_UNQUALIFIED
 
@@ -296,6 +301,7 @@ def test_duplicate_reads_and_unsupported_xml_keep_population_before_filter(nativ
     first, second = capture.queries
     duplicate = replace(capture, queries=(replace(first, reads=first.reads * 2), second))
     account = scope.produce_original_source_scope(scope.OriginalSourceScopeRequest(native.request, duplicate), native.composition)
+    assert account.absence is not None
     assert len(account.absence.reads) == 3
     assert sum(row.channel == "read" for row in account.source_dispositions) == 3
     assert sum(row.source_locator == FI and row.channel == "structure" for row in account.source_dispositions) == 396
@@ -312,6 +318,7 @@ def test_invalid_work_key_does_not_drop_returned_read_values(native, capture):
     second = _replace_read(first, FI.replace("main.xml", "media/a.pdf"), b"pdf-B")
     a = scope.produce_original_source_scope(scope.OriginalSourceScopeRequest(native.request, first), native.composition)
     b = scope.produce_original_source_scope(scope.OriginalSourceScopeRequest(native.request, second), native.composition)
+    assert a.absence is not None
     assert len(a.absence.reads) == 3 and a != b
     assert "work_id_not_a_closed_locator_key" in a.absence.assessment.unresolved_obligations
 
@@ -358,6 +365,7 @@ def test_original_source_context_changes_cannot_reuse_absence(native, capture, m
 def test_malformed_scope_graph_refuses_at_actual_original(native, capture):
     request = scope.OriginalSourceScopeRequest(native.request, capture)
     candidate = scope.produce_original_source_scope(request, native.composition)
+    assert candidate.absence is not None
     for changed in (replace(candidate, blockers=("source_regime_adequacy_unqualified",)),
                     replace(candidate, source_dispositions=candidate.source_dispositions[1:]),
                     replace(candidate, absence=replace(candidate.absence, assessment=replace(candidate.absence.assessment, search_ran=1)))):
@@ -371,6 +379,7 @@ def test_equal_string_enum_forgeries_cannot_choose_scope_or_absence(native, capt
     fake_blocker = str.__new__(scope.OriginalSourceScopeBlocker, candidate.blockers[0].value)
     assert fake_blocker == candidate.blockers[0] and fake_blocker is not candidate.blockers[0]
     fake_status = str.__new__(absence.AbsenceCompartmentStatus, "absence_checked")
+    assert candidate.absence is not None
     forged_absence = replace(candidate.absence, assessment=replace(candidate.absence.assessment, attachment_status=fake_status))
     for changed in (replace(candidate, blockers=(fake_blocker, *candidate.blockers[1:])),
                     replace(candidate, absence=forged_absence)):
