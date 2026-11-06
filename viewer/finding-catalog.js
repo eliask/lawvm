@@ -3,7 +3,7 @@
 //   uv run python scripts/generate_viewer_finding_catalog.py
 // or the matching registry ratchet test.
 window.LAWVM_FINDING_CATALOG = {
-  "count": 432,
+  "count": 435,
   "findings": {
     "APPLY.ATOMIC_SUBSECTION_RELABEL_EXPIRED_TERMINAL_CONSUMED": {
       "description": "an atomic subsection relabel consumed one occupied terminal slot whose exact typed replay-history owner had expired",
@@ -2093,6 +2093,14 @@ window.LAWVM_FINDING_CATALOG = {
       "phase": "apply",
       "role": "violation"
     },
+    "FI.COMMENCEMENT_PROVISION_OPERATIVE_CLAUSE_UNACCOUNTED": {
+      "description": "a governed voimaantulosäännös repeal clause produced no lowerable target and was not dropped silently",
+      "enforcement": "warn",
+      "family": "source_pathology",
+      "owner": "vts",
+      "phase": "frontend_extraction",
+      "role": "observation"
+    },
     "FI.COMMENCEMENT_PROVISION_PARAGRAPHIZED_REPEAL_FRAGMENT_UNPARSED": {
       "description": "paragraphized voimaantulosäännös source mentioned the parent statute but no single paragraph yielded a lowerable repeal fragment",
       "enforcement": "warn",
@@ -2111,6 +2119,14 @@ window.LAWVM_FINDING_CATALOG = {
     },
     "FI.COMMENCEMENT_PROVISION_SOURCE_UNREADABLE_OR_EMPTY": {
       "description": "voimaantulosäännös pre-scan could not inspect source XML or found no inspectable source containers",
+      "enforcement": "warn",
+      "family": "source_pathology",
+      "owner": "vts",
+      "phase": "frontend_extraction",
+      "role": "observation"
+    },
+    "FI.COMMENCEMENT_PROVISION_WHOLE_LAW_COMPLEMENT_UNRESOLVED": {
+      "description": "a whole-law repeal with excluded units stayed unresolved instead of repealing the excluded units",
       "enforcement": "warn",
       "family": "source_pathology",
       "owner": "vts",
@@ -3102,7 +3118,7 @@ window.LAWVM_FINDING_CATALOG = {
       "role": "obligation"
     },
     "TIME.FI_RECOGNIZER_EFFECT_HISTORY_COALESCED": {
-      "description": "Finland exact-manifest primary and uncovered-repeal compatibility emissions for one effect were conserved in one typed history-coalescence account",
+      "description": "Finland primary and uncovered-repeal recognizer emissions of one closed repeal-family pair, proven to share one source occurrence, were conserved in one typed history-coalescence account",
       "enforcement": "info",
       "family": "audit",
       "owner": "apply_loop_state",
@@ -3110,7 +3126,7 @@ window.LAWVM_FINDING_CATALOG = {
       "role": "observation"
     },
     "TIME.FI_SNAPSHOT_OWNERSHIP_ASYMMETRY_MERGED": {
-      "description": "Finland same-effect replacement emissions with unresolved versus complete-subtree snapshot ownership were conserved under complete-subtree semantics",
+      "description": "Finland same-effect replacement emissions of one proven source occurrence with unresolved versus complete-subtree snapshot ownership were conserved under complete-subtree semantics",
       "enforcement": "info",
       "family": "audit",
       "owner": "apply_loop_state",
@@ -3118,7 +3134,7 @@ window.LAWVM_FINDING_CATALOG = {
       "role": "observation"
     },
     "TIME.FI_SOURCE_COMPLETE_SCAFFOLD_HISTORY_MERGED": {
-      "description": "Finland exact-manifest source-complete chapter insert and redundant uncovered scaffold emissions were conserved under the source-complete row's ownership semantics",
+      "description": "Finland source-complete chapter insert and redundant uncovered scaffold emissions of one proven source occurrence were conserved under the source-complete row's ownership semantics",
       "enforcement": "info",
       "family": "audit",
       "owner": "apply_loop_state",
@@ -3243,6 +3259,14 @@ window.LAWVM_FINDING_CATALOG = {
       "family": "violation",
       "owner": "consistency",
       "phase": "check_consistency",
+      "role": "observation"
+    },
+    "TIME.SELECTED_ADDRESS_FILTERED_FROM_ACTIVE_SET": {
+      "description": "a selected PIT address was removed from the active set by a named filter; the issue is the rejected-lane receipt and is not a tombstone",
+      "enforcement": "warn",
+      "family": "audit",
+      "owner": "timeline",
+      "phase": "timeline",
       "role": "observation"
     },
     "TIME.TARGET_BOUND_FROM_ACTIVE_ANCESTOR": {

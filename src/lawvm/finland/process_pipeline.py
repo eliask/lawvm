@@ -7743,6 +7743,7 @@ def _process_muutoslaki_resolved_body(
             tuple(amendment_timeline_candidates),
             parent_statute_id=parent_id,
             amendment_id=amendment_id,
+            strict_profile=strict_profile,
         )
     )
     process_findings.extend(

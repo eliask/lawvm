@@ -1,3 +1,4 @@
+import hashlib
 import importlib
 from collections import OrderedDict
 from dataclasses import dataclass, replace
@@ -36,6 +37,7 @@ from lawvm.core.ir import (
     TextSelector,
     StructuralAction,
 )
+from lawvm.core.provenance import SourceAnchor
 from lawvm.core.stage_result import StageResult
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.operation_calculus import project_operation_identity
@@ -48,7 +50,10 @@ from lawvm.core.temporal import (
     TemporalScope,
 )
 from lawvm.replay_adjudication import SourceAdjudication
-from lawvm.finland.strict_profile import default_finland_strict_profile
+from lawvm.finland.strict_profile import (
+    FINLAND_INGESTION_V1,
+    default_finland_strict_profile,
+)
 from lawvm.core.observation_registry import (
     FINDING_REGISTRY,
     get_finding_spec,
@@ -68,7 +73,6 @@ from lawvm.finland.apply_loop_state import (
     FI_TIMELINE_HISTORY_SOURCE_COMPLETE_SCAFFOLD_MERGE_FINDING_KIND,
     FI_TIMELINE_HISTORY_SOURCE_COMPLETE_SCAFFOLD_MERGE_RULE_ID,
     coalesce_final_timeline_history_candidates,
-    finland_timeline_history_migration_manifest,
     timeline_history_coalescence_findings,
 )
 from lawvm.finland.ops import OpType, AmendmentOp, FailedOp, classify_legal_operation_conversion_skip
@@ -158,6 +162,19 @@ def _source_metadata_test_op() -> tuple[AmendmentOp, LegalOperation]:
     )
 
 
+def _timeline_history_test_anchor(
+    source_statute_id: str,
+    byte_offset: int = 120,
+) -> SourceAnchor:
+    quoted = b"one exact synthetic source clause"
+    return SourceAnchor(
+        source_artifact_id=source_statute_id,
+        byte_offset=byte_offset,
+        byte_len=len(quoted),
+        quote_hash="sha256:" + hashlib.sha256(quoted).hexdigest(),
+    )
+
+
 def _timeline_history_test_operation(
     *,
     op_id: str,
@@ -169,7 +186,20 @@ def _timeline_history_test_operation(
     payload: IRNode | None = None,
     snapshot_ownership: str = "unresolved",
     group_id: str = "synthetic-history-effect",
+    source_anchor: SourceAnchor | None | str = "default",
 ) -> LegalOperation:
+    """One synthetic final candidate; both members of a pair share one anchor.
+
+    The default anchor is the same exact byte span of the amendment for every
+    emission, so a pair built from two calls is one source occurrence.
+    """
+
+    anchor = (
+        _timeline_history_test_anchor(source_statute_id)
+        if source_anchor == "default"
+        else source_anchor
+    )
+    assert anchor is None or type(anchor) is SourceAnchor
     return LegalOperation(
         op_id=op_id,
         sequence=sequence,
@@ -181,6 +211,7 @@ def _timeline_history_test_operation(
             enacted="2099-01-01",
             effective="2099-02-01",
             raw_text="one exact synthetic source clause",
+            source_anchor=anchor,
         ),
         provenance_tags=(f"recognizer:{witness_rule_id}",),
         group_id=group_id,
@@ -194,163 +225,291 @@ def _timeline_history_test_operation(
     )
 
 
-def test_timeline_history_manifest_census_and_content_root_are_exact() -> None:
-    manifest = finland_timeline_history_migration_manifest()
+_TIMELINE_HISTORY_FAMILY_CASES = (
+    (
+        FI_TIMELINE_HISTORY_RECOGNIZER_EFFECT_COALESCENCE_RULE_ID,
+        StructuralAction.REPEAL,
+        LegalAddress(path=(("section", "99"),)),
+        "fi.repeal_vts_voimaantulo",
+        "fi.recovery.uncovered_kumotaan",
+        "unresolved",
+        "unresolved",
+    ),
+    (
+        FI_TIMELINE_HISTORY_RECOGNIZER_EFFECT_COALESCENCE_RULE_ID,
+        StructuralAction.REPEAL,
+        LegalAddress(path=(("chapter", "9"), ("section", "98a"))),
+        "fi.section_ref",
+        "fi.recovery.uncovered_kumotaan",
+        "unresolved",
+        "unresolved",
+    ),
+    (
+        FI_TIMELINE_HISTORY_SNAPSHOT_OWNERSHIP_ASYMMETRY_RULE_ID,
+        StructuralAction.REPLACE,
+        LegalAddress(path=(("chapter", "9"), ("section", "99"))),
+        "fi.recovery.uncovered_chapter_migrated_section_snapshot",
+        "section_insert_chapter_merge_absorb",
+        "complete_subtree",
+        "unresolved",
+    ),
+    (
+        FI_TIMELINE_HISTORY_SNAPSHOT_OWNERSHIP_ASYMMETRY_RULE_ID,
+        StructuralAction.REPLACE,
+        LegalAddress(path=(("chapter", "9"), ("section", "97"))),
+        "fi.recovery.uncovered_chapter_migrated_section_snapshot",
+        "fi.section_ref",
+        "complete_subtree",
+        "unresolved",
+    ),
+    (
+        FI_TIMELINE_HISTORY_SOURCE_COMPLETE_SCAFFOLD_MERGE_RULE_ID,
+        StructuralAction.INSERT,
+        LegalAddress(path=(("chapter", "9a"),)),
+        "fi.timeline.source_complete_chapter_insert_occupied_replacement.v1",
+        "fi.recovery.uncovered_chapter_scaffold",
+        "unresolved",
+        "unresolved",
+    ),
+    (
+        FI_TIMELINE_HISTORY_SOURCE_COMPLETE_SCAFFOLD_MERGE_RULE_ID,
+        StructuralAction.INSERT,
+        LegalAddress(path=(("part", "9"), ("chapter", "9b"))),
+        "fi.timeline.source_complete_chapter_insert_base_merge.v1",
+        "fi.recovery.uncovered_chapter_scaffold",
+        "complete_subtree",
+        "unresolved",
+    ),
+)
 
-    assert len(manifest.repeal_subjects) == 27
-    assert len(manifest.snapshot_subjects) == 10
-    assert len(manifest.source_complete_scaffold_subjects) == 4
-    assert manifest.subject_count == 41
-    assert manifest.manifest_root == (
-        "sha256:6679b3fa5450de78b0f8fac61559062ac47398ce17c926189a80030380eb9f38"
+
+def _timeline_history_family_pair(
+    *,
+    action: StructuralAction,
+    target: LegalAddress,
+    retained_rule: str,
+    coalesced_rule: str,
+    retained_snapshot: str,
+    coalesced_snapshot: str,
+    amendment_id: str,
+) -> tuple[LegalOperation, LegalOperation]:
+    payload = (
+        None
+        if action is StructuralAction.REPEAL
+        else IRNode(
+            kind=(
+                IRNodeKind.CHAPTER
+                if action is StructuralAction.INSERT
+                else IRNodeKind.SECTION
+            ),
+            label=target.leaf_label(),
+            text="synthetic same-effect payload",
+        )
     )
+    retained = _timeline_history_test_operation(
+        op_id=f"retained:{retained_rule}",
+        sequence=7,
+        action=action,
+        target=target,
+        payload=payload,
+        witness_rule_id=retained_rule,
+        source_statute_id=amendment_id,
+        snapshot_ownership=retained_snapshot,
+    )
+    coalesced = _timeline_history_test_operation(
+        op_id=f"coalesced:{coalesced_rule}",
+        sequence=3,
+        action=action,
+        target=target,
+        payload=payload,
+        witness_rule_id=coalesced_rule,
+        source_statute_id=amendment_id,
+        snapshot_ownership=coalesced_snapshot,
+    )
+    return retained, coalesced
 
 
-def test_rebinding_history_manifest_globals_cannot_widen_admission(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    (
+        "rule_id",
+        "action",
+        "target",
+        "retained_rule",
+        "coalesced_rule",
+        "retained_snapshot",
+        "coalesced_snapshot",
+    ),
+    _TIMELINE_HISTORY_FAMILY_CASES,
+)
+@pytest.mark.parametrize(
+    ("parent_statute_id", "amendment_id"),
+    (("2099/900", "2099/901"), ("1982/710", "2099/902")),
+)
+def test_timeline_history_coalescence_admits_by_recognizer_relation_not_statute(
+    rule_id: str,
+    action: StructuralAction,
+    target: LegalAddress,
+    retained_rule: str,
+    coalesced_rule: str,
+    retained_snapshot: str,
+    coalesced_snapshot: str,
+    parent_statute_id: str,
+    amendment_id: str,
 ) -> None:
-    import lawvm.finland.apply_loop_state as history_module
-    from lawvm.finland.apply_loop_state import (
-        FinlandTimelineHistoryEffectFact,
-        FinlandTimelineHistoryMigrationSubject,
-        FinlandTimelineHistoryRecognizerCoalescenceAccount,
-        FinlandTimelineHistorySnapshotOwnershipMergeAccount,
-        FinlandTimelineHistorySourceCompleteScaffoldMergeAccount,
-        _timeline_history_emission,
+    """Every family pair merges for statutes and targets no list ever named.
+
+    None of these parent/amendment/target subjects appeared in the retired
+    41-subject statute manifest; the relation alone decides.  Input order does
+    not choose the retained row, a semantic field difference refuses, and the
+    Finland strict profile (which forbids uncovered-body recovery) refuses.
+    """
+
+    retained, coalesced = _timeline_history_family_pair(
+        action=action,
+        target=target,
+        retained_rule=retained_rule,
+        coalesced_rule=coalesced_rule,
+        retained_snapshot=retained_snapshot,
+        coalesced_snapshot=coalesced_snapshot,
+        amendment_id=amendment_id,
     )
-
-    parent_statute_id = "2099/900"
-    amendment_id = "2099/901"
-
-    def assert_closed(
-        *,
-        global_name: str,
-        action: StructuralAction,
-        target: LegalAddress,
-        retained_rule: str,
-        coalesced_rule: str,
-        retained_snapshot: str,
-        coalesced_snapshot: str,
-    ) -> None:
-        payload = (
-            None
-            if action is StructuralAction.REPEAL
-            else IRNode(
-                kind=(
-                    IRNodeKind.CHAPTER
-                    if action is StructuralAction.INSERT
-                    else IRNodeKind.SECTION
-                ),
-                label=target.leaf_label(),
-                text="unauthorized manifest witness",
-            )
-        )
-        retained = _timeline_history_test_operation(
-            op_id=f"retained:{global_name}",
-            sequence=1,
-            action=action,
-            target=target,
-            payload=payload,
-            witness_rule_id=retained_rule,
-            source_statute_id=amendment_id,
-            snapshot_ownership=retained_snapshot,
-        )
-        coalesced = _timeline_history_test_operation(
-            op_id=f"coalesced:{global_name}",
-            sequence=2,
-            action=action,
-            target=target,
-            payload=payload,
-            witness_rule_id=coalesced_rule,
-            source_statute_id=amendment_id,
-            snapshot_ownership=coalesced_snapshot,
-        )
-        subject = FinlandTimelineHistoryMigrationSubject(
+    assert (
+        project_operation_identity(retained).effect_id
+        == project_operation_identity(coalesced).effect_id
+    )
+    for ordering in ((retained, coalesced), (coalesced, retained)):
+        result = coalesce_final_timeline_history_candidates(
+            ordering,
             parent_statute_id=parent_statute_id,
             amendment_id=amendment_id,
-            action=action,
-            target=target,
-            retained_recognizer_rule_id=retained_rule,
-            coalesced_recognizer_rule_id=coalesced_rule,
         )
-        prior = getattr(history_module, global_name)
-        monkeypatch.setattr(history_module, global_name, frozenset((*prior, subject)))
+        assert result.candidates == (retained,)
+        accounts = (
+            *result.recognizer_accounts,
+            *result.snapshot_ownership_accounts,
+            *result.source_complete_scaffold_accounts,
+        )
+        assert len(accounts) == 1
+        account = accounts[0]
+        assert account.rule_id == rule_id
+        assert account.subject.parent_statute_id == parent_statute_id
+        assert account.subject.amendment_id == amendment_id
+        assert account.subject.target == target
+        assert account.retained_emission.operation is retained
+        assert account.coalesced_emissions[0].operation is coalesced
+        assert account.strict_mode_disposition == (
+            "accepted_exact_equivalence_with_complete_account_unless_profile_"
+            "forbids_uncovered_body_recovery"
+        )
+        (finding,) = timeline_history_coalescence_findings(
+            result,
+            amendment_id=amendment_id,
+        )
+        assert finding.blocking is False
+        assert finding.detail["rule_id"] == rule_id
+        assert finding.detail["parent_statute_id"] == parent_statute_id
+        assert finding.detail["retained_recognizer_rule_id"] == retained_rule
+        assert finding.detail["coalesced_recognizer_rule_id"] == coalesced_rule
 
+    drifted = replace(coalesced, group_id="different-semantic-group")
+    refused_drift = coalesce_final_timeline_history_candidates(
+        (retained, drifted),
+        parent_statute_id=parent_statute_id,
+        amendment_id=amendment_id,
+    )
+    assert refused_drift.candidates == (retained, drifted)
+
+    strict = coalesce_final_timeline_history_candidates(
+        (retained, coalesced),
+        parent_statute_id=parent_statute_id,
+        amendment_id=amendment_id,
+        strict_profile=FINLAND_INGESTION_V1,
+    )
+    assert FINLAND_INGESTION_V1.allows_uncovered_body_recovery is False
+    assert strict.candidates == (retained, coalesced)
+    assert strict.recognizer_accounts == ()
+    assert strict.snapshot_ownership_accounts == ()
+    assert strict.source_complete_scaffold_accounts == ()
+    assert timeline_history_coalescence_findings(
+        strict,
+        amendment_id=amendment_id,
+    ) == ()
+
+
+def test_timeline_history_coalescence_requires_one_proven_source_occurrence() -> None:
+    """Equal effect is not enough: the pair must be one source occurrence.
+
+    Without an exact source anchor the canonical identity owner resolves no
+    occurrence id, and two different anchors are two occurrences.  Both stay
+    two rows (the downstream producer-identity check refuses them).
+    """
+
+    target = LegalAddress(path=(("section", "99"),))
+    amendment_id = "2099/901"
+    for retained_anchor, coalesced_anchor in (
+        (None, None),
+        (
+            _timeline_history_test_anchor(amendment_id, 120),
+            _timeline_history_test_anchor(amendment_id, 480),
+        ),
+        (_timeline_history_test_anchor(amendment_id, 120), None),
+    ):
+        retained = _timeline_history_test_operation(
+            op_id="retained-vts",
+            sequence=1,
+            action=StructuralAction.REPEAL,
+            target=target,
+            witness_rule_id="fi.repeal_vts_voimaantulo",
+            source_statute_id=amendment_id,
+            source_anchor=retained_anchor,
+        )
+        coalesced = _timeline_history_test_operation(
+            op_id="coalesced-uncovered",
+            sequence=2,
+            action=StructuralAction.REPEAL,
+            target=target,
+            witness_rule_id="fi.recovery.uncovered_kumotaan",
+            source_statute_id=amendment_id,
+            source_anchor=coalesced_anchor,
+        )
+        assert (
+            project_operation_identity(retained).effect_id
+            == project_operation_identity(coalesced).effect_id
+        )
         result = coalesce_final_timeline_history_candidates(
             (retained, coalesced),
-            parent_statute_id=parent_statute_id,
+            parent_statute_id="2099/900",
             amendment_id=amendment_id,
         )
         assert result.candidates == (retained, coalesced)
-        retained_emission = _timeline_history_emission(retained)
-        coalesced_emission = _timeline_history_emission(coalesced)
-        assert retained_emission is not None and coalesced_emission is not None
-        fact = FinlandTimelineHistoryEffectFact(
-            effect_id=retained_emission.effect_id,
-            action=action,
-            target=target,
-            retained_snapshot_ownership=retained_snapshot,
-        )
-        if action is StructuralAction.REPEAL:
-            with pytest.raises(ValueError, match="not an exactly migrated repeal"):
-                FinlandTimelineHistoryRecognizerCoalescenceAccount(
-                    subject=subject,
-                    fact=fact,
-                    retained_emission=retained_emission,
-                    coalesced_emissions=(coalesced_emission,),
-                )
-        elif action is StructuralAction.REPLACE:
-            with pytest.raises(ValueError, match="not an exactly migrated snapshot"):
-                FinlandTimelineHistorySnapshotOwnershipMergeAccount(
-                    subject=subject,
-                    fact=fact,
-                    retained_emission=retained_emission,
-                    coalesced_emissions=(coalesced_emission,),
-                    ownership_asymmetry=("unresolved", "complete_subtree"),
-                )
-        else:
-            with pytest.raises(ValueError, match="not an exactly migrated insert"):
-                FinlandTimelineHistorySourceCompleteScaffoldMergeAccount(
-                    subject=subject,
-                    fact=fact,
-                    retained_emission=retained_emission,
-                    coalesced_emissions=(coalesced_emission,),
-                    ownership_relation=(
-                        coalesced_snapshot,
-                        retained_snapshot,
-                    ),
-                )
-        monkeypatch.undo()
+        assert result.recognizer_accounts == ()
 
-    assert_closed(
-        global_name="_FI_REPEAL_HISTORY_MIGRATION_SUBJECTS",
-        action=StructuralAction.REPEAL,
-        target=LegalAddress(path=(("section", "99"),)),
-        retained_rule="fi.repeal_vts_voimaantulo",
-        coalesced_rule="fi.recovery.uncovered_kumotaan",
-        retained_snapshot="unresolved",
-        coalesced_snapshot="unresolved",
-    )
-    assert_closed(
-        global_name="_FI_SNAPSHOT_HISTORY_MIGRATION_SUBJECTS",
-        action=StructuralAction.REPLACE,
-        target=LegalAddress(path=(("chapter", "9"), ("section", "99"))),
-        retained_rule="fi.recovery.uncovered_chapter_migrated_section_snapshot",
-        coalesced_rule="section_insert_chapter_merge_absorb",
-        retained_snapshot="complete_subtree",
-        coalesced_snapshot="unresolved",
-    )
-    assert_closed(
-        global_name="_FI_SOURCE_COMPLETE_SCAFFOLD_HISTORY_MIGRATION_SUBJECTS",
-        action=StructuralAction.INSERT,
-        target=LegalAddress(path=(("chapter", "9a"),)),
-        retained_rule=(
-            "fi.timeline.source_complete_chapter_insert_occupied_replacement.v1"
-        ),
-        coalesced_rule="fi.recovery.uncovered_chapter_scaffold",
-        retained_snapshot="unresolved",
-        coalesced_snapshot="unresolved",
-    )
+
+def test_timeline_history_coalescence_refuses_pairs_outside_the_families() -> None:
+    """Two recognizers outside one closed family pair never merge."""
+
+    target = LegalAddress(path=(("section", "99"),))
+    for retained_rule, coalesced_rule in (
+        ("fi.repeal_vts_voimaantulo", "fi.section_ref"),
+        ("fi.recovery.uncovered_kumotaan", "fi.recovery.uncovered_chapter_scaffold"),
+        ("fi.section_ref", "fi.recovery.synthetic_unlisted_recovery"),
+    ):
+        retained, coalesced = _timeline_history_family_pair(
+            action=StructuralAction.REPEAL,
+            target=target,
+            retained_rule=retained_rule,
+            coalesced_rule=coalesced_rule,
+            retained_snapshot="unresolved",
+            coalesced_snapshot="unresolved",
+            amendment_id="2099/901",
+        )
+        result = coalesce_final_timeline_history_candidates(
+            (retained, coalesced),
+            parent_statute_id="2099/900",
+            amendment_id="2099/901",
+        )
+        assert result.candidates == (retained, coalesced)
+        assert result.recognizer_accounts == ()
 
 
 def test_final_timeline_merge_coalesces_exact_vts_uncovered_repeal_fact() -> None:
@@ -469,13 +628,16 @@ def test_final_timeline_merge_coalesces_exact_vts_uncovered_repeal_fact() -> Non
     assert refused.candidates == (vts, non_evidence_drift)
     assert refused.recognizer_accounts == ()
 
-    unauthorized_subject = coalesce_final_timeline_history_candidates(
+    other_parent = coalesce_final_timeline_history_candidates(
         (vts, uncovered),
         parent_statute_id="1963/473",
         amendment_id=amendment_id,
     )
-    assert unauthorized_subject.candidates == (vts, uncovered)
-    assert unauthorized_subject.recognizer_accounts == ()
+    assert other_parent.candidates == (vts,)
+    assert len(other_parent.recognizer_accounts) == 1
+    assert other_parent.recognizer_accounts[0].subject.parent_statute_id == (
+        "1963/473"
+    )
 
 
 def test_final_timeline_merge_owns_snapshot_ownership_asymmetry() -> None:
@@ -616,13 +778,13 @@ def test_final_timeline_merge_owns_snapshot_ownership_asymmetry() -> None:
     assert refused.candidates == (non_evidence_drift, complete)
     assert refused.snapshot_ownership_accounts == ()
 
-    unauthorized_subject = coalesce_final_timeline_history_candidates(
+    other_parent = coalesce_final_timeline_history_candidates(
         (unresolved, complete),
         parent_statute_id="2007/556",
         amendment_id=amendment_id,
     )
-    assert unauthorized_subject.candidates == (unresolved, complete)
-    assert unauthorized_subject.snapshot_ownership_accounts == ()
+    assert other_parent.candidates == (complete,)
+    assert len(other_parent.snapshot_ownership_accounts) == 1
 
 
 def test_final_timeline_merge_admits_exact_section_uncovered_repeal_pair() -> None:
@@ -683,9 +845,9 @@ def test_final_timeline_merge_admits_exact_section_uncovered_repeal_pair() -> No
     )
     assert finding.detail["retained_recognizer_rule_id"] == "fi.section_ref"
 
-    unmanifested_vts = replace(
+    vts_alternative = replace(
         section,
-        op_id="unmanifested-vts-19a",
+        op_id="alternative-vts-19a",
         sequence=8,
         witness_rule_id="fi.repeal_vts_voimaantulo",
         provenance_tags=("recognizer:fi.repeal_vts_voimaantulo",),
@@ -694,13 +856,15 @@ def test_final_timeline_merge_admits_exact_section_uncovered_repeal_pair() -> No
             source_span=(8, 9),
         ),
     )
-    refused = coalesce_final_timeline_history_candidates(
-        (unmanifested_vts, uncovered),
+    vts_pair = coalesce_final_timeline_history_candidates(
+        (vts_alternative, uncovered),
         parent_statute_id=parent_statute_id,
         amendment_id=amendment_id,
     )
-    assert refused.candidates == (unmanifested_vts, uncovered)
-    assert refused.recognizer_accounts == ()
+    assert vts_pair.candidates == (vts_alternative,)
+    assert vts_pair.recognizer_accounts[0].subject.retained_recognizer_rule_id == (
+        "fi.repeal_vts_voimaantulo"
+    )
 
 
 def test_final_timeline_merge_admits_exact_section_snapshot_pair() -> None:
@@ -748,9 +912,9 @@ def test_final_timeline_merge_admits_exact_section_snapshot_pair() -> None:
     assert account.retained_emission.operation is complete
     assert account.coalesced_emissions[0].operation is section
 
-    unmanifested_chapter_merge = replace(
+    chapter_merge_alternative = replace(
         section,
-        op_id="unmanifested-chapter-merge-46",
+        op_id="alternative-chapter-merge-46",
         sequence=12,
         witness_rule_id="section_insert_chapter_merge_absorb",
         provenance_tags=("recognizer:section_insert_chapter_merge_absorb",),
@@ -759,13 +923,17 @@ def test_final_timeline_merge_admits_exact_section_snapshot_pair() -> None:
             source_span=(12, 13),
         ),
     )
-    refused = coalesce_final_timeline_history_candidates(
-        (unmanifested_chapter_merge, complete),
+    chapter_merge_pair = coalesce_final_timeline_history_candidates(
+        (chapter_merge_alternative, complete),
         parent_statute_id=parent_statute_id,
         amendment_id=amendment_id,
     )
-    assert refused.candidates == (unmanifested_chapter_merge, complete)
-    assert refused.snapshot_ownership_accounts == ()
+    assert chapter_merge_pair.candidates == (complete,)
+    assert (
+        chapter_merge_pair.snapshot_ownership_accounts[0]
+        .subject.coalesced_recognizer_rule_id
+        == "section_insert_chapter_merge_absorb"
+    )
 
 
 def test_final_timeline_merge_prefers_source_complete_occupied_insert() -> None:
@@ -843,13 +1011,13 @@ def test_final_timeline_merge_prefers_source_complete_occupied_insert() -> None:
     assert refused_drift.candidates == (source_complete, semantic_drift)
     assert refused_drift.source_complete_scaffold_accounts == ()
 
-    refused_subject = coalesce_final_timeline_history_candidates(
+    other_parent = coalesce_final_timeline_history_candidates(
         (source_complete, scaffold),
         parent_statute_id="2007/160",
         amendment_id=amendment_id,
     )
-    assert refused_subject.candidates == (source_complete, scaffold)
-    assert refused_subject.source_complete_scaffold_accounts == ()
+    assert other_parent.candidates == (source_complete,)
+    assert len(other_parent.source_complete_scaffold_accounts) == 1
 
 
 def test_final_timeline_merge_preserves_source_complete_base_merge_ownership() -> None:

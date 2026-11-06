@@ -50,7 +50,7 @@ from lawvm.core.timeline_output_verification import (
 from lawvm.substrate.canonical_json import CanonicalJsonError
 from lawvm.finland.apply_loop_state import (
     FinlandTimelineHistoryEffectFact,
-    FinlandTimelineHistoryMigrationSubject,
+    FinlandTimelineHistoryCoalescenceSubject,
     FinlandTimelineHistoryRecognizerCoalescenceAccount,
     _timeline_history_emission,
     coalesce_final_timeline_history_candidates,
@@ -3014,6 +3014,7 @@ def _history_operation(
     target: LegalAddress,
     rule_id: str,
     amendment_id: str = "2005/937",
+    source_anchor: SourceAnchor | None = None,
 ) -> LegalOperation:
     return LegalOperation(
         op_id=op_id,
@@ -3025,6 +3026,7 @@ def _history_operation(
             enacted="2005-10-01",
             effective="2005-11-01",
             raw_text="one exact repeated-looking repeal clause",
+            source_anchor=source_anchor,
         ),
         provenance_tags=(f"recognizer:{rule_id}",),
         group_id="synthetic-history-effect",
@@ -3163,15 +3165,36 @@ def test_checker_refuses_intrinsic_version_without_detached_content() -> None:
     assert disagreement.path.endswith("timelines[0].versions[0]")
 
 
-def test_authorized_coalescence_succeeds_and_unauthorized_pair_collides() -> None:
+def test_one_occurrence_pair_coalesces_and_unproven_occurrence_pair_collides() -> None:
     target = LegalAddress(path=(("chapter", "3"), ("section", "27a")))
+    quoted = b"one exact repeated-looking repeal clause"
+    anchor = SourceAnchor(
+        source_artifact_id="2005/937",
+        byte_offset=64,
+        byte_len=len(quoted),
+        quote_hash="sha256:" + hashlib.sha256(quoted).hexdigest(),
+    )
     retained = _history_operation(
         op_id="retained-vts",
         sequence=17,
         target=target,
         rule_id="fi.repeal_vts_voimaantulo",
+        source_anchor=anchor,
     )
     duplicate = _history_operation(
+        op_id="coalesced-uncovered",
+        sequence=91,
+        target=target,
+        rule_id="fi.recovery.uncovered_kumotaan",
+        source_anchor=anchor,
+    )
+    unanchored_retained = _history_operation(
+        op_id="retained-vts",
+        sequence=17,
+        target=target,
+        rule_id="fi.repeal_vts_voimaantulo",
+    )
+    unanchored_duplicate = _history_operation(
         op_id="coalesced-uncovered",
         sequence=91,
         target=target,
@@ -3180,19 +3203,19 @@ def test_authorized_coalescence_succeeds_and_unauthorized_pair_collides() -> Non
 
     admitted = coalesce_final_timeline_history_candidates(
         (duplicate, retained),
-        parent_statute_id="1982/710",
+        parent_statute_id="1963/473",
         amendment_id="2005/937",
     )
     refused = coalesce_final_timeline_history_candidates(
-        (retained, duplicate),
-        parent_statute_id="1963/473",
+        (unanchored_retained, unanchored_duplicate),
+        parent_statute_id="1982/710",
         amendment_id="2005/937",
     )
 
     assert admitted.candidates == (retained,)
     assert len(admitted.recognizer_accounts) == 1
     compile_timelines_ex(_history_base("27a"), list(admitted.candidates))
-    assert refused.candidates == (retained, duplicate)
+    assert refused.candidates == (unanchored_retained, unanchored_duplicate)
     with pytest.raises(TimelineProducerIdentityCollisionError):
         compile_timelines_ex(_history_base("27a"), list(refused.candidates))
 
@@ -3234,7 +3257,7 @@ def test_coalescence_account_rejects_a_dropped_input() -> None:
     retained_emission = _timeline_history_emission(retained)
     duplicate_emission = _timeline_history_emission(duplicate)
     assert retained_emission is not None and duplicate_emission is not None
-    subject = FinlandTimelineHistoryMigrationSubject(
+    subject = FinlandTimelineHistoryCoalescenceSubject(
         parent_statute_id="1982/710",
         amendment_id="2005/937",
         action=StructuralAction.REPEAL,

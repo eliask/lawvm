@@ -10513,18 +10513,13 @@ def test_combined_root_insert_ranges_keep_trailing_sections_under_source_chapter
     assert "chapter:5c/section:20h" in sections
     assert "chapter:6/section:20a" not in sections
     assert "chapter:6/section:20h" not in sections
-    history_findings = tuple(
-        finding
-        for finding in master.findings
-        if finding.kind
+    # The 2014/250 chapter 5c scaffold pair carries no source anchor, so it is
+    # not proven to be one source occurrence and is not merged.
+    assert not any(
+        finding.kind
         == FI_TIMELINE_HISTORY_SOURCE_COMPLETE_SCAFFOLD_MERGE_FINDING_KIND
+        for finding in master.findings
     )
-    assert len(history_findings) == 1
-    assert history_findings[0].source_statute == "2014/250"
-    assert history_findings[0].detail["target"] == "chapter:5c"
-    assert history_findings[0].detail["input_emission_count"] == 2
-    assert history_findings[0].detail["retained_version_count"] == 1
-    assert history_findings[0].detail["coalesced_duplicate_count"] == 1
 
 
 @pytest.mark.parametrize(

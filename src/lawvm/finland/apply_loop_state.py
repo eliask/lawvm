@@ -16,7 +16,7 @@ trail. The actual tree mutation (``apply_op``) and snapshot emission stay in the
 caller — they close over the live ``state`` and many sinks — so this object owns
 *only* the group bookkeeping, which is the part that is pure and self-contained.
 """
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field, is_dataclass
 from enum import Enum
 from typing import ClassVar, cast, final
@@ -37,6 +37,7 @@ from lawvm.core.effect_lifecycle import (
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.provenance import MigrationEvent, OperationSource
 from lawvm.core.write_receipt import WriteReceipt
+from lawvm.core.compile_result import StrictProfile
 from lawvm.core.ir import (
     IRNode,
     LegalAddress,
@@ -199,6 +200,10 @@ FI_TIMELINE_HISTORY_SOURCE_COMPLETE_SCAFFOLD_MERGE_RULE_ID = (
 FI_TIMELINE_HISTORY_SOURCE_COMPLETE_SCAFFOLD_MERGE_FINDING_KIND = (
     "TIME.FI_SOURCE_COMPLETE_SCAFFOLD_HISTORY_MERGED"
 )
+_FI_TIMELINE_HISTORY_COALESCENCE_STRICT_MODE_DISPOSITION = (
+    "accepted_exact_equivalence_with_complete_account_unless_profile_"
+    "forbids_uncovered_body_recovery"
+)
 
 _FI_VTS_REPEAL_RECOGNIZER_RULE_ID = "fi.repeal_vts_voimaantulo"
 _FI_SECTION_RECOGNIZER_RULE_ID = "fi.section_ref"
@@ -223,8 +228,14 @@ _FI_UNCOVERED_CHAPTER_SCAFFOLD_RECOGNIZER_RULE_ID = (
 
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
-class FinlandTimelineHistoryMigrationSubject:
-    """Exact statute/amendment/target subject authorized by this migration."""
+class FinlandTimelineHistoryCoalescenceSubject:
+    """The parent/amendment/action/target fact one coalescence account describes.
+
+    This is a description of an observed same-effect pair, derived from the
+    candidates themselves.  It is never an admission key: admission is decided
+    only by the closed recognizer-family pairs below and the closed
+    operation-equality check, never by statute identity.
+    """
 
     parent_statute_id: str
     amendment_id: str
@@ -241,16 +252,16 @@ class FinlandTimelineHistoryMigrationSubject:
             or not self.amendment_id
         ):
             raise ValueError(
-                "FinlandTimelineHistoryMigrationSubject statute identities "
+                "FinlandTimelineHistoryCoalescenceSubject statute identities "
                 "must be non-empty"
             )
         if type(self.action) is not StructuralAction:
             raise TypeError(
-                "FinlandTimelineHistoryMigrationSubject.action must be exact"
+                "FinlandTimelineHistoryCoalescenceSubject.action must be exact"
             )
         if type(self.target) is not LegalAddress:
             raise TypeError(
-                "FinlandTimelineHistoryMigrationSubject.target must be exact"
+                "FinlandTimelineHistoryCoalescenceSubject.target must be exact"
             )
         if (
             type(self.retained_recognizer_rule_id) is not str
@@ -261,602 +272,69 @@ class FinlandTimelineHistoryMigrationSubject:
             == self.coalesced_recognizer_rule_id
         ):
             raise ValueError(
-                "FinlandTimelineHistoryMigrationSubject must name two distinct "
+                "FinlandTimelineHistoryCoalescenceSubject must name two distinct "
                 "recognizer rules"
             )
 
 
-_FI_REPEAL_HISTORY_MIGRATION_SUBJECTS = frozenset(
+# The closed recognizer-family relation behind the three coalescence rules.
+# Each entry is an ordered (retained, coalesced) recognizer pair.  A pair is a
+# fact about two named recognizers that can emit one source occurrence, not
+# about any statute: the relation admits every amendment whose final
+# candidates carry exactly one such pair for one effect and one proven source
+# occurrence, with operations equal after removing recognizer evidence.
+# Every pair contains exactly
+# one ``fi.recovery.*`` uncovered-recovery lane, which is why a strict profile
+# that forbids uncovered-body recovery refuses the merge (see
+# ``coalesce_final_timeline_history_candidates``).
+_FI_REPEAL_COALESCENCE_RECOGNIZER_PAIRS = frozenset(
     {
-        FinlandTimelineHistoryMigrationSubject(
-            parent_statute_id="1982/710",
-            amendment_id="2005/937",
-            action=StructuralAction.REPEAL,
-            target=LegalAddress(
-                path=(("chapter", "3"), ("section", section_label))
-            ),
-            retained_recognizer_rule_id=_FI_VTS_REPEAL_RECOGNIZER_RULE_ID,
-            coalesced_recognizer_rule_id=(
-                _FI_UNCOVERED_REPEAL_RECOGNIZER_RULE_ID
-            ),
-        )
-        for section_label in ("27a", "27b", "27c")
-    }
-    | {
-        FinlandTimelineHistoryMigrationSubject(
-            parent_statute_id="1982/710",
-            amendment_id="2015/263",
-            action=StructuralAction.REPEAL,
-            target=LegalAddress(
-                path=(("chapter", "3"), ("section", "26a"))
-            ),
-            retained_recognizer_rule_id=_FI_VTS_REPEAL_RECOGNIZER_RULE_ID,
-            coalesced_recognizer_rule_id=(
-                _FI_UNCOVERED_REPEAL_RECOGNIZER_RULE_ID
-            ),
-        )
-    }
-    | {
-        FinlandTimelineHistoryMigrationSubject(
-            parent_statute_id="1959/266",
-            amendment_id="1990/697",
-            action=StructuralAction.REPEAL,
-            target=LegalAddress(
-                path=(
-                    ("part", "1"),
-                    ("chapter", "3"),
-                    ("section", "19a"),
-                )
-            ),
-            retained_recognizer_rule_id=_FI_SECTION_RECOGNIZER_RULE_ID,
-            coalesced_recognizer_rule_id=(
-                _FI_UNCOVERED_REPEAL_RECOGNIZER_RULE_ID
-            ),
-        ),
-        FinlandTimelineHistoryMigrationSubject(
-            parent_statute_id="1963/473",
-            amendment_id="2002/696",
-            action=StructuralAction.REPEAL,
-            target=LegalAddress(
-                path=(("chapter", "3"), ("section", "13a"))
-            ),
-            retained_recognizer_rule_id=_FI_VTS_REPEAL_RECOGNIZER_RULE_ID,
-            coalesced_recognizer_rule_id=(
-                _FI_UNCOVERED_REPEAL_RECOGNIZER_RULE_ID
-            ),
-        ),
-        FinlandTimelineHistoryMigrationSubject(
-            parent_statute_id="1973/131",
-            amendment_id="2010/1053",
-            action=StructuralAction.REPEAL,
-            target=LegalAddress(
-                path=(("chapter", "1"), ("section", "2a"))
-            ),
-            retained_recognizer_rule_id=_FI_VTS_REPEAL_RECOGNIZER_RULE_ID,
-            coalesced_recognizer_rule_id=(
-                _FI_UNCOVERED_REPEAL_RECOGNIZER_RULE_ID
-            ),
-        ),
-        FinlandTimelineHistoryMigrationSubject(
-            parent_statute_id="1973/131",
-            amendment_id="2010/1053",
-            action=StructuralAction.REPEAL,
-            target=LegalAddress(
-                path=(("chapter", "4"), ("section", "20a"))
-            ),
-            retained_recognizer_rule_id=_FI_VTS_REPEAL_RECOGNIZER_RULE_ID,
-            coalesced_recognizer_rule_id=(
-                _FI_UNCOVERED_REPEAL_RECOGNIZER_RULE_ID
-            ),
-        ),
-        FinlandTimelineHistoryMigrationSubject(
-            parent_statute_id="1992/1535",
-            amendment_id="2024/702",
-            action=StructuralAction.REPEAL,
-            target=LegalAddress(
-                path=(
-                    ("part", "3"),
-                    ("chapter", "5"),
-                    ("section", "105a"),
-                )
-            ),
-            retained_recognizer_rule_id=_FI_SECTION_RECOGNIZER_RULE_ID,
-            coalesced_recognizer_rule_id=(
-                _FI_UNCOVERED_REPEAL_RECOGNIZER_RULE_ID
-            ),
-        ),
-        FinlandTimelineHistoryMigrationSubject(
-            parent_statute_id="1992/1535",
-            amendment_id="2025/377",
-            action=StructuralAction.REPEAL,
-            target=LegalAddress(
-                path=(
-                    ("part", "2"),
-                    ("chapter", "3"),
-                    ("section", "54d"),
-                )
-            ),
-            retained_recognizer_rule_id=_FI_SECTION_RECOGNIZER_RULE_ID,
-            coalesced_recognizer_rule_id=(
-                _FI_UNCOVERED_REPEAL_RECOGNIZER_RULE_ID
-            ),
-        ),
-        FinlandTimelineHistoryMigrationSubject(
-            parent_statute_id="1993/1501",
-            amendment_id="2009/886",
-            action=StructuralAction.REPEAL,
-            target=LegalAddress(
-                path=(
-                    ("part", "1"),
-                    ("chapter", "5"),
-                    ("section", "68a"),
-                )
-            ),
-            retained_recognizer_rule_id=_FI_SECTION_RECOGNIZER_RULE_ID,
-            coalesced_recognizer_rule_id=(
-                _FI_UNCOVERED_REPEAL_RECOGNIZER_RULE_ID
-            ),
-        ),
-        FinlandTimelineHistoryMigrationSubject(
-            parent_statute_id="1993/1501",
-            amendment_id="2016/773",
-            action=StructuralAction.REPEAL,
-            target=LegalAddress(
-                path=(
-                    ("part", "2"),
-                    ("chapter", "15"),
-                    ("section", "156j"),
-                )
-            ),
-            retained_recognizer_rule_id=_FI_SECTION_RECOGNIZER_RULE_ID,
-            coalesced_recognizer_rule_id=(
-                _FI_UNCOVERED_REPEAL_RECOGNIZER_RULE_ID
-            ),
-        ),
-        FinlandTimelineHistoryMigrationSubject(
-            parent_statute_id="1995/1558",
-            amendment_id="1999/1346",
-            action=StructuralAction.REPEAL,
-            target=LegalAddress(
-                path=(("chapter", "11"), ("section", "93a"))
-            ),
-            retained_recognizer_rule_id=_FI_VTS_REPEAL_RECOGNIZER_RULE_ID,
-            coalesced_recognizer_rule_id=(
-                _FI_UNCOVERED_REPEAL_RECOGNIZER_RULE_ID
-            ),
-        ),
-        FinlandTimelineHistoryMigrationSubject(
-            parent_statute_id="1995/398",
-            amendment_id="2008/525",
-            action=StructuralAction.REPEAL,
-            target=LegalAddress(
-                path=(
-                    ("part", "3"),
-                    ("chapter", "4"),
-                    ("section", "20a"),
-                )
-            ),
-            retained_recognizer_rule_id=_FI_SECTION_RECOGNIZER_RULE_ID,
-            coalesced_recognizer_rule_id=(
-                _FI_UNCOVERED_REPEAL_RECOGNIZER_RULE_ID
-            ),
-        ),
-        FinlandTimelineHistoryMigrationSubject(
-            parent_statute_id="1996/247",
-            amendment_id="2010/238",
-            action=StructuralAction.REPEAL,
-            target=LegalAddress(
-                path=(("chapter", "2"), ("section", "26a"))
-            ),
-            retained_recognizer_rule_id=_FI_VTS_REPEAL_RECOGNIZER_RULE_ID,
-            coalesced_recognizer_rule_id=(
-                _FI_UNCOVERED_REPEAL_RECOGNIZER_RULE_ID
-            ),
-        ),
-        FinlandTimelineHistoryMigrationSubject(
-            parent_statute_id="2000/812",
-            amendment_id="2023/739",
-            action=StructuralAction.REPEAL,
-            target=LegalAddress(
-                path=(("chapter", "5"), ("section", "24a"))
-            ),
-            retained_recognizer_rule_id=_FI_VTS_REPEAL_RECOGNIZER_RULE_ID,
-            coalesced_recognizer_rule_id=(
-                _FI_UNCOVERED_REPEAL_RECOGNIZER_RULE_ID
-            ),
-        ),
-        FinlandTimelineHistoryMigrationSubject(
-            parent_statute_id="2013/588",
-            amendment_id="2025/133",
-            action=StructuralAction.REPEAL,
-            target=LegalAddress(
-                path=(
-                    ("part", "2"),
-                    ("chapter", "4"),
-                    ("section", "29a"),
-                )
-            ),
-            retained_recognizer_rule_id=_FI_SECTION_RECOGNIZER_RULE_ID,
-            coalesced_recognizer_rule_id=(
-                _FI_UNCOVERED_REPEAL_RECOGNIZER_RULE_ID
-            ),
-        ),
-        FinlandTimelineHistoryMigrationSubject(
-            parent_statute_id="2014/917",
-            amendment_id="2025/126",
-            action=StructuralAction.REPEAL,
-            target=LegalAddress(
-                path=(
-                    ("part", "9"),
-                    ("chapter", "29"),
-                    ("section", "247a"),
-                )
-            ),
-            retained_recognizer_rule_id=_FI_SECTION_RECOGNIZER_RULE_ID,
-            coalesced_recognizer_rule_id=(
-                _FI_UNCOVERED_REPEAL_RECOGNIZER_RULE_ID
-            ),
-        ),
-        FinlandTimelineHistoryMigrationSubject(
-            parent_statute_id="2015/410",
-            amendment_id="2021/419",
-            action=StructuralAction.REPEAL,
-            target=LegalAddress(
-                path=(
-                    ("part", "6"),
-                    ("chapter", "14"),
-                    ("section", "121a"),
-                )
-            ),
-            retained_recognizer_rule_id=_FI_SECTION_RECOGNIZER_RULE_ID,
-            coalesced_recognizer_rule_id=(
-                _FI_UNCOVERED_REPEAL_RECOGNIZER_RULE_ID
-            ),
-        ),
-    }
-    | {
-        FinlandTimelineHistoryMigrationSubject(
-            parent_statute_id="1990/1116",
-            amendment_id="2023/741",
-            action=StructuralAction.REPEAL,
-            target=LegalAddress(
-                path=(("chapter", "5"), ("section", section_label))
-            ),
-            retained_recognizer_rule_id=_FI_VTS_REPEAL_RECOGNIZER_RULE_ID,
-            coalesced_recognizer_rule_id=(
-                _FI_UNCOVERED_REPEAL_RECOGNIZER_RULE_ID
-            ),
-        )
-        for section_label in ("33a", "33b", "33c")
-    }
-    | {
-        FinlandTimelineHistoryMigrationSubject(
-            parent_statute_id="1993/1501",
-            amendment_id="2016/773",
-            action=StructuralAction.REPEAL,
-            target=LegalAddress(
-                path=(
-                    ("part", "2"),
-                    ("chapter", "17"),
-                    ("section", section_label),
-                )
-            ),
-            retained_recognizer_rule_id=_FI_SECTION_RECOGNIZER_RULE_ID,
-            coalesced_recognizer_rule_id=(
-                _FI_UNCOVERED_REPEAL_RECOGNIZER_RULE_ID
-            ),
-        )
-        for section_label in ("162a", "162b", "162c", "162d", "162e")
-    }
-)
-_FI_SNAPSHOT_HISTORY_MIGRATION_SUBJECTS = frozenset(
-    {
-        FinlandTimelineHistoryMigrationSubject(
-            parent_statute_id="2009/617",
-            amendment_id="2016/533",
-            action=StructuralAction.REPLACE,
-            target=LegalAddress(
-                path=(("chapter", "4a"), ("section", section_label))
-            ),
-            retained_recognizer_rule_id=(
-                _FI_UNCOVERED_COMPLETE_SNAPSHOT_RECOGNIZER_RULE_ID
-            ),
-            coalesced_recognizer_rule_id=(
-                _FI_CHAPTER_MERGE_RECOGNIZER_RULE_ID
-            ),
-        )
-        for section_label in ("39", "40", "41")
-    }
-    | {
-        FinlandTimelineHistoryMigrationSubject(
-            parent_statute_id="1868/31-000",
-            amendment_id="1991/759",
-            action=StructuralAction.REPLACE,
-            target=LegalAddress(
-                path=(("chapter", "4"), ("section", "46"))
-            ),
-            retained_recognizer_rule_id=(
-                _FI_UNCOVERED_COMPLETE_SNAPSHOT_RECOGNIZER_RULE_ID
-            ),
-            coalesced_recognizer_rule_id=_FI_SECTION_RECOGNIZER_RULE_ID,
-        ),
-        FinlandTimelineHistoryMigrationSubject(
-            parent_statute_id="2007/556",
-            amendment_id="2019/868",
-            action=StructuralAction.REPLACE,
-            target=LegalAddress(
-                path=(("chapter", "4a"), ("section", "20"))
-            ),
-            retained_recognizer_rule_id=(
-                _FI_UNCOVERED_COMPLETE_SNAPSHOT_RECOGNIZER_RULE_ID
-            ),
-            coalesced_recognizer_rule_id=(
-                _FI_CHAPTER_MERGE_RECOGNIZER_RULE_ID
-            ),
-        ),
-        FinlandTimelineHistoryMigrationSubject(
-            parent_statute_id="2014/1174",
-            amendment_id="2015/539",
-            action=StructuralAction.REPLACE,
-            target=LegalAddress(
-                path=(("chapter", "2a"), ("section", "10"))
-            ),
-            retained_recognizer_rule_id=(
-                _FI_UNCOVERED_COMPLETE_SNAPSHOT_RECOGNIZER_RULE_ID
-            ),
-            coalesced_recognizer_rule_id=(
-                _FI_CHAPTER_MERGE_RECOGNIZER_RULE_ID
-            ),
-        ),
-    }
-    | {
-        FinlandTimelineHistoryMigrationSubject(
-            parent_statute_id="1996/247",
-            amendment_id="2013/584",
-            action=StructuralAction.REPLACE,
-            target=LegalAddress(
-                path=(("chapter", "2a"), ("section", section_label))
-            ),
-            retained_recognizer_rule_id=(
-                _FI_UNCOVERED_COMPLETE_SNAPSHOT_RECOGNIZER_RULE_ID
-            ),
-            coalesced_recognizer_rule_id=(
-                _FI_CHAPTER_MERGE_RECOGNIZER_RULE_ID
-            ),
-        )
-        for section_label in ("32", "33")
-    }
-    | {
-        FinlandTimelineHistoryMigrationSubject(
-            parent_statute_id="2011/304",
-            amendment_id="2015/1394",
-            action=StructuralAction.REPLACE,
-            target=LegalAddress(
-                path=(("chapter", "5a"), ("section", section_label))
-            ),
-            retained_recognizer_rule_id=(
-                _FI_UNCOVERED_COMPLETE_SNAPSHOT_RECOGNIZER_RULE_ID
-            ),
-            coalesced_recognizer_rule_id=(
-                _FI_CHAPTER_MERGE_RECOGNIZER_RULE_ID
-            ),
-        )
-        for section_label in ("37", "38")
-    }
-)
-_FI_SOURCE_COMPLETE_SCAFFOLD_HISTORY_MIGRATION_SUBJECTS = frozenset(
-    {
-        FinlandTimelineHistoryMigrationSubject(
-            parent_statute_id="1965/219",
-            amendment_id="1992/321",
-            action=StructuralAction.INSERT,
-            target=LegalAddress(path=(("chapter", "3a"),)),
-            retained_recognizer_rule_id=(
-                _FI_SOURCE_COMPLETE_OCCUPIED_INSERT_RECOGNIZER_RULE_ID
-            ),
-            coalesced_recognizer_rule_id=(
-                _FI_UNCOVERED_CHAPTER_SCAFFOLD_RECOGNIZER_RULE_ID
-            ),
-        ),
-        FinlandTimelineHistoryMigrationSubject(
-            parent_statute_id="1992/1257",
-            amendment_id="1997/670",
-            action=StructuralAction.INSERT,
-            target=LegalAddress(path=(("chapter", "4a"),)),
-            retained_recognizer_rule_id=(
-                _FI_SOURCE_COMPLETE_OCCUPIED_INSERT_RECOGNIZER_RULE_ID
-            ),
-            coalesced_recognizer_rule_id=(
-                _FI_UNCOVERED_CHAPTER_SCAFFOLD_RECOGNIZER_RULE_ID
-            ),
-        ),
-        FinlandTimelineHistoryMigrationSubject(
-            parent_statute_id="2007/159",
-            amendment_id="2014/250",
-            action=StructuralAction.INSERT,
-            target=LegalAddress(path=(("chapter", "5c"),)),
-            retained_recognizer_rule_id=(
-                _FI_SOURCE_COMPLETE_OCCUPIED_INSERT_RECOGNIZER_RULE_ID
-            ),
-            coalesced_recognizer_rule_id=(
-                _FI_UNCOVERED_CHAPTER_SCAFFOLD_RECOGNIZER_RULE_ID
-            ),
-        ),
-        FinlandTimelineHistoryMigrationSubject(
-            parent_statute_id="2013/588",
-            amendment_id="2019/108",
-            action=StructuralAction.INSERT,
-            target=LegalAddress(
-                path=(("part", "4"), ("chapter", "11a"))
-            ),
-            retained_recognizer_rule_id=(
-                _FI_SOURCE_COMPLETE_BASE_MERGE_RECOGNIZER_RULE_ID
-            ),
-            coalesced_recognizer_rule_id=(
-                _FI_UNCOVERED_CHAPTER_SCAFFOLD_RECOGNIZER_RULE_ID
-            ),
-        ),
-    }
-)
-
-FI_TIMELINE_HISTORY_MIGRATION_MANIFEST_ROOT = (
-    "sha256:6679b3fa5450de78b0f8fac61559062ac47398ce17c926189a80030380eb9f38"
-)
-
-
-def _timeline_history_migration_subject_projection(
-    subject: FinlandTimelineHistoryMigrationSubject,
-) -> dict[str, JsonValue]:
-    target = subject.target
-    return {
-        "parent_statute_id": subject.parent_statute_id,
-        "amendment_id": subject.amendment_id,
-        "action": subject.action.value,
-        "target": {
-            "path": [[kind, label] for kind, label in target.path],
-            "special": target.special.value if target.special is not None else None,
-            "ordinals": [[index, ordinal] for index, ordinal in target.ordinals],
-            "root": target.root,
-        },
-        "retained_recognizer_rule_id": subject.retained_recognizer_rule_id,
-        "coalesced_recognizer_rule_id": subject.coalesced_recognizer_rule_id,
-    }
-
-
-def _sorted_timeline_history_migration_subjects(
-    subjects: frozenset[FinlandTimelineHistoryMigrationSubject],
-) -> list[dict[str, JsonValue]]:
-    return sorted(
         (
-            _timeline_history_migration_subject_projection(subject)
-            for subject in subjects
+            _FI_VTS_REPEAL_RECOGNIZER_RULE_ID,
+            _FI_UNCOVERED_REPEAL_RECOGNIZER_RULE_ID,
         ),
-        key=canonical_json_bytes,
-    )
-
-
-@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
-class FinlandTimelineHistoryMigrationManifest:
-    """Closed, content-hash-pinned owner of all 41 admitted subjects."""
-
-    repeal_subjects: frozenset[FinlandTimelineHistoryMigrationSubject]
-    snapshot_subjects: frozenset[FinlandTimelineHistoryMigrationSubject]
-    source_complete_scaffold_subjects: frozenset[
-        FinlandTimelineHistoryMigrationSubject
-    ]
-    manifest_root: str = field(init=False)
-
-    def __post_init__(self) -> None:
-        for name, subjects, expected_count in (
-            ("repeal_subjects", self.repeal_subjects, 27),
-            ("snapshot_subjects", self.snapshot_subjects, 10),
-            (
-                "source_complete_scaffold_subjects",
-                self.source_complete_scaffold_subjects,
-                4,
-            ),
-        ):
-            if type(subjects) is not frozenset or any(
-                type(subject) is not FinlandTimelineHistoryMigrationSubject
-                for subject in subjects
-            ):
-                raise TypeError(f"{name} must contain exact migration subjects")
-            if len(subjects) != expected_count:
-                raise ValueError(
-                    f"{name} must contain exactly {expected_count} subjects"
-                )
-        populations = (
-            self.repeal_subjects,
-            self.snapshot_subjects,
-            self.source_complete_scaffold_subjects,
-        )
-        if len(frozenset().union(*populations)) != sum(
-            len(population) for population in populations
-        ):
-            raise ValueError("history migration manifest families must be disjoint")
-        manifest_root = project_finland_timeline_history_migration_manifest_root(
-            self
-        )
-        if manifest_root != FI_TIMELINE_HISTORY_MIGRATION_MANIFEST_ROOT:
-            raise ValueError(
-                "Finland timeline history migration manifest content hash changed"
-            )
-        object.__setattr__(self, "manifest_root", manifest_root)
-
-    @property
-    def subject_count(self) -> int:
-        return (
-            len(self.repeal_subjects)
-            + len(self.snapshot_subjects)
-            + len(self.source_complete_scaffold_subjects)
-        )
-
-
-def project_finland_timeline_history_migration_manifest_root(
-    manifest: FinlandTimelineHistoryMigrationManifest,
-) -> str:
-    if type(manifest) is not FinlandTimelineHistoryMigrationManifest:
-        raise TypeError("manifest must be exact")
-    from lawvm.substrate.canonical_json import semantic_hash
-
-    return semantic_hash(
-        {
-            "schema": "lawvm.fi.timeline_history_migration_manifest.v1",
-            "repeal": _sorted_timeline_history_migration_subjects(
-                manifest.repeal_subjects
-            ),
-            "snapshot": _sorted_timeline_history_migration_subjects(
-                manifest.snapshot_subjects
-            ),
-            "source_complete_scaffold": (
-                _sorted_timeline_history_migration_subjects(
-                    manifest.source_complete_scaffold_subjects
-                )
-            ),
-        }
-    )
-
-
-def _build_closed_timeline_history_migration_owner() -> tuple[
-    Callable[[], FinlandTimelineHistoryMigrationManifest],
-    Callable[[FinlandTimelineHistoryMigrationSubject], bool],
-    Callable[[FinlandTimelineHistoryMigrationSubject], bool],
-    Callable[[FinlandTimelineHistoryMigrationSubject], bool],
-]:
-    # Copy the literal populations into a function-local owner.  The three
-    # compatibility globals remain inspectable, but rebinding any of them
-    # cannot change these captured populations or any validator below.
-    manifest = FinlandTimelineHistoryMigrationManifest(
-        repeal_subjects=frozenset(_FI_REPEAL_HISTORY_MIGRATION_SUBJECTS),
-        snapshot_subjects=frozenset(_FI_SNAPSHOT_HISTORY_MIGRATION_SUBJECTS),
-        source_complete_scaffold_subjects=frozenset(
-            _FI_SOURCE_COMPLETE_SCAFFOLD_HISTORY_MIGRATION_SUBJECTS
+        (
+            _FI_SECTION_RECOGNIZER_RULE_ID,
+            _FI_UNCOVERED_REPEAL_RECOGNIZER_RULE_ID,
         ),
+    }
+)
+_FI_SNAPSHOT_COALESCENCE_RECOGNIZER_PAIRS = frozenset(
+    {
+        (
+            _FI_UNCOVERED_COMPLETE_SNAPSHOT_RECOGNIZER_RULE_ID,
+            _FI_CHAPTER_MERGE_RECOGNIZER_RULE_ID,
+        ),
+        (
+            _FI_UNCOVERED_COMPLETE_SNAPSHOT_RECOGNIZER_RULE_ID,
+            _FI_SECTION_RECOGNIZER_RULE_ID,
+        ),
+    }
+)
+_FI_SOURCE_COMPLETE_SCAFFOLD_COALESCENCE_RECOGNIZER_PAIRS = frozenset(
+    {
+        (
+            _FI_SOURCE_COMPLETE_OCCUPIED_INSERT_RECOGNIZER_RULE_ID,
+            _FI_UNCOVERED_CHAPTER_SCAFFOLD_RECOGNIZER_RULE_ID,
+        ),
+        (
+            _FI_SOURCE_COMPLETE_BASE_MERGE_RECOGNIZER_RULE_ID,
+            _FI_UNCOVERED_CHAPTER_SCAFFOLD_RECOGNIZER_RULE_ID,
+        ),
+    }
+)
+def _retained_coalescence_pair(
+    recognizer_population: frozenset[str],
+    pairs: frozenset[tuple[str, str]],
+) -> tuple[str, str] | None:
+    """Return the one ordered family pair spanning exactly these recognizers."""
+
+    matching = tuple(
+        pair for pair in pairs if frozenset(pair) == recognizer_population
     )
-
-    def owner() -> FinlandTimelineHistoryMigrationManifest:
-        return manifest
-
-    def admits_repeal(subject: FinlandTimelineHistoryMigrationSubject) -> bool:
-        return subject in manifest.repeal_subjects
-
-    def admits_snapshot(subject: FinlandTimelineHistoryMigrationSubject) -> bool:
-        return subject in manifest.snapshot_subjects
-
-    def admits_source_complete_scaffold(
-        subject: FinlandTimelineHistoryMigrationSubject,
-    ) -> bool:
-        return subject in manifest.source_complete_scaffold_subjects
-
-    return owner, admits_repeal, admits_snapshot, admits_source_complete_scaffold
-
-
-(
-    finland_timeline_history_migration_manifest,
-    _closed_manifest_admits_repeal,
-    _closed_manifest_admits_snapshot,
-    _closed_manifest_admits_source_complete_scaffold,
-) = _build_closed_timeline_history_migration_owner()
+    if len(matching) != 1:
+        return None
+    return matching[0]
 
 
 def _timeline_history_operation_without_recognizer_evidence(
@@ -925,10 +403,17 @@ def _timeline_history_operations_differ_only_as_declared(
 
 @dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class FinlandTimelineHistoryEmission:
-    """One exact compatibility-history emission and its intrinsic effect."""
+    """One exact compatibility-history emission and its intrinsic identities.
+
+    ``occurrence_id`` is the canonical source-occurrence identity from
+    ``project_operation_identity``; it is ``None`` when the owner cannot
+    resolve one (for example, no exact source anchor).  Raw text and sequence
+    are never fallbacks for it.
+    """
 
     operation: LegalOperation
     effect_id: str
+    occurrence_id: str | None
     recognizer_rule_id: str
 
     def __post_init__(self) -> None:
@@ -937,15 +422,23 @@ class FinlandTimelineHistoryEmission:
                 "FinlandTimelineHistoryEmission.operation must be exactly "
                 "LegalOperation"
             )
+        identity = project_operation_identity(self.operation)
         if (
             type(self.effect_id) is not str
             or not self.effect_id
-            or self.effect_id
-            != project_operation_identity(self.operation).effect_id
+            or self.effect_id != identity.effect_id
         ):
             raise ValueError(
                 "FinlandTimelineHistoryEmission.effect_id must be the exact "
                 "projected effect identity"
+            )
+        if self.occurrence_id != identity.occurrence_id or (
+            self.occurrence_id is not None
+            and (type(self.occurrence_id) is not str or not self.occurrence_id)
+        ):
+            raise ValueError(
+                "FinlandTimelineHistoryEmission.occurrence_id must be the exact "
+                "projected occurrence identity"
             )
         if (
             type(self.recognizer_rule_id) is not str
@@ -997,7 +490,7 @@ class FinlandTimelineHistoryEffectFact:
 class FinlandTimelineHistoryRecognizerCoalescenceAccount:
     """Conserve two exact repeal emissions merged into one intrinsic row."""
 
-    subject: FinlandTimelineHistoryMigrationSubject
+    subject: FinlandTimelineHistoryCoalescenceSubject
     fact: FinlandTimelineHistoryEffectFact
     retained_emission: FinlandTimelineHistoryEmission
     coalesced_emissions: tuple[FinlandTimelineHistoryEmission, ...]
@@ -1010,22 +503,14 @@ class FinlandTimelineHistoryRecognizerCoalescenceAccount:
         "same_effect_emitted_by_admitted_repeal_recognizer_pair"
     )
     strict_mode_disposition: ClassVar[str] = (
-        "accepted_adjudicated_exact_equivalence_with_complete_account"
+        _FI_TIMELINE_HISTORY_COALESCENCE_STRICT_MODE_DISPOSITION
     )
 
-    def __post_init__(
-        self,
-        _admits_subject: Callable[
-            [FinlandTimelineHistoryMigrationSubject], bool
-        ] = _closed_manifest_admits_repeal,
-    ) -> None:
-        if (
-            type(self.subject) is not FinlandTimelineHistoryMigrationSubject
-            or not _admits_subject(self.subject)
-        ):
-            raise ValueError(
+    def __post_init__(self) -> None:
+        if type(self.subject) is not FinlandTimelineHistoryCoalescenceSubject:
+            raise TypeError(
                 "FinlandTimelineHistoryRecognizerCoalescenceAccount subject "
-                "is not an exactly migrated repeal fact"
+                "must be exact"
             )
         if type(self.fact) is not FinlandTimelineHistoryEffectFact:
             raise TypeError(
@@ -1054,17 +539,7 @@ class FinlandTimelineHistoryRecognizerCoalescenceAccount:
             coalesced.recognizer_rule_id,
         )
         if (
-            recognizer_pair
-            not in {
-                (
-                    _FI_VTS_REPEAL_RECOGNIZER_RULE_ID,
-                    _FI_UNCOVERED_REPEAL_RECOGNIZER_RULE_ID,
-                ),
-                (
-                    _FI_SECTION_RECOGNIZER_RULE_ID,
-                    _FI_UNCOVERED_REPEAL_RECOGNIZER_RULE_ID,
-                ),
-            }
+            recognizer_pair not in _FI_REPEAL_COALESCENCE_RECOGNIZER_PAIRS
             or recognizer_pair
             != (
                 self.subject.retained_recognizer_rule_id,
@@ -1081,6 +556,7 @@ class FinlandTimelineHistoryRecognizerCoalescenceAccount:
                 != self.fact.retained_snapshot_ownership
                 for emission in emissions
             )
+            or not _timeline_history_emissions_share_one_occurrence(emissions)
             or self.fact.action is not self.subject.action
             or self.fact.target != self.subject.target
             or not _timeline_history_operations_differ_only_as_declared(
@@ -1099,7 +575,7 @@ class FinlandTimelineHistoryRecognizerCoalescenceAccount:
 class FinlandTimelineHistorySnapshotOwnershipMergeAccount:
     """Conserve one unresolved row behind complete-subtree semantics."""
 
-    subject: FinlandTimelineHistoryMigrationSubject
+    subject: FinlandTimelineHistoryCoalescenceSubject
     fact: FinlandTimelineHistoryEffectFact
     retained_emission: FinlandTimelineHistoryEmission
     coalesced_emissions: tuple[FinlandTimelineHistoryEmission, ...]
@@ -1113,22 +589,14 @@ class FinlandTimelineHistorySnapshotOwnershipMergeAccount:
         "same_effect_unresolved_vs_complete_subtree_snapshot_ownership"
     )
     strict_mode_disposition: ClassVar[str] = (
-        "accepted_adjudicated_complete_subtree_precedence_with_complete_account"
+        _FI_TIMELINE_HISTORY_COALESCENCE_STRICT_MODE_DISPOSITION
     )
 
-    def __post_init__(
-        self,
-        _admits_subject: Callable[
-            [FinlandTimelineHistoryMigrationSubject], bool
-        ] = _closed_manifest_admits_snapshot,
-    ) -> None:
-        if (
-            type(self.subject) is not FinlandTimelineHistoryMigrationSubject
-            or not _admits_subject(self.subject)
-        ):
-            raise ValueError(
+    def __post_init__(self) -> None:
+        if type(self.subject) is not FinlandTimelineHistoryCoalescenceSubject:
+            raise TypeError(
                 "FinlandTimelineHistorySnapshotOwnershipMergeAccount subject "
-                "is not an exactly migrated snapshot fact"
+                "must be exact"
             )
         if type(self.fact) is not FinlandTimelineHistoryEffectFact:
             raise TypeError(
@@ -1165,17 +633,7 @@ class FinlandTimelineHistorySnapshotOwnershipMergeAccount:
             unresolved.recognizer_rule_id,
         )
         if (
-            recognizer_pair
-            not in {
-                (
-                    _FI_UNCOVERED_COMPLETE_SNAPSHOT_RECOGNIZER_RULE_ID,
-                    _FI_CHAPTER_MERGE_RECOGNIZER_RULE_ID,
-                ),
-                (
-                    _FI_UNCOVERED_COMPLETE_SNAPSHOT_RECOGNIZER_RULE_ID,
-                    _FI_SECTION_RECOGNIZER_RULE_ID,
-                ),
-            }
+            recognizer_pair not in _FI_SNAPSHOT_COALESCENCE_RECOGNIZER_PAIRS
             or recognizer_pair
             != (
                 self.subject.retained_recognizer_rule_id,
@@ -1194,6 +652,7 @@ class FinlandTimelineHistorySnapshotOwnershipMergeAccount:
                 != self.subject.amendment_id
                 for emission in emissions
             )
+            or not _timeline_history_emissions_share_one_occurrence(emissions)
             or self.fact.action is not self.subject.action
             or self.fact.target != self.subject.target
             or not _timeline_history_operations_differ_only_as_declared(
@@ -1212,7 +671,7 @@ class FinlandTimelineHistorySnapshotOwnershipMergeAccount:
 class FinlandTimelineHistorySourceCompleteScaffoldMergeAccount:
     """Conserve a redundant scaffold behind its source-complete insert row."""
 
-    subject: FinlandTimelineHistoryMigrationSubject
+    subject: FinlandTimelineHistoryCoalescenceSubject
     fact: FinlandTimelineHistoryEffectFact
     retained_emission: FinlandTimelineHistoryEmission
     coalesced_emissions: tuple[FinlandTimelineHistoryEmission, ...]
@@ -1226,22 +685,14 @@ class FinlandTimelineHistorySourceCompleteScaffoldMergeAccount:
         "same_effect_source_complete_insert_supersedes_redundant_scaffold"
     )
     strict_mode_disposition: ClassVar[str] = (
-        "accepted_adjudicated_source_complete_precedence_with_complete_account"
+        _FI_TIMELINE_HISTORY_COALESCENCE_STRICT_MODE_DISPOSITION
     )
 
-    def __post_init__(
-        self,
-        _admits_subject: Callable[
-            [FinlandTimelineHistoryMigrationSubject], bool
-        ] = _closed_manifest_admits_source_complete_scaffold,
-    ) -> None:
-        if (
-            type(self.subject) is not FinlandTimelineHistoryMigrationSubject
-            or not _admits_subject(self.subject)
-        ):
-            raise ValueError(
+    def __post_init__(self) -> None:
+        if type(self.subject) is not FinlandTimelineHistoryCoalescenceSubject:
+            raise TypeError(
                 "FinlandTimelineHistorySourceCompleteScaffoldMergeAccount "
-                "subject is not an exactly migrated insert/scaffold fact"
+                "subject must be exact"
             )
         if type(self.fact) is not FinlandTimelineHistoryEffectFact:
             raise TypeError(
@@ -1279,16 +730,7 @@ class FinlandTimelineHistorySourceCompleteScaffoldMergeAccount:
         )
         if (
             recognizer_pair
-            not in {
-                (
-                    _FI_SOURCE_COMPLETE_OCCUPIED_INSERT_RECOGNIZER_RULE_ID,
-                    _FI_UNCOVERED_CHAPTER_SCAFFOLD_RECOGNIZER_RULE_ID,
-                ),
-                (
-                    _FI_SOURCE_COMPLETE_BASE_MERGE_RECOGNIZER_RULE_ID,
-                    _FI_UNCOVERED_CHAPTER_SCAFFOLD_RECOGNIZER_RULE_ID,
-                ),
-            }
+            not in _FI_SOURCE_COMPLETE_SCAFFOLD_COALESCENCE_RECOGNIZER_PAIRS
             or recognizer_pair
             != (
                 self.subject.retained_recognizer_rule_id,
@@ -1317,6 +759,7 @@ class FinlandTimelineHistorySourceCompleteScaffoldMergeAccount:
                 != self.subject.amendment_id
                 for emission in emissions
             )
+            or not _timeline_history_emissions_share_one_occurrence(emissions)
             or self.fact.action is not self.subject.action
             or self.fact.target != self.subject.target
             or not _timeline_history_operations_differ_only_as_declared(
@@ -1423,22 +866,50 @@ def _timeline_history_emission(
     return FinlandTimelineHistoryEmission(
         operation=operation,
         effect_id=identity.effect_id,
+        occurrence_id=identity.occurrence_id,
         recognizer_rule_id=recognizer_rule_id,
     )
 
 
-def _coalesce_final_timeline_history_candidates_with_admission(
+def _timeline_history_emissions_share_one_occurrence(
+    emissions: tuple[FinlandTimelineHistoryEmission, ...],
+) -> bool:
+    """Whether every emission carries one resolved, equal source occurrence."""
+
+    occurrence_id = emissions[0].occurrence_id
+    return occurrence_id is not None and all(
+        emission.occurrence_id == occurrence_id for emission in emissions
+    )
+
+
+def coalesce_final_timeline_history_candidates(
     candidates: tuple[LegalOperation, ...],
     *,
     parent_statute_id: str,
     amendment_id: str,
-    admits_repeal: Callable[[FinlandTimelineHistoryMigrationSubject], bool],
-    admits_snapshot: Callable[[FinlandTimelineHistoryMigrationSubject], bool],
-    admits_source_complete_scaffold: Callable[
-        [FinlandTimelineHistoryMigrationSubject], bool
-    ],
+    strict_profile: StrictProfile | None = None,
 ) -> FinlandTimelineHistoryCoalescenceResult:
-    """Apply only exact-manifest Finland compatibility-history merges."""
+    """Merge same-effect recognizer pairs from the closed recognizer families.
+
+    A pair is merged only when exactly two final candidates share one
+    intrinsic effect id, both carry the same resolved canonical source
+    occurrence id (``project_operation_identity``: exact source anchor,
+    effective moment, atomic group, predecessor), their recognizers form one
+    ordered pair of a coalescence family, and the operations are equal after
+    removing recognizer evidence -- including producer occurrence derivation
+    -- except for the family's declared snapshot-ownership asymmetry, whose
+    stronger ownership is the one retained.  Equal effect without one proven
+    occurrence is not merged; the downstream producer-identity check refuses
+    it.  Statute identity takes no part in admission.  Every merge is
+    conserved in a typed account and projected by
+    :func:`timeline_history_coalescence_findings`.
+
+    Strict mode: every family pair contains one uncovered-recovery lane.  A
+    profile that forbids uncovered-body recovery refuses every merge, so a
+    recovery emission that reached the final candidates under such a profile
+    stays visible as the downstream identity collision instead of being
+    absorbed here.
+    """
 
     if (
         type(parent_statute_id) is not str
@@ -1448,6 +919,10 @@ def _coalesce_final_timeline_history_candidates_with_admission(
     ):
         raise ValueError(
             "final timeline history coalescence requires exact statute identities"
+        )
+    if strict_profile is not None and type(strict_profile) is not StrictProfile:
+        raise TypeError(
+            "final timeline history coalescence strict_profile must be exact"
         )
     indexed_by_effect: dict[
         str,
@@ -1464,6 +939,17 @@ def _coalesce_final_timeline_history_candidates_with_admission(
             indexed_by_effect.setdefault(emission.effect_id, []).append(
                 (index, emission)
             )
+    if (
+        strict_profile is not None
+        and not strict_profile.allows_uncovered_body_recovery
+    ):
+        return FinlandTimelineHistoryCoalescenceResult(
+            input_items=candidates,
+            candidates=candidates,
+            recognizer_accounts=(),
+            snapshot_ownership_accounts=(),
+            source_complete_scaffold_accounts=(),
+        )
 
     replacements: dict[int, LegalOperation] = {}
     removed_positions: set[int] = set()
@@ -1490,44 +976,45 @@ def _coalesce_final_timeline_history_candidates_with_admission(
             index for index, _emission in indexed_emissions
         )
         recognizer_population = frozenset(by_recognizer)
-        if recognizer_population in {
-            frozenset(
-                (
-                    _FI_VTS_REPEAL_RECOGNIZER_RULE_ID,
-                    _FI_UNCOVERED_REPEAL_RECOGNIZER_RULE_ID,
-                )
-            ),
-            frozenset(
-                (
-                    _FI_SECTION_RECOGNIZER_RULE_ID,
-                    _FI_UNCOVERED_REPEAL_RECOGNIZER_RULE_ID,
-                )
-            ),
-        }:
-            retained_recognizer_rule_id = (
-                _FI_VTS_REPEAL_RECOGNIZER_RULE_ID
-                if _FI_VTS_REPEAL_RECOGNIZER_RULE_ID in by_recognizer
-                else _FI_SECTION_RECOGNIZER_RULE_ID
-            )
-            _retained_index, retained = by_recognizer[
-                retained_recognizer_rule_id
-            ]
-            _coalesced_index, coalesced = by_recognizer[
-                _FI_UNCOVERED_REPEAL_RECOGNIZER_RULE_ID
-            ]
-            subject = FinlandTimelineHistoryMigrationSubject(
-                parent_statute_id=parent_statute_id,
-                amendment_id=amendment_id,
-                action=retained.operation.action,
-                target=retained.operation.target,
-                retained_recognizer_rule_id=retained_recognizer_rule_id,
-                coalesced_recognizer_rule_id=(
-                    _FI_UNCOVERED_REPEAL_RECOGNIZER_RULE_ID
-                ),
-            )
+
+        repeal_pair = _retained_coalescence_pair(
+            recognizer_population,
+            _FI_REPEAL_COALESCENCE_RECOGNIZER_PAIRS,
+        )
+        snapshot_pair = _retained_coalescence_pair(
+            recognizer_population,
+            _FI_SNAPSHOT_COALESCENCE_RECOGNIZER_PAIRS,
+        )
+        scaffold_pair = _retained_coalescence_pair(
+            recognizer_population,
+            _FI_SOURCE_COMPLETE_SCAFFOLD_COALESCENCE_RECOGNIZER_PAIRS,
+        )
+        pair = repeal_pair or snapshot_pair or scaffold_pair
+        if pair is None:
+            continue
+        retained_recognizer_rule_id, coalesced_recognizer_rule_id = pair
+        _retained_index, retained = by_recognizer[retained_recognizer_rule_id]
+        _coalesced_index, coalesced = by_recognizer[
+            coalesced_recognizer_rule_id
+        ]
+        if not _timeline_history_emissions_share_one_occurrence(
+            (retained, coalesced)
+        ):
+            # Equal effect without one proven source occurrence stays two
+            # rows; the timeline producer-identity check refuses them.
+            continue
+        subject = FinlandTimelineHistoryCoalescenceSubject(
+            parent_statute_id=parent_statute_id,
+            amendment_id=amendment_id,
+            action=retained.operation.action,
+            target=retained.operation.target,
+            retained_recognizer_rule_id=retained_recognizer_rule_id,
+            coalesced_recognizer_rule_id=coalesced_recognizer_rule_id,
+        )
+
+        if repeal_pair is not None:
             if (
-                not admits_repeal(subject)
-                or retained.operation.action is not StructuralAction.REPEAL
+                retained.operation.action is not StructuralAction.REPEAL
                 or coalesced.operation.action is not StructuralAction.REPEAL
                 or not _timeline_history_operations_differ_only_as_declared(
                     retained.operation,
@@ -1536,64 +1023,24 @@ def _coalesce_final_timeline_history_candidates_with_admission(
                 )
             ):
                 continue
-            account = FinlandTimelineHistoryRecognizerCoalescenceAccount(
-                subject=subject,
-                fact=FinlandTimelineHistoryEffectFact(
-                    effect_id=effect_id,
-                    action=retained.operation.action,
-                    target=retained.operation.target,
-                    retained_snapshot_ownership=(
-                        retained.operation.snapshot_ownership
+            recognizer_accounts.append(
+                FinlandTimelineHistoryRecognizerCoalescenceAccount(
+                    subject=subject,
+                    fact=FinlandTimelineHistoryEffectFact(
+                        effect_id=effect_id,
+                        action=retained.operation.action,
+                        target=retained.operation.target,
+                        retained_snapshot_ownership=(
+                            retained.operation.snapshot_ownership
+                        ),
                     ),
-                ),
-                retained_emission=retained,
-                coalesced_emissions=(coalesced,),
-            )
-            recognizer_accounts.append(account)
-            replacements[replacement_position] = retained.operation
-            removed_positions.update(
-                index for index, _emission in indexed_emissions
-            )
-            continue
-
-        if recognizer_population in {
-            frozenset(
-                (
-                    _FI_CHAPTER_MERGE_RECOGNIZER_RULE_ID,
-                    _FI_UNCOVERED_COMPLETE_SNAPSHOT_RECOGNIZER_RULE_ID,
+                    retained_emission=retained,
+                    coalesced_emissions=(coalesced,),
                 )
-            ),
-            frozenset(
-                (
-                    _FI_SECTION_RECOGNIZER_RULE_ID,
-                    _FI_UNCOVERED_COMPLETE_SNAPSHOT_RECOGNIZER_RULE_ID,
-                )
-            ),
-        }:
-            _retained_index, retained = by_recognizer[
-                _FI_UNCOVERED_COMPLETE_SNAPSHOT_RECOGNIZER_RULE_ID
-            ]
-            coalesced_recognizer_rule_id = (
-                _FI_CHAPTER_MERGE_RECOGNIZER_RULE_ID
-                if _FI_CHAPTER_MERGE_RECOGNIZER_RULE_ID in by_recognizer
-                else _FI_SECTION_RECOGNIZER_RULE_ID
             )
-            _coalesced_index, coalesced = by_recognizer[
-                coalesced_recognizer_rule_id
-            ]
-            subject = FinlandTimelineHistoryMigrationSubject(
-                parent_statute_id=parent_statute_id,
-                amendment_id=amendment_id,
-                action=retained.operation.action,
-                target=retained.operation.target,
-                retained_recognizer_rule_id=(
-                    _FI_UNCOVERED_COMPLETE_SNAPSHOT_RECOGNIZER_RULE_ID
-                ),
-                coalesced_recognizer_rule_id=coalesced_recognizer_rule_id,
-            )
+        elif snapshot_pair is not None:
             if (
-                not admits_snapshot(subject)
-                or retained.operation.action is not StructuralAction.REPLACE
+                retained.operation.action is not StructuralAction.REPLACE
                 or coalesced.operation.action is not StructuralAction.REPLACE
                 or retained.operation.snapshot_ownership != "complete_subtree"
                 or coalesced.operation.snapshot_ownership != "unresolved"
@@ -1604,78 +1051,34 @@ def _coalesce_final_timeline_history_candidates_with_admission(
                 )
             ):
                 continue
-            account = FinlandTimelineHistorySnapshotOwnershipMergeAccount(
-                subject=subject,
-                fact=FinlandTimelineHistoryEffectFact(
-                    effect_id=effect_id,
-                    action=retained.operation.action,
-                    target=retained.operation.target,
-                    retained_snapshot_ownership="complete_subtree",
-                ),
-                retained_emission=retained,
-                coalesced_emissions=(coalesced,),
-                ownership_asymmetry=("unresolved", "complete_subtree"),
-            )
-            snapshot_accounts.append(account)
-            replacements[replacement_position] = retained.operation
-            removed_positions.update(
-                index for index, _emission in indexed_emissions
-            )
-            continue
-
-        if recognizer_population in {
-            frozenset(
-                (
-                    _FI_SOURCE_COMPLETE_OCCUPIED_INSERT_RECOGNIZER_RULE_ID,
-                    _FI_UNCOVERED_CHAPTER_SCAFFOLD_RECOGNIZER_RULE_ID,
+            snapshot_accounts.append(
+                FinlandTimelineHistorySnapshotOwnershipMergeAccount(
+                    subject=subject,
+                    fact=FinlandTimelineHistoryEffectFact(
+                        effect_id=effect_id,
+                        action=retained.operation.action,
+                        target=retained.operation.target,
+                        retained_snapshot_ownership="complete_subtree",
+                    ),
+                    retained_emission=retained,
+                    coalesced_emissions=(coalesced,),
+                    ownership_asymmetry=("unresolved", "complete_subtree"),
                 )
-            ),
-            frozenset(
-                (
-                    _FI_SOURCE_COMPLETE_BASE_MERGE_RECOGNIZER_RULE_ID,
-                    _FI_UNCOVERED_CHAPTER_SCAFFOLD_RECOGNIZER_RULE_ID,
-                )
-            ),
-        }:
-            retained_recognizer_rule_id = (
-                _FI_SOURCE_COMPLETE_BASE_MERGE_RECOGNIZER_RULE_ID
-                if _FI_SOURCE_COMPLETE_BASE_MERGE_RECOGNIZER_RULE_ID
-                in by_recognizer
-                else _FI_SOURCE_COMPLETE_OCCUPIED_INSERT_RECOGNIZER_RULE_ID
             )
-            _retained_index, retained = by_recognizer[
-                retained_recognizer_rule_id
-            ]
-            _coalesced_index, coalesced = by_recognizer[
-                _FI_UNCOVERED_CHAPTER_SCAFFOLD_RECOGNIZER_RULE_ID
-            ]
-            subject = FinlandTimelineHistoryMigrationSubject(
-                parent_statute_id=parent_statute_id,
-                amendment_id=amendment_id,
-                action=retained.operation.action,
-                target=retained.operation.target,
-                retained_recognizer_rule_id=retained_recognizer_rule_id,
-                coalesced_recognizer_rule_id=(
-                    _FI_UNCOVERED_CHAPTER_SCAFFOLD_RECOGNIZER_RULE_ID
-                ),
-            )
+        else:
             normalize_snapshot_ownership = (
                 retained_recognizer_rule_id
                 == _FI_SOURCE_COMPLETE_BASE_MERGE_RECOGNIZER_RULE_ID
             )
             if (
-                not admits_source_complete_scaffold(subject)
-                or retained.operation.action is not StructuralAction.INSERT
+                retained.operation.action is not StructuralAction.INSERT
                 or coalesced.operation.action is not StructuralAction.INSERT
                 or coalesced.operation.snapshot_ownership != "unresolved"
-                or (
-                    normalize_snapshot_ownership
-                    and retained.operation.snapshot_ownership
-                    != "complete_subtree"
-                )
-                or (
-                    not normalize_snapshot_ownership
-                    and retained.operation.snapshot_ownership != "unresolved"
+                or retained.operation.snapshot_ownership
+                != (
+                    "complete_subtree"
+                    if normalize_snapshot_ownership
+                    else "unresolved"
                 )
                 or not _timeline_history_operations_differ_only_as_declared(
                     retained.operation,
@@ -1684,28 +1087,29 @@ def _coalesce_final_timeline_history_candidates_with_admission(
                 )
             ):
                 continue
-            account = FinlandTimelineHistorySourceCompleteScaffoldMergeAccount(
-                subject=subject,
-                fact=FinlandTimelineHistoryEffectFact(
-                    effect_id=effect_id,
-                    action=retained.operation.action,
-                    target=retained.operation.target,
-                    retained_snapshot_ownership=(
-                        retained.operation.snapshot_ownership
+            scaffold_accounts.append(
+                FinlandTimelineHistorySourceCompleteScaffoldMergeAccount(
+                    subject=subject,
+                    fact=FinlandTimelineHistoryEffectFact(
+                        effect_id=effect_id,
+                        action=retained.operation.action,
+                        target=retained.operation.target,
+                        retained_snapshot_ownership=(
+                            retained.operation.snapshot_ownership
+                        ),
                     ),
-                ),
-                retained_emission=retained,
-                coalesced_emissions=(coalesced,),
-                ownership_relation=(
-                    coalesced.operation.snapshot_ownership,
-                    retained.operation.snapshot_ownership,
-                ),
+                    retained_emission=retained,
+                    coalesced_emissions=(coalesced,),
+                    ownership_relation=(
+                        coalesced.operation.snapshot_ownership,
+                        retained.operation.snapshot_ownership,
+                    ),
+                )
             )
-            scaffold_accounts.append(account)
-            replacements[replacement_position] = retained.operation
-            removed_positions.update(
-                index for index, _emission in indexed_emissions
-            )
+        replacements[replacement_position] = retained.operation
+        removed_positions.update(
+            index for index, _emission in indexed_emissions
+        )
 
     output = tuple(
         replacements[index] if index in replacements else operation
@@ -1719,36 +1123,6 @@ def _coalesce_final_timeline_history_candidates_with_admission(
         snapshot_ownership_accounts=tuple(snapshot_accounts),
         source_complete_scaffold_accounts=tuple(scaffold_accounts),
     )
-
-
-def _build_closed_timeline_history_coalescer() -> Callable[..., FinlandTimelineHistoryCoalescenceResult]:
-    admits_repeal = _closed_manifest_admits_repeal
-    admits_snapshot = _closed_manifest_admits_snapshot
-    admits_source_complete_scaffold = (
-        _closed_manifest_admits_source_complete_scaffold
-    )
-
-    def coalesce(
-        candidates: tuple[LegalOperation, ...],
-        *,
-        parent_statute_id: str,
-        amendment_id: str,
-    ) -> FinlandTimelineHistoryCoalescenceResult:
-        return _coalesce_final_timeline_history_candidates_with_admission(
-            candidates,
-            parent_statute_id=parent_statute_id,
-            amendment_id=amendment_id,
-            admits_repeal=admits_repeal,
-            admits_snapshot=admits_snapshot,
-            admits_source_complete_scaffold=admits_source_complete_scaffold,
-        )
-
-    return coalesce
-
-
-coalesce_final_timeline_history_candidates = (
-    _build_closed_timeline_history_coalescer()
-)
 
 
 def _timeline_history_emission_finding_projection(
@@ -1790,6 +1164,7 @@ def _timeline_history_emission_finding_projection(
     return {
         "disposition": disposition,
         "effect_id": emission.effect_id,
+        "occurrence_id": emission.occurrence_id,
         "recognizer_rule_id": emission.recognizer_rule_id,
         "snapshot_ownership": operation.snapshot_ownership,
         "operation": operation_projection,
@@ -1825,8 +1200,8 @@ def timeline_history_coalescence_findings(
                 blocking=False,
                 detail={
                     "message": (
-                        "An exactly admitted primary and uncovered-repeal "
-                        "recognizer pair emitted one legal effect; the primary "
+                        "A primary and uncovered-repeal recognizer pair of the "
+                        "closed repeal family emitted one legal effect; the primary "
                         "row is retained and both emissions remain conserved "
                         "in this account."
                     ),
