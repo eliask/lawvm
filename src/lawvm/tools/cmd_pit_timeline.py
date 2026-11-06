@@ -26,10 +26,10 @@ Per JURISDICTION_CLI_TOOLING_CONTRACT.md §4: common flags
   --limit N
   --data-dir PATH
 """
-import re
 import sys
 from typing import Any
 
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.tools._cli_duckdb import (
     find_source_file,
     require_duckdb,
@@ -38,7 +38,8 @@ from lawvm.tools._cli_duckdb import (
 from lawvm.tools._cli_output import emit_rows
 
 _DEFAULT_DATA_DIR = "data/fi/v1"
-_YEAR_ONLY = re.compile(r"\d{4}")
+# Fixed-shape year flag lexeme; callers use fullmatch only.
+_YEAR_ONLY = compile_classifier_regex(r"\d{4}", classifier_id="pit_timeline_year_only")
 
 _TIMELINE_COLUMNS = [
     "amendment_id",

@@ -28,7 +28,6 @@ from datetime import date
 import hashlib
 import json
 from enum import StrEnum
-import re
 from typing import TYPE_CHECKING, Literal, TypeIs, cast
 
 from lawvm.core.preparatory_reference import PreparatoryReference, PreparatoryReferenceConfidence
@@ -360,7 +359,11 @@ GENESIS_GROUPING_DEPENDENCY_POPULATION = "genesis_grouping_dependency_population
 RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 = "expiry_strategy_plan_validity_sec_1"
 RESIDUAL_UNRECOVERED_TERRITORIAL_APPLICABILITY_SEC_5 = "unrecovered_territorial_applicability_sec_5"
 
-_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s*(?=[A-ZÄÖÅ])")
+# Sentence boundary over atom prose: terminal punctuation, then an uppercase start.
+_SENTENCE_SPLIT = compile_classifier_regex(
+    r"(?<=[.!?])\s*(?=[A-ZÄÖÅ])",
+    classifier_id="fpcp_sentence_split",
+)
 _EID_ATTR_SUFFIX = "eId"
 
 

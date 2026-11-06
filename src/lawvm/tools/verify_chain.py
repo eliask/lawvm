@@ -102,6 +102,8 @@ _EID_PLAIN_RE = re.compile(r'^sec_(\d+)([a-z]?)$')
 # Matches the section part of a compound eId like 'part_1__chp_1v20xx__sec_3v20xx'
 _EID_COMPOUND_SEC_RE = re.compile(r'(?:^|__)sec_(\d+[a-z]?)(?:v\d+)?$')
 # One Finlex eId segment, with an optional version stamp: chp_2a, sec_12v20200101.
+# Raw: a bounded eId identifier lexer, not a classifier over legal prose; the
+# safety lint rejects the optional version group.
 _EID_SEGMENT_RE = re.compile(r'^(?P<body>[A-Za-z]{1,20}_\d{1,6}[a-z]?)(?:v\d{1,10})?$')
 
 

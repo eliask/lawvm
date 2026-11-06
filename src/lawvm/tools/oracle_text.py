@@ -23,6 +23,8 @@ import re
 import sys
 from typing import Any
 
+from lawvm.core.regex_safety import compile_classifier_regex
+
 importlib.import_module("lawvm.finland.section_resolver")
 
 # Once-per-process gate for Task-N discovery hint (stateless: no files, no session state).
@@ -34,9 +36,14 @@ _STALE_SNAPSHOT_YEARS = 2
 
 # The section number in a missed address. ``chapter:7/section:127`` is 127,
 # not the chapter. ``sec_127`` and ``127 §`` use that same section number.
-_NEARBY_SECTION_LABEL_RE = re.compile(r"(?:section:|sec_)(\d{1,6})", re.IGNORECASE)
+_NEARBY_SECTION_LABEL_RE = compile_classifier_regex(
+    r"(?:section:|sec_)(\d{1,6})", re.IGNORECASE, classifier_id="oracle_text_nearby_section_label"
+)
+# Raw: the safety lint rejects the two whitespace runs around the optional
+# letter. This is a bounded locator over a short CLI section filter that only
+# ranks teaching-error suggestions, not a classifier over legal prose.
 _NEARBY_SECTION_MARK_RE = re.compile(r"(\d{1,6})\s*[A-Za-z]?\s*§")
-_NEARBY_NUMBER_RE = re.compile(r"\d{1,6}")
+_NEARBY_NUMBER_RE = compile_classifier_regex(r"\d{1,6}", classifier_id="oracle_text_nearby_number")
 
 def _amendment_id_to_version_tag(amendment_id: str) -> str:
     """Convert '2020/959' → '20200959' (YYYY + zero-padded 4-digit number)."""
@@ -507,7 +514,7 @@ def _nearby_target_number(section_filter: str) -> int | None:
     marked = _NEARBY_SECTION_MARK_RE.search(section_filter)
     if marked is not None:
         return int(marked.group(1))
-    numbers = _NEARBY_NUMBER_RE.findall(section_filter)
+    numbers = [match.group(0) for match in _NEARBY_NUMBER_RE.finditer(section_filter)]
     if not numbers:
         return None
     return int(numbers[-1])
