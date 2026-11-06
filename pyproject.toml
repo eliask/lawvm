@@ -89,8 +89,10 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.uv]
-# Relative exclude-newer durations ("1 day") need uv 0.9.17 (astral-sh/uv#16814).
-required-version = ">=0.9.17"
+# uv 0.13.2 is the first release that fully enforces the cooldown: relative durations
+# arrived in 0.9.17, but 0.12.12 (#21539) stopped late-uploaded files of an older version
+# entering uv.lock hashes, and 0.13.2 (#22685) stopped a cached newer wheel bypassing it.
+required-version = ">=0.13.2"
 exclude-newer = "1 day"
 constraint-dependencies = [
   "certifi>=2026.10.23",
