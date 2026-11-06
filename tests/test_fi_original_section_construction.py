@@ -86,6 +86,26 @@ def test_native_original_has_nine_source_bound_legal_contributions(native: Nativ
     assert native.composition.account.base_history_origin is None
 
 
+def test_rich_source_commitment_projection_is_complete_for_every_family(native: NativeOriginal):
+    """The explicit root projection keeps every source field, unchanged.
+
+    ``dataclasses.asdict`` here is an independent field census of the
+    carriers; a carrier field the projection omits fails this test, so the
+    ``section_content.v4`` root cannot drift silently.
+    """
+    from dataclasses import asdict
+
+    rich = [row for row in native.composition.whole_work_original.sections if type(row) is ConstructedOriginalSection]
+    families = {type(row.source.contribution).__name__ for row in rich}
+    assert families == {
+        "InlinePreservedParagraphContribution",
+        "ExclusionListContribution",
+        "OperativeTableContribution",
+    }
+    for row in rich:
+        assert construction._rich_section_source_projection(row.source) == asdict(row.source)
+
+
 @pytest.mark.parametrize("mutation", ("text", "kind", "attrs", "empty_label"))
 def test_actual_body_checks_actual_application_before_accepting_resealed_commitment(native: NativeOriginal, mutation, monkeypatch):
     good = _rich(native, "sec_6")

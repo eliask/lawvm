@@ -1835,9 +1835,8 @@ def rekey_timelines_with_migration_events(
     while the last replay-product residue is being retired.
     """
     if not migration_events:
-        prior = getattr(timelines, "rejected_items", ())
-        if type(prior) is not tuple:
-            prior = tuple(prior)
+        # A prior rekey's rejected lane is its receipt; keep it.
+        prior = timelines.rejected_items if isinstance(timelines, RekeyedTimelines) else ()
         return RekeyedTimelines(timelines, prior)
     migration_event_signatures = prefix_migration_event_signatures(migration_events)
     materialized_exact_transition_signatures = frozenset(

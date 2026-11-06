@@ -13,7 +13,7 @@ source to the actual derived IR. That crosswalk is checked, not independently
 stored. Source evidence remains distinct from the one legal contribution.
 """
 
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 
 from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.ir import IRNode
@@ -458,6 +458,106 @@ def check_rich_section_ir(
     return False
 
 
+def _rich_section_source_projection(source: RichSectionSource) -> dict[str, object]:
+    """Explicit commitment projection of one rich section source.
+
+    Field order and shapes are the root-bearing wire of
+    ``fi.whole_work_original.section_content.v4``; a field change here is a
+    versioned root successor.
+    """
+    frame = source.frame
+    contribution = source.contribution
+    if type(contribution) is InlinePreservedParagraphContribution:
+        body: dict[str, object] = {
+            "family_id": contribution.family_id,
+            "section_eid": contribution.section_eid,
+            "section_occurrence_id": contribution.section_occurrence_id,
+            "paragraph_occurrence_id": contribution.paragraph_occurrence_id,
+            "spans": tuple(
+                {
+                    "span_id": span.span_id,
+                    "role": span.role,
+                    "order": span.order,
+                    "text": span.text,
+                    "char_start": span.char_start,
+                    "char_end": span.char_end,
+                    "paragraph_occurrence_id": span.paragraph_occurrence_id,
+                    "syntax_unit_id": span.syntax_unit_id,
+                    "inline_occurrence_id": span.inline_occurrence_id,
+                }
+                for span in contribution.spans
+            ),
+            "unconsumed_sibling_occurrence_ids": contribution.unconsumed_sibling_occurrence_ids,
+            "checked": contribution.checked,
+        }
+    elif type(contribution) is ExclusionListContribution:
+        body = {
+            "family_id": contribution.family_id,
+            "section_eid": contribution.section_eid,
+            "section_occurrence_id": contribution.section_occurrence_id,
+            "subsection_occurrence_id": contribution.subsection_occurrence_id,
+            "intro_occurrence_id": contribution.intro_occurrence_id,
+            "intro_paragraph_occurrence_id": contribution.intro_paragraph_occurrence_id,
+            "intro_text": contribution.intro_text,
+            "items": tuple(
+                {
+                    "order": item.order,
+                    "paragraph_occurrence_id": item.paragraph_occurrence_id,
+                    "paragraph_eid": item.paragraph_eid,
+                    "label_occurrence_id": item.label_occurrence_id,
+                    "label_text": item.label_text,
+                    "item_occurrence_id": item.item_occurrence_id,
+                    "item_text": item.item_text,
+                }
+                for item in contribution.items
+            ),
+            "checked": contribution.checked,
+        }
+    elif type(contribution) is OperativeTableContribution:
+        body = {
+            "family_id": contribution.family_id,
+            "section_eid": contribution.section_eid,
+            "section_occurrence_id": contribution.section_occurrence_id,
+            "table_occurrence_id": contribution.table_occurrence_id,
+            "prose_siblings": tuple(
+                {"order": sibling.order, "occurrence_id": sibling.occurrence_id, "raw_text": sibling.raw_text}
+                for sibling in contribution.prose_siblings
+            ),
+            "cells": tuple(
+                {
+                    "row_index": cell.row_index,
+                    "col_index": cell.col_index,
+                    "row_occurrence_id": cell.row_occurrence_id,
+                    "cell_occurrence_id": cell.cell_occurrence_id,
+                    "content_occurrence_id": cell.content_occurrence_id,
+                    "local_name": cell.local_name,
+                    "raw_text": cell.raw_text,
+                    "empty": cell.empty,
+                }
+                for cell in contribution.cells
+            ),
+            "row_count": contribution.row_count,
+            "cell_count": contribution.cell_count,
+            "checked": contribution.checked,
+        }
+    else:
+        raise TypeError("rich section contribution is outside the closed family union")
+    return {
+        "frame": {
+            "source_eid": frame.source_eid,
+            "number": frame.number,
+            "number_text": frame.number_text,
+            "heading_text": frame.heading_text,
+            "num_occurrence_id": frame.num_occurrence_id,
+            "heading_occurrence_id": frame.heading_occurrence_id,
+            "num_raw": frame.num_raw,
+            "heading_raw": frame.heading_raw,
+        },
+        "subsection_label": source.subsection_label,
+        "contribution": body,
+    }
+
+
 def _constructed_section_root_from_value(section: ConstructedOriginalSection, value: IRNode) -> str:
     """Bind the exact source subject and profile; not a LegalStateValueRoot."""
     return _constructed_section_root_from_core(section, structural_subtree_hash(value))
@@ -471,7 +571,7 @@ def _constructed_section_root_from_core(section: ConstructedOriginalSection, cor
         "revision_id": section.revision_id,
         "placement_parent_occurrence_id": section.placement_parent_occurrence_id,
         "source_order": section.source_order,
-        "source": asdict(section.source),
+        "source": _rich_section_source_projection(section.source),
         "legal_structure_root": core,
     })
 

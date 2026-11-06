@@ -318,6 +318,16 @@ def test_migration_rekey_returns_skipped_timelines_and_versions() -> None:
     ]
     assert all(isinstance(item, RejectedItem) for item in rekeyed.rejected_items)
     assert all(isinstance(item.item, MigrationRekeySkip) for item in rekeyed.rejected_items)
+    # A later pass with no migration events keeps the prior rejected lane.
+    again = rekey_timelines_with_migration_events(
+        rekeyed,
+        (),
+        as_of_date="2021-01-01",
+        current_address_with_prefix_migrations_fn=_resolve,
+        address_prefix_matches=lambda address, prefix: address.has_path_prefix(prefix),
+    )
+    assert again.rejected_items == rekeyed.rejected_items
+    assert dict(again) == dict(rekeyed)
     assert rekeyed.rejected_items[1].item.version is not None
     assert rekeyed.rejected_items[1].item.version.content is None
     assert rekeyed == dict(rekeyed)
