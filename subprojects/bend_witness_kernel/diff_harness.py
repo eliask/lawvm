@@ -109,7 +109,7 @@ def _bend_eval(body_src):
     b = _bend_bin()
     if b is None:
         return False, "BEND unset: cannot execute model side"
-    src = "import Base\nimport ./kernel.bend as kernel\nimport ./seam.bend as seam\nimport ./query.bend as query\ndef h_at(+rs: +List<kernel.WriteResult>, +n: Nat) -> kernel.WriteResult:\n  match rs:\n    case Nil{}:\n      kernel.Missing{Nil{}}\n    case Con{+h, +t}:\n      match n:\n        case 0n:\n          h\n        case 1n+k:\n          h_at(t, k)\ndef beq(+a: Bool, +b: Bool) -> Bool:\n  (a && b) || (Bool.not(a) && Bool.not(b))\ndef chk2(+xs: +List<kernel.Lbl>, +ys: +List<kernel.Lbl>, +e1: +List<Bool>, +e2: +List<Bool>) -> Bool:\n  match xs ys e1 e2:\n    case Con{+x, +xt} Con{+y, +yt} Con{+a, +at} Con{+b, +bt}:\n      beq(kernel.enc_class_eq(x, y), a) && beq(kernel.norm_class_eq(x, y), b) && chk2(xt, yt, at, bt)\n    case _ _ _ _:\n      True{}\ndef chkR(+xs: +List<kernel.Tree>, +os: +List<kernel.ROp>, +et: +List<kernel.RTag>, +ef: +List<kernel.Tree>, +ek: +List<Bool>) -> Bool:\n  match xs os et ef ek:\n    case Con{+x, +xt} Con{+o, +ot} Con{+e, +et2} Con{+f, +ft} Con{+k, +kt}:\n      kernel.rtag_eq(kernel.result_tag(h_at(kernel.rout.results(kernel.replay(x, o <> Nil{})), 0n)), e) && (Bool.not(k) || Nat.is_eq(kernel.paths_length(kernel.diff_positional(kernel.rout.tree(kernel.replay(x, o <> Nil{})), f, Nil{})), 0n)) && chkR(xt, ot, et2, ft, kt)\n    case _ _ _ _ _:\n      True{}\n" + body_src
+    src = "import Base\nimport ./kernel.bend as kernel\nimport ./seam.bend as seam\nimport ./query.bend as query\nimport ./temporal.bend as tm\ndef h_at(+rs: +List<kernel.WriteResult>, +n: Nat) -> kernel.WriteResult:\n  match rs:\n    case Nil{}:\n      kernel.Missing{Nil{}}\n    case Con{+h, +t}:\n      match n:\n        case 0n:\n          h\n        case 1n+k:\n          h_at(t, k)\ndef beq(+a: Bool, +b: Bool) -> Bool:\n  (a && b) || (Bool.not(a) && Bool.not(b))\ndef chk2(+xs: +List<kernel.Lbl>, +ys: +List<kernel.Lbl>, +e1: +List<Bool>, +e2: +List<Bool>) -> Bool:\n  match xs ys e1 e2:\n    case Con{+x, +xt} Con{+y, +yt} Con{+a, +at} Con{+b, +bt}:\n      beq(kernel.enc_class_eq(x, y), a) && beq(kernel.norm_class_eq(x, y), b) && chk2(xt, yt, at, bt)\n    case _ _ _ _:\n      True{}\ndef chkR(+xs: +List<kernel.Tree>, +os: +List<kernel.ROp>, +et: +List<kernel.RTag>, +ef: +List<kernel.Tree>, +ek: +List<Bool>) -> Bool:\n  match xs os et ef ek:\n    case Con{+x, +xt} Con{+o, +ot} Con{+e, +et2} Con{+f, +ft} Con{+k, +kt}:\n      kernel.rtag_eq(kernel.result_tag(h_at(kernel.rout.results(kernel.replay(x, o <> Nil{})), 0n)), e) && (Bool.not(k) || Nat.is_eq(kernel.paths_length(kernel.diff_positional(kernel.rout.tree(kernel.replay(x, o <> Nil{})), f, Nil{})), 0n)) && chkR(xt, ot, et2, ft, kt)\n    case _ _ _ _ _:\n      True{}\n" + body_src
     here = _os.path.dirname(_os.path.abspath(__file__))
     fd, path = _tmp.mkstemp(suffix=".bend", dir=here)
     try:
@@ -893,6 +893,61 @@ def _move_check(IRNode, IRNodeKind, T, fails):
             f"(raw lookup) on every move; adverse wrong-destination rows flagged {adverse_flagged}/{adverse}; "
             f"unexpected={unexpected[:1]} ({out_s[:30] if ok else out_s})", fails)
 
+def _same_moment_check(IRNode, IRNodeKind, fails):
+    """Same-moment planning (temporal.bend) vs production, exhaustive over a
+    bounded op domain: effective date {"", d1, d2} x target {(), s1, s2} x
+    affecting act {"", A, B} x action {REPEAL, REPLACE, INSERT} = 81 ops, all
+    81 x 81 ordered pairs.  Production: detected_same_moment_conflicts_from_ops
+    (conflict detected?) and order_ops with no precedence claims (both
+    withheld / both accepted).  Model: tm.conflict and tm.plan2(.., 0n)."""
+    import itertools
+    from lawvm.core.cross_act_same_moment import detected_same_moment_conflicts_from_ops
+    from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource, StructuralAction
+    from lawvm.core.op_ordering import OrderingProfile, order_ops
+
+    dates = {"": 0, "2020-01-01": 1, "2021-01-01": 2}
+    targets = {(): 0, (("section", "1"),): 1, (("section", "2"),): 2}
+    acts = {"": 0, "act/A": 1, "act/B": 2}
+    kinds = {StructuralAction.REPEAL: "tm.Repeal{}", StructuralAction.REPLACE: "tm.Replace{}",
+             StructuralAction.INSERT: "tm.Other{}"}
+    dom = list(itertools.product(dates, targets, acts, kinds))
+    defs = []
+    for i, (d, t, a, k) in enumerate(dom):
+        defs.append(f"def so{i}() -> tm.Op:\n  tm.Op{{{i}n, {dates[d]}n, {targets[t]}n, {acts[a]}n, {kinds[k]}}}\n")
+
+    def mk(i, seq):
+        d, t, a, k = dom[i]
+        payload = IRNode(kind=IRNodeKind.SECTION, label="9", text="p") if k is not StructuralAction.REPEAL else None
+        return LegalOperation(op_id=f"o{i}-{seq}", sequence=seq, action=k, target=LegalAddress(path=t),
+                              payload=payload, source=OperationSource(statute_id=a, effective=d))
+
+    terms, unexpected, classes = [], [], {}
+    for i in range(len(dom)):
+        for j in range(len(dom)):
+            try:
+                l, r = mk(i, 1), mk(j, 2)
+                det = bool(detected_same_moment_conflicts_from_ops([l, r]))
+                res = order_ops([l, r], OrderingProfile(finder_kind_prefix="bend"))
+                acc = {op.op_id for op in res.ops}
+                code = 2 if acc == {l.op_id, r.op_id} else 0 if not acc else None
+                if code is None:
+                    unexpected.append((i, j, "one participant withheld"))
+                    continue
+            except Exception as e:
+                unexpected.append((i, j, repr(e)[:100]))
+                continue
+            key = ("conflict" if det else "no_conflict") + ("/withheld" if code == 0 else "/independent")
+            classes[key] = classes.get(key, 0) + 1
+            terms.append(f"(beq(tm.conflict(so{i}(), so{j}()), {_bbool(det)}) && "
+                         f"Nat.is_eq(tm.plan_code(tm.plan2(so{i}(), so{j}(), 0n)), {code}n))")
+    src = "\n".join(defs) + "\n" + _bend_conj(terms, chunk=64)
+    ok, out = _bend_eval(src)
+    _report("same_moment_differential", ok and not unexpected and len(terms) == len(dom) ** 2,
+            f"{len(terms)}/{len(dom) ** 2} ordered op pairs: model conflict == production "
+            f"detected_same_moment_conflicts_from_ops and model plan == production order_ops "
+            f"(no precedence claims) on all; classes={classes}; unexpected={unexpected[:1]} "
+            f"({out[:30] if ok else out[:300]})", fails)
+
 def _bplist(paths):
     return " <> ".join(f"({_bpath(p)})" for p in paths) + " <> Nil{}" if paths else "Nil{}"
 
@@ -1176,10 +1231,11 @@ def main():
     _seam_stale_check(IRNode, IRNodeKind, fails)
     _boundary_check(IRNode, IRNodeKind, T, fails)
     _move_check(IRNode, IRNodeKind, T, fails)
+    _same_moment_check(IRNode, IRNodeKind, fails)
     _query_check(IRNode, IRNodeKind, T, fails)
     _query_divergence_check(IRNode, IRNodeKind, T, fails)
     _commitment_check(IRNode, IRNodeKind, fails)
-    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5 + 2 + 3 + 1 + 4 + 1 + 1
+    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5 + 2 + 3 + 1 + 4 + 1 + 1 + 1
     negatives = 3          # bridge_adversarial, seam_derive_adversarial, query_index_adversarial
     divergences = 2        # bridge_divergence_ambiguous, query_index_traversal_divergence
     agree = n - divergences - negatives

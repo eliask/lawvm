@@ -12,6 +12,8 @@ authority; nothing here has production authority.
   input profile (`in_profile`, `apply_guarded` -> `Rejected` terminal).
 - `seam.bend`    — transition-protocol model (apply_op adoption +
   derive_operation_outcome).
+- `temporal.bend` — same-moment planning model (conflict detection and the
+  withhold-unless-validated-precedence planner).
 - `query.bend`   — selection model (derived label index vs traversal) and
   commitment strength (attrs-blind V0 projection vs full value).
 - `LAWS.bend`    — the human-owned law statements (count: `grep -c '^law '`).
@@ -55,7 +57,7 @@ exits nonzero (never a silent skip).
     bend kernel.bend --verdict     # -> ALL PROOFS CHECK (exit 0)
     bend PROOF.bend  --verdict     # -> ALL PROOFS CHECK (exit 0)
     bend checks.bend               # -> True{}
-    uv run python diff_harness.py  # -> 29/29 checks passed (production side on host)
+    uv run python diff_harness.py  # -> 30/30 checks passed (production side on host)
 
 **Sandbox (owner rule)**: the downloaded binary is never executed on the
 host. `sandbox.py` runs every `bend` invocation (including `bend version`)
@@ -86,7 +88,7 @@ Runs all four checks above and fails closed:
   * binary sha256 != pinned, or `bend version` != `bend 2.0.39` -> exit 2
     (`/bin/true` and arbitrary substitutes are rejected before checks run);
   * any check's exit code or required output (`ALL PROOFS CHECK`, exact
-    `True{}`, `29/29 checks passed`) deviates -> exit 1, with command stderr printed.
+    `True{}`, `30/30 checks passed`) deviates -> exit 1, with command stderr printed.
 
 **CI opt-in limitation (explicit)**: this gate is NOT invoked by
 `--affected` subproject routing and is NOT part of any default gate. The
@@ -387,6 +389,30 @@ always passes an index and was not compared separately.  Commitment
 strength is about the model's attrs-erasing projection and `node_eq`; the
 SHA-256 recipes themselves are not modeled (no collision-freedom claim).
 
+## Same-moment planning — `temporal.bend` (proved; production-differential)
+
+AGENTS §1.7 and the "partial order until an order is justified" rule.  The
+model mirrors `cross_act_same_moment._default_payloads_incompatible`, the
+shared `(effective date, target)` bucketing with distinct non-empty acts,
+and `op_ordering._admit_same_moment_conflicts`.
+
+| law | statement |
+| --- | --- |
+| `conflict_symmetric` | conflict detection does not depend on argument order |
+| `same_act_never_conflicts` | two ops of one affecting act never conflict |
+| `plan_order_independent` | the planner's outcome for a same-moment pair (withheld / named winner last / independent) is the same for both input orders and every winner choice |
+| `conflict_withheld_without_precedence` | a conflict with no validated winner is withheld, never resolved by list order |
+
+`same_moment_differential`: 81 ops (date {"", d1, d2} x target {(), s1, s2}
+x act {"", A, B} x {REPEAL, REPLACE, INSERT}), all 6561 ordered pairs.
+Production `detected_same_moment_conflicts_from_ops` equals `tm.conflict`
+and production `order_ops` with no precedence claims (both accepted / both
+withheld) equals `tm.plan2(.., 0n)` on every pair (24 conflicts, all
+withheld).  Declared limits: the winner branch (validated precedence
+claims) is MODEL-ONLY — no production claim objects are constructed; pairs
+only (n-ary buckets, effective-time sorting across instants, and
+temporary activation/cessation are not modeled).
+
 ## Status of the laws added for the core architecture
 
 | area | law(s) | status |
@@ -397,6 +423,7 @@ SHA-256 recipes themselves are not modeled (no collision-freedom claim).
 | transition protocol | `seam_stale_not_adopted` | proved; MODEL-ONLY (production enforces it by interface construction, not by a check: measured) |
 | selection | `index_lookup_agrees`, `scoped_index_agrees` | proved; production-differential (production no-index scoped traversal diverges: disclosed) |
 | zero-output vs unresolved | `derive_noop_requires_declaration` | proved; production-differential |
+| same-instant planning (§1.7) | `conflict_symmetric`, `same_act_never_conflicts`, `plan_order_independent`, `conflict_withheld_without_precedence` | proved; production-differential (winner branch model-only) |
 | commitment strength | `full_root_refines_v0`, `v0_conflates_restrict_start_date` | proved; production-differential |
 | address-closed legal-state value | occupancy partition, topology closure, fragment-vs-full-statute slot | NOT formalized: no law, no differential against `check_address_closed_profile`; the V1 code also has no positive/negative occupancy partition to bind an occupancy law against |
 

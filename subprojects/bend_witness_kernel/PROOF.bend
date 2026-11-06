@@ -13,6 +13,7 @@ import ./LAWS.bend as Laws
 import ./kernel.bend as kernel
 import ./seam.bend as seam
 import ./query.bend as query
+import ./temporal.bend as tm
 
 # ---------------------------------------------------------------------------
 # Proof infrastructure
@@ -5143,3 +5144,172 @@ def mb.sk_all(+t: kernel.Tree, +s: kernel.Path(), +c: kernel.Tree,
 
 def Laws.boundary_replace_same_key_explained(t, s, c, pwf, puw, pnsp, psk):
   mb.sk_all(t, s, c, pwf, puw, pnsp, psk)
+
+# ---------------------------------------------------------------------------
+# Same-moment planning proofs (tq.*)
+# ---------------------------------------------------------------------------
+
+def tq.eq_sym(+a: Nat, +b: Nat) -> {Nat.is_eq(a, b) == Nat.is_eq(b, a) : Bool}:
+  match a:
+    case 0n:
+      match b:
+        case 0n:
+          {==}
+        case 1n+q:
+          {==}
+    case 1n+p:
+      match b:
+        case 0n:
+          {==}
+        case 1n+q:
+          tq.eq_sym(p, q)
+
+def tq.and_comm(+a: Bool, +b: Bool) -> {(a && b) == (b && a) : Bool}:
+  match a:
+    case True{}:
+      match b:
+        case True{}:
+          {==}
+        case False{}:
+          {==}
+    case False{}:
+      match b:
+        case True{}:
+          {==}
+        case False{}:
+          {==}
+
+def tq.and_false_r(+a: Bool) -> {(a && False{}) == False{} : Bool}:
+  match a:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
+
+def tq.incompat_sym(+a: tm.Act, +b: tm.Act) -> {tm.incompat(a, b) == tm.incompat(b, a) : Bool}:
+  match a:
+    case tm.Repeal{}:
+      match b:
+        case tm.Repeal{}:
+          {==}
+        case tm.Replace{}:
+          {==}
+        case tm.Other{}:
+          {==}
+    case tm.Replace{}:
+      match b:
+        case tm.Repeal{}:
+          {==}
+        case tm.Replace{}:
+          {==}
+        case tm.Other{}:
+          {==}
+    case tm.Other{}:
+      match b:
+        case tm.Repeal{}:
+          {==}
+        case tm.Replace{}:
+          {==}
+        case tm.Other{}:
+          {==}
+
+def tq.sk_sym(+l: tm.Op, +r: tm.Op) -> {tm.same_key(l, r) == tm.same_key(r, l) : Bool}:
+  %tq.eq_sym(tm.op.date(l), tm.op.date(r)) : {(Nat.is_eq(tm.op.date(l), tm.op.date(r)) && Nat.is_eq(tm.op.target(l), tm.op.target(r))) == (_ && Nat.is_eq(tm.op.target(r), tm.op.target(l))) : Bool}
+  %tq.eq_sym(tm.op.target(l), tm.op.target(r)) : {(Nat.is_eq(tm.op.date(l), tm.op.date(r)) && Nat.is_eq(tm.op.target(l), tm.op.target(r))) == (Nat.is_eq(tm.op.date(l), tm.op.date(r)) && _) : Bool}
+  {==}
+
+def tq.an_sym(+l: tm.Op, +r: tm.Op) -> {tm.act_ne(l, r) == tm.act_ne(r, l) : Bool}:
+  %tq.eq_sym(tm.op.act(l), tm.op.act(r)) : {Bool.not(Nat.is_eq(tm.op.act(l), tm.op.act(r))) == Bool.not(_) : Bool}
+  {==}
+
+def tq.conflict_sym(+l: tm.Op, +r: tm.Op) -> {tm.conflict(l, r) == tm.conflict(r, l) : Bool}:
+  %tq.sk_sym(l, r) : {tm.conflict(l, r) == (((_ && tm.act_ne(r, l)) && tm.incompat(tm.op.kind(r), tm.op.kind(l))) && (tm.live(r) && tm.live(l))) : Bool}
+  %tq.an_sym(l, r) : {tm.conflict(l, r) == (((tm.same_key(l, r) && _) && tm.incompat(tm.op.kind(r), tm.op.kind(l))) && (tm.live(r) && tm.live(l))) : Bool}
+  %tq.incompat_sym(tm.op.kind(l), tm.op.kind(r)) : {tm.conflict(l, r) == (((tm.same_key(l, r) && tm.act_ne(l, r)) && _) && (tm.live(r) && tm.live(l))) : Bool}
+  %tq.and_comm(tm.live(l), tm.live(r)) : {tm.conflict(l, r) == (((tm.same_key(l, r) && tm.act_ne(l, r)) && tm.incompat(tm.op.kind(l), tm.op.kind(r))) && _) : Bool}
+  {==}
+
+def Laws.conflict_symmetric(l, r):
+  tq.conflict_sym(l, r)
+
+def Laws.same_act_never_conflicts(l, r, h):
+  %Equal.sym(Bool, Nat.is_eq(tm.op.act(l), tm.op.act(r)), True{}, h) : {(((tm.same_key(l, r) && Bool.not(_)) && tm.incompat(tm.op.kind(l), tm.op.kind(r))) && (tm.live(l) && tm.live(r))) == False{} : Bool}
+  %Equal.sym(Bool, (tm.same_key(l, r) && False{}), False{}, tq.and_false_r(tm.same_key(l, r))) : {((_ && tm.incompat(tm.op.kind(l), tm.op.kind(r))) && (tm.live(l) && tm.live(r))) == False{} : Bool}
+  {==}
+
+def tq.both_eq.go(bx: Bool, +w: Nat, +x: Nat, +y: Nat,
+                  +pbx: {Nat.is_eq(w, x) == bx : Bool},
+                  +hne: {Nat.is_eq(x, y) == False{} : Bool}) -> {(bx && Nat.is_eq(w, y)) == False{} : Bool}:
+  match bx:
+    case False{}:
+      {==}
+    case True{}:
+      %Equal.sym(Nat, w, x, nat_is_eq_eq(w, x, pbx)) : {Nat.is_eq(_, y) == False{} : Bool}
+      hne
+
+def tq.win_swap(a: Bool, b: Bool, +il: Nat, +ir: Nat,
+                +hab: {(a && b) == False{} : Bool}) -> {tm.plan.win(a, b, il, ir) == tm.plan.win(b, a, ir, il) : tm.Plan}:
+  match a:
+    case True{}:
+      match b:
+        case True{}:
+          absurd({tm.plan.win(True{}, True{}, il, ir) == tm.plan.win(True{}, True{}, ir, il) : tm.Plan}, ft_empty(Equal.sym(Bool, True{}, False{}, hab)))
+        case False{}:
+          {==}
+    case False{}:
+      match b:
+        case True{}:
+          {==}
+        case False{}:
+          {==}
+
+def tq.act_ne_of(+l: tm.Op, +r: tm.Op, +h: {tm.conflict(l, r) == True{} : Bool}) -> {Nat.is_eq(tm.op.act(l), tm.op.act(r)) == False{} : Bool}:
+  not_true_false(Nat.is_eq(tm.op.act(l), tm.op.act(r)),
+                 and_r(tm.same_key(l, r), tm.act_ne(l, r),
+                       and_l(tm.same_key(l, r) && tm.act_ne(l, r), tm.incompat(tm.op.kind(l), tm.op.kind(r)),
+                             and_l((tm.same_key(l, r) && tm.act_ne(l, r)) && tm.incompat(tm.op.kind(l), tm.op.kind(r)), tm.live(l) && tm.live(r), h))))
+
+def tq.pick_swap(c: Bool, +l: tm.Op, +r: tm.Op, +w: Nat,
+                 +hc: {c == tm.conflict(l, r) : Bool}) -> {tm.plan.pick(c, l, r, w) == tm.plan.pick(c, r, l, w) : tm.Plan}:
+  match c:
+    case False{}:
+      {==}
+    case True{}:
+      tq.win_swap(Nat.is_eq(w, tm.op.act(l)), Nat.is_eq(w, tm.op.act(r)), tm.op.id(l), tm.op.id(r),
+                  tq.both_eq.go(Nat.is_eq(w, tm.op.act(l)), w, tm.op.act(l), tm.op.act(r), {==},
+                                tq.act_ne_of(l, r, Equal.sym(Bool, True{}, tm.conflict(l, r), hc))))
+
+def Laws.plan_order_independent(l, r, w):
+  %tq.conflict_sym(l, r) : {tm.plan.pick(tm.conflict(l, r), l, r, w) == tm.plan.pick(_, r, l, w) : tm.Plan}
+  tq.pick_swap(tm.conflict(l, r), l, r, w, {==})
+
+def tq.zero_ne(+o: tm.Op, +h: {tm.live(o) == True{} : Bool}) -> {Nat.is_eq(0n, tm.op.act(o)) == False{} : Bool}:
+  %tq.eq_sym(tm.op.act(o), 0n) : {_ == False{} : Bool}
+  not_true_false(Nat.is_eq(tm.op.act(o), 0n),
+                 and_r(tm.nz(tm.op.date(o)) && tm.nz(tm.op.target(o)), tm.nz(tm.op.act(o)), h))
+
+def tq.win_ff(a: Bool, b: Bool, +il: Nat, +ir: Nat,
+              +ha: {a == False{} : Bool}, +hb: {b == False{} : Bool}) -> {tm.plan.win(a, b, il, ir) == tm.Withheld{} : tm.Plan}:
+  match a:
+    case True{}:
+      absurd({tm.plan.win(True{}, b, il, ir) == tm.Withheld{} : tm.Plan}, ft_empty(Equal.sym(Bool, True{}, False{}, ha)))
+    case False{}:
+      match b:
+        case True{}:
+          absurd({tm.plan.win(False{}, True{}, il, ir) == tm.Withheld{} : tm.Plan}, ft_empty(Equal.sym(Bool, True{}, False{}, hb)))
+        case False{}:
+          {==}
+
+def tq.withheld(c: Bool, +l: tm.Op, +r: tm.Op,
+                +hc: {c == tm.conflict(l, r) : Bool},
+                +h: {tm.conflict(l, r) == True{} : Bool}) -> {tm.plan.pick(c, l, r, 0n) == tm.Withheld{} : tm.Plan}:
+  match c:
+    case False{}:
+      absurd({tm.plan.pick(False{}, l, r, 0n) == tm.Withheld{} : tm.Plan}, ft_empty(Equal.trans(Bool, False{}, tm.conflict(l, r), True{}, hc, h)))
+    case True{}:
+      tq.win_ff(Nat.is_eq(0n, tm.op.act(l)), Nat.is_eq(0n, tm.op.act(r)), tm.op.id(l), tm.op.id(r),
+                tq.zero_ne(l, and_l(tm.live(l), tm.live(r), and_r((tm.same_key(l, r) && tm.act_ne(l, r)) && tm.incompat(tm.op.kind(l), tm.op.kind(r)), tm.live(l) && tm.live(r), h))),
+                tq.zero_ne(r, and_r(tm.live(l), tm.live(r), and_r((tm.same_key(l, r) && tm.act_ne(l, r)) && tm.incompat(tm.op.kind(l), tm.op.kind(r)), tm.live(l) && tm.live(r), h))))
+
+def Laws.conflict_withheld_without_precedence(l, r, h):
+  tq.withheld(tm.conflict(l, r), l, r, {==}, h)

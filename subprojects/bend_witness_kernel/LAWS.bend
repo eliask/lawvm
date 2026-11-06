@@ -19,6 +19,7 @@ import Base
 import ./kernel.bend as kernel
 import ./seam.bend as seam
 import ./query.bend as query
+import ./temporal.bend as tm
 
 # ---------------------------------------------------------------------------
 # Gating: unresolved or ambiguous bindings cannot mutate.  A typed terminal
@@ -517,3 +518,34 @@ law boundary_replace_same_key_explained:
   {kernel.nodup_spine(t, s) == True{} : Bool} ->
   {kernel.repl_same_key(c, s) == True{} : Bool} ->
   {kernel.ppart.un(kernel.partition(kernel.diff(t, kernel.ws(t, s, kernel.Replace{c})), kernel.allowed_prefixes(kernel.Replace{c}, s))) == Nil{} : +List<kernel.Path()>}
+
+# ---------------------------------------------------------------------------
+# Same-moment planning (temporal.bend; AGENTS §1.7).  Conflict detection is
+# a symmetric relation, two ops of one act never conflict, the planner's
+# outcome for a same-moment pair does not depend on input order, and a
+# conflict without a validated precedence winner is withheld (never resolved
+# by list order).
+# ---------------------------------------------------------------------------
+
+law conflict_symmetric:
+  for +l: tm.Op
+  for +r: tm.Op
+  {tm.conflict(l, r) == tm.conflict(r, l) : Bool}
+
+law same_act_never_conflicts:
+  for +l: tm.Op
+  for +r: tm.Op
+  {Nat.is_eq(tm.op.act(l), tm.op.act(r)) == True{} : Bool} ->
+  {tm.conflict(l, r) == False{} : Bool}
+
+law plan_order_independent:
+  for +l: tm.Op
+  for +r: tm.Op
+  for +w: Nat
+  {tm.plan2(l, r, w) == tm.plan2(r, l, w) : tm.Plan}
+
+law conflict_withheld_without_precedence:
+  for +l: tm.Op
+  for +r: tm.Op
+  {tm.conflict(l, r) == True{} : Bool} ->
+  {tm.plan2(l, r, 0n) == tm.Withheld{} : tm.Plan}
