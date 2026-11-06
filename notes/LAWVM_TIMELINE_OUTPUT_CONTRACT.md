@@ -1,4 +1,4 @@
-> **Status (2026-09-02):** Current. Kind: Normative implementation contract.
+> **Status (2026-11-07):** Current. Kind: Normative implementation contract.
 > Authority: the raw ops-first timeline-output freeze. Owner: LawVM Core
 > timeline output. Review base: current implementation. Successor:
 > none.
@@ -280,18 +280,39 @@ input population and records retained and coalesced emissions. Core receives
 the resulting closed producer population and refuses an uncoalesced intrinsic
 collision; it does not infer coalescence from equal output text.
 
-The accepted compatibility decisions are:
+The current compatibility decisions are:
 
-- **P1.** The 41 named compatibility pairs preserve serving-state results and
-  complete typed input conservation. Only their exact rows, subjects, and
-  roots change, with zero unexplained history delta.
+- **P1.** Finland merges no final timeline candidates. Each same-effect pair
+  that a Finland primary lane and an uncovered-recovery lane both emit
+  reaches final candidate admission as two rows and Core refuses it as a
+  producer collision. The real pairs checked are the four regression parents
+  `1963/473`, `1965/219`, `1982/710` and `2009/617`, covering the repeal,
+  snapshot-ownership and source-complete scaffold recognizer families.
+  Nothing here claims serving-state results for those parents: on the
+  current tree they refuse earlier, at parent-composition receiving or
+  state-snapshot construction.
 - **P2.** Indistinguishable ordinary intrinsic producers collide. True future
   multiplicity requires a new typed source-backed carrier.
 - **P3.** The bounded ordinal-bearing serving-address exception is accepted
   for this projection and is not provision or lineage identity.
-- **P4.** Concrete manifests are frontend-owned compatibility bridges outside
-  the Core frozen contract and retire with their lanes. Core owns collision
-  refusal and the conserved typed-account interface.
+- **P4.** A frontend coalescence rule is a named, frontend-owned bridge
+  outside the Core frozen contract. It conserves its complete input
+  population, and it retires with its lane. Core owns collision refusal and
+  the conserved typed-account interface. Finland currently has no such rule.
+
+Duplicate-emission frontier: recovery must not re-emit an effect the primary
+lane already covers. Otherwise both emissions must carry source-occurrence
+evidence, an exact source anchor, sufficient for a separately qualified
+merge. Until one of these holds, the affected Finland parents refuse rather
+than serve a history row chosen by recognizer.
+
+Historical evidence, not current behaviour: an earlier Finland bridge merged
+41 named same-effect pairs (parent, amendment, action, target) by an act-id
+manifest. Before deletion, 23 of those pairs, across 13 parents, still
+reached the merge. Measured against the same tree with the manifest emptied,
+each parent ended in the same refusal before timeline compilation, so that
+comparison is not serving-equivalence evidence. The manifest and its merge
+rule are deleted. The 41 subjects survive only as a test-side reference.
 
 ## 7. Ops-first boundary and no-growth rule
 
@@ -343,8 +364,9 @@ Core retains the pure planner, workspace and one-shot finish, detached-stage
 guard-liveness seams, construction-local handles, complete input denominator,
 closed producer sum, intrinsic output subjects and keys, construction joins,
 transformation algebra, frozen product, independent verifier, and PIT
-`TimelineVersionIndexAccount` under the roles stated above. Frontends retain
-their exact P4 manifests until the corresponding lanes retire.
+`TimelineVersionIndexAccount` under the roles stated above. A frontend
+retains a P4 coalescence rule only until its lane retires; Finland retains
+none.
 
 The frozen product remains an internal in-memory contract. The three
 output-account forms retain their version-7 roots and rollback chains. This
