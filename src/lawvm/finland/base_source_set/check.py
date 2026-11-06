@@ -6,6 +6,7 @@ producer, chapter seed, replay, timeline, PIT, or oracle.
 """
 
 from enum import StrEnum
+from typing import assert_never
 
 from lawvm.finland.base_source_set.account import (
     BaseSourceSetFullWorkClaim,
@@ -452,6 +453,14 @@ def check_finland_base_source_set(
                 violations.append(
                     BaseSourceSetCheckViolation.COMPARTMENT_DISPOSITION_MISMATCH
                 )
+        elif kind is BaseCompartmentKind.SUPPLEMENT:
+            # No role-binding precondition is checked for this compartment here.
+            pass
+        elif kind is BaseCompartmentKind.PUBLICATION_MEDIA:
+            # No role-binding precondition is checked for this compartment here.
+            pass
+        else:
+            assert_never(kind)
 
     abridged_gap = any(
         binding.abridged_gap_marker_present for binding in request.read_bindings

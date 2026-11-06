@@ -13,6 +13,7 @@ encoders may be reused; producer classification dispatch may not.
 
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import assert_never
 
 from lawvm.core.ir import IRNode
 from lawvm.finland.enactment_genesis.account import (
@@ -1539,12 +1540,7 @@ def _check_one_plain_section_contribution(
         if row is None:
             violations.append(PlainSectionContentCheckViolation.SUPPORT_MISMATCH)
             continue
-        if role is PlainSectionComponentRole.SECTION:
-            want_disp = PlainSectionContentDispositionKind.EMITTED_SECTION_CONTENT
-        elif role is PlainSectionComponentRole.TRANSPARENT_CONTENT_CARRIER:
-            want_disp = PlainSectionContentDispositionKind.TRANSPARENT_CARRIER
-        else:
-            want_disp = PlainSectionContentDispositionKind.MAPPED_COMPONENT
+        want_disp = _checker_plain_section_disposition(role)
         if row.new_disposition is not want_disp:
             violations.append(PlainSectionContentCheckViolation.DISPOSITION_MISMATCH)
         resolution_roots.append(
@@ -1587,6 +1583,27 @@ def _check_one_plain_section_contribution(
     if contribution.contribution_root != recomputed_contribution_root:
         violations.append(PlainSectionContentCheckViolation.ROOT_MISMATCH)
     return violations
+
+
+def _checker_plain_section_disposition(
+    role: PlainSectionComponentRole,
+) -> PlainSectionContentDispositionKind:
+    """Checker-local disposition each component role must carry."""
+    match role:
+        case PlainSectionComponentRole.SECTION:
+            return PlainSectionContentDispositionKind.EMITTED_SECTION_CONTENT
+        case PlainSectionComponentRole.TRANSPARENT_CONTENT_CARRIER:
+            return PlainSectionContentDispositionKind.TRANSPARENT_CARRIER
+        case (
+            PlainSectionComponentRole.NUM
+            | PlainSectionComponentRole.HEADING
+            | PlainSectionComponentRole.SUBSECTION
+            | PlainSectionComponentRole.CONTENT_TEXT
+            | PlainSectionComponentRole.TRANSPARENT_WRAPPER_CONTEXT
+        ):
+            return PlainSectionContentDispositionKind.MAPPED_COMPONENT
+        case _:
+            assert_never(role)
 
 
 def _ir_tree_has_attrs(node: IRNode) -> bool:
@@ -2327,12 +2344,7 @@ def _content_checker_try_plain_section(
                 component_role=role,
             )
         )
-        if role is PlainSectionComponentRole.SECTION:
-            new_disp = PlainSectionContentDispositionKind.EMITTED_SECTION_CONTENT
-        elif role is PlainSectionComponentRole.TRANSPARENT_CONTENT_CARRIER:
-            new_disp = PlainSectionContentDispositionKind.TRANSPARENT_CARRIER
-        else:
-            new_disp = PlainSectionContentDispositionKind.MAPPED_COMPONENT
+        new_disp = _checker_plain_section_disposition(role)
         built_res.append(
             ExpectedPlainSectionResolution(
                 revision_id=occ.revision_id,

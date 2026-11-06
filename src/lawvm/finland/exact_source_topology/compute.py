@@ -295,7 +295,7 @@ def _partition_revision(
                 region = SourceRegionKind.ATTACHMENTS
                 channel = SourcePopulationChannel.IN_POPULATION
                 wrapper = SourceWrapperKind.REGION_CARRIER
-            else:
+            elif own_region is None:
                 inherited = _innermost_carrier_region(unit, carriers_in_order)
                 marker = SourceCarrierMarker.NONE
                 if inherited is None:
@@ -310,6 +310,9 @@ def _partition_revision(
                     region = inherited
                     channel = SourcePopulationChannel.IN_POPULATION
                     wrapper = SourceWrapperKind.UNKNOWN
+            else:
+                # The carrier classifier names only body/attachments carriers.
+                raise ValueError(f"carrier region classifier returned {own_region}")
 
         child_ids: list[str] = []
         for child in unit.children:

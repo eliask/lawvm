@@ -9,7 +9,7 @@ It does not close J4, mint a checked origin, or produce selected legal state.
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Literal
+from typing import Literal, assert_never
 
 from lawvm.finland.base_source_set.account import (
     BaseSourceRoleRow,
@@ -766,39 +766,52 @@ def _build_rows(
             rows[section_id] = _missing(section_id)
             continue
         plain_kind = plain_by_occurrence.get(occurrence.occurrence_id)
-        if plain_kind is PlainSectionContentDispositionKind.EMITTED_SECTION_CONTENT:
-            terminal = CompletenessRowTerminal.EMITTED_PLAIN_SECTION
-        elif plain_kind is PlainSectionContentDispositionKind.UNSUPPORTED_SHAPE:
-            projection = project_unsupported_section(
-                section_eid=section_id,
-                section=occurrence,
-                by_id=by_id,
-                units=units,
-                blocked=section_id in blocked,
-            )
-            if (
-                projection.terminal is ProjectedSectionTerminal.INLINE
-                and projection.inline is not None
+        match plain_kind:
+            case PlainSectionContentDispositionKind.EMITTED_SECTION_CONTENT:
+                terminal = CompletenessRowTerminal.EMITTED_PLAIN_SECTION
+            case PlainSectionContentDispositionKind.UNSUPPORTED_SHAPE:
+                projection = project_unsupported_section(
+                    section_eid=section_id,
+                    section=occurrence,
+                    by_id=by_id,
+                    units=units,
+                    blocked=section_id in blocked,
+                )
+                if (
+                    projection.terminal is ProjectedSectionTerminal.INLINE
+                    and projection.inline is not None
+                ):
+                    terminal = CompletenessRowTerminal.EMITTED_INLINE_PRESERVED_PARAGRAPH
+                    inline_contributions.append(projection.inline)
+                elif (
+                    projection.terminal is ProjectedSectionTerminal.EXCLUSION
+                    and projection.exclusion is not None
+                ):
+                    terminal = CompletenessRowTerminal.EMITTED_MULTI_PARAGRAPH_SUBSECTION
+                    exclusion_contributions.append(projection.exclusion)
+                elif (
+                    projection.terminal is ProjectedSectionTerminal.TABLE
+                    and projection.table is not None
+                ):
+                    terminal = CompletenessRowTerminal.EMITTED_OPERATIVE_TABLE
+                    operative_table_contributions.append(projection.table)
+                else:
+                    terminal = CompletenessRowTerminal.UNSUPPORTED_SHAPE
+                    unclassified_content.extend(projection.unclassified)
+            case (
+                PlainSectionContentDispositionKind.MAPPED_COMPONENT
+                | PlainSectionContentDispositionKind.TRANSPARENT_CARRIER
+                | PlainSectionContentDispositionKind.OUT_OF_CONTENT_SCOPE
+                | PlainSectionContentDispositionKind.RETAINED_EVIDENCE
+                | PlainSectionContentDispositionKind.DUPLICATE_IDENTIFIER_BLOCKED
+                | PlainSectionContentDispositionKind.UNSUPPORTED_PROFILE
+                | None
             ):
-                terminal = CompletenessRowTerminal.EMITTED_INLINE_PRESERVED_PARAGRAPH
-                inline_contributions.append(projection.inline)
-            elif (
-                projection.terminal is ProjectedSectionTerminal.EXCLUSION
-                and projection.exclusion is not None
-            ):
-                terminal = CompletenessRowTerminal.EMITTED_MULTI_PARAGRAPH_SUBSECTION
-                exclusion_contributions.append(projection.exclusion)
-            elif (
-                projection.terminal is ProjectedSectionTerminal.TABLE
-                and projection.table is not None
-            ):
-                terminal = CompletenessRowTerminal.EMITTED_OPERATIVE_TABLE
-                operative_table_contributions.append(projection.table)
-            else:
-                terminal = CompletenessRowTerminal.UNSUPPORTED_SHAPE
-                unclassified_content.extend(projection.unclassified)
-        else:
-            terminal = CompletenessRowTerminal.CONTRADICTED
+                # A section occurrence without a section-level plain
+                # disposition contradicts the completeness row.
+                terminal = CompletenessRowTerminal.CONTRADICTED
+            case _:
+                assert_never(plain_kind)
         kind = scoped_by_occurrence.get(occurrence.occurrence_id)
         rows[section_id] = DenominatorRow(
             row_id=section_id,

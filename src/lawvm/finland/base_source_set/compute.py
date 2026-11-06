@@ -5,6 +5,8 @@ already-selected uses and read bindings. Does not call chapter seeding,
 replay, timeline, PIT, oracle, or compiler-source selection.
 """
 
+from typing import assert_never
+
 from lawvm.finland.base_source_set.account import (
     BaseCompartmentRow,
     BaseSourceRoleRow,
@@ -262,7 +264,7 @@ def _compartment_rows(
         elif kind is BaseCompartmentKind.PUBLICATION_MEDIA:
             disposition = BaseCompartmentDisposition.PUBLICATION_ONLY
         else:
-            disposition = BaseCompartmentDisposition.UNCLASSIFIED
+            assert_never(kind)
         rows.append(BaseCompartmentRow(compartment=kind, disposition=disposition))
     return tuple(rows)
 

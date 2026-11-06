@@ -4,7 +4,7 @@ from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import cast
+from typing import assert_never, cast
 
 from lawvm.core.ir import IRStatute
 from lawvm.core.ir_helpers import irnode_content_hash, irnode_from_dict
@@ -1975,6 +1975,12 @@ def _validate_phase_population(
                 "accounting.overall_disposition",
                 "missing overall requires a missing phase row",
             )
+    elif overall is CaptureOverallDisposition.COMPLETE:
+        # A complete capture needs no failed/mismatched/missing phase row;
+        # its product obligations are checked with the retained products.
+        pass
+    else:
+        assert_never(overall)
 
 
 def _validate_base_payload_integrity(
