@@ -318,9 +318,6 @@ def replay_xml(
         capture_policy.ordinary_candidate_dossiers
     )
     capture_fi_member_slot_accounts = capture_policy.fi_member_slot_accounts
-    capture_fi_r4b_selection_accounts = (
-        capture_policy.fi_r4b_selection_accounts
-    )
     capture_fi_creation_population = capture_policy.fi_creation_population
     ordinary_candidate_dossiers_out = (
         replay_call.ordinary_candidate_dossiers_out
@@ -348,14 +345,6 @@ def replay_xml(
     )
     transition_artifact_residuals_capture = (
         [] if transition_artifact_residuals_out is not None else None
-    )
-    fi_r4b_selection_accounts_capture = (
-        []
-        if (
-            capture_fi_r4b_selection_accounts
-            and replay_call.fi_r4b_selection_accounts_out is not None
-        )
-        else None
     )
     fi_member_slot_group_apply_accounts_capture = (
         []
@@ -871,17 +860,6 @@ def replay_xml(
                 result,
                 findings=(*result.findings, *checkpoint_observer_findings),
             )
-        if fi_r4b_selection_accounts_capture is not None:
-            # Build only after the complete replay result exists.  The R4b
-            # adapter is an evidence-plane projection over owned timelines and
-            # temporal events; it is never fed back into the fold or selector.
-            from lawvm.finland.selection_dossier import (
-                build_fi_2026_87_relative_selection_account,
-            )
-
-            fi_r4b_selection_accounts_capture.append(
-                build_fi_2026_87_relative_selection_account(result)
-            )
         if draft_inclusions_capture is not None:
             if draft_inputs is None:
                 draft_terminal = reject_fi_draft_replay_entrypoint_inclusion(
@@ -1189,17 +1167,6 @@ def replay_xml(
                 replay_call.promotion_apply_terminal_residuals_out,
                 signals.promotion_apply_terminal_residuals,
                 destination_name="promotion_apply_terminal_residuals_out",
-            )
-        if (
-            capture_fi_r4b_selection_accounts
-            and replay_call.fi_r4b_selection_accounts_out is not None
-        ):
-            assert fi_r4b_selection_accounts_capture is not None
-            _record_replay_projection(
-                projection_failures,
-                replay_call.fi_r4b_selection_accounts_out,
-                fi_r4b_selection_accounts_capture,
-                destination_name="fi_r4b_selection_accounts_out",
             )
         if ordinary_operation_accounts_capture is not None:
             assert replay_call.ordinary_operation_account_results_out is not None

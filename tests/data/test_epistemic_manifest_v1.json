@@ -36565,56 +36565,6 @@
   "reviewed_on": "2026-08-15"
 },
 {
-  "test_id": "tests/test_fi_r4a_selection_owner_audit.py::test_fi_r4b_production_sink_is_live_and_neutral",
-  "phase": "timeline",
-  "categories": ["production_path_liveness"],
-  "basis": "the real replay sink receives one typed selection account and leaves replay state, receipts, findings, temporal events, and migrations unchanged",
-  "source_or_reviewer": "E1 FI R4a/R4b owner-audit review by complexity-reduction/test-evidence",
-  "proposition": "the R4b selection-account sink is live evidence-only plumbing and cannot alter legal-state outputs",
-  "independence": "liveness and neutrality evidence only; it does not claim independent legal interpretation",
-  "reviewed_on": "2026-08-15"
-},
-{
-  "test_id": "tests/test_fi_r4a_selection_owner_audit.py::test_fi_r4b_real_account_is_qualified_relative_to_two_target_timelines",
-  "phase": "timeline",
-  "categories": ["historical_corpus_witness", "production_path_liveness"],
-  "basis": "the pinned 2023/127 full replay builds a qualified account over its complete typed population and four selected cells",
-  "source_or_reviewer": "E1 FI R4a/R4b owner-audit review by complexity-reduction/test-evidence",
-  "proposition": "relative selection qualification records explicit non-authority and unresolved currentness/portable-identity limits while preserving selected candidate evidence",
-  "independence": "historical source and production-path evidence; the account is not an independently reconstructed oracle",
-  "reviewed_on": "2026-08-15"
-},
-{
-  "test_id": "tests/test_fi_r4a_selection_owner_audit.py::test_fi_r4b_rejects_pit_input_source_provenance_mismatch",
-  "phase": "timeline",
-  "categories": ["independent_semantic"],
-  "basis": "tampering the materialized population's PIT input source exercises the typed provenance rejection contract",
-  "source_or_reviewer": "E1 FI R4a/R4b owner-audit review by complexity-reduction/test-evidence",
-  "proposition": "a PIT provenance mismatch blocks qualification and remains a typed residual/finding rather than a guessed population",
-  "independence": "the expected refusal follows the provenance carrier contract and does not use oracle text or replay-state mutation",
-  "reviewed_on": "2026-08-15"
-},
-{
-  "test_id": "tests/test_fi_r4a_selection_owner_audit.py::test_fi_r4b_rejects_pit_input_adjustment_provenance_mismatch",
-  "phase": "timeline",
-  "categories": ["independent_semantic"],
-  "basis": "tampering the materialized population's PIT input adjustment exercises the typed provenance rejection contract",
-  "source_or_reviewer": "E1 FI R4a/R4b owner-audit review by complexity-reduction/test-evidence",
-  "proposition": "an unapproved PIT adjustment blocks qualification and remains visible as a typed materializer finding",
-  "independence": "the expected refusal follows the provenance carrier contract and does not use oracle text or replay-state mutation",
-  "reviewed_on": "2026-08-15"
-},
-{
-  "test_id": "tests/test_fi_r4a_selection_owner_audit.py::test_fi_r4b_rejects_detached_materialization_spec_provenance",
-  "phase": "timeline",
-  "categories": ["independent_semantic"],
-  "basis": "tampering the materialization specification lineage reason exercises detached-spec rejection",
-  "source_or_reviewer": "E1 FI R4a/R4b owner-audit review by complexity-reduction/test-evidence",
-  "proposition": "a detached materialization specification cannot qualify a selection population or silently substitute lineage",
-  "independence": "the expected refusal follows the typed materialization contract and does not use oracle text",
-  "reviewed_on": "2026-08-15"
-},
-{
   "test_id": "tests/test_fi_r4a_selection_owner_audit.py::test_fi_fs1a_rekeyed_only_projection_uses_exact_pit_input",
   "phase": "timeline",
   "categories": ["historical_corpus_witness", "production_path_liveness"],
@@ -36642,66 +36592,6 @@
   "source_or_reviewer": "E1 FI R4a/R4b owner-audit review by complexity-reduction/test-evidence",
   "proposition": "official-consolidation projection records its exact PIT input and adjustment rather than hiding an oracle rewrite",
   "independence": "historical source and production-path evidence; the official text is inspected as a projection surface, not replay authority",
-  "reviewed_on": "2026-08-15"
-},
-{
-  "test_id": "tests/test_fi_r4a_selection_owner_audit.py::test_fi_r4b_replay_timeline_mapping_order_is_not_selection_identity",
-  "phase": "timeline",
-  "categories": ["metamorphic_state_machine_bounded_exhaustive"],
-  "basis": "permuting materialized timeline rows must preserve the canonical selection and population roots",
-  "source_or_reviewer": "E1 FI R4a/R4b owner-audit review by complexity-reduction/test-evidence",
-  "proposition": "selection identity is intrinsic and order-independent rather than derived from replay-timeline mapping order",
-  "independence": "the metamorphic relation is defined over typed roots and does not use oracle output",
-  "reviewed_on": "2026-08-15"
-},
-{
-  "test_id": "tests/test_fi_r4a_selection_owner_audit.py::test_fi_r4b_foreign_replay_id_is_blocked_and_not_relabeled",
-  "phase": "timeline",
-  "categories": ["independent_semantic"],
-  "basis": "tampering the replay work id exercises the population-root identity mismatch contract",
-  "source_or_reviewer": "E1 FI R4a/R4b owner-audit review by complexity-reduction/test-evidence",
-  "proposition": "a foreign replay id remains visible and blocks qualification instead of being relabeled to fit the expected work",
-  "independence": "the identity refusal is asserted directly on typed account fields and residuals, not inferred from rendered text",
-  "reviewed_on": "2026-08-15"
-},
-{
-  "test_id": "tests/test_fi_r4a_selection_owner_audit.py::test_fi_r4b_missing_target_timeline_is_a_typed_population_residual",
-  "phase": "timeline",
-  "categories": ["independent_semantic"],
-  "basis": "removing one target timeline exercises missing-population conservation and blocked-cell behavior",
-  "source_or_reviewer": "E1 FI R4a/R4b owner-audit review by complexity-reduction/test-evidence",
-  "proposition": "missing target timelines remain typed residuals and blocked cells rather than disappearing from the account",
-  "independence": "the expected residual follows the account conservation contract and does not use oracle text",
-  "reviewed_on": "2026-08-15"
-},
-{
-  "test_id": "tests/test_fi_r4a_selection_owner_audit.py::test_fi_r4b_temporal_owner_tamper_blocks_without_selection_authority",
-  "phase": "timeline",
-  "categories": ["independent_semantic"],
-  "basis": "tampering a typed temporal event exercises the temporal-owner qualification boundary",
-  "source_or_reviewer": "E1 FI R4a/R4b owner-audit review by complexity-reduction/test-evidence",
-  "proposition": "an unqualified temporal owner blocks selection qualification without granting selection or replay authority",
-  "independence": "the expected block and non-authority flags are checked on typed carriers without oracle comparison",
-  "reviewed_on": "2026-08-15"
-},
-{
-  "test_id": "tests/test_fi_r4a_selection_owner_audit.py::test_fi_r4b_missing_temporal_event_is_not_a_positive_selection_claim",
-  "phase": "timeline",
-  "categories": ["independent_semantic"],
-  "basis": "removing the temporal event exercises the boundary-not-qualified residual contract",
-  "source_or_reviewer": "E1 FI R4a/R4b owner-audit review by complexity-reduction/test-evidence",
-  "proposition": "absence of a temporal event cannot be interpreted as a positive selection claim",
-  "independence": "the negative contract is asserted directly on typed account status and residuals, not inferred from oracle text",
-  "reviewed_on": "2026-08-15"
-},
-{
-  "test_id": "tests/test_fi_r4a_selection_owner_audit.py::test_fi_r4b_reduced_products_emit_typed_unavailable_population",
-  "phase": "timeline",
-  "categories": ["production_path_liveness"],
-  "basis": "the reduced real replay lane emits an unavailable typed population and a blocked account through the production sink",
-  "source_or_reviewer": "E1 FI R4a/R4b owner-audit review by complexity-reduction/test-evidence",
-  "proposition": "reduced products remain explicitly unavailable and cannot silently qualify selection or authorize replay",
-  "independence": "liveness evidence only; it does not claim independent legal interpretation",
   "reviewed_on": "2026-08-15"
 },
 {
