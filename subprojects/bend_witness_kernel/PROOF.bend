@@ -11,6 +11,7 @@
 import Base
 import ./LAWS.bend as Laws
 import ./kernel.bend as kernel
+import ./seam.bend as seam
 
 # ---------------------------------------------------------------------------
 # Proof infrastructure
@@ -3920,3 +3921,294 @@ def Laws.norm_code_class(a, b, pa, pb):
                           Equal.cong(Nat, Bool, u => Nat.is_eq(u, kernel.norm(kernel.enc(b))), kernel.norm(kernel.enc(a)), kernel.nl(a), Laws.norm_code_exact(a, pa)),
                           Equal.cong(Nat, Bool, u => Nat.is_eq(kernel.nl(a), u), kernel.norm(kernel.enc(b)), kernel.nl(b), Laws.norm_code_exact(b, pb))),
               ncc_tail(a, b))
+
+# ===========================================================================
+# TRANSITION PROTOCOL (seam.bend): derive_operation_outcome projection and
+# the apply_op adoption decision.  Case analyses on the decision inputs;
+# computed scrutinees are passed to helpers that match on them.
+# ===========================================================================
+
+def tp.clash(+x: Bool, e1: {x == False{} : Bool}, e2: {x == True{} : Bool}) -> Empty:
+  ft_empty(Equal.trans(Bool, False{}, x, True{}, Equal.sym(Bool, x, False{}, e1), e2))
+
+def tp.tf_empty(h: {True{} == False{} : Bool}) -> Empty:
+  ft_empty(Equal.sym(Bool, True{}, False{}, h))
+
+def tp.unl_na(nb: Bool, inv: Bool) -> {seam.is_applied(seam.d.unl(nb, inv)) == False{} : Bool}:
+  match nb:
+    case True{}:
+      {==}
+    case False{}:
+      match inv:
+        case True{}:
+          {==}
+        case False{}:
+          {==}
+
+def tp.unl_ni(nb: Bool) -> {seam.is_invalid(seam.d.unl(nb, False{})) == False{} : Bool}:
+  match nb:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
+
+def tp.unl_nn(inv: Bool) -> {seam.is_noop(seam.d.unl(False{}, inv)) == False{} : Bool}:
+  match inv:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
+
+def tp.landed_nn(codes: Bool) -> {seam.is_noop(seam.d.landed(False{}, codes)) == False{} : Bool}:
+  match codes:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
+
+# derive_disp with lw == False is never APPLIED.
+def tp.dd_na(+cw: Bool, +mca: Bool, +fcw: Bool, +codes: Bool, +rec: seam.Rec, +noop: Bool, +idr: Bool) -> {seam.is_applied(seam.derive_disp(False{}, cw, mca, fcw, codes, rec, noop, idr)) == False{} : Bool}:
+  tp.unl_na(seam.d.nb(noop, cw, mca, fcw, codes, rec), seam.d.inv(fcw, idr, codes, rec, noop, cw, mca))
+
+# skipped recovery, or no failed candidate write: never Invalid.
+def tp.dd_ni_skip(+cw: Bool, +mca: Bool, +fcw: Bool, +codes: Bool, +noop: Bool, +idr: Bool) -> {seam.is_invalid(seam.derive_disp(False{}, cw, mca, fcw, codes, seam.RSkipped{}, noop, idr)) == False{} : Bool}:
+  tp.unl_ni(seam.d.nb(noop, cw, mca, fcw, codes, seam.RSkipped{}))
+
+def tp.dd_ni_nofcw(+cw: Bool, +mca: Bool, +codes: Bool, +noop: Bool, +idr: Bool) -> {seam.is_invalid(seam.derive_disp(False{}, cw, mca, False{}, codes, seam.NotInvoked{}, noop, idr)) == False{} : Bool}:
+  tp.unl_ni(seam.d.nb(noop, cw, mca, False{}, codes, seam.NotInvoked{}))
+
+def tp.dar(lw: Bool, +cw: Bool, +mca: Bool, +fcw: Bool, +codes: Bool, +rec: seam.Rec, +noop: Bool, +idr: Bool,
+           h: {seam.is_applied(seam.derive_disp(lw, cw, mca, fcw, codes, rec, noop, idr)) == True{} : Bool}) -> {lw == True{} : Bool}:
+  match lw:
+    case True{}:
+      {==}
+    case False{}:
+      absurd({False{} == True{} : Bool},
+             tp.clash(seam.is_applied(seam.derive_disp(False{}, cw, mca, fcw, codes, rec, noop, idr)),
+                      tp.dd_na(cw, mca, fcw, codes, rec, noop, idr), h))
+
+def Laws.derive_applied_requires_landed(lw, cw, mca, fcw, codes, rec, noop, idr, h):
+  tp.dar(lw, cw, mca, fcw, codes, rec, noop, idr, h)
+
+def tp.dnr(lw: Bool, +cw: Bool, +mca: Bool, +fcw: Bool, +codes: Bool, +rec: seam.Rec, noop: Bool, +idr: Bool,
+           h: {seam.is_noop(seam.derive_disp(lw, cw, mca, fcw, codes, rec, noop, idr)) == True{} : Bool}) -> {noop == True{} : Bool}:
+  match lw noop:
+    case True{} True{}:
+      {==}
+    case True{} False{}:
+      absurd({False{} == True{} : Bool},
+             tp.clash(seam.is_noop(seam.d.landed(False{}, codes)), tp.landed_nn(codes), h))
+    case False{} True{}:
+      {==}
+    case False{} False{}:
+      absurd({False{} == True{} : Bool},
+             tp.clash(seam.is_noop(seam.d.unl(False{}, seam.d.inv(fcw, idr, codes, rec, False{}, cw, mca))),
+                      tp.unl_nn(seam.d.inv(fcw, idr, codes, rec, False{}, cw, mca)), h))
+
+def Laws.derive_noop_requires_declaration(lw, cw, mca, fcw, codes, rec, noop, idr, h):
+  tp.dnr(lw, cw, mca, fcw, codes, rec, noop, idr, h)
+
+def Laws.seam_failed_keeps_base(m, b, al, cand, mca, noop):
+  {==}
+
+# --- unlanded keeps base / landed is candidate -----------------------------
+
+def tp.dec_unl(c: Bool, +b: kernel.Tree, +cand: kernel.Tree, +mca: Bool,
+               h: {seam.sout.landed(seam.seam.decide(c, b, cand, mca)) == False{} : Bool}) -> {seam.sout.state(seam.seam.decide(c, b, cand, mca)) == b : kernel.Tree}:
+  match c:
+    case True{}:
+      {==}
+    case False{}:
+      absurd({cand == b : kernel.Tree}, tp.tf_empty(h))
+
+def tp.run_unl(+cw: Bool, +noop: Bool, +blk: Bool, +viol: Bool, +mca: Bool, +b: kernel.Tree, +cand: kernel.Tree,
+               h: {seam.sout.landed(seam.seam.run(cw, noop, blk, viol, mca, b, cand)) == False{} : Bool}) -> {seam.sout.state(seam.seam.run(cw, noop, blk, viol, mca, b, cand)) == b : kernel.Tree}:
+  match cw:
+    case False{}:
+      {==}
+    case True{}:
+      match noop:
+        case True{}:
+          {==}
+        case False{}:
+          tp.dec_unl(seam.seam.codes(blk, True{}, viol, mca, False{}), b, cand, mca, h)
+
+def tp.seam_unl(+m: seam.Mode, +b: kernel.Tree, +al: +List<kernel.Path()>, +cand: kernel.Tree, +mca: Bool, +failed: Bool, +noop: Bool,
+                h: {seam.sout.landed(seam.seam(m, b, al, cand, mca, failed, noop)) == False{} : Bool}) -> {seam.sout.state(seam.seam(m, b, al, cand, mca, failed, noop)) == b : kernel.Tree}:
+  match failed:
+    case True{}:
+      {==}
+    case False{}:
+      tp.run_unl(seam.seam.cw(b, cand), noop, seam.is_block(m), seam.seam.viol(b, cand, al), mca, b, cand, h)
+
+def Laws.seam_unlanded_keeps_base(m, b, al, cand, mca, failed, noop, h):
+  tp.seam_unl(m, b, al, cand, mca, failed, noop, h)
+
+def tp.dec_lic(c: Bool, +b: kernel.Tree, +cand: kernel.Tree, +mca: Bool,
+               h: {seam.sout.landed(seam.seam.decide(c, b, cand, mca)) == True{} : Bool}) -> {seam.sout.state(seam.seam.decide(c, b, cand, mca)) == cand : kernel.Tree}:
+  match c:
+    case True{}:
+      absurd({b == cand : kernel.Tree}, ft_empty(h))
+    case False{}:
+      {==}
+
+def tp.run_lic(+cw: Bool, +noop: Bool, +blk: Bool, +viol: Bool, +mca: Bool, +b: kernel.Tree, +cand: kernel.Tree,
+               h: {seam.sout.landed(seam.seam.run(cw, noop, blk, viol, mca, b, cand)) == True{} : Bool}) -> {seam.sout.state(seam.seam.run(cw, noop, blk, viol, mca, b, cand)) == cand : kernel.Tree}:
+  match cw:
+    case False{}:
+      absurd({b == cand : kernel.Tree}, ft_empty(h))
+    case True{}:
+      match noop:
+        case True{}:
+          absurd({b == cand : kernel.Tree}, ft_empty(h))
+        case False{}:
+          tp.dec_lic(seam.seam.codes(blk, True{}, viol, mca, False{}), b, cand, mca, h)
+
+def tp.seam_lic(+m: seam.Mode, +b: kernel.Tree, +al: +List<kernel.Path()>, +cand: kernel.Tree, +mca: Bool, +failed: Bool, +noop: Bool,
+                h: {seam.sout.landed(seam.seam(m, b, al, cand, mca, failed, noop)) == True{} : Bool}) -> {seam.sout.state(seam.seam(m, b, al, cand, mca, failed, noop)) == cand : kernel.Tree}:
+  match failed:
+    case True{}:
+      absurd({b == cand : kernel.Tree}, ft_empty(h))
+    case False{}:
+      tp.run_lic(seam.seam.cw(b, cand), noop, seam.is_block(m), seam.seam.viol(b, cand, al), mca, b, cand, h)
+
+def Laws.seam_landed_is_candidate(m, b, al, cand, mca, failed, noop, h):
+  tp.seam_lic(m, b, al, cand, mca, failed, noop, h)
+
+# --- state and ledger agree --------------------------------------------------
+
+def tp.dec_agree(c: Bool, +b: kernel.Tree, +cand: kernel.Tree, +mca: Bool) -> {seam.is_applied(seam.sout.disp(seam.seam.decide(c, b, cand, mca))) == seam.sout.landed(seam.seam.decide(c, b, cand, mca)) : Bool}:
+  match c:
+    case True{}:
+      tp.dd_na(True{}, mca, False{}, True{}, seam.NotInvoked{}, False{}, False{})
+    case False{}:
+      {==}
+
+def tp.run_agree(+cw: Bool, +noop: Bool, +blk: Bool, +viol: Bool, +mca: Bool, +b: kernel.Tree, +cand: kernel.Tree) -> {seam.is_applied(seam.sout.disp(seam.seam.run(cw, noop, blk, viol, mca, b, cand))) == seam.sout.landed(seam.seam.run(cw, noop, blk, viol, mca, b, cand)) : Bool}:
+  match cw:
+    case False{}:
+      tp.dd_na(False{}, mca, False{}, seam.seam.codes(blk, False{}, viol, mca, noop), seam.NotInvoked{}, noop, False{})
+    case True{}:
+      match noop:
+        case True{}:
+          tp.dd_na(True{}, mca, False{}, seam.seam.codes(blk, True{}, viol, mca, True{}), seam.NotInvoked{}, True{}, False{})
+        case False{}:
+          tp.dec_agree(seam.seam.codes(blk, True{}, viol, mca, False{}), b, cand, mca)
+
+def tp.seam_agree(+m: seam.Mode, +b: kernel.Tree, +al: +List<kernel.Path()>, +cand: kernel.Tree, +mca: Bool, +failed: Bool, +noop: Bool) -> {seam.is_applied(seam.sout.disp(seam.seam(m, b, al, cand, mca, failed, noop))) == seam.sout.landed(seam.seam(m, b, al, cand, mca, failed, noop)) : Bool}:
+  match failed:
+    case True{}:
+      tp.dd_na(False{}, False{}, seam.seam.cw(b, cand), seam.seam.cw(b, cand), seam.RSkipped{}, noop, False{})
+    case False{}:
+      tp.run_agree(seam.seam.cw(b, cand), noop, seam.is_block(m), seam.seam.viol(b, cand, al), mca, b, cand)
+
+def Laws.seam_state_ledger_agree(m, b, al, cand, mca, failed, noop):
+  tp.seam_agree(m, b, al, cand, mca, failed, noop)
+
+# --- outcome totality ---------------------------------------------------------
+
+def tp.dec_total(c: Bool, +b: kernel.Tree, +cand: kernel.Tree, +mca: Bool) -> {seam.is_invalid(seam.sout.disp(seam.seam.decide(c, b, cand, mca))) == False{} : Bool}:
+  match c:
+    case True{}:
+      tp.dd_ni_nofcw(True{}, mca, True{}, False{}, False{})
+    case False{}:
+      {==}
+
+def tp.run_total(+cw: Bool, +noop: Bool, +blk: Bool, +viol: Bool, +mca: Bool, +b: kernel.Tree, +cand: kernel.Tree) -> {seam.is_invalid(seam.sout.disp(seam.seam.run(cw, noop, blk, viol, mca, b, cand))) == False{} : Bool}:
+  match cw:
+    case False{}:
+      tp.dd_ni_nofcw(False{}, mca, seam.seam.codes(blk, False{}, viol, mca, noop), noop, False{})
+    case True{}:
+      match noop:
+        case True{}:
+          tp.dd_ni_nofcw(True{}, mca, seam.seam.codes(blk, True{}, viol, mca, True{}), True{}, False{})
+        case False{}:
+          tp.dec_total(seam.seam.codes(blk, True{}, viol, mca, False{}), b, cand, mca)
+
+def tp.seam_total(+m: seam.Mode, +b: kernel.Tree, +al: +List<kernel.Path()>, +cand: kernel.Tree, +mca: Bool, +failed: Bool, +noop: Bool) -> {seam.is_invalid(seam.sout.disp(seam.seam(m, b, al, cand, mca, failed, noop))) == False{} : Bool}:
+  match failed:
+    case True{}:
+      tp.dd_ni_skip(False{}, False{}, seam.seam.cw(b, cand), seam.seam.cw(b, cand), noop, False{})
+    case False{}:
+      tp.run_total(seam.seam.cw(b, cand), noop, seam.is_block(m), seam.seam.viol(b, cand, al), mca, b, cand)
+
+def Laws.seam_outcome_total(m, b, al, cand, mca, failed, noop):
+  tp.seam_total(m, b, al, cand, mca, failed, noop)
+
+# --- block-mode footprint -------------------------------------------------------
+
+def tp.pe_nil(xs: +List<kernel.Path()>, h: {kernel.paths_empty(xs) == True{} : Bool}) -> {xs == Nil{} : +List<kernel.Path()>}:
+  match xs:
+    case Nil{}:
+      {==}
+    case Con{+x, +t}:
+      absurd({x <> t == Nil{} : +List<kernel.Path()>}, ft_empty(h))
+
+def tp.notf(x: Bool, h: {Bool.not(x) == False{} : Bool}) -> {x == True{} : Bool}:
+  match x:
+    case True{}:
+      {==}
+    case False{}:
+      absurd({False{} == True{} : Bool}, tp.tf_empty(h))
+
+def tp.dec_fp(viol: Bool, mca: Bool, +b: kernel.Tree, +cand: kernel.Tree, +al: +List<kernel.Path()>,
+              pv: {viol == Bool.not(kernel.paths_empty(kernel.ppart.un(kernel.partition(kernel.diff(b, cand), al)))) : Bool},
+              h: {seam.sout.landed(seam.seam.decide(viol || Bool.not(mca), b, cand, mca)) == True{} : Bool})
+           -> {kernel.ppart.un(kernel.partition(kernel.diff(b, seam.sout.state(seam.seam.decide(viol || Bool.not(mca), b, cand, mca))), al)) == Nil{} : +List<kernel.Path()>}:
+  match viol mca:
+    case True{} True{}:
+      absurd({kernel.ppart.un(kernel.partition(kernel.diff(b, b), al)) == Nil{} : +List<kernel.Path()>}, ft_empty(h))
+    case True{} False{}:
+      absurd({kernel.ppart.un(kernel.partition(kernel.diff(b, b), al)) == Nil{} : +List<kernel.Path()>}, ft_empty(h))
+    case False{} False{}:
+      absurd({kernel.ppart.un(kernel.partition(kernel.diff(b, b), al)) == Nil{} : +List<kernel.Path()>}, ft_empty(h))
+    case False{} True{}:
+      tp.pe_nil(kernel.ppart.un(kernel.partition(kernel.diff(b, cand), al)),
+                tp.notf(kernel.paths_empty(kernel.ppart.un(kernel.partition(kernel.diff(b, cand), al))),
+                        Equal.sym(Bool, False{}, Bool.not(kernel.paths_empty(kernel.ppart.un(kernel.partition(kernel.diff(b, cand), al)))), pv)))
+
+def tp.run_fp(+cw: Bool, +noop: Bool, +viol: Bool, +mca: Bool, +b: kernel.Tree, +cand: kernel.Tree, +al: +List<kernel.Path()>,
+              pv: {viol == Bool.not(kernel.paths_empty(kernel.ppart.un(kernel.partition(kernel.diff(b, cand), al)))) : Bool},
+              h: {seam.sout.landed(seam.seam.run(cw, noop, True{}, viol, mca, b, cand)) == True{} : Bool})
+           -> {kernel.ppart.un(kernel.partition(kernel.diff(b, seam.sout.state(seam.seam.run(cw, noop, True{}, viol, mca, b, cand))), al)) == Nil{} : +List<kernel.Path()>}:
+  match cw:
+    case False{}:
+      absurd({kernel.ppart.un(kernel.partition(kernel.diff(b, b), al)) == Nil{} : +List<kernel.Path()>}, ft_empty(h))
+    case True{}:
+      match noop:
+        case True{}:
+          absurd({kernel.ppart.un(kernel.partition(kernel.diff(b, b), al)) == Nil{} : +List<kernel.Path()>}, ft_empty(h))
+        case False{}:
+          tp.dec_fp(viol, mca, b, cand, al, pv, h)
+
+def tp.seam_fp(m: seam.Mode, +b: kernel.Tree, +al: +List<kernel.Path()>, +cand: kernel.Tree, +mca: Bool, +failed: Bool, +noop: Bool,
+               hb: {seam.is_block(m) == True{} : Bool},
+               h: {seam.sout.landed(seam.seam(m, b, al, cand, mca, failed, noop)) == True{} : Bool})
+            -> {kernel.ppart.un(kernel.partition(kernel.diff(b, seam.sout.state(seam.seam(m, b, al, cand, mca, failed, noop))), al)) == Nil{} : +List<kernel.Path()>}:
+  match m:
+    case seam.MBlock{}:
+      match failed:
+        case True{}:
+          absurd({kernel.ppart.un(kernel.partition(kernel.diff(b, b), al)) == Nil{} : +List<kernel.Path()>}, ft_empty(h))
+        case False{}:
+          tp.run_fp(seam.seam.cw(b, cand), noop, seam.seam.viol(b, cand, al), mca, b, cand, al, {==}, h)
+    case seam.MOff{}:
+      absurd({kernel.ppart.un(kernel.partition(kernel.diff(b, seam.sout.state(seam.seam(seam.MOff{}, b, al, cand, mca, failed, noop))), al)) == Nil{} : +List<kernel.Path()>}, ft_empty(hb))
+    case seam.MObserve{}:
+      absurd({kernel.ppart.un(kernel.partition(kernel.diff(b, seam.sout.state(seam.seam(seam.MObserve{}, b, al, cand, mca, failed, noop))), al)) == Nil{} : +List<kernel.Path()>}, ft_empty(hb))
+
+def Laws.seam_block_footprint(m, b, al, cand, mca, failed, noop, hb, h):
+  tp.seam_fp(m, b, al, cand, mca, failed, noop, hb, h)
+
+# --- MODEL-ONLY stale binding ---------------------------------------------------
+
+def tp.stale(fresh: Bool, +m: seam.Mode, +b: kernel.Tree, +al: +List<kernel.Path()>, +cand: kernel.Tree, +mca: Bool, +failed: Bool, +noop: Bool,
+             h: {seam.sout.landed(seam.seam_bound.go(fresh, m, b, al, cand, mca, failed, noop)) == True{} : Bool}) -> {fresh == True{} : Bool}:
+  match fresh:
+    case True{}:
+      {==}
+    case False{}:
+      absurd({False{} == True{} : Bool}, ft_empty(h))
+
+def Laws.seam_stale_not_adopted(m, b, al, pre, cand, mca, failed, noop, h):
+  tp.stale(kernel.node_eq(pre, b), m, b, al, cand, mca, failed, noop, h)

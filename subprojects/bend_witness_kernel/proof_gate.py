@@ -23,7 +23,7 @@ Checks — output required, never exit-code alone:
      contains "ALL PROOFS CHECK".
   2. checks.bend: exit 0 AND stdout is exactly "True{}" — a False{}
      witness FAILS even though bend exits 0.
-  3. diff_harness.py: exit 0 AND "19/19" in output (exit semantics preserved).
+  3. diff_harness.py: exit 0 AND "22/22" in output (exit semantics preserved).
 
 SANDBOX (owner rule): the pinned binary is never executed on the host. The
 host only reads its bytes for the sha256 pin; `bend version` and every check
@@ -97,7 +97,7 @@ def main():
         run(bend_argv(bend, ["kernel.bend", "--verdict"]), want_substr="ALL PROOFS CHECK"),
         run(bend_argv(bend, ["PROOF.bend", "--verdict"]), want_substr="ALL PROOFS CHECK"),
         run(bend_argv(bend, ["checks.bend"]), want_exact="True{}"),
-        run([sys.executable, "diff_harness.py"], want_substr="19/19 checks passed"),
+        run([sys.executable, "diff_harness.py"], want_substr="22/22 checks passed"),
     ]
     print(f"{'PASS' if all(checks) else 'FAIL'}: {sum(checks)}/{len(checks)} checks verified")
     return 0 if all(checks) else 1

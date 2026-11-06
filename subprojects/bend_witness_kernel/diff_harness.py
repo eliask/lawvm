@@ -109,7 +109,7 @@ def _bend_eval(body_src):
     b = _bend_bin()
     if b is None:
         return False, "BEND unset: cannot execute model side"
-    src = "import Base\nimport ./kernel.bend as kernel\ndef h_at(+rs: +List<kernel.WriteResult>, +n: Nat) -> kernel.WriteResult:\n  match rs:\n    case Nil{}:\n      kernel.Missing{Nil{}}\n    case Con{+h, +t}:\n      match n:\n        case 0n:\n          h\n        case 1n+k:\n          h_at(t, k)\ndef beq(+a: Bool, +b: Bool) -> Bool:\n  (a && b) || (Bool.not(a) && Bool.not(b))\ndef chk2(+xs: +List<kernel.Lbl>, +ys: +List<kernel.Lbl>, +e1: +List<Bool>, +e2: +List<Bool>) -> Bool:\n  match xs ys e1 e2:\n    case Con{+x, +xt} Con{+y, +yt} Con{+a, +at} Con{+b, +bt}:\n      beq(kernel.enc_class_eq(x, y), a) && beq(kernel.norm_class_eq(x, y), b) && chk2(xt, yt, at, bt)\n    case _ _ _ _:\n      True{}\ndef chkR(+xs: +List<kernel.Tree>, +os: +List<kernel.ROp>, +et: +List<kernel.RTag>, +ef: +List<kernel.Tree>, +ek: +List<Bool>) -> Bool:\n  match xs os et ef ek:\n    case Con{+x, +xt} Con{+o, +ot} Con{+e, +et2} Con{+f, +ft} Con{+k, +kt}:\n      kernel.rtag_eq(kernel.result_tag(h_at(kernel.rout.results(kernel.replay(x, o <> Nil{})), 0n)), e) && (Bool.not(k) || Nat.is_eq(kernel.paths_length(kernel.diff_positional(kernel.rout.tree(kernel.replay(x, o <> Nil{})), f, Nil{})), 0n)) && chkR(xt, ot, et2, ft, kt)\n    case _ _ _ _ _:\n      True{}\n" + body_src
+    src = "import Base\nimport ./kernel.bend as kernel\nimport ./seam.bend as seam\ndef h_at(+rs: +List<kernel.WriteResult>, +n: Nat) -> kernel.WriteResult:\n  match rs:\n    case Nil{}:\n      kernel.Missing{Nil{}}\n    case Con{+h, +t}:\n      match n:\n        case 0n:\n          h\n        case 1n+k:\n          h_at(t, k)\ndef beq(+a: Bool, +b: Bool) -> Bool:\n  (a && b) || (Bool.not(a) && Bool.not(b))\ndef chk2(+xs: +List<kernel.Lbl>, +ys: +List<kernel.Lbl>, +e1: +List<Bool>, +e2: +List<Bool>) -> Bool:\n  match xs ys e1 e2:\n    case Con{+x, +xt} Con{+y, +yt} Con{+a, +at} Con{+b, +bt}:\n      beq(kernel.enc_class_eq(x, y), a) && beq(kernel.norm_class_eq(x, y), b) && chk2(xt, yt, at, bt)\n    case _ _ _ _:\n      True{}\ndef chkR(+xs: +List<kernel.Tree>, +os: +List<kernel.ROp>, +et: +List<kernel.RTag>, +ef: +List<kernel.Tree>, +ek: +List<Bool>) -> Bool:\n  match xs os et ef ek:\n    case Con{+x, +xt} Con{+o, +ot} Con{+e, +et2} Con{+f, +ft} Con{+k, +kt}:\n      kernel.rtag_eq(kernel.result_tag(h_at(kernel.rout.results(kernel.replay(x, o <> Nil{})), 0n)), e) && (Bool.not(k) || Nat.is_eq(kernel.paths_length(kernel.diff_positional(kernel.rout.tree(kernel.replay(x, o <> Nil{})), f, Nil{})), 0n)) && chkR(xt, ot, et2, ft, kt)\n    case _ _ _ _ _:\n      True{}\n" + body_src
     here = _os.path.dirname(_os.path.abspath(__file__))
     fd, path = _tmp.mkstemp(suffix=".bend", dir=here)
     try:
@@ -130,13 +130,38 @@ def _bkids(children):
         acc = f"kernel.K{{{_btree(c)}, {acc}}}"
     return acc
 
+# Text / attribute codebooks: each distinct production string gets one Nat
+# code (0 = ""), so equal codes <=> equal strings within one harness run.
+_STR_CODES = {"": 0}
+
+def _scode(text):
+    if not isinstance(text, str):
+        raise ValueError(f"out of profile: non-string text/attr value {text!r}")
+    return _STR_CODES.setdefault(text, len(_STR_CODES))
+
+def _battrs(attrs):
+    """Production attrs mapping -> the model's sorted Attr assoc list."""
+    items = sorted((_scode(k), _scode(v)) for k, v in dict(attrs or {}).items())
+    acc = "Nil{}"
+    for k, v in reversed(items):
+        acc = f"kernel.Attr{{{k}n, {v}n}} <> {acc}"
+    return acc
+
 def _btree(node):
-    """IRNode -> Bend N{kind,label,text,attrs,kids} source."""
-    return f"kernel.N{{{_bnat(_kcode(node.kind))}, {_bnat(_lcode(node.label))}, 0n, Nil{{}}, {_bkids(node.children)}}}"
+    """IRNode -> Bend N{kind,label,text,attrs,kids} source (text and string
+    attrs encoded through the codebook, not dropped)."""
+    return (f"kernel.N{{{_bnat(_kcode(node.kind))}, {_bnat(_lcode(node.label))}, "
+            f"{_bnat(_scode(node.text or ''))}, {_battrs(node.attrs)}, {_bkids(node.children)}}}")
+
+_KIND_CODES = {"part": 0, "section": 1, "body": 2, "chapter": 3, "subsection": 4}
 
 def _kcode(kind):
-    # model Nat kind code; production kind enum -> str
-    return {"part": 0, "section": 1}.get(str(kind).split(".")[-1].lower(), 0)
+    # model Nat kind code; production kind enum -> str.  Unknown kinds are
+    # out of profile (fail loud, never conflated onto code 0).
+    k = str(kind).split(".")[-1].lower()
+    if k not in _KIND_CODES:
+        raise ValueError(f"out of profile: kind {kind!r}")
+    return _KIND_CODES[k]
 
 def _lcode(label):
     s = str(label or "")
@@ -389,6 +414,187 @@ def _replay_profile_check(IRNode, IRNodeKind, T, node, rt, fails):
     if not ok:
         fails.append(("replay_profile_exhaustive", "True{}", out[:120]))
 
+# ---------------------------------------------------------------------------
+# Transition protocol differentials (seam.bend).  Accounting rule (review
+# BEND-ACCOUNT-01): every row of the declared population must be compared;
+# any production exception outside the declared refusal class FAILS the
+# check instead of being counted away.
+# ---------------------------------------------------------------------------
+
+def _bbool(b):
+    return "True{}" if b else "False{}"
+
+_REC_SRC = {"not_invoked": "seam.NotInvoked{}", "skipped": "seam.RSkipped{}",
+            "rewritten": "seam.Rewritten{}"}
+_DISP_CODE = {"applied": 0, "declared_noop": 1, "rejected": 2}   # 3 = refused
+_SUB_CODE = {"landed": 0, "recovery_rewritten": 1, "declared_noop": 2, "skipped": 3,
+             "failed_candidate_write": 4, "invariant_rejected": 5, "uncheckable": 6}
+_REFUSED = "rejected requires a typed residual"
+
+def _bend_conj(terms, chunk=24):
+    """Bend source whose main is the conjunction of `terms`, chunked into
+    helper defs so no single body nests too deep."""
+    defs, names = [], []
+    for i in range(0, len(terms), chunk):
+        name = f"cj{i // chunk}"
+        defs.append(f"def {name}() -> Bool:\n  " + " &&\n  ".join(terms[i:i + chunk]) + "\n")
+        names.append(f"{name}()")
+    return "\n".join(defs) + "\ndef main() -> Bool:\n  " + " && ".join(names or ["True{}"]) + "\n"
+
+def _report(name, ok, detail, fails):
+    print(f"{'PASS' if ok else 'FAIL'} {name}: {detail}")
+    if not ok:
+        fails.append((name, "see detail", detail[:120]))
+
+def _seam_derive_check(fails):
+    """Exhaustive same-input differential of production
+    derive_operation_outcome against seam.derive_disp/derive_sub over its
+    whole declared boolean/enum domain (lw,cw,mca,fcw x codes-nonempty x
+    recovery x no-op declaration x identity-residuals = 384 rows; the two
+    identity-residual ops are checked).  Production carrier refusal (rejected without a typed
+    residual -> ValueError) is the model's Invalid disposition."""
+    import hashlib
+    import itertools
+    from lawvm.core.ir import IRNode, LegalAddress, LegalOperation, StructuralAction
+    from lawvm.core.provenance import OperationSource, SourceAnchor
+    from lawvm.core.semantic_types import IRNodeKind
+    from lawvm.core.operation_calculus import (NoOpRecord, derive_operation_outcome,
+                                               project_operation_identity)
+    def mkop(source):
+        return LegalOperation(op_id="seam-derive", sequence=1, action=StructuralAction.REPLACE,
+                              target=LegalAddress(path=(("section", "1"),)),
+                              payload=IRNode(kind=IRNodeKind.SECTION, label="1", text="x"),
+                              source=source)
+    # idr=True: an op with no source carrier (production attaches identity
+    # residuals).  idr=False: a synthetic artifact whose anchor hash is the
+    # true sha256 of its declared bytes (no fabricated digest).
+    clause = b"seam synthetic clause"
+    sourced = OperationSource(statute_id="seam/synthetic", effective="2026-01-01",
+                              source_anchor=SourceAnchor(
+                                  source_artifact_id="seam-synthetic-artifact", byte_offset=0,
+                                  byte_len=len(clause),
+                                  quote_hash="sha256:" + hashlib.sha256(clause).hexdigest()))
+    ops = {True: mkop(None), False: mkop(sourced)}
+    idents = {idr: project_operation_identity(o) for idr, o in ops.items()}
+    if not idents[True].residuals or idents[False].residuals:
+        _report("seam_derive_exhaustive", False,
+                f"identity residual premise broken: {idents[False].residuals}", fails)
+        return
+    st = IRNode(kind=IRNodeKind.BODY, label="0", children=())
+    noop_rec = NoOpRecord(rule_id="seam.synthetic_noop", reason_code="idempotent")
+    terms, rows, refused, unexpected = [], 0, 0, []
+    domain = list(itertools.product((False, True), (False, True), (False, True), (False, True),
+                                    (False, True), ("not_invoked", "skipped", "rewritten"),
+                                    (False, True), (False, True)))
+    for lw, cw, mca, fcw, codes, rec, noop, idr in domain:
+        op, ident = ops[idr], idents[idr]
+        try:
+            o = derive_operation_outcome(
+                operation=op, identity=ident, before_state=st, after_state=st,
+                candidate_write=cw, landed_write=lw, materializer_claimed_applied=mca,
+                failed_candidate_write=fcw,
+                invariant_rejection_codes=("synthetic_code",) if codes else (),
+                recovery_disposition=rec, recovery_reason_code="",
+                no_op=noop_rec if noop else None, receipt_present=False)
+            d, sb = _DISP_CODE[o.disposition.value], _SUB_CODE[o.subtype.value]
+        except ValueError as e:
+            if _REFUSED not in str(e):
+                unexpected.append((lw, cw, mca, fcw, codes, rec, noop, idr, repr(e)))
+                continue
+            d, sb, refused = 3, None, refused + 1
+        except Exception as e:  # any other production failure disqualifies the row
+            unexpected.append((lw, cw, mca, fcw, codes, rec, noop, idr, repr(e)))
+            continue
+        rows += 1
+        a7 = (f"{_bbool(lw)}, {_bbool(cw)}, {_bbool(mca)}, {_bbool(fcw)}, {_bbool(codes)}, "
+              f"{_REC_SRC[rec]}, {_bbool(noop)}")
+        terms.append(f"Nat.is_eq(seam.disp_code(seam.derive_disp({a7}, {_bbool(idr)})), {d}n)")
+        if sb is not None:
+            terms.append(f"Nat.is_eq(seam.sub_code(seam.derive_sub({a7})), {sb}n)")
+    ok, out = _bend_eval(_bend_conj(terms))
+    complete = rows == len(domain) == 384 and not unexpected
+    _report("seam_derive_exhaustive", ok and complete,
+            f"{rows}/{len(domain)} rows compared ({refused} production refusals == model Invalid), "
+            f"{len(terms)} model terms, unexpected={unexpected[:2]} ({out[:30] if ok else out})", fails)
+    # negative control: one deliberately wrong expectation must be refuted.
+    bad = terms[0].rsplit(",", 1)[0] + ", 9n)"
+    nok, nout = _bend_eval(_bend_conj([bad]))
+    _report("seam_derive_adversarial", (not nok) and "False{}" in nout,
+            f"wrong disposition code refuted ({nout[:30]})", fails)
+
+def _seam_apply_check(IRNode, IRNodeKind, fails):
+    """Real core apply_seam.apply_op vs seam.seam on identical encoded
+    inputs: boundary_mode x candidate (in-region / out-of-region stale-like
+    / unchanged) x materializer claim x failure(recover=skip) x no-op
+    declaration = 72 attempts.  Compared: adopted state (complete tree),
+    landed flag, outcome disposition.  Independently, each production
+    attempt is checked against the protocol: landed <=> APPLIED, unlanded
+    keeps the exact prestate, a failed candidate never becomes current."""
+    import itertools
+    from lawvm.core.apply_seam import ApplyFailure, ApplyProfile, MaterializeResult, apply_op
+    from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource, StructuralAction
+    from lawvm.core.mutation_boundary import operation_storage_boundary_prefixes
+    from lawvm.core.operation_calculus import NoOpRecord
+
+    def sec(label, text):
+        return IRNode(kind=IRNodeKind.SECTION, label=label, text=text)
+
+    def body(*kids):
+        return IRNode(kind=IRNodeKind.BODY, label="0", children=tuple(kids))
+
+    base = body(sec("1", "old one"), sec("2", "old two"))
+    op = LegalOperation(op_id="seam-apply", sequence=1, action=StructuralAction.REPLACE,
+                        target=LegalAddress(path=(("section", "1"),)),
+                        payload=sec("1", "new one"), source=OperationSource(statute_id="seam/test"))
+    cands = {"in_region": body(sec("1", "new one"), sec("2", "old two")),
+             "out_of_region": body(sec("1", "old one"), sec("2", "stale two")),
+             "unchanged": base}
+    allowed = operation_storage_boundary_prefixes(op)
+    al_src = " <> ".join(f"({_bpath(p)})" for p in allowed) + " <> Nil{}" if allowed else "Nil{}"
+    noop_rec = NoOpRecord(rule_id="seam.synthetic_noop", reason_code="idempotent")
+    mode_src = {"off": "seam.MOff{}", "observe": "seam.MObserve{}", "block": "seam.MBlock{}"}
+    terms, rows, unexpected, protocol_bad = [], 0, [], []
+    classes = {}
+    population = list(itertools.product(("off", "observe", "block"), cands,
+                                        (False, True), (False, True), (False, True)))
+    for mode, ck, mca, failed, noop in population:
+        cand = cands[ck]
+
+        def mat(before, typed_op, cand=cand, mca=mca, failed=failed, noop=noop):
+            if before is not base:
+                raise AssertionError("materializer not bound to the immediate prestate")
+            failure = (ApplyFailure(op=typed_op, reason_code="seam_synthetic_failure",
+                                    message="synthetic failure", state=before)
+                       if failed else None)
+            return MaterializeResult(new_state=cand, applied=mca, failure=failure,
+                                     no_op=noop_rec if noop else None)
+
+        profile = ApplyProfile(jurisdiction="syn", materializer=mat, boundary_mode=mode,
+                               emit_receipts=True)
+        try:
+            ap = apply_op(base, op, provenance=None, profile=profile, source_statute="seam/test")
+        except Exception as e:  # disqualifies the row; never counted as agreement
+            unexpected.append((mode, ck, mca, failed, noop, repr(e)[:120]))
+            continue
+        rows += 1
+        landed, st, disp = ap.applied, ap.new_state, ap.outcome.disposition.value
+        if not ((landed == (disp == "applied")) and (landed or st is base)
+                and (not landed or st == cand) and (not failed or st is base)):
+            protocol_bad.append((mode, ck, mca, failed, noop, landed, disp))
+        key = f"{disp}/{ap.outcome.subtype.value}"
+        classes[key] = classes.get(key, 0) + 1
+        x = (f"seam.seam({mode_src[mode]}, {_btree(base)}, {al_src}, {_btree(cand)}, "
+             f"{_bbool(mca)}, {_bbool(failed)}, {_bbool(noop)})")
+        terms.append(f"beq(seam.sout.landed({x}), {_bbool(landed)})")
+        terms.append(f"Nat.is_eq(seam.disp_code(seam.sout.disp({x})), {_DISP_CODE[disp]}n)")
+        terms.append(f"Nat.is_eq(kernel.paths_length(kernel.diff_positional(seam.sout.state({x}), {_btree(st)}, Nil{{}})), 0n)")
+    ok, out = _bend_eval(_bend_conj(terms))
+    complete = rows == len(population) == 72 and not unexpected
+    _report("seam_apply_op_differential", ok and complete and not protocol_bad,
+            f"{rows}/{len(population)} real apply_op attempts compared (state, landed, "
+            f"disposition); protocol violations={protocol_bad[:2]}; unexpected={unexpected[:1]}; "
+            f"classes={dict(sorted(classes.items()))} ({out[:30] if ok else out})", fails)
+
 def main():
     IRNode, IRNodeKind, T = _load()
     fails = []
@@ -495,10 +701,13 @@ def main():
     if not ok: fails.append(("bridge_adversarial", "False{}", out[:80]))
     _replay_profile_check(IRNode, IRNodeKind, T, node, rt, fails)
     _lbl_plane_check(T, fails)
-    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5 + 2
-    agree = n - 2          # all but the disclosed-divergence + adversarial cases
+    _seam_derive_check(fails)
+    _seam_apply_check(IRNode, IRNodeKind, fails)
+    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5 + 2 + 3
+    negatives = 2          # bridge_adversarial, seam_derive_adversarial
+    agree = n - 1 - negatives   # all but the disclosed divergence + negative controls
     print(f"{n-len(fails)}/{n} checks passed "
-          f"({agree} agreement, 1 disclosed divergence, 1 negative control)")
+          f"({agree} agreement, 1 disclosed divergence, {negatives} negative controls)")
     return 1 if fails else 0
 
 if __name__ == "__main__":

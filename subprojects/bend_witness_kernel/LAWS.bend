@@ -17,6 +17,7 @@
 
 import Base
 import ./kernel.bend as kernel
+import ./seam.bend as seam
 
 # ---------------------------------------------------------------------------
 # Gating: unresolved or ambiguous bindings cannot mutate.  A typed terminal
@@ -293,3 +294,122 @@ law norm_code_class:
   {kernel.lbl_ok(a) == True{} : Bool} ->
   {kernel.lbl_ok(b) == True{} : Bool} ->
   {Nat.is_eq(kernel.norm(kernel.enc(a)), kernel.norm(kernel.enc(b))) == kernel.norm_class_eq(a, b) : Bool}
+
+# ---------------------------------------------------------------------------
+# Transition protocol (design_simplification §3 "One actual transition";
+# seam.bend models core apply_seam.apply_op + derive_operation_outcome).
+# Bind -> execute in isolation -> check the actual footprint -> adopt the
+# state and its outcome together, or keep the prestate.
+# ---------------------------------------------------------------------------
+
+# derive_operation_outcome: APPLIED is only reachable from a landed write.
+law derive_applied_requires_landed:
+  for +lw: Bool
+  for +cw: Bool
+  for +mca: Bool
+  for +fcw: Bool
+  for +codes: Bool
+  for +rec: seam.Rec
+  for +noop: Bool
+  for +idr: Bool
+  {seam.is_applied(seam.derive_disp(lw, cw, mca, fcw, codes, rec, noop, idr)) == True{} : Bool} ->
+  {lw == True{} : Bool}
+
+# Zero-output (DECLARED_NOOP) needs an explicit idempotent declaration: an
+# unresolved no-write is never reported as a successful zero-output.
+law derive_noop_requires_declaration:
+  for +lw: Bool
+  for +cw: Bool
+  for +mca: Bool
+  for +fcw: Bool
+  for +codes: Bool
+  for +rec: seam.Rec
+  for +noop: Bool
+  for +idr: Bool
+  {seam.is_noop(seam.derive_disp(lw, cw, mca, fcw, codes, rec, noop, idr)) == True{} : Bool} ->
+  {noop == True{} : Bool}
+
+# No failed candidate becomes current.
+law seam_failed_keeps_base:
+  for +m: seam.Mode
+  for +b: kernel.Tree
+  for +al: +List<kernel.Path()>
+  for +cand: kernel.Tree
+  for +mca: Bool
+  for +noop: Bool
+  {seam.sout.state(seam.seam(m, b, al, cand, mca, True{}, noop)) == b : kernel.Tree}
+
+# A candidate that does not land leaves the exact prestate current.
+law seam_unlanded_keeps_base:
+  for +m: seam.Mode
+  for +b: kernel.Tree
+  for +al: +List<kernel.Path()>
+  for +cand: kernel.Tree
+  for +mca: Bool
+  for +failed: Bool
+  for +noop: Bool
+  {seam.sout.landed(seam.seam(m, b, al, cand, mca, failed, noop)) == False{} : Bool} ->
+  {seam.sout.state(seam.seam(m, b, al, cand, mca, failed, noop)) == b : kernel.Tree}
+
+# A landed write adopts exactly the checked candidate (no re-execution).
+law seam_landed_is_candidate:
+  for +m: seam.Mode
+  for +b: kernel.Tree
+  for +al: +List<kernel.Path()>
+  for +cand: kernel.Tree
+  for +mca: Bool
+  for +failed: Bool
+  for +noop: Bool
+  {seam.sout.landed(seam.seam(m, b, al, cand, mca, failed, noop)) == True{} : Bool} ->
+  {seam.sout.state(seam.seam(m, b, al, cand, mca, failed, noop)) == cand : kernel.Tree}
+
+# State and ledger are adopted together: the outcome says APPLIED exactly
+# when the state advanced.
+law seam_state_ledger_agree:
+  for +m: seam.Mode
+  for +b: kernel.Tree
+  for +al: +List<kernel.Path()>
+  for +cand: kernel.Tree
+  for +mca: Bool
+  for +failed: Bool
+  for +noop: Bool
+  {seam.is_applied(seam.sout.disp(seam.seam(m, b, al, cand, mca, failed, noop))) == seam.sout.landed(seam.seam(m, b, al, cand, mca, failed, noop)) : Bool}
+
+# Every seam attempt yields an outcome the production carrier accepts (a
+# rejected outcome always carries a typed residual).
+law seam_outcome_total:
+  for +m: seam.Mode
+  for +b: kernel.Tree
+  for +al: +List<kernel.Path()>
+  for +cand: kernel.Tree
+  for +mca: Bool
+  for +failed: Bool
+  for +noop: Bool
+  {seam.is_invalid(seam.sout.disp(seam.seam(m, b, al, cand, mca, failed, noop))) == False{} : Bool}
+
+# Block mode: the adopted state's actual footprint is inside the declared
+# allowed prefixes (AGENTS §1.0 at the adoption point).
+law seam_block_footprint:
+  for +m: seam.Mode
+  for +b: kernel.Tree
+  for +al: +List<kernel.Path()>
+  for +cand: kernel.Tree
+  for +mca: Bool
+  for +failed: Bool
+  for +noop: Bool
+  {seam.is_block(m) == True{} : Bool} ->
+  {seam.sout.landed(seam.seam(m, b, al, cand, mca, failed, noop)) == True{} : Bool} ->
+  {kernel.ppart.un(kernel.partition(kernel.diff(b, seam.sout.state(seam.seam(m, b, al, cand, mca, failed, noop))), al)) == Nil{} : +List<kernel.Path()>}
+
+# MODEL-ONLY: a candidate bound to a stale prestate never becomes current.
+law seam_stale_not_adopted:
+  for +m: seam.Mode
+  for +b: kernel.Tree
+  for +al: +List<kernel.Path()>
+  for +pre: kernel.Tree
+  for +cand: kernel.Tree
+  for +mca: Bool
+  for +failed: Bool
+  for +noop: Bool
+  {seam.sout.landed(seam.seam_bound(m, b, al, pre, cand, mca, failed, noop)) == True{} : Bool} ->
+  {kernel.node_eq(pre, b) == True{} : Bool}

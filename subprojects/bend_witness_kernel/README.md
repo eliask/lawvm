@@ -10,15 +10,19 @@ authority; nothing here has production authority.
 - `kernel.bend`  — typed carriers (Tree/Step/Edit/Bind/WriteResult),
   resolution, write, observed diff, partition, replay, and the enforced
   input profile (`in_profile`, `apply_guarded` -> `Rejected` terminal).
-- `LAWS.bend`    — the 24 human-owned law statements.
-- `PROOF.bend`   — machine-checked proofs for all 24 laws.
+- `seam.bend`    — transition-protocol model (apply_op adoption +
+  derive_operation_outcome).
+- `LAWS.bend`    — the human-owned law statements (count: `grep -c '^law '`).
+- `PROOF.bend`   — machine-checked proofs for every law.
+- `sandbox.py`   — the only way the pinned binary is executed (podman).
 - `checks.bend`  — executable witnesses (incl. norm-collision ambiguity,
   nested spine, positional-reorder coarseness, cone-domain dup cases,
   strict-ancestor emission, and conservative-vs-exact divergence).
 - `kernel.bend` also defines `diff_positional`/`diff_pos` — the exact
   positional report (no duplicate-key collapse).  MODEL-SIDE: not
   independently proven to equal production/Python/legal actual change.
-- `diff_harness.py` — differential check vs production `tree_ops`.
+- `diff_harness.py` — differential checks vs production `tree_ops`,
+  `apply_seam.apply_op` and `derive_operation_outcome`.
 
 ## Reproduction (Bend 2.0.39, pinned)
 
@@ -227,3 +231,60 @@ asserted: the model norm-class is coarser than production `_norm` on
 no Python or legal equivalence is claimed.  `lab` now emits only labels
 inside this domain (the earlier `"s"+n` stand-in could not round-trip
 through `_lcode` and was dead domain).
+
+Harness encoding: node text and string attributes are encoded through a
+per-run codebook (equal code <=> equal string), so tree comparisons see
+text and attribute changes; unknown kinds fail loud instead of sharing
+code 0.
+
+## Transition protocol — `seam.bend` (proved; production-differential)
+
+`seam.bend` models the adoption decision of core `apply_seam.apply_op` and
+the outcome projection `operation_calculus.derive_operation_outcome` over
+the kernel trees: bind against the immediate prestate, execute in
+isolation (the candidate), check the actual footprint (`kernel.diff` +
+`kernel.partition` against the declared prefixes), adopt the state and its
+outcome together or keep the prestate.  All laws are proved in
+`PROOF.bend` (`--verdict` clean):
+
+| law | statement | production link |
+| --- | --- | --- |
+| `derive_applied_requires_landed` | APPLIED only from a landed write | 384-row exhaustive differential |
+| `derive_noop_requires_declaration` | DECLARED_NOOP needs an explicit no-op record; an unresolved no-write never reads as zero-output | same |
+| `seam_failed_keeps_base` | a failed candidate never becomes current | 72 real `apply_op` attempts |
+| `seam_unlanded_keeps_base`, `seam_landed_is_candidate` | the next state is exactly the prestate or exactly the checked candidate | same |
+| `seam_state_ledger_agree` | the outcome is APPLIED iff the state advanced | same |
+| `seam_outcome_total` | the seam never hands the outcome carrier a refused combination | same |
+| `seam_block_footprint` | in `block` mode the adopted state's diff has no unexplained path | same |
+| `seam_stale_not_adopted` | MODEL-ONLY: a candidate bound to a stale prestate never lands | none: production binds by construction |
+
+Differentials:
+
+- `seam_derive_exhaustive`: production `derive_operation_outcome` over its
+  whole declared input domain (lw, cw, mca, fcw, codes-nonempty, recovery
+  disposition, no-op declaration, identity residuals present/absent = 384
+  rows) vs `seam.derive_disp`/`derive_sub`.  The 5 rows the production
+  carrier refuses (rejected with no typed residual -> ValueError) are the
+  model's `Invalid`.  Every row must be compared; an unexpected production
+  exception fails the check.  `seam_derive_adversarial` is its negative
+  control.  The residual-free op uses a synthetic artifact whose anchor
+  hash is the real sha256 of its declared bytes.
+- `seam_apply_op_differential`: real `apply_op` with a synthetic
+  materializer, boundary_mode (off/observe/block) x candidate (in-region /
+  out-of-region / unchanged) x claim x failure (recover=skip) x no-op
+  declaration = 72 attempts.  Adopted state (complete tree), landed flag
+  and disposition must equal `seam.seam` on the same encoded inputs; each
+  production attempt is also checked directly against the protocol
+  (landed <=> APPLIED, unlanded keeps the exact prestate object, failed
+  never adopted).
+
+Declared limits: occupancy, phase-local admission, footprint_mode, closure
+block, receipt-totality rollback and the rewrite/raise recovery branches
+are not modeled; the differential stays in their non-blocking defaults.
+`derive_operation_outcome` on its own maps `landed_write=True,
+failed_candidate_write=True` with no codes to APPLIED/LANDED; only the
+caller (`apply_op` adds `failed_materializer_mutation`) keeps that
+combination unreachable.  The model proves the seam-level property, not a
+stronger classifier contract.  In `off`/`observe` mode an out-of-region
+candidate IS adopted (2 of the 5 APPLIED rows): "check the actual
+footprint" binds only in `block`.
