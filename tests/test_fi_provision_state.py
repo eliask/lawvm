@@ -1,7 +1,7 @@
 import hashlib
 import json
 import subprocess
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 
 from lxml import etree
 import pytest
@@ -5599,6 +5599,7 @@ def _source_custody_setup(monkeypatch, tmp_path):
     address, timeline = next(iter(timelines.items()))
     current = timeline.versions[0]
     initial = replace(current, effective="2000-01-01", enacted="2000-01-01", source=None)
+    assert current.source is not None
     future = replace(current, effective="2025-01-01", source=replace(current.source, statute_id="2024/1"))
     timelines[address] = ProvisionTimeline(address=address, versions=(initial, current, future))
     master = SimpleNamespace(
@@ -5640,8 +5641,14 @@ def test_compiled_runtime_source_snapshot_reaches_actual_api_across_threads(monk
     query = StateQuery(statute_id="1/2000", provision="section:1", as_of="2021-01-01")
     first = service.state(query)
     assert first.status == "selected"
-    assert first.payload["source_locator"]["artifact_digest"] == hashlib.sha256(sources["2019/1"]).hexdigest()
-    assert first.payload["source_locator"]["detail"]["operation_source_xml_span_status"] == "available"
+    first_payload = first.payload
+    assert isinstance(first_payload, MappingProxyType)
+    first_locator = first_payload["source_locator"]
+    assert isinstance(first_locator, MappingProxyType)
+    assert first_locator["artifact_digest"] == hashlib.sha256(sources["2019/1"]).hexdigest()
+    first_detail = first_locator["detail"]
+    assert isinstance(first_detail, MappingProxyType)
+    assert first_detail["operation_source_xml_span_status"] == "available"
     compiler_thread = threading.get_ident()
     assert reads == [(sid, compiler_thread) for sid in sorted(sources)]
     assert closes == [compiler_thread]
@@ -5649,9 +5656,17 @@ def test_compiled_runtime_source_snapshot_reaches_actual_api_across_threads(monk
         answers = list(executor.map(lambda _: service.state(query), range(16)))
     assert all(answer.payload == first.payload for answer in answers)
     future = service.state(StateQuery(statute_id="1/2000", provision="section:1", as_of="2026-01-01"))
-    assert future.payload["source_locator"]["artifact_digest"] == hashlib.sha256(sources["2024/1"]).hexdigest()
+    future_payload = future.payload
+    assert isinstance(future_payload, MappingProxyType)
+    future_locator = future_payload["source_locator"]
+    assert isinstance(future_locator, MappingProxyType)
+    assert future_locator["artifact_digest"] == hashlib.sha256(sources["2024/1"]).hexdigest()
     base = service.state(StateQuery(statute_id="1/2000", provision="section:1", as_of="2001-01-01"))
-    assert base.payload["source_locator"]["artifact_digest"] == hashlib.sha256(sources["2000/1"]).hexdigest()
+    base_payload = base.payload
+    assert isinstance(base_payload, MappingProxyType)
+    base_locator = base_payload["source_locator"]
+    assert isinstance(base_locator, MappingProxyType)
+    assert base_locator["artifact_digest"] == hashlib.sha256(sources["2000/1"]).hexdigest()
     assert len(reads) == 3 and closes == [compiler_thread]
 
 
