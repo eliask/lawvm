@@ -317,15 +317,17 @@ def test_historical_source_shape_probe_keeps_its_own_withheld_proposition(native
     from lawvm.finland.original_enactment_source_completeness.check import check_original_enactment_source_completeness
     from lawvm.finland.original_enactment_source_completeness.pins import ORIGINAL_ENACTMENT_LOCATOR
 
+    # The completeness compute aggregates its own shape-only cuts 2/3; a
+    # descendant programme stage would arrive as a supplied cut4.
     calls = []
-    real = source.compute_finland_body_fragment_composition
+    real = source._fragment_composition_outcome
 
-    def probe(*args, **kwargs):
-        c = real(*args, **kwargs)
-        calls.append((kwargs.get("checked_account_profile_id"), c.outcome))
-        return c
+    def probe(request, genesis, cut2, cut3, cut4):
+        outcome = real(request, genesis, cut2, cut3, cut4)
+        calls.append((cut4, outcome))
+        return outcome
 
-    monkeypatch.setattr(source, "compute_finland_body_fragment_composition", probe)
+    monkeypatch.setattr(source, "_fragment_composition_outcome", probe)
     result = source.compute_original_enactment_source_completeness(
         OriginalEnactmentCompletenessRequest(
             attempts=(
@@ -336,12 +338,12 @@ def test_historical_source_shape_probe_keeps_its_own_withheld_proposition(native
         )
     )
     assert check_original_enactment_source_completeness(result) == ()
+    assert result.account is not None
     assert result.account == native.dependencies.j4
     assert result.account.fragment_composition_outcome == "FragmentCompositionWithheld"
     assert calls and all(
-        profile == f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_FIRST
-        and outcome is body.FragmentCompositionOutcome.WITHHELD
-        for profile, outcome in calls
+        cut4 is None and outcome is body.FragmentCompositionOutcome.WITHHELD
+        for cut4, outcome in calls
     )
     assert native.composition.cut4.outcome is body.ProgrammeClosureOutcome.PRODUCED
 
