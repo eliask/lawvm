@@ -767,7 +767,41 @@ def test_replay_xml_in_family_witness_raises_typed_refusal() -> None:
         == FI_SCOPED_SOURCE_LEGAL_TOPOLOGY_TRANSPARENT_DIRECT_SECTION_V0
     )
     assert evaluation.scoped_source_legal_topology_check_violations == ()
-    assert "selected_legal_state_cut_unavailable" in evaluation.reason_code
+    # The cut owner names the missing premises; the checked base origin is
+    # the first, read from the composition account's empty origin slot.
+    assert evaluation.reason_code.startswith(
+        "selected_legal_state_cut_unavailable:missing_checked_base_origin,history_not_compiled"
+    )
+
+
+def test_selected_state_presence_is_the_cut_owner_answer_not_a_constant(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With the owner answering "no prerequisite missing", presence flips.
+
+    The protected route still refuses: presence alone is not the positive
+    fold-free assembly cutover.
+    """
+    import lawvm.finland.transparent_direct_section_family_assembly as guard
+
+    asked: list[str] = []
+
+    def no_missing_premise(**kwargs: object) -> tuple[()]:
+        asked.append(type(kwargs["base"]).__name__)
+        return ()
+
+    monkeypatch.setattr(guard, "selected_legal_state_premise_prerequisites", no_missing_premise)
+    with pytest.raises(TransparentDirectSectionFamilyAssemblyRefusal) as raised:
+        replay_xml(
+            request=ReplayXmlRequest(
+                parent_id="2023/127", mode="legal_pit", quiet=True, build_full_products=False
+            )
+        )
+    # The replay route evaluates the guard more than once; every consult
+    # offers the owner the same unavailable base origin.
+    assert asked and set(asked) == {"BaseOriginUnavailable"}
+    assert raised.value.evaluation.selected_legal_state_present is True
+    assert raised.value.evaluation.admission is TransparentFamilyAdmissionDisposition.WITHHELD
 
 
 def test_bq3_to_bq5_corpus_receiving_path_records_scoped_topology_evidence() -> None:

@@ -17,6 +17,12 @@ import hashlib
 from dataclasses import dataclass
 from enum import StrEnum
 
+from lawvm.core.address_closed_legal_state import LegalStateScope
+from lawvm.core.selected_legal_state_cut import (
+    BaseOriginUnavailable,
+    HistoryNotCompiled,
+    selected_legal_state_premise_prerequisites,
+)
 from lawvm.finland.base_source_set import (
     BaseSourceRole,
     FinlandBaseSourceReadBinding,
@@ -34,6 +40,7 @@ from lawvm.finland.enactment_genesis import (
     FI_PLAIN_SECTION_BODY_FRAGMENT_ELABORATION_V1,
     FI_PLAIN_SECTION_BODY_FRAGMENT_ORIGIN_COMPOSITION_V1,
     FI_FRAGMENT_COMPOSITION_PROFILE_PAIRING_V1,
+    FinlandBaseBodyFragmentComputation,
     FragmentCompositionCheckViolation,
     FragmentCompositionOutcome,
     FragmentElaborationOutcome,
@@ -320,7 +327,8 @@ def evaluate_transparent_direct_section_family_assembly(
     ``work_id`` is a witness only. Route membership does not require cut-2
     PRODUCED, selected state, or composition success. Positive assembly is not
     implemented: in-family and route-unknown subjects receive non-positive
-    admission terminals (selected legal state is never supplied here).
+    admission terminals. ``selected_legal_state_present`` is the selected-state
+    cut owner's premise answer for this pre-compilation boundary.
 
     Raw surface absence and failed qualification are protective non-positive
     terminals. Continuation requires positive, scoped structural
@@ -621,11 +629,23 @@ def evaluate_transparent_direct_section_family_assembly(
             ),
         )
 
-    # SelectedLegalStateCut is not supplied on this production path today.
-    # Scoped §2.2 PRODUCED is topology evidence only — never flips selected state.
-    selected_legal_state_present = False
+    # The selected-state cut owner decides whether a cut can exist. This
+    # boundary runs before history compilation, and the base-origin slot is
+    # read from the composition account; a scoped body fragment or topology
+    # evidence never fills the full-work base slot.
+    missing = selected_legal_state_premise_prerequisites(
+        work_id=work_id,
+        scope=LegalStateScope.FULL_WORK,
+        base=_checked_base_premise(composition),
+        history=HistoryNotCompiled(),
+    )
+    selected_legal_state_present = not missing
     admission = TransparentFamilyAdmissionDisposition.WITHHELD
-    admission_reason = "selected_legal_state_cut_unavailable"
+    admission_reason = (
+        "selected_legal_state_cut_unavailable:" + ",".join(str(item) for item in missing)
+        if missing
+        else "selected_legal_state_present;fold_free_assembly_not_wired"
+    )
 
     if (
         cut2_outcome is not FragmentElaborationOutcome.PRODUCED
@@ -670,6 +690,24 @@ def evaluate_transparent_direct_section_family_assembly(
             f"scoped_topology={scoped_outcome.value}"
         ),
     )
+
+
+def _checked_base_premise(
+    composition: FinlandBaseBodyFragmentComputation,
+) -> BaseOriginUnavailable:
+    """Read the checked-origin slot the composition account owns.
+
+    The account names its checked Finland base origin explicitly; while that
+    slot is empty the cut owner receives the unavailable premise bound to the
+    account root. A filled slot needs its receiving adapter into
+    ``CheckedBaseLegalState`` and must not be read as absent.
+    """
+    account = composition.account
+    if account.checked_finland_base_origin is not None:
+        raise TypeError(
+            "checked Finland base origin has no receiving adapter into the cut owner"
+        )
+    return BaseOriginUnavailable(evidence_root=account.account_root)
 
 
 def refuse_protected_transparent_family_assembly(
