@@ -66,7 +66,7 @@ def _load_matrix() -> tuple[dict[str, object], tuple[MutationRow, ...]]:
                 meaning=_text(row, "meaning", row=row_name),
                 scope=_text(row, "scope", row=row_name),
                 witness_test_id=witness,
-                classification=cast(Classification, classification),
+                classification=classification,
                 kill_signal=_text(row, "kill_signal", row=row_name),
                 production_entrypoint=_text(row, "production_entrypoint", row=row_name),
                 independence=_text(row, "independence", row=row_name),

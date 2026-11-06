@@ -737,9 +737,7 @@ def serialize_provenance(provenance: OpProvenance | None) -> dict[str, WireValue
         return None
     if isinstance(provenance, Parsed):
         return {"kind": "parsed", "grammar_rule_id": provenance.grammar_rule_id}
-    return cast(
-        dict[str, WireValue],
-        {
+    return {
             "kind": "recovered",
             "surface": provenance.surface.value,
             "tier": provenance.tier.value,
@@ -763,8 +761,7 @@ def serialize_provenance(provenance: OpProvenance | None) -> dict[str, WireValue
                     bag_tags(provenance.recognizer_ids, ProvenanceBag.SCOPE)
                 ),
             },
-        },
-    )
+        }
 
 
 def serialized_provenance_from_bags(

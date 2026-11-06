@@ -17,7 +17,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 from collections.abc import Generator
 
 import lxml.etree as etree
@@ -95,7 +95,7 @@ def _constraint_target_view(selector: TargetSelector) -> _ConstraintTargetView:
             f"{selector.relative_path!r}"
         )
     return _ConstraintTargetView(
-        target_unit_kind=cast(TargetUnitKind, target_unit_kind),
+        target_unit_kind=target_unit_kind,
         target_section=target_section,
         target_chapter=target_chapter,
         target_part=target_part,

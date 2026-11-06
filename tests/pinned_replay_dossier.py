@@ -117,9 +117,9 @@ def _project_value(value: object) -> JsonValue:
     from lawvm.core.ir import IRNode, IRStatute
 
     if type(value) is IRNode:
-        return {"$ir_node": cast(JsonValue, _project_value(value.to_jsonable_dict()))}
+        return {"$ir_node": _project_value(value.to_jsonable_dict())}
     if type(value) is IRStatute:
-        return {"$ir_statute": cast(JsonValue, _project_value(value.to_jsonable_dict()))}
+        return {"$ir_statute": _project_value(value.to_jsonable_dict())}
 
     # The FI payload-slot map has a deliberate process-local identity lane
     # keyed by ``id(AmendmentOp)`` plus a stable-op-id lane.  The identity lane

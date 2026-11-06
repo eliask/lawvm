@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 import tarfile
-from typing import cast
 
 import zstandard as zstd
 from farchive import BatchItem
@@ -140,7 +139,7 @@ def _release_fixture() -> tuple[dict[str, bytes], bytes, dict[str, object]]:
         "published_at": "2026-07-18T21:03:25Z",
         "assets": assets,
     }
-    return payload_parts, manifest, cast(dict[str, object], release)
+    return payload_parts, manifest, release
 
 
 class _Transport:

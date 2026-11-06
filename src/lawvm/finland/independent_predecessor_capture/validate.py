@@ -8,7 +8,6 @@ from typing import cast
 
 from lawvm.core.ir import IRStatute
 from lawvm.core.ir_helpers import irnode_content_hash, irnode_from_dict
-from lawvm.core.observation_registry import FindingRole
 from lawvm.core.phase_result import Finding
 from lawvm.core.source_acquisition import SourceBundleAdmission
 from lawvm.core.source_read_result import (
@@ -1214,7 +1213,7 @@ def _finding_from_upstream_projection(
     assert kind is not None and role_raw is not None and stage is not None
     if role_raw not in ("observation", "obligation", "violation"):
         raise ValueError(f"{path}.role is not a FindingRole: {role_raw!r}")
-    role = cast(FindingRole, role_raw)
+    role = role_raw
     detail_raw = raw.get("detail")
     if not isinstance(detail_raw, Mapping):
         raise TypeError(f"{path}.detail must be a mapping")

@@ -1647,7 +1647,7 @@ def _finding_fields(finding: Any) -> dict[str, JsonValue]:
     detail = getattr(finding, "detail", None)
     base: dict[str, JsonValue] = {}
     if isinstance(detail, Mapping):
-        base = cast("dict[str, JsonValue]", dict(detail))
+        base = dict(detail)
     for attr in ("kind", "role", "stage", "source_statute"):
         val = getattr(finding, attr, None)
         if val is not None and attr not in base:

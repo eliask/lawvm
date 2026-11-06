@@ -313,7 +313,7 @@ class CitedScopeFact:
             "rule_id",
         }:
             raise ValueError("cited scope fact fields do not match schema")
-        typed_row = cast(dict[str, object], row)
+        typed_row = row
         raw_span = typed_row["source_span"]
         source_span: tuple[int, int] | None
         if raw_span is None:

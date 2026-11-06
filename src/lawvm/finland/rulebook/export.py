@@ -3,7 +3,6 @@
 import json
 from enum import Enum
 from pathlib import Path
-from typing import cast
 
 from lawvm.contracts import WireValue
 from lawvm.finland.rulebook.rulebook import FinlandRulebook
@@ -67,7 +66,7 @@ def rulebook_index_data(rulebook: FinlandRulebook) -> dict[str, WireValue]:
                 ],
             }
         )
-    return cast(dict[str, WireValue], {"rulebook": {"families": families}})
+    return {"rulebook": {"families": families}}
 
 
 def render_rulebook_index_json(rulebook: FinlandRulebook) -> str:

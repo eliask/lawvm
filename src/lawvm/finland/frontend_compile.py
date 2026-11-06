@@ -382,7 +382,7 @@ def _frontend_target_view(selector: TargetSelector) -> _FrontendTargetView:
             f"{selector.relative_path!r}"
         )
     return _FrontendTargetView(
-        target_unit_kind=cast(TargetUnitKind, target_unit_kind),
+        target_unit_kind=target_unit_kind,
         target_section=target_section,
         target_chapter=target_chapter,
         target_part=target_part,

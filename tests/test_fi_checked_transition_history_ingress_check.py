@@ -22119,10 +22119,7 @@ def _assert_actual_selector_route(
             or certificate.territory is not None
         ):
             raise AssertionError("PIT query context or certificate was not retained")
-    return selected_effective, cast(
-        tuple[MaterializationResult, MaterializationResult, MaterializationResult],
-        pits,
-    )
+    return selected_effective, pits
 
 
 @pytest.mark.parametrize(

@@ -1077,7 +1077,7 @@ def _parse_archived_page_set_receipt(
                 role=page_role,
                 locator=locator,
                 subject_id=page_subject,
-                disposition=cast(ExternalSourceDisposition, page_disposition),
+                disposition=page_disposition,
                 digest=digest,
                 byte_count=byte_count,
                 detail=page_detail,
@@ -1089,7 +1089,7 @@ def _parse_archived_page_set_receipt(
         role=role,
         expected_page_numbers=expected_numbers,
         pages=tuple(evidence),
-        disposition=cast(ExternalSourcePageSetDisposition, disposition),
+        disposition=disposition,
         reason_code=reason_code,
         detail=detail,
     )

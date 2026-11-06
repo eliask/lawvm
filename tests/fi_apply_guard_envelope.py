@@ -188,8 +188,8 @@ def _load_manifest(path: Path = _MANIFEST_PATH) -> tuple[ApplyGuardEnvelope, ...
                 drill_function=_required_string(
                     entry.get("drill_function"), field="drill_function", row=row
                 ),
-                phase=cast(Literal["apply"], phase),
-                family=cast(Literal["per_op_apply_gate"], family),
+                phase=phase,
+                family=family,
                 witness_class=_required_string(
                     entry.get("witness_class"), field="witness_class", row=row
                 ),

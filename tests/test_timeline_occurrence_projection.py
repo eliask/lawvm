@@ -133,7 +133,7 @@ def test_temporal_event_projection_canonicalizes_includes_and_retains_predicate_
 def _forged_scope_predicate(
     *, dimension: str, includes: frozenset[str] = frozenset()
 ) -> ScopePredicate:
-    predicate = cast(ScopePredicate, object.__new__(ScopePredicate))
+    predicate = object.__new__(ScopePredicate)
     object.__setattr__(predicate, "dimension", dimension)
     object.__setattr__(predicate, "includes", includes)
     return predicate

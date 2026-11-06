@@ -6,7 +6,7 @@ before hashing/validation rather than silently dropping evidence.
 
 import hashlib
 from collections.abc import Mapping, Sequence
-from typing import Literal, cast
+from typing import cast
 
 from lawvm.finland.independent_predecessor_capture.carriers import (
     AssessedSourceHorizon,
@@ -739,10 +739,7 @@ def capture_from_jsonable(payload: Mapping[str, JsonValue]) -> IndependentPredec
             raise ValueError(f"unknown source_use_bindings[{i}].use_kind")
         use_bindings.append(
             SourceUseBinding(
-                use_kind=cast(
-                    Literal["metadata", "body_structure", "body_text"],
-                    use_kind,
-                ),
+                use_kind=use_kind,
                 content_digest=_require_str(
                     use_map["content_digest"], "content_digest"
                 ),
@@ -796,7 +793,7 @@ def capture_from_jsonable(payload: Mapping[str, JsonValue]) -> IndependentPredec
             admission_raw, "upstream_source_read.authority_source_admission"
         )
     upstream = UpstreamSourceReadProjection(
-        kind=cast(Literal["retained", "unavailable"], upstream_kind),
+        kind=upstream_kind,
         producer_id=_optional_str(upstream_raw.get("producer_id"), "producer_id"),
         producer_revision=_optional_str(
             upstream_raw.get("producer_revision"), "producer_revision"
@@ -867,13 +864,7 @@ def capture_from_jsonable(payload: Mapping[str, JsonValue]) -> IndependentPredec
             precommit_digest=_require_str(
                 manifest_raw["precommit_digest"], "precommit_digest"
             ),
-            digest_provenance=cast(
-                Literal[
-                    "int_p_review_precommit",
-                    "supplied_exact_source_premise",
-                ],
-                digest_provenance,
-            ),
+            digest_provenance=digest_provenance,
             transparent_cache_only=_require_bool(
                 manifest_raw["transparent_cache_only"], "transparent_cache_only"
             ),
@@ -995,7 +986,7 @@ def capture_from_jsonable(payload: Mapping[str, JsonValue]) -> IndependentPredec
             ),
         ),
         old_base_product=OldBaseProduct(
-            kind=cast(Literal["captured", "unavailable"], base_kind),
+            kind=base_kind,
             payload=payload_dict,
             payload_digest=_optional_str(
                 base_raw.get("payload_digest"), "payload_digest"
