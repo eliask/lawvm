@@ -595,6 +595,66 @@ def _seam_apply_check(IRNode, IRNodeKind, fails):
             f"disposition); protocol violations={protocol_bad[:2]}; unexpected={unexpected[:1]}; "
             f"classes={dict(sorted(classes.items()))} ({out[:30] if ok else out})", fails)
 
+def _seam_stale_check(IRNode, IRNodeKind, fails):
+    """seam_stale_not_adopted is MODEL-ONLY: production apply_op binds the
+    prestate by construction (the materializer is handed `before`) and does
+    not check that a returned candidate derives from it.  This differential
+    feeds apply_op a contract-violating materializer that computes the
+    candidate from the state BEFORE a prior op (a lost-update candidate) and
+    measures, per boundary mode, whether production adopts it.  Production
+    must equal seam.seam (the unbound model) on every row; rows where it
+    lands a stale candidate are where seam_bound's protocol property is
+    enforced only by the materializer contract, not by the seam."""
+    from lawvm.core.apply_seam import ApplyProfile, MaterializeResult, apply_op
+    from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource, StructuralAction
+    from lawvm.core.mutation_boundary import operation_storage_boundary_prefixes
+
+    def sec(label, text):
+        return IRNode(kind=IRNodeKind.SECTION, label=label, text=text)
+
+    def body(*kids):
+        return IRNode(kind=IRNodeKind.BODY, label="0", children=tuple(kids))
+
+    p0 = body(sec("1", "old one"), sec("2", "old two"))
+    priors = {"prior_outside_region": body(sec("1", "old one"), sec("2", "amended two")),
+              "prior_inside_region": body(sec("1", "amended one"), sec("2", "old two"))}
+    op = LegalOperation(op_id="seam-stale", sequence=2, action=StructuralAction.REPLACE,
+                        target=LegalAddress(path=(("section", "1"),)),
+                        payload=sec("1", "new one"), source=OperationSource(statute_id="seam/test"))
+    stale_cand = body(sec("1", "new one"), sec("2", "old two"))   # computed from p0
+    allowed = operation_storage_boundary_prefixes(op)
+    al_src = " <> ".join(f"({_bpath(p)})" for p in allowed) + " <> Nil{}" if allowed else "Nil{}"
+    mode_src = {"off": "seam.MOff{}", "observe": "seam.MObserve{}", "block": "seam.MBlock{}"}
+    terms, rows, unexpected, adopted = [], 0, [], {}
+    for prior, b1 in priors.items():
+        for mode in mode_src:
+            def mat(before, typed_op):          # violates the contract: ignores `before`
+                return MaterializeResult(new_state=stale_cand, applied=True)
+            profile = ApplyProfile(jurisdiction="syn", materializer=mat, boundary_mode=mode,
+                                   emit_receipts=True)
+            try:
+                ap = apply_op(b1, op, provenance=None, profile=profile, source_statute="seam/test")
+            except Exception as e:
+                unexpected.append((prior, mode, repr(e)[:120]))
+                continue
+            rows += 1
+            landed, st, disp = ap.applied, ap.new_state, ap.outcome.disposition.value
+            lost = landed and prior == "prior_outside_region"
+            adopted[f"{prior}/{mode}"] = ("LOST UPDATE" if lost else "landed") if landed else "rejected"
+            x = (f"seam.seam({mode_src[mode]}, {_btree(b1)}, {al_src}, {_btree(stale_cand)}, "
+                 f"True{{}}, False{{}}, False{{}})")
+            xb = (f"seam.seam_bound({mode_src[mode]}, {_btree(b1)}, {al_src}, {_btree(p0)}, "
+                  f"{_btree(stale_cand)}, True{{}}, False{{}}, False{{}})")
+            terms.append(f"beq(seam.sout.landed({x}), {_bbool(landed)})")
+            terms.append(f"Nat.is_eq(seam.disp_code(seam.sout.disp({x})), {_DISP_CODE[disp]}n)")
+            terms.append(f"Nat.is_eq(kernel.paths_length(kernel.diff_positional(seam.sout.state({x}), {_btree(st)}, Nil{{}})), 0n)")
+            terms.append(f"Bool.not(seam.sout.landed({xb}))")   # protocol: stale never lands
+    ok, out = _bend_eval(_bend_conj(terms))
+    _report("seam_stale_differential", ok and rows == 6 and not unexpected,
+            f"{rows}/6 apply_op attempts with a stale (pre-prior-op) candidate: production == "
+            f"seam.seam on all, seam_bound refuses all; production outcome per row: {adopted}; "
+            f"unexpected={unexpected[:1]} ({out[:30] if ok else out})", fails)
+
 def _bend_nat(body_src):
     """Run a generated file whose main returns a Nat; return int or None."""
     ok, out = _bend_eval(body_src)
@@ -1033,11 +1093,12 @@ def main():
     _lbl_plane_check(T, fails)
     _seam_derive_check(fails)
     _seam_apply_check(IRNode, IRNodeKind, fails)
+    _seam_stale_check(IRNode, IRNodeKind, fails)
     _boundary_check(IRNode, IRNodeKind, T, fails)
     _query_check(IRNode, IRNodeKind, T, fails)
     _query_divergence_check(IRNode, IRNodeKind, T, fails)
     _commitment_check(IRNode, IRNodeKind, fails)
-    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5 + 2 + 3 + 1 + 4
+    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5 + 2 + 3 + 1 + 4 + 1
     negatives = 3          # bridge_adversarial, seam_derive_adversarial, query_index_adversarial
     divergences = 2        # bridge_divergence_ambiguous, query_index_traversal_divergence
     agree = n - divergences - negatives

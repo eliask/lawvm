@@ -55,7 +55,7 @@ exits nonzero (never a silent skip).
     bend kernel.bend --verdict     # -> ALL PROOFS CHECK (exit 0)
     bend PROOF.bend  --verdict     # -> ALL PROOFS CHECK (exit 0)
     bend checks.bend               # -> True{}
-    uv run python diff_harness.py  # -> 27/27 checks passed (production side on host)
+    uv run python diff_harness.py  # -> 28/28 checks passed (production side on host)
 
 **Sandbox (owner rule)**: the downloaded binary is never executed on the
 host. `sandbox.py` runs every `bend` invocation (including `bend version`)
@@ -86,7 +86,7 @@ Runs all four checks above and fails closed:
   * binary sha256 != pinned, or `bend version` != `bend 2.0.39` -> exit 2
     (`/bin/true` and arbitrary substitutes are rejected before checks run);
   * any check's exit code or required output (`ALL PROOFS CHECK`, exact
-    `True{}`, `27/27 checks passed`) deviates -> exit 1, with command stderr printed.
+    `True{}`, `28/28 checks passed`) deviates -> exit 1, with command stderr printed.
 
 **CI opt-in limitation (explicit)**: this gate is NOT invoked by
 `--affected` subproject routing and is NOT part of any default gate. The
@@ -302,7 +302,7 @@ outcome together or keep the prestate.  All laws are proved in
 | `seam_state_ledger_agree` | the outcome is APPLIED iff the state advanced | same |
 | `seam_outcome_total` | the seam never hands the outcome carrier a refused combination | same |
 | `seam_block_footprint` | in `block` mode the adopted state's diff has no unexplained path | same |
-| `seam_stale_not_adopted` | MODEL-ONLY: a candidate bound to a stale prestate never lands | none: production binds by construction |
+| `seam_stale_not_adopted` | MODEL-ONLY: a candidate bound to a stale prestate never lands | `seam_stale_differential`: production binds the prestate only by the materializer contract; with a contract-violating materializer it adopts a lost-update candidate in `off`/`observe` (block rejects it), exactly as the unbound `seam.seam` predicts |
 
 Differentials:
 
@@ -381,7 +381,7 @@ SHA-256 recipes themselves are not modeled (no collision-freedom claim).
 | mutation boundary (§1.0) | `boundary_remove_explained`, `boundary_insert_explained`, `boundary_replace_rekey_explained`, `boundary_replace_same_key_explained` | proved; production-differential |
 | mutation boundary (§1.0) | RENUMBER/MOVE | open frontier, no law |
 | transition protocol | `derive_*`, `seam_*` (8 laws) | proved; production-differential |
-| transition protocol | `seam_stale_not_adopted` | proved; MODEL-ONLY |
+| transition protocol | `seam_stale_not_adopted` | proved; MODEL-ONLY (production enforces it by interface construction, not by a check: measured) |
 | selection | `index_lookup_agrees`, `scoped_index_agrees` | proved; production-differential (production no-index scoped traversal diverges: disclosed) |
 | zero-output vs unresolved | `derive_noop_requires_declaration` | proved; production-differential |
 | commitment strength | `full_root_refines_v0`, `v0_conflates_restrict_start_date` | proved; production-differential |
