@@ -2,11 +2,14 @@
 
 from contextvars import Context
 from dataclasses import replace
+from typing import cast
 
 import pytest
 
 from lawvm.finland.enactment_genesis.body_fragment_composition import (
+    FinlandBaseBodyFragmentComputation,
     FragmentCompositionCheckViolation,
+    FragmentElaborationComputation,
     _check_depth,
     _checked_programme_reference_payload,
     _composition_depth,
@@ -17,6 +20,8 @@ from lawvm.finland.enactment_genesis.body_fragment_composition import (
     close_source_owned_programme,
     compute_finland_body_fragment_composition,
 )
+from lawvm.finland.enactment_genesis.account import FinlandEnactmentGenesisComputation
+from lawvm.finland.enactment_genesis.request import FinlandEnactmentGenesisRequest
 from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import (
     _reference_root,
 )
@@ -100,7 +105,11 @@ def test_close_depth_does_not_cross_contexts() -> None:
     monkeypatch = pytest.MonkeyPatch()
     monkeypatch.setattr(original, _project)
     try:
-        close_source_owned_programme(None, None, None)
+        close_source_owned_programme(
+            cast(FinlandEnactmentGenesisRequest, None),
+            cast(FinlandEnactmentGenesisComputation, None),
+            cast(FragmentElaborationComputation, None),
+        )
     finally:
         monkeypatch.undo()
     assert calls == ["project", "project"]
@@ -132,8 +141,8 @@ def test_composition_and_check_depth_do_not_cross_contexts(monkeypatch: pytest.M
     )
     composition_token = _composition_depth.set(1)
     try:
-        assert compute_finland_body_fragment_composition(None) == "composition"
-        Context().run(lambda: compute_finland_body_fragment_composition(None))
+        assert compute_finland_body_fragment_composition(cast(FinlandEnactmentGenesisRequest, None)) == "composition"
+        Context().run(lambda: compute_finland_body_fragment_composition(cast(FinlandEnactmentGenesisRequest, None)))
     finally:
         _composition_depth.reset(composition_token)
     assert nested_flags == [True, False]
@@ -141,8 +150,16 @@ def test_composition_and_check_depth_do_not_cross_contexts(monkeypatch: pytest.M
     check_token = _check_depth.set(1)
     owner_token = _owner_check.set(False)
     try:
-        check_finland_body_fragment_composition(None, None)
-        Context().run(lambda: check_finland_body_fragment_composition(None, None))
+        check_finland_body_fragment_composition(
+            cast(FinlandEnactmentGenesisRequest, None),
+            cast(FinlandBaseBodyFragmentComputation, None),
+        )
+        Context().run(
+            lambda: check_finland_body_fragment_composition(
+                cast(FinlandEnactmentGenesisRequest, None),
+                cast(FinlandBaseBodyFragmentComputation, None),
+            )
+        )
     finally:
         _check_depth.reset(check_token)
         _owner_check.reset(owner_token)

@@ -61,6 +61,10 @@ class _Members:
             return None
         return self._blobs[url]
 
+    def fetch(self, url: str, max_age_hours: float | None = None) -> bytes | None:
+        del max_age_hours
+        return self.get(url)
+
     def close(self) -> None:
         return None
 
@@ -119,7 +123,7 @@ def test_path_index_and_listing_do_not_retain_member_bytes(monkeypatch) -> None:
     sid = "2014/1429"
     low = "finlex://sd-cons/2014/1429/fin@20240012/main.xml"
     high = "finlex://sd-cons/2014/1429/fin@20250001/main.xml"
-    payloads = {
+    payloads: dict[str, bytes | None] = {
         low: _member_xml(sid, "20240012"),
         high: _member_xml(sid, "20250001"),
     }
@@ -332,11 +336,27 @@ def test_freshness_report_matches_version_ids_without_reading_siblings(tmp_path:
         def locators(self, pattern: str = "%") -> list[str]:
             return inner.locators(pattern)
 
-        def has(self, url: str, **kwargs: object) -> bool:
-            return inner.has(url, **kwargs)
+        def has(self, url: str, *, max_age_hours: float = float("inf")) -> bool:
+            return inner.has(url, max_age_hours=max_age_hours)
 
-        def store(self, url: str, data: bytes, **kwargs: object) -> None:
-            inner.store(url, data, **kwargs)
+        def store(
+            self,
+            url: str,
+            data: bytes,
+            *,
+            observed_at: dt.datetime | None = None,
+            storage_class: str | None = None,
+            series_key: str | None = None,
+            metadata: dict[str, str] | None = None,
+        ) -> None:
+            inner.store(
+                url,
+                data,
+                observed_at=observed_at,
+                storage_class=storage_class,
+                series_key=series_key,
+                metadata=metadata,
+            )
 
         @property
         def _conn(self):

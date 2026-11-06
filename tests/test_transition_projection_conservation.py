@@ -35,7 +35,7 @@ def _body(*children: IRNode, text: str = "") -> IRNode:
 
 
 def _export(monkeypatch: pytest.MonkeyPatch, path: Path, trees: tuple[IRNode, ...], *, granularity: str = "subsection", bundle=None) -> None:
-    fixtures.patched_engine.__wrapped__(monkeypatch)
+    getattr(fixtures.patched_engine, "__wrapped__")(monkeypatch)  # noqa: B009 - pytest exposes the fixture func here, stubs omit it
     original = trees[0]
     source_bundle = bundle or fixtures._make_bundle()
     result = SimpleNamespace(**vars(source_bundle.result))
@@ -192,7 +192,7 @@ def test_duplicate_and_overlapping_rows_are_refused_before_reduction(monkeypatch
 
 
 def test_source_inventory_survives_first_date_multiple_sources_and_no_net_checkpoint(monkeypatch, tmp_path) -> None:
-    fixtures.patched_same_day_engine.__wrapped__(monkeypatch)
+    getattr(fixtures.patched_same_day_engine, "__wrapped__")(monkeypatch)  # noqa: B009 - pytest exposes the fixture func here, stubs omit it
     bundle = fixtures._make_same_day_bundle()
     original = bundle.result.ctx.base_ir
     op = bundle.lo_ops[0]
@@ -388,7 +388,9 @@ def test_work_inventory_keeps_one_artifact_generation_during_atomic_reexport(mon
     _export(monkeypatch, before / "work.db", trees, bundle=first)
     _export(monkeypatch, after / "work.db", trees, bundle=second)
     service = _service(before / "work.db")
-    original = service._reader._source_boundaries
+    reader = service._reader
+    assert reader is not None
+    original = reader._source_boundaries
     replaced = False
 
     def receive(conn, work):
@@ -419,7 +421,7 @@ def test_inventory_retains_checkpoint_rows_missing_from_legacy_date_metadata(mon
 def test_generic_original_wrapper_preserves_body_text_before_baseline_admission(monkeypatch, tmp_path) -> None:
     from lawvm.core.ir import IRStatute
 
-    fixtures.patched_engine.__wrapped__(monkeypatch)
+    getattr(fixtures.patched_engine, "__wrapped__")(monkeypatch)  # noqa: B009 - pytest exposes the fixture func here, stubs omit it
     original = IRStatute(statute_id=WORK, title="Original", body=_body(text="original root-owned source"))
     bundle = replace(fixtures._make_bundle(), result=SimpleNamespace(base_ir=original), change_dates=[DATES[0]], lo_ops=[])
     with pytest.raises(TransitionGraphProjectionError, match="covering_text_unrepresented"):

@@ -842,12 +842,10 @@ def _publish_reordered_edge_process(root, edge, barrier, published, wait_for_oth
         link(source, target)
         if not wait_for_other:
             published.set()
-    owner.os.link = ordered_link
-    try:
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(owner.os, "link", ordered_link)
         GraphStore(Path(root)).write_edge(edge)
         results.put("ok")
-    finally:
-        owner.os.link = link
 
 
 @pytest.mark.parametrize("reversed_first", (False, True))

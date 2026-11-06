@@ -221,11 +221,13 @@ def test_empty_execution_history_has_no_procedural_account_chain() -> None:
     from lawvm.core.timeline import compile_timelines_ex
 
     result = compile_timelines_ex(
-        IRStatute(statute_id="test/empty-history", title="", body=IRNode(kind=IRNodeKind.BODY)), (), include_plan=True
+        IRStatute(statute_id="test/empty-history", title="", body=IRNode(kind=IRNodeKind.BODY)), [], include_plan=True
     )
+    assert result.version_index_account is not None
     history = result.version_index_account.execution_account
     assert history.original_operations == history.original_temporal_events == ()
     assert history.operation_executions == history.event_executions == ()
+    assert result.timeline_plan is not None
     assert history.prewrite_plan.input_account_root == result.timeline_plan.input_account_root
     assert history.prewrite_plan.execution_observation_status == "not_observed"
     assert not hasattr(history, "seed_account")
@@ -862,7 +864,7 @@ def _flat_execution_history(*, missing_payload: bool = False) -> TimelineVersion
         scope=TemporalScope(target_statute=base.statute_id),
     )
     compilation = compile_timelines_ex(
-        base, (operation,), temporal_events=(event,), include_plan=True
+        base, [operation], temporal_events=(event,), include_plan=True
     )
     assert compilation.version_index_account is not None
     return compilation.version_index_account.execution_account

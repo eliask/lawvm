@@ -78,6 +78,7 @@ def test_actual_fi_history_has_no_predecessor_accounts_and_owns_immediate_presta
     compiled = run.compilation_results[0]
     assert type(compiled) is VerifiedTimelineCompilation
     history = compiled.execution_account
+    assert original.prepared_input_relation is not None
     assert history.original_operations == original.prepared_input_relation.prepared_operations
     assert history.original_temporal_events == original.prepared_input_relation.prepared_temporal_events
     first, second = history.operation_executions
@@ -130,20 +131,25 @@ def test_actual_fi_query_rejects_substituted_prestate_or_consumed_plan(
         reached.append(attack)
         history = compiled.execution_account
         first, second = history.operation_executions
+        assert type(second.prestate) is TimelinePrestatePrefix
         if attack == "genesis":
             candidate = _replace_history(
                 compiled, operation_executions=(first, replace(second, prestate=first.prestate))
             )
         elif attack == "later":
+            write_address = second.write_address
+            assert write_address is not None
             candidate = _replace_history(
                 compiled,
-                operation_executions=(first, replace(second, prestate=compiled.timelines[second.write_address])),
+                operation_executions=(first, replace(second, prestate=compiled.timelines[write_address])),
             )
         elif attack == "empty":
+            empty_prestate = first.prestate
+            assert empty_prestate is not None
             candidate = _replace_history(
                 compiled,
                 operation_executions=(
-                    replace(first, prestate=ProvisionTimeline(address=first.prestate.address)),
+                    replace(first, prestate=ProvisionTimeline(address=empty_prestate.address)),
                     second,
                 ),
             )
@@ -189,12 +195,18 @@ def test_actual_fi_query_rejects_substituted_prestate_or_consumed_plan(
             )
         elif attack == "plan_effective":
             plan_row = first.plan_occurrence
+            assert plan_row is not None
             changed_row = replace(plan_row, effective="2025-01-01")
+
+            def with_changed_effective(member):
+                selection_row = member.selection_row
+                assert selection_row is not None
+                return replace(member, info=changed_row,
+                    selection_row=replace(selection_row,
+                        resolution=replace(selection_row.resolution, effective="2025-01-01")))
+
             members = tuple(
-                replace(member, info=changed_row,
-                    selection_row=replace(member.selection_row,
-                        resolution=replace(member.selection_row.resolution, effective="2025-01-01")))
-                if member.info is plan_row else member
+                with_changed_effective(member) if member.info is plan_row else member
                 for member in history.prewrite_plan.operation_members
             )
             changed_plan = replace(history.prewrite_plan, operation_members=members)
@@ -209,10 +221,12 @@ def test_actual_fi_query_rejects_substituted_prestate_or_consumed_plan(
                 selected_operation_order=tuple(reversed(history.prewrite_plan.selected_operation_order)),
             )
             changed_first = replace(second, prestate=first.prestate)
+            coherent_prestate = first.prestate
+            assert coherent_prestate is not None
             changed_second = replace(
                 first,
                 prestate=ProvisionTimeline(
-                    address=first.prestate.address,
+                    address=coherent_prestate.address,
                     versions=tuple(_prestate_versions(first.prestate)) + (second.deltas[0].version,),
                 ),
             )
@@ -303,6 +317,7 @@ def _coherent_metadata_substitution(compiled: VerifiedTimelineCompilation, attac
     )
     # Reseal all candidate-carried pointers coherently. The independently held
     # original and existing frozen roots remain unchanged.
+    assert compiled.parent_output_binding is not None
     parent = replace(compiled.parent_output_binding, finish_bundle=finish, returned_timelines=timelines)
     history = replace(
         compiled.execution_account,
@@ -530,7 +545,7 @@ def _core_prefix_witness(
     )
     compiled = timeline.compile_timelines_ex(
         base,
-        original_operations,
+        list(original_operations),
         temporal_events=original_events,
         base_date=base_date,
         base_enacted_date=base_enacted_date,
@@ -737,8 +752,10 @@ def test_actual_fi_receiver_rejects_contradictory_event_outcome_on_nonqualified_
         "SYNTHETIC_PARENT_CHAPTER_BRIDGE_SOURCE_BYTES",
         fixtures.SYNTHETIC_PARENT_CHAPTER_BRIDGE_SOURCE_BYTES.replace(b"tammikuuta 2027", b"tammikuuta 2024"),
     )
+    witness = _core_prefix_witness(standalone_event=True)
+    assert witness.compiled.finish_bundle is not None
     foreign = (
-        _core_prefix_witness(standalone_event=True).compiled.finish_bundle.standalone_event_applications[0]
+        witness.compiled.finish_bundle.standalone_event_applications[0]
         if attack == "foreign_standalone_application"
         else None
     )
@@ -755,6 +772,7 @@ def test_actual_fi_receiver_rejects_contradictory_event_outcome_on_nonqualified_
             object.__setattr__(row, "event_application", foreign)
         forged = copy.copy(history)
         if attack == "coherent_exclusion":
+            assert row.plan_occurrence is not None
             changed_event = replace(row.plan_occurrence, excluded_authority_context=True)
             object.__setattr__(row, "plan_occurrence", changed_event)
             object.__setattr__(
@@ -866,6 +884,7 @@ def test_original_event_exclusion_check_is_live_at_actual_fi_consumer(monkeypatc
     def query(compiled: VerifiedTimelineCompilation, *args: Any, **kwargs: Any) -> Any:
         history = compiled.execution_account
         event = history.event_executions[0]
+        assert event.plan_occurrence is not None
         changed = replace(event.plan_occurrence, excluded_authority_context=True)
         candidate = _replace_history(
             compiled,

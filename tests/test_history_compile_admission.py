@@ -1,6 +1,7 @@
 """Public-entry history admission and composition-path regressions."""
 
 from dataclasses import replace
+from typing import cast
 
 import pytest
 
@@ -12,8 +13,14 @@ from lawvm.core.timeline_output_verification import (
 )
 from lawvm.core.timeline_results import (
     NoContributionHistory,
+    TimelineCheckedHistoryComposition,
+    TimelineCheckedHistoryCompositionExpectedPopulation,
+    TimelineCheckedTransitionHistoryInputAccount,
     TimelineCompilationResult,
+    TimelineOrdinaryHistoryComposition,
     TimelineOrdinaryHistoryCompositionDisagreement,
+    TimelineOrdinaryHistoryCompositionExpectedPopulation,
+    TimelineOrdinaryHistoryOriginalCustody,
     TimelineRequiredEffectInfluenceAccount,
     VerifiedTimelineCompilation,
     check_timeline_ordinary_history_composition,
@@ -45,8 +52,8 @@ def test_compile_timelines_preserves_singular_composition_refusal() -> None:
         compile_timelines(
             _statute(),
             [],
-            checked_transition_history_input=sentinel,  # type: ignore[arg-type]
-            checked_history_composition=sentinel,  # type: ignore[arg-type]
+            checked_transition_history_input=cast(TimelineCheckedTransitionHistoryInputAccount | None, sentinel),
+            checked_history_composition=cast(TimelineCheckedHistoryComposition | None, sentinel),
         )
     assert str(caught.value) == (
         "compile_timelines cannot combine a singular checked-history input with a checked-history composition"
@@ -59,10 +66,10 @@ def test_direct_entry_checked_and_ordinary_stays_on_the_checked_type_error() -> 
         compile_timelines(
             _statute(),
             [],
-            checked_history_composition=sentinel,  # type: ignore[arg-type]
-            checked_history_composition_expected_population=sentinel,  # type: ignore[arg-type]
-            ordinary_history_composition=sentinel,  # type: ignore[arg-type]
-            ordinary_history_composition_expected_population=sentinel,  # type: ignore[arg-type]
+            checked_history_composition=cast(TimelineCheckedHistoryComposition | None, sentinel),
+            checked_history_composition_expected_population=cast(TimelineCheckedHistoryCompositionExpectedPopulation | None, sentinel),
+            ordinary_history_composition=cast(TimelineOrdinaryHistoryComposition | None, sentinel),
+            ordinary_history_composition_expected_population=cast(TimelineOrdinaryHistoryCompositionExpectedPopulation | None, sentinel),
         )
     assert str(caught.value) == "checked-history composition must be exact"
 
@@ -73,9 +80,9 @@ def test_direct_entry_singular_and_ordinary_stays_on_the_ordinary_type_error() -
         compile_timelines(
             _statute(),
             [],
-            checked_transition_history_input=sentinel,  # type: ignore[arg-type]
-            ordinary_history_composition=sentinel,  # type: ignore[arg-type]
-            ordinary_history_composition_expected_population=sentinel,  # type: ignore[arg-type]
+            checked_transition_history_input=cast(TimelineCheckedTransitionHistoryInputAccount | None, sentinel),
+            ordinary_history_composition=cast(TimelineOrdinaryHistoryComposition | None, sentinel),
+            ordinary_history_composition_expected_population=cast(TimelineOrdinaryHistoryCompositionExpectedPopulation | None, sentinel),
         )
     assert str(caught.value) == "ordinary-history composition must be exact"
 
@@ -96,8 +103,8 @@ def test_compile_timelines_ex_preserves_singular_composition_refusal() -> None:
         compile_timelines_ex(
             _statute(),
             [],
-            checked_transition_history_input=sentinel,  # type: ignore[arg-type]
-            checked_history_composition=sentinel,  # type: ignore[arg-type]
+            checked_transition_history_input=cast(TimelineCheckedTransitionHistoryInputAccount | None, sentinel),
+            checked_history_composition=cast(TimelineCheckedHistoryComposition | None, sentinel),
         )
     assert str(caught.value) == (
         "compile_timelines_ex cannot combine a singular checked-history input with a checked-history composition"
@@ -109,7 +116,7 @@ def test_compile_timelines_ex_preserves_custody_without_composition_refusal() ->
         compile_timelines_ex(
             _statute(),
             [],
-            ordinary_history_original_custody=object(),  # type: ignore[arg-type]
+            ordinary_history_original_custody=cast(TimelineOrdinaryHistoryOriginalCustody | None, object()),
         )
     assert str(caught.value) == ("ordinary-history original custody requires its typed composition")
 
@@ -119,7 +126,7 @@ def test_compile_timelines_ex_preserves_expected_population_without_composition(
         compile_timelines_ex(
             _statute(),
             [],
-            checked_history_composition_expected_population=object(),  # type: ignore[arg-type]
+            checked_history_composition_expected_population=cast(TimelineCheckedHistoryCompositionExpectedPopulation | None, object()),
         )
     assert str(caught.value) == ("checked_history_composition_expected_population requires a composition")
 

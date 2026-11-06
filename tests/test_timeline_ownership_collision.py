@@ -257,7 +257,7 @@ def _production_index(
         source=source,
         scope=TemporalScope(target_statute=base.statute_id),
     )
-    compiled = compile_timelines_ex(base, operations, temporal_events=(event,))
+    compiled = compile_timelines_ex(base, list(operations), temporal_events=(event,))
     indexed = compiled.version_index_account
     assert type(indexed) is TimelineVersionIndexAccount
     versions = tuple(row.deltas[0].version for row in indexed.execution_account.operation_executions)
@@ -776,7 +776,9 @@ def test_raw_materializer_checks_returned_delta_graph_before_delegation(bad: str
         object.__setattr__(changed, bad, object())
         values = (changed,)
     with pytest.raises(TypeError, match="version_deltas|version delta"):
-        materialize_pit_ex({}, "2025-01-01", version_deltas=values)
+        materialize_pit_ex(
+            {}, "2025-01-01", version_deltas=cast("tuple[TimelineVersionDelta, ...] | None", values)
+        )
 
 
 @pytest.mark.parametrize("empty", (False, True))

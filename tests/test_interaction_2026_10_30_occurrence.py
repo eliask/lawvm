@@ -13,7 +13,11 @@ from lawvm.core.ir import (
     TextSelector,
 )
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
-from lawvm.korea.replay import _apply_korean_batch_operation, korea_occurrence_selection
+from lawvm.korea.replay import (
+    KoreanReplayFinding,
+    _apply_korean_batch_operation,
+    korea_occurrence_selection,
+)
 from lawvm.new_zealand.dry_run import (
     NZTextSelectionError,
     _is_eligible_text_replace_operation,
@@ -249,7 +253,7 @@ def test_nz_each_and_last_selectors() -> None:
 def _korea_text(
     occurrence: int,
     selection: TextOccurrenceSelection | None = None,
-) -> tuple[str, object]:
+) -> tuple[str, KoreanReplayFinding | None]:
     root = IRNode(
         kind=IRNodeKind.BODY,
         children=(IRNode(kind=IRNodeKind.SECTION, label="1", text="cat cat"),),
@@ -293,7 +297,7 @@ def _korea_quoted(
     text: str,
     occurrence: int,
     selection: TextOccurrenceSelection | None,
-) -> tuple[str, object]:
+) -> tuple[str, KoreanReplayFinding | None]:
     root = IRNode(
         kind=IRNodeKind.BODY,
         children=(IRNode(kind=IRNodeKind.SECTION, label="1", text=text),),

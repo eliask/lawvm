@@ -4,6 +4,7 @@ import ast
 import dataclasses
 from dataclasses import replace
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -504,7 +505,7 @@ def test_declared_profile_rejects_duplicate_locus_and_empty_population() -> None
 def test_checker_rejects_a_non_candidate_and_does_not_import_forbidden_owners() -> None:
     profile = _profile()
     with pytest.raises(TypeError, match="declared profile and the candidate"):
-        check_address_closed_profile(profile, profile)  # type: ignore[arg-type]
+        check_address_closed_profile(profile, cast(AddressClosedCandidate, profile))
     source = Path(owner.__file__).read_text(encoding="utf-8")
     tree = ast.parse(source)
     imported: set[str] = set()

@@ -1,12 +1,14 @@
 """Scoped original BODY contributions at their programme receiving cuts."""
 
 from dataclasses import dataclass, fields, replace
+from typing import cast
 
 import pytest
 
 from lawvm.core.address_closed_legal_state import AdmittedContentKind
 from lawvm.finland.base_source_set.request import BaseSourceHorizon
 from lawvm.finland.enactment_genesis import body_fragment_composition as body
+from lawvm.finland.enactment_genesis.body_fragment_composition import FinlandBaseBodyFragmentComputation
 from lawvm.finland.enactment_genesis import original_source_scope as regime
 from lawvm.finland.enactment_genesis import whole_work_original_consumption as original
 from lawvm.finland.enactment_genesis import fragment_programme_claims as claims
@@ -454,6 +456,7 @@ def test_modern_public_cuts_require_original_subject_and_reject_legacy_downgrade
         checked_account_profile_id=claims.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4,
     ) == ()
     assert body.check_finland_body_fragment_composition(native.request, historical)
+    assert historical.whole_work_original.checked_programme is not None
     assert citation.check_fragment_programme_checked_reference(
         native.request, historical.whole_work_original.checked_programme, historical.observation_genesis, historical,
     )
@@ -568,9 +571,9 @@ def test_body_programme_shares_local_value_work_and_freshly_receives_each_bounda
 ))
 def test_actual_receivers_refuse_malformed_composition_without_projecting_it(native: OriginalBodyNative, slot):
     value = native.composition
-    supplied = replace(value)
+    supplied: FinlandBaseBodyFragmentComputation = replace(value)
     if slot == "foreign_composition":
-        supplied = object()
+        supplied = cast(FinlandBaseBodyFragmentComputation, object())
     elif slot == "foreign_original":
         class Foreign:
             def __eq__(self, other):

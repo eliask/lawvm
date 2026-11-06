@@ -6,6 +6,7 @@ op aggregation, and UK effect accounting.
 """
 
 from dataclasses import replace
+from typing import cast
 
 from lawvm.core.apply_seam import ApplyProfile, MaterializeResult, apply_op
 from lawvm.core.filter_result import RejectedItem
@@ -31,6 +32,7 @@ from lawvm.core.timeline_lineage import (
     RekeyedTimelines,
     rekey_timelines_with_migration_events,
 )
+from lawvm.finland.ops import ResolvedOp
 from lawvm.core.write_receipt import WriteReceipt
 from lawvm.finland.replay_products import (
     _rekey_timelines_with_migration_events,
@@ -340,6 +342,7 @@ def test_migration_rekey_returns_skipped_timelines_and_versions() -> None:
         (event,),
         as_of="2021-01-01",
     )
+    assert type(wrapped) is RekeyedTimelines
     assert section_1 not in wrapped
     assert section_2 in wrapped
     assert [item.reason_code for item in wrapped.rejected_items] == [
@@ -394,15 +397,21 @@ def test_canonical_op_aggregate_keeps_every_finding_in_producer_order() -> None:
             source_statute="1/2020",
         )
 
-    first = StageResult(
-        value=None,
-        findings=(
-            _finding(admitted, "first"),
-            _finding(other, "second"),
-            _finding(admitted, "first"),
+    first = cast(
+        StageResult[list[ResolvedOp]],
+        StageResult(
+            value=None,
+            findings=(
+                _finding(admitted, "first"),
+                _finding(other, "second"),
+                _finding(admitted, "first"),
+            ),
         ),
     )
-    second = StageResult(value=None, findings=(_finding(other, "third"),))
+    second = cast(
+        StageResult[list[ResolvedOp]],
+        StageResult(value=None, findings=(_finding(other, "third"),)),
+    )
     aggregated = aggregate_canonical_op_stage((first, second))
     assert [finding.kind for finding in aggregated.findings] == [
         admitted,

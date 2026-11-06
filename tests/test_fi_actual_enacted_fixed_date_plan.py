@@ -93,6 +93,15 @@ from lawvm.finland.actual_enacted_fixed_date_plan_verification import (
 )
 from lawvm.finland.source_formula_carriage import FinlandSourceFormulaOccurrenceRequest
 from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.core.timeline_results import (
+    TimelineCheckedTransitionHistoryInputAccount,
+    TimelineProvedExclusionInput,
+)
+from lawvm.finland.effective_time_programme_consumption import EffectiveTimeProgrammeConsumption
+from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+    WholeWorkOriginalConsumption,
+)
+from collections.abc import Callable
 from tests.test_fi_compiled_exact_section_replace import (
     _ProcessRouteSurface,
     _all_unavailable_population,
@@ -3261,7 +3270,12 @@ def _digest(marker: str) -> str:
     return "sha256:" + hashlib.sha256(marker.encode()).hexdigest()
 
 
-def _excluded_programme_plan() -> tuple[object, object, object, object]:
+def _excluded_programme_plan() -> tuple[
+    WholeWorkOriginalConsumption,
+    Produced,
+    TimelineCheckedTransitionHistoryInputAccount,
+    Callable[..., EffectiveTimeProgrammeConsumption | None],
+]:
     """One produced plan whose only positive row is a history exclusion."""
 
     from lawvm.core.timeline_results import (
@@ -3463,6 +3477,7 @@ def test_all_excluded_plan_keeps_excluded_history_input() -> None:
     assert len(projection.excluded_inputs) == 1
     excluded = projection.excluded_inputs[0]
     assert excluded.affected_work_id == programme.work_id
+    assert type(history.member_terminals[0]) is TimelineProvedExclusionInput
     assert excluded.exclusion_relation_root == history.member_terminals[0].exclusion_relation_root
     assert excluded.claims_negative_occupancy is False
     assert projection.unresolved == ()
@@ -3505,6 +3520,7 @@ def test_programme_history_refuses_omitted_member_and_foreign_work() -> None:
         EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
     )
     assert omitted_result.history_projection is None
+    assert history.source_account_roots is not None
     foreign_roots = dataclasses.replace(
         history.source_account_roots,
         plan_value_root=_digest("other-plan"),
@@ -4180,7 +4196,7 @@ print(closed[0].closed_input_root, results[0].account.account_root)
     assert len(set(outputs)) == 1
 
 
-def test_source_owned_closure_projects_retained_date_without_flipping_not_computed() -> None:
+def test_source_owned_closure_projects_retained_date_without_flipping_not_computed(monkeypatch) -> None:
     """Exact-source closure evidence never becomes an executable plan or origin.
 
     The native 2023/127 BODY9 account closes with its actual-coordinate
@@ -4455,8 +4471,8 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
         compositions.append(result)
         return result
 
-    claims._compute_original_body_claims = _record_claims
-    body_mod.compute_finland_body_fragment_composition = _record_composition
+    monkeypatch.setattr(claims, "_compute_original_body_claims", _record_claims)
+    monkeypatch.setattr(body_mod, "compute_finland_body_fragment_composition", _record_composition)
     try:
         composed = compose_owned_whole_work_original(
             work_id="2023/127",
@@ -4580,6 +4596,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
     assert len(historical.cut2.account.assignments) == 5
     historical_closure = historical.source_owned_closure
     assert close_source_owned_programme(historical.request, historical.observation_genesis, historical.cut2) == historical_closure
+    assert historical.fpcp is not None
     assert _receive_source_owned_programme(
         historical.request, historical.observation_genesis, historical.cut2, historical.fpcp.account,
     ) == (historical_closure, False)
@@ -4860,7 +4877,7 @@ def test_source_owned_closure_projects_retained_date_without_flipping_not_comput
             _injected.append(bad_account)
             return dataclasses.replace(result, account=bad_account, check_violations=())
 
-        claims._compute_original_body_claims = _inject
+        monkeypatch.setattr(claims, "_compute_original_body_claims", _inject)
         try:
             attacked = real_compose_compute(outer.request, observation_genesis=outer.observation_genesis)
         finally:

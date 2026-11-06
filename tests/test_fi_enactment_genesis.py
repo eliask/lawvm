@@ -10,6 +10,7 @@ from lawvm.finland.base_source_set import (
     BaseSourceRole,
     BaseSourceSetOutcome,
     FinlandBaseSourceReadBinding,
+    FinlandBaseSourceSetComputation,
     compute_finland_base_source_set,
     make_base_source_set_request,
     make_selected_base_source_use,
@@ -101,7 +102,7 @@ def _closed_bss(
     tip_pin: str = _TIP,
     abridged_gap: bool = False,
     later_amendment_digests: tuple[str, ...] = (),
-):
+) -> tuple[FinlandBaseSourceSetComputation, bytes, str]:
     raw = _LAB_PAYLOAD if payload is None else payload
     digest = content_digest_witness(raw).digest
     roles = (
@@ -6782,6 +6783,7 @@ def test_whole_work_programme_consumes_checked_original_content_and_placement() 
         row.placement_parent_occurrence_id == bodies[0].occurrence_id
         and row.placement_parent_occurrence_id != wrapper.occurrence_id
         and row.placement_parent_occurrence_id != row.section_occurrence_id
+        and row.placement_parent_occurrence_id is not None
         and revision_id in row.placement_parent_occurrence_id
         and row.content_text
         and row.content_root
@@ -8039,9 +8041,12 @@ def test_process_programme_uses_admitted_parent_body_not_a_corpus_reread(
     from lawvm.finland.strict_profile import default_finland_strict_profile
     from lawvm.finland import process_pipeline
     from lawvm.finland.actual_enacted_fixed_date_plan import (
+        FinlandActualEnactedFixedDateClosedInput,
+        FinlandActualEnactedFixedDatePlanResult,
         FinlandActualEnactedFixedDateProgrammeReceipt,
     )
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        WholeWorkOriginalConsumption,
         WholeWorkOriginalConsumptionStatus,
     )
     from tests.test_fi_parser_denominator_eligibility import (
@@ -8095,14 +8100,17 @@ def test_process_programme_uses_admitted_parent_body_not_a_corpus_reread(
             member_effect_populations_out=[],
         ),
     )
-    received: list[object] = []
+    received: list[WholeWorkOriginalConsumption] = []
     real_produce = process_pipeline.produce_finland_actual_enacted_fixed_date_plan
 
-    def observe_produce(closed_input: object, **kwargs: object) -> object:
-        receipt = kwargs.get("whole_work_programme")
-        if type(receipt) is FinlandActualEnactedFixedDateProgrammeReceipt:
-            received.append(receipt.programme)
-        return real_produce(closed_input, **kwargs)
+    def observe_produce(
+        closed_input: FinlandActualEnactedFixedDateClosedInput,
+        *,
+        whole_work_programme: FinlandActualEnactedFixedDateProgrammeReceipt | None = None,
+    ) -> FinlandActualEnactedFixedDatePlanResult:
+        if type(whole_work_programme) is FinlandActualEnactedFixedDateProgrammeReceipt:
+            received.append(whole_work_programme.programme)
+        return real_produce(closed_input, whole_work_programme=whole_work_programme)
 
     monkeypatch.setattr(
         process_pipeline,
@@ -8132,11 +8140,15 @@ def test_process_programme_uses_admitted_parent_body_not_a_corpus_reread(
         base_body_xml_bytes=b"",
     )
     assert empty.operative_body_xml_bytes == b""
-    empty_programmes: list[object] = []
+    empty_programmes: list[FinlandActualEnactedFixedDateProgrammeReceipt | None] = []
 
-    def observe_empty(closed_input: object, **kwargs: object) -> object:
-        empty_programmes.append(kwargs.get("whole_work_programme"))
-        return real_produce(closed_input, **kwargs)
+    def observe_empty(
+        closed_input: FinlandActualEnactedFixedDateClosedInput,
+        *,
+        whole_work_programme: FinlandActualEnactedFixedDateProgrammeReceipt | None = None,
+    ) -> FinlandActualEnactedFixedDatePlanResult:
+        empty_programmes.append(whole_work_programme)
+        return real_produce(closed_input, whole_work_programme=whole_work_programme)
 
     monkeypatch.setattr(
         process_pipeline,
@@ -8179,9 +8191,11 @@ def test_process_pinned_universe_names_original_enactment_and_keeps_other_work_c
 
     import lawvm.finland.base_source_set as base_source_set
     import lawvm.finland.enactment_genesis.whole_work_original_consumption as consumption
-    from lawvm.finland.base_source_set import BaseSourceHorizon
+    from lawvm.finland.base_source_set import BaseSourceHorizon, FinlandBaseSourceSetRequest
     from lawvm.finland.corpus import get_corpus
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        OriginalEnactmentUniverse,
+        WholeWorkOriginalConsumption,
         WholeWorkOriginalConsumptionStatus,
     )
     from lawvm.finland.process_result_builder import FinlandProcessPhaseResult
@@ -8207,11 +8221,16 @@ def test_process_pinned_universe_names_original_enactment_and_keeps_other_work_c
     real_compose = consumption.compose_owned_whole_work_original
     real_base = base_source_set.compute_finland_base_source_set
 
-    def observe_compose(**kwargs: object) -> object:
-        compose_calls.append(dict(kwargs))
-        return real_compose(**kwargs)
+    def observe_compose(
+        *,
+        work_id: str,
+        payload: bytes,
+        source_universe: OriginalEnactmentUniverse | None = None,
+    ) -> WholeWorkOriginalConsumption:
+        compose_calls.append({"work_id": work_id, "payload": payload, "source_universe": source_universe})
+        return real_compose(work_id=work_id, payload=payload, source_universe=source_universe)
 
-    def observe_base(request: object) -> object:
+    def observe_base(request: FinlandBaseSourceSetRequest) -> base_source_set.FinlandBaseSourceSetComputation:
         computation = real_base(request)
         base_computations.append(computation)
         return computation
@@ -8224,7 +8243,7 @@ def test_process_pinned_universe_names_original_enactment_and_keeps_other_work_c
         parent_id: str,
         *,
         request_present: bool,
-    ) -> tuple[object, object]:
+    ) -> tuple[WholeWorkOriginalConsumption, base_source_set.FinlandBaseSourceSetComputation]:
         compose_calls.clear()
         base_computations.clear()
         run = _run_process(
@@ -8310,6 +8329,8 @@ def test_effective_time_planner_consumes_programme_and_selects_owned_history(
     from lawvm.core.timeline_results import TimelineCommittedVersionInput
     from lawvm.finland.process_result_builder import FinlandProcessPhaseResult
     from lawvm.finland.actual_enacted_fixed_date_plan import (
+        FinlandActualEnactedFixedDateClosedInput,
+        FinlandActualEnactedFixedDatePlanResult,
         FinlandActualEnactedFixedDateProgrammeReceipt,
         FinlandPlanComputationStatus,
         Produced,
@@ -8335,19 +8356,22 @@ def test_effective_time_planner_consumes_programme_and_selects_owned_history(
         pytest.skip("data/finlex.farchive not present; skipping planner path")
 
     real_produce = process_pipeline.produce_finland_actual_enacted_fixed_date_plan
-    joined_results: list[object] = []
+    joined_results: list[FinlandActualEnactedFixedDatePlanResult] = []
 
-    def observe_produce(closed_input: object, **kwargs: object) -> object:
-        result = real_produce(closed_input, **kwargs)
-        receipt = kwargs.get("whole_work_programme")
+    def observe_produce(
+        closed_input: FinlandActualEnactedFixedDateClosedInput,
+        *,
+        whole_work_programme: FinlandActualEnactedFixedDateProgrammeReceipt | None = None,
+    ) -> FinlandActualEnactedFixedDatePlanResult:
+        result = real_produce(closed_input, whole_work_programme=whole_work_programme)
         if (
-            type(receipt) is FinlandActualEnactedFixedDateProgrammeReceipt
-            and receipt.history_account is not None
+            type(whole_work_programme) is FinlandActualEnactedFixedDateProgrammeReceipt
+            and whole_work_programme.history_account is not None
         ):
             joined_results.append(result)
         if (
-            type(receipt) is FinlandActualEnactedFixedDateProgrammeReceipt
-            and receipt.history_account is None
+            type(whole_work_programme) is FinlandActualEnactedFixedDateProgrammeReceipt
+            and whole_work_programme.history_account is None
             and result.programme_consumption is not None
             and result.programme_consumption.withhold_reason
             is EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY
@@ -8582,6 +8606,8 @@ def test_archive_statute_repeats_programme_history_and_planner_consumers(
 
     from lawvm.core.timeline_results import TimelineCommittedVersionInput
     from lawvm.finland.actual_enacted_fixed_date_plan import (
+        FinlandActualEnactedFixedDateClosedInput,
+        FinlandActualEnactedFixedDatePlanResult,
         FinlandActualEnactedFixedDateProgrammeReceipt,
         FinlandPlanComputationStatus,
         Produced,
@@ -8685,19 +8711,22 @@ def test_archive_statute_repeats_programme_history_and_planner_consumers(
         return real_source(*args, **kwargs)
 
     real_produce = process_pipeline.produce_finland_actual_enacted_fixed_date_plan
-    joined_results: list[object] = []
+    joined_results: list[FinlandActualEnactedFixedDatePlanResult] = []
 
-    def observe_produce(closed_input: object, **kwargs: object) -> object:
-        result = real_produce(closed_input, **kwargs)
-        receipt = kwargs.get("whole_work_programme")
+    def observe_produce(
+        closed_input: FinlandActualEnactedFixedDateClosedInput,
+        *,
+        whole_work_programme: FinlandActualEnactedFixedDateProgrammeReceipt | None = None,
+    ) -> FinlandActualEnactedFixedDatePlanResult:
+        result = real_produce(closed_input, whole_work_programme=whole_work_programme)
         if (
-            type(receipt) is FinlandActualEnactedFixedDateProgrammeReceipt
-            and receipt.history_account is not None
+            type(whole_work_programme) is FinlandActualEnactedFixedDateProgrammeReceipt
+            and whole_work_programme.history_account is not None
         ):
             joined_results.append(result)
         if (
-            type(receipt) is FinlandActualEnactedFixedDateProgrammeReceipt
-            and receipt.history_account is None
+            type(whole_work_programme) is FinlandActualEnactedFixedDateProgrammeReceipt
+            and whole_work_programme.history_account is None
             and result.programme_consumption is not None
             and result.programme_consumption.withhold_reason
             is EffectiveTimeProgrammeWithholdReason.MISSING_HISTORY

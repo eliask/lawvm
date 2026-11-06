@@ -9,6 +9,7 @@ import datetime as dt
 import hashlib
 import time
 from pathlib import Path
+from typing import cast
 
 import lxml.etree as etree
 import pytest
@@ -21,6 +22,7 @@ from lawvm.finland.amendment_selection import amendment_children_by_parent
 from lawvm.finland.consolidated_artifacts import ConsolidatedArtifactSelector
 from lawvm.finland.consolidated_store import SelectionProvenance, pin_selection_as_of
 from lawvm.finland.corpus import (
+    CorpusStore,
     _SELECTED_CONSOLIDATED_LOCATOR_CACHE,
     _SELECTED_CONSOLIDATED_PATH_INDEX_CACHE,
     _clear_selected_consolidated_locator_cache_for_tests,
@@ -309,7 +311,9 @@ def test_bench_comparable_memos_include_pinned_as_of(
         fake_select,
     )
     previous = pin_selection_as_of(dt.date(2020, 1, 1))
-    corpus = _LocatorCorpus()
+    # Cache-key isolation double: stands in for a CorpusStore where only
+    # identity-keyed memo behaviour is under test.
+    corpus = cast(CorpusStore, _LocatorCorpus())
     selector = ConsolidatedArtifactSelector.bench_comparable()
     try:
         _clear_selected_consolidated_locator_cache_for_tests()
@@ -319,12 +323,12 @@ def test_bench_comparable_memos_include_pinned_as_of(
         assert latest[-1] == ""
         first, _provenance = _selected_consolidated_locator_and_provenance_for_statute(
             "statute",
-            corpus,  # type: ignore[arg-type]
+            corpus,
             selector,
         )
         again, _provenance = _selected_consolidated_locator_and_provenance_for_statute(
             "statute",
-            corpus,  # type: ignore[arg-type]
+            corpus,
             selector,
         )
         assert first == again == "loc-1"
@@ -333,17 +337,17 @@ def test_bench_comparable_memos_include_pinned_as_of(
         assert _consolidated_selector_cache_key(selector)[-1] == "2024-06-01"
         second, _provenance = _selected_consolidated_locator_and_provenance_for_statute(
             "statute",
-            corpus,  # type: ignore[arg-type]
+            corpus,
             selector,
         )
         assert second == "loc-2"
         assert len(calls) == 2
-        keys = set(_SELECTED_CONSOLIDATED_LOCATOR_CACHE[corpus])  # type: ignore[index]
+        keys = set(_SELECTED_CONSOLIDATED_LOCATOR_CACHE[corpus])
         assert {key[4] for key in keys} == {"2020-01-01", "2024-06-01"}
         assert all(isinstance(key[5], tuple) and len(key[5]) == 3 for key in keys)
         ctx = get_consolidated_oracle_context(
             "statute",
-            corpus,  # type: ignore[arg-type]
+            corpus,
             selector,
         )
         assert ctx.locator == "loc-3"
@@ -362,14 +366,17 @@ def test_latest_path_index_memo_keeps_an_empty_as_of_token() -> None:
             self.calls += 1
             return {"statute": "path"}
 
-    corpus = _PathCorpus()
+    # Cache-key isolation double: stands in for a CorpusStore where only
+    # identity-keyed memo behaviour is under test.
+    path_corpus = _PathCorpus()
+    corpus = cast(CorpusStore, path_corpus)
     try:
         _clear_selected_consolidated_locator_cache_for_tests()
-        first = _selected_consolidated_path_by_statute(corpus)  # type: ignore[arg-type]
-        second = _selected_consolidated_path_by_statute(corpus)  # type: ignore[arg-type]
+        first = _selected_consolidated_path_by_statute(corpus)
+        second = _selected_consolidated_path_by_statute(corpus)
         assert first == second == {"statute": "path"}
-        assert corpus.calls == 1
-        stored = _SELECTED_CONSOLIDATED_PATH_INDEX_CACHE[corpus]  # type: ignore[index]
+        assert path_corpus.calls == 1
+        stored = _SELECTED_CONSOLIDATED_PATH_INDEX_CACHE[corpus]
         assert {key[3] for key in stored} == {""}
         assert all(isinstance(key[4], tuple) and len(key[4]) == 3 for key in stored)
     finally:

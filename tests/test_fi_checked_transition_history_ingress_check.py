@@ -4506,6 +4506,7 @@ def test_parent_receiving_product_modes_keep_compile_and_frozen_bindings(
         assert products.materialized_state.ir == products.replay_fold_state.ir
         assert products.materialization_issues == compiled.issues
         assert products.materialized_timeline_population is not None
+        assert type(products.materialized_timeline_population) is replay_products_module.FiMaterializedTimelinePopulationProjection
         assert products.materialized_timeline_population.pit_input_source == "unavailable"
         assert pit_calls == []
 

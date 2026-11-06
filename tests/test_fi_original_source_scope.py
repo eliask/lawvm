@@ -21,9 +21,16 @@ FI = f"finlex://sd/{WORK}/fin/main.xml"
 SV = f"finlex://sd/{WORK}/swe/main.xml"
 
 
+def _captured(read: object) -> absence.CapturedOriginalRead:
+    """Every unpackaged absence read is a captured original read."""
+
+    assert type(read) is absence.CapturedOriginalRead
+    return read
+
+
 @pytest.fixture(scope="module")
 def native():
-    return body_native.__wrapped__()
+    return getattr(body_native, "__wrapped__")()  # noqa: B009 - pytest exposes the fixture func here, stubs omit it
 
 
 @pytest.fixture(scope="module")
@@ -63,7 +70,7 @@ def test_native_all_read_absence_positive_is_not_source_regime_or_semantic_closu
     assert value.assessment.unresolved_obligations == ()
     assert value.assessment.attachment_status is absence.AbsenceCompartmentStatus.CHECKED
     assert value.assessment.supplement_status is absence.AbsenceCompartmentStatus.CHECKED
-    assert {row.read.locator for row in value.reads} == {FI, SV}
+    assert {_captured(row.read).locator for row in value.reads} == {FI, SV}
     assert all(row.syntax_root and not row.hits for row in value.reads)
     request = scope.OriginalSourceScopeRequest(native.request, capture, scope.OriginalSourceScopeProfile.CAPTURED_CENSUS_V1)
     candidate = scope.produce_original_source_scope(request, native.composition)
@@ -98,7 +105,7 @@ def test_each_native_returned_expression_participates(native, capture, locator, 
     selected = _read(changed, FI) if locator == FI else native.payload
     value = absence.assess_captured_original_absence(changed, selected_main_bytes=selected)
     assert value.assessment.hits
-    hit_read = next(row for row in value.reads if row.read.locator == locator)
+    hit_read = next(row for row in value.reads if _captured(row.read).locator == locator)
     assert hit_read.hits
     if compartment == "supplement":
         assert value.assessment.supplement_status is absence.AbsenceCompartmentStatus.NOT_PROVED
@@ -165,8 +172,10 @@ def test_every_original_returned_read_remains_bound_at_actual_receiver(native, c
     request_b = replace(request_a, capture=second)
     account_a = scope.produce_original_source_scope(request_a, native.composition)
     account_b = scope.produce_original_source_scope(request_b, native.composition)
-    retained = [row for row in account_a.absence.reads if row.read.locator == locator]
-    assert len(retained) == 1 and retained[0].read.owned_bytes == before
+    assert account_a.absence is not None
+    retained = [row for row in account_a.absence.reads if _captured(row.read).locator == locator]
+    assert len(retained) == 1
+    assert _captured(retained[0].read).owned_bytes == before
     assert retained[0].content_digest == (None if before is None else hashlib.sha256(before).hexdigest())
     assert account_a != account_b
     honest = original.consume_full_scope_whole_work_original(request_b, native.composition, account_b)

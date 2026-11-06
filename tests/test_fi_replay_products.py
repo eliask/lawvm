@@ -38,6 +38,7 @@ from lawvm.core.ir import TargetVersionDependency
 from lawvm.core.parse_witness import ParseWitness
 from lawvm.core.phase_result import Finding
 from lawvm.core.stage_result import StageResult
+from lawvm.finland.replay_products import FiMaterializedTimelinePopulationProjection
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.mutation_events import MutationEvent
 from lawvm.core.operation_calculus import project_operation_identity_population
@@ -700,6 +701,7 @@ def test_reduced_products_recompile_absence_context_from_raw_and_warm_preview(
         assert products.materialization_stage is None
         assert products.absence_admission_context is not None
         assert products.materialized_timeline_population is not None
+        assert type(products.materialized_timeline_population) is FiMaterializedTimelinePopulationProjection
         assert products.materialized_timeline_population.pit_input_source == "unavailable"
     cached_context = cached_reduced.absence_admission_context
     raw_context = raw_reduced.absence_admission_context

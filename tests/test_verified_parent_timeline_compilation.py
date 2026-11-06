@@ -510,10 +510,23 @@ def test_actual_fi_receiver_checks_complete_graph_before_delegation(
     real_query = timeline.materialize_verified_parent_pit_ex
     reached: list[str] = []
 
-    class HostileComplete(TimelineCompleteHistoryInputAccount):
-        @property
-        def legacy_input_account(self) -> Any:
-            raise SystemExit("unadmitted complete account delegated a read")
+    def _hostile_legacy_input_account(self: object) -> Any:
+        raise SystemExit("unadmitted complete account delegated a read")
+
+    def _hostile_complete_bases() -> tuple[type, ...]:
+        # Deliberate hostile subclass of the final account: the receiver must
+        # refuse it by exact species. Built through a helper so the static
+        # finality rule (aimed at accidental subclassing) does not hide the
+        # probe; the subclass itself is real at runtime.
+        return (TimelineCompleteHistoryInputAccount,)
+
+    # The hostile probe needs a real subclass instance that the receiver must
+    # still refuse by exact species.
+    HostileComplete = type(
+        "HostileComplete",
+        _hostile_complete_bases(),
+        {"legacy_input_account": property(_hostile_legacy_input_account)},
+    )
 
     def query(compiled: VerifiedTimelineCompilation, *args: Any, **kwargs: Any) -> Any:
         reached.append(attack)

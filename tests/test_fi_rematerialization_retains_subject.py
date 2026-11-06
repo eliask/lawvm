@@ -5,10 +5,11 @@ A retained required-effect influence account is not replaced by a clean rebuild.
 """
 
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.stage_result import Residual, StageResult, not_asserted_coverage
 from lawvm.core.timeline_results import TimelineRequiredEffectInfluenceAccount
@@ -75,16 +76,19 @@ def _influence() -> TimelineRequiredEffectInfluenceAccount:
     )
 
 
-def _stage(*, violation: int = 1, blocking: bool = False) -> StageResult[object]:
+def _stage(*, violation: int = 1, blocking: bool = False) -> StageResult[IRStatute]:
     residuals = ()
     if blocking:
         residuals = (
             Residual(kind="synthetic", reason="synthetic blocking residual"),
         )
-    return StageResult(
-        value=None,
-        coverage=not_asserted_coverage(unit="synthetic", violation=violation),
-        residuals=residuals,
+    return cast(
+        StageResult[IRStatute],
+        StageResult(
+            value=None,
+            coverage=not_asserted_coverage(unit="synthetic", violation=violation),
+            residuals=residuals,
+        ),
     )
 
 
@@ -92,7 +96,7 @@ def _bundle(
     *,
     population: FiMaterializedTimelinePopulationProjection | None,
     influence: TimelineRequiredEffectInfluenceAccount | None,
-    stage: StageResult[object] | None,
+    stage: StageResult[IRStatute] | None,
     ir: IRNode,
 ) -> ReplayBundle:
     state = ReplayState(ir=ir)

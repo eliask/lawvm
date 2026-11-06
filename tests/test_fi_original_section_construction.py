@@ -13,22 +13,29 @@ from lawvm.core.frozen_values import FrozenDict
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.enactment_genesis import body_fragment_composition as body
 from lawvm.finland.enactment_genesis import whole_work_original_consumption as original
+from lawvm.finland.enactment_genesis.whole_work_original_consumption import ConsumedOriginalSection
 from lawvm.finland.enactment_genesis.original_section_construction import (
     ConstructedOriginalSection,
     constructed_section_root,
 )
 from lawvm.finland.enactment_genesis import original_section_construction as construction
 from tests.test_fi_original_body_programme import OriginalBodyNative as NativeOriginal, native as native_source_fixture
-from lawvm.finland.original_enactment_source_completeness.content_families import SourceSpanRole
+from lawvm.finland.original_enactment_source_completeness.content_families import (
+    InlinePreservedParagraphContribution,
+    OperativeTableContribution,
+    SourceSpanRole,
+)
 
 native = native_source_fixture
 
 
 def _rich(native: NativeOriginal, eid: str) -> ConstructedOriginalSection:
-    return next(row for row in native.composition.whole_work_original.sections if row.section_eid == eid)
+    row = next(row for row in native.composition.whole_work_original.sections if row.section_eid == eid)
+    assert type(row) is ConstructedOriginalSection
+    return row
 
 
-def _replace_section(native: NativeOriginal, section: ConstructedOriginalSection, *, expected_eid: str | None = None):
+def _replace_section(native: NativeOriginal, section: ConsumedOriginalSection | ConstructedOriginalSection, *, expected_eid: str | None = None):
     receipt = native.composition.whole_work_original
     eid = section.section_eid if expected_eid is None else expected_eid
     return replace(native.composition, whole_work_original=replace(
@@ -156,6 +163,7 @@ def test_changed_rich_value_cannot_reuse_the_previous_programme(native: NativeOr
 def test_actual_body_checks_source_evidence_species_and_occurrence(native: NativeOriginal, mutation):
     good = _rich(native, "sec_6")
     evidence = good.contribution
+    assert type(evidence) is OperativeTableContribution
     if mutation == "int_checked":
         evidence = replace(evidence, checked=1)
     else:
@@ -172,6 +180,7 @@ def test_actual_body_checks_source_evidence_species_and_occurrence(native: Nativ
 
 def test_same_text_unique_source_occurrence_swap_is_not_legal_binding(native: NativeOriginal, monkeypatch):
     good = _rich(native, "sec_6")
+    assert type(good.contribution) is OperativeTableContribution
     cells = list(good.contribution.cells)
     left, right = cells[0], cells[2]
     assert left.raw_text == right.raw_text and not left.raw_text.strip()
@@ -246,6 +255,7 @@ def test_actual_body_uses_original_population_and_mode(native: NativeOriginal, m
             "source_order": {"source_order": 1},
             "source_subject": {"source_subject_root": "foreign-source-subject"},
         }[mutation]
+        assert type(rows[0]) is ConstructedOriginalSection
         changed = replace(rows[0], **changes)
         changed = replace(changed, content_root=constructed_section_root(changed))
         rows = (changed, *rows[1:])
@@ -266,6 +276,7 @@ def test_actual_receiver_refuses_hostile_protocols_before_reading(native: Native
             raise AssertionError("unqualified iteration protocol invoked")
 
     good = _rich(native, "sec_1")
+    assert type(good.contribution) is InlinePreservedParagraphContribution
     if slot == "source_text":
         spans = good.contribution.spans
         source = replace(good.contribution, spans=(replace(spans[0], text=Hostile()), *spans[1:]))
@@ -279,6 +290,7 @@ def test_actual_receiver_refuses_hostile_protocols_before_reading(native: Native
 
 def test_actual_body_requires_registered_source_enum_members(native: NativeOriginal, monkeypatch):
     good = _rich(native, "sec_1")
+    assert type(good.contribution) is InlinePreservedParagraphContribution
     first = good.contribution.spans[0]
     counterfeit = str.__new__(SourceSpanRole, first.role.value)
     object.__setattr__(counterfeit, "_value_", "foreign_role")
@@ -296,6 +308,7 @@ def test_actual_body_requires_registered_source_enum_members(native: NativeOrigi
 @pytest.mark.parametrize("mutation", ("frame_bool", "subsection_int", "frame_source", "frame_text"))
 def test_actual_body_admits_the_complete_source_frame_before_deriving(native: NativeOriginal, mutation):
     good = _rich(native, "sec_1")
+    assert type(good.contribution) is InlinePreservedParagraphContribution
     source = good.source
     if mutation == "subsection_int":
         source = replace(source, subsection_label=1)
@@ -318,6 +331,7 @@ def test_actual_body_admits_the_complete_source_frame_before_deriving(native: Na
 @pytest.mark.parametrize("slot", ("source", "source_frame", "source_body", "source_spans", "span_text", "frame_number"))
 def test_actual_body_refuses_missing_graph_slots(native: NativeOriginal, slot):
     good = _rich(native, "sec_1")
+    assert type(good.contribution) is InlinePreservedParagraphContribution
     proposed = copy.copy(good)
     if slot == "source":
         object.__delattr__(proposed, "source")
@@ -351,6 +365,7 @@ def test_opaque_ir_graph_cannot_be_supplied_as_a_source_application(native: Nati
             return iter(())
 
     good = _rich(native, "sec_1")
+    assert type(good.contribution) is InlinePreservedParagraphContribution
     hidden = (IterationHiddenAttrs if projection == "iteration_hidden" else HiddenAttrs)(invented_legal_attribute="hidden")
     attrs = FrozenDict()
     object.__setattr__(attrs, "_data", MappingProxyType(hidden) if projection == "proxy" else hidden)
@@ -371,6 +386,7 @@ def test_opaque_ir_graph_cannot_be_supplied_as_a_source_application(native: Nati
 def test_modern_plain_receipt_uses_the_exact_admitted_value(native: NativeOriginal, monkeypatch, backing):
     good = next(row for row in native.composition.whole_work_original.sections if row.section_eid == "sec_2")
     value = copy.copy(good.section_value)
+    assert value is not None
 
     class HiddenAttrs(dict):
         def __len__(self):
@@ -414,6 +430,7 @@ def test_historical_source_v3_keeps_plain_value_equality(native: NativeOriginal)
     )
     assert historical.check_violations == ()
     plain = next(row for row in historical.whole_work_original.sections if row.section_eid == "sec_2")
+    assert plain.section_value is not None
     cloned = replace(plain, section_value=replace(plain.section_value))
     assert cloned.section_value is not plain.section_value and cloned == plain
     received = replace(historical, whole_work_original=replace(
@@ -462,6 +479,7 @@ def test_owned_original_and_actual_plan_observe_live_rich_admission(native: Nati
     assert positive.programme_consumption.programme is healthy
     assert positive.programme_consumption.programme.sections[5].section_value == healthy.sections[5].section_value
     assert len(healthy.sections) == 9
+    assert native.composition.cut4.commitment is not None
     assert len(native.composition.cut4.commitment.members) == 9
 
     real_construct = construction.construct_rich_section_ir

@@ -51,6 +51,7 @@ from lawvm.finland.relabel_identity import AtomicSubsectionRelabelAuthorization
 from lawvm.finland.replay_capture import ReplayLegalOperationCaptureList
 from lawvm.finland.statute import ReplayState, StatuteContext
 from lawvm.finland.target_selector_facades import (
+    TargetSelectorKwarg,
     fi_chapter_target,
     fi_section_target,
 )
@@ -85,7 +86,7 @@ def _renumber_rop(
     target_unit_kind: str,
     target_norm: str,
     target_chapter: str | None,
-    selector: dict[str, Any],
+    selector: TargetSelectorKwarg,
 ) -> ResolvedOp:
     lo = LegalOperation(
         op_id=op_id,
@@ -255,8 +256,10 @@ def test_part_scoped_chapter_relabel_does_not_take_first_match() -> None:
     )
 
     assert failed == []
-    assert new_state.resolve((("part", "2"), ("chapter", "9"))).text == "in-part"  # type: ignore[union-attr]
-    assert new_state.resolve((("chapter", "1"),)).text == "at-root"  # type: ignore[union-attr]
+    assert (resolved := new_state.resolve((("part", "2"), ("chapter", "9")))) is not None
+    assert resolved.text == "in-part"
+    assert (resolved := new_state.resolve((("chapter", "1"),))) is not None
+    assert resolved.text == "at-root"
 
 
 def test_unresolved_part_scope_skips_instead_of_find() -> None:
@@ -290,8 +293,10 @@ def test_unresolved_part_scope_skips_instead_of_find() -> None:
     new_state, failed, events = _drive_relabel(state, rop)
 
     assert failed == []
-    assert new_state.resolve((("part", "1"), ("chapter", "1"))).text == "first"  # type: ignore[union-attr]
-    assert new_state.resolve((("part", "2"), ("chapter", "1"))).text == "second"  # type: ignore[union-attr]
+    assert (resolved := new_state.resolve((("part", "1"), ("chapter", "1")))) is not None
+    assert resolved.text == "first"
+    assert (resolved := new_state.resolve((("part", "2"), ("chapter", "1")))) is not None
+    assert resolved.text == "second"
     assert [(event.outcome, event.reason_code) for event in events] == [
         ("skipped", "source_container_missing")
     ]
@@ -335,8 +340,10 @@ def test_several_container_prefixes_fail_instead_of_first_match() -> None:
     assert [(event.outcome, event.reason_code) for event in events] == [
         ("failed", "source_container_ambiguous")
     ]
-    assert new_state.resolve((("chapter", "1"),)).text == "root"  # type: ignore[union-attr]
-    assert new_state.resolve((("part", "2"), ("chapter", "1"))).text == "nested"  # type: ignore[union-attr]
+    assert (resolved := new_state.resolve((("chapter", "1"),))) is not None
+    assert resolved.text == "root"
+    assert (resolved := new_state.resolve((("part", "2"), ("chapter", "1")))) is not None
+    assert resolved.text == "nested"
 
 
 def test_subsection_and_item_relabel_do_not_reorder_other_siblings() -> None:
@@ -1068,7 +1075,8 @@ def test_section_relabel_duplicate_chapter_stays_in_declared_part() -> None:
     assert failed == []
     assert findings == []
     assert events[-1].outcome == "applied"
-    assert new_state.resolve((("part", "1"), ("chapter", "1"), ("section", "3"))).text == "earliest"  # type: ignore[union-attr]
+    assert (resolved := new_state.resolve((("part", "1"), ("chapter", "1"), ("section", "3")))) is not None
+    assert resolved.text == "earliest"
     assert new_state.resolve((("part", "2"), ("chapter", "2"), ("section", "7"))) is None
     landed = new_state.resolve((("part", "2"), ("chapter", "1"), ("section", "7a")))
     assert landed is not None
@@ -1096,8 +1104,10 @@ def test_section_relabel_missing_part_does_not_fall_through_to_first_chapter() -
     new_state, failed, events, findings = _drive_relabel_observed(state, rop)
 
     assert new_state.ir is state.ir
-    assert new_state.resolve((("part", "1"), ("chapter", "1"), ("section", "3"))).text == "earliest"  # type: ignore[union-attr]
-    assert new_state.resolve((("part", "2"), ("chapter", "2"), ("section", "7"))).text == "source"  # type: ignore[union-attr]
+    assert (resolved := new_state.resolve((("part", "1"), ("chapter", "1"), ("section", "3")))) is not None
+    assert resolved.text == "earliest"
+    assert (resolved := new_state.resolve((("part", "2"), ("chapter", "2"), ("section", "7")))) is not None
+    assert resolved.text == "source"
     assert [item.reason_code for item in failed] == ["destination_part_not_found"]
     assert [(event.outcome, event.reason_code) for event in events] == [
         ("failed", "destination_part_not_found")
@@ -1125,9 +1135,12 @@ def test_section_relabel_duplicate_chapter_without_part_is_ambiguous() -> None:
     new_state, failed, events, findings = _drive_relabel_observed(state, rop)
 
     assert new_state.ir is state.ir
-    assert new_state.resolve((("chapter", "1"), ("section", "1"))).text == "earliest"  # type: ignore[union-attr]
-    assert new_state.resolve((("part", "2"), ("chapter", "1"), ("section", "4"))).text == "other"  # type: ignore[union-attr]
-    assert new_state.resolve((("chapter", "2"), ("section", "7"))).text == "source"  # type: ignore[union-attr]
+    assert (resolved := new_state.resolve((("chapter", "1"), ("section", "1")))) is not None
+    assert resolved.text == "earliest"
+    assert (resolved := new_state.resolve((("part", "2"), ("chapter", "1"), ("section", "4")))) is not None
+    assert resolved.text == "other"
+    assert (resolved := new_state.resolve((("chapter", "2"), ("section", "7")))) is not None
+    assert resolved.text == "source"
     assert [item.reason_code for item in failed] == ["destination_parent_ambiguous"]
     assert [(event.outcome, event.reason_code) for event in events] == [
         ("failed", "destination_parent_ambiguous")
@@ -1155,7 +1168,8 @@ def test_section_relabel_unique_chapter_still_moves() -> None:
 
     assert failed == []
     assert findings == []
-    assert new_state.resolve((("chapter", "1"), ("section", "1"))).text == "keep"  # type: ignore[union-attr]
+    assert (resolved := new_state.resolve((("chapter", "1"), ("section", "1")))) is not None
+    assert resolved.text == "keep"
     assert new_state.resolve((("chapter", "2"), ("section", "7"))) is None
     landed = new_state.resolve((("chapter", "1"), ("section", "7a")))
     assert landed is not None
@@ -1195,9 +1209,12 @@ def test_move_binds_full_source_address_not_earliest_section() -> None:
     assert failed == []
     assert findings == []
     assert events[-1].outcome == "applied"
-    assert new_state.resolve(
-        (("chapter", "1"), ("section", "1"), ("subsection", "2"))
-    ).text == "earliest-child"  # type: ignore[union-attr]
+    assert (
+        resolved := new_state.resolve(
+            (("chapter", "1"), ("section", "1"), ("subsection", "2"))
+        )
+    ) is not None
+    assert resolved.text == "earliest-child"
     assert new_state.resolve(
         (("chapter", "2"), ("section", "1"), ("subsection", "2"))
     ) is None
@@ -1237,12 +1254,18 @@ def test_move_ambiguous_subsection_does_not_take_earliest_section() -> None:
     )
 
     assert new_state.ir is state.ir
-    assert new_state.resolve(
-        (("chapter", "1"), ("section", "1"), ("subsection", "2"))
-    ).text == "earliest-child"  # type: ignore[union-attr]
-    assert new_state.resolve(
-        (("chapter", "2"), ("section", "1"), ("subsection", "2"))
-    ).text == "real-child"  # type: ignore[union-attr]
+    assert (
+        resolved := new_state.resolve(
+            (("chapter", "1"), ("section", "1"), ("subsection", "2"))
+        )
+    ) is not None
+    assert resolved.text == "earliest-child"
+    assert (
+        resolved_real := new_state.resolve(
+            (("chapter", "2"), ("section", "1"), ("subsection", "2"))
+        )
+    ) is not None
+    assert resolved_real.text == "real-child"
     assert new_state.resolve((("chapter", "3"), ("subsection", "2"))) is None
     assert [item.reason_code for item in failed] == ["source_address_ambiguous"]
     assert [(event.outcome, event.reason_code) for event in events] == [

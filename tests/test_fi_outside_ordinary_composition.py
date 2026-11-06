@@ -768,6 +768,7 @@ def test_one_valid_retained_account_dispatch_keeps_custody_off_all_outside(
         type(verify_timeline_frozen_output(frozen))
         is TimelineOutputVerificationAgreement
     )
+    assert type(compiled) is TimelineCompilationResult
     composition = compiled.checked_history_composition
     assert composition is not None
     retained = composition.retained_unresolved_influence_account
