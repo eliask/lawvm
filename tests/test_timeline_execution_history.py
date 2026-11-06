@@ -544,6 +544,7 @@ def _check_core_prefix(witness: _CorePrefixWitness, history: Any = None) -> tupl
     from lawvm.core.timeline_occurrence import check_original_append_only_timeline_prestates
 
     assert witness.compiled.finish_bundle is not None
+    assert witness.compiled.version_index_account is not None
     return check_original_append_only_timeline_prestates(
         history or witness.compiled.version_index_account.execution_account,
         witness.compiled.finish_bundle,
@@ -562,16 +563,22 @@ def test_original_dates_and_event_coordinates_admit_valid_varied_order(
 ) -> None:
     witness = _core_prefix_witness(dates=dates, reverse_events=reverse_events)
     assert _check_core_prefix(witness) == ()
+    assert witness.compiled.version_index_account is not None
     history = witness.compiled.version_index_account.execution_account
     assert [row.occurrence_ref.occurrence_coordinate for row in history.operation_executions] == sorted(
         range(2), key=lambda coordinate: dates[coordinate]
     )
-    assert [row.prestate.version_count for row in history.operation_executions] == [1, 2]
+    version_counts = []
+    for row in history.operation_executions:
+        assert type(row.prestate) is TimelinePrestatePrefix
+        version_counts.append(row.prestate.version_count)
+    assert version_counts == [1, 2]
 
 
 def test_actual_failed_zero_output_is_distinct_from_a_coherently_substituted_skip() -> None:
     witness = _core_prefix_witness(missing_second_payload=True)
     assert _check_core_prefix(witness) == ()
+    assert witness.compiled.version_index_account is not None
     history = witness.compiled.version_index_account.execution_account
     first, failed = history.operation_executions
     assert failed.disposition is TimelineVersionExecutionDisposition.FAILED_MISSING_PAYLOAD
@@ -585,7 +592,9 @@ def test_actual_failed_zero_output_is_distinct_from_a_coherently_substituted_ski
             ),
         ),
     )
-    assert "actual_failed_outcome" in _check_core_prefix(witness, candidate)
+    result = _check_core_prefix(witness, candidate)
+    assert result is not None
+    assert "actual_failed_outcome" in result
     with pytest.raises(ValueError, match="conserve"):
         replace(history, operation_executions=(first,))
 
@@ -593,14 +602,18 @@ def test_actual_failed_zero_output_is_distinct_from_a_coherently_substituted_ski
 def test_absent_insert_prestate_does_not_mean_an_empty_existing_locus() -> None:
     witness = _core_prefix_witness(insert=True)
     assert _check_core_prefix(witness) == ()
+    assert witness.compiled.version_index_account is not None
     history = witness.compiled.version_index_account.execution_account
     first, second = history.operation_executions
     assert first.prestate is None
     assert len(_prestate_versions(second.prestate)) == 1
+    assert first.write_address is not None
     candidate = replace(
         history, operation_executions=(replace(first, prestate=ProvisionTimeline(address=first.write_address)), second)
     )
-    assert "immediate_prestate" in _check_core_prefix(witness, candidate)
+    result = _check_core_prefix(witness, candidate)
+    assert result is not None
+    assert "immediate_prestate" in result
 
 
 @pytest.mark.parametrize("extra_event,tied", [(True, False), (False, True)])
@@ -609,6 +622,7 @@ def test_whole_original_population_can_make_prefix_proof_nonqualified(extra_even
         extra_event=extra_event, dates=("2024-01-01", "2024-01-01") if tied else ("2024-01-01", "2027-01-01")
     )
     assert _check_core_prefix(witness) is None
+    assert witness.compiled.version_index_account is not None
     history = witness.compiled.version_index_account.execution_account
     assert len(history.original_temporal_events) == len(history.event_executions) == (3 if extra_event else 2)
     assert len(history.original_operations) == len(history.operation_executions) == 2
@@ -659,6 +673,7 @@ def test_honest_unsupported_original_family_keeps_its_actual_serving_outcome(var
         options["base_enacted_date"] = "2030-01-01"
     witness = _core_prefix_witness(**options)
     assert _check_core_prefix(witness) is None
+    assert witness.compiled.version_index_account is not None
     history = witness.compiled.version_index_account.execution_account
     assert len(history.operation_executions) == len(history.original_operations) == 2
     if expected_issue:
@@ -683,12 +698,20 @@ def test_shared_prefix_retention_and_receiver_visits_grow_linearly(monkeypatch: 
 
     dates = tuple((datetime.date(2024, 1, 1) + datetime.timedelta(days=n)).isoformat() for n in range(size))
     witness = _core_prefix_witness(dates=dates)
+    assert witness.compiled.version_index_account is not None
     history = witness.compiled.version_index_account.execution_account
     assert all(type(row.prestate) is TimelinePrestatePrefix for row in history.operation_executions)
-    shared = {id(row.prestate.history): row.prestate.history for row in history.operation_executions}
+    shared = {}
+    for row in history.operation_executions:
+        assert type(row.prestate) is TimelinePrestatePrefix
+        shared[id(row.prestate.history)] = row.prestate.history
     assert len(shared) == 1
     assert sum(len(value.versions) for value in shared.values()) == size + 1
-    assert [row.prestate.version_count for row in history.operation_executions] == list(range(1, size + 1))
+    version_counts = []
+    for row in history.operation_executions:
+        assert type(row.prestate) is TimelinePrestatePrefix
+        version_counts.append(row.prestate.version_count)
+    assert version_counts == list(range(1, size + 1))
     visits = 0
     original = ProvisionVersion.__eq__
 
@@ -806,6 +829,7 @@ def test_uncommitted_diagnostics_cannot_enter_modern_serving_view(
 
 def test_failure_reason_cannot_be_changed_to_another_action_or_source() -> None:
     witness = _core_prefix_witness(missing_second_payload=True)
+    assert witness.compiled.version_index_account is not None
     history = witness.compiled.version_index_account.execution_account
     first, failed = history.operation_executions
     forged = copy.copy(failed)
@@ -822,7 +846,9 @@ def test_failure_reason_cannot_be_changed_to_another_action_or_source() -> None:
     object.__setattr__(candidate, "operation_executions", (first, forged))
     with pytest.raises(ValueError, match="construction failure differs"):
         type(history).__post_init__(candidate)
-    assert "actual_failed_outcome" in _check_core_prefix(witness, candidate)
+    result = _check_core_prefix(witness, candidate)
+    assert result is not None
+    assert "actual_failed_outcome" in result
 
 
 def test_original_event_exclusion_check_is_live_at_actual_fi_consumer(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -867,6 +893,7 @@ def test_original_event_exclusion_check_is_live_at_actual_fi_consumer(monkeypatc
 def test_explicit_legacy_view_retains_raw_failure_diagnostics() -> None:
     witness = _core_prefix_witness(missing_second_payload=True)
     legacy = witness.compiled.version_index_account
+    assert legacy is not None
     failed = legacy.operation_items[1].execution
     assert legacy.execution_account.operation_executions[1] is failed
     assert failed.disposition is TimelineVersionExecutionDisposition.FAILED_MISSING_PAYLOAD
