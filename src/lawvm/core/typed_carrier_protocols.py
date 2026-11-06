@@ -210,7 +210,7 @@ class ExecutionAuthorizationResult(Protocol):
     """
 
     @property
-    def subject(self) -> "ArtifactRef": ...
+    def subject(self) -> "ArtifactRef": ...  # pep649-forward-ref: runtime import pulls provenance_graph substrate cycle
     @property
     def policy_id(self) -> str: ...
     @property

@@ -24,18 +24,12 @@ projection cannot poison the shared cache; the result is byte-identical to a
 fresh replay.
 """
 import functools
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from typing import ParamSpec, TypeVar
 
 _Parameters = ParamSpec("_Parameters")
 _Result = TypeVar("_Result")
 _Detacher = Callable[[_Result], _Result]
-
-
-def _is_default_call(args: tuple[object, ...], kwargs: Mapping[str, object]) -> bool:
-    """True for the pure default call: no keyword overrides, no selector or ``None``."""
-
-    return (not kwargs) and (not args or (len(args) == 1 and args[0] is None))
 
 
 def _invoke(
@@ -105,7 +99,7 @@ def memoize_default_corpus(
             # explicit argument — a corpus subset or an alternate ``data_dir``
             # — bypasses the cache and runs the live replay, preserving exact
             # call semantics.
-            if not _is_default_call(args, kwargs):
+            if len(kwargs) != 0 or len(args) > 1 or (len(args) == 1 and args[0] is not None):
                 return _invoke(func, *args, **kwargs)
             if not has_cached_result:
                 fresh_result = _invoke(func, *args, **kwargs)
