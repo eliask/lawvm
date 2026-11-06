@@ -407,7 +407,7 @@ def _migration_time_can_follow(preceding: str, following: str) -> bool:
     return following > preceding
 
 
-@dataclass(frozen=True, slots=True, order=True, match_args=False)
+@dataclass(frozen=True, slots=True, order=True, kw_only=True, match_args=False)
 class _MigrationFollowKey:
     """Deterministic follow order of migration events; field order is sort order."""
 
