@@ -26,6 +26,7 @@ import ./cut.bend as cut
 import ./rail.bend as rl
 import ./sorted_insert.bend as si
 import ./lineage.bend as lin
+import ./bucket.bend as bk
 
 # ---------------------------------------------------------------------------
 # Gating: unresolved or ambiguous bindings cannot mutate.  A typed terminal
@@ -850,3 +851,40 @@ law lineage_waves_compose:
   for +es: +List<lin.Ev>
   for +as_of: Nat
   {lin.walk((m + n : Nat), d, l, es, as_of) == lin.walk(n, (d + m : Nat), lin.walk(m, d, l, es, as_of), es, as_of) : lin.Loc}
+
+# ---------------------------------------------------------------------------
+# n-ary same-moment buckets and winner_op_id (bucket.bend; production
+# differential against op_ordering.order_ops with real precedence claims).
+# The reorder of a bound conflict conserves every participant.  A bound
+# winner_op_id is the final write.  Without a binding claim every participant
+# is withheld.  With one, the non-participant slots keep their own ops.
+# ---------------------------------------------------------------------------
+
+law bucket_reorder_conserves:
+  for +ps: +List<tm.Op>
+  for +w: Nat
+  for +wo: Nat
+  for +i: Nat
+  {bk.cnt(i, bk.reorder(ps, w, wo)) == bk.cnt(i, ps) : Nat}
+
+law bucket_winner_op_last:
+  for +ps: +List<tm.Op>
+  for +w: Nat
+  for +wo: Nat
+  {tm.nz(wo) == True{} : Bool} ->
+  {bk.has_op(w, wo, ps) == True{} : Bool} ->
+  {bk.last_id(bk.reorder(ps, w, wo), 0n) == wo : Nat}
+
+law bucket_unbound_withholds:
+  for +ops: +List<tm.Op>
+  for +w: Nat
+  for +wo: Nat
+  {bk.binds(bk.parts(ops, ops), w, wo) == False{} : Bool} ->
+  {bk.plan(ops, w, wo) == bk.keep(ops, ops) : List<Nat>}
+
+law bucket_bound_keeps_others:
+  for +ops: +List<tm.Op>
+  for +w: Nat
+  for +wo: Nat
+  {bk.binds(bk.parts(ops, ops), w, wo) == True{} : Bool} ->
+  {bk.others(bk.flags(ops, ops), bk.plan(ops, w, wo)) == bk.keep(ops, ops) : List<Nat>}

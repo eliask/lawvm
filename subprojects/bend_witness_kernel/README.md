@@ -24,6 +24,7 @@ authority; nothing here has production authority.
   overlay/background PIT selection).
 - `lineage.bend` — migration lineage waves (the address an occupant holds
   after renumber/move events).
+- `bucket.bend` — n-ary same-moment buckets and `winner_op_id`.
 - `sorted_insert.bend` — sorted child insertion (the primitive behind
   insert_sorted and move).
 - `shadow_check.py` — opt-in shadow checker: Bend kernels recheck the
@@ -71,7 +72,7 @@ exits nonzero (never a silent skip).
     bend kernel.bend --verdict     # -> ALL PROOFS CHECK (exit 0)
     bend PROOF.bend  --verdict     # -> ALL PROOFS CHECK (exit 0)
     bend checks.bend               # -> True{}
-    uv run python diff_harness.py  # -> 37/37 checks passed (production side on host)
+    uv run python diff_harness.py  # -> 38/38 checks passed (production side on host)
 
 **Sandbox (owner rule)**: the downloaded binary is never executed on the
 host. `sandbox.py` runs every `bend` invocation (including `bend version`)
@@ -102,7 +103,7 @@ Runs all four checks above and fails closed:
   * binary sha256 != pinned, or `bend version` != `bend 2.0.39` -> exit 2
     (`/bin/true` and arbitrary substitutes are rejected before checks run);
   * any check's exit code or required output (`ALL PROOFS CHECK`, exact
-    `True{}`, `37/37 checks passed`) deviates -> exit 1, with command stderr printed.
+    `True{}`, `38/38 checks passed`) deviates -> exit 1, with command stderr printed.
 
 **CI opt-in limitation (explicit)**: this gate is NOT invoked by
 `--affected` subproject routing and is NOT part of any default gate. The
@@ -455,10 +456,54 @@ disagreeing pairs are all withheld; the model states them as no validated
 winner (`w = 0n`), not as a model of claim composition.
 
 Declared limits:
-- `winner_op_id` is not modeled;
-- the model handles pairs only, not n-ary buckets;
+- `temporal.bend` handles pairs only. n-ary buckets and `winner_op_id`
+  are in `bucket.bend` (next section);
 - effective-time sorting across instants is not modeled. Temporary
   activation and cessation are in `rail.bend`.
+
+## n-ary same-moment buckets and `winner_op_id` — `bucket.bend` (proved; production-differential)
+
+`bucket.bend` extends `temporal.bend` from pairs to one (effective date,
+target) bucket of any size. The rules it models:
+- an op is a participant when it conflicts (`tm.conflict`) with some op of
+  the bucket;
+- a claim (winner act w, winner op wo) binds when w is a participant act
+  and wo is absent (`0n`) or the id of a participant of act w;
+- without a binding claim, every participant is withheld and the other ops
+  keep their order;
+- with a binding claim, the participants are reordered inside their own
+  slots: losers, then winners, with wo last among the winners.
+
+| law | statement |
+| --- | --- |
+| `bucket_reorder_conserves` | for every op id, the reordered participants contain it as often as the participants do: the reorder never drops or duplicates an op |
+| `bucket_winner_op_last` | a bound `winner_op_id` is the final write of the conflict |
+| `bucket_unbound_withholds` | without a binding claim, the plan is exactly the non-participants, in order |
+| `bucket_bound_keeps_others` | with a binding claim, every non-participant slot keeps its own op, in order |
+
+Production differential (`bucket_winner_op_differential`). Ops share one
+effective date and one target, drawn from affecting act {"", A, B} x
+{REPEAL, REPLACE, INSERT} (9 ops). Buckets are all lists of length 0..4
+(7381). Each bucket runs with no claim, and with one real
+`SameMomentPrecedenceClaim` per winner act {A, B, C} (C is never a
+participant) x `winner_op_id` {absent, each op of the bucket}. That gives
+115330 rows:
+- 82354 with no conflict, in order;
+- 23670 with the conflict withheld;
+- 5742 reordered;
+- 3564 bound with the order unchanged.
+
+The claim carries the detected conflicting acts, the date, the target and
+a recognized basis, and production validation decides whether it binds. On
+every row, the accepted op ids, in order, from production `order_ops` equal
+`bk.plan`.
+
+Not modeled:
+- several (date, target) buckets in one list, each with its own claim;
+- several claims for one bucket (the pair differential covers disagreeing
+  claims);
+- duplicate op ids (the validator's uniqueness branch);
+- claim schema errors, and claims whose acts differ from the detected set.
 
 ## Point-in-time selection — `pit.bend` (proved; MODEL-ONLY)
 
@@ -735,7 +780,8 @@ reasons and base content mismatch. The checker is not part of any gate.
 | transition protocol | `seam_stale_not_adopted` | proved; MODEL-ONLY (production enforces it by interface construction, not by a check: measured) |
 | selection | `index_lookup_agrees`, `scoped_index_agrees` | proved; production-differential (production no-index scoped traversal diverges: disclosed) |
 | zero-output vs unresolved | `derive_noop_requires_declaration` | proved; production-differential |
-| same-instant planning (§1.7) | `conflict_symmetric`, `same_act_never_conflicts`, `plan_order_independent`, `conflict_withheld_without_precedence`, `precedence_winner_last`, `precedence_nonparticipant_withheld` | proved; production-differential (winner branch with real precedence claims; `winner_op_id` not modeled) |
+| same-instant planning (§1.7) | `conflict_symmetric`, `same_act_never_conflicts`, `plan_order_independent`, `conflict_withheld_without_precedence`, `precedence_winner_last`, `precedence_nonparticipant_withheld` | proved; production-differential (winner branch with real precedence claims) |
+| same-instant buckets (§1.7) | `bucket_reorder_conserves`, `bucket_winner_op_last`, `bucket_unbound_withholds`, `bucket_bound_keeps_others` | proved; production-differential (one bucket of up to 4 ops, real claims with `winner_op_id`) |
 | temporary activation / cessation | `temporary_not_yet_before_activation`, `temporary_governs_in_window`, `cessation_is_background_selection` | proved; production-differential (two-rail selection) |
 | PIT selection | `successor_on_instant`, `not_yet_before_instant`, `successor_persists`, `unresolved_never_successor`, `unknown_activation_never_not_yet`, `select_order_independent` | proved; MODEL-ONLY |
 | commitment strength | `full_root_refines_v0`, `v0_conflates_restrict_start_date` | proved; production-differential |

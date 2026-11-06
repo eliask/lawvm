@@ -109,7 +109,7 @@ def _bend_eval(body_src):
     b = _bend_bin()
     if b is None:
         return False, "BEND unset: cannot execute model side"
-    src = "import Base\nimport ./kernel.bend as kernel\nimport ./seam.bend as seam\nimport ./query.bend as query\nimport ./temporal.bend as tm\nimport ./legal_state.bend as ls\nimport ./cut.bend as cut\nimport ./rail.bend as rl\nimport ./sorted_insert.bend as si\nimport ./lineage.bend as lin\ndef h_at(+rs: +List<kernel.WriteResult>, +n: Nat) -> kernel.WriteResult:\n  match rs:\n    case Nil{}:\n      kernel.Missing{Nil{}}\n    case Con{+h, +t}:\n      match n:\n        case 0n:\n          h\n        case 1n+k:\n          h_at(t, k)\ndef beq(+a: Bool, +b: Bool) -> Bool:\n  (a && b) || (Bool.not(a) && Bool.not(b))\ndef chk2(+xs: +List<kernel.Lbl>, +ys: +List<kernel.Lbl>, +e1: +List<Bool>, +e2: +List<Bool>) -> Bool:\n  match xs ys e1 e2:\n    case Con{+x, +xt} Con{+y, +yt} Con{+a, +at} Con{+b, +bt}:\n      beq(kernel.enc_class_eq(x, y), a) && beq(kernel.norm_class_eq(x, y), b) && chk2(xt, yt, at, bt)\n    case _ _ _ _:\n      True{}\ndef chkR(+xs: +List<kernel.Tree>, +os: +List<kernel.ROp>, +et: +List<kernel.RTag>, +ef: +List<kernel.Tree>, +ek: +List<Bool>) -> Bool:\n  match xs os et ef ek:\n    case Con{+x, +xt} Con{+o, +ot} Con{+e, +et2} Con{+f, +ft} Con{+k, +kt}:\n      kernel.rtag_eq(kernel.result_tag(h_at(kernel.rout.results(kernel.replay(x, o <> Nil{})), 0n)), e) && (Bool.not(k) || Nat.is_eq(kernel.paths_length(kernel.diff_positional(kernel.rout.tree(kernel.replay(x, o <> Nil{})), f, Nil{})), 0n)) && chkR(xt, ot, et2, ft, kt)\n    case _ _ _ _ _:\n      True{}\n" + body_src
+    src = "import Base\nimport ./kernel.bend as kernel\nimport ./seam.bend as seam\nimport ./query.bend as query\nimport ./temporal.bend as tm\nimport ./legal_state.bend as ls\nimport ./cut.bend as cut\nimport ./rail.bend as rl\nimport ./sorted_insert.bend as si\nimport ./lineage.bend as lin\nimport ./bucket.bend as bk\ndef h_at(+rs: +List<kernel.WriteResult>, +n: Nat) -> kernel.WriteResult:\n  match rs:\n    case Nil{}:\n      kernel.Missing{Nil{}}\n    case Con{+h, +t}:\n      match n:\n        case 0n:\n          h\n        case 1n+k:\n          h_at(t, k)\ndef beq(+a: Bool, +b: Bool) -> Bool:\n  (a && b) || (Bool.not(a) && Bool.not(b))\ndef chk2(+xs: +List<kernel.Lbl>, +ys: +List<kernel.Lbl>, +e1: +List<Bool>, +e2: +List<Bool>) -> Bool:\n  match xs ys e1 e2:\n    case Con{+x, +xt} Con{+y, +yt} Con{+a, +at} Con{+b, +bt}:\n      beq(kernel.enc_class_eq(x, y), a) && beq(kernel.norm_class_eq(x, y), b) && chk2(xt, yt, at, bt)\n    case _ _ _ _:\n      True{}\ndef chkR(+xs: +List<kernel.Tree>, +os: +List<kernel.ROp>, +et: +List<kernel.RTag>, +ef: +List<kernel.Tree>, +ek: +List<Bool>) -> Bool:\n  match xs os et ef ek:\n    case Con{+x, +xt} Con{+o, +ot} Con{+e, +et2} Con{+f, +ft} Con{+k, +kt}:\n      kernel.rtag_eq(kernel.result_tag(h_at(kernel.rout.results(kernel.replay(x, o <> Nil{})), 0n)), e) && (Bool.not(k) || Nat.is_eq(kernel.paths_length(kernel.diff_positional(kernel.rout.tree(kernel.replay(x, o <> Nil{})), f, Nil{})), 0n)) && chkR(xt, ot, et2, ft, kt)\n    case _ _ _ _ _:\n      True{}\n" + body_src
     here = _os.path.dirname(_os.path.abspath(__file__))
     fd, path = _tmp.mkstemp(suffix=".bend", dir=here)
     try:
@@ -1352,6 +1352,67 @@ def _lineage_check(fails):
             f"unexpected={unexpected[:1]} ({out_s[:30] if ok else out_s[:300]})", fails)
 
 
+def _bucket_check(IRNode, IRNodeKind, fails):
+    """n-ary same-moment buckets with winner_op_id (bucket.bend) vs production
+    order_ops with real SameMomentPrecedenceClaims.  Ops share one effective
+    date and one target and are drawn from affecting act {"", A, B} x
+    {REPEAL, REPLACE, INSERT} (9 ops); buckets are all lists of length 0..4
+    (7381).  Each bucket is run with no claim and with one claim per winner
+    act {A, B, C} (C is never a participant) x winner_op_id {absent, each op
+    of the bucket}.  The claim names the detected conflicting acts, the
+    date, the target and a recognized basis; production validation decides
+    whether it binds.  Compared: the accepted op ids, in order."""
+    import itertools
+    from lawvm.core import cross_act_same_moment as X
+    from lawvm.core.ir import LegalAddress, LegalOperation, OperationSource, StructuralAction
+    from lawvm.core.op_ordering import OrderingProfile, order_ops
+
+    date, target = "2020-01-01", (("section", "1"),)
+    acts = {"": 0, "act/A": 1, "act/B": 2}
+    winners = {"act/A": 1, "act/B": 2, "act/C": 3}
+    kinds = {StructuralAction.REPEAL: "tm.Repeal{}", StructuralAction.REPLACE: "tm.Replace{}",
+             StructuralAction.INSERT: "tm.Other{}"}
+    dom = list(itertools.product(acts, kinds))
+
+    def mk(pos, a, k):
+        payload = IRNode(kind=IRNodeKind.SECTION, label="9", text="p") if k is not StructuralAction.REPEAL else None
+        return LegalOperation(op_id=f"o{pos + 1}", sequence=pos + 1, action=k, target=LegalAddress(path=target),
+                              payload=payload, source=OperationSource(statute_id=a, effective=date))
+
+    defs, terms, unexpected, classes = [], [], [], {}
+    for n in range(5):
+        for seq in itertools.product(dom, repeat=n):
+            b = len(defs)
+            ops = [mk(p, a, k) for p, (a, k) in enumerate(seq)]
+            body = _blst([f"tm.Op{{{p + 1}n, 1n, 1n, {acts[a]}n, {kinds[k]}}}" for p, (a, k) in enumerate(seq)]) if seq else "Nil{}"
+            defs.append(f"def bl{b}() -> +List<tm.Op>:\n  {body}\n")
+            det = X.detected_same_moment_conflicts_from_ops(ops)
+            claimed = det[0].conflicting_affecting_acts if det else ("act/A", "act/B")
+            claims = [(None, 0, 0)] + [(wn, wc, wo) for wn, wc in winners.items() for wo in range(n + 1)]
+            for wn, wc, wo in claims:
+                pc = () if wn is None else (X.SameMomentPrecedenceClaim(
+                    claim_id="c1", claim_kind=X.SAME_MOMENT_PRECEDENCE_CLAIM_KIND, effective_date=date,
+                    affected_target=det[0].affected_target if det else str(LegalAddress(path=target)),
+                    conflicting_affecting_acts=tuple(claimed), winner_affecting_act_id=wn,
+                    winner_op_id=f"o{wo}" if wo else "", basis=X.BASIS_LATER_ENACTMENT),)
+                try:
+                    res = order_ops(ops, OrderingProfile(finder_kind_prefix="bend", precedence_claims=pc))
+                    got = [int(op.op_id[1:]) for op in res.ops]
+                except Exception as e:
+                    unexpected.append((seq, wn, wo, repr(e)[:100]))
+                    continue
+                key = ("conflict" if det else "no_conflict") + (
+                    "/withheld" if len(got) < n else "/reordered" if got != list(range(1, n + 1)) else "/in_order")
+                classes[key] = classes.get(key, 0) + 1
+                terms.append(f"nleq(bk.plan(bl{b}(), {wc}n, {wo}n), {_blst([f'{i}n' for i in got]) if got else 'Nil{}'})")
+    src = _CUT_DEFS + "\n".join(defs) + "\n" + _bend_conj(terms, chunk=64)
+    ok, out = _bend_eval(src)
+    _report("bucket_winner_op_differential", ok and not unexpected and len(terms) == 115330,
+            f"{len(terms)}/115330 (bucket, claim) rows over {len(defs)} buckets: model bk.plan == production "
+            f"order_ops accepted order on all; classes={classes}; unexpected={unexpected[:1]} "
+            f"({out[:30] if ok else out[:300]})", fails)
+
+
 def _rail_check(IRNode, IRNodeKind, fails):
     """Temporary activation and cessation (rail.bend) vs production
     timeline_selection.select_active_version_ex, exhaustive over timelines
@@ -1757,7 +1818,8 @@ def main():
     _rail_check(IRNode, IRNodeKind, fails)
     _insert_sorted_check(IRNode, IRNodeKind, T, fails)
     _lineage_check(fails)
-    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5 + 2 + 3 + 1 + 4 + 1 + 1 + 1 + 1 + 6
+    _bucket_check(IRNode, IRNodeKind, fails)
+    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5 + 2 + 3 + 1 + 4 + 1 + 1 + 1 + 1 + 1 + 6
     negatives = 3          # bridge_adversarial, seam_derive_adversarial, query_index_adversarial
     divergences = 2        # bridge_divergence_ambiguous, query_index_traversal_divergence
     agree = n - divergences - negatives

@@ -20,6 +20,7 @@ import ./cut.bend as cut
 import ./rail.bend as rl
 import ./sorted_insert.bend as si
 import ./lineage.bend as lin
+import ./bucket.bend as bk
 
 # ---------------------------------------------------------------------------
 # Proof infrastructure
@@ -6156,3 +6157,228 @@ def ln.comp(+m: Nat, +n: Nat, +d: Nat, +l: lin.Loc, +es: +List<lin.Ev>, +as_of: 
 
 def Laws.lineage_waves_compose(m, n, d, l, es, as_of):
   ln.comp(m, n, d, l, es, as_of)
+
+# ---------------------------------------------------------------------------
+# n-ary same-moment buckets and winner_op_id (bucket.bend).
+# ---------------------------------------------------------------------------
+
+def bq.cg_add(e: Bool, +a: Nat, +b: Nat) -> {(bk.cnt.go(e, a) + b : Nat) == bk.cnt.go(e, (a + b : Nat)) : Nat}:
+  match e:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
+
+def bq.cg_add_r(e: Bool, +a: Nat, +y: Nat) -> {(a + bk.cnt.go(e, y) : Nat) == bk.cnt.go(e, (a + y : Nat)) : Nat}:
+  match e:
+    case True{}:
+      nat_add_succ_r(a, y)
+    case False{}:
+      {==}
+
+def bq.cnt_app(+i: Nat, xs: +List<tm.Op>, +ys: +List<tm.Op>) -> {bk.cnt(i, bk.app(xs, ys)) == (bk.cnt(i, xs) + bk.cnt(i, ys) : Nat) : Nat}:
+  match xs:
+    case Nil{}:
+      {==}
+    case Con{+o, +t}:
+      Equal.trans(Nat, bk.cnt.go(Nat.is_eq(tm.op.id(o), i), bk.cnt(i, bk.app(t, ys))),
+                  bk.cnt.go(Nat.is_eq(tm.op.id(o), i), (bk.cnt(i, t) + bk.cnt(i, ys) : Nat)),
+                  (bk.cnt.go(Nat.is_eq(tm.op.id(o), i), bk.cnt(i, t)) + bk.cnt(i, ys) : Nat),
+                  Equal.cong(Nat, Nat, u => bk.cnt.go(Nat.is_eq(tm.op.id(o), i), u),
+                             bk.cnt(i, bk.app(t, ys)), (bk.cnt(i, t) + bk.cnt(i, ys) : Nat), bq.cnt_app(i, t, ys)),
+                  Equal.sym(Nat, (bk.cnt.go(Nat.is_eq(tm.op.id(o), i), bk.cnt(i, t)) + bk.cnt(i, ys) : Nat),
+                            bk.cnt.go(Nat.is_eq(tm.op.id(o), i), (bk.cnt(i, t) + bk.cnt(i, ys) : Nat)),
+                            bq.cg_add(Nat.is_eq(tm.op.id(o), i), bk.cnt(i, t), bk.cnt(i, ys))))
+
+def bq.tail_step(+e: Bool, +a0: Nat, +y: Nat, +n: Nat,
+                 +ih: {(a0 + y : Nat) == n : Nat}) -> {(a0 + bk.cnt.go(e, y) : Nat) == bk.cnt.go(e, n) : Nat}:
+  Equal.trans(Nat, (a0 + bk.cnt.go(e, y) : Nat), bk.cnt.go(e, (a0 + y : Nat)), bk.cnt.go(e, n),
+              bq.cg_add_r(e, a0, y),
+              Equal.cong(Nat, Nat, u => bk.cnt.go(e, u), (a0 + y : Nat), n, ih))
+
+def bq.split(a: Bool, e: Bool, +o: tm.Op, +i: Nat, +f0: +List<tm.Op>, +f1: +List<tm.Op>, +f2: +List<tm.Op>, +n: Nat,
+             +ih: {(bk.cnt(i, f0) + (bk.cnt(i, f1) + bk.cnt(i, f2) : Nat) : Nat) == n : Nat}) ->
+            {(bk.cnt(i, bk.parts.go(Nat.is_eq(bk.cls.of(a, e), 0n), o, f0)) + (bk.cnt(i, bk.parts.go(Nat.is_eq(bk.cls.of(a, e), 1n), o, f1)) + bk.cnt(i, bk.parts.go(Nat.is_eq(bk.cls.of(a, e), 2n), o, f2)) : Nat) : Nat) == bk.cnt.go(Nat.is_eq(tm.op.id(o), i), n) : Nat}:
+  match a:
+    case False{}:
+      Equal.trans(Nat, (bk.cnt.go(Nat.is_eq(tm.op.id(o), i), bk.cnt(i, f0)) + (bk.cnt(i, f1) + bk.cnt(i, f2) : Nat) : Nat),
+                  bk.cnt.go(Nat.is_eq(tm.op.id(o), i), (bk.cnt(i, f0) + (bk.cnt(i, f1) + bk.cnt(i, f2) : Nat) : Nat)),
+                  bk.cnt.go(Nat.is_eq(tm.op.id(o), i), n),
+                  bq.cg_add(Nat.is_eq(tm.op.id(o), i), bk.cnt(i, f0), (bk.cnt(i, f1) + bk.cnt(i, f2) : Nat)),
+                  Equal.cong(Nat, Nat, u => bk.cnt.go(Nat.is_eq(tm.op.id(o), i), u),
+                             (bk.cnt(i, f0) + (bk.cnt(i, f1) + bk.cnt(i, f2) : Nat) : Nat), n, ih))
+    case True{}:
+      match e:
+        case False{}:
+          Equal.trans(Nat, (bk.cnt(i, f0) + (bk.cnt.go(Nat.is_eq(tm.op.id(o), i), bk.cnt(i, f1)) + bk.cnt(i, f2) : Nat) : Nat),
+                      (bk.cnt(i, f0) + bk.cnt.go(Nat.is_eq(tm.op.id(o), i), (bk.cnt(i, f1) + bk.cnt(i, f2) : Nat)) : Nat),
+                      bk.cnt.go(Nat.is_eq(tm.op.id(o), i), n),
+                      Equal.cong(Nat, Nat, u => (bk.cnt(i, f0) + u : Nat),
+                                 (bk.cnt.go(Nat.is_eq(tm.op.id(o), i), bk.cnt(i, f1)) + bk.cnt(i, f2) : Nat),
+                                 bk.cnt.go(Nat.is_eq(tm.op.id(o), i), (bk.cnt(i, f1) + bk.cnt(i, f2) : Nat)),
+                                 bq.cg_add(Nat.is_eq(tm.op.id(o), i), bk.cnt(i, f1), bk.cnt(i, f2))),
+                      bq.tail_step(Nat.is_eq(tm.op.id(o), i), bk.cnt(i, f0), (bk.cnt(i, f1) + bk.cnt(i, f2) : Nat), n, ih))
+        case True{}:
+          Equal.trans(Nat, (bk.cnt(i, f0) + (bk.cnt(i, f1) + bk.cnt.go(Nat.is_eq(tm.op.id(o), i), bk.cnt(i, f2)) : Nat) : Nat),
+                      (bk.cnt(i, f0) + bk.cnt.go(Nat.is_eq(tm.op.id(o), i), (bk.cnt(i, f1) + bk.cnt(i, f2) : Nat)) : Nat),
+                      bk.cnt.go(Nat.is_eq(tm.op.id(o), i), n),
+                      Equal.cong(Nat, Nat, u => (bk.cnt(i, f0) + u : Nat),
+                                 (bk.cnt(i, f1) + bk.cnt.go(Nat.is_eq(tm.op.id(o), i), bk.cnt(i, f2)) : Nat),
+                                 bk.cnt.go(Nat.is_eq(tm.op.id(o), i), (bk.cnt(i, f1) + bk.cnt(i, f2) : Nat)),
+                                 bq.cg_add_r(Nat.is_eq(tm.op.id(o), i), bk.cnt(i, f1), bk.cnt(i, f2))),
+                      bq.tail_step(Nat.is_eq(tm.op.id(o), i), bk.cnt(i, f0), (bk.cnt(i, f1) + bk.cnt(i, f2) : Nat), n, ih))
+
+def bq.cons(ps: +List<tm.Op>, +w: Nat, +wo: Nat, +i: Nat) ->
+           {(bk.cnt(i, bk.filt(ps, w, wo, 0n)) + (bk.cnt(i, bk.filt(ps, w, wo, 1n)) + bk.cnt(i, bk.filt(ps, w, wo, 2n)) : Nat) : Nat) == bk.cnt(i, ps) : Nat}:
+  match ps:
+    case Nil{}:
+      {==}
+    case Con{+o, +t}:
+      bq.split(Nat.is_eq(tm.op.act(o), w), tm.nz(wo) && Nat.is_eq(tm.op.id(o), wo), o, i,
+               bk.filt(t, w, wo, 0n), bk.filt(t, w, wo, 1n), bk.filt(t, w, wo, 2n), bk.cnt(i, t),
+               bq.cons(t, w, wo, i))
+
+def Laws.bucket_reorder_conserves(ps, w, wo, i):
+  Equal.trans(Nat, bk.cnt(i, bk.reorder(ps, w, wo)),
+              (bk.cnt(i, bk.filt(ps, w, wo, 0n)) + bk.cnt(i, bk.app(bk.filt(ps, w, wo, 1n), bk.filt(ps, w, wo, 2n))) : Nat),
+              bk.cnt(i, ps),
+              bq.cnt_app(i, bk.filt(ps, w, wo, 0n), bk.app(bk.filt(ps, w, wo, 1n), bk.filt(ps, w, wo, 2n))),
+              Equal.trans(Nat, (bk.cnt(i, bk.filt(ps, w, wo, 0n)) + bk.cnt(i, bk.app(bk.filt(ps, w, wo, 1n), bk.filt(ps, w, wo, 2n))) : Nat),
+                          (bk.cnt(i, bk.filt(ps, w, wo, 0n)) + (bk.cnt(i, bk.filt(ps, w, wo, 1n)) + bk.cnt(i, bk.filt(ps, w, wo, 2n)) : Nat) : Nat),
+                          bk.cnt(i, ps),
+                          Equal.cong(Nat, Nat, u => (bk.cnt(i, bk.filt(ps, w, wo, 0n)) + u : Nat),
+                                     bk.cnt(i, bk.app(bk.filt(ps, w, wo, 1n), bk.filt(ps, w, wo, 2n))),
+                                     (bk.cnt(i, bk.filt(ps, w, wo, 1n)) + bk.cnt(i, bk.filt(ps, w, wo, 2n)) : Nat),
+                                     bq.cnt_app(i, bk.filt(ps, w, wo, 1n), bk.filt(ps, w, wo, 2n))),
+                          bq.cons(ps, w, wo, i)))
+
+def bq.last_app(xs: +List<tm.Op>, +ys: +List<tm.Op>, +d: Nat) -> {bk.last_id(bk.app(xs, ys), d) == bk.last_id(ys, bk.last_id(xs, d)) : Nat}:
+  match xs:
+    case Nil{}:
+      {==}
+    case Con{+o, +t}:
+      bq.last_app(t, ys, tm.op.id(o))
+
+def bq.all2_go(a: Bool, e: Bool, +o: tm.Op, +wo: Nat, +f2: +List<tm.Op>,
+               +he: {(tm.nz(wo) && Nat.is_eq(tm.op.id(o), wo)) == e : Bool},
+               +ih: {bk.all_id(f2, wo) == True{} : Bool}) -> {bk.all_id(bk.parts.go(Nat.is_eq(bk.cls.of(a, e), 2n), o, f2), wo) == True{} : Bool}:
+  match a:
+    case True{}:
+      match e:
+        case True{}:
+          and_true(Nat.is_eq(tm.op.id(o), wo), bk.all_id(f2, wo), and_r(tm.nz(wo), Nat.is_eq(tm.op.id(o), wo), he), ih)
+        case False{}:
+          ih
+    case False{}:
+      ih
+
+def bq.all2(ps: +List<tm.Op>, +w: Nat, +wo: Nat) -> {bk.all_id(bk.filt(ps, w, wo, 2n), wo) == True{} : Bool}:
+  match ps:
+    case Nil{}:
+      {==}
+    case Con{+o, +t}:
+      bq.all2_go(Nat.is_eq(tm.op.act(o), w), tm.nz(wo) && Nat.is_eq(tm.op.id(o), wo), o, wo, bk.filt(t, w, wo, 2n),
+                 {==}, bq.all2(t, w, wo))
+
+def bq.ne_go(z: Bool, a: Bool, i: Bool, ht: Bool, +o: tm.Op, +f2: +List<tm.Op>,
+             +hz: {z == True{} : Bool},
+             +ih: {(Bool.not(ht) || bk.ne(f2)) == True{} : Bool}) ->
+            {(Bool.not((a && i) || ht) || bk.ne(bk.parts.go(Nat.is_eq(bk.cls.of(a, z && i), 2n), o, f2))) == True{} : Bool}:
+  match z:
+    case False{}:
+      absurd({(Bool.not((a && i) || ht) || bk.ne(bk.parts.go(Nat.is_eq(bk.cls.of(a, False{} && i), 2n), o, f2))) == True{} : Bool}, ft_empty(hz))
+    case True{}:
+      match a:
+        case True{}:
+          match i:
+            case True{}:
+              {==}
+            case False{}:
+              ih
+        case False{}:
+          ih
+
+def bq.ne2(ps: +List<tm.Op>, +w: Nat, +wo: Nat, +hz: {tm.nz(wo) == True{} : Bool}) ->
+          {(Bool.not(bk.has_op(w, wo, ps)) || bk.ne(bk.filt(ps, w, wo, 2n))) == True{} : Bool}:
+  match ps:
+    case Nil{}:
+      {==}
+    case Con{+o, +t}:
+      bq.ne_go(tm.nz(wo), Nat.is_eq(tm.op.act(o), w), Nat.is_eq(tm.op.id(o), wo), bk.has_op(w, wo, t), o,
+               bk.filt(t, w, wo, 2n), hz, bq.ne2(t, w, wo, hz))
+
+def bq.imp(hb: Bool, nb: Bool, +h: {hb == True{} : Bool}, +p: {(Bool.not(hb) || nb) == True{} : Bool}) -> {nb == True{} : Bool}:
+  match hb:
+    case True{}:
+      p
+    case False{}:
+      absurd({nb == True{} : Bool}, ft_empty(h))
+
+def bq.last_all(xs: +List<tm.Op>, +d: Nat, +wo: Nat,
+                +h1: {bk.all_id(xs, wo) == True{} : Bool},
+                +h2: {Nat.is_eq(d, wo) == True{} : Bool}) -> {Nat.is_eq(bk.last_id(xs, d), wo) == True{} : Bool}:
+  match xs:
+    case Nil{}:
+      h2
+    case Con{+o, +t}:
+      bq.last_all(t, tm.op.id(o), wo, and_r(Nat.is_eq(tm.op.id(o), wo), bk.all_id(t, wo), h1),
+                  and_l(Nat.is_eq(tm.op.id(o), wo), bk.all_id(t, wo), h1))
+
+def bq.last_ne(xs: +List<tm.Op>, +d: Nat, +wo: Nat,
+               +h1: {bk.all_id(xs, wo) == True{} : Bool},
+               +hne: {bk.ne(xs) == True{} : Bool}) -> {Nat.is_eq(bk.last_id(xs, d), wo) == True{} : Bool}:
+  match xs:
+    case Nil{}:
+      absurd({Nat.is_eq(bk.last_id(Nil{}, d), wo) == True{} : Bool}, ft_empty(hne))
+    case Con{+o, +t}:
+      bq.last_all(t, tm.op.id(o), wo, and_r(Nat.is_eq(tm.op.id(o), wo), bk.all_id(t, wo), h1),
+                  and_l(Nat.is_eq(tm.op.id(o), wo), bk.all_id(t, wo), h1))
+
+def Laws.bucket_winner_op_last(ps, w, wo, hn, h):
+  Equal.trans(Nat, bk.last_id(bk.reorder(ps, w, wo), 0n),
+              bk.last_id(bk.app(bk.filt(ps, w, wo, 1n), bk.filt(ps, w, wo, 2n)), bk.last_id(bk.filt(ps, w, wo, 0n), 0n)),
+              wo,
+              bq.last_app(bk.filt(ps, w, wo, 0n), bk.app(bk.filt(ps, w, wo, 1n), bk.filt(ps, w, wo, 2n)), 0n),
+              Equal.trans(Nat, bk.last_id(bk.app(bk.filt(ps, w, wo, 1n), bk.filt(ps, w, wo, 2n)), bk.last_id(bk.filt(ps, w, wo, 0n), 0n)),
+                          bk.last_id(bk.filt(ps, w, wo, 2n), bk.last_id(bk.filt(ps, w, wo, 1n), bk.last_id(bk.filt(ps, w, wo, 0n), 0n))),
+                          wo,
+                          bq.last_app(bk.filt(ps, w, wo, 1n), bk.filt(ps, w, wo, 2n), bk.last_id(bk.filt(ps, w, wo, 0n), 0n)),
+                          nat_is_eq_eq(bk.last_id(bk.filt(ps, w, wo, 2n), bk.last_id(bk.filt(ps, w, wo, 1n), bk.last_id(bk.filt(ps, w, wo, 0n), 0n))), wo,
+                                       bq.last_ne(bk.filt(ps, w, wo, 2n), bk.last_id(bk.filt(ps, w, wo, 1n), bk.last_id(bk.filt(ps, w, wo, 0n), 0n)), wo,
+                                                  bq.all2(ps, w, wo),
+                                                  bq.imp(bk.has_op(w, wo, ps), bk.ne(bk.filt(ps, w, wo, 2n)), h, bq.ne2(ps, w, wo, hn))))))
+
+def Laws.bucket_unbound_withholds(ops, w, wo, h):
+  %Equal.sym(Bool, bk.binds(bk.parts(ops, ops), w, wo), False{}, h) :
+    {bk.plan.go(_, ops, bk.parts(ops, ops), w, wo) == bk.keep(ops, ops) : List<Nat>}
+  {==}
+
+def bq.ok(fs: List<Bool>, xs: +List<tm.Op>, +rs: +List<tm.Op>) -> {bk.others(fs, bk.fill(fs, xs, rs)) == bk.keepf(fs, xs) : List<Nat>}:
+  match fs xs:
+    case Con{True{}, ft} Con{+o, +t}:
+      bq.ok(ft, t, bk.rtail(rs))
+    case Con{False{}, ft} Con{+o, +t}:
+      Equal.cong(List<Nat>, List<Nat>, u => Con{tm.op.id(o), u}, bk.others(ft, bk.fill(ft, t, rs)), bk.keepf(ft, t), bq.ok(ft, t, rs))
+    case Con{True{}, ft} Nil{}:
+      {==}
+    case Con{False{}, ft} Nil{}:
+      {==}
+    case Nil{} Con{+o, +t}:
+      {==}
+    case Nil{} Nil{}:
+      {==}
+
+def bq.kf(+all: +List<tm.Op>, xs: +List<tm.Op>) -> {bk.keepf(bk.flags(all, xs), xs) == bk.keep(all, xs) : List<Nat>}:
+  match xs:
+    case Nil{}:
+      {==}
+    case Con{+o, +t}:
+      Equal.cong(List<Nat>, List<Nat>, u => bk.keep.go(bk.conf_any(o, all), o, u), bk.keepf(bk.flags(all, t), t), bk.keep(all, t), bq.kf(all, t))
+
+def Laws.bucket_bound_keeps_others(ops, w, wo, h):
+  %Equal.sym(Bool, bk.binds(bk.parts(ops, ops), w, wo), True{}, h) :
+    {bk.others(bk.flags(ops, ops), bk.plan.go(_, ops, bk.parts(ops, ops), w, wo)) == bk.keep(ops, ops) : List<Nat>}
+  Equal.trans(List<Nat>, bk.others(bk.flags(ops, ops), bk.fill(bk.flags(ops, ops), ops, bk.reorder(bk.parts(ops, ops), w, wo))),
+              bk.keepf(bk.flags(ops, ops), ops), bk.keep(ops, ops),
+              bq.ok(bk.flags(ops, ops), ops, bk.reorder(bk.parts(ops, ops), w, wo)),
+              bq.kf(ops, ops))
