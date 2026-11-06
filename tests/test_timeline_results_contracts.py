@@ -58,6 +58,7 @@ from lawvm.core.temporary_expiry_presence import TemporaryExpiryPresenceAccount
 from lawvm.core.timeline_plan import (
     TimelineCompilationPlan,
     TimelineDiagnosticExplanation,
+    TimelinePlanEvent,
     TimelinePlanOperationIdentity,
     TimelinePlanOperationRef,
     TIMELINE_PLAN_OPERATION_IDENTITY_UNAVAILABLE,
@@ -587,8 +588,13 @@ def test_timeline_q2_execution_selection_is_captured_before_incumbent_fold() -> 
     assert execution_account.prewrite_plan.selected_operation_order[0].operation_id == "effective-date-op"
     outcome = execution_account.operation_executions[0]
     assert outcome.occurrence_ref.occurrence_coordinate == 0
+    assert outcome.named_binding is not None
     assert outcome.named_binding.bound_target == address
-    assert outcome.prestate.versions[0].content.text == "old"
+    assert type(outcome.prestate) is ProvisionTimeline
+    prestate_content = outcome.prestate.versions[0].content
+    assert prestate_content is not None
+    assert prestate_content.text == "old"
+    assert type(execution_account.event_executions[0].plan_occurrence) is TimelinePlanEvent
     assert execution_account.event_executions[0].plan_occurrence.event_id == "effective-date-event"
     assert execution_account.executes_versions is True
     assert execution_account.authorizes_mutation is False
@@ -4162,6 +4168,7 @@ def test_timeline_observer_failure_is_unavailable_without_mutating_timelines() -
     assert owned.prewrite_plan.input_account_root != "not-a-root"
     assert owned.plan_observation is None
     assert len(owned.prewrite_plan.operation_members) == len(owned.execution_account.original_operations)
+    assert owned.prewrite_plan.operation_members[0].selection_row is not None
     assert owned.prewrite_plan.operation_members[0].selection_row.operation is operation
     assert owned.prewrite_plan.selected_operation_order
     assert owned.prewrite_plan.selected_operation_order[0].occurrence_index == 0
@@ -5265,18 +5272,23 @@ def test_diagnostic_projection_cannot_change_actual_plan_execution_or_pit(monkey
     assert observed.timelines == baseline.timelines
     assert observed.issues == baseline.issues
     assert observed.frozen_output_product == baseline.frozen_output_product
+    assert baseline.version_index_account is not None
+    assert observed.version_index_account is not None
     before = baseline.version_index_account.execution_account
     after = observed.version_index_account.execution_account
     assert tuple((row.occurrence_ref, row.disposition, row.deltas) for row in after.operation_executions) == tuple(
         (row.occurrence_ref, row.disposition, row.deltas) for row in before.operation_executions)
     assert [ref.operation_id for ref in after.prewrite_plan.selected_operation_order] == ["producer", "dependent"]
+    actual_pit = None
     for instant in ("2024-12-31", "2025-01-01", "2025-01-02"):
         actual_pit = timeline_module.materialize_compiled_pit_ex(observed, instant, base=base)
         baseline_pit = timeline_module.materialize_compiled_pit_ex(baseline, instant, base=base)
         assert actual_pit.statute == baseline_pit.statute
         assert actual_pit.issues == baseline_pit.issues
         assert actual_pit.account == baseline_pit.account
+    assert actual_pit is not None
     assert any(issue.kind == "cross_source_same_moment_selection_conflict" for issue in actual_pit.issues)
+    assert observed.timeline_plan is not None
     if mutation == "order":
         assert [ref.operation_id for ref in observed.timeline_plan.selected_operation_order] == ["dependent", "producer"]
     elif mutation == "date":
@@ -5298,6 +5310,7 @@ def test_no_legacy_observation_graph_on_default_actual_plan_path(monkeypatch):
     assert not hasattr(timeline_module, "_TimelineExecutionSelection")
     compiled = compile_timelines_ex(base, list(operations), temporal_events=events)
     assert compiled.timeline_plan is None
+    assert compiled.version_index_account is not None
     assert compiled.version_index_account.execution_account.prewrite_plan.selected_operation_order
     assert all(row.disposition is TimelineVersionExecutionDisposition.EXECUTED
         for row in compiled.version_index_account.execution_account.operation_executions)
@@ -5344,6 +5357,7 @@ def test_incumbent_source_sequence_is_only_a_same_moment_order_constraint():
     later = dc_replace(operations[0], sequence=0)
     earlier_event = dc_replace(events[1], effective="2024-01-01", source=earlier.source)
     compiled = compile_timelines_ex(base, [later, earlier], temporal_events=(events[0], earlier_event))
+    assert compiled.version_index_account is not None
     plan = compiled.version_index_account.execution_account.prewrite_plan
     assert [ref.operation_id for ref in plan.selected_operation_order] == ["dependent", "producer"]
     pit = timeline_module.materialize_compiled_pit_ex(compiled, "2024-06-01", base=base)
@@ -5358,6 +5372,8 @@ def test_actual_plan_uses_admitted_temporal_account_and_observer_keeps_full_inpu
     proposal = dc_replace(events[0], source=dc_replace(events[0].source,
         authority_layer="proposal", legal_status="pending_condition", branch_id="branch", scenario_id="scenario"))
     compiled = compile_timelines_ex(base, [operation], temporal_events=(proposal,), include_plan=True)
+    assert compiled.version_index_account is not None
+    assert compiled.timeline_plan is not None
     actual = compiled.version_index_account.execution_account
     assert actual.prewrite_plan.operation_members[0].info.effective == ""
     assert actual.prewrite_plan.operation_members[0].info.selected_event_ids == ()
