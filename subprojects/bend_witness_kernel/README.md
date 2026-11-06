@@ -254,10 +254,12 @@ path against the kernel's `allowed_prefixes`, which mirror
 | `boundary_remove_explained` | Remove (production REPEAL / remove_at) | parent of the target |
 | `boundary_insert_explained` | InsertAfter (production INSERT) | the container |
 | `boundary_replace_rekey_explained` | key-changing Replace | parent of the target |
+| `boundary_replace_same_key_explained` (via `confined_replace_same_key`) | same-key Replace | the target itself |
 
-Same-key Replace (allowed = the target itself) is an OPEN frontier: the
-confinement laws only reach the parent, so no law is claimed.  RENUMBER /
-MOVE (two-container migration prefixes) are not modeled.
+`confined_replace_same_key` sharpens `confined_replace` when the payload
+keeps the target's raw key: every emitted path extends the target path,
+because the parent's child-key sequence is unchanged and the parent never
+emits.  RENUMBER / MOVE (two-container migration prefixes) are not modeled.
 
 `boundary_receipt_differential`: production `tree_ops` writes and
 `build_operation_mutation_boundary_report` with the real
@@ -268,9 +270,13 @@ unresolved/refused rows are counted as n/a, any other production exception
 fails) the model's diff+partition on the PRODUCTION before/after pair
 agrees with production on "unexplained is empty".  The 6 adverse rows
 (write under host 1, declared under host 4) are flagged by both.  On 336
-of the 347 rows where the law premises hold, the model's own write equals
-the production write, so the proved conclusion transfers to that
-production write.  The 11 premise-holding rows where the writes differ are
+of the 347 rows where the law premises hold (including the replace key
+premise, evaluated per row), the model's own write equals the production
+write, so the proved conclusion transfers to that production write (80
+same-key replace, 80 rekey replace, 80 repeal, 96 insert).  On every write
+row the model's `allowed_prefixes` equals production
+`operation_storage_boundary_prefixes` for the real `LegalOperation`
+(443/443), so the law's boundary is production's, not a transcription.  The 11 premise-holding rows where the writes differ are
 measured and printed: unwitnessed production primitives resolve a raw
 `"2."` step to the first normalized match `"2"` (writing a node whose raw
 label differs from the declared step — the known collision class the
@@ -372,8 +378,8 @@ SHA-256 recipes themselves are not modeled (no collision-freedom claim).
 
 | area | law(s) | status |
 | --- | --- | --- |
-| mutation boundary (§1.0) | `boundary_remove_explained`, `boundary_insert_explained`, `boundary_replace_rekey_explained` | proved; production-differential |
-| mutation boundary (§1.0) | same-key Replace, RENUMBER/MOVE | open frontier, no law |
+| mutation boundary (§1.0) | `boundary_remove_explained`, `boundary_insert_explained`, `boundary_replace_rekey_explained`, `boundary_replace_same_key_explained` | proved; production-differential |
+| mutation boundary (§1.0) | RENUMBER/MOVE | open frontier, no law |
 | transition protocol | `derive_*`, `seam_*` (8 laws) | proved; production-differential |
 | transition protocol | `seam_stale_not_adopted` | proved; MODEL-ONLY |
 | selection | `index_lookup_agrees`, `scoped_index_agrees` | proved; production-differential (production no-index scoped traversal diverges: disclosed) |

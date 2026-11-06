@@ -489,3 +489,31 @@ law scoped_index_agrees:
   for +ks: kernel.Step
   for +kt: kernel.Step
   {query.look_scoped(query.idx(t, Nil{}), ks, kt) == query.trav_sc(t, Nil{}, ks, kt) : +List<kernel.Path()>}
+
+# ---------------------------------------------------------------------------
+# Same-key Replace (allowed prefix = the target itself).  When the payload
+# keeps the target's raw key, every emitted changed path extends the target
+# path, and the receipt has no unexplained path against [spine].
+# ---------------------------------------------------------------------------
+
+law confined_replace_same_key:
+  for +t: kernel.Tree
+  for +s: kernel.Path()
+  for +c: kernel.Tree
+  for +q: kernel.Path()
+  {kernel.wf(t) == True{} : Bool} ->
+  {kernel.unique_walk(t, s) == True{} : Bool} ->
+  {kernel.nodup_spine(t, s) == True{} : Bool} ->
+  {kernel.repl_same_key(c, s) == True{} : Bool} ->
+  {kernel.mem_path(q, kernel.diff(t, kernel.ws(t, s, kernel.Replace{c}))) == True{} : Bool} ->
+  {kernel.is_prefix(s, q) == True{} : Bool}
+
+law boundary_replace_same_key_explained:
+  for +t: kernel.Tree
+  for +s: kernel.Path()
+  for +c: kernel.Tree
+  {kernel.wf(t) == True{} : Bool} ->
+  {kernel.unique_walk(t, s) == True{} : Bool} ->
+  {kernel.nodup_spine(t, s) == True{} : Bool} ->
+  {kernel.repl_same_key(c, s) == True{} : Bool} ->
+  {kernel.ppart.un(kernel.partition(kernel.diff(t, kernel.ws(t, s, kernel.Replace{c})), kernel.allowed_prefixes(kernel.Replace{c}, s))) == Nil{} : +List<kernel.Path()>}

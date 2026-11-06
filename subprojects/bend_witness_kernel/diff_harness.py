@@ -644,9 +644,9 @@ def _boundary_check(IRNode, IRNodeKind, T, fails):
     # two-host trees: the adverse rows write under host 1 but declare host 4
     twohost = [rt((sec("1", "", (sec(c),)), sec("4", "", (sec(c),)))) for c in labels]
     rows, na, terms, indicators_c, indicators_p, adverse_unexpl = 0, 0, [], [], [], 0
-    gap_ind, gap_rows, unexpected = [], [], []
+    gap_ind, gap_rows, unexpected, pref_terms = [], [], [], []
 
-    def record(t, after, op, kind, spine, model_e, path):
+    def record(t, after, op, kind, spine, model_e, path, kprem=None):
         nonlocal rows, adverse_unexpl
         report = MB.build_operation_mutation_boundary_report(t, after, op)
         rows += 1
@@ -659,9 +659,14 @@ def _boundary_check(IRNode, IRNodeKind, T, fails):
         terms.append(f"beq(kernel.paths_empty(kernel.ppart.un(kernel.partition(kernel.diff({t0}, {a0}), {al_src}))), {_bbool(prod_empty)})")
         if model_e is not None:
             prem = f"(kernel.wf({t0}) && (kernel.unique_walk({t0}, {s0}) && kernel.nodup_spine({t0}, {s0})))"
+            if kprem is not None:   # same-key / key-changing replace premise, checked, not assumed
+                prem = f"({prem} && {kprem})"
             same = f"Nat.is_eq(kernel.paths_length(kernel.diff_positional(kernel.ws({t0}, {s0}, {model_e}), {a0}, Nil{{}})), 0n)"
             indicators_p.append(prem)
             indicators_c.append(f"({prem} && {same})")
+            # the model's allowed_prefixes must BE production's
+            # operation_storage_boundary_prefixes for this op (not by construction)
+            pref_terms.append(f"query.plist_eq(kernel.allowed_prefixes({model_e}, {s0}), {al_src})")
             gap_ind.append(f"({prem} && Bool.not({same}))")
             gap_rows.append((kind, tuple(c.label for c in t.children), path))
 
@@ -695,7 +700,11 @@ def _boundary_check(IRNode, IRNodeKind, T, fails):
                         op = LegalOperation(op_id="mb", sequence=1, action=StructuralAction.REPLACE,
                                             target=LegalAddress(path=path), payload=payload)
                         model_e, spine = f"kernel.Replace{{{_btree(payload)}}}", path
-                    record(t, after, op, kind, spine, model_e, path)
+                    kp = None
+                    if kind.startswith("replace"):
+                        rsk = f"kernel.repl_same_key({_btree(payload)}, {_bpath(path)})"
+                        kp = rsk if kind == "replace_same" else f"Bool.not({rsk})"
+                    record(t, after, op, kind, spine, model_e, path, kp)
                 except ValueError:
                     na += 1          # production refuses (ambiguous anchor): declared n/a
                 except Exception as e:  # disqualifies; never silently counted
@@ -714,6 +723,13 @@ def _boundary_check(IRNode, IRNodeKind, T, fails):
     ok, out = _bend_eval(_bend_conj(terms))
     n_prem = _bend_nat(_nat_sum(indicators_p))
     n_same = _bend_nat(_nat_sum(indicators_c))
+    pok, pout = _bend_eval(_bend_conj(pref_terms))
+    sok, sout = _bend_eval("def main() -> +List<Bool>:\n  " + " <> ".join(indicators_c) + " <> Nil{}\n")
+    sflags = [tok == "True{}" for tok in sout.strip().strip("[]").split(", ")] if sout.startswith("[") else []
+    same_by_kind = {}
+    for f, (kind, _sibs, _path) in zip(sflags, gap_rows):
+        if f:
+            same_by_kind[kind] = same_by_kind.get(kind, 0) + 1
     gok, gout = _bend_eval("def main() -> +List<Bool>:\n  " + " <> ".join(gap_ind) + " <> Nil{}\n")
     flags = [tok == "True{}" for tok in gout.strip().strip("[]").split(", ")] if gout.startswith("[") else []
     gaps = {}
@@ -723,12 +739,16 @@ def _boundary_check(IRNode, IRNodeKind, T, fails):
                 key = f"{kind}:{'/'.join(s or '' for s in sibs)}@{path[-1][1]}"
                 gaps[key] = gaps.get(key, 0) + 1
     complete = (not unexpected and rows == len(terms) and rows > 0
-                and adverse_unexpl == len(twohost) and len(flags) == len(gap_rows))
+                and adverse_unexpl == len(twohost) and len(flags) == len(gap_rows)
+                and pok and len(pref_terms) == len(gap_rows) and len(sflags) == len(gap_rows))
     _report("boundary_receipt_differential", ok and complete and n_prem is not None and n_same is not None,
             f"{rows} applicable rows compared ({na} declared n/a: unresolved/refused), model "
             f"accounting == production report on all; adverse misdeclared rows flagged "
             f"{adverse_unexpl}/{len(twohost)}; law premises hold on {n_prem}/{len(indicators_p)} write "
-            f"rows, model write == production write on {n_same} of those; premise-holding rows "
+            f"rows, model write == production write on {n_same} of those {same_by_kind} (each such "
+            f"row is covered by the proved boundary law for its kind); model allowed_prefixes == "
+            f"production operation_storage_boundary_prefixes on {len(pref_terms) if pok else 'NOT all'}/"
+            f"{len(pref_terms)} write rows; premise-holding rows "
             f"where the writes differ: {gaps}; unexpected={unexpected[:1]} "
             f"({out[:30] if ok else out})", fails)
 
