@@ -678,10 +678,25 @@ def test_whole_documentary_atoms_cannot_be_stripped(native, documentary, affix):
         for changed_text in (affix + text, text + affix):
             units = dict(original_units)
             units[row.unit_id] = replace(units[row.unit_id], text=changed_text)
-            args = dict(unit_id=row.unit_id, section_eid=None, channel=scope.CoverageChannel.ELEMENT_TEXT,
-                        text=changed_text, work_id=WORK, revision_id=row.revision_id)
-            assert claims.propose_documentary_evidence_in_units(units, **args) is None
-            assert claims.check_documentary_evidence_in_units(units, row.construction_ref, **args) is scope.DocumentaryCheckResult.NOT_APPLICABLE
+            assert claims.propose_documentary_evidence_in_units(
+                units,
+                unit_id=row.unit_id,
+                section_eid=None,
+                channel=scope.CoverageChannel.ELEMENT_TEXT,
+                text=changed_text,
+                work_id=WORK,
+                revision_id=row.revision_id,
+            ) is None
+            assert claims.check_documentary_evidence_in_units(
+                units,
+                row.construction_ref,
+                unit_id=row.unit_id,
+                section_eid=None,
+                channel=scope.CoverageChannel.ELEMENT_TEXT,
+                text=changed_text,
+                work_id=WORK,
+                revision_id=row.revision_id,
+            ) is scope.DocumentaryCheckResult.NOT_APPLICABLE
 
 
 def test_explicit_census_profile_keeps_historical_rows(native, capture, documentary):
