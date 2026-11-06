@@ -4434,3 +4434,492 @@ def Laws.full_root_refines_v0(a, b, h):
 
 def Laws.v0_conflates_restrict_start_date():
   {==}
+
+# ---------------------------------------------------------------------------
+# scoped_index_agrees.  S = scope entries, P = target entries of the index.
+#   (A) filtering P by `anc` is the semantic scoped traversal (local induction);
+#   (B) keep_scoped(P, S) == that filter, given pointwise
+#       any_strict(S, p) <-> anc(ks, p):
+#       sound    — every S entry's last step normalizes to ks (qs.LL), so a
+#                  strict raw prefix in S is a matching strict ancestor;
+#       complete — every matching strict ancestor's raw path is in S (qs.G,
+#                  carrying the context invariant cov(S, base)).
+# ---------------------------------------------------------------------------
+
+def qs.filt(+ks: kernel.Step, ps: +List<kernel.Path()>) -> +List<kernel.Path()>:
+  match ps:
+    case Nil{}:
+      Nil{}
+    case Con{+p, +t}:
+      query.hit(query.anc(ks, p), p, qs.filt(ks, t))
+
+def qs.lng(+ks: kernel.Step, t: kernel.Path(), +h: kernel.Step) -> Bool:
+  match t:
+    case Nil{}:
+      kernel.step_eq(ks, query.nstep(h))
+    case Con{+h2, +t2}:
+      qs.lng(ks, t2, h2)
+
+def qs.last_norm(+ks: kernel.Step, q: kernel.Path()) -> Bool:
+  match q:
+    case Nil{}:
+      False{}
+    case Con{+h, +t}:
+      qs.lng(ks, t, h)
+
+def qs.all_last(+ks: kernel.Step, ss: +List<kernel.Path()>) -> Bool:
+  match ss:
+    case Nil{}:
+      True{}
+    case Con{+q, +t}:
+      qs.last_norm(ks, q) && qs.all_last(ks, t)
+
+def qs.all_imp(+ks: kernel.Step, +s: +List<kernel.Path()>, ps: +List<kernel.Path()>) -> Bool:
+  match ps:
+    case Nil{}:
+      True{}
+    case Con{+p, +t}:
+      query.imp(query.anc(ks, p), query.any_strict(s, p)) && qs.all_imp(ks, s, t)
+
+def qs.pre_in(ss: +List<kernel.Path()>, +b: kernel.Path()) -> Bool:
+  match ss:
+    case Nil{}:
+      False{}
+    case Con{+q, +t}:
+      kernel.is_prefix(q, b) || qs.pre_in(t, b)
+
+# Bool plumbing
+def qs.imp_intro(+a: Bool, +b: Bool, f: {a == True{} : Bool} -> {b == True{} : Bool}) -> {query.imp(a, b) == True{} : Bool}:
+  match a:
+    case True{}:
+      f({==})
+    case False{}:
+      {==}
+
+def qs.imp_elim(+a: Bool, +b: Bool, h: {query.imp(a, b) == True{} : Bool}, ha: {a == True{} : Bool}) -> {b == True{} : Bool}:
+  match a:
+    case True{}:
+      h
+    case False{}:
+      absurd({b == True{} : Bool}, ft_empty(ha))
+
+def qs.bool_eq(+a: Bool, +b: Bool, h1: {query.imp(b, a) == True{} : Bool}, f: {a == True{} : Bool} -> {b == True{} : Bool}) -> {a == b : Bool}:
+  match a:
+    case True{}:
+      Equal.sym(Bool, b, True{}, f({==}))
+    case False{}:
+      match b:
+        case True{}:
+          absurd({False{} == True{} : Bool}, ft_empty(h1))
+        case False{}:
+          {==}
+
+def qs.or_false(+x: Bool) -> {(x || False{}) == x : Bool}:
+  match x:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
+
+def qs.or_assoc(+x: Bool, +y: Bool, +z: Bool) -> {(x || (y || z)) == ((x || y) || z) : Bool}:
+  match x:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
+
+# keep_scoped with no scopes is empty; scoped_or_empty is keep_scoped
+def qs.keep_nil(ps: +List<kernel.Path()>) -> {query.keep_scoped(ps, Nil{}) == Nil{} : +List<kernel.Path()>}:
+  match ps:
+    case Nil{}:
+      {==}
+    case Con{+p, +t}:
+      qs.keep_nil(t)
+
+def qs.soe(ss: +List<kernel.Path()>, +ps: +List<kernel.Path()>) -> {query.scoped_or_empty(ss, ps) == query.keep_scoped(ps, ss) : +List<kernel.Path()>}:
+  match ss:
+    case Nil{}:
+      Equal.sym(+List<kernel.Path()>, query.keep_scoped(ps, Nil{}), Nil{}, qs.keep_nil(ps))
+    case Con{+h, +t}:
+      {==}
+
+# path-extension facts for p = base ++ [s]
+def qs.lng_ext(+ks: kernel.Step, bt: kernel.Path(), +x: kernel.Step, +s: kernel.Step) -> {qs.lng(ks, kernel.steps_append(bt, s <> Nil{}), x) == kernel.step_eq(ks, query.nstep(s)) : Bool}:
+  match bt:
+    case Nil{}:
+      {==}
+    case Con{+c, +ct}:
+      qs.lng_ext(ks, ct, c, s)
+
+def qs.ln_ext(+ks: kernel.Step, base: kernel.Path(), +s: kernel.Step) -> {qs.last_norm(ks, kernel.steps_append(base, s <> Nil{})) == kernel.step_eq(ks, query.nstep(s)) : Bool}:
+  match base:
+    case Nil{}:
+      {==}
+    case Con{+b, +bt}:
+      qs.lng_ext(ks, bt, b, s)
+
+def qs.ancg_ext(+ks: kernel.Step, bt: kernel.Path(), +x: kernel.Step, +s: kernel.Step) -> {query.anc.go(ks, kernel.steps_append(bt, s <> Nil{}), x) == query.any_norm(ks, x <> bt) : Bool}:
+  match bt:
+    case Nil{}:
+      {==}
+    case Con{+c, +ct}:
+      %Equal.sym(Bool, query.anc.go(ks, kernel.steps_append(ct, s <> Nil{}), c), query.any_norm(ks, c <> ct), qs.ancg_ext(ks, ct, c, s)) : {(kernel.step_eq(ks, query.nstep(x)) || _) == (kernel.step_eq(ks, query.nstep(x)) || query.any_norm(ks, c <> ct)) : Bool}
+      {==}
+
+def qs.anc_ext(+ks: kernel.Step, base: kernel.Path(), +s: kernel.Step) -> {query.anc(ks, kernel.steps_append(base, s <> Nil{})) == query.any_norm(ks, base) : Bool}:
+  match base:
+    case Nil{}:
+      {==}
+    case Con{+b, +bt}:
+      qs.ancg_ext(ks, bt, b, s)
+
+def qs.an_ext(+ks: kernel.Step, base: kernel.Path(), +s: kernel.Step) -> {query.any_norm(ks, kernel.steps_append(base, s <> Nil{})) == (query.any_norm(ks, base) || kernel.step_eq(ks, query.nstep(s))) : Bool}:
+  match base:
+    case Nil{}:
+      qs.or_false(kernel.step_eq(ks, query.nstep(s)))
+    case Con{+b, +bt}:
+      %Equal.sym(Bool, query.any_norm(ks, kernel.steps_append(bt, s <> Nil{})), (query.any_norm(ks, bt) || kernel.step_eq(ks, query.nstep(s))), qs.an_ext(ks, bt, s)) : {(kernel.step_eq(ks, query.nstep(b)) || _) == ((kernel.step_eq(ks, query.nstep(b)) || query.any_norm(ks, bt)) || kernel.step_eq(ks, query.nstep(s))) : Bool}
+      qs.or_assoc(kernel.step_eq(ks, query.nstep(b)), query.any_norm(ks, bt), kernel.step_eq(ks, query.nstep(s)))
+
+def qs.nk(+h: kernel.Tree) -> {query.nkey(h) == query.nstep(kernel.key_of(h)) : kernel.Step}:
+  match h:
+    case kernel.N{+kind, +label, +text, +attrs, +kids}:
+      {==}
+    case kernel.K{+a, +b}:
+      {==}
+    case kernel.E{}:
+      {==}
+
+def qs.nk_back(+ks: kernel.Step, +h: kernel.Tree, r: {kernel.step_eq(ks, query.nstep(kernel.key_of(h))) == True{} : Bool}) -> {kernel.step_eq(ks, query.nkey(h)) == True{} : Bool}:
+  %Equal.sym(kernel.Step, query.nkey(h), query.nstep(kernel.key_of(h)), qs.nk(h)) : {kernel.step_eq(ks, _) == True{} : Bool}
+  r
+
+def qs.nk_fwd(+ks: kernel.Step, +h: kernel.Tree, r: {kernel.step_eq(ks, query.nkey(h)) == True{} : Bool}) -> {kernel.step_eq(ks, query.nstep(kernel.key_of(h))) == True{} : Bool}:
+  %qs.nk(h) : {kernel.step_eq(ks, _) == True{} : Bool}
+  r
+
+def qs.seq_tr(+ks: kernel.Step, +a: kernel.Step, +b: kernel.Step, e: {a == b : kernel.Step}, h: {kernel.step_eq(ks, query.nstep(a)) == True{} : Bool}) -> {kernel.step_eq(ks, query.nstep(b)) == True{} : Bool}:
+  %e : {kernel.step_eq(ks, query.nstep(_)) == True{} : Bool}
+  h
+
+# soundness: a strict raw prefix whose last step normalizes to ks is a
+# matching strict ancestor
+def qs.spg(+ks: kernel.Step, qt: kernel.Path(), +qh: kernel.Step, pt: kernel.Path(), +ph: kernel.Step,
+           hl: {qs.lng(ks, qt, qh) == True{} : Bool},
+           +hp: {(kernel.step_eq(qh, ph) && query.strict_prefix(qt, pt)) == True{} : Bool}) -> {query.anc.go(ks, pt, ph) == True{} : Bool}:
+  match qt:
+    case Nil{}:
+      match pt:
+        case Nil{}:
+          absurd({query.anc.go(ks, Nil{}, ph) == True{} : Bool}, ft_empty(and_r(kernel.step_eq(qh, ph), False{}, hp)))
+        case Con{+p2, +pt2}:
+          or_self_l(kernel.step_eq(ks, query.nstep(ph)), query.anc.go(ks, pt2, p2),
+                    qs.seq_tr(ks, qh, ph, step_eq_eq(qh, ph, and_l(kernel.step_eq(qh, ph), True{}, hp)), hl))
+    case Con{+q2, +qt2}:
+      match pt:
+        case Nil{}:
+          absurd({query.anc.go(ks, Nil{}, ph) == True{} : Bool}, ft_empty(and_r(kernel.step_eq(qh, ph), False{}, hp)))
+        case Con{+p2, +pt2}:
+          or_self_r(kernel.step_eq(ks, query.nstep(ph)), query.anc.go(ks, pt2, p2),
+                    qs.spg(ks, qt2, q2, pt2, p2, hl,
+                           and_r(kernel.step_eq(qh, ph), kernel.step_eq(q2, p2) && query.strict_prefix(qt2, pt2), hp)))
+
+def qs.sp_anc(+ks: kernel.Step, q: kernel.Path(), p: kernel.Path(),
+              hl: {qs.last_norm(ks, q) == True{} : Bool},
+              hp: {query.strict_prefix(q, p) == True{} : Bool}) -> {query.anc(ks, p) == True{} : Bool}:
+  match q:
+    case Nil{}:
+      absurd({query.anc(ks, p) == True{} : Bool}, ft_empty(hl))
+    case Con{+qh, +qt}:
+      match p:
+        case Nil{}:
+          absurd({query.anc(ks, Nil{}) == True{} : Bool}, ft_empty(hp))
+        case Con{+ph, +pt}:
+          qs.spg(ks, qt, qh, pt, ph, hl, hp)
+
+def qs.sound(+ks: kernel.Step, ss: +List<kernel.Path()>, +p: kernel.Path(),
+             +hS: {qs.all_last(ks, ss) == True{} : Bool},
+             +h: {query.any_strict(ss, p) == True{} : Bool}) -> {query.anc(ks, p) == True{} : Bool}:
+  match ss:
+    case Nil{}:
+      absurd({query.anc(ks, p) == True{} : Bool}, ft_empty(h))
+    case Con{+q, +st}:
+      or_elim({query.anc(ks, p) == True{} : Bool}, query.strict_prefix(q, p), query.any_strict(st, p), h,
+              l => qs.sp_anc(ks, q, p, and_l(qs.last_norm(ks, q), qs.all_last(ks, st), hS), l),
+              r => qs.sound(ks, st, p, and_r(qs.last_norm(ks, q), qs.all_last(ks, st), hS), r))
+
+# (B) keep_scoped is the anc-filter under pointwise agreement
+def qs.B(+ks: kernel.Step, +ss: +List<kernel.Path()>, ps: +List<kernel.Path()>,
+         +hS: {qs.all_last(ks, ss) == True{} : Bool},
+         +hP: {qs.all_imp(ks, ss, ps) == True{} : Bool}) -> {query.keep_scoped(ps, ss) == qs.filt(ks, ps) : +List<kernel.Path()>}:
+  match ps:
+    case Nil{}:
+      {==}
+    case Con{+p, +t}:
+      %Equal.sym(Bool, query.any_strict(ss, p), query.anc(ks, p), qs.bool_eq(query.any_strict(ss, p), query.anc(ks, p), and_l(query.imp(query.anc(ks, p), query.any_strict(ss, p)), qs.all_imp(ks, ss, t), hP), x => qs.sound(ks, ss, p, hS, x))) : {query.hit(_, p, query.keep_scoped(t, ss)) == query.hit(query.anc(ks, p), p, qs.filt(ks, t)) : +List<kernel.Path()>}
+      %Equal.sym(+List<kernel.Path()>, query.keep_scoped(t, ss), qs.filt(ks, t), qs.B(ks, ss, t, hS, and_r(query.imp(query.anc(ks, p), query.any_strict(ss, p)), qs.all_imp(ks, ss, t), hP))) : {query.hit(query.anc(ks, p), p, _) == query.hit(query.anc(ks, p), p, qs.filt(ks, t)) : +List<kernel.Path()>}
+      {==}
+
+# (A) the anc-filter of the target entries is the semantic traversal
+def qs.filt_hit(+ks: kernel.Step, b: Bool, +p: kernel.Path(), +r: +List<kernel.Path()>) -> {qs.filt(ks, query.hit(b, p, r)) == query.hit(b && query.anc(ks, p), p, qs.filt(ks, r)) : +List<kernel.Path()>}:
+  match b:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
+
+def qs.filt_app(+ks: kernel.Step, xs: +List<kernel.Path()>, +ys: +List<kernel.Path()>) -> {qs.filt(ks, kernel.paths_append(xs, ys)) == kernel.paths_append(qs.filt(ks, xs), qs.filt(ks, ys)) : +List<kernel.Path()>}:
+  match xs:
+    case Nil{}:
+      {==}
+    case Con{+p, +t}:
+      %Equal.sym(+List<kernel.Path()>, qs.filt(ks, kernel.paths_append(t, ys)), kernel.paths_append(qs.filt(ks, t), qs.filt(ks, ys)), qs.filt_app(ks, t, ys)) : {query.hit(query.anc(ks, p), p, _) == kernel.paths_append(query.hit(query.anc(ks, p), p, qs.filt(ks, t)), qs.filt(ks, ys)) : +List<kernel.Path()>}
+      qy.hit_app(query.anc(ks, p), p, qs.filt(ks, t), qs.filt(ks, ys))
+
+def qs.A(t: kernel.Tree, +base: kernel.Path(), +ks: kernel.Step, +kt: kernel.Step) -> {qs.filt(ks, query.look(query.idx(t, base), kt)) == query.trav_sc(t, base, ks, kt) : +List<kernel.Path()>}:
+  match t:
+    case kernel.N{+kind, +label, +text, +attrs, +kids}:
+      qs.A(kids, base, ks, kt)
+    case kernel.K{+h, +tl}:
+      %Equal.sym(+List<kernel.Path()>, query.look(query.ents_append(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), query.idx(tl, base)), kt), kernel.paths_append(query.look(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), kt), query.look(query.idx(tl, base), kt)), qy.look_app(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), query.idx(tl, base), kt)) : {qs.filt(ks, query.hit(kernel.step_eq(kt, query.nkey(h)), kernel.steps_append(base, kernel.key_of(h) <> Nil{}), _)) == query.trav_sc(kernel.K{h, tl}, base, ks, kt) : +List<kernel.Path()>}
+      %Equal.sym(+List<kernel.Path()>, qs.filt(ks, query.hit(kernel.step_eq(kt, query.nkey(h)), kernel.steps_append(base, kernel.key_of(h) <> Nil{}), kernel.paths_append(query.look(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), kt), query.look(query.idx(tl, base), kt)))), query.hit(kernel.step_eq(kt, query.nkey(h)) && query.anc(ks, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), kernel.steps_append(base, kernel.key_of(h) <> Nil{}), qs.filt(ks, kernel.paths_append(query.look(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), kt), query.look(query.idx(tl, base), kt)))), qs.filt_hit(ks, kernel.step_eq(kt, query.nkey(h)), kernel.steps_append(base, kernel.key_of(h) <> Nil{}), kernel.paths_append(query.look(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), kt), query.look(query.idx(tl, base), kt)))) : {_ == query.trav_sc(kernel.K{h, tl}, base, ks, kt) : +List<kernel.Path()>}
+      %Equal.sym(+List<kernel.Path()>, qs.filt(ks, kernel.paths_append(query.look(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), kt), query.look(query.idx(tl, base), kt))), kernel.paths_append(qs.filt(ks, query.look(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), kt)), qs.filt(ks, query.look(query.idx(tl, base), kt))), qs.filt_app(ks, query.look(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), kt), query.look(query.idx(tl, base), kt))) : {query.hit(kernel.step_eq(kt, query.nkey(h)) && query.anc(ks, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), kernel.steps_append(base, kernel.key_of(h) <> Nil{}), _) == query.trav_sc(kernel.K{h, tl}, base, ks, kt) : +List<kernel.Path()>}
+      %Equal.sym(+List<kernel.Path()>, query.hit(kernel.step_eq(kt, query.nkey(h)) && query.anc(ks, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), kernel.steps_append(base, kernel.key_of(h) <> Nil{}), kernel.paths_append(qs.filt(ks, query.look(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), kt)), qs.filt(ks, query.look(query.idx(tl, base), kt)))), kernel.paths_append(query.hit(kernel.step_eq(kt, query.nkey(h)) && query.anc(ks, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), kernel.steps_append(base, kernel.key_of(h) <> Nil{}), qs.filt(ks, query.look(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), kt))), qs.filt(ks, query.look(query.idx(tl, base), kt))), qy.hit_app(kernel.step_eq(kt, query.nkey(h)) && query.anc(ks, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), kernel.steps_append(base, kernel.key_of(h) <> Nil{}), qs.filt(ks, query.look(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), kt)), qs.filt(ks, query.look(query.idx(tl, base), kt)))) : {_ == query.trav_sc(kernel.K{h, tl}, base, ks, kt) : +List<kernel.Path()>}
+      %Equal.sym(+List<kernel.Path()>, qs.filt(ks, query.look(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), kt)), query.trav_sc(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{}), ks, kt), qs.A(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{}), ks, kt)) : {kernel.paths_append(query.hit(kernel.step_eq(kt, query.nkey(h)) && query.anc(ks, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), kernel.steps_append(base, kernel.key_of(h) <> Nil{}), _), qs.filt(ks, query.look(query.idx(tl, base), kt))) == query.trav_sc(kernel.K{h, tl}, base, ks, kt) : +List<kernel.Path()>}
+      %Equal.sym(+List<kernel.Path()>, qs.filt(ks, query.look(query.idx(tl, base), kt)), query.trav_sc(tl, base, ks, kt), qs.A(tl, base, ks, kt)) : {kernel.paths_append(query.hit(kernel.step_eq(kt, query.nkey(h)) && query.anc(ks, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), kernel.steps_append(base, kernel.key_of(h) <> Nil{}), query.trav_sc(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{}), ks, kt)), _) == query.trav_sc(kernel.K{h, tl}, base, ks, kt) : +List<kernel.Path()>}
+      {==}
+    case kernel.E{}:
+      {==}
+
+# soundness of the scope list: every entry's last step normalizes to ks
+def qs.al_hit(+ks: kernel.Step, b: Bool, +p: kernel.Path(), +r: +List<kernel.Path()>,
+              f: {b == True{} : Bool} -> {qs.last_norm(ks, p) == True{} : Bool},
+              hr: {qs.all_last(ks, r) == True{} : Bool}) -> {qs.all_last(ks, query.hit(b, p, r)) == True{} : Bool}:
+  match b:
+    case True{}:
+      and_true(qs.last_norm(ks, p), qs.all_last(ks, r), f({==}), hr)
+    case False{}:
+      hr
+
+def qs.al_app(+ks: kernel.Step, xs: +List<kernel.Path()>, +ys: +List<kernel.Path()>,
+              +hx: {qs.all_last(ks, xs) == True{} : Bool},
+              hy: {qs.all_last(ks, ys) == True{} : Bool}) -> {qs.all_last(ks, kernel.paths_append(xs, ys)) == True{} : Bool}:
+  match xs:
+    case Nil{}:
+      hy
+    case Con{+q, +t}:
+      and_true(qs.last_norm(ks, q), qs.all_last(ks, kernel.paths_append(t, ys)),
+               and_l(qs.last_norm(ks, q), qs.all_last(ks, t), hx),
+               qs.al_app(ks, t, ys, and_r(qs.last_norm(ks, q), qs.all_last(ks, t), hx), hy))
+
+def qs.ln_of(+ks: kernel.Step, +h: kernel.Tree, +base: kernel.Path(),
+             x: {kernel.step_eq(ks, query.nkey(h)) == True{} : Bool}) -> {qs.last_norm(ks, kernel.steps_append(base, kernel.key_of(h) <> Nil{})) == True{} : Bool}:
+  %Equal.sym(Bool, qs.last_norm(ks, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), kernel.step_eq(ks, query.nstep(kernel.key_of(h))), qs.ln_ext(ks, base, kernel.key_of(h))) : {_ == True{} : Bool}
+  qs.nk_fwd(ks, h, x)
+
+def qs.LL(t: kernel.Tree, +base: kernel.Path(), +ks: kernel.Step) -> {qs.all_last(ks, query.look(query.idx(t, base), ks)) == True{} : Bool}:
+  match t:
+    case kernel.N{+kind, +label, +text, +attrs, +kids}:
+      qs.LL(kids, base, ks)
+    case kernel.K{+h, +tl}:
+      %Equal.sym(+List<kernel.Path()>, query.look(query.ents_append(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), query.idx(tl, base)), ks), kernel.paths_append(query.look(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), ks), query.look(query.idx(tl, base), ks)), qy.look_app(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), query.idx(tl, base), ks)) : {qs.all_last(ks, query.hit(kernel.step_eq(ks, query.nkey(h)), kernel.steps_append(base, kernel.key_of(h) <> Nil{}), _)) == True{} : Bool}
+      qs.al_hit(ks, kernel.step_eq(ks, query.nkey(h)), kernel.steps_append(base, kernel.key_of(h) <> Nil{}),
+                kernel.paths_append(query.look(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), ks), query.look(query.idx(tl, base), ks)),
+                x => qs.ln_of(ks, h, base, x),
+                qs.al_app(ks, query.look(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), ks), query.look(query.idx(tl, base), ks),
+                          qs.LL(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{}), ks), qs.LL(tl, base, ks)))
+    case kernel.E{}:
+      {==}
+
+# completeness helpers
+def qs.am_hit_rest(b: Bool, +p: kernel.Path(), +r: +List<kernel.Path()>, +ss: +List<kernel.Path()>,
+                   h: {mb.all_mem(query.hit(b, p, r), ss) == True{} : Bool}) -> {mb.all_mem(r, ss) == True{} : Bool}:
+  match b:
+    case True{}:
+      and_r(kernel.mem_path(p, ss), mb.all_mem(r, ss), h)
+    case False{}:
+      h
+
+def qs.am_hit_head(b: Bool, +p: kernel.Path(), +r: +List<kernel.Path()>, +ss: +List<kernel.Path()>,
+                   h: {mb.all_mem(query.hit(b, p, r), ss) == True{} : Bool},
+                   hb: {b == True{} : Bool}) -> {kernel.mem_path(p, ss) == True{} : Bool}:
+  match b:
+    case True{}:
+      and_l(kernel.mem_path(p, ss), mb.all_mem(r, ss), h)
+    case False{}:
+      absurd({kernel.mem_path(p, ss) == True{} : Bool}, ft_empty(hb))
+
+def qs.am_app_l(xs: +List<kernel.Path()>, +ys: +List<kernel.Path()>, +ss: +List<kernel.Path()>,
+                +h: {mb.all_mem(kernel.paths_append(xs, ys), ss) == True{} : Bool}) -> {mb.all_mem(xs, ss) == True{} : Bool}:
+  match xs:
+    case Nil{}:
+      {==}
+    case Con{+p, +t}:
+      and_true(kernel.mem_path(p, ss), mb.all_mem(t, ss),
+               and_l(kernel.mem_path(p, ss), mb.all_mem(kernel.paths_append(t, ys), ss), h),
+               qs.am_app_l(t, ys, ss, and_r(kernel.mem_path(p, ss), mb.all_mem(kernel.paths_append(t, ys), ss), h)))
+
+def qs.am_app_r(xs: +List<kernel.Path()>, +ys: +List<kernel.Path()>, +ss: +List<kernel.Path()>,
+                h: {mb.all_mem(kernel.paths_append(xs, ys), ss) == True{} : Bool}) -> {mb.all_mem(ys, ss) == True{} : Bool}:
+  match xs:
+    case Nil{}:
+      h
+    case Con{+p, +t}:
+      qs.am_app_r(t, ys, ss, and_r(kernel.mem_path(p, ss), mb.all_mem(kernel.paths_append(t, ys), ss), h))
+
+def qs.pre_of_peq(+x: kernel.Path(), +q: kernel.Path(), h: {kernel.path_eq(x, q) == True{} : Bool}) -> {kernel.is_prefix(q, x) == True{} : Bool}:
+  %path_eq_eq(x, q, h) : {kernel.is_prefix(_, x) == True{} : Bool}
+  prefix_refl(x)
+
+def qs.mem_pre(+x: kernel.Path(), ss: +List<kernel.Path()>, +h: {kernel.mem_path(x, ss) == True{} : Bool}) -> {qs.pre_in(ss, x) == True{} : Bool}:
+  match ss:
+    case Nil{}:
+      absurd({qs.pre_in(Nil{}, x) == True{} : Bool}, ft_empty(h))
+    case Con{+q, +st}:
+      or_elim({qs.pre_in(q <> st, x) == True{} : Bool}, kernel.path_eq(x, q), kernel.mem_path(x, st), h,
+              l => or_self_l(kernel.is_prefix(q, x), qs.pre_in(st, x), qs.pre_of_peq(x, q, l)),
+              r => or_self_r(kernel.is_prefix(q, x), qs.pre_in(st, x), qs.mem_pre(x, st, r)))
+
+def qs.pre_ext(ss: +List<kernel.Path()>, +base: kernel.Path(), +x: kernel.Path(),
+               +h: {qs.pre_in(ss, base) == True{} : Bool}) -> {qs.pre_in(ss, kernel.steps_append(base, x)) == True{} : Bool}:
+  match ss:
+    case Nil{}:
+      absurd({qs.pre_in(Nil{}, kernel.steps_append(base, x)) == True{} : Bool}, ft_empty(h))
+    case Con{+q, +st}:
+      or_elim({qs.pre_in(q <> st, kernel.steps_append(base, x)) == True{} : Bool}, kernel.is_prefix(q, base), qs.pre_in(st, base), h,
+              l => or_self_l(kernel.is_prefix(q, kernel.steps_append(base, x)), qs.pre_in(st, kernel.steps_append(base, x)),
+                             prefix_trans(q, base, kernel.steps_append(base, x), l, prefix_extend(base, x))),
+              r => or_self_r(kernel.is_prefix(q, kernel.steps_append(base, x)), qs.pre_in(st, kernel.steps_append(base, x)),
+                             qs.pre_ext(st, base, x, r)))
+
+def qs.pfx_strict(q: kernel.Path(), base: kernel.Path(), +s: kernel.Step,
+                  +h: {kernel.is_prefix(q, base) == True{} : Bool}) -> {query.strict_prefix(q, kernel.steps_append(base, s <> Nil{})) == True{} : Bool}:
+  match q:
+    case Nil{}:
+      match base:
+        case Nil{}:
+          {==}
+        case Con{+bh, +bt}:
+          {==}
+    case Con{+qh, +qt}:
+      match base:
+        case Nil{}:
+          absurd({query.strict_prefix(qh <> qt, s <> Nil{}) == True{} : Bool}, ft_empty(h))
+        case Con{+bh, +bt}:
+          and_true(kernel.step_eq(qh, bh), query.strict_prefix(qt, kernel.steps_append(bt, s <> Nil{})),
+                   and_l(kernel.step_eq(qh, bh), kernel.is_prefix(qt, bt), h),
+                   qs.pfx_strict(qt, bt, s, and_r(kernel.step_eq(qh, bh), kernel.is_prefix(qt, bt), h)))
+
+def qs.pre_strict(ss: +List<kernel.Path()>, +base: kernel.Path(), +s: kernel.Step,
+                  +h: {qs.pre_in(ss, base) == True{} : Bool}) -> {query.any_strict(ss, kernel.steps_append(base, s <> Nil{})) == True{} : Bool}:
+  match ss:
+    case Nil{}:
+      absurd({query.any_strict(Nil{}, kernel.steps_append(base, s <> Nil{})) == True{} : Bool}, ft_empty(h))
+    case Con{+q, +st}:
+      or_elim({query.any_strict(q <> st, kernel.steps_append(base, s <> Nil{})) == True{} : Bool}, kernel.is_prefix(q, base), qs.pre_in(st, base), h,
+              l => or_self_l(query.strict_prefix(q, kernel.steps_append(base, s <> Nil{})), query.any_strict(st, kernel.steps_append(base, s <> Nil{})),
+                             qs.pfx_strict(q, base, s, l)),
+              r => or_self_r(query.strict_prefix(q, kernel.steps_append(base, s <> Nil{})), query.any_strict(st, kernel.steps_append(base, s <> Nil{})),
+                             qs.pre_strict(st, base, s, r)))
+
+def qs.an_split(+ks: kernel.Step, +base: kernel.Path(), +s: kernel.Step,
+                y: {query.any_norm(ks, kernel.steps_append(base, s <> Nil{})) == True{} : Bool}) -> {(query.any_norm(ks, base) || kernel.step_eq(ks, query.nstep(s))) == True{} : Bool}:
+  %qs.an_ext(ks, base, s) : {_ == True{} : Bool}
+  y
+
+def qs.anc_to_an(+ks: kernel.Step, +base: kernel.Path(), +s: kernel.Step,
+                 z: {query.anc(ks, kernel.steps_append(base, s <> Nil{})) == True{} : Bool}) -> {query.any_norm(ks, base) == True{} : Bool}:
+  %qs.anc_ext(ks, base, s) : {_ == True{} : Bool}
+  z
+
+def qs.ai_hit(+ks: kernel.Step, +ss: +List<kernel.Path()>, b: Bool, +p: kernel.Path(), +r: +List<kernel.Path()>,
+              g: {query.imp(query.anc(ks, p), query.any_strict(ss, p)) == True{} : Bool},
+              hr: {qs.all_imp(ks, ss, r) == True{} : Bool}) -> {qs.all_imp(ks, ss, query.hit(b, p, r)) == True{} : Bool}:
+  match b:
+    case True{}:
+      and_true(query.imp(query.anc(ks, p), query.any_strict(ss, p)), qs.all_imp(ks, ss, r), g, hr)
+    case False{}:
+      hr
+
+def qs.ai_app(+ks: kernel.Step, +ss: +List<kernel.Path()>, xs: +List<kernel.Path()>, +ys: +List<kernel.Path()>,
+              +hx: {qs.all_imp(ks, ss, xs) == True{} : Bool},
+              hy: {qs.all_imp(ks, ss, ys) == True{} : Bool}) -> {qs.all_imp(ks, ss, kernel.paths_append(xs, ys)) == True{} : Bool}:
+  match xs:
+    case Nil{}:
+      hy
+    case Con{+p, +t}:
+      and_true(query.imp(query.anc(ks, p), query.any_strict(ss, p)), qs.all_imp(ks, ss, kernel.paths_append(t, ys)),
+               and_l(query.imp(query.anc(ks, p), query.any_strict(ss, p)), qs.all_imp(ks, ss, t), hx),
+               qs.ai_app(ks, ss, t, ys, and_r(query.imp(query.anc(ks, p), query.any_strict(ss, p)), qs.all_imp(ks, ss, t), hx), hy))
+
+# the scope-membership hypothesis at a K node, with look over the index split
+def qs.hm_conv(+h: kernel.Tree, +tl: kernel.Tree, +base: kernel.Path(), +ss: +List<kernel.Path()>, +ks: kernel.Step,
+               hm: {mb.all_mem(query.look(query.idx(kernel.K{h, tl}, base), ks), ss) == True{} : Bool})
+            -> {mb.all_mem(query.hit(kernel.step_eq(ks, query.nkey(h)), kernel.steps_append(base, kernel.key_of(h) <> Nil{}), kernel.paths_append(query.look(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), ks), query.look(query.idx(tl, base), ks))), ss) == True{} : Bool}:
+  %qy.look_app(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), query.idx(tl, base), ks) : {mb.all_mem(query.hit(kernel.step_eq(ks, query.nkey(h)), kernel.steps_append(base, kernel.key_of(h) <> Nil{}), _), ss) == True{} : Bool}
+  hm
+
+# the context invariant extends from base to the child's path
+def qs.cov_child(+h: kernel.Tree, +tl: kernel.Tree, +base: kernel.Path(), +ss: +List<kernel.Path()>, +ks: kernel.Step,
+                 +hc: {query.imp(query.any_norm(ks, base), qs.pre_in(ss, base)) == True{} : Bool},
+                 +hm: {mb.all_mem(query.look(query.idx(kernel.K{h, tl}, base), ks), ss) == True{} : Bool})
+              -> {query.imp(query.any_norm(ks, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), qs.pre_in(ss, kernel.steps_append(base, kernel.key_of(h) <> Nil{}))) == True{} : Bool}:
+  qs.imp_intro(query.any_norm(ks, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), qs.pre_in(ss, kernel.steps_append(base, kernel.key_of(h) <> Nil{})),
+               y => or_elim({qs.pre_in(ss, kernel.steps_append(base, kernel.key_of(h) <> Nil{})) == True{} : Bool},
+                            query.any_norm(ks, base), kernel.step_eq(ks, query.nstep(kernel.key_of(h))),
+                            qs.an_split(ks, base, kernel.key_of(h), y),
+                            l => qs.pre_ext(ss, base, kernel.key_of(h) <> Nil{}, qs.imp_elim(query.any_norm(ks, base), qs.pre_in(ss, base), hc, l)),
+                            r => qs.mem_pre(kernel.steps_append(base, kernel.key_of(h) <> Nil{}), ss,
+                                            qs.am_hit_head(kernel.step_eq(ks, query.nkey(h)), kernel.steps_append(base, kernel.key_of(h) <> Nil{}),
+                                                           kernel.paths_append(query.look(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), ks), query.look(query.idx(tl, base), ks)), ss,
+                                                           qs.hm_conv(h, tl, base, ss, ks, hm), qs.nk_back(ks, h, r)))))
+
+# the head target obligation at a K node
+def qs.head_ok(+h: kernel.Tree, +base: kernel.Path(), +ss: +List<kernel.Path()>, +ks: kernel.Step,
+               +hc: {query.imp(query.any_norm(ks, base), qs.pre_in(ss, base)) == True{} : Bool})
+            -> {query.imp(query.anc(ks, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), query.any_strict(ss, kernel.steps_append(base, kernel.key_of(h) <> Nil{}))) == True{} : Bool}:
+  qs.imp_intro(query.anc(ks, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), query.any_strict(ss, kernel.steps_append(base, kernel.key_of(h) <> Nil{})),
+               z => qs.pre_strict(ss, base, kernel.key_of(h),
+                                  qs.imp_elim(query.any_norm(ks, base), qs.pre_in(ss, base), hc, qs.anc_to_an(ks, base, kernel.key_of(h), z))))
+
+def qs.G(t: kernel.Tree, +base: kernel.Path(), +ss: +List<kernel.Path()>, +ks: kernel.Step, +kt: kernel.Step,
+         +hc: {query.imp(query.any_norm(ks, base), qs.pre_in(ss, base)) == True{} : Bool},
+         +hm: {mb.all_mem(query.look(query.idx(t, base), ks), ss) == True{} : Bool}) -> {qs.all_imp(ks, ss, query.look(query.idx(t, base), kt)) == True{} : Bool}:
+  match t:
+    case kernel.N{+kind, +label, +text, +attrs, +kids}:
+      qs.G(kids, base, ss, ks, kt, hc, hm)
+    case kernel.K{+h, +tl}:
+      %Equal.sym(+List<kernel.Path()>, query.look(query.ents_append(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), query.idx(tl, base)), kt), kernel.paths_append(query.look(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), kt), query.look(query.idx(tl, base), kt)), qy.look_app(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), query.idx(tl, base), kt)) : {qs.all_imp(ks, ss, query.hit(kernel.step_eq(kt, query.nkey(h)), kernel.steps_append(base, kernel.key_of(h) <> Nil{}), _)) == True{} : Bool}
+      qs.ai_hit(ks, ss, kernel.step_eq(kt, query.nkey(h)), kernel.steps_append(base, kernel.key_of(h) <> Nil{}),
+                kernel.paths_append(query.look(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), kt), query.look(query.idx(tl, base), kt)),
+                qs.head_ok(h, base, ss, ks, hc),
+                qs.ai_app(ks, ss, query.look(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), kt), query.look(query.idx(tl, base), kt),
+                          qs.G(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{}), ss, ks, kt,
+                               qs.cov_child(h, tl, base, ss, ks, hc, hm),
+                               qs.am_app_l(query.look(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), ks), query.look(query.idx(tl, base), ks), ss,
+                                           qs.am_hit_rest(kernel.step_eq(ks, query.nkey(h)), kernel.steps_append(base, kernel.key_of(h) <> Nil{}),
+                                                          kernel.paths_append(query.look(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), ks), query.look(query.idx(tl, base), ks)), ss,
+                                                          qs.hm_conv(h, tl, base, ss, ks, hm)))),
+                          qs.G(tl, base, ss, ks, kt, hc,
+                               qs.am_app_r(query.look(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), ks), query.look(query.idx(tl, base), ks), ss,
+                                           qs.am_hit_rest(kernel.step_eq(ks, query.nkey(h)), kernel.steps_append(base, kernel.key_of(h) <> Nil{}),
+                                                          kernel.paths_append(query.look(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), ks), query.look(query.idx(tl, base), ks)), ss,
+                                                          qs.hm_conv(h, tl, base, ss, ks, hm))))))
+    case kernel.E{}:
+      {==}
+
+def Laws.scoped_index_agrees(t, ks, kt):
+  Equal.trans(+List<kernel.Path()>,
+              query.look_scoped(query.idx(t, Nil{}), ks, kt),
+              query.keep_scoped(query.look(query.idx(t, Nil{}), kt), query.look(query.idx(t, Nil{}), ks)),
+              query.trav_sc(t, Nil{}, ks, kt),
+              qs.soe(query.look(query.idx(t, Nil{}), ks), query.look(query.idx(t, Nil{}), kt)),
+              Equal.trans(+List<kernel.Path()>,
+                          query.keep_scoped(query.look(query.idx(t, Nil{}), kt), query.look(query.idx(t, Nil{}), ks)),
+                          qs.filt(ks, query.look(query.idx(t, Nil{}), kt)),
+                          query.trav_sc(t, Nil{}, ks, kt),
+                          qs.B(ks, query.look(query.idx(t, Nil{}), ks), query.look(query.idx(t, Nil{}), kt),
+                               qs.LL(t, Nil{}, ks),
+                               qs.G(t, Nil{}, query.look(query.idx(t, Nil{}), ks), ks, kt, {==},
+                                    mb.all_mem_refl(query.look(query.idx(t, Nil{}), ks)))),
+                          qs.A(t, Nil{}, ks, kt)))

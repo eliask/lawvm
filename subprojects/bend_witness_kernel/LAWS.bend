@@ -477,3 +477,15 @@ law full_root_refines_v0:
 
 law v0_conflates_restrict_start_date:
   {query.v0_conflates(query.rsd_a(), query.rsd_b()) == True{} : Bool}
+
+# Scoped selection: the index branch of find_all (targets whose raw path has
+# a scope entry as a strict raw prefix) answers exactly the semantic scoped
+# traversal (targets with a strict ancestor carrying the scope's normalized
+# key), in pre-order with multiplicity.  This is the reference the production
+# no-index scoped branch must meet (it does not: see README).
+
+law scoped_index_agrees:
+  for +t: kernel.Tree
+  for +ks: kernel.Step
+  for +kt: kernel.Step
+  {query.look_scoped(query.idx(t, Nil{}), ks, kt) == query.trav_sc(t, Nil{}, ks, kt) : +List<kernel.Path()>}

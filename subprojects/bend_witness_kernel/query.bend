@@ -123,6 +123,48 @@ def scoped_or_empty(ss: +List<kernel.Path()>, +ts: +List<kernel.Path()>) -> +Lis
 def look_scoped(+es: +List<Ent>, +ks: kernel.Step, +kt: kernel.Step) -> +List<kernel.Path()>:
   scoped_or_empty(look(es, ks), look(es, kt))
 
+# Semantic scoped lookup: a target answers when some STRICT ancestor on its
+# raw path has the scope's normalized key.  nstep = the normalized key of a
+# raw step (nkey(c) == nstep(key_of(c)) for every child).
+def nstep(+s: kernel.Step) -> kernel.Step:
+  match s:
+    case kernel.Step{+k, +l}:
+      kernel.Step{k, kernel.norm(l)}
+
+def any_norm(+ks: kernel.Step, p: kernel.Path()) -> Bool:
+  match p:
+    case Nil{}:
+      False{}
+    case Con{+h, +t}:
+      kernel.step_eq(ks, nstep(h)) || any_norm(ks, t)
+
+def anc.go(+ks: kernel.Step, t: kernel.Path(), +h: kernel.Step) -> Bool:
+  match t:
+    case Nil{}:
+      False{}
+    case Con{+h2, +t2}:
+      kernel.step_eq(ks, nstep(h)) || anc.go(ks, t2, h2)
+
+# a strict ancestor step of p (p's last step excluded) normalizes to ks
+def anc(+ks: kernel.Step, p: kernel.Path()) -> Bool:
+  match p:
+    case Nil{}:
+      False{}
+    case Con{+h, +t}:
+      anc.go(ks, t, h)
+
+def trav_sc(t: kernel.Tree, +base: kernel.Path(), +ks: kernel.Step, +kt: kernel.Step) -> +List<kernel.Path()>:
+  match t:
+    case kernel.N{+kind, +label, +text, +attrs, +kids}:
+      trav_sc(kids, base, ks, kt)
+    case kernel.K{+h, +tl}:
+      kernel.paths_append(hit(qmatch(kt, h) && anc(ks, kernel.steps_append(base, kernel.key_of(h) <> Nil{})),
+                              kernel.steps_append(base, kernel.key_of(h) <> Nil{}),
+                              trav_sc(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{}), ks, kt)),
+                          trav_sc(tl, base, ks, kt))
+    case kernel.E{}:
+      Nil{}
+
 # exact (ordered, multiplicity-preserving) answer equality, for differentials
 def plist_eq(+a: +List<kernel.Path()>, +b: +List<kernel.Path()>) -> Bool:
   match a b:

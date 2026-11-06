@@ -334,6 +334,7 @@ footprint" binds only in `block`.
 | law | statement | production link |
 | --- | --- | --- |
 | `index_lookup_agrees` | for every tree, base path and normalized key, the unscoped answer read through a rebuilt label index equals the traversal answer (order and multiplicity) | `query_index_differential`, 512 unscoped rows |
+| `scoped_index_agrees` | the index's scoped answer (targets whose raw path has a scope entry as a strict raw prefix) equals the semantic scoped traversal `trav_sc` (targets with a strict ancestor carrying the scope's normalized key), order and multiplicity | `query_index_differential`, 768 scoped rows |
 | `full_root_refines_v0` | full-value identity (`node_eq`) implies attrs-blind identity (the V0 projection) | `commitment_strength_differential` |
 | `v0_conflates_restrict_start_date` | witness: two sections differing only in a RestrictStartDate-style attribute are V0-equal and full-value-distinct | same: production `structural_subtree_hash` equal, `canonical_state_head` distinct |
 
@@ -344,8 +345,10 @@ Differentials:
   scoped queries.  Unscoped: model `look(idx)` must equal production
   `find_all(..., label_index=build_label_index(t))` AND model `trav` must
   equal production `find_all` without an index (512/512).  Scoped: model
-  `look_scoped` (a transcription of the production index branch, no law)
-  equals the production indexed answer (768/768).  The label set is
+  `look_scoped` (the production index branch) and the semantic `trav_sc`
+  both equal the production indexed answer (768/768), and the production
+  no-index scoped answer is counted against `trav_sc` (708/768 at
+  0e9261a3f; it becomes 768/768 when the scoped traversal is fixed).  The label set is
   checked first: model norm-equality == production `_norm` equality on it.
   `query_index_adversarial` is its negative control.
 - `query_index_traversal_divergence` (DISCLOSED production divergence,
@@ -355,12 +358,11 @@ Differentials:
   scope collisions `"2"`/`"2."`, including a phantom path whose raw scope
   step names a node it was not found in).  A third, unscoped class lies
   outside the model's label plane: the index skips unlabeled nodes while
-  the traversal matches them to an empty-normalized query (`"."`).  This
-  check asserts the divergence still reproduces; when production is fixed
-  it fails and must be turned into an agreement check.
+  the traversal matches them to an empty-normalized query (`"."`).  Each
+  class prints `diverges` (bug present) or `fixed` (no-index answer equals
+  the index answer); any other production answer fails the check.
 
-Declared limits: no scoped law is claimed (the model only transcribes the
-index branch); unlabeled nodes are outside the Nat label plane; only
+Declared limits: unlabeled nodes are outside the Nat label plane; only
 core `tree_ops.find`/`find_all` are compared — FI `ReplayState.find`
 always passes an index and was not compared separately.  Commitment
 strength is about the model's attrs-erasing projection and `node_eq`; the
@@ -374,7 +376,7 @@ SHA-256 recipes themselves are not modeled (no collision-freedom claim).
 | mutation boundary (§1.0) | same-key Replace, RENUMBER/MOVE | open frontier, no law |
 | transition protocol | `derive_*`, `seam_*` (8 laws) | proved; production-differential |
 | transition protocol | `seam_stale_not_adopted` | proved; MODEL-ONLY |
-| selection | `index_lookup_agrees` | proved; production-differential (production scoped traversal diverges: disclosed) |
+| selection | `index_lookup_agrees`, `scoped_index_agrees` | proved; production-differential (production no-index scoped traversal diverges: disclosed) |
 | zero-output vs unresolved | `derive_noop_requires_declaration` | proved; production-differential |
 | commitment strength | `full_root_refines_v0`, `v0_conflates_restrict_start_date` | proved; production-differential |
 | address-closed legal-state value | occupancy partition, topology closure, fragment-vs-full-statute slot | NOT formalized: no law, no differential against `check_address_closed_profile`; the V1 code also has no positive/negative occupancy partition to bind an occupancy law against |

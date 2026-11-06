@@ -775,7 +775,7 @@ def _query_check(IRNode, IRNodeKind, T, fails):
                     trees.append(rt([sec("1")] + chs))
     unscoped_q = [("section", "1"), ("section", "2"), ("section", "2."), ("chapter", "2")]
     scoped_q = [(("section", l), ("chapter", c)) for l in ("1", "2") for c in ("1", "2", "3")]
-    defs, terms, unexpected = [], [], []
+    defs, terms, unexpected, s0_ind = [], [], [], []
     rows_u = rows_s = prod_u_disagree = find_disagree = 0
     s_div = {}
     neg_term = None
@@ -805,25 +805,33 @@ def _query_check(IRNode, IRNodeKind, T, fails):
                            else "normalized_scope_collision" if len({p[-1][1] for p in sp}) > 1
                            else "other")
                     s_div[cls] = s_div.get(cls, 0) + 1
-                terms.append(f"query.plist_eq(query.look_scoped(query.idx(qt{i}(), Nil{{}}), "
-                             f"{_bkey(sk, sl)}, {_bkey(kind, lab)}), {_bplist(s1)})")
+                ks_, kt_ = _bkey(sk, sl), _bkey(kind, lab)
+                terms.append(f"(query.plist_eq(query.look_scoped(query.idx(qt{i}(), Nil{{}}), {ks_}, {kt_}), {_bplist(s1)}) && "
+                             f"query.plist_eq(query.trav_sc(qt{i}(), Nil{{}}, {ks_}, {kt_}), {_bplist(s1)}))")
+                s0_ind.append(f"query.plist_eq(query.trav_sc(qt{i}(), Nil{{}}, {ks_}, {kt_}), {_bplist(s0)})")
         except Exception as e:  # disqualifies; never silently counted
             unexpected.append((i, repr(e)[:100]))
     tree_src = "\n".join(defs) + "\n"
     ok, out = _bend_eval(tree_src + _bend_conj(terms))
+    n_s0 = _bend_nat(tree_src + _nat_sum(s0_ind))
     complete = (prem and not unexpected and rows_u + rows_s == len(terms) and rows_u > 0
-                and prod_u_disagree == 0 and find_disagree == 0 and "other" not in s_div)
+                and prod_u_disagree == 0 and find_disagree == 0 and "other" not in s_div
+                and n_s0 is not None and n_s0 == rows_s - sum(s_div.values()))
     _report("query_index_differential", ok and complete,
             f"{rows_u} unscoped rows: model look(idx) == production indexed find_all and model "
             f"trav == production traversal find_all on all (production self-disagreements "
             f"{prod_u_disagree}, find first-match disagreements {find_disagree}); {rows_s} scoped rows: "
-            f"model look_scoped == production indexed scoped find_all on all; production scoped "
-            f"traversal != index on {sum(s_div.values())} rows {s_div}; label premise={prem}; "
+            f"model look_scoped == semantic trav_sc (LAWS.scoped_index_agrees) == production indexed "
+            f"scoped find_all on all; production no-index scoped find_all == trav_sc on {n_s0}/{rows_s} "
+            f"(disagreeing rows by class {s_div}); label premise={prem}; "
             f"unexpected={unexpected[:1]} ({out[:30] if ok else out})", fails)
     # negative control: a dropped path must be detected (False{}).
     nok, nout = _bend_eval(tree_src + f"def main() -> Bool:\n  {neg_term or 'True{}'}\n")
     _report("query_index_adversarial", neg_term is not None and not nok and "False{}" in nout,
             f"dropped-path answer detected={not nok} ({nout[:40]})", fails)
+
+def _div_state(bug, fixed):
+    return "diverges" if bug else "fixed" if fixed else "unexpected"
 
 def _query_divergence_check(IRNode, IRNodeKind, T, fails):
     """DISCLOSED production divergence (reported, not fixed): tree_ops.find /
@@ -839,7 +847,7 @@ def _query_divergence_check(IRNode, IRNodeKind, T, fails):
         t1 = n("part", "0", [n("chapter", "3", [n("section", "1")]), n("chapter", "3", [n("section", "2")])])
         i1 = T.build_label_index(t1)
         a0, a1 = T.find_all(t1, "section", "2", "chapter", "3"), T.find_all(t1, "section", "2", "chapter", "3", label_index=i1)
-        seen.append(("duplicate_raw_scope", a0 == [] and a1 == [(("chapter", "3"), ("section", "2"))]))
+        seen.append(("duplicate_raw_scope", _div_state(a0 == [] and a1 == [(("chapter", "3"), ("section", "2"))], a0 == a1)))
         model_terms.append(f"query.plist_eq(query.look_scoped(query.idx({_btree(t1)}, Nil{{}}), "
                            f"{_bkey('chapter', '3')}, {_bkey('section', '2')}), {_bplist(a1)})")
         # (2) normalized scope collision "2" / "2.": phantom path + missed match
@@ -847,8 +855,8 @@ def _query_divergence_check(IRNode, IRNodeKind, T, fails):
         i2 = T.build_label_index(t2)
         b0, b1 = T.find_all(t2, "section", "1", "chapter", "2"), T.find_all(t2, "section", "1", "chapter", "2", label_index=i2)
         phantom = (("chapter", "2."), ("section", "1"))
-        seen.append(("normalized_scope_collision", phantom in b0 and T.resolve(t2, phantom) is not None
-                     and b1 == [(("chapter", "2"), ("section", "1"))]))
+        seen.append(("normalized_scope_collision", _div_state(phantom in b0 and T.resolve(t2, phantom) is not None
+                     and b1 == [(("chapter", "2"), ("section", "1"))], b0 == b1)))
         model_terms.append(f"query.plist_eq(query.look_scoped(query.idx({_btree(t2)}, Nil{{}}), "
                            f"{_bkey('chapter', '2')}, {_bkey('section', '1')}), {_bplist(b1)})")
         # (3) empty-normalized query "." vs an unlabeled node (outside the
@@ -856,13 +864,14 @@ def _query_divergence_check(IRNode, IRNodeKind, T, fails):
         t3 = n("part", "0", [n("section", None), n("section", ".")])
         i3 = T.build_label_index(t3)
         c0, c1 = T.find(t3, "section", "."), T.find(t3, "section", ".", label_index=i3)
-        seen.append(("unlabeled_empty_norm", c0 == (("section", ""),) and c1 == (("section", "."),)))
+        seen.append(("unlabeled_empty_norm", _div_state(c0 == (("section", ""),) and c1 == (("section", "."),), c0 == c1)))
     except Exception as e:
         seen.append(("unexpected", repr(e)[:100]))
     ok, out = _bend_eval("def main() -> Bool:\n  " + " && ".join(model_terms) + "\n")
-    allseen = len(seen) == 3 and all(v for _, v in seen)
+    allseen = len(seen) == 3 and all(v in ("diverges", "fixed") for _, v in seen)
     _report("query_index_traversal_divergence", allseen and ok,
-            f"production index/traversal divergence reproduced: {seen}; model index semantics == "
+            f"production index/traversal divergence per class (diverges = reported bug still "
+            f"present, fixed = no-index answer now equals the index answer): {seen}; model index semantics == "
             f"production index side on the encodable classes ({out[:30] if ok else out})", fails)
 
 def _commitment_check(IRNode, IRNodeKind, fails):
