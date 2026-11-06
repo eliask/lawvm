@@ -969,8 +969,12 @@ def _read_amendment_candidates(
                 rejected_source_correction_evidence
             ),
             edge_kind=edge_kind_by_amendment.get(amendment_id, "oracle_amendedBy"),
-            evidence_edge_kinds=tuple(
-                evidence_kinds_by_amendment.get(amendment_id, ())
+            # The edge index conserves every observed edge row; an amendment
+            # with no observed child edge carries no evidence edge kind.
+            evidence_edge_kinds=(
+                tuple(evidence_kinds_by_amendment[amendment_id])
+                if amendment_id in evidence_kinds_by_amendment
+                else ()
             ),
             separate_target_statute_id=separate_target_statute_id,
         )

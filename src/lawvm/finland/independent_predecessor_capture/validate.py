@@ -1254,9 +1254,19 @@ def _admission_from_upstream_projection(
     )
     if type(safe_default) is not str:
         raise TypeError(f"{path}.safe_default must be str")
-    missing_raw = raw.get("missing_attestation_kinds", [])
-    blocking_raw = raw.get("blocking_attestation_ids", [])
-    forbidden_raw = raw.get("forbidden_shortcuts", ())
+    # SourceBundleAdmission.to_dict always writes these fields. An absent one
+    # is a malformed projection, not an empty or default value.
+    for required_key in (
+        "missing_attestation_kinds",
+        "blocking_attestation_ids",
+        "forbidden_shortcuts",
+        "detail",
+    ):
+        if required_key not in raw:
+            raise KeyError(f"{path}.{required_key} is required")
+    missing_raw = raw["missing_attestation_kinds"]
+    blocking_raw = raw["blocking_attestation_ids"]
+    forbidden_raw = raw["forbidden_shortcuts"]
     if not isinstance(missing_raw, list) or not all(
         type(item) is str for item in missing_raw
     ):
@@ -1269,7 +1279,7 @@ def _admission_from_upstream_projection(
         type(item) is str for item in forbidden_raw
     ):
         raise TypeError(f"{path}.forbidden_shortcuts must be list[str]")
-    detail_raw = raw.get("detail", {})
+    detail_raw = raw["detail"]
     if not isinstance(detail_raw, Mapping):
         raise TypeError(f"{path}.detail must be a mapping")
     return SourceBundleAdmission(

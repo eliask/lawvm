@@ -508,7 +508,11 @@ def _subject(
     view = IRStatute(statute_id=value.state.work_reference, title="", body=value.body, supplements=value.attachments)
     crosswalk: dict[LegalAddress, list[str]] = {}
     for address, node in _iter_timeline_base_seed_nodes(view):
-        crosswalk.setdefault(address, []).extend(loci_by_node.get(id(node), ()))
+        address_loci = crosswalk.setdefault(address, [])
+        # A seed node the closed value does not index adds no locus; the
+        # address then reports missing_topology below.
+        if id(node) in loci_by_node:
+            address_loci.extend(loci_by_node[id(node)])
     rows: list[_SubjectLocus] = []
     for address, timeline in sorted(
         history.timelines.items(), key=lambda item: canonical_json_bytes(_closed_address_projection_value(item[0]))
@@ -532,8 +536,10 @@ def _subject(
                 reasons = ("facet_family",)
             elif request.scope is LegalStateScope.FULL_WORK:
                 state_locus, base_title = TITLE_COMPARTMENT + ":", value.title
+        elif address not in crosswalk:
+            reasons = ("missing_topology",)
         else:
-            matches = crosswalk.get(address, [])
+            matches = crosswalk[address]
             if len(matches) == 1:
                 state_locus = matches[0]
                 base_node = index.node_by_locus[state_locus]

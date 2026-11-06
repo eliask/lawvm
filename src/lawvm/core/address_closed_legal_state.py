@@ -761,7 +761,10 @@ def _ordered_loci(
     ordered: list[AddressClosedLocus] = []
 
     def walk(parent: AddressClosedParent) -> None:
-        for child in grouped.get(parent, ()):
+        # The index holds only parents that have children; a leaf is absent.
+        if parent not in grouped:
+            return
+        for child in grouped[parent]:
             ordered.append(child)
             walk(LocusParent(locus_id=child.locus_id))
 

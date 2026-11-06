@@ -255,7 +255,11 @@ def propose_original_manifestation(
         return DeclaredOriginalManifestation("xml", None)
     if target_name is None:
         return None
-    targets = members.get((member.coordinate.read_index, target_name), ())
+    target_key = (member.coordinate.read_index, target_name)
+    # The member index holds only names some member carries.
+    if target_key not in members:
+        return None
+    targets = members[target_key]
     if (len(targets) != 1 or targets[0].issue is not None
         or targets[0].syntax is not None or targets[0].digest is None):
         return None
@@ -282,7 +286,10 @@ def check_original_manifestation(
                 else ManifestationCheckResult.MISMATCH)
     if fields[1] is None:
         return ManifestationCheckResult.NOT_COVERED if value is None else ManifestationCheckResult.MISMATCH
-    matches = members.get((member.coordinate.read_index, fields[1]), ())
+    target_key = (member.coordinate.read_index, fields[1])
+    if target_key not in members:
+        return ManifestationCheckResult.NOT_COVERED if value is None else ManifestationCheckResult.MISMATCH
+    matches = members[target_key]
     if (len(matches) != 1 or matches[0].issue is not None
         or matches[0].syntax is not None or matches[0].digest is None):
         return ManifestationCheckResult.NOT_COVERED if value is None else ManifestationCheckResult.MISMATCH

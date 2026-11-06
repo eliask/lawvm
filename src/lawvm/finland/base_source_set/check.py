@@ -21,7 +21,9 @@ from lawvm.finland.base_source_set.compartments import BaseCompartmentKind
 from lawvm.finland.base_source_set.request import (
     BaseSourceHorizon,
     BaseSourceSetClaimedScope,
+    FinlandBaseSourceReadBinding,
     FinlandBaseSourceSetRequest,
+    FinlandSelectedBaseSourceUse,
     base_source_set_request_root,
     selected_base_source_use_root,
 )
@@ -290,10 +292,12 @@ def check_finland_base_source_set(
 
     role_use_counts = _count_by_role(request.selected_uses)
     role_binding_counts = _count_by_role(request.read_bindings)
-    uses_for_role: dict[BaseSourceRole, list] = {}
+    # Every account role is a key, so a role with no supplied use or read is
+    # an explicit empty group rather than a missing-key default.
+    uses_for_role: dict[BaseSourceRole, list[FinlandSelectedBaseSourceUse]] = {row.role: [] for row in account.role_rows}
     for use in request.selected_uses:
         uses_for_role.setdefault(use.role, []).append(use)
-    bindings_for_role: dict[BaseSourceRole, list] = {}
+    bindings_for_role: dict[BaseSourceRole, list[FinlandBaseSourceReadBinding]] = {row.role: [] for row in account.role_rows}
     for binding in request.read_bindings:
         bindings_for_role.setdefault(binding.role, []).append(binding)
 
@@ -301,8 +305,8 @@ def check_finland_base_source_set(
     bound_pairing_groups: set[str] = set()
     for row in account.role_rows:
         if row.terminal is BaseSourceRoleTerminal.BOUND:
-            uses = uses_for_role.get(row.role, [])
-            bindings = bindings_for_role.get(row.role, [])
+            uses = uses_for_role[row.role]
+            bindings = bindings_for_role[row.role]
             if not uses or not bindings:
                 violations.append(BaseSourceSetCheckViolation.BOUND_USE_MISMATCH)
                 continue
@@ -366,8 +370,8 @@ def check_finland_base_source_set(
             if row.selected_use_root is not None:
                 bound_use_roots.append(row.selected_use_root)
         elif row.terminal is BaseSourceRoleTerminal.UNRESOLVED_OWNED:
-            uses = uses_for_role.get(row.role, [])
-            bindings = bindings_for_role.get(row.role, [])
+            uses = uses_for_role[row.role]
+            bindings = bindings_for_role[row.role]
             if (
                 request.unresolved_owned_digest is None
                 or request.unresolved_owned_revision_id is None
@@ -390,8 +394,8 @@ def check_finland_base_source_set(
             # NotApplicable may close only with zero supplied uses and reads.
             # Orphan / conflicting attachment (or evidence) bindings — and
             # hide-conflict-behind-NA launders — must not check as Produced.
-            uses = uses_for_role.get(row.role, [])
-            bindings = bindings_for_role.get(row.role, [])
+            uses = uses_for_role[row.role]
+            bindings = bindings_for_role[row.role]
             if uses or role_use_counts.get(row.role, 0) != 0:
                 violations.append(BaseSourceSetCheckViolation.BOUND_USE_MISMATCH)
             if bindings or role_binding_counts.get(row.role, 0) != 0:

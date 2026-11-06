@@ -504,7 +504,11 @@ def check_interpretation_observation(
                 )
 
     # Support edges: complete ordered child vector; revision/endpoint binding.
-    edges_by_parent: dict[str, list[InterpretationSupportEdgeRow]] = {}
+    # Every carrier is a key, so a carrier without support edges has an
+    # explicit empty child vector.
+    edges_by_parent: dict[str, list[InterpretationSupportEdgeRow]] = {
+        carrier.candidate_id: [] for carrier in facet.transparent_carriers
+    }
     seen_edge_ids: set[str] = set()
     for edge in facet.support_edges:
         if edge.edge_id in seen_edge_ids:
@@ -531,7 +535,7 @@ def check_interpretation_observation(
 
     for carrier in facet.transparent_carriers:
         parent_edges = sorted(
-            edges_by_parent.get(carrier.candidate_id, []),
+            edges_by_parent[carrier.candidate_id],
             key=lambda row: row.ordinal,
         )
         if tuple(edge.child_candidate_id for edge in parent_edges) != (

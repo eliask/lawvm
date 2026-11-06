@@ -443,9 +443,14 @@ def check_lineage_acyclic(
 
     follow: list[tuple[int, ...]] = []
     for index, event in enumerate(indexed):
+        # ``by_source`` indexes only addresses some event leaves; an address
+        # no event leaves has no successor.
+        if event.to_address not in by_source:
+            follow.append(())
+            continue
         candidates = [
             succ
-            for succ in by_source.get(event.to_address, ())
+            for succ in by_source[event.to_address]
             if succ != index
             and _migration_time_can_follow(event.effective, indexed[succ].effective)
         ]
