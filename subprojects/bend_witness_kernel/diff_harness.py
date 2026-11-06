@@ -117,7 +117,7 @@ def _bend_eval(body_src):
             f.write(src)
         from sandbox import bend_argv
         r = _sub.run(bend_argv(b, [path]), capture_output=True, text=True, timeout=600)
-        return r.returncode == 0 and "True{}" in r.stdout, (r.stdout + r.stderr).strip()[-200:]
+        return r.returncode == 0 and "True{}" in r.stdout, (r.stdout + r.stderr).strip()
     finally:
         _os.unlink(path)
 
@@ -595,6 +595,144 @@ def _seam_apply_check(IRNode, IRNodeKind, fails):
             f"disposition); protocol violations={protocol_bad[:2]}; unexpected={unexpected[:1]}; "
             f"classes={dict(sorted(classes.items()))} ({out[:30] if ok else out})", fails)
 
+def _bend_nat(body_src):
+    """Run a generated file whose main returns a Nat; return int or None."""
+    ok, out = _bend_eval(body_src)
+    tail = out.strip().splitlines()[-1] if out.strip() else ""
+    return int(tail[:-1]) if tail.endswith("n") and tail[:-1].isdigit() else None
+
+def _nat_sum(indicators):
+    """Bend Nat expression counting the True indicators (chunked)."""
+    defs, names = [], []
+    for i in range(0, len(indicators), 24):
+        name = f"ns{i // 24}"
+        body = "0n"
+        for ind in reversed(indicators[i:i + 24]):
+            body = f"Nat.add(b2n({ind}), {body})"
+        defs.append(f"def {name}() -> Nat:\n  {body}\n")
+        names.append(f"{name}()")
+    total = "0n"
+    for nm in reversed(names):
+        total = f"Nat.add({nm}, {total})"
+    return ("def b2n(b: Bool) -> Nat:\n  match b:\n    case True{}:\n      1n\n    case False{}:\n      0n\n"
+            + "\n".join(defs) + f"\ndef main() -> Nat:\n  {total}\n")
+
+def _boundary_check(IRNode, IRNodeKind, T, fails):
+    """Mutation boundary (AGENTS §1.0) at the receipt.  Production side:
+    tree_ops write (replace_at / remove_at / insert_after) and
+    mutation_boundary.build_operation_mutation_boundary_report with the
+    REAL LegalOperation-derived allowed prefixes.  Model side, same encoded
+    inputs: (B) kernel diff+partition on the PRODUCTION before/after pair
+    must agree on "unexplained is empty" for every applicable row,
+    including deliberately misdeclared targets (adverse rows); (C)
+    measured: rows where the boundary laws' premises hold and the model's
+    own ws write equals the production write — on those rows the proved
+    law's conclusion transfers to the production write."""
+    from lawvm.core.ir import LegalAddress, LegalOperation, StructuralAction
+    from lawvm.core import mutation_boundary as MB
+
+    def sec(label, txt="", kids=()):
+        return IRNode(kind=IRNodeKind.SECTION, label=label, text=txt, children=tuple(kids))
+
+    def rt(kids):
+        return IRNode(kind=IRNodeKind.PART, label="0", text="", children=tuple(kids))
+
+    labels = ["1", "2", "3", "5", "23", "2."]
+    trees = [(rt((sec(a), sec(b))), None) for a in labels for b in labels]
+    trees += [(rt((sec("1", "", (sec(c), sec(d))), sec("4"))), ("section", "1"))
+              for c in ["2", "3", "2."] for d in ["3", "5", "2"]]
+    # two-host trees: the adverse rows write under host 1 but declare host 4
+    twohost = [rt((sec("1", "", (sec(c),)), sec("4", "", (sec(c),)))) for c in labels]
+    rows, na, terms, indicators_c, indicators_p, adverse_unexpl = 0, 0, [], [], [], 0
+    gap_ind, gap_rows, unexpected = [], [], []
+
+    def record(t, after, op, kind, spine, model_e, path):
+        nonlocal rows, adverse_unexpl
+        report = MB.build_operation_mutation_boundary_report(t, after, op)
+        rows += 1
+        prod_empty = not report.unexplained_changed_paths
+        if kind == "replace_misdeclared" and not prod_empty:
+            adverse_unexpl += 1
+        al = report.allowed_prefixes
+        al_src = " <> ".join(f"({_bpath(p)})" for p in al) + " <> Nil{}" if al else "Nil{}"
+        t0, a0, s0 = _btree(t), _btree(after), _bpath(spine)
+        terms.append(f"beq(kernel.paths_empty(kernel.ppart.un(kernel.partition(kernel.diff({t0}, {a0}), {al_src}))), {_bbool(prod_empty)})")
+        if model_e is not None:
+            prem = f"(kernel.wf({t0}) && (kernel.unique_walk({t0}, {s0}) && kernel.nodup_spine({t0}, {s0})))"
+            same = f"Nat.is_eq(kernel.paths_length(kernel.diff_positional(kernel.ws({t0}, {s0}, {model_e}), {a0}, Nil{{}})), 0n)"
+            indicators_p.append(prem)
+            indicators_c.append(f"({prem} && {same})")
+            gap_ind.append(f"({prem} && Bool.not({same}))")
+            gap_rows.append((kind, tuple(c.label for c in t.children), path))
+
+    for t, host in trees:
+        top = [(("section", l),) for l in labels]
+        nested = [(host, ("section", l)) for l in labels] if host else []
+        for path in top + nested:
+            for kind in ("replace_same", "replace_rekey", "repeal", "insert"):
+                try:
+                    if T.resolve(t, path) is None:
+                        na += 1
+                        continue
+                    leaf = path[-1][1]
+                    if kind == "insert":
+                        container = path[:-1]
+                        payload = sec("8", "ins")
+                        after = T.insert_after(t, container, leaf, payload)
+                        op = LegalOperation(op_id="mb", sequence=1, action=StructuralAction.INSERT,
+                                            target=LegalAddress(path=(*container, ("section", "8"))),
+                                            payload=payload)
+                        model_e = f"kernel.InsertAfter{{{_lcode(leaf)}n, {_btree(payload)}}}"
+                        spine = container
+                    elif kind == "repeal":
+                        after = T.remove_at(t, path)
+                        op = LegalOperation(op_id="mb", sequence=1, action=StructuralAction.REPEAL,
+                                            target=LegalAddress(path=path))
+                        model_e, spine = "kernel.Remove{}", path
+                    else:
+                        payload = sec(leaf if kind == "replace_same" else "7", "new")
+                        after = T.replace_at(t, path, payload)
+                        op = LegalOperation(op_id="mb", sequence=1, action=StructuralAction.REPLACE,
+                                            target=LegalAddress(path=path), payload=payload)
+                        model_e, spine = f"kernel.Replace{{{_btree(payload)}}}", path
+                    record(t, after, op, kind, spine, model_e, path)
+                except ValueError:
+                    na += 1          # production refuses (ambiguous anchor): declared n/a
+                except Exception as e:  # disqualifies; never silently counted
+                    unexpected.append((kind, path, repr(e)[:100]))
+    for t in twohost:
+        c = t.children[0].children[0].label
+        path, declared = (("section", "1"), ("section", c)), (("section", "4"), ("section", c))
+        try:
+            payload = sec(c, "new")
+            after = T.replace_at(t, path, payload)
+            op = LegalOperation(op_id="mb", sequence=1, action=StructuralAction.REPLACE,
+                                target=LegalAddress(path=declared), payload=payload)
+            record(t, after, op, "replace_misdeclared", path, None, path)
+        except Exception as e:
+            unexpected.append(("replace_misdeclared", path, repr(e)[:100]))
+    ok, out = _bend_eval(_bend_conj(terms))
+    n_prem = _bend_nat(_nat_sum(indicators_p))
+    n_same = _bend_nat(_nat_sum(indicators_c))
+    gok, gout = _bend_eval("def main() -> +List<Bool>:\n  " + " <> ".join(gap_ind) + " <> Nil{}\n")
+    flags = [tok == "True{}" for tok in gout.strip().strip("[]").split(", ")] if gout.startswith("[") else []
+    gaps = {}
+    if len(flags) == len(gap_rows):
+        for f, (kind, sibs, path) in zip(flags, gap_rows):
+            if f:
+                key = f"{kind}:{'/'.join(s or '' for s in sibs)}@{path[-1][1]}"
+                gaps[key] = gaps.get(key, 0) + 1
+    complete = (not unexpected and rows == len(terms) and rows > 0
+                and adverse_unexpl == len(twohost) and len(flags) == len(gap_rows))
+    _report("boundary_receipt_differential", ok and complete and n_prem is not None and n_same is not None,
+            f"{rows} applicable rows compared ({na} declared n/a: unresolved/refused), model "
+            f"accounting == production report on all; adverse misdeclared rows flagged "
+            f"{adverse_unexpl}/{len(twohost)}; law premises hold on {n_prem}/{len(indicators_p)} write "
+            f"rows, model write == production write on {n_same} of those; premise-holding rows "
+            f"where the writes differ: {gaps}; unexpected={unexpected[:1]} "
+            f"({out[:30] if ok else out})", fails)
+
+
 def main():
     IRNode, IRNodeKind, T = _load()
     fails = []
@@ -703,7 +841,8 @@ def main():
     _lbl_plane_check(T, fails)
     _seam_derive_check(fails)
     _seam_apply_check(IRNode, IRNodeKind, fails)
-    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5 + 2 + 3
+    _boundary_check(IRNode, IRNodeKind, T, fails)
+    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5 + 2 + 3 + 1
     negatives = 2          # bridge_adversarial, seam_derive_adversarial
     agree = n - 1 - negatives   # all but the disclosed divergence + negative controls
     print(f"{n-len(fails)}/{n} checks passed "

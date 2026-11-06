@@ -4212,3 +4212,147 @@ def tp.stale(fresh: Bool, +m: seam.Mode, +b: kernel.Tree, +al: +List<kernel.Path
 
 def Laws.seam_stale_not_adopted(m, b, al, pre, cand, mca, failed, noop, h):
   tp.stale(kernel.node_eq(pre, b), m, b, al, cand, mca, failed, noop, h)
+
+# ===========================================================================
+# MUTATION BOUNDARY (AGENTS §1.0) at the receipt: under the strict
+# confinement premises the observed diff of a witnessed Remove / InsertAfter
+# / key-changing Replace has NO unexplained path against the kernel's own
+# allowed_prefixes.  Composition of the confined_* laws with partition.
+# ===========================================================================
+
+def mb.and_intro(+a: Bool, +b: Bool, ha: {a == True{} : Bool}, hb: {b == True{} : Bool}) -> {(a && b) == True{} : Bool}:
+  match a:
+    case True{}:
+      hb
+    case False{}:
+      absurd({(a && b) == True{} : Bool}, ft_empty(ha))
+
+# all_mem(xs, ys): every element of xs is a member of ys.
+def mb.all_mem(xs: +List<kernel.Path()>, +ys: +List<kernel.Path()>) -> Bool:
+  match xs:
+    case Nil{}:
+      True{}
+    case Con{+h, +t}:
+      kernel.mem_path(h, ys) && mb.all_mem(t, ys)
+
+def mb.wk(xs: +List<kernel.Path()>, +y: kernel.Path(), +ys: +List<kernel.Path()>,
+          +h: {mb.all_mem(xs, ys) == True{} : Bool}) -> {mb.all_mem(xs, y <> ys) == True{} : Bool}:
+  match xs:
+    case Nil{}:
+      {==}
+    case Con{+x, +xt}:
+      mb.and_intro(kernel.mem_path(x, y <> ys), mb.all_mem(xt, y <> ys),
+                   or_self_r(kernel.path_eq(x, y), kernel.mem_path(x, ys),
+                             and_l(kernel.mem_path(x, ys), mb.all_mem(xt, ys), h)),
+                   mb.wk(xt, y, ys, and_r(kernel.mem_path(x, ys), mb.all_mem(xt, ys), h)))
+
+def mb.all_mem_refl(xs: +List<kernel.Path()>) -> {mb.all_mem(xs, xs) == True{} : Bool}:
+  match xs:
+    case Nil{}:
+      {==}
+    case Con{+h, +t}:
+      mb.and_intro(kernel.mem_path(h, h <> t), mb.all_mem(t, h <> t),
+                   or_self_l(kernel.path_eq(h, h), kernel.mem_path(h, t), path_eq_refl(h)),
+                   mb.wk(t, h, t, mb.all_mem_refl(t)))
+
+def mb.put_un(hit: Bool, +h: kernel.Path(), r: kernel.PathPair,
+              ph: {hit == True{} : Bool},
+              ih: {kernel.ppart.un(r) == Nil{} : +List<kernel.Path()>}) -> {kernel.ppart.un(kernel.partition.put(hit, h, r)) == Nil{} : +List<kernel.Path()>}:
+  match hit:
+    case True{}:
+      match r:
+        case kernel.PP{+cov, +un}:
+          ih
+    case False{}:
+      absurd({kernel.ppart.un(kernel.partition.put(False{}, h, r)) == Nil{} : +List<kernel.Path()>}, ft_empty(ph))
+
+# covered_by(q, [B]) from is_prefix(B, q).
+def mb.cov1(+q: kernel.Path(), +b: kernel.Path(), h: {kernel.is_prefix(b, q) == True{} : Bool}) -> {kernel.covered_by(q, b <> Nil{}) == True{} : Bool}:
+  or_self_l(kernel.is_prefix(b, q), kernel.covered_by(q, Nil{}), h)
+
+def mb.rm(+t: kernel.Tree, +s: kernel.Path(),
+          +pwf: {kernel.wf(t) == True{} : Bool},
+          +puw: {kernel.unique_walk(t, s) == True{} : Bool},
+          +pnsp: {kernel.nodup_spine(t, s) == True{} : Bool},
+          xs: +List<kernel.Path()>,
+          +hs: {mb.all_mem(xs, kernel.diff(t, kernel.ws(t, s, kernel.Remove{}))) == True{} : Bool})
+       -> {kernel.ppart.un(kernel.partition(xs, kernel.path_parent(s) <> Nil{})) == Nil{} : +List<kernel.Path()>}:
+  match xs:
+    case Nil{}:
+      {==}
+    case Con{+h, +rest}:
+      mb.put_un(kernel.covered_by(h, kernel.path_parent(s) <> Nil{}), h,
+                kernel.partition(rest, kernel.path_parent(s) <> Nil{}),
+                mb.cov1(h, kernel.path_parent(s),
+                        Laws.confined_remove(t, s, h, pwf, puw, pnsp,
+                                             and_l(kernel.mem_path(h, kernel.diff(t, kernel.ws(t, s, kernel.Remove{}))),
+                                                   mb.all_mem(rest, kernel.diff(t, kernel.ws(t, s, kernel.Remove{}))), hs))),
+                mb.rm(t, s, pwf, puw, pnsp, rest,
+                      and_r(kernel.mem_path(h, kernel.diff(t, kernel.ws(t, s, kernel.Remove{}))),
+                            mb.all_mem(rest, kernel.diff(t, kernel.ws(t, s, kernel.Remove{}))), hs)))
+
+def Laws.boundary_remove_explained(t, s, pwf, puw, pnsp):
+  mb.rm(t, s, pwf, puw, pnsp, kernel.diff(t, kernel.ws(t, s, kernel.Remove{})),
+        mb.all_mem_refl(kernel.diff(t, kernel.ws(t, s, kernel.Remove{}))))
+
+def mb.ins(+t: kernel.Tree, +s: kernel.Path(), +al: Nat, +c: kernel.Tree,
+           +pwf: {kernel.wf(t) == True{} : Bool},
+           +puw: {kernel.unique_walk(t, s) == True{} : Bool},
+           +pnsp: {kernel.nodup_spine(t, s) == True{} : Bool},
+           xs: +List<kernel.Path()>,
+           +hs: {mb.all_mem(xs, kernel.diff(t, kernel.ws(t, s, kernel.InsertAfter{al, c}))) == True{} : Bool})
+        -> {kernel.ppart.un(kernel.partition(xs, s <> Nil{})) == Nil{} : +List<kernel.Path()>}:
+  match xs:
+    case Nil{}:
+      {==}
+    case Con{+h, +rest}:
+      mb.put_un(kernel.covered_by(h, s <> Nil{}), h,
+                kernel.partition(rest, s <> Nil{}),
+                mb.cov1(h, s,
+                        Laws.confined_insert(t, s, al, c, h, pwf, puw, pnsp,
+                                             and_l(kernel.mem_path(h, kernel.diff(t, kernel.ws(t, s, kernel.InsertAfter{al, c}))),
+                                                   mb.all_mem(rest, kernel.diff(t, kernel.ws(t, s, kernel.InsertAfter{al, c}))), hs))),
+                mb.ins(t, s, al, c, pwf, puw, pnsp, rest,
+                       and_r(kernel.mem_path(h, kernel.diff(t, kernel.ws(t, s, kernel.InsertAfter{al, c}))),
+                             mb.all_mem(rest, kernel.diff(t, kernel.ws(t, s, kernel.InsertAfter{al, c}))), hs)))
+
+def Laws.boundary_insert_explained(t, s, al, c, pwf, puw, pnsp):
+  mb.ins(t, s, al, c, pwf, puw, pnsp, kernel.diff(t, kernel.ws(t, s, kernel.InsertAfter{al, c})),
+         mb.all_mem_refl(kernel.diff(t, kernel.ws(t, s, kernel.InsertAfter{al, c}))))
+
+def mb.rp(+t: kernel.Tree, +s: kernel.Path(), +c: kernel.Tree,
+          +pwf: {kernel.wf(t) == True{} : Bool},
+          +puw: {kernel.unique_walk(t, s) == True{} : Bool},
+          +pnsp: {kernel.nodup_spine(t, s) == True{} : Bool},
+          xs: +List<kernel.Path()>,
+          +hs: {mb.all_mem(xs, kernel.diff(t, kernel.ws(t, s, kernel.Replace{c}))) == True{} : Bool})
+       -> {kernel.ppart.un(kernel.partition(xs, kernel.path_parent(s) <> Nil{})) == Nil{} : +List<kernel.Path()>}:
+  match xs:
+    case Nil{}:
+      {==}
+    case Con{+h, +rest}:
+      mb.put_un(kernel.covered_by(h, kernel.path_parent(s) <> Nil{}), h,
+                kernel.partition(rest, kernel.path_parent(s) <> Nil{}),
+                mb.cov1(h, kernel.path_parent(s),
+                        Laws.confined_replace(t, s, c, h, pwf, puw, pnsp,
+                                              and_l(kernel.mem_path(h, kernel.diff(t, kernel.ws(t, s, kernel.Replace{c}))),
+                                                    mb.all_mem(rest, kernel.diff(t, kernel.ws(t, s, kernel.Replace{c}))), hs))),
+                mb.rp(t, s, c, pwf, puw, pnsp, rest,
+                      and_r(kernel.mem_path(h, kernel.diff(t, kernel.ws(t, s, kernel.Replace{c}))),
+                            mb.all_mem(rest, kernel.diff(t, kernel.ws(t, s, kernel.Replace{c}))), hs)))
+
+# allowed_prefixes.repl(s, sk) is [parent s] once sk is known False.
+def mb.rekey(sk: Bool, +t: kernel.Tree, +s: kernel.Path(), +c: kernel.Tree,
+             psk: {sk == False{} : Bool},
+             h: {kernel.ppart.un(kernel.partition(kernel.diff(t, kernel.ws(t, s, kernel.Replace{c})), kernel.path_parent(s) <> Nil{})) == Nil{} : +List<kernel.Path()>})
+          -> {kernel.ppart.un(kernel.partition(kernel.diff(t, kernel.ws(t, s, kernel.Replace{c})), kernel.allowed_prefixes.repl(s, sk))) == Nil{} : +List<kernel.Path()>}:
+  match sk:
+    case False{}:
+      h
+    case True{}:
+      absurd({kernel.ppart.un(kernel.partition(kernel.diff(t, kernel.ws(t, s, kernel.Replace{c})), s <> Nil{})) == Nil{} : +List<kernel.Path()>}, tp.tf_empty(psk))
+
+def Laws.boundary_replace_rekey_explained(t, s, c, pwf, puw, pnsp, psk):
+  mb.rekey(kernel.repl_same_key(c, s), t, s, c, psk,
+           mb.rp(t, s, c, pwf, puw, pnsp, kernel.diff(t, kernel.ws(t, s, kernel.Replace{c})),
+                 mb.all_mem_refl(kernel.diff(t, kernel.ws(t, s, kernel.Replace{c})))))

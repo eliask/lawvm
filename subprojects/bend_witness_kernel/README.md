@@ -237,6 +237,42 @@ per-run codebook (equal code <=> equal string), so tree comparisons see
 text and attribute changes; unknown kinds fail loud instead of sharing
 code 0.
 
+## Mutation boundary at the receipt (proved; production-differential)
+
+AGENTS §1.0 (`changed_paths ⊆ target_region(op)`) composed from the
+confinement laws and the partition: under `wf` + `unique_walk` +
+`nodup_spine`, the observed diff of a witnessed write has NO unexplained
+path against the kernel's `allowed_prefixes`, which mirror
+`mutation_boundary.operation_storage_boundary_prefixes`:
+
+| law | edit | allowed prefix |
+| --- | --- | --- |
+| `boundary_remove_explained` | Remove (production REPEAL / remove_at) | parent of the target |
+| `boundary_insert_explained` | InsertAfter (production INSERT) | the container |
+| `boundary_replace_rekey_explained` | key-changing Replace | parent of the target |
+
+Same-key Replace (allowed = the target itself) is an OPEN frontier: the
+confinement laws only reach the parent, so no law is claimed.  RENUMBER /
+MOVE (two-container migration prefixes) are not modeled.
+
+`boundary_receipt_differential`: production `tree_ops` writes and
+`build_operation_mutation_boundary_report` with the real
+`LegalOperation`-derived prefixes, over sibling-label pairs from
+`1,2,3,5,23,2.` plus nested and two-host trees, x {same-key replace,
+rekey replace, repeal, insert}.  On every applicable row (449; 853
+unresolved/refused rows are counted as n/a, any other production exception
+fails) the model's diff+partition on the PRODUCTION before/after pair
+agrees with production on "unexplained is empty".  The 6 adverse rows
+(write under host 1, declared under host 4) are flagged by both.  On 336
+of the 347 rows where the law premises hold, the model's own write equals
+the production write, so the proved conclusion transfers to that
+production write.  The 11 premise-holding rows where the writes differ are
+measured and printed: unwitnessed production primitives resolve a raw
+`"2."` step to the first normalized match `"2"` (writing a node whose raw
+label differs from the declared step — the known collision class the
+witnessed `*_witnessed` primitives reject), and the model's digit-sum
+norm conflates `"5"`/`"23"` for insert anchors (model coarseness).
+
 ## Transition protocol — `seam.bend` (proved; production-differential)
 
 `seam.bend` models the adoption decision of core `apply_seam.apply_op` and

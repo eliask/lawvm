@@ -413,3 +413,41 @@ law seam_stale_not_adopted:
   for +noop: Bool
   {seam.sout.landed(seam.seam_bound(m, b, al, pre, cand, mca, failed, noop)) == True{} : Bool} ->
   {kernel.node_eq(pre, b) == True{} : Bool}
+
+# ---------------------------------------------------------------------------
+# Mutation boundary at the receipt (AGENTS §1.0): changed_paths ⊆
+# target_region(op).  Under the strict confinement premises the observed
+# diff of a witnessed write has NO unexplained path against the kernel's
+# allowed_prefixes (mutation_boundary.operation_storage_boundary_prefixes:
+# REPEAL/remove -> parent, INSERT -> container, key-changing REPLACE ->
+# parent).  The same-key REPLACE case (allowed = the target itself) is an
+# open frontier: confinement is only proved to the parent.
+# ---------------------------------------------------------------------------
+
+law boundary_remove_explained:
+  for +t: kernel.Tree
+  for +s: kernel.Path()
+  {kernel.wf(t) == True{} : Bool} ->
+  {kernel.unique_walk(t, s) == True{} : Bool} ->
+  {kernel.nodup_spine(t, s) == True{} : Bool} ->
+  {kernel.ppart.un(kernel.partition(kernel.diff(t, kernel.ws(t, s, kernel.Remove{})), kernel.allowed_prefixes(kernel.Remove{}, s))) == Nil{} : +List<kernel.Path()>}
+
+law boundary_insert_explained:
+  for +t: kernel.Tree
+  for +s: kernel.Path()
+  for +al: Nat
+  for +c: kernel.Tree
+  {kernel.wf(t) == True{} : Bool} ->
+  {kernel.unique_walk(t, s) == True{} : Bool} ->
+  {kernel.nodup_spine(t, s) == True{} : Bool} ->
+  {kernel.ppart.un(kernel.partition(kernel.diff(t, kernel.ws(t, s, kernel.InsertAfter{al, c})), kernel.allowed_prefixes(kernel.InsertAfter{al, c}, s))) == Nil{} : +List<kernel.Path()>}
+
+law boundary_replace_rekey_explained:
+  for +t: kernel.Tree
+  for +s: kernel.Path()
+  for +c: kernel.Tree
+  {kernel.wf(t) == True{} : Bool} ->
+  {kernel.unique_walk(t, s) == True{} : Bool} ->
+  {kernel.nodup_spine(t, s) == True{} : Bool} ->
+  {kernel.repl_same_key(c, s) == False{} : Bool} ->
+  {kernel.ppart.un(kernel.partition(kernel.diff(t, kernel.ws(t, s, kernel.Replace{c})), kernel.allowed_prefixes(kernel.Replace{c}, s))) == Nil{} : +List<kernel.Path()>}
