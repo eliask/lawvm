@@ -23,7 +23,7 @@ authority; nothing here has production authority.
 - `rail.bend`    — temporary activation and cessation (two-rail
   overlay/background PIT selection).
 - `lineage.bend` — migration lineage waves (the address an occupant holds
-  after renumber/move events).
+  after renumber/move events, with prefix rewriting) and provision_lineage.
 - `bucket.bend` — n-ary same-moment buckets and `winner_op_id`.
 - `sorted_insert.bend` — sorted child insertion (the primitive behind
   insert_sorted and move).
@@ -72,7 +72,7 @@ exits nonzero (never a silent skip).
     bend kernel.bend --verdict     # -> ALL PROOFS CHECK (exit 0)
     bend PROOF.bend  --verdict     # -> ALL PROOFS CHECK (exit 0)
     bend checks.bend               # -> True{}
-    uv run python diff_harness.py  # -> 38/38 checks passed (production side on host)
+    uv run python diff_harness.py  # -> 40/40 checks passed (production side on host)
 
 **Sandbox (owner rule)**: the downloaded binary is never executed on the
 host. `sandbox.py` runs every `bend` invocation (including `bend version`)
@@ -103,7 +103,7 @@ Runs all four checks above and fails closed:
   * binary sha256 != pinned, or `bend version` != `bend 2.0.39` -> exit 2
     (`/bin/true` and arbitrary substitutes are rejected before checks run);
   * any check's exit code or required output (`ALL PROOFS CHECK`, exact
-    `True{}`, `38/38 checks passed`) deviates -> exit 1, with command stderr printed.
+    `True{}`, `40/40 checks passed`) deviates -> exit 1, with command stderr printed.
 
 **CI opt-in limitation (explicit)**: this gate is NOT invoked by
 `--affected` subproject routing and is NOT part of any default gate. The
@@ -682,40 +682,74 @@ jurisdiction sort keys, and the path walk to the parent.
 ## Migration lineage waves — `lineage.bend` (proved; production-differential)
 
 `lineage.bend` transcribes `timeline_lineage.lineage_segments`, the owner
-behind `timeline.current_address_from_migration_events` (AGENTS §1.6). The
-rules it models:
+behind `timeline.current_address_from_migration_events` (AGENTS §1.6), and
+`timeline_lineage.provision_lineage`. Addresses are paths of step codes.
+The rules it models:
 - one effective date is one wave;
 - events after the query date are ignored;
-- a wave is matched against the address held before that wave;
+- an event applies when its source is a prefix of the address held before
+  the wave;
+- the destination replaces that prefix (`replace_address_prefix`), so a
+  chapter renumber carries its sections;
 - two same-wave successors that disagree are a branch residual
   (production `LineageBranchAmbiguityError`);
-- a later wave continues from the address reached so far.
+- a later wave continues from the address reached so far;
+- `provision_lineage` clips each address's versions to the occupancy
+  window the lineage gives it.
 
 | law | statement |
 | --- | --- |
 | `lineage_no_events` | with no events, the occupant stays at its address |
-| `wave_ignores_other_source` | an event whose source is not the pre-wave address does not touch the wave |
+| `wave_ignores_other_source` | an event whose source is not a prefix of the pre-wave address does not touch the wave |
 | `wave_ignores_after_query` | an event dated after the query date does not touch the wave |
 | `wave_order_independent` | swapping two adjacent events, at any position, gives the same wave result: the event order is never a choice |
 | `same_wave_chain_stays` | a same-date chain A -> B, B -> C leaves the occupant of A at B |
+| `prefix_carries_descendant` | a renumber of the prefix f to t moves the occupant at f + r to t + r |
 | `branch_is_terminal` | once a wave branches, no later wave resolves the branch into an address |
 | `lineage_waves_compose` | walking m + n waves is walking m waves, then n waves from the address reached |
+| `provision_unmoved_keeps_history` | with no events, the provision history is its own timeline through as_of |
+| `move_date_repeal_stays_in_closed_window` | a repeal dated on the move date belongs to the window the move closes |
+| `move_date_content_leaves_closed_window` | a content version dated on the move date does not belong to the window the move closes |
 
-Production differential (`lineage_wave_differential`): event lists of
-length 0..3 drawn from effective {2001, 2002} x source x destination over
-the one-step addresses section 1/2/3 (18 events, 6175 lists). The occupant
-starts at section 1 (the addresses are interchangeable in both the model
-and production), and as_of is none, 2001 or 2002. That gives 18525 rows,
-520 of them branch refusals. On every row, the model's final address or
-branch equals production `current_address_from_migration_events`.
+Production differentials:
+- `lineage_wave_differential`: event lists of length 0..3 drawn from
+  effective {2001, 2002} x source x destination over the one-step
+  addresses section 1/2/3 (18 events, 6175 lists). The occupant starts at
+  section 1 (the addresses are interchangeable in both the model and
+  production), and as_of is none, 2001 or 2002. That gives 18525 rows, 520
+  of them branch refusals.
+- `lineage_prefix_differential`: two-level addresses (chapter 1/2, and
+  chapter c / section 1/2), with same-level renumbers (20 per date). It
+  covers every list of length 0..2 at effective {2001, 2002}, from the
+  occupant of chapter 1 / section 1 and of chapter 1, at as_of none and
+  2001. It adds every list of length 3 on 2001 from chapter 1 / section 1.
+  That gives 14564 rows: 9544 stayed, 4456 moved, 564 branch refusals.
+- `provision_lineage_differential`: sections 1/2/3, with event lists of
+  length 0..2 (343). It uses 7 timeline assignments: the 6 permutations
+  of three version histories, with content and repeal versions on the move
+  dates, plus one assignment with section 3 absent. Every start is tried,
+  at as_of none and 2000..2003. That gives 36015 rows. The version ids
+  returned, in order, or the branch refusal are compared.
+
+On every row the model equals production.
+
+Production observations (findings report):
+- O10: the FI timeline rekeying in `replay_products` uses a second
+  resolver, `current_address_with_prefix_migrations_from_events` (pre-act
+  frame, specificity order). It answers some same-date waves differently
+  from the modeled owner. In one case both answer, with different
+  addresses: chapter 2 -> chapter 1 plus 1:1 -> 2:2 gives 2:2 here and 1:2
+  there. That resolver is not modeled.
+- O11: `provision_lineage` emits no residual for a content version at the
+  vacated address dated on the move date. The version belongs to no
+  window.
 
 Not modeled:
-- prefix rewriting of deeper addresses (`replace_address_prefix`), and
-  facet, ordinal and compartment identity;
+- facet, ordinal and compartment identity;
+- cross-level events (a section moved to a chapter-level address);
 - undated events;
 - the witness event of a segment;
-- the occupancy windows and the provision history built on the lineage
-  (`provision_lineage`);
+- the prefix/specificity resolver (O10);
 - the tree-side move. The move itself has only the model-accounting
   differential (footprint, content conservation, vacated source) and the
   sorted-insertion laws.
@@ -774,7 +808,7 @@ reasons and base content mismatch. The checker is not part of any gate.
 | --- | --- | --- |
 | mutation boundary (§1.0) | `boundary_remove_explained`, `boundary_insert_explained`, `boundary_replace_rekey_explained`, `boundary_replace_same_key_explained` | proved; production-differential |
 | migration (§1.6) | RENUMBER/MOVE | no law; model-accounting differential on production moves (footprint, content conservation, vacated source) |
-| migration lineage (§1.6) | `lineage_no_events`, `wave_ignores_other_source`, `wave_ignores_after_query`, `wave_order_independent`, `same_wave_chain_stays`, `branch_is_terminal`, `lineage_waves_compose` | proved; production-differential (one-step addresses, dated events) |
+| migration lineage (§1.6) | `lineage_no_events`, `wave_ignores_other_source`, `wave_ignores_after_query`, `wave_order_independent`, `same_wave_chain_stays`, `prefix_carries_descendant`, `branch_is_terminal`, `lineage_waves_compose`, `provision_unmoved_keeps_history`, `move_date_repeal_stays_in_closed_window`, `move_date_content_leaves_closed_window` | proved; production-differential (two-level paths, dated events, provision windows; the FI prefix/specificity resolver is not modeled, O10) |
 | sorted insertion | `ins_length`, `ins_conserves_siblings`, `ins_lands_once`, `ins_keeps_sorted` | proved; production-differential (default label sort key) |
 | transition protocol | `derive_*`, `seam_*` (8 laws) | proved; production-differential |
 | transition protocol | `seam_stale_not_adopted` | proved; MODEL-ONLY (production enforces it by interface construction, not by a check: measured) |

@@ -1309,6 +1309,42 @@ def _insert_sorted_check(IRNode, IRNodeKind, T, fails):
             fails)
 
 
+_LIN_KIND = {"chapter": 10, "section": 20}
+
+
+def _lin_codes(address):
+    """Nat step codes of a production LegalAddress path (chapter c -> 10+c,
+    section s -> 20+s); lin.pcode of the code list is c0 + 100*c1 + ..."""
+    return [_LIN_KIND[k] + int(lb) for k, lb in address.path]
+
+
+def _lin_path(address):
+    return _blst([f"{c}n" for c in _lin_codes(address)])
+
+
+def _lin_pcode(address):
+    return sum(c * 100 ** i for i, c in enumerate(_lin_codes(address)))
+
+
+def _lin_resolve(start, evs, as_of_date):
+    """Production current_address_from_migration_events as the model code:
+    0 = LineageBranchAmbiguityError, else 1 + pcode(address)."""
+    from lawvm.core.timeline import current_address_from_migration_events
+    from lawvm.core.timeline_lineage import LineageBranchAmbiguityError
+    try:
+        return 1 + _lin_pcode(current_address_from_migration_events(start, evs, as_of_date=as_of_date))
+    except LineageBranchAmbiguityError:
+        return 0
+
+
+def _lin_events(seq, dates):
+    from lawvm.core.provenance import MigrationEvent
+    evs = tuple(MigrationEvent(event_id=f"e{i}", kind="renumber", from_address=a, to_address=b,
+                               effective=dates[f]) for i, (f, a, b) in enumerate(seq))
+    es = _blst([f"lin.Ev{{{f}n, {_lin_path(a)}, {_lin_path(b)}}}" for f, a, b in seq]) if seq else "Nil{}"
+    return evs, es
+
+
 def _lineage_check(fails):
     """Migration lineage waves (lineage.bend) vs production
     timeline.current_address_from_migration_events, exhaustive over event
@@ -1321,35 +1357,139 @@ def _lineage_check(fails):
     interchangeable in both the model and production."""
     import itertools
     from lawvm.core.ir import LegalAddress
-    from lawvm.core.provenance import MigrationEvent
-    from lawvm.core.timeline import current_address_from_migration_events
-    from lawvm.core.timeline_lineage import LineageBranchAmbiguityError
     addrs = [LegalAddress(path=(("section", lb),)) for lb in ("1", "2", "3")]
     dates = {1: "2001-01-01", 2: "2002-01-01"}
-    dom = [(f, a, b) for f in dates for a in range(3) for b in range(3)]
+    dom = [(f, a, b) for f in dates for a in addrs for b in addrs]
     terms, unexpected, branches = [], [], 0
     for n in range(4):
         for seq in itertools.product(dom, repeat=n):
-            evs = tuple(MigrationEvent(event_id=f"e{i}", kind="renumber", from_address=addrs[a],
-                                       to_address=addrs[b], effective=dates[f])
-                        for i, (f, a, b) in enumerate(seq))
-            es = _blst([f"lin.Ev{{{f}n, {a}n, {b}n}}" for f, a, b in seq]) if seq else "Nil{}"
+            evs, es = _lin_events(seq, dates)
             for as_of in (0, 1, 2):
                 try:
-                    got = current_address_from_migration_events(addrs[0], evs, as_of_date=dates.get(as_of, ""))
-                    want = 1 + addrs.index(got)
-                except LineageBranchAmbiguityError:
-                    want = 0
-                    branches += 1
+                    want = _lin_resolve(addrs[0], evs, dates.get(as_of, ""))
                 except Exception as e:
                     unexpected.append((seq, as_of, repr(e)[:80]))
                     continue
-                terms.append(f"Nat.is_eq(lin.lcode(lin.lineage(0n, {es}, {as_of}n, 2n)), {want}n)")
+                branches += want == 0
+                terms.append(f"Nat.is_eq(lin.lcode(lin.lineage({_lin_path(addrs[0])}, {es}, {as_of}n, 2n)), {want}n)")
     ok, out_s = _bend_eval(_bend_conj(terms, chunk=64))
     _report("lineage_wave_differential", ok and not unexpected and len(terms) == 18525,
             f"{len(terms)}/18525 (events, as_of) rows: model lin.lineage == production "
             f"current_address_from_migration_events on all ({branches} branch refusals); "
             f"unexpected={unexpected[:1]} ({out_s[:30] if ok else out_s[:300]})", fails)
+
+
+def _lineage_prefix_check(fails):
+    """Prefix rewriting (a chapter renumber carries its sections) vs
+    production current_address_from_migration_events over two-level
+    addresses chapter 1/2 and chapter c / section 1/2.  Events are same-level
+    renumbers (chapter -> chapter, section -> section; 20 per date) at
+    effective {2001, 2002}.  Rows: every list of length 0..2 (1641) from the
+    occupant of chapter 1 / section 1 and of chapter 1, at as_of none and
+    2001 (6564); plus every list of length 3 on 2001 from chapter 1 /
+    section 1 (8000).  14564 rows."""
+    import itertools
+    from lawvm.core.ir import LegalAddress
+    ch = [LegalAddress(path=(("chapter", str(c)),)) for c in (1, 2)]
+    sec = [LegalAddress(path=(("chapter", str(c)), ("section", str(s)))) for c in (1, 2) for s in (1, 2)]
+    dates = {1: "2001-01-01", 2: "2002-01-01"}
+
+    def one(f):
+        return [(f, a, b) for a in ch for b in ch] + [(f, a, b) for a in sec for b in sec]
+
+    dom = one(1) + one(2)
+    rows = [(seq, start, as_of) for n in range(3) for seq in itertools.product(dom, repeat=n)
+            for start in (sec[0], ch[0]) for as_of in (0, 1)]
+    rows += [(seq, sec[0], 0) for seq in itertools.product(one(1), repeat=3)]
+    terms, unexpected, classes = [], [], {}
+    for seq, start, as_of in rows:
+        evs, es = _lin_events(seq, dates)
+        try:
+            want = _lin_resolve(start, evs, dates.get(as_of, ""))
+        except Exception as e:
+            unexpected.append((seq, as_of, repr(e)[:80]))
+            continue
+        key = "branch" if want == 0 else "moved" if want != 1 + _lin_pcode(start) else "stayed"
+        classes[key] = classes.get(key, 0) + 1
+        terms.append(f"Nat.is_eq(lin.lcode(lin.lineage({_lin_path(start)}, {es}, {as_of}n, 2n)), {want}n)")
+    ok, out_s = _bend_eval(_bend_conj(terms, chunk=64))
+    _report("lineage_prefix_differential", ok and not unexpected and len(terms) == 14564,
+            f"{len(terms)}/14564 (start, events, as_of) rows over two-level addresses: model lin.lineage "
+            f"== production current_address_from_migration_events on all; classes={classes}; "
+            f"unexpected={unexpected[:1]} ({out_s[:30] if ok else out_s[:300]})", fails)
+
+
+def _provision_lineage_check(IRNode, IRNodeKind, fails):
+    """provision_lineage (lin.plin) vs production timeline.provision_lineage:
+    the lineage's occupancy windows clip each address's versions.  Addresses
+    section 1/2/3; event lists of length 0..2 over effective {2001, 2002} x
+    source x destination (343 lists); 7 timeline assignments (the 6
+    permutations of three version histories over 2000..2003, with content
+    and repeal versions on the move dates, plus one with section 3 absent);
+    start section 1/2/3; as_of none / 2000 / 2001 / 2002 / 2003.  36015
+    rows.  Compared: the returned version ids in order, or the branch
+    refusal (LineageBranchAmbiguityError)."""
+    import itertools
+    from lawvm.core.ir import LegalAddress, ProvisionTimeline, ProvisionVersion
+    from lawvm.core.timeline import provision_lineage
+    from lawvm.core.timeline_lineage import LineageBranchAmbiguityError
+    addrs = [LegalAddress(path=(("section", lb),)) for lb in ("1", "2", "3")]
+    vdates = {1: "2000-01-01", 2: "2001-01-01", 3: "2002-01-01", 4: "2003-01-01"}
+    edates = {2: "2001-01-01", 3: "2002-01-01"}
+    hist = [[(1, True), (2, True), (3, False)], [(2, False), (3, True), (4, True)],
+            [(1, True), (3, True), (3, False), (4, False)]]
+    assigns = [list(p) for p in itertools.permutations(range(3))] + [[0, 1, None]]
+    dom = [(f, a, b) for f in edates for a in addrs for b in addrs]
+    terms, unexpected, classes = [], [], {}
+    for assign in assigns:
+        timelines, tl_terms, vid, ids = {}, [], 0, {}
+        for k, h in enumerate(assign):
+            if h is None:
+                continue
+            vs, vterms = [], []
+            for eff, has in hist[h]:
+                vid += 1
+                content = IRNode(kind=IRNodeKind.SECTION, label=str(k + 1), text=f"v{vid}") if has else None
+                v = ProvisionVersion(effective=vdates[eff], content=content)
+                ids[id(v)] = vid
+                vs.append(v)
+                vterms.append(f"lin.Ver{{{eff}n, {_bbool(has)}, {vid}n}}")
+            timelines[addrs[k]] = ProvisionTimeline(address=addrs[k], versions=vs)
+            tl_terms.append(f"lin.TL{{{_lin_path(addrs[k])}, {_blst(vterms)}}}")
+        tls = _blst(tl_terms)
+        for n in range(3):
+            for seq in itertools.product(dom, repeat=n):
+                evs, es = _lin_events(seq, edates)
+                for start in addrs:
+                    for as_of in (0, 1, 2, 3, 4):
+                        try:
+                            got = provision_lineage(timelines, start, migration_events=evs,
+                                                    as_of_date=vdates.get(as_of, ""))
+                            want = "lin.PLVers{" + (_blst([f"{ids[id(v)]}n" for v in got]) if got else "Nil{}") + "}"
+                            key = "versions"
+                        except LineageBranchAmbiguityError:
+                            want, key = "lin.PLBranch{}", "branch"
+                        except Exception as e:
+                            unexpected.append((assign, seq, as_of, repr(e)[:80]))
+                            continue
+                        classes[key] = classes.get(key, 0) + 1
+                        terms.append(f"pl_eq(lin.plin({_lin_path(start)}, {es}, {tls}, {as_of}n, 4n), {want})")
+    ok, out_s = _bend_eval(_PL_DEFS + _bend_conj(terms, chunk=64))
+    _report("provision_lineage_differential", ok and not unexpected and len(terms) == 36015,
+            f"{len(terms)}/36015 (timelines, events, start, as_of) rows: model lin.plin == production "
+            f"provision_lineage (version ids in order, or branch refusal) on all; classes={classes}; "
+            f"unexpected={unexpected[:1]} ({out_s[:30] if ok else out_s[:300]})", fails)
+
+
+_PL_DEFS = """def pl_eq(+a: lin.PL, +b: lin.PL) -> Bool:
+  match a b:
+    case lin.PLVers{+x} lin.PLVers{+y}:
+      lin.leq(x, y)
+    case lin.PLBranch{} lin.PLBranch{}:
+      True{}
+    case _ _:
+      False{}
+"""
 
 
 def _bucket_check(IRNode, IRNodeKind, fails):
@@ -1818,8 +1958,10 @@ def main():
     _rail_check(IRNode, IRNodeKind, fails)
     _insert_sorted_check(IRNode, IRNodeKind, T, fails)
     _lineage_check(fails)
+    _lineage_prefix_check(fails)
+    _provision_lineage_check(IRNode, IRNodeKind, fails)
     _bucket_check(IRNode, IRNodeKind, fails)
-    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5 + 2 + 3 + 1 + 4 + 1 + 1 + 1 + 1 + 1 + 6
+    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5 + 2 + 3 + 1 + 4 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 6
     negatives = 3          # bridge_adversarial, seam_derive_adversarial, query_index_adversarial
     divergences = 2        # bridge_divergence_ambiguous, query_index_traversal_divergence
     agree = n - divergences - negatives

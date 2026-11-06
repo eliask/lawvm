@@ -777,38 +777,44 @@ law ins_keeps_sorted:
 
 # ---------------------------------------------------------------------------
 # Migration lineage waves (lineage.bend; production differential against
-# timeline.current_address_from_migration_events).  One effective date is one
-# wave matched against the address held before it.  Events of another source
-# and events after the query date do not touch the wave.  Inside a wave the
+# timeline.current_address_from_migration_events and
+# timeline.provision_lineage).  One effective date is one wave matched
+# against the address held before it.  An event applies when its source is a
+# prefix of that address; the destination replaces the prefix, so a chapter
+# renumber carries its sections.  Events whose source is not such a prefix,
+# and events after the query date, do not touch the wave.  Inside a wave the
 # event order is not a choice.  A same-date chain A -> B, B -> C leaves the
 # occupant of A at B.  A branch is terminal, and later waves continue from
-# the address reached so far.
+# the address reached so far.  provision_lineage keeps the history of an
+# unmoved provision whole, keeps a repeal dated on the move date in the
+# window it closes, and leaves a content version dated on the move date out
+# of that window.
 # ---------------------------------------------------------------------------
 
 law lineage_no_events:
-  for +s: Nat
+  for +s: +List<Nat>
   for +as_of: Nat
   for +days: Nat
   {lin.lineage(s, Nil{}, as_of, days) == lin.LAt{s} : lin.Loc}
 
 law wave_ignores_other_source:
   for +f: Nat
-  for +s: Nat
-  for +t: Nat
+  for +s: +List<Nat>
+  for +t: +List<Nat>
   for +es: +List<lin.Ev>
-  for +cur: Nat
+  for +cur: +List<Nat>
   for +d: Nat
   for +as_of: Nat
   for +acc: lin.Succ
-  {Nat.is_eq(s, cur) == False{} : Bool} ->
+  {lin.is_pre(s, cur) == False{} : Bool} ->
   {lin.wave.go(Con{lin.Ev{f, s, t}, es}, cur, d, as_of, acc) == lin.wave.go(es, cur, d, as_of, acc) : lin.Succ}
 
 law wave_ignores_after_query:
   for +f: Nat
-  for +s: Nat
-  for +t: Nat
+  for +s: +List<Nat>
+  for +t: +List<Nat>
   for +es: +List<lin.Ev>
-  for +cur: Nat
+  for +cur: +List<Nat>
   for +d: Nat
   for +as_of: Nat
   for +acc: lin.Succ
@@ -820,24 +826,33 @@ law wave_order_independent:
   for +e1: lin.Ev
   for +e2: lin.Ev
   for +es: +List<lin.Ev>
-  for +cur: Nat
+  for +cur: +List<Nat>
   for +d: Nat
   for +as_of: Nat
   for +acc: lin.Succ
   {lin.wave.go(Con{e1, Con{e2, es}}, cur, d, as_of, acc) == lin.wave.go(Con{e2, Con{e1, es}}, cur, d, as_of, acc) : lin.Succ}
 
 law same_wave_chain_stays:
-  for +a: Nat
-  for +b: Nat
-  for +c: Nat
+  for +a: +List<Nat>
+  for +b: +List<Nat>
+  for +c: +List<Nat>
   for +d: Nat
-  {Nat.is_eq(b, a) == False{} : Bool} ->
+  {lin.leq(b, a) == False{} : Bool} ->
+  {lin.is_pre(b, a) == False{} : Bool} ->
   {lin.adv(lin.LAt{a}, Con{lin.Ev{d, a, b}, Con{lin.Ev{d, b, c}, Nil{}}}, d, 0n) == lin.LAt{b} : lin.Loc}
+
+law prefix_carries_descendant:
+  for +f: +List<Nat>
+  for +t: +List<Nat>
+  for +r: +List<Nat>
+  for +d: Nat
+  {lin.leq(lin.app(t, r), lin.app(f, r)) == False{} : Bool} ->
+  {lin.adv(lin.LAt{lin.app(f, r)}, Con{lin.Ev{d, f, t}, Nil{}}, d, 0n) == lin.LAt{lin.app(t, r)} : lin.Loc}
 
 law branch_is_terminal:
   for +n: Nat
   for +d: Nat
-  for +cur: Nat
+  for +cur: +List<Nat>
   for +es: +List<lin.Ev>
   for +as_of: Nat
   {lin.wave(es, cur, d, as_of) == lin.SBranch{} : lin.Succ} ->
@@ -851,6 +866,30 @@ law lineage_waves_compose:
   for +es: +List<lin.Ev>
   for +as_of: Nat
   {lin.walk((m + n : Nat), d, l, es, as_of) == lin.walk(n, (d + m : Nat), lin.walk(m, d, l, es, as_of), es, as_of) : lin.Loc}
+
+law provision_unmoved_keeps_history:
+  for +s: +List<Nat>
+  for +tls: +List<lin.TL>
+  for +as_of: Nat
+  for +days: Nat
+  {lin.plin(s, Nil{}, tls, as_of, days) == lin.PLVers{lin.vids(lin.tl_of(tls, s), 0n, 0n, as_of)} : lin.PL}
+
+law move_date_repeal_stays_in_closed_window:
+  for +d: Nat
+  for +i: Nat
+  for +inc: Nat
+  for +as_of: Nat
+  {Nat.is_le(inc, d) == True{} : Bool} ->
+  {(Nat.is_eq(as_of, 0n) || Nat.is_le(d, as_of)) == True{} : Bool} ->
+  {lin.belongs(lin.Ver{d, False{}, i}, inc, d, as_of) == True{} : Bool}
+
+law move_date_content_leaves_closed_window:
+  for +d: Nat
+  for +i: Nat
+  for +inc: Nat
+  for +as_of: Nat
+  {Nat.is_eq(d, 0n) == False{} : Bool} ->
+  {lin.belongs(lin.Ver{d, True{}, i}, inc, d, as_of) == False{} : Bool}
 
 # ---------------------------------------------------------------------------
 # n-ary same-moment buckets and winner_op_id (bucket.bend; production
