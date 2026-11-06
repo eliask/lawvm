@@ -243,6 +243,19 @@ ZIP metadata/member failures retain unreadable population obligations, and known
 remote HTTP protocol failures retain unavailable request outcomes while the fixed
 two-request capture continues. Programming errors and interruptions still raise.
 
+A caller may declare a claimed product on the source-scope request. The default
+claims the whole captured source. A declared product is honoured only when the
+exact-source regime for that product holds in the same attempt. The classified
+members it does not select then keep their rows with the typed
+`OutsideClaimedProduct` terminal, and attachment/supplement absence is judged
+over the selected member's own carriers; the package-wide account still records
+every hit. A member with a read issue or an unclassified role is never outside
+the product. This is a scope declaration, not a finding that the excluded
+expression or manifestation is legally irrelevant, and a scoped account is
+never a whole-work admission: the whole-work consumer withholds it. Whether a
+Finnish-expression product is an acceptable claim for a checked origin is a
+product-definition decision reserved to the owner.
+
 The current package documentary profile derives declared title and printed
 role/person values from bounded canonical source frames, including the actual
 Finlex conclusions/signatures containers. It receives each exact field against

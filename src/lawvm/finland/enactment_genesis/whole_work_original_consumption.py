@@ -1279,7 +1279,9 @@ def consume_full_scope_whole_work_original(
     )
 
     issues = check_original_source_scope(request, composition, source_scope)
-    if issues or source_scope.blockers:
+    # A declared product is a narrower claim than this whole-work relation: its
+    # account is evidence for a scoped receiver, never a full-scope admission.
+    if issues or source_scope.blockers or request.claimed_product is not None:
         return WholeWorkOriginalConsumption(
             status=WholeWorkOriginalConsumptionStatus.WITHHELD,
             work_id=request.original.work_id,

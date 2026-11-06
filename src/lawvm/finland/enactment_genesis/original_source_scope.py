@@ -41,7 +41,10 @@ from lawvm.finland.enactment_genesis.fragment_programme_claims import (
     _propose_nonfield_documentary_evidence_in_units,
     _check_nonfield_documentary_evidence_in_units,
 )
-from lawvm.finland.enactment_genesis.request import FinlandEnactmentGenesisRequest
+from lawvm.finland.enactment_genesis.request import (
+    FinlandEnactmentGenesisRequest,
+    FinlandRevisionSyntaxBinding,
+)
 from lawvm.finland.enactment_genesis.plain_section_content_syntax import index_syntax_units
 from lawvm.finland.exact_source_topology.syntax import FinlandFrozenSyntaxUnit
 from lawvm.core.source_read_result import SourceReadResult, SourceReadProduced
@@ -61,6 +64,7 @@ from lawvm.finland.original_enactment_source_completeness.absence import (
     CapturedOriginalPopulation,
     CapturedReadCompartmentAssessment,
     _assess_captured_original_absence,
+    _element_hits,
     captured_absence_species_holds,
 )
 
@@ -71,6 +75,9 @@ class OriginalSourceDispositionKind(StrEnum):
     SOURCE_REPRESENTATION = "source_representation"
     EVIDENCE_RETAINED_SEMANTICS_UNQUALIFIED = "evidence_retained_semantics_unqualified"
     UNSUPPORTED = "unsupported_source"
+    # Retained occurrence of a member outside the explicitly declared and
+    # exactly qualified claimed product. Never a legal-irrelevance finding.
+    OUTSIDE_CLAIMED_PRODUCT = "outside_claimed_product"
 
 
 class OriginalSourceScopeBlocker(StrEnum):
@@ -107,11 +114,28 @@ class OriginalSourceScopeProfile(StrEnum):
     PACKAGED_V4 = "fi.original_source_scope.packaged.v4"
 
 
+class SourceRegimeProductKind(StrEnum):
+    """Closed vocabulary for the one exactly qualified source product."""
+
+    FINNISH_ORIGINAL_EXPRESSION_AS_PUBLISHED = "finnish_original_expression_as_published"
+
+
 @dataclass(frozen=True, slots=True)
 class OriginalSourceScopeRequest:
+    """Original operands plus the product the caller declares it is claiming.
+
+    ``claimed_product`` is a scope declaration, never a fact about law and
+    never derived from the capture. ``None`` claims the whole captured source
+    (every expression and manifestation). A declared product is honoured only
+    when the exact-source regime for that product holds; the members outside
+    it are then retained as outside the claimed product, not as legally
+    irrelevant, and the scoped account never reaches the whole-work consumer.
+    """
+
     original: FinlandEnactmentGenesisRequest
     capture: CapturedOriginalPopulation | CapturedOriginalPackagePopulation | None
     profile: OriginalSourceScopeProfile | None = None
+    claimed_product: SourceRegimeProductKind | None = None
 
     def __post_init__(self) -> None:
         if self.profile is None:
@@ -189,12 +213,6 @@ _SOURCE_REGIME_CORRECTION_LISTING_DIGEST = (
 _SOURCE_REGIME_CORRECTION_LEDGER_BASE = (
     "1cd528331a528c6f2ed6a9f137091842246a62cc"
 )
-
-
-class SourceRegimeProductKind(StrEnum):
-    """Closed vocabulary for the one exactly qualified source product."""
-
-    FINNISH_ORIGINAL_EXPRESSION_AS_PUBLISHED = "finnish_original_expression_as_published"
 
 
 @dataclass(frozen=True, slots=True)
@@ -333,6 +351,13 @@ def _source_scope_from_original(
     original = request.original
     if not any(request.profile is profile for profile in OriginalSourceScopeProfile):
         raise TypeError("source-scope request requires its expected canonical profile")
+    claimed = request.claimed_product
+    if claimed is not None and (
+        not any(claimed is member for member in SourceRegimeProductKind)
+        or type(request.capture) is not CapturedOriginalPackagePopulation
+        or request.profile is not OriginalSourceScopeProfile.PACKAGED_V4
+    ):
+        raise TypeError("a claimed product requires the exact package V4 route")
     # Receiving values are proposals only. Exact source row identity is still
     # rebuilt from every original read, with multiplicity checked below.
     submitted_documentary = {} if _documentary_receiving is None else {
@@ -350,6 +375,10 @@ def _source_scope_from_original(
     qualified_regime: QualifiedFinnishOriginalRegime | None = None
     package_contexts = ()
     contexts: tuple[tuple[CapturedReadCompartmentAssessment, dict[str, FinlandFrozenSyntaxUnit] | None], ...] = ()
+    compartment_absence_unproved = False
+    # Set only once the declared product's exact-source regime has held for
+    # this attempt; until then every member is judged as a whole-source member.
+    outside_ref: str | None = None
     if request.capture is None:
         blockers.append(OriginalSourceScopeBlocker.SOURCE_CAPTURE_UNAVAILABLE)
     else:
@@ -373,7 +402,7 @@ def _source_scope_from_original(
             assessment.attachment_status is not AbsenceCompartmentStatus.CHECKED
             or assessment.supplement_status is not AbsenceCompartmentStatus.CHECKED
         ):
-            blockers.append(OriginalSourceScopeBlocker.COMPARTMENT_ABSENCE_UNQUALIFIED)
+            compartment_absence_unproved = True
     account = None if composition.fpcp is None else composition.fpcp.account
     atom_by_slot = {} if account is None else {
         (atom.revision_id, atom.unit_id, str(atom.channel)): atom
@@ -522,6 +551,9 @@ def _source_scope_from_original(
                     if documentary is not None:
                         terminal = OriginalSourceDispositionKind.DOCUMENTARY_EVIDENCE
                         evidence = documentary
+                    elif outside_ref is not None and revision_id is None:
+                        terminal = OriginalSourceDispositionKind.OUTSIDE_CLAIMED_PRODUCT
+                        evidence = outside_ref
                     else:
                         evidence = None if atom is None else retained_by_atom.get(atom.atom_id)
                         terminal = (
@@ -598,6 +630,12 @@ def _source_scope_from_original(
                     rows.append(OriginalSourceDisposition(
                         locator, language, digest, revision_id, coordinate, f"attribute:{name}",
                         OriginalSourceDispositionKind.SOURCE_REPRESENTATION, reference,
+                    ))
+                    continue
+                if outside_ref is not None and revision_id is None:
+                    rows.append(OriginalSourceDisposition(
+                        locator, language, digest, revision_id, coordinate, f"attribute:{name}",
+                        OriginalSourceDispositionKind.OUTSIDE_CLAIMED_PRODUCT, outside_ref,
                     ))
                     continue
                 rows.append(OriginalSourceDisposition(
@@ -683,19 +721,9 @@ def _source_scope_from_original(
                     member.locator, member.language, member.digest, None, coordinate, "pdf_page_account",
                     OriginalSourceDispositionKind.EVIDENCE_RETAINED_SEMANTICS_UNQUALIFIED, accepted,
                 ))
-        # Complete read/member population precedes every source unit/channel.
-        for member in package_contexts:
-            coordinate = PackageSyntaxUnitCoordinate(member.coordinate, None)
-            rows.append(OriginalSourceDisposition(
-                member.locator, member.language, member.digest, None, coordinate, "member",
-                OriginalSourceDispositionKind.UNSUPPORTED if (member.issue is not None
-                    or (member.coordinate not in roles and member.coordinate not in linked))
-                else OriginalSourceDispositionKind.EVIDENCE_RETAINED_SEMANTICS_UNQUALIFIED, None,
-            ))
-        rows.extend(role_rows)
-        rows.extend(pdf_rows)
         xml_counts = Counter(coordinate.read_index for coordinate, role in roles.items() if role.format == "xml")
         selected: dict[PackageMemberCoordinate, str] = {}
+        unmatched_bindings: list[FinlandRevisionSyntaxBinding] = []
         for binding in original.revision_syntax_bindings:
             syntax = binding.syntax
             matches = [member for member in package_contexts
@@ -709,15 +737,7 @@ def _source_scope_from_original(
             if len(matches) == 1:
                 selected[matches[0].coordinate] = binding.revision_id
             else:
-                blockers.append(OriginalSourceScopeBlocker.SOURCE_CAPTURE_CONTRADICTED)
-                if syntax is not None:
-                    append_units(locator=None, language=None, digest=binding.owned_bytes_digest,
-                                 revision_id=binding.revision_id, units=index_syntax_units(syntax))
-        for member in package_contexts:
-            if member.units is not None:
-                append_units(locator=member.locator, language=member.language, digest=member.digest,
-                             revision_id=selected.get(member.coordinate), units=member.units, member=member.coordinate,
-                             declared_xml=member.coordinate in roles and roles[member.coordinate].format == "xml")
+                unmatched_bindings.append(binding)
         # The unconditional refusal is retired only for this exact supported
         # source family on the PACKAGED_V4 successor route. Every other
         # work, horizon, profile, population, or byte drift keeps
@@ -768,6 +788,41 @@ def _source_scope_from_original(
             )
         else:
             blockers.append(OriginalSourceScopeBlocker.SOURCE_REGIME_ADEQUACY_UNQUALIFIED)
+        # A declared product is honoured only after its exact-source regime
+        # held for this attempt, and then only for the member that regime
+        # selected. A member with an issue or an unclassified role is never
+        # outside the product: it stays an unsupported population gap.
+        if claimed is not None and qualified_regime is not None and claimed is qualified_regime.product:
+            outside_ref = claimed.value
+        # Complete read/member population precedes every source unit/channel.
+        for member in package_contexts:
+            coordinate = PackageSyntaxUnitCoordinate(member.coordinate, None)
+            classified = member.issue is None and (member.coordinate in roles or member.coordinate in linked)
+            outside = classified and outside_ref is not None and member.coordinate not in selected
+            rows.append(OriginalSourceDisposition(
+                member.locator, member.language, member.digest, None, coordinate, "member",
+                OriginalSourceDispositionKind.OUTSIDE_CLAIMED_PRODUCT if outside
+                else OriginalSourceDispositionKind.EVIDENCE_RETAINED_SEMANTICS_UNQUALIFIED if classified
+                else OriginalSourceDispositionKind.UNSUPPORTED,
+                outside_ref if outside else None,
+            ))
+        rows.extend(role_rows)
+        rows.extend(pdf_rows)
+        for binding in unmatched_bindings:
+            blockers.append(OriginalSourceScopeBlocker.SOURCE_CAPTURE_CONTRADICTED)
+            if binding.syntax is not None:
+                append_units(locator=None, language=None, digest=binding.owned_bytes_digest,
+                             revision_id=binding.revision_id, units=index_syntax_units(binding.syntax))
+        for member in package_contexts:
+            if member.units is not None:
+                append_units(locator=member.locator, language=member.language, digest=member.digest,
+                             revision_id=selected.get(member.coordinate), units=member.units, member=member.coordinate,
+                             declared_xml=member.coordinate in roles and roles[member.coordinate].format == "xml")
+        # Absence of attachments and supplements is judged over the claimed
+        # product's own member only when the product is declared and qualified;
+        # the retained account still records every package-wide hit.
+        if outside_ref is not None and len(selected_fin) == 1 and selected_fin[0].units is not None:
+            compartment_absence_unproved = bool(_element_hits(selected_fin[0].units, full_source_scope=True))
         blockers.append(OriginalSourceScopeBlocker.DOCUMENTARY_SEMANTICS_UNQUALIFIED)
     else:
         selected_contexts: set[int] = set()
@@ -818,6 +873,8 @@ def _source_scope_from_original(
         # Census captures carry no publisher package bytes, so the exact-source
         # adequacy premise above is unavailable on this route by construction.
         blockers.append(OriginalSourceScopeBlocker.SOURCE_REGIME_ADEQUACY_UNQUALIFIED)
+    if compartment_absence_unproved:
+        blockers.append(OriginalSourceScopeBlocker.COMPARTMENT_ABSENCE_UNQUALIFIED)
     if any(row.terminal is OriginalSourceDispositionKind.UNSUPPORTED for row in rows):
         blockers.append(OriginalSourceScopeBlocker.SOURCE_MEMBER_UNSUPPORTED)
     return OriginalSourceScopeComputation(
@@ -846,6 +903,7 @@ def check_original_source_scope(
         capture = request.capture
         received_original = composition.request
         profile = request.profile
+        claimed = request.claimed_product
     except AttributeError:
         return (OriginalSourceScopeViolation.ORIGINAL_SUBJECT,)
     if not any(profile is member for member in OriginalSourceScopeProfile):
@@ -859,6 +917,12 @@ def check_original_source_scope(
             or not package_capture_graph_holds(capture)):
             return (OriginalSourceScopeViolation.ORIGINAL_SUBJECT,)
     elif capture is not None and profile in (OriginalSourceScopeProfile.PACKAGED_V3, OriginalSourceScopeProfile.PACKAGED_V4):
+        return (OriginalSourceScopeViolation.ORIGINAL_SUBJECT,)
+    if claimed is not None and (
+        not any(claimed is member for member in SourceRegimeProductKind)
+        or type(capture) is not CapturedOriginalPackagePopulation
+        or profile is not OriginalSourceScopeProfile.PACKAGED_V4
+    ):
         return (OriginalSourceScopeViolation.ORIGINAL_SUBJECT,)
     if check_finland_body_fragment_composition(original, composition):
         return (OriginalSourceScopeViolation.BODY_CONTRIBUTION,)
