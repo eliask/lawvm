@@ -27,7 +27,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
 from types import MappingProxyType
-from typing import assert_never, final
+from typing import TypeIs, assert_never, final
 
 from lawvm.core.certificate_hashing import leaf_hash
 from lawvm.core.ir import IRNode, IRStatute
@@ -873,6 +873,12 @@ def _sibling_order(value: int) -> int:
 
 ADDRESS_CLOSED_LEGAL_STATE_VALUE_V1 = "address-closed-legal-state-value-v1"
 ADDRESS_CLOSED_ATTR_PROFILE_V1 = "address-closed-attr-profile-v1"
+# Acceptance revision of the V1 attr profile. The profile id is committed in
+# every V1 root and is unchanged; the revision names which forests the profile
+# accepts. r1 refused every ``lawvm_source_inline_tags`` record; r2 admits one
+# whose every tag is presentational, as projection evidence outside the root.
+# A persisted refusal binds the revision that refused it.
+ADDRESS_CLOSED_ATTR_ACCEPTANCE_V1 = "address-closed-attr-profile-v1.acceptance-r2"
 # Compartment profile ratified by the owner on 2026-11-06
 #: title, body
 # and operative attachments are legal compartments; preface, preamble and
@@ -910,16 +916,45 @@ class AddressClosedAttrDisposition(Enum):
 # Meaning-bearing attrs stay in the value: the restriction dates (read by
 # ``materialize_irnode_as_of``) and the element identifier. A presentational
 # ``class`` is projection evidence: outside the root, accounted on the
-# closure. Every other key is unclassified and withholds the value; a new
-# key needs a new profile.
+# closure. So is ``lawvm_source_inline_tags``, the FI parse's record of the
+# inline markup whose text the node's own text already carries, but only when
+# every recorded tag is presentational (``_PRESENTATIONAL_INLINE_TAGS_V1``):
+# ``sub``, ``sup`` or any other tag can carry meaning the flattened text
+# loses, so such a record is unclassified. ``span`` is not presentational:
+# the record keeps only tag names, and a source span can carry a meaningful
+# class (``corrigendum``), so a recorded span withholds the value. V1 acceptance-set change: this one
+# key was unclassified and withheld every forest carrying it; V1 now admits it
+# as projection evidence. Root semantics are unchanged: no V1 root committed
+# it, and it stays outside the root. Every other key is unclassified and
+# withholds the value; a new admitted key needs a new profile.
 ADDRESS_CLOSED_ATTR_DISPOSITIONS_V1: Mapping[str, AddressClosedAttrDisposition] = MappingProxyType(
     {
         "RestrictStartDate": AddressClosedAttrDisposition.ADMITTED_LEGAL,
         "RestrictEndDate": AddressClosedAttrDisposition.ADMITTED_LEGAL,
         "eId": AddressClosedAttrDisposition.ADMITTED_LEGAL,
         "class": AddressClosedAttrDisposition.PROJECTION_EVIDENCE,
+        "lawvm_source_inline_tags": AddressClosedAttrDisposition.PROJECTION_EVIDENCE,
     }
 )
+# The one tuple-shaped key: a non-empty tuple of non-empty markup names. Every
+# other classified key carries an exact str.
+_TUPLE_VALUED_ATTRS_V1 = frozenset({"lawvm_source_inline_tags"})
+_PRESENTATIONAL_INLINE_TAGS_V1 = frozenset({"b", "em", "i", "strong", "u"})
+
+
+def _attr_value_holds(value: object, key: str) -> TypeIs[str | tuple[str, ...]]:
+    if key in _TUPLE_VALUED_ATTRS_V1:
+        return (type(value) is tuple and bool(value)
+                and all(type(item) is str and item != "" for item in value))
+    return type(value) is str
+
+
+def _attr_value_classified(key: str, value: str | tuple[str, ...]) -> bool:
+    """A well-shaped value the profile classifies; an inline-markup record only
+    when every recorded tag is presentational."""
+    if key == "lawvm_source_inline_tags":
+        return all(tag in _PRESENTATIONAL_INLINE_TAGS_V1 for tag in value)
+    return True
 
 
 @final
@@ -1094,14 +1129,16 @@ class ProjectionAttributeEvidence:
 
     locus_id: str
     key: str
-    value: str
+    value: str | tuple[str, ...]
 
     def __post_init__(self) -> None:
         _require_token(self.locus_id, label="locus_id")
         if ADDRESS_CLOSED_ATTR_DISPOSITIONS_V1.get(self.key) is not AddressClosedAttrDisposition.PROJECTION_EVIDENCE:
             raise ValueError("projection evidence names a projection-evidence attr")
-        if type(self.value) is not str:
-            raise TypeError("projection evidence value must be a str")
+        if not _attr_value_holds(self.value, self.key):
+            raise TypeError("projection evidence value does not have its attr's shape")
+        if not _attr_value_classified(self.key, self.value):
+            raise ValueError("projection evidence value is not classified by the attr profile")
 
 
 @final
@@ -1441,10 +1478,17 @@ def _node_commitment(
             )
             continue
         value = node.attrs[key]
-        if type(value) is not str:
+        if not _attr_value_holds(value, key):
             refusals.append(
                 _closure_refusal(
                     AddressClosedClosureRefusalCode.ATTRIBUTE_SHAPE, locus_id, f"attr {key!r}"
+                )
+            )
+            continue
+        if not _attr_value_classified(key, value):
+            refusals.append(
+                _closure_refusal(
+                    AddressClosedClosureRefusalCode.UNCLASSIFIED_ATTRIBUTE, locus_id, f"attr {key!r} value {value!r}"
                 )
             )
             continue

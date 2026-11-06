@@ -24,9 +24,10 @@ text, promote topology, infer absence or consult an oracle.
 disposition, the cut root, every relation and the expected value root by locus
 arithmetic, without calling the selector or the assembly.
 
-Nothing here grants mutation authority. At this head no src owner produces a
-``CheckedBaseLegalState``; it is the receiving slot for the checked base
-origin.
+Nothing here grants mutation authority. ``CheckedBaseLegalState`` is the
+receiving slot for the checked base origin; its one src minter is the Finnish
+checked-origin adapter
+``lawvm.finland.enactment_genesis.whole_work_original_consumption.checked_base_legal_state``.
 """
 
 from collections.abc import Mapping
@@ -119,8 +120,9 @@ class SelectedLegalStatePrerequisite(StrEnum):
 class CheckedBaseLegalState:
     """Receiving slot for one checked base origin and its V1 value.
 
-    The base-origin owner fills it; constructing it asserts that origin. No
-    src owner constructs it at this head.
+    The base-origin owner fills it; constructing it asserts that origin. The
+    one src minter is the Finnish checked-origin adapter
+    ``lawvm.finland.enactment_genesis.whole_work_original_consumption.checked_base_legal_state``.
     """
 
     value: AddressClosedLegalStateValue

@@ -517,15 +517,18 @@ def test_land_modules_do_not_call_seed_or_replay_or_checked_origin() -> None:
         "residual_decision_for_occurrence",
         "_qualify_direct_section_wrapper",
     }
+    # The full-scope receiver is the one owner that mints the checked origin.
+    origin_owner = "whole_work_original_consumption.py"
     for path in package.glob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"))
+        forbidden = forbidden_names - {"CheckedFinlandBaseOrigin"} if path.name == origin_owner else forbidden_names
         for node in ast.walk(tree):
             if isinstance(node, ast.Name):
-                assert node.id not in forbidden_names, path.name
+                assert node.id not in forbidden, path.name
                 if path.name in {"check.py", "interpretation_check.py"}:
                     assert node.id not in checker_forbidden_names, path.name
             elif isinstance(node, ast.Attribute):
-                assert node.attr not in forbidden_names, path.name
+                assert node.attr not in forbidden, path.name
                 if path.name in {"check.py", "interpretation_check.py"}:
                     assert node.attr not in checker_forbidden_names, path.name
             elif isinstance(node, ast.ImportFrom) and node.module:
@@ -6693,7 +6696,7 @@ def test_whole_work_programme_consumes_checked_original_content_and_placement() 
         is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
     )
     assert composition.account.checked_finland_base_origin is None
-    assert not hasattr(received, "full_work_checked_origin")
+    assert received.full_work_checked_origin is None
     assert [row.section_eid for row in received.sections] == [
         f"sec_{index}" for index in range(1, 10)
     ]
@@ -6841,7 +6844,7 @@ def test_receiver_keeps_source_order_when_eid_order_differs() -> None:
     received = consume_whole_work_original(computation)
     assert received.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert received.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
-    assert not hasattr(received, "full_work_checked_origin")
+    assert received.full_work_checked_origin is None
     assert computation.account.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
     attempt = request.exact_source_topology.account.attempts
     assert len(attempt) == 1
@@ -7002,7 +7005,7 @@ def test_owned_bytes_join_leaves_source_horizon_unresolved_without_a_matching_di
         computation = recorded[0]
         account = computation.account
         assert received.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
-        assert not hasattr(received, "full_work_checked_origin")
+        assert received.full_work_checked_origin is None
         digests = {
             row.content_digest
             for row in account.role_rows
@@ -7315,7 +7318,7 @@ def test_operative_table_reading_witness_follows_content_child_order() -> None:
         received = _consume_owned_original(payload)
         assert received.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
         assert received.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
-        assert not hasattr(received, "full_work_checked_origin")
+        assert received.full_work_checked_origin is None
         assert [row.section_eid for row in received.sections] == ["sec_1"]
         section = received.sections[0]
         assert section.content_text == expected[name]
@@ -7454,7 +7457,7 @@ def test_table_header_and_data_cells_keep_distinct_section_roots() -> None:
         received = _consume_owned_original(payload)
         assert received.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
         assert received.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
-        assert not hasattr(received, "full_work_checked_origin")
+        assert received.full_work_checked_origin is None
         assert [row.section_eid for row in received.sections] == ["sec_1"]
         section = received.sections[0]
         contribution = section.contribution
@@ -8125,7 +8128,7 @@ def test_process_programme_uses_admitted_parent_body_not_a_corpus_reread(
     assert programme.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert programme.work_id == parent_id
     assert programme.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
-    assert not hasattr(programme, "full_work_checked_origin")
+    assert programme.full_work_checked_origin is None
     assert any(
         "Luonnonhaittakorvausta" in section.content_text
         for section in programme.sections
@@ -8799,7 +8802,7 @@ def test_archive_statute_repeats_programme_history_and_planner_consumers(
     assert received.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert received.work_id == parent_id
     assert received.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
-    assert not hasattr(received, "full_work_checked_origin")
+    assert received.full_work_checked_origin is None
     assert [row.section_eid for row in received.sections] == [
         "sec_1",
         "sec_2",
@@ -9053,7 +9056,7 @@ def test_evidence_only_revision_stays_out_of_original_and_planner_projection() -
     received = consume_whole_work_original(computation)
     assert received.consumption_status is WholeWorkOriginalConsumptionStatus.CONSUMED
     assert received.full_work_claim is EnactmentGenesisFullWorkClaim.OBSERVATION_ONLY
-    assert not hasattr(received, "full_work_checked_origin")
+    assert received.full_work_checked_origin is None
     assert [row.section_eid for row in received.sections] == ["sec_1"]
     from lawvm.finland.enactment_genesis import compute_finland_body_fragment_composition
 
@@ -9293,7 +9296,7 @@ def test_source_owned_closure_retains_owner_dispositions_for_pinned_original() -
         "source_fixed_date_retained"
     }
     assert programme.grouping_dependency_disposition == "evidenced_empty_na"
-    assert not hasattr(received, "full_work_checked_origin")
+    assert received.full_work_checked_origin is None
     assert check_finland_body_fragment_composition(request, composition) == ()
     assert composition.fpcp is not None
     forged = replace(composition, fpcp=replace(composition.fpcp, account=replace(composition.fpcp.account, temporal_occurrences=())))

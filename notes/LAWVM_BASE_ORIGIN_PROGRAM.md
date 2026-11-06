@@ -224,12 +224,13 @@ The current Finland package-scope construction receives the independently
 requested original Finnish and Swedish publisher responses and every physical
 member before source-role filtering. It binds the Finnish main XML to the
 separately selected Body bytes and checks declared AKN manifestation/local
-component references. The earlier captured-census and documentary profiles
-remain explicit historical routes. Complete captured package accounting does
-not establish source-regime adequacy, interpret an opaque PDF, prove attachment
-absence across opaque media, or elaborate another language. The full-scope
-original receiver retains those blockers and does not acquire a checked origin
-or planner result from this source-only progress.
+component references. Each capture species has one current profile, derived
+from the capture; the earlier captured-census, documentary and package profiles
+were retired with no committed wire or root depending on them. Complete
+captured package accounting does not establish source-regime adequacy,
+interpret an opaque PDF, prove attachment absence across opaque media, or
+elaborate another language. For the whole captured source the full-scope
+original receiver retains those blockers and acquires no checked origin.
 
 The package boundary closes original and retained source-read graphs before
 request/profile comparisons, hashing or member decoding. Existing child owners
@@ -252,9 +253,120 @@ over the selected member's own carriers; the package-wide account still records
 every hit. A member with a read issue or an unclassified role is never outside
 the product. This is a scope declaration, not a finding that the excluded
 expression or manifestation is legally irrelevant, and a scoped account is
-never a whole-work admission: the whole-work consumer withholds it. Whether a
-Finnish-expression product is an acceptable claim for a checked origin is a
-product-definition decision reserved to the owner.
+never a multilingual admission.
+
+The owner ruled on 2026-11-06
+that the checked original of `2023/127` claims the Finnish expression as
+published in the main Finlex XML, and that its legal-state value is title +
+body + operative attachments. The source-scope owner applies that ruling as a
+reusable construction over the selected expression's syntax. `preface` and
+`preamble` are documentary compartments, except the title element, whose
+received text is a legal contribution of the value. Metadata and conclusions
+(the AKN `act` child or the Finlex `hcontainer name="conclusions"` in the body)
+are read by element family: only the closed identification (`FRBR*`),
+publication, references (`TLC*`, document references) and Finlex-proprietary
+(`typeStatute`, `categoryStatute`, `documentYear`) families of metadata, and
+the closed preliminary-work (`content`/`p`/`ref`) and signatures
+(`content`/`p`/`signature`/`role`/`person`) families of conclusions, are
+documentary. Their text needs its own typed documentary construction. Any other
+element there, such as temporal data, lifecycle, or legal text in a
+conclusions container, stays unqualified and blocks. The document frame is
+documentary; `class`, `style` and `finlex:outline` on body or attachment
+elements are projection evidence; the body container and its transparent
+provisions wrapper are value frames; element occurrences inside admitted
+sections are legal content, and so are the identifiers of their section,
+subsection, intro and paragraph elements. Each disposition cites the ruling as
+its premise. Other meaning-bearing value attributes (dates, other element
+identifiers, temporal restrictions, references, omission and entry-into-force
+markers) keep the documentary-semantics blocker unless their own construction
+carries them. `2023/301` exercises the same classification with no
+statute-specific code and keeps exactly its seven meaning-bearing body
+attributes unqualified. That is reuse of the classification only; the origin
+below is exact-source qualification of `2023/127`, reachable only through its
+digest pins.
+
+When the declared product's scope is checked with no blocker, the full-scope
+receiver mints `CheckedFinlandBaseOrigin` on the receipt's
+`full_work_checked_origin`, after its own checks: the regime names the declared
+product, work and one revision binding; exactly one received work title; the
+composition's cited programme receipt holds exactly the selected expression's
+AKN body sections, once each, in source order, on that revision, with one
+programme member per section; every body identifier the scope disposed as
+legal contribution is read once from its source section into the origin's
+`section_identifiers`, and nothing else is; operative attachments are proved
+absent. Any
+refused account, remaining blocker, undeclared product, or failed origin check
+withholds at that boundary. A consumer receives the origin only by
+`check_finland_base_origin`, which recomputes it from the original operands.
+The origin carries the cited programme and its source-owned temporal claims;
+it plans no genesis wave and is not a `BaseHistoryOrigin`.
+`checked_base_legal_state(request, composition, source_scope, *,
+replay_base=None)` is the cut owner's base adapter. It recomputes the origin
+and derives the base itself (`fi.checked_base_origin.derived_parse.v1`): the
+request's one owned byte row must be the bytes whose digest the exact-source
+regime qualified, and they are parsed by `StatuteContext.from_xml` with
+`_fi_label_postprocessor`, the base parse `prepare_replay_plan` runs for an FI
+parent. Source corrections are not applied, since the product is the
+expression as published. The parse must place its sections only in the
+value frame (`fi.checked_base_origin.value_frame_placement.v1`): the scope
+disposes the AKN body and its statute-provisions wrapper as the frame and the
+body's conclusions container as documentary, so a section sits directly in
+the body or the wrapper, the frame carries no label, text or other attr, and
+the conclusions follow the last section; a chapter, part, loose node or
+reordered conclusions gets no value. The parse's section nodes are the value
+body, so labels, numbering, kinds and identifiers are the parse's. They must
+agree with the origin under `fi.checked_base_origin.replay_base_agreement.v1`: exactly
+the origin's sections, in order, each carrying exactly the source identifiers
+on nodes of their family's parse kind and the checked construction's
+non-whitespace reading. The adapter closes title, those sections and the
+proved-absent attachments through `close_address_closed_legal_state`
+(documentary compartments as evidence outside the value) into
+`CheckedBaseLegalState(value, ENACTMENT_GENESIS, origin_root)`. A caller's
+`replay_base` (the base its history was compiled against) is never the value:
+it is admitted only when its complete body forest (frame, placement, order,
+attrs and documentary containers) is exactly the derived parse's
+(`fi.checked_base_origin.replay_base_forest_equality.v1`), which also fixes
+the value root and projection evidence. A root comparison alone would not do:
+sections regrouped into invented chapters close to the same root once
+flattened. Every refusal is `BaseOriginUnavailable` bound to the missing
+origin, the rule that refused, or the closure refusals together with the attr
+profile and its acceptance revision. `receive_checked_base_legal_state` is the
+receiver a route that hands a Finnish slot to the cut owner must call: it
+recomputes the slot and passes only the exactly equal one, otherwise
+`fi.checked_base_origin.slot_receipt.v1` withholds it and the cut owner reports
+a missing checked base origin. The core cut owner cannot recompute a Finnish
+origin itself. A source scan of slot construction routes is a secondary
+ratchet only.
+
+Frontiers carried with this adapter:
+
+- No production caller. Only tests drive `checked_base_legal_state` and
+  `receive_checked_base_legal_state`, and the cut consumer accepts any slot it
+  is handed. The serving route that wires the slot must check its real history
+  base against the derived forest (pass it as `replay_base`) and hand the cut
+  owner only what `receive_checked_base_legal_state` returns. That wiring needs
+  a positive test and a mismatched-base negative, both observed at the final
+  consumer with the predecessor route unavailable.
+- Refusal custody. The adapter binds the attr profile and its acceptance
+  revision into a persisted closure refusal; the generic
+  `AddressClosedClosureUnavailable` has no revision field, so any other
+  persisted refusal must carry the revision itself.
+
+For `2023/127` the derived parse equals the replay base, every one of the 25
+seeded loci reaches an equal value node, and the slot fills; the cut owner's
+remaining prerequisite is the uncompiled history. The parse's inline-markup
+record `lawvm_source_inline_tags` (value `("i",)`) on section 1's content is
+named projection evidence in the core V1 attr profile (owner ruling item 3)
+when every recorded tag is presentational; `sub`, `sup`, `span` or an unknown
+tag withholds. Source `class`, `style` and wrapper-outline attributes are
+projection evidence by value: CALS table-ruling tokens (`frame-*`, `colsep-*`,
+`rowsep-*`) on table elements and the witnessed provisions-wrapper caption.
+`class="omission"`, `class="corrigendum"`, any other class value and any
+`style` stay unqualified and block the origin. Non-claim: the agreement rule does not check labels or table-cell
+boundaries against an independent reading of the source, so the value's
+labels and cell splits are those of the canonical FI parse. The serving route
+does not yet reach the adapter: no archived publisher package capture forms
+the scope request there.
 
 The current package documentary profile derives declared title and printed
 role/person values from bounded canonical source frames, including the actual
@@ -262,18 +374,16 @@ Finlex conclusions/signatures containers. It receives each exact field against
 its original physical occurrence, work, language and digest; it does not infer
 office identity, signature validity, authority or legal time. Failed modern
 frame qualification does not fall back to an older literal/coordinate pin.
-The earlier captured, documentary and package profiles remain explicit historical
-routes. Generic field evidence does not replace Source5's exact-source temporal
+Generic field evidence does not replace Source5's exact-source temporal
 and grouping propositions or close source-regime, compartment, transformation,
 initial-state or full-origin obligations.
 
-The captured-census route currently defaults to `DOCUMENTARY_V6`. In addition
+The captured-census route uses `DOCUMENTARY_V6`. In addition
 to its source-local references and canonical FRBR URI declarations, it receives
 declared source lifecycle dates and expression-local element identifiers at
 their original occurrences. A declared source date is not a planner-resolved
 legal instant, and an expression-local identifier is not legal entity identity
-or cross-expression equivalence. The explicit earlier documentary profiles
-remain available. This route still retains source-regime and other outstanding
+or cross-expression equivalence. This route still retains source-regime and other outstanding
 full-scope blockers; captured member accounting and matching source bytes do
 not establish publisher-product completeness or a checked full origin.
 
