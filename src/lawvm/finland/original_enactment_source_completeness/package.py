@@ -7,7 +7,7 @@ scratch for one scope computation and are not another retained source account.
 
 from collections import Counter
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, is_dataclass
 import hashlib
 import io
 from math import isfinite
@@ -94,7 +94,9 @@ def package_read_graph_holds(read: object) -> TypeIs[SourceReadResult]:
                 return all(type(key) is str and closed(item) for key, item in value.items())
             if type(value) not in _READ_GRAPH_NODES:
                 return False
-            members = {field.name: object.__getattribute__(value, field.name) for field in fields(type(value))}
+            if not is_dataclass(value) or isinstance(value, type):
+                raise TypeError("read-graph node must be a dataclass instance")
+            members = {field.name: object.__getattribute__(value, field.name) for field in fields(value)}
             if not all(closed(item) for item in members.values()):
                 return False
             # These two SourceBundleAdmission slots are not species-checked

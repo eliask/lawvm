@@ -10790,8 +10790,9 @@ class TimelineMapWorkspace:
         "_finished",
     )
 
-    __reduce__: None = None
-    __reduce_ex__: None = None
+    # Assigning None is the runtime pickling seal; a def would add lifecycle hooks the carrier ratchet forbids.
+    __reduce__: None = None  # ty: ignore[invalid-attribute-override]
+    __reduce_ex__: None = None  # ty: ignore[invalid-attribute-override]
 
     def __init_subclass__(cls, **kwargs: Never) -> None:
         del cls, kwargs

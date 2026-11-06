@@ -10584,7 +10584,7 @@ def _strike_structural_unit_list_with_explicit_parent(
     # Any further parenthetical labels descend strictly below the named parent
     # through the canonical USC ladder (e.g. paragraph -> subparagraph).
     parent_path = (*parent_path, *_type_usc_segment_chain(
-        parent_labels[1:], start_frontier=parent_level
+        list(parent_labels[1:]), start_frontier=parent_level
     ))
     final_parent_level = _USC_LEVELS.index(parent_path[-1][0])
     child_kind = head.group("child_kind").lower()

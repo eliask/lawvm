@@ -8655,8 +8655,8 @@ def _zero_output_receipt_relation_from_frozen_history(
         path=f"{history_path}.zero_output_terminals",
         code=code,
     )
-    expected_receipts: list[Primitive] = []
-    expected_terminals: list[Primitive] = []
+    expected_receipts: list[dict[str, Primitive]] = []
+    expected_terminals: list[dict[str, Primitive]] = []
     seen_roots: set[str] = set()
     influence_total = 0
     for index, terminal_value in enumerate(account_terminals):
@@ -11738,8 +11738,8 @@ def _contribution_zero_output_receipt_relations(
             relation_path,
             "contribution zero-output terminals and receipts are not bijective",
         )
-    expected_receipts: list[Primitive] = []
-    expected_terminals: list[Primitive] = []
+    expected_receipts: list[dict[str, Primitive]] = []
+    expected_terminals: list[dict[str, Primitive]] = []
     seen_roots: set[str] = set()
     influence_total = 0
     benign_count = 0

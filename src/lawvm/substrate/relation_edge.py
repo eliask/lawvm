@@ -363,7 +363,7 @@ def _make_delta_carrier_registry() -> tuple[
             raise TypeError("DELTA_WITNESS_REGISTRATION_OWNER_INVALID")
         key = id(value)
 
-        def remove(reference: weakref.ReferenceType[object]) -> None:
+        def remove(reference: weakref.ReferenceType["DeltaVerificationWitness"]) -> None:
             entry = witnesses.get(key)
             if entry is not None and entry[0] is reference:
                 del witnesses[key]
@@ -381,7 +381,7 @@ def _make_delta_carrier_registry() -> tuple[
         key = id(value)
         witness_fingerprint = witness._registry_fingerprint()
 
-        def remove(reference: weakref.ReferenceType[object]) -> None:
+        def remove(reference: weakref.ReferenceType["DeltaVerificationAssessment"]) -> None:
             entry = assessments.get(key)
             if entry is not None and entry[0] is reference:
                 del assessments[key]
@@ -426,7 +426,7 @@ def _make_delta_carrier_registry() -> tuple[
             raise TypeError("DELTA_RELATION_REGISTRATION_CARRIER_INVALID")
         key = id(value)
 
-        def remove(reference: weakref.ReferenceType[object]) -> None:
+        def remove(reference: weakref.ReferenceType["DerivationEvidenceRelation"]) -> None:
             entry = relations.get(key)
             if entry is not None and entry[0] is reference:
                 del relations[key]

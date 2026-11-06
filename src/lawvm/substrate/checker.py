@@ -802,9 +802,10 @@ def _singleton_schema_body(pack: Pack, schema: str) -> Mapping[str, JsonValue] |
 
 
 def _read_policy_bindings(pack: Pack) -> PolicyBindingsRC0 | None:
-    body = _singleton_schema_body(pack, SCHEMA_POLICY_BINDINGS_RC0)
-    if body is None:
+    found_body = _singleton_schema_body(pack, SCHEMA_POLICY_BINDINGS_RC0)
+    if found_body is None:
         return None
+    body = found_body
 
     def _optional(key: str) -> str | None:
         value = body.get(key)

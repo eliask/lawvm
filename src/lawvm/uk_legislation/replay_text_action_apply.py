@@ -220,13 +220,13 @@ class UKReplayTextActionApplyMixin:
         def _apply_text_append_on_node_text_only(
             self,
             node: IRNode,
-            replacement: str,
+            insertion: str,
         ) -> tuple[IRNode, bool]: ...
 
         def _apply_text_append_on_subtree_text_end(
             self,
             node: IRNode,
-            replacement: str,
+            insertion: str,
         ) -> tuple[IRNode, bool]: ...
 
         def _apply_source_carried_table_cell_paragraph_substitution(

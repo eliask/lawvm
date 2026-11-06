@@ -864,7 +864,7 @@ def _build_frontier(
     exclude_suspect: bool,
 ) -> list[dict]:
     """Build ranked frontier list."""
-    rows = []
+    rows: list[dict] = []
     for item in bench_data:
         sid = item["statute_id"]
         sim = item["similarity"]

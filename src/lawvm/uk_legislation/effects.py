@@ -321,7 +321,7 @@ class UKEffectFeedGenerationCertificate:
                     raise ValueError(
                         f"effect generation certificate {field_name} must contain positive pages"
                     )
-                if values != tuple(sorted(set(values))):
+                if values != tuple(sorted({value for value in values if type(value) is int})):
                     raise ValueError(
                         f"effect generation certificate {field_name} must be sorted and unique"
                     )

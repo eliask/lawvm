@@ -57,7 +57,7 @@ class SourceVersionChangeWindow[T]:
         )
 
 
-class SourceVersionDateWindowLike(Protocol[T]):
+class SourceVersionDateWindowLike[T](Protocol):
     @property
     def requested_version_date(self) -> str: ...
     @property
@@ -72,7 +72,7 @@ class SourceVersionDateWindowLike(Protocol[T]):
     def replay_claims(self) -> bool: ...
 
 
-class SourceVersionChangeWindowLike(Protocol[T]):
+class SourceVersionChangeWindowLike[T](Protocol):
     @property
     def requested_version_date(self) -> str: ...
     @property

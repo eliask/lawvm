@@ -11,6 +11,7 @@ import datetime as dt
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 from typing import TypeVar, cast
 
@@ -549,7 +550,7 @@ def _optional_date(payload: Mapping[str, object], key: str) -> dt.date | None:
         raise RegimeValidationError(f"regime artifact {key} must be an ISO date or None") from exc
 
 
-_EnumT = TypeVar("_EnumT")
+_EnumT = TypeVar("_EnumT", bound=Enum)
 
 
 def _enum(enum_type: type[_EnumT], value: str, label: str) -> _EnumT:

@@ -186,10 +186,13 @@ def create_app(
             # await; cleanup below also covers verification and range failures.
             with anyio.CancelScope(shield=True):
                 try:
-                    file = await anyio.open_file(self.path, "rb", opener=self._open_readonly)
+                    self._file = await anyio.open_file(self.path, "rb", opener=self._open_readonly)
                 except OSError as exc:
                     raise ExportUnreadable(descriptor.export_id, "export bytes are unavailable") from exc
-                self._file = file
+            file = self._file
+            if file is None:
+                # A scope that swallowed the acquisition leaves no file to own.
+                raise ExportUnreadable(descriptor.export_id, "export bytes are unavailable")
             try:
                 try:
                     after = await self._receive_file(file)

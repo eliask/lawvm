@@ -9,7 +9,7 @@ import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass
-from typing import Any, TypeVar
+from typing import TypeVar
 
 T = TypeVar("T")
 
@@ -41,9 +41,9 @@ class SweepFailure:
 
 
 @dataclass(frozen=True, slots=True)
-class SweepResult:
+class SweepResult[T]:
     statute_ids: tuple[str, ...]
-    rows: tuple[Any, ...]
+    rows: tuple[T, ...]
     errors: tuple[tuple[str, str], ...]
     wall_seconds: float
     failures: tuple[SweepFailure, ...] = ()

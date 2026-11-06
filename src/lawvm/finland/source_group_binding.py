@@ -914,7 +914,7 @@ def bind_fi_source_groups_to_canonical_stage(
             blocking=False,
         )
 
-    return StageResult(
+    return StageResult[tuple[FiSourceGroupBinding, ...]](
         value=bindings,
         residuals=tuple(residuals),
         findings=(finding,),

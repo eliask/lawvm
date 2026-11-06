@@ -233,19 +233,20 @@ def check_source_monotonicity(
     conflict_findings: list[KnowFinding] = []
     for locator, digests in digests_by_locator.items():
         if len(digests) > 1:
+            conflict_detail: dict[str, JsonValue] = {
+                "conflicting_digests": [*sorted(digests)],
+                "distinct_digest_count": len(digests),
+                **(
+                    metadata_by_locator[locator]
+                    if locator in metadata_by_locator
+                    else {}
+                ),
+            }
             conflict_findings.append(
                 KnowFinding(
                     code=SOURCE_LOCATOR_DIGEST_CONFLICT,
                     locator=locator,
-                    detail={
-                        "conflicting_digests": sorted(digests),
-                        "distinct_digest_count": len(digests),
-                        **(
-                            metadata_by_locator[locator]
-                            if locator in metadata_by_locator
-                            else {}
-                        ),
-                    },
+                    detail=conflict_detail,
                 )
             )
 

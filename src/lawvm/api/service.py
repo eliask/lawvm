@@ -138,6 +138,7 @@ from lawvm.core.akn_projection import (
 )
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.ir_helpers import irnode_from_dict, structural_subtree_hash
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.transition_graph_replay import (
     TransitionGraphProjectionError,
     check_cover_address_domain,
@@ -4915,8 +4916,8 @@ def _projection_parts(kind: str, result: Any, requested: object) -> tuple[Any, s
     return project_detail(kind, result, requested)
 
 
-def _batch_detail(requested: str, provided: str, note: str) -> dict[str, str]:
-    detail = {"requested": str(requested), "provided": provided}
+def _batch_detail(requested: str, provided: str, note: str) -> dict[str, JsonValue]:
+    detail: dict[str, JsonValue] = {"requested": str(requested), "provided": provided}
     if note:
         detail["note"] = note
     return detail

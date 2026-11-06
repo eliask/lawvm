@@ -261,16 +261,16 @@ def _print_phase_timing_delta_summary(
         return
     baseline_total = sum(_phase_row_total(baseline_phase_timings[sid]) for sid in common)
     current_total = sum(_phase_row_total(current_phase_timings[sid]) for sid in common)
-    phase_totals_old: Counter[str] = Counter()
-    phase_totals_new: Counter[str] = Counter()
+    phase_totals_old: dict[str, float] = {}
+    phase_totals_new: dict[str, float] = {}
     for sid in common:
         comparable_phases = (
             set(baseline_phase_timings[sid])
             & set(current_phase_timings[sid])
         ) - {"total"}
         for name in comparable_phases:
-            phase_totals_old[name] += baseline_phase_timings[sid][name]
-            phase_totals_new[name] += current_phase_timings[sid][name]
+            phase_totals_old[name] = phase_totals_old.get(name, 0.0) + baseline_phase_timings[sid][name]
+            phase_totals_new[name] = phase_totals_new.get(name, 0.0) + current_phase_timings[sid][name]
 
     delta = current_total - baseline_total
     sign = "+" if delta >= 0 else ""

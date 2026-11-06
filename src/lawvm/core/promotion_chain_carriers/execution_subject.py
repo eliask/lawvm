@@ -862,7 +862,7 @@ def _validate_applicability(value: JsonValue) -> None:
             type(item) is not str or not item for item in includes
         ):
             raise _reject(_UNREPRESENTABLE, f"{where}.includes must be a list of non-empty strings")
-        if list(includes) != sorted(set(includes)):
+        if list(includes) != sorted({item for item in includes if type(item) is str}):
             raise _reject(
                 _UNREPRESENTABLE, f"{where}.includes must be a sorted set (no duplicates)"
             )

@@ -2184,9 +2184,9 @@ def _separate_commencement_witness_index_for_targets(
 
         corpus = get_corpus()
     min_source_year = min(
-        _statute_id_year_for_separate_commencement_scan(target)
+        year
         for target in valid_targets
-        if _statute_id_year_for_separate_commencement_scan(target) is not None
+        if (year := _statute_id_year_for_separate_commencement_scan(target)) is not None
     )
     iter_source_bytes = getattr(corpus, "iter_source_bytes_for_internal_scan", None)
     if callable(iter_source_bytes):

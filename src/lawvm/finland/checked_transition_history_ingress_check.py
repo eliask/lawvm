@@ -7253,38 +7253,33 @@ def check_finland_parent_neutral_original_copy(
             neutral_terminal.rollback_present,
             process_evidence is not None and process_evidence.rollback is not None,
         )
-        if process_evidence is not None and process_evidence.rollback is not None:
-            attempted_mutation_events = process_evidence.rollback.mutation_events
-        elif process_evidence is not None:
-            attempted_mutation_events = process_evidence.attempted_mutation_events
+        if process_evidence is not None:
+            if process_evidence.rollback is not None:
+                attempted_mutation_events = process_evidence.rollback.mutation_events
+            else:
+                attempted_mutation_events = process_evidence.attempted_mutation_events
+            attempted_write_receipts = process_evidence.attempted_write_receipts
+            attempted_temporal_events = process_evidence.attempted_temporal_events
+            attempted_migration_events = process_evidence.attempted_migration_events
         else:
             attempted_mutation_events = original_terminal.mutation_events
+            attempted_write_receipts = original_terminal.write_receipts
+            attempted_temporal_events = original_terminal.temporal_events
+            attempted_migration_events = original_terminal.migration_events
         same_references(
             "source_terminals.attempted_write_receipts",
             neutral_terminal.attempted_write_receipts,
-            (
-                process_evidence.attempted_write_receipts
-                if process_evidence is not None
-                else original_terminal.write_receipts
-            ),
+            attempted_write_receipts,
         )
         same_references(
             "source_terminals.attempted_temporal_events",
             neutral_terminal.attempted_temporal_events,
-            (
-                process_evidence.attempted_temporal_events
-                if process_evidence is not None
-                else original_terminal.temporal_events
-            ),
+            attempted_temporal_events,
         )
         same_references(
             "source_terminals.attempted_migration_events",
             neutral_terminal.attempted_migration_events,
-            (
-                process_evidence.attempted_migration_events
-                if process_evidence is not None
-                else original_terminal.migration_events
-            ),
+            attempted_migration_events,
         )
         same_references(
             "source_terminals.attempted_mutation_events",

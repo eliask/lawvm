@@ -844,21 +844,18 @@ def _build_span_ledger(
     span_index = 0
     active_entity_end = 0
     intervals: list[JPSourceSpanInterval] = []
-    previous_category: JPSourceSpanCategory | None = None
-    category_start = 0
+    open_run: list[tuple[JPSourceSpanCategory, int]] = []
 
     def append_category(category: JPSourceSpanCategory, end: int) -> None:
-        nonlocal category_start, previous_category
-        if previous_category is None:
-            previous_category = category
-            category_start = end - 1
+        if not open_run:
+            open_run.append((category, end - 1))
             return
+        previous_category, category_start = open_run[0]
         if category != previous_category:
             intervals.append(
                 JPSourceSpanInterval(previous_category, category_start, end - 1)
             )
-            previous_category = category
-            category_start = end - 1
+            open_run[0] = (category, end - 1)
 
     for index in range(len(raw_decoded)):
         while (
@@ -896,9 +893,10 @@ def _build_span_ledger(
             category = "other"
         append_category(category, index + 1)
 
-    if previous_category is not None:
+    if open_run:
+        last_category, last_start = open_run[0]
         intervals.append(
-            JPSourceSpanInterval(previous_category, category_start, len(raw_decoded))
+            JPSourceSpanInterval(last_category, last_start, len(raw_decoded))
         )
     exact = (
         span_index == len(spans)

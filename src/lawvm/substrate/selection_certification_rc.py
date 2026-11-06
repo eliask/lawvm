@@ -104,7 +104,7 @@ class SelectionUniverseVerificationResultRC0:
                     type(value) is not str or not value or value != value.strip()
                     for value in values
                 )
-                or values != tuple(sorted(set(values)))
+                or values != tuple(sorted({value for value in values if type(value) is str}))
             ):
                 raise ValueError(
                     f"{field_name} must be a sorted unique tuple of exact addresses"

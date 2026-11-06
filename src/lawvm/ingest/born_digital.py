@@ -213,8 +213,12 @@ def _column_ordered_indexes(page_elements: PageElements) -> list[int]:
     if len(left) < 2 or len(right) < 2:
         return list(range(n))
     # Order each column top-to-bottom (PDF origin bottom-left → larger y is higher).
-    left.sort(key=lambda i: -(lines[i].bbox.y1 if lines[i].bbox else 0.0))
-    right.sort(key=lambda i: -(lines[i].bbox.y1 if lines[i].bbox else 0.0))
+    def _top_down_key(i: int) -> float:
+        bbox = lines[i].bbox
+        return -(bbox.y1 if bbox else 0.0)
+
+    left.sort(key=_top_down_key)
+    right.sort(key=_top_down_key)
     return left + right + no_geom
 
 
