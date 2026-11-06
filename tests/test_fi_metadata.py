@@ -549,7 +549,7 @@ def test_exact_target_version_commencement_has_unique_source_anchor() -> None:
     corpus = get_corpus()
     source = corpus.read_source("2002/11")
     assert source is not None
-    metadata._separate_commencement_witnesses_for_target.cache_clear()
+    metadata._clear_separate_commencement_witnesses_for_target_cache()
 
     witness = separate_commencement_law_witness("2000/1184")
 
@@ -668,14 +668,14 @@ def test_separate_commencement_index_uses_internal_scan_read(monkeypatch) -> Non
             return None
 
     metadata._separate_commencement_witness_index.cache_clear()
-    metadata._separate_commencement_witnesses_for_target.cache_clear()
+    metadata._clear_separate_commencement_witnesses_for_target_cache()
     monkeypatch.setattr("lawvm.finland.corpus.get_corpus", lambda: ScanOnlyCorpus())
 
     try:
         witness = separate_commencement_law_witness("2018/947")
     finally:
         metadata._separate_commencement_witness_index.cache_clear()
-        metadata._separate_commencement_witnesses_for_target.cache_clear()
+        metadata._clear_separate_commencement_witnesses_for_target_cache()
 
     assert witness is not None
     assert witness.commencement_statute_id == "2020/1"
@@ -726,14 +726,14 @@ def test_separate_commencement_index_uses_bulk_internal_scan_when_available(monk
             return None
 
     metadata._separate_commencement_witness_index.cache_clear()
-    metadata._separate_commencement_witnesses_for_target.cache_clear()
+    metadata._clear_separate_commencement_witnesses_for_target_cache()
     monkeypatch.setattr("lawvm.finland.corpus.get_corpus", lambda: BulkScanCorpus())
 
     try:
         witness = separate_commencement_law_witness("2018/947")
     finally:
         metadata._separate_commencement_witness_index.cache_clear()
-        metadata._separate_commencement_witnesses_for_target.cache_clear()
+        metadata._clear_separate_commencement_witnesses_for_target_cache()
 
     assert witness is not None
     assert witness.commencement_statute_id == "2020/1"
@@ -763,7 +763,7 @@ def test_single_target_commencement_scan_clears_tree_caches_on_extractor_failure
         metadata._temporary_section_expiry_cache[(1, "x", 1)] = ()
         raise RuntimeError("synthetic extractor failure")
 
-    metadata._separate_commencement_witnesses_for_target.cache_clear()
+    metadata._clear_separate_commencement_witnesses_for_target_cache()
     monkeypatch.setattr("lawvm.finland.corpus.get_corpus", lambda: OneSourceCorpus())
     monkeypatch.setattr(
         metadata,
@@ -774,7 +774,7 @@ def test_single_target_commencement_scan_clears_tree_caches_on_extractor_failure
         with pytest.raises(RuntimeError, match="synthetic extractor failure"):
             separate_commencement_law_witness("2018/947")
     finally:
-        metadata._separate_commencement_witnesses_for_target.cache_clear()
+        metadata._clear_separate_commencement_witnesses_for_target_cache()
 
     assert metadata._normalized_tree_text_cache == {}
     assert metadata._temporary_provision_expiry_cache == {}
@@ -806,7 +806,7 @@ def test_batched_separate_commencement_uses_typed_witness_index(monkeypatch) -> 
             )
 
     metadata._separate_commencement_witness_index.cache_clear()
-    metadata._separate_commencement_witnesses_for_target.cache_clear()
+    metadata._clear_separate_commencement_witnesses_for_target_cache()
     monkeypatch.setattr("lawvm.finland.corpus.get_corpus", lambda: IndexOnlyCorpus())
     try:
         resolved = metadata.separate_commencement_law_witnesses_for_targets(
@@ -814,7 +814,7 @@ def test_batched_separate_commencement_uses_typed_witness_index(monkeypatch) -> 
         )
     finally:
         metadata._separate_commencement_witness_index.cache_clear()
-        metadata._separate_commencement_witnesses_for_target.cache_clear()
+        metadata._clear_separate_commencement_witnesses_for_target_cache()
 
     rows = resolved["2018/947"]
     assert len(rows) == 1
@@ -895,7 +895,7 @@ def test_batched_separate_commencement_routes_list_only_and_target_instrument_fa
             yield "2002/11", target_instrument_source
 
     metadata._separate_commencement_witness_index.cache_clear()
-    metadata._separate_commencement_witnesses_for_target.cache_clear()
+    metadata._clear_separate_commencement_witnesses_for_target_cache()
     monkeypatch.setattr(
         "lawvm.finland.corpus.get_corpus", lambda: MixedFamilyCorpus()
     )
@@ -913,7 +913,7 @@ def test_batched_separate_commencement_routes_list_only_and_target_instrument_fa
         )
     finally:
         metadata._separate_commencement_witness_index.cache_clear()
-        metadata._separate_commencement_witnesses_for_target.cache_clear()
+        metadata._clear_separate_commencement_witnesses_for_target_cache()
 
     list_rows = resolved["2018/947"]
     assert len(list_rows) == 1
@@ -1017,14 +1017,14 @@ def test_separate_commencement_target_scan_skips_unrelated_candidate_bytes(monke
             return None
 
     metadata._separate_commencement_witness_index.cache_clear()
-    metadata._separate_commencement_witnesses_for_target.cache_clear()
+    metadata._clear_separate_commencement_witnesses_for_target_cache()
     monkeypatch.setattr("lawvm.finland.corpus.get_corpus", lambda: BulkScanCorpus())
 
     try:
         witness = separate_commencement_law_witness("2018/947")
     finally:
         metadata._separate_commencement_witness_index.cache_clear()
-        metadata._separate_commencement_witnesses_for_target.cache_clear()
+        metadata._clear_separate_commencement_witnesses_for_target_cache()
 
     assert witness is not None
     assert witness.commencement_statute_id == "2020/1"

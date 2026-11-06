@@ -1863,7 +1863,7 @@ def clear_separate_commencement_witness_cache(corpus: object | None = None) -> N
     """
 
     _separate_commencement_witness_index.cache_clear()
-    _separate_commencement_witnesses_for_target.cache_clear()
+    _clear_separate_commencement_witnesses_for_target_cache()
     if corpus is None:
         _clear_separate_commencement_target_cache()
         return
@@ -1962,11 +1962,6 @@ def _clear_separate_commencement_witnesses_for_target_cache() -> None:
     _separate_commencement_witnesses_for_target_cached.cache_clear()
 
 
-_separate_commencement_witnesses_for_target.cache_clear = (  # type: ignore[attr-defined]
-    _clear_separate_commencement_witnesses_for_target_cache
-)
-
-
 def _commencement_corpus_cache_key(corpus: object) -> tuple[object, ...]:
     """Fingerprint a path-bearing archive, otherwise the corpus object's id.
 
@@ -2040,7 +2035,7 @@ _separate_commencement_witness_index = _SeparateCommencementWitnessIndex()
 
 
 def _scan_separate_commencement_witness_index(
-    corpus: object,
+    corpus: CorpusStore,
 ) -> dict[str, tuple[SeparateCommencementLawWitness, ...]]:
     index: dict[str, list[SeparateCommencementLawWitness]] = {}
     iter_source_bytes = getattr(corpus, "iter_source_bytes_for_internal_scan", None)
