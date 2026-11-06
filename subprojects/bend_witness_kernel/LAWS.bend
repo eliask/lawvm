@@ -25,6 +25,7 @@ import ./legal_state.bend as ls
 import ./cut.bend as cut
 import ./rail.bend as rl
 import ./sorted_insert.bend as si
+import ./lineage.bend as lin
 
 # ---------------------------------------------------------------------------
 # Gating: unresolved or ambiguous bindings cannot mutate.  A typed terminal
@@ -772,3 +773,80 @@ law ins_keeps_sorted:
   for +x: si.C
   {si.sorted(k, cs) == True{} : Bool} ->
   {si.sorted(k, si.ins(cs, x)) == True{} : Bool}
+
+# ---------------------------------------------------------------------------
+# Migration lineage waves (lineage.bend; production differential against
+# timeline.current_address_from_migration_events).  One effective date is one
+# wave matched against the address held before it.  Events of another source
+# and events after the query date do not touch the wave.  Inside a wave the
+# event order is not a choice.  A same-date chain A -> B, B -> C leaves the
+# occupant of A at B.  A branch is terminal, and later waves continue from
+# the address reached so far.
+# ---------------------------------------------------------------------------
+
+law lineage_no_events:
+  for +s: Nat
+  for +as_of: Nat
+  for +days: Nat
+  {lin.lineage(s, Nil{}, as_of, days) == lin.LAt{s} : lin.Loc}
+
+law wave_ignores_other_source:
+  for +f: Nat
+  for +s: Nat
+  for +t: Nat
+  for +es: +List<lin.Ev>
+  for +cur: Nat
+  for +d: Nat
+  for +as_of: Nat
+  for +acc: lin.Succ
+  {Nat.is_eq(s, cur) == False{} : Bool} ->
+  {lin.wave.go(Con{lin.Ev{f, s, t}, es}, cur, d, as_of, acc) == lin.wave.go(es, cur, d, as_of, acc) : lin.Succ}
+
+law wave_ignores_after_query:
+  for +f: Nat
+  for +s: Nat
+  for +t: Nat
+  for +es: +List<lin.Ev>
+  for +cur: Nat
+  for +d: Nat
+  for +as_of: Nat
+  for +acc: lin.Succ
+  {Nat.is_eq(as_of, 0n) == False{} : Bool} ->
+  {Nat.is_le(f, as_of) == False{} : Bool} ->
+  {lin.wave.go(Con{lin.Ev{f, s, t}, es}, cur, d, as_of, acc) == lin.wave.go(es, cur, d, as_of, acc) : lin.Succ}
+
+law wave_order_independent:
+  for +e1: lin.Ev
+  for +e2: lin.Ev
+  for +es: +List<lin.Ev>
+  for +cur: Nat
+  for +d: Nat
+  for +as_of: Nat
+  for +acc: lin.Succ
+  {lin.wave.go(Con{e1, Con{e2, es}}, cur, d, as_of, acc) == lin.wave.go(Con{e2, Con{e1, es}}, cur, d, as_of, acc) : lin.Succ}
+
+law same_wave_chain_stays:
+  for +a: Nat
+  for +b: Nat
+  for +c: Nat
+  for +d: Nat
+  {Nat.is_eq(b, a) == False{} : Bool} ->
+  {lin.adv(lin.LAt{a}, Con{lin.Ev{d, a, b}, Con{lin.Ev{d, b, c}, Nil{}}}, d, 0n) == lin.LAt{b} : lin.Loc}
+
+law branch_is_terminal:
+  for +n: Nat
+  for +d: Nat
+  for +cur: Nat
+  for +es: +List<lin.Ev>
+  for +as_of: Nat
+  {lin.wave(es, cur, d, as_of) == lin.SBranch{} : lin.Succ} ->
+  {lin.walk((1n + n : Nat), d, lin.LAt{cur}, es, as_of) == lin.LBranch{} : lin.Loc}
+
+law lineage_waves_compose:
+  for +m: Nat
+  for +n: Nat
+  for +d: Nat
+  for +l: lin.Loc
+  for +es: +List<lin.Ev>
+  for +as_of: Nat
+  {lin.walk((m + n : Nat), d, l, es, as_of) == lin.walk(n, (d + m : Nat), lin.walk(m, d, l, es, as_of), es, as_of) : lin.Loc}

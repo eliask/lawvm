@@ -19,6 +19,7 @@ import ./legal_state.bend as ls
 import ./cut.bend as cut
 import ./rail.bend as rl
 import ./sorted_insert.bend as si
+import ./lineage.bend as lin
 
 # ---------------------------------------------------------------------------
 # Proof infrastructure
@@ -5997,3 +5998,161 @@ def iq.srt(+k: Nat, cs: +List<si.C>, +x: si.C,
 
 def Laws.ins_keeps_sorted(k, cs, x, h):
   iq.srt(k, cs, x, h)
+
+# ---------------------------------------------------------------------------
+# Migration lineage waves (lineage.bend; production differential against
+# timeline.current_address_from_migration_events).
+# ---------------------------------------------------------------------------
+
+def ln.walk0(+n: Nat, +d: Nat, +s: Nat, +as_of: Nat) -> {lin.walk(n, d, lin.LAt{s}, Nil{}, as_of) == lin.LAt{s} : lin.Loc}:
+  match n:
+    case 0n:
+      {==}
+    case 1n+k:
+      ln.walk0(k, (1n + d : Nat), s, as_of)
+
+def Laws.lineage_no_events(s, as_of, days):
+  ln.walk0(days, 1n, s, as_of)
+
+def ln.skip(h: Bool, +es: +List<lin.Ev>, +cur: Nat, +d: Nat, +as_of: Nat, +acc: lin.Succ, +e: lin.Ev,
+            +hf: {h == False{} : Bool}) -> {lin.wave.go(es, cur, d, as_of, lin.wave.step(h, acc, e)) == lin.wave.go(es, cur, d, as_of, acc) : lin.Succ}:
+  match h:
+    case True{}:
+      absurd({lin.wave.go(es, cur, d, as_of, lin.wave.step(True{}, acc, e)) == lin.wave.go(es, cur, d, as_of, acc) : lin.Succ}, tf_empty(hf))
+    case False{}:
+      {==}
+
+def ln.other_src(+f: Nat, +s: Nat, +t: Nat, +es: +List<lin.Ev>, +cur: Nat, +d: Nat, +as_of: Nat, +acc: lin.Succ,
+                 +h: {Nat.is_eq(s, cur) == False{} : Bool}) -> {lin.wave.go(Con{lin.Ev{f, s, t}, es}, cur, d, as_of, acc) == lin.wave.go(es, cur, d, as_of, acc) : lin.Succ}:
+  ln.skip(lin.hits(lin.Ev{f, s, t}, cur, d, as_of), es, cur, d, as_of, acc, lin.Ev{f, s, t},
+          and_false_l((Nat.is_eq(f, d) && lin.in_window(f, as_of)) && Nat.is_eq(s, cur), Bool.not(Nat.is_eq(t, cur)),
+                      and_false_r(Nat.is_eq(f, d) && lin.in_window(f, as_of), Nat.is_eq(s, cur), h)))
+
+def Laws.wave_ignores_other_source(f, s, t, es, cur, d, as_of, acc, h):
+  ln.other_src(f, s, t, es, cur, d, as_of, acc, h)
+
+def Laws.wave_ignores_after_query(f, s, t, es, cur, d, as_of, acc, h0, hl):
+  ln.skip(lin.hits(lin.Ev{f, s, t}, cur, d, as_of), es, cur, d, as_of, acc, lin.Ev{f, s, t},
+          and_false_l((Nat.is_eq(f, d) && lin.in_window(f, as_of)) && Nat.is_eq(s, cur), Bool.not(Nat.is_eq(t, cur)),
+                      and_false_l(Nat.is_eq(f, d) && lin.in_window(f, as_of), Nat.is_eq(s, cur),
+                                  and_false_r(Nat.is_eq(f, d), lin.in_window(f, as_of),
+                                              or_false(Nat.is_eq(as_of, 0n), Nat.is_le(f, as_of), h0, hl)))))
+
+def ln.same_sym(e1: Bool, e2: Bool, +a: Nat, +b: Nat,
+                +h1: {Nat.is_eq(b, a) == e1 : Bool}, +h2: {Nat.is_eq(a, b) == e2 : Bool}) -> {lin.succ.same(e1, a) == lin.succ.same(e2, b) : lin.Succ}:
+  match e1 e2:
+    case True{} True{}:
+      %nat_is_eq_eq(b, a, h1) : {lin.SOne{_} == lin.SOne{b} : lin.Succ}
+      {==}
+    case True{} False{}:
+      absurd({lin.succ.same(True{}, a) == lin.succ.same(False{}, b) : lin.Succ},
+             tf_empty(Equal.trans(Bool, True{}, Nat.is_eq(a, b), False{},
+                                  Equal.sym(Bool, Nat.is_eq(a, b), True{}, nat_eq_is_eq(a, b, Equal.sym(Nat, b, a, nat_is_eq_eq(b, a, h1)))),
+                                  h2)))
+    case False{} True{}:
+      absurd({lin.succ.same(False{}, a) == lin.succ.same(True{}, b) : lin.Succ},
+             tf_empty(Equal.trans(Bool, True{}, Nat.is_eq(b, a), False{},
+                                  Equal.sym(Bool, Nat.is_eq(b, a), True{}, nat_eq_is_eq(b, a, Equal.sym(Nat, a, b, nat_is_eq_eq(a, b, h2)))),
+                                  h1)))
+    case False{} False{}:
+      {==}
+
+def ln.one_comm(e1: Bool, e2: Bool, +a: Nat, +b: Nat, +c: Nat,
+                +h1: {Nat.is_eq(a, c) == e1 : Bool}, +h2: {Nat.is_eq(b, c) == e2 : Bool}) ->
+               {lin.succ.add(lin.succ.same(e1, c), b) == lin.succ.add(lin.succ.same(e2, c), a) : lin.Succ}:
+  match e1 e2:
+    case True{} True{}:
+      %Equal.sym(Bool, Nat.is_eq(b, c), True{}, h2) : {lin.succ.same(_, c) == lin.succ.same(Nat.is_eq(a, c), c) : lin.Succ}
+      %Equal.sym(Bool, Nat.is_eq(a, c), True{}, h1) : {lin.succ.same(True{}, c) == lin.succ.same(_, c) : lin.Succ}
+      {==}
+    case True{} False{}:
+      %Equal.sym(Bool, Nat.is_eq(b, c), False{}, h2) : {lin.succ.same(_, c) == lin.SBranch{} : lin.Succ}
+      {==}
+    case False{} True{}:
+      %Equal.sym(Bool, Nat.is_eq(a, c), False{}, h1) : {lin.SBranch{} == lin.succ.same(_, c) : lin.Succ}
+      {==}
+    case False{} False{}:
+      {==}
+
+def ln.add_comm(+acc: lin.Succ, +a: Nat, +b: Nat) -> {lin.succ.add(lin.succ.add(acc, a), b) == lin.succ.add(lin.succ.add(acc, b), a) : lin.Succ}:
+  match acc:
+    case lin.SNone{}:
+      ln.same_sym(Nat.is_eq(b, a), Nat.is_eq(a, b), a, b, {==}, {==})
+    case lin.SOne{+c}:
+      ln.one_comm(Nat.is_eq(a, c), Nat.is_eq(b, c), a, b, c, {==}, {==})
+    case lin.SBranch{}:
+      {==}
+
+def ln.step_comm(h1: Bool, h2: Bool, +acc: lin.Succ, +e1: lin.Ev, +e2: lin.Ev) ->
+                {lin.wave.step(h2, lin.wave.step(h1, acc, e1), e2) == lin.wave.step(h1, lin.wave.step(h2, acc, e2), e1) : lin.Succ}:
+  match h1 h2:
+    case True{} True{}:
+      match e1 e2:
+        case lin.Ev{+f1, +s1, +t1} lin.Ev{+f2, +s2, +t2}:
+          ln.add_comm(acc, t1, t2)
+    case True{} False{}:
+      {==}
+    case False{} True{}:
+      {==}
+    case False{} False{}:
+      {==}
+
+def Laws.wave_order_independent(e1, e2, es, cur, d, as_of, acc):
+  %Equal.sym(lin.Succ,
+             lin.wave.step(lin.hits(e2, cur, d, as_of), lin.wave.step(lin.hits(e1, cur, d, as_of), acc, e1), e2),
+             lin.wave.step(lin.hits(e1, cur, d, as_of), lin.wave.step(lin.hits(e2, cur, d, as_of), acc, e2), e1),
+             ln.step_comm(lin.hits(e1, cur, d, as_of), lin.hits(e2, cur, d, as_of), acc, e1, e2)) :
+    {lin.wave.go(es, cur, d, as_of, _) == lin.wave.go(es, cur, d, as_of, lin.wave.step(lin.hits(e1, cur, d, as_of), lin.wave.step(lin.hits(e2, cur, d, as_of), acc, e2), e1)) : lin.Succ}
+  {==}
+
+def ln.not_f(+x: Bool, +h: {x == False{} : Bool}) -> {Bool.not(x) == True{} : Bool}:
+  match x:
+    case True{}:
+      absurd({Bool.not(True{}) == True{} : Bool}, tf_empty(h))
+    case False{}:
+      {==}
+
+def ln.hit_self(+d: Nat, +a: Nat, +b: Nat, +h: {Nat.is_eq(b, a) == False{} : Bool}) -> {lin.hits(lin.Ev{d, a, b}, a, d, 0n) == True{} : Bool}:
+  and_true((Nat.is_eq(d, d) && lin.in_window(d, 0n)) && Nat.is_eq(a, a), Bool.not(Nat.is_eq(b, a)),
+           and_true(Nat.is_eq(d, d) && lin.in_window(d, 0n), Nat.is_eq(a, a),
+                    and_true(Nat.is_eq(d, d), lin.in_window(d, 0n), nat_is_eq_refl(d), {==}),
+                    nat_is_eq_refl(a)),
+           ln.not_f(Nat.is_eq(b, a), h))
+
+def ln.chain(+a: Nat, +b: Nat, +c: Nat, +d: Nat, +h: {Nat.is_eq(b, a) == False{} : Bool}) ->
+            {lin.adv(lin.LAt{a}, Con{lin.Ev{d, a, b}, Con{lin.Ev{d, b, c}, Nil{}}}, d, 0n) == lin.LAt{b} : lin.Loc}:
+  %Equal.sym(Bool, lin.hits(lin.Ev{d, a, b}, a, d, 0n), True{}, ln.hit_self(d, a, b, h)) :
+    {lin.toloc(lin.wave.go(Con{lin.Ev{d, b, c}, Nil{}}, a, d, 0n, lin.wave.step(_, lin.SNone{}, lin.Ev{d, a, b})), a) == lin.LAt{b} : lin.Loc}
+  %Equal.sym(lin.Succ, lin.wave.go(Con{lin.Ev{d, b, c}, Nil{}}, a, d, 0n, lin.SOne{b}), lin.SOne{b},
+             ln.other_src(d, b, c, Nil{}, a, d, 0n, lin.SOne{b}, h)) :
+    {lin.toloc(_, a) == lin.LAt{b} : lin.Loc}
+  {==}
+
+def Laws.same_wave_chain_stays(a, b, c, d, h):
+  ln.chain(a, b, c, d, h)
+
+def ln.walkb(+n: Nat, +d: Nat, +es: +List<lin.Ev>, +as_of: Nat) -> {lin.walk(n, d, lin.LBranch{}, es, as_of) == lin.LBranch{} : lin.Loc}:
+  match n:
+    case 0n:
+      {==}
+    case 1n+k:
+      ln.walkb(k, (1n + d : Nat), es, as_of)
+
+def Laws.branch_is_terminal(n, d, cur, es, as_of, h):
+  %Equal.sym(lin.Succ, lin.wave(es, cur, d, as_of), lin.SBranch{}, h) :
+    {lin.walk(n, (1n + d : Nat), lin.toloc(_, cur), es, as_of) == lin.LBranch{} : lin.Loc}
+  ln.walkb(n, (1n + d : Nat), es, as_of)
+
+def ln.comp(+m: Nat, +n: Nat, +d: Nat, +l: lin.Loc, +es: +List<lin.Ev>, +as_of: Nat) ->
+           {lin.walk((m + n : Nat), d, l, es, as_of) == lin.walk(n, (d + m : Nat), lin.walk(m, d, l, es, as_of), es, as_of) : lin.Loc}:
+  match m:
+    case 0n:
+      %Equal.sym(Nat, (d + 0n : Nat), d, nat_add_0(d)) : {lin.walk(n, d, l, es, as_of) == lin.walk(n, _, l, es, as_of) : lin.Loc}
+      {==}
+    case 1n+k:
+      %Equal.sym(Nat, (d + (1n + k) : Nat), (1n + (d + k) : Nat), nat_add_succ_r(d, k)) :
+        {lin.walk((k + n : Nat), (1n + d : Nat), lin.adv(l, es, d, as_of), es, as_of) == lin.walk(n, _, lin.walk(k, (1n + d : Nat), lin.adv(l, es, d, as_of), es, as_of), es, as_of) : lin.Loc}
+      ln.comp(k, n, (1n + d : Nat), lin.adv(l, es, d, as_of), es, as_of)
+
+def Laws.lineage_waves_compose(m, n, d, l, es, as_of):
+  ln.comp(m, n, d, l, es, as_of)

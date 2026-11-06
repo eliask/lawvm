@@ -22,6 +22,8 @@ authority; nothing here has production authority.
   frontier, withheld equal rank, retained base vs selected version).
 - `rail.bend`    — temporary activation and cessation (two-rail
   overlay/background PIT selection).
+- `lineage.bend` — migration lineage waves (the address an occupant holds
+  after renumber/move events).
 - `sorted_insert.bend` — sorted child insertion (the primitive behind
   insert_sorted and move).
 - `shadow_check.py` — opt-in shadow checker: Bend kernels recheck the
@@ -69,7 +71,7 @@ exits nonzero (never a silent skip).
     bend kernel.bend --verdict     # -> ALL PROOFS CHECK (exit 0)
     bend PROOF.bend  --verdict     # -> ALL PROOFS CHECK (exit 0)
     bend checks.bend               # -> True{}
-    uv run python diff_harness.py  # -> 36/36 checks passed (production side on host)
+    uv run python diff_harness.py  # -> 37/37 checks passed (production side on host)
 
 **Sandbox (owner rule)**: the downloaded binary is never executed on the
 host. `sandbox.py` runs every `bend` invocation (including `bend version`)
@@ -100,7 +102,7 @@ Runs all four checks above and fails closed:
   * binary sha256 != pinned, or `bend version` != `bend 2.0.39` -> exit 2
     (`/bin/true` and arbitrary substitutes are rejected before checks run);
   * any check's exit code or required output (`ALL PROOFS CHECK`, exact
-    `True{}`, `36/36 checks passed`) deviates -> exit 1, with command stderr printed.
+    `True{}`, `37/37 checks passed`) deviates -> exit 1, with command stderr printed.
 
 **CI opt-in limitation (explicit)**: this gate is NOT invoked by
 `--affected` subproject routing and is NOT part of any default gate. The
@@ -632,6 +634,47 @@ order from `si.ins` equals production `insert_sorted`.
 Not modeled: the Roman-numeral run key (`_run_aware_sort_key_fn`),
 jurisdiction sort keys, and the path walk to the parent.
 
+## Migration lineage waves — `lineage.bend` (proved; production-differential)
+
+`lineage.bend` transcribes `timeline_lineage.lineage_segments`, the owner
+behind `timeline.current_address_from_migration_events` (AGENTS §1.6). The
+rules it models:
+- one effective date is one wave;
+- events after the query date are ignored;
+- a wave is matched against the address held before that wave;
+- two same-wave successors that disagree are a branch residual
+  (production `LineageBranchAmbiguityError`);
+- a later wave continues from the address reached so far.
+
+| law | statement |
+| --- | --- |
+| `lineage_no_events` | with no events, the occupant stays at its address |
+| `wave_ignores_other_source` | an event whose source is not the pre-wave address does not touch the wave |
+| `wave_ignores_after_query` | an event dated after the query date does not touch the wave |
+| `wave_order_independent` | swapping two adjacent events, at any position, gives the same wave result: the event order is never a choice |
+| `same_wave_chain_stays` | a same-date chain A -> B, B -> C leaves the occupant of A at B |
+| `branch_is_terminal` | once a wave branches, no later wave resolves the branch into an address |
+| `lineage_waves_compose` | walking m + n waves is walking m waves, then n waves from the address reached |
+
+Production differential (`lineage_wave_differential`): event lists of
+length 0..3 drawn from effective {2001, 2002} x source x destination over
+the one-step addresses section 1/2/3 (18 events, 6175 lists). The occupant
+starts at section 1 (the addresses are interchangeable in both the model
+and production), and as_of is none, 2001 or 2002. That gives 18525 rows,
+520 of them branch refusals. On every row, the model's final address or
+branch equals production `current_address_from_migration_events`.
+
+Not modeled:
+- prefix rewriting of deeper addresses (`replace_address_prefix`), and
+  facet, ordinal and compartment identity;
+- undated events;
+- the witness event of a segment;
+- the occupancy windows and the provision history built on the lineage
+  (`provision_lineage`);
+- the tree-side move. The move itself has only the model-accounting
+  differential (footprint, content conservation, vacated source) and the
+  sorted-insertion laws.
+
 ## Shadow checker over real replays — `shadow_check.py` (opt-in; evidence only)
 
 `shadow_check.py` runs real Finland replays in-process on the host (through
@@ -686,6 +729,7 @@ reasons and base content mismatch. The checker is not part of any gate.
 | --- | --- | --- |
 | mutation boundary (§1.0) | `boundary_remove_explained`, `boundary_insert_explained`, `boundary_replace_rekey_explained`, `boundary_replace_same_key_explained` | proved; production-differential |
 | migration (§1.6) | RENUMBER/MOVE | no law; model-accounting differential on production moves (footprint, content conservation, vacated source) |
+| migration lineage (§1.6) | `lineage_no_events`, `wave_ignores_other_source`, `wave_ignores_after_query`, `wave_order_independent`, `same_wave_chain_stays`, `branch_is_terminal`, `lineage_waves_compose` | proved; production-differential (one-step addresses, dated events) |
 | sorted insertion | `ins_length`, `ins_conserves_siblings`, `ins_lands_once`, `ins_keeps_sorted` | proved; production-differential (default label sort key) |
 | transition protocol | `derive_*`, `seam_*` (8 laws) | proved; production-differential |
 | transition protocol | `seam_stale_not_adopted` | proved; MODEL-ONLY (production enforces it by interface construction, not by a check: measured) |

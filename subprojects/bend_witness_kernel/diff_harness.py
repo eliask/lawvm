@@ -109,7 +109,7 @@ def _bend_eval(body_src):
     b = _bend_bin()
     if b is None:
         return False, "BEND unset: cannot execute model side"
-    src = "import Base\nimport ./kernel.bend as kernel\nimport ./seam.bend as seam\nimport ./query.bend as query\nimport ./temporal.bend as tm\nimport ./legal_state.bend as ls\nimport ./cut.bend as cut\nimport ./rail.bend as rl\nimport ./sorted_insert.bend as si\ndef h_at(+rs: +List<kernel.WriteResult>, +n: Nat) -> kernel.WriteResult:\n  match rs:\n    case Nil{}:\n      kernel.Missing{Nil{}}\n    case Con{+h, +t}:\n      match n:\n        case 0n:\n          h\n        case 1n+k:\n          h_at(t, k)\ndef beq(+a: Bool, +b: Bool) -> Bool:\n  (a && b) || (Bool.not(a) && Bool.not(b))\ndef chk2(+xs: +List<kernel.Lbl>, +ys: +List<kernel.Lbl>, +e1: +List<Bool>, +e2: +List<Bool>) -> Bool:\n  match xs ys e1 e2:\n    case Con{+x, +xt} Con{+y, +yt} Con{+a, +at} Con{+b, +bt}:\n      beq(kernel.enc_class_eq(x, y), a) && beq(kernel.norm_class_eq(x, y), b) && chk2(xt, yt, at, bt)\n    case _ _ _ _:\n      True{}\ndef chkR(+xs: +List<kernel.Tree>, +os: +List<kernel.ROp>, +et: +List<kernel.RTag>, +ef: +List<kernel.Tree>, +ek: +List<Bool>) -> Bool:\n  match xs os et ef ek:\n    case Con{+x, +xt} Con{+o, +ot} Con{+e, +et2} Con{+f, +ft} Con{+k, +kt}:\n      kernel.rtag_eq(kernel.result_tag(h_at(kernel.rout.results(kernel.replay(x, o <> Nil{})), 0n)), e) && (Bool.not(k) || Nat.is_eq(kernel.paths_length(kernel.diff_positional(kernel.rout.tree(kernel.replay(x, o <> Nil{})), f, Nil{})), 0n)) && chkR(xt, ot, et2, ft, kt)\n    case _ _ _ _ _:\n      True{}\n" + body_src
+    src = "import Base\nimport ./kernel.bend as kernel\nimport ./seam.bend as seam\nimport ./query.bend as query\nimport ./temporal.bend as tm\nimport ./legal_state.bend as ls\nimport ./cut.bend as cut\nimport ./rail.bend as rl\nimport ./sorted_insert.bend as si\nimport ./lineage.bend as lin\ndef h_at(+rs: +List<kernel.WriteResult>, +n: Nat) -> kernel.WriteResult:\n  match rs:\n    case Nil{}:\n      kernel.Missing{Nil{}}\n    case Con{+h, +t}:\n      match n:\n        case 0n:\n          h\n        case 1n+k:\n          h_at(t, k)\ndef beq(+a: Bool, +b: Bool) -> Bool:\n  (a && b) || (Bool.not(a) && Bool.not(b))\ndef chk2(+xs: +List<kernel.Lbl>, +ys: +List<kernel.Lbl>, +e1: +List<Bool>, +e2: +List<Bool>) -> Bool:\n  match xs ys e1 e2:\n    case Con{+x, +xt} Con{+y, +yt} Con{+a, +at} Con{+b, +bt}:\n      beq(kernel.enc_class_eq(x, y), a) && beq(kernel.norm_class_eq(x, y), b) && chk2(xt, yt, at, bt)\n    case _ _ _ _:\n      True{}\ndef chkR(+xs: +List<kernel.Tree>, +os: +List<kernel.ROp>, +et: +List<kernel.RTag>, +ef: +List<kernel.Tree>, +ek: +List<Bool>) -> Bool:\n  match xs os et ef ek:\n    case Con{+x, +xt} Con{+o, +ot} Con{+e, +et2} Con{+f, +ft} Con{+k, +kt}:\n      kernel.rtag_eq(kernel.result_tag(h_at(kernel.rout.results(kernel.replay(x, o <> Nil{})), 0n)), e) && (Bool.not(k) || Nat.is_eq(kernel.paths_length(kernel.diff_positional(kernel.rout.tree(kernel.replay(x, o <> Nil{})), f, Nil{})), 0n)) && chkR(xt, ot, et2, ft, kt)\n    case _ _ _ _ _:\n      True{}\n" + body_src
     here = _os.path.dirname(_os.path.abspath(__file__))
     fd, path = _tmp.mkstemp(suffix=".bend", dir=here)
     try:
@@ -1309,6 +1309,49 @@ def _insert_sorted_check(IRNode, IRNodeKind, T, fails):
             fails)
 
 
+def _lineage_check(fails):
+    """Migration lineage waves (lineage.bend) vs production
+    timeline.current_address_from_migration_events, exhaustive over event
+    lists of length 0..3 drawn from effective {2001, 2002} x source x
+    destination over the one-step addresses section 1/2/3 (18 events, 6175
+    lists), from the occupant of section 1, at as_of none / 2001 / 2002
+    (18525 rows).  Production LineageBranchAmbiguityError is the model's
+    branch residual (code 0); otherwise the resolved address is compared.
+    Starting at section 1 is without loss of generality: the addresses are
+    interchangeable in both the model and production."""
+    import itertools
+    from lawvm.core.ir import LegalAddress
+    from lawvm.core.provenance import MigrationEvent
+    from lawvm.core.timeline import current_address_from_migration_events
+    from lawvm.core.timeline_lineage import LineageBranchAmbiguityError
+    addrs = [LegalAddress(path=(("section", lb),)) for lb in ("1", "2", "3")]
+    dates = {1: "2001-01-01", 2: "2002-01-01"}
+    dom = [(f, a, b) for f in dates for a in range(3) for b in range(3)]
+    terms, unexpected, branches = [], [], 0
+    for n in range(4):
+        for seq in itertools.product(dom, repeat=n):
+            evs = tuple(MigrationEvent(event_id=f"e{i}", kind="renumber", from_address=addrs[a],
+                                       to_address=addrs[b], effective=dates[f])
+                        for i, (f, a, b) in enumerate(seq))
+            es = _blst([f"lin.Ev{{{f}n, {a}n, {b}n}}" for f, a, b in seq]) if seq else "Nil{}"
+            for as_of in (0, 1, 2):
+                try:
+                    got = current_address_from_migration_events(addrs[0], evs, as_of_date=dates.get(as_of, ""))
+                    want = 1 + addrs.index(got)
+                except LineageBranchAmbiguityError:
+                    want = 0
+                    branches += 1
+                except Exception as e:
+                    unexpected.append((seq, as_of, repr(e)[:80]))
+                    continue
+                terms.append(f"Nat.is_eq(lin.lcode(lin.lineage(0n, {es}, {as_of}n, 2n)), {want}n)")
+    ok, out_s = _bend_eval(_bend_conj(terms, chunk=64))
+    _report("lineage_wave_differential", ok and not unexpected and len(terms) == 18525,
+            f"{len(terms)}/18525 (events, as_of) rows: model lin.lineage == production "
+            f"current_address_from_migration_events on all ({branches} branch refusals); "
+            f"unexpected={unexpected[:1]} ({out_s[:30] if ok else out_s[:300]})", fails)
+
+
 def _rail_check(IRNode, IRNodeKind, fails):
     """Temporary activation and cessation (rail.bend) vs production
     timeline_selection.select_active_version_ex, exhaustive over timelines
@@ -1713,7 +1756,8 @@ def main():
     _cut_check(IRNode, IRNodeKind, fails)
     _rail_check(IRNode, IRNodeKind, fails)
     _insert_sorted_check(IRNode, IRNodeKind, T, fails)
-    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5 + 2 + 3 + 1 + 4 + 1 + 1 + 1 + 6
+    _lineage_check(fails)
+    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5 + 2 + 3 + 1 + 4 + 1 + 1 + 1 + 1 + 6
     negatives = 3          # bridge_adversarial, seam_derive_adversarial, query_index_adversarial
     divergences = 2        # bridge_divergence_ambiguous, query_index_traversal_divergence
     agree = n - divergences - negatives
