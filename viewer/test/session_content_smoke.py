@@ -17,7 +17,7 @@ import sqlite3
 import tempfile
 import threading
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright  # ty: ignore[unresolved-import]
 
 ROOT = Path(__file__).resolve().parents[2]
 VIEWER = ROOT / "viewer"
@@ -26,7 +26,7 @@ VIEWER = ROOT / "viewer"
 class Handler(SimpleHTTPRequestHandler):
     altered = b""
 
-    def log_message(self, *_args):
+    def log_message(self, format: str, *args: object) -> None:
         pass
 
     def do_GET(self):
