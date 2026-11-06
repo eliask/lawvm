@@ -12,6 +12,8 @@ authority; nothing here has production authority.
   input profile (`in_profile`, `apply_guarded` -> `Rejected` terminal).
 - `seam.bend`    — transition-protocol model (apply_op adoption +
   derive_operation_outcome).
+- `query.bend`   — selection model (derived label index vs traversal) and
+  commitment strength (attrs-blind V0 projection vs full value).
 - `LAWS.bend`    — the human-owned law statements (count: `grep -c '^law '`).
 - `PROOF.bend`   — machine-checked proofs for every law.
 - `sandbox.py`   — the only way the pinned binary is executed (podman).
@@ -22,7 +24,9 @@ authority; nothing here has production authority.
   positional report (no duplicate-key collapse).  MODEL-SIDE: not
   independently proven to equal production/Python/legal actual change.
 - `diff_harness.py` — differential checks vs production `tree_ops`,
-  `apply_seam.apply_op` and `derive_operation_outcome`.
+  `mutation_boundary`, `apply_seam.apply_op`, `derive_operation_outcome`,
+  `find`/`find_all`/`build_label_index`, `structural_subtree_hash` and
+  `canonical_state_head`.
 
 ## Reproduction (Bend 2.0.39, pinned)
 
@@ -51,7 +55,7 @@ exits nonzero (never a silent skip).
     bend kernel.bend --verdict     # -> ALL PROOFS CHECK (exit 0)
     bend PROOF.bend  --verdict     # -> ALL PROOFS CHECK (exit 0)
     bend checks.bend               # -> True{}
-    uv run python diff_harness.py  # -> all checks passed (production side on host)
+    uv run python diff_harness.py  # -> 27/27 checks passed (production side on host)
 
 **Sandbox (owner rule)**: the downloaded binary is never executed on the
 host. `sandbox.py` runs every `bend` invocation (including `bend version`)
@@ -82,7 +86,7 @@ Runs all four checks above and fails closed:
   * binary sha256 != pinned, or `bend version` != `bend 2.0.39` -> exit 2
     (`/bin/true` and arbitrary substitutes are rejected before checks run);
   * any check's exit code or required output (`ALL PROOFS CHECK`, exact
-    `True{}`, `8/8`) deviates -> exit 1, with command stderr printed.
+    `True{}`, `27/27 checks passed`) deviates -> exit 1, with command stderr printed.
 
 **CI opt-in limitation (explicit)**: this gate is NOT invoked by
 `--affected` subproject routing and is NOT part of any default gate. The
@@ -324,3 +328,58 @@ combination unreachable.  The model proves the seam-level property, not a
 stronger classifier contract.  In `off`/`observe` mode an out-of-region
 candidate IS adopted (2 of the 5 APPLIED rows): "check the actual
 footprint" binds only in `block`.
+
+## Selection and commitment strength — `query.bend` (proved; production-differential)
+
+| law | statement | production link |
+| --- | --- | --- |
+| `index_lookup_agrees` | for every tree, base path and normalized key, the unscoped answer read through a rebuilt label index equals the traversal answer (order and multiplicity) | `query_index_differential`, 512 unscoped rows |
+| `full_root_refines_v0` | full-value identity (`node_eq`) implies attrs-blind identity (the V0 projection) | `commitment_strength_differential` |
+| `v0_conflates_restrict_start_date` | witness: two sections differing only in a RestrictStartDate-style attribute are V0-equal and full-value-distinct | same: production `structural_subtree_hash` equal, `canonical_state_head` distinct |
+
+Differentials:
+
+- `query_index_differential`: 128 trees (two chapters from labels
+  `1,2,2.,3`, with and without a top-level section) x 4 unscoped and 6
+  scoped queries.  Unscoped: model `look(idx)` must equal production
+  `find_all(..., label_index=build_label_index(t))` AND model `trav` must
+  equal production `find_all` without an index (512/512).  Scoped: model
+  `look_scoped` (a transcription of the production index branch, no law)
+  equals the production indexed answer (768/768).  The label set is
+  checked first: model norm-equality == production `_norm` equality on it.
+  `query_index_adversarial` is its negative control.
+- `query_index_traversal_divergence` (DISCLOSED production divergence,
+  reported in `.tmp/reports/bend_findings_2026-11-06.md`, not fixed here):
+  the production scoped traversal disagrees with the production index on
+  60/768 enumerated rows (40 duplicate raw scope labels, 20 normalized
+  scope collisions `"2"`/`"2."`, including a phantom path whose raw scope
+  step names a node it was not found in).  A third, unscoped class lies
+  outside the model's label plane: the index skips unlabeled nodes while
+  the traversal matches them to an empty-normalized query (`"."`).  This
+  check asserts the divergence still reproduces; when production is fixed
+  it fails and must be turned into an agreement check.
+
+Declared limits: no scoped law is claimed (the model only transcribes the
+index branch); unlabeled nodes are outside the Nat label plane; only
+core `tree_ops.find`/`find_all` are compared — FI `ReplayState.find`
+always passes an index and was not compared separately.  Commitment
+strength is about the model's attrs-erasing projection and `node_eq`; the
+SHA-256 recipes themselves are not modeled (no collision-freedom claim).
+
+## Status of the laws added for the core architecture
+
+| area | law(s) | status |
+| --- | --- | --- |
+| mutation boundary (§1.0) | `boundary_remove_explained`, `boundary_insert_explained`, `boundary_replace_rekey_explained` | proved; production-differential |
+| mutation boundary (§1.0) | same-key Replace, RENUMBER/MOVE | open frontier, no law |
+| transition protocol | `derive_*`, `seam_*` (8 laws) | proved; production-differential |
+| transition protocol | `seam_stale_not_adopted` | proved; MODEL-ONLY |
+| selection | `index_lookup_agrees` | proved; production-differential (production scoped traversal diverges: disclosed) |
+| zero-output vs unresolved | `derive_noop_requires_declaration` | proved; production-differential |
+| commitment strength | `full_root_refines_v0`, `v0_conflates_restrict_start_date` | proved; production-differential |
+| address-closed legal-state value | occupancy partition, topology closure, fragment-vs-full-statute slot | NOT formalized: no law, no differential against `check_address_closed_profile`; the V1 code also has no positive/negative occupancy partition to bind an occupancy law against |
+
+Nothing in this table is verified by CI: the gate stays opt-in (see
+"Named proof gate").  "Production-differential" means bounded,
+enumerated same-input agreement against the named production owner,
+not a Python equivalence theorem.

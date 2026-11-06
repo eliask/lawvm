@@ -18,6 +18,7 @@
 import Base
 import ./kernel.bend as kernel
 import ./seam.bend as seam
+import ./query.bend as query
 
 # ---------------------------------------------------------------------------
 # Gating: unresolved or ambiguous bindings cannot mutate.  A typed terminal
@@ -451,3 +452,28 @@ law boundary_replace_rekey_explained:
   {kernel.nodup_spine(t, s) == True{} : Bool} ->
   {kernel.repl_same_key(c, s) == False{} : Bool} ->
   {kernel.ppart.un(kernel.partition(kernel.diff(t, kernel.ws(t, s, kernel.Replace{c})), kernel.allowed_prefixes(kernel.Replace{c}, s))) == Nil{} : +List<kernel.Path()>}
+
+# ---------------------------------------------------------------------------
+# Selection / query (query.bend).  A derived label index is a cache: the
+# answer read through a rebuilt index equals the traversal answer, for every
+# tree, base path and normalized query key (unscoped find_all).
+# ---------------------------------------------------------------------------
+
+law index_lookup_agrees:
+  for t: kernel.Tree
+  for +base: kernel.Path()
+  for +k: kernel.Step
+  {query.look(query.idx(t, base), k) == query.trav(t, base, k) : +List<kernel.Path()>}
+
+# Commitment strength.  Full-value identity implies attrs-blind (V0)
+# identity; the converse fails on a RestrictStartDate-style attribute pair,
+# so a root that commits attributes strictly refines the V0 structural hash.
+
+law full_root_refines_v0:
+  for a: kernel.Tree
+  for b: kernel.Tree
+  {kernel.node_eq(a, b) == True{} : Bool} ->
+  {kernel.node_eq(query.erase(a), query.erase(b)) == True{} : Bool}
+
+law v0_conflates_restrict_start_date:
+  {query.v0_conflates(query.rsd_a(), query.rsd_b()) == True{} : Bool}

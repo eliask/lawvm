@@ -12,6 +12,7 @@ import Base
 import ./LAWS.bend as Laws
 import ./kernel.bend as kernel
 import ./seam.bend as seam
+import ./query.bend as query
 
 # ---------------------------------------------------------------------------
 # Proof infrastructure
@@ -4356,3 +4357,80 @@ def Laws.boundary_replace_rekey_explained(t, s, c, pwf, puw, pnsp, psk):
   mb.rekey(kernel.repl_same_key(c, s), t, s, c, psk,
            mb.rp(t, s, c, pwf, puw, pnsp, kernel.diff(t, kernel.ws(t, s, kernel.Replace{c})),
                  mb.all_mem_refl(kernel.diff(t, kernel.ws(t, s, kernel.Replace{c})))))
+
+# ---------------------------------------------------------------------------
+# Selection / query (query.bend): index_lookup_agrees by structural
+# induction (lookup distributes over index concatenation; a hit commutes
+# with append), full_root_refines_v0 by simultaneous induction on node_eq.
+# ---------------------------------------------------------------------------
+
+def qy.hit_app(b: Bool, +p: kernel.Path(), +x: +List<kernel.Path()>, +y: +List<kernel.Path()>) -> {query.hit(b, p, kernel.paths_append(x, y)) == kernel.paths_append(query.hit(b, p, x), y) : +List<kernel.Path()>}:
+  match b:
+    case True{}:
+      {==}
+    case False{}:
+      {==}
+
+def qy.look_app(xs: +List<query.Ent>, +ys: +List<query.Ent>, +k: kernel.Step) -> {query.look(query.ents_append(xs, ys), k) == kernel.paths_append(query.look(xs, k), query.look(ys, k)) : +List<kernel.Path()>}:
+  match xs:
+    case Nil{}:
+      {==}
+    case Con{+e, +t}:
+      match e:
+        case query.Ent{+key, +p}:
+          %Equal.sym(+List<kernel.Path()>, query.look(query.ents_append(t, ys), k), kernel.paths_append(query.look(t, k), query.look(ys, k)), qy.look_app(t, ys, k)) : {query.hit(kernel.step_eq(k, key), p, _) == kernel.paths_append(query.hit(kernel.step_eq(k, key), p, query.look(t, k)), query.look(ys, k)) : +List<kernel.Path()>}
+          qy.hit_app(kernel.step_eq(k, key), p, query.look(t, k), query.look(ys, k))
+
+def qy.agree(t: kernel.Tree, +base: kernel.Path(), +k: kernel.Step) -> {query.look(query.idx(t, base), k) == query.trav(t, base, k) : +List<kernel.Path()>}:
+  match t:
+    case kernel.N{+kind, +label, +text, +attrs, +kids}:
+      qy.agree(kids, base, k)
+    case kernel.K{+h, +tl}:
+      %Equal.sym(+List<kernel.Path()>, query.look(query.ents_append(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), query.idx(tl, base)), k), kernel.paths_append(query.look(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), k), query.look(query.idx(tl, base), k)), qy.look_app(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), query.idx(tl, base), k)) : {query.hit(kernel.step_eq(k, query.nkey(h)), kernel.steps_append(base, kernel.key_of(h) <> Nil{}), _) == kernel.paths_append(query.hit(query.qmatch(k, h), kernel.steps_append(base, kernel.key_of(h) <> Nil{}), query.trav(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{}), k)), query.trav(tl, base, k)) : +List<kernel.Path()>}
+      %Equal.sym(+List<kernel.Path()>, query.hit(kernel.step_eq(k, query.nkey(h)), kernel.steps_append(base, kernel.key_of(h) <> Nil{}), kernel.paths_append(query.look(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), k), query.look(query.idx(tl, base), k))), kernel.paths_append(query.hit(kernel.step_eq(k, query.nkey(h)), kernel.steps_append(base, kernel.key_of(h) <> Nil{}), query.look(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), k)), query.look(query.idx(tl, base), k)), qy.hit_app(kernel.step_eq(k, query.nkey(h)), kernel.steps_append(base, kernel.key_of(h) <> Nil{}), query.look(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), k), query.look(query.idx(tl, base), k))) : {_ == kernel.paths_append(query.hit(query.qmatch(k, h), kernel.steps_append(base, kernel.key_of(h) <> Nil{}), query.trav(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{}), k)), query.trav(tl, base, k)) : +List<kernel.Path()>}
+      %Equal.sym(+List<kernel.Path()>, query.look(query.idx(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{})), k), query.trav(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{}), k), qy.agree(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{}), k)) : {kernel.paths_append(query.hit(kernel.step_eq(k, query.nkey(h)), kernel.steps_append(base, kernel.key_of(h) <> Nil{}), _), query.look(query.idx(tl, base), k)) == kernel.paths_append(query.hit(query.qmatch(k, h), kernel.steps_append(base, kernel.key_of(h) <> Nil{}), query.trav(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{}), k)), query.trav(tl, base, k)) : +List<kernel.Path()>}
+      %Equal.sym(+List<kernel.Path()>, query.look(query.idx(tl, base), k), query.trav(tl, base, k), qy.agree(tl, base, k)) : {kernel.paths_append(query.hit(kernel.step_eq(k, query.nkey(h)), kernel.steps_append(base, kernel.key_of(h) <> Nil{}), query.trav(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{}), k)), _) == kernel.paths_append(query.hit(query.qmatch(k, h), kernel.steps_append(base, kernel.key_of(h) <> Nil{}), query.trav(h, kernel.steps_append(base, kernel.key_of(h) <> Nil{}), k)), query.trav(tl, base, k)) : +List<kernel.Path()>}
+      {==}
+    case kernel.E{}:
+      {==}
+
+def Laws.index_lookup_agrees(t, base, k):
+  qy.agree(t, base, k)
+
+def qy.refine(a: kernel.Tree, b: kernel.Tree, +h: {kernel.node_eq(a, b) == True{} : Bool}) -> {kernel.node_eq(query.erase(a), query.erase(b)) == True{} : Bool}:
+  match a b:
+    case kernel.N{+ak, +al, +ax, +aa, +akids} kernel.N{+bk, +bl, +bx, +ba, +bkids}:
+      and_true((Nat.is_eq(ak, bk) && Nat.is_eq(al, bl)) && Nat.is_eq(ax, bx) && kernel.attrs_eq(Nil{}, Nil{}),
+               kernel.node_eq(query.erase(akids), query.erase(bkids)),
+               and_true((Nat.is_eq(ak, bk) && Nat.is_eq(al, bl)) && Nat.is_eq(ax, bx), kernel.attrs_eq(Nil{}, Nil{}),
+                        and_l((Nat.is_eq(ak, bk) && Nat.is_eq(al, bl)) && Nat.is_eq(ax, bx), kernel.attrs_eq(aa, ba),
+                              and_l((Nat.is_eq(ak, bk) && Nat.is_eq(al, bl)) && Nat.is_eq(ax, bx) && kernel.attrs_eq(aa, ba),
+                                    kernel.node_eq(akids, bkids), h)),
+                        {==}),
+               qy.refine(akids, bkids,
+                         and_r((Nat.is_eq(ak, bk) && Nat.is_eq(al, bl)) && Nat.is_eq(ax, bx) && kernel.attrs_eq(aa, ba),
+                               kernel.node_eq(akids, bkids), h)))
+    case kernel.K{+ah, +at} kernel.K{+bh, +bt}:
+      and_true(kernel.node_eq(query.erase(ah), query.erase(bh)), kernel.node_eq(query.erase(at), query.erase(bt)),
+               qy.refine(ah, bh, and_l(kernel.node_eq(ah, bh), kernel.node_eq(at, bt), h)),
+               qy.refine(at, bt, and_r(kernel.node_eq(ah, bh), kernel.node_eq(at, bt), h)))
+    case kernel.E{} kernel.E{}:
+      {==}
+    case kernel.N{+ak, +al, +ax, +aa, +akids} kernel.K{+bh, +bt}:
+      h
+    case kernel.N{+ak, +al, +ax, +aa, +akids} kernel.E{}:
+      h
+    case kernel.K{+ah, +at} kernel.N{+bk, +bl, +bx, +ba, +bkids}:
+      h
+    case kernel.K{+ah, +at} kernel.E{}:
+      h
+    case kernel.E{} kernel.N{+bk, +bl, +bx, +ba, +bkids}:
+      h
+    case kernel.E{} kernel.K{+bh, +bt}:
+      h
+
+def Laws.full_root_refines_v0(a, b, h):
+  qy.refine(a, b, h)
+
+def Laws.v0_conflates_restrict_start_date():
+  {==}

@@ -109,7 +109,7 @@ def _bend_eval(body_src):
     b = _bend_bin()
     if b is None:
         return False, "BEND unset: cannot execute model side"
-    src = "import Base\nimport ./kernel.bend as kernel\nimport ./seam.bend as seam\ndef h_at(+rs: +List<kernel.WriteResult>, +n: Nat) -> kernel.WriteResult:\n  match rs:\n    case Nil{}:\n      kernel.Missing{Nil{}}\n    case Con{+h, +t}:\n      match n:\n        case 0n:\n          h\n        case 1n+k:\n          h_at(t, k)\ndef beq(+a: Bool, +b: Bool) -> Bool:\n  (a && b) || (Bool.not(a) && Bool.not(b))\ndef chk2(+xs: +List<kernel.Lbl>, +ys: +List<kernel.Lbl>, +e1: +List<Bool>, +e2: +List<Bool>) -> Bool:\n  match xs ys e1 e2:\n    case Con{+x, +xt} Con{+y, +yt} Con{+a, +at} Con{+b, +bt}:\n      beq(kernel.enc_class_eq(x, y), a) && beq(kernel.norm_class_eq(x, y), b) && chk2(xt, yt, at, bt)\n    case _ _ _ _:\n      True{}\ndef chkR(+xs: +List<kernel.Tree>, +os: +List<kernel.ROp>, +et: +List<kernel.RTag>, +ef: +List<kernel.Tree>, +ek: +List<Bool>) -> Bool:\n  match xs os et ef ek:\n    case Con{+x, +xt} Con{+o, +ot} Con{+e, +et2} Con{+f, +ft} Con{+k, +kt}:\n      kernel.rtag_eq(kernel.result_tag(h_at(kernel.rout.results(kernel.replay(x, o <> Nil{})), 0n)), e) && (Bool.not(k) || Nat.is_eq(kernel.paths_length(kernel.diff_positional(kernel.rout.tree(kernel.replay(x, o <> Nil{})), f, Nil{})), 0n)) && chkR(xt, ot, et2, ft, kt)\n    case _ _ _ _ _:\n      True{}\n" + body_src
+    src = "import Base\nimport ./kernel.bend as kernel\nimport ./seam.bend as seam\nimport ./query.bend as query\ndef h_at(+rs: +List<kernel.WriteResult>, +n: Nat) -> kernel.WriteResult:\n  match rs:\n    case Nil{}:\n      kernel.Missing{Nil{}}\n    case Con{+h, +t}:\n      match n:\n        case 0n:\n          h\n        case 1n+k:\n          h_at(t, k)\ndef beq(+a: Bool, +b: Bool) -> Bool:\n  (a && b) || (Bool.not(a) && Bool.not(b))\ndef chk2(+xs: +List<kernel.Lbl>, +ys: +List<kernel.Lbl>, +e1: +List<Bool>, +e2: +List<Bool>) -> Bool:\n  match xs ys e1 e2:\n    case Con{+x, +xt} Con{+y, +yt} Con{+a, +at} Con{+b, +bt}:\n      beq(kernel.enc_class_eq(x, y), a) && beq(kernel.norm_class_eq(x, y), b) && chk2(xt, yt, at, bt)\n    case _ _ _ _:\n      True{}\ndef chkR(+xs: +List<kernel.Tree>, +os: +List<kernel.ROp>, +et: +List<kernel.RTag>, +ef: +List<kernel.Tree>, +ek: +List<Bool>) -> Bool:\n  match xs os et ef ek:\n    case Con{+x, +xt} Con{+o, +ot} Con{+e, +et2} Con{+f, +ft} Con{+k, +kt}:\n      kernel.rtag_eq(kernel.result_tag(h_at(kernel.rout.results(kernel.replay(x, o <> Nil{})), 0n)), e) && (Bool.not(k) || Nat.is_eq(kernel.paths_length(kernel.diff_positional(kernel.rout.tree(kernel.replay(x, o <> Nil{})), f, Nil{})), 0n)) && chkR(xt, ot, et2, ft, kt)\n    case _ _ _ _ _:\n      True{}\n" + body_src
     here = _os.path.dirname(_os.path.abspath(__file__))
     fd, path = _tmp.mkstemp(suffix=".bend", dir=here)
     try:
@@ -733,6 +733,169 @@ def _boundary_check(IRNode, IRNodeKind, T, fails):
             f"({out[:30] if ok else out})", fails)
 
 
+def _bplist(paths):
+    return " <> ".join(f"({_bpath(p)})" for p in paths) + " <> Nil{}" if paths else "Nil{}"
+
+def _bkey(kind, label):
+    return f"kernel.Step{{{_bnat(_kcode(kind))}, kernel.norm({_bnat(_lcode(label))})}}"
+
+def _model_norm(code):
+    return code - 9 * (code // 10)
+
+def _query_check(IRNode, IRNodeKind, T, fails):
+    """Derived label index vs traversal (query.bend).  Production side:
+    tree_ops.find_all with and without build_label_index, unscoped and
+    scoped.  Model side, same encoded trees: look(idx) and trav (equal by
+    LAWS.index_lookup_agrees) against BOTH production unscoped answers, and
+    look_scoped against the production index-scoped answer.  The production
+    scoped traversal is compared too and its disagreements with the index are
+    counted by class — those are the reported counterexample (see
+    query_index_traversal_divergence)."""
+    def sec(label, kids=()):
+        return IRNode(kind=IRNodeKind.SECTION, label=label, text="", children=tuple(kids))
+
+    def ch(label, kids):
+        return IRNode(kind=IRNodeKind.CHAPTER, label=label, text="", children=tuple(kids))
+
+    def rt(kids):
+        return IRNode(kind=IRNodeKind.PART, label="0", text="", children=tuple(kids))
+
+    labels = ["1", "2", "2.", "3"]
+    # profile premise: model norm-equality == production _norm equality on the
+    # label set (excludes the 2-digit digit-sum coarseness).
+    prem = all((_model_norm(_lcode(a)) == _model_norm(_lcode(b))) == (T._norm(a) == T._norm(b))
+               for a in labels for b in labels)
+    trees = []
+    for a in labels:
+        for b in labels:
+            for x in ("2", "2."):
+                for y in ("1", "2"):
+                    chs = [ch(a, (sec("1"), sec(x))), ch(b, (sec(y),))]
+                    trees.append(rt(chs))
+                    trees.append(rt([sec("1")] + chs))
+    unscoped_q = [("section", "1"), ("section", "2"), ("section", "2."), ("chapter", "2")]
+    scoped_q = [(("section", l), ("chapter", c)) for l in ("1", "2") for c in ("1", "2", "3")]
+    defs, terms, unexpected = [], [], []
+    rows_u = rows_s = prod_u_disagree = find_disagree = 0
+    s_div = {}
+    neg_term = None
+    for i, t in enumerate(trees):
+        defs.append(f"def qt{i}() -> kernel.Tree:\n  {_btree(t)}\n")
+        try:
+            idx = T.build_label_index(t)
+            for kind, lab in unscoped_q:
+                u0 = T.find_all(t, kind, lab)
+                u1 = T.find_all(t, kind, lab, label_index=idx)
+                rows_u += 1
+                prod_u_disagree += u0 != u1
+                find_disagree += T.find(t, kind, lab) != T.find(t, kind, lab, label_index=idx)
+                k = _bkey(kind, lab)
+                terms.append(f"(query.plist_eq(query.look(query.idx(qt{i}(), Nil{{}}), {k}), {_bplist(u1)}) && "
+                             f"query.plist_eq(query.trav(qt{i}(), Nil{{}}, {k}), {_bplist(u0)}))")
+                if neg_term is None and u1:
+                    neg_term = (f"query.plist_eq(query.look(query.idx(qt{i}(), Nil{{}}), {k}), "
+                                f"{_bplist(u1[:-1])})")
+            for (kind, lab), (sk, sl) in scoped_q:
+                s0 = T.find_all(t, kind, lab, sk, sl)
+                s1 = T.find_all(t, kind, lab, sk, sl, label_index=idx)
+                rows_s += 1
+                if s0 != s1:
+                    sp = T.find_all(t, sk, sl, label_index=idx)
+                    cls = ("duplicate_raw_scope" if len(set(sp)) < len(sp)
+                           else "normalized_scope_collision" if len({p[-1][1] for p in sp}) > 1
+                           else "other")
+                    s_div[cls] = s_div.get(cls, 0) + 1
+                terms.append(f"query.plist_eq(query.look_scoped(query.idx(qt{i}(), Nil{{}}), "
+                             f"{_bkey(sk, sl)}, {_bkey(kind, lab)}), {_bplist(s1)})")
+        except Exception as e:  # disqualifies; never silently counted
+            unexpected.append((i, repr(e)[:100]))
+    tree_src = "\n".join(defs) + "\n"
+    ok, out = _bend_eval(tree_src + _bend_conj(terms))
+    complete = (prem and not unexpected and rows_u + rows_s == len(terms) and rows_u > 0
+                and prod_u_disagree == 0 and find_disagree == 0 and "other" not in s_div)
+    _report("query_index_differential", ok and complete,
+            f"{rows_u} unscoped rows: model look(idx) == production indexed find_all and model "
+            f"trav == production traversal find_all on all (production self-disagreements "
+            f"{prod_u_disagree}, find first-match disagreements {find_disagree}); {rows_s} scoped rows: "
+            f"model look_scoped == production indexed scoped find_all on all; production scoped "
+            f"traversal != index on {sum(s_div.values())} rows {s_div}; label premise={prem}; "
+            f"unexpected={unexpected[:1]} ({out[:30] if ok else out})", fails)
+    # negative control: a dropped path must be detected (False{}).
+    nok, nout = _bend_eval(tree_src + f"def main() -> Bool:\n  {neg_term or 'True{}'}\n")
+    _report("query_index_adversarial", neg_term is not None and not nok and "False{}" in nout,
+            f"dropped-path answer detected={not nok} ({nout[:40]})", fails)
+
+def _query_divergence_check(IRNode, IRNodeKind, T, fails):
+    """DISCLOSED production divergence (reported, not fixed): tree_ops.find /
+    find_all answer differently with and without a label index.  The model's
+    index semantics agrees with the production index side on the encodable
+    classes; the traversal side re-resolves scope paths with normalized
+    first-match resolve, and indexes no unlabeled nodes."""
+    def n(k, label, kids=()):
+        return IRNode(kind=IRNodeKind(k), label=label, text="", children=tuple(kids))
+    seen, model_terms = [], []
+    try:
+        # (1) duplicate raw scope: section 2 lives only in the second chapter 3
+        t1 = n("part", "0", [n("chapter", "3", [n("section", "1")]), n("chapter", "3", [n("section", "2")])])
+        i1 = T.build_label_index(t1)
+        a0, a1 = T.find_all(t1, "section", "2", "chapter", "3"), T.find_all(t1, "section", "2", "chapter", "3", label_index=i1)
+        seen.append(("duplicate_raw_scope", a0 == [] and a1 == [(("chapter", "3"), ("section", "2"))]))
+        model_terms.append(f"query.plist_eq(query.look_scoped(query.idx({_btree(t1)}, Nil{{}}), "
+                           f"{_bkey('chapter', '3')}, {_bkey('section', '2')}), {_bplist(a1)})")
+        # (2) normalized scope collision "2" / "2.": phantom path + missed match
+        t2 = n("part", "0", [n("chapter", "2", [n("section", "1")]), n("chapter", "2.", [n("section", "5")])])
+        i2 = T.build_label_index(t2)
+        b0, b1 = T.find_all(t2, "section", "1", "chapter", "2"), T.find_all(t2, "section", "1", "chapter", "2", label_index=i2)
+        phantom = (("chapter", "2."), ("section", "1"))
+        seen.append(("normalized_scope_collision", phantom in b0 and T.resolve(t2, phantom) is not None
+                     and b1 == [(("chapter", "2"), ("section", "1"))]))
+        model_terms.append(f"query.plist_eq(query.look_scoped(query.idx({_btree(t2)}, Nil{{}}), "
+                           f"{_bkey('chapter', '2')}, {_bkey('section', '1')}), {_bplist(b1)})")
+        # (3) empty-normalized query "." vs an unlabeled node (outside the
+        # model's label plane: production-only observation)
+        t3 = n("part", "0", [n("section", None), n("section", ".")])
+        i3 = T.build_label_index(t3)
+        c0, c1 = T.find(t3, "section", "."), T.find(t3, "section", ".", label_index=i3)
+        seen.append(("unlabeled_empty_norm", c0 == (("section", ""),) and c1 == (("section", "."),)))
+    except Exception as e:
+        seen.append(("unexpected", repr(e)[:100]))
+    ok, out = _bend_eval("def main() -> Bool:\n  " + " && ".join(model_terms) + "\n")
+    allseen = len(seen) == 3 and all(v for _, v in seen)
+    _report("query_index_traversal_divergence", allseen and ok,
+            f"production index/traversal divergence reproduced: {seen}; model index semantics == "
+            f"production index side on the encodable classes ({out[:30] if ok else out})", fails)
+
+def _commitment_check(IRNode, IRNodeKind, fails):
+    """V0 structural_subtree_hash (attrs-blind) vs canonical_state_head (full
+    IR JSON) vs the model: erase-then-node_eq (V0) and node_eq (full)."""
+    from lawvm.core.ir_helpers import structural_subtree_hash as H
+    from lawvm.core.state_head import canonical_state_head as R
+
+    def s(attrs, text="x"):
+        return IRNode(kind=IRNodeKind.SECTION, label="1", text=text, children=(), attrs=attrs)
+    pairs = [("restrict_start_date", s({"RestrictStartDate": "2020-01-01"}), s({"RestrictStartDate": "2021-06-01"})),
+             ("attr_absent_vs_present", s({}), s({"RestrictStartDate": "2020-01-01"})),
+             ("text_differs", s({}, "x"), s({}, "y")),
+             ("identical", s({"RestrictStartDate": "2020-01-01"}), s({"RestrictStartDate": "2020-01-01"}))]
+    terms, obs = [], []
+    try:
+        for name, a, b in pairs:
+            v0_eq, root_eq = H(a) == H(b), R(a) == R(b)
+            obs.append((name, v0_eq, root_eq))
+            ea, eb = _btree(a), _btree(b)
+            terms.append(f"beq(kernel.node_eq(query.erase({ea}), query.erase({eb})), {_bbool(v0_eq)}) && "
+                         f"beq(kernel.node_eq({ea}, {eb}), {_bbool(root_eq)}) && "
+                         f"beq(query.v0_conflates({ea}, {eb}), {_bbool(v0_eq and not root_eq)})")
+    except Exception as e:
+        obs.append(("unexpected", repr(e)[:100]))
+    ok, out = _bend_eval(_bend_conj(terms))
+    conflated = [n for n, v0, r in obs if v0 and not r]
+    _report("commitment_strength_differential",
+            ok and len(terms) == len(pairs) and conflated == ["restrict_start_date", "attr_absent_vs_present"],
+            f"(name, V0-equal, root-equal)={obs}; model erase/node_eq agree on all; V0 conflates "
+            f"{conflated} which the full root separates ({out[:30] if ok else out})", fails)
+
+
 def main():
     IRNode, IRNodeKind, T = _load()
     fails = []
@@ -842,11 +1005,15 @@ def main():
     _seam_derive_check(fails)
     _seam_apply_check(IRNode, IRNodeKind, fails)
     _boundary_check(IRNode, IRNodeKind, T, fails)
-    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5 + 2 + 3 + 1
-    negatives = 2          # bridge_adversarial, seam_derive_adversarial
-    agree = n - 1 - negatives   # all but the disclosed divergence + negative controls
+    _query_check(IRNode, IRNodeKind, T, fails)
+    _query_divergence_check(IRNode, IRNodeKind, T, fails)
+    _commitment_check(IRNode, IRNodeKind, fails)
+    n = len(_cases(T, IRNode, IRNodeKind)) + 3 + 5 + 2 + 3 + 1 + 4
+    negatives = 3          # bridge_adversarial, seam_derive_adversarial, query_index_adversarial
+    divergences = 2        # bridge_divergence_ambiguous, query_index_traversal_divergence
+    agree = n - divergences - negatives
     print(f"{n-len(fails)}/{n} checks passed "
-          f"({agree} agreement, 1 disclosed divergence, {negatives} negative controls)")
+          f"({agree} agreement, {divergences} disclosed divergences, {negatives} negative controls)")
     return 1 if fails else 0
 
 if __name__ == "__main__":
