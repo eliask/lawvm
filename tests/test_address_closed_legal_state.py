@@ -57,7 +57,7 @@ def _section_and_item() -> tuple[AddressClosedLocus, AddressClosedLocus]:
     section = AddressClosedLocus(
         locus_id="section-1",
         compartment_id="body",
-        parent=CompartmentParent("body"),
+        parent=CompartmentParent(compartment_id="body"),
         sibling_order=0,
         occurrence_reference="occ-section-1",
         content=(
@@ -68,7 +68,7 @@ def _section_and_item() -> tuple[AddressClosedLocus, AddressClosedLocus]:
     item = AddressClosedLocus(
         locus_id="item-1",
         compartment_id="body",
-        parent=LocusParent("section-1"),
+        parent=LocusParent(locus_id="section-1"),
         sibling_order=0,
         occurrence_reference="occ-item-1",
         content=(
@@ -193,14 +193,14 @@ def test_missing_surplus_duplicate_and_reordered_content_fail() -> None:
         (
             AddressClosedRefusalReason.MISSING_CONTENT,
             AddressClosedRefusalFacet.ABSENT_LOCUS,
-            LocusRefusalSubject("item-1"),
+            LocusRefusalSubject(locus_id="item-1"),
         )
     }
 
     extra = AddressClosedLocus(
         locus_id="item-2",
         compartment_id="body",
-        parent=LocusParent("section-1"),
+        parent=LocusParent(locus_id="section-1"),
         sibling_order=1,
         occurrence_reference="occ-item-2",
         content=(_content(AdmittedContentKind.TEXT, "admitted-extra"),),
@@ -213,7 +213,7 @@ def test_missing_surplus_duplicate_and_reordered_content_fail() -> None:
         (
             AddressClosedRefusalReason.SURPLUS_CONTENT,
             AddressClosedRefusalFacet.OUTSIDE_LOCUS,
-            LocusRefusalSubject("item-2"),
+            LocusRefusalSubject(locus_id="item-2"),
         )
     }
 
@@ -225,7 +225,7 @@ def test_missing_surplus_duplicate_and_reordered_content_fail() -> None:
         (
             AddressClosedRefusalReason.DUPLICATE_CONTENT,
             AddressClosedRefusalFacet.REPEATED_LOCUS,
-            LocusRefusalSubject("item-1"),
+            LocusRefusalSubject(locus_id="item-1"),
         )
     }
 
@@ -238,7 +238,7 @@ def test_missing_surplus_duplicate_and_reordered_content_fail() -> None:
         (
             AddressClosedRefusalReason.MISSING_CONTENT,
             AddressClosedRefusalFacet.COMPONENT_ABSENT,
-            ContentComponentRefusalSubject("section-1", AdmittedContentKind.TABLE, "admitted-table-1"),
+            ContentComponentRefusalSubject(locus_id="section-1", kind=AdmittedContentKind.TABLE, commitment="admitted-table-1"),
         )
     }
 
@@ -251,7 +251,7 @@ def test_missing_surplus_duplicate_and_reordered_content_fail() -> None:
         (
             AddressClosedRefusalReason.SURPLUS_CONTENT,
             AddressClosedRefusalFacet.COMPONENT_OUTSIDE,
-            ContentComponentRefusalSubject("section-1", AdmittedContentKind.INLINE, "admitted-inline-1"),
+            ContentComponentRefusalSubject(locus_id="section-1", kind=AdmittedContentKind.INLINE, commitment="admitted-inline-1"),
         )
     }
 
@@ -264,7 +264,7 @@ def test_missing_surplus_duplicate_and_reordered_content_fail() -> None:
         (
             AddressClosedRefusalReason.DUPLICATE_CONTENT,
             AddressClosedRefusalFacet.REPEATED_COMPONENT,
-            ContentComponentRefusalSubject("section-1", AdmittedContentKind.TEXT, "admitted-text-1"),
+            ContentComponentRefusalSubject(locus_id="section-1", kind=AdmittedContentKind.TEXT, commitment="admitted-text-1"),
         )
     }
 
@@ -277,7 +277,7 @@ def test_missing_surplus_duplicate_and_reordered_content_fail() -> None:
         (
             AddressClosedRefusalReason.MISPLACED_CONTENT,
             AddressClosedRefusalFacet.CONTENT_ORDER,
-            LocusRefusalSubject("section-1"),
+            LocusRefusalSubject(locus_id="section-1"),
         )
     }
     assert listed.commitment == "admitted-list-1"
@@ -289,7 +289,7 @@ def test_same_locus_table_commitment_swap_is_refused() -> None:
     section = AddressClosedLocus(
         locus_id="section-1",
         compartment_id="body",
-        parent=CompartmentParent("body"),
+        parent=CompartmentParent(compartment_id="body"),
         sibling_order=0,
         occurrence_reference="occ-section-1",
         content=(table_a, table_b),
@@ -309,7 +309,7 @@ def test_same_locus_table_commitment_swap_is_refused() -> None:
         (
             AddressClosedRefusalReason.MISPLACED_CONTENT,
             AddressClosedRefusalFacet.CONTENT_ORDER,
-            LocusRefusalSubject("section-1"),
+            LocusRefusalSubject(locus_id="section-1"),
         )
     }
     foreign = _content(AdmittedContentKind.TABLE, "admitted-table-3")
@@ -323,14 +323,14 @@ def test_same_locus_table_commitment_swap_is_refused() -> None:
             AddressClosedRefusalReason.MISSING_CONTENT,
             AddressClosedRefusalFacet.COMPONENT_ABSENT,
             ContentComponentRefusalSubject(
-                "section-1", AdmittedContentKind.TABLE, "admitted-table-1"
+                locus_id="section-1", kind=AdmittedContentKind.TABLE, commitment="admitted-table-1"
             ),
         ),
         (
             AddressClosedRefusalReason.SURPLUS_CONTENT,
             AddressClosedRefusalFacet.COMPONENT_OUTSIDE,
             ContentComponentRefusalSubject(
-                "section-1", AdmittedContentKind.TABLE, "admitted-table-3"
+                locus_id="section-1", kind=AdmittedContentKind.TABLE, commitment="admitted-table-3"
             ),
         ),
     }
@@ -345,7 +345,7 @@ def test_misplaced_child_is_refused_and_not_reparented() -> None:
     profile = _profile()
     section = profile.loci[0]
     item = profile.loci[1]
-    misplaced_item = replace(item, parent=CompartmentParent("body"))
+    misplaced_item = replace(item, parent=CompartmentParent(compartment_id="body"))
     result = check_address_closed_profile(
         profile, _candidate_for(profile, loci=(section, misplaced_item))
     )
@@ -354,21 +354,21 @@ def test_misplaced_child_is_refused_and_not_reparented() -> None:
         (
             AddressClosedRefusalReason.MISPLACED_CONTENT,
             AddressClosedRefusalFacet.PARENT,
-            LocusRefusalSubject("item-1"),
+            LocusRefusalSubject(locus_id="item-1"),
         )
     }
     assert not hasattr(result, "state")
-    assert section.parent == CompartmentParent("body")
-    assert item.parent == LocusParent("section-1")
-    assert misplaced_item.parent == CompartmentParent("body")
-    assert profile.loci[1].parent == LocusParent("section-1")
+    assert section.parent == CompartmentParent(compartment_id="body")
+    assert item.parent == LocusParent(locus_id="section-1")
+    assert misplaced_item.parent == CompartmentParent(compartment_id="body")
+    assert profile.loci[1].parent == LocusParent(locus_id="section-1")
 
 
 def test_swapped_sibling_order_is_misplaced_and_not_resorted() -> None:
     first = AddressClosedLocus(
         locus_id="section-1",
         compartment_id="body",
-        parent=CompartmentParent("body"),
+        parent=CompartmentParent(compartment_id="body"),
         sibling_order=0,
         occurrence_reference="occ-section-1",
         content=(_content(AdmittedContentKind.TEXT, "admitted-text-1"),),
@@ -376,7 +376,7 @@ def test_swapped_sibling_order_is_misplaced_and_not_resorted() -> None:
     second = AddressClosedLocus(
         locus_id="section-2",
         compartment_id="body",
-        parent=CompartmentParent("body"),
+        parent=CompartmentParent(compartment_id="body"),
         sibling_order=1,
         occurrence_reference="occ-section-2",
         content=(_content(AdmittedContentKind.TEXT, "admitted-text-2"),),
@@ -402,12 +402,12 @@ def test_swapped_sibling_order_is_misplaced_and_not_resorted() -> None:
         (
             AddressClosedRefusalReason.MISPLACED_CONTENT,
             AddressClosedRefusalFacet.SIBLING_ORDER,
-            LocusRefusalSubject("section-1"),
+            LocusRefusalSubject(locus_id="section-1"),
         ),
         (
             AddressClosedRefusalReason.MISPLACED_CONTENT,
             AddressClosedRefusalFacet.SIBLING_ORDER,
-            LocusRefusalSubject("section-2"),
+            LocusRefusalSubject(locus_id="section-2"),
         ),
     }
     assert [locus.locus_id for locus in profile.loci] == ["section-1", "section-2"]
@@ -426,7 +426,7 @@ def test_wrong_work_expression_compartment_and_occurrence_fail_closed() -> None:
         (
             AddressClosedRefusalReason.WORK,
             AddressClosedRefusalFacet.WORK,
-            WorkRefusalSubject("work:other"),
+            WorkRefusalSubject(work_reference="work:other"),
         )
     }
     wrong_expression = check_address_closed_profile(
@@ -437,7 +437,7 @@ def test_wrong_work_expression_compartment_and_occurrence_fail_closed() -> None:
         (
             AddressClosedRefusalReason.EXPRESSION,
             AddressClosedRefusalFacet.EXPRESSION,
-            ExpressionRefusalSubject("expression:other"),
+            ExpressionRefusalSubject(expression_reference="expression:other"),
         )
     }
     wrong_compartments = check_address_closed_profile(
@@ -448,7 +448,7 @@ def test_wrong_work_expression_compartment_and_occurrence_fail_closed() -> None:
         (
             AddressClosedRefusalReason.COMPARTMENT,
             AddressClosedRefusalFacet.COMPARTMENT_POPULATION,
-            CompartmentPopulationRefusalSubject(("body", "annex"), ("annex", "body")),
+            CompartmentPopulationRefusalSubject(expected=("body", "annex"), actual=("annex", "body")),
         )
     }
     moved_occurrence = replace(item, occurrence_reference="occ-section-1")
@@ -460,12 +460,12 @@ def test_wrong_work_expression_compartment_and_occurrence_fail_closed() -> None:
         (
             AddressClosedRefusalReason.MISPLACED_CONTENT,
             AddressClosedRefusalFacet.OCCURRENCE,
-            LocusRefusalSubject("item-1"),
+            LocusRefusalSubject(locus_id="item-1"),
         ),
         (
             AddressClosedRefusalReason.DUPLICATE_CONTENT,
             AddressClosedRefusalFacet.REPEATED_OCCURRENCE,
-            OccurrenceRefusalSubject("occ-section-1"),
+            OccurrenceRefusalSubject(occurrence_reference="occ-section-1"),
         ),
     }
 
@@ -559,13 +559,13 @@ def test_refusal_reason_is_projected_and_cannot_be_stored() -> None:
     mismatched: dict[str, object] = {
         "reason": AddressClosedRefusalReason.SURPLUS_CONTENT,
         "facet": AddressClosedRefusalFacet.ABSENT_LOCUS,
-        "subject": LocusRefusalSubject("item-1"),
+        "subject": LocusRefusalSubject(locus_id="item-1"),
     }
     with pytest.raises(TypeError):
         AddressClosedRefusal(**mismatched)  # type: ignore[arg-type]
     refusal = AddressClosedRefusal(
         facet=AddressClosedRefusalFacet.ABSENT_LOCUS,
-        subject=LocusRefusalSubject("item-1"),
+        subject=LocusRefusalSubject(locus_id="item-1"),
     )
     assert project_address_closed_refusal_reason(refusal.facet) is (
         AddressClosedRefusalReason.MISSING_CONTENT

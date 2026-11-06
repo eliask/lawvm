@@ -119,7 +119,7 @@ class DefaultContinuationJudge:
         return nxt[:1].islower()
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class TableFragmentContribution:
     """Root identity of one fragment that joined a continued table.
 
@@ -147,7 +147,7 @@ class TableFragmentContribution:
                 raise TypeError("TableFragmentContribution.attrs keys and values must be strings")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ContinuedTableContribution:
     """Ordered root contributions of one table that crossed a page break."""
 

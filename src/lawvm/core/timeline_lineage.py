@@ -608,7 +608,7 @@ def _validate_bool_field(carrier_name: str, field_name: str, value: bool) -> Non
 _RetargetVersionContentFn = Callable[[ProvisionVersion, LegalAddress], ProvisionVersion]
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class MergeBucketCleanupDrop:
     """One merged version removed only under a named equivalence rule.
 
@@ -640,7 +640,7 @@ class MergeBucketCleanupDrop:
             raise ValueError("MergeBucketCleanupDrop.reason must be non-empty")
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class MergeBucketCleanupAccount:
     """Explicit kept/dropped account for one merged migration bucket.
 
@@ -1661,7 +1661,7 @@ def same_wave_renumber_vacated_destination_selections(
     }
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class MigrationRekeySkip:
     """One timeline or version omitted from a migrated timeline map."""
 

@@ -1912,11 +1912,11 @@ def _original_body_declared_profile(
     """Declare legal-local loci from original requirements and admitted values."""
     loci = tuple(AddressClosedLocus(
         locus_id=f"section:{value.label}", compartment_id="BODY",
-        parent=CompartmentParent("BODY"), sibling_order=source.source_order,
+        parent=CompartmentParent(compartment_id="BODY"), sibling_order=source.source_order,
         occurrence_reference=f"body/section:{value.label}",
-        content=(AdmittedContentComponent(_original_body_component_kind(inputs, index), core),),
+        content=(AdmittedContentComponent(kind=_original_body_component_kind(inputs, index), commitment=core),),
     ) for index, (source, value, core) in enumerate(zip(inputs.sources, inputs.values, inputs.structural_roots, strict=True)))
-    return AddressClosedProfile(request.work_id, "original-body:fi", ("BODY",), loci)
+    return AddressClosedProfile(work_reference=request.work_id, expression_reference="original-body:fi", compartments=("BODY",), loci=loci)
 
 
 def _original_body_candidate_profile(
@@ -1942,20 +1942,20 @@ def _original_body_candidate_profile(
             return None
         value = inputs.values[index]
         if locus.parent_locus_id == FRAGMENT_COMPARTMENT_ROOT_ID:
-            parent = CompartmentParent("BODY")
+            parent = CompartmentParent(compartment_id="BODY")
         elif locus.parent_locus_id is None:
             return None
         else:
             parent_id = local_ids.get(locus.parent_locus_id)
             if parent_id is None:
                 return None
-            parent = LocusParent(parent_id)
+            parent = LocusParent(locus_id=parent_id)
         candidate.append(AddressClosedLocus(
             locus_id=f"section:{value.label}", compartment_id="BODY", parent=parent,
             sibling_order=locus.order_ordinal, occurrence_reference=f"body/section:{value.label}",
-            content=(AdmittedContentComponent(_original_body_component_kind(inputs, index), assignment.content_value_root),),
+            content=(AdmittedContentComponent(kind=_original_body_component_kind(inputs, index), commitment=assignment.content_value_root),),
         ))
-    return AddressClosedCandidate(request.work_id, "original-body:fi", ("BODY",), tuple(candidate))
+    return AddressClosedCandidate(work_reference=request.work_id, expression_reference="original-body:fi", compartments=("BODY",), loci=tuple(candidate))
 
 
 def _original_body_contribution_root(candidate: AddressClosedCandidate) -> str:

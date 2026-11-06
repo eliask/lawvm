@@ -185,12 +185,12 @@
     "src/lawvm/core/temporal_scheduler.py": 4,
     "src/lawvm/core/text_instruction_scope.py": 8,
     "src/lawvm/core/text_split.py": 1,
-    "src/lawvm/core/timeline.py": 2,
+    "src/lawvm/core/timeline.py": 1,
     "src/lawvm/core/timeline_consistency.py": 1,
     "src/lawvm/core/timeline_invariants.py": 3,
     "src/lawvm/core/timeline_lineage.py": 16,
     "src/lawvm/core/timeline_materialization.py": 5,
-    "src/lawvm/core/timeline_occurrence.py": 15,
+    "src/lawvm/core/timeline_occurrence.py": 7,
     "src/lawvm/core/timeline_results.py": 1,
     "src/lawvm/core/timeline_selection.py": 4,
     "src/lawvm/core/timeline_temporal_events.py": 11,
@@ -202,5 +202,5 @@
     "src/lawvm/core/verification_contracts.py": 7,
     "src/lawvm/core/write_receipt.py": 1
   },
-  "total_missing_kw_only": 865
+  "total_missing_kw_only": 856
 }

@@ -30,7 +30,7 @@ def _closed_profile() -> AddressClosedProfile:
     section = AddressClosedLocus(
         locus_id="section-1",
         compartment_id="body",
-        parent=CompartmentParent("body"),
+        parent=CompartmentParent(compartment_id="body"),
         sibling_order=0,
         occurrence_reference="occ-section-1",
         content=(_text("admitted-text-1"),),
@@ -38,7 +38,7 @@ def _closed_profile() -> AddressClosedProfile:
     item = AddressClosedLocus(
         locus_id="item-1",
         compartment_id="body",
-        parent=LocusParent("section-1"),
+        parent=LocusParent(locus_id="section-1"),
         sibling_order=0,
         occurrence_reference="occ-item-1",
         content=(_text("admitted-text-2"),),

@@ -87,13 +87,13 @@ class AddressClosedRefusalFacet(Enum):
 
 
 @final
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class IdentityOutsideProfile:
     """Nominal identity variant. This profile stores no identity facts."""
 
 
 @final
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AdmittedContentComponent:
     """One admitted content component at a locus."""
 
@@ -107,7 +107,7 @@ class AdmittedContentComponent:
 
 
 @final
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CompartmentParent:
     """The locus is a direct child of a declared compartment."""
 
@@ -118,7 +118,7 @@ class CompartmentParent:
 
 
 @final
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LocusParent:
     """The locus is a child of another locus in the same profile."""
 
@@ -132,7 +132,7 @@ AddressClosedParent = CompartmentParent | LocusParent
 
 
 @final
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AddressClosedLocus:
     """One locus in a candidate or in the declared finite population."""
 
@@ -160,32 +160,32 @@ class AddressClosedLocus:
 
 
 @final
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class WorkRefusalSubject:
     work_reference: str
 
 
 @final
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ExpressionRefusalSubject:
     expression_reference: str
 
 
 @final
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class CompartmentPopulationRefusalSubject:
     expected: tuple[str, ...]
     actual: tuple[str, ...]
 
 
 @final
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class LocusRefusalSubject:
     locus_id: str
 
 
 @final
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class ContentComponentRefusalSubject:
     locus_id: str
     kind: AdmittedContentKind
@@ -193,7 +193,7 @@ class ContentComponentRefusalSubject:
 
 
 @final
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class OccurrenceRefusalSubject:
     occurrence_reference: str
 
@@ -209,7 +209,7 @@ AddressClosedRefusalSubject = (
 
 
 @final
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AddressClosedRefusal:
     """One failure of a candidate against the declared profile.
 
@@ -227,7 +227,7 @@ class AddressClosedRefusal:
 
 
 @final
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AddressClosedProfile:
     """The one declared address-closed population this checker closes."""
 
@@ -253,7 +253,7 @@ class AddressClosedProfile:
 
 
 @final
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AddressClosedCandidate:
     """A candidate forest. Closure defects stay representable until the check."""
 
@@ -276,7 +276,7 @@ class AddressClosedCandidate:
 
 
 @final
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AddressClosedLegalState:
     """A candidate that matched the declared profile.
 
@@ -324,7 +324,7 @@ class AddressClosedLegalState:
 
 
 @final
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AddressClosedProfileCheckProduced:
     """The candidate is the declared profile. This is the only produced carrier."""
 
@@ -336,7 +336,7 @@ class AddressClosedProfileCheckProduced:
 
 
 @final
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class AddressClosedProfileCheckRefused:
     """The candidate is not the declared profile. No state is produced."""
 
@@ -373,21 +373,21 @@ def address_closed_profile_refusals(
         refusals.append(
             _refusal(
                 AddressClosedRefusalFacet.WORK,
-                WorkRefusalSubject(candidate.work_reference),
+                WorkRefusalSubject(work_reference=candidate.work_reference),
             )
         )
     if candidate.expression_reference != profile.expression_reference:
         refusals.append(
             _refusal(
                 AddressClosedRefusalFacet.EXPRESSION,
-                ExpressionRefusalSubject(candidate.expression_reference),
+                ExpressionRefusalSubject(expression_reference=candidate.expression_reference),
             )
         )
     if candidate.compartments != profile.compartments:
         refusals.append(
             _refusal(
                 AddressClosedRefusalFacet.COMPARTMENT_POPULATION,
-                CompartmentPopulationRefusalSubject(profile.compartments, candidate.compartments),
+                CompartmentPopulationRefusalSubject(expected=profile.compartments, actual=candidate.compartments),
             )
         )
     declared = {locus.locus_id: locus for locus in profile.loci}
@@ -400,7 +400,7 @@ def address_closed_profile_refusals(
             refusals.append(
                 _refusal(
                     AddressClosedRefusalFacet.OUTSIDE_LOCUS,
-                    LocusRefusalSubject(locus_id),
+                    LocusRefusalSubject(locus_id=locus_id),
                 )
             )
             continue
@@ -408,7 +408,7 @@ def address_closed_profile_refusals(
             refusals.append(
                 _refusal(
                     AddressClosedRefusalFacet.REPEATED_LOCUS,
-                    LocusRefusalSubject(locus_id),
+                    LocusRefusalSubject(locus_id=locus_id),
                 )
             )
         if any(_same_locus(expected, node) for node in nodes):
@@ -420,7 +420,7 @@ def address_closed_profile_refusals(
             refusals.append(
                 _refusal(
                     AddressClosedRefusalFacet.ABSENT_LOCUS,
-                    LocusRefusalSubject(locus.locus_id),
+                    LocusRefusalSubject(locus_id=locus.locus_id),
                 )
             )
     occurrences: dict[str, set[str]] = {}
@@ -433,7 +433,7 @@ def address_closed_profile_refusals(
             refusals.append(
                 _refusal(
                     AddressClosedRefusalFacet.REPEATED_OCCURRENCE,
-                    OccurrenceRefusalSubject(occurrence),
+                    OccurrenceRefusalSubject(occurrence_reference=occurrence),
                 )
             )
     return tuple(sorted(set(refusals), key=_refusal_sort_key))
@@ -446,8 +446,8 @@ def check_address_closed_profile(
     """Check the declared profile, then construct its address-closed state."""
     unique = address_closed_profile_refusals(profile, candidate)
     if unique:
-        return AddressClosedProfileCheckRefused(unique)
-    return AddressClosedProfileCheckProduced(_owned_state(profile))
+        return AddressClosedProfileCheckRefused(refusals=unique)
+    return AddressClosedProfileCheckProduced(state=_owned_state(profile))
 
 
 def same_address_closed_state(
@@ -542,7 +542,7 @@ def _locus_defects(
     actual: AddressClosedLocus,
 ) -> tuple[AddressClosedRefusal, ...]:
     refusals: list[AddressClosedRefusal] = []
-    subject = LocusRefusalSubject(expected.locus_id)
+    subject = LocusRefusalSubject(locus_id=expected.locus_id)
     if actual.parent != expected.parent:
         refusals.append(_refusal(AddressClosedRefusalFacet.PARENT, subject))
     if actual.sibling_order != expected.sibling_order:
@@ -577,7 +577,7 @@ def _content_defects(
         refusals.append(
             _refusal(
                 facet,
-                ContentComponentRefusalSubject(expected.locus_id, kind, commitment),
+                ContentComponentRefusalSubject(locus_id=expected.locus_id, kind=kind, commitment=commitment),
             )
         )
     for key, expected_count in expected_counts.items():
@@ -586,14 +586,14 @@ def _content_defects(
             refusals.append(
                 _refusal(
                     AddressClosedRefusalFacet.COMPONENT_ABSENT,
-                    ContentComponentRefusalSubject(expected.locus_id, kind, commitment),
+                    ContentComponentRefusalSubject(locus_id=expected.locus_id, kind=kind, commitment=commitment),
                 )
             )
     if expected_counts == actual_counts and actual.content != expected.content:
         refusals.append(
             _refusal(
                 AddressClosedRefusalFacet.CONTENT_ORDER,
-                LocusRefusalSubject(expected.locus_id),
+                LocusRefusalSubject(locus_id=expected.locus_id),
             )
         )
     return tuple(refusals)
@@ -763,10 +763,10 @@ def _ordered_loci(
     def walk(parent: AddressClosedParent) -> None:
         for child in grouped.get(parent, ()):
             ordered.append(child)
-            walk(LocusParent(child.locus_id))
+            walk(LocusParent(locus_id=child.locus_id))
 
     for compartment_id in compartments:
-        walk(CompartmentParent(compartment_id))
+        walk(CompartmentParent(compartment_id=compartment_id))
     if len(ordered) != len(loci):
         raise ValueError("locus population is not a forest under the declared compartments")
     return tuple(ordered)
