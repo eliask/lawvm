@@ -338,7 +338,7 @@ class TestManualSemanticCacheCurtain:
     def test_baseline_updater_preserves_legacy_elevated_owners(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
-        """The v1→v2 updater must not erase the 18-owner elevation bank."""
+        """The v1→v2 updater must not erase any owner in the elevation bank."""
 
         hits, _residuals = scan_tree(_REPO_ROOT)
         current_by_key = {hit.site_key: hit for hit in hits}
@@ -374,7 +374,7 @@ class TestManualSemanticCacheCurtain:
         migrated = load_baseline(output)
         migrated_elevated = migrated["elevated_sites"]
         assert isinstance(migrated_elevated, list)
-        assert len(migrated_elevated) == 18
+        assert sorted(str(key) for key in migrated_elevated) == sorted(str(key) for key in elevated_raw)
         assert all(str(key) in current_by_key for key in migrated_elevated)
         assert all(":line:" not in str(key) for key in migrated_elevated)
 
