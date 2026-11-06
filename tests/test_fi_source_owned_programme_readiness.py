@@ -56,6 +56,7 @@ def test_explicit_source4_shares_one_account_through_cut4_and_citation(native: N
     assert reference is not None and reference.outcome is citation.FragmentProgrammeCitationOutcome.CITED
     assert reference.fpcp_profile_id == V4 and reference.fpcp_account_root == c.fpcp.account.account_root
     assert reference.calendar_dates == ("2023-01-31",)
+    assert c.observation_genesis.original_content_membership is not None
     assert (
         reference.consumed_original_content_population_root
         == c.observation_genesis.original_content_membership.population_root
@@ -156,6 +157,8 @@ def test_each_untrusted_boundary_freshly_checks_owner_once(native: NativeOrigina
     assert (
         len(calls) == len(readiness) == 2 and len(populations) == len(account_roots) == 3
     )  # producer population/check, then receiving join
+    reference = c.whole_work_original.checked_programme
+    assert reference is not None
     for action in (
         lambda: body.check_finland_body_fragment_composition(native.request, c, checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4),
         lambda: body.check_programme_closure(
@@ -168,13 +171,14 @@ def test_each_untrusted_boundary_freshly_checks_owner_once(native: NativeOrigina
             expected_profile_id=V4,
         ),
         lambda: citation.check_fragment_programme_checked_reference(
-            native.request, c.whole_work_original.checked_programme, c.observation_genesis, c
+            native.request, reference, c.observation_genesis, c
         , checked_account_profile_id=f.FI_FRAGMENT_PROGRAMME_CLAIM_POPULATION_V1_SPAN_TABLE_LIST_SOURCE_CONSTRUCTION_V4),
     ):
         before = len(calls)
         assert action() == ()
         assert len(calls) == len(readiness) == before + 1 and len(populations) == len(account_roots) == before + 2
         assert closures == rehashes == []
+    assert c.fpcp is not None
     assert all(account is c.fpcp.account for account in calls[1:])
     # The view is constructed only when the caller actually reads it.
     assert c.source_owned_closure.closed

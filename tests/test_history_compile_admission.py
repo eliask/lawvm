@@ -288,18 +288,29 @@ def test_checked_legacy_result_uses_actual_equal_writer_complete_account(
 ) -> None:
     from lawvm.core.timeline_results import TimelineCompleteHistoryInputAccount
     from tests.test_timeline_history_input_account import _AFFECTED, _positive_account
+    from collections.abc import Callable
+    from typing import Concatenate
 
     complete_type = TimelineCompleteHistoryInputAccount
     original_builder = complete_type.from_legacy_with_checked_contribution_population
     constructed: list[TimelineCompleteHistoryInputAccount] = []
 
-    def build(cls: type[TimelineCompleteHistoryInputAccount], *args: object, **kwargs: object) -> TimelineCompleteHistoryInputAccount:
-        del cls
-        account = original_builder(*args, **kwargs)
-        constructed.append(account)
-        return account
+    def observe[**P, R](
+        builder: Callable[P, R], sink: list[R]
+    ) -> Callable[Concatenate[type[TimelineCompleteHistoryInputAccount], P], R]:
+        def counting(
+            cls: type[TimelineCompleteHistoryInputAccount], *args: P.args, **kwargs: P.kwargs
+        ) -> R:
+            del cls
+            account = builder(*args, **kwargs)
+            sink.append(account)
+            return account
 
-    monkeypatch.setattr(complete_type, "from_legacy_with_checked_contribution_population", classmethod(build))
+        return counting
+
+    counting = observe(original_builder, constructed)
+
+    monkeypatch.setattr(complete_type, "from_legacy_with_checked_contribution_population", classmethod(counting))
     checked = _positive_account()
     result = compile_timelines_ex(
         IRStatute(statute_id=_AFFECTED, title="Checked complete owner", body=IRNode(kind=IRNodeKind.BODY)),
