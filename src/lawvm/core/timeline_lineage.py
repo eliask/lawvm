@@ -407,17 +407,6 @@ def _migration_time_can_follow(preceding: str, following: str) -> bool:
     return following > preceding
 
 
-@dataclass(frozen=True, slots=True, order=True, kw_only=True, match_args=False)
-class _MigrationFollowKey:
-    """Deterministic follow order of migration events; field order is sort order."""
-
-    effective: str
-    from_address: str
-    to_address: str
-    source_statute: str
-    event_id: str
-
-
 def check_lineage_acyclic(
     migration_events: tuple[MigrationEvent, ...],
 ) -> LineageAcyclicityResult:
@@ -442,15 +431,18 @@ def check_lineage_acyclic(
     for index, event in enumerate(indexed):
         by_source.setdefault(event.from_address, []).append(index)
 
-    def _follow_key(index: int) -> _MigrationFollowKey:
-        event = indexed[index]
-        return _MigrationFollowKey(
-            effective=event.effective,
-            from_address=str(event.from_address),
-            to_address=str(event.to_address),
-            source_statute=event.source_statute,
-            event_id=event.event_id,
-        )
+    # Deterministic follow order: effective, from, to, source statute, event id.
+    follow_order = sorted(
+        range(len(indexed)),
+        key=lambda index: (
+            indexed[index].effective,
+            str(indexed[index].from_address),
+            str(indexed[index].to_address),
+            indexed[index].source_statute,
+            indexed[index].event_id,
+        ),
+    )
+    follow_rank = {index: position for position, index in enumerate(follow_order)}
 
     follow: list[tuple[int, ...]] = []
     for index, event in enumerate(indexed):
@@ -465,12 +457,12 @@ def check_lineage_acyclic(
             if succ != index
             and _migration_time_can_follow(event.effective, indexed[succ].effective)
         ]
-        candidates.sort(key=_follow_key)
+        candidates.sort(key=follow_rank.__getitem__)
         follow.append(tuple(candidates))
 
     white, grey, black = 0, 1, 2
     colour = [white] * len(indexed)
-    for root in sorted(range(len(indexed)), key=_follow_key):
+    for root in follow_order:
         if colour[root] != white:
             continue
         stack: list[tuple[int, int]] = [(root, 0)]
