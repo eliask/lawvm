@@ -2,13 +2,13 @@
   "_doc": "Monotone module-role baseline. The `dead` and `test_only_live` sets may only SHRINK: a module born dead must be wired or deleted, never added to the population. The `replay_exercised` map is a SNAPSHOT: a module flipping replay-exercised status (either direction) fails the ratchet until re-baselined. Regenerate with `uv run python scripts/inventory_module_roles.py --update-baseline` after legitimately retiring (deleting) a dead/test-only module, wiring it to a production consumer, or refreshing the replay-coverage snapshot (tests/data/replay_coverage_snapshot.json — see its provenance.refresh_command).",
   "counts": {
     "dead": 117,
-    "live": 1737,
+    "live": 1736,
     "test_only_live": 87
   },
   "replay_counts": {
     "exercised": 241,
-    "cold": 418,
-    "in_scope": 659
+    "cold": 417,
+    "in_scope": 658
   },
   "dead": [
     "lawvm.core.certificate_subject",
@@ -525,7 +525,6 @@
     "lawvm.finland.section_keys",
     "lawvm.finland.section_resolver",
     "lawvm.finland.section_text_extractor",
-    "lawvm.finland.selection_dossier",
     "lawvm.finland.source_compilation_plan",
     "lawvm.finland.source_compilation_plan.amendment_vertical_unavailable",
     "lawvm.finland.source_compilation_plan.check_source_compilation_plan",
@@ -1338,7 +1337,6 @@
     "lawvm.finland.section_keys": false,
     "lawvm.finland.section_resolver": false,
     "lawvm.finland.section_text_extractor": false,
-    "lawvm.finland.selection_dossier": false,
     "lawvm.finland.source_adjudication": true,
     "lawvm.finland.source_compilation_plan": false,
     "lawvm.finland.source_compilation_plan.amendment_vertical_unavailable": false,

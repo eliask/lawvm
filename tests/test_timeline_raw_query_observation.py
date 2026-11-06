@@ -20,10 +20,19 @@ from lawvm.core.timeline_results import (
     TimelineInfluenceQuery, TimelineInfluenceQueryType, TimelineRequiredEffectInfluenceAccount,
 )
 from lawvm.finland.replay_products import historical_fi_timeline_population
-from lawvm.finland.selection_dossier import fi_timeline_raw_query_observation
 from lawvm.finland.statute import FiReplayRunComponent, FiReplayComponentStatus
 from lawvm.substrate.canonical_json import canonical_json_bytes
 from tests.test_fi_outside_ordinary_composition import _honest_ordinary_run, _permit_synthetic_parent_query_setup
+
+
+def fi_timeline_raw_query_observation(replay):
+    """Read the exact same-invocation Core raw-query evidence a replay owns."""
+    value = replay.products.materialized_timeline_population
+    if type(value) is selection.TimelineRawQueryObservation:
+        return value
+    if type(value) is selection.TimelineRawQueryRejection:
+        return value
+    return None
 
 
 def _root(value: str) -> str:
