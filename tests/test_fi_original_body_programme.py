@@ -203,6 +203,7 @@ def _with_forged_account(native: OriginalBodyNative, account: claims.FragmentPro
         account_root=account.account_root, request_root=value.request.request_root,
         int_p_bank_root=account.int_p_bank_root, cut2_account_root=value.cut2.account.account_root,
     )
+    assert value.fpcp is not None
     fpcp = replace(value.fpcp, account=account, check_violations=(), checker_subject_root=subject,
                    check_result_root=claims.fpcp_check_result_root_for(subject_root=subject, verdict="pass", violations=()))
     changed = replace(value, fpcp=fpcp, cut4=cut4, composition_root=root, claim_root=claim)
@@ -211,6 +212,7 @@ def _with_forged_account(native: OriginalBodyNative, account: claims.FragmentPro
 
 
 def test_source5_owner_is_live_at_body_cut4_and_citation(native: OriginalBodyNative, monkeypatch):
+    assert native.composition.fpcp is not None
     account = native.composition.fpcp.account
     index = next(index for index, row in enumerate(account.atom_dispositions) if row.retained_classification is not None)
     row = account.atom_dispositions[index]
@@ -297,6 +299,7 @@ def test_actual_legal_profile_controls_owned_original_and_plan_citation(native: 
 
 @pytest.mark.parametrize("mutation", ("bool_length", "counterfeit_channel", "missing_member_slot"))
 def test_source5_receives_primitive_species_before_account_equality(native: OriginalBodyNative, mutation, monkeypatch):
+    assert native.composition.fpcp is not None
     account = native.composition.fpcp.account
     if mutation == "missing_member_slot":
         first = replace(account.member_bundles[0])
@@ -313,14 +316,17 @@ def test_source5_receives_primitive_species_before_account_equality(native: Orig
             forged_atom = replace(atom, channel=fake)
         assert forged_atom == atom
         changed = replace(account, coverage_atoms=tuple(forged_atom if n == index else row for n, row in enumerate(account.coverage_atoms)))
+    assert native.composition.fpcp is not None
     supplied = replace(native.composition, fpcp=replace(native.composition.fpcp, account=changed))
     assert body.FragmentCompositionCheckViolation.SOURCE_OWNED_CLOSURE_MISMATCH in body.check_finland_body_fragment_composition(native.request, supplied)
     assert _public_cut4(supplied)
+    assert supplied.whole_work_original.checked_programme is not None
     assert citation.check_fragment_programme_checked_reference(native.request, supplied.whole_work_original.checked_programme, supplied.observation_genesis, supplied)
     if mutation != "missing_member_slot":
         monkeypatch.setattr(claims, "_original_body_claim_species_holds", lambda *args: True)
         assert body.check_finland_body_fragment_composition(native.request, supplied) == ()
         assert _public_cut4(supplied) == ()
+        assert supplied.whole_work_original.checked_programme is not None
         assert citation.check_fragment_programme_checked_reference(native.request, supplied.whole_work_original.checked_programme, supplied.observation_genesis, supplied) == ()
 
 
@@ -342,13 +348,16 @@ def test_actual_body_refuses_malformed_member_and_product_graphs(native: Origina
             def __ne__(self, other):
                 return False
 
+        assert value.cut3.product is not None
         product = replace(value.cut3.product, claimed_scope=EqualString("foreign_scope"))
         supplied = replace(value, cut3=replace(value.cut3, product=product))
     else:
+        assert value.cut4.commitment is not None
         member = replace(value.cut4.commitment.members[0])
         object.__delattr__(member, "content_value_root")
         supplied = replace(value, cut4=replace(value.cut4, commitment=replace(value.cut4.commitment, members=(member, *value.cut4.commitment.members[1:]))))
     assert body.FragmentCompositionCheckViolation.SUBJECT_IDENTITY_MISMATCH in body.check_finland_body_fragment_composition(native.request, supplied)
+    assert supplied.whole_work_original.checked_programme is not None
     assert citation.check_fragment_programme_checked_reference(native.request, supplied.whole_work_original.checked_programme, supplied.observation_genesis, supplied)
 
 
@@ -368,6 +377,7 @@ def test_explicit_source5_failure_does_not_fall_back_to_historical_profile():
 
 @pytest.mark.parametrize("mutation", ("summary", "attachment", "old_empty_coverage"))
 def test_source5_owner_qualifies_complete_summary_attachment_and_member_coverage(native: OriginalBodyNative, mutation, monkeypatch):
+    assert native.composition.fpcp is not None
     account = native.composition.fpcp.account
     if mutation == "summary":
         first = replace(account.member_bundles[0], summary_evidence_root=account.member_bundles[1].summary_evidence_root)
@@ -376,6 +386,7 @@ def test_source5_owner_qualifies_complete_summary_attachment_and_member_coverage
         changed = replace(account, act_level_attachment=None)
     else:
         coverage = account.grouping.empty_coverage
+        assert coverage is not None
         wrong = replace(coverage, empty_na_proposition_id=claims.FPCP_EMPTY_NA_EQUIVALENCE_V1)
         changed = replace(account, empty_coverages=(wrong,), grouping=replace(account.grouping, empty_coverage=wrong))
     supplied = _with_forged_account(native, changed)
