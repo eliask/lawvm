@@ -384,6 +384,8 @@ def evaluate_transparent_direct_section_family_assembly(
     owned_bytes: bytes,
     require_profiles: TransparentFamilyAssemblyBinding | None = None,
     replay_base: IRStatute | None = None,
+    scope_request: OriginalSourceScopeRequest | None = None,
+    source_scope: OriginalSourceScopeComputation | None = None,
 ) -> TransparentFamilyAssemblyEvaluation:
     """Bind revision/profiles and decide route + non-positive admission.
 
@@ -392,6 +394,11 @@ def evaluate_transparent_direct_section_family_assembly(
     implemented: in-family and route-unknown subjects receive non-positive
     admission terminals. ``selected_legal_state_present`` is the selected-state
     cut owner's premise answer for this pre-compilation boundary.
+
+    ``scope_request`` and ``source_scope`` are the checked original-source
+    operands for this attempt. They are forwarded to the cut premise. Absent
+    operands cannot recompute a filled origin slot. ``replay_base`` is the
+    history base; history itself stays uncompiled.
 
     Raw surface absence and failed qualification are protective non-positive
     terminals. Continuation requires positive, scoped structural
@@ -670,8 +677,10 @@ def evaluate_transparent_direct_section_family_assembly(
     composition = compute_finland_body_fragment_composition(
         genesis_request, observation_genesis=genesis
     )
+    # The origin slot is a reception candidate, not a composition mint.
+    # Other mint slots stay on the account the checker recomputes.
     composition_check = check_finland_body_fragment_composition(
-        genesis_request, composition
+        genesis_request, _composition_for_base_reception(composition)
     )
     cut2_outcome = composition.cut2.outcome
     composition_outcome = composition.outcome
@@ -706,10 +715,15 @@ def evaluate_transparent_direct_section_family_assembly(
     # The selected-state cut owner decides whether a cut can exist. This
     # boundary runs before history compilation. ``replay_base`` is the base
     # that compilation would consume; history itself stays uncompiled, so a
-    # received base is still withheld. A scoped body fragment or topology
+    # received base is still withheld. The checked scope operands are the
+    # ones supplied for this attempt. A scoped body fragment or topology
     # evidence never fills the full-work base slot.
     missing = _family_cut_premises(
-        work_id=work_id, composition=composition, replay_base=replay_base,
+        work_id=work_id,
+        composition=composition,
+        replay_base=replay_base,
+        scope_request=scope_request,
+        source_scope=source_scope,
     )
     selected_legal_state_present = not missing
     admission = TransparentFamilyAdmissionDisposition.WITHHELD

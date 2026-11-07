@@ -343,13 +343,16 @@ Frontiers carried with this adapter:
 - The transparent-family cut premise is the production reader of the
   composition account's checked Finland base origin. An empty slot stays
   `BaseOriginUnavailable` bound to the account. A filled slot is received
-  only by `receive_checked_base_legal_state`, which is given the history's
-  replay base (`plan.ctx.base_ir` wrapped as the `IRStatute` history
-  compilation consumes). `replay_base=None` is not that operand. The
-  boundary still passes `HistoryNotCompiled()`, so a received base remains
-  withheld and in-family assembly stays non-positive. No archived publisher
-  package capture forms the scope request on that serving route, so a filled
-  slot there cannot yet recompute a base.
+  only by `receive_checked_base_legal_state`. The evaluator forwards the
+  checked scope operands for that attempt (`scope_request`, `source_scope`)
+  and the history replay base (`plan.ctx.base_ir` wrapped as the `IRStatute`
+  history compilation consumes). Absent scope operands cannot recompute the
+  slot. `replay_base=None` is not the replay operand. The composition check
+  sees the account with that origin candidate cleared; any other mint still
+  fails the check. The boundary still passes `HistoryNotCompiled()`, so a
+  received base remains withheld and in-family assembly stays non-positive.
+  No archived publisher package capture forms the scope request on the
+  serving route, so a filled slot there cannot yet recompute a base.
 - Refusal custody. The adapter binds the attr profile and its acceptance
   revision into a persisted closure refusal; the generic
   `AddressClosedClosureUnavailable` has no revision field, so any other
