@@ -224,6 +224,7 @@ def read_stored_original_package_population(
     from lawvm.finland.original_enactment_source_completeness.package import (
         CapturedOriginalPackagePopulation,
         original_package_url,
+        original_package_zip_container,
         package_capture_graph_holds,
         produced_original_package_read,
     )
@@ -235,7 +236,7 @@ def read_stored_original_package_population(
     reads = []
     for locator in locators:
         data = corpus.read_locator(locator)
-        if type(data) is not bytes or not data.startswith(b"PK\x03\x04"):
+        if type(data) is not bytes or not original_package_zip_container(data):
             continue
         reads.append(produced_original_package_read(locator, data))
     if not reads:
