@@ -1942,21 +1942,13 @@ def test_parallel_shard_batch_success_records_every_shard(
         assert f"output:{shard}" in log_path.read_text(encoding="utf-8")
 
 
-def test_parallel_shard_batch_leaves_unstarted_shards_unqualified_after_failure(
+def test_parallel_shard_batch_keeps_going_after_a_shard_failure(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     module = _load_test_shard_module()
     commands: list[str] = []
-    failed_announced = threading.Event()
-    real_print = builtins.print
-
-    def _print(*args: object, **kwargs: Any) -> None:
-        text = " ".join(str(arg) for arg in args)
-        if "FAILED" in text:
-            failed_announced.set()
-        real_print(*args, **kwargs)
 
     class _FakeProcess:
         def __init__(self, command: list[str]) -> None:
@@ -1967,10 +1959,15 @@ def test_parallel_shard_batch_leaves_unstarted_shards_unqualified_after_failure(
         def communicate(self) -> tuple[str, None]:
             shard = self.command[-1]
             if shard == "sweden_fetch":
-                return ("fail-output:sweden_fetch\n", None)
-            assert failed_announced.wait(timeout=2.0)
-            time.sleep(0.05)
-            return (f"output:{shard}\n", None)
+                return (
+                    "FAILED tests/test_keep.py::test_banked - AssertionError: banked red\n"
+                    "=== 1 failed, 4 passed, 0 errors in 0.20s ===\n",
+                    None,
+                )
+            return (
+                f"=== 3 passed in 0.10s ===\noutput:{shard}\n",
+                None,
+            )
 
         def terminate(self) -> None:
             self.returncode = 143
@@ -1979,11 +1976,11 @@ def test_parallel_shard_batch_leaves_unstarted_shards_unqualified_after_failure(
         commands.append(command[-1])
         return _FakeProcess(command)
 
-    monkeypatch.setattr(builtins, "print", _print)
     monkeypatch.setattr(module.subprocess, "Popen", _fake_popen)
     monkeypatch.setenv("LAWVM_CI_MEMCAP", "16G")
     monkeypatch.setenv("LAWVM_CI_SYSTEMD_SCOPE", "16G")
-    run_id = f"ci-batch-stop-{tmp_path.name}"
+    monkeypatch.setenv("LAWVM_CI_BASELINE_REDS", "0")
+    run_id = f"ci-batch-keep-{tmp_path.name}"
     monkeypatch.setenv("LAWVM_CI_TIMING_RUN_ID", run_id)
     history_path = tmp_path / "history.jsonl"
     _write_shard_history(
@@ -2001,14 +1998,19 @@ def test_parallel_shard_batch_leaves_unstarted_shards_unqualified_after_failure(
     exit_code = module.run_shard_batch(
         ["norway", "sweden_fetch", "eu", "sweden_misc"],
         max_parallel=2,
+        baseline_path=None,
     )
 
     captured = capsys.readouterr().out
     assert exit_code != 0
-    assert commands == ["norway", "sweden_fetch"]
-    assert "unqualified" in captured
-    assert "eu" in captured
-    assert "sweden_misc" in captured
+    assert set(commands) == {"norway", "sweden_fetch", "eu", "sweden_misc"}
+    assert commands[:2] == ["norway", "sweden_fetch"]
+    assert "unqualified" not in captured
+    assert "=== shard result table ===" in captured
+    for shard in ("norway", "sweden_fetch", "eu", "sweden_misc"):
+        assert shard in captured
+    assert "tests/test_keep.py::test_banked" in captured
+    assert "new=1" in captured or "new reds:" in captured
 
 
 def test_test_shard_filters_files_when_pytest_selectors_are_supplied() -> None:
@@ -3066,3 +3068,272 @@ def test_durable_failure_resource_evidence_routes_are_exact() -> None:
         "src/lawvm/core/resource_budget/protocol.py",
     ):
         assert module.affected_shards([retired_path]) == ["all"]
+
+
+def _junit_case(file_name: str, name: str, *, failure: str | None = None, skipped: str | None = None) -> str:
+    body = ""
+    if failure is not None:
+        body = f'<failure message="{failure}">trace</failure>'
+    elif skipped is not None:
+        body = f'<skipped message="{skipped}"/>'
+    return (
+        f'<testcase classname="tests.{file_name[:-3]}" name="{name}" file="tests/{file_name}">'
+        f"{body}</testcase>"
+    )
+
+
+def _junit_suite(cases: list[str]) -> str:
+    return "<testsuite>" + "".join(cases) + "</testsuite>"
+
+
+def test_parallel_shard_batch_classifies_baseline_reds_from_fake_shards(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    module = _load_test_shard_module()
+    junit_dir = tmp_path / "junit"
+    junit_dir.mkdir()
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text(
+        module.ci_baseline_reds.dump_baseline(
+            (
+                module.ci_baseline_reds.BaselineRed(
+                    "tests/test_keep.py::test_inherited",
+                    "AssertionError: banked red",
+                ),
+                module.ci_baseline_reds.BaselineRed(
+                    "tests/test_keep.py::test_skip",
+                    "AssertionError: used to fail",
+                ),
+                module.ci_baseline_reds.BaselineRed(
+                    "tests/test_keep.py::test_gone",
+                    "AssertionError: missing now",
+                ),
+            )
+        ),
+        encoding="utf-8",
+    )
+    suites = {
+        "sweden_fetch": _junit_suite(
+            [
+                _junit_case("test_keep.py", "test_inherited", failure="AssertionError: banked red"),
+                _junit_case("test_keep.py", "test_skip", skipped="later"),
+                _junit_case("test_keep.py", "test_ok"),
+            ]
+        ),
+        "eu": _junit_suite(
+            [
+                _junit_case("test_keep.py", "test_new", failure="AssertionError: fresh red"),
+                _junit_case("test_keep.py", "test_other"),
+            ]
+        ),
+    }
+
+    class _FakeProcess:
+        def __init__(self, command: list[str]) -> None:
+            self.command = command
+            self.pid = os.getpid()
+            self.returncode = 1
+
+        def communicate(self) -> tuple[str, None]:
+            shard = self.command[-1]
+            (junit_dir / f"{shard}.xml").write_text(suites[shard], encoding="utf-8")
+            return (f"shard-log:{shard}\n", None)
+
+        def terminate(self) -> None:
+            self.returncode = 143
+
+    monkeypatch.setattr(module.subprocess, "Popen", lambda command, **_: _FakeProcess(command))
+    monkeypatch.setenv("LAWVM_CI_MEMCAP", "16G")
+    monkeypatch.setenv("LAWVM_CI_SYSTEMD_SCOPE", "16G")
+    monkeypatch.setenv("LAWVM_CI_JUNIT_DIR", str(junit_dir))
+    history_path = tmp_path / "history.jsonl"
+    _write_shard_history(module, history_path, [("sweden_fetch", 2.0, 100), ("eu", 1.0, 100)])
+    monkeypatch.setenv("LAWVM_CI_TIMING_HISTORY_JSONL", str(history_path))
+
+    blocked = module.run_shard_batch(
+        ["sweden_fetch", "eu"],
+        max_parallel=2,
+        baseline_path=str(baseline),
+        allow_baseline_reds=True,
+    )
+    waived_text = capsys.readouterr().out
+    assert blocked != 0
+    assert "tests/test_keep.py::test_inherited" in waived_text
+    assert "tests/test_keep.py::test_new" in waived_text
+    assert "tests/test_keep.py::test_gone" in waived_text
+    assert "tests/test_keep.py::test_skip" in waived_text
+    assert "not an improvement" in waived_text
+    assert "improved" not in waived_text
+    assert "sweden_fetch" in waived_text and "eu" in waived_text
+    assert "duration_s" in waived_text
+
+    # The same inherited red, with the new red removed, is waived only by the flag.
+    suites["eu"] = _junit_suite([_junit_case("test_keep.py", "test_other")])
+
+    def _pop_again(command: list[str], **_: object) -> _FakeProcess:
+        process = _FakeProcess(command)
+        process.returncode = 0 if command[-1] == "eu" else 1
+        return process
+
+    monkeypatch.setattr(module.subprocess, "Popen", _pop_again)
+    still_blocked = module.run_shard_batch(
+        ["sweden_fetch", "eu"],
+        max_parallel=2,
+        baseline_path=str(baseline),
+        allow_baseline_reds=False,
+    )
+    capsys.readouterr()
+    waived = module.run_shard_batch(
+        ["sweden_fetch", "eu"],
+        max_parallel=2,
+        baseline_path=str(baseline),
+        allow_baseline_reds=True,
+    )
+    waived_only = capsys.readouterr().out
+    assert still_blocked != 0
+    assert waived == 0
+    assert "disappeared ledger ids (retained, not an improvement): 1" in waived_only
+    assert "newly skipped ledger ids (retained, not an improvement): 1" in waived_only
+
+    changed = tmp_path / "changed.json"
+    changed.write_text(
+        module.ci_baseline_reds.dump_baseline(
+            (
+                module.ci_baseline_reds.BaselineRed(
+                    "tests/test_keep.py::test_inherited",
+                    "AssertionError: banked red",
+                ),
+            )
+        ),
+        encoding="utf-8",
+    )
+    suites["sweden_fetch"] = _junit_suite(
+        [_junit_case("test_keep.py", "test_inherited", failure="AssertionError: different red")]
+    )
+    suites["eu"] = _junit_suite([_junit_case("test_keep.py", "test_other")])
+    signature_exit = module.run_shard_batch(
+        ["sweden_fetch", "eu"],
+        max_parallel=2,
+        baseline_path=str(changed),
+        allow_baseline_reds=True,
+    )
+    signature_text = capsys.readouterr().out
+    assert signature_exit != 0
+    assert "signature changed" in signature_text
+    assert "AssertionError: different red" in signature_text
+
+
+def test_baseline_regenerate_retains_disappeared_and_skipped_ids(tmp_path: Path) -> None:
+    module = _load_test_shard_module()
+    ledger = module.ci_baseline_reds
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text(
+        ledger.dump_baseline(
+            (
+                ledger.BaselineRed("tests/test_keep.py::test_inherited", "AssertionError: banked red"),
+                ledger.BaselineRed("tests/test_keep.py::test_skip", "AssertionError: used to fail"),
+                ledger.BaselineRed("tests/test_keep.py::test_gone", "AssertionError: missing now"),
+                ledger.BaselineRed("tests/test_keep.py::test_drift", "AssertionError: banked red"),
+            )
+        ),
+        encoding="utf-8",
+    )
+    junit = tmp_path / "sweden_fetch.xml"
+    junit.write_text(
+        _junit_suite(
+            [
+                _junit_case("test_keep.py", "test_inherited", failure="AssertionError: banked red"),
+                _junit_case("test_keep.py", "test_skip", skipped="later"),
+                _junit_case("test_keep.py", "test_new", failure="AssertionError: fresh red"),
+                _junit_case("test_keep.py", "test_drift", failure="AssertionError: different red"),
+                _junit_case("test_keep.py", "test_ok"),
+            ]
+        ),
+        encoding="utf-8",
+    )
+    out = tmp_path / "out.json"
+    exit_code = ledger.main(
+        [
+            "regenerate",
+            "--baseline",
+            str(baseline),
+            "--junit",
+            str(junit),
+            "--out",
+            str(out),
+        ]
+    )
+    assert exit_code == 0
+    written = ledger.load_baseline(out)
+    by_id = {item.node_id: item.signature for item in written}
+    assert by_id["tests/test_keep.py::test_gone"] == "AssertionError: missing now"
+    assert by_id["tests/test_keep.py::test_skip"] == "AssertionError: used to fail"
+    assert by_id["tests/test_keep.py::test_drift"] == "AssertionError: banked red"
+    assert by_id["tests/test_keep.py::test_new"] == "AssertionError: fresh red"
+    assert by_id["tests/test_keep.py::test_inherited"] == "AssertionError: banked red"
+
+
+def test_unattributed_shard_error_is_not_a_disappeared_baseline_red(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    module = _load_test_shard_module()
+    baseline = tmp_path / "baseline.json"
+    baseline.write_text(
+        module.ci_baseline_reds.dump_baseline(
+            (module.ci_baseline_reds.BaselineRed("tests/test_keep.py::test_gone", "AssertionError: missing now"),)
+        ),
+        encoding="utf-8",
+    )
+
+    class _FakeProcess:
+        def __init__(self, command: list[str]) -> None:
+            self.command = command
+            self.pid = os.getpid()
+            self.returncode = 1
+
+        def communicate(self) -> tuple[str, None]:
+            return ("runner blew up\n", None)
+
+        def terminate(self) -> None:
+            self.returncode = 143
+
+    monkeypatch.setattr(module.subprocess, "Popen", lambda command, **_: _FakeProcess(command))
+    monkeypatch.setenv("LAWVM_CI_MEMCAP", "16G")
+    monkeypatch.setenv("LAWVM_CI_SYSTEMD_SCOPE", "16G")
+    monkeypatch.setenv("LAWVM_CI_BASELINE_REDS", "0")
+    history_path = tmp_path / "history.jsonl"
+    _write_shard_history(module, history_path, [("sweden_fetch", 1.0, 100)])
+    monkeypatch.setenv("LAWVM_CI_TIMING_HISTORY_JSONL", str(history_path))
+
+    exit_code = module.run_shard_batch(
+        ["sweden_fetch"],
+        max_parallel=1,
+        baseline_path=str(baseline),
+        allow_baseline_reds=True,
+    )
+    captured = capsys.readouterr().out
+    assert exit_code != 0
+    assert "disappearance not assessed" in captured
+    assert "tests/test_keep.py::test_gone" not in captured
+    assert "unattributed shard error: sweden_fetch" in captured
+
+
+def test_ci_sharded_keeps_static_stages_and_later_shards() -> None:
+    root = Path(__file__).resolve().parents[1]
+    script = (root / "scripts" / "ci_sharded.sh").read_text(encoding="utf-8")
+    canonical = (root / "scripts" / "ci.sh").read_text(encoding="utf-8")
+    ruff_at = script.index("=== [1/6] ruff check ===")
+    green_at = script.rindex('echo "=== SHARDED CI GREEN ==="')
+    body = script[ruff_at:green_at]
+    assert "exit 1" not in body
+    assert "record_stage_failure" in body
+    assert "ci_baseline_reds.py gate" in body
+    assert "--allow-baseline-reds" in script
+    assert "LAWVM_CI_PARALLEL_SHARDS=4" in canonical
+    assert 'CI_MEMCAP="${LAWVM_CI_AGGREGATE_MEMCAP:-${LAWVM_CI_MEMCAP:-32G}}"' in canonical
+    syntax = subprocess.run(["bash", "-n", str(root / "scripts" / "ci_sharded.sh")], check=False)
+    assert syntax.returncode == 0

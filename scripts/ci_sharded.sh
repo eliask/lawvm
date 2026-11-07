@@ -18,6 +18,8 @@
 #   LAWVM_CI_TIMING_JSONL=0 ./scripts/ci_sharded.sh   # disable timing capture
 #   LAWVM_CI_TIMING_HISTORY_JSONL=.tmp/ci-shard-timings/history.jsonl ./scripts/ci_sharded.sh
 #   LAWVM_CI_TIMING_RUN_ID=local-full-1 ./scripts/ci_sharded.sh
+#   ./scripts/ci_sharded.sh --allow-baseline-reds
+#   # Failed shards and static stages do not skip later work.
 #   LAWVM_CI_PARALLEL_SHARDS=2 LAWVM_CI_MEMCAP=32G ./scripts/ci_sharded.sh
 #
 # When entered through ci.sh, LAWVM_CI_MEMCAP is the one aggregate cgroup
@@ -74,8 +76,29 @@ AFFECTED_PATHS=()
 AFFECTED_REQUESTED=0
 REQUESTED_SHARDS=()
 DOCS_ONLY_AFFECTED=0
+ALLOW_BASELINE_REDS=0
+BASELINE_PATH="${LAWVM_CI_BASELINE_REDS:-}"
+if [[ "$BASELINE_PATH" == "0" || "$BASELINE_PATH" == "none" ]]; then
+    BASELINE_PATH=""
+fi
+if [[ "${LAWVM_CI_ALLOW_BASELINE_REDS:-}" == "1" ]]; then
+    ALLOW_BASELINE_REDS=1
+fi
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --allow-baseline-reds)
+            ALLOW_BASELINE_REDS=1
+            shift
+            ;;
+        --baseline)
+            shift
+            if [[ $# -eq 0 ]]; then
+                echo "--baseline requires a ledger path" >&2
+                exit 2
+            fi
+            BASELINE_PATH="$1"
+            shift
+            ;;
         --affected)
             AFFECTED_REQUESTED=1
             shift
@@ -106,7 +129,7 @@ while [[ $# -gt 0 ]]; do
             shift
             ;;
         --help|-h)
-            sed -n '1,20p' "$0"
+            sed -n '1,23p' "$0"
             exit 0
             ;;
         *)
@@ -241,12 +264,47 @@ if [[ -n "$TIMING_JSONL" ]]; then
     trap 'append_ci_timing_history' EXIT
 fi
 
-echo "=== [1/6] ruff check ==="
-uv run ruff check "${STATIC_CHECK_PATHS[@]}" --no-fix 2>&1 || {
-    echo "FAIL: ruff found issues. Fix before finishing."
-    exit 1
+REQUIRED_STAGE_FAILURES=()
+record_stage_failure() {
+    REQUIRED_STAGE_FAILURES+=("$1")
+    echo "FAIL: $1"
 }
-echo "PASS: ruff"
+
+# Exit 1 stays in the junit/exit account so the final gate can classify it.
+# Exit 2+ is a runner failure and always fails the gate.
+note_shard_exit() {
+    local shard="$1"
+    local rc="$2"
+    local exits_file="$LAWVM_CI_JUNIT_DIR/exits.jsonl"
+    local before="$3"
+    local after=0
+    if [[ -f "$exits_file" ]]; then
+        after=$(wc -l < "$exits_file")
+    fi
+    if [[ "$after" -le "$before" ]]; then
+        mkdir -p "$LAWVM_CI_JUNIT_DIR"
+        printf '{"shard":"%s","exit_code":%s,"elapsed_seconds":0}\n' "$shard" "$rc" >> "$exits_file"
+    fi
+    if [[ "$rc" -ge 2 ]]; then
+        record_stage_failure "shard ${shard} exit ${rc}"
+    fi
+}
+
+shard_exit_lines() {
+    local exits_file="$LAWVM_CI_JUNIT_DIR/exits.jsonl"
+    if [[ -f "$exits_file" ]]; then
+        wc -l < "$exits_file"
+    else
+        echo 0
+    fi
+}
+
+echo "=== [1/6] ruff check ==="
+if uv run ruff check "${STATIC_CHECK_PATHS[@]}" --no-fix 2>&1; then
+    echo "PASS: ruff"
+else
+    record_stage_failure "ruff found issues. Fix before finishing."
+fi
 
 echo ""
 echo "=== [1b/6] advisory complexity report ==="
@@ -258,33 +316,33 @@ echo "ADVISORY: complexity report is non-gating"
 echo ""
 echo "=== [4c/6] fail-fast AST ratchets ==="
 mapfile -t FAIL_FAST_AST_FILES < <(./scripts/test_shard.sh fail-fast-files ast)
-uv run pytest -n 0 --tb=line "${FAIL_FAST_AST_FILES[@]}" -q || {
-    echo "FAIL: fail-fast AST ratchet red."
-    exit 1
-}
-echo "PASS: fail-fast AST ratchets"
+if uv run pytest -n 0 --tb=line "${FAIL_FAST_AST_FILES[@]}" -q; then
+    echo "PASS: fail-fast AST ratchets"
+else
+    record_stage_failure "fail-fast AST ratchet red."
+fi
 
 echo ""
 echo "=== [4b/6] whole-graph PY-001 (PEP 563 curtain) ==="
 # Always-on whole-graph curtain: --affected must not skip PEP-563 reintroduction
 # (regression class after the 2026-08-20 PEP-649 adopt commit).  Run with the
 # cheap AST ratchets so a PEP-563 hit dies before naming inventory and ty.
-uv run pytest -n 0 --tb=line \
+if uv run pytest -n 0 --tb=line \
     tests/test_frozen_slots_discipline.py::test_repo_does_not_use_pep563_future_annotations_on_the_python314_floor \
-    -q || {
-    echo "FAIL: PY-001 PEP-563 whole-graph curtain red."
-    exit 1
-}
-echo "PASS: PY-001 whole-graph curtain"
+    -q; then
+    echo "PASS: PY-001 whole-graph curtain"
+else
+    record_stage_failure "PY-001 PEP-563 whole-graph curtain red."
+fi
 
 echo ""
 echo "=== [4d/6] fail-fast inventory ratchets ==="
 mapfile -t FAIL_FAST_INVENTORY_FILES < <(./scripts/test_shard.sh fail-fast-files inventory)
-uv run pytest -n 0 --tb=line "${FAIL_FAST_INVENTORY_FILES[@]}" -q || {
-    echo "FAIL: fail-fast inventory ratchet red."
-    exit 1
-}
-echo "PASS: fail-fast inventory ratchets"
+if uv run pytest -n 0 --tb=line "${FAIL_FAST_INVENTORY_FILES[@]}" -q; then
+    echo "PASS: fail-fast inventory ratchets"
+else
+    record_stage_failure "fail-fast inventory ratchet red."
+fi
 
 echo ""
 echo "=== [2/6] ty check ==="
@@ -292,27 +350,35 @@ echo "=== [2/6] ty check ==="
 # are still part of the statically checked source tree.  Resolve that declared
 # extra for the type pass so a fresh `uv sync` environment does not turn an
 # intentional optional dependency into 24 unresolved-import diagnostics.
-uv run --extra pdf ty check "${STATIC_CHECK_PATHS[@]}" 2>&1 || {
-    echo "FAIL: ty found type errors."
-    exit 1
-}
-echo "PASS: ty"
+if uv run --extra pdf ty check "${STATIC_CHECK_PATHS[@]}" 2>&1; then
+    echo "PASS: ty"
+else
+    record_stage_failure "ty found type errors."
+fi
 
 echo ""
 echo "=== [3/6] shard ownership ==="
-./scripts/test_shard.sh validate || {
+if ./scripts/test_shard.sh validate; then
+    echo "PASS: shard ownership"
+else
     echo "FAIL: pytest shard ownership is invalid."
-    exit 1
-}
-echo "PASS: shard ownership"
+    REQUIRED_STAGE_FAILURES+=("pytest shard ownership is invalid.")
+fi
+
+if [[ -z "${LAWVM_CI_TIMING_RUN_ID:-}" ]]; then
+    LAWVM_CI_TIMING_RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+fi
+LAWVM_CI_JUNIT_DIR=".tmp/ci-shard-junit/${LAWVM_CI_TIMING_RUN_ID}"
+mkdir -p "$LAWVM_CI_JUNIT_DIR"
+export LAWVM_CI_JUNIT_DIR
 
 echo ""
 echo "=== [4/6] boundary guards ==="
-./scripts/test_shard.sh run boundary || {
-    echo "FAIL: boundary shard failed."
-    exit 1
-}
-echo "PASS: boundary"
+boundary_rc=0
+boundary_before="$(shard_exit_lines)"
+./scripts/test_shard.sh run boundary || boundary_rc=$?
+note_shard_exit boundary "$boundary_rc" "$boundary_before"
+echo "RECORDED: boundary"
 
 echo ""
 echo "=== [5/6] bounded pytest shards ==="
@@ -324,55 +390,86 @@ if [[ ${#AFFECTED_PATHS[@]} -gt 0 ]]; then
         echo "Selected shards: (none)"
     fi
 fi
+batch_args=(--max-parallel "$LAWVM_CI_PARALLEL_SHARDS")
+if [[ -n "$TIMING_JSONL" ]]; then
+    batch_args+=(--timing-jsonl "$TIMING_JSONL")
+fi
+if [[ -n "$BASELINE_PATH" && "$BASELINE_PATH" != "0" && "$BASELINE_PATH" != "none" ]]; then
+    batch_args+=(--baseline "$BASELINE_PATH")
+fi
+if [[ "$ALLOW_BASELINE_REDS" -eq 1 ]]; then
+    batch_args+=(--allow-baseline-reds)
+fi
 if [[ "$LAWVM_CI_PARALLEL_SHARDS" -gt 1 && "$SHARDS" == *" "* && ${#PYTEST_SELECTORS[@]} -eq 0 ]]; then
-    if [[ -n "$TIMING_JSONL" ]]; then
-        ./scripts/test_shard.sh run-batch \
-            --max-parallel "$LAWVM_CI_PARALLEL_SHARDS" \
-            --timing-jsonl "$TIMING_JSONL" \
-            $SHARDS || {
-                echo "FAIL: parallel shard batch failed."
-                exit 1
-            }
-    else
-        ./scripts/test_shard.sh run-batch \
-            --max-parallel "$LAWVM_CI_PARALLEL_SHARDS" \
-            $SHARDS || {
-                echo "FAIL: parallel shard batch failed."
-                exit 1
-            }
+    exits_file="$LAWVM_CI_JUNIT_DIR/exits.jsonl"
+    exits_before=0
+    if [[ -f "$exits_file" ]]; then
+        exits_before=$(wc -l < "$exits_file")
+    fi
+    batch_rc=0
+    ./scripts/test_shard.sh run-batch "${batch_args[@]}" $SHARDS || batch_rc=$?
+    exits_after=0
+    if [[ -f "$exits_file" ]]; then
+        exits_after=$(wc -l < "$exits_file")
+    fi
+    if [[ "$batch_rc" -ne 0 && "$exits_after" -le "$exits_before" ]]; then
+        record_stage_failure "parallel shard batch produced no shard account (exit ${batch_rc})"
     fi
 else
     for shard in $SHARDS; do
         echo ""
+        shard_rc=0
+        shard_before="$(shard_exit_lines)"
         if [[ ${#PYTEST_SELECTORS[@]} -gt 0 ]]; then
-            ./scripts/test_shard.sh run "$shard" -- "${PYTEST_SELECTORS[@]}" || {
-                echo "FAIL: shard $shard failed."
-                exit 1
-            }
-            continue
+            ./scripts/test_shard.sh run "$shard" -- "${PYTEST_SELECTORS[@]}" || shard_rc=$?
+        else
+            ./scripts/test_shard.sh run "$shard" || shard_rc=$?
         fi
-        ./scripts/test_shard.sh run "$shard" || {
-            echo "FAIL: shard $shard failed."
-            exit 1
-        }
+        note_shard_exit "$shard" "$shard_rc" "$shard_before"
     done
 fi
-echo "PASS: bounded pytest shards"
+echo "RECORDED: bounded pytest shards"
 
 echo ""
 echo "=== [6/6] release hygiene ==="
-./scripts/release_hygiene.sh --allow-dirty || {
-    echo "FAIL: release hygiene gate failed."
-    exit 1
-}
+if ./scripts/release_hygiene.sh --allow-dirty; then
+    echo "PASS: release hygiene"
+else
+    record_stage_failure "release hygiene gate failed."
+fi
+
+if [[ -n "$TIMING_JSONL" ]]; then
+    echo "Timing JSONL: $TIMING_JSONL"
+    if ./scripts/test_shard.sh timings "$TIMING_JSONL"; then
+        echo "PASS: shard timing report"
+    else
+        record_stage_failure "shard timing report is invalid."
+    fi
+fi
+
+echo ""
+echo "=== CI keep-going gate ==="
+gate_args=(--junit-dir "$LAWVM_CI_JUNIT_DIR" --exits "$LAWVM_CI_JUNIT_DIR/exits.jsonl")
+if [[ -n "$BASELINE_PATH" && "$BASELINE_PATH" != "0" && "$BASELINE_PATH" != "none" ]]; then
+    gate_args+=(--baseline "$BASELINE_PATH")
+fi
+if [[ "$ALLOW_BASELINE_REDS" -eq 1 ]]; then
+    gate_args+=(--allow-baseline-reds)
+fi
+if [[ ${#REQUIRED_STAGE_FAILURES[@]} -gt 0 ]]; then
+    for stage in "${REQUIRED_STAGE_FAILURES[@]}"; do
+        gate_args+=(--stage-failure "$stage")
+    done
+fi
+gate_rc=0
+uv run python scripts/ci_baseline_reds.py gate "${gate_args[@]}" || gate_rc=$?
+if [[ "$gate_rc" -ne 0 ]]; then
+    echo "=== SHARDED CI RED ==="
+    exit "$gate_rc"
+fi
 
 echo ""
 echo "=== SHARDED CI GREEN ==="
 if [[ -n "$TIMING_JSONL" ]]; then
-    echo "Timing JSONL: $TIMING_JSONL"
-    ./scripts/test_shard.sh timings "$TIMING_JSONL" || {
-        echo "FAIL: shard timing report is invalid."
-        exit 1
-    }
     append_ci_timing_history
 fi
