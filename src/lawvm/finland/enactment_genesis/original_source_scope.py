@@ -1512,6 +1512,22 @@ def _source_scope_from_original(
             and row.terminal is OriginalSourceDispositionKind.EVIDENCE_RETAINED_SEMANTICS_UNQUALIFIED
         )
         units_by_coordinate = {member.coordinate: member.units for member in package_contexts}
+        alternative_coordinates = frozenset(
+            member.coordinate for member in package_contexts
+            if outside_ref is not None and (
+                _alternative_pdf_manifestation(
+                    language=member.language, coordinate=member.coordinate, roles=roles,
+                    contexts=member_facts, selected=selected,
+                    accounted_pdf_members=accounted_pdf_members,
+                ) is not None
+                or _alternative_pdf_of_parallel_expression(
+                    work_id=original.work_id, language=member.language,
+                    coordinate=member.coordinate, roles=roles, contexts=member_facts,
+                    units_by_coordinate=units_by_coordinate,
+                    accounted_pdf_members=accounted_pdf_members,
+                ) is not None
+            )
+        )
         # Complete read/member population precedes every source unit/channel.
         for member in package_contexts:
             coordinate = PackageSyntaxUnitCoordinate(member.coordinate, None)
@@ -1538,12 +1554,23 @@ def _source_scope_from_original(
                 role=roles.get(member.coordinate),
                 units=member.units,
             )
+            role = roles.get(member.coordinate)
+            declaration = (
+                role if outside and alternative is None and parallel is None
+                and manifestation_species_holds(role) and role.format == "pdf"
+                and role.component_target in alternative_coordinates
+                and role.component_target != member.coordinate
+                else None
+            )
             if alternative is not None:
                 terminal = OriginalSourceDispositionKind.ALTERNATIVE_REPRESENTATION
                 evidence = alternative
             elif parallel is not None:
                 terminal = OriginalSourceDispositionKind.PARALLEL_EXPRESSION
                 evidence = parallel
+            elif declaration is not None:
+                terminal = OriginalSourceDispositionKind.SOURCE_REPRESENTATION
+                evidence = declaration
             elif outside:
                 terminal = OriginalSourceDispositionKind.OUTSIDE_CLAIMED_PRODUCT
                 evidence = outside_ref
@@ -1578,7 +1605,8 @@ def _source_scope_from_original(
         # semantics unqualified. For the declared and qualified Finnish product
         # the Finnish PDF and the Swedish PDF named by the parallel
         # expression are alternative representations, the Swedish XML is a
-        # parallel expression, and the wrappers are outside it.
+        # parallel expression, and a wrapper whose manifestation names one of
+        # those PDFs is source representation. Wrapper text stays outside.
         # The selected member's content rows above decide the blocker. PDF
         # page rows stay unqualified custody, not legal content.
         if outside_ref is None or len(selected_fin) != 1:
@@ -1781,7 +1809,15 @@ def check_original_source_scope(
                              and row.declared_language == "swe"
                              and package_unit_species_holds(row.unit_id) and row.unit_id.unit_id is None
                              and parallel_original_expression_species_holds(row.construction_ref)
-                             and row.construction_ref.work_id == request.original.work_id))):
+                             and row.construction_ref.work_id == request.original.work_id)
+                    and not (row.channel == "member"
+                             and row.terminal is OriginalSourceDispositionKind.SOURCE_REPRESENTATION
+                             and row.revision_id is None
+                             and package_unit_species_holds(row.unit_id) and row.unit_id.unit_id is None
+                             and manifestation_species_holds(row.construction_ref)
+                             and row.construction_ref.format == "pdf"
+                             and row.construction_ref.component_target is not None
+                             and row.construction_ref.component_target != row.unit_id.member))):
                 return (OriginalSourceScopeViolation.SOURCE_ACCOUNT,)
     except AttributeError:
         return (OriginalSourceScopeViolation.SOURCE_ACCOUNT,)
