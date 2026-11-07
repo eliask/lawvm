@@ -8,6 +8,8 @@ without re-enumerating source structure, inventing a second parser, or
 promoting structural rows to genesis members.
 """
 
+from typing import assert_never
+
 from lawvm.finland.base_source_set.account import BaseSourceSetOutcome
 from lawvm.finland.base_source_set.compartments import (
     BaseCompartmentDisposition,
@@ -234,32 +236,45 @@ def compute_finland_base_elaboration(
         occ_id = _occurrence_id(role_row.role, role_row.selected_use_root)
 
         if role_row.terminal is BaseSourceRoleTerminal.NOT_APPLICABLE:
-            terminal = SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE
-            if disposition is BaseCompartmentDisposition.OUTSIDE_EXPLICIT_SCOPED_PRODUCT:
-                # Outside-scoped optional roles remain accounted, non-emitted.
-                terminal = SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE
-            elif disposition is BaseCompartmentDisposition.EVIDENCE_ONLY:
-                terminal = SourceOccurrenceTerminal.EVIDENCE_ONLY_SOURCE_OCCURRENCE
-            elif disposition is BaseCompartmentDisposition.PUBLICATION_ONLY:
-                terminal = SourceOccurrenceTerminal.PUBLICATION_ONLY_SOURCE_OCCURRENCE
+            match disposition:
+                case BaseCompartmentDisposition.EVIDENCE_ONLY:
+                    terminal = SourceOccurrenceTerminal.EVIDENCE_ONLY_SOURCE_OCCURRENCE
+                case BaseCompartmentDisposition.PUBLICATION_ONLY:
+                    terminal = SourceOccurrenceTerminal.PUBLICATION_ONLY_SOURCE_OCCURRENCE
+                case (
+                    BaseCompartmentDisposition.OUTSIDE_EXPLICIT_SCOPED_PRODUCT
+                    | BaseCompartmentDisposition.INCLUDED_LEGAL_CONTENT
+                    | BaseCompartmentDisposition.UNAVAILABLE
+                    | BaseCompartmentDisposition.UNCLASSIFIED
+                    | BaseCompartmentDisposition.CONTRADICTED
+                    | None
+                ):
+                    # Outside-scoped optional roles, and a not-applicable role
+                    # under any other disposition, remain accounted, non-emitted.
+                    terminal = SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE
+                case _:
+                    assert_never(disposition)
         elif role_row.terminal in (
             BaseSourceRoleTerminal.BOUND,
             BaseSourceRoleTerminal.UNRESOLVED_OWNED,
         ):
-            if disposition is BaseCompartmentDisposition.INCLUDED_LEGAL_CONTENT:
-                terminal = SourceOccurrenceTerminal.EMITTED_LEGAL_OCCURRENCE
-            elif disposition is BaseCompartmentDisposition.EVIDENCE_ONLY:
-                terminal = SourceOccurrenceTerminal.EVIDENCE_ONLY_SOURCE_OCCURRENCE
-            elif disposition is BaseCompartmentDisposition.PUBLICATION_ONLY:
-                terminal = SourceOccurrenceTerminal.PUBLICATION_ONLY_SOURCE_OCCURRENCE
-            elif disposition is BaseCompartmentDisposition.OUTSIDE_EXPLICIT_SCOPED_PRODUCT:
-                terminal = SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE
-            elif disposition is BaseCompartmentDisposition.UNAVAILABLE:
-                terminal = SourceOccurrenceTerminal.SOURCE_GAP_OCCURRENCE
-            elif disposition is BaseCompartmentDisposition.CONTRADICTED:
-                terminal = SourceOccurrenceTerminal.CONTRADICTED_SOURCE_OCCURRENCE
-            else:
-                terminal = SourceOccurrenceTerminal.UNAVAILABLE_SOURCE_OCCURRENCE
+            match disposition:
+                case BaseCompartmentDisposition.INCLUDED_LEGAL_CONTENT:
+                    terminal = SourceOccurrenceTerminal.EMITTED_LEGAL_OCCURRENCE
+                case BaseCompartmentDisposition.EVIDENCE_ONLY:
+                    terminal = SourceOccurrenceTerminal.EVIDENCE_ONLY_SOURCE_OCCURRENCE
+                case BaseCompartmentDisposition.PUBLICATION_ONLY:
+                    terminal = SourceOccurrenceTerminal.PUBLICATION_ONLY_SOURCE_OCCURRENCE
+                case BaseCompartmentDisposition.OUTSIDE_EXPLICIT_SCOPED_PRODUCT:
+                    terminal = SourceOccurrenceTerminal.UNSUPPORTED_SOURCE_OCCURRENCE
+                case BaseCompartmentDisposition.UNAVAILABLE:
+                    terminal = SourceOccurrenceTerminal.SOURCE_GAP_OCCURRENCE
+                case BaseCompartmentDisposition.CONTRADICTED:
+                    terminal = SourceOccurrenceTerminal.CONTRADICTED_SOURCE_OCCURRENCE
+                case BaseCompartmentDisposition.UNCLASSIFIED | None:
+                    terminal = SourceOccurrenceTerminal.UNAVAILABLE_SOURCE_OCCURRENCE
+                case _:
+                    assert_never(disposition)
         elif role_row.terminal is BaseSourceRoleTerminal.CONTRADICTED:
             terminal = SourceOccurrenceTerminal.CONTRADICTED_SOURCE_OCCURRENCE
         elif role_row.terminal is BaseSourceRoleTerminal.AMBIGUOUS:

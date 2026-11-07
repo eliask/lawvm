@@ -31,7 +31,7 @@ import tarfile
 import zipfile
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import IO, Protocol
+from typing import IO, Protocol, runtime_checkable
 
 _DEFAULT_MAX_ARCHIVE_MEMBER_BYTES = 1024 * 1024 * 1024  # 1 GB uncompressed
 
@@ -160,6 +160,13 @@ class _DeflateDecoder(Protocol):
     def decompress(self, data: bytes, max_length: int = 0) -> bytes: ...
 
 
+@runtime_checkable
+class _ZipDeflateDecoderSlot(Protocol):
+    """The one ZipExtFile DEFLATE decoder slot the bounded read adapts."""
+
+    _decompressor: _DeflateDecoder
+
+
 class _ZipExpansionLimiter:
     """Bound zlib output before ZipExtFile's declared-size truncation.
 
@@ -246,8 +253,12 @@ def safe_zip_read(
             # LOCAL_PROTOCOL: Python3.14 ZipExtFile owns this exact decoder
             # slot. Only this fixed library slot is adapted; source data cannot
             # choose an attribute or a decoder. No dynamic shape leaves here.
-            decoder_slots = vars(member)
-            decoder_slots["_decompressor"] = _ZipExpansionLimiter(decoder_slots["_decompressor"], info.file_size)
+            if not isinstance(member, _ZipDeflateDecoderSlot):
+                raise TypeError(
+                    "zip deflate member has no decoder slot; the pinned "
+                    "decoder-slot adaptation cannot be bound safely"
+                )
+            member._decompressor = _ZipExpansionLimiter(member._decompressor, info.file_size)
         return member.read(info.file_size + 1)
 
 

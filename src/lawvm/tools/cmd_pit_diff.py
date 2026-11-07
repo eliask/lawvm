@@ -31,10 +31,10 @@ Per JURISDICTION_CLI_TOOLING_CONTRACT.md §4: common flags
   --limit N
   --data-dir PATH
 """
-import re
 import sys
 from typing import Any
 
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.finland.provision_ref_locator import parse_provision_ref_serialized
 from lawvm.finland.section_keys import norm_section_label
 from lawvm.tools._cli_duckdb import (
@@ -47,8 +47,12 @@ from lawvm.tools._cli_duckdb import (
 from lawvm.tools._cli_output import emit_rows
 
 _DEFAULT_DATA_DIR = "data/fi/v1"
-_YEAR_ONLY = re.compile(r"\d{4}")
-_YEAR_WITH_MONTH_OR_DAY = re.compile(r"\d{4}-\d{2}(?:-\d{2})?")
+# Fixed-shape --t1/--t2 flag lexemes; callers use fullmatch only.
+_YEAR_ONLY = compile_classifier_regex(r"\d{4}", classifier_id="pit_diff_year_only")
+_YEAR_WITH_MONTH_OR_DAY = compile_classifier_regex(
+    r"\d{4}-\d{2}-\d{2}|\d{4}-\d{2}",
+    classifier_id="pit_diff_year_with_month_or_day",
+)
 
 
 def _reject_ignored_date_precision(t1: str, t2: str) -> None:

@@ -222,7 +222,9 @@ def others(fs: List<Bool>, out: List<Nat>) -> List<Nat>:
 #   * a bucket is resolved when its binding claims name exactly one distinct
 #     (winner act, winner_op_id) (validated_same_moment_precedence_resolutions);
 #   * each resolved bucket reorders its own participants inside their own
-#     slots; an unresolved bucket's participants are withheld.
+#     slots; an unresolved bucket's participants are withheld;
+#   * an op whose id is missing or shared is withheld, and so is every
+#     participant of its bucket (identity section below).
 # Output entries are op codes (id * 100 + act * 10 + kind), so two ops that
 # share an op id stay distinguishable unless they are equal in every field.
 # ---------------------------------------------------------------------------
@@ -355,12 +357,44 @@ def mslot.res(+r: Res, +all: +List<tm.Op>, +o: tm.Op, +before: +List<tm.Op>, +re
     case RMany{}:
       rest
 
-def mslot(b: Bool, +cs: +List<Cl>, +all: +List<tm.Op>, +o: tm.Op, +before: +List<tm.Op>, +rest: +List<Nat>) -> +List<Nat>:
-  match b:
+# ---------------------------------------------------------------------------
+# Operation identity (op_ordering._operation_identity_defects and
+# _operation_identity_receipts).  An op's id is admissible when it is non-zero
+# (0n models a missing op_id) and no other op of the list holds it.  An op
+# with an inadmissible id is withheld.  So is every participant of a bucket
+# that has such a participant: no claim binds that bucket.
+# ---------------------------------------------------------------------------
+
+def uniq(+o: tm.Op, +all: +List<tm.Op>) -> Bool:
+  tm.nz(tm.op.id(o)) && Nat.is_eq(cnt(tm.op.id(o), all), 1n)
+
+def all_uniq(ps: +List<tm.Op>, +all: +List<tm.Op>) -> Bool:
+  match ps:
+    case Nil{}:
+      True{}
+    case Con{+o, +t}:
+      uniq(o, all) && all_uniq(t, all)
+
+def mslot.tnt(u: Bool, +cs: +List<Cl>, +all: +List<tm.Op>, +o: tm.Op, +before: +List<tm.Op>, +rest: +List<Nat>) -> +List<Nat>:
+  match u:
     case True{}:
       mslot.res(resolve(cs, all, tm.op.date(o), tm.op.target(o), RNone{}), all, o, before, rest)
     case False{}:
+      rest
+
+def mslot(b: Bool, +cs: +List<Cl>, +all: +List<tm.Op>, +o: tm.Op, +before: +List<tm.Op>, +rest: +List<Nat>) -> +List<Nat>:
+  match b:
+    case True{}:
+      mslot.tnt(all_uniq(kparts(all, all, tm.op.date(o), tm.op.target(o)), all), cs, all, o, before, rest)
+    case False{}:
       Con{ocode(o), rest}
+
+def mslot.id(u: Bool, +cs: +List<Cl>, +all: +List<tm.Op>, +o: tm.Op, +before: +List<tm.Op>, +rest: +List<Nat>) -> +List<Nat>:
+  match u:
+    case True{}:
+      mslot(conf_any(o, all), cs, all, o, before, rest)
+    case False{}:
+      rest
 
 def snoc(xs: +List<tm.Op>, +o: tm.Op) -> +List<tm.Op>:
   match xs:
@@ -374,7 +408,7 @@ def mplan.go(xs: +List<tm.Op>, +cs: +List<Cl>, +all: +List<tm.Op>, +before: +Lis
     case Nil{}:
       Nil{}
     case Con{+o, +t}:
-      mslot(conf_any(o, all), cs, all, o, before, mplan.go(t, cs, all, snoc(before, o)))
+      mslot.id(uniq(o, all), cs, all, o, before, mplan.go(t, cs, all, snoc(before, o)))
 
 # the accepted op codes, in order, for an op list with any buckets and claims
 def mplan(+ops: +List<tm.Op>, +cs: +List<Cl>) -> +List<Nat>:

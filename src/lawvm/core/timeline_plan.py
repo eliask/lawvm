@@ -1771,7 +1771,13 @@ def compute_incumbent_prewrite_plan(
             info=info, selection_row=fact.selection_row,
             dependency=TimelinePlanDependency(
                 dependent=info.reference, disposition=dependency_disposition,
-                cited=dependency_cited_refs.get(info.reference, ()),
+                # Only dependents with a same-moment cited row are indexed;
+                # every other dependent cites no planned operation.
+                cited=(
+                    dependency_cited_refs[info.reference]
+                    if info.reference in dependency_cited_refs
+                    else ()
+                ),
                 source_statute=info.reference.source_statute,
                 target=None if dependency is None else dependency.target,
                 effective=info.effective,

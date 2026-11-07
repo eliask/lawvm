@@ -27,7 +27,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
 from types import MappingProxyType
-from typing import assert_never, final
+from typing import TypeIs, assert_never, final
 
 from lawvm.core.certificate_hashing import leaf_hash
 from lawvm.core.ir import IRNode, IRStatute
@@ -761,7 +761,10 @@ def _ordered_loci(
     ordered: list[AddressClosedLocus] = []
 
     def walk(parent: AddressClosedParent) -> None:
-        for child in grouped.get(parent, ()):
+        # The index holds only parents that have children; a leaf is absent.
+        if parent not in grouped:
+            return
+        for child in grouped[parent]:
             ordered.append(child)
             walk(LocusParent(locus_id=child.locus_id))
 
@@ -870,6 +873,12 @@ def _sibling_order(value: int) -> int:
 
 ADDRESS_CLOSED_LEGAL_STATE_VALUE_V1 = "address-closed-legal-state-value-v1"
 ADDRESS_CLOSED_ATTR_PROFILE_V1 = "address-closed-attr-profile-v1"
+# Acceptance revision of the V1 attr profile. The profile id is committed in
+# every V1 root and is unchanged; the revision names which forests the profile
+# accepts. r1 refused every ``lawvm_source_inline_tags`` record; r2 admits one
+# whose every tag is presentational, as projection evidence outside the root.
+# A persisted refusal binds the revision that refused it.
+ADDRESS_CLOSED_ATTR_ACCEPTANCE_V1 = "address-closed-attr-profile-v1.acceptance-r2"
 # Compartment profile ratified by the owner on 2026-11-06
 #: title, body
 # and operative attachments are legal compartments; preface, preamble and
@@ -907,16 +916,45 @@ class AddressClosedAttrDisposition(Enum):
 # Meaning-bearing attrs stay in the value: the restriction dates (read by
 # ``materialize_irnode_as_of``) and the element identifier. A presentational
 # ``class`` is projection evidence: outside the root, accounted on the
-# closure. Every other key is unclassified and withholds the value; a new
-# key needs a new profile.
+# closure. So is ``lawvm_source_inline_tags``, the FI parse's record of the
+# inline markup whose text the node's own text already carries, but only when
+# every recorded tag is presentational (``_PRESENTATIONAL_INLINE_TAGS_V1``):
+# ``sub``, ``sup`` or any other tag can carry meaning the flattened text
+# loses, so such a record is unclassified. ``span`` is not presentational:
+# the record keeps only tag names, and a source span can carry a meaningful
+# class (``corrigendum``), so a recorded span withholds the value. V1 acceptance-set change: this one
+# key was unclassified and withheld every forest carrying it; V1 now admits it
+# as projection evidence. Root semantics are unchanged: no V1 root committed
+# it, and it stays outside the root. Every other key is unclassified and
+# withholds the value; a new admitted key needs a new profile.
 ADDRESS_CLOSED_ATTR_DISPOSITIONS_V1: Mapping[str, AddressClosedAttrDisposition] = MappingProxyType(
     {
         "RestrictStartDate": AddressClosedAttrDisposition.ADMITTED_LEGAL,
         "RestrictEndDate": AddressClosedAttrDisposition.ADMITTED_LEGAL,
         "eId": AddressClosedAttrDisposition.ADMITTED_LEGAL,
         "class": AddressClosedAttrDisposition.PROJECTION_EVIDENCE,
+        "lawvm_source_inline_tags": AddressClosedAttrDisposition.PROJECTION_EVIDENCE,
     }
 )
+# The one tuple-shaped key: a non-empty tuple of non-empty markup names. Every
+# other classified key carries an exact str.
+_TUPLE_VALUED_ATTRS_V1 = frozenset({"lawvm_source_inline_tags"})
+_PRESENTATIONAL_INLINE_TAGS_V1 = frozenset({"b", "em", "i", "strong", "u"})
+
+
+def _attr_value_holds(value: object, key: str) -> TypeIs[str | tuple[str, ...]]:
+    if key in _TUPLE_VALUED_ATTRS_V1:
+        return (type(value) is tuple and bool(value)
+                and all(type(item) is str and item != "" for item in value))
+    return type(value) is str
+
+
+def _attr_value_classified(key: str, value: str | tuple[str, ...]) -> bool:
+    """A well-shaped value the profile classifies; an inline-markup record only
+    when every recorded tag is presentational."""
+    if key == "lawvm_source_inline_tags":
+        return all(tag in _PRESENTATIONAL_INLINE_TAGS_V1 for tag in value)
+    return True
 
 
 @final
@@ -1074,8 +1112,9 @@ class AddressClosedLegalStateValue:
             raise TypeError("state must be an AddressClosedLegalState")
         if type(self.negative_occupancy) is not NegativeOccupancyOutsideProfile:
             raise TypeError("V1 negative occupancy is NegativeOccupancyOutsideProfile")
-        loci, refusals, _projection = _forest_loci(self.scope, self.title, self.body, self.attachments)
-        if refusals:
+        forest_loci = _forest_loci(self.scope, self.title, self.body, self.attachments)
+        loci = forest_loci.loci
+        if forest_loci.refusals:
             raise ValueError("forest is not closed under the V1 profile")
         if self.state.compartments != _scope_compartments(self.scope) or self.state.loci != loci:
             raise ValueError("state is not the locus population of the forest")
@@ -1090,14 +1129,16 @@ class ProjectionAttributeEvidence:
 
     locus_id: str
     key: str
-    value: str
+    value: str | tuple[str, ...]
 
     def __post_init__(self) -> None:
         _require_token(self.locus_id, label="locus_id")
         if ADDRESS_CLOSED_ATTR_DISPOSITIONS_V1.get(self.key) is not AddressClosedAttrDisposition.PROJECTION_EVIDENCE:
             raise ValueError("projection evidence names a projection-evidence attr")
-        if type(self.value) is not str:
-            raise TypeError("projection evidence value must be a str")
+        if not _attr_value_holds(self.value, self.key):
+            raise TypeError("projection evidence value does not have its attr's shape")
+        if not _attr_value_classified(self.key, self.value):
+            raise ValueError("projection evidence value is not classified by the attr profile")
 
 
 @final
@@ -1167,8 +1208,9 @@ def close_address_closed_legal_state(forest: AddressClosedForestInput) -> Addres
                 "a body fragment declares a title or attachments",
             )
         )
-    loci, forest_refusals, projection = _forest_loci(forest.scope, title, forest.body, forest.attachments)
-    refusals.extend(forest_refusals)
+    forest_loci = _forest_loci(forest.scope, title, forest.body, forest.attachments)
+    loci, projection = forest_loci.loci, forest_loci.projection
+    refusals.extend(forest_loci.refusals)
     if refusals:
         return AddressClosedClosureUnavailable(refusals=tuple(refusals))
     state = _owned_state(
@@ -1209,10 +1251,12 @@ def address_closed_legal_node_commitment(node: IRNode) -> str:
     node is outside the V1 attr profile; closure reports that as a refusal.
     """
 
-    commitment, refusals, _projection = _node_commitment(node, locus_id="node")
-    if commitment is None:
-        raise ValueError("node is outside the V1 attr profile: " + ", ".join(r.detail for r in refusals))
-    return commitment
+    node_commitment = _node_commitment(node, locus_id="node")
+    if node_commitment.commitment is None:
+        raise ValueError(
+            "node is outside the V1 attr profile: " + ", ".join(r.detail for r in node_commitment.refusals)
+        )
+    return node_commitment.commitment
 
 
 def address_closed_title_commitment(title: LegalTitleText) -> str:
@@ -1320,16 +1364,32 @@ def _scope_roots(
     return ((BODY_COMPARTMENT, (body,)),)
 
 
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _ForestLoci:
+    """Every locus in legal pre-order, every closure refusal, and the projection evidence."""
+
+    loci: tuple[AddressClosedLocus, ...]
+    refusals: tuple[AddressClosedClosureRefusal, ...]
+    projection: tuple[ProjectionAttributeEvidence, ...]
+
+
+@final
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class _NodeCommitment:
+    """One node's V1 commitment, or ``None`` with the refusals that withheld it."""
+
+    commitment: str | None
+    refusals: tuple[AddressClosedClosureRefusal, ...]
+    projection: tuple[ProjectionAttributeEvidence, ...]
+
+
 def _forest_loci(
     scope: LegalStateScope,
     title: LegalTitleText | None,
     body: IRNode,
     attachments: tuple[IRNode, ...],
-) -> tuple[
-    tuple[AddressClosedLocus, ...],
-    tuple[AddressClosedClosureRefusal, ...],
-    tuple[ProjectionAttributeEvidence, ...],
-]:
+) -> _ForestLoci:
     """Return every locus in legal pre-order, every refusal, and the projection evidence."""
 
     loci: list[AddressClosedLocus] = []
@@ -1361,9 +1421,10 @@ def _forest_loci(
             ]
             while stack:
                 locus_id, parent, order, node = stack.pop()
-                commitment, node_refusals, node_projection = _node_commitment(node, locus_id=locus_id)
-                refusals.extend(node_refusals)
-                projection.extend(node_projection)
+                node_commitment = _node_commitment(node, locus_id=locus_id)
+                commitment = node_commitment.commitment
+                refusals.extend(node_commitment.refusals)
+                projection.extend(node_commitment.projection)
                 if commitment is not None:
                     loci.append(
                         AddressClosedLocus(
@@ -1380,14 +1441,14 @@ def _forest_loci(
                     (address_closed_child_locus(locus_id, position), host, position, child)
                     for position, child in reversed(tuple(enumerate(node.children)))
                 )
-    return tuple(loci), tuple(refusals), tuple(projection)
+    return _ForestLoci(loci=tuple(loci), refusals=tuple(refusals), projection=tuple(projection))
 
 
 def _node_commitment(
     node: IRNode,
     *,
     locus_id: str,
-) -> tuple[str | None, tuple[AddressClosedClosureRefusal, ...], tuple[ProjectionAttributeEvidence, ...]]:
+) -> _NodeCommitment:
     if type(node) is not IRNode or type(node.kind) is not IRNodeKind:
         raise TypeError("legal forest requires exact IRNode values")
     refusals: list[AddressClosedClosureRefusal] = []
@@ -1417,10 +1478,17 @@ def _node_commitment(
             )
             continue
         value = node.attrs[key]
-        if type(value) is not str:
+        if not _attr_value_holds(value, key):
             refusals.append(
                 _closure_refusal(
                     AddressClosedClosureRefusalCode.ATTRIBUTE_SHAPE, locus_id, f"attr {key!r}"
+                )
+            )
+            continue
+        if not _attr_value_classified(key, value):
+            refusals.append(
+                _closure_refusal(
+                    AddressClosedClosureRefusalCode.UNCLASSIFIED_ATTRIBUTE, locus_id, f"attr {key!r} value {value!r}"
                 )
             )
             continue
@@ -1429,7 +1497,7 @@ def _node_commitment(
             continue
         admitted[key] = value
     if refusals:
-        return None, tuple(refusals), ()
+        return _NodeCommitment(commitment=None, refusals=tuple(refusals), projection=())
     body = {
         "attr_profile": ADDRESS_CLOSED_ATTR_PROFILE_V1,
         "attrs": admitted,
@@ -1437,7 +1505,9 @@ def _node_commitment(
         "label": node.label,
         "text": node.text,
     }
-    return leaf_hash(_NODE_COMMITMENT_DOMAIN_V1, body), (), tuple(projection)
+    return _NodeCommitment(
+        commitment=leaf_hash(_NODE_COMMITMENT_DOMAIN_V1, body), refusals=(), projection=tuple(projection)
+    )
 
 
 def address_closed_legal_value_root(

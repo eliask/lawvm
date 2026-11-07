@@ -14143,7 +14143,12 @@ def check_original_append_only_timeline_prestates(
             errors.append("original_primary_temporal")
         reconstructed.setdefault(address, []).append(row.initial_version)
     for address, shared in shared_histories.items():
-        expected = reconstructed.get(address, [])
+        # A shared history is recorded only for an address with a
+        # reconstructed prefix; an unreconstructed address cannot match it.
+        if address not in reconstructed:
+            errors.append("immediate_prestate_history")
+            continue
+        expected = reconstructed[address]
         if len(shared.versions) != len(expected) or any(
             not same_version(left, right) for left, right in zip(shared.versions, expected, strict=True)
         ):

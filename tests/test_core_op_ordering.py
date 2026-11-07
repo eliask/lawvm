@@ -30,11 +30,15 @@ from lawvm.core.ir import (
     StructuralAction,
 )
 
+from lawvm.core.observation_registry import get_finding_spec
 from lawvm.core.op_ordering import (
+    OPERATION_IDENTITY_AMBIGUOUS_RULE_ID,
+    OrderedOps,
     OrderingProfile,
     default_temporal_key,
     order_ops,
 )
+from lawvm.replay_adjudication import CompileAdjudication
 from lawvm.core.semantic_types import IRNodeKind
 
 SAME_MOMENT_KIND = "se_same_moment_cross_act_incompatible_payload_ambiguous"
@@ -70,6 +74,14 @@ def _repeal_op(
         target=LegalAddress(path=(("section", section_label),)),
         source=OperationSource(statute_id=source_id, effective=effective),
     )
+
+
+def _identity_findings(result: OrderedOps) -> list[CompileAdjudication]:
+    return [
+        finding
+        for finding in result.findings
+        if finding.kind == OPERATION_IDENTITY_AMBIGUOUS_RULE_ID
+    ]
 
 
 def _se_profile(**overrides: object) -> OrderingProfile:
@@ -451,7 +463,7 @@ def test_exact_sort_key_tie_is_reported_as_input_order_dependent() -> None:
     assert account.operation_identity_status == "unique_nonempty_op_ids"
 
 
-def test_missing_or_duplicate_operation_ids_are_not_called_addressable() -> None:
+def test_missing_operation_ids_are_withheld_with_distinct_occurrence_witnesses() -> None:
     ops = [
         _replace_op(
             op_id="",
@@ -461,9 +473,16 @@ def test_missing_or_duplicate_operation_ids_are_not_called_addressable() -> None
             effective="",
         ),
         _replace_op(
-            op_id="",
+            op_id="  ",
             sequence=2,
             section_label="2",
+            source_id="act-a",
+            effective="",
+        ),
+        _replace_op(
+            op_id="kept",
+            sequence=3,
+            section_label="3",
             source_id="act-a",
             effective="",
         ),
@@ -471,11 +490,23 @@ def test_missing_or_duplicate_operation_ids_are_not_called_addressable() -> None
 
     result = order_ops(ops, _se_profile())
 
-    assert result.invariant_account is not None
     assert (
         result.invariant_account.operation_identity_status
         == "missing_or_duplicate_op_ids"
     )
+    assert [op.op_id for op in result.ops] == ["kept"]
+    assert result.dispositions.rejected_payloads == (ops[0], ops[1])
+    assert {r.reason_code for r in result.dispositions.rejected_items} == {
+        OPERATION_IDENTITY_AMBIGUOUS_RULE_ID
+    }
+    findings = _identity_findings(result)
+    assert [f.op_id for f in findings] == ["", ""]
+    assert [f.detail["identity_defect"] for f in findings] == [
+        "missing_op_id",
+        "missing_op_id",
+    ]
+    assert [f.detail["input_occurrence_index"] for f in findings] == [0, 1]
+    assert [d.op_id for d in result.justification] == ["kept"]
 
 
 def test_prospective_gate_must_return_conserved_typed_partition() -> None:
@@ -783,3 +814,279 @@ def test_renumber_vacate_keeps_duplicate_labels_distinct_when_ordinals_prove_tar
     ].index("ordinal-first")
     assert result.dispositions.rejected_items == ()
     assert result.findings == ()
+
+
+# ── operation identity: missing or duplicate op ids refuse before ordering ────
+
+
+def _same_moment_claim(
+    *,
+    claim_id: str,
+    section_label: str,
+    winner: str,
+    winner_op_id: str = "",
+    acts: tuple[str, ...] = ("act-a/2025", "act-b/2025"),
+) -> SameMomentPrecedenceClaim:
+    return SameMomentPrecedenceClaim(
+        claim_id=claim_id,
+        claim_kind=SAME_MOMENT_PRECEDENCE_CLAIM_KIND,
+        effective_date="2026-01-01",
+        affected_target=str((("section", section_label),)),
+        conflicting_affecting_acts=acts,
+        winner_affecting_act_id=winner,
+        winner_op_id=winner_op_id,
+        basis=BASIS_LATER_ENACTMENT,
+    )
+
+
+def test_operation_identity_rule_is_registered_as_a_withholding_violation() -> None:
+    spec = get_finding_spec(OPERATION_IDENTITY_AMBIGUOUS_RULE_ID)
+    assert spec is not None
+    assert spec.role == "violation"
+    assert spec.family == "violation"
+    assert spec.owner == "op_ordering"
+
+
+def test_duplicate_op_ids_without_conflict_withhold_every_occurrence_only() -> None:
+    """Both occurrences of a shared id are withheld; a unique op is ordered."""
+    ops = [
+        _replace_op(op_id="o1", sequence=1, section_label="1", source_id="act-a", effective=""),
+        _replace_op(op_id="u", sequence=2, section_label="2", source_id="act-a", effective=""),
+        _replace_op(op_id="o1", sequence=3, section_label="3", source_id="act-b", effective=""),
+    ]
+
+    result = order_ops(ops, _se_profile())
+
+    assert [op.op_id for op in result.ops] == ["u"]
+    assert result.dispositions.rejected_payloads == (ops[0], ops[2])
+    assert all(r.blocking for r in result.dispositions.rejected_items)
+    findings = _identity_findings(result)
+    # Neither finding is keyed by the ambiguous id; the occurrence witness and
+    # the raw id are in the detail, so the two operations stay distinct.
+    assert [f.op_id for f in findings] == ["", ""]
+    assert [f.detail["raw_op_id"] for f in findings] == ["o1", "o1"]
+    assert [f.detail["input_occurrence_index"] for f in findings] == [0, 2]
+    assert [f.detail["occurrence_count"] for f in findings] == [2, 2]
+    assert [f.detail["target"] for f in findings] == [
+        str(ops[0].target),
+        str(ops[2].target),
+    ]
+    assert all(f.blocking and f.detail["replay_authorized"] is False for f in findings)
+    assert result.invariant_account.same_moment_conflict_status == "not_present"
+
+
+def test_duplicate_op_ids_in_a_claimed_conflict_are_not_reordered() -> None:
+    """O12: a validated-looking claim must not order ops that share one id."""
+    replace_a = _replace_op(
+        op_id="o1", sequence=1, section_label="1", source_id="act-a/2025", effective="2026-01-01"
+    )
+    repeal_b = _repeal_op(
+        op_id="o1", sequence=2, section_label="1", source_id="act-b/2025", effective="2026-01-01"
+    )
+    claim = _same_moment_claim(claim_id="c1", section_label="1", winner="act-a/2025")
+
+    result = order_ops([replace_a, repeal_b], _se_profile(precedence_claims=(claim,)))
+
+    assert result.ops == ()
+    assert result.dispositions.rejected_payloads == (replace_a, repeal_b)
+    assert {r.reason_code for r in result.dispositions.rejected_items} == {
+        OPERATION_IDENTITY_AMBIGUOUS_RULE_ID
+    }
+    findings = _identity_findings(result)
+    assert [f.detail["unadmitted_precedence_claim_ids"] for f in findings] == [
+        ("c1",),
+        ("c1",),
+    ]
+    group = [f for f in result.findings if f.kind == SAME_MOMENT_KIND]
+    assert len(group) == 1
+    assert group[0].blocking is True
+    assert group[0].detail["resolution"] == "sequence_order_unproven"
+    account = result.invariant_account
+    assert account.resolved_conflict_count == 0
+    assert account.withheld_conflict_count == 1
+    assert account.conflict_admission_status == "withheld_unresolved"
+    assert result.justification == ()
+
+
+def test_duplicate_op_ids_without_claim_get_one_identity_receipt_each() -> None:
+    """No occurrence is rejected twice (identity and same-moment)."""
+    ops = [
+        _replace_op(op_id="o1", sequence=1, section_label="1", source_id="act-a/2025", effective="2026-01-01"),
+        _repeal_op(op_id="o1", sequence=2, section_label="1", source_id="act-b/2025", effective="2026-01-01"),
+    ]
+
+    result = order_ops(ops, _se_profile())
+
+    assert result.ops == ()
+    assert [r.reason_code for r in result.dispositions.rejected_items] == [
+        OPERATION_IDENTITY_AMBIGUOUS_RULE_ID,
+        OPERATION_IDENTITY_AMBIGUOUS_RULE_ID,
+    ]
+    assert not [
+        f for f in result.findings
+        if f.kind == "se_same_moment_cross_act_incompatible_payload_withheld"
+    ]
+
+
+def test_winner_op_id_naming_a_duplicate_withholds_the_whole_conflict() -> None:
+    first_a = _replace_op(
+        op_id="o1", sequence=1, section_label="1", source_id="act-a/2025", effective="2026-01-01"
+    )
+    second_a = _replace_op(
+        op_id="o1", sequence=2, section_label="1", source_id="act-a/2025",
+        effective="2026-01-01", replacement_text="toinen",
+    )
+    other_b = _replace_op(
+        op_id="b", sequence=3, section_label="1", source_id="act-b/2025", effective="2026-01-01"
+    )
+    claim = _same_moment_claim(
+        claim_id="c-wo", section_label="1", winner="act-a/2025", winner_op_id="o1"
+    )
+
+    result = order_ops(
+        [first_a, second_a, other_b], _se_profile(precedence_claims=(claim,))
+    )
+
+    assert result.ops == ()
+    assert set(map(id, result.dispositions.rejected_payloads)) == {
+        id(first_a), id(second_a), id(other_b)
+    }
+    findings = _identity_findings(result)
+    assert [(f.op_id, f.detail["role"]) for f in findings] == [
+        ("", "ambiguous_identity"),
+        ("", "ambiguous_identity"),
+        ("b", "same_moment_conflict_partner"),
+    ]
+    assert findings[2].detail["ambiguous_partner_input_occurrence_indexes"] == (0, 1)
+    assert all(f.detail["unadmitted_precedence_claim_ids"] == ("c-wo",) for f in findings)
+
+
+def test_conflict_partner_of_an_ambiguous_op_is_withheld_but_other_conflicts_resolve() -> None:
+    """Scope is the ambiguous occurrences plus their conflict partners.
+
+    The unique-id partner on section 1 is withheld even though a claim names
+    it the winner: replaying it alone would make it win by omission.  The
+    unrelated claimed conflict on section 3 is still ordered by its claim.
+    """
+    dup_in_conflict = _replace_op(
+        op_id="dup", sequence=1, section_label="1", source_id="act-a/2025", effective="2026-01-01"
+    )
+    partner = _repeal_op(
+        op_id="partner", sequence=2, section_label="1", source_id="act-b/2025", effective="2026-01-01"
+    )
+    dup_elsewhere = _replace_op(
+        op_id="dup", sequence=3, section_label="2", source_id="act-a/2025", effective="2026-01-01"
+    )
+    loser = _replace_op(
+        op_id="x-a", sequence=4, section_label="3", source_id="act-a/2025", effective="2026-01-01"
+    )
+    winner = _replace_op(
+        op_id="x-b", sequence=5, section_label="3", source_id="act-b/2025",
+        effective="2026-01-01", replacement_text="toinen",
+    )
+    claims = (
+        _same_moment_claim(claim_id="c-1", section_label="1", winner="act-b/2025"),
+        _same_moment_claim(claim_id="c-3", section_label="3", winner="act-a/2025"),
+    )
+
+    result = order_ops(
+        [dup_in_conflict, partner, dup_elsewhere, loser, winner],
+        _se_profile(precedence_claims=claims),
+    )
+
+    # The section-3 claim names act-a, so its op is the final write.
+    assert [op.op_id for op in result.ops] == ["x-b", "x-a"]
+    assert set(map(id, result.dispositions.rejected_payloads)) == {
+        id(dup_in_conflict), id(partner), id(dup_elsewhere)
+    }
+    findings = _identity_findings(result)
+    assert sorted(str(f.detail["role"]) for f in findings) == [
+        "ambiguous_identity",
+        "ambiguous_identity",
+        "same_moment_conflict_partner",
+    ]
+    by_role = {f.detail["role"]: f for f in findings}
+    assert by_role["same_moment_conflict_partner"].op_id == "partner"
+    assert by_role["same_moment_conflict_partner"].detail[
+        "unadmitted_precedence_claim_ids"
+    ] == ("c-1",)
+    account = result.invariant_account
+    assert account.detected_conflict_count == 2
+    assert account.resolved_conflict_count == 1
+    assert account.withheld_conflict_count == 1
+    assert account.conflict_admission_status == "withheld_and_ordered"
+    group = {
+        f.detail["affected_target"]: f for f in result.findings if f.kind == SAME_MOMENT_KIND
+    }
+    assert group[str((("section", "1"),))].blocking is True
+    assert group[str((("section", "3"),))].blocking is False
+
+
+def test_gate_rejected_duplicate_still_withholds_its_admitted_twin() -> None:
+    """Identity is over the declared population, before the prospective gate."""
+    live = _replace_op(op_id="o1", sequence=1, section_label="1", source_id="act-a", effective="")
+    future = _replace_op(op_id="o1", sequence=2, section_label="2", source_id="act-a", effective="")
+
+    def _gate(
+        _ordered: tuple[LegalOperation, ...], _context: str
+    ) -> FilterResult[LegalOperation]:
+        return FilterResult(
+            accepted_items=(live,),
+            rejected_items=(
+                RejectedItem(
+                    item=future,
+                    reason="not yet in force",
+                    reason_code="synthetic_temporal_exclusion",
+                ),
+            ),
+        )
+
+    result = order_ops((live, future), _se_profile(prospective_gate=_gate))
+
+    assert result.ops == ()
+    assert [(r.item is future, r.reason_code) for r in result.dispositions.rejected_items] == [
+        (True, "synthetic_temporal_exclusion"),
+        (False, OPERATION_IDENTITY_AMBIGUOUS_RULE_ID),
+    ]
+    assert [f.detail["role"] for f in _identity_findings(result)] == [
+        "ambiguous_identity",
+        "ambiguous_identity_not_admitted_by_prospective_gate",
+    ]
+    assert result.invariant_account.conservation_report.is_conserved
+
+
+def test_duplicate_id_renumber_cannot_leave_its_source_twin_unopposed() -> None:
+    """A unique renumber sharing a source with an identity-withheld one stays
+    withheld under the duplicate-renumber rule; it is not applied alone."""
+    ambiguous = _renumber_op(op_id="r", sequence=1, frm="5", to="6", source_id="act-a", effective="2026-01-01")
+    twin = _renumber_op(op_id="unique", sequence=2, frm="5", to="7", source_id="act-a", effective="2026-01-01")
+    other = _renumber_op(op_id="r", sequence=3, frm="8", to="9", source_id="act-a", effective="2026-01-01")
+
+    result = order_ops([ambiguous, twin, other], _se_profile(renumber_vacate=True))
+
+    assert result.ops == ()
+    reasons = {id(r.item): r.reason_code for r in result.dispositions.rejected_items}
+    assert reasons == {
+        id(ambiguous): OPERATION_IDENTITY_AMBIGUOUS_RULE_ID,
+        id(other): OPERATION_IDENTITY_AMBIGUOUS_RULE_ID,
+        id(twin): "se_duplicate_renumber_target_ambiguous",
+    }
+
+
+def test_unique_op_ids_emit_no_identity_finding_and_keep_claim_order() -> None:
+    """Negative control: unique ids, a conflict and a claim are unaffected."""
+    ops = [
+        _replace_op(op_id="A", sequence=1, section_label="5", source_id="act-a/2025", effective="2026-01-01"),
+        _replace_op(op_id="B", sequence=2, section_label="5", source_id="act-b/2025", effective="2026-01-01"),
+        _replace_op(op_id="C", sequence=3, section_label="6", source_id="act-a/2025", effective="2026-01-01"),
+    ]
+    claim = _same_moment_claim(
+        claim_id="c", section_label="5", winner="act-a/2025", winner_op_id="A"
+    )
+
+    result = order_ops(ops, _se_profile(precedence_claims=(claim,)))
+
+    assert [op.op_id for op in result.ops] == ["B", "A", "C"]
+    assert result.dispositions.rejected_items == ()
+    assert _identity_findings(result) == []
+    assert result.invariant_account.operation_identity_status == "unique_nonempty_op_ids"

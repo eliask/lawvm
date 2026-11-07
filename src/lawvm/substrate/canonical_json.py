@@ -31,10 +31,11 @@ recomputes and checks it (L0 integrity).
 
 import hashlib
 import json
-import re
 import unicodedata
 from typing import Any, cast
 from collections.abc import Mapping, Sequence
+
+from lawvm.core.regex_safety import compile_classifier_regex
 
 # A JSON value admissible in a hashed object body. ``float`` is intentionally
 # absent: §1.4 forbids float/NaN/Inf (dates are ISO-8601 strings). ``set`` is
@@ -50,9 +51,10 @@ class CanonicalJsonError(ValueError):
     """A value cannot be encoded under ``lawvm.canonical_json.v1`` (§1.4)."""
 
 
-# One fixed class. Surrogate admission is a scalar-value check, not a
-# legal-text classifier. The class is bounded and has no quantifiers.
-_SURROGATE_CODE_POINT = re.compile(r"[\uD800-\uDFFF]")
+# One fixed class: surrogate admission is a scalar-value check.
+_SURROGATE_CODE_POINT = compile_classifier_regex(
+    r"[\uD800-\uDFFF]", classifier_id="canonical_json_surrogate_code_point"
+)
 _BMP_NON_ASCII_TRANSLATION: Mapping[int, str | int | None] | None = None
 
 

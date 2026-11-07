@@ -491,10 +491,6 @@ def test_typed_sink_presence_does_not_activate_optional_a3_capture(
             "fi_member_slot_accounts_out",
         ),
         (
-            "lawvm.finland.selection_dossier.build_fi_2026_87_relative_selection_account",
-            "fi_r4b_selection_accounts_out",
-        ),
-        (
             "lawvm.finland.replay_entrypoint.build_fi_creation_population_account",
             "fi_creation_population_accounts_out",
         ),
@@ -518,8 +514,6 @@ def test_typed_sink_presence_does_not_activate_other_optional_captures(
         sinks = ReplayXmlSinks(source_group_binding_results_out=destination)
     elif sink_field == "fi_member_slot_accounts_out":
         sinks = ReplayXmlSinks(fi_member_slot_accounts_out=destination)
-    elif sink_field == "fi_r4b_selection_accounts_out":
-        sinks = ReplayXmlSinks(fi_r4b_selection_accounts_out=destination)
     else:
         sinks = ReplayXmlSinks(fi_creation_population_accounts_out=destination)
 
@@ -540,7 +534,6 @@ def test_typed_sink_presence_does_not_activate_other_optional_captures(
     "sink_field",
     (
         "source_group_binding_results_out",
-        "fi_r4b_selection_accounts_out",
         "ordinary_candidate_dossiers_out",
         "fi_member_slot_accounts_out",
         "fi_member_slot_group_apply_accounts_out",

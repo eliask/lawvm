@@ -1565,9 +1565,12 @@ def _bucket_multi_check(IRNode, IRNodeKind, fails):
     set {A, C}); and every pair of the six winner_op_id-free claims (agreeing,
     disagreeing, and cross-bucket pairs).
 
-    Part 2, duplicate op ids: target section 1, lists of length 2..3 of the
-    six act x kind ops, with op-id patterns that repeat an id; claim sets
-    none and one claim per winner {A, B} x winner_op_id {absent, each id}.
+    Part 2, duplicate and missing op ids: target section 1, lists of length
+    2..3 of the six act x kind ops, with op-id patterns that repeat an id or
+    leave it empty (id 0); claim sets none and one claim per winner {A, B} x
+    winner_op_id {absent, each non-empty id}.  Production withholds every
+    such op and every participant of its bucket (APPLY.OPERATION_IDENTITY_
+    AMBIGUOUS); no claim reorders them.
 
     Compared: the accepted ops in order, as codes id * 100 + act * 10 + kind."""
     import itertools
@@ -1583,12 +1586,13 @@ def _bucket_multi_check(IRNode, IRNodeKind, fails):
 
     def mk(pos, oid, t, a, k):
         payload = IRNode(kind=IRNodeKind.SECTION, label="9", text="p") if k is not StructuralAction.REPEAL else None
-        return LegalOperation(op_id=f"o{oid}", sequence=pos + 1, action=k, target=LegalAddress(path=targets[t]),
+        return LegalOperation(op_id=f"o{oid}" if oid else "", sequence=pos + 1, action=k,
+                              target=LegalAddress(path=targets[t]),
                               payload=payload, source=OperationSource(statute_id=acts[a], effective=date))
 
     def code(op):
         a = {v: k for k, v in acts.items()}[op.source.statute_id]
-        return int(op.op_id[1:]) * 100 + a * 10 + kinds[op.action][0]
+        return (int(op.op_id[1:]) if op.op_id else 0) * 100 + a * 10 + kinds[op.action][0]
 
     def claim(i, t, cacts, w, wo):
         prod = X.SameMomentPrecedenceClaim(
@@ -1610,11 +1614,12 @@ def _bucket_multi_check(IRNode, IRNodeKind, fails):
             sets = [[]] + [[c] for c in singles] + [list(p) for p in itertools.combinations(free, 2)]
             rows += [("multi", seq, ids, cs) for cs in sets]
     dom2 = list(itertools.product((1,), (1, 2), kinds))
-    patterns = {2: [[1, 1]], 3: [[1, 1, 2], [1, 2, 1], [2, 1, 1], [1, 1, 1]]}
+    patterns = {2: [[1, 1], [0, 1], [0, 0]],
+                3: [[1, 1, 2], [1, 2, 1], [2, 1, 1], [1, 1, 1], [0, 1, 2], [1, 2, 0]]}
     for n in (2, 3):
         for seq in itertools.product(dom2, repeat=n):
             for ids in patterns[n]:
-                sets = [[]] + [[(1, (1, 2), w, wo)] for w in (1, 2) for wo in [0] + sorted(set(ids))]
+                sets = [[]] + [[(1, (1, 2), w, wo)] for w in (1, 2) for wo in [0] + sorted(set(ids) - {0})]
                 rows += [("dup_ids", seq, ids, cs) for cs in sets]
 
     defs, def_of, terms, unexpected, classes = [], {}, [], [], {}
@@ -1636,12 +1641,14 @@ def _bucket_multi_check(IRNode, IRNodeKind, fails):
             continue
         want = [code(op) for op in ops]
         kind = "withheld" if len(got) < len(ops) else "reordered" if got != want else "in_order"
+        if part == "dup_ids":
+            kind = "withheld_all" if not got else "withheld_some"
         classes[f"{part}/{kind}"] = classes.get(f"{part}/{kind}", 0) + 1
         cls = _blst([m for _, m in built]) if built else "Nil{}"
         terms.append(f"lin.leq(bk.mplan(ml{def_of[key]}(), {cls}), {_blst([f'{c}n' for c in got]) if got else 'Nil{}'})")
     src = "\n".join(defs) + "\n" + _bend_conj(terms, chunk=64)
     ok, out = _bend_eval(src)
-    _report("bucket_multi_differential", ok and not unexpected and len(terms) == len(rows) == 69202,
+    _report("bucket_multi_differential", ok and not unexpected and len(terms) == len(rows) == 72514,
             f"{len(terms)}/{len(rows)} (ops, claims) rows: model bk.mplan == production order_ops accepted "
             f"order on all; classes={classes}; unexpected={unexpected[:1]} ({out[:30] if ok else out[:300]})",
             fails)

@@ -2459,7 +2459,7 @@ def _apply_required_resolved_op(
         if request.promotion_preapply_occupancy_input is not None:
             raise _PromotionPostWriteError(error, state, landed_evidence) from error
         raise
-    except Exception as error:
+    except Exception as error:  # lawvm-failloud: deferred, re-raised once the landed-write receipt exists
         pre_receipt_error = error
     try:
         # Conservation receipt for this op's landed write, computed by

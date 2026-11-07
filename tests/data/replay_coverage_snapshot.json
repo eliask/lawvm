@@ -63,11 +63,6 @@
         "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
         "added_on": "2026-08-12"
       },
-      "lawvm.finland.selection_dossier": {
-        "reason": "Added after the pinned full replay artifact as an opt-in R4b relative-selection evidence sink; it is built after complete replay and grants no mutation authority.",
-        "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",
-        "added_on": "2026-08-12"
-      },
       "lawvm.finland.target_version_recovery": {
         "reason": "Added after the pinned full replay artifact as a typed cited-version recovery carrier; focused recovery tests exercise it, but the full replay census has not been refreshed and the carrier grants no replay authority by itself.",
         "statement_count_method": "not measured in the pinned full-corpus artifact; treated as replay-cold until the documented heavy refresh",

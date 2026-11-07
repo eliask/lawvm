@@ -418,9 +418,6 @@ def replay_xml_for_test(parent_id: str, **kwargs):
                     "fi_member_slot_group_apply_accounts_out",
                 )
             ),
-            fi_r4b_selection_accounts=(
-                kwargs.get("fi_r4b_selection_accounts_out") is not None
-            ),
         )
 
     request = ReplayXmlRequest(
@@ -447,10 +444,6 @@ def replay_xml_for_test(parent_id: str, **kwargs):
         migration_ledger=kwargs.pop("migration_ledger", None),
         source_group_binding_results_out=kwargs.pop(
             "source_group_binding_results_out",
-            None,
-        ),
-        fi_r4b_selection_accounts_out=kwargs.pop(
-            "fi_r4b_selection_accounts_out",
             None,
         ),
         ordinary_candidate_dossiers_out=kwargs.pop(

@@ -53,9 +53,6 @@ if TYPE_CHECKING:
     from lawvm.finland.ordinary_operation_account import (
         FiOrdinaryOperationBatchResult,
     )
-    from lawvm.substrate.timeline_selection_account import (
-        TimelineSelectionAccount,
-    )
     from lawvm.finland.ordinary_apply_subject_crosswalk import (
         FiOrdinaryApplySubjectCrosswalkRejection,
     )
@@ -116,7 +113,6 @@ class ReplayCapturePolicy:
     source_group_bindings: bool = False
     ordinary_candidate_dossiers: bool = False
     fi_member_slot_accounts: bool = False
-    fi_r4b_selection_accounts: bool = False
     fi_creation_population: bool = False
 
 
@@ -188,9 +184,6 @@ class ReplayXmlSinks:
     source_group_binding_results_out: list[
         "StageResult[tuple[FiSourceGroupBinding, ...]] | SourceGroupBindingUnavailable"
     ] | None = None
-    # Evidence-only FI R4b relative-selection account.  It is built from the
-    # completed ReplayResult and never feeds the replay fold or selector.
-    fi_r4b_selection_accounts_out: list["TimelineSelectionAccount"] | None = None
     # Evidence-only A3b dossier sink. It is never consumed as replay input or
     # interpreted as a resolver/apply authorization.
     ordinary_candidate_dossiers_out: list[
@@ -266,7 +259,6 @@ class ResolvedReplayXmlCall:
     source_group_binding_results_out: list[
         "StageResult[tuple[FiSourceGroupBinding, ...]] | SourceGroupBindingUnavailable"
     ] | None
-    fi_r4b_selection_accounts_out: list["TimelineSelectionAccount"] | None
     ordinary_candidate_dossiers_out: list[
         "FiOrdinaryCandidateDossierResult | OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0"
     ] | None
@@ -350,7 +342,6 @@ def _call_replay_xml_unsuppressed(
         or request.expression_lane is not None
         or sinks.draft_timeline_pit_inclusions_out is not None
         or sinks.source_group_binding_results_out is not None
-        or sinks.fi_r4b_selection_accounts_out is not None
         or sinks.ordinary_candidate_dossiers_out is not None
         or sinks.fi_member_slot_accounts_out is not None
         or sinks.fi_member_slot_group_apply_accounts_out is not None
@@ -513,13 +504,6 @@ def resolve_replay_xml_request(
         raise TypeError(
             "fi_member_slot_accounts capture requires a typed output sink"
         )
-    if (
-        policy.fi_r4b_selection_accounts
-        and sinks.fi_r4b_selection_accounts_out is None
-    ):
-        raise TypeError(
-            "fi_r4b_selection_accounts capture requires its typed output sink"
-        )
     if policy.fi_creation_population and not any(
         sink is not None
         for sink in (
@@ -538,7 +522,6 @@ def resolve_replay_xml_request(
             "source_group_binding_results_out",
             sinks.source_group_binding_results_out,
         ),
-        ("fi_r4b_selection_accounts_out", sinks.fi_r4b_selection_accounts_out),
         ("ordinary_candidate_dossiers_out", sinks.ordinary_candidate_dossiers_out),
         ("fi_member_slot_accounts_out", sinks.fi_member_slot_accounts_out),
         ("fi_member_slot_group_apply_accounts_out", sinks.fi_member_slot_group_apply_accounts_out),
@@ -614,7 +597,6 @@ def resolve_replay_xml_request(
         source_group_binding_results_out=(
             sinks.source_group_binding_results_out
         ),
-        fi_r4b_selection_accounts_out=sinks.fi_r4b_selection_accounts_out,
         ordinary_candidate_dossiers_out=sinks.ordinary_candidate_dossiers_out,
         fi_member_slot_accounts_out=sinks.fi_member_slot_accounts_out,
         fi_member_slot_group_apply_accounts_out=sinks.fi_member_slot_group_apply_accounts_out,

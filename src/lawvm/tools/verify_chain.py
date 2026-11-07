@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 import Levenshtein
 from lxml import etree
 
+from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.finland.amendment_selection import resolve_applicable_amendment_records as _resolve_applicable_amendment_records
 from lawvm.finland.corpus import get_corpus
 from lawvm.finland.process_pipeline import process_muutoslaki
@@ -102,7 +103,10 @@ _EID_PLAIN_RE = re.compile(r'^sec_(\d+)([a-z]?)$')
 # Matches the section part of a compound eId like 'part_1__chp_1v20xx__sec_3v20xx'
 _EID_COMPOUND_SEC_RE = re.compile(r'(?:^|__)sec_(\d+[a-z]?)(?:v\d+)?$')
 # One Finlex eId segment, with an optional version stamp: chp_2a, sec_12v20200101.
-_EID_SEGMENT_RE = re.compile(r'^(?P<body>[A-Za-z]{1,20}_\d{1,6}[a-z]?)(?:v\d{1,10})?$')
+_EID_SEGMENT_RE = compile_classifier_regex(
+    r'^(?P<body>[A-Za-z]{1,20}_\d{1,6}[a-z]?)(?:v\d{1,10}|)$',
+    classifier_id="verify_chain_eid_segment",
+)
 
 
 def _strip_version_suffix(eid: str) -> str:

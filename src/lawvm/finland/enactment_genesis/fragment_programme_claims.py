@@ -28,7 +28,6 @@ from datetime import date
 import hashlib
 import json
 from enum import StrEnum
-import re
 from typing import TYPE_CHECKING, Literal, TypeIs, cast
 
 from lawvm.core.preparatory_reference import PreparatoryReference, PreparatoryReferenceConfidence
@@ -360,7 +359,11 @@ GENESIS_GROUPING_DEPENDENCY_POPULATION = "genesis_grouping_dependency_population
 RESIDUAL_EXPIRY_STRATEGY_PLAN_VALIDITY_SEC_1 = "expiry_strategy_plan_validity_sec_1"
 RESIDUAL_UNRECOVERED_TERRITORIAL_APPLICABILITY_SEC_5 = "unrecovered_territorial_applicability_sec_5"
 
-_SENTENCE_SPLIT = re.compile(r"(?<=[.!?])\s*(?=[A-ZÄÖÅ])")
+# Sentence boundary over atom prose: terminal punctuation, then an uppercase start.
+_SENTENCE_SPLIT = compile_classifier_regex(
+    r"(?<=[.!?])\s*(?=[A-ZÄÖÅ])",
+    classifier_id="fpcp_sentence_split",
+)
 _EID_ATTR_SUFFIX = "eId"
 
 
@@ -2251,7 +2254,10 @@ def _apply_f9_premises(
     index_cache: dict[str, dict[str, FinlandFrozenSyntaxUnit] | None] = {}
     rewritten: list[AtomDispositionRow] = []
     for atom in atoms:
-        rows = by_atom.get(atom.atom_id, {})
+        if atom.atom_id not in by_atom:
+            # An atom without a baseline relation row has nothing to rewrite.
+            continue
+        rows = by_atom[atom.atom_id]
         temporal = rows.get(TEMPORAL_APPLICABILITY_POPULATION)
         grouping = rows.get(GENESIS_GROUPING_DEPENDENCY_POPULATION)
         if temporal is None or grouping is None:
@@ -2417,7 +2423,10 @@ def _apply_j2_grouping_section_label(
     index_cache: dict[str, dict[str, FinlandFrozenSyntaxUnit] | None] = {}
     rewritten: list[AtomDispositionRow] = []
     for atom in atoms:
-        rows = by_atom.get(atom.atom_id, {})
+        if atom.atom_id not in by_atom:
+            # An atom without a baseline relation row has nothing to rewrite.
+            continue
+        rows = by_atom[atom.atom_id]
         temporal = rows.get(TEMPORAL_APPLICABILITY_POPULATION)
         grouping = rows.get(GENESIS_GROUPING_DEPENDENCY_POPULATION)
         if temporal is None or grouping is None:
@@ -3047,7 +3056,9 @@ def _finish_span_dispositions(
             rewritten.append(row)
             continue
         atom = atoms_by_id[row.atom_id]
-        records = records_by_key.get((row.atom_id, row.relation_id), [])
+        record_key = (row.atom_id, row.relation_id)
+        # The span index holds only keys with at least one record.
+        records = records_by_key[record_key] if record_key in records_by_key else []
         if not records:
             span_records.append(
                 _span_record(
@@ -3192,7 +3203,10 @@ def _source_revision_inline_atom_ids(
         atoms_by_slot.setdefault((atom.revision_id, atom.unit_id, atom.channel), []).append(atom)
     bound: list[CoverageAtom] = []
     for unit_id, channel, text in expected:
-        matches = atoms_by_slot.get((source_binding.revision_id, unit_id, channel), [])
+        slot = (source_binding.revision_id, unit_id, channel)
+        if slot not in atoms_by_slot:
+            return None
+        matches = atoms_by_slot[slot]
         if len(matches) != 1 or matches[0].section_eid != "sec_1" or _atom_text(request, matches[0]) != text:
             return None
         bound.append(matches[0])
@@ -9535,13 +9549,14 @@ def _list_retained_source_valid(c: ListCandidateV1) -> bool:
     if bound_ids != [v.atom_id for v in b]:
         return False
     by_id = {e.occurrence_id: e for e in entries}
-    child_ids: dict[str, list[str]] = {}
+    # Every entry is a key, so a childless entry has an explicit empty vector.
+    child_ids: dict[str, list[str]] = {e.occurrence_id: [] for e in entries}
     for e in entries:
         if e.parent_occurrence_id is not None:
             parent = by_id[e.parent_occurrence_id]
             if parent.node_kind is not FrozenSyntaxUnitKind.ELEMENT:
                 return False
-            child_ids.setdefault(parent.occurrence_id, []).append(e.occurrence_id)
+            child_ids[parent.occurrence_id].append(e.occurrence_id)
     section = by_id[j.section_occurrence_id]
     subsection = by_id.get(j.subsection_occurrence_id)
     intro = by_id.get(j.intro_occurrence_id)
@@ -9557,8 +9572,8 @@ def _list_retained_source_valid(c: ListCandidateV1) -> bool:
         or intro.parent_occurrence_id != subsection.occurrence_id
         or intro_p is None
         or intro_p.expanded_name != f"{{{AKN_NS}}}p"
-        or child_ids.get(intro.occurrence_id, []) != [intro_p.occurrence_id]
-        or child_ids.get(subsection.occurrence_id, [])
+        or child_ids[intro.occurrence_id] != [intro_p.occurrence_id]
+        or child_ids[subsection.occurrence_id]
         != [intro.occurrence_id] + [i.paragraph_occurrence_id for i in j.items]
     ):
         return False
@@ -9577,11 +9592,11 @@ def _list_retained_source_valid(c: ListCandidateV1) -> bool:
             or content_p.expanded_name != f"{{{AKN_NS}}}p"
         ):
             return False
-        item_children = child_ids.get(paragraph.occurrence_id, [])
+        item_children = child_ids[paragraph.occurrence_id]
         if len(item_children) != 2 or item_children[0] != label.occurrence_id:
             return False
         content = by_id[item_children[1]]
-        if content.expanded_name != f"{{{AKN_NS}}}content" or child_ids.get(content.occurrence_id, []) != [
+        if content.expanded_name != f"{{{AKN_NS}}}content" or child_ids[content.occurrence_id] != [
             content_p.occurrence_id
         ]:
             return False
@@ -12673,7 +12688,9 @@ def _check_table_list_evidence_account(
                 continue
             # Grammar alone is not a favorable claim (COMB-IMPL-FAV-2): require
             # the same nonblocking / list-favorable predicate on a readable span.
-            key_spans = spans_by_key.get((row.atom_id, row.relation_id), ())
+            span_key = (row.atom_id, row.relation_id)
+            # The span index holds only keys with at least one readable span.
+            key_spans = spans_by_key[span_key] if span_key in spans_by_key else []
             if any(
                 type(span.grammar_id) is str and span.grammar_id == _GRANT_GRID_GRAMMAR and not span.blocks_relation
                 for span in key_spans
