@@ -63,11 +63,6 @@ def _f4_duplicate_path_zero_capture_process(sparse_compiler_host):
         process,
         resolved_operations=(*process.resolved_operations, rop2),
         applied_members=full_members,
-        coalescence=replace(
-            process.coalescence,
-            input_items=full_emissions,
-            candidates=full_emissions,
-        ),
         candidate_admission=admission,
         emitted_operations=full_emissions,
         member_emission_captures=(),

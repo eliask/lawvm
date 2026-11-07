@@ -35,7 +35,6 @@ if TYPE_CHECKING:
     from lawvm.finland.apply_loop_state import (
         AppliedGroupMemberEvidence,
         AmendmentTransactionRollback,
-        FinlandTimelineHistoryCoalescenceResult,
         TimelineCandidateIdentityAdmission,
     )
     from lawvm.finland.checked_transition_history_ingress import (
@@ -65,7 +64,6 @@ if TYPE_CHECKING:
         OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0,
         SourceGroupBindingUnavailable,
     )
-    from lawvm.finland.fi_member_slot_scope_account import FiMemberSlotScopeAccount
     from lawvm.finland.process_acquisition import FiSourceWitnessProjection
     from lawvm.finland.fi_dry_run_admission_assessment import (
         FiAuthorizationAssessmentResult,
@@ -405,7 +403,6 @@ class FinlandCompositionProcessEvidence:
     returned_revision: int
     resolved_operations: tuple["ResolvedOp", ...]
     applied_members: tuple["AppliedGroupMemberEvidence", ...]
-    coalescence: "FinlandTimelineHistoryCoalescenceResult"
     candidate_admission: "TimelineCandidateIdentityAdmission"
     emitted_operations: tuple[LegalOperation, ...]
     member_emission_captures: tuple[FiAppliedMemberEmissionCapture | FiProjectedSparseMemberEmissionCapture, ...]
@@ -427,7 +424,6 @@ class FinlandCompositionProcessEvidence:
         from lawvm.finland.apply_loop_state import (
             AppliedGroupMemberEvidence,
             AmendmentTransactionRollback,
-            FinlandTimelineHistoryCoalescenceResult,
             TimelineCandidateIdentityAdmission,
         )
         from lawvm.finland.ops import ResolvedOp
@@ -463,8 +459,6 @@ class FinlandCompositionProcessEvidence:
             for member in self.applied_members
         ):
             raise TypeError("process composition applied members must be exact member evidence")
-        if type(self.coalescence) is not FinlandTimelineHistoryCoalescenceResult:
-            raise TypeError("process composition requires the exact coalescence result")
         if type(self.candidate_admission) is not TimelineCandidateIdentityAdmission:
             raise TypeError("process composition requires the exact candidate admission")
         if type(self.emitted_operations) is not tuple or not all(
@@ -1103,9 +1097,6 @@ class ProcessAmendmentSinks:
     ordinary_candidate_dossiers_out: list[
         "FiOrdinaryCandidateDossierResult | OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0"
     ] | None = None
-    # Evidence-only fixed 2022/526 member/slot/scope account.  Replay never
-    # consumes it and it carries no candidate, subject, or mutation authority.
-    fi_member_slot_accounts_out: list["FiMemberSlotScopeAccount"] | None = None
     # Evidence-only source-root projection from the real staged acquisition.
     # This is not consumed by replay or promotion admission.
     source_witness_projections_out: list["FiSourceWitnessProjection"] | None = None

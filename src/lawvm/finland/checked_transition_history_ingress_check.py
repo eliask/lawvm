@@ -4997,7 +4997,6 @@ def adapt_finland_parent_receiving_to_core_input(
                 )
                 applied_members.append(neutral_member)
                 fi_member_to_neutral.append((member, neutral_member))
-            coalescence = process_evidence.coalescence
             admission = process_evidence.candidate_admission
             from lawvm.finland.replay_history_emission import FiAppliedMemberEmissionCapture
 
@@ -5042,7 +5041,7 @@ def adapt_finland_parent_receiving_to_core_input(
                     continue
                 emitted_matches = tuple(
                     operation
-                    for operation in coalescence.input_items
+                    for operation in admission.input_items
                     if operation is capture.emitted_operation
                 )
                 if len(emitted_matches) != 1:
@@ -5099,7 +5098,7 @@ def adapt_finland_parent_receiving_to_core_input(
             )
             unmatched_emissions = tuple(
                 operation
-                for operation in coalescence.input_items
+                for operation in admission.input_items
                 if not any(operation is joined for joined in joined_emissions)
             )
             checked_wave = (
@@ -5112,8 +5111,6 @@ def adapt_finland_parent_receiving_to_core_input(
                 and not process_evidence.resolved_operations
                 and not process_evidence.applied_members
                 and not process_evidence.member_emission_captures
-                and not coalescence.input_items
-                and not coalescence.candidates
                 and not admission.input_items
                 and not admission.accepted_items
                 and not admission.rejected_items
@@ -5167,7 +5164,7 @@ def adapt_finland_parent_receiving_to_core_input(
                 if not any(operation is joined for joined in joined_final_emissions)
             )
             if unmatched_members or unmatched_emissions or unmatched_final_emissions or check_finland_emission_projection(process_evidence):
-                if not applied_members and not coalescence.input_items:
+                if not applied_members and not admission.input_items:
                     unresolved_reason = (
                         TimelineParentUnresolvedMemberEmissionReason.EMPTY_CAPTURE_NOT_ZERO
                     )
@@ -5196,20 +5193,18 @@ def adapt_finland_parent_receiving_to_core_input(
                     )
                 unresolved_population = TimelineParentUnresolvedMemberEmissionPopulation(
                     applied_members=tuple(applied_members),
-                    coalescence_input_operations=tuple(coalescence.input_items),
+                    coalescence_input_operations=tuple(admission.input_items),
                     emitted_operations=tuple(process_evidence.emitted_operations),
                     reason=unresolved_reason,
                     detail=unresolved_detail,
                 )
-            elif not applied_members and not coalescence.input_items:
+            elif not applied_members and not admission.input_items:
                 zero_output_empty_ordinary_interval = (
                     terminal.terminal_kind is FinlandParentSourceTerminalKind.ZERO_OUTPUT
                     and process_evidence.rollback is None
                     and not process_evidence.resolved_operations
                     and not process_evidence.applied_members
                     and not process_evidence.member_emission_captures
-                    and not coalescence.input_items
-                    and not coalescence.candidates
                     and not admission.input_items
                     and not admission.accepted_items
                     and not admission.rejected_items
@@ -5279,8 +5274,11 @@ def adapt_finland_parent_receiving_to_core_input(
                     row.op.lo for row in process_evidence.resolved_operations
                 ),
                 applied_members=tuple(applied_members),
-                coalescence_input_operations=tuple(coalescence.input_items),
-                coalesced_candidate_operations=tuple(coalescence.candidates),
+                # Finland merges no final candidates, so the core carrier's
+                # pre-merge and post-merge populations are both the
+                # admission input.
+                coalescence_input_operations=tuple(admission.input_items),
+                coalesced_candidate_operations=tuple(admission.input_items),
                 admission_input_operations=tuple(admission.input_items),
                 admission_accepted_operations=tuple(admission.accepted_items),
                 admission_rejections=tuple(
@@ -6167,8 +6165,6 @@ def check_finland_parent_neutral_original_copy(
                     and not process_evidence.resolved_operations
                     and not process_evidence.applied_members
                     and not process_evidence.member_emission_captures
-                    and not process_evidence.coalescence.input_items
-                    and not process_evidence.coalescence.candidates
                     and not process_evidence.candidate_admission.input_items
                     and not process_evidence.candidate_admission.accepted_items
                     and not process_evidence.candidate_admission.rejected_items
@@ -6753,12 +6749,12 @@ def check_finland_parent_neutral_original_copy(
             same_references(
                 "source_terminals.coalescence_input_operations",
                 execution_evidence.coalescence_input_operations,
-                process_evidence.coalescence.input_items,
+                process_evidence.candidate_admission.input_items,
             )
             same_references(
                 "source_terminals.coalesced_candidate_operations",
                 execution_evidence.coalesced_candidate_operations,
-                process_evidence.coalescence.candidates,
+                process_evidence.candidate_admission.input_items,
             )
             same_references(
                 "source_terminals.admission_input_operations",
@@ -6887,13 +6883,13 @@ def check_finland_parent_neutral_original_copy(
                     )
                 coalescence_capture_matches = tuple(
                     operation
-                    for operation in process_evidence.coalescence.input_items
+                    for operation in process_evidence.candidate_admission.input_items
                     if operation is capture.emitted_operation
                 )
                 if len(coalescence_capture_matches) != 1:
                     refuse(
                         "source_terminals.member_emission_captures.emitted_operation",
-                        "captured emission is missing or ambiguous in the actual coalescence input population",
+                        "captured emission is missing or ambiguous in the actual admission input population",
                     )
                 if type(capture.projection) not in (
                     FiLandedMemberPayloadProjection,

@@ -3516,7 +3516,7 @@ def _run_parent_receiving_replay(
                                     ),
                                     sum(
                                         operation is capture.emitted_operation
-                                        for operation in terminal.process_evidence.coalescence.input_items
+                                        for operation in terminal.process_evidence.candidate_admission.input_items
                                     ),
                                     type(
                                         ingress_check._finland_parent_member_emission_correspondence_from_capture(
@@ -18934,7 +18934,7 @@ def test_fi_projection_empty_with_incomplete_ordinary_coverage_still_core_refuse
     _assert_unresolved_reference_custody(
         execution,
         expected_constructed_members=process.applied_members,
-        expected_coalescence=process.coalescence.input_items,
+        expected_coalescence=process.candidate_admission.input_items,
         expected_emissions=process.emitted_operations,
     )
     core_findings = _findings(execution)
@@ -18947,6 +18947,315 @@ def test_fi_projection_empty_with_incomplete_ordinary_coverage_still_core_refuse
         )
         for code, path, detail in core_findings
     ), core_findings
+
+
+def _direct_two_wave_parent_candidate() -> tuple[
+    FinlandParentSourcePopulation,
+    FinlandParentCompositionReceivingCandidate,
+]:
+    """Retain the direct two-wave parent candidate at product assembly.
+
+    ``assemble_replay_products`` refuses this synthetic parent at the
+    transparent-family gate before ``build_replay_products``.  The fold has
+    already retained the candidate.  That gate refusal is the witness-assembly
+    failure of ``_build_parent_positive_two_wave_witness``; it is not a
+    population-copy result.
+    """
+
+    from lawvm.finland.transparent_direct_section_family_assembly import (
+        TransparentDirectSectionFamilyAssemblyRefusal,
+    )
+
+    captured: list[ReplayProductAssemblyRequest] = []
+    real_assembly = replay_entrypoint_module.assemble_replay_products
+
+    def capture_assembly(
+        request: ReplayProductAssemblyRequest,
+    ) -> ReplayProducts:
+        captured.append(request)
+        return real_assembly(request)
+
+    witness: _ParentReceivingPositiveWitness | None = None
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr(
+        replay_entrypoint_module,
+        "assemble_replay_products",
+        capture_assembly,
+    )
+    try:
+        try:
+            witness = _build_parent_positive_two_wave_witness()
+        except TransparentDirectSectionFamilyAssemblyRefusal:
+            if len(captured) != 1:
+                raise AssertionError(
+                    "family-gate refusal lost the retained parent assembly request"
+                ) from None
+            signals = captured[0].signals
+            population = signals.parent_source_population
+            candidate = signals.parent_receiving_candidate
+            if population is None or candidate is None:
+                raise AssertionError(
+                    "family-gate refusal dropped the retained parent candidate"
+                )
+            return population, candidate
+    finally:
+        monkeypatch.undo()
+    if witness is None:
+        raise AssertionError("two-wave parent replay returned no witness")
+    agreement = witness.finland_agreement
+    return agreement.expected_population, agreement.candidate
+
+
+def _checked_terminal_with_rejected_admission(
+    candidate: FinlandParentCompositionReceivingCandidate,
+) -> FinlandParentCompositionReceivingCandidate:
+    """Place a real rejected candidate ledger on the checked synthetic source.
+
+    The live checked terminal's admission is empty, so a drop, an addition,
+    or a reorder would not be observable.  ``admit_final_timeline_candidates``
+    withholds the whole ledger when any identity is blank.  Both Core
+    population fields must still carry those rejected input items.
+    """
+
+    from lawvm.core.ir import LegalAddress, LegalOperation
+    from lawvm.core.semantic_types import StructuralAction
+    from lawvm.finland.apply_loop_state import admit_final_timeline_candidates
+
+    checked_indexes = tuple(
+        index
+        for index, terminal in enumerate(candidate.source_terminals)
+        if terminal.source_work_id == "2099/17"
+        and terminal.terminal_kind is FinlandParentSourceTerminalKind.CHECKED
+        and terminal.process_evidence is not None
+    )
+    if len(checked_indexes) != 1:
+        raise AssertionError("direct two-wave parent lacks its checked synthetic source")
+    index = checked_indexes[0]
+    terminal = candidate.source_terminals[index]
+    process = terminal.process_evidence
+    assert process is not None
+    kept = LegalOperation(
+        op_id="kept-candidate",
+        sequence=0,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(("section", "3"),)),
+    )
+    blank = LegalOperation(
+        op_id="",
+        sequence=1,
+        action=StructuralAction.REPEAL,
+        target=LegalAddress(path=(("section", "4"),)),
+    )
+    admission = admit_final_timeline_candidates((kept, blank), amendment_id="2099/17")
+    if admission.accepted_items or len(admission.rejected_items) != 2:
+        raise AssertionError("blank identity did not withhold the whole candidate ledger")
+    if tuple(row.item for row in admission.rejected_items) != admission.input_items:
+        raise AssertionError("rejected ledger lost the input-item references")
+    process = dataclasses.replace(process, candidate_admission=admission)
+    terminal = dataclasses.replace(terminal, process_evidence=process)
+    terminals = list(candidate.source_terminals)
+    terminals[index] = terminal
+    return dataclasses.replace(candidate, source_terminals=tuple(terminals))
+
+
+def _admission_population_projection(
+    population: FinlandParentSourcePopulation,
+    candidate: FinlandParentCompositionReceivingCandidate,
+) -> tuple[
+    FinlandParentCompositionReceivingCheckResult,
+    ingress_check.FiParentNeutralProjection,
+]:
+    receiver = ingress_check.check_finland_parent_composition_receiving(
+        expected_population=population,
+        candidate=candidate,
+        prepared_input_relation=None,
+    )
+    projection = ingress_check.adapt_finland_parent_receiving_to_core_input(receiver)
+    return receiver, projection
+
+
+def _admission_population_copy_findings(
+    *,
+    population: FinlandParentSourcePopulation,
+    candidate: FinlandParentCompositionReceivingCandidate,
+    receiver: FinlandParentCompositionReceivingCheckResult,
+    projection: ingress_check.FiParentNeutralProjection,
+) -> tuple[FinlandParentReceivingFinding, ...]:
+    """The original-copy checker ``build_replay_products`` calls."""
+
+    return ingress_check.check_finland_parent_neutral_original_copy(
+        expected_population=population,
+        candidate=candidate,
+        receiver_result=receiver,
+        prepared_input_relation=None,
+        proposed_input=projection.receiving_input,
+        emission_bindings=projection.emission_bindings,
+        source_bindings=projection.source_bindings,
+    )
+
+
+def _replace_checked_execution(
+    projection: ingress_check.FiParentNeutralProjection,
+    execution: TimelineParentProcessExecutionEvidence,
+) -> ingress_check.FiParentNeutralProjection:
+    checked_indexes = tuple(
+        index
+        for index, terminal in enumerate(projection.receiving_input.source_terminals)
+        if terminal.source_work_id == "2099/17"
+        and terminal.execution_evidence is not None
+    )
+    if len(checked_indexes) != 1:
+        raise AssertionError("neutral projection lost the checked synthetic source")
+    index = checked_indexes[0]
+    original = projection.receiving_input.source_terminals[index]
+    replaced = replace_parent_process_terminal(original, execution_evidence=execution)
+    terminals = list(projection.receiving_input.source_terminals)
+    terminals[index] = replaced
+    bindings = tuple(
+        dataclasses.replace(binding, neutral_terminal=replaced) if bind_index == index else binding
+        for bind_index, binding in enumerate(projection.source_bindings)
+    )
+    return dataclasses.replace(
+        projection,
+        receiving_input=dataclasses.replace(
+            projection.receiving_input,
+            source_terminals=tuple(terminals),
+        ),
+        source_bindings=bindings,
+    )
+
+
+def test_admission_input_population_reaches_original_copy_consumer() -> None:
+    """Both Core population fields are ``admission.input_items``, including rejections.
+
+    Finland no longer coalesces a separate candidate population.  The adapter
+    assigns ``coalescence_input_operations`` and
+    ``coalesced_candidate_operations`` from the admission input.  A rejected
+    item stays in that input and stays out of the accepted population.  The
+    original-copy checker refuses a dropped item, an added item, a reordered
+    population, and a rejected item counted as accepted.
+    """
+
+    population, candidate = _direct_two_wave_parent_candidate()
+    candidate = _checked_terminal_with_rejected_admission(candidate)
+    checked = next(
+        terminal
+        for terminal in candidate.source_terminals
+        if terminal.source_work_id == "2099/17"
+    )
+    process = checked.process_evidence
+    assert process is not None
+    admission = process.candidate_admission
+    receiver, projection = _admission_population_projection(population, candidate)
+    execution = next(
+        terminal.execution_evidence
+        for terminal in projection.receiving_input.source_terminals
+        if terminal.source_work_id == "2099/17"
+    )
+    assert execution is not None
+    assert execution.coalescence_input_operations == admission.input_items
+    assert execution.coalesced_candidate_operations == admission.input_items
+    assert all(
+        left is right
+        for left, right in zip(
+            execution.coalescence_input_operations,
+            admission.input_items,
+            strict=True,
+        )
+    )
+    assert all(
+        left is right
+        for left, right in zip(
+            execution.coalesced_candidate_operations,
+            admission.input_items,
+            strict=True,
+        )
+    )
+    assert execution.admission_accepted_operations == ()
+    assert tuple(row.operation for row in execution.admission_rejections) == (
+        admission.input_items
+    )
+    positive = _admission_population_copy_findings(
+        population=population,
+        candidate=candidate,
+        receiver=receiver,
+        projection=projection,
+    )
+    assert positive == ()
+    items = execution.coalescence_input_operations
+    assert len(items) == 2
+    added = dataclasses.replace(items[0])
+    assert added == items[0] and added is not items[0]
+    rejected_item = admission.rejected_items[0].item
+    assert rejected_item is items[0]
+    cases = (
+        (
+            "dropped",
+            dataclasses.replace(
+                execution,
+                coalescence_input_operations=items[1:],
+                coalesced_candidate_operations=items[1:],
+            ),
+            (
+                "source_terminals.coalescence_input_operations",
+                "source_terminals.coalesced_candidate_operations",
+            ),
+            "proposed population omitted or duplicated original occurrences",
+        ),
+        (
+            "added",
+            dataclasses.replace(
+                execution,
+                coalescence_input_operations=(*items, added),
+                coalesced_candidate_operations=(*items, added),
+            ),
+            (
+                "source_terminals.coalescence_input_operations",
+                "source_terminals.coalesced_candidate_operations",
+            ),
+            "proposed population omitted or duplicated original occurrences",
+        ),
+        (
+            "reordered",
+            dataclasses.replace(
+                execution,
+                coalescence_input_operations=(items[1], items[0]),
+                coalesced_candidate_operations=(items[1], items[0]),
+            ),
+            (
+                "source_terminals.coalescence_input_operations",
+                "source_terminals.coalesced_candidate_operations",
+            ),
+            "proposed reference population changed original order",
+        ),
+        (
+            "rejected_counted_as_accepted",
+            dataclasses.replace(
+                execution,
+                admission_accepted_operations=(rejected_item,),
+            ),
+            ("source_terminals.admission_accepted_operations",),
+            "proposed population omitted or duplicated original occurrences",
+        ),
+    )
+    for case_name, corrupted, paths, detail in cases:
+        findings = _admission_population_copy_findings(
+            population=population,
+            candidate=candidate,
+            receiver=receiver,
+            projection=_replace_checked_execution(projection, corrupted),
+        )
+        for path in paths:
+            assert any(
+                finding.code is FinlandParentReceivingFindingCode.SOURCE_PROCESS_JOIN
+                and finding.path == f"neutral_original_copy.{path}"
+                and detail in finding.detail
+                for finding in findings
+            ), (
+                case_name,
+                path,
+                tuple((finding.path, finding.detail) for finding in findings),
+            )
 
 
 def test_unassigned_sparse_profile_rejects_complete_subsection_rop() -> None:
@@ -22340,7 +22649,6 @@ def test_nonzero_wave_conserves_checked_wave_and_parser_origin_accounts(
 
     from lawvm.finland import replay_products as product_owner
     from lawvm.finland.apply_loop_state import (
-        FinlandTimelineHistoryCoalescenceResult,
         admit_final_timeline_candidates,
     )
     from lawvm.finland.parser_operation_partition_check import (
@@ -22371,13 +22679,6 @@ def test_nonzero_wave_conserves_checked_wave_and_parser_origin_accounts(
         returned_revision=initial_rev,
         resolved_operations=(),
         applied_members=(),
-        coalescence=FinlandTimelineHistoryCoalescenceResult(
-            input_items=(),
-            candidates=(),
-            recognizer_accounts=(),
-            snapshot_ownership_accounts=(),
-            source_complete_scaffold_accounts=(),
-        ),
         candidate_admission=admit_final_timeline_candidates(
             (),
             amendment_id=outside_t.source_work_id,

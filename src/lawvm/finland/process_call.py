@@ -27,7 +27,6 @@ if TYPE_CHECKING:
         OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0,
         SourceGroupBindingUnavailable,
     )
-    from lawvm.finland.fi_member_slot_scope_account import FiMemberSlotScopeAccount
     from lawvm.finland.process_acquisition import FiSourceWitnessProjection
     from lawvm.finland.fi_candidate_account import FiCandidateAccountResult
     from lawvm.finland.fi_candidate_qualification import (
@@ -172,7 +171,6 @@ class ResolvedProcessAmendmentCall:
     ordinary_candidate_dossiers_out: list[
         "FiOrdinaryCandidateDossierResult | OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0"
     ] | None
-    fi_member_slot_accounts_out: list["FiMemberSlotScopeAccount"] | None
     source_witness_projections_out: list["FiSourceWitnessProjection"] | None
     # Private returned-owner carrier for the exact staged source-read account.
     source_read_results_out: list["SourceReadResult"] | None
@@ -275,7 +273,6 @@ def resolve_process_amendment_call(
             "ordinary_candidate_dossiers_out",
             sinks.ordinary_candidate_dossiers_out,
         ),
-        ("fi_member_slot_accounts_out", sinks.fi_member_slot_accounts_out),
         (
             "source_witness_projections_out",
             sinks.source_witness_projections_out,
@@ -454,7 +451,6 @@ def resolve_process_amendment_call(
             sinks.source_group_binding_results_out
         ),
         ordinary_candidate_dossiers_out=sinks.ordinary_candidate_dossiers_out,
-        fi_member_slot_accounts_out=sinks.fi_member_slot_accounts_out,
         source_witness_projections_out=sinks.source_witness_projections_out,
         source_read_results_out=sinks.source_read_results_out,
         draft_occurrence_scopes_out=sinks.draft_occurrence_scopes_out,

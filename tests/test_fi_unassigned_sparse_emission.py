@@ -931,7 +931,6 @@ def _sparse_receiving_result(host, capture):
         returned_revision=member.process_after_revision,
         resolved_operations=(member.source_rop,),
         applied_members=(member,),
-        coalescence=replace(process.coalescence, input_items=operations, candidates=operations),
         candidate_admission=admit_final_timeline_candidates(operations, amendment_id="2013/910"),
         emitted_operations=operations,
         member_emission_captures=(capture,),
@@ -1107,11 +1106,6 @@ def _assert_rejected_candidate_with_final_pair_refuses(sparse_compiler_host, dia
         process,
         returned_state=process.attempted_state,
         returned_revision=process.attempted_revision,
-        coalescence=replace(
-            process.coalescence,
-            input_items=full_candidates,
-            candidates=full_candidates,
-        ),
         candidate_admission=admission,
         emitted_operations=accepted_finals,
         emission_projection_account=account,
@@ -1560,11 +1554,6 @@ def test_local_capture_success_does_not_shrink_unjoined_terminal_account(sparse_
         process,
         resolved_operations=(*process.resolved_operations, rop2),
         applied_members=full_members,
-        coalescence=replace(
-            process.coalescence,
-            input_items=full_emissions,
-            candidates=full_emissions,
-        ),
         candidate_admission=admission,
         emitted_operations=full_emissions,
         unjoined_emission_population=emission.FiUnjoinedEmissionPopulationResidual(
@@ -1633,11 +1622,6 @@ def test_emitted_only_unmatched_operation_refuses_fi_and_core_with_full_account_
     admission = admit_final_timeline_candidates(full_emissions, amendment_id="2013/910")
     process = replace(
         process,
-        coalescence=replace(
-            process.coalescence,
-            input_items=full_emissions,
-            candidates=full_emissions,
-        ),
         candidate_admission=admission,
         emitted_operations=full_emissions,
         unjoined_emission_population=full_unjoined,
@@ -1685,8 +1669,6 @@ def test_duplicate_emitted_operation_population_rows_refuse_with_full_account_re
         applied_members=process.applied_members,
         emitted_operations=duplicate_emissions,
     )
-    object.__setattr__(process.coalescence, "input_items", duplicate_emissions)
-    object.__setattr__(process.coalescence, "candidates", duplicate_emissions)
     object.__setattr__(process, "emitted_operations", duplicate_emissions)
     object.__setattr__(process, "unjoined_emission_population", full_unjoined)
     receiver = _replace_process_on_receiver(receiver, process)
@@ -1735,11 +1717,6 @@ def test_reordered_unjoined_population_rows_still_refuse(sparse_compiler_host):
         process,
         resolved_operations=(*process.resolved_operations, rop2),
         applied_members=full_members,
-        coalescence=replace(
-            process.coalescence,
-            input_items=full_emissions,
-            candidates=full_emissions,
-        ),
         candidate_admission=admission,
         emitted_operations=full_emissions,
         unjoined_emission_population=honest_unjoined,

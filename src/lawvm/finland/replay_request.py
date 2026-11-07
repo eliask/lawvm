@@ -43,10 +43,6 @@ if TYPE_CHECKING:
         OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0,
         SourceGroupBindingUnavailable,
     )
-    from lawvm.finland.fi_member_slot_scope_account import (
-        FiMemberSlotGroupApplyAccount,
-        FiMemberSlotScopeAccount,
-    )
     from lawvm.finland.promotion_apply_occurrence import (
         FiPromotionApplyOccurrence,
     )
@@ -112,7 +108,6 @@ class ReplayCapturePolicy:
 
     source_group_bindings: bool = False
     ordinary_candidate_dossiers: bool = False
-    fi_member_slot_accounts: bool = False
     fi_creation_population: bool = False
 
 
@@ -189,11 +184,6 @@ class ReplayXmlSinks:
     ordinary_candidate_dossiers_out: list[
         "FiOrdinaryCandidateDossierResult | OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0"
     ] | None = None
-    # Evidence-only fixed S2 member/slot/scope account sink.
-    fi_member_slot_accounts_out: list["FiMemberSlotScopeAccount"] | None = None
-    # Evidence-only group-local S2 apply account. It composes the existing
-    # member account with apply-owned occurrences and never authorizes replay.
-    fi_member_slot_group_apply_accounts_out: list["FiMemberSlotGroupApplyAccount"] | None = None
     source_witness_projections_out: list["FiSourceWitnessProjection"] | None = None
     promotion_apply_occurrences_out: list["FiPromotionApplyOccurrence"] | None = None
     # Evidence-only A6 sequential account derived from the real A3/A5 dossier
@@ -262,8 +252,6 @@ class ResolvedReplayXmlCall:
     ordinary_candidate_dossiers_out: list[
         "FiOrdinaryCandidateDossierResult | OrdinaryCandidateDossierObservationUnavailableForAmendmentVerticalV0"
     ] | None
-    fi_member_slot_accounts_out: list["FiMemberSlotScopeAccount"] | None
-    fi_member_slot_group_apply_accounts_out: list["FiMemberSlotGroupApplyAccount"] | None
     source_witness_projections_out: list["FiSourceWitnessProjection"] | None
     promotion_apply_occurrences_out: list["FiPromotionApplyOccurrence"] | None
     ordinary_operation_account_results_out: list["FiOrdinaryOperationBatchResult"] | None
@@ -343,8 +331,6 @@ def _call_replay_xml_unsuppressed(
         or sinks.draft_timeline_pit_inclusions_out is not None
         or sinks.source_group_binding_results_out is not None
         or sinks.ordinary_candidate_dossiers_out is not None
-        or sinks.fi_member_slot_accounts_out is not None
-        or sinks.fi_member_slot_group_apply_accounts_out is not None
         or sinks.source_witness_projections_out is not None
         or sinks.promotion_apply_occurrences_out is not None
         or sinks.ordinary_operation_account_results_out is not None
@@ -494,16 +480,6 @@ def resolve_replay_xml_request(
         raise TypeError(
             "ordinary_candidate_dossiers capture requires a typed output sink"
         )
-    if policy.fi_member_slot_accounts and not any(
-        sink is not None
-        for sink in (
-            sinks.fi_member_slot_accounts_out,
-            sinks.fi_member_slot_group_apply_accounts_out,
-        )
-    ):
-        raise TypeError(
-            "fi_member_slot_accounts capture requires a typed output sink"
-        )
     if policy.fi_creation_population and not any(
         sink is not None
         for sink in (
@@ -523,8 +499,6 @@ def resolve_replay_xml_request(
             sinks.source_group_binding_results_out,
         ),
         ("ordinary_candidate_dossiers_out", sinks.ordinary_candidate_dossiers_out),
-        ("fi_member_slot_accounts_out", sinks.fi_member_slot_accounts_out),
-        ("fi_member_slot_group_apply_accounts_out", sinks.fi_member_slot_group_apply_accounts_out),
         ("source_witness_projections_out", sinks.source_witness_projections_out),
         ("promotion_apply_occurrences_out", sinks.promotion_apply_occurrences_out),
         (
@@ -598,8 +572,6 @@ def resolve_replay_xml_request(
             sinks.source_group_binding_results_out
         ),
         ordinary_candidate_dossiers_out=sinks.ordinary_candidate_dossiers_out,
-        fi_member_slot_accounts_out=sinks.fi_member_slot_accounts_out,
-        fi_member_slot_group_apply_accounts_out=sinks.fi_member_slot_group_apply_accounts_out,
         source_witness_projections_out=sinks.source_witness_projections_out,
         promotion_apply_occurrences_out=sinks.promotion_apply_occurrences_out,
         ordinary_operation_account_results_out=(

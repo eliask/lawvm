@@ -403,28 +403,6 @@ def test_call_replay_xml_legacy_fallback_rejects_ordinary_account_sink() -> None
         )
 
 
-def test_call_replay_xml_legacy_fallback_rejects_s2_account_sink() -> None:
-    def legacy_replay_xml(
-        sid: str,
-        **_kwargs: object,
-    ) -> str:
-        return sid
-
-    with pytest.raises(
-        TypeError,
-        match="typed replay_xml boundary",
-    ):
-        call_replay_xml(
-            legacy_replay_xml,
-            request=ReplayXmlRequest(
-                parent_id="2021/978",
-                mode="legal_pit",
-                quiet=True,
-            ),
-            sinks=ReplayXmlSinks(fi_member_slot_accounts_out=[]),
-        )
-
-
 def test_call_replay_xml_legacy_fallback_rejects_crosswalk_residual_sink() -> None:
     def legacy_replay_xml(
         sid: str,

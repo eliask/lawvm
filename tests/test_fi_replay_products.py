@@ -1,7 +1,7 @@
+from collections.abc import Iterator
 import copy
 import datetime as dt
 import hashlib
-from collections.abc import Mapping
 from contextlib import redirect_stdout
 from dataclasses import dataclass, fields, replace as dc_replace
 from io import StringIO
@@ -31,17 +31,16 @@ from lawvm.core.effect_lifecycle import (
 )
 from lawvm.core.ir_helpers import irnode_to_text
 from lawvm.core.ir_helpers import irnode_content_hash
-from lawvm.core.compile_result import SourcePathology
+from lawvm.core.compile_result import SourcePathology, StrictProfile
 from lawvm.core.tree_ops import check_invariants
 from lawvm.core.ir import LegalOperation
 from lawvm.core.ir import TargetVersionDependency
 from lawvm.core.parse_witness import ParseWitness
-from lawvm.core.phase_result import Finding
 from lawvm.core.stage_result import StageResult
 from lawvm.finland.replay_products import FiMaterializedTimelinePopulationProjection
 from lawvm.core.provenance import MigrationEvent
 from lawvm.core.mutation_events import MutationEvent
-from lawvm.core.operation_calculus import project_operation_identity_population
+from lawvm.core.operation_calculus import project_operation_identity
 from lawvm.core.recovery_kind import RecoveryKind
 from lawvm.core.temporal import (
     TemporalEvent,
@@ -68,17 +67,14 @@ from lawvm.finland.process_temporal_postprocessing import (
 )
 from tests.corpus_pin_helpers import replay_xml_for_test
 from lawvm.core.timeline import compile_timelines
+from lawvm.core.timeline import compile_timelines_ex
+from lawvm.core.timeline_occurrence import TimelineProducerIdentityCollisionError
 from lawvm.core.timeline import materialize_pit_ex
 from lawvm.core.timeline import select_active_version
 from lawvm.core.timeline import materialize_pit
-from lawvm.core.timeline_occurrence import (
-    _closed_address_projection_value,
-    _full_provision_version_projection,
-)
 from lawvm.core.timeline_results import (
     MaterializationLineagePlan,
     TimelineParentCompositionReceivingInput,
-    Timelines,
     TombstoneRecord,
 )
 from lawvm.core.write_receipt import DivergenceKind, WriteReceipt
@@ -131,21 +127,8 @@ from lawvm.finland.process_request import ProcessAmendmentRequest
 from lawvm.finland.process_result_builder import ProcessAmendmentSinks
 from lawvm.finland.johtolause.totality import ParseTotalityPolicy
 from lawvm.core.timeline_addresses import _retarget_root_node
-from lawvm.core.timeline_addresses import legal_address_identity_token
-from lawvm.finland.apply_loop_state import (
-    FI_TIMELINE_HISTORY_RECOGNIZER_EFFECT_COALESCENCE_FINDING_KIND,
-    FI_TIMELINE_HISTORY_SNAPSHOT_OWNERSHIP_ASYMMETRY_FINDING_KIND,
-    FI_TIMELINE_HISTORY_SOURCE_COMPLETE_SCAFFOLD_MERGE_FINDING_KIND,
-    FinlandTimelineHistoryMigrationSubject,
-    finland_timeline_history_migration_manifest,
-)
+from lawvm.finland.apply_loop_state import TimelineCandidateIdentityAdmission
 from tests.corpus_pin_helpers import pinned_replay
-from tests.test_frontend_compatibility_manifest_liveness import (
-    CompatibilityLane,
-    CompatibilityManifestEntry,
-    CompatibilityManifestReachabilityWitness,
-    require_compatibility_manifest_reachability,
-)
 from lawvm.finland.statute import ReplayResult, ReplayState, StatuteContext
 from lawvm.finland.xml_ir import fi_xml_to_ir_node
 from lawvm.substrate.canonical_json import JsonValue, canonical_json_bytes
@@ -712,39 +695,10 @@ def test_reduced_products_recompile_absence_context_from_raw_and_warm_preview(
     assert cached_context.compile_context_root == raw_context.compile_context_root
 
 
-def _canonical_full_timeline_history_bytes(timelines: Timelines) -> bytes:
-    """Match the accepted adjudication's complete serving-history projection."""
-
-    rows: list[dict[str, JsonValue]] = []
-    for address, timeline in timelines.items():
-        rows.append(
-            {
-                "address": _closed_address_projection_value(address),
-                "versions": [
-                    _full_provision_version_projection(version)
-                    for version in timeline.versions
-                ],
-            }
-        )
-    rows.sort(key=lambda row: canonical_json_bytes(row["address"]))
-    return canonical_json_bytes(cast(JsonValue, rows))
-
-
 def _canonical_materialized_ir_bytes(node: IRNode) -> bytes:
     return canonical_json_bytes(cast(JsonValue, node.to_jsonable_dict()))
 
 
-def _finding_emissions(finding: Finding) -> tuple[Mapping[str, Any], ...]:
-    emissions = finding.detail.get("emissions")
-    assert type(emissions) is tuple
-    assert all(isinstance(emission, Mapping) for emission in emissions)
-    return cast(tuple[Mapping[str, Any], ...], emissions)
-
-
-def _finding_operation(emission: Mapping[str, Any]) -> Mapping[str, Any]:
-    operation = emission.get("operation")
-    assert isinstance(operation, Mapping)
-    return cast(Mapping[str, Any], operation)
 
 def test_fi_label_norm_fast_path_keeps_trailing_decoration_contract() -> None:
     from lawvm.finland.replay_products import fi_label_norm
@@ -3375,111 +3329,6 @@ def test_replay_xml_cross_layout_wrapper_exclusion_reaches_full_process() -> Non
     assert hashlib.sha256(materialized_bytes).hexdigest() == (
         "779563ddeb2db0ae73df5112e4278dffae6ff735dfedaa411ea511c15074f040"
     )
-    assert replay.timelines is not None
-    timeline_bytes = _canonical_full_timeline_history_bytes(replay.timelines)
-    assert len(timeline_bytes) == 759_126
-    assert hashlib.sha256(timeline_bytes).hexdigest() == (
-        "c1299de5d0c7d054fa8144d32a010b33c98e3230f4731b1bdabac4fbc7426107"
-    )
-
-    expected_history_rows = {
-        "chapter:3/section:26a": (
-            LegalAddress(path=(("chapter", "3"), ("section", "26a"))),
-            "2015/263",
-            "landed_exact_timeline_vts_repeal_P_26a",
-            3,
-            "fi-recovery:2015/263:f81f12038aad598d4f2f",
-        ),
-        "chapter:3/section:27a": (
-            LegalAddress(path=(("chapter", "3"), ("section", "27a"))),
-            "2005/937",
-            "landed_exact_timeline_vts_repeal_P_27a",
-            1,
-            "fi-recovery:2005/937:752162084690f526830e",
-        ),
-        "chapter:3/section:27b": (
-            LegalAddress(path=(("chapter", "3"), ("section", "27b"))),
-            "2005/937",
-            "landed_exact_timeline_vts_repeal_P_27b",
-            2,
-            "fi-recovery:2005/937:1023cf3fc4c64ea8bea8",
-        ),
-        "chapter:3/section:27c": (
-            LegalAddress(path=(("chapter", "3"), ("section", "27c"))),
-            "2005/937",
-            "landed_exact_timeline_vts_repeal_P_27c",
-            3,
-            "fi-recovery:2005/937:1c5e9d210545ce7058ea",
-        ),
-    }
-    history_findings = tuple(
-        finding
-        for finding in replay.findings
-        if finding.kind == "TIME.FI_RECOGNIZER_EFFECT_HISTORY_COALESCED"
-    )
-    assert len(history_findings) == 4
-    findings_by_target = {
-        cast(str, finding.detail["target"]): finding
-        for finding in history_findings
-    }
-    assert set(findings_by_target) == set(expected_history_rows)
-    for target, (
-        address,
-        source_statute,
-        retained_op_id,
-        retained_sequence,
-        coalesced_op_id,
-    ) in expected_history_rows.items():
-        finding = findings_by_target[target]
-        assert finding.source_statute == source_statute
-        assert finding.detail["rule_id"] == (
-            "fi.timeline_history.recognizer_effect_coalescence.v1"
-        )
-        assert finding.detail["input_emission_count"] == 2
-        assert finding.detail["retained_version_count"] == 1
-        assert finding.detail["coalesced_duplicate_count"] == 1
-        assert finding.detail["contract_status"] == (
-            "process_local_pending_owner_freeze_ratification"
-        )
-        assert finding.detail["replay_authorized"] is False
-        emissions = {
-            cast(str, emission["disposition"]): emission
-            for emission in _finding_emissions(finding)
-        }
-        assert set(emissions) == {"retained", "coalesced"}
-        retained = emissions["retained"]
-        coalesced = emissions["coalesced"]
-        assert retained["recognizer_rule_id"] == "fi.repeal_vts_voimaantulo"
-        assert coalesced["recognizer_rule_id"] == (
-            "fi.recovery.uncovered_kumotaan"
-        )
-        assert retained["effect_id"] == coalesced["effect_id"]
-        retained_operation = _finding_operation(retained)
-        coalesced_operation = _finding_operation(coalesced)
-        assert retained_operation["op_id"] == retained_op_id
-        assert retained_operation["sequence"] == retained_sequence
-        assert coalesced_operation["op_id"] == coalesced_op_id
-        assert retained_operation["source"] == coalesced_operation["source"]
-
-        source_versions = tuple(
-            version
-            for version in replay.timelines[address].versions
-            if version.source is not None
-            and version.source.statute_id == source_statute
-            and version.replay_origin is not None
-            and version.replay_origin.action is StructuralAction.REPEAL
-        )
-        assert len(source_versions) == 1
-        version = source_versions[0]
-        assert version.replay_origin is not None
-        assert version.replay_origin.op_id == retained_op_id
-        assert version.operation_sequence == retained_sequence
-        assert version.snapshot_ownership == "tombstone"
-        assert select_active_version(
-            replay.timelines[address],
-            version.effective,
-        ) is version
-
     wrapper_exclusions = tuple(
         finding
         for finding in replay.findings
@@ -6743,107 +6592,6 @@ def test_replay_xml_2009_617_moves_sections_39_to_41_into_inserted_chapter_4a() 
     assert hashlib.sha256(materialized_bytes).hexdigest() == (
         "d49444b24206911c340c1e7b81f10f95cf1715ced5a736636379da75efcfcd58"
     )
-    assert replay.timelines is not None
-    timeline_bytes = _canonical_full_timeline_history_bytes(replay.timelines)
-    assert len(timeline_bytes) == 698_675
-    assert hashlib.sha256(timeline_bytes).hexdigest() == (
-        "7c7cc09c5727a8f46a9fcd29141e4d32914e3174947f0474cdbc99e140b1b860"
-    )
-
-    expected_history_rows = {
-        "chapter:4a/section:39": (
-            LegalAddress(path=(("chapter", "4a"), ("section", "39"))),
-            "uncov_chapter_migrated_section_snapshot_4a_39",
-            "landed_recovery_timeline_op_41",
-        ),
-        "chapter:4a/section:40": (
-            LegalAddress(path=(("chapter", "4a"), ("section", "40"))),
-            "uncov_chapter_migrated_section_snapshot_4a_40",
-            "landed_recovery_timeline_op_42",
-        ),
-        "chapter:4a/section:41": (
-            LegalAddress(path=(("chapter", "4a"), ("section", "41"))),
-            "uncov_chapter_migrated_section_snapshot_4a_41",
-            "landed_recovery_timeline_op_43",
-        ),
-    }
-    history_findings = tuple(
-        finding
-        for finding in replay.findings
-        if finding.kind == "TIME.FI_SNAPSHOT_OWNERSHIP_ASYMMETRY_MERGED"
-    )
-    assert len(history_findings) == 3
-    findings_by_target = {
-        cast(str, finding.detail["target"]): finding
-        for finding in history_findings
-    }
-    assert set(findings_by_target) == set(expected_history_rows)
-    for target, (
-        address,
-        retained_op_id,
-        coalesced_op_id,
-    ) in expected_history_rows.items():
-        finding = findings_by_target[target]
-        assert finding.source_statute == "2016/533"
-        assert finding.detail["rule_id"] == (
-            "fi.timeline_history.snapshot_ownership_asymmetry_merge.v1"
-        )
-        assert finding.detail["input_emission_count"] == 2
-        assert finding.detail["retained_version_count"] == 1
-        assert finding.detail["coalesced_duplicate_count"] == 1
-        assert finding.detail["snapshot_ownership_asymmetry"] == (
-            "unresolved",
-            "complete_subtree",
-        )
-        assert finding.detail["retained_snapshot_ownership"] == (
-            "complete_subtree"
-        )
-        assert finding.detail["contract_status"] == (
-            "process_local_pending_owner_freeze_ratification"
-        )
-        assert finding.detail["replay_authorized"] is False
-        emissions = {
-            cast(str, emission["disposition"]): emission
-            for emission in _finding_emissions(finding)
-        }
-        assert set(emissions) == {"retained", "coalesced"}
-        retained = emissions["retained"]
-        coalesced = emissions["coalesced"]
-        assert retained["recognizer_rule_id"] == (
-            "fi.recovery.uncovered_chapter_migrated_section_snapshot"
-        )
-        assert retained["snapshot_ownership"] == "complete_subtree"
-        assert coalesced["recognizer_rule_id"] == (
-            "section_insert_chapter_merge_absorb"
-        )
-        assert coalesced["snapshot_ownership"] == "unresolved"
-        assert retained["effect_id"] == coalesced["effect_id"]
-        retained_operation = _finding_operation(retained)
-        coalesced_operation = _finding_operation(coalesced)
-        assert retained_operation["op_id"] == retained_op_id
-        assert retained_operation["sequence"] == 0
-        assert coalesced_operation["op_id"] == coalesced_op_id
-        assert retained_operation["source"] == coalesced_operation["source"]
-
-        source_versions = tuple(
-            version
-            for version in replay.timelines[address].versions
-            if version.source is not None
-            and version.source.statute_id == "2016/533"
-            and version.replay_origin is not None
-            and version.replay_origin.action is StructuralAction.REPLACE
-        )
-        assert len(source_versions) == 1
-        version = source_versions[0]
-        assert version.replay_origin is not None
-        assert version.replay_origin.op_id == retained_op_id
-        assert version.operation_sequence == 0
-        assert version.snapshot_ownership == "complete_subtree"
-        assert select_active_version(
-            replay.timelines[address],
-            version.effective,
-        ) is version
-
     for label in ("39", "40", "41"):
         sec_in_4a = replay.materialized_state.find_section(label, "4a")
         assert sec_in_4a is not None, f"§{label} must be moved into chapter 4a after 2016/533"
@@ -6852,659 +6600,288 @@ def test_replay_xml_2009_617_moves_sections_39_to_41_into_inserted_chapter_4a() 
         assert sec_in_4 is None, f"§{label} must not remain in chapter 4 after move to 4a"
 
 
-def test_replay_xml_1868_31_coalesces_section_and_complete_snapshot_history() -> None:
-    replay = pinned_replay("1868/31-000", mode="official_consolidation", quiet=True)
-    materialized_bytes = _canonical_materialized_ir_bytes(
-        replay.products.materialized_state.ir
-    )
-    assert hashlib.sha256(materialized_bytes).hexdigest() == (
-        "12a0875421694e48c704ce5e440ae29318f5d605b965b2abc3368cb5acb25740"
-    )
-
-    history_findings = tuple(
-        finding
-        for finding in replay.findings
-        if finding.kind == "TIME.FI_SNAPSHOT_OWNERSHIP_ASYMMETRY_MERGED"
-        and finding.source_statute == "1991/759"
-        and finding.detail.get("target") == "chapter:4/section:46"
-    )
-    assert len(history_findings) == 1
-    finding = history_findings[0]
-    assert finding.detail["retained_recognizer_rule_id"] == (
-        "fi.recovery.uncovered_chapter_migrated_section_snapshot"
-    )
-    assert finding.detail["coalesced_recognizer_rule_id"] == "fi.section_ref"
-    emissions = {
-        cast(str, emission["disposition"]): emission
-        for emission in _finding_emissions(finding)
-    }
-    assert _finding_operation(emissions["retained"])["op_id"] == (
-        "uncov_chapter_migrated_section_snapshot_4_46"
-    )
-    assert _finding_operation(emissions["coalesced"])["op_id"] == (
-        "landed_exact_timeline_op_9"
-    )
-
-    assert replay.timelines is not None
-    address = LegalAddress(path=(("chapter", "4"), ("section", "46")))
-    source_versions = tuple(
-        version
-        for version in replay.timelines[address].versions
-        if version.source is not None
-        and version.source.statute_id == "1991/759"
-        and version.replay_origin is not None
-        and version.replay_origin.action is StructuralAction.REPLACE
-    )
-    assert len(source_versions) == 1
-    assert source_versions[0].replay_origin is not None
-    assert source_versions[0].replay_origin.op_id == (
-        "uncov_chapter_migrated_section_snapshot_4_46"
-    )
-    assert source_versions[0].snapshot_ownership == "complete_subtree"
-
-
-def test_replay_xml_2013_588_coalesces_section_repeal_and_insert_scaffold_history() -> None:
-    replay = pinned_replay("2013/588", mode="official_consolidation", quiet=True)
-    materialized_bytes = _canonical_materialized_ir_bytes(
-        replay.products.materialized_state.ir
-    )
-    assert hashlib.sha256(materialized_bytes).hexdigest() == (
-        "05650e176bfaa1d7645648399b45672424483a1b3ea2baef85c2b7a873c6946f"
-    )
-
-    repeal_findings = tuple(
-        finding
-        for finding in replay.findings
-        if finding.kind == "TIME.FI_RECOGNIZER_EFFECT_HISTORY_COALESCED"
-        and finding.source_statute == "2025/133"
-        and finding.detail.get("target") == "part:2/chapter:4/section:29a"
-    )
-    scaffold_findings = tuple(
-        finding
-        for finding in replay.findings
-        if finding.kind == "TIME.FI_SOURCE_COMPLETE_SCAFFOLD_HISTORY_MERGED"
-        and finding.source_statute == "2019/108"
-        and finding.detail.get("target") == "part:4/chapter:11a"
-    )
-    assert len(repeal_findings) == 1
-    assert len(scaffold_findings) == 1
-    repeal_finding = repeal_findings[0]
-    scaffold_finding = scaffold_findings[0]
-    assert repeal_finding.detail["retained_recognizer_rule_id"] == "fi.section_ref"
-    assert scaffold_finding.detail["snapshot_ownership_relation"] == (
-        "unresolved",
-        "complete_subtree",
-    )
-    assert scaffold_finding.detail["retained_snapshot_ownership"] == (
-        "complete_subtree"
-    )
-    scaffold_emissions = {
-        cast(str, emission["disposition"]): emission
-        for emission in _finding_emissions(scaffold_finding)
-    }
-    assert _finding_operation(scaffold_emissions["retained"])["op_id"] == (
-        "source_complete_chapter_insert_base_merge_timeline_op_12"
-    )
-    assert _finding_operation(scaffold_emissions["coalesced"])["op_id"] == (
-        "uncov_chapter_create_root_11a"
-    )
-
-    assert replay.timelines is not None
-    chapter_address = LegalAddress(
-        path=(("part", "4"), ("chapter", "11a"))
-    )
-    source_versions = tuple(
-        version
-        for version in replay.timelines[chapter_address].versions
-        if version.source is not None
-        and version.source.statute_id == "2019/108"
-        and version.replay_origin is not None
-        and version.replay_origin.action is StructuralAction.INSERT
-    )
-    assert len(source_versions) == 1
-    assert source_versions[0].replay_origin is not None
-    assert source_versions[0].replay_origin.op_id == (
-        "source_complete_chapter_insert_base_merge_timeline_op_12"
-    )
-    assert source_versions[0].snapshot_ownership == "complete_subtree"
+# Test-side reference: the 41 same-effect pairs that the retired production
+# statute manifest used to merge.  Production no longer merges any pair;
+# this table names the real subjects the corpus regression checks stay two
+# rows.  src/ never imports it.
+_FI_HISTORY_REFERENCE_ROWS: tuple[
+    tuple[str, str, StructuralAction, tuple[tuple[str, str], ...], str, str],
+    ...,
+] = (
+    ("1868/31-000", "1991/759", StructuralAction.REPLACE, (("chapter", "4"), ("section", "46")), "fi.recovery.uncovered_chapter_migrated_section_snapshot", "fi.section_ref"),
+    ("1959/266", "1990/697", StructuralAction.REPEAL, (("part", "1"), ("chapter", "3"), ("section", "19a")), "fi.section_ref", "fi.recovery.uncovered_kumotaan"),
+    ("1963/473", "2002/696", StructuralAction.REPEAL, (("chapter", "3"), ("section", "13a")), "fi.repeal_vts_voimaantulo", "fi.recovery.uncovered_kumotaan"),
+    ("1965/219", "1992/321", StructuralAction.INSERT, (("chapter", "3a"),), "fi.timeline.source_complete_chapter_insert_occupied_replacement.v1", "fi.recovery.uncovered_chapter_scaffold"),
+    ("1973/131", "2010/1053", StructuralAction.REPEAL, (("chapter", "1"), ("section", "2a")), "fi.repeal_vts_voimaantulo", "fi.recovery.uncovered_kumotaan"),
+    ("1973/131", "2010/1053", StructuralAction.REPEAL, (("chapter", "4"), ("section", "20a")), "fi.repeal_vts_voimaantulo", "fi.recovery.uncovered_kumotaan"),
+    ("1982/710", "2005/937", StructuralAction.REPEAL, (("chapter", "3"), ("section", "27a")), "fi.repeal_vts_voimaantulo", "fi.recovery.uncovered_kumotaan"),
+    ("1982/710", "2005/937", StructuralAction.REPEAL, (("chapter", "3"), ("section", "27b")), "fi.repeal_vts_voimaantulo", "fi.recovery.uncovered_kumotaan"),
+    ("1982/710", "2005/937", StructuralAction.REPEAL, (("chapter", "3"), ("section", "27c")), "fi.repeal_vts_voimaantulo", "fi.recovery.uncovered_kumotaan"),
+    ("1982/710", "2015/263", StructuralAction.REPEAL, (("chapter", "3"), ("section", "26a")), "fi.repeal_vts_voimaantulo", "fi.recovery.uncovered_kumotaan"),
+    ("1990/1116", "2023/741", StructuralAction.REPEAL, (("chapter", "5"), ("section", "33a")), "fi.repeal_vts_voimaantulo", "fi.recovery.uncovered_kumotaan"),
+    ("1990/1116", "2023/741", StructuralAction.REPEAL, (("chapter", "5"), ("section", "33b")), "fi.repeal_vts_voimaantulo", "fi.recovery.uncovered_kumotaan"),
+    ("1990/1116", "2023/741", StructuralAction.REPEAL, (("chapter", "5"), ("section", "33c")), "fi.repeal_vts_voimaantulo", "fi.recovery.uncovered_kumotaan"),
+    ("1992/1257", "1997/670", StructuralAction.INSERT, (("chapter", "4a"),), "fi.timeline.source_complete_chapter_insert_occupied_replacement.v1", "fi.recovery.uncovered_chapter_scaffold"),
+    ("1992/1535", "2024/702", StructuralAction.REPEAL, (("part", "3"), ("chapter", "5"), ("section", "105a")), "fi.section_ref", "fi.recovery.uncovered_kumotaan"),
+    ("1992/1535", "2025/377", StructuralAction.REPEAL, (("part", "2"), ("chapter", "3"), ("section", "54d")), "fi.section_ref", "fi.recovery.uncovered_kumotaan"),
+    ("1993/1501", "2009/886", StructuralAction.REPEAL, (("part", "1"), ("chapter", "5"), ("section", "68a")), "fi.section_ref", "fi.recovery.uncovered_kumotaan"),
+    ("1993/1501", "2016/773", StructuralAction.REPEAL, (("part", "2"), ("chapter", "15"), ("section", "156j")), "fi.section_ref", "fi.recovery.uncovered_kumotaan"),
+    ("1993/1501", "2016/773", StructuralAction.REPEAL, (("part", "2"), ("chapter", "17"), ("section", "162a")), "fi.section_ref", "fi.recovery.uncovered_kumotaan"),
+    ("1993/1501", "2016/773", StructuralAction.REPEAL, (("part", "2"), ("chapter", "17"), ("section", "162b")), "fi.section_ref", "fi.recovery.uncovered_kumotaan"),
+    ("1993/1501", "2016/773", StructuralAction.REPEAL, (("part", "2"), ("chapter", "17"), ("section", "162c")), "fi.section_ref", "fi.recovery.uncovered_kumotaan"),
+    ("1993/1501", "2016/773", StructuralAction.REPEAL, (("part", "2"), ("chapter", "17"), ("section", "162d")), "fi.section_ref", "fi.recovery.uncovered_kumotaan"),
+    ("1993/1501", "2016/773", StructuralAction.REPEAL, (("part", "2"), ("chapter", "17"), ("section", "162e")), "fi.section_ref", "fi.recovery.uncovered_kumotaan"),
+    ("1995/1558", "1999/1346", StructuralAction.REPEAL, (("chapter", "11"), ("section", "93a")), "fi.repeal_vts_voimaantulo", "fi.recovery.uncovered_kumotaan"),
+    ("1995/398", "2008/525", StructuralAction.REPEAL, (("part", "3"), ("chapter", "4"), ("section", "20a")), "fi.section_ref", "fi.recovery.uncovered_kumotaan"),
+    ("1996/247", "2010/238", StructuralAction.REPEAL, (("chapter", "2"), ("section", "26a")), "fi.repeal_vts_voimaantulo", "fi.recovery.uncovered_kumotaan"),
+    ("1996/247", "2013/584", StructuralAction.REPLACE, (("chapter", "2a"), ("section", "32")), "fi.recovery.uncovered_chapter_migrated_section_snapshot", "section_insert_chapter_merge_absorb"),
+    ("1996/247", "2013/584", StructuralAction.REPLACE, (("chapter", "2a"), ("section", "33")), "fi.recovery.uncovered_chapter_migrated_section_snapshot", "section_insert_chapter_merge_absorb"),
+    ("2000/812", "2023/739", StructuralAction.REPEAL, (("chapter", "5"), ("section", "24a")), "fi.repeal_vts_voimaantulo", "fi.recovery.uncovered_kumotaan"),
+    ("2007/159", "2014/250", StructuralAction.INSERT, (("chapter", "5c"),), "fi.timeline.source_complete_chapter_insert_occupied_replacement.v1", "fi.recovery.uncovered_chapter_scaffold"),
+    ("2007/556", "2019/868", StructuralAction.REPLACE, (("chapter", "4a"), ("section", "20")), "fi.recovery.uncovered_chapter_migrated_section_snapshot", "section_insert_chapter_merge_absorb"),
+    ("2009/617", "2016/533", StructuralAction.REPLACE, (("chapter", "4a"), ("section", "39")), "fi.recovery.uncovered_chapter_migrated_section_snapshot", "section_insert_chapter_merge_absorb"),
+    ("2009/617", "2016/533", StructuralAction.REPLACE, (("chapter", "4a"), ("section", "40")), "fi.recovery.uncovered_chapter_migrated_section_snapshot", "section_insert_chapter_merge_absorb"),
+    ("2009/617", "2016/533", StructuralAction.REPLACE, (("chapter", "4a"), ("section", "41")), "fi.recovery.uncovered_chapter_migrated_section_snapshot", "section_insert_chapter_merge_absorb"),
+    ("2011/304", "2015/1394", StructuralAction.REPLACE, (("chapter", "5a"), ("section", "37")), "fi.recovery.uncovered_chapter_migrated_section_snapshot", "section_insert_chapter_merge_absorb"),
+    ("2011/304", "2015/1394", StructuralAction.REPLACE, (("chapter", "5a"), ("section", "38")), "fi.recovery.uncovered_chapter_migrated_section_snapshot", "section_insert_chapter_merge_absorb"),
+    ("2013/588", "2019/108", StructuralAction.INSERT, (("part", "4"), ("chapter", "11a")), "fi.timeline.source_complete_chapter_insert_base_merge.v1", "fi.recovery.uncovered_chapter_scaffold"),
+    ("2013/588", "2025/133", StructuralAction.REPEAL, (("part", "2"), ("chapter", "4"), ("section", "29a")), "fi.section_ref", "fi.recovery.uncovered_kumotaan"),
+    ("2014/1174", "2015/539", StructuralAction.REPLACE, (("chapter", "2a"), ("section", "10")), "fi.recovery.uncovered_chapter_migrated_section_snapshot", "section_insert_chapter_merge_absorb"),
+    ("2014/917", "2025/126", StructuralAction.REPEAL, (("part", "9"), ("chapter", "29"), ("section", "247a")), "fi.section_ref", "fi.recovery.uncovered_kumotaan"),
+    ("2015/410", "2021/419", StructuralAction.REPEAL, (("part", "6"), ("chapter", "14"), ("section", "121a")), "fi.section_ref", "fi.recovery.uncovered_kumotaan"),
+)
 
 
-@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
-class _FiHistoryMigrationProductPin:
-    """One canonical migrated product shared by exact manifest subjects."""
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _FiHistoryReferencePair:
+    """One same-effect pair the retired statute manifest used to merge."""
 
     parent_statute_id: str
-    subject_count: int
-    materialized_len: int
-    materialized_sha256: str
-    timeline_history_len: int
-    timeline_history_sha256: str
+    amendment_id: str
+    action: StructuralAction
+    target: LegalAddress
+    recognizer_rule_ids: frozenset[str]
 
 
-_FI_HISTORY_COMPATIBILITY_MANIFEST_NAME = (
-    "finland_timeline_history_migration"
-)
-_FI_HISTORY_EXACT_LANE_OWNER = (
-    "lawvm.finland.replay_history_emission::emit_landed_exact_timeline_ops"
-)
-_FI_HISTORY_RECOVERY_LANE_OWNER = (
-    "lawvm.finland.replay_history_emission::emit_landed_recovery_timeline_ops"
-)
-_FI_HISTORY_LANE_OWNER_BY_RULE = {
-    "fi.repeal_vts_voimaantulo": _FI_HISTORY_EXACT_LANE_OWNER,
-    "fi.section_ref": _FI_HISTORY_EXACT_LANE_OWNER,
-    (
-        "fi.timeline.source_complete_chapter_insert_occupied_replacement.v1"
-    ): _FI_HISTORY_EXACT_LANE_OWNER,
-    (
-        "fi.timeline.source_complete_chapter_insert_base_merge.v1"
-    ): _FI_HISTORY_EXACT_LANE_OWNER,
-    "fi.recovery.uncovered_kumotaan": _FI_HISTORY_RECOVERY_LANE_OWNER,
-    "section_insert_chapter_merge_absorb": _FI_HISTORY_RECOVERY_LANE_OWNER,
-    (
-        "fi.recovery.uncovered_chapter_migrated_section_snapshot"
-    ): _FI_HISTORY_RECOVERY_LANE_OWNER,
-    "fi.recovery.uncovered_chapter_scaffold": _FI_HISTORY_RECOVERY_LANE_OWNER,
-}
-_FI_HISTORY_COALESCENCE_FINDING_KINDS = frozenset(
-    {
-        FI_TIMELINE_HISTORY_RECOGNIZER_EFFECT_COALESCENCE_FINDING_KIND,
-        FI_TIMELINE_HISTORY_SNAPSHOT_OWNERSHIP_ASYMMETRY_FINDING_KIND,
-        FI_TIMELINE_HISTORY_SOURCE_COMPLETE_SCAFFOLD_MERGE_FINDING_KIND,
-    }
-)
-
-
-def _fi_history_compatibility_subject(
-    *,
-    parent_statute_id: str,
-    amendment_id: str,
-    action: str,
-    target: str,
-) -> str:
-    return (
-        f"parent={parent_statute_id};amendment={amendment_id};"
-        f"action={action};target={target}"
-    )
-
-
-def _fi_history_compatibility_lane(rule_id: str) -> CompatibilityLane:
-    assert type(rule_id) is str
-    return CompatibilityLane(
-        owner_symbol=_FI_HISTORY_LANE_OWNER_BY_RULE[rule_id],
-        lane_id=f"recognizer:{rule_id}",
-    )
-
-
-def _fi_history_compatibility_manifest_entry(
-    subject: FinlandTimelineHistoryMigrationSubject,
-) -> CompatibilityManifestEntry:
-    return CompatibilityManifestEntry(
-        manifest_name=_FI_HISTORY_COMPATIBILITY_MANIFEST_NAME,
-        subject=_fi_history_compatibility_subject(
-            parent_statute_id=subject.parent_statute_id,
-            amendment_id=subject.amendment_id,
-            action=subject.action.value,
-            target=legal_address_identity_token(subject.target),
-        ),
-        retained_lane=_fi_history_compatibility_lane(
-            subject.retained_recognizer_rule_id
-        ),
-        coalesced_lane=_fi_history_compatibility_lane(
-            subject.coalesced_recognizer_rule_id
-        ),
-    )
-
-
-def _fi_history_compatibility_reachability_witness(
-    finding: Finding,
-) -> CompatibilityManifestReachabilityWitness:
-    assert finding.kind in _FI_HISTORY_COALESCENCE_FINDING_KINDS
-    detail = finding.detail
-    emissions = _finding_emissions(finding)
-    assert len(emissions) == 2
-    retained_emissions = tuple(
-        emission
-        for emission in emissions
-        if emission["disposition"] == "retained"
-    )
-    coalesced_emissions = tuple(
-        emission
-        for emission in emissions
-        if emission["disposition"] == "coalesced"
-    )
-    assert len(retained_emissions) == 1
-    assert len(coalesced_emissions) == 1
-    retained_emission = retained_emissions[0]
-    coalesced_emission = coalesced_emissions[0]
-    retained_rule = retained_emission["recognizer_rule_id"]
-    coalesced_rule = coalesced_emission["recognizer_rule_id"]
-    retained_operation = retained_emission["operation"]
-    assert type(retained_rule) is str
-    assert type(coalesced_rule) is str
-    assert isinstance(retained_operation, Mapping)
-    action = retained_operation["action"]
-    parent_statute_id = detail["parent_statute_id"]
-    target = detail["target"]
-    assert type(action) is str
-    assert type(parent_statute_id) is str
-    assert type(target) is str
-    assert type(finding.source_statute) is str
-    assert detail["retained_recognizer_rule_id"] == retained_rule
-    assert detail["coalesced_recognizer_rule_id"] == coalesced_rule
-    return CompatibilityManifestReachabilityWitness(
-        manifest_name=_FI_HISTORY_COMPATIBILITY_MANIFEST_NAME,
-        subject=_fi_history_compatibility_subject(
-            parent_statute_id=parent_statute_id,
-            amendment_id=finding.source_statute,
+def _fi_history_reference_pairs() -> tuple[_FiHistoryReferencePair, ...]:
+    return tuple(
+        _FiHistoryReferencePair(
+            parent_statute_id=parent,
+            amendment_id=amendment,
             action=action,
-            target=target,
-        ),
-        retained_lane=_fi_history_compatibility_lane(retained_rule),
-        coalesced_lane=_fi_history_compatibility_lane(coalesced_rule),
-        production_path="lawvm.finland.replay_entrypoint::replay_xml",
+            target=LegalAddress(path=target_path),
+            recognizer_rule_ids=frozenset({first_rule, second_rule}),
+        )
+        for parent, amendment, action, target_path, first_rule, second_rule in (
+            _FI_HISTORY_REFERENCE_ROWS
+        )
     )
 
 
-_FI_HISTORY_MIGRATION_PRODUCT_PINS = (
-    _FiHistoryMigrationProductPin(
-        parent_statute_id="1868/31-000",
-        subject_count=1,
-        materialized_len=123_080,
-        materialized_sha256=(
-            "12a0875421694e48c704ce5e440ae29318f5d605b965b2abc3368cb5acb25740"
-        ),
-        timeline_history_len=588_051,
-        timeline_history_sha256=(
-            "5c08814492d72a81a5385b57b586612dee5f86708a69facd3aa1eb5b4b7f51c7"
-        ),
-    ),
-    _FiHistoryMigrationProductPin(
-        parent_statute_id="1959/266",
-        subject_count=1,
-        materialized_len=226_906,
-        materialized_sha256=(
-            "8a3259be57aca4105f6a4bb961a7aad6f0191866f8db0f7f799036814b4629c9"
-        ),
-        timeline_history_len=2_733_117,
-        timeline_history_sha256=(
-            "7203cfacd168b084de708e034fd63d2bf63f7e184962df0a8d1913c67a666f93"
-        ),
-    ),
-    _FiHistoryMigrationProductPin(
-        parent_statute_id="1963/473",
-        subject_count=1,
-        materialized_len=70_228,
-        materialized_sha256=(
-            "0df1c9c2624df9e36eb231bbe6b3d8d0bf17b0c0237d85cfba79240774f4957c"
-        ),
-        timeline_history_len=800_505,
-        timeline_history_sha256=(
-            "2813569ac8b32978890cd24717d415a603891079d9fe745c00e4c08163362026"
-        ),
-    ),
-    _FiHistoryMigrationProductPin(
-        parent_statute_id="1965/219",
-        subject_count=1,
-        materialized_len=18_335,
-        materialized_sha256=(
-            "94631e649eb582b8e841c2b2afb8fb2a8000640070607e2cad39ac3cb1d92dac"
-        ),
-        timeline_history_len=132_629,
-        timeline_history_sha256=(
-            "79208f47876bee45b94bc8563c7a3d839cf3cbbc811a5b84f3128b18f70998f7"
-        ),
-    ),
-    _FiHistoryMigrationProductPin(
-        parent_statute_id="1973/131",
-        subject_count=2,
-        materialized_len=60_330,
-        materialized_sha256=(
-            "b5d072dfd2ba567eb945e31bbc8cf25c2319b8e2292479f277195b1f1d8e2745"
-        ),
-        timeline_history_len=287_568,
-        timeline_history_sha256=(
-            "1cc2dcf236f4140b330edf6ecfce3e1ba5a6bf503cd8b542ba4f4176255c6b2a"
-        ),
-    ),
-    _FiHistoryMigrationProductPin(
-        parent_statute_id="1982/710",
-        subject_count=4,
-        materialized_len=80_174,
-        materialized_sha256=(
-            "779563ddeb2db0ae73df5112e4278dffae6ff735dfedaa411ea511c15074f040"
-        ),
-        timeline_history_len=759_126,
-        timeline_history_sha256=(
-            "c1299de5d0c7d054fa8144d32a010b33c98e3230f4731b1bdabac4fbc7426107"
-        ),
-    ),
-    _FiHistoryMigrationProductPin(
-        parent_statute_id="1990/1116",
-        subject_count=3,
-        materialized_len=109_004,
-        materialized_sha256=(
-            "161aaf50c1a952fd35e066a0744d34a00136e1e56a51f992e553b49c5207cbd3"
-        ),
-        timeline_history_len=679_033,
-        timeline_history_sha256=(
-            "36cc8f9be93e68f2dfe84d2a6a9f6df4330aa58821c518ef5e757449bc8eafa8"
-        ),
-    ),
-    _FiHistoryMigrationProductPin(
-        parent_statute_id="1992/1257",
-        subject_count=1,
-        materialized_len=202_506,
-        materialized_sha256=(
-            "ab019b95d5130c02ec7114815f3c8119ee76407b9ac42d9c19747ec422a70016"
-        ),
-        timeline_history_len=2_390_280,
-        timeline_history_sha256=(
-            "d861726cac60d29fc560dcddfadff744fad7c92af35dde37c0e308e3ddc03bb4"
-        ),
-    ),
-    _FiHistoryMigrationProductPin(
-        parent_statute_id="1992/1535",
-        subject_count=2,
-        materialized_len=373_433,
-        materialized_sha256=(
-            "97b826fec8f94c3b0577c21f34a3a7fa9d6bbc0ec7d8e943cc555bf6e731e397"
-        ),
-        timeline_history_len=2_594_033,
-        timeline_history_sha256=(
-            "6376e586d9dc24c46bb4db0d6dbfb303a692cfe69f7fb06ba410ec5eb71d1ad0"
-        ),
-    ),
-    _FiHistoryMigrationProductPin(
-        parent_statute_id="1993/1501",
-        subject_count=7,
-        materialized_len=669_051,
-        materialized_sha256=(
-            "84cad7e976a39176c984ea7418bc1b15836bbfa0fa0c34de398d1bf54e4f9646"
-        ),
-        timeline_history_len=10_225_605,
-        timeline_history_sha256=(
-            "5f6c54615e4e6cbb5517d72c24c66faf2cd21c8cc66db9c9de9754f8cedcddb0"
-        ),
-    ),
-    _FiHistoryMigrationProductPin(
-        parent_statute_id="1995/1558",
-        subject_count=1,
-        materialized_len=270_771,
-        materialized_sha256=(
-            "ab735cf9438884633b34f39edc1bd40cdffca3069c37d5816b9fa63d8ca42006"
-        ),
-        timeline_history_len=2_640_622,
-        timeline_history_sha256=(
-            "e54c03e361860522fc0307d98bb1fd27386f8637cb515ef4b0c853650d4bd7db"
-        ),
-    ),
-    _FiHistoryMigrationProductPin(
-        parent_statute_id="1995/398",
-        subject_count=1,
-        materialized_len=166_706,
-        materialized_sha256=(
-            "2d384f718c67aa697d7120c964081a0ba172dbc8abca675fa677338a7a2e052c"
-        ),
-        timeline_history_len=2_814_561,
-        timeline_history_sha256=(
-            "ec3356794c7f40580aa3eae04cc2c0f43f8a48a09e3b1d34a685dab788c52b94"
-        ),
-    ),
-    _FiHistoryMigrationProductPin(
-        parent_statute_id="1996/247",
-        subject_count=3,
-        materialized_len=131_240,
-        materialized_sha256=(
-            "b6213a2cd86ddbe06255b4ed67266d08260fdfa767f09c664cd9d08a977e0e06"
-        ),
-        timeline_history_len=723_293,
-        timeline_history_sha256=(
-            "bcda61931415c176b6df6471603351bdffd6a80c97adc7762e58b841e4fe4189"
-        ),
-    ),
-    _FiHistoryMigrationProductPin(
-        parent_statute_id="2000/812",
-        subject_count=1,
-        materialized_len=51_405,
-        materialized_sha256=(
-            "6f5916a309ae6a369b328d48b21caa8796e0649bcc0b70ad63ba283e9fbb8c6d"
-        ),
-        timeline_history_len=185_819,
-        timeline_history_sha256=(
-            "56b4fb6ad1b733b42c9e531baa91c3080befbcc6b8fef118a4d91d58aca4a018"
-        ),
-    ),
-    _FiHistoryMigrationProductPin(
-        parent_statute_id="2007/159",
-        subject_count=1,
-        materialized_len=103_354,
-        materialized_sha256=(
-            "85ed874554330b44f5de66caa86d2e246255069fdeda7f52226ecd2fde91892a"
-        ),
-        timeline_history_len=366_923,
-        timeline_history_sha256=(
-            "d20b493a61428c58de821a9bc993908c9dcc3cc916cd55dc25d085fb07fe66bf"
-        ),
-    ),
-    _FiHistoryMigrationProductPin(
-        parent_statute_id="2007/556",
-        subject_count=1,
-        materialized_len=95_596,
-        materialized_sha256=(
-            "9a8708142524e7fe0912dec5990f8f38ad408f839f5edca8973e4b33c756454b"
-        ),
-        timeline_history_len=331_107,
-        timeline_history_sha256=(
-            "b4ba4c507f6bacbcd06ea4efb2f84982c4190836f023cdae49e56c91c95cb2c3"
-        ),
-    ),
-    _FiHistoryMigrationProductPin(
-        parent_statute_id="2009/617",
-        subject_count=3,
-        materialized_len=137_616,
-        materialized_sha256=(
-            "72afbc0cf43cf3fd3c24d21d57a586a75dd91a12ddb21fc34d379a11df57e387"
-        ),
-        timeline_history_len=1_095_959,
-        timeline_history_sha256=(
-            "67d3c04bf95d5fbb155842fb9f69ca7cbb8c8c31f2575e84bf6433bd5a371d9b"
-        ),
-    ),
-    _FiHistoryMigrationProductPin(
-        parent_statute_id="2011/304",
-        subject_count=2,
-        materialized_len=324_134,
-        materialized_sha256=(
-            "da7742cbe8f90f26d6549a27f3639c8c1869154a1a238ad823a6376e08b6bad7"
-        ),
-        timeline_history_len=1_094_649,
-        timeline_history_sha256=(
-            "e1f5d1e87e8dfec909c6206c1244f358a90e12288ff4bde33b10990ae98554e4"
-        ),
-    ),
-    _FiHistoryMigrationProductPin(
-        parent_statute_id="2013/588",
-        subject_count=2,
-        materialized_len=405_962,
-        materialized_sha256=(
-            "05650e176bfaa1d7645648399b45672424483a1b3ea2baef85c2b7a873c6946f"
-        ),
-        timeline_history_len=1_363_447,
-        timeline_history_sha256=(
-            "450d4d4382d6071a86f8744d9df41159866e0f2f2be6f95ff42bfdfd906b618b"
-        ),
-    ),
-    _FiHistoryMigrationProductPin(
-        parent_statute_id="2014/1174",
-        subject_count=1,
-        materialized_len=117_621,
-        materialized_sha256=(
-            "09ad206318bf699c02fb80fa14defc7c9b22fa422ce5e142524ba181e63f6dd9"
-        ),
-        timeline_history_len=363_238,
-        timeline_history_sha256=(
-            "de321dddf453b1cb23430dbfda90fdd184d361dd295323de4abf42bdf811c168"
-        ),
-    ),
-    _FiHistoryMigrationProductPin(
-        parent_statute_id="2014/917",
-        subject_count=1,
-        materialized_len=1_054_001,
-        materialized_sha256=(
-            "12b9143e9c55b09cc0f547ffcc4e1d26eb5c4d71fc19ea9d69f0ca354c581503"
-        ),
-        timeline_history_len=9_990_667,
-        timeline_history_sha256=(
-            "4f65829d42eae1b973c409257edd07cf1e90f2834353dab930acfb668b99886e"
-        ),
-    ),
-    _FiHistoryMigrationProductPin(
-        parent_statute_id="2015/410",
-        subject_count=1,
-        materialized_len=314_828,
-        materialized_sha256=(
-            "710dd448b84792a9a83c9e26ade71844afdb1b27b4e9e3fe7998b34df67f0924"
-        ),
-        timeline_history_len=672_921,
-        timeline_history_sha256=(
-            "42954c1fae153736210b33cd09e67ee12c3b8161af4d8a2be50900d297c3e455"
-        ),
-    ),
-)
-
-
-def _fi_history_migration_subject_finding_matches(
-    finding: Finding,
-    subject: FinlandTimelineHistoryMigrationSubject,
-) -> bool:
-    return (
-        finding.source_statute == subject.amendment_id
-        and finding.detail.get("parent_statute_id") == subject.parent_statute_id
-        and finding.detail.get("target")
-        == legal_address_identity_token(subject.target)
-        and finding.detail.get("retained_recognizer_rule_id")
-        == subject.retained_recognizer_rule_id
-        and finding.detail.get("coalesced_recognizer_rule_id")
-        == subject.coalesced_recognizer_rule_id
-    )
-
-
-# The product pins below commit byte digests produced under one fixed
-# commencement reference date. Live-clock oracle selection lets a
-# future-dated consolidated artifact flip from rejected to accepted at a
-# calendar rollover (2013/588 flipped at 2026-09-01), moving these digests
-# with no code or data change. The pinned date is the reference date the
-# pins were generated under; regenerate both together.
-_FI_HISTORY_MIGRATION_PIN_AS_OF = dt.date(2026, 8, 31)
+# The corpus regression below runs under one fixed commencement reference
+# date. Live-clock oracle selection lets a future-dated consolidated
+# artifact flip from rejected to accepted at a calendar rollover (2013/588
+# flipped at 2026-09-01), changing the replayed population with no code or
+# data change.
+_FI_HISTORY_REFERENCE_PIN_AS_OF = dt.date(2026, 8, 31)
 
 
 @pytest.fixture
-def fi_history_migration_pinned_as_of() -> Any:
-    previous = pin_selection_as_of(_FI_HISTORY_MIGRATION_PIN_AS_OF)
+def fi_history_reference_pinned_as_of() -> Iterator[None]:
+    previous = pin_selection_as_of(_FI_HISTORY_REFERENCE_PIN_AS_OF)
     try:
         yield
     finally:
         pin_selection_as_of(previous)
 
 
-def test_fi_history_migration_all_41_subject_products_are_digest_pinned(
-    fi_history_migration_pinned_as_of: None,
-) -> None:
-    """Pin all products and prove every manifest lane pair remains reachable."""
+class _ReferencePairsObservedAtAdmission(BaseException):
+    """Private stop signal: every reference amendment reached admission."""
 
-    manifest = finland_timeline_history_migration_manifest()
-    subjects = (
-        manifest.repeal_subjects
-        | manifest.snapshot_subjects
-        | manifest.source_complete_scaffold_subjects
+
+# One real parent per recognizer family (repeal, snapshot ownership, source-
+# complete scaffold), plus 1982/710 with two amendments.  Each reaches final
+# candidate admission on the pinned corpus.
+_FI_HISTORY_REFERENCE_CORPUS_PARENTS = (
+    "1963/473",
+    "1965/219",
+    "1982/710",
+    "2009/617",
+)
+
+
+def _fi_history_reference_base() -> IRStatute:
+    return IRStatute(
+        statute_id="reference-base",
+        title="History reference base",
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
     )
-    pins_by_parent = {
-        pin.parent_statute_id: pin
-        for pin in _FI_HISTORY_MIGRATION_PRODUCT_PINS
-    }
-    assert len(subjects) == 41
-    assert sum(pin.subject_count for pin in pins_by_parent.values()) == 41
-    assert set(pins_by_parent) == {
-        subject.parent_statute_id for subject in subjects
-    }
-    assert len(set(pins_by_parent) - {"1982/710", "2009/617"}) == 20
 
-    observed_materialized_digest_by_subject: dict[
-        FinlandTimelineHistoryMigrationSubject, str
+
+@pytest.mark.parametrize(
+    "reference_parent_id",
+    _FI_HISTORY_REFERENCE_CORPUS_PARENTS,
+)
+def test_fi_history_reference_pairs_stay_two_rows_and_collide(
+    reference_parent_id: str,
+    monkeypatch: pytest.MonkeyPatch,
+    fi_history_reference_pinned_as_of: None,
+) -> None:
+    """The retired manifest's real pairs reach admission unmerged.
+
+    Each reference pair arrives at final candidate admission as two
+    same-effect rows of two recognizers with no resolved source occurrence.
+    Admission accepts both (distinct operation ids), and the core
+    producer-identity check refuses the pair.  The upstream frontier is that
+    recovery re-emits an effect the primary lane already covers.
+    """
+
+    import lawvm.finland.process_pipeline as process_pipeline
+
+    pairs = tuple(
+        pair
+        for pair in _fi_history_reference_pairs()
+        if pair.parent_statute_id == reference_parent_id
+    )
+    assert pairs
+    pending_amendments = {pair.amendment_id for pair in pairs}
+    observed: dict[
+        _FiHistoryReferencePair,
+        tuple[tuple[LegalOperation, ...], TimelineCandidateIdentityAdmission],
     ] = {}
-    reachability_witnesses: list[
-        CompatibilityManifestReachabilityWitness
-    ] = []
-    for parent_statute_id, pin in pins_by_parent.items():
-        legal_operations: list[LegalOperation] = []
-        parent_subjects = tuple(
-            subject
-            for subject in subjects
-            if subject.parent_statute_id == parent_statute_id
-        )
-        assert len(parent_subjects) == pin.subject_count
-        replay = replay_xml_for_test(
-            parent_statute_id,
+    real_admission = process_pipeline.admit_final_timeline_candidates
+
+    def observing_admission(
+        candidates: tuple[LegalOperation, ...],
+        *,
+        amendment_id: str,
+    ) -> TimelineCandidateIdentityAdmission:
+        admission = real_admission(candidates, amendment_id=amendment_id)
+        for pair in pairs:
+            if pair.amendment_id != amendment_id or pair in observed:
+                continue
+            observed[pair] = (
+                tuple(
+                    operation
+                    for operation in candidates
+                    if operation.target == pair.target
+                    and operation.action is pair.action
+                    and operation.witness_rule_id in pair.recognizer_rule_ids
+                ),
+                admission,
+            )
+            pending_amendments.discard(amendment_id)
+        if not pending_amendments:
+            raise _ReferencePairsObservedAtAdmission
+        return admission
+
+    monkeypatch.setattr(
+        process_pipeline,
+        "admit_final_timeline_candidates",
+        observing_admission,
+    )
+    with pytest.raises(_ReferencePairsObservedAtAdmission):
+        replay_xml_for_test(
+            reference_parent_id,
             mode="official_consolidation",
             quiet=True,
             oracle_selector=ConsolidatedArtifactSelector.bench_comparable(),
-            lo_ops_out=legal_operations,
         )
-        identity_population = project_operation_identity_population(
-            tuple(legal_operations)
-        )
-        assert all(row.identity.effect_id for row in identity_population.rows)
-        materialized_bytes = _canonical_materialized_ir_bytes(
-            replay.products.materialized_state.ir
-        )
-        materialized_digest = hashlib.sha256(materialized_bytes).hexdigest()
-        assert len(materialized_bytes) == pin.materialized_len
-        assert materialized_digest == pin.materialized_sha256
-        assert replay.timelines is not None
-        timeline_history_bytes = _canonical_full_timeline_history_bytes(
-            replay.timelines
-        )
-        assert len(timeline_history_bytes) == pin.timeline_history_len
-        assert hashlib.sha256(timeline_history_bytes).hexdigest() == (
-            pin.timeline_history_sha256
-        )
-        reachability_witnesses.extend(
-            _fi_history_compatibility_reachability_witness(finding)
-            for finding in replay.findings
-            if finding.kind in _FI_HISTORY_COALESCENCE_FINDING_KINDS
-        )
-        for subject in parent_subjects:
-            matching_findings = tuple(
-                finding
-                for finding in replay.findings
-                if _fi_history_migration_subject_finding_matches(
-                    finding,
-                    subject,
-                )
-            )
-            assert len(matching_findings) == 1
-            observed_materialized_digest_by_subject[subject] = (
-                materialized_digest
-            )
 
-    manifest_entries = tuple(
-        _fi_history_compatibility_manifest_entry(subject)
-        for subject in subjects
-    )
-    reachability_report = require_compatibility_manifest_reachability(
-        manifest_entries,
-        tuple(reachability_witnesses),
-    )
-    assert reachability_report.is_complete
-    assert len(manifest_entries) == 41
-    assert len(reachability_witnesses) == 41
-    assert set(observed_materialized_digest_by_subject) == subjects
-    assert all(
-        observed_materialized_digest_by_subject[subject]
-        == pins_by_parent[subject.parent_statute_id].materialized_sha256
-        for subject in subjects
-    )
+    assert set(observed) == set(pairs)
+    for pair, (rows, admission) in observed.items():
+        assert frozenset(operation.witness_rule_id for operation in rows) == (
+            pair.recognizer_rule_ids
+        )
+        assert len(rows) == 2
+        identities = tuple(project_operation_identity(operation) for operation in rows)
+        assert identities[0].effect_id
+        assert identities[0].effect_id == identities[1].effect_id
+        assert all(identity.occurrence_id is None for identity in identities)
+        assert all(
+            any(accepted is operation for accepted in admission.accepted_items)
+            for operation in rows
+        )
+        with pytest.raises(TimelineProducerIdentityCollisionError):
+            compile_timelines_ex(_fi_history_reference_base(), list(rows))
+
+
+def test_fi_history_duplicate_pair_is_recovery_lane_only_and_absent_under_strict(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Process 1992/321 on the 1965/219 base, default and strict.
+
+    Default processing reaches final candidate admission with both the
+    source-complete chapter 3a insert and the uncovered-recovery scaffold for
+    the same effect, unmerged.  The strict ingestion profile forbids
+    uncovered-body recovery, so only the primary row reaches admission and no
+    duplicate arises.
+    """
+
+    import lawvm.finland.process_pipeline as process_pipeline
+    from lawvm.finland.corpus import get_corpus_store
+    from lawvm.finland.helpers import _fi_label_postprocessor
+    from lawvm.finland.strict_profile import FINLAND_INGESTION_V1
+
+    store = get_corpus_store()
+    parent_xml = store.read_source("1965/219")
+    assert parent_xml is not None
+    context = StatuteContext.from_xml(parent_xml, _fi_label_postprocessor)
+    real_admission = process_pipeline.admit_final_timeline_candidates
+    chapter_3a = LegalAddress(path=(("chapter", "3a"),))
+
+    def admitted_chapter_3a_rows(
+        strict_profile: StrictProfile | None,
+    ) -> tuple[LegalOperation, ...]:
+        seen: list[tuple[LegalOperation, ...]] = []
+
+        def observing_admission(
+            candidates: tuple[LegalOperation, ...],
+            *,
+            amendment_id: str,
+        ) -> TimelineCandidateIdentityAdmission:
+            seen.append(tuple(candidates))
+            return real_admission(candidates, amendment_id=amendment_id)
+
+        monkeypatch.setattr(
+            process_pipeline,
+            "admit_final_timeline_candidates",
+            observing_admission,
+        )
+        process_pipeline.process_muutoslaki(
+            ProcessAmendmentRequest(
+                amendment_id="1992/321",
+                state=ReplayState(ir=copy.deepcopy(context.base_ir)),
+                ctx=context,
+                replay_mode="legal_pit",
+                parent_id="1965/219",
+                corpus=store,
+                strict_profile=strict_profile,
+            ),
+            ProcessAmendmentSinks(),
+        )
+        assert len(seen) == 1
+        return tuple(
+            operation
+            for operation in seen[0]
+            if operation.target == chapter_3a
+            and operation.action is StructuralAction.INSERT
+        )
+
+    default_rows = admitted_chapter_3a_rows(None)
+    assert {operation.witness_rule_id for operation in default_rows} == {
+        "fi.timeline.source_complete_chapter_insert_occupied_replacement.v1",
+        "fi.recovery.uncovered_chapter_scaffold",
+    }
+    identities = tuple(project_operation_identity(row) for row in default_rows)
+    assert len(identities) == 2
+    assert identities[0].effect_id == identities[1].effect_id
+    assert all(identity.occurrence_id is None for identity in identities)
+
+    strict_rows = admitted_chapter_3a_rows(FINLAND_INGESTION_V1)
+    assert [operation.witness_rule_id for operation in strict_rows] == [
+        "fi.timeline.source_complete_chapter_insert_occupied_replacement.v1",
+    ]
 
 
 @pytest.mark.slow

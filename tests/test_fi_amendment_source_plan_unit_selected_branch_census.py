@@ -1363,15 +1363,6 @@ ALLOWLIST_ENTRIES = (
     ),  # L[2644]
     ProcessSelectedConeAllowlistEntry(
         owner_function='_process_muutoslaki_resolved_body',
-        form='attr',
-        receiver_or_arg='ctx.id',
-        consumer='assign:fi_member_slot_account_requested/call:engine_statute_id',
-        branch_predicate='shared',
-        category='RETAIN-required',
-        expected_occurrence_population=1,
-    ),  # L[2996]
-    ProcessSelectedConeAllowlistEntry(
-        owner_function='_process_muutoslaki_resolved_body',
         form='pass',
         receiver_or_arg='kw:ctx=ctx',
         consumer='call:evaluate_selected_process_handoff_gates',

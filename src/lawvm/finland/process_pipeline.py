@@ -112,12 +112,9 @@ from lawvm.finland.apply_loop_state import (
     AppliedGroupMemberEvidence,
     AmendmentTransactionRollback,
     AmendmentOpIdPopulationAccount,
-    FinlandTimelineHistoryCoalescenceResult,
     PrimaryTimelineOwnership,
     TimelineCandidateIdentityAdmission,
     admit_final_timeline_candidates,
-    coalesce_final_timeline_history_candidates,
-    timeline_history_coalescence_findings,
 )
 from lawvm.finland.apply_ops_executor import _apply_ops_to_tree_typed
 from lawvm.finland.citation_routing import (
@@ -299,11 +296,6 @@ from lawvm.finland.statute_id import engine_statute_id
 from lawvm.finland.source_group_binding import (
     FI_SOURCE_GROUP_BINDING_PILOT_AMENDMENT_ID,
     bind_fi_source_groups_to_canonical_stage,
-)
-from lawvm.finland.fi_member_slot_scope_account import (
-    FI_MEMBER_SLOT_AFFECTING_WORK_ID,
-    FiMemberSlotScopeAccount,
-    build_fi_member_slot_scope_account,
 )
 from lawvm.finland.fi_creation_population import (
     project_fi_creation_canonical_member,
@@ -2916,9 +2908,7 @@ def _process_muutoslaki_resolved_body(
     ordinary_candidate_dossiers_out = (
         process_call.ordinary_candidate_dossiers_out
     )
-    fi_member_slot_accounts_out = process_call.fi_member_slot_accounts_out
     ordinary_candidate_dossier_for_apply: FiOrdinaryCandidateDossier | None = None
-    fi_member_slot_account_for_apply: FiMemberSlotScopeAccount | None = None
     source_witness_projections_out = (
         process_call.source_witness_projections_out
     )
@@ -3335,19 +3325,6 @@ def _process_muutoslaki_resolved_body(
     ordinary_candidate_dossier_requested = (
         ordinary_candidate_dossiers_out is not None
         and amendment_id == FI_2026_87_AFFECTING_WORK_ID
-    )
-    # The registered 2022/526→2021/978 member-slot owner also feeds the
-    # apply-owned occurrence sink.  Requesting that sink alone must still
-    # build and wire the account for apply; the accounts sink remains the
-    # only destination that retains the account itself.
-    fi_member_slot_account_requested = (
-        (
-            fi_member_slot_accounts_out is not None
-            or promotion_apply_occurrences_out is not None
-        )
-        and amendment_id == FI_MEMBER_SLOT_AFFECTING_WORK_ID
-        and parent_id == "2021/978"
-        and engine_statute_id(ctx.id) == "2021/978"
     )
     ordinary_candidate_dossier_terminal_emitted = False
 
@@ -5785,7 +5762,6 @@ def _process_muutoslaki_resolved_body(
         )
         or source_group_binding_requested
         or ordinary_candidate_dossier_requested
-        or fi_member_slot_account_requested
         or canonical_op_stages is not None
     )
     amendment_vertical_stage_unavailable_emitted = False
@@ -5819,7 +5795,6 @@ def _process_muutoslaki_resolved_body(
             )
             or source_group_binding_requested
             or ordinary_candidate_dossier_requested
-            or fi_member_slot_account_requested
             else None
         )
         canonical_stage_sink = (
@@ -6661,20 +6636,6 @@ def _process_muutoslaki_resolved_body(
                         target_unit_kind=blocked_op.target_unit_kind,
                     )
                 )
-    if fi_member_slot_account_requested and not amendment_vertical_stage_unavailable_emitted:
-        fi_member_slot_account_for_apply = (
-            build_fi_member_slot_scope_account(
-                canonical_parse_result,
-                tuple(canonical_stage_capture or ()),
-                source_artifact_hash=(
-                    "sha256:" + hashlib.sha256(xml_bytes).hexdigest()
-                ),
-            )
-        )
-        if fi_member_slot_accounts_out is not None:
-            fi_member_slot_accounts_out.append(
-                fi_member_slot_account_for_apply
-            )
     if source_group_binding_requested and not amendment_vertical_stage_unavailable_emitted:
         source_group_binding_result = (
             bind_fi_source_groups_to_canonical_stage(
@@ -7196,7 +7157,6 @@ def _process_muutoslaki_resolved_body(
                     process_call.draft_local_namespace_owner
                 ),
                 ordinary_candidate_dossier=ordinary_candidate_dossier_for_apply,
-                fi_member_slot_account=fi_member_slot_account_for_apply,
                 target_version_recovery_bindings=target_version_recovery_bindings,
                 expression_source_gap=process_call.expression_source_gap,
             ),
@@ -7274,7 +7234,6 @@ def _process_muutoslaki_resolved_body(
                 process_call.draft_local_namespace_owner
             ),
             ordinary_candidate_dossier=ordinary_candidate_dossier_for_apply,
-            fi_member_slot_account=fi_member_slot_account_for_apply,
             target_version_recovery_bindings=target_version_recovery_bindings,
             expression_source_gap=process_call.expression_source_gap,
             subsection_replace_compile_evidence=(
@@ -7745,22 +7704,6 @@ def _process_muutoslaki_resolved_body(
             parent_id=parent_id,
             amendment_id=amendment_id,
         )
-    timeline_history_coalescence = (
-        coalesce_final_timeline_history_candidates(
-            tuple(amendment_timeline_candidates),
-            parent_statute_id=parent_id,
-            amendment_id=amendment_id,
-        )
-    )
-    process_findings.extend(
-        timeline_history_coalescence_findings(
-            timeline_history_coalescence,
-            amendment_id=amendment_id,
-        )
-    )
-    amendment_timeline_candidates[:] = (
-        timeline_history_coalescence.candidates
-    )
     final_candidate_admission = admit_final_timeline_candidates(
         tuple(amendment_timeline_candidates),
         amendment_id=amendment_id,
@@ -8093,10 +8036,6 @@ def _process_muutoslaki_resolved_body(
             raise RuntimeError(
                 "FI_COMPOSITION_PROCESS_CAPTURE_MISSING: opt-in capture was not initialized"
             )
-        if type(timeline_history_coalescence) is not FinlandTimelineHistoryCoalescenceResult:
-            raise RuntimeError(
-                "FI_COMPOSITION_PROCESS_COALESCENCE_MISSING: completed process lacks its owner result"
-            )
         if type(final_candidate_admission) is not TimelineCandidateIdentityAdmission:
             raise RuntimeError(
                 "FI_COMPOSITION_PROCESS_ADMISSION_MISSING: completed process lacks its owner result"
@@ -8134,7 +8073,6 @@ def _process_muutoslaki_resolved_body(
             returned_revision=final_state.revision,
             resolved_operations=tuple(resolved),
             applied_members=tuple(composition_member_evidence),
-            coalescence=timeline_history_coalescence,
             candidate_admission=final_candidate_admission,
             emitted_operations=tuple(amendment_timeline_candidates),
             member_emission_captures=final_emission_captures,
