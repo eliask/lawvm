@@ -264,8 +264,12 @@ admitted manifestation stays unsupported, not outside. The Swedish XML member is
 work and expression identities are the canonical ones for that work and
 `swe`, and its expression language is `swe`. That relationship is not
 Swedish legal text, not translation equivalence, and not a multilingual
-product. A changed language or a missing identity withholds the expression
-role and the Swedish PDF role. A missing
+product. The same member's canonical work, expression and manifestation
+identities, and its FRBR lifecycle date labels, are documentary evidence.
+Those date labels are not legal time, and the rows carry no Finnish
+revision. Element identifiers on that expression stay untyped. A changed
+language or a missing identity withholds the expression role, the Swedish
+PDF role, and these identity and date rows. A missing
 page account, a broken component reference, or an unqualified regime does not
 mint the alternative role or the wrapper's source-representation role. Attachment/supplement absence is judged
 over the selected member's own carriers; the package-wide account still records

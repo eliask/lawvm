@@ -388,9 +388,11 @@ class _DocumentarySourceMismatch(ValueError):
 # as a non-operative alternative representation. The Swedish XML member
 # whose FRBR work and expression match this work is a parallel expression.
 # Neither role is legal effect, XML/PDF interchange, or Swedish legal text.
-# Opaque PDF text and the Swedish expression's own text keep their blockers
-# at the actual full-scope receiver. The regime carrier itself still does
-# not authorize a checked origin.
+# The parallel expression's canonical FRBR identities and lifecycle date
+# labels are documentary evidence on that member, with no Finnish revision.
+# Its other text stays unqualified at the whole-source receiver. Opaque PDF
+# text stays unqualified. The regime carrier itself still does not authorize
+# a checked origin.
 #
 # The qualification is the checked admission proposition, not a portable
 # permit. Only the package route can admit it; the package-less census route
@@ -1108,6 +1110,7 @@ def _source_scope_from_original(
         units: dict[str, FinlandFrozenSyntaxUnit],
         member: PackageMemberCoordinate | None = None,
         declared_xml: bool = False,
+        parallel_expression: bool = False,
     ) -> None:
         # The all-read freezer/index belongs to this immutable computation.
         # No submitted context or second parse participates in this projection.
@@ -1262,20 +1265,26 @@ def _source_scope_from_original(
                         and name in ("refersTo", "href") and _value.startswith("#"))
                     else None
                 )
+                # The selected revision and the parallel Swedish expression use
+                # the same identity and lifecycle-date owners. The parallel
+                # rows keep revision_id None: they are that expression's
+                # metadata labels, not a Finnish revision and not legal time.
+                # Element identifiers stay on the revision-bound gate.
+                identify = revision_id is not None or parallel_expression
                 identity = (
                     original_frbr_identity_value(
                         current,
                         None if source_parents is None else source_parents.get(current.unit_id),
                         work_id=original.work_id, language=language,
                         base_free_unit=not based_units or base_free.get(current.unit_id, False))
-                    if revision_id is not None and name == "value"
+                    if identify and name == "value"
                     else None
                 )
                 date_decl = (
                     original_frbr_date_declaration(
                         current,
                         None if source_parents is None else source_parents.get(current.unit_id))
-                    if revision_id is not None and name == "date"
+                    if identify and name == "date"
                     else None
                 )
                 if date_decl is not None:
@@ -1595,14 +1604,20 @@ def _source_scope_from_original(
             if member.units is not None:
                 append_units(locator=member.locator, language=member.language, digest=member.digest,
                              revision_id=selected.get(member.coordinate), units=member.units, member=member.coordinate,
-                             declared_xml=member.coordinate in roles and roles[member.coordinate].format == "xml")
+                             declared_xml=member.coordinate in roles and roles[member.coordinate].format == "xml",
+                             parallel_expression=_parallel_swedish_expression(
+                                 work_id=original.work_id, language=member.language,
+                                 role=roles.get(member.coordinate), units=member.units,
+                             ) is not None)
         # Absence of attachments and supplements is judged over the claimed
         # product's own member only when the product is declared and qualified;
         # the retained account still records every package-wide hit.
         if outside_ref is not None and len(selected_fin) == 1 and selected_fin[0].units is not None:
             compartment_absence_unproved = bool(_element_hits(selected_fin[0].units, full_source_scope=True))
-        # Claiming the whole captured source keeps the Swedish, PDF and wrapper
-        # semantics unqualified. For the declared and qualified Finnish product
+        # Claiming the whole captured source keeps Swedish text, PDF page
+        # accounts and wrapper text unqualified. The parallel expression's
+        # FRBR identities and lifecycle dates are documentary labels.
+        # For the declared and qualified Finnish product
         # the Finnish PDF and the Swedish PDF named by the parallel
         # expression are alternative representations, the Swedish XML is a
         # parallel expression, and a wrapper whose manifestation names one of
