@@ -15,10 +15,12 @@ witnesses only.
 
 import hashlib
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from types import MappingProxyType
+from typing import TYPE_CHECKING
 
+from lawvm.core.ir import IRStatute
 from lawvm.core.address_closed_legal_state import (
     DocumentaryCompartmentEvidence,
     DocumentaryCompartmentKind,
@@ -26,7 +28,9 @@ from lawvm.core.address_closed_legal_state import (
 )
 from lawvm.core.selected_legal_state_cut import (
     BaseOriginUnavailable,
+    CheckedBaseLegalState,
     HistoryNotCompiled,
+    SelectedLegalStatePrerequisite,
     selected_legal_state_premise_prerequisites,
 )
 from lawvm.finland.base_source_set import (
@@ -88,6 +92,13 @@ from lawvm.finland.scoped_source_legal_topology.profile import (
     PROVISIONS_WRAPPER_LOCAL_NAME,
     WRAPPER_NAME_ATTR_EXPANDED,
 )
+
+if TYPE_CHECKING:
+    from lawvm.finland.enactment_genesis.original_source_scope import (
+        OriginalSourceScopeComputation,
+        OriginalSourceScopeRequest,
+    )
+
 
 # Declared consumer binding tip / assembly profile (refusal owner; not a mint).
 FI_TRANSPARENT_DIRECT_SECTION_FAMILY_ASSEMBLY_ADMISSION_V0 = (
@@ -372,6 +383,7 @@ def evaluate_transparent_direct_section_family_assembly(
     work_id: str,
     owned_bytes: bytes,
     require_profiles: TransparentFamilyAssemblyBinding | None = None,
+    replay_base: IRStatute | None = None,
 ) -> TransparentFamilyAssemblyEvaluation:
     """Bind revision/profiles and decide route + non-positive admission.
 
@@ -692,14 +704,12 @@ def evaluate_transparent_direct_section_family_assembly(
         )
 
     # The selected-state cut owner decides whether a cut can exist. This
-    # boundary runs before history compilation, and the base-origin slot is
-    # read from the composition account; a scoped body fragment or topology
+    # boundary runs before history compilation. ``replay_base`` is the base
+    # that compilation would consume; history itself stays uncompiled, so a
+    # received base is still withheld. A scoped body fragment or topology
     # evidence never fills the full-work base slot.
-    missing = selected_legal_state_premise_prerequisites(
-        work_id=work_id,
-        scope=LegalStateScope.FULL_WORK,
-        base=_checked_base_premise(composition),
-        history=HistoryNotCompiled(),
+    missing = _family_cut_premises(
+        work_id=work_id, composition=composition, replay_base=replay_base,
     )
     selected_legal_state_present = not missing
     admission = TransparentFamilyAdmissionDisposition.WITHHELD
@@ -846,22 +856,65 @@ def _documentary_compartment(
     return _DOCUMENTARY_COMPARTMENTS.get(unit.local_name)
 
 
+def _family_cut_premises(
+    *,
+    work_id: str,
+    composition: FinlandBaseBodyFragmentComputation,
+    replay_base: IRStatute | None = None,
+    scope_request: OriginalSourceScopeRequest | None = None,
+    source_scope: OriginalSourceScopeComputation | None = None,
+) -> tuple[SelectedLegalStatePrerequisite, ...]:
+    """Cut premises for this boundary. History is not compiled here."""
+    return selected_legal_state_premise_prerequisites(
+        work_id=work_id,
+        scope=LegalStateScope.FULL_WORK,
+        base=_checked_base_premise(
+            composition,
+            scope_request=scope_request,
+            source_scope=source_scope,
+            replay_base=replay_base,
+        ),
+        history=HistoryNotCompiled(),
+    )
+
+
+def _composition_for_base_reception(
+    composition: FinlandBaseBodyFragmentComputation,
+) -> FinlandBaseBodyFragmentComputation:
+    """Account the composition checker can recompute, without the origin candidate."""
+    account = composition.account
+    return replace(composition, account=replace(account, checked_finland_base_origin=None))
+
+
 def _checked_base_premise(
     composition: FinlandBaseBodyFragmentComputation,
-) -> BaseOriginUnavailable:
+    *,
+    scope_request: OriginalSourceScopeRequest | None = None,
+    source_scope: OriginalSourceScopeComputation | None = None,
+    replay_base: IRStatute | None = None,
+) -> CheckedBaseLegalState | BaseOriginUnavailable:
     """Read the checked-origin slot the composition account owns.
 
-    The account names its checked Finland base origin explicitly; while that
-    slot is empty the cut owner receives the unavailable premise bound to the
-    account root. A filled slot needs its receiving adapter into
-    ``CheckedBaseLegalState`` and must not be read as absent.
+    An empty slot is ``BaseOriginUnavailable`` bound to the account root.
+    A filled slot is received only by ``receive_checked_base_legal_state``,
+    which recomputes the cut owner's base against ``replay_base``. This
+    function does not build a base of its own.
     """
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        receive_checked_base_legal_state,
+    )
+
     account = composition.account
-    if account.checked_finland_base_origin is not None:
-        raise TypeError(
-            "checked Finland base origin has no receiving adapter into the cut owner"
-        )
-    return BaseOriginUnavailable(evidence_root=account.account_root)
+    filled: object = account.checked_finland_base_origin
+    if filled is None:
+        return BaseOriginUnavailable(evidence_root=account.account_root)
+    return receive_checked_base_legal_state(
+        scope_request,
+        _composition_for_base_reception(composition),
+        source_scope,
+        filled,
+        replay_base=replay_base,
+    )
 
 
 def refuse_protected_transparent_family_assembly(

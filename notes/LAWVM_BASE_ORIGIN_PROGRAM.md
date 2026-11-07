@@ -340,13 +340,16 @@ ratchet only.
 
 Frontiers carried with this adapter:
 
-- No production caller. Only tests drive `checked_base_legal_state` and
-  `receive_checked_base_legal_state`, and the cut consumer accepts any slot it
-  is handed. The serving route that wires the slot must check its real history
-  base against the derived forest (pass it as `replay_base`) and hand the cut
-  owner only what `receive_checked_base_legal_state` returns. That wiring needs
-  a positive test and a mismatched-base negative, both observed at the final
-  consumer with the predecessor route unavailable.
+- The transparent-family cut premise is the production reader of the
+  composition account's checked Finland base origin. An empty slot stays
+  `BaseOriginUnavailable` bound to the account. A filled slot is received
+  only by `receive_checked_base_legal_state`, which is given the history's
+  replay base (`plan.ctx.base_ir` wrapped as the `IRStatute` history
+  compilation consumes). `replay_base=None` is not that operand. The
+  boundary still passes `HistoryNotCompiled()`, so a received base remains
+  withheld and in-family assembly stays non-positive. No archived publisher
+  package capture forms the scope request on that serving route, so a filled
+  slot there cannot yet recompute a base.
 - Refusal custody. The adapter binds the attr profile and its acceptance
   revision into a persisted closure refusal; the generic
   `AddressClosedClosureUnavailable` has no revision field, so any other

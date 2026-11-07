@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Literal, cast
 from collections.abc import Callable
 
-from lawvm.core.ir import IRNode
+from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.effect_lifecycle import (
     append_unique_effect_lifecycle_events,
@@ -271,6 +271,13 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
             work_id=request.parent_id,
             owned_bytes=plan.ctx.operative_body_xml_bytes,
             require_profiles=expected_binding,
+            # The base ``build_replay_products`` compiles history against.
+            # Not a second parse: ``plan.ctx.base_ir`` is already that base.
+            replay_base=IRStatute(
+                statute_id=request.parent_id,
+                title=plan.ctx.title,
+                body=plan.ctx.base_ir,
+            ),
         )
     )
     parent_check_results: list[FinlandParentCompositionReceivingCheckResult] = []
