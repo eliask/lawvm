@@ -259,7 +259,9 @@ own manifestation names it and that PDF has an unqualified page account.
 Its construction reference is that manifestation. It is not Swedish legal
 text and it is not the Finnish PDF. A wrapper whose checked manifestation
 names one of those PDFs is `SourceRepresentation` on its member row. The
-wrapper's own text stays outside the legal product. A wrapper with no
+`componentRef` `src` that manifestation already resolved is the same
+`SourceRepresentation` on that attribute. The wrapper's own text, including
+`showAs`, stays outside the legal product. A wrapper with no
 admitted manifestation stays unsupported, not outside. The Swedish XML member is a `ParallelExpression` when its own FRBR
 work and expression identities are the canonical ones for that work and
 `swe`, and its expression language is `swe`. That relationship is not

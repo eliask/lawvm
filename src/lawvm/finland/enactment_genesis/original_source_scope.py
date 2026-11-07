@@ -1111,6 +1111,7 @@ def _source_scope_from_original(
         member: PackageMemberCoordinate | None = None,
         declared_xml: bool = False,
         parallel_expression: bool = False,
+        component_declaration: DeclaredOriginalManifestation | None = None,
     ) -> None:
         # The all-read freezer/index belongs to this immutable computation.
         # No submitted context or second parse participates in this projection.
@@ -1287,6 +1288,18 @@ def _source_scope_from_original(
                     if identify and name == "date"
                     else None
                 )
+                if (component_declaration is not None and name == "src"
+                        and current.namespace_uri == AKN_NS and current.local_name == "componentRef"
+                        and component_declaration.format == "pdf"
+                        and component_declaration.component_target is not None
+                        and _value == component_declaration.component_target.exact_name):
+                    # The src the manifestation owner already resolved. showAs
+                    # and the wrapper's other text stay outside this role.
+                    rows.append(OriginalSourceDisposition(
+                        locator, language, digest, revision_id, coordinate, f"attribute:{name}",
+                        OriginalSourceDispositionKind.SOURCE_REPRESENTATION, component_declaration,
+                    ))
+                    continue
                 if date_decl is not None:
                     rows.append(OriginalSourceDisposition(
                         locator, language, digest, revision_id, coordinate, f"attribute:{name}",
@@ -1538,6 +1551,7 @@ def _source_scope_from_original(
             )
         )
         # Complete read/member population precedes every source unit/channel.
+        component_declarations: dict[PackageMemberCoordinate, DeclaredOriginalManifestation] = {}
         for member in package_contexts:
             coordinate = PackageSyntaxUnitCoordinate(member.coordinate, None)
             classified = member.issue is None and (member.coordinate in roles or member.coordinate in linked)
@@ -1580,6 +1594,7 @@ def _source_scope_from_original(
             elif declaration is not None:
                 terminal = OriginalSourceDispositionKind.SOURCE_REPRESENTATION
                 evidence = declaration
+                component_declarations[member.coordinate] = declaration
             elif outside:
                 terminal = OriginalSourceDispositionKind.OUTSIDE_CLAIMED_PRODUCT
                 evidence = outside_ref
@@ -1608,7 +1623,8 @@ def _source_scope_from_original(
                              parallel_expression=_parallel_swedish_expression(
                                  work_id=original.work_id, language=member.language,
                                  role=roles.get(member.coordinate), units=member.units,
-                             ) is not None)
+                             ) is not None,
+                             component_declaration=component_declarations.get(member.coordinate))
         # Absence of attachments and supplements is judged over the claimed
         # product's own member only when the product is declared and qualified;
         # the retained account still records every package-wide hit.
@@ -1829,6 +1845,14 @@ def check_original_source_scope(
                              and row.terminal is OriginalSourceDispositionKind.SOURCE_REPRESENTATION
                              and row.revision_id is None
                              and package_unit_species_holds(row.unit_id) and row.unit_id.unit_id is None
+                             and manifestation_species_holds(row.construction_ref)
+                             and row.construction_ref.format == "pdf"
+                             and row.construction_ref.component_target is not None
+                             and row.construction_ref.component_target != row.unit_id.member)
+                    and not (row.channel == "attribute:src"
+                             and row.terminal is OriginalSourceDispositionKind.SOURCE_REPRESENTATION
+                             and row.revision_id is None
+                             and package_unit_species_holds(row.unit_id) and row.unit_id.unit_id is not None
                              and manifestation_species_holds(row.construction_ref)
                              and row.construction_ref.format == "pdf"
                              and row.construction_ref.component_target is not None
