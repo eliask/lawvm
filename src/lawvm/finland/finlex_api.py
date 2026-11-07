@@ -868,13 +868,10 @@ def sync_changes(
 
 def fetch_original_package(work_id: str, language: str) -> "SourceReadResult":
     """Explicit bounded acquisition; no archive write or checker-side fetch."""
-    from lawvm.core.source_read_result import (
-        SourceReadAccount, SourceReadClaim, SourceReadDisposition, SourceReadProduced,
-        SourceReadProducer, SourceReadResult,
-    )
-    from lawvm.core.stage_result import AuthoritySurface, CoverageCertificate, EvidenceBundle
+    from lawvm.core.source_read_result import SourceReadDisposition, SourceReadResult
     from lawvm.finland.original_enactment_source_completeness.package import (
         MAX_PACKAGE_BYTES, PACKAGE_PROFILE_ID, PACKAGE_READ_PRODUCER, original_package_url,
+        produced_original_package_read,
     )
     url = original_package_url(work_id, language)
     try:
@@ -889,12 +886,7 @@ def fetch_original_package(work_id: str, language: str) -> "SourceReadResult":
             producer_revision=PACKAGE_PROFILE_ID, source_role="original_enactment_package",
             locator=url, source_lane="finlex_publisher_package",
         )
-    claim = SourceReadClaim(url, "original_enactment_package", PACKAGE_PROFILE_ID, url, "finlex_publisher_package")
-    return SourceReadResult(
-        claim, SourceReadProducer(PACKAGE_READ_PRODUCER, PACKAGE_PROFILE_ID), SourceReadProduced(data),
-        SourceReadAccount(claim.request_population_id, SourceReadDisposition.PRODUCED,
-                          EvidenceBundle(), (), (), CoverageCertificate(unit="source_request", total=1, owned=1), AuthoritySurface()),
-    )
+    return produced_original_package_read(url, data)
 
 
 def capture_original_packages(work_id: str) -> "CapturedOriginalPackagePopulation":

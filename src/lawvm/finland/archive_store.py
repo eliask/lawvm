@@ -10,7 +10,7 @@ Backward-compat re-exports at the bottom of :mod:`lawvm.corpus_store` keep the
 frontends own their locality, generic core owns the shared waist).
 """
 
-from typing import TYPE_CHECKING, Unpack
+from typing import TYPE_CHECKING, Protocol, Unpack, runtime_checkable
 
 from typing import override
 
@@ -35,6 +35,9 @@ if TYPE_CHECKING:
     from lawvm.core.expression_account import LegalExpressionRef
     from lawvm.finland.original_enactment_source_completeness.absence import (
         CapturedOriginalPopulation,
+    )
+    from lawvm.finland.original_enactment_source_completeness.package import (
+        CapturedOriginalPackagePopulation,
     )
 
 # ---------------------------------------------------------------------------
@@ -200,6 +203,48 @@ def corrigendum_media_url(sid: str, filename: str, lang: str = "fin", version: s
 # ---------------------------------------------------------------------------
 # Backend: ArchiveCorpusStore
 # ---------------------------------------------------------------------------
+
+@runtime_checkable
+class _PackageLocatorReader(Protocol):
+    """Corpus surface the replay attempt already uses for one locator."""
+
+    def read_locator(self, locator: str) -> bytes | None: ...
+
+
+def read_stored_original_package_population(
+    corpus: object, work_id: str,
+) -> "CapturedOriginalPackagePopulation | None":
+    """Package reads already stored on the corpus this attempt opens.
+
+    A member is a package read only at the publisher package locator and only
+    when its stored bytes are a zip. Statute XML is not relabeled. No HTTP.
+    """
+    if not isinstance(corpus, _PackageLocatorReader):
+        return None
+    from lawvm.finland.original_enactment_source_completeness.package import (
+        CapturedOriginalPackagePopulation,
+        original_package_url,
+        package_capture_graph_holds,
+        produced_original_package_read,
+    )
+
+    try:
+        locators = tuple(original_package_url(work_id, language) for language in ("fin", "swe"))
+    except ValueError:
+        return None
+    reads = []
+    for locator in locators:
+        data = corpus.read_locator(locator)
+        if type(data) is not bytes or not data.startswith(b"PK\x03\x04"):
+            continue
+        reads.append(produced_original_package_read(locator, data))
+    if not reads:
+        return None
+    population = CapturedOriginalPackagePopulation(work_id, tuple(reads))
+    if not package_capture_graph_holds(population):
+        raise TypeError("stored package population is not a closed package-read graph")
+    return population
+
 
 def capture_original_source_population(archive: ArchiveLike, work_id: str) -> CapturedOriginalPopulation:
     """Capture original fin/swe locator reads in one backend read snapshot.

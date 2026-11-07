@@ -90,6 +90,7 @@ _FI_MATERIALIZED_PROVISIONS_WRAPPER_PROJECTION_RULE = (
     "fi_materialized_provisions_wrapper_projection_v1"
 )
 
+
 @dataclass(frozen=True, slots=True)
 class ReplayProductAssemblyRequest:
     parent_id: str
@@ -266,20 +267,29 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
             "transparent_family_expected_binding must be "
             "TransparentFamilyAssemblyBinding or None"
         )
-    refuse_protected_transparent_family_assembly(
-        evaluate_transparent_direct_section_family_assembly(
-            work_id=request.parent_id,
-            owned_bytes=plan.ctx.operative_body_xml_bytes,
-            require_profiles=expected_binding,
-            # The base ``build_replay_products`` compiles history against.
-            # Not a second parse: ``plan.ctx.base_ir`` is already that base.
-            replay_base=IRStatute(
-                statute_id=request.parent_id,
-                title=plan.ctx.title,
-                body=plan.ctx.base_ir,
-            ),
-        )
+    evaluation = evaluate_transparent_direct_section_family_assembly(
+        work_id=request.parent_id,
+        owned_bytes=plan.ctx.operative_body_xml_bytes,
+        require_profiles=expected_binding,
+        # The base ``build_replay_products`` compiles history against.
+        # Not a second parse: ``plan.ctx.base_ir`` is already that base.
+        replay_base=IRStatute(
+            statute_id=request.parent_id,
+            title=plan.ctx.title,
+            body=plan.ctx.base_ir,
+        ),
+        package_capture=plan.original_package_capture,
     )
+    package_capture = plan.original_package_capture
+    if package_capture is not None:
+        from lawvm.finland.original_enactment_source_completeness.package import (
+            package_capture_graph_holds,
+        )
+
+        if not package_capture_graph_holds(package_capture):
+            raise TypeError("replay plan package capture is not a closed package-read graph")
+        evaluation = replace(evaluation, original_package_capture=package_capture)
+    refuse_protected_transparent_family_assembly(evaluation)
     parent_check_results: list[FinlandParentCompositionReceivingCheckResult] = []
     parent_receiving_inputs: list[TimelineParentCompositionReceivingInput] = []
     parent_expected_population = request.signals.parent_source_population

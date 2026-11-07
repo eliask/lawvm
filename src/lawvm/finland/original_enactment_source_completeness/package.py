@@ -167,6 +167,27 @@ def package_capture_graph_holds(capture: object) -> TypeIs[CapturedOriginalPacka
         return False
 
 
+def produced_original_package_read(locator: str, data: bytes) -> SourceReadResult:
+    """One publisher-package response already in hand. No fetch."""
+    if type(locator) is not str or type(data) is not bytes:
+        raise TypeError("package read requires the stored locator and its bytes")
+    claim = SourceReadClaim(
+        locator, "original_enactment_package", PACKAGE_PROFILE_ID, locator,
+        "finlex_publisher_package",
+    )
+    return SourceReadResult(
+        claim,
+        SourceReadProducer(PACKAGE_READ_PRODUCER, PACKAGE_PROFILE_ID),
+        SourceReadProduced(data),
+        SourceReadAccount(
+            claim.request_population_id, SourceReadDisposition.PRODUCED,
+            EvidenceBundle(), (), (),
+            CoverageCertificate(unit="source_request", total=1, owned=1),
+            AuthoritySurface(),
+        ),
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class PackageMemberCoordinate:
     read_index: int
