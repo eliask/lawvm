@@ -3,9 +3,11 @@
 from typing import Any, Dict, Optional, Tuple, cast
 
 from lawvm.core.ir import IRNode
+from lawvm.core.promotion_chain_carriers.state_snapshot import ImmutableIRStateSnapshot
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.chapter_seed import (
     ChapterSeedDiagnostic,
+    _AMBIGUOUS_CONTAINER_PATH_RULE_ID,
     _chapters_in_gap,
     _chapter_missing_span_notice,
     _find_chapter_containers_with_omissions,
@@ -281,6 +283,129 @@ def test_rebuild_at_path_leaves_siblings_unchanged() -> None:
     result = _rebuild_at_path(tree, [("hcontainer", "a")], new_hc1)
     assert result.children[0] is new_hc1
     assert result.children[1] is hc2
+
+
+def _conclusions_hcontainer() -> IRNode:
+    return IRNode(
+        kind=IRNodeKind.HCONTAINER,
+        label=None,
+        text="Johtopäätös.",
+        children=(_content("säilyy"),),
+    )
+
+
+def test_rebuild_at_path_replaces_located_unlabeled_hcontainer_once() -> None:
+    provisions = _hcontainer("", _chapter("1"), _omission(), _chapter("3"))
+    conclusions = _conclusions_hcontainer()
+    tree = _body(provisions, conclusions)
+    replacement = _hcontainer("", _chapter("1"), _chapter("2"), _chapter("3"))
+    result = _rebuild_at_path(
+        tree,
+        [("hcontainer", "")],
+        replacement,
+        located=provisions,
+    )
+    assert result.children[0] is replacement
+    assert result.children[1] is conclusions
+    assert result.children[0] is not result.children[1]
+    assert conclusions.text == "Johtopäätös."
+    assert conclusions.children[0].text == "säilyy"
+    snapshot = ImmutableIRStateSnapshot(exclusively_owned_root=result)
+    assert snapshot.node_count >= 1
+
+
+def test_rebuild_at_path_replaces_located_nested_unlabeled_hcontainer_once() -> None:
+    inner = _hcontainer("", _chapter("1"))
+    provisions = _hcontainer("", inner)
+    conclusions = _conclusions_hcontainer()
+    tree = _body(provisions, conclusions)
+    replacement = _hcontainer("", _chapter("1"), _chapter("2"))
+    result = _rebuild_at_path(
+        tree,
+        [("hcontainer", ""), ("hcontainer", "")],
+        replacement,
+        located=inner,
+    )
+    assert result.children[0] is not result.children[1]
+    assert result.children[0].children[0] is replacement
+    assert result.children[1] is conclusions
+    assert conclusions.text == "Johtopäätös."
+    snapshot = ImmutableIRStateSnapshot(exclusively_owned_root=result)
+    assert snapshot.node_count >= 1
+
+
+def test_rebuild_at_path_ambiguous_without_located_identity_leaves_tree_unchanged() -> None:
+    provisions = _hcontainer("", _chapter("1"), _omission())
+    conclusions = _conclusions_hcontainer()
+    tree = _body(provisions, conclusions)
+    replacement = _hcontainer("", _chapter("1"), _chapter("2"))
+    diagnostics: list[ChapterSeedDiagnostic] = []
+    missing = _rebuild_at_path(
+        tree,
+        [("hcontainer", "")],
+        replacement,
+        diagnostics_out=diagnostics,
+    )
+    foreign = _hcontainer("", _chapter("9"))
+    foreign_diagnostics: list[ChapterSeedDiagnostic] = []
+    unidentified = _rebuild_at_path(
+        tree,
+        [("hcontainer", "")],
+        replacement,
+        located=foreign,
+        diagnostics_out=foreign_diagnostics,
+    )
+    for result, recorded in (
+        (missing, diagnostics),
+        (unidentified, foreign_diagnostics),
+    ):
+        assert result is tree
+        assert result.children[0] is provisions
+        assert result.children[1] is conclusions
+        assert result.children[0] is not result.children[1]
+        assert conclusions.text == "Johtopäätös."
+        assert replacement not in result.children
+        assert [diagnostic.rule_id for diagnostic in recorded] == [
+            _AMBIGUOUS_CONTAINER_PATH_RULE_ID
+        ]
+        assert recorded[0].family == "source_pathology"
+        assert recorded[0].blocking is True
+        assert recorded[0].strict_disposition == "block"
+        assert recorded[0].quirks_disposition == "record_failure"
+        snapshot = ImmutableIRStateSnapshot(exclusively_owned_root=result)
+        assert snapshot.node_count >= 1
+
+
+def test_seed_missing_chapters_does_not_alias_unlabeled_conclusions_sibling() -> None:
+    provisions = _hcontainer("", _chapter("1"), _omission(), _chapter("3"))
+    conclusions = _conclusions_hcontainer()
+    tree = _body(provisions, conclusions)
+    corpus = _FakeCorpus({"1929/237": _chapter_xml("2", "4")})
+    diagnostics: list[ChapterSeedDiagnostic] = []
+
+    updated, seeded = seed_missing_chapters(
+        tree,
+        ["1929/237"],
+        cast(Any, corpus),
+        diagnostics_out=diagnostics,
+    )
+
+    assert seeded == {ChapterSeedSkip(chapter_label="2", amendment_id="1929/237")}
+    assert updated.children[0] is not updated.children[1]
+    assert updated.children[1] is conclusions
+    assert conclusions.text == "Johtopäätös."
+    assert conclusions.children[0].text == "säilyy"
+    provision_chapters = [
+        child.label
+        for child in updated.children[0].children
+        if child.kind == IRNodeKind.CHAPTER
+    ]
+    assert provision_chapters == ["1", "2", "3"]
+    assert _AMBIGUOUS_CONTAINER_PATH_RULE_ID not in {
+        diagnostic.rule_id for diagnostic in diagnostics
+    }
+    snapshot = ImmutableIRStateSnapshot(exclusively_owned_root=updated)
+    assert snapshot.node_count >= 1
 
 
 # ---------------------------------------------------------------------------
