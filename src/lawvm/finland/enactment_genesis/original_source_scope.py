@@ -104,6 +104,10 @@ class OriginalSourceDispositionKind(StrEnum):
     # Retained occurrence of a member outside the explicitly declared and
     # exactly qualified claimed product. Never a legal-irrelevance finding.
     OUTSIDE_CLAIMED_PRODUCT = "outside_claimed_product"
+    # Same-expression publisher PDF named by that expression's checked
+    # manifestation. Custody only: the page account stays unqualified, and
+    # the PDF is not a legal contribution or a substitute for the XML.
+    ALTERNATIVE_REPRESENTATION = "alternative_representation"
     # Retained presentational source fact: projection evidence, never legal
     # state, under the owner's Finnish legal-state profile ruling.
     PROJECTION_EVIDENCE = "projection_evidence"
@@ -293,9 +297,12 @@ class _DocumentarySourceMismatch(ValueError):
 # search: copying the four fields onto a qualified work does not record that
 # the work was searched, and it establishes neither correction absence nor
 # legal effect. The sample is not a complete correction population.
-# Nonclaims: no Swedish/PDF role qualification, no legal-effect adjudication,
-# no full-work or checked-origin admission. Opaque PDF and ancillary/Swedish
-# semantics keep their own blockers at the actual full-scope receiver.
+# The Finnish PDF named by the same-read wrapper manifestation is recorded
+# as a non-operative alternative representation. That role is not legal
+# effect, not XML/PDF interchange, and not a Swedish-expression admission.
+# Opaque PDF text and ancillary/Swedish semantics keep their own blockers
+# at the actual full-scope receiver. The regime carrier itself still does
+# not authorize a checked origin.
 #
 # The qualification is the checked admission proposition, not a portable
 # permit. Only the package route can admit it; the package-less census route
@@ -320,8 +327,9 @@ class QualifiedFinnishOriginalRegime:
     the receiving subject states what was qualified: the Finnish original
     expression as published for one work/revision/horizon. The correction
     fields are the shared as-published listing witness, not a search of this
-    work. The carrier never authorizes Swedish/PDF roles, full-work admission,
-    legal effect, or a checked origin.
+    work. The carrier never authorizes a Swedish role, PDF legal content,
+    full-work admission, legal effect, or a checked origin. The scope
+    computation records the Finnish PDF role separately.
     """
 
     work_id: str
@@ -333,6 +341,45 @@ class QualifiedFinnishOriginalRegime:
     correction_collection_fetch_utc: str
     correction_collection_digest: str
     correction_ledger_base: str
+
+
+def _alternative_pdf_manifestation(
+    *,
+    language: str | None,
+    coordinate: PackageMemberCoordinate,
+    roles: Mapping[PackageMemberCoordinate, DeclaredOriginalManifestation],
+    contexts: tuple[tuple[PackageMemberCoordinate, str | None, str | None], ...],
+    selected: Mapping[PackageMemberCoordinate, str],
+    accounted_pdf_members: frozenset[PackageMemberCoordinate],
+) -> DeclaredOriginalManifestation | None:
+    """Finnish PDF named by the same read's checked manifestation.
+
+    The ZIP name is not the predicate. The wrapper's admitted manifestation
+    must point at this member, the selected Finnish XML must be on that same
+    read, and the PDF must already have an unqualified page account. A
+    Swedish PDF, a broken component reference, or a PDF with no page account
+    is not this role.
+    """
+    if language != "fin" or coordinate in selected or coordinate not in accounted_pdf_members:
+        return None
+    if not any(item.read_index == coordinate.read_index for item in selected):
+        return None
+    owners = [
+        item for item in contexts
+        if item[1] == "fin" and item[2] is None and item[0].read_index == coordinate.read_index
+        and item[0] in roles and roles[item[0]].format == "pdf"
+        and roles[item[0]].component_target == coordinate
+    ]
+    if len(owners) != 1:
+        return None
+    selected_xml = [
+        item for item in contexts
+        if item[0] in selected and item[1] == "fin" and item[0].read_index == coordinate.read_index
+        and item[0] in roles and roles[item[0]].format == "xml"
+    ]
+    if len(selected_xml) != 1:
+        return None
+    return roles[owners[0][0]]
 
 
 def _original_package_locators(work_id: str) -> tuple[str, str] | None:
@@ -1319,20 +1366,48 @@ def _source_scope_from_original(
         # A declared product is honoured only after its exact-source regime
         # held for this attempt, and then only for the member that regime
         # selected. A member with an issue or an unclassified role is never
-        # outside the product: it stays an unsupported population gap.
+        # outside the product: it stays an unsupported population gap. The
+        # Finnish PDF named by that expression's manifestation is an
+        # alternative representation, not a second legal source and not the
+        # same terminal as the Swedish expression.
         if claimed is not None and qualified_regime is not None and claimed is qualified_regime.product:
             outside_ref = claimed.value
+        member_facts = tuple(
+            (member.coordinate, member.language, member.issue) for member in package_contexts
+        )
+        accounted_pdf_members = frozenset(
+            row.unit_id.member for row in pdf_rows
+            if package_unit_species_holds(row.unit_id) and row.unit_id.unit_id is None
+            and row.terminal is OriginalSourceDispositionKind.EVIDENCE_RETAINED_SEMANTICS_UNQUALIFIED
+        )
         # Complete read/member population precedes every source unit/channel.
         for member in package_contexts:
             coordinate = PackageSyntaxUnitCoordinate(member.coordinate, None)
             classified = member.issue is None and (member.coordinate in roles or member.coordinate in linked)
             outside = classified and outside_ref is not None and member.coordinate not in selected
+            alternative = (
+                _alternative_pdf_manifestation(
+                    language=member.language, coordinate=member.coordinate, roles=roles,
+                    contexts=member_facts, selected=selected,
+                    accounted_pdf_members=accounted_pdf_members,
+                )
+                if outside else None
+            )
+            if alternative is not None:
+                terminal = OriginalSourceDispositionKind.ALTERNATIVE_REPRESENTATION
+                evidence = alternative
+            elif outside:
+                terminal = OriginalSourceDispositionKind.OUTSIDE_CLAIMED_PRODUCT
+                evidence = outside_ref
+            elif classified:
+                terminal = OriginalSourceDispositionKind.EVIDENCE_RETAINED_SEMANTICS_UNQUALIFIED
+                evidence = None
+            else:
+                terminal = OriginalSourceDispositionKind.UNSUPPORTED
+                evidence = None
             rows.append(OriginalSourceDisposition(
                 member.locator, member.language, member.digest, None, coordinate, "member",
-                OriginalSourceDispositionKind.OUTSIDE_CLAIMED_PRODUCT if outside
-                else OriginalSourceDispositionKind.EVIDENCE_RETAINED_SEMANTICS_UNQUALIFIED if classified
-                else OriginalSourceDispositionKind.UNSUPPORTED,
-                outside_ref if outside else None,
+                terminal, evidence,
             ))
         rows.extend(role_rows)
         rows.extend(pdf_rows)
@@ -1353,9 +1428,10 @@ def _source_scope_from_original(
             compartment_absence_unproved = bool(_element_hits(selected_fin[0].units, full_source_scope=True))
         # Claiming the whole captured source keeps the Swedish, PDF and wrapper
         # semantics unqualified. For the declared and qualified Finnish product
-        # every other member is outside it; the selected member's content rows
-        # above decide the blocker, and the read/member/PDF-page rows remain
-        # retained custody evidence of members whose content is accounted.
+        # the Finnish PDF named by its manifestation is an alternative
+        # representation and every other non-selected member is outside it.
+        # The selected member's content rows above decide the blocker. PDF
+        # page rows stay unqualified custody, not legal content.
         if outside_ref is None or len(selected_fin) != 1:
             blockers.append(OriginalSourceScopeBlocker.DOCUMENTARY_SEMANTICS_UNQUALIFIED)
     else:
@@ -1541,7 +1617,14 @@ def check_original_source_scope(
                              and manifestation_species_holds(row.construction_ref))
                     and not (row.channel == "pdf_page_account"
                              and row.terminal is OriginalSourceDispositionKind.EVIDENCE_RETAINED_SEMANTICS_UNQUALIFIED
-                             and package_pdf_page_account_species_holds(row.construction_ref)))):
+                             and package_pdf_page_account_species_holds(row.construction_ref))
+                    and not (row.channel == "member"
+                             and row.terminal is OriginalSourceDispositionKind.ALTERNATIVE_REPRESENTATION
+                             and row.revision_id is None
+                             and package_unit_species_holds(row.unit_id) and row.unit_id.unit_id is None
+                             and manifestation_species_holds(row.construction_ref)
+                             and row.construction_ref.format == "pdf"
+                             and row.construction_ref.component_target == row.unit_id.member))):
                 return (OriginalSourceScopeViolation.SOURCE_ACCOUNT,)
     except AttributeError:
         return (OriginalSourceScopeViolation.SOURCE_ACCOUNT,)

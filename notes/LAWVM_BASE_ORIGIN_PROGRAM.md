@@ -248,7 +248,15 @@ A caller may declare a claimed product on the source-scope request. The default
 claims the whole captured source. A declared product is honoured only when the
 exact-source regime for that product holds in the same attempt. The classified
 members it does not select then keep their rows with the typed
-`OutsideClaimedProduct` terminal, and attachment/supplement absence is judged
+`OutsideClaimedProduct` terminal, except the Finnish PDF that the same read's
+checked manifestation names. That PDF member is `AlternativeRepresentation`.
+Its construction reference is the manifestation, not the ZIP entry name, and
+only when that PDF already has an unqualified page account. The page account
+stays semantics-unqualified: the PDF is not compiled as legal content and is
+not interchangeable with the selected XML. The wrapper, the Swedish
+expression, and the Swedish PDF stay outside the claimed product. A missing
+page account, a broken component reference, or an unqualified regime does not
+mint the alternative role. Attachment/supplement absence is judged
 over the selected member's own carriers; the package-wide account still records
 every hit. A member with a read issue or an unclassified role is never outside
 the product. This is a scope declaration, not a finding that the excluded
