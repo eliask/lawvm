@@ -341,22 +341,88 @@ def _chapters_in_gap(
     ]
 
 
+_AMBIGUOUS_CONTAINER_PATH_RULE_ID = "fi_chapter_seed_ambiguous_container_path"
+
+
+def _identity_in_subtree(node: IRNode, target: IRNode) -> bool:
+    """Return True when ``target`` is ``node`` or an object in its subtree."""
+    if node is target:
+        return True
+    return any(_identity_in_subtree(child, target) for child in node.children)
+
+
+def _unique_child_index_containing(
+    tree: IRNode,
+    indexes: list[int],
+    located: IRNode | None,
+) -> int | None:
+    """Return the only matched child that contains ``located``, or None."""
+    if located is None:
+        return None
+    found: int | None = None
+    for index in indexes:
+        if not _identity_in_subtree(tree.children[index], located):
+            continue
+        if found is not None:
+            return None
+        found = index
+    return found
+
+
 def _rebuild_at_path(
     tree: IRNode,
     path: list[tuple[str, str]],
     replacement: IRNode,
+    *,
+    located: IRNode | None = None,
+    diagnostics_out: list[ChapterSeedDiagnostic] | None = None,
 ) -> IRNode:
-    """Rebuild the tree with a replacement node at the given path.
+    """Replace ``located`` once along ``path``.
 
-    If path is empty, returns the replacement directly.
+    An empty path returns ``replacement``. One kind/label match rebuilds that
+    child. Several matches replace only the child that is ``located`` or that
+    contains it. When that object cannot be identified, emit
+    ``fi_chapter_seed_ambiguous_container_path`` and return ``tree`` unchanged.
+    ``replacement`` is never installed in more than one slot.
     """
     if not path:
         return replacement
     kind, label = path[0]
-    new_children = []
-    for child in tree.children:
-        if _tops._kind_str(child.kind) == kind and (child.label or "") == label:
-            new_children.append(_rebuild_at_path(child, path[1:], replacement))
+    match_indexes = [
+        index
+        for index, child in enumerate(tree.children)
+        if _tops._kind_str(child.kind) == kind and (child.label or "") == label
+    ]
+    if len(match_indexes) > 1:
+        chosen = _unique_child_index_containing(tree, match_indexes, located)
+        if chosen is None:
+            _record_chapter_seed_diagnostic(
+                diagnostics_out,
+                rule_id=_AMBIGUOUS_CONTAINER_PATH_RULE_ID,
+                family="source_pathology",
+                phase="payload_normalization",
+                reason=(
+                    "Chapter-seed path matches more than one container and the "
+                    "located node cannot be identified; the tree was left unchanged"
+                ),
+                blocking=True,
+                quirks_disposition=QuirksDisposition.RECORD_FAILURE,
+            )
+            return tree
+        match_indexes = [chosen]
+    matched = set(match_indexes)
+    new_children: list[IRNode] = []
+    for index, child in enumerate(tree.children):
+        if index in matched:
+            new_children.append(
+                _rebuild_at_path(
+                    child,
+                    path[1:],
+                    replacement,
+                    located=located,
+                    diagnostics_out=diagnostics_out,
+                )
+            )
         else:
             new_children.append(child)
     return _tops._with_children(tree, new_children)
@@ -490,6 +556,8 @@ def seed_missing_chapters(
     seeded_set: set[ChapterSeedSkip] = set()
     current_ir = ir
     for container_path, container in containers:
+        seeded_before = set(seeded_set)
+        diagnostic_before = len(diagnostics_out) if diagnostics_out is not None else 0
         new_children: list[IRNode] = []
         container_changed = False
         for child in container.children:
@@ -613,9 +681,30 @@ def seed_missing_chapters(
                 new_children.append(child)
 
         if container_changed or new_children != list(container.children):
-            # Rebuild the tree along the path from root to this container.
+            # Replace this container object once. A kind/label path can name
+            # more than one sibling; installing the same object in every match
+            # is not a tree. A refused rebuild leaves the prior tree in place
+            # and does not record chapters that were not inserted.
             new_container = _tops._with_children(container, new_children)
-            current_ir = _rebuild_at_path(current_ir, container_path, new_container)
+            rebuilt = _rebuild_at_path(
+                current_ir,
+                container_path,
+                new_container,
+                located=container,
+                diagnostics_out=diagnostics_out,
+            )
+            if _identity_in_subtree(rebuilt, new_container):
+                current_ir = rebuilt
+            else:
+                seeded_set.intersection_update(seeded_before)
+                if diagnostics_out is not None:
+                    retained = [
+                        diagnostic
+                        for diagnostic in diagnostics_out[diagnostic_before:]
+                        if diagnostic.rule_id != "fi_chapter_seed_inserted_from_amendment_body"
+                    ]
+                    del diagnostics_out[diagnostic_before:]
+                    diagnostics_out.extend(retained)
 
     if seeded_set:
         labels_str = ", ".join(
