@@ -99,6 +99,20 @@ def test_unparseable_bytes_become_a_typed_blocked_residual() -> None:
     assert result.residuals[0].family is ResidualFamily.PDF_TEXT_LAYER_EMPTY
 
 
+def test_unexpected_pdf_open_fault_propagates(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A software fault from open is not the unavailable backend."""
+    pdfplumber = pytest.importorskip("pdfplumber")
+
+    def boom(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("pdf open bug")
+
+    monkeypatch.setattr(pdfplumber, "open", boom)
+    from lawvm.finland.pdf_layout import extract_pdf_layout
+
+    with pytest.raises(RuntimeError, match="pdf open bug"):
+        extract_pdf_layout(b"%PDF-1.4 synthetic")
+
+
 @pytest.mark.skipif(not _FIXTURE.exists(), reason="oikaisu fixture not present")
 def test_source_document_lowers_to_lawvm_ir_node() -> None:
     """PDF (attachment/corrigendum) -> SourceDocumentIR -> LawVM IRNode (structured)."""

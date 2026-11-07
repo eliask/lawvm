@@ -302,18 +302,17 @@ def extract_pdf_layout(pdf_bytes: bytes, *, max_pages: int = 5000) -> Attachment
     import io
 
     try:
-        # pdfplumber is an OPTIONAL runtime dependency (not declared in
-        # pyproject). Import dynamically so the static type checker neither
-        # resolves it (envs with pdfplumber installed) nor flags an unused
-        # suppression — the env-independent form for an optional import under
-        # ``unused-ignore-comment = "error"``.
+        # Dynamic import: a missing install is the typed unavailable backend
+        # (``None``), not an import-time crash. pdfplumber is a required pin;
+        # this arm is only the incomplete-environment case.
         pdfplumber = importlib.import_module("pdfplumber")
     except ModuleNotFoundError:
         return None
 
     try:
         pdf = pdfplumber.open(io.BytesIO(pdf_bytes))
-    except Exception:  # lawvm-failloud: optional PDF layout extraction degrades to text fallback
+    except pdfplumber.utils.exceptions.PdfminerException:
+        # Unparseable bytes stay the typed empty account. Other open faults propagate.
         return None
 
     body_blocks: list[BodyBlock] = []

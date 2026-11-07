@@ -15,6 +15,12 @@ dependencies = [
   "ortools>=9.15.6755",
   "farchive == 3.1.1",
   "pyarrow>=24.0.0",
+  # Native PDF page accounts read pdfplumber's page count. Same exact pins as
+  # the pdf extra, so a default `uv sync` cannot drop the producer or let
+  # pypdfium2/pillow drift. exclude-newer in tool.uv is the lock cooldown.
+  "pdfplumber==0.11.10",
+  "pypdfium2==5.10.1",
+  "pillow==12.2.0",
 ]
 
 [project.optional-dependencies]
@@ -34,14 +40,14 @@ test = [
 attestation = [
   "cryptography==49.0.0",
 ]
-# Optional PDF-layout extraction (marginal-note / side-note geometry binding for
-# the UK PDF-only acquisition lane and Finland's pdf_layout). Imported
-# dynamically, so its absence degrades to the plain pdftotext grammar path.
+# Same PDF stack as the required dependencies above. Kept as an extra so
+# `uv run --extra pdf` stays a valid named install. Imported dynamically:
+# a missing module is the typed unavailable backend, not a guessed page count.
 #
 # Versions are pinned EXACTLY (==) to freeze the heavy PDF stack: `pypdfium2`
 # was previously transitive-only (via pdfplumber), silently drifted to 5.x, and
 # broke ALL embedded-image ingestion (PdfImage.get_pos() removed,
-# get_data(decode=) renamed) — masked until a full test sweep. It is now a
+# get_data(decode=) renamed) — masked until a full test sweep. It is a
 # DIRECT pinned dependency so a transitive bump can never move it again.
 # `pillow` is imported directly by the image path (ingest/visual.py,
 # ingest/page_elements.py) and is likewise pinned.
