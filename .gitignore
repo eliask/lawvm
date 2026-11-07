@@ -39,6 +39,8 @@ data/**
 !data/finland/bench_corpus.csv
 !data/finland/bench_corpus_curated217.csv
 !data/finland/bench_corpus_notes.md
+!data/finland/bench_corpus_denominator_v1.csv
+!data/finland/bench_corpus_denominator_v1_notes.md
 !data/finland/amendment_parents.csv
 !data/finland/known_missing_sources.txt
 !data/uk/
