@@ -253,8 +253,12 @@ checked manifestation names. That PDF member is `AlternativeRepresentation`.
 Its construction reference is the manifestation, not the ZIP entry name, and
 only when that PDF already has an unqualified page account. The page account
 stays semantics-unqualified: the PDF is not compiled as legal content and is
-not interchangeable with the selected XML. The wrapper, the Swedish
-expression, and the Swedish PDF stay outside the claimed product. A missing
+not interchangeable with the selected XML. The wrapper and the Swedish PDF stay outside the claimed product. The
+Swedish XML member is a `ParallelExpression` when its own FRBR work and
+expression identities are the canonical ones for that work and `swe`, and
+its expression language is `swe`. That relationship is not Swedish legal
+text, not translation equivalence, and not a multilingual product. A
+changed language or a missing identity withholds the role. A missing
 page account, a broken component reference, or an unqualified regime does not
 mint the alternative role. Attachment/supplement absence is judged
 over the selected member's own carriers; the package-wide account still records

@@ -108,6 +108,10 @@ class OriginalSourceDispositionKind(StrEnum):
     # manifestation. Custody only: the page account stays unqualified, and
     # the PDF is not a legal contribution or a substitute for the XML.
     ALTERNATIVE_REPRESENTATION = "alternative_representation"
+    # The other-language XML expression of the same work, identified from
+    # that member's own FRBR work and expression. Not legal content of the
+    # claimed Finnish product.
+    PARALLEL_EXPRESSION = "parallel_expression"
     # Retained presentational source fact: projection evidence, never legal
     # state, under the owner's Finnish legal-state profile ruling.
     PROJECTION_EVIDENCE = "projection_evidence"
@@ -238,6 +242,89 @@ class SourceRegimeProductKind(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class ParallelOriginalExpression:
+    """Swedish XML expression of the same work as the Finnish original.
+
+    Recomputed from that member's FRBR work and expression identities and
+    its ``FRBRlanguage``. The carrier does not admit Swedish legal text,
+    a translation equivalence, or a multilingual product.
+    """
+
+    work_id: str
+    expression_language: str
+
+    def __post_init__(self) -> None:
+        if type(self.work_id) is not str or "/" not in self.work_id or self.expression_language != "swe":
+            raise TypeError("parallel expression requires the work id and the Swedish expression")
+
+
+def parallel_original_expression_species_holds(value: object) -> TypeIs[ParallelOriginalExpression]:
+    if type(value) is not ParallelOriginalExpression:
+        return False
+    try:
+        ParallelOriginalExpression(value.work_id, value.expression_language)
+        return True
+    except (AttributeError, TypeError, ValueError):
+        return False
+
+
+_PARALLEL_EXPRESSION_IDENTITIES = (
+    ("FRBRWork", "FRBRthis"),
+    ("FRBRWork", "FRBRuri"),
+    ("FRBRWork", "FRBRalias"),
+    ("FRBRExpression", "FRBRthis"),
+    ("FRBRExpression", "FRBRuri"),
+    ("FRBRExpression", "FRBRalias"),
+)
+
+
+def _parallel_swedish_expression(
+    *,
+    work_id: str,
+    language: str | None,
+    role: DeclaredOriginalManifestation | None,
+    units: dict[str, FinlandFrozenSyntaxUnit] | None,
+) -> ParallelOriginalExpression | None:
+    """Same-work Swedish expression from the member's own FRBR declaration.
+
+    The XML manifestation role selects the expression carrier. The work and
+    expression identities must be the canonical ones for this work and
+    ``swe``, once each, and ``FRBRExpression/FRBRlanguage`` must be ``swe``.
+    A ZIP name, the Finnish product, and the Swedish PDF do not decide it.
+    """
+    if (language != "swe" or units is None or not manifestation_species_holds(role)
+            or role.format != "xml" or role.component_target is not None):
+        return None
+    parents = _syntax_parents(units)
+    based_units = {
+        unit.unit_id for unit in units.values()
+        if any(name == "{http://www.w3.org/XML/1998/namespace}base" for name, _value in unit.attributes)
+    }
+    identities: list[tuple[str, str]] = []
+    language_count = 0
+    for unit in units.values():
+        parent = parents.get(unit.unit_id)
+        if (unit.namespace_uri == AKN_NS and unit.local_name == "FRBRlanguage"
+                and parent is not None and parent.namespace_uri == AKN_NS
+                and parent.local_name == "FRBRExpression"
+                and dict(unit.attributes) == {"language": "swe"}):
+            language_count += 1
+        base_free = True if not based_units else not any(
+            unit.unit_id.rsplit("/", depth)[0] in based_units
+            for depth in range(unit.unit_id.count("/"))
+        )
+        identity = original_frbr_identity_value(
+            unit, parent, work_id=work_id, language="swe", base_free_unit=base_free,
+        )
+        if identity is not None:
+            identities.append(identity)
+    counts = Counter(identities)
+    if language_count != 1 or any(counts[item] != 1 for item in _PARALLEL_EXPRESSION_IDENTITIES):
+        return None
+    return ParallelOriginalExpression(work_id, "swe")
+
+
+@dataclass(frozen=True, slots=True)
 class OriginalSourceScopeRequest:
     """Original operands plus the product the caller declares it is claiming.
 
@@ -298,9 +385,10 @@ class _DocumentarySourceMismatch(ValueError):
 # the work was searched, and it establishes neither correction absence nor
 # legal effect. The sample is not a complete correction population.
 # The Finnish PDF named by the same-read wrapper manifestation is recorded
-# as a non-operative alternative representation. That role is not legal
-# effect, not XML/PDF interchange, and not a Swedish-expression admission.
-# Opaque PDF text and ancillary/Swedish semantics keep their own blockers
+# as a non-operative alternative representation. The Swedish XML member
+# whose FRBR work and expression match this work is a parallel expression.
+# Neither role is legal effect, XML/PDF interchange, or Swedish legal text.
+# Opaque PDF text and the Swedish expression's own text keep their blockers
 # at the actual full-scope receiver. The regime carrier itself still does
 # not authorize a checked origin.
 #
@@ -327,9 +415,10 @@ class QualifiedFinnishOriginalRegime:
     the receiving subject states what was qualified: the Finnish original
     expression as published for one work/revision/horizon. The correction
     fields are the shared as-published listing witness, not a search of this
-    work. The carrier never authorizes a Swedish role, PDF legal content,
+    work. The carrier never authorizes Swedish legal text, PDF legal content,
     full-work admission, legal effect, or a checked origin. The scope
-    computation records the Finnish PDF role separately.
+    computation records the Finnish PDF role and the Swedish expression
+    relationship separately.
     """
 
     work_id: str
@@ -1393,9 +1482,18 @@ def _source_scope_from_original(
                 )
                 if outside else None
             )
+            parallel = _parallel_swedish_expression(
+                work_id=original.work_id,
+                language=member.language,
+                role=roles.get(member.coordinate),
+                units=member.units,
+            )
             if alternative is not None:
                 terminal = OriginalSourceDispositionKind.ALTERNATIVE_REPRESENTATION
                 evidence = alternative
+            elif parallel is not None:
+                terminal = OriginalSourceDispositionKind.PARALLEL_EXPRESSION
+                evidence = parallel
             elif outside:
                 terminal = OriginalSourceDispositionKind.OUTSIDE_CLAIMED_PRODUCT
                 evidence = outside_ref
@@ -1429,7 +1527,8 @@ def _source_scope_from_original(
         # Claiming the whole captured source keeps the Swedish, PDF and wrapper
         # semantics unqualified. For the declared and qualified Finnish product
         # the Finnish PDF named by its manifestation is an alternative
-        # representation and every other non-selected member is outside it.
+        # representation, the Swedish XML expression of the same work is a
+        # parallel expression, and every other non-selected member is outside it.
         # The selected member's content rows above decide the blocker. PDF
         # page rows stay unqualified custody, not legal content.
         if outside_ref is None or len(selected_fin) != 1:
@@ -1598,7 +1697,8 @@ def check_original_source_scope(
                     and not documentary_evidence_species_holds(row.construction_ref)
                     and not legal_state_profile_species_holds(row.construction_ref)
                     and not manifestation_species_holds(row.construction_ref)
-                    and not package_pdf_page_account_species_holds(row.construction_ref))
+                    and not package_pdf_page_account_species_holds(row.construction_ref)
+                    and not parallel_original_expression_species_holds(row.construction_ref))
                 or (legal_state_profile_species_holds(row.construction_ref)
                     and row.terminal is not _PROFILE_TERMINAL[row.construction_ref.family])
                 or (row.terminal is OriginalSourceDispositionKind.PROJECTION_EVIDENCE
@@ -1624,7 +1724,14 @@ def check_original_source_scope(
                              and package_unit_species_holds(row.unit_id) and row.unit_id.unit_id is None
                              and manifestation_species_holds(row.construction_ref)
                              and row.construction_ref.format == "pdf"
-                             and row.construction_ref.component_target == row.unit_id.member))):
+                             and row.construction_ref.component_target == row.unit_id.member)
+                    and not (row.channel == "member"
+                             and row.terminal is OriginalSourceDispositionKind.PARALLEL_EXPRESSION
+                             and row.revision_id is None
+                             and row.declared_language == "swe"
+                             and package_unit_species_holds(row.unit_id) and row.unit_id.unit_id is None
+                             and parallel_original_expression_species_holds(row.construction_ref)
+                             and row.construction_ref.work_id == request.original.work_id))):
                 return (OriginalSourceScopeViolation.SOURCE_ACCOUNT,)
     except AttributeError:
         return (OriginalSourceScopeViolation.SOURCE_ACCOUNT,)
