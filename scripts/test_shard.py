@@ -20,7 +20,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, TextIO, TypeAlias, cast
+from typing import Any, Callable, Literal, TextIO, TypeAlias, cast
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TEST_DIR = REPO_ROOT / "tests"
@@ -6104,6 +6104,25 @@ class _LiveParallelShard:
     log_path: Path
 
 
+@dataclass(frozen=True, slots=True)
+class _ParallelShardExited:
+    """The child has exited; its scheduling slot can be reused."""
+
+    shard: str
+
+
+@dataclass(frozen=True, slots=True)
+class _ParallelShardReady:
+    """Child output and peak RSS are both known."""
+
+    result: ParallelShardResult
+
+
+_ParallelShardEvent: TypeAlias = (
+    _ParallelShardExited | _ParallelShardReady | BaseException
+)
+
+
 def _announce_parallel_shard_result(
     result: ParallelShardResult,
     *,
@@ -6135,8 +6154,15 @@ def _collect_live_parallel_shard(
     log_handle: TextIO,
     assignments: dict[str, list[str]],
     canonical_ordinals: dict[str, int],
+    on_child_exit: Callable[[str], None],
 ) -> ParallelShardResult:
-    """Wait for one child, persist its log, and freeze elapsed time."""
+    """Wait for one child, persist its log, and freeze elapsed time.
+
+    ``on_child_exit`` runs before peak-RSS shutdown. That shutdown walks
+    procfs and can outlast the gap between a short child and a sibling, so
+    the caller must order timing records from the exit callback rather than
+    from when this function returns.
+    """
 
     try:
         output, _ = live.process.communicate()
@@ -6146,6 +6172,7 @@ def _collect_live_parallel_shard(
         # can make a short child appear to have the same duration as
         # its longer sibling after timing values are rounded.
         elapsed_seconds = time.perf_counter() - live.started
+        on_child_exit(live.shard)
     finally:
         peak_rss_bytes = _finish_peak_rss_sampler(live.sampler)
         log_handle.close()
@@ -6225,8 +6252,9 @@ def run_shard_batch(
     Each child invokes the normal ``run`` command, so shard-level pytest
     worker limits, native-thread limits, source-root lifetimes, and optional
     systemd memory scopes remain owned by the existing path.  The parent
-    writes per-shard logs, announces each completion immediately, and
-    appends timing records as children finish.  A shard failure does not
+    writes per-shard logs and releases a child's slot when that child
+    exits.  Announcements and timing records stay in that exit order even
+    if peak-RSS shutdown finishes a later sibling first.  A shard failure does not
     cancel later shards.  The returned status is nonzero when a required
     stage failed.  ``allow_baseline_reds`` waives only exact ledger matches.
     """
@@ -6297,17 +6325,34 @@ def run_shard_batch(
     log_dir = _ci_shard_log_dir(_ci_batch_run_id())
     stdout_lock = threading.Lock()
     timing_lock = threading.Lock()
-    completions: queue.SimpleQueue[ParallelShardResult | BaseException] = queue.SimpleQueue()
+    completions: queue.SimpleQueue[_ParallelShardEvent] = queue.SimpleQueue()
     live_by_shard: dict[str, _LiveParallelShard] = {}
     watchers: list[threading.Thread] = []
     completed: list[ParallelShardResult] = []
     running_rss_bytes = 0
     running_workers = 0
+    inflight = 0
+    next_child_exit = 0
+    next_completion_to_emit = 0
+    child_exit_order: dict[str, int] = {}
+    child_exit_lock = threading.Lock()
+    pending_completions: dict[int, ParallelShardResult] = {}
 
     def _stop_live_children() -> None:
         for live in live_by_shard.values():
             live.sampler[0].set()
             live.process.terminate()
+
+    def _on_child_exit(shard: str) -> None:
+        nonlocal next_child_exit
+        with child_exit_lock:
+            if shard in child_exit_order:
+                raise RuntimeError(f"parallel shard {shard!r} exited twice")
+            child_exit_order[shard] = next_child_exit
+            next_child_exit += 1
+        # Publish the exit before peak-RSS shutdown so a short child keeps
+        # its place even when a sibling's sampler returns first.
+        completions.put(_ParallelShardExited(shard))
 
     def _start_shard(
         shard: str,
@@ -6316,7 +6361,7 @@ def run_shard_batch(
         reserved_workers: int,
         worker_setting: str,
     ) -> None:
-        nonlocal running_rss_bytes, running_workers
+        nonlocal running_rss_bytes, running_workers, inflight
         command = [sys.executable, str(child_script), "run", shard]
         shard_environment = dict(child_environment)
         if os.environ.get("LAWVM_PYTEST_WORKERS") is None:
@@ -6355,16 +6400,17 @@ def run_shard_batch(
 
         def _watch() -> None:
             try:
-                completions.put(
-                    _collect_live_parallel_shard(
-                        live,
-                        log_handle=log_handle,
-                        assignments=assignments,
-                        canonical_ordinals=canonical_ordinals,
-                    )
+                result = _collect_live_parallel_shard(
+                    live,
+                    log_handle=log_handle,
+                    assignments=assignments,
+                    canonical_ordinals=canonical_ordinals,
+                    on_child_exit=_on_child_exit,
                 )
             except Exception as exc:
                 completions.put(exc)
+                return
+            completions.put(_ParallelShardReady(result))
 
         watcher = threading.Thread(
             target=_watch,
@@ -6373,6 +6419,7 @@ def run_shard_batch(
         )
         watchers.append(watcher)
         watcher.start()
+        inflight += 1
 
     def _launch_ready_shards() -> None:
         nonlocal pending
@@ -6405,15 +6452,10 @@ def run_shard_batch(
             )
         pending = still_pending
 
-    def _handle_completion(finished: ParallelShardResult | BaseException) -> None:
-        nonlocal running_rss_bytes, running_workers
-        if isinstance(finished, BaseException):
-            _stop_live_children()
-            raise finished
-        live = live_by_shard.pop(finished.shard)
-        running_rss_bytes -= live.reserved_rss_bytes
-        running_workers -= live.reserved_workers
+    def _emit_finished_shard(finished: ParallelShardResult) -> None:
+        nonlocal inflight
         completed.append(finished)
+        inflight -= 1
         _announce_parallel_shard_result(finished, lock=stdout_lock)
         if timing_jsonl:
             with timing_lock:
@@ -6429,18 +6471,35 @@ def run_shard_batch(
                     ),
                 )
 
+    def _handle_event(event: _ParallelShardEvent) -> None:
+        nonlocal running_rss_bytes, running_workers, next_completion_to_emit
+        if isinstance(event, BaseException):
+            _stop_live_children()
+            raise event
+        if isinstance(event, _ParallelShardExited):
+            live = live_by_shard.pop(event.shard)
+            running_rss_bytes -= live.reserved_rss_bytes
+            running_workers -= live.reserved_workers
+            return
+        order = child_exit_order[event.result.shard]
+        pending_completions[order] = event.result
+        while next_completion_to_emit in pending_completions:
+            finished = pending_completions.pop(next_completion_to_emit)
+            next_completion_to_emit += 1
+            _emit_finished_shard(finished)
+
     try:
         while True:
             _launch_ready_shards()
-            if not live_by_shard:
+            if inflight == 0:
                 break
-            _handle_completion(completions.get())
+            _handle_event(completions.get())
             while True:
                 try:
                     already_done = completions.get_nowait()
                 except queue.Empty:
                     break
-                _handle_completion(already_done)
+                _handle_event(already_done)
     except Exception:
         _stop_live_children()
         raise

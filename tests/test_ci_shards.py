@@ -1575,6 +1575,10 @@ def test_parallel_shard_batch_runs_children_and_merges_timing_in_order(
         return _FakeProcess(command)
 
     monkeypatch.setattr(module.subprocess, "Popen", _fake_popen)
+    # Own the fit inputs. An ambient LAWVM_PYTEST_WORKERS bypasses the
+    # per-batch cap and can refuse the second child after the first starts.
+    monkeypatch.delenv("LAWVM_PYTEST_WORKERS", raising=False)
+    monkeypatch.setenv("LAWVM_CI_AVAILABLE_CORES", "4")
     monkeypatch.setenv("LAWVM_CI_MEMCAP", "2G")
     monkeypatch.setenv("LAWVM_CI_SYSTEMD_SCOPE", "2G")
     history_path = tmp_path / "history.jsonl"
