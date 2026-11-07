@@ -281,9 +281,12 @@ identifiers, temporal restrictions, references, omission and entry-into-force
 markers) keep the documentary-semantics blocker unless their own construction
 carries them. `2023/301` exercises the same classification with no
 statute-specific code and keeps exactly its seven meaning-bearing body
-attributes unqualified. That is reuse of the classification only; the origin
-below is exact-source qualification of `2023/127`, reachable only through its
-digest pins.
+attributes unqualified. The Finnish-expression regime is the same packaged
+six-member construction, not a digest pin: it admits a work whose composition
+already has the original-enactment horizon and whose capture matches its own
+member digests. Those unqualified attributes still withhold `2023/301`'s
+origin. The checked origin below is the declared Finnish product with no
+remaining blocker, which `2023/127` reaches.
 
 When the declared product's scope is checked with no blocker, the full-scope
 receiver mints `CheckedFinlandBaseOrigin` on the receipt's
