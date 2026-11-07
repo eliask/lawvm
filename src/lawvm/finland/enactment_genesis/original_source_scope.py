@@ -446,8 +446,9 @@ def _alternative_pdf_manifestation(
     The ZIP name is not the predicate. The wrapper's admitted manifestation
     must point at this member, the selected Finnish XML must be on that same
     read, and the PDF must already have an unqualified page account. A
-    Swedish PDF, a broken component reference, or a PDF with no page account
-    is not this role.
+    broken component reference or a PDF with no page account is not this
+    role. The Swedish PDF is a separate manifestation of the parallel
+    expression.
     """
     if language != "fin" or coordinate in selected or coordinate not in accounted_pdf_members:
         return None
@@ -467,6 +468,47 @@ def _alternative_pdf_manifestation(
         and item[0] in roles and roles[item[0]].format == "xml"
     ]
     if len(selected_xml) != 1:
+        return None
+    return roles[owners[0][0]]
+
+
+def _alternative_pdf_of_parallel_expression(
+    *,
+    work_id: str,
+    language: str | None,
+    coordinate: PackageMemberCoordinate,
+    roles: Mapping[PackageMemberCoordinate, DeclaredOriginalManifestation],
+    contexts: tuple[tuple[PackageMemberCoordinate, str | None, str | None], ...],
+    units_by_coordinate: Mapping[PackageMemberCoordinate, dict[str, FinlandFrozenSyntaxUnit] | None],
+    accounted_pdf_members: frozenset[PackageMemberCoordinate],
+) -> DeclaredOriginalManifestation | None:
+    """Swedish PDF named by the parallel expression's checked manifestation.
+
+    The expression predicate is the Swedish XML member's own FRBR identity.
+    The wrapper manifestation on that same read must point at this PDF, and
+    the PDF must already have an unqualified page account. The role is not
+    Swedish legal text and does not make the PDF interchangeable with either
+    XML expression.
+    """
+    if language != "swe" or coordinate not in accounted_pdf_members:
+        return None
+    owners = [
+        item for item in contexts
+        if item[1] == "swe" and item[2] is None and item[0].read_index == coordinate.read_index
+        and item[0] in roles and roles[item[0]].format == "pdf"
+        and roles[item[0]].component_target == coordinate
+    ]
+    if len(owners) != 1:
+        return None
+    expressions = [
+        item for item in contexts
+        if item[2] is None and item[0].read_index == coordinate.read_index
+        and _parallel_swedish_expression(
+            work_id=work_id, language=item[1], role=roles.get(item[0]),
+            units=units_by_coordinate.get(item[0]),
+        ) is not None
+    ]
+    if len(expressions) != 1:
         return None
     return roles[owners[0][0]]
 
@@ -1456,9 +1498,9 @@ def _source_scope_from_original(
         # held for this attempt, and then only for the member that regime
         # selected. A member with an issue or an unclassified role is never
         # outside the product: it stays an unsupported population gap. The
-        # Finnish PDF named by that expression's manifestation is an
-        # alternative representation, not a second legal source and not the
-        # same terminal as the Swedish expression.
+        # Finnish PDF named by that expression's manifestation, and the
+        # Swedish PDF named by the parallel expression's manifestation, are
+        # alternative representations. Neither is legal text.
         if claimed is not None and qualified_regime is not None and claimed is qualified_regime.product:
             outside_ref = claimed.value
         member_facts = tuple(
@@ -1469,6 +1511,7 @@ def _source_scope_from_original(
             if package_unit_species_holds(row.unit_id) and row.unit_id.unit_id is None
             and row.terminal is OriginalSourceDispositionKind.EVIDENCE_RETAINED_SEMANTICS_UNQUALIFIED
         )
+        units_by_coordinate = {member.coordinate: member.units for member in package_contexts}
         # Complete read/member population precedes every source unit/channel.
         for member in package_contexts:
             coordinate = PackageSyntaxUnitCoordinate(member.coordinate, None)
@@ -1482,6 +1525,13 @@ def _source_scope_from_original(
                 )
                 if outside else None
             )
+            if alternative is None and outside:
+                alternative = _alternative_pdf_of_parallel_expression(
+                    work_id=original.work_id, language=member.language,
+                    coordinate=member.coordinate, roles=roles, contexts=member_facts,
+                    units_by_coordinate=units_by_coordinate,
+                    accounted_pdf_members=accounted_pdf_members,
+                )
             parallel = _parallel_swedish_expression(
                 work_id=original.work_id,
                 language=member.language,
@@ -1526,9 +1576,9 @@ def _source_scope_from_original(
             compartment_absence_unproved = bool(_element_hits(selected_fin[0].units, full_source_scope=True))
         # Claiming the whole captured source keeps the Swedish, PDF and wrapper
         # semantics unqualified. For the declared and qualified Finnish product
-        # the Finnish PDF named by its manifestation is an alternative
-        # representation, the Swedish XML expression of the same work is a
-        # parallel expression, and every other non-selected member is outside it.
+        # the Finnish PDF and the Swedish PDF named by the parallel
+        # expression are alternative representations, the Swedish XML is a
+        # parallel expression, and the wrappers are outside it.
         # The selected member's content rows above decide the blocker. PDF
         # page rows stay unqualified custody, not legal content.
         if outside_ref is None or len(selected_fin) != 1:
