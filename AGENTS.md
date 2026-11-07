@@ -341,6 +341,13 @@ Packet names its designated gate. Distinguish: exact counterexample;
 changed-relation contracts; candidate-return cone; reliance merge. Tip-banked
 reds that reproduce with the candidate removed may be labeled residuals — not
 expanded into unrelated tip repair; unattributed/candidate reds still block.
+A failed shard or static stage does not skip later stages. The gate prints a
+shard table (pass, fail, and error counts, plus duration) and exits nonzero
+if anything required failed. `tests/data/ci_baseline_reds.json` names inherited
+reds by node id and failure signature. Those still fail the gate unless
+`--allow-baseline-reds`; then only new reds fail. Disappeared ledger ids and
+newly skipped tests are reported and are not counted as fixes. Regenerate
+with `uv run python scripts/ci_baseline_reds.py regenerate`.
 Run `ci.sh` directly (not under `uv run`); use `uv run` for Python tools.
 **Never** gate with raw `pytest tests/` (`@network`/`@slow`). Fail closed if
 requested RAM isolation cannot be created — numbers owned by `scripts/ci.sh`.

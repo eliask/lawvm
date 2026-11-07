@@ -8,6 +8,7 @@ import argparse
 import ast
 import fnmatch
 import hashlib
+import importlib.util
 import json
 import math
 import os
@@ -19,10 +20,30 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, TextIO, TypeAlias, cast
+from typing import Any, Callable, Literal, TextIO, TypeAlias, cast
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TEST_DIR = REPO_ROOT / "tests"
+
+
+def _load_ci_baseline_reds() -> Any:
+    """Load the ledger module beside this script.
+
+    ``scripts/`` is not a package.  A path load keeps ``ty`` and pytest able
+    to execute this file without putting the script directory on ``sys.path``.
+    """
+
+    path = Path(__file__).resolve().with_name("ci_baseline_reds.py")
+    spec = importlib.util.spec_from_file_location("ci_baseline_reds", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load baseline-red ledger from {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+ci_baseline_reds = _load_ci_baseline_reds()
 
 TEST_COLLECTION_MANIFEST_SCHEMA = "lawvm.pytest.test_collection_manifest.v1"
 TEST_COLLECTION_MANIFEST_GENERATOR_REVISION = "test-shard-collection-v1"
@@ -5602,6 +5623,44 @@ def _pytest_assert_args() -> list[str]:
     return ["--assert=plain"] if mode == "plain" else []
 
 
+def _shard_junit_path(shard: str) -> Path | None:
+    """Return the per-shard junit path when the CI run asked for one."""
+
+    raw = os.environ.get("LAWVM_CI_JUNIT_DIR", "").strip()
+    if not raw:
+        return None
+    directory = Path(raw)
+    directory.mkdir(parents=True, exist_ok=True)
+    safe = shard.replace("/", "_").replace("\\", "_")
+    return directory / f"{safe}.xml"
+
+
+def _record_serial_shard_exit(shard: str, exit_code: int, elapsed_seconds: float) -> None:
+    """Append one exit line unless the batch parent owns the account."""
+
+    if os.environ.get("LAWVM_CI_BATCH_CHILD") == "1":
+        return
+    raw = os.environ.get("LAWVM_CI_JUNIT_DIR", "").strip()
+    if not raw:
+        return
+    path = Path(raw) / "exits.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    line = json.dumps(
+        {
+            "shard": shard,
+            "exit_code": exit_code,
+            "elapsed_seconds": round(float(elapsed_seconds), 3),
+        }
+    )
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(line + "\n")
+
+
+def _finish_shard(shard: str, exit_code: int, elapsed_seconds: float) -> int:
+    _record_serial_shard_exit(shard, exit_code, elapsed_seconds)
+    return exit_code
+
+
 def run_shard(shard: str, *, pytest_args: list[str], timing_jsonl: str | None = None) -> int:
     assignments = shard_assignments()
     if shard == "all":
@@ -5621,7 +5680,7 @@ def run_shard(shard: str, *, pytest_args: list[str], timing_jsonl: str | None = 
         if shard not in assignments:
             choices = ", ".join(["all", *sorted(assignments), *sorted(SHARD_GROUPS)])
             print(f"Unknown shard {shard!r}. Choices: {choices}", file=sys.stderr)
-            return 2
+            return _finish_shard(shard, 2, 0.0)
         filenames = assignments[shard]
     filenames, unknown_selectors = filter_filenames_by_pytest_selectors(filenames, pytest_args)
     if unknown_selectors:
@@ -5629,10 +5688,10 @@ def run_shard(shard: str, *, pytest_args: list[str], timing_jsonl: str | None = 
             f"Selectors outside shard {shard!r}: {', '.join(unknown_selectors)}",
             file=sys.stderr,
         )
-        return 2
+        return _finish_shard(shard, 2, 0.0)
     if not filenames:
         print(f"Shard {shard} has no test files.")
-        return 0
+        return _finish_shard(shard, 0, 0.0)
 
     workers = _pytest_workers_for_shard(shard)
     xdist_args = ["-p", "no:xdist"] if workers == "0" else ["-n", workers]
@@ -5640,7 +5699,9 @@ def run_shard(shard: str, *, pytest_args: list[str], timing_jsonl: str | None = 
         assert_args = _pytest_assert_args()
     except ValueError as exc:
         print(f"Invalid pytest assertion mode: {exc}", file=sys.stderr)
-        return 2
+        return _finish_shard(shard, 2, 0.0)
+    # Do not stop at the first failure.  The baseline ledger and the shard
+    # table need every failed, errored, and skipped node in this shard.
     cmd = [
         "uv",
         "run",
@@ -5649,20 +5710,23 @@ def run_shard(shard: str, *, pytest_args: list[str], timing_jsonl: str | None = 
         "pytest",
         "--override-ini=addopts=",
         *assert_args,
-        "-x",
         "-q",
+        "-ra",
         *xdist_args,
         "-m",
         "not network and not slow",
         *(str(TEST_DIR / filename) for filename in filenames),
         *pytest_args,
     ]
+    junit_path = _shard_junit_path(shard)
+    if junit_path is not None:
+        cmd.extend(["--junitxml", str(junit_path)])
     memcap = os.environ.get("LAWVM_CI_MEMCAP", "").strip()
     try:
         effective_cmd = _memcap_wrap_cmd(cmd)
     except RuntimeError as exc:
         print(str(exc), file=sys.stderr, flush=True)
-        return 2
+        return _finish_shard(shard, 2, 0.0)
     print(
         f"=== shard {shard}: {len(filenames)} files; pytest workers={workers} ===",
         flush=True,
@@ -5708,7 +5772,7 @@ def run_shard(shard: str, *, pytest_args: list[str], timing_jsonl: str | None = 
     )
     if timing_jsonl:
         append_shard_timing_record(Path(timing_jsonl), record)
-    return exit_code
+    return _finish_shard(shard, exit_code, elapsed)
 
 
 @dataclass(frozen=True, slots=True)
@@ -6040,6 +6104,25 @@ class _LiveParallelShard:
     log_path: Path
 
 
+@dataclass(frozen=True, slots=True)
+class _ParallelShardExited:
+    """The child has exited; its scheduling slot can be reused."""
+
+    shard: str
+
+
+@dataclass(frozen=True, slots=True)
+class _ParallelShardReady:
+    """Child output and peak RSS are both known."""
+
+    result: ParallelShardResult
+
+
+_ParallelShardEvent: TypeAlias = (
+    _ParallelShardExited | _ParallelShardReady | BaseException
+)
+
+
 def _announce_parallel_shard_result(
     result: ParallelShardResult,
     *,
@@ -6071,8 +6154,15 @@ def _collect_live_parallel_shard(
     log_handle: TextIO,
     assignments: dict[str, list[str]],
     canonical_ordinals: dict[str, int],
+    on_child_exit: Callable[[str], None],
 ) -> ParallelShardResult:
-    """Wait for one child, persist its log, and freeze elapsed time."""
+    """Wait for one child, persist its log, and freeze elapsed time.
+
+    ``on_child_exit`` runs before peak-RSS shutdown. That shutdown walks
+    procfs and can outlast the gap between a short child and a sibling, so
+    the caller must order timing records from the exit callback rather than
+    from when this function returns.
+    """
 
     try:
         output, _ = live.process.communicate()
@@ -6082,6 +6172,7 @@ def _collect_live_parallel_shard(
         # can make a short child appear to have the same duration as
         # its longer sibling after timing values are rounded.
         elapsed_seconds = time.perf_counter() - live.started
+        on_child_exit(live.shard)
     finally:
         peak_rss_bytes = _finish_peak_rss_sampler(live.sampler)
         log_handle.close()
@@ -6107,22 +6198,65 @@ def _collect_live_parallel_shard(
     )
 
 
+def _write_batch_exit_account(observations: list[Any]) -> None:
+    """Replace the serial exit log with the batch parent's complete account."""
+
+    raw = os.environ.get("LAWVM_CI_JUNIT_DIR", "").strip()
+    if not raw:
+        return
+    path = Path(raw) / "exits.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        for observation in observations:
+            handle.write(
+                json.dumps(
+                    {
+                        "shard": observation.shard,
+                        "exit_code": observation.exit_code,
+                        "elapsed_seconds": round(float(observation.elapsed_seconds), 3),
+                    }
+                )
+                + "\n"
+            )
+
+
+def _shard_observations_for_results(results: list[ParallelShardResult]) -> list[Any]:
+    observations: list[Any] = []
+    for result in results:
+        junit_path = _shard_junit_path(result.shard)
+        junit_text = ""
+        if junit_path is not None and junit_path.is_file():
+            junit_text = junit_path.read_text(encoding="utf-8")
+        observations.append(
+            ci_baseline_reds.observe_shard(
+                shard=result.shard,
+                exit_code=result.exit_code,
+                elapsed_seconds=result.elapsed_seconds,
+                log_text=result.output,
+                junit_text=junit_text,
+            )
+        )
+    return observations
+
+
 def run_shard_batch(
     shards: list[str],
     *,
     max_parallel: int,
     timing_jsonl: str | None = None,
+    baseline_path: str | None = None,
+    allow_baseline_reds: bool = False,
 ) -> int:
-    """Run concrete shards with refill scheduling and immediate reporting.
+    """Run every selected shard, then print the attribution table.
 
     Each child invokes the normal ``run`` command, so shard-level pytest
     worker limits, native-thread limits, source-root lifetimes, and optional
     systemd memory scopes remain owned by the existing path.  The parent
-    writes per-shard logs, announces each completion immediately, and
-    appends timing records as children finish.  After the first failure it
-    stops launching further shards; already-running children finish, and
-    unstarted shards stay unqualified.  A canonical ordered summary is
-    printed after the last running child exits.
+    writes per-shard logs and releases a child's slot when that child
+    exits.  Announcements and timing records stay in that exit order even
+    if peak-RSS shutdown finishes a later sibling first.  A shard failure does not
+    cancel later shards.  The returned status is nonzero when a required
+    stage failed.  ``allow_baseline_reds`` waives only exact ledger matches.
     """
 
     if type(max_parallel) is not int or max_parallel < 1:
@@ -6182,27 +6316,43 @@ def run_shard_batch(
         worker_batch_size = max_parallel
 
     child_environment = _native_thread_env()
-    # The batch parent owns timing records.  Do not let children append to the
-    # same file concurrently, even when the caller exported the legacy env.
+    # The batch parent owns timing records and the exit account.  Do not let
+    # children append to the same files concurrently.
     child_environment.pop("LAWVM_SHARD_TIMING_JSONL", None)
+    child_environment["LAWVM_CI_BATCH_CHILD"] = "1"
     child_script = Path(__file__).resolve()
     available_cores = available_ci_cores()
     log_dir = _ci_shard_log_dir(_ci_batch_run_id())
     stdout_lock = threading.Lock()
     timing_lock = threading.Lock()
-    completions: queue.SimpleQueue[ParallelShardResult | BaseException] = queue.SimpleQueue()
+    completions: queue.SimpleQueue[_ParallelShardEvent] = queue.SimpleQueue()
     live_by_shard: dict[str, _LiveParallelShard] = {}
     watchers: list[threading.Thread] = []
     completed: list[ParallelShardResult] = []
     running_rss_bytes = 0
     running_workers = 0
-    stop_launching = False
-    first_failure_exit: int | None = None
+    inflight = 0
+    next_child_exit = 0
+    next_completion_to_emit = 0
+    child_exit_order: dict[str, int] = {}
+    child_exit_lock = threading.Lock()
+    pending_completions: dict[int, ParallelShardResult] = {}
 
     def _stop_live_children() -> None:
         for live in live_by_shard.values():
             live.sampler[0].set()
             live.process.terminate()
+
+    def _on_child_exit(shard: str) -> None:
+        nonlocal next_child_exit
+        with child_exit_lock:
+            if shard in child_exit_order:
+                raise RuntimeError(f"parallel shard {shard!r} exited twice")
+            child_exit_order[shard] = next_child_exit
+            next_child_exit += 1
+        # Publish the exit before peak-RSS shutdown so a short child keeps
+        # its place even when a sibling's sampler returns first.
+        completions.put(_ParallelShardExited(shard))
 
     def _start_shard(
         shard: str,
@@ -6211,7 +6361,7 @@ def run_shard_batch(
         reserved_workers: int,
         worker_setting: str,
     ) -> None:
-        nonlocal running_rss_bytes, running_workers
+        nonlocal running_rss_bytes, running_workers, inflight
         command = [sys.executable, str(child_script), "run", shard]
         shard_environment = dict(child_environment)
         if os.environ.get("LAWVM_PYTEST_WORKERS") is None:
@@ -6250,16 +6400,17 @@ def run_shard_batch(
 
         def _watch() -> None:
             try:
-                completions.put(
-                    _collect_live_parallel_shard(
-                        live,
-                        log_handle=log_handle,
-                        assignments=assignments,
-                        canonical_ordinals=canonical_ordinals,
-                    )
+                result = _collect_live_parallel_shard(
+                    live,
+                    log_handle=log_handle,
+                    assignments=assignments,
+                    canonical_ordinals=canonical_ordinals,
+                    on_child_exit=_on_child_exit,
                 )
             except Exception as exc:
                 completions.put(exc)
+                return
+            completions.put(_ParallelShardReady(result))
 
         watcher = threading.Thread(
             target=_watch,
@@ -6268,6 +6419,7 @@ def run_shard_batch(
         )
         watchers.append(watcher)
         watcher.start()
+        inflight += 1
 
     def _launch_ready_shards() -> None:
         nonlocal pending
@@ -6300,15 +6452,10 @@ def run_shard_batch(
             )
         pending = still_pending
 
-    def _handle_completion(finished: ParallelShardResult | BaseException) -> None:
-        nonlocal running_rss_bytes, running_workers, stop_launching, first_failure_exit
-        if isinstance(finished, BaseException):
-            _stop_live_children()
-            raise finished
-        live = live_by_shard.pop(finished.shard)
-        running_rss_bytes -= live.reserved_rss_bytes
-        running_workers -= live.reserved_workers
+    def _emit_finished_shard(finished: ParallelShardResult) -> None:
+        nonlocal inflight
         completed.append(finished)
+        inflight -= 1
         _announce_parallel_shard_result(finished, lock=stdout_lock)
         if timing_jsonl:
             with timing_lock:
@@ -6323,24 +6470,36 @@ def run_shard_batch(
                         disposition=finished.disposition,
                     ),
                 )
-        if finished.exit_code != 0:
-            stop_launching = True
-            if first_failure_exit is None:
-                first_failure_exit = finished.exit_code
+
+    def _handle_event(event: _ParallelShardEvent) -> None:
+        nonlocal running_rss_bytes, running_workers, next_completion_to_emit
+        if isinstance(event, BaseException):
+            _stop_live_children()
+            raise event
+        if isinstance(event, _ParallelShardExited):
+            live = live_by_shard.pop(event.shard)
+            running_rss_bytes -= live.reserved_rss_bytes
+            running_workers -= live.reserved_workers
+            return
+        order = child_exit_order[event.result.shard]
+        pending_completions[order] = event.result
+        while next_completion_to_emit in pending_completions:
+            finished = pending_completions.pop(next_completion_to_emit)
+            next_completion_to_emit += 1
+            _emit_finished_shard(finished)
 
     try:
         while True:
-            if not stop_launching:
-                _launch_ready_shards()
-            if not live_by_shard:
+            _launch_ready_shards()
+            if inflight == 0:
                 break
-            _handle_completion(completions.get())
+            _handle_event(completions.get())
             while True:
                 try:
                     already_done = completions.get_nowait()
                 except queue.Empty:
                     break
-                _handle_completion(already_done)
+                _handle_event(already_done)
     except Exception:
         _stop_live_children()
         raise
@@ -6348,36 +6507,35 @@ def run_shard_batch(
         for watcher in watchers:
             watcher.join()
 
-    if pending:
-        with stdout_lock:
-            for shard in pending:
-                print(
-                    f"=== parallel shard {shard} unqualified: "
-                    "not started after earlier failure ===",
-                    flush=True,
-                )
-
     completed.sort(key=lambda result: result.output_ordinal)
+    observations = _shard_observations_for_results(completed)
+    for shard in pending:
+        observations.append(
+            ci_baseline_reds.observe_shard(
+                shard=shard,
+                exit_code=1,
+                elapsed_seconds=0.0,
+                log_text="",
+            )
+        )
+    _write_batch_exit_account(observations)
+    resolved_baseline = ci_baseline_reds.resolve_baseline(baseline_path)
+    ledger = () if resolved_baseline is None else ci_baseline_reds.load_baseline(resolved_baseline)
+    report = ci_baseline_reds.classify(ledger, observations)
+    allow = allow_baseline_reds or os.environ.get("LAWVM_CI_ALLOW_BASELINE_REDS") == "1"
+    summary = ci_baseline_reds.format_summary(
+        observations,
+        report,
+        allow_baseline_reds=allow,
+        baseline_path=None if resolved_baseline is None else str(resolved_baseline),
+    )
     with stdout_lock:
-        print("=== parallel shard summary ===", flush=True)
-        for result in completed:
-            status_token = "FAILED" if result.exit_code != 0 else result.status
-            log_suffix = f" log={result.log_path}" if result.log_path else ""
-            print(
-                f"=== parallel shard {result.shard} {status_token}: "
-                f"{result.elapsed_seconds:.3f}s{log_suffix} ===",
-                flush=True,
-            )
-        for shard in pending:
-            print(
-                f"=== parallel shard {shard} unqualified ===",
-                flush=True,
-            )
-
-    if first_failure_exit is not None:
-        failed = [result for result in completed if result.exit_code != 0]
-        return failed[0].exit_code if failed else first_failure_exit
-    return 0
+        print(summary, end="", flush=True)
+    return ci_baseline_reds.gate_exit_code(
+        report,
+        observations,
+        allow_baseline_reds=allow,
+    )
 
 
 def list_shards() -> int:
@@ -6765,6 +6923,16 @@ def main(argv: list[str] | None = None) -> int:
         default=os.environ.get("LAWVM_SHARD_TIMING_JSONL"),
         help="append deterministic batch timing records",
     )
+    batch_parser.add_argument(
+        "--baseline",
+        default=None,
+        help="baseline-red ledger JSON; default is tests/data/ci_baseline_reds.json when present",
+    )
+    batch_parser.add_argument(
+        "--allow-baseline-reds",
+        action="store_true",
+        help="exit 0 when every test failure is an exact baseline-red match",
+    )
     batch_parser.add_argument("shards", nargs="+")
     args = parser.parse_args(argv)
 
@@ -6817,6 +6985,8 @@ def main(argv: list[str] | None = None) -> int:
                 args.shards,
                 max_parallel=args.max_parallel,
                 timing_jsonl=args.timing_jsonl,
+                baseline_path=args.baseline,
+                allow_baseline_reds=args.allow_baseline_reds,
             )
         except ValueError as exc:
             print(f"Invalid parallel shard batch: {exc}", file=sys.stderr)
