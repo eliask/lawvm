@@ -151,9 +151,12 @@ class SourceExtractionBackend(Protocol):
     vision model, human review, or a future OCR engine; it cares about
     provenance and validation status.
     """
-    backend_id: str
-    backend_version: str
-    license_summary: str
+    @property
+    def backend_id(self) -> str: ...
+    @property
+    def backend_version(self) -> str: ...
+    @property
+    def license_summary(self) -> str: ...
 
     def extract(self, manifestation: SourceManifestation, affordances: ExtractionAffordances) -> tuple[ExtractionAssertion, ...]:
         """Emit region-anchored extraction assertions for one source.

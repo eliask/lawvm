@@ -437,22 +437,19 @@ def _ledger_summary(rows: list[dict]) -> dict:
     for d in rows:
         inbound.setdefault(d["target_statute"], set()).add(d["citing_statute"])
         repeal_of.setdefault(d["target_statute"], d["target_valid_to"])
-    top_targets = sorted(
-        (
-            {
-                "target_statute": tgt,
-                "inbound_citing_statutes": len(citers_set),
-                "total_findings": dead_targets[tgt],
-                "repeal_date": repeal_of.get(tgt),
-            }
-            for tgt, citers_set in inbound.items()
-        ),
-        key=lambda d: (
-            -d["inbound_citing_statutes"],
-            -d["total_findings"],
-            d["target_statute"],
-        ),
+    ranked_targets = sorted(
+        ((tgt, len(citers_set), dead_targets[tgt]) for tgt, citers_set in inbound.items()),
+        key=lambda entry: (-entry[1], -entry[2], entry[0]),
     )
+    top_targets = [
+        {
+            "target_statute": tgt,
+            "inbound_citing_statutes": inbound_count,
+            "total_findings": findings,
+            "repeal_date": repeal_of.get(tgt),
+        }
+        for tgt, inbound_count, findings in ranked_targets
+    ]
     return {
         "total_findings": len(rows),
         "distinct_citing_statutes": len(citers),

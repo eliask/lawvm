@@ -197,8 +197,7 @@ def _labels_from_preamble(preamble: str) -> dict[str, list[str]]:
             labels.extend(_expand_group(m.group(1)))
         if labels:
             # Preserve order, drop duplicates.
-            seen: set[str] = set()
-            uniq = [x for x in labels if not (x in seen or seen.add(x))]
+            uniq = list(dict.fromkeys(labels))
             out[level] = uniq
     return out
 

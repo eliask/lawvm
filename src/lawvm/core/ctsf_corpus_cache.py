@@ -99,13 +99,10 @@ def memoize_default_corpus(
             # explicit argument — a corpus subset or an alternate ``data_dir``
             # — bypasses the cache and runs the live replay, preserving exact
             # call semantics.
-            default_call = (not kwargs) and (
-                not args or (len(args) == 1 and args[0] is None)
-            )
-            if not default_call:
+            if len(kwargs) != 0 or len(args) > 1 or (len(args) == 1 and args[0] is not None):
                 return _invoke(func, *args, **kwargs)
             if not has_cached_result:
-                fresh_result = _invoke(func, *args)
+                fresh_result = _invoke(func, *args, **kwargs)
                 cached_result = fresh_result
                 has_cached_result = True
             return detach(_require_cached_result(cached_result))

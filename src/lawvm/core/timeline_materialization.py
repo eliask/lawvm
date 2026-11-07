@@ -2558,10 +2558,10 @@ def admit_replay_bound_absences(
         # rather than reading any operation field off it.
         origin = operation_write_origin_or_none(version.replay_origin)
         source_statute = version_source_grouping_key(version)
-        issue_kind: str | None = None
+        issue_kind: TimelineIssueKind | None = None
         issue_message: str | None = None
 
-        def _issue(kind: str, message: str) -> None:
+        def _issue(kind: TimelineIssueKind, message: str) -> None:
             nonlocal issue_kind, issue_message
             issue_kind = kind
             issue_message = message

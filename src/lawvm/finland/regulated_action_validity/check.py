@@ -405,7 +405,7 @@ def check_regulated_action_validity_condition(
 ) -> CheckResult:
     """Recompute the clause account from the tail and the pinned grammar."""
 
-    if not GRAMMAR_ID:
+    if GRAMMAR_ID == "":
         raise ValueError("regulated-action grammar id is empty")
     layout, value, parsed, owner = _parse(tail_text)
     element_text = None

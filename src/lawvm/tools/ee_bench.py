@@ -136,7 +136,8 @@ class _GroupInfo:
 
 
 class _ArchiveWithConnection(Protocol):
-    _conn: Any
+    @property
+    def _conn(self) -> Any: ...
 
     def get(self, locator: str) -> bytes | None: ...
 

@@ -12,13 +12,20 @@ if TYPE_CHECKING:
     from lawvm.replay_adjudication import CompileAdjudication
 
 class _AdjudicationLike(Protocol):
-    kind: str
-    message: str
-    source_statute: str
-    op_id: str
-    blocking: bool
-    phase: str
-    detail: object
+    @property
+    def kind(self) -> str: ...
+    @property
+    def message(self) -> str: ...
+    @property
+    def source_statute(self) -> str: ...
+    @property
+    def op_id(self) -> str: ...
+    @property
+    def blocking(self) -> bool: ...
+    @property
+    def phase(self) -> str: ...
+    @property
+    def detail(self) -> object: ...
 
 
 def _serialize_adjudication(adj: "CompileAdjudication | _AdjudicationLike") -> dict[str, Any]:

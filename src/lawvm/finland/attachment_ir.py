@@ -514,15 +514,16 @@ def pdf_text_to_ir_node(
         if m:
             close_paragraph()
             close_table_block()
-            table_block = _Builder(
+            caption_table = _Builder(
                 IRNodeKind.TABLE,
                 label=f"taulukko_{m.group(1)}",
                 attrs={"caption": stripped},
             )
-            stack[-1].children.append(table_block)
+            table_block = caption_table
+            stack[-1].children.append(caption_table)
             # Caption goes in as a HEADING child under the TABLE so the
             # text-content ownership is explicit.
-            table_block.children.append(
+            caption_table.children.append(
                 _Builder(IRNodeKind.HEADING, text_parts=[stripped])
             )
             continue
@@ -588,22 +589,24 @@ def pdf_text_to_ir_node(
         if _is_table_row(stripped):
             # If no active table block, start one (a real table row appeared
             # outside of any separator/caption region).
-            if table_block is None:
-                table_block = _Builder(
+            row_table = table_block
+            if row_table is None:
+                row_table = _Builder(
                     IRNodeKind.TABLE,
                     attrs={"auto_opened": "row_outside_separator"},
                 )
-                stack[-1].children.append(table_block)
+                table_block = row_table
+                stack[-1].children.append(row_table)
             cells = _split_row_cells(stripped)
             row = _Builder(IRNodeKind.ROW, attrs={"source_text": stripped})
             first_row = not any(
-                c.kind == IRNodeKind.ROW for c in table_block.children
+                c.kind == IRNodeKind.ROW for c in row_table.children
             )
             header_now = first_row and _is_header_row(cells)
             for cell_text in cells:
                 cell_kind = IRNodeKind.HEADER_CELL if header_now else IRNodeKind.CELL
                 row.children.append(_Builder(cell_kind, text_parts=[cell_text]))
-            table_block.children.append(row)
+            row_table.children.append(row)
             current_leaf = None
             continue
 

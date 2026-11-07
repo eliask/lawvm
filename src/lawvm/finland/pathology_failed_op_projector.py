@@ -3,7 +3,7 @@
 import hashlib
 import importlib
 import json
-from typing import Any, TypedDict, cast
+from typing import Any, TypedDict
 from collections.abc import Mapping
 
 from lawvm.core.compile_result import SourcePathology
@@ -85,10 +85,7 @@ def pathology_row(
         "source_statute": str(pathology.get("source_statute") or ""),
         "target_unit_kind": str(pathology.get("target_unit_kind") or ""),
         "target_label": str(pathology.get("target_label") or ""),
-        "detail": cast(
-            dict[str, FrozenDiagnosticValue],
-            dict(detail) if isinstance(detail, Mapping) else {},
-        ),
+        "detail": dict(detail) if isinstance(detail, Mapping) else {},
     }
 
 

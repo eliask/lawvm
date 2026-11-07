@@ -1459,7 +1459,7 @@ def insert_sorted(
     Only compares against children of the same kind as content. Insert position
     is determined by sort_key_fn(label).
     """
-    if not content.kind:
+    if content.kind is None or content.kind == "":
         raise ValueError("inserted content must have a kind")
     parent_path = _as_path(parent_path)
     if not parent_path:

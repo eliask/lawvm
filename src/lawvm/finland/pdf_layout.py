@@ -551,7 +551,7 @@ def layout_to_ir_node(layout: AttachmentLayout, *, source_ref: str = "") -> IRNo
                 current_leaf = para
                 rest = text[m.end():].strip()
                 if rest:
-                    current_leaf.append_text(rest)
+                    para.append_text(rest)
                 continue
             m = _ITEM_ALPHA_RE.match(text)
             if m:
@@ -569,7 +569,7 @@ def layout_to_ir_node(layout: AttachmentLayout, *, source_ref: str = "") -> IRNo
                 current_leaf = item_b
                 rest = text[m.end():].strip()
                 if rest:
-                    current_leaf.append_text(rest)
+                    item_b.append_text(rest)
                 continue
             if _is_caps_heading(text):
                 close_paragraph()

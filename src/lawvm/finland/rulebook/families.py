@@ -13,7 +13,8 @@ from lawvm.finland.rulebook.common import (
 )
 
 class _HeaderedRule(Protocol):
-    header: RuleHeader
+    @property
+    def header(self) -> RuleHeader: ...
 
 
 @dataclass(frozen=True, slots=True)

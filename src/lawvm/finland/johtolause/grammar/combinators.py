@@ -130,10 +130,7 @@ class ParseResult[T]:
                 furthest: Expectation | None = None) -> "ParseResult[T]":
         # cast: ``value: Optional[T] = None`` makes the checker bind T=None through
         # the dataclass constructor; the value passed IS the T this result carries.
-        return cast(
-            "ParseResult[T]",
-            ParseResult(ok=True, committed=committed, value=value, next=next, furthest=furthest),
-        )
+        return ParseResult(ok=True, committed=committed, value=value, next=next, furthest=furthest)
 
     @staticmethod
     def failure(pos: int, expected: str, *, committed: bool = False,

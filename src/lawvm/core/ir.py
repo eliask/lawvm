@@ -1608,7 +1608,7 @@ class IRNode:
     children: tuple["IRNode", ...] = field(default_factory=tuple)
 
     def __post_init__(self) -> None:
-        if not self.kind:
+        if self.kind is None or self.kind == "":
             raise ValueError("IRNode.kind must be non-empty")
         object.__setattr__(
             self,

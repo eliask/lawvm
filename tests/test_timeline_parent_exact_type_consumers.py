@@ -5,7 +5,7 @@ assembly seam. These tests qualify the Core compile consumers, not source
 language coverage or transparent-family admission. finlex.farchive supplies
 the original base; the imported repository helper owns archive availability.
 """
-from dataclasses import fields, replace
+from dataclasses import fields, is_dataclass, replace
 
 import pytest
 
@@ -21,8 +21,9 @@ def _runtime_subclass(cls: type) -> type:
 
 
 def _subclass(value: object) -> object:
+    assert is_dataclass(value) and not isinstance(value, type)
     subtype = _runtime_subclass(type(value))
-    return subtype(**{field.name: getattr(value, field.name) for field in fields(type(value))})
+    return subtype(**{field.name: getattr(value, field.name) for field in fields(value)})
 
 
 def test_ordinary_exact_values_and_subclass_refusals(monkeypatch: pytest.MonkeyPatch) -> None:

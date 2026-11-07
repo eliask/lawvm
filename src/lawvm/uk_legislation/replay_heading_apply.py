@@ -16,7 +16,8 @@ from lawvm.uk_legislation.replay_records import (
 )
 
 class _HeadingReplaySelf(Protocol):
-    adjudications_out: list[CompileAdjudication]
+    @property
+    def adjudications_out(self) -> list[CompileAdjudication]: ...
 
     def _find_parent_tuple_for_node(
         self,

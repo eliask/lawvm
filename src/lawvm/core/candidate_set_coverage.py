@@ -444,7 +444,7 @@ def _reject_reserved_detail_keys(values: Mapping[str, JsonValue]) -> None:
 def _reject_detail_key_types(values: Mapping[str, JsonValue]) -> None:
     if not isinstance(values, Mapping):
         raise ValueError("CandidateSetCoverage.detail must be a mapping")
-    non_string_keys = tuple(key for key in values if not isinstance(key, str))
+    non_string_keys = tuple(key for key in values if type(key) is not str)
     if non_string_keys:
         raise TypeError(
             "CandidateSetCoverage.detail keys must be strings; "

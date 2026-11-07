@@ -45,7 +45,7 @@ class TransitionArtifactMismatch:
     actual: str
 
     def __post_init__(self) -> None:
-        if type(self.field) is not str or not self.field:
+        if type(self.field) is not str or self.field == "":
             raise ValueError("TransitionArtifactMismatch.field must be non-empty")
         if type(self.expected) is not str or type(self.actual) is not str:
             raise TypeError("TransitionArtifactMismatch values must be strings")

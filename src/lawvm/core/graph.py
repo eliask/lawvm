@@ -31,23 +31,37 @@ from lawvm.core.timeline import Timelines
 from lawvm.substrate.canonical_json import JsonValue
 
 class DelegationEdgeLike(Protocol):
-    statute_id: str
-    section: str
-    delegation_type: str
-    eid: str
-    match_text: str
-    quote: str
+    @property
+    def statute_id(self) -> str: ...
+    @property
+    def section(self) -> str: ...
+    @property
+    def delegation_type(self) -> str: ...
+    @property
+    def eid(self) -> str: ...
+    @property
+    def match_text(self) -> str: ...
+    @property
+    def quote(self) -> str: ...
 
 
 class CitationEdgeLike(Protocol):
-    source_statute_id: str
-    source_section: str
-    target_statute_id: str
-    target_section: str
-    edge_type: str
-    count: int
-    target_stat_hash: str
-    target_kind: str  # drafting kind of an ISSUED_UNDER authority basis (see CrossRefEdge)
+    @property
+    def source_statute_id(self) -> str: ...
+    @property
+    def source_section(self) -> str: ...
+    @property
+    def target_statute_id(self) -> str: ...
+    @property
+    def target_section(self) -> str: ...
+    @property
+    def edge_type(self) -> str: ...
+    @property
+    def count(self) -> int: ...
+    @property
+    def target_stat_hash(self) -> str: ...
+    @property
+    def target_kind(self) -> str: ...
 
 
 class CorpusGraphWire(TypedDict):

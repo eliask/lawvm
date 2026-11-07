@@ -28,7 +28,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-from collections.abc import Iterator
+from collections.abc import Generator
 
 from lawvm.us_federal.sources import (
     GOVINFO_USCODE_HTM_URL,
@@ -88,7 +88,7 @@ def _source_label(source: Path | str) -> str:
 
 
 @contextmanager
-def _open_htm_source(source: Path | str) -> Iterator[bytes]:
+def _open_htm_source(source: Path | str) -> Generator[bytes]:
     """Yield the bytes of one USCODE htm source (local path or HTTPS URL)."""
     if not _is_http_url(source):
         with Path(source).open("rb") as fp:

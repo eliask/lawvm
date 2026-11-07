@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from logging import getLogger
 from pathlib import Path
 from typing import Any, cast
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 
 from lawvm.core.named_swallow import named_swallow
 
@@ -99,7 +99,7 @@ def managed_executor(
     workers: int,
     initializer: Any | None = None,
     initargs: tuple[Any, ...] = (),
-) -> Iterator[ProcessPoolExecutor]:
+) -> Generator[ProcessPoolExecutor]:
     """Drain normal work; request worker kill on interruption or handled signal.
 
     Python 3.14's public kill_workers() stops active workers as well as queued

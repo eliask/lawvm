@@ -35,7 +35,8 @@ UK_REPLAY_DESCENDANT_RENUMBER_RULE_ID = "uk_replay_descendant_renumber_provision
 UK_REPLAY_RENUMBER_ROOT_MISMATCH_RULE_ID = "uk_replay_renumber_root_mismatch"
 
 class _RenumberReplaySelf(Protocol):
-    adjudications_out: list[CompileAdjudication]
+    @property
+    def adjudications_out(self) -> list[CompileAdjudication]: ...
 
     def _record_invariant_violations(self, op: LegalOperation) -> None: ...
 

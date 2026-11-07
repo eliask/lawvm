@@ -454,7 +454,7 @@ def run_engine_replay(
 def _op_variant_kind(op: Any) -> str:
     """Return 'temporary' when the op carries a source-side expiry, else 'permanent'."""
     src = op.source
-    if src is not None and (src.expires or ""):
+    if src is not None and src.expires:
         return "temporary"
     return "permanent"
 
@@ -1118,7 +1118,7 @@ def _validated_derivation_edge(
     }
     if set(edge) != expected_edge_keys:
         missing = sorted(expected_edge_keys.difference(edge))
-        extra = sorted(set(edge).difference(expected_edge_keys))
+        extra = sorted(str(key) for key in set(edge).difference(expected_edge_keys))
         raise ValueError(
             "DERIVATION_EDGE_SCHEMA_KEYS_INVALID: relation edge keys must be "
             f"exact (missing={missing!r}, extra={extra!r})"
@@ -1255,7 +1255,7 @@ def _validated_derivation_edge(
                 raise ValueError(
                     "DERIVATION_EDGE_SCOPE_KEYS_INVALID: scope keys are not "
                     f"allowed for {relation_kind!r}: "
-                    f"{sorted(unexpected_scope_keys)!r}"
+                    f"{sorted(str(key) for key in unexpected_scope_keys)!r}"
                 )
             _validate_derivation_scope_values(relation_kind, scope)
         return edge
@@ -1287,7 +1287,7 @@ def _validated_derivation_edge(
     }
     if set(scope) != expected_scope_keys:
         missing = sorted(expected_scope_keys.difference(scope))
-        extra = sorted(set(scope).difference(expected_scope_keys))
+        extra = sorted(str(key) for key in set(scope).difference(expected_scope_keys))
         raise ValueError(
             "DERIVATION_EDGE_TEXTUAL_SCOPE_KEYS_INVALID: checked textual scope "
             f"keys must be exact (missing={missing!r}, extra={extra!r})"

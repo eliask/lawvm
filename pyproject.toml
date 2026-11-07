@@ -95,9 +95,13 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.uv]
+# uv 0.13.2 is the first release that fully enforces the cooldown: relative durations
+# arrived in 0.9.17, but 0.12.12 (#21539) stopped late-uploaded files of an older version
+# entering uv.lock hashes, and 0.13.2 (#22685) stopped a cached newer wheel bypassing it.
+required-version = ">=0.13.2"
 exclude-newer = "1 day"
 constraint-dependencies = [
-  "certifi>=2026.10.19",
+  "certifi>=2026.10.23",
 ]
 
 [tool.setuptools]
@@ -195,8 +199,8 @@ dev = [
     "mutmut>=3.5.0",
     "pytest>=9.0.2",
     "pytest-xdist>=3.8.0",
-    "ruff>=0.16.0",
-    "ty>=0.0.28",
+    "ruff>=0.17.3",
+    "ty>=0.0.97",
     "uvicorn[standard]>=0.30",
     "z3-solver>=4.16.0.0",
 ]

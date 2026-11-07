@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 import tarfile
-from typing import cast
 
 import zstandard as zstd
 from farchive import BatchItem
@@ -112,9 +111,10 @@ def _release_fixture() -> tuple[dict[str, bytes], bytes, dict[str, object]]:
         }
         for index, data in enumerate(part_bytes)
     ]
+    file_blobs = {"detail/a.xml": b"<law id='a' />", "history/a.json": b'{"mst":"a"}'}
     files = [
         {"path": name, "sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
-        for name, data in {"detail/a.xml": b"<law id='a' />", "history/a.json": b'{"mst":"a"}'}.items()
+        for name, data in file_blobs.items()
     ]
     manifest = json.dumps(
         {
@@ -122,7 +122,7 @@ def _release_fixture() -> tuple[dict[str, bytes], bytes, dict[str, object]]:
             "created_at_utc": "2026-07-18T20:00:00Z",
             "parts": parts,
             "files": files,
-            "totals": {"bytes": sum(row["bytes"] for row in files)},
+            "totals": {"bytes": sum(len(data) for data in file_blobs.values())},
         },
         ensure_ascii=False,
     ).encode()
@@ -140,7 +140,7 @@ def _release_fixture() -> tuple[dict[str, bytes], bytes, dict[str, object]]:
         "published_at": "2026-07-18T21:03:25Z",
         "assets": assets,
     }
-    return payload_parts, manifest, cast(dict[str, object], release)
+    return payload_parts, manifest, release
 
 
 class _Transport:

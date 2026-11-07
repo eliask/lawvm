@@ -894,14 +894,15 @@ def build_effects_graph(current_xml: Path, effect_feeds: list[Path], out: Path |
                 }
             )
 
+    affecting_act_rows: list[dict[str, Any]] = [
+        {
+            **value,
+            "affected_provisions": sorted(value["affected_provisions"]),
+        }
+        for value in by_affecting_act.values()
+    ]
     top_affecting_acts = sorted(
-        (
-            {
-                **value,
-                "affected_provisions": sorted(value["affected_provisions"]),
-            }
-            for value in by_affecting_act.values()
-        ),
+        affecting_act_rows,
         key=lambda item: (-item["effect_count"], item["year"], item["number"]),
     )
 

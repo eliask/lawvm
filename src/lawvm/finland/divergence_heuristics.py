@@ -11,7 +11,8 @@ from lawvm.finland.oracle_comparison import strip_editorial_annotations
 
 
 class _ReplayVersion(Protocol):
-    effective: str
+    @property
+    def effective(self) -> str: ...
 
 
 class _ReplayTimeline(Protocol):

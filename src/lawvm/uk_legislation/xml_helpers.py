@@ -85,8 +85,8 @@ class _RootScopedCache(dict):
         if not bucket:
             self._reverse.pop(rid, None)
 
-    def pop(self, key: ET._Element, default: Any = None) -> Any:
-        if key in self:
+    def pop(self, key: object, default: Any = None, /) -> Any:
+        if isinstance(key, ET._Element) and key in self:
             self._drop_key(key)
         return super().pop(key, default)
 

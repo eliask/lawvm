@@ -130,8 +130,6 @@ def tree_path_to_diagnostic_string(path: TreePath | str | Iterable[TreePathStep 
     """Render a mutation-boundary tree path for human and JSON diagnostics."""
     if isinstance(path, str):
         return path
-    if not path:
-        return ""
     if not isinstance(path, Iterable):
         return str(path)
     steps: list[str] = []

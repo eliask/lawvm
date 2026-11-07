@@ -110,7 +110,7 @@ def test_parsed_record_store_get_uses_typed_decoder() -> None:
             return self.payload
 
     store = object.__new__(ps.ParsedIrStore)
-    store._fa = _Archive(b"[]")
+    object.__setattr__(store, "_fa", _Archive(b"[]"))
 
     with pytest.raises(TypeError, match=PARSED_RECORD_JSON_SHAPE_RULE_ID):
         store.get("parsed/test")

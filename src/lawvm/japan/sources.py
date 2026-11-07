@@ -1,6 +1,6 @@
 """Japan farchive resolution and archive-backed source helpers."""
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import datetime, UTC
 import errno
@@ -189,7 +189,7 @@ def open_japan_farchive(
 
 
 @contextmanager
-def open_japan_farchive_writer(db_path: Path | None = None) -> Iterator["Farchive"]:
+def open_japan_farchive_writer(db_path: Path | None = None) -> Generator["Farchive"]:
     """Yield one leased writable Japan archive and close it on every exit."""
 
     if db_path is None:

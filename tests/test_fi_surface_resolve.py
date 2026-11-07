@@ -503,6 +503,7 @@ class TestBackRefPlural:
         assert labels == {"5", "6"}
         for n in backref_nodes:
             assert isinstance(n, ResolvedTargetRef)
+            assert n.resolution_witness is not None
             assert n.resolution_witness.resolution_kind == ResolutionKind.BACKREF_PLURAL
 
     def test_plural_backref_no_preceding_returns_residual(self):

@@ -16,8 +16,10 @@ from lawvm.uk_legislation.replay_state import NodeLookupResult, UKCoWAncestorCha
 from lawvm.uk_legislation.replay_target_gaps import uk_missing_source_target_gap
 
 class _RepealReplaySelf(Protocol):
-    statute: IRStatute
-    adjudications_out: list[CompileAdjudication]
+    @property
+    def statute(self) -> IRStatute: ...
+    @property
+    def adjudications_out(self) -> list[CompileAdjudication]: ...
 
     def _find_node_by_target(
         self,

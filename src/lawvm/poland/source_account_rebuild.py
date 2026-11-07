@@ -40,7 +40,8 @@ POLAND_SOURCE_ACCOUNT_REBUILD_SCHEMA = "lawvm.poland.source_account_rebuild.v1"
 
 
 class PLRebuildHistoryRow(Protocol):
-    observed_from: datetime
+    @property
+    def observed_from(self) -> datetime: ...
 
 
 class PLRebuildArchive(PLArchiveWriter, Protocol):

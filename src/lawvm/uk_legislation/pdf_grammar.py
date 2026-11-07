@@ -45,6 +45,7 @@ from typing import Any
 from lawvm.core.ir import IRNode
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.uk_legislation.pdf_layout_uk import BodyLine
 
 # ---------------------------------------------------------------------------
 # UK token grammar (module-scope classifiers)
@@ -592,7 +593,7 @@ def uk_layout_to_ir(
     Returns ``(body_ir, unbound_notes)``; ``unbound_notes`` is the typed residual
     of side-notes that bound to no section (genuine PDF lossiness).
     """
-    positioned = list(getattr(layout, "positioned_body_lines", ()) or ())
+    positioned: list[BodyLine] = list(getattr(layout, "positioned_body_lines", ()) or ())
     lines = [b.text for b in positioned]
     positions = [(b.page_num, b.y_top) for b in positioned]
     body = _text_lines_to_ir(lines, source_ref=source_ref, positions=positions)

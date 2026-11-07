@@ -512,7 +512,7 @@ def _read_jsonl_file(
                 "JSONL row must be an object",
             )
             continue
-        rows.append(cast(dict[str, JsonValue], dict(value)))
+        rows.append(dict(value))
     return tuple(rows)
 
 
@@ -573,7 +573,7 @@ def _load_artifact_json(
     if not isinstance(value, Mapping):
         _violate(violations, CertificateEnvelopeViolationCode.MALFORMED_ARTIFACT, key, "artifact JSON must be an object")
         return None
-    return cast(dict[str, JsonValue], dict(value))
+    return dict(value)
 
 
 def _load_artifact_jsonl(

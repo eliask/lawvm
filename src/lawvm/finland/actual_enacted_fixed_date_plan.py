@@ -2436,7 +2436,7 @@ class ExcludedHistoryDomain:
         FinlandActualEnactedFixedDateClosedInput.require_root(self.replace_action_root)
 
     def projection(self) -> dict:
-        labels = {
+        labels: dict[type, str] = {
             ExcludedHistoryDomain: "excluded_history_domain",
             ExcludedApplicability: "excluded_applicability",
             UnavailableFixedDateFact: "unavailable_fixed_date_fact",
@@ -2530,7 +2530,7 @@ class FinlandActualEnactedFixedDateOccurrenceRelation:
         reasons: tuple[FinlandActualEnactedFixedDateClosureReason, ...],
     ) -> FinlandActualEnactedFixedDateOccurrenceTerminal:
         terminal_type = FinlandActualEnactedFixedDateOccurrenceRelation.terminal_type_for_reasons(reasons)
-        if terminal_type is not IncludedFixedDateOccurrence:
+        if not issubclass(terminal_type, IncludedFixedDateOccurrence):
             return terminal_type(occurrence_id=occurrence_id, replace_action_root=replace_action_root)
         if affecting_work_id is None or affected_work_id is None or write_region is None or source_member_order is None or source_use_evidence_root is None or law_wide_effective_date is None:
             raise FinlandActualEnactedFixedDatePlanInvariantError("phase A classified incomplete retained facts as included")

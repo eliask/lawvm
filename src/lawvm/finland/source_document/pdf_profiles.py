@@ -27,7 +27,7 @@ from datetime import datetime, UTC
 try:
     import farchive as _farchive_mod
 except Exception:  # lawvm-failloud: optional farchive backend absent → None sentinel, ingest degrades gracefully
-    _farchive_mod = None  # type: ignore
+    _farchive_mod = None
 
 from lawvm.core.provenance_graph import Producer
 from lawvm.core.source_document.anchors import SourceAnchor

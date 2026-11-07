@@ -108,12 +108,15 @@ _MIXED_BODY_HEADING_SPLIT_RULE_ID = (
 )
 
 class _SingleLoweringResult(Protocol):
-    handled: bool
-    op: LegalOperation | None
+    @property
+    def handled(self) -> bool: ...
+    @property
+    def op(self) -> LegalOperation | None: ...
 
 
 class _BatchLoweringResult(Protocol):
-    handled: bool
+    @property
+    def handled(self) -> bool: ...
 
     @property
     def ops(self) -> Sequence[LegalOperation]: ...

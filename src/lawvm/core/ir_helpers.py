@@ -9,9 +9,9 @@ from contextlib import contextmanager
 import contextvars
 from dataclasses import dataclass, replace
 from functools import wraps
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
 from typing import TYPE_CHECKING, ParamSpec, Protocol, TypeVar
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.substrate.canonical_json import JsonValue
@@ -150,7 +150,7 @@ _STRUCTURAL_HASH_SCOPE: contextvars.ContextVar[_StructuralHashScope | None] = (
 @contextmanager
 def structural_subtree_hash_cache_scope(
     *, max_entries: int = 8192
-) -> Iterator[None]:
+) -> Generator[None]:
     """Enable a bounded, replay-local structural-hash cache.
 
     IRNode is immutable, so an identity hit is exact.  The context is

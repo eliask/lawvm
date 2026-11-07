@@ -7023,7 +7023,7 @@ def emit_landed_migration_timeline_ops(
             else ()
         )
         reason = None
-        matches = ()
+        matches = tuple[MigrationEvent, ...]()
         if migration_ledger is None:
             reason = "landed_migration_ledger_missing"
         elif len(matching_evidence) != 1:

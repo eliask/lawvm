@@ -1083,7 +1083,7 @@ def test_scoped_chapter_form_unsupported_diagnostic() -> None:
         d.code == SCOPED_FIXED_TERM_EXPIRY_UNSUPPORTED for d in extraction_scoped.diagnostics
     )
     assert extraction_scoped.bounds == ()
-    assert scoped_only  # documents the mixed-form input shape
+    assert scoped_only != ""  # documents the mixed-form input shape
 
 
 def test_ambiguous_conflicting_bounds_same_effective() -> None:

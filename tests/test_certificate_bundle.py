@@ -1912,7 +1912,7 @@ def test_same_date_distinct_ops_keep_individual_transition_attribution() -> None
     assert divergences == []
     assert "0 diff-vs-receipt divergence" in notes[0]
 
-    merge_candidates = [
+    merge_candidates: list[dict[str, Any]] = [
         {
             "effective_date": "2020-06-01",
             "target_address": "section:1",

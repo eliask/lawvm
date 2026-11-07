@@ -74,9 +74,12 @@ class CoveragePayloadRef(Protocol):
     XML nodes through the coverage contract.
     """
 
-    unit_id: str
-    unit_kind: str
-    label: str
+    @property
+    def unit_id(self) -> str: ...
+    @property
+    def unit_kind(self) -> str: ...
+    @property
+    def label(self) -> str: ...
 
 
 def _string_tuple(values: tuple[str, ...], *, field_name: str) -> tuple[str, ...]:

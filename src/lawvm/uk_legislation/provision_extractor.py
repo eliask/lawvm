@@ -71,8 +71,9 @@ class _DirectParentMap(Mapping[ET._Element, ET._Element]):
 
     def get(
         self,
-        element: ET._Element,
+        element: object,
         default: Any = None,
+        /,
     ) -> ET._Element | Any:
         parent = self._owned_parent(element)
         return parent if parent is not None else default

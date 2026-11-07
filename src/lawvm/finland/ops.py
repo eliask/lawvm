@@ -259,7 +259,7 @@ def _amendment_target_view(selector: TargetSelector) -> _AmendmentTargetView:
             f"{selector.relative_path!r}"
         )
     return _AmendmentTargetView(
-        target_unit_kind=cast(TargetUnitKind, target_unit_kind),
+        target_unit_kind=target_unit_kind,
         target_section=target_section,
         target_chapter=target_chapter,
         target_part=target_part,

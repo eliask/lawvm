@@ -2097,6 +2097,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_empty_container_dict_get_ratchet.py",
         "test_dataclass_reflection_ratchet.py",
         "test_core_typing_budget_ratchet.py",
+        "test_is_partition_always_called.py",
         "test_core_dataclass_kw_only_ratchet.py",
         "test_assert_never_exhaustiveness_ratchet.py",
         "test_quoted_annotation_policy_ratchet.py",
@@ -3745,6 +3746,7 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     "tests/test_core_eval_pickle_ratchet.py": ("core_discipline_gates",),
     "tests/test_core_frontend_import_ratchet.py": ("core_discipline_gates",),
     "tests/test_core_typing_budget_ratchet.py": ("core_discipline_gates",),
+    "tests/test_is_partition_always_called.py": ("core_discipline_gates",),
     "tests/data/core_typing_budget_ratchet_baseline.json": ("core_discipline_gates",),
     "tests/test_core_dataclass_kw_only_ratchet.py": ("core_discipline_gates",),
     "tests/data/core_dataclass_kw_only_ratchet_baseline.json": ("core_discipline_gates",),
@@ -5343,7 +5345,7 @@ def shard_timing_balance_report(
         for record in latest_by_shard.values()
         if isinstance((run_id := record.get("run_id")), str) and run_id
     })
-    shard_rows = [
+    shard_rows: list[dict[str, object]] = [
         {
             "shard": shard,
             "elapsed_seconds": round(float(record["elapsed_seconds"]), 3),
@@ -5358,7 +5360,13 @@ def shard_timing_balance_report(
         }
         for shard, record in sorted(latest_by_shard.items())
     ]
-    shard_rows.sort(key=lambda row: (-float(row["elapsed_seconds"]), str(row["shard"])))
+    def _elapsed_desc_key(row: dict[str, object]) -> tuple[float, str]:
+        elapsed = row["elapsed_seconds"]
+        if not isinstance(elapsed, float):
+            raise TypeError("shard row elapsed_seconds must be a float")
+        return (-elapsed, str(row["shard"]))
+
+    shard_rows.sort(key=_elapsed_desc_key)
     elapsed_values = [
         value
         for row in shard_rows

@@ -32,7 +32,7 @@ from datetime import date
 from difflib import SequenceMatcher
 from enum import StrEnum
 from typing import TYPE_CHECKING, ClassVar, ParamSpec, TypeVar, cast
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
 
 import lxml.etree as etree
 
@@ -382,7 +382,7 @@ def _frontend_target_view(selector: TargetSelector) -> _FrontendTargetView:
             f"{selector.relative_path!r}"
         )
     return _FrontendTargetView(
-        target_unit_kind=cast(TargetUnitKind, target_unit_kind),
+        target_unit_kind=target_unit_kind,
         target_section=target_section,
         target_chapter=target_chapter,
         target_part=target_part,
@@ -2560,7 +2560,7 @@ _CITED_SCOPE_QUERY_PRODUCT_CACHE: contextvars.ContextVar[
 
 
 @contextmanager
-def cited_scope_reference_only() -> Iterator[None]:
+def cited_scope_reference_only() -> Generator[None]:
     """Run cited-scope compilation on the incumbent reference lane only.
 
     This is an observation/shadow seam, not a production mode.  It suppresses
@@ -2580,7 +2580,7 @@ def cited_scope_reference_only() -> Iterator[None]:
 @contextmanager
 def cited_scope_query_product_capture(
     products_out: list[CitedScopeQueryProduct],
-) -> Iterator[None]:
+) -> Generator[None]:
     """Capture root-free cited-scope query products from the real lane.
 
     This is an observation-only shadow seam.  It captures the exact detached
@@ -2601,7 +2601,7 @@ def cited_scope_query_product_capture(
 @contextmanager
 def cited_scope_state_read_account_capture(
     accounts_out: list[CitedScopeStateReadAccount],
-) -> Iterator[None]:
+) -> Generator[None]:
     """Capture incumbent recursive cited-scope dependency observations.
 
     The account is a detached observation only.  It is intentionally separate
@@ -2622,7 +2622,7 @@ def cited_scope_state_read_account_capture(
 @contextmanager
 def cited_scope_query_product_cache_scope(
     cache: "CitedScopeQueryProductCache",
-) -> Iterator[None]:
+) -> Generator[None]:
     """Enable the explicit, root-free cited-scope product cache lane.
 
     The cache is deliberately opt-in.  A hit is admitted only by the
@@ -3142,7 +3142,7 @@ def _master_provision_topology(master: "ReplayState") -> _ProvisionTopology:
 
 
 @contextmanager
-def cited_scope_topology_cache_scope() -> Iterator[None]:
+def cited_scope_topology_cache_scope() -> Generator[None]:
     """Enable the bounded replay-local cited-scope topology cache."""
 
     existing = _CITED_SCOPE_TOPOLOGY_SCOPE.get()

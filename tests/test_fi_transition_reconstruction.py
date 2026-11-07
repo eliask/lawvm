@@ -74,7 +74,8 @@ class _TamperCase:
 
 
 class _WrappedPreparation(Protocol):
-    __wrapped__: Callable[[], None]
+    @property
+    def __wrapped__(self) -> Callable[[], None]: ...
 
 
 @pytest.fixture(scope="module")
@@ -211,7 +212,7 @@ def _replace_nested(
             cursor = cast("dict[str, object]", cursor)[step]
         else:
             assert type(cursor) is list
-            cursor = cast("list[object]", cursor)[step]
+            cursor = cast("list[object]", cursor)[cast(int, step)]
     leaf = path[-1]
     if type(leaf) is str:
         assert type(cursor) is dict

@@ -1084,7 +1084,7 @@ def _prior_non_temporary_section_snapshot_payload(
                 payload=None,
                 unresolved_snapshot=lo,
             )
-        if not (lo.source.expires or ""):
+        if not lo.source.expires:
             return _PriorPermanentSectionSnapshotResolution(payload=lo.payload)
 
     return _PriorPermanentSectionSnapshotResolution(

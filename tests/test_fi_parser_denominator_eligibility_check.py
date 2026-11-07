@@ -1,6 +1,6 @@
 """Independent-checker and relation-freedom tests for FI eligibility."""
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 import contextlib
 import copy
 import dataclasses
@@ -486,7 +486,7 @@ _TRIPWIRE_BINDINGS = (
 
 
 @contextlib.contextmanager
-def _producer_reentry_tripwires() -> Iterator[list[str]]:
+def _producer_reentry_tripwires() -> Generator[list[str]]:
     """Observe listed bindings only; this is not independence evidence.
 
     Captured aliases, existing bound methods, unlisted entry points,

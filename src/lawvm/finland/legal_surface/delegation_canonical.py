@@ -1769,8 +1769,7 @@ def _basis_for_clause(
     else:
         parsed = parse_body_provision_tail_spanned(window)
         labels.extend(t.section_label for t in parsed.targets if t.section_label)
-    seen: set[str] = set()
-    targets = tuple(x for x in labels if not (x in seen or seen.add(x)))
+    targets = tuple(dict.fromkeys(labels))
     if not targets:
         return None, None, ()
     return (

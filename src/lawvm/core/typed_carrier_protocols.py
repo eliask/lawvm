@@ -131,12 +131,18 @@ class ClaimAssertion(Protocol):
     Not marked ``@runtime_checkable`` (see module docstring).
     """
 
-    assertion_id: str
-    jurisdiction: str
-    kind: str
-    scope: Mapping[str, JsonValue]
-    target: Mapping[str, JsonValue]
-    value: Mapping[str, JsonValue]
+    @property
+    def assertion_id(self) -> str: ...
+    @property
+    def jurisdiction(self) -> str: ...
+    @property
+    def kind(self) -> str: ...
+    @property
+    def scope(self) -> Mapping[str, JsonValue]: ...
+    @property
+    def target(self) -> Mapping[str, JsonValue]: ...
+    @property
+    def value(self) -> Mapping[str, JsonValue]: ...
 
 
 class UnregisteredClaimAssertion(TypeError):
@@ -203,14 +209,22 @@ class ExecutionAuthorizationResult(Protocol):
     ``@runtime_checkable`` (see module docstring).
     """
 
-    subject: "ArtifactRef"  # pep649-forward-ref: runtime import pulls provenance_graph substrate cycle
-    policy_id: str
-    profile_name: str
-    authorized: bool
-    satisfied_clauses: tuple[str, ...]
-    unsatisfied_clauses: tuple[str, ...]
-    forbidden_present: tuple[str, ...]
-    evidence_bundle_hash: str
+    @property
+    def subject(self) -> "ArtifactRef": ...  # pep649-forward-ref: runtime import pulls provenance_graph substrate cycle
+    @property
+    def policy_id(self) -> str: ...
+    @property
+    def profile_name(self) -> str: ...
+    @property
+    def authorized(self) -> bool: ...
+    @property
+    def satisfied_clauses(self) -> tuple[str, ...]: ...
+    @property
+    def unsatisfied_clauses(self) -> tuple[str, ...]: ...
+    @property
+    def forbidden_present(self) -> tuple[str, ...]: ...
+    @property
+    def evidence_bundle_hash(self) -> str: ...
 
 
 class UnregisteredAuthorizationResult(TypeError):
@@ -274,13 +288,20 @@ class CompileAdjudicationProtocol(Protocol):
     ``@runtime_checkable`` (see module docstring).
     """
 
-    kind: str
-    detail: Mapping[str, JsonValue]
-    op_id: str
-    source_statute: str
-    message: str
-    blocking: bool
-    phase: str
+    @property
+    def kind(self) -> str: ...
+    @property
+    def detail(self) -> Mapping[str, JsonValue]: ...
+    @property
+    def op_id(self) -> str: ...
+    @property
+    def source_statute(self) -> str: ...
+    @property
+    def message(self) -> str: ...
+    @property
+    def blocking(self) -> bool: ...
+    @property
+    def phase(self) -> str: ...
 
 
 class UnregisteredAdjudicationCarrier(TypeError):

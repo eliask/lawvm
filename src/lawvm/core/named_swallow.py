@@ -43,7 +43,7 @@ ladder) and §2.6 (rule-of-three crystallisation). Findings emitted through
 ``rule_id`` distinguishes the (currently 10+) migrated call sites.
 """
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TypeVar, final
@@ -290,7 +290,7 @@ def named_swallow(
     source_statute: str = "",
     emit: Callable[[Finding], None] | None = None,
     findings_out: list[Finding] | None = None,
-) -> Iterator[T]:
+) -> Generator[T]:
     """Fail-loud, owned context manager for the silent-exception swallow pattern.
 
     Programming bugs (``NameError``/``TypeError``/``AttributeError``) re-raise

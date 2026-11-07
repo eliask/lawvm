@@ -83,6 +83,15 @@ def _state_summary(payload: Any) -> dict[str, JsonValue]:
     return out
 
 
+def _list_member(value: dict[str, JsonValue], key: str) -> list[JsonValue]:
+    """Return a projected list member; an absent key is empty, a non-list fails loud."""
+
+    member = value.get(key, [])
+    if not isinstance(member, list):
+        raise TypeError(f"projected member {key!r} must be a list, got {type(member).__name__}")
+    return member
+
+
 def _summarize(kind: str, result: Any) -> dict[str, JsonValue]:
     if kind == "state":
         return _state_summary(result)
@@ -100,7 +109,7 @@ def _summarize(kind: str, result: Any) -> dict[str, JsonValue]:
                     "expires": v.get("expires"),
                     "content_state": v.get("content_state"),
                 }
-                for v in value.get("versions", [])
+                for v in _list_member(value, "versions")
                 if isinstance(v, dict)
             ],
         }
@@ -110,14 +119,14 @@ def _summarize(kind: str, result: Any) -> dict[str, JsonValue]:
             "document_kind": value.get("document_kind"),
             "title": value.get("title"),
             "works": value.get("works", []),
-            "effect_count": len(value.get("effects", [])),
+            "effect_count": len(_list_member(value, "effects")),
             "derived": value.get("derived"),
         }
     if kind == "documents":
         return {
             "documents": [
                 {"document_id": d.get("document_id"), "kind": d.get("kind"), "title": d.get("title")}
-                for d in value.get("documents", [])
+                for d in _list_member(value, "documents")
                 if isinstance(d, dict)
             ]
         }
@@ -136,7 +145,7 @@ def _summarize(kind: str, result: Any) -> dict[str, JsonValue]:
             "comparison_status": value.get("comparison_status"),
             "blocking_sides": value.get("blocking_sides", []),
             "diff": value.get("diff"),
-            "atom_count": len(value.get("change_atoms", [])),
+            "atom_count": len(_list_member(value, "change_atoms")),
         }
         # Conserve the side accounts: lower detail never improves a claim.
         for key in ("left_materialization_integrity", "right_materialization_integrity"):
@@ -146,7 +155,7 @@ def _summarize(kind: str, result: Any) -> dict[str, JsonValue]:
     if kind == "search":
         summary: dict[str, JsonValue] = {
             "q": value.get("q"),
-            "hit_count": len(value.get("hits", [])),
+            "hit_count": len(_list_member(value, "hits")),
             "works": value.get("works", []),
             "works_inspected": value.get("works_inspected"),
             "bytes_inspected": value.get("bytes_inspected"),

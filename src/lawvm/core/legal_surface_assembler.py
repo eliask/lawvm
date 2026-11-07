@@ -165,9 +165,12 @@ class SurfaceEdgePass(Protocol):
     by lenses (a lens may emit only intrinsic edges within its own output).
     """
 
-    pass_id: str
-    reads_node_kinds: tuple[str, ...]
-    emits_edge_kinds: tuple[str, ...]
+    @property
+    def pass_id(self) -> str: ...
+    @property
+    def reads_node_kinds(self) -> tuple[str, ...]: ...
+    @property
+    def emits_edge_kinds(self) -> tuple[str, ...]: ...
 
     def run(self, graph: LegalSurfaceGraph) -> tuple[SurfaceEdgeSeed, ...]: ...
 

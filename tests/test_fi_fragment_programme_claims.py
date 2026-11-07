@@ -4630,7 +4630,7 @@ def test_j1_span_layout_only_trailing_and_ravc_join() -> None:
         __import__("pathlib").Path(fpcp_module.__file__).read_text(encoding="utf-8")
     )
     assert "voimassaoloaika" not in source
-    assert SENTENCE_3
+    assert SENTENCE_3 != ""
     _assert_helpers_literal_false(request, genesis, composition.cut2)
 
 

@@ -169,7 +169,7 @@ class TestRenumberDestination:
         renumbers = [n for n in nodes if isinstance(n, LabelAmend) and n.action == LabelAction.RENUMBER]
         assert len(renumbers) == 3, f"Expected 3 renumber nodes, got {len(renumbers)}"
 
-        new_labels = sorted(r.new_label for r in renumbers)
+        new_labels = sorted(r.new_label for r in renumbers if r.new_label is not None)
         assert new_labels == ["3", "4", "5"], f"Expected destinations 3,4,5 — got {new_labels}"
 
     def test_renumber_plural_backref_otsikot_heading_action(self):
@@ -780,7 +780,7 @@ class TestMetaClauseCases:
         meta_nodes = [n for n in all_nodes if isinstance(n, MetaClause)]
         for mn in meta_nodes:
             kind_val = mn.kind.value if isinstance(mn.kind, MetaClauseKind) else mn.kind
-            assert kind_val, f"MetaClause.kind must have a non-empty value, got {mn.kind!r}"
+            assert kind_val != "", f"MetaClause.kind must have a non-empty value, got {mn.kind!r}"
 
     def test_parsed_ops_empty_for_pure_meta_text(self):
         """ParsedOps must be empty for a pure meta text (no structural verb).

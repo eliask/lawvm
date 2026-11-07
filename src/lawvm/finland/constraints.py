@@ -17,8 +17,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import TYPE_CHECKING, cast
-from collections.abc import Iterator
+from typing import TYPE_CHECKING
+from collections.abc import Generator
 
 import lxml.etree as etree
 
@@ -95,7 +95,7 @@ def _constraint_target_view(selector: TargetSelector) -> _ConstraintTargetView:
             f"{selector.relative_path!r}"
         )
     return _ConstraintTargetView(
-        target_unit_kind=cast(TargetUnitKind, target_unit_kind),
+        target_unit_kind=target_unit_kind,
         target_section=target_section,
         target_chapter=target_chapter,
         target_part=target_part,
@@ -172,7 +172,7 @@ _MUUTOS_NODE_LOOKUP_CACHE: ContextVar[_MuutosNodeLookupCache | None] = ContextVa
 
 
 @contextmanager
-def muutos_node_lookup_cache_scope() -> Iterator[None]:
+def muutos_node_lookup_cache_scope() -> Generator[None]:
     """Enable a temporary XML lookup cache for one frontend normalization run."""
     token = _MUUTOS_NODE_LOOKUP_CACHE.set(
         _MuutosNodeLookupCache(node_queries={}, all_part_nodes={})
@@ -1038,20 +1038,24 @@ def _c_language_variant_replace_shadowed_by_sparse_insert(
     if not ctx.is_lang_variant:
         return True, ""
 
-    insert_targets = [
-        _constraint_target_view(other.target_selector).target_paragraph
-        for other in all_ops
+    op_view = _constraint_target_view(op.target_selector)
+    op_paragraph = op_view.target_paragraph
+    if op_paragraph is None:
+        return True, ""
+    insert_targets: list[int] = []
+    for other in all_ops:
+        other_view = _constraint_target_view(other.target_selector)
         if (
             other.op_type == OpType.INSERT
-            and _constraint_target_view(other.target_selector).target_unit_kind == _constraint_target_view(op.target_selector).target_unit_kind
-            and _constraint_target_view(other.target_selector).target_section == _constraint_target_view(op.target_selector).target_section
-            and _constraint_target_view(other.target_selector).target_chapter == _constraint_target_view(op.target_selector).target_chapter
-            and _constraint_target_view(other.target_selector).target_paragraph is not None
-            and not _constraint_target_view(other.target_selector).target_item
-            and not _constraint_target_view(other.target_selector).target_special
-        )
-    ]
-    if not insert_targets or _constraint_target_view(op.target_selector).target_paragraph >= min(insert_targets):
+            and other_view.target_unit_kind == op_view.target_unit_kind
+            and other_view.target_section == op_view.target_section
+            and other_view.target_chapter == op_view.target_chapter
+            and other_view.target_paragraph is not None
+            and not other_view.target_item
+            and not other_view.target_special
+        ):
+            insert_targets.append(other_view.target_paragraph)
+    if not insert_targets or op_paragraph >= min(insert_targets):
         return True, ""
 
     muutos_children = ctx.muutos_ir.children if ctx.muutos_ir is not None else []

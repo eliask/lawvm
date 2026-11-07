@@ -49,12 +49,18 @@ class _InvariantTargetRoot(NamedTuple):
 
 
 class _InvariantReplaySelf(Protocol):
-    statute: IRStatute
-    adjudications_out: list[CompileAdjudication]
-    mutation_events_out: list[MutationEvent] | None
-    _seen_invariant_violations: set[str]
-    _structure_mutation_serial: int
-    _last_invariant_structure_serial: int
+    @property
+    def statute(self) -> IRStatute: ...
+    @property
+    def adjudications_out(self) -> list[CompileAdjudication]: ...
+    @property
+    def mutation_events_out(self) -> list[MutationEvent] | None: ...
+    @property
+    def _seen_invariant_violations(self) -> set[str]: ...
+    @property
+    def _structure_mutation_serial(self) -> int: ...
+    @property
+    def _last_invariant_structure_serial(self) -> int: ...
 
     def _find_path_to_node(
         self,

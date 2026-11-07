@@ -24,7 +24,7 @@ import hashlib
 import importlib
 import io
 import threading
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 
 from lawvm.core.source_document.anchors import BBox
@@ -82,7 +82,7 @@ class _PageBitmap:
 
 
 @contextmanager
-def reuse_page_bitmap() -> Iterator[None]:
+def reuse_page_bitmap() -> Generator[None]:
     """Reuse one page bitmap across region crops on this thread.
 
     Nested scopes share the outer cache. The outermost exit drops it. A crop

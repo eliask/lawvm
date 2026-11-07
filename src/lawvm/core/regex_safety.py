@@ -119,13 +119,16 @@ class _MissingOpcodeSentinel:
 
 @runtime_checkable
 class _SreParseState(Protocol):
-    flags: int
+    @property
+    def flags(self) -> int: ...
 
 
 @runtime_checkable
 class _SreSubPatternHolder(Protocol):
-    data: list[tuple["_SreOpcode", "_SreArg"]]
-    state: _SreParseState
+    @property
+    def data(self) -> list[tuple["_SreOpcode", "_SreArg"]]: ...
+    @property
+    def state(self) -> _SreParseState: ...
 
 
 type _SreOpcode = int

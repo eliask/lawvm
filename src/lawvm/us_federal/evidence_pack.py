@@ -90,9 +90,12 @@ _QUIRKS_RECORD = QuirksDisposition.RECORD_RESIDUAL_WITHOUT_REPAIRING_TO_ORACLE
 class _USDryRunObservation(Protocol):
     """Common typed surface for non-authoritative dry-run observations."""
 
-    op_id: str
-    family: str
-    rule_id: str
+    @property
+    def op_id(self) -> str: ...
+    @property
+    def family(self) -> str: ...
+    @property
+    def rule_id(self) -> str: ...
 
     def to_jsonable(self) -> dict[str, Any]: ...
 

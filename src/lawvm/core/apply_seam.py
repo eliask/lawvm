@@ -2238,9 +2238,7 @@ def apply_op(
                     ),
                     "op_id": typed_op.op_id or "",
                     "jurisdiction": profile.jurisdiction,
-                    "action": legacy_text_action_value(typed_op)
-                    if typed_op.action
-                    else "",
+                    "action": legacy_text_action_value(typed_op),
                     "failure_reason_code": recovery_reason_code,
                     "observed_region": failed_candidate_region,
                     "owner": "apply_seam_failed_recovery_accounting",
@@ -2428,9 +2426,7 @@ def apply_op(
                     ),
                     "op_id": typed_op.op_id or "",
                     "jurisdiction": profile.jurisdiction,
-                    "action": legacy_text_action_value(typed_op)
-                    if typed_op.action
-                    else "",
+                    "action": legacy_text_action_value(typed_op),
                     "observed_region": observed_region,
                     "owner": "apply_seam_materializer_claim_accounting",
                 },
@@ -3101,7 +3097,7 @@ def _execution_authorization_observe(
                 ),
                 "op_id": op.op_id or "",
                 "jurisdiction": profile.jurisdiction,
-                "action": legacy_text_action_value(op) if op.action else "",
+                "action": legacy_text_action_value(op),
                 "owner": "apply_seam_execution_authorization_observe",
             },
         ),
@@ -3283,7 +3279,7 @@ def _provenance_acceptance_observe(
         ),
         "op_id": op.op_id or "",
         "jurisdiction": profile.jurisdiction,
-        "action": legacy_text_action_value(op) if op.action else "",
+        "action": legacy_text_action_value(op),
         "acceptance_mode": acceptance.acceptance_mode,
         "provenance_kind": acceptance.provenance_kind,
         "owner": "apply_seam_provenance_acceptance_observe",
@@ -3407,7 +3403,7 @@ def _synthesize_receipt(
     if not changed:
         return None
 
-    action_value = legacy_text_action_value(op) if op.action else "unknown"
+    action_value = legacy_text_action_value(op)
     leaf_kind = op.target.leaf_kind() or "unknown"
     helper_prefix = (
         profile.receipt_helper_prefix
@@ -3596,7 +3592,7 @@ def _coverage_delta_for_op(
     """
     addr = (
         op.destination
-        if (op.action and op.action.value == "renumber" and op.destination is not None)
+        if (op.action.value == "renumber" and op.destination is not None)
         else op.target
     )
     if not addr.leaf_kind() or not addr.leaf_label():
@@ -3608,7 +3604,7 @@ def _coverage_delta_for_op(
         covered_unit_ids=frozenset({unit_id}),
         evidence=(
             f"op_id={op.op_id or ''}",
-            f"action={op.action.value if op.action else ''}",
+            f"action={op.action.value}",
         ),
     )
     return CoverageDelta(claims=(claim,))

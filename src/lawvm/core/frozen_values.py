@@ -30,14 +30,13 @@ _FrozenValueT = TypeVar(
     bound=FrozenDiagnosticValue,
     default=FrozenDiagnosticValue,
 )
-_UpdateValueT = TypeVar("_UpdateValueT")
 
 
-class _SupportsGetItem(Protocol[_UpdateValueT]):
-    def __getitem__(self, key: str, /) -> _UpdateValueT: ...
+class _SupportsGetItem[ValueT](Protocol):
+    def __getitem__(self, key: str, /) -> ValueT: ...
 
 
-class _SupportsKeysAndGetItem(_SupportsGetItem[_UpdateValueT], Protocol[_UpdateValueT]):
+class _SupportsKeysAndGetItem[ValueT](_SupportsGetItem[ValueT], Protocol):
     def keys(self) -> Iterable[str]: ...
 
 

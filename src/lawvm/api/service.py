@@ -23,7 +23,7 @@ import datetime as dt
 import json
 import threading
 from collections import OrderedDict
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -138,6 +138,7 @@ from lawvm.core.akn_projection import (
 )
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.ir_helpers import irnode_from_dict, structural_subtree_hash
+from lawvm.substrate.canonical_json import JsonValue
 from lawvm.substrate.transition_graph_replay import (
     TransitionGraphProjectionError,
     check_cover_address_domain,
@@ -452,7 +453,7 @@ class _RuntimeCache:
                 self._items.popitem(last=False)
 
     @contextmanager
-    def compile_flight(self, key: str) -> Iterator[None]:
+    def compile_flight(self, key: str) -> Generator[None]:
         """Serialize one key's compile and retire its lock after the last waiter."""
         with self._flights_guard:
             flight = self._flights.get(key)
@@ -4915,8 +4916,8 @@ def _projection_parts(kind: str, result: Any, requested: object) -> tuple[Any, s
     return project_detail(kind, result, requested)
 
 
-def _batch_detail(requested: str, provided: str, note: str) -> dict[str, str]:
-    detail = {"requested": str(requested), "provided": provided}
+def _batch_detail(requested: str, provided: str, note: str) -> dict[str, JsonValue]:
+    detail: dict[str, JsonValue] = {"requested": str(requested), "provided": provided}
     if note:
         detail["note"] = note
     return detail

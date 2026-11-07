@@ -1167,8 +1167,10 @@ def _target_resolution_address_for_node(
 
 
 class _TargetLookupSelf(Protocol):
-    statute: IRStatute
-    adjudications_out: list[CompileAdjudication]
+    @property
+    def statute(self) -> IRStatute: ...
+    @property
+    def adjudications_out(self) -> list[CompileAdjudication]: ...
 
     def _derive_target_eid(self, addr: LegalAddress) -> str: ...
 

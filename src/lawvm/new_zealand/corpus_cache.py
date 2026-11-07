@@ -34,7 +34,7 @@ import hashlib
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 
 if TYPE_CHECKING:
     from lawvm.new_zealand.dependencies import NZLatestXMLLocatorSelection
@@ -276,7 +276,7 @@ def active_corpus_run_cache() -> CorpusRunCache | None:
 
 
 @contextmanager
-def corpus_run_cache() -> Iterator[CorpusRunCache]:
+def corpus_run_cache() -> Generator[CorpusRunCache]:
     """Activate a run-scoped parse/archive cache for the duration of the block.
 
     Re-entrant: a nested call reuses the already-active cache and does not close

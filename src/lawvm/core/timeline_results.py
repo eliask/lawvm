@@ -2169,7 +2169,7 @@ class MaterializationCoverage:
     def __post_init__(self) -> None:
         if not isinstance(self.as_of, str) or not self.as_of:
             raise ValueError("MaterializationCoverage.as_of must be a non-empty string")
-        if not isinstance(self.query_type, str) or not self.query_type:
+        if not isinstance(self.query_type, str) or self.query_type == "":
             raise ValueError("MaterializationCoverage.query_type must be a non-empty string")
         if self.query_type not in _MATERIALIZATION_QUERY_TYPES:
             raise ValueError("MaterializationCoverage.query_type is not supported")

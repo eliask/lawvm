@@ -1520,7 +1520,7 @@ def _validate_replay_shard_fields(
     JPReplayShard(
         shard_index,
         shard_count,
-        cast(Literal["ordinal", "house_locator"], shard_partition),
+        shard_partition,
     )
 
 

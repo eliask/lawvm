@@ -49,7 +49,8 @@ class StateLookup(Protocol):
     and so its inputs are an auditable contract rather than an opaque object.
     """
 
-    duplicate_section_labels: set[str]
+    @property
+    def duplicate_section_labels(self) -> set[str]: ...
 
     def find_section_path(self, label: str, chapter_num: str | None = ...) -> ProvisionPath | None: ...
 
@@ -62,14 +63,17 @@ class IRStateLookup(Protocol):
     fake rather than a full ReplayState.
     """
 
-    ir: Any
+    @property
+    def ir(self) -> Any: ...
 
 
 class _FamilyRepealOp(Protocol):
     """Typed operation slice needed by the family-base repeal predicate."""
 
-    op_type: OpType
-    target_selector: TargetSelector
+    @property
+    def op_type(self) -> OpType: ...
+    @property
+    def target_selector(self) -> TargetSelector: ...
 
 
 @dataclass(frozen=True, slots=True)

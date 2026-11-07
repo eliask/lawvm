@@ -17,7 +17,7 @@ A marked slow e2e replays a real FI statute end to end.
 import json
 import dataclasses
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 import pytest
 
@@ -1799,8 +1799,8 @@ def test_q6_pack_id_deterministic_across_dates(
         _fake = _dt.date(2024, 1, 1)
 
         @classmethod
-        def today(cls) -> _dt.date:  # type: ignore[override]
-            return cls._fake
+        def today(cls) -> Self:
+            return cls(cls._fake.year, cls._fake.month, cls._fake.day)
 
     def _export_on(fakedate: str, out: Path) -> str:
         _FakeDate._fake = _dt.date.fromisoformat(fakedate)

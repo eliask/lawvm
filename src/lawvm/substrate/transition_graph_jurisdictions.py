@@ -1,6 +1,6 @@
 """Jurisdiction adapter registry for transition-graph exports."""
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
@@ -37,7 +37,7 @@ class TransitionGraphJurisdictionAdapter:
 @contextmanager
 def transition_graph_task_scope(
     adapter: TransitionGraphJurisdictionAdapter,
-) -> Iterator[None]:
+) -> Generator[None]:
     """Release adapter-owned resources at the end of one export task.
 
     This is the exporter equivalent of RAII.  It is intentionally a narrow

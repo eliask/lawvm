@@ -346,7 +346,7 @@ def build_no_source_report(
         base_id for base_id in current_law_base_ids if base_id in executable_current_law_ids
     )
 
-    laws = []
+    laws: list[dict[str, Any]] = []
     for base_id in current_law_base_ids:
         blockers = blockers_by_current_law.get(base_id, [])
         blocker_ids = [str(item["source_id"]) for item in blockers]
@@ -1240,7 +1240,7 @@ def build_no_commencement_phrase_report(
         override_counts = group["override_state_counts"]
         override_counts[override_state] = int(override_counts.get(override_state, 0)) + 1
 
-    groups = []
+    groups: list[dict[str, Any]] = []
     for group in phrase_groups.values():
         groups.append(
             {
@@ -1430,7 +1430,7 @@ def build_no_blocked_law_report(
         for base_id in affected:
             blockers.setdefault(base_id, []).append(blocker_item)
 
-    laws = []
+    laws: list[dict[str, Any]] = []
     for base_id, items in blockers.items():
         if len(items) < min_blockers:
             continue

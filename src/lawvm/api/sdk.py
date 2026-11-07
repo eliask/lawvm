@@ -2091,7 +2091,7 @@ class RemoteService:
             node_count=node_count,
             content_sha256=digest,
             diagnostic_mode=returned_diagnostic_mode,
-            query_type=cast(Literal["governing", "in_force"], returned_query_type),
+            query_type=returned_query_type,
             territory=returned_territory,
         )
 

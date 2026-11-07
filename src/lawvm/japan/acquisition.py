@@ -56,12 +56,14 @@ from lawvm.japan.sources import (
 )
 
 class _HistoryClient(Protocol):
-    base_url: str
+    @property
+    def base_url(self) -> str: ...
 
     def fetch_history_response(self, identifier: str) -> JapanHttpResponse: ...
 
 class _CatalogClient(Protocol):
-    base_url: str
+    @property
+    def base_url(self) -> str: ...
 
     def fetch_laws_response(self, *, offset: int, limit: int) -> JapanHttpResponse: ...
 
@@ -82,7 +84,8 @@ class _AcquisitionArchive(Protocol):
 
 
 class _RevisionClient(Protocol):
-    base_url: str
+    @property
+    def base_url(self) -> str: ...
 
     def fetch_revision_xml_response(
         self, revision_id: JPRevisionId

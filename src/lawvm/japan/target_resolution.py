@@ -909,9 +909,12 @@ def _is_direct_reference_chain(
 
     if len(refs) < 2 or len({reference.root for reference in refs}) != 1:
         return False
-    levels = tuple(_JAPAN_REFERENCE_LEVEL_ORDER.get(reference.level) for reference in refs)
-    if any(level is None for level in levels):
-        return False
+    levels: list[int] = []
+    for reference in refs:
+        level = _JAPAN_REFERENCE_LEVEL_ORDER.get(reference.level)
+        if level is None:
+            return False
+        levels.append(level)
     return all(left < right for left, right in zip(levels, levels[1:], strict=False))
 
 

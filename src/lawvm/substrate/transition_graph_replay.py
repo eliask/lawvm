@@ -242,7 +242,7 @@ def covering_units(
     def _has_stop_descendant(node: IRNode) -> bool:
         """True if ``node`` has any labeled descendant whose kind is a stop kind."""
         for child in node.children:
-            if (child.label or "") and str(child.kind) in stop_kinds:
+            if child.label and str(child.kind) in stop_kinds:
                 return True
             if _has_stop_descendant(child):
                 return True

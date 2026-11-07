@@ -45,7 +45,7 @@ import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, cast
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Mapping
 
 # A frozen, order-normalized set of unit tags for one row (hashable + immutable).
 UnitTags = tuple[tuple[str, str], ...]
@@ -70,7 +70,7 @@ def _stack() -> list[dict[str, str]]:
 
 
 @contextmanager
-def meter_unit(**tags: object) -> Iterator[None]:
+def meter_unit(**tags: object) -> Generator[None]:
     """Push a unit frame onto THIS thread's stack for the duration of the block.
 
     Keys are free-form (``pdf`` / ``page`` / ``lane`` / …); ``None`` values are

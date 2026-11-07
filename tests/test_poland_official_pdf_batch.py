@@ -11,6 +11,11 @@ class _Archive(batch._ArchiveProtocol):
     def __init__(self, payloads: dict[str, bytes]) -> None:
         self.payloads = payloads
 
+    def locators(self, pattern: str = "%") -> list[str]:
+        if pattern != "%":
+            raise NotImplementedError("the fake archive lists every locator only")
+        return list(self.payloads)
+
     def get(self, locator: str) -> bytes | None:
         return self.payloads.get(locator)
 

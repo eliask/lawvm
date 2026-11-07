@@ -1,7 +1,7 @@
 """Independent-checker and field-freedom tests for process receiving."""
 
 import ast
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 import contextlib
 import copy
 import dataclasses
@@ -836,7 +836,7 @@ proves.
 def _producer_reentry_tripwires(
     *,
     import_module: "Callable[[str], Any]" = importlib.import_module,
-) -> Iterator[list[str]]:
+) -> Generator[list[str]]:
     """Replace the listed producer bindings with recording tripwires.
 
     An empty log records that no INSTALLED tripwire was invoked during

@@ -9,7 +9,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 import hashlib
 from pathlib import Path
-from typing import Any, Iterator
+from collections.abc import Generator
+from typing import Any
 
 FIXTURE_CATALOG_SCHEMA = "lawvm.test_fixture_catalog.v1"
 SYNTHETIC_CONTENT_HASH = "ff93182c91b2eb47547476aaf4bcef8f79ba7709a6ef14c2ca0b56f380e9333d"
@@ -311,7 +312,7 @@ class FixtureCatalog:
 
 
 @contextmanager
-def serve_app(app: Any) -> Iterator[str]:
+def serve_app(app: Any) -> Generator[str]:
     """Run a FastAPI app on an ephemeral port in a background thread.
 
     Yields the ``http://127.0.0.1:<port>`` base URL. The SDK parity tests need

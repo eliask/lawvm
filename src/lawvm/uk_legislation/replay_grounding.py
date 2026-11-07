@@ -570,8 +570,7 @@ class UKReplayGroundingMixin:
             is_dots = bool(node.text and re.match(r"^[.\s]+$", node.text))
             _has_structural_path = str(hierarchical_path_key).lower() in self.eid_map
             if (
-                not oracle_id
-                and node.text
+                node.text
                 and not is_dots
                 and not _has_structural_path
                 and kind_name not in _structural_kinds
