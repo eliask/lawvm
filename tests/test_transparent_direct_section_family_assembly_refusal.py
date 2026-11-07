@@ -910,6 +910,18 @@ def test_bn_negatives_conserved_on_evaluation_surface() -> None:
     assert n3.scoped_source_legal_topology_outcome is None
 
 
+def test_archived_1920_26_stays_withheld_without_a_positive_branch() -> None:
+    """No in-family success is added for a statute the route does not receive."""
+    owned = get_corpus().read_source("1920/26")
+    assert owned is not None
+    evaluation = evaluate_transparent_direct_section_family_assembly(
+        work_id="1920/26", owned_bytes=owned
+    )
+    assert evaluation.selected_legal_state_present is False
+    assert evaluation.admission is TransparentFamilyAdmissionDisposition.WITHHELD
+    assert evaluation.reason_code != "selected_legal_state_present;fold_free_assembly_not_wired"
+
+
 def test_replay_xml_outside_family_control_reaches_predecessor_sentinel() -> None:
     """Mixed-wrapper control reaches the predecessor build seam, not family refusal."""
     from lawvm.finland import replay_product_assembly as assembly_module

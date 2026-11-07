@@ -1598,6 +1598,7 @@ FI_CHECKED_BASE_DERIVED_PARSE_RULE_ID = "fi.checked_base_origin.derived_parse.v1
 FI_CHECKED_BASE_VALUE_FRAME_RULE_ID = "fi.checked_base_origin.value_frame_placement.v1"
 FI_CHECKED_BASE_REPLAY_BASE_AGREEMENT_RULE_ID = "fi.checked_base_origin.replay_base_agreement.v1"
 FI_CHECKED_BASE_REPLAY_BASE_EQUALITY_RULE_ID = "fi.checked_base_origin.replay_base_forest_equality.v1"
+FI_CHECKED_BASE_REPLAY_BASE_MISSING_RULE_ID = "fi.checked_base_origin.replay_base_operand_missing.v1"
 FI_CHECKED_BASE_SLOT_RECEIPT_RULE_ID = "fi.checked_base_origin.slot_receipt.v1"
 
 
@@ -1811,28 +1812,66 @@ def checked_base_legal_state(
     )
 
 
-def receive_checked_base_legal_state(
-    request: OriginalSourceScopeRequest,
-    composition: FinlandBaseBodyFragmentComputation,
-    source_scope: OriginalSourceScopeComputation,
-    received: object,
-) -> "CheckedBaseLegalState | BaseOriginUnavailable":
-    """The receiver a route handing a Finnish base slot to the cut owner calls.
+def _missing_replay_base_operand(origin_root: object) -> "BaseOriginUnavailable":
+    from lawvm.core.selected_legal_state_cut import BaseOriginUnavailable
 
-    No src route calls it yet; the route that wires the slot to the cut owner
-    must pass the slot through here. The slot is recomputed from the original operands through
-    ``checked_base_legal_state``; only the exactly equal recomputed slot
-    passes. Any other value, including a self-consistent slot built or
-    replaced elsewhere, is ``BaseOriginUnavailable`` under
-    ``FI_CHECKED_BASE_SLOT_RECEIPT_RULE_ID``, so the cut owner reports a
-    missing checked base origin rather than reading it.
+    if type(origin_root) is str and origin_root:
+        return BaseOriginUnavailable(evidence_root=leaf_hash(_CHECKED_BASE_ORIGIN_DOMAIN, {
+            "origin_root": origin_root, "refused_by": FI_CHECKED_BASE_REPLAY_BASE_MISSING_RULE_ID,
+        }))
+    return BaseOriginUnavailable(evidence_root=leaf_hash(_CHECKED_BASE_ORIGIN_DOMAIN, {
+        "refused_by": FI_CHECKED_BASE_REPLAY_BASE_MISSING_RULE_ID,
+    }))
+
+
+def receive_checked_base_legal_state(
+    request: OriginalSourceScopeRequest | None,
+    composition: FinlandBaseBodyFragmentComputation,
+    source_scope: OriginalSourceScopeComputation | None,
+    received: object,
+    *,
+    replay_base: "IRStatute | None" = None,
+) -> "CheckedBaseLegalState | BaseOriginUnavailable":
+    """The receiver a route handing a Finnish base to the cut owner calls.
+
+    The transparent-family cut premise is that route. ``replay_base`` is the
+    history's actual replay base and is an operand: ``None`` does not skip
+    the comparison. A missing scope operand refuses under
+    ``FI_CHECKED_BASE_REPLAY_BASE_MISSING_RULE_ID`` without deriving a slot.
+    A missing replay base refuses under that rule when the derived slot
+    would otherwise exist, and otherwise returns that derivation's refusal.
+    The slot is recomputed through ``checked_base_legal_state`` with that
+    base. A caller-authored ``CheckedBaseLegalState`` passes only when it
+    equals the recomputed slot. A checked origin passes only when
+    ``check_finland_base_origin`` recomputes it. Anything else is
+    ``BaseOriginUnavailable`` under ``FI_CHECKED_BASE_SLOT_RECEIPT_RULE_ID``.
     """
     from lawvm.core.selected_legal_state_cut import BaseOriginUnavailable, CheckedBaseLegalState
+    from lawvm.finland.enactment_genesis.original_source_scope import (
+        OriginalSourceScopeComputation,
+        OriginalSourceScopeRequest,
+    )
 
-    recomputed = checked_base_legal_state(request, composition, source_scope)
+    if (
+        type(request) is not OriginalSourceScopeRequest
+        or type(source_scope) is not OriginalSourceScopeComputation
+    ):
+        if type(received) is CheckedBaseLegalState:
+            return _missing_replay_base_operand(received.origin_root)
+        if type(received) is CheckedFinlandBaseOrigin:
+            return _missing_replay_base_operand(received.origin_root)
+        return _missing_replay_base_operand(None)
+    if replay_base is None:
+        held = checked_base_legal_state(request, composition, source_scope)
+        if type(held) is not CheckedBaseLegalState:
+            return held
+        return _missing_replay_base_operand(held.origin_root)
+    recomputed = checked_base_legal_state(request, composition, source_scope, replay_base=replay_base)
     if type(recomputed) is not CheckedBaseLegalState:
         return recomputed
     if type(received) is CheckedBaseLegalState and received == recomputed:
+        return recomputed
+    if check_finland_base_origin(request, composition, source_scope, received):
         return recomputed
     return BaseOriginUnavailable(evidence_root=leaf_hash(_CHECKED_BASE_ORIGIN_DOMAIN, {
         "origin_root": recomputed.origin_root, "refused_by": FI_CHECKED_BASE_SLOT_RECEIPT_RULE_ID,

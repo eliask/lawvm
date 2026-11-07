@@ -451,8 +451,9 @@ def test_only_the_base_origin_owner_mints_the_checked_base_slot() -> None:
     """A secondary ratchet: exactly one src route produces a slot, the Finnish
     checked-origin adapter's construction. The primary guard is the receiver
     ``receive_checked_base_legal_state``, which recomputes the slot
-    (``test_cut_consumer_receives_only_the_recomputed_slot``); no src route
-    calls it yet."""
+    (``test_cut_consumer_receives_only_the_recomputed_slot``). The
+    transparent-family cut premise calls that receiver when the account
+    origin is filled."""
 
     root = Path(owner.__file__).resolve().parents[1]
     routes = [
