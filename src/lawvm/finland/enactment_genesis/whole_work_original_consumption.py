@@ -50,6 +50,7 @@ original effective on its retained date.
 
 
 import contextvars
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING
@@ -82,6 +83,11 @@ if TYPE_CHECKING:
     )
     from lawvm.finland.enactment_genesis.request import FinlandEnactmentGenesisRequest
 
+from lawvm.core.address_closed_legal_state import (
+    AddressClosedClosureProduced,
+    AddressClosedClosureUnavailable,
+    DocumentaryCompartmentEvidence,
+)
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text, structural_subtree_hash
 from lawvm.core.semantic_types import IRNodeKind
@@ -1717,27 +1723,100 @@ def _derived_replay_base(
     return IRStatute(statute_id=origin.work_id, title="", body=body, supplements=())
 
 
+@dataclass(frozen=True, slots=True)
+class CheckedBaseClassProjection:
+    """One class value the Finnish classifier already admits, removed before core close.
+
+    Core does not store this. ``ProjectionAttributeEvidence`` only accepts a key
+    the core profile still classifies, and ``class`` is not one of those keys.
+    """
+
+    locus_id: str
+    value: str
+
+    def __post_init__(self) -> None:
+        if type(self.locus_id) is not str or self.locus_id == "":
+            raise ValueError("class projection locus")
+        if type(self.value) is not str or self.value == "":
+            raise ValueError("class projection value")
+
+
+@dataclass(frozen=True, slots=True)
+class CheckedBaseClosure:
+    """Core closure of one checked base, with class projection core does not store."""
+
+    outcome: AddressClosedClosureProduced | AddressClosedClosureUnavailable
+    class_projection: tuple[CheckedBaseClassProjection, ...]
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.outcome) is not AddressClosedClosureProduced
+            and type(self.outcome) is not AddressClosedClosureUnavailable
+        ):
+            raise TypeError("checked base closure outcome")
+        if type(self.class_projection) is not tuple or any(
+            type(item) is not CheckedBaseClassProjection for item in self.class_projection
+        ):
+            raise TypeError("checked base class projection")
+
+
 def _close_checked_base(
-    origin: CheckedFinlandBaseOrigin, sections: tuple[IRNode, ...],
-) -> "AddressClosedClosureProduced | AddressClosedClosureUnavailable":
+    *,
+    work_reference: str,
+    expression_reference: str,
+    title: str,
+    sections: tuple[IRNode, ...],
+    attachments: Sequence[IRNode],
+    documentary: tuple[DocumentaryCompartmentEvidence, ...],
+) -> CheckedBaseClosure:
     from lawvm.core.address_closed_legal_state import (
+        ATTACHMENTS_COMPARTMENT,
+        BODY_COMPARTMENT,
         AddressClosedForestInput,
         AttachmentCompleteness,
         LegalStateScope,
         LegalTitleText,
+        address_closed_child_locus,
+        address_closed_root_locus,
         close_address_closed_legal_state,
     )
+    from lawvm.finland.enactment_genesis.original_source_scope import presentational_ir_class
 
-    return close_address_closed_legal_state(AddressClosedForestInput(
-        work_reference=origin.work_id,
-        expression_reference=origin.source_regime.revision_id,
+    kept: list[CheckedBaseClassProjection] = []
+
+    def without_admitted_class(node: IRNode, locus_id: str) -> IRNode:
+        value = node.attrs.get("class")
+        attrs = node.attrs
+        if type(value) is str and presentational_ir_class(node.kind, value):
+            kept.append(CheckedBaseClassProjection(locus_id=locus_id, value=value))
+            attrs = {key: item for key, item in node.attrs.items() if key != "class"}
+        children = tuple(
+            without_admitted_class(child, address_closed_child_locus(locus_id, index))
+            for index, child in enumerate(node.children)
+        )
+        if attrs is node.attrs and children == node.children:
+            return node
+        return replace(node, attrs=attrs, children=children)
+
+    body = without_admitted_class(
+        IRNode(kind=IRNodeKind.BODY, children=sections),
+        address_closed_root_locus(BODY_COMPARTMENT, 0),
+    )
+    attachments_closed = tuple(
+        without_admitted_class(node, address_closed_root_locus(ATTACHMENTS_COMPARTMENT, index))
+        for index, node in enumerate(attachments)
+    )
+    outcome = close_address_closed_legal_state(AddressClosedForestInput(
+        work_reference=work_reference,
+        expression_reference=expression_reference,
         scope=LegalStateScope.FULL_WORK,
-        title=LegalTitleText(text=origin.title),
-        body=IRNode(kind=IRNodeKind.BODY, children=sections),
-        attachments=origin.operative_attachments,
+        title=LegalTitleText(text=title),
+        body=body,
+        attachments=attachments_closed,
         attachment_completeness=AttachmentCompleteness.COMPLETE,
-        documentary=origin.documentary_compartments,
+        documentary=documentary,
     ))
+    return CheckedBaseClosure(outcome=outcome, class_projection=tuple(kept))
 
 
 def checked_base_legal_state(
@@ -1756,7 +1835,12 @@ def checked_base_legal_state(
     full-work V1 value body, with the origin's title and proved-absent
     attachments; documentary compartments ride along as evidence outside the
     value. The parse must place its sections only in the value frame
-    (``FI_CHECKED_BASE_VALUE_FRAME_RULE_ID``). A caller's ``replay_base`` (the
+    (``FI_CHECKED_BASE_VALUE_FRAME_RULE_ID``). Before close, a ``class`` value
+    ``presentational_ir_class`` already admits is removed from the node, so
+    the value root matches that node without the attribute. Core withholds
+    every other ``class`` string. The removed value stays on
+    ``CheckedBaseClosure.class_projection``, not on the core closure: core
+    no longer classifies the key. A caller's ``replay_base`` (the
     base its history was compiled against) is never the value: it is admitted
     only when its complete body forest (frame, placement, order, attrs,
     documentary containers) is exactly the derived parse's
@@ -1797,7 +1881,14 @@ def checked_base_legal_state(
     sections = _replay_base_sections(origin, derived)
     if sections is None:
         return refused(FI_CHECKED_BASE_REPLAY_BASE_AGREEMENT_RULE_ID)
-    closed = _close_checked_base(origin, sections)
+    closed = _close_checked_base(
+        work_reference=origin.work_id,
+        expression_reference=origin.source_regime.revision_id,
+        title=origin.title,
+        sections=sections,
+        attachments=origin.operative_attachments,
+        documentary=origin.documentary_compartments,
+    ).outcome
     if type(closed) is not AddressClosedClosureProduced:
         return BaseOriginUnavailable(evidence_root=leaf_hash(_CHECKED_BASE_ORIGIN_DOMAIN, {
             "origin_root": origin.origin_root,

@@ -4,10 +4,12 @@ Synthetic forests only. The real-path exercise is in
 ``test_selected_legal_state_cut.py``.
 """
 
+import inspect
 from dataclasses import replace
 
 import pytest
 
+import lawvm.core.address_closed_legal_state as address_closed_legal_state
 from lawvm.core.address_closed_legal_state import (
     ADDRESS_CLOSED_ATTR_DISPOSITIONS_V1,
     AddressClosedClosureProduced,
@@ -117,9 +119,9 @@ def test_commitment_strength_v1_refines_v0_and_differs_from_canonical_state_head
     """The Bend commitment-strength pairs, read at the V1 node commitment.
 
     V0 conflates the RestrictStartDate pair and attr absent vs present; V1 and
-    ``canonical_state_head`` separate both. ``canonical_state_head`` cannot be
-    the V1 root: it also commits presentational ``class``, which the owner
-    ruling of 2026-11-06 places outside the value.
+    ``canonical_state_head`` separate both. ``canonical_state_head`` still
+    commits a ``class`` string. V1 does not place that string outside the root:
+    the key is unclassified, so the node has no V1 commitment.
     """
 
     def node(attrs: dict[str, str], text: str = "x") -> IRNode:
@@ -133,7 +135,6 @@ def test_commitment_strength_v1_refines_v0_and_differs_from_canonical_state_head
         "attr_absent_vs_present": (node({}), node({"RestrictStartDate": "2020-01-01"})),
         "text_differs": (node({}, "x"), node({}, "y")),
         "identical": (node({"RestrictStartDate": "2020-01-01"}), node({"RestrictStartDate": "2020-01-01"})),
-        "presentational_class": (node({}), node({"class": "border"})),
     }
     observed = {
         name: (
@@ -148,26 +149,51 @@ def test_commitment_strength_v1_refines_v0_and_differs_from_canonical_state_head
         "attr_absent_vs_present": (True, False, False),
         "text_differs": (False, False, False),
         "identical": (True, True, True),
-        "presentational_class": (True, True, False),
     }
+    classed = node({"class": "border"})
+    assert structural_subtree_hash(classed) == structural_subtree_hash(node({}))
+    assert canonical_state_head(classed) != canonical_state_head(node({}))
+    with pytest.raises(ValueError, match="outside the V1 attr profile"):
+        address_closed_legal_node_commitment(classed)
 
 
-def test_element_identifier_is_legal_and_presentational_class_is_accounted_projection() -> None:
-    """Owner ruling 2026-11-06 §3: identifiers stay in the value; ``class`` is projection evidence."""
+def test_core_does_not_name_a_finnish_class_classifier() -> None:
+    """The closure takes no classifier, and core does not import Finland."""
+    source = inspect.getsource(address_closed_legal_state)
+    assert "lawvm.finland" not in source
+    assert "importlib" not in source
+    assert "presentational_ir_class" not in source
+    assert "_PRESENTATIONAL_CLASS_TOKENS" not in source
+    assert set(inspect.signature(close_address_closed_legal_state).parameters) == {"forest"}
+
+
+def test_element_identifier_is_legal_and_class_is_not_projection() -> None:
+    """Identifiers stay in the value. A class string is not projection evidence."""
     first = _value(_forest(_section("1", "Sama")))
     renamed = _value(_forest(replace(_section("1", "Sama"), attrs={"eId": "sec_other"})))
     assert ADDRESS_CLOSED_ATTR_DISPOSITIONS_V1["eId"].value == "admitted_legal"
+    assert "class" not in ADDRESS_CLOSED_ATTR_DISPOSITIONS_V1
     assert not same_address_closed_legal_value(first, renamed)
 
-    bordered = close_address_closed_legal_state(_forest(_section("1", "Sama", **{"class": "border"})))
     plain = close_address_closed_legal_state(_forest(_section("1", "Sama")))
-    assert type(bordered) is AddressClosedClosureProduced
     assert type(plain) is AddressClosedClosureProduced
-    assert same_address_closed_legal_value(bordered.value, plain.value)
-    assert [(row.locus_id, row.key, row.value) for row in bordered.projection] == [("body:0", "class", "border")]
     assert plain.projection == ()
+    for value in ("border", "omission", "corrigendum", "frame-all", "colsep-1 rowsep-1"):
+        withheld = close_address_closed_legal_state(_forest(_section("1", "Sama", **{"class": value})))
+        assert _codes(withheld) == {AddressClosedClosureRefusalCode.UNCLASSIFIED_ATTRIBUTE}
+        assert type(withheld) is AddressClosedClosureUnavailable
+    table = close_address_closed_legal_state(
+        _forest(IRNode(kind=IRNodeKind.TABLE, attrs={"class": "frame-all"}))
+    )
+    assert _codes(table) == {AddressClosedClosureRefusalCode.UNCLASSIFIED_ATTRIBUTE}
     with pytest.raises(ValueError, match="projection-evidence attr"):
         ProjectionAttributeEvidence(locus_id="body:0", key="eId", value="sec_1")
+    with pytest.raises(ValueError, match="projection-evidence attr"):
+        ProjectionAttributeEvidence(locus_id="body:0", key="class", value="frame-all")
+    with pytest.raises(ValueError, match="projection-evidence attr"):
+        ProjectionAttributeEvidence(locus_id="body:0", key="class", value="omission")
+    with pytest.raises(ValueError, match="projection-evidence attr"):
+        ProjectionAttributeEvidence(locus_id="body:0", key="class", value="corrigendum")
 
 
 def _marked(text: str, attrs: dict[str, object]) -> IRNode:
@@ -206,7 +232,6 @@ def test_inline_markup_record_is_named_tuple_valued_projection_outside_the_root(
         ("lawvm_source_inline_tags", ("i", "")),
         ("lawvm_source_inline_tags", ("i", 1)),
         ("lawvm_source_inline_tags", "i"),
-        ("class", ("border",)),
         ("eId", ("sec_1",)),
     ],
 )
@@ -217,8 +242,7 @@ def test_classified_attr_of_the_wrong_shape_withholds(key: str, value: object) -
 
 @pytest.mark.parametrize(
     "key, value",
-    [("lawvm_source_inline_tags", ()), ("lawvm_source_inline_tags", ("i", "")), ("lawvm_source_inline_tags", "i"),
-     ("class", ("border",))],
+    [("lawvm_source_inline_tags", ()), ("lawvm_source_inline_tags", ("i", "")), ("lawvm_source_inline_tags", "i")],
 )
 def test_projection_evidence_row_carries_its_attrs_shape(key: str, value: str | tuple[str, ...]) -> None:
     with pytest.raises(TypeError, match="attr's shape"):

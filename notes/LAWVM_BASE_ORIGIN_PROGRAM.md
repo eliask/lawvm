@@ -357,10 +357,14 @@ Frontiers carried with this adapter:
   revision into a persisted closure refusal; the generic
   `AddressClosedClosureUnavailable` has no revision field, so any other
   persisted refusal must carry the revision itself.
-- Core class predicate. The core V1 attr profile still treats a source `class`
-  attribute as projection evidence whatever its value; only the FI scope
-  closes `class` by value. Any other minter must classify `class` by value
-  before core, or core needs its own value predicate.
+- Core class predicate. The core V1 attr profile does not treat a source
+  `class` as projection evidence. Any class value is `unclassified_attribute`
+  and withholds the closure. The Finnish checked-base caller applies
+  `_presentational_attribute_value` before close, removes an admitted CALS
+  value from the node, and keeps that projection beside the closure. Core
+  does not import Finland and does not copy the token list. Acceptance
+  revision r3 names the narrower projection set; the profile id in the value
+  root is unchanged.
 
 For `2023/127` the derived parse equals the replay base, every one of the 25
 seeded loci reaches an equal value node, and the slot fills; the cut owner's
@@ -369,8 +373,12 @@ record `lawvm_source_inline_tags` (value `("i",)`) on section 1's content is
 named projection evidence in the core V1 attr profile (owner ruling item 3)
 when every recorded tag is presentational; `sub`, `sup`, `span` or an unknown
 tag withholds. Source `class`, `style` and wrapper-outline attributes are
-projection evidence by value: CALS table-ruling tokens (`frame-*`, `colsep-*`,
-`rowsep-*`) on table elements and the witnessed provisions-wrapper caption.
+projection evidence by value at the Finnish scope: CALS table-ruling tokens
+(`frame-*`, `colsep-*`, `rowsep-*`) on table elements and the witnessed
+provisions-wrapper caption. The checked-base close removes an admitted CALS
+`class` before core and accounts it beside the closure; core itself withholds
+every `class` string. The canonical parse does not copy a table `class` onto
+the IR, so that removal is a no-op for the current `2023/127` value nodes.
 `class="omission"`, `class="corrigendum"`, any other class value and any
 `style` stay unqualified and block the origin. Non-claim: the agreement rule does not check labels or table-cell
 boundaries against an independent reading of the source, so the value's

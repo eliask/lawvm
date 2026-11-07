@@ -14,9 +14,11 @@ or copied into a produced state.
 ``AddressClosedLegalStateValue``. The value keeps the immutable ``IRNode``
 roots it was closed from, so successors share unchanged subtrees. Its root
 commits every locus, the legal order, node kind, label, text and each attr the
-V1 attr profile admits. Documentary compartments and presentational attrs are
-retained on the closure outcome as evidence outside the root (owner ruling of
-2026-11-06, ).
+V1 attr profile admits. Documentary compartments and presentational attrs the
+profile classifies are retained on the closure outcome as evidence outside the
+root (owner ruling of 2026-11-06,
+). A raw
+``class`` string is not that evidence: the profile withholds it.
 ``structural_subtree_hash`` (the attrs-blind V0 trace hash) is not this root
 and is not reinterpreted.
 """
@@ -877,8 +879,11 @@ ADDRESS_CLOSED_ATTR_PROFILE_V1 = "address-closed-attr-profile-v1"
 # every V1 root and is unchanged; the revision names which forests the profile
 # accepts. r1 refused every ``lawvm_source_inline_tags`` record; r2 admits one
 # whose every tag is presentational, as projection evidence outside the root.
-# A persisted refusal binds the revision that refused it.
-ADDRESS_CLOSED_ATTR_ACCEPTANCE_V1 = "address-closed-attr-profile-v1.acceptance-r2"
+# r3 no longer admits ``class``. A class string is unclassified whatever its
+# value, so the admitted projection set is narrower. Admitted legal attrs are
+# unchanged, and the profile id committed in the value root stays. A persisted
+# refusal binds the revision that refused it.
+ADDRESS_CLOSED_ATTR_ACCEPTANCE_V1 = "address-closed-attr-profile-v1.acceptance-r3"
 # Compartment profile ratified by the owner on 2026-11-06
 #: title, body
 # and operative attachments are legal compartments; preface, preamble and
@@ -914,25 +919,26 @@ class AddressClosedAttrDisposition(Enum):
 # Attr profile under the owner ruling of 2026-11-06
 #.
 # Meaning-bearing attrs stay in the value: the restriction dates (read by
-# ``materialize_irnode_as_of``) and the element identifier. A presentational
-# ``class`` is projection evidence: outside the root, accounted on the
-# closure. So is ``lawvm_source_inline_tags``, the FI parse's record of the
-# inline markup whose text the node's own text already carries, but only when
-# every recorded tag is presentational (``_PRESENTATIONAL_INLINE_TAGS_V1``):
-# ``sub``, ``sup`` or any other tag can carry meaning the flattened text
-# loses, so such a record is unclassified. ``span`` is not presentational:
-# the record keeps only tag names, and a source span can carry a meaningful
-# class (``corrigendum``), so a recorded span withholds the value. V1 acceptance-set change: this one
-# key was unclassified and withheld every forest carrying it; V1 now admits it
-# as projection evidence. Root semantics are unchanged: no V1 root committed
-# it, and it stays outside the root. Every other key is unclassified and
-# withholds the value; a new admitted key needs a new profile.
+# ``materialize_irnode_as_of``) and the element identifier. ``class`` is not
+# projection evidence because the key is ``class``. Any class string is
+# unclassified and withholds the value. This profile does not know which
+# tokens a frontend admits, and it takes no allowlist. ``lawvm_source_inline_tags``,
+# the FI parse's record of the inline markup whose text the node's own text
+# already carries, is projection evidence only when every recorded tag is
+# presentational (``_PRESENTATIONAL_INLINE_TAGS_V1``): ``sub``, ``sup`` or any
+# other tag can carry meaning the flattened text loses, so such a record is
+# unclassified. ``span`` is not presentational: the record keeps only tag
+# names, and a source span can carry a meaningful class (``corrigendum``), so
+# a recorded span withholds the value. That inline-tag key was unclassified
+# and withheld every forest carrying it; V1 admits it as projection evidence.
+# Root semantics are unchanged: no V1 root committed it, and it stays outside
+# the root. Every other key is unclassified and withholds the value; a new
+# admitted key needs a new profile.
 ADDRESS_CLOSED_ATTR_DISPOSITIONS_V1: Mapping[str, AddressClosedAttrDisposition] = MappingProxyType(
     {
         "RestrictStartDate": AddressClosedAttrDisposition.ADMITTED_LEGAL,
         "RestrictEndDate": AddressClosedAttrDisposition.ADMITTED_LEGAL,
         "eId": AddressClosedAttrDisposition.ADMITTED_LEGAL,
-        "class": AddressClosedAttrDisposition.PROJECTION_EVIDENCE,
         "lawvm_source_inline_tags": AddressClosedAttrDisposition.PROJECTION_EVIDENCE,
     }
 )
