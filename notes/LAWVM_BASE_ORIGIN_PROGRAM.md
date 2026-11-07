@@ -341,18 +341,25 @@ ratchet only.
 Frontiers carried with this adapter:
 
 - The transparent-family cut premise is the production reader of the
-  composition account's checked Finland base origin. An empty slot stays
-  `BaseOriginUnavailable` bound to the account. A filled slot is received
-  only by `receive_checked_base_legal_state`. The evaluator forwards the
-  checked scope operands for that attempt (`scope_request`, `source_scope`)
-  and the history replay base (`plan.ctx.base_ir` wrapped as the `IRStatute`
-  history compilation consumes). Absent scope operands cannot recompute the
-  slot. `replay_base=None` is not the replay operand. The composition check
+  composition account's checked Finland base origin. An empty slot without
+  scope operands stays `BaseOriginUnavailable` bound to the account. An
+  empty slot with the attempt's scope operands is recomputed by
+  `checked_base_legal_state` and still requires the replay base. A filled
+  slot is received only by `receive_checked_base_legal_state`. The evaluator
+  forwards the checked scope operands for that attempt (`scope_request`,
+  `source_scope`) and the history replay base (`plan.ctx.base_ir` wrapped
+  as the `IRStatute` history compilation consumes). Absent scope operands
+  cannot recompute the slot. `replay_base=None` is not the replay operand.
+  The composition check
   sees the account with that origin candidate cleared; any other mint still
   fails the check. The boundary still passes `HistoryNotCompiled()`, so a
   received base remains withheld and in-family assembly stays non-positive.
-  No archived publisher package capture forms the scope request on the
-  serving route, so a filled slot there cannot yet recompute a base.
+  The serving attempt forms a publisher-package capture from bytes the
+  archive already stores. That capture is not the census population and
+  replay does not fetch it. The family evaluator turns a closed capture
+  into the Finnish main-XML scope operands. An empty composition slot with
+  those operands is recomputed by the checked-base owner; without them the
+  slot stays unavailable on the account.
 - Refusal custody. The adapter binds the attr profile and its acceptance
   revision into a persisted closure refusal; the generic
   `AddressClosedClosureUnavailable` has no revision field, so any other
@@ -382,9 +389,9 @@ the IR, so that removal is a no-op for the current `2023/127` value nodes.
 `class="omission"`, `class="corrigendum"`, any other class value and any
 `style` stay unqualified and block the origin. Non-claim: the agreement rule does not check labels or table-cell
 boundaries against an independent reading of the source, so the value's
-labels and cell splits are those of the canonical FI parse. The serving route
-does not yet reach the adapter: no archived publisher package capture forms
-the scope request there.
+labels and cell splits are those of the canonical FI parse. The serving
+attempt reaches that adapter only when the archive already stores the
+publisher package; a missing stored package leaves the base unavailable.
 
 The current package documentary profile derives declared title and printed
 role/person values from bounded canonical source frames, including the actual

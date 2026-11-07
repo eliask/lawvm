@@ -98,6 +98,9 @@ if TYPE_CHECKING:
         OriginalSourceScopeComputation,
         OriginalSourceScopeRequest,
     )
+    from lawvm.finland.original_enactment_source_completeness.package import (
+        CapturedOriginalPackagePopulation,
+    )
 
 
 # Declared consumer binding tip / assembly profile (refusal owner; not a mint).
@@ -236,6 +239,8 @@ class TransparentFamilyAssemblyEvaluation:
     composition_check_violations: tuple[FragmentCompositionCheckViolation, ...]
     reason_code: str
     detail: str
+    # Stored publisher-package reads from the replay plan. Not a scope request.
+    original_package_capture: "CapturedOriginalPackagePopulation | None" = None
 
 
 class TransparentDirectSectionFamilyAssemblyRefusal(ValueError):
@@ -386,6 +391,7 @@ def evaluate_transparent_direct_section_family_assembly(
     replay_base: IRStatute | None = None,
     scope_request: OriginalSourceScopeRequest | None = None,
     source_scope: OriginalSourceScopeComputation | None = None,
+    package_capture: object | None = None,
 ) -> TransparentFamilyAssemblyEvaluation:
     """Bind revision/profiles and decide route + non-positive admission.
 
@@ -396,9 +402,12 @@ def evaluate_transparent_direct_section_family_assembly(
     cut owner's premise answer for this pre-compilation boundary.
 
     ``scope_request`` and ``source_scope`` are the checked original-source
-    operands for this attempt. They are forwarded to the cut premise. Absent
-    operands cannot recompute a filled origin slot. ``replay_base`` is the
-    history base; history itself stays uncompiled.
+    operands for this attempt. They are forwarded to the cut premise. When
+    both are absent, a closed stored ``package_capture`` is the Finnish
+    main-XML scope attempt; a census population is not. An empty composition
+    slot with those operands is recomputed by the checked-base owner. Absent
+    operands leave that slot unavailable. ``replay_base`` is the history
+    base; history itself stays uncompiled.
 
     Raw surface absence and failed qualification are protective non-positive
     terminals. Continuation requires positive, scoped structural
@@ -718,12 +727,24 @@ def evaluate_transparent_direct_section_family_assembly(
     # received base is still withheld. The checked scope operands are the
     # ones supplied for this attempt. A scoped body fragment or topology
     # evidence never fills the full-work base slot.
+    attempt_request = scope_request
+    attempt_scope = source_scope
+    if attempt_request is None and attempt_scope is None and package_capture is not None:
+        from lawvm.finland.enactment_genesis.original_source_scope import (
+            finnish_main_xml_scope_for_package_attempt,
+        )
+
+        derived = finnish_main_xml_scope_for_package_attempt(
+            genesis_request, composition, package_capture,
+        )
+        if derived is not None:
+            attempt_request, attempt_scope = derived
     missing = _family_cut_premises(
         work_id=work_id,
         composition=composition,
         replay_base=replay_base,
-        scope_request=scope_request,
-        source_scope=source_scope,
+        scope_request=attempt_request,
+        source_scope=attempt_scope,
     )
     selected_legal_state_present = not missing
     admission = TransparentFamilyAdmissionDisposition.WITHHELD
@@ -909,18 +930,36 @@ def _checked_base_premise(
 ) -> CheckedBaseLegalState | BaseOriginUnavailable:
     """Read the checked-origin slot the composition account owns.
 
-    An empty slot is ``BaseOriginUnavailable`` bound to the account root.
-    A filled slot is received only by ``receive_checked_base_legal_state``,
-    which recomputes the cut owner's base against ``replay_base``. This
-    function does not build a base of its own.
+    An empty slot with scope operands is recomputed by
+    ``checked_base_legal_state`` and still requires ``replay_base``. An empty
+    slot without those operands is ``BaseOriginUnavailable`` bound to the
+    account root. A filled slot is received only by
+    ``receive_checked_base_legal_state``. This function does not store a base
+    on the account.
     """
+    from lawvm.finland.enactment_genesis.original_source_scope import (
+        OriginalSourceScopeComputation,
+        OriginalSourceScopeRequest,
+    )
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        _missing_replay_base_operand,
+        checked_base_legal_state,
         receive_checked_base_legal_state,
     )
 
     account = composition.account
     filled: object = account.checked_finland_base_origin
     if filled is None:
+        if (
+            type(scope_request) is OriginalSourceScopeRequest
+            and type(source_scope) is OriginalSourceScopeComputation
+        ):
+            held = checked_base_legal_state(
+                scope_request, composition, source_scope, replay_base=replay_base,
+            )
+            if replay_base is None and type(held) is CheckedBaseLegalState:
+                return _missing_replay_base_operand(held.origin_root)
+            return held
         return BaseOriginUnavailable(evidence_root=account.account_root)
     return receive_checked_base_legal_state(
         scope_request,

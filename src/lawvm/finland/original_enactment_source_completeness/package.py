@@ -167,6 +167,49 @@ def package_capture_graph_holds(capture: object) -> TypeIs[CapturedOriginalPacka
         return False
 
 
+def original_package_zip_container(data: object) -> bool:
+    """True when ``data`` is a zip container. A four-byte prefix is not enough."""
+    if type(data) is not bytes:
+        return False
+    return zipfile.is_zipfile(io.BytesIO(data))
+
+
+def produced_original_package_read(locator: str, data: bytes) -> SourceReadResult:
+    """One publisher-package response already in hand. No fetch.
+
+    Non-zip bytes are not stamped as a produced package read.
+    """
+    if type(locator) is not str or type(data) is not bytes:
+        raise TypeError("package read requires the stored locator and its bytes")
+    if not original_package_zip_container(data):
+        return SourceReadResult.unavailable_for(
+            request_id=locator,
+            disposition=SourceReadDisposition.PROVIDER_READ_FAILURE,
+            reason="package_container_not_zip",
+            provider_profile_id=PACKAGE_PROFILE_ID,
+            producer_id=PACKAGE_READ_PRODUCER,
+            producer_revision=PACKAGE_PROFILE_ID,
+            source_role="original_enactment_package",
+            locator=locator,
+            source_lane="finlex_publisher_package",
+        )
+    claim = SourceReadClaim(
+        locator, "original_enactment_package", PACKAGE_PROFILE_ID, locator,
+        "finlex_publisher_package",
+    )
+    return SourceReadResult(
+        claim,
+        SourceReadProducer(PACKAGE_READ_PRODUCER, PACKAGE_PROFILE_ID),
+        SourceReadProduced(data),
+        SourceReadAccount(
+            claim.request_population_id, SourceReadDisposition.PRODUCED,
+            EvidenceBundle(), (), (),
+            CoverageCertificate(unit="source_request", total=1, owned=1),
+            AuthoritySurface(),
+        ),
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class PackageMemberCoordinate:
     read_index: int

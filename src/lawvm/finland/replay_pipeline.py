@@ -9,6 +9,9 @@ from collections.abc import Callable
 from lxml import etree
 
 if TYPE_CHECKING:
+    from lawvm.finland.original_enactment_source_completeness.package import (
+        CapturedOriginalPackagePopulation,
+    )
     from lawvm.finland.source_revision_physical_occurrence import (
         FinlandSourceFormulaOccurrenceAccount,
     )
@@ -195,6 +198,9 @@ class ReplayPlan:
     # reparsing source bytes behind the typed source waist.
     base_expression_payload_source_ir: IRNode | None = None
     base_expression_structure_projection: ExpressionStructureProjection | None = None
+    # Publisher-package reads already stored in the corpus this attempt opens.
+    # None when that archive has no such read. Not a scope request.
+    original_package_capture: "CapturedOriginalPackagePopulation | None" = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1008,6 +1014,15 @@ def _coerce_amendment_selection_resolution(
     )
 
 
+def _stored_original_package_capture(
+    corpus: CorpusStore, parent_id: str,
+) -> "CapturedOriginalPackagePopulation | None":
+    """Read package bytes the attempt's corpus already holds. No fetch."""
+    from lawvm.finland.archive_store import read_stored_original_package_population
+
+    return read_stored_original_package_population(corpus, parent_id)
+
+
 def prepare_replay_plan(
     parent_id: str,
     *,
@@ -1241,6 +1256,7 @@ def prepare_replay_plan(
         base_expression_source_pair=base_expression_source_pair,
         base_expression_payload_source_ir=base_expression_payload_source_ir,
         base_expression_structure_projection=base_expression_structure_projection,
+        original_package_capture=_stored_original_package_capture(corpus, parent_id),
     )
 
 

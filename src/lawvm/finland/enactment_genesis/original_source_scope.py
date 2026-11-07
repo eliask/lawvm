@@ -1452,6 +1452,33 @@ def produce_original_source_scope(
     return _source_scope_from_original(request, composition)
 
 
+def finnish_main_xml_scope_for_package_attempt(
+    original: FinlandEnactmentGenesisRequest,
+    composition: FinlandBaseBodyFragmentComputation,
+    capture: object,
+) -> tuple[OriginalSourceScopeRequest, OriginalSourceScopeComputation] | None:
+    """Scope operands for one Finnish main-XML attempt.
+
+    The attempt declares the Finnish original expression as published. Only a
+    closed publisher-package capture is that operand; a census population is
+    not. The regime still decides. This does not fetch and does not mint an
+    origin.
+    """
+    if type(original) is not FinlandEnactmentGenesisRequest:
+        return None
+    if type(composition) is not FinlandBaseBodyFragmentComputation:
+        return None
+    if not package_capture_graph_holds(capture):
+        return None
+    if capture.work_id != original.work_id:
+        return None
+    request = OriginalSourceScopeRequest(
+        original, capture,
+        claimed_product=SourceRegimeProductKind.FINNISH_ORIGINAL_EXPRESSION_AS_PUBLISHED,
+    )
+    return request, produce_original_source_scope(request, composition)
+
+
 def check_original_source_scope(
     request: OriginalSourceScopeRequest,
     composition: FinlandBaseBodyFragmentComputation,
