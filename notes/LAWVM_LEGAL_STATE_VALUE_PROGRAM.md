@@ -195,17 +195,26 @@ supersedes the `eId` exclusion. Element identifiers are meaning-bearing there
 and stay in the value, and the address-closed V1 attr profile
 (`ADDRESS_CLOSED_ATTR_DISPOSITIONS_V1`) commits them with the restriction
 dates. The other exclusions stand. Presentational attrs are projection
-evidence outside the value: `class`, and a `lawvm_source_inline_tags` record
-whose every tag is presentational (`b`, `em`, `i`, `strong`, `u`); a record
-naming `sub`, `sup`, `span` (whose source class the record drops) or another
-tag withholds the value. Which source attribute values are presentational is
-decided upstream by value, not by name: the Finnish scope admits a `class`
-only as CALS table-ruling tokens on table elements and the provisions-wrapper
-caption only as the witnessed publisher caption, so `class="omission"` or
-`class="corrigendum"` stays unqualified. That record is
+evidence outside the value when the profile classifies them: a
+`lawvm_source_inline_tags` record whose every tag is presentational (`b`,
+`em`, `i`, `strong`, `u`); a record naming `sub`, `sup`, `span` (whose source
+class the record drops) or another tag withholds the value. The address-closed
+profile does not treat the key `class` as projection evidence. Any `class`
+string is unclassified and withholds the closure. The Finnish checked-base
+caller applies the existing classifier (`_presentational_attribute_value`)
+before that close. A CALS table-ruling value it already admits on `table`,
+`tr`, `td`, or `th` is removed from the node passed to core, so the value
+root matches the same node without that attribute, and the caller keeps the
+value beside the closure. Core does not import Finland and does not copy the
+token list. `class="omission"` and `class="corrigendum"` stay on the node and
+are not projection. The Finnish scope still admits a `class` only as those
+CALS tokens, and the provisions-wrapper caption only as the witnessed
+publisher caption. The inline-tag record is
 a V1 acceptance-set change of one key: it was unclassified and withheld every
-forest carrying it, and V1 now admits it as projection evidence under the
-same profile id, so no V1 root changes. The acceptance revision is
+forest carrying it, and V1 admits it as projection evidence under the
+same profile id, so no V1 root changes. Acceptance r3 drops `class` from the
+admitted projection set. Admitted legal attrs are unchanged, so the profile
+id in the value root stays. The acceptance revision is
 `ADDRESS_CLOSED_ATTR_ACCEPTANCE_V1`, and the Finnish base adapter's persisted
 closure refusal binds it with the profile id. Frontier: the generic
 `AddressClosedClosureUnavailable` carries no acceptance revision, so any other

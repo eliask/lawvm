@@ -706,6 +706,43 @@ def _presentational_attribute_value(
     return False
 
 
+# IR kinds the checked-base close sees, for the element names
+# ``_PRESENTATIONAL_CLASS_TOKENS`` already keys. Not a token list.
+_IR_CLASS_ELEMENT_LOCAL_NAME: Mapping[IRNodeKind, str] = MappingProxyType({
+    IRNodeKind.TABLE: "table",
+    IRNodeKind.ROW: "tr",
+    IRNodeKind.CELL: "td",
+    IRNodeKind.HEADER_CELL: "th",
+})
+
+
+def presentational_ir_class(kind: IRNodeKind, value: str) -> bool:
+    """Whether ``_presentational_attribute_value`` already admits this class.
+
+    The local name is the element that IR kind parses as. Unknown kinds and
+    unknown tokens refuse. This adds no class token.
+    """
+
+    if type(kind) is not IRNodeKind or type(value) is not str:
+        return False
+    local_name = _IR_CLASS_ELEMENT_LOCAL_NAME.get(kind)
+    if local_name is None:
+        return False
+    unit = FinlandFrozenSyntaxUnit(
+        unit_id="checked-base-class",
+        kind=FrozenSyntaxUnitKind.ELEMENT,
+        namespace_uri=AKN_NS,
+        local_name=local_name,
+        attributes=(("class", value),),
+        text=None,
+        tail=None,
+        children=(),
+        source_path="",
+        document_order_index=0,
+    )
+    return _presentational_attribute_value(_EMPTY_PROFILE_INDEX, unit, "class")
+
+
 def _attribute_profile_disposition(
     index: _LegalStateProfileIndex | None, unit: FinlandFrozenSyntaxUnit, name: str,
 ) -> LegalStateProfileDisposition | None:
