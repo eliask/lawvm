@@ -231,22 +231,27 @@ def read_stored_original_package_population(
     )
 
     try:
-        locators = tuple(
-            locator
-            for language in ("fin", "swe")
-            for locator in (
+        locator_pairs = tuple(
+            (
                 original_package_url(work_id, language),
                 legacy_original_package_url(work_id, language),
             )
+            for language in ("fin", "swe")
         )
     except ValueError:
         return None
     reads = []
-    for locator in locators:
-        data = corpus.read_locator(locator)
+    for canonical, legacy in locator_pairs:
+        data = corpus.read_locator(canonical)
+        if type(data) is not bytes or not original_package_zip_container(data):
+            data = corpus.read_locator(legacy)
         if type(data) is not bytes or not original_package_zip_container(data):
             continue
-        reads.append(produced_original_package_read(locator, data))
+        # The publisher locator is the canonical expression form. Older
+        # archives stored the percent-encoded alias; the captured read is
+        # normalized to the canonical locator so downstream exact-locator
+        # joins do not split one artifact into two identities.
+        reads.append(produced_original_package_read(canonical, data))
     if not reads:
         return None
     population = CapturedOriginalPackagePopulation(work_id, tuple(reads))
