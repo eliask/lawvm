@@ -33,6 +33,7 @@ Used by:
 """
 import json
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -110,10 +111,45 @@ def attachment_ir_path(statute_id: str, pdf_name: str) -> Path:
     return _ATTACHMENT_IR_DIR / safe_sid / safe_pdf
 
 
-def load_attachment_ir(statute_id: str, pdf_name: str) -> IRNode | None:
-    """Load a git-tracked canonical attachment IR if present.
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AttachmentIRRecord:
+    """One canonical attachment IR together with its recorded source binding."""
 
-    Returns the IRNode tree, or ``None`` when no canonical file exists
+    statute_id: str
+    pdf_name: str
+    ir: IRNode
+    source_ref: str
+    pdf_sha256: str
+    extraction_method: str
+
+    def __post_init__(self) -> None:
+        if type(self.ir) is not IRNode:
+            raise TypeError("attachment IR record requires an exact IRNode")
+        for name, value in (
+            ("statute_id", self.statute_id),
+            ("pdf_name", self.pdf_name),
+        ):
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"attachment IR record {name} must be non-empty")
+        if type(self.source_ref) is not str:
+            raise TypeError("attachment IR record source ref must be text")
+        if self.pdf_sha256 and not (
+            len(self.pdf_sha256) == 64
+            and all(character in "0123456789abcdef" for character in self.pdf_sha256)
+        ):
+            raise ValueError("attachment IR record digest must be empty or sha256 hex")
+        if type(self.extraction_method) is not str:
+            raise TypeError("attachment IR record extraction method must be text")
+
+
+def load_attachment_ir_record(
+    statute_id: str,
+    pdf_name: str,
+) -> AttachmentIRRecord | None:
+    """Load one canonical attachment IR with the source metadata it records.
+
+    Returns the IRNode tree and its source locator/digest, or ``None`` when
+    no canonical file exists
     (the caller falls back to live extraction).
 
     Tolerates either of two on-disk wrapper shapes:
@@ -137,15 +173,51 @@ def load_attachment_ir(statute_id: str, pdf_name: str) -> IRNode | None:
         data = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError:
         return None
-    wrapped = data.get("ir") if isinstance(data, dict) else None
-    if wrapped is None and isinstance(data, dict):
-        wrapped = data.get("root")
+    if not isinstance(data, dict):
+        return None
+    wrapped = data.get("ir")
+    wrapped = data.get("root") if wrapped is None else wrapped
     if not isinstance(wrapped, dict):
         return None
+
+    source_ref = ""
+    pdf_sha256 = ""
+    extraction_method = ""
+    meta = data.get("meta")
+    if isinstance(meta, dict):
+        source_ref = str(meta.get("source_ref") or "")
+        pdf_sha256 = str(meta.get("pdf_sha256") or "")
+        extraction_method = str(meta.get("extraction_method") or "")
+    else:
+        source = data.get("source")
+        if isinstance(source, dict):
+            source_ref = str(source.get("locator") or "")
+            pdf_sha256 = str(source.get("raw_sha256") or "")
+        extraction = data.get("extraction")
+        if isinstance(extraction, dict):
+            extraction_method = str(extraction.get("producer_id") or "")
     try:
-        return ir_from_json(wrapped)
+        ir = ir_from_json(wrapped)
     except (KeyError, TypeError, ValueError):
         return None
+    return AttachmentIRRecord(
+        statute_id=statute_id,
+        pdf_name=pdf_name,
+        ir=ir,
+        source_ref=source_ref,
+        pdf_sha256=pdf_sha256,
+        extraction_method=extraction_method,
+    )
+
+
+def load_attachment_ir(statute_id: str, pdf_name: str) -> IRNode | None:
+    """Load a git-tracked canonical attachment IR if present.
+
+    Compatibility projection of :func:`load_attachment_ir_record`; callers
+    that need the recorded source provenance use the record directly.
+    """
+    record = load_attachment_ir_record(statute_id, pdf_name)
+    return None if record is None else record.ir
 
 
 def store_attachment_ir(

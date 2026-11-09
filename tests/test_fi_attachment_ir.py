@@ -18,6 +18,7 @@ marker TABLE behaviour and :func:`test_liite_without_osa_auto_creates_appendix`
 pinning the §1.3 fallback.
 """
 
+import hashlib
 import shutil
 import subprocess
 import textwrap
@@ -25,11 +26,16 @@ from pathlib import Path
 from typing import Any, List
 
 import pytest
+from farchive import Farchive
 
 from lawvm.core.ir import IRNode
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.tree_ops import normalized_label_key
 from lawvm.finland.attachment_ir import (
+    AttachmentAcquisitionUnavailable,
+    AttachmentAcquisitionUnavailableReason,
+    AttachmentContentEvidence,
+    AttachmentTextParseRule,
     AttachmentPDFLink,
     _ITEM_ALPHA_RE,
     _KOHTA_NUM_RE,
@@ -42,10 +48,16 @@ from lawvm.finland.attachment_ir import (
     _PARA_NUM_RE,
     _TABLE_SEP_RE,
     _TAULUKKO_RE,
+    extract_attachment_pdf_links,
     iter_tree,
+    build_attachment_content_evidence,
     build_attachment_ir_supplements,
+    check_attachment_content_evidence,
     pdf_text_to_ir_node,
 )
+from lawvm.corpus_store import resolve_farchive_path
+from lawvm.finland.ir_serialize import AttachmentIRRecord
+from lawvm.finland.pdf_text import pdf_to_text
 
 # ---------------------------------------------------------------------------
 # Synthetic test fixture: exercises every recogniser branch once.
@@ -222,8 +234,15 @@ def test_attachment_builder_prefers_checked_in_ir_without_media_read(monkeypatch
     """A qualified attachment projection must not reparse its PDF on load."""
     canonical = IRNode(kind=IRNodeKind.HCONTAINER, text="canonical attachment")
     monkeypatch.setattr(
-        "lawvm.finland.ir_serialize.load_attachment_ir",
-        lambda sid, pdf_name: canonical
+        "lawvm.finland.ir_serialize.load_attachment_ir_record",
+        lambda sid, pdf_name: AttachmentIRRecord(
+            statute_id=sid,
+            pdf_name=pdf_name,
+            ir=canonical,
+            source_ref="4484.pdf",
+            pdf_sha256="a" * 64,
+            extraction_method="pdftotext",
+        )
         if (sid, pdf_name) == ("2002/1248", "4484.pdf")
         else None,
     )
@@ -236,11 +255,15 @@ def test_attachment_builder_prefers_checked_in_ir_without_media_read(monkeypatch
         cs=Corpus(),
         sid="2002/1248",
         links=[AttachmentPDFLink("4484.pdf", "media/4484.pdf", "Liite")],
+        source_ref_prefix="finlex://sd-cons/2002/1248/media",
     )
 
     assert len(result) == 1
     assert result[0].ir is canonical
-    assert result[0].source_ref == "4484.pdf"
+    assert result[0].source_ref == "finlex://sd-cons/2002/1248/media/4484.pdf"
+    assert result[0].recorded_source_digest == "a" * 64
+    assert result[0].source_digest == ""
+    assert result[0].extraction_method == "pdftotext"
 
 
 def test_attachment_builder_uses_content_addressed_runtime_ir(monkeypatch) -> None:
@@ -248,7 +271,7 @@ def test_attachment_builder_uses_content_addressed_runtime_ir(monkeypatch) -> No
     parsed = IRNode(kind=IRNodeKind.HCONTAINER, text="cached attachment")
     pdf_bytes = b"synthetic-pdf"
     calls = {"layout": 0, "store": 0}
-    monkeypatch.setattr("lawvm.finland.ir_serialize.load_attachment_ir", lambda *_: None)
+    monkeypatch.setattr("lawvm.finland.ir_serialize.load_attachment_ir_record", lambda *_: None)
     monkeypatch.setattr(
         "lawvm.finland.ir_serialize.load_cached_ir",
         lambda value: (parsed, {"pdf_text_length": 16}) if value == pdf_bytes else None,
@@ -274,7 +297,45 @@ def test_attachment_builder_uses_content_addressed_runtime_ir(monkeypatch) -> No
 
     assert result[0].ir is parsed
     assert result[0].pdf_text_length == 16
+    assert result[0].source_digest == hashlib.sha256(pdf_bytes).hexdigest()
     assert calls == {"layout": 0, "store": 0}
+
+
+def test_extract_attachment_pdf_links_is_scoped_to_the_attachment_compartment() -> None:
+    """Documentary PDF links must not enter the operative attachment lane."""
+    akn = "http://docs.oasis-open.org/legaldocml/ns/akn/3.0"
+    xml = (
+        f'<akomaNtoso xmlns="{akn}"><act>'
+        '<meta><identification source="#pub">'
+        '<FRBRWork><FRBRuri value="media/9999.pdf"/></FRBRWork>'
+        '</identification><p><a href="media/9999.pdf">Metadata PDF</a></p></meta>'
+        '<conclusions><p><a href="media/8888.pdf">Liite 0</a></p></conclusions>'
+        '<hcontainer name="attachments">'
+        '<hcontainer name="attachment">'
+        '<content><p><a href="media/8238.pdf">Liitteet 1-5</a></p></content>'
+        '</hcontainer>'
+        '<hcontainer name="attachment">'
+        '<content><p><a href="media/8239.pdf">Liite 6</a></p></content>'
+        '</hcontainer>'
+        '<content><p><a href="media/8241.pdf">Liite 7</a></p></content>'
+        '<hcontainer name="noteAuthorial">'
+        '<content><p><a href="media/8242.pdf">Liite 8</a></p></content>'
+        '</hcontainer>'
+        '<hcontainer name="attachment">'
+        '<content><p><a href="media/image.gif">Kuva</a></p></content>'
+        '</hcontainer>'
+        '</hcontainer>'
+        '</act></akomaNtoso>'
+    ).encode()
+
+    links = extract_attachment_pdf_links(xml)
+
+    assert [(link.pdf_name, link.label) for link in links] == [
+        ("8238.pdf", "Liitteet 1-5"),
+        ("8239.pdf", "Liite 6"),
+        ("8241.pdf", "Liite 7"),
+        ("8242.pdf", "Liite 8"),
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -408,9 +469,7 @@ def _collect_tree_text_fragments(root: IRNode) -> List[str]:
     return fragments
 
 
-def test_no_leak_6448(real_6448_pdftotext: str) -> None:
-    text = real_6448_pdftotext
-    root = pdf_text_to_ir_node(text, source_ref="6448.pdf")
+def _assert_no_leak(text: str, root: IRNode) -> None:
     fragments = _collect_tree_text_fragments(root)
 
     def is_owned(line: str) -> bool:
@@ -475,6 +534,180 @@ def test_no_leak_6448(real_6448_pdftotext: str) -> None:
         assert is_owned(stripped), (
             f"no-leak violation: line {stripped!r} not in tree text fragments"
         )
+
+
+def test_no_leak_6448(real_6448_pdftotext: str) -> None:
+    _assert_no_leak(
+        real_6448_pdftotext,
+        pdf_text_to_ir_node(real_6448_pdftotext, source_ref="6448.pdf"),
+    )
+
+
+_ARCHIVED_2024_716_ATTACHMENT = "finlex://sd/2024/716/fin/media/8238.pdf"
+
+
+def test_archived_2024_716_attachment_8238_is_total() -> None:
+    """Exact-source qualification for the archived attachment of 2024/716."""
+    archive_path, _ = resolve_farchive_path("finlex.farchive")
+    archive = Farchive(str(archive_path), readonly=True)
+    pdf = archive.get(_ARCHIVED_2024_716_ATTACHMENT)
+    if pdf is None:
+        pytest.skip("archived 2024/716 media/8238.pdf is not in this archive")
+    assert hashlib.sha256(pdf).hexdigest() == (
+        "be3242c67c523e724722c267cbdb565e9cf4d4996df594fb9c0465fe62880eb3"
+    )
+    consolidated = archive.get(
+        "finlex://sd-cons/2024/716/fin@20260100/media/8238.pdf"
+    )
+    assert consolidated is not None
+    assert hashlib.sha256(consolidated).hexdigest() == (
+        "7480f431b8d5c1259819187e2002b2881ca7277449b1d28f212cd90bbf92f2a2"
+    )
+    text = pdf_to_text(pdf)
+    if text is None:
+        pytest.skip("pdftotext is unavailable")
+    assert len(text) > 3000
+    assert text.count("\f") == 5
+
+    root = pdf_text_to_ir_node(
+        text,
+        source_ref=_ARCHIVED_2024_716_ATTACHMENT,
+        attachment_label="Liitteet 1-5",
+    )
+    assert root.kind is IRNodeKind.HCONTAINER
+    assert root.attrs.get("source_ref") == _ARCHIVED_2024_716_ATTACHMENT
+    nodes = tuple(iter_tree(root))
+    assert sum(1 for node in nodes if node.kind is IRNodeKind.P) == 144
+    assert any(node.kind is IRNodeKind.HEADING for node in nodes)
+    _assert_no_leak(text, root)
+
+
+def test_archived_1997_164_direct_attachment_links_are_not_dropped() -> None:
+    """The direct attachments/content/p/a shape is still an attachment lane."""
+    archive_path, _ = resolve_farchive_path("finlex.farchive")
+    archive = Farchive(str(archive_path), readonly=True)
+    xml = archive.get("finlex://sd-cons/1997/164/fin@20000827/main.xml")
+    if xml is None:
+        pytest.skip("archived 1997/164 consolidated XML is not in this archive")
+
+    links = extract_attachment_pdf_links(xml)
+
+    assert [link.pdf_name for link in links] == [
+        "1611.pdf",
+        "1615.pdf",
+        "1623.pdf",
+        "1627.pdf",
+        "1631.pdf",
+        "1635.pdf",
+        "1639.pdf",
+        "1643.pdf",
+    ]
+
+
+def test_archived_2024_716_attachment_content_evidence_binds_exact_operands() -> None:
+    """The exact source PDF and its exact extracted text bind one typed IR."""
+    archive_path, _ = resolve_farchive_path("finlex.farchive")
+    archive = Farchive(str(archive_path), readonly=True)
+    locator = _ARCHIVED_2024_716_ATTACHMENT
+    pdf = archive.get(locator)
+    if pdf is None:
+        pytest.skip("archived 2024/716 media/8238.pdf is not in this archive")
+    text = pdf_to_text(pdf)
+    if text is None:
+        pytest.skip("pdftotext is unavailable")
+
+    evidence = build_attachment_content_evidence(
+        text=text,
+        pdf_bytes=pdf,
+        pdf_name="8238.pdf",
+        attachment_label="Liitteet 1-5",
+        source_locator=locator,
+        parse_rule=AttachmentTextParseRule.PDF_TEXT_APPENDIX_V1,
+    )
+
+    assert type(evidence) is AttachmentContentEvidence
+    assert evidence.source_digest == (
+        "be3242c67c523e724722c267cbdb565e9cf4d4996df594fb9c0465fe62880eb3"
+    )
+    assert evidence.accounting.page_count == 6
+    assert evidence.accounting.node_counts_by_kind == (
+        ("hcontainer", 1),
+        ("heading", 46),
+        ("p", 144),
+    )
+    assert check_attachment_content_evidence(
+        evidence, text=text, pdf_bytes=pdf
+    ).violations == ()
+
+    changed_text = text.replace("Kuhmo", "Kuhmola", 1)
+    text_check = check_attachment_content_evidence(
+        evidence, text=changed_text, pdf_bytes=pdf
+    )
+    assert "text_digest_mismatch" in text_check.violations
+    assert "recomputed_ir_mismatch" in text_check.violations
+
+    changed_pdf = pdf + b"\x00"
+    pdf_check = check_attachment_content_evidence(
+        evidence, text=text, pdf_bytes=changed_pdf
+    )
+    assert "source_digest_mismatch" in pdf_check.violations
+
+    other_attachment = archive.get(
+        "finlex://sd/2024/716/fin/media/8240.pdf"
+    )
+    assert other_attachment is not None
+    mismatched = build_attachment_content_evidence(
+        text=text,
+        pdf_bytes=other_attachment,
+        pdf_name="8238.pdf",
+        attachment_label="Liitteet 1-5",
+        source_locator=locator,
+    )
+    assert type(mismatched) is AttachmentAcquisitionUnavailable
+    assert (
+        mismatched.reason
+        is AttachmentAcquisitionUnavailableReason.TEXT_NOT_DERIVED_FROM_BYTES
+    )
+
+
+def test_attachment_content_evidence_reports_typed_unavailable_outcomes(monkeypatch) -> None:
+    text = "Liite 1\n\nOtsikko\n\n1. Tekstiä."
+    pdf = b"%PDF-1.4 synthetic"
+    monkeypatch.setattr(
+        "lawvm.finland.pdf_text.pdf_to_text",
+        lambda _pdf: text,
+    )
+
+    missing = build_attachment_content_evidence(
+        text=text,
+        pdf_bytes=None,
+        pdf_name="1.pdf",
+        attachment_label="Liite 1",
+        source_locator="finlex://sd/lab/fin/media/1.pdf",
+    )
+    assert type(missing) is AttachmentAcquisitionUnavailable
+    assert missing.reason is AttachmentAcquisitionUnavailableReason.MISSING_BYTES
+
+    empty = build_attachment_content_evidence(
+        text="",
+        pdf_bytes=pdf,
+        pdf_name="1.pdf",
+        attachment_label="Liite 1",
+        source_locator="finlex://sd/lab/fin/media/1.pdf",
+    )
+    assert type(empty) is AttachmentAcquisitionUnavailable
+    assert empty.reason is AttachmentAcquisitionUnavailableReason.EMPTY_TEXT
+
+    wrong_rule = build_attachment_content_evidence(
+        text=text,
+        pdf_bytes=pdf,
+        pdf_name="1.pdf",
+        attachment_label="Liite 1",
+        source_locator="finlex://sd/lab/fin/media/1.pdf",
+        parse_rule=AttachmentTextParseRule.PDF_TEXT_SPINE_V1,
+    )
+    assert type(wrong_rule) is AttachmentAcquisitionUnavailable
+    assert wrong_rule.reason is AttachmentAcquisitionUnavailableReason.PARSE_RULE_MISMATCH
 
 
 # ---------------------------------------------------------------------------

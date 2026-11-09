@@ -30,7 +30,9 @@ inert tree; downstream phases (corrigendum application, lower) decide
 mutations against it.
 """
 
+import hashlib
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Any
 from collections.abc import Iterator
 
@@ -874,6 +876,473 @@ def iter_tree(node: IRNode) -> Iterator[IRNode]:
         yield from iter_tree(child)
 
 
+def _qualified_source_ref(recorded: str, caller_prefix: str) -> str:
+    """Qualify a canonical store's relative locator with the caller's prefix."""
+    if not recorded:
+        return caller_prefix
+    if "://" in recorded or recorded.startswith("/"):
+        return recorded
+    if caller_prefix:
+        return f"{caller_prefix.rstrip('/')}/{recorded.lstrip('/')}"
+    return recorded
+
+
+# ---------------------------------------------------------------------------
+# Exact-source attachment-content evidence (non-authorizing)
+# ---------------------------------------------------------------------------
+#
+# This carrier is deliberately outside the V1 origin/value plane.  It binds
+# one already-extracted attachment text and its exact PDF bytes to the typed
+# IR the existing parser produced.  It makes no legal/compartment disposition
+# and does not authorize a V2 origin root.
+
+
+class AttachmentTextParseRule(StrEnum):
+    """The exact text parser route that produced an attachment IR tree."""
+
+    PDF_TEXT_APPENDIX_V1 = "fi.attachment_text.appendix.v1"
+    PDF_TEXT_SPINE_V1 = "fi.attachment_text.spine.v1"
+
+
+class AttachmentAcquisitionUnavailableReason(StrEnum):
+    MISSING_BYTES = "missing_bytes"
+    EMPTY_TEXT = "empty_text"
+    PDFTOTEXT_UNAVAILABLE = "pdftotext_unavailable"
+    TEXT_NOT_DERIVED_FROM_BYTES = "text_not_derived_from_bytes"
+    PARSE_RULE_MISMATCH = "parse_rule_mismatch"
+    UNOWNED_INPUT_LINE = "unowned_input_line"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class AttachmentAcquisitionUnavailable:
+    """Typed non-positive outcome for one attachment-content construction."""
+
+    reason: AttachmentAcquisitionUnavailableReason
+    detail: str = ""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class AttachmentParseAccounting:
+    """Input/output accounting for one exact attachment text parse."""
+
+    page_count: int
+    owned_pages: int
+    residual_pages: int
+    source_line_count: int
+    skipped_page_furniture_count: int
+    owned_line_count: int
+    text_length: int
+    node_count: int
+    node_counts_by_kind: tuple[tuple[str, int], ...]
+
+    def __post_init__(self) -> None:
+        for name, value in (
+            ("page_count", self.page_count),
+            ("owned_pages", self.owned_pages),
+            ("residual_pages", self.residual_pages),
+            ("source_line_count", self.source_line_count),
+            ("skipped_page_furniture_count", self.skipped_page_furniture_count),
+            ("owned_line_count", self.owned_line_count),
+            ("text_length", self.text_length),
+            ("node_count", self.node_count),
+        ):
+            if type(value) is not int or value < 0:
+                raise ValueError(f"attachment accounting {name} must be non-negative")
+        if self.owned_pages + self.residual_pages != self.page_count:
+            raise ValueError("attachment accounting page partition is not total")
+        if self.source_line_count != (
+            self.skipped_page_furniture_count + self.owned_line_count
+        ):
+            raise ValueError("attachment accounting line partition is not total")
+        if type(self.node_counts_by_kind) is not tuple or any(
+            type(item) is not tuple
+            or len(item) != 2
+            or type(item[0]) is not str
+            or type(item[1]) is not int
+            or item[1] < 0
+            for item in self.node_counts_by_kind
+        ):
+            raise TypeError("attachment accounting kind counts must be typed pairs")
+        if sum(count for _kind, count in self.node_counts_by_kind) != self.node_count:
+            raise ValueError("attachment accounting node kind counts are not total")
+
+
+_ATTACHMENT_CONTENT_SOURCE_DOMAIN = "fi.attachment_content.source.v1"
+_ATTACHMENT_CONTENT_IR_DOMAIN = "fi.attachment_content.ir.v1"
+_ATTACHMENT_CONTENT_EVIDENCE_DOMAIN = "fi.attachment_content.evidence.v1"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class AttachmentContentEvidence:
+    """Exact-source evidence for one attachment text parse.
+
+    ``source_digest`` is the SHA-256 of the exact PDF bytes supplied by the
+    acquisition owner; ``text_digest`` is the SHA-256 of the exact text handed
+    to the parser.  The two are distinct operands: a platform-specific
+    ``pdftotext`` producer/version is a named trust boundary, not silently
+    re-run here.  The carrier records the parser route and the complete
+    input/output accounting but makes no legal or compartment decision.
+
+    This is exact-source qualification, not general attachment coverage.  It
+    is a bridge operand for the owner-reserved V2 origin/value profile; when
+    that owner lands a typed operative-attachment carrier, this evidence is
+    replaced by (or consumed through) that carrier.  Until then it is used
+    only by exact-source tests and must not authorize a legal state.
+    """
+
+    pdf_name: str
+    attachment_label: str
+    source_locator: str
+    source_digest: str
+    text_digest: str
+    parse_rule: AttachmentTextParseRule
+    ir: IRNode
+    accounting: AttachmentParseAccounting
+    source_root: str = field(init=False)
+    ir_root: str = field(init=False)
+    evidence_root: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        from lawvm.substrate.roots import leaf_hash
+
+        for name, value in (
+            ("pdf_name", self.pdf_name),
+            ("source_locator", self.source_locator),
+        ):
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"attachment evidence {name} must be non-empty text")
+        if self.source_locator.rstrip("/").rsplit("/", 1)[-1] != self.pdf_name:
+            raise ValueError(
+                "attachment evidence pdf name does not match the source locator"
+            )
+        if type(self.attachment_label) is not str:
+            raise TypeError("attachment evidence label must be text")
+        if not _is_sha256_hex(self.source_digest):
+            raise ValueError("attachment evidence source digest must be sha256 hex")
+        if not _is_sha256_hex(self.text_digest):
+            raise ValueError("attachment evidence text digest must be sha256 hex")
+        if type(self.parse_rule) is not AttachmentTextParseRule:
+            raise TypeError("attachment evidence parse rule must be typed")
+        if type(self.ir) is not IRNode:
+            raise TypeError("attachment evidence requires an exact IRNode")
+        if type(self.accounting) is not AttachmentParseAccounting:
+            raise TypeError("attachment evidence requires typed accounting")
+        object.__setattr__(
+            self,
+            "source_root",
+            leaf_hash(
+                _ATTACHMENT_CONTENT_SOURCE_DOMAIN,
+                {
+                    "pdf_name": self.pdf_name,
+                    "attachment_label": self.attachment_label,
+                    "source_locator": self.source_locator,
+                    "source_digest": self.source_digest,
+                    "text_digest": self.text_digest,
+                    "parse_rule": self.parse_rule.value,
+                },
+            ),
+        )
+        object.__setattr__(
+            self,
+            "ir_root",
+            leaf_hash(_ATTACHMENT_CONTENT_IR_DOMAIN, self.ir.to_jsonable_dict()),
+        )
+        object.__setattr__(
+            self,
+            "evidence_root",
+            leaf_hash(
+                _ATTACHMENT_CONTENT_EVIDENCE_DOMAIN,
+                {
+                    "source_root": self.source_root,
+                    "ir_root": self.ir_root,
+                    "accounting": _attachment_accounting_projection(self.accounting),
+                },
+            ),
+        )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class AttachmentContentEvidenceCheck:
+    """Independent recomputation of one exact attachment-content evidence."""
+
+    evidence_root: str | None
+    violations: tuple[str, ...]
+
+
+def _attachment_accounting_projection(
+    accounting: AttachmentParseAccounting,
+) -> dict[str, object]:
+    return {
+        "page_count": accounting.page_count,
+        "owned_pages": accounting.owned_pages,
+        "residual_pages": accounting.residual_pages,
+        "source_line_count": accounting.source_line_count,
+        "skipped_page_furniture_count": accounting.skipped_page_furniture_count,
+        "owned_line_count": accounting.owned_line_count,
+        "text_length": accounting.text_length,
+        "node_count": accounting.node_count,
+        "node_counts_by_kind": [
+            [kind, count] for kind, count in accounting.node_counts_by_kind
+        ],
+    }
+
+
+def _attachment_text_parse_rule(text: str) -> AttachmentTextParseRule:
+    return (
+        AttachmentTextParseRule.PDF_TEXT_SPINE_V1
+        if _looks_like_spine(text)
+        else AttachmentTextParseRule.PDF_TEXT_APPENDIX_V1
+    )
+
+
+def _is_sha256_hex(value: object) -> bool:
+    return (
+        type(value) is str
+        and len(value) == 64
+        and all(character in "0123456789abcdef" for character in value)
+    )
+
+
+def _attachment_tree_fragments(root: IRNode) -> tuple[str, ...]:
+    fragments: list[str] = []
+    for node in iter_tree(root):
+        if node.text:
+            fragments.append(node.text)
+        for value in node.attrs.values():
+            if isinstance(value, str) and value:
+                fragments.append(value)
+    return tuple(fragments)
+
+
+def check_attachment_text_accounting(text: str, root: IRNode) -> tuple[str, ...]:
+    """Check that every non-empty input line is owned by ``root``.
+
+    Page furniture is the only declared skip family.  Every other non-empty
+    line must be present in a node's text or string attribute, or in the
+    matched structural prefix/remainder of a recognized line.  This is an
+    input/output relation; it does not reparse the text.
+    """
+    fragments = _attachment_tree_fragments(root)
+
+    def is_owned(line: str) -> bool:
+        return any(line in fragment for fragment in fragments)
+
+    structural_patterns = (
+        _OSA_RE,
+        _LIITE_RE,
+        _TAULUKKO_RE,
+        _PARA_NUM_RE,
+        _ITEM_ALPHA_RE,
+        _KOHTA_NUM_RE,
+        _SECTION_RE,
+        _LUKU_RE,
+    )
+    violations: list[str] = []
+    for raw in text.replace("\f", "\n").split("\n"):
+        stripped = raw.strip()
+        if not stripped or _is_page_num_line(stripped):
+            continue
+        if _TABLE_SEP_RE.match(stripped):
+            if not is_owned(stripped):
+                violations.append(f"unowned_table_separator:{stripped[:80]}")
+            continue
+        matched_prefix = None
+        for pattern in structural_patterns:
+            match = pattern.match(stripped)
+            if match is not None:
+                matched_prefix = match.group(0)
+                break
+        if matched_prefix is None:
+            if not is_owned(stripped):
+                violations.append(f"unowned_text_line:{stripped[:80]}")
+            continue
+        remainder = stripped[len(matched_prefix) :]
+        if not (
+            is_owned(stripped)
+            or (
+                is_owned(matched_prefix)
+                and (not remainder or is_owned(remainder))
+            )
+        ):
+            violations.append(f"unowned_structural_line:{stripped[:80]}")
+    return tuple(violations)
+
+
+def _attachment_parse_accounting(
+    text: str,
+    root: IRNode,
+) -> AttachmentParseAccounting:
+    normalized = text.replace("\f", "\n")
+    nonempty = tuple(line.strip() for line in normalized.split("\n") if line.strip())
+    skipped = sum(1 for line in nonempty if _is_page_num_line(line))
+    page_texts = text.split("\f") if text else ()
+    owned_pages = sum(
+        1
+        for page in page_texts
+        if any(
+            line.strip() and not _is_page_num_line(line.strip())
+            for line in page.split("\n")
+        )
+    )
+    node_counts: dict[str, int] = {}
+    node_count = 0
+    for node in iter_tree(root):
+        node_count += 1
+        kind = str(node.kind.value)
+        node_counts[kind] = node_counts.get(kind, 0) + 1
+    return AttachmentParseAccounting(
+        page_count=len(page_texts),
+        owned_pages=owned_pages,
+        residual_pages=len(page_texts) - owned_pages,
+        source_line_count=len(nonempty),
+        skipped_page_furniture_count=skipped,
+        owned_line_count=len(nonempty) - skipped,
+        text_length=len(text),
+        node_count=node_count,
+        node_counts_by_kind=tuple(sorted(node_counts.items())),
+    )
+
+
+def build_attachment_content_evidence(
+    *,
+    text: str,
+    pdf_bytes: bytes | None,
+    pdf_name: str,
+    attachment_label: str,
+    source_locator: str,
+    parse_rule: AttachmentTextParseRule | None = None,
+) -> AttachmentContentEvidence | AttachmentAcquisitionUnavailable:
+    """Bind one exact attachment text/PDF operand to the typed parser output.
+
+    The caller supplies the text already extracted from the exact PDF bytes.
+    This function does not acquire, decode, or re-extract the PDF.  It makes
+    no legal/compartment disposition and is not a V2 origin constructor.
+    """
+    if not pdf_bytes:
+        return AttachmentAcquisitionUnavailable(
+            reason=AttachmentAcquisitionUnavailableReason.MISSING_BYTES,
+            detail=source_locator,
+        )
+    if not text.strip():
+        return AttachmentAcquisitionUnavailable(
+            reason=AttachmentAcquisitionUnavailableReason.EMPTY_TEXT,
+            detail=source_locator,
+        )
+    from lawvm.finland.pdf_text import pdf_to_text
+
+    extracted = pdf_to_text(pdf_bytes)
+    if extracted is None:
+        return AttachmentAcquisitionUnavailable(
+            reason=AttachmentAcquisitionUnavailableReason.PDFTOTEXT_UNAVAILABLE,
+            detail=source_locator,
+        )
+    if extracted != text:
+        return AttachmentAcquisitionUnavailable(
+            reason=AttachmentAcquisitionUnavailableReason.TEXT_NOT_DERIVED_FROM_BYTES,
+            detail=source_locator,
+        )
+    actual_rule = _attachment_text_parse_rule(text)
+    if parse_rule is not None and parse_rule is not actual_rule:
+        return AttachmentAcquisitionUnavailable(
+            reason=AttachmentAcquisitionUnavailableReason.PARSE_RULE_MISMATCH,
+            detail=f"expected {parse_rule.value}, actual {actual_rule.value}",
+        )
+    ir = pdf_text_to_ir_node(
+        text,
+        source_ref=source_locator,
+        attachment_label=attachment_label,
+    )
+    violations = check_attachment_text_accounting(text, ir)
+    if violations:
+        return AttachmentAcquisitionUnavailable(
+            reason=AttachmentAcquisitionUnavailableReason.UNOWNED_INPUT_LINE,
+            detail="; ".join(violations[:5]),
+        )
+    return AttachmentContentEvidence(
+        pdf_name=pdf_name,
+        attachment_label=attachment_label,
+        source_locator=source_locator,
+        source_digest=hashlib.sha256(pdf_bytes).hexdigest(),
+        text_digest=hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        parse_rule=actual_rule,
+        ir=ir,
+        accounting=_attachment_parse_accounting(text, ir),
+    )
+
+
+def check_attachment_content_evidence(
+    evidence: AttachmentContentEvidence,
+    *,
+    text: str,
+    pdf_bytes: bytes | None,
+) -> AttachmentContentEvidenceCheck:
+    """Recompute one exact attachment-content evidence from its operands."""
+    if type(evidence) is not AttachmentContentEvidence:
+        raise TypeError("attachment-content check requires exact evidence")
+    from lawvm.substrate.roots import leaf_hash
+
+    violations: list[str] = []
+    if not pdf_bytes:
+        violations.append("missing_source_bytes")
+        source_digest = ""
+    else:
+        source_digest = hashlib.sha256(pdf_bytes).hexdigest()
+        if source_digest != evidence.source_digest:
+            violations.append("source_digest_mismatch")
+    text_digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    if text_digest != evidence.text_digest:
+        violations.append("text_digest_mismatch")
+    actual_rule = _attachment_text_parse_rule(text)
+    if actual_rule is not evidence.parse_rule:
+        violations.append("parse_rule_mismatch")
+    recomputed_ir = pdf_text_to_ir_node(
+        text,
+        source_ref=evidence.source_locator,
+        attachment_label=evidence.attachment_label,
+    )
+    if recomputed_ir != evidence.ir:
+        violations.append("recomputed_ir_mismatch")
+    accounting = _attachment_parse_accounting(text, recomputed_ir)
+    if accounting != evidence.accounting:
+        violations.append("accounting_root_mismatch")
+    violations.extend(
+        f"accounting:{item}"
+        for item in check_attachment_text_accounting(text, recomputed_ir)
+    )
+    source_root = leaf_hash(
+        _ATTACHMENT_CONTENT_SOURCE_DOMAIN,
+        {
+            "pdf_name": evidence.pdf_name,
+            "attachment_label": evidence.attachment_label,
+            "source_locator": evidence.source_locator,
+            "source_digest": evidence.source_digest,
+            "text_digest": evidence.text_digest,
+            "parse_rule": evidence.parse_rule.value,
+        },
+    )
+    ir_root = leaf_hash(
+        _ATTACHMENT_CONTENT_IR_DOMAIN, evidence.ir.to_jsonable_dict()
+    )
+    evidence_root = leaf_hash(
+        _ATTACHMENT_CONTENT_EVIDENCE_DOMAIN,
+        {
+            "source_root": source_root,
+            "ir_root": ir_root,
+            "accounting": _attachment_accounting_projection(evidence.accounting),
+        },
+    )
+    if evidence.source_root != source_root:
+        violations.append("source_root_mismatch")
+    if evidence.ir_root != ir_root:
+        violations.append("ir_root_mismatch")
+    if evidence.evidence_root != evidence_root:
+        violations.append("evidence_root_mismatch")
+    return AttachmentContentEvidenceCheck(
+        evidence_root=evidence_root if not violations else None,
+        violations=tuple(violations),
+    )
+
+
 # ---------------------------------------------------------------------------
 # Attachment PDF link extraction + IR supplement building
 # ---------------------------------------------------------------------------
@@ -906,6 +1375,8 @@ def extract_attachment_pdf_links(xml_bytes: bytes) -> "list[AttachmentPDFLink]":
     for anchor in root.iter():
         if _tag(anchor) != "a":
             continue
+        if not _anchor_is_in_attachment_compartment(anchor):
+            continue
         href = str(anchor.get("href") or "")
         if not href:
             continue
@@ -916,6 +1387,25 @@ def extract_attachment_pdf_links(xml_bytes: bytes) -> "list[AttachmentPDFLink]":
         label = _collapse_text(anchor).strip()
         links.append(AttachmentPDFLink(pdf_name=name, href=href, label=label))
     return links
+
+
+def _anchor_is_in_attachment_compartment(anchor: Any) -> bool:
+    """Whether ``anchor`` sits anywhere inside the legal attachments compartment.
+
+    The consolidated XML can carry PDF links in metadata, conclusions, or
+    other documentary compartments.  The admitted attachment shapes include
+    both ``attachments → attachment → content → p → a`` and a direct
+    ``attachments → content → p → a`` (sometimes through an authorial-note
+    container).  Only a link inside the legal ``attachments`` compartment is
+    an attachment-content candidate; a document-wide ``href`` search would
+    let documentary media into the operative attachment lane.
+    """
+    parent = anchor.getparent()
+    while parent is not None:
+        if _tag(parent) == "hcontainer" and parent.get("name") == "attachments":
+            return True
+        parent = parent.getparent()
+    return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -935,6 +1425,32 @@ class AttachmentIRSupplement:
     """visible-text length of the pdftotext extraction."""
     source_ref: str
     """Locator for provenance, e.g. ``finlex://sd-cons/2002/1248/fin@20141291/media/6448.pdf``."""
+    source_digest: str = ""
+    """SHA-256 of PDF bytes read for this attempt, when they were read."""
+    recorded_source_digest: str = ""
+    """Canonical-store's recorded PDF digest; not verified against current bytes."""
+    extraction_method: str = ""
+    """Named producer of the IR, e.g. ``pdfplumber`` or ``pdftotext``."""
+
+    def __post_init__(self) -> None:
+        if type(self.pdf_name) is not str or not self.pdf_name.strip():
+            raise ValueError("attachment supplement pdf name must be non-empty")
+        if type(self.ir) is not IRNode:
+            raise TypeError("attachment supplement requires an exact IRNode")
+        if type(self.pdf_text_length) is not int or self.pdf_text_length < 0:
+            raise ValueError("attachment supplement text length must be non-negative")
+        if type(self.source_ref) is not str:
+            raise TypeError("attachment supplement source ref must be text")
+        for name, value in (
+            ("source_digest", self.source_digest),
+            ("recorded_source_digest", self.recorded_source_digest),
+        ):
+            if value and not _is_sha256_hex(value):
+                raise ValueError(
+                    f"attachment supplement {name} must be empty or sha256 hex"
+                )
+        if type(self.extraction_method) is not str:
+            raise TypeError("attachment supplement extraction method must be text")
 
 
 def build_attachment_ir_supplements(
@@ -954,7 +1470,7 @@ def build_attachment_ir_supplements(
     tree (§1.8 honest accounting: no invented sourcery).
     """
     from lawvm.finland.ir_serialize import (
-        load_attachment_ir,
+        load_attachment_ir_record,
         load_cached_ir,
         store_cached_ir,
     )
@@ -970,12 +1486,18 @@ def build_attachment_ir_supplements(
         ir: IRNode,
         source_ref: str,
         text_length: int | None = None,
+        source_digest: str = "",
+        recorded_source_digest: str = "",
+        extraction_method: str = "",
     ) -> AttachmentIRSupplement:
         return AttachmentIRSupplement(
             pdf_name=pdf_name,
             ir=ir,
             pdf_text_length=_text_length(ir) if text_length is None else text_length,
             source_ref=source_ref,
+            source_digest=source_digest,
+            recorded_source_digest=recorded_source_digest,
+            extraction_method=extraction_method,
         )
 
     supplements: list[AttachmentIRSupplement] = []
@@ -985,10 +1507,19 @@ def build_attachment_ir_supplements(
         # The checked-in canonical IR is the authoritative projection artifact.
         # Consult it before fetching the PDF so a normal replay/show path never
         # re-extracts a source that has already been qualified (§2.7, SDOC-11).
-        canonical_ir = load_attachment_ir(sid, link.pdf_name)
-        if canonical_ir is not None:
+        canonical = load_attachment_ir_record(sid, link.pdf_name)
+        if canonical is not None:
             supplements.append(
-                _supplement(pdf_name=link.pdf_name, ir=canonical_ir, source_ref=source_ref)
+                _supplement(
+                    pdf_name=link.pdf_name,
+                    ir=canonical.ir,
+                    source_ref=_qualified_source_ref(
+                        canonical.source_ref,
+                        source_ref_prefix,
+                    ),
+                    recorded_source_digest=canonical.pdf_sha256,
+                    extraction_method=canonical.extraction_method,
+                )
             )
             continue
 
@@ -1011,6 +1542,8 @@ def build_attachment_ir_supplements(
                     ir=cached_ir,
                     source_ref=source_ref,
                     text_length=text_length,
+                    source_digest=hashlib.sha256(pdf_bytes).hexdigest(),
+                    extraction_method=str(cached_meta.get("extraction_method") or ""),
                 )
             )
             continue
@@ -1036,6 +1569,8 @@ def build_attachment_ir_supplements(
                     ir=ir,
                     text_length=text_len,
                     source_ref=source_ref,
+                    source_digest=hashlib.sha256(pdf_bytes).hexdigest(),
+                    extraction_method=layout.extraction_method,
                 )
             )
         else:
@@ -1057,6 +1592,8 @@ def build_attachment_ir_supplements(
                     ir=ir,
                     text_length=len(text),
                     source_ref=source_ref,
+                    source_digest=hashlib.sha256(pdf_bytes).hexdigest(),
+                    extraction_method="pdftotext",
                 )
             )
     return supplements
