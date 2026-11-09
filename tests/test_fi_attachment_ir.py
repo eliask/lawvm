@@ -638,11 +638,14 @@ def test_archived_2024_716_attachment_content_evidence_binds_exact_operands() ->
     assert check_attachment_content_evidence(
         evidence, text=text, pdf_bytes=pdf
     ).violations == ()
+    checked = check_attachment_content_evidence(evidence, text=text, pdf_bytes=pdf)
+    assert checked.evidence_root == evidence.evidence_root
 
     changed_text = text.replace("Kuhmo", "Kuhmola", 1)
     text_check = check_attachment_content_evidence(
         evidence, text=changed_text, pdf_bytes=pdf
     )
+    assert text_check.evidence_root is None
     assert "text_digest_mismatch" in text_check.violations
     assert "recomputed_ir_mismatch" in text_check.violations
 
