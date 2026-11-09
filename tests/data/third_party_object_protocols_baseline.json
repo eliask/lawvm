@@ -19,7 +19,7 @@
     "src/lawvm/core/akn_projection.py:_ProjectionContext.build_root:tp_lxml_element_annotation:return:build_root:ast=8b33b6fa7642b0f1": 1,
     "src/lawvm/core/xml_parse.py:<module>:tp_lxml_import:from:lxml:etree:as=etree:ast=ffc2a939b82c6223": 1,
     "src/lawvm/core/xml_parse.py:RecoveredCorpusMarkup:tp_lxml_element_annotation:field:root:ast=fb6195a571599fa4": 1,
-    "src/lawvm/core/xml_parse.py:parse_corpus_xml:tp_lxml_element_annotation:return:parse_corpus_xml:ast=25839dfe88b35e1a": 1
+    "src/lawvm/core/xml_parse.py:parse_corpus_xml:tp_lxml_element_annotation:return:parse_corpus_xml:ast=07a56782950a5db7": 1
   },
   "banked_sites": [
     "src/lawvm/core/akn_projection.py:<module>:tp_lxml_import:import:lxml.etree:as=etree:ast=30e89c6d3028d43d",
@@ -40,7 +40,7 @@
     "src/lawvm/core/akn_projection.py:_ProjectionContext.build_root:tp_lxml_element_annotation:return:build_root:ast=8b33b6fa7642b0f1",
     "src/lawvm/core/xml_parse.py:<module>:tp_lxml_import:from:lxml:etree:as=etree:ast=ffc2a939b82c6223",
     "src/lawvm/core/xml_parse.py:RecoveredCorpusMarkup:tp_lxml_element_annotation:field:root:ast=fb6195a571599fa4",
-    "src/lawvm/core/xml_parse.py:parse_corpus_xml:tp_lxml_element_annotation:return:parse_corpus_xml:ast=25839dfe88b35e1a"
+    "src/lawvm/core/xml_parse.py:parse_corpus_xml:tp_lxml_element_annotation:return:parse_corpus_xml:ast=07a56782950a5db7"
   ],
   "kind_counts": {
     "tp_lxml_element_annotation": 17,
@@ -71,6 +71,6 @@
     "src/lawvm/core/akn_projection.py:_ProjectionContext.build_root:tp_lxml_element_annotation:return:build_root:ast=8b33b6fa7642b0f1": "Named AKN projection egress (PY-714): Element is wire output built from owned IR; projection must not re-enter as semantic authority.",
     "src/lawvm/core/xml_parse.py:<module>:tp_lxml_import:from:lxml:etree:as=etree:ast=ffc2a939b82c6223": "Named corpus-XML ingress (PY-703): lxml stays inside the hardened parse boundary; RecoveredCorpusMarkup carries a boundary Element, not legal identity.",
     "src/lawvm/core/xml_parse.py:RecoveredCorpusMarkup:tp_lxml_element_annotation:field:root:ast=fb6195a571599fa4": "Named corpus-XML ingress (PY-703): lxml stays inside the hardened parse boundary; RecoveredCorpusMarkup carries a boundary Element, not legal identity.",
-    "src/lawvm/core/xml_parse.py:parse_corpus_xml:tp_lxml_element_annotation:return:parse_corpus_xml:ast=25839dfe88b35e1a": "Named corpus-XML ingress (PY-703): lxml stays inside the hardened parse boundary; RecoveredCorpusMarkup carries a boundary Element, not legal identity."
+    "src/lawvm/core/xml_parse.py:parse_corpus_xml:tp_lxml_element_annotation:return:parse_corpus_xml:ast=07a56782950a5db7": "Named corpus-XML ingress (PY-703): lxml stays inside the hardened parse boundary; RecoveredCorpusMarkup carries a boundary Element, not legal identity."
   }
 }

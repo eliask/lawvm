@@ -1,6 +1,7 @@
 {
   "_doc": "Shrink-only banked TypeGuard/TypeIs predicates in core+substrate (PY-143 / Packet1 #4). OVERCLAIMED_MAPPING_VALUE sites are banked debt (do not mass-rewrite); new unbanked sites and parse failures fail. Regenerate with `uv run python scripts/inventory_typeguard_predicates.py --update-baseline`. Does not authorize replay.",
   "banked_sites": [
+    "src/lawvm/core/address_closed_legal_state.py:_attr_value_holds",
     "src/lawvm/core/assessment_bundle.py:_is_int_mapping",
     "src/lawvm/core/assessment_bundle.py:_is_mapping_row",
     "src/lawvm/core/cnf_foundation.py:_is_json_mapping",
@@ -18,14 +19,14 @@
   ],
   "kind_counts": {
     "TypeGuard": 11,
-    "TypeIs": 3
+    "TypeIs": 4
   },
   "overclaimed_mapping_sites": [
     "src/lawvm/core/assessment_bundle.py:_is_int_mapping"
   ],
   "qualification_counts": {
     "CLOSED_VOCAB": 1,
-    "EXACT_TYPE_DISPATCH": 8,
+    "EXACT_TYPE_DISPATCH": 9,
     "MAPPING_ISINSTANCE": 2,
     "OVERCLAIMED_MAPPING_VALUE": 1,
     "PROTOCOL_TYPEIS": 1,
@@ -34,6 +35,7 @@
   "schema_id": "lawvm.typeguard_predicate_baseline",
   "schema_version": 2,
   "site_notes": {
+    "src/lawvm/core/address_closed_legal_state.py:_attr_value_holds": "TypeIs[str | tuple[str, ...]] -> EXACT_TYPE_DISPATCH; impl='type(value) is str'; reasons=['exact runtime type dispatch']",
     "src/lawvm/core/assessment_bundle.py:_is_int_mapping": "TypeGuard[Mapping[str, int]] -> OVERCLAIMED_MAPPING_VALUE; impl='isinstance(value, Mapping)'; reasons=['TypeGuard claims Mapping[str, int] without value walk']",
     "src/lawvm/core/assessment_bundle.py:_is_mapping_row": "TypeGuard[Mapping[str, JsonValue]] -> MAPPING_ISINSTANCE; impl='isinstance(value, Mapping)'; reasons=['isinstance Mapping \u2014 admits ABC/custom mapping subclasses']",
     "src/lawvm/core/cnf_foundation.py:_is_json_mapping": "TypeGuard[Mapping[str, JsonValue]] -> MAPPING_ISINSTANCE; impl='isinstance(values, Mapping)'; reasons=['isinstance Mapping \u2014 admits ABC/custom mapping subclasses']",

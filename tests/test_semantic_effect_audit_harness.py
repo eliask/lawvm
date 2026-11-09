@@ -18,7 +18,6 @@ from scripts.inventory_semantic_effect_audit import (
     SCHEMA_ID,
     SCHEMA_VERSION,
     EffectAuditHarnessError,
-    assert_effect_audit_harness,
     build_effect_audit_dashboard,
     gate_exit_code,
     harness_gate_failures,
@@ -40,6 +39,12 @@ _PACKET1_JOINED = frozenset(
 )
 
 
+@pytest.fixture(scope="module")
+def real_dashboard() -> dict[str, object]:
+    """One immutable repository dashboard for read-only consumer checks."""
+    return build_effect_audit_dashboard(_REPO_ROOT)
+
+
 class TestSemanticEffectAuditHarnessSmoke:
     def test_dashboard_schema_and_families(self) -> None:
         dashboard = build_effect_audit_dashboard(_REPO_ROOT)
@@ -59,8 +64,8 @@ class TestSemanticEffectAuditHarnessSmoke:
             assert "banked_open_count" in summary
             assert "unbanked_open_count" in summary
 
-    def test_capability_gates_has_sub_families(self) -> None:
-        dashboard = build_effect_audit_dashboard(_REPO_ROOT)
+    def test_capability_gates_has_sub_families(self, real_dashboard) -> None:
+        dashboard = real_dashboard
         capability = cast(dict[str, object], cast(dict[str, object], dashboard["families"])["capability_gates"])
         sub = capability.get("sub_families")
         assert isinstance(sub, dict)
@@ -70,19 +75,20 @@ class TestSemanticEffectAuditHarnessSmoke:
             assert "gate_status" in sub_gate
             assert "kind_counts" in sub_gate
 
-    def test_packet1_families_report_baselines(self) -> None:
-        dashboard = build_effect_audit_dashboard(_REPO_ROOT)
+    def test_packet1_families_report_baselines(self, real_dashboard) -> None:
+        dashboard = real_dashboard
         families = cast(dict[str, object], dashboard["families"])
         for name in sorted(_PACKET1_JOINED):
             summary = cast(dict[str, object], families[name])
             assert summary["baseline_present"] is True
             assert summary["gate_status"] == "clear"
 
-    def test_assert_harness_clear_on_real_repo(self) -> None:
-        dashboard = assert_effect_audit_harness(_REPO_ROOT)
+    def test_assert_harness_clear_on_real_repo(self, real_dashboard) -> None:
+        dashboard = real_dashboard
         joined = cast(dict[str, object], dashboard["joined_summary"])
         assert joined["overall_gate_status"] == "clear"
         assert joined["family_count"] == len(KNOWN_FAMILIES)
+        assert harness_gate_failures(dashboard) == []
         assert gate_exit_code(dashboard) == 0
 
     def test_cli_gate_json(self, capsys: pytest.CaptureFixture[str]) -> None:
@@ -93,8 +99,8 @@ class TestSemanticEffectAuditHarnessSmoke:
 
 
 class TestSemanticEffectAuditHarnessFailures:
-    def test_unknown_dashboard_family_fails_loud(self) -> None:
-        dashboard = build_effect_audit_dashboard(_REPO_ROOT)
+    def test_unknown_dashboard_family_fails_loud(self, real_dashboard) -> None:
+        dashboard = real_dashboard
         families = dict(cast(dict[str, object], dashboard["families"]))
         families["not_a_real_family"] = {
             "family": "not_a_real_family",
@@ -112,8 +118,8 @@ class TestSemanticEffectAuditHarnessFailures:
         assert any("UNKNOWN dashboard family" in item for item in failures)
         assert gate_exit_code(dashboard) == 1
 
-    def test_dashboard_parse_failure_residual_fails(self) -> None:
-        dashboard = build_effect_audit_dashboard(_REPO_ROOT)
+    def test_dashboard_parse_failure_residual_fails(self, real_dashboard) -> None:
+        dashboard = real_dashboard
         dashboard = {
             **dashboard,
             "residuals": [
@@ -128,8 +134,8 @@ class TestSemanticEffectAuditHarnessFailures:
         assert any("parse_failure" in item for item in failures)
         assert gate_exit_code(dashboard) == 1
 
-    def test_assert_harness_raises_on_injected_hard_zero(self) -> None:
-        dashboard = build_effect_audit_dashboard(_REPO_ROOT)
+    def test_assert_harness_raises_on_injected_hard_zero(self, real_dashboard) -> None:
+        dashboard = real_dashboard
         families = dict(cast(dict[str, object], dashboard["families"]))
         ambient = dict(cast(dict[str, object], families["ambient_effects"]))
         ambient["gate_status"] = "hard_zero_open"
