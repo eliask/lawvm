@@ -378,12 +378,18 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         )
 
         private_history: list[VerifiedTimelineCompilation] = []
+        private_parent_check_results: list[
+            FinlandParentCompositionReceivingCheckResult
+        ] = []
+        private_parent_receiving_inputs: list[
+            TimelineParentCompositionReceivingInput
+        ] = []
         private_products: ReplayProducts | None = None
         try:
             private_products = _build_products(
                 build_full_products=False,
-                parent_check_result_out=[],
-                parent_receiving_input_out=[],
+                parent_check_result_out=private_parent_check_results,
+                parent_receiving_input_out=private_parent_receiving_inputs,
                 timeline_compilation_out=private_history,
                 base_date=base_date,
                 require_timeline_safety_audits=True,
@@ -442,6 +448,14 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         ):
             served = evaluation.selected_legal_state_outcome
             history = private_history[0]
+            if len(private_parent_check_results) == 1:
+                request.signals.parent_receiving_check_result = (
+                    private_parent_check_results[0]
+                )
+            if len(private_parent_receiving_inputs) == 1:
+                request.signals.parent_receiving_input = (
+                    private_parent_receiving_inputs[0]
+                )
             served_products = replace(
                 private_products,
                 materialized_state=private_products.replay_fold_state.with_ir(
