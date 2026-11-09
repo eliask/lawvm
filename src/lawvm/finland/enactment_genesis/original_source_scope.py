@@ -224,8 +224,8 @@ class OriginalSourceDisposition:
     unit_id: str | PackageSyntaxUnitCoordinate | None
     channel: str
     terminal: OriginalSourceDispositionKind
-    construction_ref: (str | DocumentaryEvidence | DeclaredOriginalManifestation | PackagePdfPageAccount
-                       | LegalStateProfileDisposition | None)
+    construction_ref: (str | DocumentaryEvidence | DeclaredOriginalManifestation | ParallelOriginalExpression
+                       | PackagePdfPageAccount | LegalStateProfileDisposition | None)
 
 
 class OriginalSourceScopeProfile(StrEnum):

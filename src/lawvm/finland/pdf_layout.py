@@ -306,12 +306,15 @@ def extract_pdf_layout(pdf_bytes: bytes, *, max_pages: int = 5000) -> Attachment
         # (``None``), not an import-time crash. pdfplumber is a required pin;
         # this arm is only the incomplete-environment case.
         pdfplumber = importlib.import_module("pdfplumber")
+        pdfminer_exceptions = importlib.import_module(
+            "pdfplumber.utils.exceptions"
+        )
     except ModuleNotFoundError:
         return None
 
     try:
         pdf = pdfplumber.open(io.BytesIO(pdf_bytes))
-    except pdfplumber.utils.exceptions.PdfminerException:
+    except pdfminer_exceptions.PdfminerException:
         # Unparseable bytes stay the typed empty account. Other open faults propagate.
         return None
 
