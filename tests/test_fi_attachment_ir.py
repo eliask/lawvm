@@ -709,6 +709,13 @@ def test_archived_2024_716_attachment_content_evidence_binds_exact_operands() ->
         mismatched.reason
         is AttachmentAcquisitionUnavailableReason.TEXT_NOT_DERIVED_FROM_BYTES
     )
+    cross_source = check_attachment_content_evidence(
+        evidence,
+        text=text,
+        pdf_bytes=other_attachment,
+    )
+    assert "text_not_derived_from_bytes" in cross_source.violations
+    assert cross_source.evidence_root is None
 
 
 def test_attachment_content_evidence_reports_typed_unavailable_outcomes(monkeypatch) -> None:

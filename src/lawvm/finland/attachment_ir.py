@@ -1292,6 +1292,13 @@ def check_attachment_content_evidence(
     text_digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
     if text_digest != evidence.text_digest:
         violations.append("text_digest_mismatch")
+    from lawvm.finland.pdf_text import pdf_to_text
+
+    extracted = pdf_to_text(pdf_bytes) if pdf_bytes else None
+    if extracted is None:
+        violations.append("pdftotext_unavailable")
+    elif extracted != text:
+        violations.append("text_not_derived_from_bytes")
     actual_rule = _attachment_text_parse_rule(text)
     if actual_rule is not evidence.parse_rule:
         violations.append("parse_rule_mismatch")
