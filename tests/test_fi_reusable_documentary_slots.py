@@ -124,6 +124,7 @@ def test_reusable_identity_and_signing_slots_on_2022_368() -> None:
         number="368/2022",
         title="Puolustusministeriön asetus varusrahasta",
     )
+    assert identity.rule_id == "fi.documentary.document_identity.v1"
     assert (
         check_reusable_documentary_evidence_in_units(
             units,
@@ -149,6 +150,7 @@ def test_reusable_identity_and_signing_slots_on_2022_368() -> None:
         place="Helsingissä",
         issued_on=date(2022, 5, 23),
     )
+    assert issuance.rule_id == "fi.documentary.signing_issuance.v1"
     assert (
         check_reusable_documentary_evidence_in_units(
             units,
@@ -368,28 +370,39 @@ def test_identity_number_must_belong_to_the_same_act() -> None:
 
 
 def test_signing_line_outside_the_original_body_is_not_documentary() -> None:
-    signing = _synthetic(
-        "u://0/0/0",
-        "p",
-        text="Helsingissä 23.5.2022",
-    )
-    content = _synthetic("u://0/0", "content", children=(signing,))
-    attachment = _synthetic("u://0", "attachment", children=(content,))
-    act = _synthetic(
-        "u:/0",
-        "act",
-        children=(attachment,),
-        attributes=(("contains", "originalVersion"),),
-    )
-    units = _index(_synthetic("u:/", "akomaNtoso", children=(act,)))
-    assert (
-        propose_reusable_documentary_evidence_in_units(
-            units,
-            unit_id=signing.unit_id,
-            section_eid=None,
-            channel=CoverageChannel.ELEMENT_TEXT,
-            text=signing.text or "",
-            work_id="2022/368",
+    for container_name in ("attachment", "annex"):
+        signing = _synthetic(
+            "u://0/0/0/0",
+            "p",
+            text="Helsingissä 23.5.2022",
         )
-        is None
-    )
+        content = _synthetic("u://0/0/0", "content", children=(signing,))
+        signatures = _synthetic(
+            "u://0/0",
+            "hcontainer",
+            children=(content,),
+            attributes=(("name", "signatures"),),
+        )
+        container = _synthetic(
+            "u://0",
+            container_name,
+            children=(signatures,),
+        )
+        act = _synthetic(
+            "u:/0",
+            "act",
+            children=(container,),
+            attributes=(("contains", "originalVersion"),),
+        )
+        units = _index(_synthetic("u:/", "akomaNtoso", children=(act,)))
+        assert (
+            propose_reusable_documentary_evidence_in_units(
+                units,
+                unit_id=signing.unit_id,
+                section_eid=None,
+                channel=CoverageChannel.ELEMENT_TEXT,
+                text=signing.text or "",
+                work_id="2022/368",
+            )
+            is None
+        ), container_name
