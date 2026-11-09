@@ -3,7 +3,7 @@
 //   uv run python scripts/generate_viewer_finding_catalog.py
 // or the matching registry ratchet test.
 window.LAWVM_FINDING_CATALOG = {
-  "count": 432,
+  "count": 434,
   "findings": {
     "APPLY.ATOMIC_SUBSECTION_RELABEL_EXPIRED_TERMINAL_CONSUMED": {
       "description": "an atomic subsection relabel consumed one occupied terminal slot whose exact typed replay-history owner had expired",
@@ -28,6 +28,14 @@ window.LAWVM_FINDING_CATALOG = {
       "owner": "grafter",
       "phase": "replay_apply",
       "role": "observation"
+    },
+    "APPLY.CHAPTER_MEMBERSHIP_RESIDUAL": {
+      "description": "a source-declared chapter-membership or move candidate was withheld because its destination scope or source occurrence was not uniquely bound",
+      "enforcement": "strict_fail",
+      "family": "ambiguity",
+      "owner": "chapter_seed",
+      "phase": "replay_apply",
+      "role": "obligation"
     },
     "APPLY.CONTAINER_CHILD_SNAPSHOT_OWNED_BY_RENUMBER": {
       "description": "omission-only container child was retained as non-authoritative source context because an exact same-source renumber owns its destination",
@@ -282,6 +290,14 @@ window.LAWVM_FINDING_CATALOG = {
       "enforcement": "hard_fail",
       "family": "violation",
       "owner": "apply_seam",
+      "phase": "apply",
+      "role": "violation"
+    },
+    "APPLY.OPERATION_IDENTITY_AMBIGUOUS": {
+      "description": "an operation population carried a missing or duplicated op_id; every such occurrence, and every participant of a same-moment conflict containing one, was withheld before ordering so no receipt, join or precedence claim keys on an ambiguous identity",
+      "enforcement": "hard_fail",
+      "family": "violation",
+      "owner": "op_ordering",
       "phase": "apply",
       "role": "violation"
     },
