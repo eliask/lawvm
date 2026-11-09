@@ -50,12 +50,17 @@ original effective on its retained date.
 
 
 import contextvars
-from collections.abc import Sequence
+from datetime import date
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from lawvm.core.timeline_plan import (
+        GenesisMemberDateBinding,
+        PlannedGenesisOrigin,
+    )
     from lawvm.finland.enactment_genesis.original_source_scope import (
         OriginalSourceScopeComputation,
         OriginalSourceScopeRequest,
@@ -69,6 +74,7 @@ if TYPE_CHECKING:
     )
     from lawvm.finland.exact_source_topology.syntax import FinlandFrozenSyntaxUnit
     from lawvm.core.ir import IRStatute
+    from lawvm.core.timeline_results import TimelineBaseSeedAccount
     from lawvm.core.selected_legal_state_cut import BaseOriginUnavailable, CheckedBaseLegalState
     from lawvm.finland.enactment_genesis.body_fragment_composition import (
         FinlandBaseBodyFragmentComputation,
@@ -78,6 +84,7 @@ if TYPE_CHECKING:
         FragmentProgrammeCheckedReference,
     )
     from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FragmentProgrammeClaimAccount,
         FragmentProgrammeClaimComputation,
         SpanSupersessionRecord,
     )
@@ -88,11 +95,12 @@ from lawvm.core.address_closed_legal_state import (
     AddressClosedClosureUnavailable,
     DocumentaryCompartmentEvidence,
 )
-from lawvm.core.ir import IRNode
-from lawvm.core.ir_helpers import irnode_to_text, structural_subtree_hash
+from lawvm.core.ir import IRNode, LegalAddress
+from lawvm.core.ir_helpers import irnode_content_hash, irnode_to_text, structural_subtree_hash
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.finland.base_source_set.compartments import BaseCompartmentKind
 from lawvm.finland.base_source_set.roles import BaseSourceRole
+from lawvm.finland.helpers import fi_label_norm
 from lawvm.finland.original_enactment_source_completeness.universe import (
     OriginalEnactmentUniverse,
 )
@@ -1605,6 +1613,13 @@ FI_CHECKED_BASE_VALUE_FRAME_RULE_ID = "fi.checked_base_origin.value_frame_placem
 FI_CHECKED_BASE_REPLAY_BASE_AGREEMENT_RULE_ID = "fi.checked_base_origin.replay_base_agreement.v1"
 FI_CHECKED_BASE_REPLAY_BASE_EQUALITY_RULE_ID = "fi.checked_base_origin.replay_base_forest_equality.v1"
 FI_CHECKED_BASE_REPLAY_BASE_MISSING_RULE_ID = "fi.checked_base_origin.replay_base_operand_missing.v1"
+FI_CHECKED_BASE_REPLAY_BASE_TITLE_CLAIM_RULE_ID = "fi.checked_base_origin.replay_base_title_claim.v1"
+FI_CHECKED_BASE_REPLAY_BASE_SUPPLEMENTS_CLAIM_RULE_ID = (
+    "fi.checked_base_origin.replay_base_supplements_claim.v1"
+)
+FI_CHECKED_BASE_REPLAY_BASE_METADATA_CLAIM_RULE_ID = (
+    "fi.checked_base_origin.replay_base_metadata_claim.v1"
+)
 FI_CHECKED_BASE_SLOT_RECEIPT_RULE_ID = "fi.checked_base_origin.slot_receipt.v1"
 
 
@@ -1819,16 +1834,15 @@ def _close_checked_base(
     return CheckedBaseClosure(outcome=outcome, class_projection=tuple(kept))
 
 
-def checked_base_legal_state(
-    request: OriginalSourceScopeRequest,
-    composition: FinlandBaseBodyFragmentComputation,
-    source_scope: OriginalSourceScopeComputation,
+def _checked_base_value(
+    received: "WholeWorkOriginalConsumption",
     *,
+    request: OriginalSourceScopeRequest,
     replay_base: "IRStatute | None" = None,
 ) -> "CheckedBaseLegalState | BaseOriginUnavailable":
-    """The cut owner's base slot, derived here from the checked origin's bytes.
+    """The cut owner's base slot from one already-received original.
 
-    The origin is recomputed, then the base is derived from the bytes it
+    The base is derived from the bytes the received origin
     qualified (``FI_CHECKED_BASE_DERIVED_PARSE_RULE_ID``), and that parse's
     section nodes must agree with the origin section by section
     (``FI_CHECKED_BASE_REPLAY_BASE_AGREEMENT_RULE_ID``). They become the
@@ -1845,7 +1859,14 @@ def checked_base_legal_state(
     only when its complete body forest (frame, placement, order, attrs,
     documentary containers) is exactly the derived parse's
     (``FI_CHECKED_BASE_REPLAY_BASE_EQUALITY_RULE_ID``), which also fixes the
-    value root and projection evidence. Each refusal is
+    value root and projection evidence. The history operand itself is the
+    body; an empty ``title``/``supplements`` is an explicit body-only
+    nonclaim. A non-empty title is a claim that must agree with the checked
+    origin; a non-empty supplement or metadata claim is unsupported by the V1
+    origin, which carries no operative attachment and no metadata
+    (``FI_CHECKED_BASE_REPLAY_BASE_TITLE_CLAIM_RULE_ID`` /
+    ``FI_CHECKED_BASE_REPLAY_BASE_SUPPLEMENTS_CLAIM_RULE_ID`` /
+    ``FI_CHECKED_BASE_REPLAY_BASE_METADATA_CLAIM_RULE_ID``). Each refusal is
     ``BaseOriginUnavailable`` bound to its reason; closure refusals bind the
     attr profile and its acceptance revision.
     """
@@ -1860,7 +1881,6 @@ def checked_base_legal_state(
         CheckedBaseLegalState,
     )
 
-    received = consume_full_scope_whole_work_original(request, composition, source_scope)
     origin = received.full_work_checked_origin
     if origin is None:
         return BaseOriginUnavailable(evidence_root=leaf_hash(_CHECKED_BASE_ORIGIN_DOMAIN, {
@@ -1868,10 +1888,20 @@ def checked_base_legal_state(
             "withhold_reason": None if received.withhold_reason is None else received.withhold_reason.value,
         }))
 
-    def refused(rule_id: str) -> BaseOriginUnavailable:
-        return BaseOriginUnavailable(evidence_root=leaf_hash(_CHECKED_BASE_ORIGIN_DOMAIN, {
-            "origin_root": origin.origin_root, "refused_by": rule_id,
-        }))
+    def refused(
+        rule_id: str,
+        *,
+        claimed_root: str | None = None,
+    ) -> BaseOriginUnavailable:
+        payload: dict[str, object] = {
+            "origin_root": origin.origin_root,
+            "refused_by": rule_id,
+        }
+        if claimed_root is not None:
+            payload["claimed_root"] = claimed_root
+        return BaseOriginUnavailable(
+            evidence_root=leaf_hash(_CHECKED_BASE_ORIGIN_DOMAIN, payload)
+        )
 
     derived = _derived_replay_base(request, origin)
     if derived is None:
@@ -1896,11 +1926,1389 @@ def checked_base_legal_state(
             "attr_acceptance": ADDRESS_CLOSED_ATTR_ACCEPTANCE_V1,
             "refusals": [[refusal.code.value, refusal.locus_id, refusal.detail] for refusal in closed.refusals],
         }))
-    if replay_base is not None and (replay_base.statute_id != origin.work_id or replay_base.body != derived.body):
-        return refused(FI_CHECKED_BASE_REPLAY_BASE_EQUALITY_RULE_ID)
+    if replay_base is not None:
+        if (
+            replay_base.statute_id != origin.work_id
+            or replay_base.body != derived.body
+        ):
+            return refused(FI_CHECKED_BASE_REPLAY_BASE_EQUALITY_RULE_ID)
+        # The history operand is the body.  A non-empty title or supplement
+        # list is an explicit claim by the replay base and must agree with the
+        # checked origin; an empty value is the declared body-only nonclaim.
+        if replay_base.title and replay_base.title != origin.title:
+            return refused(
+                FI_CHECKED_BASE_REPLAY_BASE_TITLE_CLAIM_RULE_ID,
+                claimed_root=leaf_hash(
+                    FI_CHECKED_BASE_REPLAY_BASE_TITLE_CLAIM_RULE_ID,
+                    {"title": replay_base.title},
+                ),
+            )
+        if replay_base.supplements:
+            return refused(
+                FI_CHECKED_BASE_REPLAY_BASE_SUPPLEMENTS_CLAIM_RULE_ID,
+                claimed_root=leaf_hash(
+                    FI_CHECKED_BASE_REPLAY_BASE_SUPPLEMENTS_CLAIM_RULE_ID,
+                    [node.to_jsonable_dict() for node in replay_base.supplements],
+                ),
+            )
+        if replay_base.metadata:
+            return refused(
+                FI_CHECKED_BASE_REPLAY_BASE_METADATA_CLAIM_RULE_ID,
+                claimed_root=leaf_hash(
+                    FI_CHECKED_BASE_REPLAY_BASE_METADATA_CLAIM_RULE_ID,
+                    dict(replay_base.metadata),
+                ),
+            )
     return CheckedBaseLegalState(
         value=closed.value, origin_mode=BaseOriginMode.ENACTMENT_GENESIS, origin_root=origin.origin_root,
     )
+
+
+def checked_base_legal_state(
+    request: OriginalSourceScopeRequest,
+    composition: FinlandBaseBodyFragmentComputation,
+    source_scope: OriginalSourceScopeComputation,
+    *,
+    replay_base: "IRStatute | None" = None,
+) -> "CheckedBaseLegalState | BaseOriginUnavailable":
+    """The cut owner's base slot, derived from the checked origin's bytes."""
+    received = consume_full_scope_whole_work_original(request, composition, source_scope)
+    return _checked_base_value(received, request=request, replay_base=replay_base)
+
+
+def checked_base_legal_state_and_origin(
+    request: OriginalSourceScopeRequest,
+    composition: FinlandBaseBodyFragmentComputation,
+    source_scope: OriginalSourceScopeComputation,
+    *,
+    replay_base: "IRStatute | None" = None,
+) -> tuple["CheckedBaseLegalState | BaseOriginUnavailable", "CheckedFinlandBaseOrigin | None"]:
+    """The base slot and the checked origin from one full-scope receipt."""
+    from lawvm.core.selected_legal_state_cut import CheckedBaseLegalState
+
+    received = consume_full_scope_whole_work_original(request, composition, source_scope)
+    held = _checked_base_value(received, request=request, replay_base=replay_base)
+    return (
+        held,
+        received.full_work_checked_origin
+        if type(held) is CheckedBaseLegalState
+        else None,
+    )
+
+
+def checked_commencement(origin: CheckedFinlandBaseOrigin) -> str | None:
+    """The one source-owned commencement of a checked original, or None.
+
+    The plan profile seeds the whole checked base at one instant.  A closure
+    that is not closed, a differentiated date, a programme date that differs,
+    or a member that does not claim the date has no single seed.
+    """
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        FragmentTemporalClaimKind,
+    )
+
+    if type(origin) is not CheckedFinlandBaseOrigin:
+        raise TypeError("commencement requires the checked original origin")
+    closure = origin.source_owned_closure
+    if closure.closed is not True:
+        return None
+    dates = {
+        fact.calendar_date
+        for fact in closure.fixed_dates
+        if fact.calendar_date is not None
+    }
+    if len(dates) != 1:
+        return None
+    instant = next(iter(dates))
+    if origin.programme.calendar_dates != (instant,):
+        return None
+    members = tuple(
+        row
+        for row in origin.programme.temporal_projections
+        if row.claim_kind
+        == FragmentTemporalClaimKind.SOURCE_FIXED_DATE_RETAINED.value
+    )
+    if not members or len(members) != len(origin.programme.temporal_projections):
+        return None
+    return instant
+
+
+FI_PLANNED_GENESIS_POLICY_ID = "fi.planned_genesis.source_owned_single_wave.v1"
+FI_PLANNED_GENESIS_POLICY_IDS = frozenset({FI_PLANNED_GENESIS_POLICY_ID})
+_FI_PLANNED_GENESIS_APPLICABILITY_DOMAIN = (
+    "lawvm.fi.planned_genesis.applicability.v1"
+)
+_FI_PLANNED_GENESIS_POLICY_DOMAIN = "lawvm.fi.planned_genesis.policy.v1"
+_FI_PLANNED_GENESIS_WITHHELD_DOMAIN = "lawvm.fi.planned_genesis.withheld_reason.v1"
+
+
+def finland_genesis_applicability_root(
+    closure: "SourceOwnedProgrammeClosure",
+) -> str:
+    """Project the closure's applicability facts into one named evidence root."""
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        SourceOwnedProgrammeClosure,
+    )
+
+    if type(closure) is not SourceOwnedProgrammeClosure:
+        raise TypeError("applicability root requires the source-owned closure")
+    if not closure.closed or closure.owner_account_root is None:
+        raise ValueError("applicability root requires a closed source-owned closure")
+    return leaf_hash(
+        _FI_PLANNED_GENESIS_APPLICABILITY_DOMAIN,
+        {
+            "applicability_relation_id": closure.applicability_relation_id,
+            "grouping_disposition": closure.grouping_disposition,
+            "grouping_evidence_root": closure.grouping_evidence_root,
+            "owner_account_root": closure.owner_account_root,
+        },
+    )
+
+
+def finland_genesis_policy_root(
+    closure: "SourceOwnedProgrammeClosure",
+    *,
+    applicability_root: str,
+    policy_id: str,
+) -> str:
+    """Derive the named construction-policy root from the closure context."""
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        SourceOwnedProgrammeClosure,
+    )
+
+    if type(closure) is not SourceOwnedProgrammeClosure:
+        raise TypeError("policy root requires the source-owned closure")
+    if not closure.closed or closure.owner_account_root is None:
+        raise ValueError("policy root requires a closed source-owned closure")
+    if policy_id not in FI_PLANNED_GENESIS_POLICY_IDS:
+        raise ValueError("planned genesis policy id is not in the closed family")
+    return leaf_hash(
+        _FI_PLANNED_GENESIS_POLICY_DOMAIN,
+        {
+            "policy_id": policy_id,
+            "applicability_root": applicability_root,
+            "owner_account_root": closure.owner_account_root,
+        },
+    )
+
+
+def plan_finland_genesis_origin(
+    origin: CheckedFinlandBaseOrigin,
+    *,
+    fpcp_account: "FragmentProgrammeClaimAccount",
+    branch_id: str,
+    policy_id: str = FI_PLANNED_GENESIS_POLICY_ID,
+) -> "PlannedGenesisOrigin":
+    """Build the planner-owned genesis origin from one checked original.
+
+    The programme reference, closure and member-to-date binding all come from
+    the checked original and its FCPS account. A caller cannot substitute a
+    closure, binding date, applicability root or withheld set; a missing
+    premise, an extra member, a date outside the closure, or a non-closed/
+    non-cited premise refuses.
+    """
+    from lawvm.core.timeline_plan import (
+        GenesisMemberDateBinding,
+        GenesisWave,
+        PlannedGenesisOrigin,
+        WithheldGenesisMember,
+        WithheldGenesisTerminal,
+    )
+    from lawvm.finland.enactment_genesis.body_fragment_composition import (
+        FragmentTemporalClaimKind,
+        SourceOwnedProgrammeClosure,
+    )
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FragmentProgrammeClaimAccount,
+    )
+    from lawvm.finland.enactment_genesis.fragment_programme_checked_reference import (
+        FragmentProgrammeCitationOutcome,
+    )
+
+    if type(origin) is not CheckedFinlandBaseOrigin:
+        raise TypeError("planned genesis origin requires the checked original origin")
+    if type(fpcp_account) is not FragmentProgrammeClaimAccount:
+        raise TypeError("planned genesis origin requires the exact FCPS account")
+    closure = origin.source_owned_closure
+    if type(closure) is not SourceOwnedProgrammeClosure:
+        raise TypeError("planned genesis origin requires the source-owned closure")
+    if not closure.closed or closure.owner_account_root is None:
+        raise ValueError("planned genesis origin requires a closed source-owned closure")
+    programme = origin.programme
+    if programme.outcome is not FragmentProgrammeCitationOutcome.CITED:
+        raise ValueError("planned genesis origin requires a cited programme")
+    if programme.fpcp_account_root is None:
+        raise ValueError("programme has no FCPS account root")
+    if (
+        programme.fpcp_account_root != closure.owner_account_root
+        or programme.fpcp_account_root != fpcp_account.account_root
+    ):
+        raise ValueError("programme account root differs from the source-owned closure")
+    if type(branch_id) is not str or not branch_id.strip():
+        raise ValueError("planned genesis origin requires a non-blank branch id")
+    if policy_id not in FI_PLANNED_GENESIS_POLICY_IDS:
+        raise ValueError("planned genesis policy id is not in the closed family")
+
+    member_refs_list: list[str] = []
+    for row in programme.temporal_projections:
+        if (
+            row.claim_kind
+            != FragmentTemporalClaimKind.SOURCE_FIXED_DATE_RETAINED.value
+        ):
+            raise ValueError(
+                "a genesis member is not a source-fixed-date claim"
+            )
+        root = row.evidence_root
+        if type(root) is not str or not root.startswith("sha256:"):
+            raise ValueError("programme members lack exact evidence roots")
+        member_refs_list.append(root)
+    member_refs = tuple(member_refs_list)
+    if not member_refs:
+        raise ValueError("programme members lack exact evidence roots")
+    if len(set(member_refs)) != len(member_refs):
+        raise ValueError("programme member population contains a duplicate")
+
+    closure_dates = {
+        fact.calendar_date
+        for fact in closure.fixed_dates
+        if fact.calendar_date is not None
+    }
+    if not closure_dates:
+        raise ValueError("source-owned closure carries no admitted date")
+
+    bindings, withheld_refs = genesis_member_temporal_population_from_fpcp(
+        fpcp_account
+    )
+    if type(bindings) is not tuple or any(
+        type(binding) is not GenesisMemberDateBinding
+        for binding in bindings
+    ):
+        raise TypeError("member date bindings must be exact typed carriers")
+    binding_by_member: dict[str, str] = {}
+    for binding in bindings:
+        if binding.member_ref in binding_by_member:
+            raise ValueError("a programme member has more than one date binding")
+        if binding.member_ref not in member_refs:
+            raise ValueError("a date binding names a non-programme member")
+        if binding.calendar_date not in closure_dates:
+            raise ValueError("a member date is outside the source-owned closure")
+        binding_by_member[binding.member_ref] = binding.calendar_date
+
+    if len(set(withheld_refs)) != len(withheld_refs):
+        raise ValueError("a programme member is withheld more than once")
+    if not set(withheld_refs).issubset(member_refs):
+        raise ValueError("a withheld member is not in the programme population")
+    withheld_members = tuple(
+        WithheldGenesisMember(
+            member_ref=member_ref,
+            terminal=WithheldGenesisTerminal.UNRESOLVED,
+            reason_root=leaf_hash(
+                _FI_PLANNED_GENESIS_WITHHELD_DOMAIN,
+                {
+                    "owner_account_root": fpcp_account.account_root,
+                    "member_ref": member_ref,
+                    "composition_result": "withheld_unresolved_composition",
+                },
+            ),
+        )
+        for member_ref in withheld_refs
+    )
+    withheld_set = set(withheld_refs)
+    bound_refs = tuple(ref for ref in member_refs if ref not in withheld_set)
+    missing_bindings = [
+        ref for ref in bound_refs if ref not in binding_by_member
+    ]
+    if missing_bindings:
+        raise ValueError(
+            "every non-withheld programme member requires a date binding"
+        )
+
+    waves_by_date: dict[str, list[str]] = {}
+    for ref in bound_refs:
+        waves_by_date.setdefault(binding_by_member[ref], []).append(ref)
+    waves = tuple(
+        GenesisWave(instant=instant, member_refs=tuple(refs))
+        for instant, refs in sorted(waves_by_date.items())
+    )
+    applicability_root = finland_genesis_applicability_root(closure)
+    policy_root = finland_genesis_policy_root(
+        closure,
+        applicability_root=applicability_root,
+        policy_id=policy_id,
+    )
+    return PlannedGenesisOrigin(
+        programme_reference_root=programme.reference_root,
+        member_refs=member_refs,
+        waves=waves,
+        withheld_members=withheld_members,
+        branch_id=branch_id,
+        applicability_root=applicability_root,
+        policy_id=policy_id,
+        policy_root=policy_root,
+    )
+
+
+def _exact_genesis_root(value: object) -> bool:
+    return (
+        type(value) is str
+        and len(value) == len("sha256:") + 64
+        and value.startswith("sha256:")
+        and all(character in "0123456789abcdef" for character in value[7:])
+    )
+
+
+def _exact_hex_digest(value: object) -> bool:
+    return (
+        type(value) is str
+        and len(value) == 64
+        and all(character in "0123456789abcdef" for character in value)
+    )
+
+
+def _node_source_identifiers(node: IRNode) -> tuple[SourceElementIdentifier, ...]:
+    identifiers: list[SourceElementIdentifier] = []
+
+    def _walk(current: IRNode) -> None:
+        eid = current.attrs.get("eId")
+        if type(eid) is str:
+            identifiers.append(SourceElementIdentifier(current.kind, eid))
+        for child in current.children:
+            _walk(child)
+
+    _walk(node)
+    return tuple(identifiers)
+
+
+def _checked_section_matches_base_node(
+    section: "ConsumedOriginalSection | ConstructedOriginalSection",
+    identifiers: tuple[SourceElementIdentifier, ...],
+    node: IRNode,
+) -> bool:
+    if section.section_value is None:
+        return False
+    return (
+        _node_source_identifiers(node) == identifiers
+        and _non_whitespace_reading(node)
+        == _non_whitespace_reading(section.section_value)
+    )
+
+
+def genesis_member_temporal_population_from_fpcp(
+    account: "FragmentProgrammeClaimAccount",
+) -> tuple[tuple["GenesisMemberDateBinding", ...], tuple[str, ...]]:
+    """Join FCPS bundles to admitted dates and withheld member evidence roots.
+
+    The checked programme reference retains the member evidence root but not
+    the occurrence date. This helper is the explicit bridge: every member must
+    be a single admitted applicable composition or a withheld unresolved
+    composition. Admitted members bind at least one admitted occurrence and
+    one calendar date. Differentiated dates refuse rather than silently
+    picking one.
+    """
+    from lawvm.core.timeline_plan import GenesisMemberDateBinding
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FragmentProgrammeClaimAccount,
+        FragmentProgrammeClaimOutcome,
+        MemberCompositionResult,
+        OccurrenceDisposition,
+        _recomputed_account_root,
+    )
+
+    if type(account) is not FragmentProgrammeClaimAccount:
+        raise TypeError("member date bindings require the exact FCPS account")
+    if account.outcome is not FragmentProgrammeClaimOutcome.PRODUCED:
+        raise ValueError("member date bindings require a produced FCPS account")
+    if _recomputed_account_root(account) != account.account_root:
+        raise ValueError("FCPS account root does not commit its fields")
+    occurrences = {
+        occurrence.occurrence_id: occurrence
+        for occurrence in account.temporal_occurrences
+    }
+    if len(occurrences) != len(account.temporal_occurrences):
+        raise ValueError("FCPS account contains duplicate occurrence ids")
+    bindings: list[GenesisMemberDateBinding] = []
+    withheld: list[str] = []
+    seen_members: set[str] = set()
+    for bundle in account.member_bundles:
+        if (
+            bundle.composition_result
+            is MemberCompositionResult.WITHHELD_UNRESOLVED_COMPOSITION
+        ):
+            raise ValueError(
+                "withheld FCPS member lacks a stable member evidence root; "
+                "a named withheld identity owner is required"
+            )
+        member_ref = bundle.summary_evidence_root
+        if type(member_ref) is not str or not _exact_genesis_root(member_ref):
+            raise ValueError("a genesis member lacks its evidence root")
+        if member_ref in seen_members:
+            raise ValueError("two FCPS bundles share one member evidence root")
+        seen_members.add(member_ref)
+        if (
+            bundle.composition_result
+            is not MemberCompositionResult.SINGLE_ADMITTED_APPLICABLE
+        ):
+            raise ValueError(
+                "a genesis member has an unrecognized composition result"
+            )
+        if not bundle.bound_occurrence_ids:
+            raise ValueError("a genesis member binds no temporal occurrence")
+        used_occurrences = []
+        for occurrence_id in bundle.bound_occurrence_ids:
+            occurrence = occurrences.get(occurrence_id)
+            if occurrence is None:
+                raise ValueError(
+                    "a genesis member binds an unknown temporal occurrence"
+                )
+            if occurrence.disposition is not OccurrenceDisposition.ADMITTED_FIXED_DATE:
+                raise ValueError(
+                    "a genesis member binds a non-admitted temporal occurrence"
+                )
+            used_occurrences.append(occurrence)
+        dates = {
+            occurrence.payload.calendar_date
+            for occurrence in used_occurrences
+        }
+        if len(dates) != 1:
+            raise ValueError(
+                "a genesis member binds differentiated calendar dates"
+            )
+        bindings.append(
+            GenesisMemberDateBinding(
+                member_ref=member_ref,
+                calendar_date=next(iter(dates)),
+            )
+        )
+    return tuple(bindings), tuple(withheld)
+
+
+def genesis_member_date_bindings_from_fpcp(
+    account: "FragmentProgrammeClaimAccount",
+) -> tuple["GenesisMemberDateBinding", ...]:
+    """Return admitted member dates; refuse an account with withheld members."""
+    bindings, withheld = genesis_member_temporal_population_from_fpcp(account)
+    if withheld:
+        raise ValueError(
+            "FCPS account contains withheld genesis members; use the full "
+            "temporal population"
+        )
+    return bindings
+
+
+FI_GENESIS_BASE_SEED_CROSSWALK_PROFILE_ID = (
+    "fi.genesis_base_seed_locus_crosswalk.v1"
+)
+_FI_GENESIS_BASE_SEED_CROSSWALK_DOMAIN = (
+    "lawvm.fi.genesis_base_seed_locus_crosswalk.v1"
+)
+_FI_GENESIS_BASE_SEED_ADDRESS_ROOT_DOMAIN = (
+    "lawvm.timeline_base_seed.addresses.v1"
+)
+_FI_GENESIS_BASE_SEED_ROW_DOMAIN = "lawvm.fi.genesis_base_seed_row.v1"
+
+
+def _legal_address_projection(address: LegalAddress) -> dict[str, object]:
+    return {
+        "path": [[kind, label] for kind, label in address.path],
+        "special": address.special,
+        "ordinals": [[depth, ordinal] for depth, ordinal in address.ordinals],
+        "root": address.root,
+    }
+
+
+def _genesis_base_seed_row_root(
+    address: LegalAddress,
+    *,
+    content_root: str,
+) -> str:
+    from lawvm.core.timeline_identity import timeline_identity_hash
+    from lawvm.core.timeline_occurrence import (
+        _timeline_base_seed_identity_projection,
+    )
+
+    return timeline_identity_hash(
+        _timeline_base_seed_identity_projection(
+            address,
+            content_root=content_root,
+        )
+    )
+
+
+def _expected_base_seed_statute_roots(
+    base: "IRStatute",
+) -> tuple[str, str, str]:
+    """Recompute the statute-derived roots the incumbent base seed must carry."""
+    from lawvm.core.timeline import _timeline_input_base_projection
+    from lawvm.core.timeline_identity import timeline_identity_hash
+
+    projection = _timeline_input_base_projection(base)
+    return (
+        timeline_identity_hash(projection),
+        timeline_identity_hash({"title": base.title}),
+        timeline_identity_hash(
+            {
+                "supplements": (
+                    projection["supplements"]
+                    if isinstance(projection, dict)
+                    else []
+                )
+            }
+        ),
+    )
+
+
+def _genesis_base_seed_crosswalk_root(
+    *,
+    origin_root: str,
+    checked_origin_root: str,
+    fpcp_account_root: str,
+    member_population_root: str,
+    base_statute_id: str,
+    base_seed_address_root: str,
+    bindings: tuple["GenesisBaseSeedLocusBinding", ...],
+) -> str:
+    return leaf_hash(
+        _FI_GENESIS_BASE_SEED_CROSSWALK_DOMAIN,
+        {
+            "profile_id": FI_GENESIS_BASE_SEED_CROSSWALK_PROFILE_ID,
+            "origin_root": origin_root,
+            "checked_origin_root": checked_origin_root,
+            "fpcp_account_root": fpcp_account_root,
+            "member_population_root": member_population_root,
+            "base_statute_id": base_statute_id,
+            "base_seed_address_root": base_seed_address_root,
+            "bindings": [
+                {
+                    "member_ref": binding.member_ref,
+                    "wave_instant": binding.wave_instant,
+                    "source_section_occurrence_id": (
+                        binding.source_section_occurrence_id
+                    ),
+                    "section_eid": binding.section_eid,
+                    "base_seed_address": _legal_address_projection(
+                        binding.base_seed_address
+                    ),
+                    "base_seed_content_root": binding.base_seed_content_root,
+                    "base_seed_row_root": binding.base_seed_row_root,
+                }
+                for binding in bindings
+            ],
+        },
+    )
+
+
+def _address_is_prefix(prefix: LegalAddress, address: LegalAddress) -> bool:
+    if prefix.root != address.root:
+        return False
+    if prefix.special is not None and prefix.special != address.special:
+        return False
+    if len(prefix.ordinals) > len(address.ordinals):
+        return False
+    if address.ordinals[: len(prefix.ordinals)] != prefix.ordinals:
+        return False
+    return (
+        len(prefix.path) <= len(address.path)
+        and address.path[: len(prefix.path)] == prefix.path
+    )
+
+
+def _normalize_seed_address(
+    address: LegalAddress,
+    label_norm: Callable[[str], str] | None,
+) -> LegalAddress:
+    if label_norm is None:
+        return address
+    return LegalAddress(
+        path=tuple((kind, label_norm(label)) for kind, label in address.path),
+        special=address.special,
+        ordinals=address.ordinals,
+        root=address.root,
+    )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class GenesisBaseSeedLocusBinding:
+    """One genesis member joined to one incumbent timeline base-seed locus."""
+
+    member_ref: str
+    wave_instant: str
+    source_section_occurrence_id: str
+    section_eid: str
+    base_seed_address: LegalAddress
+    base_seed_content_root: str
+    base_seed_row_root: str
+
+    def __post_init__(self) -> None:
+        if not _exact_genesis_root(self.member_ref):
+            raise ValueError("locus binding member ref must be a sha256 root")
+        if type(self.wave_instant) is not str:
+            raise TypeError("locus binding wave instant must be text")
+        date.fromisoformat(self.wave_instant)
+        for name, value in (
+            ("source_section_occurrence_id", self.source_section_occurrence_id),
+            ("section_eid", self.section_eid),
+        ):
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"locus binding {name} must be non-empty text")
+        if type(self.base_seed_address) is not LegalAddress:
+            raise TypeError("locus binding requires an exact base-seed address")
+        if not _exact_hex_digest(self.base_seed_content_root):
+            raise ValueError("locus binding content root must be a hex digest")
+        if not _exact_genesis_root(self.base_seed_row_root):
+            raise ValueError("locus binding row root must be a sha256 root")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class GenesisBaseSeedLocusCrosswalk:
+    """Nonauthorizing total crosswalk from genesis members to base-seed loci."""
+
+    profile_id: str
+    origin_root: str
+    checked_origin_root: str
+    fpcp_account_root: str
+    member_population_root: str
+    base_statute_id: str
+    base_seed_address_root: str
+    bindings: tuple[GenesisBaseSeedLocusBinding, ...]
+    crosswalk_root: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        if self.profile_id != FI_GENESIS_BASE_SEED_CROSSWALK_PROFILE_ID:
+            raise ValueError("genesis base-seed crosswalk profile")
+        for name, value in (
+            ("origin_root", self.origin_root),
+            ("checked_origin_root", self.checked_origin_root),
+            ("fpcp_account_root", self.fpcp_account_root),
+            ("member_population_root", self.member_population_root),
+            ("base_seed_address_root", self.base_seed_address_root),
+        ):
+            if not _exact_genesis_root(value):
+                raise ValueError(f"crosswalk {name} must be a sha256 root")
+        if type(self.base_statute_id) is not str or not self.base_statute_id.strip():
+            raise ValueError("crosswalk base statute id must be non-empty text")
+        if type(self.bindings) is not tuple or any(
+            type(binding) is not GenesisBaseSeedLocusBinding
+            for binding in self.bindings
+        ):
+            raise TypeError("crosswalk bindings must be exact typed carriers")
+        object.__setattr__(
+            self,
+            "crosswalk_root",
+            _genesis_base_seed_crosswalk_root(
+                origin_root=self.origin_root,
+                checked_origin_root=self.checked_origin_root,
+                fpcp_account_root=self.fpcp_account_root,
+                member_population_root=self.member_population_root,
+                base_statute_id=self.base_statute_id,
+                base_seed_address_root=self.base_seed_address_root,
+                bindings=self.bindings,
+            ),
+        )
+
+
+def build_finland_genesis_base_seed_crosswalk(
+    origin: "PlannedGenesisOrigin",
+    checked_origin: CheckedFinlandBaseOrigin,
+    fpcp_account: "FragmentProgrammeClaimAccount",
+    *,
+    base: "IRStatute",
+    label_norm: Callable[[str], str] | None = fi_label_norm,
+) -> GenesisBaseSeedLocusCrosswalk:
+    """Join every admitted genesis member to its incumbent base-seed locus."""
+    from lawvm.core.timeline_plan import PlannedGenesisOrigin
+    from lawvm.core.timeline_occurrence import (
+        _iter_timeline_base_seed_nodes,
+        _timeline_base_seed_rows,
+        _timeline_input_rows_root,
+    )
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FragmentProgrammeClaimAccount,
+        MemberCompositionResult,
+    )
+
+    if type(origin) is not PlannedGenesisOrigin:
+        raise TypeError("crosswalk requires the exact planned genesis origin")
+    if type(checked_origin) is not CheckedFinlandBaseOrigin:
+        raise TypeError("crosswalk requires the checked original origin")
+    if type(fpcp_account) is not FragmentProgrammeClaimAccount:
+        raise TypeError("crosswalk requires the exact FCPS account")
+    if base.statute_id != checked_origin.work_id:
+        raise ValueError("crosswalk base statute differs from the checked origin")
+    if origin.programme_reference_root != checked_origin.programme.reference_root:
+        raise ValueError("crosswalk origin does not cite the checked programme")
+    if checked_origin.programme.fpcp_account_root != fpcp_account.account_root:
+        raise ValueError("crosswalk FCPS account differs from the checked programme")
+    rederived = plan_finland_genesis_origin(
+        checked_origin,
+        fpcp_account=fpcp_account,
+        branch_id=origin.branch_id,
+        policy_id=origin.policy_id,
+    )
+    if rederived != origin:
+        raise ValueError(
+            "planned genesis origin is not the origin derived from the checked programme"
+        )
+
+    admitted, withheld_refs = genesis_member_temporal_population_from_fpcp(
+        fpcp_account
+    )
+    admitted_member_refs = {binding.member_ref for binding in admitted}
+    origin_member_refs = set(origin.member_refs)
+    origin_withheld_refs = {
+        member.member_ref for member in origin.withheld_members
+    }
+    if origin_withheld_refs != set(withheld_refs):
+        raise ValueError(
+            "planned genesis origin withheld population differs from the FCPS account"
+        )
+    if origin_member_refs != admitted_member_refs | set(withheld_refs):
+        raise ValueError(
+            "planned genesis origin member population differs from the FCPS account"
+        )
+    admitted_by_member = {binding.member_ref: binding for binding in admitted}
+    withheld_set = set(withheld_refs)
+    bundle_by_member = {
+        bundle.summary_evidence_root: bundle
+        for bundle in fpcp_account.member_bundles
+        if bundle.summary_evidence_root is not None
+        and bundle.composition_result
+        is MemberCompositionResult.SINGLE_ADMITTED_APPLICABLE
+    }
+    section_by_occurrence = {
+        section.section_occurrence_id: section
+        for section in checked_origin.sections
+    }
+    identifiers_by_occurrence = {
+        section.section_occurrence_id: identifiers
+        for section, identifiers in zip(
+            checked_origin.sections,
+            checked_origin.section_identifiers,
+            strict=True,
+        )
+    }
+    if len(section_by_occurrence) != len(checked_origin.sections):
+        raise ValueError("checked origin section occurrences are not unique")
+    wave_by_member = {
+        member_ref: wave.instant
+        for wave in origin.waves
+        for member_ref in wave.member_refs
+    }
+    eid_entries: dict[str, list[tuple[LegalAddress, IRNode]]] = {}
+    for address, node in _iter_timeline_base_seed_nodes(base):
+        eid = node.attrs.get("eId")
+        if type(eid) is str:
+            eid_entries.setdefault(eid, []).append(
+                (_normalize_seed_address(address, label_norm), node)
+            )
+
+    bindings: list[GenesisBaseSeedLocusBinding] = []
+    for member_ref in origin.member_refs:
+        if member_ref in withheld_set:
+            continue
+        wave_instant = wave_by_member.get(member_ref)
+        if wave_instant is None:
+            raise ValueError("admitted member is not placed in a genesis wave")
+        if member_ref not in admitted_by_member:
+            raise ValueError("admitted member lacks an FCPS date binding")
+        if wave_instant != admitted_by_member[member_ref].calendar_date:
+            raise ValueError(
+                "genesis wave instant differs from the member's source-owned date"
+            )
+        bundle = bundle_by_member.get(member_ref)
+        if bundle is None:
+            raise ValueError("admitted member lacks its FCPS bundle")
+        section = section_by_occurrence.get(bundle.source_section_occurrence_id)
+        if section is None:
+            raise ValueError("FCPS bundle does not name a checked section occurrence")
+        entries = eid_entries.get(section.section_eid)
+        if entries is None or len(entries) != 1:
+            raise ValueError("checked section eId is not unique in the base seed")
+        address, node = entries[0]
+        if not _checked_section_matches_base_node(
+            section,
+            identifiers_by_occurrence[bundle.source_section_occurrence_id],
+            node,
+        ):
+            raise ValueError(
+                "base-seed section node does not match the checked section"
+            )
+        content_root = irnode_content_hash(node)
+        bindings.append(
+            GenesisBaseSeedLocusBinding(
+                member_ref=member_ref,
+                wave_instant=wave_instant,
+                source_section_occurrence_id=bundle.source_section_occurrence_id,
+                section_eid=section.section_eid,
+                base_seed_address=address,
+                base_seed_content_root=content_root,
+                base_seed_row_root=_genesis_base_seed_row_root(
+                    address,
+                    content_root=content_root,
+                ),
+            )
+        )
+
+    if len({binding.section_eid for binding in bindings}) != len(bindings):
+        raise ValueError("crosswalk binds one checked section more than once")
+    if {binding.section_eid for binding in bindings} != {
+        section.section_eid for section in checked_origin.sections
+    }:
+        raise ValueError("crosswalk does not cover the checked section population")
+
+    rows = _timeline_base_seed_rows(base, label_norm=label_norm)
+    return GenesisBaseSeedLocusCrosswalk(
+        profile_id=FI_GENESIS_BASE_SEED_CROSSWALK_PROFILE_ID,
+        origin_root=origin.origin_root,
+        checked_origin_root=checked_origin.origin_root,
+        fpcp_account_root=fpcp_account.account_root,
+        member_population_root=origin.member_population_root,
+        base_statute_id=base.statute_id,
+        base_seed_address_root=_timeline_input_rows_root(
+            _FI_GENESIS_BASE_SEED_ADDRESS_ROOT_DOMAIN,
+            rows,
+        ),
+        bindings=tuple(bindings),
+    )
+
+
+def check_finland_genesis_base_seed_crosswalk(
+    crosswalk: GenesisBaseSeedLocusCrosswalk,
+    origin: "PlannedGenesisOrigin",
+    checked_origin: CheckedFinlandBaseOrigin,
+    fpcp_account: "FragmentProgrammeClaimAccount",
+    *,
+    base: "IRStatute",
+    label_norm: Callable[[str], str] | None = fi_label_norm,
+) -> tuple[str, ...]:
+    """Independently recompute the crosswalk's join, coverage and root."""
+    from lawvm.core.timeline_plan import PlannedGenesisOrigin
+    from lawvm.core.timeline_occurrence import (
+        _iter_timeline_base_seed_nodes,
+        _timeline_base_seed_rows,
+        _timeline_input_rows_root,
+    )
+    from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+        FragmentProgrammeClaimAccount,
+    )
+
+    if type(crosswalk) is not GenesisBaseSeedLocusCrosswalk:
+        raise TypeError("crosswalk check requires its exact carrier")
+    if type(origin) is not PlannedGenesisOrigin:
+        raise TypeError("crosswalk check requires the planned genesis origin")
+    if type(checked_origin) is not CheckedFinlandBaseOrigin:
+        raise TypeError("crosswalk check requires the checked original origin")
+    if type(fpcp_account) is not FragmentProgrammeClaimAccount:
+        raise TypeError("crosswalk check requires the exact FCPS account")
+    if base.statute_id != checked_origin.work_id:
+        raise ValueError("crosswalk base statute differs from the checked origin")
+
+    violations: list[str] = []
+    if origin.programme_reference_root != checked_origin.programme.reference_root:
+        violations.append("programme_reference_mismatch")
+    if checked_origin.programme.fpcp_account_root != fpcp_account.account_root:
+        violations.append("fpcp_account_root_mismatch")
+    if crosswalk.origin_root != origin.origin_root:
+        violations.append("origin_root_mismatch")
+    if crosswalk.checked_origin_root != checked_origin.origin_root:
+        violations.append("checked_origin_root_mismatch")
+    if crosswalk.fpcp_account_root != fpcp_account.account_root:
+        violations.append("fpcp_account_root_mismatch")
+    if crosswalk.member_population_root != origin.member_population_root:
+        violations.append("member_population_root_mismatch")
+    if crosswalk.base_statute_id != base.statute_id:
+        violations.append("base_statute_id_mismatch")
+
+    admitted, withheld_refs = genesis_member_temporal_population_from_fpcp(
+        fpcp_account
+    )
+    admitted_by_member = {binding.member_ref: binding for binding in admitted}
+    withheld_set = set(withheld_refs)
+    if withheld_set != {member.member_ref for member in origin.withheld_members}:
+        violations.append("withheld_population_mismatch")
+    bundle_by_member = {
+        bundle.summary_evidence_root: bundle
+        for bundle in fpcp_account.member_bundles
+        if bundle.summary_evidence_root is not None
+    }
+    section_by_occurrence = {
+        section.section_occurrence_id: section
+        for section in checked_origin.sections
+    }
+    identifiers_by_occurrence = {
+        section.section_occurrence_id: identifiers
+        for section, identifiers in zip(
+            checked_origin.sections,
+            checked_origin.section_identifiers,
+            strict=True,
+        )
+    }
+    wave_by_member = {
+        member_ref: wave.instant
+        for wave in origin.waves
+        for member_ref in wave.member_refs
+    }
+    seed_nodes = _iter_timeline_base_seed_nodes(base)
+    eid_entries: dict[str, list[tuple[LegalAddress, IRNode]]] = {}
+    for address, node in seed_nodes:
+        eid = node.attrs.get("eId")
+        if type(eid) is str:
+            eid_entries.setdefault(eid, []).append(
+                (_normalize_seed_address(address, label_norm), node)
+            )
+
+    binding_by_member: dict[str, GenesisBaseSeedLocusBinding] = {}
+    binding_addresses: list[LegalAddress] = []
+    for binding in crosswalk.bindings:
+        if binding.member_ref in binding_by_member:
+            violations.append(
+                f"duplicate_member_binding:{binding.member_ref}"
+            )
+            continue
+        binding_by_member[binding.member_ref] = binding
+        binding_addresses.append(binding.base_seed_address)
+        if binding.member_ref not in origin.member_refs:
+            violations.append(
+                f"binding_unknown_member:{binding.member_ref}"
+            )
+        if wave_by_member.get(binding.member_ref) != binding.wave_instant:
+            violations.append(
+                f"binding_wave_instant_mismatch:{binding.member_ref}"
+            )
+        if binding.member_ref in withheld_set:
+            violations.append(
+                f"withheld_member_has_locus:{binding.member_ref}"
+            )
+        admitted_binding = admitted_by_member.get(binding.member_ref)
+        if admitted_binding is None:
+            violations.append(
+                f"binding_missing_fpcp_date:{binding.member_ref}"
+            )
+        elif admitted_binding.calendar_date != binding.wave_instant:
+            violations.append(
+                f"binding_fpcp_date_disagrees:{binding.member_ref}"
+            )
+        bundle = bundle_by_member.get(binding.member_ref)
+        if bundle is None:
+            violations.append(
+                f"binding_missing_fpcp_bundle:{binding.member_ref}"
+            )
+            continue
+        section = section_by_occurrence.get(bundle.source_section_occurrence_id)
+        if section is None:
+            violations.append(
+                f"binding_unknown_section_occurrence:{binding.member_ref}"
+            )
+            continue
+        if (
+            binding.source_section_occurrence_id
+            != bundle.source_section_occurrence_id
+            or binding.section_eid != section.section_eid
+        ):
+            violations.append(
+                f"binding_section_identity_mismatch:{binding.member_ref}"
+            )
+        entries = eid_entries.get(binding.section_eid)
+        if entries is None or len(entries) != 1:
+            violations.append(
+                f"binding_section_eid_not_unique:{binding.section_eid}"
+            )
+            continue
+        address, node = entries[0]
+        if not _checked_section_matches_base_node(
+            section,
+            identifiers_by_occurrence[bundle.source_section_occurrence_id],
+            node,
+        ):
+            violations.append(
+                f"binding_section_content_mismatch:{binding.member_ref}"
+            )
+        if address != binding.base_seed_address:
+            violations.append(
+                f"binding_address_mismatch:{binding.member_ref}"
+            )
+        content_root = irnode_content_hash(node)
+        if content_root != binding.base_seed_content_root:
+            violations.append(
+                f"binding_content_root_mismatch:{binding.member_ref}"
+            )
+        if (
+            _genesis_base_seed_row_root(
+                address,
+                content_root=content_root,
+            )
+            != binding.base_seed_row_root
+        ):
+            violations.append(
+                f"binding_row_root_mismatch:{binding.member_ref}"
+            )
+
+    expected_bound = set(origin.member_refs) - withheld_set
+    if set(binding_by_member) != expected_bound:
+        violations.append("binding_member_population_not_total")
+    if set(admitted_by_member) != expected_bound:
+        violations.append("fcps_admitted_member_population_mismatch")
+    checked_eids = [section.section_eid for section in checked_origin.sections]
+    base_section_eids = {
+        eid
+        for _address, node in seed_nodes
+        if node.kind is IRNodeKind.SECTION
+        for eid in (node.attrs.get("eId"),)
+        if type(eid) is str
+    }
+    if (
+        len({binding.section_eid for binding in crosswalk.bindings})
+        != len(crosswalk.bindings)
+        or {binding.section_eid for binding in crosswalk.bindings}
+        != set(checked_eids)
+        or base_section_eids != set(checked_eids)
+    ):
+        violations.append("checked_section_coverage_mismatch")
+
+    for index in range(len(binding_addresses)):
+        for other_index in range(index + 1, len(binding_addresses)):
+            left = binding_addresses[index]
+            right = binding_addresses[other_index]
+            if left == right:
+                violations.append(
+                    "binding_address_duplicate:"
+                    f"{crosswalk.bindings[index].member_ref}:"
+                    f"{crosswalk.bindings[other_index].member_ref}"
+                )
+            elif _address_is_prefix(left, right) or _address_is_prefix(right, left):
+                violations.append(
+                    "binding_address_overlap:"
+                    f"{crosswalk.bindings[index].member_ref}:"
+                    f"{crosswalk.bindings[other_index].member_ref}"
+                )
+
+    covered_loci = 0
+    for address, node in seed_nodes:
+        descendants = tuple(
+            bound
+            for bound in binding_addresses
+            if _address_is_prefix(bound, address)
+        )
+        ancestors = tuple(
+            bound
+            for bound in binding_addresses
+            if _address_is_prefix(address, bound)
+        )
+        if len(descendants) > 1:
+            violations.append(
+                "base_seed_locus_overlap:"
+                + "/".join(f"{kind}:{label}" for kind, label in address.path)
+            )
+            continue
+        if node.kind is IRNodeKind.SECTION:
+            if address in binding_addresses or len(descendants) == 1:
+                covered_loci += 1
+                continue
+            if ancestors:
+                violations.append(
+                    "nested_section_unbound:"
+                    + "/".join(f"{kind}:{label}" for kind, label in address.path)
+                )
+                continue
+            violations.append(
+                "section_locus_uncovered:"
+                + "/".join(f"{kind}:{label}" for kind, label in address.path)
+            )
+            continue
+        if descendants or ancestors:
+            covered_loci += 1
+            continue
+        violations.append(
+            "base_seed_locus_unclassified:"
+            + "/".join(f"{kind}:{label}" for kind, label in address.path)
+        )
+    if covered_loci == 0:
+        violations.append("base_seed_locus_population_empty")
+
+    rows = _timeline_base_seed_rows(base, label_norm=label_norm)
+    if crosswalk.base_seed_address_root != _timeline_input_rows_root(
+        _FI_GENESIS_BASE_SEED_ADDRESS_ROOT_DOMAIN,
+        rows,
+    ):
+        violations.append("base_seed_address_root_mismatch")
+    if crosswalk.crosswalk_root != _genesis_base_seed_crosswalk_root(
+        origin_root=crosswalk.origin_root,
+        checked_origin_root=crosswalk.checked_origin_root,
+        fpcp_account_root=crosswalk.fpcp_account_root,
+        member_population_root=crosswalk.member_population_root,
+        base_statute_id=crosswalk.base_statute_id,
+        base_seed_address_root=crosswalk.base_seed_address_root,
+        bindings=crosswalk.bindings,
+    ):
+        violations.append("crosswalk_root_mismatch")
+    return tuple(violations)
+
+
+FI_GENESIS_BASE_SEED_PROJECTION_PROFILE_ID = (
+    "fi.genesis_base_seed_projection_receipt.v1"
+)
+_FI_GENESIS_BASE_SEED_PROJECTION_DOMAIN = (
+    "lawvm.fi.genesis_base_seed_projection_receipt.v1"
+)
+_FI_GENESIS_BASE_SEED_PROJECTION_RESIDUALS_DOMAIN = (
+    "lawvm.fi.genesis_base_seed_projection_residuals.v1"
+)
+
+
+def _genesis_base_seed_projection_receipt_root(
+    *,
+    origin_root: str,
+    crosswalk_root: str,
+    base_statute_id: str,
+    input_account_root: str,
+    base_root: str,
+    base_seed_account_root: str,
+    base_seed_address_root: str,
+    base_seed_address_count: int,
+    seeded_occurrence_roots: tuple[str, ...],
+    seed_status: str,
+    residuals_root: str,
+) -> str:
+    return leaf_hash(
+        _FI_GENESIS_BASE_SEED_PROJECTION_DOMAIN,
+        {
+            "profile_id": FI_GENESIS_BASE_SEED_PROJECTION_PROFILE_ID,
+            "origin_root": origin_root,
+            "crosswalk_root": crosswalk_root,
+            "base_statute_id": base_statute_id,
+            "input_account_root": input_account_root,
+            "base_root": base_root,
+            "base_seed_account_root": base_seed_account_root,
+            "base_seed_address_root": base_seed_address_root,
+            "base_seed_address_count": base_seed_address_count,
+            "seeded_occurrence_roots": list(seeded_occurrence_roots),
+            "seed_status": seed_status,
+            "residuals_root": residuals_root,
+        },
+    )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class GenesisBaseSeedProjectionReceipt:
+    """Evidence that the genesis crosswalk and incumbent base seed agree."""
+
+    profile_id: str
+    origin_root: str
+    crosswalk_root: str
+    base_statute_id: str
+    input_account_root: str
+    base_root: str
+    base_seed_account_root: str
+    base_seed_address_root: str
+    base_seed_address_count: int
+    seeded_occurrence_roots: tuple[str, ...]
+    seed_status: str
+    residuals_root: str
+    receipt_root: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        if self.profile_id != FI_GENESIS_BASE_SEED_PROJECTION_PROFILE_ID:
+            raise ValueError("genesis base-seed projection profile")
+        for name, value in (
+            ("origin_root", self.origin_root),
+            ("crosswalk_root", self.crosswalk_root),
+            ("input_account_root", self.input_account_root),
+            ("base_root", self.base_root),
+            ("base_seed_account_root", self.base_seed_account_root),
+            ("base_seed_address_root", self.base_seed_address_root),
+            ("residuals_root", self.residuals_root),
+        ):
+            if not _exact_genesis_root(value):
+                raise ValueError(
+                    f"genesis base-seed projection {name} must be a sha256 root"
+                )
+        if type(self.base_statute_id) is not str or not self.base_statute_id.strip():
+            raise ValueError(
+                "genesis base-seed projection statute id must be non-empty text"
+            )
+        if (
+            type(self.base_seed_address_count) is not int
+            or self.base_seed_address_count < 0
+        ):
+            raise ValueError(
+                "genesis base-seed projection count must be non-negative"
+            )
+        if self.seed_status not in {"complete", "degraded", "unavailable"}:
+            raise ValueError("genesis base-seed projection seed status")
+        if type(self.seeded_occurrence_roots) is not tuple or any(
+            not _exact_genesis_root(root)
+            for root in self.seeded_occurrence_roots
+        ):
+            raise TypeError(
+                "genesis base-seed projection occurrence roots must be exact roots"
+            )
+        object.__setattr__(
+            self,
+            "receipt_root",
+            _genesis_base_seed_projection_receipt_root(
+                origin_root=self.origin_root,
+                crosswalk_root=self.crosswalk_root,
+                base_statute_id=self.base_statute_id,
+                input_account_root=self.input_account_root,
+                base_root=self.base_root,
+                base_seed_account_root=self.base_seed_account_root,
+                base_seed_address_root=self.base_seed_address_root,
+                base_seed_address_count=self.base_seed_address_count,
+                seeded_occurrence_roots=self.seeded_occurrence_roots,
+                seed_status=self.seed_status,
+                residuals_root=self.residuals_root,
+            ),
+        )
+
+
+def build_finland_genesis_base_seed_projection_receipt(
+    crosswalk: GenesisBaseSeedLocusCrosswalk,
+    *,
+    base: "IRStatute",
+    base_seed_account: "TimelineBaseSeedAccount",
+) -> GenesisBaseSeedProjectionReceipt:
+    """Bind the crosswalk to the incumbent timeline base-seed account."""
+    from lawvm.core.timeline_results import TimelineBaseSeedAccount
+
+    if type(crosswalk) is not GenesisBaseSeedLocusCrosswalk:
+        raise TypeError("projection receipt requires the exact crosswalk")
+    if type(base_seed_account) is not TimelineBaseSeedAccount:
+        raise TypeError(
+            "projection receipt requires the exact base-seed account"
+        )
+    if crosswalk.base_statute_id != base_seed_account.base_statute_id:
+        raise ValueError("crosswalk and base-seed account name different statutes")
+    if (
+        crosswalk.base_seed_address_root
+        != base_seed_account.seeded_address_root
+    ):
+        raise ValueError("crosswalk address root differs from the base-seed account")
+    expected_base_root, expected_title_root, expected_supplements_root = (
+        _expected_base_seed_statute_roots(base)
+    )
+    if base_seed_account.base_root != expected_base_root:
+        raise ValueError("base-seed account base root differs from the statute")
+    if base_seed_account.title_root != expected_title_root:
+        raise ValueError("base-seed account title root differs from the statute")
+    if base_seed_account.supplements_root != expected_supplements_root:
+        raise ValueError(
+            "base-seed account supplements root differs from the statute"
+        )
+    residuals_root = leaf_hash(
+        _FI_GENESIS_BASE_SEED_PROJECTION_RESIDUALS_DOMAIN,
+        [residual.to_wire() for residual in base_seed_account.residuals],
+    )
+    return GenesisBaseSeedProjectionReceipt(
+        profile_id=FI_GENESIS_BASE_SEED_PROJECTION_PROFILE_ID,
+        origin_root=crosswalk.origin_root,
+        crosswalk_root=crosswalk.crosswalk_root,
+        base_statute_id=crosswalk.base_statute_id,
+        input_account_root=base_seed_account.input_account_root,
+        base_root=base_seed_account.base_root,
+        base_seed_account_root=base_seed_account.account_root,
+        base_seed_address_root=crosswalk.base_seed_address_root,
+        base_seed_address_count=base_seed_account.seeded_address_count,
+        seeded_occurrence_roots=base_seed_account.seeded_occurrence_roots,
+        seed_status=base_seed_account.seed_status,
+        residuals_root=residuals_root,
+    )
+
+
+def check_finland_genesis_base_seed_projection_receipt(
+    receipt: GenesisBaseSeedProjectionReceipt,
+    crosswalk: GenesisBaseSeedLocusCrosswalk,
+    *,
+    base: "IRStatute",
+    base_seed_account: "TimelineBaseSeedAccount",
+    label_norm: Callable[[str], str] | None = fi_label_norm,
+) -> tuple[str, ...]:
+    """Recompute the projection receipt from the base and incumbent account."""
+    from lawvm.core.timeline_identity import timeline_identity_hash
+    from lawvm.core.timeline_occurrence import (
+        _timeline_base_seed_rows,
+        _timeline_input_rows_root,
+    )
+    from lawvm.core.timeline_results import TimelineBaseSeedAccount
+
+    if type(receipt) is not GenesisBaseSeedProjectionReceipt:
+        raise TypeError("projection check requires its exact receipt")
+    if type(crosswalk) is not GenesisBaseSeedLocusCrosswalk:
+        raise TypeError("projection check requires the exact crosswalk")
+    if type(base_seed_account) is not TimelineBaseSeedAccount:
+        raise TypeError(
+            "projection check requires the exact base-seed account"
+        )
+
+    violations: list[str] = []
+    if receipt.origin_root != crosswalk.origin_root:
+        violations.append("receipt_origin_root_mismatch")
+    if receipt.crosswalk_root != crosswalk.crosswalk_root:
+        violations.append("receipt_crosswalk_root_mismatch")
+    if receipt.base_statute_id != base.statute_id:
+        violations.append("receipt_base_statute_id_mismatch")
+    if receipt.base_statute_id != base_seed_account.base_statute_id:
+        violations.append("account_base_statute_id_mismatch")
+    if receipt.base_seed_account_root != base_seed_account.account_root:
+        violations.append("receipt_base_seed_account_root_mismatch")
+    if receipt.input_account_root != base_seed_account.input_account_root:
+        violations.append("receipt_input_account_root_mismatch")
+    if receipt.base_root != base_seed_account.base_root:
+        violations.append("receipt_base_root_mismatch")
+    residuals_root = leaf_hash(
+        _FI_GENESIS_BASE_SEED_PROJECTION_RESIDUALS_DOMAIN,
+        [residual.to_wire() for residual in base_seed_account.residuals],
+    )
+    if receipt.seed_status != base_seed_account.seed_status:
+        violations.append("receipt_seed_status_mismatch")
+    if receipt.residuals_root != residuals_root:
+        violations.append("receipt_residuals_root_mismatch")
+
+    expected_base_root, expected_title_root, expected_supplements_root = (
+        _expected_base_seed_statute_roots(base)
+    )
+    if base_seed_account.base_root != expected_base_root:
+        violations.append("account_base_root_mismatch")
+    if base_seed_account.title_root != expected_title_root:
+        violations.append("account_title_root_mismatch")
+    if base_seed_account.supplements_root != expected_supplements_root:
+        violations.append("account_supplements_root_mismatch")
+
+    rows = _timeline_base_seed_rows(base, label_norm=label_norm)
+    expected_address_root = _timeline_input_rows_root(
+        _FI_GENESIS_BASE_SEED_ADDRESS_ROOT_DOMAIN,
+        rows,
+    )
+    expected_occurrence_roots = tuple(
+        timeline_identity_hash(row) for row in rows
+    )
+    if base_seed_account.seeded_address_root != expected_address_root:
+        violations.append("account_seeded_address_root_mismatch")
+    if base_seed_account.seeded_address_count != len(rows):
+        violations.append("account_seeded_address_count_mismatch")
+    if base_seed_account.seeded_occurrence_roots != expected_occurrence_roots:
+        violations.append("account_seeded_occurrence_roots_mismatch")
+    if crosswalk.base_seed_address_root != expected_address_root:
+        violations.append("crosswalk_address_root_mismatch")
+    if receipt.base_seed_address_root != expected_address_root:
+        violations.append("receipt_address_root_mismatch")
+    if receipt.base_seed_address_count != len(rows):
+        violations.append("receipt_address_count_mismatch")
+    if receipt.seeded_occurrence_roots != expected_occurrence_roots:
+        violations.append("receipt_occurrence_roots_mismatch")
+    if receipt.receipt_root != _genesis_base_seed_projection_receipt_root(
+        origin_root=receipt.origin_root,
+        crosswalk_root=receipt.crosswalk_root,
+        base_statute_id=receipt.base_statute_id,
+        input_account_root=receipt.input_account_root,
+        base_root=receipt.base_root,
+        base_seed_account_root=receipt.base_seed_account_root,
+        base_seed_address_root=receipt.base_seed_address_root,
+        base_seed_address_count=receipt.base_seed_address_count,
+        seeded_occurrence_roots=receipt.seeded_occurrence_roots,
+        seed_status=receipt.seed_status,
+        residuals_root=receipt.residuals_root,
+    ):
+        violations.append("receipt_root_mismatch")
+    return tuple(violations)
 
 
 def _missing_replay_base_operand(origin_root: object) -> "BaseOriginUnavailable":
