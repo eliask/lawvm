@@ -1463,7 +1463,8 @@ def build_attachment_ir_supplements(
     """Fetch and parse each attachment PDF into LawVM IR.
 
     For each link: read attachment bytes via ``cs.read_attachment_media``,
-    extract layout via ``pdfplumber`` (tables/footnotes/body-separation),
+    verify any checked-in canonical IR against the selected bytes' digest,
+    then extract layout via ``pdfplumber`` (tables/footnotes/body-separation),
     parse to IR via ``layout_to_ir_node``. Falls back to ``pdftotext`` +
     ``pdf_text_to_ir_node`` when pdfplumber fails — the pdftotext path
     doesn't produce TABLE/ROW/CELL structure but still builds a typed IR
@@ -1505,25 +1506,43 @@ def build_attachment_ir_supplements(
         source_ref = f"{source_ref_prefix}/{link.pdf_name}" if source_ref_prefix else link.pdf_name
 
         # The checked-in canonical IR is the authoritative projection artifact.
-        # Consult it before fetching the PDF so a normal replay/show path never
-        # re-extracts a source that has already been qualified (§2.7, SDOC-11).
+        # Verify the selected media bytes against its recorded digest before
+        # using it; a stale/mismatched artifact falls back to parsing the
+        # current bytes. This avoids re-extraction without letting trusted IR
+        # outrun the exact source.
         canonical = load_attachment_ir_record(sid, link.pdf_name)
-        if canonical is not None:
-            supplements.append(
-                _supplement(
-                    pdf_name=link.pdf_name,
-                    ir=canonical.ir,
-                    source_ref=_qualified_source_ref(
-                        canonical.source_ref,
-                        source_ref_prefix,
-                    ),
-                    recorded_source_digest=canonical.pdf_sha256,
-                    extraction_method=canonical.extraction_method,
-                )
-            )
-            continue
-
         pdf_bytes = cs.read_attachment_media(sid, link.pdf_name)
+        if canonical is not None:
+            if (
+                pdf_bytes
+                and canonical.pdf_sha256
+                and hashlib.sha256(pdf_bytes).hexdigest()
+                != canonical.pdf_sha256
+            ):
+                # The checked-in IR describes a different artifact than the
+                # bytes this attempt selected. Do not let trusted IR outrun
+                # the exact source; parse the current bytes below.
+                canonical = None
+            else:
+                supplements.append(
+                    _supplement(
+                        pdf_name=link.pdf_name,
+                        ir=canonical.ir,
+                        source_ref=_qualified_source_ref(
+                            canonical.source_ref,
+                            source_ref_prefix,
+                        ),
+                        source_digest=(
+                            hashlib.sha256(pdf_bytes).hexdigest()
+                            if pdf_bytes
+                            else ""
+                        ),
+                        recorded_source_digest=canonical.pdf_sha256,
+                        extraction_method=canonical.extraction_method,
+                    )
+                )
+                continue
+
         if not pdf_bytes:
             continue
 

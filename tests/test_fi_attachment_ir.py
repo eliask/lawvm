@@ -230,9 +230,11 @@ def test_liite_without_osa_auto_creates_appendix() -> None:
     assert schedule.label == "liite_1"
 
 
-def test_attachment_builder_prefers_checked_in_ir_without_media_read(monkeypatch) -> None:
-    """A qualified attachment projection must not reparse its PDF on load."""
+def test_attachment_builder_prefers_checked_in_ir_without_reparse(monkeypatch) -> None:
+    """A digest-matching qualified projection must not reparse its PDF on load."""
     canonical = IRNode(kind=IRNodeKind.HCONTAINER, text="canonical attachment")
+    pdf_bytes = b"canonical-pdf"
+    digest = hashlib.sha256(pdf_bytes).hexdigest()
     monkeypatch.setattr(
         "lawvm.finland.ir_serialize.load_attachment_ir_record",
         lambda sid, pdf_name: AttachmentIRRecord(
@@ -240,7 +242,7 @@ def test_attachment_builder_prefers_checked_in_ir_without_media_read(monkeypatch
             pdf_name=pdf_name,
             ir=canonical,
             source_ref="4484.pdf",
-            pdf_sha256="a" * 64,
+            pdf_sha256=digest,
             extraction_method="pdftotext",
         )
         if (sid, pdf_name) == ("2002/1248", "4484.pdf")
@@ -249,7 +251,7 @@ def test_attachment_builder_prefers_checked_in_ir_without_media_read(monkeypatch
 
     class Corpus:
         def read_attachment_media(self, _sid: str, _pdf_name: str) -> bytes:
-            pytest.fail("canonical attachment IR should bypass PDF media reads")
+            return pdf_bytes
 
     result = build_attachment_ir_supplements(
         cs=Corpus(),
@@ -261,9 +263,45 @@ def test_attachment_builder_prefers_checked_in_ir_without_media_read(monkeypatch
     assert len(result) == 1
     assert result[0].ir is canonical
     assert result[0].source_ref == "finlex://sd-cons/2002/1248/media/4484.pdf"
-    assert result[0].recorded_source_digest == "a" * 64
-    assert result[0].source_digest == ""
+    assert result[0].recorded_source_digest == digest
+    assert result[0].source_digest == digest
     assert result[0].extraction_method == "pdftotext"
+
+
+def test_attachment_builder_refuses_stale_canonical_ir(monkeypatch) -> None:
+    """A canonical IR whose recorded digest differs cannot outrun current bytes."""
+    canonical = IRNode(kind=IRNodeKind.HCONTAINER, text="stale canonical attachment")
+    parsed = IRNode(kind=IRNodeKind.HCONTAINER, text="current attachment")
+    pdf_bytes = b"current-pdf"
+    monkeypatch.setattr(
+        "lawvm.finland.ir_serialize.load_attachment_ir_record",
+        lambda _sid, _pdf_name: AttachmentIRRecord(
+            statute_id="2002/1248",
+            pdf_name="4484.pdf",
+            ir=canonical,
+            source_ref="4484.pdf",
+            pdf_sha256="a" * 64,
+            extraction_method="pdftotext",
+        ),
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.ir_serialize.load_cached_ir",
+        lambda value: (parsed, {"pdf_text_length": 15}) if value == pdf_bytes else None,
+    )
+
+    class Corpus:
+        def read_attachment_media(self, _sid: str, _pdf_name: str) -> bytes:
+            return pdf_bytes
+
+    result = build_attachment_ir_supplements(
+        cs=Corpus(),
+        sid="2002/1248",
+        links=[AttachmentPDFLink("4484.pdf", "media/4484.pdf", "Liite")],
+    )
+
+    assert result[0].ir is parsed
+    assert result[0].ir is not canonical
+    assert result[0].source_digest == hashlib.sha256(pdf_bytes).hexdigest()
 
 
 def test_attachment_builder_uses_content_addressed_runtime_ir(monkeypatch) -> None:
