@@ -162,6 +162,12 @@ if TYPE_CHECKING:
         TimelineCompilationResult,
         VerifiedTimelineCompilation,
     )
+    from lawvm.finland.enactment_genesis.account import (
+        InterpretationResidualWitnessRow,
+    )
+    from lawvm.finland.transparent_direct_section_family_assembly import (
+        DocumentaryOutsideValueResidual,
+    )
     from lawvm.finland.ops import LawLevelTextPatchApplyObservation
     from lawvm.core.stage_result import StageResult
     from lawvm.finland.ops import ResolvedOp
@@ -849,6 +855,16 @@ class ReplayProducts:
     # attachments, value root) with its cut and relations. ``materialized_state``
     # is then the body-only projection of ``selected_legal_state.value``.
     selected_legal_state: "MaterializationCompleted | None" = None
+    # Evidence only: the transparent-family gate's outside-fragment population
+    # for the served selected-state value. ``documentary`` rows are outside the
+    # value; any row outside that subset is an unresolved obligation and blocks
+    # the private history. Neither tuple authorizes mutation or serving.
+    selected_legal_state_residuals: tuple[
+        "InterpretationResidualWitnessRow", ...
+    ] = ()
+    selected_legal_state_documentary_residuals: tuple[
+        "DocumentaryOutsideValueResidual", ...
+    ] = ()
     fold_timeline_authority_residuals: tuple[
         "FoldTimelineAuthorityResidual", ...
     ] = ()
@@ -4789,6 +4805,36 @@ def selected_legal_state_projection(
                 "body": _irnode_payload(attachment),
             }
             for attachment in value.attachments
+        ],
+    }
+
+
+def selected_legal_state_residual_projection(
+    *,
+    outside_fragment_residuals: tuple[
+        "InterpretationResidualWitnessRow", ...
+    ],
+    documentary_outside_value_residuals: tuple[
+        "DocumentaryOutsideValueResidual", ...
+    ],
+) -> dict[str, JsonValue]:
+    """Project the served value's outside-fragment residual account.
+
+    The typed rows remain on ``ReplayProducts``. This projection gives a CLI or
+    report consumer the exact counts and residual roots without turning benign
+    documentary rows into violations.
+    """
+    outside_count = len(outside_fragment_residuals)
+    documentary_count = len(documentary_outside_value_residuals)
+    return {
+        "outside_fragment_count": outside_count,
+        "documentary_outside_value_count": documentary_count,
+        "unresolved_outside_fragment_count": outside_count - documentary_count,
+        "outside_fragment_roots": [
+            row.residual_root for row in outside_fragment_residuals
+        ],
+        "documentary_outside_value_roots": [
+            row.residual_root for row in documentary_outside_value_residuals
         ],
     }
 

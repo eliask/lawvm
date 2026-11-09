@@ -16816,11 +16816,27 @@ def _main_impl() -> None:
                 if served_value is not None:
                     from lawvm.finland.replay_products import (
                         selected_legal_state_projection,
+                        selected_legal_state_residual_projection,
                     )
 
                     served = selected_legal_state_projection(served_value)
                     meta["title"] = served["title"] or ""
                     meta["selected_legal_state"] = served
+                    products = getattr(result, "products", None)
+                    meta["selected_legal_state_residuals"] = (
+                        selected_legal_state_residual_projection(
+                            outside_fragment_residuals=getattr(
+                                products,
+                                "selected_legal_state_residuals",
+                                (),
+                            ),
+                            documentary_outside_value_residuals=getattr(
+                                products,
+                                "selected_legal_state_documentary_residuals",
+                                (),
+                            ),
+                        )
+                    )
                     cut = getattr(served_outcome, "cut", None)
                     if cut is not None:
                         meta["selected_legal_state_cut"] = {
@@ -16881,6 +16897,21 @@ def _main_impl() -> None:
                         print(f"Title: {served['title'] or ''}")
                         print(f"Selected legal state: {served['value_root']}")
                         print(f"Attachments: {len(served_value.attachments)}")
+                        products = getattr(result, "products", None)
+                        outside = getattr(
+                            products, "selected_legal_state_residuals", ()
+                        )
+                        documentary = getattr(
+                            products,
+                            "selected_legal_state_documentary_residuals",
+                            (),
+                        )
+                        print(
+                            "Outside residuals: "
+                            f"{len(documentary)} documentary, "
+                            f"{len(outside)} total, "
+                            f"{len(outside) - len(documentary)} unresolved"
+                        )
                     else:
                         print(f"Title: {result.title}")
                     section_views = _replay_section_views(result.ir, result.timelines)

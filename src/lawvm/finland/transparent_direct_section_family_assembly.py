@@ -927,7 +927,7 @@ def protected_family_may_compile_private_history(
         # unresolved. Documentary rows are outside the value; every other row
         # remains an unaccounted obligation that a served FULL_WORK value would
         # silently discard.
-        and evaluation.outside_fragment_residual_count
+        and len(evaluation.outside_fragment_residuals)
         == len(evaluation.documentary_outside_value_residuals)
         # The private history compile seeds the whole checked base at one
         # source-owned instant.  Without that single checked commencement the

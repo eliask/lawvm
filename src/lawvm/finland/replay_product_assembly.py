@@ -135,14 +135,14 @@ class ReplayProductAssemblyRequest:
 def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayProducts:
     """Build, normalize, patch, and optionally validate replay products.
 
-    Subjects on the transparent direct-section family route (including
-    route-unknown protective non-positive) refuse typed assembly admission
-    before ``build_replay_products`` without fold-backed materialization.
-    Protection is owned by the exact typed route: there is no caller
-    enable/disable escape that restores predecessors for a protected subject.
-    Independently established outside-family subjects continue on the
-    predecessor path. Serving activation and positive assembly remain
-    unauthorized.
+    Subjects on the transparent direct-section family route attempt a private
+    verified-history build. When the existing selected-cut owner produces a
+    completed value that its independent checker accepts, that value is served
+    whole; a non-positive or checker-disagreeing route still refuses typed
+    assembly admission before fold-backed materialization. Protection is owned
+    by the exact typed route: there is no caller enable/disable escape that
+    restores predecessors for a protected subject. Independently established
+    outside-family subjects continue on the predecessor path.
     """
     if type(request.profile) is not ReplayProfile:
         raise TypeError("parent population requires the exact maintained ReplayProfile")
@@ -387,7 +387,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         private_products: ReplayProducts | None = None
         try:
             private_products = _build_products(
-                build_full_products=False,
+                build_full_products=request.build_full_products,
                 parent_check_result_out=private_parent_check_results,
                 parent_receiving_input_out=private_parent_receiving_inputs,
                 timeline_compilation_out=private_history,
@@ -474,6 +474,12 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                     outcome=served,
                 ),
                 selected_legal_state=served,
+                selected_legal_state_residuals=(
+                    evaluation.outside_fragment_residuals
+                ),
+                selected_legal_state_documentary_residuals=(
+                    evaluation.documentary_outside_value_residuals
+                ),
             )
             request.signals.findings.extend(
                 timeline_issues_to_findings(
