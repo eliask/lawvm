@@ -156,7 +156,11 @@ def project_replay_products(request: ReplayProductProjectionRequest) -> ReplayPr
         request.ctx,
         products,
         statute_id=request.parent_id,
-        deep_materialization_check=request.debug_enabled,
+        # The deep re-materialization check is a diagnostic, not an
+        # eligibility premise. It cannot run while the product carries a
+        # required-effect influence account, and enabling DEBUG must not add a
+        # blocking finding or change the strict verdict.
+        deep_materialization_check=False,
     )
     if request.replay_meta_out is not None and product_violations:
         request.replay_meta_out["product_invariant_violations"] = list(product_violations)
@@ -190,6 +194,22 @@ def project_replay_products(request: ReplayProductProjectionRequest) -> ReplayPr
     if request.debug_enabled:
         for violation in product_violations:
             request.debug_log("  PRODUCT INVARIANT: %s", violation)
+        deep_diagnostics = [
+            violation
+            for violation in validate_replay_products(
+                request.ctx,
+                products,
+                statute_id=request.parent_id,
+                deep_materialization_check=True,
+            )
+            if violation not in product_violations
+        ]
+        if deep_diagnostics and request.replay_meta_out is not None:
+            request.replay_meta_out["debug_deep_materialization_diagnostics"] = list(
+                deep_diagnostics
+            )
+        for violation in deep_diagnostics:
+            request.debug_log("  DEEP MATERIALIZATION DIAGNOSTIC: %s", violation)
 
     if request.replay_meta_out is not None:
         record_replay_profile(request.replay_meta_out, FI_MATERIALIZED_PRODUCT_SURFACE)
