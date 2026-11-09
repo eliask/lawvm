@@ -1203,6 +1203,35 @@ def _attachment_parse_accounting(
     )
 
 
+def _attachment_content_evidence_from_parsed(
+    *,
+    text: str,
+    pdf_bytes: bytes,
+    pdf_name: str,
+    attachment_label: str,
+    source_locator: str,
+    parse_rule: AttachmentTextParseRule,
+    ir: IRNode,
+) -> AttachmentContentEvidence | AttachmentAcquisitionUnavailable:
+    """Build evidence from already-derived text/IR without re-parsing."""
+    violations = check_attachment_text_accounting(text, ir)
+    if violations:
+        return AttachmentAcquisitionUnavailable(
+            reason=AttachmentAcquisitionUnavailableReason.UNOWNED_INPUT_LINE,
+            detail="; ".join(violations[:5]),
+        )
+    return AttachmentContentEvidence(
+        pdf_name=pdf_name,
+        attachment_label=attachment_label,
+        source_locator=source_locator,
+        source_digest=hashlib.sha256(pdf_bytes).hexdigest(),
+        text_digest=hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        parse_rule=parse_rule,
+        ir=ir,
+        accounting=_attachment_parse_accounting(text, ir),
+    )
+
+
 def build_attachment_content_evidence(
     *,
     text: str,
@@ -1252,21 +1281,14 @@ def build_attachment_content_evidence(
         source_ref=source_locator,
         attachment_label=attachment_label,
     )
-    violations = check_attachment_text_accounting(text, ir)
-    if violations:
-        return AttachmentAcquisitionUnavailable(
-            reason=AttachmentAcquisitionUnavailableReason.UNOWNED_INPUT_LINE,
-            detail="; ".join(violations[:5]),
-        )
-    return AttachmentContentEvidence(
+    return _attachment_content_evidence_from_parsed(
+        text=text,
+        pdf_bytes=pdf_bytes,
         pdf_name=pdf_name,
         attachment_label=attachment_label,
         source_locator=source_locator,
-        source_digest=hashlib.sha256(pdf_bytes).hexdigest(),
-        text_digest=hashlib.sha256(text.encode("utf-8")).hexdigest(),
         parse_rule=actual_rule,
         ir=ir,
-        accounting=_attachment_parse_accounting(text, ir),
     )
 
 
@@ -1438,6 +1460,8 @@ class AttachmentIRSupplement:
     """Canonical-store's recorded PDF digest; not verified against current bytes."""
     extraction_method: str = ""
     """Named producer of the IR, e.g. ``pdfplumber`` or ``pdftotext``."""
+    content_evidence: "AttachmentContentEvidence | None" = None
+    """Exact-source evidence for the text path, when that path produced it."""
 
     def __post_init__(self) -> None:
         if type(self.pdf_name) is not str or not self.pdf_name.strip():
@@ -1458,6 +1482,13 @@ class AttachmentIRSupplement:
                 )
         if type(self.extraction_method) is not str:
             raise TypeError("attachment supplement extraction method must be text")
+        if (
+            self.content_evidence is not None
+            and type(self.content_evidence) is not AttachmentContentEvidence
+        ):
+            raise TypeError(
+                "attachment supplement content evidence must be exact or None"
+            )
 
 
 def build_attachment_ir_supplements(
@@ -1497,6 +1528,7 @@ def build_attachment_ir_supplements(
         source_digest: str = "",
         recorded_source_digest: str = "",
         extraction_method: str = "",
+        content_evidence: "AttachmentContentEvidence | None" = None,
     ) -> AttachmentIRSupplement:
         return AttachmentIRSupplement(
             pdf_name=pdf_name,
@@ -1506,6 +1538,7 @@ def build_attachment_ir_supplements(
             source_digest=source_digest,
             recorded_source_digest=recorded_source_digest,
             extraction_method=extraction_method,
+            content_evidence=content_evidence,
         )
 
     supplements: list[AttachmentIRSupplement] = []
@@ -1604,6 +1637,15 @@ def build_attachment_ir_supplements(
             if not text:
                 continue
             ir = pdf_text_to_ir_node(text, source_ref=source_ref, attachment_label=link.label)
+            evidence = _attachment_content_evidence_from_parsed(
+                text=text,
+                pdf_bytes=pdf_bytes,
+                pdf_name=link.pdf_name,
+                attachment_label=link.label,
+                source_locator=source_ref,
+                parse_rule=_attachment_text_parse_rule(text),
+                ir=ir,
+            )
             store_cached_ir(
                 pdf_bytes,
                 ir,
@@ -1620,6 +1662,11 @@ def build_attachment_ir_supplements(
                     source_ref=source_ref,
                     source_digest=hashlib.sha256(pdf_bytes).hexdigest(),
                     extraction_method="pdftotext",
+                    content_evidence=(
+                        evidence
+                        if type(evidence) is AttachmentContentEvidence
+                        else None
+                    ),
                 )
             )
     return supplements

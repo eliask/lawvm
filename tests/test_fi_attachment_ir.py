@@ -304,6 +304,45 @@ def test_attachment_builder_refuses_stale_canonical_ir(monkeypatch) -> None:
     assert result[0].source_digest == hashlib.sha256(pdf_bytes).hexdigest()
 
 
+def test_attachment_builder_attaches_exact_source_evidence(monkeypatch) -> None:
+    """The pdftotext production path carries the typed content evidence."""
+    text = "Liite 1\n\nOTSikko\n\n1. Tekstiä."
+    pdf_bytes = b"fresh-pdf"
+    monkeypatch.setattr("lawvm.finland.ir_serialize.load_attachment_ir_record", lambda *_: None)
+    monkeypatch.setattr("lawvm.finland.ir_serialize.load_cached_ir", lambda *_: None)
+    monkeypatch.setattr(
+        "lawvm.finland.pdf_layout.extract_pdf_layout",
+        lambda _bytes: None,
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.pdf_text.pdf_to_text",
+        lambda _pdf: text,
+    )
+    monkeypatch.setattr(
+        "lawvm.finland.ir_serialize.store_cached_ir",
+        lambda *_args, **_kwargs: None,
+    )
+
+    class Corpus:
+        def read_attachment_media(self, _sid: str, _pdf_name: str) -> bytes:
+            return pdf_bytes
+
+    result = build_attachment_ir_supplements(
+        cs=Corpus(),
+        sid="2024/716",
+        links=[AttachmentPDFLink("8238.pdf", "media/8238.pdf", "Liite 1")],
+    )
+
+    assert len(result) == 1
+    evidence = result[0].content_evidence
+    assert type(evidence) is AttachmentContentEvidence
+    assert check_attachment_content_evidence(
+        evidence,
+        text=text,
+        pdf_bytes=pdf_bytes,
+    ).violations == ()
+
+
 def test_attachment_builder_uses_content_addressed_runtime_ir(monkeypatch) -> None:
     """A cached typed IR bypasses the expensive PDF layout producer."""
     parsed = IRNode(kind=IRNodeKind.HCONTAINER, text="cached attachment")
