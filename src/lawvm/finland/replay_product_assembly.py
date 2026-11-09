@@ -5,6 +5,7 @@ from typing import Any, Literal, cast
 from collections.abc import Callable
 
 from lawvm.core.ir import IRNode, IRStatute
+from lawvm.core.certificate_hashing import leaf_hash
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.effect_lifecycle import (
     append_unique_effect_lifecycle_events,
@@ -12,9 +13,11 @@ from lawvm.core.effect_lifecycle import (
     append_unique_effect_relations,
 )
 from lawvm.core.phase_result import Finding
+from lawvm.core.selected_legal_state_cut import MaterializationCompleted
 from lawvm.core.timeline_results import (
     TimelineCheckedTransitionHistoryInputAccount,
     TimelineParentCompositionReceivingInput,
+    VerifiedTimelineCompilation,
     timeline_issues_to_findings,
 )
 from lawvm.core.xml_parse import parse_corpus_xml
@@ -59,18 +62,25 @@ from lawvm.finland.replay_product_projection import (
     project_replay_products,
 )
 from lawvm.finland.replay_findings import (
+    _replay_product_invariant_finding,
     materialized_attachments_wrapper_split_finding,
     materialized_provisions_wrapper_projection_finding,
 )
 from lawvm.finland.replay_products import (
+    PrivateHistoryVerifiedCompilationUnavailableRefusal,
     ReplayProducts,
     project_materialized_provisions_wrapper,
     _split_operatives_from_attachments_wrapper,
     build_replay_products,
+    selected_legal_state_materialization_stage,
+    selected_legal_state_timeline_population_projection,
+    validate_replay_products,
 )
 from lawvm.finland.transparent_direct_section_family_assembly import (
     TransparentFamilyAssemblyBinding,
     evaluate_transparent_direct_section_family_assembly,
+    evaluate_transparent_family_selected_state,
+    protected_family_may_compile_private_history,
     refuse_protected_transparent_family_assembly,
 )
 from lawvm.finland.replay_timeline_diagnostics import (
@@ -289,13 +299,32 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
         if not package_capture_graph_holds(package_capture):
             raise TypeError("replay plan package capture is not a closed package-read graph")
         evaluation = replace(evaluation, original_package_capture=package_capture)
-    refuse_protected_transparent_family_assembly(evaluation)
-    parent_check_results: list[FinlandParentCompositionReceivingCheckResult] = []
-    parent_receiving_inputs: list[TimelineParentCompositionReceivingInput] = []
     parent_expected_population = request.signals.parent_source_population
+    if (
+        parent_expected_population is not None
+        and evaluation.checked_commencement is not None
+    ):
+        # The checked original's single source-owned commencement dates the
+        # base the history is compiled over. This is a base-origin fact, not a
+        # later source outcome, so it is substituted before the compiler
+        # relation is built.
+        parent_expected_population = replace(
+            parent_expected_population,
+            base_date=evaluation.checked_commencement,
+        )
     parent_candidate = request.signals.parent_receiving_candidate
-    try:
-        products = build_replay_products(
+    base_date = evaluation.checked_commencement or plan.base_date
+
+    def _build_products(
+        *,
+        build_full_products: bool,
+        parent_check_result_out: list[FinlandParentCompositionReceivingCheckResult],
+        parent_receiving_input_out: list[TimelineParentCompositionReceivingInput],
+        timeline_compilation_out: list[VerifiedTimelineCompilation] | None = None,
+        base_date: str = "",
+        require_timeline_safety_audits: bool = False,
+    ) -> ReplayProducts:
+        return build_replay_products(
             ctx=plan.ctx,
             statute_id=request.parent_id,
             replay_fold_state=request.replay_fold_state,
@@ -307,7 +336,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
             ),
             synthesize_repeal_placeholders=request.profile.synthesize_repeal_placeholders,
             repeal_placeholder_normalizer=cast(Callable[[object], object], _consolidate_kumottu_range),
-            build_full_products=request.build_full_products,
+            build_full_products=build_full_products,
             temporal_events=tuple(request.signals.temporal_events),
             strict_johto_temporal=request.strict_johto_temporal,
             migration_events=tuple(request.signals.migration_events),
@@ -320,14 +349,171 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
             parent_composition_receiving_input=(
                 request.parent_composition_receiving_input
             ),
-            finland_parent_expected_population=(
-                parent_expected_population
-            ),
-            finland_parent_candidate=(
-                parent_candidate
-            ),
-            parent_receiving_check_result_out=parent_check_results,
+            finland_parent_expected_population=parent_expected_population,
+            finland_parent_candidate=parent_candidate,
+            parent_receiving_check_result_out=parent_check_result_out,
+            parent_receiving_input_out=parent_receiving_input_out,
+            timeline_compilation_out=timeline_compilation_out,
+            base_date=base_date,
+            require_timeline_safety_audits=require_timeline_safety_audits,
+        )
+
+    if protected_family_may_compile_private_history(evaluation):
+        # Private history construction for the protected family.  The
+        # selected-cut owner decides whether a positive value exists; the
+        # publication guard below still owns the outward terminal.
+        from lawvm.core.timeline import (
+            TimelineCheckedHistoryCompositionRefusal,
+            TimelineCheckedHistoryOutputBindingRefusal,
+            TimelineOutputVerificationRefusal,
+            VerifiedTimelineCompilationRefusal,
+        )
+        from lawvm.finland.checked_transition_history_ingress_check import (
+            FinlandParentOutsideCompositionOutcomeRefusal,
+            FinlandParentOutsideOrdinaryCompositionOutcomeRefusal,
+        )
+        from lawvm.finland.replay_entrypoint import (
+            FinlandParentCompositionReceivingRefusal,
+            FinlandParentCompositionReceivingOutcomeRefusal,
+        )
+
+        private_history: list[VerifiedTimelineCompilation] = []
+        private_products: ReplayProducts | None = None
+        try:
+            private_products = _build_products(
+                build_full_products=False,
+                parent_check_result_out=[],
+                parent_receiving_input_out=[],
+                timeline_compilation_out=private_history,
+                base_date=base_date,
+                require_timeline_safety_audits=True,
+            )
+        except (
+            TimelineCheckedHistoryCompositionRefusal,
+            TimelineCheckedHistoryOutputBindingRefusal,
+            TimelineOutputVerificationRefusal,
+            VerifiedTimelineCompilationRefusal,
+            FinlandParentCompositionReceivingRefusal,
+            FinlandParentCompositionReceivingOutcomeRefusal,
+            FinlandParentOutsideCompositionOutcomeRefusal,
+            FinlandParentOutsideOrdinaryCompositionOutcomeRefusal,
+            PrivateHistoryVerifiedCompilationUnavailableRefusal,
+        ) as exc:
+            from lawvm.finland.transparent_direct_section_family_assembly import (
+                PrivateHistoryAttemptRefusal,
+                PrivateHistoryRefusalKind,
+            )
+
+            message = str(exc)
+            try:
+                refusal_kind = PrivateHistoryRefusalKind(type(exc).__name__)
+            except ValueError as error:
+                raise TypeError(
+                    "private history raised an unrecognized refusal type: "
+                    f"{type(exc).__name__}"
+                ) from error
+            refusal = PrivateHistoryAttemptRefusal(
+                refusal_kind=refusal_kind,
+                detail=message[:1000],
+                detail_root=leaf_hash(
+                    "lawvm.fi.private_history_refusal.v1",
+                    {"kind": refusal_kind.value, "detail": message},
+                ),
+            )
+            evaluation = replace(
+                evaluation,
+                private_history_refusal=refusal,
+                reason_code=(
+                    f"{evaluation.reason_code};private_history_refused:"
+                    f"{refusal.refusal_kind}"
+                ),
+            )
+        if private_history:
+            evaluation = evaluate_transparent_family_selected_state(
+                evaluation,
+                history=private_history[0],
+                instant=horizon.materialize_as_of,
+            )
+        if (
+            private_products is not None
+            and evaluation.selected_legal_state_present
+            and type(evaluation.selected_legal_state_outcome)
+            is MaterializationCompleted
+        ):
+            served = evaluation.selected_legal_state_outcome
+            history = private_history[0]
+            served_products = replace(
+                private_products,
+                materialized_state=private_products.replay_fold_state.with_ir(
+                    served.value.body
+                ),
+                materialized_timeline_population=(
+                    selected_legal_state_timeline_population_projection(
+                        work_id=request.parent_id,
+                        timelines=history.timelines,
+                        as_of=horizon.materialize_as_of,
+                    )
+                ),
+                materialization_stage=selected_legal_state_materialization_stage(
+                    work_id=request.parent_id,
+                    value=served.value,
+                    outcome=served,
+                ),
+                selected_legal_state=served,
+            )
+            request.signals.findings.extend(
+                timeline_issues_to_findings(
+                    served_products.materialization_issues
+                )
+            )
+            product_violations = validate_replay_products(
+                plan.ctx,
+                served_products,
+                statute_id=request.parent_id,
+                deep_materialization_check=request.debug_enabled,
+            )
+            if product_violations:
+                # A selected-state product that fails its own invariant
+                # surface is retained as evidence, never served. The
+                # production consumer runs this check instead of relying on
+                # tests to have validated the shape.
+                for violation in product_violations:
+                    request.signals.findings.append(
+                        _replay_product_invariant_finding(
+                            violation=violation,
+                            source_statute=request.parent_id,
+                        )
+                    )
+                evaluation = replace(
+                    evaluation,
+                    reason_code=(
+                        f"{evaluation.reason_code};"
+                        "selected_legal_state_product_invariant_violation"
+                    ),
+                )
+            else:
+                served_products = project_replay_products(
+                    ReplayProductProjectionRequest(
+                        ctx=plan.ctx,
+                        products=served_products,
+                        parent_id=request.parent_id,
+                        replay_findings=request.signals.findings,
+                        replay_meta_out=request.replay_meta_out,
+                        replay_print=request.replay_print,
+                        debug_enabled=request.debug_enabled,
+                        debug_log=request.debug_log,
+                    )
+                )
+                return served_products
+    refuse_protected_transparent_family_assembly(evaluation)
+    parent_check_results: list[FinlandParentCompositionReceivingCheckResult] = []
+    parent_receiving_inputs: list[TimelineParentCompositionReceivingInput] = []
+    try:
+        products = _build_products(
+            build_full_products=request.build_full_products,
+            parent_check_result_out=parent_check_results,
             parent_receiving_input_out=parent_receiving_inputs,
+            base_date=base_date,
         )
     finally:
         if parent_check_results or parent_receiving_inputs:

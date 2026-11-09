@@ -156,6 +156,12 @@ from lawvm.finland.tree_invariant_allowances import (
 )
 
 if TYPE_CHECKING:
+    from lawvm.core.address_closed_legal_state import AddressClosedLegalStateValue
+    from lawvm.core.selected_legal_state_cut import MaterializationCompleted
+    from lawvm.core.timeline_results import (
+        TimelineCompilationResult,
+        VerifiedTimelineCompilation,
+    )
     from lawvm.finland.ops import LawLevelTextPatchApplyObservation
     from lawvm.core.stage_result import StageResult
     from lawvm.finland.ops import ResolvedOp
@@ -639,6 +645,52 @@ def historical_fi_timeline_population(
     )
 
 
+class PrivateHistoryVerifiedCompilationUnavailableRefusal(ValueError):
+    """A private history sink requested verified history the compile did not emit."""
+
+    __slots__ = ("reason",)
+
+    def __init__(self, *, reason: str) -> None:
+        if type(reason) is not str or not reason.strip():
+            raise TypeError("private-history refusal requires a non-empty reason")
+        self.reason = reason
+        super().__init__(
+            "PRIVATE_HISTORY_VERIFIED_COMPILATION_UNAVAILABLE: " + reason
+        )
+
+
+def _verified_history_for_private_sink(
+    compiled: "TimelineCompilationResult | VerifiedTimelineCompilation",
+) -> "VerifiedTimelineCompilation":
+    """Return exactly the verified compilation a private history sink may hold.
+
+    ``compile_timelines_ex`` returns a ``TimelineCompilationResult`` on the
+    generic (non-parent) route and carries the verified compilation privately.
+    A reduced compile that never assembled verified history is a typed refusal,
+    not an empty-success sink.
+    """
+    from lawvm.core.timeline_results import (
+        TimelineCompilationResult,
+        VerifiedTimelineCompilation,
+    )
+
+    if type(compiled) is VerifiedTimelineCompilation:
+        return compiled
+    if type(compiled) is not TimelineCompilationResult:
+        raise TypeError(
+            "private history sink requires a typed timeline compilation result"
+        )
+    verified = compiled.verified_compilation
+    if type(verified) is not VerifiedTimelineCompilation:
+        raise PrivateHistoryVerifiedCompilationUnavailableRefusal(
+            reason=(
+                "generic compile_timelines_ex returned no verified history "
+                "for the private selected-state route"
+            )
+        )
+    return verified
+
+
 def _build_fi_materialized_timeline_population_projection(
     *,
     statute_id: str,
@@ -792,6 +844,11 @@ class ReplayProducts:
     fi_sv_effect_terminal_coverage: FiSvEffectTerminalCoverage | None = None
     materialization_spec: MaterializationSpec | None = None
     source_adjudication: SourceAdjudication | None = None
+    # The cut owner's completed outcome when the served value came from the
+    # selected-state cut: the whole checked value (title, body, operative
+    # attachments, value root) with its cut and relations. ``materialized_state``
+    # is then the body-only projection of ``selected_legal_state.value``.
+    selected_legal_state: "MaterializationCompleted | None" = None
     fold_timeline_authority_residuals: tuple[
         "FoldTimelineAuthorityResidual", ...
     ] = ()
@@ -3094,6 +3151,7 @@ def _build_parent_compiler_input_relation(
     migrations_before_preparation: tuple[MigrationEvent, ...],
     prepared_migrations: tuple[MigrationEvent, ...],
     base_state: ImmutableIRStateSnapshot,
+    base_date: str,
     base_enacted_date: str,
 ) -> TimelineParentCompilerInputRelation:
     """Retain exact compiler populations and only proved identity rows.
@@ -3220,7 +3278,7 @@ def _build_parent_compiler_input_relation(
             process_events=process_migration_events,
         ),
         base_state=base_state,
-        base_date="",
+        base_date=base_date,
         base_enacted_date=base_enacted_date,
         authority_context=DEFAULT_ENACTED_CONTEXT,
         authorizations=(),
@@ -4702,6 +4760,167 @@ def _parent_receiving_disagreement_refuses_replay(
     return _parent_receiving_disagreement_blocks_ordinary_pit(disagreement)
 
 
+def _irnode_payload(node: IRNode) -> dict[str, JsonValue]:
+    """Lossless canonical payload for one served value node."""
+    return {
+        "kind": node.kind.value,
+        "label": node.label,
+        "text": node.text,
+        "attrs": dict(node.attrs),
+        "children": [_irnode_payload(child) for child in node.children],
+    }
+
+
+def selected_legal_state_projection(
+    value: "AddressClosedLegalStateValue",
+) -> dict[str, JsonValue]:
+    """Lossless identity, title, body and attachments of the served value."""
+    return {
+        "value_root": value.value_root,
+        "scope": value.scope.value,
+        "work_reference": value.state.work_reference,
+        "title": None if value.title is None else value.title.text,
+        "body": _irnode_payload(value.body),
+        "attachments": [
+            {
+                "kind": attachment.kind.value,
+                "label": attachment.label or "",
+                "text_char_count": len(irnode_to_text(attachment)),
+                "body": _irnode_payload(attachment),
+            }
+            for attachment in value.attachments
+        ],
+    }
+
+
+FI_SELECTED_LEGAL_STATE_PRODUCT_PROFILE_ID = (
+    "fi.selected_legal_state.product.v1"
+)
+FI_SELECTED_LEGAL_STATE_PIT_INPUT_SOURCE_POLICY_ID = (
+    "fi.timeline_selection.selected_legal_state.v1"
+)
+
+
+def selected_legal_state_timeline_population_projection(
+    *,
+    work_id: str,
+    timelines: Mapping[LegalAddress, ProvisionTimeline],
+    as_of: str,
+    query_type: Literal["governing", "in_force"] = "governing",
+) -> FiMaterializedTimelinePopulationProjection:
+    """Project the verified history consumed by the selected cut.
+
+    This is the named selected-state product profile, not the full replay PIT
+    population. It binds the exact timelines the cut owner queried, so run
+    accounting can report its PIT input without inventing a materialization
+    specification or a second history compiler.
+    """
+    if type(work_id) is not str or not work_id.strip():
+        raise TypeError("selected-state population requires a work id")
+    if not isinstance(timelines, Mapping):
+        raise TypeError("selected-state population requires a typed timeline map")
+    rows = tuple(
+        sorted(
+            timelines.items(),
+            key=lambda item: legal_address_sort_key(item[0]),
+        )
+    )
+    if any(
+        type(address) is not LegalAddress
+        or type(timeline) is not ProvisionTimeline
+        for address, timeline in rows
+    ):
+        raise TypeError("selected-state timelines contain an untyped entry")
+    timeline_context_root = leaf_hash(
+        "fi_selected_legal_state_timeline_context",
+        {
+            "profile_id": FI_SELECTED_LEGAL_STATE_PRODUCT_PROFILE_ID,
+            "work_id": work_id,
+            "query_type": query_type,
+            "as_of": as_of,
+            "addresses": [
+                legal_address_identity_token(address) for address, _ in rows
+            ],
+        },
+    )
+    return FiMaterializedTimelinePopulationProjection(
+        work_id=work_id,
+        query_type=query_type,
+        as_of=as_of,
+        branch_id=_FI_MATERIALIZED_TIMELINE_BRANCH_ID,
+        language_id=_FI_MATERIALIZED_TIMELINE_LANGUAGE_ID,
+        timelines=tuple(
+            TimelineSelectionTimelineInput(
+                address=address,
+                timeline=timeline,
+                branch_id=_FI_MATERIALIZED_TIMELINE_BRANCH_ID,
+                language_id=_FI_MATERIALIZED_TIMELINE_LANGUAGE_ID,
+                timeline_context_root=timeline_context_root,
+            )
+            for address, timeline in rows
+        ),
+        timeline_context_root=timeline_context_root,
+        migration_context_root=leaf_hash(
+            "fi_selected_legal_state_migration_context", {}
+        ),
+        source_policy_id=FI_SELECTED_LEGAL_STATE_PIT_INPUT_SOURCE_POLICY_ID,
+        lineage_mode="selected_state_history",
+        lineage_reason="verified_compilation",
+        pit_input_source="raw",
+        pit_input_adjustment="none",
+    )
+
+
+def selected_legal_state_materialization_stage(
+    *,
+    work_id: str,
+    value: "AddressClosedLegalStateValue",
+    outcome: "MaterializationCompleted",
+) -> "StageResult[IRStatute]":
+    """Project the completed selected cut as its own materialization stage.
+
+    The value and cut are the existing owner's outcome. This carrier only
+    accounts the completed locus population; it does not materialize PIT or
+    mint a second legal state.
+    """
+    from lawvm.core.selected_legal_state_cut import MaterializationCompleted
+    from lawvm.core.stage_result import (
+        EMPTY_EVIDENCE,
+        NEUTRAL_AUTHORITY,
+        CoverageCertificate,
+        StageResult,
+    )
+
+    if type(outcome) is not MaterializationCompleted:
+        raise TypeError(
+            "selected-state materialization stage requires a completed outcome"
+        )
+    if outcome.value is not value:
+        raise ValueError(
+            "selected-state materialization stage value is not the outcome value"
+        )
+    loci = outcome.cut.loci
+    total = len(loci)
+    coverage = CoverageCertificate(
+        unit="selected_state_locus",
+        total=total,
+        owned=total,
+        totality_claimed=True,
+    )
+    return StageResult(
+        value=IRStatute(
+            statute_id=work_id,
+            title="" if value.title is None else value.title.text,
+            body=value.body,
+        ),
+        evidence=EMPTY_EVIDENCE,
+        residuals=(),
+        findings=(),
+        coverage=coverage,
+        authority=NEUTRAL_AUTHORITY,
+    )
+
+
 def build_replay_products(
     *,
     ctx: "StatuteContext",
@@ -4739,6 +4958,9 @@ def build_replay_products(
     parent_receiving_input_out: list[
         TimelineParentCompositionReceivingInput
     ] | None = None,
+    timeline_compilation_out: list["VerifiedTimelineCompilation"] | None = None,
+    base_date: str = "",
+    require_timeline_safety_audits: bool = False,
 ) -> ReplayProducts:
     """Build typed PIT materialization artifacts from a replay fold state.
 
@@ -4805,7 +5027,6 @@ def build_replay_products(
     from lawvm.core.timeline_results import (
         OrdinaryCompositionCompileInput,
         TimelineParentCheckedCompositionRelation,
-        TimelineCompilationResult,
         VerifiedTimelineCompilation,
         materialization_result_to_stage_account,
     )
@@ -4982,6 +5203,7 @@ def build_replay_products(
             migrations_before_preparation=tuple(migration_events),
             prepared_migrations=storage_migration_events,
             base_state=ImmutableIRStateSnapshot(exclusively_owned_root=base_ir.body),
+            base_date=base_date,
             base_enacted_date=_base_enacted_date,
         )
         if parent_candidate_complete_nonempty_all_outside(
@@ -5218,7 +5440,9 @@ def build_replay_products(
         )
     preview_raw_timelines = fold_backfill_preview_raw_timelines
     preview_timeline_issues: tuple[TimelineIssue, ...] = ()
-    compiled_absence: TimelineCompilationResult | VerifiedTimelineCompilation | None = None
+    compiled_absence: (
+        "TimelineCompilationResult | VerifiedTimelineCompilation | None"
+    ) = None
     # The raw parent profile has complete original custody and no requested
     # address/scheduler projection. Its query consumes the required finish.
     # Other projection profiles retain their explicit compatibility route.
@@ -5248,6 +5472,7 @@ def build_replay_products(
             lo_ops,
             parent_receiving_input=parent_composition_receiving_input,
             history_input=required_parent_history,
+            base_date=base_date,
             base_enacted_date=_base_enacted_date,
             label_norm=fi_label_norm,
             temporal_events=resolved_temporal_events,
@@ -5296,6 +5521,7 @@ def build_replay_products(
         compiled_absence = compile_timelines_ex(
             base_ir,
             lo_ops,
+            base_date=base_date,
             base_enacted_date=_base_enacted_date,
             label_norm=fi_label_norm,
             temporal_events=resolved_temporal_events,
@@ -5323,6 +5549,7 @@ def build_replay_products(
             compiled_absence = compile_timelines_ex(
                 base_ir,
                 lo_ops,
+                base_date=base_date,
                 base_enacted_date=_base_enacted_date,
                 label_norm=fi_label_norm,
                 temporal_events=resolved_temporal_events,
@@ -5340,7 +5567,7 @@ def build_replay_products(
             )
         if compiled_absence.absence_admission_context is None:
             raise RuntimeError("FI timeline compile did not emit absence admission context")
-        return ReplayProducts(
+        products = ReplayProducts(
             replay_fold_state=replay_fold_state,
             materialized_state=replay_fold_state,
             timelines=None,
@@ -5368,6 +5595,37 @@ def build_replay_products(
             materialization_spec=None,
             source_adjudication=source_adjudication,
         )
+        if timeline_compilation_out is not None:
+            timeline_compilation_out.append(
+                _verified_history_for_private_sink(compiled_absence)
+            )
+        if require_timeline_safety_audits:
+            # A privately built selected-state product is still a served
+            # product. Run the fold-authority audit and the FI safe-op guard
+            # even though the full PIT product is not built; otherwise a
+            # payload-less replacement or a fold-authority residual could be
+            # selected without the guard ever observing it.
+            fold_audit = audit_fold_timeline_authority(
+                lo_ops=lo_ops,
+                replay_fold_ir=replay_fold_state.ir,
+                base_ir=ctx.base_ir,
+                base_statute_id=statute_id,
+                base_title=ctx.title,
+                migration_events=storage_migration_events,
+                as_of=as_of,
+                temporal_events=resolved_temporal_events,
+                base_enacted_date=_base_enacted_date,
+                preview_raw_timelines=preview_raw_timelines,
+                preview_timeline_issues=preview_timeline_issues,
+                preview_rekeyed_timelines_cache=fold_backfill_preview_cache,
+            )
+            _assert_finland_timeline_safe_ops(lo_ops)
+            if fold_audit.residuals:
+                products = dc_replace(
+                    products,
+                    fold_timeline_authority_residuals=fold_audit.residuals,
+                )
+        return products
 
     fold_timeline_authority = audit_fold_timeline_authority(
         lo_ops=lo_ops,
@@ -5417,6 +5675,7 @@ def build_replay_products(
         compiled_absence = compile_timelines_ex(
             base_ir,
             lo_ops,
+            base_date=base_date,
             base_enacted_date=_base_enacted_date,
             label_norm=fi_label_norm,
             temporal_events=resolved_temporal_events,
@@ -5562,7 +5821,7 @@ def build_replay_products(
         )
     )
 
-    return ReplayProducts(
+    products = ReplayProducts(
         replay_fold_state=replay_fold_state,
         materialized_state=materialized_state,
         timelines=timelines,
@@ -5594,6 +5853,11 @@ def build_replay_products(
         materialization_spec=materialization_spec,
         source_adjudication=source_adjudication,
     )
+    if timeline_compilation_out is not None:
+        timeline_compilation_out.append(
+            _verified_history_for_private_sink(compiled_absence)
+        )
+    return products
 
 
 def validate_replay_products(
@@ -5719,6 +5983,8 @@ def validate_replay_products(
 __all__ = [
     "FI_ITEM_REPEAL_PLACEHOLDER_PROJECTION_RULE_ID",
     "FI_MIGRATION_STORAGE_PROJECTION_RULE_ID",
+    "FI_SELECTED_LEGAL_STATE_PIT_INPUT_SOURCE_POLICY_ID",
+    "FI_SELECTED_LEGAL_STATE_PRODUCT_PROFILE_ID",
     "FI_VTS_REPEAL_PLACEHOLDER_PROJECTION_RULE_ID",
     "FI_MATERIALIZED_TIMELINE_POPULATION_RULE_ID",
     "FI_MATERIALIZED_TIMELINE_POPULATION_SCHEMA",
@@ -5726,11 +5992,14 @@ __all__ = [
     "FiSourceCompilationStage",
     "FiSourceCompilationProduct",
     "MaterializationSpec",
+    "PrivateHistoryVerifiedCompilationUnavailableRefusal",
     "ReplayProducts",
     "VtsRepealPlaceholderProjectionProof",
     "build_replay_products",
     "validate_replay_products",
     "fi_label_norm",
     "fi_slot_identity_norm",
+    "selected_legal_state_materialization_stage",
+    "selected_legal_state_timeline_population_projection",
     "_MATERIALIZE_AS_ABSENT_UNDER_DETACHED_HORIZON_ATTR",
 ]

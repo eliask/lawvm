@@ -462,5 +462,5 @@ def test_only_the_base_origin_owner_mints_the_checked_base_slot() -> None:
         for kind, function in _slot_routes(ast.parse(path.read_text(encoding="utf-8")))
     ]
     assert routes == [
-        ("construct", "finland/enactment_genesis/whole_work_original_consumption.py", "checked_base_legal_state"),
+        ("construct", "finland/enactment_genesis/whole_work_original_consumption.py", "_checked_base_value"),
     ]

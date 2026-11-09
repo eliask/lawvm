@@ -154,15 +154,20 @@ class _ReplaySectionSelectorAvailability(Enum):
 
 def _replay_section_views(
     tree: "IRNode",
-    timelines: "Mapping[LegalAddress, ProvisionTimeline]",
+    timelines: "Mapping[LegalAddress, ProvisionTimeline] | None",
 ) -> tuple[_ReplaySectionView, ...]:
-    """Collect section nodes and attach only exact canonical timeline addresses."""
+    """Collect section nodes and attach only exact canonical timeline addresses.
+
+    A selected-state product may have no canonical timelines; the tree is still
+    a checked value body.  Render the sections without selectors rather than
+    iterating ``None``.
+    """
 
     from lawvm.core.ir import LegalAddress
     from lawvm.core.semantic_types import IRNodeKind
 
     canonical_addresses_by_path: dict[tuple[tuple[str, str], ...], list["LegalAddress"]] = {}
-    for address in timelines:
+    for address in timelines or {}:
         if (
             type(address) is LegalAddress
             and address.leaf_kind() == IRNodeKind.SECTION.value
@@ -3285,6 +3290,11 @@ examples (-j selects jurisdiction, default fi; Finnish IDs unless shown as ukpga
     replay_p.add_argument("--commencement", metavar="FILE", help="[-j no] Norway commencement override JSON")
     replay_p.add_argument("--verbose", "-v", action="store_true")
     replay_p.add_argument("--show-text", action="store_true", dest="show_text")
+    replay_p.add_argument(
+        "--strict",
+        action="store_true",
+        help="[-j fi] use the current Finland ingestion strict profile",
+    )
     replay_p.add_argument(
         "--section",
         metavar="ADDRESS",
@@ -16747,8 +16757,14 @@ def _main_impl() -> None:
         elif j == "fi":
             from lawvm.finland.replay_entrypoint import replay_xml
             from lawvm.finland.replay_request import ReplayXmlRequest, ReplayXmlSinks, call_replay_xml
+            from lawvm.finland.strict_profile import default_finland_strict_profile
 
             as_of = getattr(args, "as_of", "")
+            strict_profile = (
+                default_finland_strict_profile()
+                if getattr(args, "strict", False)
+                else None
+            )
             verbose = getattr(args, "verbose", False)
             show_text = getattr(args, "show_text", False)
             use_json = getattr(args, "json", False)
@@ -16760,9 +16776,23 @@ def _main_impl() -> None:
                     mode="legal_pit",
                     as_of=as_of,
                     quiet=not verbose,
+                    strict_profile=strict_profile,
                 ),
                 sinks=ReplayXmlSinks(replay_meta_out=replay_meta),
             )
+            # A value served by the selected-state cut is emitted whole: its own
+            # title, attachments and value binding. ``result.ir`` is its body.
+            served_outcome = getattr(
+                getattr(result, "products", None), "selected_legal_state", None
+            )
+            served_value = getattr(served_outcome, "value", None)
+            if served_value is not None and result.ir != served_value.body:
+                _replay_section_error(
+                    "LAWVM_REPLAY_SELECTED_STATE_BODY_MISMATCH",
+                    "the replay tree is not the served selected-state body; "
+                    "refusing to render a value whose cut binding is not the "
+                    "emitted tree",
+                )
             if use_json:
                 import json as _json
 
@@ -16783,6 +16813,22 @@ def _main_impl() -> None:
                     "title": result.title if result else "",
                     "sections": [],
                 }
+                if served_value is not None:
+                    from lawvm.finland.replay_products import (
+                        selected_legal_state_projection,
+                    )
+
+                    served = selected_legal_state_projection(served_value)
+                    meta["title"] = served["title"] or ""
+                    meta["selected_legal_state"] = served
+                    cut = getattr(served_outcome, "cut", None)
+                    if cut is not None:
+                        meta["selected_legal_state_cut"] = {
+                            "instant": as_of,
+                            "request_root": cut.request_root,
+                            "base_value_root": cut.base_value_root,
+                            "cut_root": cut.cut_root,
+                        }
                 clipped_text_count = 0
                 if result and result.ir:
                     top_level_non_sections = [
@@ -16826,10 +16872,28 @@ def _main_impl() -> None:
                     from lawvm.core.ir_helpers import irnode_to_text
 
                     print(f"Replay {args.base_id} as-of {as_of}")
-                    print(f"Title: {result.title}")
+                    if served_value is not None:
+                        from lawvm.finland.replay_products import (
+                            selected_legal_state_projection,
+                        )
+
+                        served = selected_legal_state_projection(served_value)
+                        print(f"Title: {served['title'] or ''}")
+                        print(f"Selected legal state: {served['value_root']}")
+                        print(f"Attachments: {len(served_value.attachments)}")
+                    else:
+                        print(f"Title: {result.title}")
                     section_views = _replay_section_views(result.ir, result.timelines)
                     print(f"Sections: {len(section_views)}")
                     if section_selector is not None:
+                        if result.timelines is None:
+                            _replay_section_error(
+                                "LAWVM_REPLAY_SECTION_TIMELINES_UNAVAILABLE",
+                                "the selected-state product has no canonical "
+                                "timelines, so no exact section-address "
+                                "resolution is available; render the body "
+                                "without --section",
+                            )
                         from lawvm.provision_state_response import (
                             resolve_address as resolve_replay_section_address,
                         )

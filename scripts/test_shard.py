@@ -1457,6 +1457,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_original_body_programme.py",
         "test_fi_original_source_scope.py",
         "test_fi_original_package_scope.py",
+        "test_fi_checked_base_class_close.py",
         "test_fi_reusable_documentary_fields.py",
         # Packaged FRBR/date/eId attribute receiving at selected members.
         # Same packaged-scope owner; no adequacy or origin claim.
@@ -1753,6 +1754,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_normal_no_write_observation.py",
         "test_fi_parameter_update_numeric.py",
         "test_fi_replay_all_fail_loud.py",
+        "test_fi_replay_cli_selected_legal_state.py",
+        "test_fi_replay_stored_original_package.py",
+        "test_fi_stored_package_attempt.py",
     ),
     "finland_replay_products_support": (
         "test_fi_replay_fold_timeline_audit.py",
@@ -2820,6 +2824,9 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_history_compile_admission.py",
         # One compile attempt builds one timeline input account.
         "test_timeline_input_account_built_once.py",
+        # Planner-owned genesis origin carrier and independent partition/date
+        # checker over the existing timeline-plan algebra.
+        "test_planned_genesis_origin.py",
         # Parent-process terminals project custody and record edits.
         "test_parent_process_terminal_projection.py",
         "test_parent_process_terminal_edits.py",
@@ -3298,6 +3305,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_bench_contract_adapters.py",
         "test_fi_bench_contract_adapter.py",
         "test_fi_bench_comparable.py",
+        "test_fi_bench_corpus_denominator_v1.py",
         "test_fi_aux_pit_probe.py",
         "test_fi_aux_pit_bench.py",
         "test_all_pit_driver.py",
@@ -3524,6 +3532,9 @@ TOOLING_SHARD_PATHS: dict[str, tuple[str, ...]] = {
     # the tooling/release shard; they do not import LawVM semantics.
     "scripts/agent_run.py": ("tools_audit_release",),
     "scripts/critical_path_frontier.py": ("tools_audit_release",),
+    "scripts/ci_baseline_reds.py": ("tools_audit_release",),
+    "scripts/golden_gather.py": ("tools_audit_release",),
+    "scripts/pit_coverage_analysis.py": ("tools_audit_release",),
     "scripts/measure_legal_address_notation.py": ("tools_audit_release",),
     "src/lawvm/core/address_label_residue.py": ("tools_audit_release",),
     "src/lawvm/tools/corpus_frontend_sweep.py": ("tools_audit_release",),

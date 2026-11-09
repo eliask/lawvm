@@ -100,8 +100,18 @@ def _patch_oracle_and_sentinels(assembly_module: Any, *, build_should_run: bool)
     class _PredecessorSentinel(RuntimeError):
         pass
 
-    def _raise_build(**_kwargs: object) -> object:
-        raise _PredecessorSentinel("build_replay_products must not run on protected route")
+    def _raise_build(**kwargs: object) -> object:
+        if (
+            kwargs.get("build_full_products") is False
+            and kwargs.get("timeline_compilation_out") is not None
+        ):
+            # Private history construction is admissible on the protected
+            # route. It produces no selected-cut evidence in these refusal
+            # fixtures, so the outward guard still refuses.
+            return None
+        raise _PredecessorSentinel(
+            "full fold-backed build must not run on protected route"
+        )
 
     def _raise_project(materialized: IRNode, _fold: IRNode) -> IRNode:
         raise _PredecessorSentinel(
@@ -283,11 +293,19 @@ def test_same_subject_cut2_produced_and_nonpositive_both_refuse_via_replay_xml()
         )
 
     def _run(*, nonpositive_cut2: bool) -> TransparentDirectSectionFamilyAssemblyRefusal:
+        def _build_side_effect(**kwargs: object) -> object:
+            if (
+                kwargs.get("build_full_products") is False
+                and kwargs.get("timeline_compilation_out") is not None
+            ):
+                return None
+            raise _BuildSentinel("build must not run")
+
         patches = [
             patch.object(
                 assembly_module,
                 "build_replay_products",
-                side_effect=_BuildSentinel("build must not run"),
+                side_effect=_build_side_effect,
             ),
             patch.object(
                 assembly_module,
@@ -588,8 +606,24 @@ def _replay_xml_with_payload_and_sentinels(
 
     with ExitStack() as stack:
         stack.enter_context(patch.object(corpus, "read_source", side_effect=_read))
+        def _build_side_effect(**kwargs: object) -> object:
+            if (
+                kwargs.get("build_full_products") is False
+                and kwargs.get("timeline_compilation_out") is not None
+            ):
+                # History-only construction is admissible; this fixture has
+                # no verified history to append.
+                return None
+            raise _BuildReached("build_replay_products")
+
+        stack.enter_context(
+            patch.object(
+                assembly_module,
+                "build_replay_products",
+                side_effect=_build_side_effect,
+            )
+        )
         for name in (
-            "build_replay_products",
             "project_materialized_provisions_wrapper",
             "_split_operatives_from_attachments_wrapper",
         ):
@@ -767,11 +801,16 @@ def test_replay_xml_in_family_witness_raises_typed_refusal() -> None:
         == FI_SCOPED_SOURCE_LEGAL_TOPOLOGY_TRANSPARENT_DIRECT_SECTION_V0
     )
     assert evaluation.scoped_source_legal_topology_check_violations == ()
-    # The cut owner names the missing premises; the checked base origin is
-    # the first, read from the composition account's empty origin slot.
+    # The stored package supplies the checked base origin; history itself is
+    # still uncompiled on this no-strict-profile request.
     assert evaluation.reason_code.startswith(
-        "selected_legal_state_cut_unavailable:missing_checked_base_origin,history_not_compiled"
+        "selected_legal_state_cut_unavailable:history_not_compiled"
     )
+    assert evaluation.private_history_refusal is not None
+    assert evaluation.private_history_refusal.refusal_kind == (
+        "FinlandParentCompositionReceivingOutcomeRefusal"
+    )
+    assert "private_history_refused:" in evaluation.reason_code
 
 
 def test_selected_state_presence_is_the_cut_owner_answer_not_a_constant(

@@ -1659,6 +1659,9 @@ class FinlandParentSourcePopulation:
     parent_id: str
     replay_mode: str
     cutoff_date: str
+    # Checked commencement of the base value the plan projects from, or "" when
+    # the plan has no source-owned genesis date.
+    base_date: str
     synthesize_repeal_placeholders: bool
     replace_same_numbered_section_insert: bool
     replace_same_numbered_container_insert: bool
@@ -1681,6 +1684,8 @@ class FinlandParentSourcePopulation:
             raise ValueError("parent source population requires the actual replay mode")
         if type(self.cutoff_date) is not str:
             raise TypeError("parent source population cutoff must be exact text")
+        if type(self.base_date) is not str:
+            raise TypeError("parent source population base date must be exact text")
         for field_name, value in (
             ("synthesize_repeal_placeholders", self.synthesize_repeal_placeholders),
             ("replace_same_numbered_section_insert", self.replace_same_numbered_section_insert),

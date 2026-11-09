@@ -30,9 +30,16 @@ from lawvm.core.selected_legal_state_cut import (
     BaseOriginUnavailable,
     CheckedBaseLegalState,
     HistoryNotCompiled,
+    MaterializationCompleted,
+    MaterializationUnavailable,
+    SelectedLegalStateOutcome,
     SelectedLegalStatePrerequisite,
+    SelectedLegalStateRequest,
+    check_selected_legal_state,
+    compute_selected_legal_state,
     selected_legal_state_premise_prerequisites,
 )
+from lawvm.core.timeline_results import VerifiedTimelineCompilation
 from lawvm.finland.base_source_set import (
     BaseSourceRole,
     FinlandBaseSourceReadBinding,
@@ -94,6 +101,9 @@ from lawvm.finland.scoped_source_legal_topology.profile import (
 )
 
 if TYPE_CHECKING:
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        CheckedFinlandBaseOrigin,
+    )
     from lawvm.finland.enactment_genesis.original_source_scope import (
         OriginalSourceScopeComputation,
         OriginalSourceScopeRequest,
@@ -208,6 +218,56 @@ class DocumentaryOutsideValueResidual:
     compartment: DocumentaryCompartmentEvidence
 
 
+class PrivateHistoryRefusalKind(StrEnum):
+    """Closed set of expected private-history build refusals."""
+
+    TIMELINE_CHECKED_HISTORY_COMPOSITION = (
+        "TimelineCheckedHistoryCompositionRefusal"
+    )
+    TIMELINE_CHECKED_HISTORY_OUTPUT_BINDING = (
+        "TimelineCheckedHistoryOutputBindingRefusal"
+    )
+    TIMELINE_OUTPUT_VERIFICATION = "TimelineOutputVerificationRefusal"
+    VERIFIED_TIMELINE_COMPILATION = "VerifiedTimelineCompilationRefusal"
+    FINLAND_PARENT_COMPOSITION_RECEIVING = (
+        "FinlandParentCompositionReceivingRefusal"
+    )
+    FINLAND_PARENT_COMPOSITION_OUTCOME = (
+        "FinlandParentCompositionReceivingOutcomeRefusal"
+    )
+    FINLAND_PARENT_OUTSIDE_COMPOSITION_OUTCOME = (
+        "FinlandParentOutsideCompositionOutcomeRefusal"
+    )
+    FINLAND_PARENT_OUTSIDE_ORDINARY_COMPOSITION_OUTCOME = (
+        "FinlandParentOutsideOrdinaryCompositionOutcomeRefusal"
+    )
+    VERIFIED_COMPILATION_UNAVAILABLE = (
+        "PrivateHistoryVerifiedCompilationUnavailableRefusal"
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class PrivateHistoryAttemptRefusal:
+    """Typed evidence for a private history build that refused.
+
+    ``refusal_kind`` is a closed vocabulary, not a free string. ``detail`` is
+    a bounded display message; ``detail_root`` commits the full message so a
+    truncated display cannot collapse two different failures.
+    """
+
+    refusal_kind: PrivateHistoryRefusalKind
+    detail: str
+    detail_root: str
+
+    def __post_init__(self) -> None:
+        if type(self.refusal_kind) is not PrivateHistoryRefusalKind:
+            raise TypeError(
+                "private-history refusal requires its exact refusal kind"
+            )
+        if type(self.detail) is not str or type(self.detail_root) is not str:
+            raise TypeError("private-history refusal requires string evidence")
+
+
 @dataclass(frozen=True, slots=True)
 class TransparentFamilyAssemblyEvaluation:
     """Route + non-positive admission account for one exact binding.
@@ -241,6 +301,14 @@ class TransparentFamilyAssemblyEvaluation:
     detail: str
     # Stored publisher-package reads from the replay plan. Not a scope request.
     original_package_capture: "CapturedOriginalPackagePopulation | None" = None
+    # Pre-build checked-base premise retained for the private selected-cut
+    # check. It never authorizes publication by itself.
+    checked_base_premise: CheckedBaseLegalState | BaseOriginUnavailable | None = None
+    checked_commencement: str | None = None
+    selected_legal_state_request: SelectedLegalStateRequest | None = None
+    selected_legal_state_outcome: SelectedLegalStateOutcome | None = None
+    selected_legal_state_check_violations: tuple[str, ...] = ()
+    private_history_refusal: PrivateHistoryAttemptRefusal | None = None
 
 
 class TransparentDirectSectionFamilyAssemblyRefusal(ValueError):
@@ -739,12 +807,24 @@ def evaluate_transparent_direct_section_family_assembly(
         )
         if derived is not None:
             attempt_request, attempt_scope = derived
-    missing = _family_cut_premises(
-        work_id=work_id,
-        composition=composition,
-        replay_base=replay_base,
+    checked_base_premise, checked_origin = _checked_base_premise(
+        composition,
         scope_request=attempt_request,
         source_scope=attempt_scope,
+        replay_base=replay_base,
+    )
+    from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        checked_commencement,
+    )
+
+    checked_base_commencement = (
+        checked_commencement(checked_origin)
+        if checked_origin is not None
+        else None
+    )
+    missing = _family_cut_premises(
+        work_id=work_id,
+        base=checked_base_premise,
     )
     selected_legal_state_present = not missing
     admission = TransparentFamilyAdmissionDisposition.WITHHELD
@@ -772,6 +852,12 @@ def evaluate_transparent_direct_section_family_assembly(
             f"{len(outside_fragment_residuals)}:documentary="
             f"{len(documentary_residuals)},unresolved={unresolved}"
         )
+    if (
+        route is TransparentFamilyRouteMembership.IN_FAMILY
+        and type(checked_base_premise) is CheckedBaseLegalState
+        and not checked_base_commencement
+    ):
+        admission_reason = f"{admission_reason};checked_commencement=unavailable"
 
     return TransparentFamilyAssemblyEvaluation(
         binding=binding,
@@ -800,6 +886,128 @@ def evaluate_transparent_direct_section_family_assembly(
             f"{None if composition_outcome is None else composition_outcome.value};"
             f"scoped_topology={scoped_outcome.value}"
         ),
+        checked_base_premise=checked_base_premise,
+        checked_commencement=checked_base_commencement,
+    )
+
+
+def _with_selected_state(
+    evaluation: TransparentFamilyAssemblyEvaluation,
+    *,
+    selected_legal_state_present: bool,
+    request: SelectedLegalStateRequest,
+    outcome: SelectedLegalStateOutcome | None,
+    reason_code: str,
+    check_violations: tuple[str, ...] = (),
+) -> TransparentFamilyAssemblyEvaluation:
+    prior_suffix = evaluation.reason_code.partition(";")[2]
+    if prior_suffix:
+        reason_code = f"{reason_code};{prior_suffix}"
+    return replace(
+        evaluation,
+        selected_legal_state_present=selected_legal_state_present,
+        selected_legal_state_request=request,
+        selected_legal_state_outcome=outcome,
+        selected_legal_state_check_violations=check_violations,
+        reason_code=reason_code,
+    )
+
+
+def protected_family_may_compile_private_history(
+    evaluation: TransparentFamilyAssemblyEvaluation,
+) -> bool:
+    """Whether the protected route can privately build history for the cut."""
+    if type(evaluation) is not TransparentFamilyAssemblyEvaluation:
+        raise TypeError("private-history admission requires its typed evaluation")
+    return (
+        evaluation.route is TransparentFamilyRouteMembership.IN_FAMILY
+        and evaluation.admission is TransparentFamilyAdmissionDisposition.WITHHELD
+        and type(evaluation.checked_base_premise) is CheckedBaseLegalState
+        # A private history may not be built while any outside-fragment row is
+        # unresolved. Documentary rows are outside the value; every other row
+        # remains an unaccounted obligation that a served FULL_WORK value would
+        # silently discard.
+        and evaluation.outside_fragment_residual_count
+        == len(evaluation.documentary_outside_value_residuals)
+        # The private history compile seeds the whole checked base at one
+        # source-owned instant.  Without that single checked commencement the
+        # plan would fall back to an unrelated base date, so no private
+        # history may be built from this evaluation.
+        and bool(evaluation.checked_commencement)
+    )
+
+
+def evaluate_transparent_family_selected_state(
+    evaluation: TransparentFamilyAssemblyEvaluation,
+    *,
+    history: VerifiedTimelineCompilation,
+    instant: str,
+) -> TransparentFamilyAssemblyEvaluation:
+    """Run the selected-cut owner after private history compilation.
+
+    This check is private evidence. It does not change assembly admission and
+    does not authorize publication, serving or predecessor deletion.
+    """
+    if type(evaluation) is not TransparentFamilyAssemblyEvaluation:
+        raise TypeError(
+            "selected-state evaluation requires its typed assembly evaluation"
+        )
+    if type(history) is not VerifiedTimelineCompilation:
+        raise TypeError(
+            "selected-state evaluation requires verified timeline compilation"
+        )
+    if not protected_family_may_compile_private_history(evaluation):
+        return evaluation
+    base = evaluation.checked_base_premise
+    if (
+        type(base) is not CheckedBaseLegalState
+        or evaluation.composition_check_violations
+        or evaluation.cut2_outcome is not FragmentElaborationOutcome.PRODUCED
+    ):
+        return evaluation
+    request = SelectedLegalStateRequest(
+        work_id=evaluation.binding.work_id,
+        instant=instant,
+        scope=LegalStateScope.FULL_WORK,
+        base=base,
+        history=history,
+    )
+    outcome = compute_selected_legal_state(request)
+    if type(outcome) is MaterializationCompleted:
+        violations = check_selected_legal_state(request, outcome)
+        if violations:
+            return _with_selected_state(
+                evaluation,
+                selected_legal_state_present=False,
+                request=request,
+                outcome=outcome,
+                reason_code=(
+                    "selected_legal_state_check_failed:"
+                    + ",".join(violations)
+                ),
+                check_violations=violations,
+            )
+        reason_code = "selected_legal_state_present;fold_free_assembly_not_wired"
+        return _with_selected_state(
+            evaluation,
+            selected_legal_state_present=True,
+            request=request,
+            outcome=outcome,
+            reason_code=reason_code,
+        )
+    if type(outcome) is MaterializationUnavailable:
+        reason_code = (
+            "selected_legal_state_cut_unavailable:"
+            + ",".join(str(item) for item in outcome.prerequisites)
+        )
+    else:
+        reason_code = "selected_legal_state_cut_withheld"
+    return _with_selected_state(
+        evaluation,
+        selected_legal_state_present=False,
+        request=request,
+        outcome=outcome,
+        reason_code=reason_code,
     )
 
 
@@ -894,21 +1102,13 @@ def _documentary_compartment(
 def _family_cut_premises(
     *,
     work_id: str,
-    composition: FinlandBaseBodyFragmentComputation,
-    replay_base: IRStatute | None = None,
-    scope_request: OriginalSourceScopeRequest | None = None,
-    source_scope: OriginalSourceScopeComputation | None = None,
+    base: CheckedBaseLegalState | BaseOriginUnavailable,
 ) -> tuple[SelectedLegalStatePrerequisite, ...]:
-    """Cut premises for this boundary. History is not compiled here."""
+    """Pre-build cut premises. History is compiled privately later."""
     return selected_legal_state_premise_prerequisites(
         work_id=work_id,
         scope=LegalStateScope.FULL_WORK,
-        base=_checked_base_premise(
-            composition,
-            scope_request=scope_request,
-            source_scope=source_scope,
-            replay_base=replay_base,
-        ),
+        base=base,
         history=HistoryNotCompiled(),
     )
 
@@ -927,7 +1127,10 @@ def _checked_base_premise(
     scope_request: OriginalSourceScopeRequest | None = None,
     source_scope: OriginalSourceScopeComputation | None = None,
     replay_base: IRStatute | None = None,
-) -> CheckedBaseLegalState | BaseOriginUnavailable:
+) -> tuple[
+    CheckedBaseLegalState | BaseOriginUnavailable,
+    "CheckedFinlandBaseOrigin | None",
+]:
     """Read the checked-origin slot the composition account owns.
 
     An empty slot with scope operands is recomputed by
@@ -942,8 +1145,9 @@ def _checked_base_premise(
         OriginalSourceScopeRequest,
     )
     from lawvm.finland.enactment_genesis.whole_work_original_consumption import (
+        CheckedFinlandBaseOrigin,
         _missing_replay_base_operand,
-        checked_base_legal_state,
+        checked_base_legal_state_and_origin,
         receive_checked_base_legal_state,
     )
 
@@ -954,19 +1158,26 @@ def _checked_base_premise(
             type(scope_request) is OriginalSourceScopeRequest
             and type(source_scope) is OriginalSourceScopeComputation
         ):
-            held = checked_base_legal_state(
+            held, origin = checked_base_legal_state_and_origin(
                 scope_request, composition, source_scope, replay_base=replay_base,
             )
             if replay_base is None and type(held) is CheckedBaseLegalState:
-                return _missing_replay_base_operand(held.origin_root)
-            return held
-        return BaseOriginUnavailable(evidence_root=account.account_root)
-    return receive_checked_base_legal_state(
+                return _missing_replay_base_operand(held.origin_root), origin
+            return held, origin
+        return BaseOriginUnavailable(evidence_root=account.account_root), None
+    held = receive_checked_base_legal_state(
         scope_request,
         _composition_for_base_reception(composition),
         source_scope,
         filled,
         replay_base=replay_base,
+    )
+    return (
+        held,
+        filled
+        if type(held) is CheckedBaseLegalState
+        and type(filled) is CheckedFinlandBaseOrigin
+        else None,
     )
 
 

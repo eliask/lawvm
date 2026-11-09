@@ -2949,13 +2949,15 @@ def _check_parent_compiler_input_relation(
         if (
             relation.authority_context != DEFAULT_ENACTED_CONTEXT
             or relation.authorizations
-            or relation.base_date != ""
+            or relation.base_date != expected_population.base_date
             or relation.label_normalization_policy_id is not None
         ):
             _append_parent_receiving_finding(findings,
                 FinlandParentReceivingFindingCode.COMPILER_CONTEXT,
                 "prepared_input_relation.context",
-                "the bounded ordinary route does not support changed authority, authorization, base-date, or normalization policy context",
+                "the bounded ordinary route does not support changed authority, "
+                "authorization, or normalization policy context, or a base date "
+                "other than the planned genesis origin's",
             )
 
 
