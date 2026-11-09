@@ -322,7 +322,10 @@ AKN body sections, once each, in source order, on that revision, with one
 programme member per section; every body identifier the scope disposed as
 legal contribution is read once from its source section into the origin's
 `section_identifiers`, and nothing else is; operative attachments are proved
-absent. Any
+absent. A source that presents an attachment compartment with operative
+content is withheld until the attachment relation constructs that content as
+value or proves it an alternative representation/outside the declared product;
+`2024/716` exercises this with `Liitteet 1-5` and a Sámi translation. Any
 refused account, remaining blocker, undeclared product, or failed origin check
 withholds at that boundary. A consumer receives the origin only by
 `check_finland_base_origin`, which recomputes it from the original operands.
@@ -380,8 +383,20 @@ Frontiers carried with this adapter:
   cannot recompute the slot. `replay_base=None` is not the replay operand.
   The composition check
   sees the account with that origin candidate cleared; any other mint still
-  fails the check. The boundary still passes `HistoryNotCompiled()`, so a
-  received base remains withheld and in-family assembly stays non-positive.
+  fails the check. The pre-build premise still passes `HistoryNotCompiled()`,
+  so a received base alone remains withheld. For an in-family, withheld
+  subject with a checked base, the assembler now compiles history privately
+  with the same replay plan (`build_full_products=False`), retains the
+  resulting `VerifiedTimelineCompilation`, and runs the existing
+  selected-cut owner. When the independent checker accepts a completed cut,
+  `assemble_replay_products` returns a `ReplayProducts` carrying that value
+  on `selected_legal_state`; its materialized state is the value's body. The
+  replay CLI emits the whole value under `--strict`. A non-positive or
+  checker-disagreeing cut still refuses; public schema, PARENT, emission and
+  native-C remain unchanged. The checked origin's single source-owned
+  commencement dates the history base (`2023-01-31` for `2023/127`); a query
+  before it is unavailable, at/after it the checked original is served, and
+  the `2026/87` successor is selected at its admitted instant.
   The serving attempt forms a publisher-package capture from bytes the
   archive already stores. That capture is not the census population and
   replay does not fetch it. The family evaluator turns a closed capture
@@ -402,8 +417,14 @@ Frontiers carried with this adapter:
   root is unchanged.
 
 For `2023/127` the derived parse equals the replay base, every one of the 25
-seeded loci reaches an equal value node, and the slot fills; the cut owner's
-remaining prerequisite is the uncompiled history. The parse's inline-markup
+seeded loci reaches an equal value node, and the slot fills. The private
+history check reaches `MaterializationCompleted` for the `2100-01-01` query,
+with sections 3 and 4 selected and an empty independent checker; a
+`2023-02-01` query retains the base state for both, while `2023-01-30`
+returns no state because the checked commencement is `2023-01-31`. The replay CLI's
+`selected_legal_state` payload carries the value root, title, lossless body
+and attachment trees; the legacy `sections` field remains a reading
+projection. The parse's inline-markup
 record `lawvm_source_inline_tags` (value `("i",)`) on section 1's content is
 named projection evidence in the core V1 attr profile (owner ruling item 3)
 when every recorded tag is presentational; `sub`, `sup`, `span` or an unknown
