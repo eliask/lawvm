@@ -313,7 +313,7 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
             base_date=evaluation.checked_commencement,
         )
     parent_candidate = request.signals.parent_receiving_candidate
-    base_date = evaluation.checked_commencement or plan.base_date
+    base_date = evaluation.checked_commencement or ""
 
     def _build_products(
         *,

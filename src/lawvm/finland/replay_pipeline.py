@@ -198,9 +198,6 @@ class ReplayPlan:
     # reparsing source bytes behind the typed source waist.
     base_expression_payload_source_ir: IRNode | None = None
     base_expression_structure_projection: ExpressionStructureProjection | None = None
-    # Checked commencement of the base value this plan projects from, or "" when
-    # the plan has no source-owned genesis date.
-    base_date: str = ""
     # Publisher-package reads already stored in the corpus this attempt opens.
     # None when that archive has no such read. Not a scope request.
     original_package_capture: "CapturedOriginalPackagePopulation | None" = None
@@ -2116,7 +2113,10 @@ def execute_replay_plan(
         parent_id=plan.parent_id,
         replay_mode=plan.replay_mode,
         cutoff_date=cutoff_date,
-        base_date=plan.base_date,
+        # The assembler substitutes the checked commencement before the parent
+        # population reaches the compiler-input relation. The plan itself does
+        # not own a source-derived base date.
+        base_date="",
         synthesize_repeal_placeholders=plan.replay_profile.synthesize_repeal_placeholders,
         replace_same_numbered_section_insert=plan.replay_profile.replace_same_numbered_section_insert,
         replace_same_numbered_container_insert=plan.replay_profile.replace_same_numbered_container_insert,
