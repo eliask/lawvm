@@ -2612,6 +2612,9 @@ def build_finland_genesis_base_seed_crosswalk(
     fpcp_account: "FragmentProgrammeClaimAccount",
     *,
     base: "IRStatute",
+    source_scope_request: OriginalSourceScopeRequest,
+    composition: FinlandBaseBodyFragmentComputation,
+    source_scope: OriginalSourceScopeComputation,
     label_norm: Callable[[str], str] | None = fi_label_norm,
 ) -> GenesisBaseSeedLocusCrosswalk:
     """Join every admitted genesis member to its incumbent base-seed locus."""
@@ -2632,6 +2635,15 @@ def build_finland_genesis_base_seed_crosswalk(
         raise TypeError("crosswalk requires the checked original origin")
     if type(fpcp_account) is not FragmentProgrammeClaimAccount:
         raise TypeError("crosswalk requires the exact FCPS account")
+    if not check_finland_base_origin(
+        source_scope_request,
+        composition,
+        source_scope,
+        checked_origin,
+    ):
+        raise ValueError(
+            "crosswalk checked origin is not the origin derived from the source operands"
+        )
     if base.statute_id != checked_origin.work_id:
         raise ValueError("crosswalk base statute differs from the checked origin")
     if origin.programme_reference_root != checked_origin.programme.reference_root:
@@ -2778,6 +2790,9 @@ def check_finland_genesis_base_seed_crosswalk(
     fpcp_account: "FragmentProgrammeClaimAccount",
     *,
     base: "IRStatute",
+    source_scope_request: OriginalSourceScopeRequest,
+    composition: FinlandBaseBodyFragmentComputation,
+    source_scope: OriginalSourceScopeComputation,
     label_norm: Callable[[str], str] | None = fi_label_norm,
 ) -> tuple[str, ...]:
     """Independently recompute the crosswalk's join, coverage and root."""
@@ -2799,6 +2814,13 @@ def check_finland_genesis_base_seed_crosswalk(
         raise TypeError("crosswalk check requires the checked original origin")
     if type(fpcp_account) is not FragmentProgrammeClaimAccount:
         raise TypeError("crosswalk check requires the exact FCPS account")
+    if not check_finland_base_origin(
+        source_scope_request,
+        composition,
+        source_scope,
+        checked_origin,
+    ):
+        return ("checked_origin_not_source_derived",)
     if base.statute_id != checked_origin.work_id:
         raise ValueError("crosswalk base statute differs from the checked origin")
 
