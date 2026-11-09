@@ -1,5 +1,6 @@
 """Reusable documentary slots: printed identity and signing issuance."""
 
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -28,8 +29,11 @@ from lawvm.finland.enactment_genesis.reusable_documentary_slots import (
     propose_reusable_documentary_evidence_in_units,
 )
 from lawvm.finland.exact_source_topology.syntax import (
+    FinlandFrozenSyntaxUnit,
+    FrozenSyntaxUnitKind,
     admit_finland_frozen_source_syntax,
 )
+from lawvm.finland.exact_source_topology.population import AKN_NS, FINLEX_NS
 from lawvm.finland.original_enactment_source_completeness.requirement import (
     original_enactment_requirements_for_work,
 )
@@ -65,6 +69,41 @@ def _unit(units, local_name: str, *, text_prefix: str | None = None):
     ]
     assert len(candidates) == 1, (local_name, text_prefix, candidates)
     return candidates[0]
+
+
+def _synthetic(
+    unit_id: str,
+    local_name: str,
+    *,
+    text: str | None = None,
+    children=(),
+    attributes=(),
+    namespace_uri: str = AKN_NS,
+) -> FinlandFrozenSyntaxUnit:
+    return FinlandFrozenSyntaxUnit(
+        unit_id=unit_id,
+        kind=FrozenSyntaxUnitKind.ELEMENT,
+        namespace_uri=namespace_uri,
+        local_name=local_name,
+        attributes=attributes,
+        text=text,
+        tail=None,
+        children=tuple(children),
+        source_path="",
+        document_order_index=0,
+    )
+
+
+def _index(root: FinlandFrozenSyntaxUnit):
+    units: dict[str, FinlandFrozenSyntaxUnit] = {}
+
+    def walk(unit: FinlandFrozenSyntaxUnit) -> None:
+        units[unit.unit_id] = unit
+        for child in unit.children:
+            walk(child)
+
+    walk(root)
+    return units
 
 
 def test_reusable_identity_and_signing_slots_on_2022_368() -> None:
@@ -135,9 +174,11 @@ def test_reusable_signing_rejects_prefixes_and_suffixes() -> None:
         "Helsingissä 23.5.2022 suffix",
         "Helsingissä 23.5.2022 ",
     ):
+        mutated = dict(units)
+        mutated[signing.unit_id] = replace(signing, text=text)
         assert (
             propose_reusable_documentary_evidence_in_units(
-                units,
+                mutated,
                 unit_id=signing.unit_id,
                 section_eid=None,
                 channel=CoverageChannel.ELEMENT_TEXT,
@@ -282,4 +323,73 @@ def test_2022_368_scope_classifies_the_two_documentary_rows_only() -> None:
     assert (
         scope.OriginalSourceScopeBlocker.SOURCE_MEMBER_UNSUPPORTED
         in value.blockers
+    )
+
+
+def test_identity_number_must_belong_to_the_same_act() -> None:
+    year = _synthetic("u://0/0/2/2", "documentYear", text="2022", namespace_uri=FINLEX_NS)
+    proprietary = _synthetic(
+        "u://0/0/2",
+        "proprietary",
+        children=(year,),
+        attributes=(("source", "#organization_fi.finlex"),),
+    )
+    meta = _synthetic("u://0/0", "meta", children=(proprietary,))
+    act_a = _synthetic(
+        "u://0",
+        "act",
+        children=(meta,),
+        attributes=(("contains", "originalVersion"),),
+    )
+    number = _synthetic("u://1/1/0/0", "docNumber", text="368/2022")
+    title = _synthetic("u://1/1/0/1", "docTitle", text="Other act title")
+    paragraph = _synthetic("u://1/1/0", "p", children=(number, title))
+    preface = _synthetic("u://1/1", "preface", children=(paragraph,))
+    act_b = _synthetic(
+        "u://1",
+        "act",
+        children=(preface,),
+        attributes=(("contains", "originalVersion"),),
+    )
+    units = _index(
+        _synthetic("u:/", "akomaNtoso", children=(act_a, act_b))
+    )
+    assert (
+        propose_reusable_documentary_evidence_in_units(
+            units,
+            unit_id=year.unit_id,
+            section_eid=None,
+            channel=CoverageChannel.ELEMENT_TEXT,
+            text="2022",
+            work_id="2022/368",
+        )
+        is None
+    )
+
+
+def test_signing_line_outside_the_original_body_is_not_documentary() -> None:
+    signing = _synthetic(
+        "u://0/0/0",
+        "p",
+        text="Helsingissä 23.5.2022",
+    )
+    content = _synthetic("u://0/0", "content", children=(signing,))
+    attachment = _synthetic("u://0", "attachment", children=(content,))
+    act = _synthetic(
+        "u:/0",
+        "act",
+        children=(attachment,),
+        attributes=(("contains", "originalVersion"),),
+    )
+    units = _index(_synthetic("u:/", "akomaNtoso", children=(act,)))
+    assert (
+        propose_reusable_documentary_evidence_in_units(
+            units,
+            unit_id=signing.unit_id,
+            section_eid=None,
+            channel=CoverageChannel.ELEMENT_TEXT,
+            text=signing.text or "",
+            work_id="2022/368",
+        )
+        is None
     )

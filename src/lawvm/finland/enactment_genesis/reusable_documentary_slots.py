@@ -42,6 +42,10 @@ class ReusableDocumentIdentityEvidence:
     number: str
     title: str
 
+    @property
+    def rule_id(self) -> str:
+        return FI_DOCUMENTARY_DOCUMENT_IDENTITY_V1
+
 
 @dataclass(frozen=True, slots=True)
 class ReusableSigningIssuanceEvidence:
@@ -49,6 +53,10 @@ class ReusableSigningIssuanceEvidence:
 
     place: str
     issued_on: date
+
+    @property
+    def rule_id(self) -> str:
+        return FI_DOCUMENTARY_SIGNING_ISSUANCE_V1
 
 
 type ReusableDocumentaryEvidence = (
@@ -168,6 +176,14 @@ def _document_identity(
     if len(candidates) != 1:
         return None
     number = candidates[0]
+    year_act = _ancestor(parents, unit_id, local_name="act")
+    number_act = _ancestor(parents, number.unit_id, local_name="act")
+    if (
+        year_act is None
+        or number_act is None
+        or year_act.unit_id != number_act.unit_id
+    ):
+        return None
     paragraph = parents.get(number.unit_id)
     if (
         paragraph is None
@@ -225,6 +241,9 @@ def _signing_issuance(
         )
         is None
         or _ancestor(parents, unit_id, local_name="section") is not None
+        or _ancestor(parents, unit_id, local_name="body") is None
+        or _ancestor(parents, unit_id, local_name="attachment") is not None
+        or _ancestor(parents, unit_id, local_name="annex") is not None
     ):
         return None
     match = match_fi_date(text, forms={FiDateForm.DOTTED})
