@@ -8,10 +8,13 @@ source, state, or mutation authority.
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import date
+from enum import StrEnum
 from typing import TYPE_CHECKING, Literal
 
 from lawvm.contracts import WireValue
 from lawvm.core.branch_authority import BranchContext, DEFAULT_ENACTED_CONTEXT
+from lawvm.core.certificate_hashing import leaf_hash
 from lawvm.core.ir import LegalAddress, LegalOperation, require_exact_legal_address_projection
 from lawvm.substrate.canonical_json import JsonValue
 from lawvm.core.timeline_identity import timeline_identity_hash
@@ -1791,3 +1794,342 @@ def compute_incumbent_prewrite_plan(
         selected_operation_order=tuple(members[_ops_occurrence_index_for(row)].info.reference for row in sorted_operation_rows),
         standalone_events=standalone_events, issues=tuple(issues),
     )
+
+
+# ---------------------------------------------------------------------------
+# PlannedGenesisOrigin — planner-owned base-history-origin algebra.
+#
+# Design:  and
+# notes/LAWVM_BASE_ORIGIN_PROGRAM.md §9. This slice defines the carrier and
+# its independent partition/date checker only. No consumer, no plan status
+# change, and no serving authorization yet.
+# ---------------------------------------------------------------------------
+
+PLANNED_GENESIS_ORIGIN_PROFILE_ID = "lawvm.core.planned_genesis_origin.v1"
+_PLANNED_GENESIS_ORIGIN_DOMAIN = "lawvm.core.planned_genesis_origin.v1"
+
+
+class WithheldGenesisTerminal(StrEnum):
+    """Closed reasons a programme member is not placed in a genesis wave."""
+
+    EXCLUDED = "excluded"
+    UNAVAILABLE = "unavailable"
+    CONTRADICTED = "contradicted"
+    INVALID = "invalid"
+    UNRESOLVED = "unresolved"
+
+
+def _require_genesis_root(value: str, name: str) -> str:
+    if (
+        type(value) is not str
+        or not value.startswith("sha256:")
+        or len(value) != len("sha256:") + 64
+        or any(character not in "0123456789abcdef" for character in value[7:])
+    ):
+        raise ValueError(f"{name} must be an exact sha256 root")
+    return value
+
+
+def _require_genesis_date(value: str, name: str) -> str:
+    if type(value) is not str:
+        raise TypeError(f"{name} must be an exact ISO date string")
+    date.fromisoformat(value)
+    return value
+
+
+def _require_genesis_text(value: str, name: str) -> str:
+    if type(value) is not str or not value.strip():
+        raise ValueError(f"{name} must be non-empty canonical text")
+    return value
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class GenesisWave:
+    """One source-owned commencement instant and its ordered members."""
+
+    instant: str
+    member_refs: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        _require_genesis_date(self.instant, "instant")
+        if type(self.member_refs) is not tuple or not self.member_refs:
+            raise ValueError("a genesis wave requires at least one member ref")
+        if len(set(self.member_refs)) != len(self.member_refs):
+            raise ValueError("genesis wave member refs must be unique")
+        for member_ref in self.member_refs:
+            _require_genesis_root(member_ref, "member_ref")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class WithheldGenesisMember:
+    """One programme member that no wave may place."""
+
+    member_ref: str
+    terminal: WithheldGenesisTerminal
+    reason_root: str
+
+    def __post_init__(self) -> None:
+        _require_genesis_root(self.member_ref, "member_ref")
+        if type(self.terminal) is not WithheldGenesisTerminal:
+            raise TypeError("withheld member terminal must be the exact enum")
+        _require_genesis_root(self.reason_root, "reason_root")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class GenesisMemberDateBinding:
+    """One checked programme member's source-owned calendar date."""
+
+    member_ref: str
+    calendar_date: str
+
+    def __post_init__(self) -> None:
+        _require_genesis_root(self.member_ref, "member_ref")
+        _require_genesis_date(self.calendar_date, "calendar_date")
+
+
+def _planned_genesis_member_population_root(member_refs: tuple[str, ...]) -> str:
+    return leaf_hash(_PLANNED_GENESIS_ORIGIN_DOMAIN, {
+        "profile_id": PLANNED_GENESIS_ORIGIN_PROFILE_ID,
+        "member_refs": list(member_refs),
+    })
+
+
+def _planned_genesis_origin_root(
+    *,
+    programme_reference_root: str,
+    member_population_root: str,
+    waves: tuple[GenesisWave, ...],
+    withheld_members: tuple[WithheldGenesisMember, ...],
+    branch_id: str,
+    applicability_root: str,
+    policy_id: str,
+    policy_root: str,
+) -> str:
+    return leaf_hash(_PLANNED_GENESIS_ORIGIN_DOMAIN, {
+        "profile_id": PLANNED_GENESIS_ORIGIN_PROFILE_ID,
+        "programme_reference_root": programme_reference_root,
+        "member_population_root": member_population_root,
+        "waves": [
+            {"instant": wave.instant, "member_refs": list(wave.member_refs)}
+            for wave in waves
+        ],
+        "withheld_members": [
+            {
+                "member_ref": member.member_ref,
+                "terminal": member.terminal.value,
+                "reason_root": member.reason_root,
+            }
+            for member in withheld_members
+        ],
+        "branch_id": branch_id,
+        "applicability_root": applicability_root,
+        "policy_id": policy_id,
+        "policy_root": policy_root,
+    })
+
+
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
+class PlannedGenesisOrigin:
+    """One checked genesis programme partitioned into waves and withheld members.
+
+    The partition is total: each member ref appears exactly once, either in
+    one wave or in ``withheld_members``. Wave instants are source-owned and
+    strictly increasing. The root commits the programme, the complete member
+    population, every wave, every withheld reason, branch/applicability, and
+    the construction policy. It is not a legal-state value and does not
+    authorize serving.
+    """
+
+    programme_reference_root: str
+    member_refs: tuple[str, ...]
+    waves: tuple[GenesisWave, ...]
+    withheld_members: tuple[WithheldGenesisMember, ...]
+    branch_id: str
+    applicability_root: str
+    policy_id: str
+    policy_root: str
+    member_population_root: str = field(init=False)
+    origin_root: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        _require_genesis_root(self.programme_reference_root, "programme_reference_root")
+        if type(self.member_refs) is not tuple or not self.member_refs:
+            raise ValueError("planned genesis origin requires a member population")
+        if len(set(self.member_refs)) != len(self.member_refs):
+            raise ValueError("programme member refs must be unique")
+        for member_ref in self.member_refs:
+            _require_genesis_root(member_ref, "member_ref")
+        _require_genesis_text(self.branch_id, "branch_id")
+        _require_genesis_root(self.applicability_root, "applicability_root")
+        _require_genesis_text(self.policy_id, "policy_id")
+        _require_genesis_root(self.policy_root, "policy_root")
+        if type(self.waves) is not tuple or any(
+            type(wave) is not GenesisWave for wave in self.waves
+        ):
+            raise TypeError("waves must be a tuple of exact GenesisWave")
+        if not self.waves:
+            raise ValueError("planned genesis origin requires at least one wave")
+        if type(self.withheld_members) is not tuple or any(
+            type(member) is not WithheldGenesisMember
+            for member in self.withheld_members
+        ):
+            raise TypeError(
+                "withheld_members must be a tuple of exact WithheldGenesisMember"
+            )
+        instants = tuple(wave.instant for wave in self.waves)
+        if len(set(instants)) != len(instants):
+            raise ValueError("genesis wave instants must be unique")
+        if instants != tuple(sorted(instants)):
+            raise ValueError("genesis wave instants must be strictly increasing")
+        wave_refs = tuple(
+            member_ref for wave in self.waves for member_ref in wave.member_refs
+        )
+        withheld_refs = tuple(
+            member.member_ref for member in self.withheld_members
+        )
+        if len(set(wave_refs)) != len(wave_refs):
+            raise ValueError("a programme member may appear in only one wave")
+        if len(set(withheld_refs)) != len(withheld_refs):
+            raise ValueError("a programme member may be withheld only once")
+        if set(wave_refs) & set(withheld_refs):
+            raise ValueError(
+                "a programme member cannot be both waved and withheld"
+            )
+        if set(wave_refs) | set(withheld_refs) != set(self.member_refs):
+            raise ValueError(
+                "genesis member partition is not total over the programme population"
+            )
+        member_population_root = _planned_genesis_member_population_root(
+            self.member_refs
+        )
+        object.__setattr__(self, "member_population_root", member_population_root)
+        object.__setattr__(
+            self,
+            "origin_root",
+            _planned_genesis_origin_root(
+                programme_reference_root=self.programme_reference_root,
+                member_population_root=member_population_root,
+                waves=self.waves,
+                withheld_members=self.withheld_members,
+                branch_id=self.branch_id,
+                applicability_root=self.applicability_root,
+                policy_id=self.policy_id,
+                policy_root=self.policy_root,
+            ),
+        )
+
+
+def check_planned_genesis_origin(
+    origin: PlannedGenesisOrigin,
+    *,
+    programme_reference_root: str,
+    member_refs: tuple[str, ...],
+    member_date_bindings: tuple[GenesisMemberDateBinding, ...],
+    closure_dates: tuple[str, ...],
+    branch_id: str,
+    applicability_root: str,
+    policy_id: str,
+    policy_root: str,
+) -> tuple[str, ...]:
+    """Independently recompute the origin's partition, dates, and root.
+
+    ``closure_dates`` are the source-owned closure's admitted dates; a wave
+    instant outside them is not a genesis instant. The checker does not
+    interpret source or execute anything. Returns stable violation codes.
+    """
+
+    if type(origin) is not PlannedGenesisOrigin:
+        raise TypeError("planned genesis check requires its exact carrier")
+    violations: list[str] = []
+    if origin.programme_reference_root != programme_reference_root:
+        violations.append("programme_reference_mismatch")
+    if origin.member_refs != member_refs:
+        violations.append("member_population_mismatch")
+    if origin.branch_id != branch_id:
+        violations.append("branch_mismatch")
+    if origin.applicability_root != applicability_root:
+        violations.append("applicability_mismatch")
+    if origin.policy_id != policy_id:
+        violations.append("policy_id_mismatch")
+    if origin.policy_root != policy_root:
+        violations.append("policy_root_mismatch")
+    admitted_dates = {_require_genesis_date(value, "closure_date") for value in closure_dates}
+    if not origin.waves:
+        violations.append("genesis_origin_has_no_wave")
+    binding_by_member: dict[str, str] = {}
+    if type(member_date_bindings) is not tuple or any(
+        type(binding) is not GenesisMemberDateBinding
+        for binding in member_date_bindings
+    ):
+        raise TypeError(
+            "member_date_bindings must be a tuple of exact "
+            "GenesisMemberDateBinding"
+        )
+    for binding in member_date_bindings:
+        if binding.member_ref in binding_by_member:
+            violations.append(
+                f"duplicate_member_date_binding:{binding.member_ref}"
+            )
+            continue
+        binding_by_member[binding.member_ref] = binding.calendar_date
+        if binding.member_ref not in member_refs:
+            violations.append(
+                f"member_date_binding_unknown_member:{binding.member_ref}"
+            )
+        if binding.calendar_date not in admitted_dates:
+            violations.append(
+                f"member_date_binding_outside_closure:{binding.member_ref}"
+            )
+    for wave in origin.waves:
+        if wave.instant not in admitted_dates:
+            violations.append(f"wave_instant_not_in_closure:{wave.instant}")
+        for member_ref in wave.member_refs:
+            bound_date = binding_by_member.get(member_ref)
+            if bound_date is None:
+                violations.append(
+                    f"member_date_binding_missing:{member_ref}"
+                )
+            elif bound_date != wave.instant:
+                violations.append(
+                    f"member_date_binding_disagrees:{member_ref}"
+                )
+    wave_instants = tuple(wave.instant for wave in origin.waves)
+    if len(set(wave_instants)) != len(wave_instants):
+        violations.append("duplicate_genesis_wave_instant")
+    if wave_instants != tuple(sorted(wave_instants)):
+        violations.append("genesis_waves_not_strictly_increasing")
+    wave_refs = tuple(
+        member_ref for wave in origin.waves for member_ref in wave.member_refs
+    )
+    withheld_refs = tuple(
+        member.member_ref for member in origin.withheld_members
+    )
+    if len(set(wave_refs)) != len(wave_refs):
+        violations.append("member_waved_more_than_once")
+    if len(set(withheld_refs)) != len(withheld_refs):
+        violations.append("member_withheld_more_than_once")
+    if set(wave_refs) & set(withheld_refs):
+        violations.append("member_both_waved_and_withheld")
+    if set(wave_refs) | set(withheld_refs) != set(member_refs):
+        violations.append("member_partition_not_total")
+    for member in origin.withheld_members:
+        if type(member.terminal) is not WithheldGenesisTerminal:
+            violations.append(
+                f"withheld_member_terminal_not_closed:{member.member_ref}"
+            )
+    expected_population_root = _planned_genesis_member_population_root(member_refs)
+    if origin.member_population_root != expected_population_root:
+        violations.append("member_population_root_mismatch")
+    recomputed = _planned_genesis_origin_root(
+        programme_reference_root=programme_reference_root,
+        member_population_root=expected_population_root,
+        waves=origin.waves,
+        withheld_members=origin.withheld_members,
+        branch_id=branch_id,
+        applicability_root=applicability_root,
+        policy_id=policy_id,
+        policy_root=policy_root,
+    )
+    if origin.origin_root != recomputed:
+        violations.append("origin_root_mismatch")
+    return tuple(violations)
