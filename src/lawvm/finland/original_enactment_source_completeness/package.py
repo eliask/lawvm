@@ -147,6 +147,15 @@ def original_package_url(work_id: str, language: str) -> str:
     if language not in ("fin", "swe"):
         raise ValueError("publisher package requires fin or swe expression")
     work = closed_work_key(work_id)
+    return f"https://opendata.finlex.fi/finlex/avoindata/v1/akn/fi/act/statute/{work}/{language}@/main.akn"
+
+
+def legacy_original_package_url(work_id: str, language: str) -> str:
+    """The pre-fix percent-encoded locator still present in stored archives."""
+    from lawvm.finland.original_enactment_source_completeness.absence import closed_work_key
+    if language not in ("fin", "swe"):
+        raise ValueError("publisher package requires fin or swe expression")
+    work = closed_work_key(work_id)
     return f"https://opendata.finlex.fi/finlex/avoindata/v1/akn/fi/act/statute/{work}/{language}%40/main.akn"
 
 

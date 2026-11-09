@@ -223,6 +223,7 @@ def read_stored_original_package_population(
         return None
     from lawvm.finland.original_enactment_source_completeness.package import (
         CapturedOriginalPackagePopulation,
+        legacy_original_package_url,
         original_package_url,
         original_package_zip_container,
         package_capture_graph_holds,
@@ -230,7 +231,14 @@ def read_stored_original_package_population(
     )
 
     try:
-        locators = tuple(original_package_url(work_id, language) for language in ("fin", "swe"))
+        locators = tuple(
+            locator
+            for language in ("fin", "swe")
+            for locator in (
+                original_package_url(work_id, language),
+                legacy_original_package_url(work_id, language),
+            )
+        )
     except ValueError:
         return None
     reads = []
