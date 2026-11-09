@@ -15,8 +15,15 @@ from lawvm.core.write_receipt import WriteReceipt
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.statute_validity import expires_on_from_valid_until
 from lawvm.finland.amendment_chapter_precreate import (
+    ChapterMembershipResidual,
     ChapterMembershipMigration,
     ChapterRef,
+    _chapterization_required_labels,
+    _johto_chapter_labels,
+    _partition_required_real_chapters,
+    _source_chapter_label_occurrences,
+    _source_chapter_label_parts,
+    state_has_scoped_chapter,
 )
 from lawvm.finland.apply_events import ApplyMutationEvent
 from lawvm.finland.apply_loop_state import (
@@ -78,6 +85,7 @@ from lawvm.finland.source_pathology import (
 )
 from lawvm.finland.standalone_targets import StandaloneSectionTarget
 from lawvm.finland.source_model import AmendmentSourceModel
+from lawvm.finland.helpers import _norm_num_token, canonical_structural_label
 from lawvm.finland.target_version_recovery import TargetVersionRecoveryBindingSet
 from lawvm.finland.scoped_section_resolver import find_unique_part_path
 from lawvm.finland.statute import ReplayState, StatuteContext
@@ -179,6 +187,121 @@ def _operation_source_for_uncovered_recovery(
         # distinguish a descendant-scoped body wrapper from a whole-section op.
         raw_text=request.johto,
     )
+
+
+def _supplemental_required_label_census(
+    request: ApplySupplementalRecoveryRequest,
+) -> tuple[set[tuple[str, str]], tuple[ChapterMembershipResidual, ...]]:
+    """Apply the main precreate required-label census to supplemental recovery.
+
+    The main ``precreate_apply_chapters`` entry computes required chapter
+    labels from resolved section targets and johtolause anchors. Supplemental
+    recovery has raw ``AmendmentOp`` targets instead; use the same normalized
+    target projection and the same duplicate-label partition so it cannot
+    pre-create an ambiguous chapter shell.
+    """
+
+    source_chapters = request.source_model.source_chapters()
+    source_pseudo_chapters = request.source_model.source_pseudo_chapters()
+
+    parts_by_chapter: dict[str, set[str]] = {}
+    for declared in (*source_chapters, *source_pseudo_chapters):
+        parts_by_chapter.setdefault(declared.chapter_label, set()).add(
+            declared.part_label
+        )
+
+    def _bound_part(chapter_label: str, target_part: str | None) -> str:
+        if target_part:
+            return canonical_structural_label("part", target_part)
+        declared_parts = parts_by_chapter.get(chapter_label, set())
+        return next(iter(declared_parts)) if len(declared_parts) == 1 else ""
+
+    required: set[tuple[str, str]] = set()
+    for op in request.ops:
+        target = op.target_cols
+        if target.target_unit_kind == "section" and target.target_chapter:
+            chapter_label = _norm_num_token(target.target_chapter)
+            required.add(
+                (
+                    _bound_part(chapter_label, target.target_part),
+                    chapter_label,
+                )
+            )
+        elif target.target_unit_kind == "chapter" and target.target_section:
+            chapter_label = _norm_num_token(target.target_section)
+            required.add(
+                (
+                    _bound_part(chapter_label, target.target_part),
+                    chapter_label,
+                )
+            )
+    for chapter_label in _johto_chapter_labels(request.johto):
+        required.add((_bound_part(chapter_label, None), chapter_label))
+    required.update(
+        _chapterization_required_labels(
+            request.state,
+            source_chapters,
+            source_pseudo_chapters,
+            request.johto,
+        )
+    )
+    required = {
+        (part_label, chapter_label)
+        for part_label, chapter_label in required
+        if not state_has_scoped_chapter(
+            request.state, part_label, chapter_label
+        )
+    }
+    return _partition_required_real_chapters(
+        required,
+        occurrences=_source_chapter_label_occurrences(
+            source_chapters, source_pseudo_chapters
+        ),
+        declaration_parts=_source_chapter_label_parts(
+            source_chapters, source_pseudo_chapters
+        ),
+    )
+
+
+def _precreate_supplemental_chapters(
+    request: ApplySupplementalRecoveryRequest,
+    *,
+    state: ReplayState,
+    findings_out: list[Finding] | None,
+) -> tuple[ReplayState, tuple[ChapterRef, ...] | None]:
+    """Pre-create only source chapters the supplemental ops actually require.
+
+    ``None`` means the source model had no chapter declarations and the caller
+    must skip its chapter scaffold lane. Otherwise the returned refs are the
+    chapters actually created; withheld candidates are already on the findings
+    sink.
+    """
+
+    required_labels, scope_residuals = _supplemental_required_label_census(
+        request
+    )
+    late = request.source_model.pre_create_amendment_chapters(
+        state,
+        request.amendment_id,
+        required_labels=required_labels,
+    )
+    residuals = (
+        *scope_residuals,
+        *(late.membership_residuals if late is not None else ()),
+    )
+    if residuals:
+        from lawvm.finland.apply_ops_executor import (
+            _record_chapter_membership_residuals,
+        )
+
+        _record_chapter_membership_residuals(
+            residuals,
+            findings_out=findings_out,
+            amendment_id=request.amendment_id,
+        )
+    if late is None:
+        return state, None
+    return late.state, late.created_refs
 
 
 def _emit_chapter_scaffold_ops(
@@ -349,15 +472,15 @@ def run_apply_supplemental_recovery(
 
     if ops and uncov_allowed:
         new_chapter_refs = list(request.pre_real_chapter_refs)
-        late_new_chapters = request.source_model.pre_create_amendment_chapters(
-            state,
-            request.amendment_id,
+        state, late_created_refs = _precreate_supplemental_chapters(
+            request,
+            state=state,
+            findings_out=sinks.findings_out,
         )
-        if late_new_chapters is not None:
-            state = late_new_chapters.state
+        if late_created_refs is not None:
             new_chapter_refs = list(
                 dict.fromkeys(
-                    (*request.pre_real_chapter_refs, *late_new_chapters.created_refs)
+                    (*request.pre_real_chapter_refs, *late_created_refs)
                 )
             )
             if lo_ops_out is not None and uncov_src is not None and new_chapter_refs:

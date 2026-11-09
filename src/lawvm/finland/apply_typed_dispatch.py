@@ -1530,6 +1530,44 @@ def _apply_intent_section_level(
                 # deliberately reserves the vacated source slot for the insert.
                 sec_path = migration_rebased_target_path
 
+    move_rebind_paths = _whole_section_move_rebind_paths(
+        state, rop, muutos_ir, sec_path
+    )
+    if (
+        binding.binding_status != "resolved"
+        and migration_rebased_target_path is None
+        and not move_rebind_paths
+    ):
+        # Only a proved-empty complete census authorizes the absent-target
+        # insert/replace lane. Ambiguity, a bounded/partial census, or any
+        # other non-authoritative status must refuse here: re-resolving in the
+        # writer would turn target order into legal precedence. A same-wave
+        # migration rebase above is itself a typed owner of the destination,
+        # so it remains an explicit alternative to the resolver binding.
+        proved_absence = (
+            binding.binding_status == "not_found"
+            and binding.candidate_count == 0
+        )
+        if not proved_absence:
+            binding_reason = (
+                "section target binding is "
+                f"{binding.binding_status!r} with candidate_count="
+                f"{binding.candidate_count!r}; refusing a non-authoritative "
+                "target before the write"
+            )
+            used_fallback_tags = (
+                "APPLY.RESOLVER_BINDING_NOT_AUTHORITATIVE",
+                "resolver_binding_not_authoritative",
+            )
+            _fail(
+                binding_reason,
+                reason_code="resolver_binding_not_authoritative",
+                helper="section_resolver_binding",
+                resolved_target_path=None,
+                use_resolved_target_path=True,
+            )
+            return state
+
     whole_pathology_cursor = len(source_pathologies_out) if source_pathologies_out is not None else 0
     whole_result = None
     if not descendant_scoped_target:

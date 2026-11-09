@@ -41,22 +41,11 @@ def test_scoped_section_path_normalizes_roman_part_scope_without_dropping_it() -
     )
     index = _tops.build_label_index(ir)
 
-    def find_path(kind: str, label: str, scope_kind: str | None, scope_label: str | None) -> Path | None:
-        return _tops.find(
-            ir,
-            kind,
-            label,
-            scope_kind=scope_kind,
-            scope_label=scope_label,
-            label_index=index,
-        )
-
     assert find_scoped_section_path(
         ir,
         target_section="8",
         target_chapter="1",
         target_part="II",
-        find_path=find_path,
     ) == (("part", "2"), ("chapter", "1"), ("section", "8"))
 
     assert find_scoped_section_path(
@@ -64,7 +53,105 @@ def test_scoped_section_path_normalizes_roman_part_scope_without_dropping_it() -
         target_section="9",
         target_chapter="1",
         target_part="II",
-        find_path=find_path,
+    ) is None
+
+
+def test_scoped_section_path_prefers_one_raw_exact_walk_over_normalized_aliases() -> None:
+    """One complete raw-exact walk wins even when a normalized alias also matches."""
+    ir = _body(
+        _part("2", _chapter("2", _sec("5")), _chapter("2.", _sec("5."))),
+    )
+    index = _tops.build_label_index(ir)
+
+    assert find_scoped_section_path(
+        ir,
+        target_section="5",
+        target_chapter="2",
+        target_part="2",
+        provision_index=index,
+    ) == (("part", "2"), ("chapter", "2"), ("section", "5"))
+
+
+def test_scoped_section_path_keeps_two_raw_alias_walks_ambiguous() -> None:
+    """No complete raw-exact walk and two normalized walks remain ambiguous."""
+    ir = _body(
+        _part("2", _chapter("2", _sec("5.")), _chapter("2.", _sec("5"))),
+    )
+    index = _tops.build_label_index(ir)
+
+    assert find_scoped_section_path(
+        ir,
+        target_section="5",
+        target_chapter="2",
+        target_part="2",
+        provision_index=index,
+    ) is None
+    assert len(
+        section_candidate_paths(
+            ir,
+            target_section="5",
+            target_chapter="2",
+            target_part="2",
+            provision_index=index,
+        )
+    ) == 2
+
+
+def test_census_retains_identical_occurrences_and_withholds_first_match_authority() -> None:
+    """Two sibling ``section:8`` nodes are two legal occurrences, not one match."""
+    ir = _body(_chapter("1", _sec("8"), _sec("8"), _sec("9")))
+    index = _tops.build_label_index(ir)
+
+    expected = (
+        (("chapter", "1"), ("section", "8")),
+        (("chapter", "1"), ("section", "8")),
+    )
+    for provision_index in (None, index):
+        assert section_candidate_paths(
+            ir,
+            target_section="8",
+            target_chapter="1",
+            provision_index=provision_index,
+        ) == expected
+        assert find_scoped_section_path(
+            ir,
+            target_section="8",
+            target_chapter="1",
+            provision_index=provision_index,
+        ) is None
+
+    assert ReplayState(ir=ir).find_section_path("8", "1") is None
+    assert find_scoped_section_path(
+        ir,
+        target_section="9",
+        target_chapter="1",
+        provision_index=index,
+    ) == (("chapter", "1"), ("section", "9"))
+
+
+def test_scoped_section_path_uses_one_normalized_walk_when_no_raw_exact_exists() -> None:
+    """Zero raw-exact and one normalized candidate is the normalized-unique binding."""
+    ir = _body(_part("2", _chapter("2.", _sec("5."))))
+
+    assert find_scoped_section_path(
+        ir,
+        target_section="5",
+        target_chapter="2",
+        target_part="II",
+    ) == (("part", "2"), ("chapter", "2."), ("section", "5."))
+
+
+def test_unscoped_section_path_prefers_raw_exact_and_withholds_alias_ambiguity() -> None:
+    exact_ir = _body(_sec("5"), _sec("5."))
+    assert find_scoped_section_path(
+        exact_ir,
+        target_section="5",
+    ) == (("section", "5"),)
+
+    alias_ir = _body(_sec("5."), _sec("5.."))
+    assert find_scoped_section_path(
+        alias_ir,
+        target_section="5",
     ) is None
 
 
@@ -102,20 +189,27 @@ def test_scoped_section_path_uses_index_for_part_scoped_lookup() -> None:
     )
     index = _tops.build_label_index(ir)
 
-    def fail_find_path(
-        _kind: str,
-        _label: str,
-        _scope_kind: str | None,
-        _scope_label: str | None,
-    ) -> Path | None:
-        raise AssertionError("indexed part-scoped lookup should not scan through find_path")
+    for target_section, target_chapter in (("8", "2"), ("9", "2")):
+        indexed = find_scoped_section_path(
+            ir,
+            target_section=target_section,
+            target_chapter=target_chapter,
+            target_part="II",
+            provision_index=index,
+        )
+        scanned = find_scoped_section_path(
+            ir,
+            target_section=target_section,
+            target_chapter=target_chapter,
+            target_part="II",
+        )
+        assert indexed == scanned
 
     assert find_scoped_section_path(
         ir,
         target_section="8",
         target_chapter="2",
         target_part="II",
-        find_path=fail_find_path,
         provision_index=index,
     ) == (("part", "2"), ("chapter", "2"), ("section", "8"))
 
@@ -124,7 +218,6 @@ def test_scoped_section_path_uses_index_for_part_scoped_lookup() -> None:
         target_section="9",
         target_chapter="2",
         target_part="II",
-        find_path=fail_find_path,
         provision_index=index,
     ) is None
 
@@ -135,21 +228,14 @@ def test_scoped_section_path_rejects_ambiguous_chapterless_part_lookup() -> None
     )
     index = _tops.build_label_index(ir)
 
-    def fail_find_path(
-        _kind: str,
-        _label: str,
-        _scope_kind: str | None,
-        _scope_label: str | None,
-    ) -> Path | None:
-        raise AssertionError("ambiguous indexed lookup must not fall through to scanning")
-
-    assert find_scoped_section_path(
+    indexed = find_scoped_section_path(
         ir,
         target_section="8",
         target_part="II",
-        find_path=fail_find_path,
         provision_index=index,
-    ) is None
+    )
+    assert indexed == find_scoped_section_path(ir, target_section="8", target_part="II")
+    assert indexed is None
 
 
 def test_scoped_section_path_rejects_ambiguous_chapterless_part_lookup_without_index() -> None:
@@ -161,7 +247,6 @@ def test_scoped_section_path_rejects_ambiguous_chapterless_part_lookup_without_i
         ir,
         target_section="8",
         target_part="II",
-        find_path=lambda *_args: None,
     ) is None
 
 
@@ -220,21 +305,10 @@ def test_chapter_scoped_section_path_uses_index_without_hijacking_ambiguity() ->
     )
     index = _tops.build_label_index(ir)
 
-    def find_path(kind: str, label: str, scope_kind: str | None, scope_label: str | None) -> Path | None:
-        return _tops.find(
-            ir,
-            kind,
-            label,
-            scope_kind=scope_kind,
-            scope_label=scope_label,
-            label_index=index,
-        )
-
     assert find_scoped_section_path(
         ir,
         target_section="7",
         target_chapter="8",
-        find_path=find_path,
         provision_index=index,
     ) == (("part", "3"), ("chapter", "8"), ("section", "7"))
 
@@ -242,7 +316,6 @@ def test_chapter_scoped_section_path_uses_index_without_hijacking_ambiguity() ->
         ir,
         target_section="7",
         target_chapter="6",
-        find_path=find_path,
         provision_index=index,
     ) is None
 
@@ -254,23 +327,128 @@ def test_chapter_scoped_section_path_canonicalizes_hcontainer_wrapper_duplicates
     )
     index = _tops.build_label_index(ir)
 
-    def find_path(kind: str, label: str, scope_kind: str | None, scope_label: str | None) -> Path | None:
-        return _tops.find(
-            ir,
-            kind,
-            label,
-            scope_kind=scope_kind,
-            scope_label=scope_label,
-            label_index=index,
-        )
-
     assert find_scoped_section_path(
         ir,
         target_section="83",
         target_chapter="5",
-        find_path=find_path,
         provision_index=index,
     ) == (("chapter", "5"), ("section", "83"))
+
+
+def test_distinct_live_nodes_at_one_canonical_address_are_ambiguous() -> None:
+    """Wrapper aliasing cannot erase two distinct live legal occurrences."""
+
+    def _text_section(label: str, text: str) -> IRNode:
+        return IRNode(
+            kind=IRNodeKind.SECTION,
+            label=label,
+            children=(
+                IRNode(kind=IRNodeKind.CONTENT, text=text),
+            ),
+        )
+
+    ir = _body(
+        _chapter("5", _text_section("83", "direct")),
+        _hcontainer(_chapter("5", _text_section("83", "wrapped"))),
+    )
+    index = _tops.build_label_index(ir)
+
+    assert section_candidate_paths(
+        ir,
+        target_section="83",
+        target_chapter="5",
+        provision_index=index,
+    ) == (
+        (("chapter", "5"), ("section", "83")),
+        (("chapter", "5"), ("section", "83")),
+    )
+    assert find_scoped_section_path(
+        ir,
+        target_section="83",
+        target_chapter="5",
+        provision_index=index,
+    ) is None
+
+
+def test_complete_walk_withholds_chapter_alias_ambiguity() -> None:
+    """Chapter 2 / section 5. versus chapter 2. / section 5 is not first-match."""
+    state = ReplayState(
+        ir=_body(
+            _chapter("2", _sec("5.")),
+            _chapter("2.", _sec("5")),
+        )
+    )
+
+    # Unscoped, the section label "5" is itself raw-exact, so that walk wins.
+    assert state.find_section_path("5") == (
+        ("chapter", "2."),
+        ("section", "5"),
+    )
+    # Under a declared chapter scope neither complete walk is wholly raw-exact.
+    assert state.find_section_path("5", "2") is None
+    assert state.find_section_path("5.", "2") == (
+        ("chapter", "2"),
+        ("section", "5."),
+    )
+    assert state.find_section_path("5", "2.") == (
+        ("chapter", "2."),
+        ("section", "5"),
+    )
+
+
+def test_insert_parent_refuses_duplicate_scoped_chapters() -> None:
+    """Two live chapters at the same scoped address are not first-match parents."""
+    ir = _body(
+        _part(
+            "2",
+            _chapter("1", _sec("8")),
+            _chapter("1", _sec("9")),
+        )
+    )
+
+    for use_index in (False, True):
+        assert find_scoped_section_insert_parent_path(
+            ir,
+            chapter_label="1",
+            part_label="2",
+            find_part_path=lambda label: (("part", "2"),),
+            find_insert_parent_path=lambda label: (("chapter", "1"),),
+            missing_part_policy="not_found",
+            missing_chapter_in_part_policy="not_found",
+            provision_index=_tops.build_label_index(ir) if use_index else None,
+        ) is None
+
+
+def test_replay_state_raw_label_relabel_rebuilds_index_and_forgets_old_path() -> None:
+    """A raw 5. -> 5 relabel invalidates the cached path and the section index."""
+    import lawvm.core.tree_ops as tree_ops
+
+    state = ReplayState(ir=_body(_chapter("2", _sec("5."))))
+    old_path = (("chapter", "2"), ("section", "5."))
+    assert state.find_section_path("5", "2") == old_path
+    assert ("section", "5") in state.provision_index
+
+    relabelled_ir = tree_ops.replace_at(
+        state.ir,
+        old_path,
+        _sec("5"),
+    )
+    relabelled_state = state.with_ir(relabelled_ir)
+
+    assert relabelled_state.find_section_path("5", "2") == (
+        ("chapter", "2"),
+        ("section", "5"),
+    )
+    assert section_candidate_paths(
+        relabelled_state.ir,
+        target_section="5",
+        target_chapter="2",
+        provision_index=relabelled_state.provision_index,
+    ) == ((("chapter", "2"), ("section", "5")),)
+    assert relabelled_state.find_section_path("5.", "2") == (
+        ("chapter", "2"),
+        ("section", "5"),
+    )
 
 
 def test_scoped_section_insert_parent_path_keeps_missing_scope_policies_explicit() -> None:

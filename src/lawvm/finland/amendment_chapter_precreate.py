@@ -9,6 +9,7 @@ import logging
 import re
 from lawvm.core.regex_safety import compile_classifier_regex
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import TYPE_CHECKING, Literal
 
 import lxml.etree as etree
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 FI_CHAPTER_MEMBERSHIP_MIGRATION_RULE_ID = "fi.chapter_membership_migration_from_source_starts"
+FI_CHAPTER_MEMBERSHIP_SKIP_RULE_ID = "fi.chapter_membership_migration_skip.v1"
 ChapterMembershipScopeBasis = Literal["source_declared_label", "heading_anchor_span"]
 _CHAPTER_HEADING_ANCHOR_RE = compile_classifier_regex(r"(?P<section>\d{1,4}[a-z]|\d{1,4}\s[a-z]|\d{1,4})\s{0,10}§:n\s+edelle\s+uusi\s+"
     r"(?P<chapter>\d{1,4}[a-z]|\d{1,4}\s[a-z]|\d{1,4})\s+luvun\s+otsikko", re.IGNORECASE, classifier_id="fi.amendment_chapter_precreate.chapter_heading_anchor_re")
@@ -44,6 +46,11 @@ _ANCHOR_LIST_TOKEN_RE = re.compile(
 _SINGULAR_SAME_LABEL_MOVE_CLAUSE_RE = compile_classifier_regex(r"(?P<section>(?:\d{1,4}\s{0,3}[a-z]|\d{1,4}))\s{0,3}§\s{0,3},?\s{0,3}"
     r"joka\s{1,8}(?:samalla\s{1,8}siirretään|siirretään)\s{1,8}"
     r"(?P<chapter>(?:\d{1,4}\s{0,3}[a-z]|\d{1,4}))\s{1,8}lukuun", re.IGNORECASE, classifier_id="fi.amendment_chapter_precreate.singular_same_label_move_clause_re")
+_JOHTO_CHAPTER_MENTION_RE = compile_classifier_regex(
+    r"(?<![\d])(?P<chapter>\d{1,4}\s?[a-z]|\d{1,4})\s{1,8}luku",
+    re.IGNORECASE,
+    classifier_id="fi.amendment_chapter_precreate.johto_chapter_mention_re",
+)
 
 @dataclass(frozen=True, slots=True)
 class ChapterRef:
@@ -81,12 +88,55 @@ class ChapterMembershipMigration:
         }
 
 
+class ChapterMembershipSkipReason(StrEnum):
+    """Why a source-declared membership candidate was not executed, or how a
+    target-qualified declaration among competing declarations was bound."""
+
+    AMBIGUOUS_CHAPTER_SCOPE = "ambiguous_chapter_scope"
+    TARGET_BOUND_CHAPTER_DECLARATION = "target_bound_chapter_declaration"
+    AMBIGUOUS_SOURCE_LABEL_OWNER = "ambiguous_source_label_owner"
+    AMBIGUOUS_SOURCE_SECTION_PATH = "ambiguous_source_section_path"
+    AMBIGUOUS_MOVE_DESTINATION = "ambiguous_move_destination"
+    SPAN_DESTINATION_DIFFERS_FROM_OWNER = "span_destination_differs_from_owner"
+    UNQUALIFIED_TRANSFER = "unqualified_transfer"
+    MOVE_DESTINATION_NOT_BOUND = "move_destination_not_bound"
+    MOVE_SOURCE_UNAVAILABLE = "move_source_unavailable"
+    MOVE_DESTINATION_UNAVAILABLE = "move_destination_unavailable"
+
+
+@dataclass(frozen=True, slots=True)
+class ChapterMembershipResidual:
+    """One retained membership candidate that the prefilter did not execute."""
+
+    section_label: str
+    part_label: str
+    chapter_label: str
+    reason: ChapterMembershipSkipReason
+    detail: str = ""
+
+    @property
+    def reason_code(self) -> str:
+        return self.reason.value
+
+    def as_detail(self) -> dict[str, WireValue]:
+        return {
+            "rule_id": FI_CHAPTER_MEMBERSHIP_SKIP_RULE_ID,
+            "family": "ontology_normalization",
+            "section_label": self.section_label,
+            "part_label": self.part_label,
+            "chapter_label": self.chapter_label,
+            "reason_code": self.reason_code,
+            "detail": self.detail,
+        }
+
+
 @dataclass(frozen=True, slots=True)
 class PrecreatedChaptersResult:
     """Result of pre-creating amendment-body chapters."""
 
     state: "ReplayState"
     created_refs: tuple[ChapterRef, ...]
+    membership_residuals: tuple[ChapterMembershipResidual, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,6 +160,7 @@ class PrecreateApplyChaptersResult:
     real_chapter_refs: tuple[ChapterRef, ...]
     pseudo_chapter_refs: tuple[ChapterRef, ...]
     membership_migrations: tuple[ChapterMembershipMigration, ...] = ()
+    membership_residuals: tuple[ChapterMembershipResidual, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -236,6 +287,19 @@ def _chapter_heading_anchors(johto: str) -> dict[str, str]:
     return anchors
 
 
+def _johto_chapter_labels(johto: str) -> frozenset[str]:
+    """Return normalized chapter labels mentioned in the johtolause.
+
+    This is a source-candidate scan, not a binding rule. A label is only
+    usable when the source declarations and the required-label partition leave
+    one unambiguous owner.
+    """
+    return frozenset(
+        _norm_num_token(match.group("chapter")).removesuffix("luku")
+        for match in _JOHTO_CHAPTER_MENTION_RE.finditer(johto)
+    )
+
+
 def _unnumbered_chapter_heading_anchor_labels(johto: str) -> frozenset[str]:
     if "luvun otsikko" not in johto or "§:n edelle" not in johto:
         return frozenset()
@@ -295,6 +359,140 @@ def _singular_same_label_move_starts(johto: str) -> dict[str, str]:
         if section_label and chapter_label:
             starts[chapter_label] = section_label
     return starts
+
+
+def _source_chapter_label_occurrences(
+    source_chapters: tuple[SourceChapter, ...],
+    source_pseudo_chapters: tuple[SourcePseudoChapter, ...] = (),
+) -> dict[str, int]:
+    """Count every declared occurrence of each chapter label.
+
+    A label that occurs more than once - across parts, or twice in one part,
+    or as a pseudo-chapter marker - cannot be selected by an unqualified
+    johtolause clause.
+    """
+    counts: dict[str, int] = {}
+    for chapter in source_chapters:
+        counts[chapter.chapter_label] = counts.get(chapter.chapter_label, 0) + 1
+    for pseudo in source_pseudo_chapters:
+        counts[pseudo.chapter_label] = counts.get(pseudo.chapter_label, 0) + 1
+    return counts
+
+
+def _source_chapter_label_parts(
+    source_chapters: tuple[SourceChapter, ...],
+    source_pseudo_chapters: tuple[SourcePseudoChapter, ...] = (),
+) -> dict[str, tuple[str, ...]]:
+    """Return every declared enclosing part for each chapter label."""
+    parts: dict[str, list[str]] = {}
+    for chapter in source_chapters:
+        parts.setdefault(chapter.chapter_label, []).append(chapter.part_label)
+    for pseudo in source_pseudo_chapters:
+        parts.setdefault(pseudo.chapter_label, []).append(pseudo.part_label)
+    return {label: tuple(owners) for label, owners in parts.items()}
+
+
+def _partition_required_real_chapters(
+    required_labels: set[tuple[str, str]],
+    *,
+    occurrences: dict[str, int],
+    declaration_parts: dict[str, tuple[str, ...]],
+) -> tuple[set[tuple[str, str]], tuple[ChapterMembershipResidual, ...]]:
+    """Apply the source-label occurrence census to required chapter shells.
+
+    A required label declared more than once cannot be bound by payload order.
+    Withhold the shell unless the operation target's own part uniquely selects
+    one declaration; in that case bind it explicitly and retain a named
+    chosen-declaration residual with the competing owners.
+    """
+    creatable: set[tuple[str, str]] = set()
+    residuals: list[ChapterMembershipResidual] = []
+    for part_label, chapter_label in sorted(required_labels):
+        occurrence_count = occurrences.get(chapter_label, 0)
+        if occurrence_count <= 1:
+            creatable.add((part_label, chapter_label))
+            continue
+        owner_labels = declaration_parts.get(chapter_label, ())
+        owners = ",".join(
+            f"{owner_part or '-'}/{chapter_label}" for owner_part in owner_labels
+        )
+        if part_label and owner_labels.count(part_label) == 1:
+            creatable.add((part_label, chapter_label))
+            residuals.append(
+                ChapterMembershipResidual(
+                    section_label="",
+                    part_label=part_label,
+                    chapter_label=chapter_label,
+                    reason=(
+                        ChapterMembershipSkipReason
+                        .TARGET_BOUND_CHAPTER_DECLARATION
+                    ),
+                    detail=(
+                        "chapter shell bound by the operation target's part "
+                        f"{part_label!r}: chapter label declared "
+                        f"{occurrence_count} times; competing owners={owners}"
+                    ),
+                )
+            )
+            continue
+        residuals.append(
+            ChapterMembershipResidual(
+                section_label="",
+                part_label=part_label,
+                chapter_label=chapter_label,
+                reason=ChapterMembershipSkipReason.AMBIGUOUS_CHAPTER_SCOPE,
+                detail=(
+                    "chapter shell withheld: chapter label declared "
+                    f"{occurrence_count} times across source real and pseudo "
+                    f"declarations; competing owners={owners}"
+                ),
+            )
+        )
+    return creatable, tuple(residuals)
+
+
+def _qualified_same_label_move_destinations(
+    source_chapters: tuple[SourceChapter, ...],
+    source_pseudo_chapters: tuple[SourcePseudoChapter, ...],
+    johto: str,
+) -> dict[str, tuple[str, str]]:
+    """Section label -> unique part-qualified destination from a move clause.
+
+    The johtolause names a chapter label, not a part.  When that label is
+    declared under more than one source part, the clause is ambiguous and
+    contributes no destination.
+    """
+    raw = _singular_same_label_move_starts(johto)
+    if not raw:
+        return {}
+    occurrences = _source_chapter_label_occurrences(
+        source_chapters, source_pseudo_chapters
+    )
+    source_refs = _same_label_move_source_refs(source_chapters, raw)
+    return {
+        section_label: next(iter(refs))
+        for section_label, refs in source_refs.items()
+        if len(refs) == 1
+        and occurrences.get(next(iter(refs))[1], 0) == 1
+    }
+
+
+def _same_label_move_source_refs(
+    source_chapters: tuple[SourceChapter, ...],
+    raw_move_starts: dict[str, str],
+) -> dict[str, set[tuple[str, str]]]:
+    """Section label -> every source chapter that declares it under a move clause."""
+    refs: dict[str, set[tuple[str, str]]] = {}
+    for chapter in source_chapters:
+        move_start = raw_move_starts.get(chapter.chapter_label)
+        if not move_start:
+            continue
+        if move_start not in chapter.section_labels:
+            continue
+        refs.setdefault(move_start, set()).add(
+            (chapter.part_label, chapter.chapter_label)
+        )
+    return refs
 
 
 def _part_label_for_element(el: etree._Element) -> str:
@@ -407,6 +605,7 @@ def precreate_apply_chapters(
     chapterization_labels = _chapterization_required_labels(
         request.state,
         source_chapters,
+        source_pseudo_chapters,
         request.johto,
     )
     required_real_chapters = {
@@ -430,6 +629,19 @@ def precreate_apply_chapters(
         )
     }
     required_real_chapters.update(chapterization_labels)
+    source_chapter_label_occurrences = _source_chapter_label_occurrences(
+        source_chapters, source_pseudo_chapters
+    )
+    (
+        required_real_chapters,
+        chapter_scope_residuals,
+    ) = _partition_required_real_chapters(
+        required_real_chapters,
+        occurrences=source_chapter_label_occurrences,
+        declaration_parts=_source_chapter_label_parts(
+            source_chapters, source_pseudo_chapters
+        ),
+    )
     real_chapters = _pre_create_source_chapters(
         request.state,
         request.amendment_id,
@@ -440,10 +652,16 @@ def precreate_apply_chapters(
         real_chapters.state,
         request.amendment_id,
         source_pseudo_chapters,
+        label_occurrences=source_chapter_label_occurrences,
     )
-    migrated_state, membership_migrations = _migrate_flat_sections_into_source_chapters(
+    (
+        migrated_state,
+        membership_migrations,
+        membership_residuals,
+    ) = _migrate_flat_sections_into_source_chapters(
         pseudo_chapters.state,
         source_chapters,
+        source_pseudo_chapters,
         request.johto,
         created_refs=real_chapters.created_refs,
     )
@@ -452,20 +670,31 @@ def precreate_apply_chapters(
         real_chapter_refs=real_chapters.created_refs,
         pseudo_chapter_refs=pseudo_chapters.created_refs,
         membership_migrations=membership_migrations,
+        membership_residuals=(
+            *chapter_scope_residuals,
+            *pseudo_chapters.membership_residuals,
+            *membership_residuals,
+        ),
     )
 
 
 def _chapterization_required_labels(
     state: "ReplayState",
     source_chapters: tuple[SourceChapter, ...],
+    source_pseudo_chapters: tuple[SourcePseudoChapter, ...],
     johto: str,
 ) -> set[tuple[str, str]]:
     anchors = _chapter_heading_anchors(johto)
     unnumbered_anchor_labels = _unnumbered_chapter_heading_anchor_labels(johto)
     if not anchors and not unnumbered_anchor_labels:
         return set()
+    occurrences = _source_chapter_label_occurrences(
+        source_chapters, source_pseudo_chapters
+    )
     required: set[tuple[str, str]] = set()
     for chapter in source_chapters:
+        if occurrences.get(chapter.chapter_label, 0) > 1:
+            continue
         source_start_label = chapter.section_labels[0] if chapter.section_labels else ""
         if (
             chapter.chapter_label not in anchors
@@ -481,33 +710,29 @@ def _chapterization_required_labels(
 def _chapter_start_labels(
     *,
     source_chapters: tuple[SourceChapter, ...],
+    source_pseudo_chapters: tuple[SourcePseudoChapter, ...],
     johto: str,
     created_refs: tuple[ChapterRef, ...],
 ) -> tuple[tuple[str, str, str], ...]:
     created = {(ref.part_label, ref.chapter_label) for ref in created_refs}
     anchors = _chapter_heading_anchors(johto)
     unnumbered_anchor_labels = _unnumbered_chapter_heading_anchor_labels(johto)
-    same_label_move_starts = _singular_same_label_move_starts(johto)
-    if not created and not same_label_move_starts:
+    move_destinations = _qualified_same_label_move_destinations(
+        source_chapters, source_pseudo_chapters, johto
+    )
+    occurrences = _source_chapter_label_occurrences(
+        source_chapters, source_pseudo_chapters
+    )
+    move_destination_refs = set(move_destinations.values())
+    if not created and not move_destination_refs:
         return ()
     starts: list[tuple[str, str, str]] = []
     for chapter in source_chapters:
         chapter_ref = (chapter.part_label, chapter.chapter_label)
-        move_start = same_label_move_starts.get(chapter.chapter_label)
-        source_start = chapter.section_labels[0] if chapter.section_labels else ""
-        matching_move_ref_count = sum(
-            1
-            for candidate in source_chapters
-            if candidate.chapter_label == chapter.chapter_label
-            and candidate.section_labels
-            and candidate.section_labels[0] == move_start
-        )
-        explicit_existing_move = bool(
-            move_start
-            and source_start
-            and move_start == source_start
-            and matching_move_ref_count == 1
-            and chapter_ref not in created
+        if occurrences.get(chapter.chapter_label, 0) > 1:
+            continue
+        explicit_existing_move = (
+            chapter_ref in move_destination_refs and chapter_ref not in created
         )
         if chapter_ref not in created and not explicit_existing_move:
             continue
@@ -518,8 +743,6 @@ def _chapter_start_labels(
             and chapter.section_labels[0] in unnumbered_anchor_labels
         ):
             start_label = chapter.section_labels[0]
-        if start_label is None and explicit_existing_move:
-            start_label = move_start
         if start_label is None and chapter.section_labels:
             start_label = chapter.section_labels[0]
         if start_label:
@@ -696,30 +919,124 @@ def _flat_section_labels(tree: IRNode) -> tuple[str, ...]:
     return tuple(label for label in labels if label)
 
 
+def _has_live_section(state: "ReplayState", section_label: str) -> bool:
+    key = ("section", _tops.normalized_label_key(section_label))
+    return bool(state.provision_index.get(key))
+
+
 def _migrate_flat_sections_into_source_chapters(
     state: "ReplayState",
     source_chapters: tuple[SourceChapter, ...],
+    source_pseudo_chapters: tuple[SourcePseudoChapter, ...],
     johto: str,
     *,
     created_refs: tuple[ChapterRef, ...],
-) -> "tuple[ReplayState, tuple[ChapterMembershipMigration, ...]]":
+) -> "tuple[ReplayState, tuple[ChapterMembershipMigration, ...], tuple[ChapterMembershipResidual, ...]]":
     starts = _chapter_start_labels(
         source_chapters=source_chapters,
+        source_pseudo_chapters=source_pseudo_chapters,
         johto=johto,
         created_refs=created_refs,
     )
-    if not starts:
-        return state, ()
-
     migrations: list[ChapterMembershipMigration] = []
+    residuals: list[ChapterMembershipResidual] = []
     existing_chapter_starts = _existing_chapter_start_labels(state.ir)
     existing_chapter_start_successors = _existing_chapter_start_successors(state.ir)
-    explicit_source_labels = {
-        _norm_num_token(label)
-        for chapter in source_chapters
-        for label in chapter.section_labels
-        if label
+    # Section labels repeat across chapters in Finnish statutes (for example
+    # 1994/16's ``1 a §`` exists both in chapter 6 and in chapter 11).  Keep
+    # every explicit label bound to the source chapter that declares it; a
+    # pooled label set would let a span lookup reparent an unrelated live
+    # section into a different chapter.
+    source_label_owners: dict[str, set[tuple[str, str]]] = {}
+    for chapter in source_chapters:
+        for raw_label in chapter.section_labels:
+            label = _norm_num_token(raw_label)
+            if label:
+                source_label_owners.setdefault(label, set()).add(
+                    (chapter.part_label, chapter.chapter_label)
+                )
+    explicit_source_labels = set(source_label_owners)
+    created = {(ref.part_label, ref.chapter_label) for ref in created_refs}
+    occurrences = _source_chapter_label_occurrences(
+        source_chapters, source_pseudo_chapters
+    )
+    move_destinations = _qualified_same_label_move_destinations(
+        source_chapters, source_pseudo_chapters, johto
+    )
+    chapter_anchors = _chapter_heading_anchors(johto)
+    unnumbered_anchor_labels = _unnumbered_chapter_heading_anchor_labels(johto)
+    raw_move_starts = _singular_same_label_move_starts(johto)
+    move_clause_chapters = set(raw_move_starts)
+    ambiguous_scope_labels = {
+        label
+        for label, count in occurrences.items()
+        if count > 1
+        and (label in chapter_anchors or label in move_clause_chapters)
     }
+    for chapter in source_chapters:
+        if chapter.chapter_label not in ambiguous_scope_labels:
+            continue
+        live_labels = tuple(
+            label for label in chapter.section_labels if _has_live_section(state, label)
+        )
+        if not live_labels:
+            continue
+        residuals.append(
+            ChapterMembershipResidual(
+                section_label=live_labels[0],
+                part_label=chapter.part_label,
+                chapter_label=chapter.chapter_label,
+                reason=ChapterMembershipSkipReason.AMBIGUOUS_CHAPTER_SCOPE,
+                detail=(
+                    f"chapter label declared {occurrences[chapter.chapter_label]} "
+                    f"times; live labels={','.join(live_labels)}"
+                ),
+            )
+        )
+    # An explicit move clause is a separate candidate relation from the
+    # chapter-span census above.  When it cannot be bound to one
+    # part-qualified destination, retain it with a named reason instead of
+    # letting a bare ``continue`` drop the candidate from accounting.
+    move_source_refs = _same_label_move_source_refs(source_chapters, raw_move_starts)
+    accounted_candidates = {
+        (residual.section_label, residual.chapter_label) for residual in residuals
+    }
+    for chapter_label, section_label in raw_move_starts.items():
+        if not _has_live_section(state, section_label):
+            continue
+        if section_label in move_destinations:
+            continue
+        if (section_label, chapter_label) in accounted_candidates:
+            continue
+        candidate_refs = move_source_refs.get(section_label, set())
+        if occurrences.get(chapter_label, 0) > 1 or len(candidate_refs) > 1:
+            reason = ChapterMembershipSkipReason.AMBIGUOUS_MOVE_DESTINATION
+            detail = (
+                f"chapter label declared {occurrences.get(chapter_label, 0)} times; "
+                "candidate refs="
+                + ",".join(
+                    f"{part}/{chapter}" for part, chapter in sorted(candidate_refs)
+                )
+            )
+        else:
+            reason = ChapterMembershipSkipReason.MOVE_DESTINATION_NOT_BOUND
+            detail = (
+                "no source chapter declares the moved section under the named "
+                "destination"
+            )
+        residuals.append(
+            ChapterMembershipResidual(
+                section_label=section_label,
+                part_label=next(iter(candidate_refs))[0] if len(candidate_refs) == 1 else "",
+                chapter_label=chapter_label,
+                reason=reason,
+                detail=detail,
+            )
+        )
+        accounted_candidates.add((section_label, chapter_label))
+    if not starts:
+        return state, (), tuple(residuals)
+
     # A chapter payload is not, by itself, a numeric range witness.  The one
     # source-language construction that does establish a range is an explicit
     # heading insertion (``uusi N luvun otsikko ... §:n edelle``): the heading
@@ -735,27 +1052,81 @@ def _migrate_flat_sections_into_source_chapters(
     if heading_anchor_span:
         candidate_labels.update(_flat_section_labels(state.ir))
     for section_label in sorted(candidate_labels, key=_tops.default_label_sort_key):
-        destination = _chapter_for_section_label(section_label, starts)
-        if destination is None:
-            continue
+        move_destination = move_destinations.get(section_label)
+        owners = source_label_owners.get(section_label)
+        if move_destination is not None:
+            # An explicit same-label move names its destination directly; it
+            # overrides unrelated duplicate declarations and payload order.
+            destination = move_destination
+        else:
+            if owners is not None and len(owners) != 1:
+                # The source declares this label under several chapters.  The
+                # global label cannot choose one of them.
+                if _has_live_section(state, section_label):
+                    residuals.append(
+                        ChapterMembershipResidual(
+                            section_label=section_label,
+                            part_label=next(iter(owners))[0],
+                            chapter_label=next(iter(owners))[1],
+                            reason=ChapterMembershipSkipReason.AMBIGUOUS_SOURCE_LABEL_OWNER,
+                            detail="owners="
+                            + ",".join(
+                                f"{part}/{chapter}"
+                                for part, chapter in sorted(owners)
+                            ),
+                        )
+                    )
+                continue
+            destination = _chapter_for_section_label(section_label, starts)
+            if destination is None:
+                continue
+            if owners is not None and destination not in owners:
+                # The span lookup assigned the label to a chapter other than
+                # the one that declares it.  Do not silently move a live
+                # section.
+                if _has_live_section(state, section_label):
+                    residuals.append(
+                        ChapterMembershipResidual(
+                            section_label=section_label,
+                            part_label=destination[0],
+                            chapter_label=destination[1],
+                            reason=(
+                                ChapterMembershipSkipReason
+                                .SPAN_DESTINATION_DIFFERS_FROM_OWNER
+                            ),
+                            detail="owners="
+                            + ",".join(
+                                f"{part}/{chapter}"
+                                for part, chapter in sorted(owners)
+                            ),
+                        )
+                    )
+                continue
         part_label, chapter_label = destination
         start_label = next(
-            start
-            for start_part, start_chapter, start in starts
-            if (start_part, start_chapter) == destination
-        )
-        if not _section_label_is_in_chapter_span(
-            section_label,
-            start_label=start_label,
-            next_start_label=_next_start_after(
-                start_label,
-                starts,
-                existing_chapter_starts,
-                existing_chapter_start_successors,
+            (
+                start
+                for start_part, start_chapter, start in starts
+                if (start_part, start_chapter) == destination
             ),
-        ):
-            continue
+            "",
+        )
+        if move_destination is None:
+            if not start_label:
+                continue
+            if not _section_label_is_in_chapter_span(
+                section_label,
+                start_label=start_label,
+                next_start_label=_next_start_after(
+                    start_label,
+                    starts,
+                    existing_chapter_starts,
+                    existing_chapter_start_successors,
+                ),
+            ):
+                continue
         from_path = _find_direct_flat_section_path(state.ir, section_label)
+        from_flat_wrapper = from_path is not None
         if from_path is None:
             from_path = _find_unique_section_path_outside_chapter(
                 state,
@@ -764,12 +1135,81 @@ def _migrate_flat_sections_into_source_chapters(
                 destination_part=part_label,
             )
         if from_path is None:
+            if _has_live_section(state, section_label):
+                if move_destination is not None:
+                    reason = ChapterMembershipSkipReason.MOVE_SOURCE_UNAVAILABLE
+                    detail = (
+                        "live section has no unique source path outside destination"
+                    )
+                else:
+                    reason = (
+                        ChapterMembershipSkipReason.AMBIGUOUS_SOURCE_SECTION_PATH
+                    )
+                    detail = (
+                        "live section has no unique source path outside the "
+                        "destination chapterization"
+                    )
+                residuals.append(
+                    ChapterMembershipResidual(
+                        section_label=section_label,
+                        part_label=part_label,
+                        chapter_label=chapter_label,
+                        reason=reason,
+                        detail=detail,
+                    )
+                )
             continue
+        if not from_flat_wrapper and move_destination is None:
+            # Moving a section out of an existing chapter is a transfer, not
+            # chapterization.  Require an explicit source relation: either the
+            # johtolause's same-label move clause, or a new chapter whose
+            # heading anchor starts this span.
+            transfer_qualified = (
+                heading_anchor_span
+                and destination in created
+                and (
+                    chapter_anchors.get(chapter_label) == start_label
+                    or start_label in unnumbered_anchor_labels
+                )
+            )
+            if not transfer_qualified:
+                residuals.append(
+                    ChapterMembershipResidual(
+                        section_label=section_label,
+                        part_label=part_label,
+                        chapter_label=chapter_label,
+                        reason=ChapterMembershipSkipReason.UNQUALIFIED_TRANSFER,
+                        detail=f"from={_path_text(tuple(from_path))}",
+                    )
+                )
+                continue
         moving_node = _tops.resolve(state.ir, from_path)
         if moving_node is None:
+            if move_destination is not None:
+                residuals.append(
+                    ChapterMembershipResidual(
+                        section_label=section_label,
+                        part_label=part_label,
+                        chapter_label=chapter_label,
+                        reason=ChapterMembershipSkipReason.MOVE_SOURCE_UNAVAILABLE,
+                        detail=f"from={_path_text(tuple(from_path))}",
+                    )
+                )
             continue
         chapter_path = _find_existing_chapter_path(state, chapter_label, part_label)
-        if chapter_path is None or _chapter_has_section(state.ir, tuple(chapter_path), section_label):
+        if chapter_path is None:
+            if move_destination is not None:
+                residuals.append(
+                    ChapterMembershipResidual(
+                        section_label=section_label,
+                        part_label=part_label,
+                        chapter_label=chapter_label,
+                        reason=ChapterMembershipSkipReason.MOVE_DESTINATION_UNAVAILABLE,
+                        detail="destination chapter is neither live nor pre-created",
+                    )
+                )
+            continue
+        if _chapter_has_section(state.ir, tuple(chapter_path), section_label):
             continue
         without_section = _tops.remove_at_required(state.ir, from_path)
         after_remove = state.with_ir(without_section)
@@ -779,6 +1219,16 @@ def _migrate_flat_sections_into_source_chapters(
             part_label,
         )
         if chapter_path_after_remove is None:
+            if move_destination is not None:
+                residuals.append(
+                    ChapterMembershipResidual(
+                        section_label=section_label,
+                        part_label=part_label,
+                        chapter_label=chapter_label,
+                        reason=ChapterMembershipSkipReason.MOVE_DESTINATION_UNAVAILABLE,
+                        detail="destination chapter disappeared after source removal",
+                    )
+                )
             continue
         to_path = tuple(chapter_path_after_remove) + (("section", moving_node.label or ""),)
         inserted = _tops.insert_sorted_required(
@@ -803,7 +1253,7 @@ def _migrate_flat_sections_into_source_chapters(
                 ),
             )
         )
-    return state, tuple(migrations)
+    return state, tuple(migrations), tuple(residuals)
 
 
 def _chapter_insert_parent(
@@ -922,15 +1372,37 @@ def _pre_create_source_pseudo_marker_chapters(
     state: "ReplayState",
     amendment_id: str,
     source_pseudo_chapters: tuple[SourcePseudoChapter, ...],
+    *,
+    label_occurrences: dict[str, int] | None = None,
 ) -> PrecreatedChaptersResult:
     """Pre-create pseudo-marker chapters from typed amendment source declarations."""
     created_refs: list[ChapterRef] = []
+    residuals: list[ChapterMembershipResidual] = []
 
     for source_pseudo in source_pseudo_chapters:
         pseudo_label = source_pseudo.chapter_label
         if not pseudo_label:
             continue
         part_label = source_pseudo.part_label
+        if label_occurrences is not None:
+            occurrence_count = label_occurrences.get(pseudo_label, 0)
+            if occurrence_count > 1:
+                residuals.append(
+                    ChapterMembershipResidual(
+                        section_label="",
+                        part_label=part_label,
+                        chapter_label=pseudo_label,
+                        reason=(
+                            ChapterMembershipSkipReason.AMBIGUOUS_CHAPTER_SCOPE
+                        ),
+                        detail=(
+                            "pseudo-marker shell withheld: chapter label "
+                            f"declared {occurrence_count} times across source "
+                            "real and pseudo declarations"
+                        ),
+                    )
+                )
+                continue
         if _find_existing_chapter_path(state, pseudo_label, part_label) is not None:
             continue
         raw_num = source_pseudo.num_text or f"{pseudo_label} luku"
@@ -945,7 +1417,11 @@ def _pre_create_source_pseudo_marker_chapters(
         )
         created_refs.append(ChapterRef(part_label=part_label, chapter_label=pseudo_label))
         logger.debug("  [%s] pseudo-chapter CREATE %s/%s", amendment_id, part_label or "-", pseudo_label)
-    return PrecreatedChaptersResult(state=state, created_refs=tuple(created_refs))
+    return PrecreatedChaptersResult(
+        state=state,
+        created_refs=tuple(created_refs),
+        membership_residuals=tuple(residuals),
+    )
 
 
 def _pre_create_pseudo_marker_chapters(

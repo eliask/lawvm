@@ -7,6 +7,7 @@ normalization rule, not a core tree-ops rule.
 """
 
 from collections.abc import Callable, Iterable, Mapping
+import json
 from typing import Literal
 
 from lawvm.core import tree_ops as _tops
@@ -15,7 +16,6 @@ from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.tree_ops import Path, normalized_label_key
 from lawvm.finland.helpers import _norm_num_token, canonical_structural_label
 
-FindPath = Callable[[str, str, str | None, str | None], Path | None]
 FindPartPath = Callable[[str], Path | None]
 FindInsertParentPath = Callable[[str | None], Path | None]
 MissingPartPolicy = Literal["fallback", "not_found"]
@@ -41,42 +41,17 @@ def unique_chapter_scoped_section_path(
     chapter/section pair has exactly one direct live match across the tree.
     """
 
-    target_chapter_norm = _norm_num_token(target_chapter)
-    target_section_norm = normalized_label_key(target_section)
-    if provision_index is not None:
-        matches = _unique_canonical_legal_paths(
+    return _select_complete_walk(
+        section_candidate_paths(
             ir,
-            (
-                path
-                for path in section_paths_for_label(provision_index, target_section)
-                if _path_matches_chapter_scope(path, target_chapter_norm)
-            ),
-        )
-        if len(matches) == 1:
-            return matches[0]
-        return None
-
-    matches: list[Path] = []
-
-    def _walk(node: IRNode, path: Path, current_chapter: str | None) -> None:
-        node_kind = _kind_name(node.kind)
-        next_chapter = node.label if node_kind == "chapter" else current_chapter
-        for child in node.children:
-            child_kind = _kind_name(child.kind)
-            child_path = path + ((child_kind, child.label or ""),)
-            if (
-                child_kind == "section"
-                and next_chapter is not None
-                and _norm_num_token(next_chapter) == target_chapter_norm
-                and normalized_label_key(child.label) == target_section_norm
-            ):
-                matches.append(child_path)
-            _walk(child, child_path, next_chapter)
-
-    _walk(ir, (), None)
-    if len(matches) == 1:
-        return matches[0]
-    return None
+            target_section=target_section,
+            target_chapter=target_chapter,
+            provision_index=provision_index,
+        ),
+        target_section=target_section,
+        target_chapter=target_chapter,
+        target_part=None,
+    )
 
 
 def find_scoped_section_path(
@@ -85,7 +60,6 @@ def find_scoped_section_path(
     target_section: str,
     target_chapter: str | None = None,
     target_part: str | None = None,
-    find_path: FindPath,
     provision_index: ProvisionIndex | None = None,
 ) -> Path | None:
     """Find a Finland section path under optional chapter/part scope.
@@ -95,52 +69,71 @@ def find_scoped_section_path(
     label ``2``. If a part scope is present, lookup never silently drops it.
     """
 
-    if target_part:
-        # A declared part scope is an explicit source constraint.  Do not let
-        # index or traversal order become an unstated legal precedence rule
-        # when several same-label sections are present in that part.
-        if provision_index is not None:
-            candidates = section_paths_for_label(
-                provision_index,
-                target_section,
-                target_part=target_part,
-            )
-            if target_chapter:
-                target_chapter_norm = _norm_num_token(target_chapter)
-                candidates = tuple(
-                    path
-                    for path in candidates
-                    if _path_matches_chapter_scope(path, target_chapter_norm)
-                )
-            candidates = _unique_canonical_legal_paths(ir, candidates)
-            return candidates[0] if len(candidates) == 1 else None
-
-        # The non-index path must obey the same uniqueness rule.  Calling the
-        # convenience tree lookup here would reintroduce first-match behavior
-        # for duplicate Roman/Arabic aliases or duplicate sections.
-        part_path = find_unique_part_path(ir, target_part)
-        if part_path is None:
-            return None
-        part_node = _tops.resolve(ir, part_path)
-        if part_node is None:
-            return None
-        candidates = _section_paths_under_part(
-            ir,
-            part_node,
-            part_path=part_path,
-            target_section=target_section,
-            target_chapter=target_chapter,
-        )
-        return candidates[0] if len(candidates) == 1 else None
-
-    if target_chapter:
-        return unique_chapter_scoped_section_path(
+    # One complete-candidate census feeds the settled whole-walk rule; no
+    # convenience first-match helper can reintroduce traversal-order authority.
+    return _select_complete_walk(
+        section_candidate_paths(
             ir,
             target_section=target_section,
             target_chapter=target_chapter,
+            target_part=target_part,
             provision_index=provision_index,
+        ),
+        target_section=target_section,
+        target_chapter=target_chapter,
+        target_part=target_part,
+    )
+
+
+def _select_complete_walk(
+    candidates: tuple[Path, ...],
+    *,
+    target_section: str,
+    target_chapter: str | None,
+    target_part: str | None,
+) -> Path | None:
+    """Apply the settled exact/normalized complete-walk selection rule.
+
+    ``candidates`` is the complete normalized-label census under the declared
+    scope.  One raw-exact complete walk wins even when normalized aliases also
+    match.  More than one raw-exact walk is ambiguous.  With no raw-exact walk,
+    exactly one normalized candidate is the normalized-unique binding; two or
+    more remain ambiguous.
+    """
+    exact = tuple(
+        path
+        for path in candidates
+        if _path_is_raw_exact(
+            path,
+            target_section=target_section,
+            target_chapter=target_chapter,
+            target_part=target_part,
         )
-    return find_path("section", target_section, None, None)
+    )
+    if len(exact) == 1:
+        return exact[0]
+    if len(exact) > 1:
+        return None
+    if len(candidates) == 1:
+        return candidates[0]
+    return None
+
+
+def _path_is_raw_exact(
+    path: Path,
+    *,
+    target_section: str,
+    target_chapter: str | None,
+    target_part: str | None,
+) -> bool:
+    labels = {kind: label for kind, label in path}
+    if labels.get("section") != target_section:
+        return False
+    if target_chapter is not None and labels.get("chapter") != target_chapter:
+        return False
+    if target_part is not None and labels.get("part") != target_part:
+        return False
+    return True
 
 
 def section_candidate_paths(
@@ -157,6 +150,9 @@ def section_candidate_paths(
     deliberately retains every canonical path that satisfies the declared
     chapter/part scope.  The apply ladder can therefore carry an ambiguity
     account without exposing traversal or index order as legal precedence.
+    Two occurrences with the same raw path remain two distinct legal
+    occurrences; different raw paths that are only hcontainer wrappers of one
+    legal path still collapse to that single canonical path.
     """
 
     target_section_norm = normalized_label_key(target_section)
@@ -201,51 +197,7 @@ def section_candidate_paths(
         candidates = tuple(
             path for path in candidates if path_matches_part_scope(path, target_part)
         )
-    return tuple(sorted(_unique_canonical_legal_paths(ir, candidates)))
-
-
-def _section_paths_under_part(
-    ir: IRNode,
-    part_node: IRNode,
-    *,
-    part_path: Path,
-    target_section: str,
-    target_chapter: str | None,
-) -> tuple[Path, ...]:
-    """Collect all section candidates under one uniquely bound part.
-
-    ``tree_ops.find`` is a convenience lookup and may return a first
-    structural match.  A declared part scope needs a complete candidate set
-    before a target can be admitted, including when no provision index was
-    supplied by the caller.
-    """
-
-    target_section_norm = normalized_label_key(target_section)
-    target_chapter_norm = _norm_num_token(target_chapter) if target_chapter else None
-    matches: list[Path] = []
-
-    def walk(node: IRNode, path: Path, current_chapter: str | None) -> None:
-        node_kind = _kind_name(node.kind)
-        next_chapter = node.label if node_kind == "chapter" else current_chapter
-        for child in node.children:
-            child_kind = _kind_name(child.kind)
-            child_path = path + ((child_kind, child.label or ""),)
-            if (
-                child_kind == "section"
-                and normalized_label_key(child.label) == target_section_norm
-                and (
-                    target_chapter_norm is None
-                    or (
-                        next_chapter is not None
-                        and _norm_num_token(next_chapter) == target_chapter_norm
-                    )
-                )
-            ):
-                matches.append(child_path)
-            walk(child, child_path, next_chapter)
-
-    walk(part_node, part_path, None)
-    return _unique_canonical_legal_paths(ir, matches)
+    return tuple(sorted(_canonical_occurrence_paths(ir, candidates)))
 
 
 def find_unique_part_path(
@@ -325,15 +277,49 @@ def find_scoped_section_insert_parent_path(
                 if missing_part_policy == "not_found":
                     return None
             elif chapter_label:
+                chapter_candidates: list[Path] = []
                 if provision_index is not None:
                     for candidate in (provision_index[("chapter", normalized_label_key(chapter_label))] if ("chapter", normalized_label_key(chapter_label)) in provision_index else ()):
                         chapter_path = _tops._as_path(candidate)
                         if len(chapter_path) > len(part_path) and chapter_path[: len(part_path)] == part_path:
-                            return chapter_path
+                            chapter_candidates.append(chapter_path)
                 else:
-                    chapter_path = _tops.find(part_node, "chapter", chapter_label)
-                    if chapter_path is not None:
-                        return _tops._as_path(part_path + chapter_path)
+                    expected = normalized_label_key(chapter_label)
+                    for child in part_node.children:
+                        if (
+                            child.kind is IRNodeKind.CHAPTER
+                            and child.label
+                            and normalized_label_key(child.label) == expected
+                        ):
+                            chapter_candidates.append(
+                                _tops._as_path(
+                                    part_path
+                                    + (("chapter", child.label),)
+                                )
+                            )
+                exact_chapters = tuple(
+                    path
+                    for path in chapter_candidates
+                    if next(
+                        (
+                            label
+                            for kind, label in reversed(path)
+                            if kind == "chapter"
+                        ),
+                        None,
+                    )
+                    == chapter_label
+                )
+                if len(exact_chapters) == 1:
+                    return exact_chapters[0]
+                if len(exact_chapters) > 1:
+                    # Two live chapters at one scoped address are ambiguous.
+                    # Traversal order is not a legal precedence rule.
+                    return None
+                if len(chapter_candidates) == 1:
+                    return chapter_candidates[0]
+                if len(chapter_candidates) > 1:
+                    return None
                 if missing_chapter_in_part_policy == "not_found":
                     return None
             if part_node is not None:
@@ -381,18 +367,75 @@ def _canonical_legal_path(path: Path) -> Path:
     return tuple((kind, label) for kind, label in path if kind != "hcontainer")
 
 
-def _unique_canonical_legal_paths(ir: IRNode, paths: Iterable[Path]) -> tuple[Path, ...]:
-    seen: set[Path] = set()
-    out: list[Path] = []
+def _admitted_canonical_legal_path(ir: IRNode, path: Path) -> Path:
+    canonical = _canonical_legal_path(path)
+    if canonical != path and _tops.resolve(ir, canonical) is None:
+        return path
+    return canonical
+
+
+def _canonical_occurrence_paths(ir: IRNode, paths: Iterable[Path]) -> tuple[Path, ...]:
+    """Collapse wrapper aliases without erasing repeated legal occurrences.
+
+    The census counts identical raw paths separately because they represent
+    distinct live nodes. Different raw paths that canonicalize to the same
+    legal path are spellings of one candidate only when their live subtrees are
+    structurally identical; when they differ, the canonical address keeps one
+    occurrence per raw walk so the resolver reports ambiguity instead of
+    silently binding the first spelling. Do not use this census as proof of
+    physical node count without the topology owner's node identity.
+    """
+    raw_counts: dict[Path, int] = {}
+    raw_order: list[Path] = []
     for path in paths:
-        canonical = _canonical_legal_path(path)
-        if canonical != path and _tops.resolve(ir, canonical) is None:
-            canonical = path
-        if canonical in seen:
+        if path not in raw_counts:
+            raw_order.append(path)
+            raw_counts[path] = 0
+        raw_counts[path] += 1
+
+    canonical_raws: dict[Path, list[Path]] = {}
+    canonical_order: list[Path] = []
+    for raw_path in raw_order:
+        canonical = _admitted_canonical_legal_path(ir, raw_path)
+        if canonical not in canonical_raws:
+            canonical_order.append(canonical)
+            canonical_raws[canonical] = []
+        canonical_raws[canonical].append(raw_path)
+
+    out: list[Path] = []
+    for canonical in canonical_order:
+        raws = canonical_raws[canonical]
+        if len(raws) == 1:
+            out.extend([canonical] * raw_counts[raws[0]])
             continue
-        seen.add(canonical)
-        out.append(canonical)
+        identities = {_live_subtree_identity(ir, raw) for raw in raws}
+        if len(identities) == 1:
+            out.extend(
+                [canonical] * max(raw_counts[raw] for raw in raws)
+            )
+            continue
+        # Distinct live subtrees at one canonical legal address are distinct
+        # legal occurrences. Preserve their multiplicity so the complete-walk
+        # rule reports ambiguity rather than silently selecting a spelling.
+        for raw in raws:
+            out.extend([canonical] * raw_counts[raw])
     return tuple(out)
+
+
+def _live_subtree_identity(ir: IRNode, path: Path) -> str:
+    node = _tops.resolve(ir, path)
+    if node is None:
+        return f"unresolved:{path!r}"
+    return json.dumps(
+        node.to_jsonable_dict(),
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+
+
+def _unique_canonical_legal_paths(ir: IRNode, paths: Iterable[Path]) -> tuple[Path, ...]:
+    return tuple(dict.fromkeys(_canonical_occurrence_paths(ir, paths)))
 
 
 def section_paths_for_label(

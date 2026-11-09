@@ -12420,7 +12420,10 @@ def test_resolve_section_path_with_fallbacks_does_not_pick_one_when_multiple_sub
         "[2018/1313] REPLACE 8 §",
     )
 
-    assert resolution.path == (("chapter", "2"), ("section", "8"))
+    # A tombstone slot is not a source-witnessed destination when two
+    # substantive same-label provisions also compete for the unscoped name.
+    # Selecting the placeholder would be an invisible precedence rule.
+    assert resolution.path is None
     assert resolution.reason_code is None
     assert resolution.candidate_set is not None
     assert resolution.candidate_set.complete is True
@@ -12432,6 +12435,319 @@ def test_resolve_section_path_with_fallbacks_does_not_pick_one_when_multiple_sub
     binding = section_resolver_binding(rop, resolution, "[2018/1313] REPLACE 8 §")
     assert binding.candidate_set == resolution.candidate_set
     assert binding.candidate_count == 3
+    assert binding.binding_status == "ambiguous"
+    assert binding.target_path is None
+    assert binding.rejection_reasons == ("duplicate_section_label_across_chapters",)
+
+
+def test_section_duplicate_occurrences_withhold_the_binding() -> None:
+    """Two live same-label nodes at one address are ambiguous, not one match."""
+    state = _make_state(
+        _body(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="2",
+                children=(
+                    _sec("8", _sub("1", _content("first occurrence"))),
+                    _sec("8", _sub("1", _content("second occurrence"))),
+                ),
+            )
+        )
+    )
+    op = _op(op_type=OpType.REPLACE, target_section="8")
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=_sec("8", _content("replacement")),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="8",
+        target_chapter=None,
+    )
+
+    resolution = _resolve_section_path_with_fallbacks(
+        state,
+        rop,
+        rop.muutos_ir,
+        None,
+        "[2020/9] REPLACE 8 §",
+    )
+
+    assert resolution.path is None
+    assert resolution.candidate_set is not None
+    assert resolution.candidate_set.complete is True
+    binding = section_resolver_binding(rop, resolution, "[2020/9] REPLACE 8 §")
+    assert binding.binding_status == "ambiguous"
+    # The core evidence carrier canonicalizes identical paths; the resolver
+    # decision still saw both occurrences before that projection, and the
+    # binding preserves that occurrence multiplicity as its candidate count.
+    assert resolution.candidate_set.candidate_count == 1
+    assert binding.candidate_count == 2
+
+
+def test_apply_refuses_ambiguous_section_binding_before_write() -> None:
+    """An ambiguous binding never falls through to a first-match writer."""
+    state = _make_state(
+        _body(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="2",
+                children=(
+                    _sec("8", _sub("1", _content("first occurrence"))),
+                    _sec("8", _sub("1", _content("second occurrence"))),
+                ),
+            )
+        )
+    )
+    op = _op(op_type=OpType.REPLACE, target_section="8")
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=_sec("8", _content("replacement")),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="8",
+        target_chapter=None,
+    )
+    failed: list[FailedOp] = []
+
+    result = apply_op(
+        state,
+        op,
+        _ctx(state.ir),
+        rop.muutos_ir,
+        rop=rop,
+        failed_ops_out=failed,
+    )
+
+    assert result is state
+    assert [item.reason_code for item in failed] == [
+        "resolver_binding_not_authoritative"
+    ]
+    assert len(state.ir.children[0].children) == 2
+
+
+def test_part_scoped_placeholder_shadow_does_not_cross_part() -> None:
+    def _tombstone() -> IRNode:
+        return IRNode(
+            kind=IRNodeKind.SECTION,
+            label="8",
+            attrs={"lawvm_repeal_placeholder": "1"},
+        )
+
+    def _part(label: str, *children: IRNode) -> IRNode:
+        return IRNode(kind=IRNodeKind.PART, label=label, children=tuple(children))
+
+    part_one = (("part", "1"), ("chapter", "1"), ("section", "8"))
+    state = _make_state(
+        _body(
+            _part("1", IRNode(kind=IRNodeKind.CHAPTER, label="1", children=(_tombstone(),))),
+            _part("2", IRNode(kind=IRNodeKind.CHAPTER, label="1", children=(_tombstone(),))),
+            _part("3", IRNode(kind=IRNodeKind.CHAPTER, label="1", children=(_sec("8"),))),
+        )
+    )
+    op = _op(op_type=OpType.REPLACE, target_section="8", target_part="1")
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=_sec("8", _content("replacement")),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="8",
+        target_chapter=None,
+    )
+
+    resolution = _resolve_section_path_with_fallbacks(
+        state,
+        rop,
+        rop.muutos_ir,
+        None,
+        "[2020/9] REPLACE part 1 section 8 §",
+    )
+
+    assert resolution.path == part_one
+    assert section_resolver_binding(
+        rop, resolution, "[2020/9] REPLACE part 1 section 8 §"
+    ).binding_status == "resolved"
+
+
+def test_part_scoped_descendant_unique_global_fallback_does_not_cross_part() -> None:
+    state = _make_state(
+        _body(
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CHAPTER,
+                        label="1",
+                        children=(_sec("8", _sub("1", _content("live"))),),
+                    ),
+                ),
+            )
+        )
+    )
+    op = _op(
+        op_type=OpType.REPLACE,
+        target_section="8",
+        target_part="2",
+        target_paragraph=1,
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=_sub("1", _content("replacement")),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="8",
+        target_chapter=None,
+    )
+
+    resolution = _resolve_section_path_with_fallbacks(
+        state,
+        rop,
+        rop.muutos_ir,
+        None,
+        "[2020/9] REPLACE part 2 section 8 § 1 mom",
+    )
+
+    assert resolution.path is None
+
+
+def test_part_scoped_uncovered_unique_candidate_is_not_global_ambiguity() -> None:
+    state = _make_state(
+        _body(
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="1",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CHAPTER,
+                        label="1",
+                        children=(_sec("8", _sub("1", _content("part one"))),),
+                    ),
+                ),
+            ),
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="2",
+                children=(
+                    IRNode(
+                        kind=IRNodeKind.CHAPTER,
+                        label="2",
+                        children=(_sec("8", _sub("1", _content("part two"))),),
+                    ),
+                ),
+            ),
+        )
+    )
+    selector = fi_section_target("8", part="1")
+    op = AmendmentOp(
+        op_id="uncovered-part-one",
+        op_type=OpType.REPLACE,
+        **selector,
+        source_statute="2020/9",
+        source_issue_date=_DATE,
+        _stamped_recognizers=frozenset({RecognizerId.UNCOVERED_BODY}),
+    )
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=_sec("8", _content("replacement")),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="8",
+        target_chapter=None,
+    )
+
+    resolution = _resolve_section_path_with_fallbacks(
+        state,
+        rop,
+        rop.muutos_ir,
+        None,
+        "[2020/9] REPLACE part 1 section 8 §",
+    )
+
+    assert resolution.path == (("part", "1"), ("chapter", "1"), ("section", "8"))
+    assert section_resolver_binding(
+        rop, resolution, "[2020/9] REPLACE part 1 section 8 §"
+    ).binding_status == "resolved"
+
+
+def test_raw_label_relabel_invalidates_provision_index_on_apply() -> None:
+    state = _make_state(
+        _body(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="2",
+                children=(_sec("5.", _content("old")),),
+            )
+        )
+    )
+    old_path = (("chapter", "2"), ("section", "5."))
+    assert state.find_section_path("5", "2") == old_path
+    op = _op(op_type=OpType.REPLACE, target_section="5")
+    rop = ResolvedOp.from_amendment_op(
+        op,
+        muutos_ir=_sec("5", _content("new")),
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="5",
+        target_chapter=None,
+    )
+
+    result = apply_op(state, op, _ctx(state.ir), rop.muutos_ir, rop=rop)
+
+    assert result is not state
+    assert result.find_section_path("5", "2") == (
+        ("chapter", "2"),
+        ("section", "5"),
+    )
+
+
+def test_unscoped_repeal_with_two_same_label_candidates_is_ambiguity_not_absence() -> None:
+    state = _make_state(
+        _body(
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="2",
+                children=(_sec("8", _sub("1", _content("first candidate"))),),
+            ),
+            IRNode(
+                kind=IRNodeKind.CHAPTER,
+                label="2a",
+                children=(_sec("8", _sub("1", _content("second candidate"))),),
+            ),
+        )
+    )
+
+    def _resolution(target_section: str):
+        op = _op(op_type=OpType.REPEAL, target_section=target_section)
+        rop = ResolvedOp.from_amendment_op(
+            op,
+            muutos_ir=None,
+            cross_ir=None,
+            target_unit_kind="section",
+            target_norm=target_section,
+            target_chapter=None,
+        )
+        return _resolve_section_path_with_fallbacks(
+            state,
+            rop,
+            None,
+            None,
+            f"[2020/9] REPEAL {target_section} §",
+        )
+
+    ambiguous = _resolution("8")
+    assert ambiguous.path is None
+    assert ambiguous.candidate_set is not None
+    assert ambiguous.candidate_set.complete is True
+    assert ambiguous.candidate_set.paths == (
+        (("chapter", "2"), ("section", "8")),
+        (("chapter", "2a"), ("section", "8")),
+    )
+
+    absent = _resolution("77")
+    assert absent.path is None
+    assert absent.candidate_set is not None
+    assert absent.candidate_set.complete is True
+    assert absent.candidate_set.paths == ()
 
 
 def test_resolve_section_path_with_fallbacks_rejects_unique_global_section_in_wrong_part() -> None:

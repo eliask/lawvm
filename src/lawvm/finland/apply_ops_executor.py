@@ -21,6 +21,7 @@ from lawvm.core.promotion_chain_carriers.state_snapshot import (
 )
 from lawvm.finland.amendment_chapter_precreate import (
     FI_CHAPTER_MEMBERSHIP_MIGRATION_RULE_ID,
+    ChapterMembershipResidual,
 )
 from lawvm.finland.apply_group_replay import (
     ApplyGroupSnapshotRequest as _ApplyGroupSnapshotRequest,
@@ -223,6 +224,57 @@ def _record_same_effective_target_partition(
                     "duplicate_op_ids": tuple(
                         row.op_id for row in duplicate.duplicates
                     ),
+                },
+            )
+        )
+
+
+class ChapterMembershipResidualSinkUnavailable(RuntimeError):
+    """Withheld chapter membership has no findings sink to record it."""
+
+    def __init__(
+        self,
+        residuals: tuple[ChapterMembershipResidual, ...],
+    ) -> None:
+        self.residuals = residuals
+        reasons = ", ".join(
+            f"{residual.section_label or residual.chapter_label}:"
+            f"{residual.reason_code}"
+            for residual in residuals
+        )
+        super().__init__(
+            "cannot apply withheld chapter-membership candidates without a "
+            f"findings sink: {reasons}"
+        )
+
+
+def _record_chapter_membership_residuals(
+    residuals: tuple[ChapterMembershipResidual, ...],
+    *,
+    findings_out: list[Finding] | None,
+    amendment_id: str,
+) -> None:
+    """Project withheld chapter-membership candidates onto the finding ledger."""
+
+    if not residuals:
+        return
+    if findings_out is None:
+        raise ChapterMembershipResidualSinkUnavailable(residuals)
+    for residual in residuals:
+        findings_out.append(
+            Finding(
+                kind="APPLY.CHAPTER_MEMBERSHIP_RESIDUAL",
+                role="obligation",
+                stage="replay_apply",
+                source_statute=amendment_id,
+                blocking=True,
+                detail={
+                    "message": (
+                        "A source-declared chapter-membership or move "
+                        "candidate was withheld instead of binding an "
+                        "ambiguous or unavailable destination."
+                    ),
+                    **residual.as_detail(),
                 },
             )
         )
@@ -831,6 +883,11 @@ def _apply_ops_to_tree_typed(
                         blocking=False,
                     )
                 )
+    _record_chapter_membership_residuals(
+        _precreate_chapters.membership_residuals,
+        findings_out=findings_out,
+        amendment_id=amendment_id,
+    )
 
     _atomic_subsection_wave_plan = _plan_atomic_subsection_relabel_waves(
         resolved,

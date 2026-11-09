@@ -436,7 +436,11 @@ class UncoveredRecoveryRun:
             self.owned_chapter_labels,
         )
         if resolved.verdict is TargetVerdict.AMBIGUOUS:
-            self.record_skip("ambiguous_duplicate_label_no_chapter", label, amend_chapter_label)
+            self.record_skip(
+                f"ambiguous_duplicate_label_no_chapter:{resolved.reason}",
+                label,
+                amend_chapter_label,
+            )
             return
 
         # A flat amendment body can leave the candidate's enclosing scope

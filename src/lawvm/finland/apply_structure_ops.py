@@ -2822,7 +2822,7 @@ def _apply_whole_section_op(
             return (
                 bool(live_sec.label)
                 and bool(replacement.label)
-                and normalized_label_key(live_sec.label) == normalized_label_key(replacement.label)
+                and live_sec.label == replacement.label
             )
 
         def _carry_heading_if_absent(replacement: IRNode) -> IRNode:
@@ -3688,8 +3688,8 @@ def _apply_whole_section_op(
                 return state.with_ir(new_ir)
 
         if not profile.replace_same_numbered_section_insert:
-            replace_path = None
-            if muutos_ir.label:
+            replace_path = sec_path
+            if replace_path is None and muutos_ir.label:
                 if _target_part:
                     replace_path = state.find_section_path(muutos_ir.label, _target_chapter, _target_part)
                 else:
@@ -3743,13 +3743,13 @@ def _apply_whole_section_op(
                             )
                         )
                     new_ir = _tops.replace_at(state.ir, replace_path, muutos_ir)
-                    if _same_norm_label(existing_node.label, muutos_ir.label):
+                    if existing_node.label == muutos_ir.label:
                         return _with_preserved_provision_index(state, new_ir)
                     return state.with_ir(new_ir)
 
         if profile.replace_same_numbered_section_insert:
-            replace_path = None
-            if muutos_ir.label:
+            replace_path = sec_path
+            if replace_path is None and muutos_ir.label:
                 # When the INSERT targets a specific chapter, scope the lookup
                 # to that chapter to avoid replacing a same-numbered section in
                 # a different chapter (cross-chapter misrouting prevention).
@@ -3838,7 +3838,7 @@ def _apply_whole_section_op(
                                 )
                             )
                         new_ir = _tops.replace_at(state.ir, replace_path, merged)
-                        if _same_norm_label(existing_node.label, merged.label):
+                        if existing_node.label == merged.label:
                             return _with_preserved_provision_index(state, new_ir)
                         return state.with_ir(new_ir)
                     if source_pathologies_out is not None:
@@ -3869,7 +3869,7 @@ def _apply_whole_section_op(
                     view=view,
                 )
                 new_ir = _tops.replace_at(state.ir, replace_path, prepared_muutos_ir)
-                if _same_norm_label(existing_node.label, muutos_ir.label):
+                if existing_node.label == muutos_ir.label:
                     return _with_preserved_provision_index(state, new_ir)
                 return state.with_ir(new_ir)
 

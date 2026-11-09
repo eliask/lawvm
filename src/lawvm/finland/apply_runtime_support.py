@@ -558,13 +558,15 @@ def _prefer_unique_substantive_section_path_over_placeholder(
     """Prefer the lone live substantive same-label section over a tombstone slot.
 
     This is intentionally narrow: only unscoped section lookup/hints may be
-    redirected, and only when the current candidate resolves to a repeal
-    placeholder while exactly one substantive same-label section exists.
+    redirected, and only when the complete-walk binder yields either the
+    repeal placeholder or no path at all because the placeholder shares its
+    normalized label with exactly one substantive section.  More than one
+    substantive section remains ambiguous and is never selected here.
     """
-    if raw_path is None:
-        return None
     if target_chapter or target_part:
         return raw_path
+    if raw_path is None:
+        return _unique_substantive_section_path(state, target_norm)
     raw_node = _tops.resolve(state.ir, raw_path)
     if raw_node is None or raw_node.attrs.get("lawvm_repeal_placeholder") != "1":
         return raw_path
@@ -4795,13 +4797,15 @@ def _emit_section_snapshot(
         if payload is not None and emitted_path is not None:
             resolved_path = _timeline_path(emitted_path)
     elif target_unit_kind == "section":
-        raw_path = state.find_section_path(normalized_target_norm, target_chapter, target_part)
-        if raw_path and not target_chapter:
-            raw_node = _tops.resolve(state.ir, raw_path)
-            if raw_node is not None and raw_node.attrs.get("lawvm_repeal_placeholder") == "1":
-                substantive_path = _unique_substantive_section_path(state, normalized_target_norm)
-                if substantive_path is not None:
-                    raw_path = substantive_path
+        raw_path = _prefer_unique_substantive_section_path_over_placeholder(
+            state,
+            target_norm=normalized_target_norm,
+            target_chapter=target_chapter,
+            target_part=target_part,
+            raw_path=state.find_section_path(
+                normalized_target_norm, target_chapter, target_part
+            ),
+        )
         if prior_timeline_path is not None:
             raw_path = prior_timeline_path
             raw_path_from_timeline = True

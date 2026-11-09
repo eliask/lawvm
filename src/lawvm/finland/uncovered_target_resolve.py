@@ -27,6 +27,11 @@ from lawvm.core import tree_ops as _tops
 from lawvm.core.target_selector import TargetSelector
 from lawvm.finland.helpers import _norm_num_token
 from lawvm.finland.ops import OpType
+from lawvm.finland.scoped_section_resolver import (
+    ProvisionIndex,
+    path_matches_part_scope,
+    section_candidate_paths,
+)
 
 PathStep = tuple[str, str]
 ProvisionPath = tuple[PathStep, ...]
@@ -52,7 +57,18 @@ class StateLookup(Protocol):
     @property
     def duplicate_section_labels(self) -> set[str]: ...
 
-    def find_section_path(self, label: str, chapter_num: str | None = ...) -> ProvisionPath | None: ...
+    @property
+    def ir(self) -> Any: ...
+
+    @property
+    def provision_index(self) -> ProvisionIndex: ...
+
+    def find_section_path(
+        self,
+        label: str,
+        chapter_num: str | None = ...,
+        part_num: str | None = ...,
+    ) -> ProvisionPath | None: ...
 
 
 class IRStateLookup(Protocol):
@@ -128,28 +144,72 @@ def resolve_target(
       wrong chapter (the chapter-restart-numbering failure mode). The caller
       should surface this rather than guess.
 
-    The unscoped fallback (look up a bare label when the chapter-scoped lookup
-    misses) is deliberately gated: only when the label is globally unique AND the
-    declared chapter is not one this amendment newly inserts. Both guards prevent
-    a same-numbered section in an unrelated chapter from being matched.
+    The unscoped fallback (look up without a chapter when the chapter-scoped
+    lookup misses) is deliberately gated: only when the label is globally unique
+    AND the declared chapter is not one this amendment newly inserts. Both guards
+    prevent a same-numbered section in an unrelated chapter from being matched.
+    A declared part is never dropped: the fallback stays inside that part, and a
+    part-scoped census with exactly one live candidate is EXISTING, not absence.
     """
     owned = set(owned_chapter_labels)
 
-    # 1. Chapter-scoped lookup first.
-    existing_path = state.find_section_path(label, amend_chapter)
+    # 1. Chapter/part-scoped lookup first.  A declared part is never dropped:
+    # a part-qualified request must not bind a same-numbered chapter/section
+    # from a different part (§1.1).
+    existing_path = state.find_section_path(label, amend_chapter, amend_part)
     used_unscoped_fallback = False
 
     # 2. Unscoped fallback — only when safe (unique label, not a newly-owned chapter).
     if existing_path is None and amend_chapter:
         if label not in state.duplicate_section_labels and amend_chapter not in owned:
-            existing_path = state.find_section_path(label)
+            existing_path = state.find_section_path(label, None, amend_part)
             used_unscoped_fallback = existing_path is not None
 
-    # 3. No live section anywhere → NEW insert.
+    # A lookup implementation that ignores the part argument must not leak a
+    # path outside the declared part into the verdict.
+    if existing_path is not None and not path_matches_part_scope(existing_path, amend_part):
+        existing_path = None
+        used_unscoped_fallback = False
+
+    # 3. No live section anywhere → NEW insert, unless the complete census
+    # finds occurrences under the declared scope; a unique part-scoped census
+    # candidate is a live section, not absence.
     if existing_path is None:
-        # Ambiguity check still applies for the no-chapter-context duplicate case:
-        # without it we cannot even decide NEW vs collision. Here, with no path
-        # found, NEW is the safe verdict (insert under the declared chapter).
+        candidates = section_candidate_paths(
+            state.ir,
+            target_section=label,
+            target_chapter=amend_chapter,
+            target_part=amend_part,
+            provision_index=state.provision_index,
+        )
+        if len(candidates) > 1:
+            return ResolvedTarget(
+                verdict=TargetVerdict.AMBIGUOUS,
+                label=label,
+                amend_chapter=amend_chapter,
+                amend_part=amend_part,
+                existing_path=None,
+                cross_chapter=False,
+                used_unscoped_fallback=False,
+                reason="ambiguous_complete_walk",
+            )
+        if len(candidates) == 1:
+            return ResolvedTarget(
+                verdict=TargetVerdict.EXISTING,
+                label=label,
+                amend_chapter=amend_chapter,
+                amend_part=amend_part,
+                existing_path=candidates[0],
+                cross_chapter=False,
+                used_unscoped_fallback=False,
+                reason=(
+                    "part_scoped_unique_candidate"
+                    if amend_part is not None
+                    else "scoped_unique_candidate"
+                ),
+            )
+        # The census is empty: this label genuinely has no live occurrence
+        # under the declared scope, so NEW is the safe verdict.
         return ResolvedTarget(
             verdict=TargetVerdict.NEW,
             label=label,

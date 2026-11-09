@@ -116,7 +116,6 @@ class XMLStatute:
             target_section=sec_num,
             target_chapter=chapter_num,
             target_part=part_num,
-            find_path=self._find_path,
         )
 
     def find_section(

@@ -44,6 +44,7 @@ import pytest
 
 from lawvm.core.ir import IRNode
 from lawvm.core.ir_helpers import irnode_to_text
+from lawvm.core.phase_result import Finding
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction
 from lawvm.core.payload_surface import TargetUnitKind
 from lawvm.finland.target_kind import TargetKind
@@ -2192,6 +2193,335 @@ def test_2002_197_2011_535_inserted_chapter3a_does_not_keep_shadowed_sections_20
     assert "chapter:4/section:21" in sections
 
 
+def test_supplemental_precreate_census_withholds_duplicate_source_chapters() -> None:
+    from types import SimpleNamespace
+
+    from lawvm.finland.amendment_chapter_precreate import (
+        ChapterMembershipSkipReason,
+        SourceChapter,
+    )
+    from lawvm.finland.apply_supplemental_recovery import (
+        _supplemental_required_label_census,
+    )
+
+    def _request(source_chapters):
+        return SimpleNamespace(
+            state=ReplayState(ir=_body(_chapter("1", _sec("5")))),
+            source_model=SimpleNamespace(
+                source_chapters=lambda: source_chapters,
+                source_pseudo_chapters=lambda: (),
+            ),
+            ops=[
+                AmendmentOp(
+                    op_id="supplemental-chapter-census",
+                    op_type=OpType.REPLACE,
+                    **fi_section_target("5", chapter="2"),
+                    source_statute="2020/1",
+                )
+            ],
+            johto="2 luku",
+        )
+
+    required, residuals = _supplemental_required_label_census(
+        _request((SourceChapter("", "2", ("5",)),))
+    )
+    assert required == {("", "2")}
+    assert residuals == ()
+
+    required, residuals = _supplemental_required_label_census(
+        _request(
+            (
+                SourceChapter("", "2", ("5",)),
+                SourceChapter("", "2", ("6",)),
+            )
+        )
+    )
+    assert required == set()
+    assert [residual.reason for residual in residuals] == [
+        ChapterMembershipSkipReason.AMBIGUOUS_CHAPTER_SCOPE
+    ]
+
+
+def test_supplemental_precreate_helper_projects_residual_and_skips_shell() -> None:
+    from types import SimpleNamespace
+
+    from lawvm.finland.amendment_chapter_precreate import (
+        SourceChapter,
+        _pre_create_source_chapters,
+    )
+    from lawvm.finland.apply_supplemental_recovery import (
+        _precreate_supplemental_chapters,
+    )
+
+    state = ReplayState(ir=_body())
+    source_chapters = (
+        SourceChapter("", "2", ("5",)),
+        SourceChapter("", "2", ("6",)),
+    )
+
+    def _precreate(chapter_state, amendment_id, *, required_labels=None):
+        return _pre_create_source_chapters(
+            chapter_state,
+            amendment_id,
+            source_chapters,
+            required_labels=required_labels,
+        )
+
+    request = SimpleNamespace(
+        state=state,
+        source_model=SimpleNamespace(
+            source_chapters=lambda: source_chapters,
+            source_pseudo_chapters=lambda: (),
+            pre_create_amendment_chapters=_precreate,
+        ),
+        ops=[
+            AmendmentOp(
+                op_id="supplemental-precreate-residual",
+                op_type=OpType.REPLACE,
+                **fi_section_target("5", chapter="2"),
+                source_statute="2020/1",
+            )
+        ],
+        johto="2 luku",
+        amendment_id="2020/1",
+    )
+    findings: list[Finding] = []
+
+    new_state, created = _precreate_supplemental_chapters(
+        request,  # ty: ignore[invalid-argument-type]
+        state=state,
+        findings_out=findings,
+    )
+
+    assert new_state is state
+    assert created == ()
+    assert [finding.kind for finding in findings] == [
+        "APPLY.CHAPTER_MEMBERSHIP_RESIDUAL"
+    ]
+    assert findings[0].detail["reason_code"] == "ambiguous_chapter_scope"
+    assert findings[0].detail["chapter_label"] == "2"
+
+
+def test_supplemental_census_binds_parts_and_skips_existing_chapters() -> None:
+    from types import SimpleNamespace
+
+    from lawvm.finland.amendment_chapter_precreate import SourceChapter
+    from lawvm.finland.apply_supplemental_recovery import (
+        _supplemental_required_label_census,
+    )
+
+    def _request(state, source_chapters, ops, johto):
+        return SimpleNamespace(
+            state=state,
+            source_model=SimpleNamespace(
+                source_chapters=lambda: source_chapters,
+                source_pseudo_chapters=lambda: (),
+            ),
+            ops=ops,
+            johto=johto,
+        )
+
+    section_op = AmendmentOp(
+        op_id="census-section",
+        op_type=OpType.REPLACE,
+        **fi_section_target("5", chapter="2"),
+        source_statute="2020/1",
+    )
+    chapter_op = AmendmentOp(
+        op_id="census-chapter",
+        op_type=OpType.REPLACE,
+        **fi_chapter_target("2"),
+        source_statute="2020/1",
+    )
+
+    # A part-less target binds the unique source declaration's part.
+    required, residuals = _supplemental_required_label_census(
+        _request(
+            ReplayState(ir=_body()),
+            (SourceChapter("1", "2", ("5",)),),
+            [section_op],
+            "",
+        )
+    )
+    assert required == {("1", "2")}
+    assert residuals == ()
+
+    # A part-normalized target matches the canonical source part.
+    required, _ = _supplemental_required_label_census(
+        _request(
+            ReplayState(ir=_body()),
+            (SourceChapter("5", "2", ("5",)),),
+            [
+                AmendmentOp(
+                    op_id="census-roman-part",
+                    op_type=OpType.REPLACE,
+                    **fi_section_target("5", chapter="2", part="V osa"),
+                    source_statute="2020/1",
+                )
+            ],
+            "",
+        )
+    )
+    assert required == {("5", "2")}
+
+    # A johto-mentioned unique chapter is created even without a heading
+    # anchor; a chapter-focus op is counted too.
+    required, _ = _supplemental_required_label_census(
+        _request(
+            ReplayState(ir=_body()),
+            (SourceChapter("1", "2", ("5",)),),
+            [],
+            "lisätään uusi 2 luku",
+        )
+    )
+    assert required == {("1", "2")}
+    required, _ = _supplemental_required_label_census(
+        _request(
+            ReplayState(ir=_body()),
+            (SourceChapter("1", "2", ("5",)),),
+            [chapter_op],
+            "",
+        )
+    )
+    assert required == {("1", "2")}
+
+    # An existing scoped chapter is not a withheld candidate.
+    existing = ReplayState(
+        ir=_body(
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="1",
+                children=(_chapter("2", _sec("5")),),
+            )
+        )
+    )
+    required, residuals = _supplemental_required_label_census(
+        _request(
+            existing,
+            (
+                SourceChapter("1", "2", ("5",)),
+                SourceChapter("2", "2", ("6",)),
+            ),
+            [
+                AmendmentOp(
+                    op_id="census-existing",
+                    op_type=OpType.REPLACE,
+                    **fi_section_target("5", chapter="2", part="1"),
+                    source_statute="2020/1",
+                )
+            ],
+            "",
+        )
+    )
+    assert required == set()
+    assert residuals == ()
+
+
+def test_supplemental_precreate_helper_distinguishes_none_from_empty() -> None:
+    from types import SimpleNamespace
+
+    from lawvm.finland.amendment_chapter_precreate import SourceChapter
+    from lawvm.finland.apply_supplemental_recovery import (
+        _precreate_supplemental_chapters,
+    )
+
+    state = ReplayState(ir=_body())
+    no_declarations = SimpleNamespace(
+        state=state,
+        source_model=SimpleNamespace(
+            source_chapters=lambda: (),
+            source_pseudo_chapters=lambda: (),
+            pre_create_amendment_chapters=lambda *args, **kwargs: None,
+        ),
+        ops=[],
+        johto="",
+        amendment_id="2020/1",
+    )
+    same_state, created = _precreate_supplemental_chapters(
+        no_declarations,  # ty: ignore[invalid-argument-type]
+        state=state,
+        findings_out=[],
+    )
+    assert same_state is state
+    assert created is None
+
+    source_chapters = (SourceChapter("", "2", ("5",)),)
+
+    def _precreate(chapter_state, amendment_id, *, required_labels=None):
+        from lawvm.finland.amendment_chapter_precreate import (
+            _pre_create_source_chapters,
+        )
+
+        return _pre_create_source_chapters(
+            chapter_state,
+            amendment_id,
+            source_chapters,
+            required_labels=required_labels,
+        )
+
+    with_declarations = SimpleNamespace(
+        state=state,
+        source_model=SimpleNamespace(
+            source_chapters=lambda: source_chapters,
+            source_pseudo_chapters=lambda: (),
+            pre_create_amendment_chapters=_precreate,
+        ),
+        ops=[],
+        johto="",
+        amendment_id="2020/1",
+    )
+    same_state, created = _precreate_supplemental_chapters(
+        with_declarations,  # ty: ignore[invalid-argument-type]
+        state=state,
+        findings_out=[],
+    )
+    assert same_state is state
+    assert created == ()
+
+
+def test_supplemental_precreate_helper_requires_a_findings_sink() -> None:
+    from types import SimpleNamespace
+
+    from lawvm.finland.amendment_chapter_precreate import SourceChapter
+    from lawvm.finland.apply_ops_executor import (
+        ChapterMembershipResidualSinkUnavailable,
+    )
+    from lawvm.finland.apply_supplemental_recovery import (
+        _precreate_supplemental_chapters,
+    )
+
+    state = ReplayState(ir=_body())
+    source_chapters = (
+        SourceChapter("", "2", ("5",)),
+        SourceChapter("", "2", ("6",)),
+    )
+    request = SimpleNamespace(
+        state=state,
+        source_model=SimpleNamespace(
+            source_chapters=lambda: source_chapters,
+            source_pseudo_chapters=lambda: (),
+            pre_create_amendment_chapters=lambda *args, **kwargs: None,
+        ),
+        ops=[
+            AmendmentOp(
+                op_id="supplemental-sink",
+                op_type=OpType.REPLACE,
+                **fi_section_target("5", chapter="2"),
+                source_statute="2020/1",
+            )
+        ],
+        johto="2 luku",
+        amendment_id="2020/1",
+    )
+
+    with pytest.raises(ChapterMembershipResidualSinkUnavailable):
+        _precreate_supplemental_chapters(
+            request,  # ty: ignore[invalid-argument-type]
+            state=state,
+            findings_out=None,
+        )
+
+
 def test_precreate_chapter_membership_migrates_flat_sections_by_source_starts() -> None:
     """Chapter heading insertions move existing flat sections into declared spans."""
     from lxml import etree
@@ -2568,6 +2898,1063 @@ def test_precreate_same_label_move_migrates_section_into_existing_chapter_from_t
     migration = result.membership_migrations[0]
     assert migration.from_legal_path == (("chapter", "5a"), ("section", "29e"))
     assert migration.to_legal_path == (("chapter", "5b"), ("section", "29e"))
+
+
+def test_precreate_does_not_move_section_label_owned_by_another_source_chapter() -> None:
+    """A label declared under chapter 11 cannot be moved into chapter 9 by span.
+
+    1994/16 adds a new chapter 9 and puts ``1 a §`` in chapter 11.  Section
+    labels repeat per chapter in this statute, so the live chapter 6 ``1 a §``
+    is a different provision.  Pooling labels across source chapters let the
+    chapter-9 start span reparent it.
+    """
+    from lxml import etree
+
+    from lawvm.finland.amendment_chapter_precreate import (
+        PrecreateApplyChaptersRequest,
+        precreate_apply_chapters,
+        source_chapters_from_tree,
+    )
+
+    state = ReplayState(
+        ir=_body(
+            _chapter("6", _sec("1"), _sec("1a"), _sec("1b"), _sec("2")),
+        )
+    )
+    muutos_tree = etree.fromstring(
+        """
+        <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <act>
+            <body>
+              <hcontainer name="statuteProvisionsWrapper">
+                <chapter>
+                  <num>9 luku</num>
+                  <section><num>1 §</num></section>
+                  <section><num>2 §</num></section>
+                  <section><num>3 §</num></section>
+                </chapter>
+                <chapter>
+                  <num>11 luku</num>
+                  <section><num>1 §</num></section>
+                  <section><num>1 a §</num></section>
+                  <section><num>1 b §</num></section>
+                  <section><num>2 §</num></section>
+                </chapter>
+              </hcontainer>
+            </body>
+          </act>
+        </akomaNtoso>
+        """
+    )
+
+    result = precreate_apply_chapters(
+        PrecreateApplyChaptersRequest(
+            state=state,
+            resolved=[],
+            amendment_id="1994/16",
+            vts_ops_enrich_done=False,
+            source_chapters=source_chapters_from_tree(muutos_tree),
+            johto=(
+                "lisätään lakiin uusi 9 luku ja luvun otsikko 1 §:n edelle "
+                "sekä 11 lukuun uusi 1 a ja 1 b § seuraavasti:"
+            ),
+        )
+    )
+
+    chapter_6 = result.state.find_chapter("6")
+    chapter_9 = result.state.find_chapter("9")
+    assert chapter_6 is not None
+    assert chapter_9 is not None
+    assert [
+        child.label
+        for child in chapter_6.children
+        if child.kind is IRNodeKind.SECTION
+    ] == ["1", "1a", "1b", "2"]
+    assert [
+        child.label
+        for child in chapter_9.children
+        if child.kind is IRNodeKind.SECTION
+    ] == []
+    assert result.membership_migrations == ()
+
+
+def test_precreate_same_label_move_overrides_unrelated_duplicate_label_owner() -> None:
+    """An explicit move names its destination even when the label repeats."""
+    from lxml import etree
+
+    from lawvm.finland.amendment_chapter_precreate import (
+        PrecreateApplyChaptersRequest,
+        precreate_apply_chapters,
+        source_chapters_from_tree,
+    )
+
+    state = ReplayState(
+        ir=_body(
+            _chapter("6", _sec("1"), _sec("1a")),
+            _chapter("9", _sec("2")),
+        )
+    )
+    muutos_tree = etree.fromstring(
+        """
+        <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <act>
+            <body>
+              <hcontainer name="statuteProvisionsWrapper">
+                <chapter>
+                  <num>9 luku</num>
+                  <section><num>1 a §</num></section>
+                  <section><num>2 §</num></section>
+                </chapter>
+                <chapter>
+                  <num>11 luku</num>
+                  <section><num>1 a §</num></section>
+                </chapter>
+              </hcontainer>
+            </body>
+          </act>
+        </akomaNtoso>
+        """
+    )
+
+    result = precreate_apply_chapters(
+        PrecreateApplyChaptersRequest(
+            state=state,
+            resolved=[],
+            amendment_id="2025/900",
+            vts_ops_enrich_done=False,
+            source_chapters=source_chapters_from_tree(muutos_tree),
+            johto=(
+                "muutetaan 1 a §, joka samalla siirretään 9 lukuun "
+                "seuraavasti:"
+            ),
+        )
+    )
+
+    chapter_6 = result.state.find_chapter("6")
+    chapter_9 = result.state.find_chapter("9")
+    assert chapter_6 is not None
+    assert chapter_9 is not None
+    assert [
+        child.label
+        for child in chapter_6.children
+        if child.kind is IRNodeKind.SECTION
+    ] == ["1"]
+    assert [
+        child.label
+        for child in chapter_9.children
+        if child.kind is IRNodeKind.SECTION
+    ] == ["1a", "2"]
+    assert [migration.section_label for migration in result.membership_migrations] == [
+        "1a"
+    ]
+
+
+def test_precreate_unqualified_move_does_not_cross_part_when_label_repeats() -> None:
+    """A johtolause naming only ``5 b luku`` cannot choose between two parts."""
+    from lxml import etree
+
+    from lawvm.finland.amendment_chapter_precreate import (
+        PrecreateApplyChaptersRequest,
+        precreate_apply_chapters,
+        source_chapters_from_tree,
+    )
+
+    state = ReplayState(
+        ir=_body(
+            IRNode(
+                kind=IRNodeKind.PART,
+                label="2",
+                children=(_chapter("5a", _sec("29e")),),
+            ),
+        )
+    )
+    muutos_tree = etree.fromstring(
+        """
+        <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <act>
+            <body>
+              <part>
+                <num>1 osa</num>
+                <chapter>
+                  <num>5 b luku</num>
+                  <section><num>29 e §</num></section>
+                </chapter>
+              </part>
+              <part>
+                <num>2 osa</num>
+                <chapter>
+                  <num>5 b luku</num>
+                  <section><num>30 §</num></section>
+                </chapter>
+              </part>
+            </body>
+          </act>
+        </akomaNtoso>
+        """
+    )
+
+    result = precreate_apply_chapters(
+        PrecreateApplyChaptersRequest(
+            state=state,
+            resolved=[],
+            amendment_id="2025/901",
+            vts_ops_enrich_done=False,
+            source_chapters=source_chapters_from_tree(muutos_tree),
+            johto=(
+                "muutetaan 29 e §, joka samalla siirretään 5 b lukuun "
+                "seuraavasti:"
+            ),
+        )
+    )
+
+    part = next(
+        child
+        for child in result.state.ir.children
+        if child.kind is IRNodeKind.PART and child.label == "2"
+    )
+    chapter_5a = next(
+        child
+        for child in part.children
+        if child.kind is IRNodeKind.CHAPTER and child.label == "5a"
+    )
+    assert [
+        child.label
+        for child in chapter_5a.children
+        if child.kind is IRNodeKind.SECTION
+    ] == ["29e"]
+    assert result.membership_migrations == ()
+
+
+def test_precreate_explicit_move_uses_section_position_not_payload_order() -> None:
+    """The moved section need not be the destination chapter's first payload row."""
+    from lxml import etree
+
+    from lawvm.finland.amendment_chapter_precreate import (
+        PrecreateApplyChaptersRequest,
+        precreate_apply_chapters,
+        source_chapters_from_tree,
+    )
+
+    state = ReplayState(
+        ir=_body(
+            _chapter("6", _sec("1a")),
+            _chapter("9", _sec("1")),
+        )
+    )
+    muutos_tree = etree.fromstring(
+        """
+        <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <act>
+            <body>
+              <hcontainer name="statuteProvisionsWrapper">
+                <chapter>
+                  <num>9 luku</num>
+                  <section><num>1 §</num></section>
+                  <section><num>1 a §</num></section>
+                </chapter>
+                <chapter>
+                  <num>11 luku</num>
+                  <section><num>1 a §</num></section>
+                </chapter>
+              </hcontainer>
+            </body>
+          </act>
+        </akomaNtoso>
+        """
+    )
+
+    result = precreate_apply_chapters(
+        PrecreateApplyChaptersRequest(
+            state=state,
+            resolved=[],
+            amendment_id="2025/902",
+            vts_ops_enrich_done=False,
+            source_chapters=source_chapters_from_tree(muutos_tree),
+            johto=(
+                "muutetaan 1 a §, joka samalla siirretään 9 lukuun "
+                "seuraavasti:"
+            ),
+        )
+    )
+
+    chapter_9 = result.state.find_chapter("9")
+    assert chapter_9 is not None
+    assert [
+        child.label
+        for child in chapter_9.children
+        if child.kind is IRNodeKind.SECTION
+    ] == ["1", "1a"]
+    assert [migration.section_label for migration in result.membership_migrations] == [
+        "1a"
+    ]
+
+
+def test_precreate_ambiguous_chapter_heading_keeps_flat_sections_and_accounts() -> None:
+    """An unqualified heading cannot chapterize into one of two repeated parts."""
+    from lxml import etree
+
+    from lawvm.finland.amendment_chapter_precreate import (
+        ChapterMembershipSkipReason,
+        PrecreateApplyChaptersRequest,
+        precreate_apply_chapters,
+        source_chapters_from_tree,
+    )
+
+    state = ReplayState(ir=_body(_sec("29e"), _sec("29f"), _sec("30"), _sec("31")))
+    muutos_tree = etree.fromstring(
+        """
+        <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <act>
+            <body>
+              <part>
+                <num>1 osa</num>
+                <chapter>
+                  <num>5 b luku</num>
+                  <section><num>29 e §</num></section>
+                  <section><num>29 f §</num></section>
+                </chapter>
+              </part>
+              <part>
+                <num>2 osa</num>
+                <chapter>
+                  <num>5 b luku</num>
+                  <section><num>30 §</num></section>
+                  <section><num>31 §</num></section>
+                </chapter>
+              </part>
+            </body>
+          </act>
+        </akomaNtoso>
+        """
+    )
+
+    result = precreate_apply_chapters(
+        PrecreateApplyChaptersRequest(
+            state=state,
+            resolved=[],
+            amendment_id="2025/903",
+            vts_ops_enrich_done=False,
+            source_chapters=source_chapters_from_tree(muutos_tree),
+            johto=(
+                "lisätään 29 e §:n edelle uusi 5 b luvun otsikko "
+                "seuraavasti:"
+            ),
+        )
+    )
+
+    assert result.membership_migrations == ()
+    assert [
+        child.label for child in result.state.ir.children
+        if child.kind is IRNodeKind.SECTION
+    ] == ["29e", "29f", "30", "31"]
+    assert result.membership_residuals
+    assert {
+        residual.reason for residual in result.membership_residuals
+    } == {ChapterMembershipSkipReason.AMBIGUOUS_CHAPTER_SCOPE}
+
+
+def test_precreate_chapterization_without_unique_source_section_path_is_accounted() -> None:
+    """A live label with competing paths outside the new chapter is a residual."""
+    from lxml import etree
+
+    from lawvm.finland.amendment_chapter_precreate import (
+        ChapterMembershipSkipReason,
+        PrecreateApplyChaptersRequest,
+        precreate_apply_chapters,
+        source_chapters_from_tree,
+    )
+
+    state = ReplayState(
+        ir=_body(
+            _chapter("6", _sec("29e")),
+            _chapter("7", _sec("29e")),
+        )
+    )
+    muutos_tree = etree.fromstring(
+        """
+        <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <act>
+            <body>
+              <part>
+                <num>1 osa</num>
+                <chapter>
+                  <num>5 b luku</num>
+                  <section><num>29 e §</num></section>
+                </chapter>
+              </part>
+            </body>
+          </act>
+        </akomaNtoso>
+        """
+    )
+
+    result = precreate_apply_chapters(
+        PrecreateApplyChaptersRequest(
+            state=state,
+            resolved=[],
+            amendment_id="2025/910",
+            vts_ops_enrich_done=False,
+            source_chapters=source_chapters_from_tree(muutos_tree),
+            johto=(
+                "lisätään 29 e §:n edelle uusi 5 b luvun otsikko "
+                "seuraavasti:"
+            ),
+        )
+    )
+
+    assert result.membership_migrations == ()
+    assert result.state.find_chapter("5b") is not None
+    assert [
+        residual.reason for residual in result.membership_residuals
+    ] == [ChapterMembershipSkipReason.AMBIGUOUS_SOURCE_SECTION_PATH]
+    residual = result.membership_residuals[0]
+    assert (residual.section_label, residual.part_label, residual.chapter_label) == (
+        "29e",
+        "1",
+        "5b",
+    )
+    assert residual.reason_code == "ambiguous_source_section_path"
+
+
+def test_precreate_pseudo_chapter_counts_as_competing_scope() -> None:
+    """A pseudo-chapter marker makes an otherwise unique real label ambiguous."""
+    from lxml import etree
+
+    from lawvm.finland.amendment_chapter_precreate import (
+        ChapterMembershipSkipReason,
+        PrecreateApplyChaptersRequest,
+        precreate_apply_chapters,
+        source_chapters_from_tree,
+        source_pseudo_chapters_from_tree,
+    )
+
+    state = ReplayState(
+        ir=_body(
+            _chapter("6", _sec("29e")),
+        )
+    )
+    muutos_tree = etree.fromstring(
+        """
+        <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <act>
+            <body>
+              <part>
+                <num>1 osa</num>
+                <chapter>
+                  <num>5 b luku</num>
+                  <section><num>29 e §</num></section>
+                </chapter>
+              </part>
+              <part>
+                <num>2 osa</num>
+                <chapter>
+                  <num>5 c luku</num>
+                  <section><num>5 b luku</num></section>
+                </chapter>
+              </part>
+            </body>
+          </act>
+        </akomaNtoso>
+        """
+    )
+
+    result = precreate_apply_chapters(
+        PrecreateApplyChaptersRequest(
+            state=state,
+            resolved=[],
+            amendment_id="2025/904",
+            vts_ops_enrich_done=False,
+            source_chapters=source_chapters_from_tree(muutos_tree),
+            source_pseudo_chapters=source_pseudo_chapters_from_tree(muutos_tree),
+            johto=(
+                "muutetaan 29 e §, joka samalla siirretään 5 b lukuun "
+                "seuraavasti:"
+            ),
+        )
+    )
+
+    assert result.membership_migrations == ()
+    assert {
+        residual.reason for residual in result.membership_residuals
+    } == {ChapterMembershipSkipReason.AMBIGUOUS_CHAPTER_SCOPE}
+    assert result.state.find_chapter("5b") is None
+    pseudo_shell_residuals = [
+        residual
+        for residual in result.membership_residuals
+        if "pseudo-marker shell" in residual.detail
+    ]
+    assert len(pseudo_shell_residuals) == 1
+    assert pseudo_shell_residuals[0].chapter_label == "5b"
+    assert (
+        pseudo_shell_residuals[0].reason
+        is ChapterMembershipSkipReason.AMBIGUOUS_CHAPTER_SCOPE
+    )
+
+
+def test_precreate_unique_pseudo_chapter_still_creates_shell() -> None:
+    """A pseudo-marker chapter without a competing label is still pre-created."""
+    from lxml import etree
+
+    from lawvm.finland.amendment_chapter_precreate import (
+        PrecreateApplyChaptersRequest,
+        precreate_apply_chapters,
+        source_chapters_from_tree,
+        source_pseudo_chapters_from_tree,
+    )
+
+    state = ReplayState(ir=_body(_chapter("6", _sec("1"))))
+    muutos_tree = etree.fromstring(
+        """
+        <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <act>
+            <body>
+              <chapter>
+                <num>5 c luku</num>
+                <section><num>7 a luku</num><content>uusi luku</content></section>
+              </chapter>
+            </body>
+          </act>
+        </akomaNtoso>
+        """
+    )
+
+    result = precreate_apply_chapters(
+        PrecreateApplyChaptersRequest(
+            state=state,
+            resolved=[],
+            amendment_id="2025/911",
+            vts_ops_enrich_done=False,
+            source_chapters=source_chapters_from_tree(muutos_tree),
+            source_pseudo_chapters=source_pseudo_chapters_from_tree(muutos_tree),
+        )
+    )
+
+    assert result.state.find_chapter("7a") is not None
+    assert [
+        (ref.part_label, ref.chapter_label) for ref in result.pseudo_chapter_refs
+    ] == [("", "7a")]
+    assert result.membership_residuals == ()
+
+
+def test_precreate_explicit_move_into_empty_existing_chapter_uses_moved_section_position() -> None:
+    """F1: the moved section need not be the destination chapter's first row."""
+    from lxml import etree
+
+    from lawvm.finland.amendment_chapter_precreate import (
+        PrecreateApplyChaptersRequest,
+        precreate_apply_chapters,
+        source_chapters_from_tree,
+    )
+
+    state = ReplayState(
+        ir=_body(
+            _chapter("6", _sec("1a")),
+            _chapter("9"),
+        )
+    )
+    muutos_tree = etree.fromstring(
+        """
+        <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <act>
+            <body>
+              <hcontainer name="statuteProvisionsWrapper">
+                <chapter>
+                  <num>9 luku</num>
+                  <section><num>1 §</num></section>
+                  <section><num>1 a §</num></section>
+                </chapter>
+                <chapter>
+                  <num>11 luku</num>
+                  <section><num>1 a §</num></section>
+                </chapter>
+              </hcontainer>
+            </body>
+          </act>
+        </akomaNtoso>
+        """
+    )
+
+    result = precreate_apply_chapters(
+        PrecreateApplyChaptersRequest(
+            state=state,
+            resolved=[],
+            amendment_id="2025/905",
+            vts_ops_enrich_done=False,
+            source_chapters=source_chapters_from_tree(muutos_tree),
+            johto=(
+                "muutetaan 1 a §, joka samalla siirretään 9 lukuun "
+                "seuraavasti:"
+            ),
+        )
+    )
+
+    chapter_6 = result.state.find_chapter("6")
+    chapter_9 = result.state.find_chapter("9")
+    assert chapter_6 is not None
+    assert chapter_9 is not None
+    assert [
+        child.label
+        for child in chapter_6.children
+        if child.kind is IRNodeKind.SECTION
+    ] == []
+    assert [
+        child.label
+        for child in chapter_9.children
+        if child.kind is IRNodeKind.SECTION
+    ] == ["1a"]
+    assert [migration.section_label for migration in result.membership_migrations] == [
+        "1a"
+    ]
+    migration = result.membership_migrations[0]
+    assert migration.from_legal_path == (("chapter", "6"), ("section", "1a"))
+    assert migration.to_legal_path == (("chapter", "9"), ("section", "1a"))
+    assert result.membership_residuals == ()
+
+
+def test_precreate_same_part_duplicate_chapter_label_is_ambiguous() -> None:
+    """F5: two ``5 b luku`` declarations in one part do not look unique."""
+    from lxml import etree
+
+    from lawvm.finland.amendment_chapter_precreate import (
+        ChapterMembershipSkipReason,
+        PrecreateApplyChaptersRequest,
+        precreate_apply_chapters,
+        source_chapters_from_tree,
+    )
+
+    state = ReplayState(ir=_body(_chapter("5a", _sec("29e"))))
+    muutos_tree = etree.fromstring(
+        """
+        <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <act>
+            <body>
+              <part>
+                <num>1 osa</num>
+                <chapter>
+                  <num>5 b luku</num>
+                  <section><num>29 e §</num></section>
+                  <section><num>29 f §</num></section>
+                </chapter>
+                <chapter>
+                  <num>5 b luku</num>
+                  <section><num>30 §</num></section>
+                  <section><num>31 §</num></section>
+                </chapter>
+              </part>
+            </body>
+          </act>
+        </akomaNtoso>
+        """
+    )
+
+    result = precreate_apply_chapters(
+        PrecreateApplyChaptersRequest(
+            state=state,
+            resolved=[],
+            amendment_id="2025/906",
+            vts_ops_enrich_done=False,
+            source_chapters=source_chapters_from_tree(muutos_tree),
+            johto=(
+                "muutetaan 29 e §, joka samalla siirretään 5 b lukuun "
+                "seuraavasti:"
+            ),
+        )
+    )
+
+    chapter_5a = result.state.find_chapter("5a")
+    assert chapter_5a is not None
+    assert [
+        child.label
+        for child in chapter_5a.children
+        if child.kind is IRNodeKind.SECTION
+    ] == ["29e"]
+    assert result.state.find_chapter("5b") is None
+    assert result.membership_migrations == ()
+    assert {
+        residual.reason for residual in result.membership_residuals
+    } == {ChapterMembershipSkipReason.AMBIGUOUS_CHAPTER_SCOPE}
+    assert any(
+        "declared 2 times" in residual.detail
+        for residual in result.membership_residuals
+    )
+
+
+def test_precreate_required_chapter_shell_with_repeated_source_label_is_withheld() -> None:
+    """A required chapter label declared twice is not bound by payload order."""
+    from lxml import etree
+
+    from lawvm.finland.amendment_chapter_precreate import (
+        ChapterMembershipSkipReason,
+        PrecreateApplyChaptersRequest,
+        precreate_apply_chapters,
+        source_chapters_from_tree,
+    )
+
+    state = ReplayState(ir=_body(_chapter("5a", _sec("29e"))))
+    muutos_tree = etree.fromstring(
+        """
+        <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <act>
+            <body>
+              <part>
+                <num>1 osa</num>
+                <chapter>
+                  <num>5 b luku</num>
+                  <section><num>29 e §</num></section>
+                </chapter>
+              </part>
+              <chapter>
+                <num>5 b luku</num>
+                <section><num>30 §</num></section>
+              </chapter>
+            </body>
+          </act>
+        </akomaNtoso>
+        """
+    )
+
+    result = precreate_apply_chapters(
+        PrecreateApplyChaptersRequest(
+            state=state,
+            resolved=[_rop(_op(target_section="29e", target_chapter="5b"))],
+            amendment_id="2025/904",
+            vts_ops_enrich_done=False,
+            source_chapters=source_chapters_from_tree(muutos_tree),
+        )
+    )
+
+    assert result.state.find_chapter("5b") is None
+    assert result.real_chapter_refs == ()
+    withheld = [
+        residual
+        for residual in result.membership_residuals
+        if residual.chapter_label == "5b"
+        and residual.reason is ChapterMembershipSkipReason.AMBIGUOUS_CHAPTER_SCOPE
+    ]
+    assert len(withheld) == 1
+    assert "declared 2 times" in withheld[0].detail
+    assert "competing owners=1/5b,-/5b" in withheld[0].detail
+
+
+def test_precreate_required_chapter_shell_binds_target_qualified_part() -> None:
+    """An operation target that names the part may bind one of two declarations."""
+    from lxml import etree
+
+    from lawvm.finland.amendment_chapter_precreate import (
+        ChapterMembershipSkipReason,
+        PrecreateApplyChaptersRequest,
+        precreate_apply_chapters,
+        source_chapters_from_tree,
+    )
+
+    state = ReplayState(ir=_body(_chapter("5a", _sec("29e"))))
+    muutos_tree = etree.fromstring(
+        """
+        <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <act>
+            <body>
+              <part>
+                <num>1 osa</num>
+                <chapter>
+                  <num>5 b luku</num>
+                  <section><num>29 e §</num></section>
+                </chapter>
+              </part>
+              <chapter>
+                <num>5 b luku</num>
+                <section><num>30 §</num></section>
+              </chapter>
+            </body>
+          </act>
+        </akomaNtoso>
+        """
+    )
+    op = _op(target_section="29e", target_chapter="5b")
+    resolved = ResolvedOp.from_amendment_op(
+        op=op,
+        muutos_ir=None,
+        cross_ir=None,
+        target_unit_kind="section",
+        target_norm="29e",
+        target_chapter="5b",
+        target_address=LegalAddress(
+            path=(("part", "1"), ("chapter", "5b"), ("section", "29e"))
+        ),
+    )
+
+    result = precreate_apply_chapters(
+        PrecreateApplyChaptersRequest(
+            state=state,
+            resolved=[resolved],
+            amendment_id="2025/904",
+            vts_ops_enrich_done=False,
+            source_chapters=source_chapters_from_tree(muutos_tree),
+        )
+    )
+
+    assert [
+        (ref.part_label, ref.chapter_label) for ref in result.real_chapter_refs
+    ] == [("1", "5b")]
+    assert result.state.find_chapter("5b") is not None
+    bound = [
+        residual
+        for residual in result.membership_residuals
+        if residual.chapter_label == "5b"
+        and residual.reason
+        is ChapterMembershipSkipReason.TARGET_BOUND_CHAPTER_DECLARATION
+    ]
+    assert len(bound) == 1
+    assert bound[0].part_label == "1"
+    assert "competing owners=1/5b,-/5b" in bound[0].detail
+
+
+def test_precreate_ambiguous_move_without_live_destination_payload_is_accounted() -> None:
+    """A part-ambiguous move is retained even when neither 5 b payload is live."""
+    from lxml import etree
+
+    from lawvm.finland.amendment_chapter_precreate import (
+        ChapterMembershipSkipReason,
+        PrecreateApplyChaptersRequest,
+        precreate_apply_chapters,
+        source_chapters_from_tree,
+    )
+
+    state = ReplayState(ir=_body(_chapter("5a", _sec("29e"))))
+    muutos_tree = etree.fromstring(
+        """
+        <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <act>
+            <body>
+              <part>
+                <num>1 osa</num>
+                <chapter>
+                  <num>5 b luku</num>
+                  <section><num>30 §</num></section>
+                </chapter>
+              </part>
+              <part>
+                <num>2 osa</num>
+                <chapter>
+                  <num>5 b luku</num>
+                  <section><num>31 §</num></section>
+                </chapter>
+              </part>
+            </body>
+          </act>
+        </akomaNtoso>
+        """
+    )
+
+    result = precreate_apply_chapters(
+        PrecreateApplyChaptersRequest(
+            state=state,
+            resolved=[],
+            amendment_id="2025/907",
+            vts_ops_enrich_done=False,
+            source_chapters=source_chapters_from_tree(muutos_tree),
+            johto=(
+                "muutetaan 29 e §, joka samalla siirretään 5 b lukuun "
+                "seuraavasti:"
+            ),
+        )
+    )
+
+    assert result.membership_migrations == ()
+    assert [
+        residual.reason for residual in result.membership_residuals
+    ] == [ChapterMembershipSkipReason.AMBIGUOUS_MOVE_DESTINATION]
+    residual = result.membership_residuals[0]
+    assert residual.section_label == "29e"
+    assert residual.chapter_label == "5b"
+    assert residual.reason_code == "ambiguous_move_destination"
+    detail = residual.as_detail()
+    assert detail["rule_id"] == "fi.chapter_membership_migration_skip.v1"
+    assert detail["reason_code"] == "ambiguous_move_destination"
+
+
+def test_precreate_qualified_move_without_destination_chapter_is_accounted() -> None:
+    """A unique move is retained when its destination chapter is not live."""
+    from lxml import etree
+
+    from lawvm.finland.amendment_chapter_precreate import (
+        ChapterMembershipSkipReason,
+        PrecreateApplyChaptersRequest,
+        precreate_apply_chapters,
+        source_chapters_from_tree,
+    )
+
+    state = ReplayState(ir=_body(_chapter("6", _sec("1a"))))
+    muutos_tree = etree.fromstring(
+        """
+        <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <act>
+            <body>
+              <hcontainer name="statuteProvisionsWrapper">
+                <chapter>
+                  <num>9 luku</num>
+                  <section><num>1 §</num></section>
+                  <section><num>1 a §</num></section>
+                </chapter>
+              </hcontainer>
+            </body>
+          </act>
+        </akomaNtoso>
+        """
+    )
+
+    result = precreate_apply_chapters(
+        PrecreateApplyChaptersRequest(
+            state=state,
+            resolved=[],
+            amendment_id="2025/908",
+            vts_ops_enrich_done=False,
+            source_chapters=source_chapters_from_tree(muutos_tree),
+            johto=(
+                "muutetaan 1 a §, joka samalla siirretään 9 lukuun "
+                "seuraavasti:"
+            ),
+        )
+    )
+
+    assert result.membership_migrations == ()
+    assert [
+        residual.reason for residual in result.membership_residuals
+    ] == [ChapterMembershipSkipReason.MOVE_DESTINATION_UNAVAILABLE]
+    residual = result.membership_residuals[0]
+    assert (residual.section_label, residual.chapter_label) == ("1a", "9")
+    assert residual.reason_code == "move_destination_unavailable"
+
+
+def test_precreate_move_destination_without_moved_section_is_accounted() -> None:
+    """A unique destination chapter that never declares the moved section is retained."""
+    from lxml import etree
+
+    from lawvm.finland.amendment_chapter_precreate import (
+        ChapterMembershipSkipReason,
+        PrecreateApplyChaptersRequest,
+        precreate_apply_chapters,
+        source_chapters_from_tree,
+    )
+
+    state = ReplayState(
+        ir=_body(
+            _chapter("6", _sec("1a")),
+            _chapter("9"),
+        )
+    )
+    muutos_tree = etree.fromstring(
+        """
+        <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <act>
+            <body>
+              <chapter>
+                <num>9 luku</num>
+                <section><num>1 §</num></section>
+              </chapter>
+            </body>
+          </act>
+        </akomaNtoso>
+        """
+    )
+
+    result = precreate_apply_chapters(
+        PrecreateApplyChaptersRequest(
+            state=state,
+            resolved=[],
+            amendment_id="2025/909",
+            vts_ops_enrich_done=False,
+            source_chapters=source_chapters_from_tree(muutos_tree),
+            johto=(
+                "muutetaan 1 a §, joka samalla siirretään 9 lukuun "
+                "seuraavasti:"
+            ),
+        )
+    )
+
+    assert result.membership_migrations == ()
+    assert [
+        residual.reason for residual in result.membership_residuals
+    ] == [ChapterMembershipSkipReason.MOVE_DESTINATION_NOT_BOUND]
+    residual = result.membership_residuals[0]
+    assert (residual.section_label, residual.chapter_label) == ("1a", "9")
+    assert residual.reason_code == "move_destination_not_bound"
+
+
+def test_chapter_membership_residual_projects_a_blocking_finding() -> None:
+    """A withheld precreate candidate reaches the apply finding ledger."""
+    from lawvm.core.observation_registry import get_finding_spec
+    from lawvm.finland.amendment_chapter_precreate import (
+        ChapterMembershipResidual,
+        ChapterMembershipSkipReason,
+    )
+    from lawvm.finland.apply_ops_executor import (
+        _record_chapter_membership_residuals,
+    )
+
+    findings = []
+    residual = ChapterMembershipResidual(
+        section_label="29e",
+        part_label="",
+        chapter_label="5b",
+        reason=ChapterMembershipSkipReason.AMBIGUOUS_MOVE_DESTINATION,
+        detail="chapter label declared 2 times",
+    )
+    _record_chapter_membership_residuals(
+        (residual,),
+        findings_out=findings,
+        amendment_id="2025/907",
+    )
+
+    assert len(findings) == 1
+    finding = findings[0]
+    assert finding.kind == "APPLY.CHAPTER_MEMBERSHIP_RESIDUAL"
+    assert finding.role == "obligation"
+    assert finding.blocking is True
+    assert finding.source_statute == "2025/907"
+    assert finding.detail["rule_id"] == "fi.chapter_membership_migration_skip.v1"
+    assert finding.detail["reason_code"] == "ambiguous_move_destination"
+    assert finding.detail["section_label"] == "29e"
+
+    spec = get_finding_spec("APPLY.CHAPTER_MEMBERSHIP_RESIDUAL")
+    assert spec is not None
+    assert spec.default_enforcement == "strict_fail"
+
+
+def test_chapter_membership_residual_without_findings_sink_fails_loud() -> None:
+    """Withheld membership must not disappear when no findings sink is wired."""
+    from lawvm.finland.amendment_chapter_precreate import (
+        ChapterMembershipResidual,
+        ChapterMembershipSkipReason,
+    )
+    from lawvm.finland.apply_ops_executor import (
+        ChapterMembershipResidualSinkUnavailable,
+        _record_chapter_membership_residuals,
+    )
+
+    residual = ChapterMembershipResidual(
+        section_label="29e",
+        part_label="1",
+        chapter_label="5b",
+        reason=ChapterMembershipSkipReason.AMBIGUOUS_SOURCE_SECTION_PATH,
+        detail="live section has no unique source path",
+    )
+
+    with pytest.raises(
+        ChapterMembershipResidualSinkUnavailable,
+        match="findings sink",
+    ) as raised:
+        _record_chapter_membership_residuals(
+            (residual,),
+            findings_out=None,
+            amendment_id="2025/912",
+        )
+    assert raised.value.residuals == (residual,)
+
+    _record_chapter_membership_residuals(
+        (),
+        findings_out=None,
+        amendment_id="2025/912",
+    )
 
 
 def test_2019_571_2025_863_chapter_heading_migration_orders_existing_sections() -> None:

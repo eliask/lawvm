@@ -591,11 +591,22 @@ class SectionPathResolution:
     rung_id: str | None = None
     global_candidate_count: int | None = None
     candidate_set: ResolverCandidateSet | None = None
+    # Pre-canonicalization occurrence count for the same census. The core
+    # ResolverCandidateSet canonicalizes identical paths; this field keeps the
+    # ambiguity decision visible to the binding projection.
+    candidate_occurrence_count: int | None = None
 
     def __post_init__(self) -> None:
         if self.candidate_set is not None and type(self.candidate_set) is not ResolverCandidateSet:
             raise TypeError(
                 "candidate_set must be exactly ResolverCandidateSet or None"
+            )
+        if (
+            self.candidate_occurrence_count is not None
+            and type(self.candidate_occurrence_count) is not int
+        ):
+            raise TypeError(
+                "candidate_occurrence_count must be exactly int or None"
             )
 
     @property

@@ -436,6 +436,7 @@ def _resolve_section_path_with_fallbacks_core(
     if (
         sec_path is not None
         and not _target_chapter
+        and not _target_part
         and rop.targets_whole_unit("section")
     ):
         sec_node = _tops.resolve(state.ir, sec_path)
@@ -458,6 +459,33 @@ def _resolve_section_path_with_fallbacks_core(
                     ),
                 )
 
+    if (
+        sec_path is None
+        and not _target_chapter
+        and not _target_part
+        and not target_address_has_descendant
+        and rop.targets_whole_unit("section")
+    ):
+        substantive_path, fallback_reason = (
+            _resolve_unscoped_placeholder_shadowed_by_unique_substantive(
+                state,
+                target_norm,
+            )
+        )
+        if substantive_path is not None:
+            return SectionPathResolution(
+                path=substantive_path,
+                reason_code=fallback_reason,
+                rung_id=RUNG_PLACEHOLDER_SHADOW_FALLBACK,
+                global_candidate_count=len(
+                    state.provision_index[
+                        ("section", normalized_label_key(target_norm))
+                    ]
+                    if ("section", normalized_label_key(target_norm))
+                    in state.provision_index
+                    else []
+                ),
+            )
     # Pattern E guard: when an UNCOVERED BODY RECOVERY op has no chapter
     # context but the section label is ambiguous (exists in multiple chapters),
     # the un-scoped lookup resolves to an arbitrary chapter.  Reject the path
@@ -473,13 +501,23 @@ def _resolve_section_path_with_fallbacks_core(
         and _is_uncovered
         and _target_section in state.duplicate_section_labels
     ):
-        logger.debug(
-            "  %s → rejecting ambiguous un-scoped uncovered-body section %s (duplicate across chapters)",
-            ctx_label,
-            target_norm,
+        scoped_candidates = section_candidate_paths(
+            state.ir,
+            target_section=target_norm,
+            target_chapter=None,
+            target_part=_target_part,
+            provision_index=state.provision_index,
         )
-        sec_path = None
-        taken_rung = RUNG_UNCOVERED_BODY_AMBIGUITY
+        if len(scoped_candidates) != 1:
+            logger.debug(
+                "  %s → rejecting ambiguous uncovered-body section %s "
+                "(scoped duplicate census=%d)",
+                ctx_label,
+                target_norm,
+                len(scoped_candidates),
+            )
+            sec_path = None
+            taken_rung = RUNG_UNCOVERED_BODY_AMBIGUITY
 
     allow_unique_global_fallback = (
         rop.resolved_action_type != "INSERT"
@@ -498,9 +536,13 @@ def _resolve_section_path_with_fallbacks_core(
         if global_path is not None:
             label_norm = normalized_label_key(target_norm)
             n_matches = len(_idx[("section", label_norm)] if ("section", label_norm) in _idx else [])
-            if n_matches == 1:
+            global_path = _tops._as_path(global_path)
+            if n_matches == 1 and (
+                _target_part is None
+                or _part_from_section_path(global_path) == _target_part
+            ):
                 return SectionPathResolution(
-                    path=_tops._as_path(global_path),
+                    path=global_path,
                     reason_code=SectionPathResolutionReason.LIVE_UNIQUE_GLOBAL_FALLBACK,
                     rung_id=RUNG_UNIQUE_GLOBAL_FALLBACK,
                     global_candidate_count=n_matches,
@@ -621,6 +663,7 @@ def _resolve_section_path_with_fallbacks(
     return dc_replace(
         resolution,
         candidate_set=ResolverCandidateSet(paths=candidates, complete=complete),
+        candidate_occurrence_count=len(candidates),
     )
 
 
@@ -672,9 +715,20 @@ def section_resolver_binding(
         str(target_address) if target_address is not None else (rop.target_norm or "")
     )
     rung_id = resolution.rung_id
+    ambiguous_by_census = (
+        resolution.path is None
+        and (
+            (
+                resolution.candidate_set is not None
+                and resolution.candidate_set.complete
+                and resolution.candidate_set.candidate_count > 1
+            )
+            or (resolution.candidate_occurrence_count or 0) > 1
+        )
+    )
     if resolution.path is not None:
         status = "resolved"
-    elif rung_id == RUNG_UNCOVERED_BODY_AMBIGUITY:
+    elif rung_id == RUNG_UNCOVERED_BODY_AMBIGUITY or ambiguous_by_census:
         status = "ambiguous"
     else:
         status = "not_found"
@@ -689,6 +743,23 @@ def section_resolver_binding(
         # evidence and avoid changing established singleton account roots.
         candidate_set = None
     candidate_count = resolution.global_candidate_count
+    if resolution.candidate_occurrence_count is not None:
+        # ``ResolverCandidateSet`` canonicalizes duplicate paths, so its
+        # ``candidate_count`` alone must not be used as the occurrence
+        # population when the set was dropped. Keep the resolver's exact
+        # occurrence count there; a proved-empty census therefore also binds
+        # as count 0. A retained complete set keeps its canonical path count
+        # so the core carrier's complete-set invariant stays exact; the
+        # ambiguity status still carries the duplicate occurrence.
+        occurrence_count = resolution.candidate_occurrence_count
+        if candidate_set is None:
+            candidate_count = max(candidate_count or 0, occurrence_count)
+        else:
+            candidate_count = max(
+                candidate_count or 0,
+                candidate_set.candidate_count,
+                occurrence_count if not candidate_set.complete else 0,
+            )
     if candidate_set is not None:
         candidate_count = max(candidate_count or 0, candidate_set.candidate_count)
     return ResolverBinding(
@@ -709,7 +780,7 @@ def section_resolver_binding(
         fallback_rule_id=fallback_rule_id,
         rejection_reasons=(
             ("duplicate_section_label_across_chapters",)
-            if rung_id == RUNG_UNCOVERED_BODY_AMBIGUITY
+            if rung_id == RUNG_UNCOVERED_BODY_AMBIGUITY or ambiguous_by_census
             else ()
         ),
         candidate_set=candidate_set,

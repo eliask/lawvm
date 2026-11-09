@@ -8665,6 +8665,8 @@ class AmendmentSourceModel:
         self,
         state: "ReplayState",
         amendment_id: str,
+        *,
+        required_labels: set[tuple[str, str]] | None = None,
     ) -> "PrecreatedChaptersResult | None":
         """Pre-create real source-body chapters through the source-model adapter."""
         source_chapters = self.source_chapters()
@@ -8677,6 +8679,7 @@ class AmendmentSourceModel:
             state,
             amendment_id,
             source_chapters,
+            required_labels=required_labels,
         )
 
     def source_chapters(self) -> tuple["SourceChapter", ...]:

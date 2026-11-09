@@ -816,7 +816,6 @@ class ReplayState:
             target_section=target_norm,
             target_chapter=target_chapter,
             target_part=target_part,
-            find_path=self.find,
             provision_index=self.provision_index,
         )
         if path is not None and self.resolve(path) is None:
@@ -826,7 +825,6 @@ class ReplayState:
                 target_section=target_norm,
                 target_chapter=target_chapter,
                 target_part=target_part,
-                find_path=self.find,
                 provision_index=self.provision_index,
             )
             if path is not None and self.resolve(path) is None:
