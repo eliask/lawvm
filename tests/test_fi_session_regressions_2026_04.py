@@ -3920,6 +3920,83 @@ def test_chapter_membership_residual_projects_a_blocking_finding() -> None:
     assert spec.default_enforcement == "strict_fail"
 
 
+def test_chapter_membership_residual_reaches_the_production_apply_ledger() -> None:
+    """A real apply run carries the withheld precreate candidate to findings."""
+    from lxml import etree
+
+    from lawvm.finland.apply_ops_boundary import ApplyOpsRequest, ApplyOpsSinks
+    from lawvm.finland.apply_ops_executor import _apply_ops_to_tree_typed
+    from lawvm.finland.source_model import AmendmentSourceModel
+    from lawvm.finland.statute import StatuteContext
+
+    state = ReplayState(
+        ir=_body(
+            _chapter("6", _sec("1a")),
+            _chapter("9"),
+        )
+    )
+    muutos_tree = etree.fromstring(
+        """
+        <akomaNtoso xmlns="http://docs.oasis-open.org/legaldocml/ns/akn/3.0">
+          <act>
+            <body>
+              <chapter>
+                <num>9 luku</num>
+                <section><num>1 §</num></section>
+              </chapter>
+            </body>
+          </act>
+        </akomaNtoso>
+        """
+    )
+    findings: list[Finding] = []
+
+    _apply_ops_to_tree_typed(
+        ApplyOpsRequest(
+            state=state,
+            ctx=StatuteContext(
+                id="2025/909",
+                title="Synthetic parent",
+                base_ir=state.ir,
+                base_xml_bytes=b"<akomaNtoso/>",
+            ),
+            resolved=[],
+            ops=[],
+            source_model=AmendmentSourceModel.from_tree(muutos_tree),
+            johto=(
+                "muutetaan 1 a §, joka samalla siirretään 9 lukuun "
+                "seuraavasti:"
+            ),
+            amendment_id="2025/909",
+            source_title="Synthetic amendment",
+            amendment_issue_date=dt.date(2025, 9, 9),
+            amendment_effective_date=dt.date(2025, 9, 10),
+            amendment_expiry_date=None,
+            replay_mode="legal_pit",
+            strict_profile=None,
+            vts_ops_enrich_done=False,
+        ),
+        ApplyOpsSinks(
+            lo_ops_out=[],
+            failed_ops_out=[],
+            source_pathologies_out=[],
+            mutation_events_out=[],
+            findings_out=findings,
+        ),
+    )
+
+    residual_findings = [
+        finding
+        for finding in findings
+        if finding.kind == "APPLY.CHAPTER_MEMBERSHIP_RESIDUAL"
+    ]
+    assert len(residual_findings) == 1
+    assert residual_findings[0].blocking is True
+    assert residual_findings[0].detail["reason_code"] == (
+        "move_destination_not_bound"
+    )
+
+
 def test_chapter_membership_residual_without_findings_sink_fails_loud() -> None:
     """Withheld membership must not disappear when no findings sink is wired."""
     from lawvm.finland.amendment_chapter_precreate import (
