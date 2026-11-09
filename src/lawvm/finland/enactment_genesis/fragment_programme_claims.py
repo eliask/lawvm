@@ -84,6 +84,13 @@ from lawvm.finland.enactment_genesis.furniture_source_construction import (
     FurnitureRelation,
     furniture_relation_in_units,
 )
+from lawvm.finland.enactment_genesis.reusable_documentary_slots import (
+    ReusableDocumentIdentityEvidence,
+    ReusableSigningIssuanceEvidence,
+    check_reusable_documentary_evidence_in_units,
+    propose_reusable_documentary_evidence_in_units,
+    reusable_documentary_evidence_species_holds,
+)
 from lawvm.finland.enactment_genesis.operative_source_construction import (
     OPERATIVE_FAMILY_ID,
     OPERATIVE_RETAINED_IDS,
@@ -13266,7 +13273,8 @@ class PreliminaryCitationEvidence:
 
 DocumentaryEvidence = (FurnitureDocumentaryEvidence | WorkTitleEvidence | SignatoryEvidence
                        | PreliminaryCitationEvidence | OriginalFrbrUriIdentity
-                       | OriginalFrbrDateDeclaration | OriginalExpressionElementId)
+                       | OriginalFrbrDateDeclaration | OriginalExpressionElementId
+                       | ReusableDocumentIdentityEvidence | ReusableSigningIssuanceEvidence)
 
 # Boundary-local source applicability, not a retained account or authority.
 type _DeclaredDocumentaryFieldKind = Literal["work_title", "role", "person"]
@@ -13381,6 +13389,8 @@ def documentary_evidence_species_holds(value: object) -> TypeIs[DocumentaryEvide
     try:
         if furniture_documentary_species_holds(value):
             return True
+        if reusable_documentary_evidence_species_holds(value):
+            return True
         if type(value) is WorkTitleEvidence:
             return type(value.title) is str
         if type(value) is SignatoryEvidence:
@@ -13438,29 +13448,37 @@ def propose_documentary_evidence_in_units(
     text: str, work_id: str, revision_id: str,
     _source_parents: dict[str, FinlandFrozenSyntaxUnit] | None = None,
 ) -> DocumentaryEvidence | None:
-    """Nominate documentary values for exact complete source atoms.
+    """Nominate exact-source or reusable documentary values for source atoms.
 
-    This is exact-source qualification under this module's and the furniture
-    owner's existing replacement criteria, not another statute recognizer.
+    The exact 2023/127 qualification runs first so its typed furniture evidence
+    is unchanged. The reusable shape-keyed families then handle other works
+    without a statute-id dispatch.
     """
-    if (not _admits_original_source(work_id, revision_id)
-        or section_eid is not None or channel is not CoverageChannel.ELEMENT_TEXT):
+    if section_eid is not None or channel is not CoverageChannel.ELEMENT_TEXT:
         return None
     parents = _syntax_parents(units) if _source_parents is None else _source_parents
-    other = _propose_nonfield_documentary_evidence_in_units(
-        units, unit_id=unit_id, text=text, work_id=work_id, revision_id=revision_id, _source_parents=parents,
+    if _admits_original_source(work_id, revision_id):
+        other = _propose_nonfield_documentary_evidence_in_units(
+            units, unit_id=unit_id, text=text, work_id=work_id, revision_id=revision_id, _source_parents=parents,
+        )
+        if other is not None:
+            return other
+        if _nonfurniture_documentary_context_holds(units, parents, unit_id):
+            title = _work_title_source_leaf(units, unit_id=unit_id, section_eid=section_eid, channel=channel, text=text, _source_parents=parents)
+            if title is not None:
+                return WorkTitleEvidence(text)
+            signatory = _signatory_source_leaf(units, unit_id=unit_id, section_eid=section_eid, channel=channel, text=text, _source_parents=parents)
+            if signatory is not None:
+                return SignatoryEvidence(SignatoryFieldKind(signatory[0].local_name), text)
+    return propose_reusable_documentary_evidence_in_units(
+        units,
+        unit_id=unit_id,
+        section_eid=section_eid,
+        channel=channel,
+        text=text,
+        work_id=work_id,
+        _source_parents=parents,
     )
-    if other is not None:
-        return other
-    if not _nonfurniture_documentary_context_holds(units, parents, unit_id):
-        return None
-    title = _work_title_source_leaf(units, unit_id=unit_id, section_eid=section_eid, channel=channel, text=text, _source_parents=parents)
-    if title is not None:
-        return WorkTitleEvidence(text)
-    signatory = _signatory_source_leaf(units, unit_id=unit_id, section_eid=section_eid, channel=channel, text=text, _source_parents=parents)
-    if signatory is not None:
-        return SignatoryEvidence(SignatoryFieldKind(signatory[0].local_name), text)
-    return None
 
 
 def check_documentary_evidence_in_units(
@@ -13476,32 +13494,44 @@ def check_documentary_evidence_in_units(
     Signing and stated identity/authority remain documentary, not legal time,
     real-world office identity, delegation validity or a legal-state member.
     """
-    if (not _admits_original_source(work_id, revision_id)
-        or section_eid is not None or channel is not CoverageChannel.ELEMENT_TEXT):
+    if section_eid is not None or channel is not CoverageChannel.ELEMENT_TEXT:
         return DocumentaryCheckResult.NOT_APPLICABLE
     parents = _syntax_parents(units) if _source_parents is None else _source_parents
-    other = _check_nonfield_documentary_evidence_in_units(
-        units, value,
-        unit_id=unit_id, text=text, work_id=work_id, revision_id=revision_id, _source_parents=parents,
+    if _admits_original_source(work_id, revision_id):
+        other = _check_nonfield_documentary_evidence_in_units(
+            units, value,
+            unit_id=unit_id, text=text, work_id=work_id, revision_id=revision_id, _source_parents=parents,
+        )
+        if other is not DocumentaryCheckResult.NOT_APPLICABLE:
+            return other
+        if _nonfurniture_documentary_context_holds(units, parents, unit_id):
+            matches = False
+            title = _work_title_source_leaf(units, unit_id=unit_id, section_eid=section_eid, channel=channel, text=text, _source_parents=parents)
+            if title is not None:
+                matches = type(value) is WorkTitleEvidence and documentary_evidence_species_holds(value) and value.title == title.text
+            else:
+                signatory = _signatory_source_leaf(units, unit_id=unit_id, section_eid=section_eid, channel=channel, text=text, _source_parents=parents)
+                if signatory is not None:
+                    matches = (
+                        type(value) is SignatoryEvidence and documentary_evidence_species_holds(value)
+                        and value.kind.value == signatory[0].local_name and value.text == signatory[0].text
+                    )
+                else:
+                    return DocumentaryCheckResult.NOT_APPLICABLE
+            return DocumentaryCheckResult.MATCHES if matches else DocumentaryCheckResult.MISMATCH
+    checked = check_reusable_documentary_evidence_in_units(
+        units,
+        value,
+        unit_id=unit_id,
+        section_eid=section_eid,
+        channel=channel,
+        text=text,
+        work_id=work_id,
+        _source_parents=parents,
     )
-    if other is not DocumentaryCheckResult.NOT_APPLICABLE:
-        return other
-    if not _nonfurniture_documentary_context_holds(units, parents, unit_id):
+    if checked is None:
         return DocumentaryCheckResult.NOT_APPLICABLE
-    matches = False
-    title = _work_title_source_leaf(units, unit_id=unit_id, section_eid=section_eid, channel=channel, text=text, _source_parents=parents)
-    if title is not None:
-        matches = type(value) is WorkTitleEvidence and documentary_evidence_species_holds(value) and value.title == title.text
-    else:
-        signatory = _signatory_source_leaf(units, unit_id=unit_id, section_eid=section_eid, channel=channel, text=text, _source_parents=parents)
-        if signatory is not None:
-            matches = (
-                type(value) is SignatoryEvidence and documentary_evidence_species_holds(value)
-                and value.kind.value == signatory[0].local_name and value.text == signatory[0].text
-            )
-        else:
-            return DocumentaryCheckResult.NOT_APPLICABLE
-    return DocumentaryCheckResult.MATCHES if matches else DocumentaryCheckResult.MISMATCH
+    return DocumentaryCheckResult.MATCHES if checked else DocumentaryCheckResult.MISMATCH
 
 
 def _propose_nonfield_documentary_evidence_in_units(

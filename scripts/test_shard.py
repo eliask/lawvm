@@ -1459,6 +1459,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_original_package_scope.py",
         "test_fi_checked_base_class_close.py",
         "test_fi_reusable_documentary_fields.py",
+        "test_fi_reusable_documentary_slots.py",
         # Packaged FRBR/date/eId attribute receiving at selected members.
         # Same packaged-scope owner; no adequacy or origin claim.
         "test_fi_packaged_documentary_attributes.py",
