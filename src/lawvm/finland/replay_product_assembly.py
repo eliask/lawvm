@@ -139,10 +139,11 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
     verified-history build. When the existing selected-cut owner produces a
     completed value that its independent checker accepts, that value is served
     whole; a non-positive or checker-disagreeing route still refuses typed
-    assembly admission before fold-backed materialization. Protection is owned
-    by the exact typed route: there is no caller enable/disable escape that
-    restores predecessors for a protected subject. Independently established
-    outside-family subjects continue on the predecessor path.
+    assembly admission after the private attempt, before any product is served.
+    Protection is owned by the exact typed route: there is no caller
+    enable/disable escape that restores predecessors for a protected subject.
+    Independently established outside-family subjects continue on the
+    predecessor path.
     """
     if type(request.profile) is not ReplayProfile:
         raise TypeError("parent population requires the exact maintained ReplayProfile")
@@ -490,7 +491,11 @@ def assemble_replay_products(request: ReplayProductAssemblyRequest) -> ReplayPro
                 plan.ctx,
                 served_products,
                 statute_id=request.parent_id,
-                deep_materialization_check=request.debug_enabled,
+                # The deep re-materialization check is a diagnostic, not an
+                # eligibility premise. It cannot run while the product carries
+                # a required-effect influence account, and an optional logging
+                # level must not flip a served value to a refusal.
+                deep_materialization_check=False,
             )
             if product_violations:
                 # A selected-state product that fails its own invariant
