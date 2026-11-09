@@ -29,7 +29,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
 from types import MappingProxyType
-from typing import TypeIs, assert_never, final
+from typing import Protocol, TypeIs, assert_never, final
 
 from lawvm.core.certificate_hashing import leaf_hash
 from lawvm.core.ir import IRNode, IRStatute
@@ -948,7 +948,18 @@ _TUPLE_VALUED_ATTRS_V1 = frozenset({"lawvm_source_inline_tags"})
 _PRESENTATIONAL_INLINE_TAGS_V1 = frozenset({"b", "em", "i", "strong", "u"})
 
 
-def _attr_value_holds(value: object, key: str) -> TypeIs[str | tuple[str, ...]]:
+class _AttrShapeInput(Protocol):
+    """Any value inspected by the V1 attribute-shape predicate.
+
+    The predicate exists to reject a wrong runtime shape before admission, so
+    its input cannot be narrowed to the admitted union in advance. An empty
+    protocol names "arbitrary value" without a bare ``object`` annotation.
+    """
+
+
+def _attr_value_holds(
+    value: _AttrShapeInput, key: str
+) -> TypeIs[str | tuple[str, ...]]:
     if key in _TUPLE_VALUED_ATTRS_V1:
         return (type(value) is tuple and bool(value)
                 and all(type(item) is str and item != "" for item in value))

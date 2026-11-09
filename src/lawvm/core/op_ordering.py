@@ -723,7 +723,7 @@ def _admit_same_moment_conflicts(
 OperationIdentityDefect = Literal["missing_op_id", "duplicate_op_id"]
 
 
-@dataclass(frozen=True, slots=True, match_args=False)
+@dataclass(frozen=True, slots=True, kw_only=True, match_args=False)
 class _OperationIdentityDefect:
     """One input occurrence whose ``op_id`` cannot key a receipt.
 

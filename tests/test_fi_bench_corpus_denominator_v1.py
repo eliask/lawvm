@@ -14,8 +14,6 @@ not this cohort's source horizon. ``BaseSourceHorizon`` is the Finland
 base-source-set owner, not the bench cohort.
 """
 
-from __future__ import annotations
-
 import csv
 import hashlib
 import re

@@ -19,8 +19,6 @@ The committed file starts empty.  Fill it from a real junit or log run:
         --out tests/data/ci_baseline_reds.json
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import os
