@@ -171,8 +171,19 @@ def _capture_route(
     import lawvm.finland.structural_replace_transition_check as transition_check
     import lawvm.finland.structural_replace_transition_consumer as consumer
     import lawvm.finland.structural_replace_transition_consumer_check as consumer_check
+    from lawvm.finland.compiler_source_selection.construct_process_handoff import (
+        construct_selected_compiler_source_process_handoff,
+    )
+    from lawvm.finland.corpus import get_corpus_store
+    from lawvm.finland.strict_profile import default_finland_strict_profile
 
     request = request or _request_87()
+    handoff = construct_selected_compiler_source_process_handoff(
+        get_corpus_store(),
+        amendment_id=amendment_id,
+        parent_id=parent_id,
+    )
+    assert handoff is not None
     counts: dict[str, int] = {}
     if count_edges:
         for owner, name in (
@@ -253,6 +264,8 @@ def _capture_route(
             replay_mode="legal_pit",
             parent_id=parent_id,
             corpus=corpus,
+            strict_profile=default_finland_strict_profile(),
+            compiler_source_handoff=handoff,
             source_formula_occurrence_request=request,
         ),
         ProcessAmendmentSinks(
