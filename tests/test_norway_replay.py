@@ -2,8 +2,14 @@ import io
 import json
 import tarfile
 
+from lawvm.core.effect_intent import Commencement
+from lawvm.core.effect_lowering import temporal_event_from_effect_intent
 from lawvm.core.semantic_types import IRNodeKind
 from lawvm.core.evidence_contracts import validate_corpus_finding_evidence_row
+from lawvm.norway.commencement import (
+    apply_no_commencement_overrides,
+    no_unresolved_contingent_commencement_event,
+)
 from lawvm.norway.index import NOAmendmentIndex, NOAmendmentIndexEntry, build_no_amendment_index, save_no_amendment_index
 from lawvm.norway.replay import (
     NO_REPLAY_HEADING_GROUP_MIGRATION_CARRIER_MISSING,
@@ -750,6 +756,112 @@ def test_replay_no_to_pit_marks_unknown_effective_dates(tmp_path) -> None:
     assert validate_corpus_finding_evidence_row(evidence_row) == ()
 
 
+def test_replay_no_to_pit_does_not_apply_several_commencement_dates(tmp_path) -> None:
+    header = "2026-06-01 og 2025-01-01"
+    archive_path = tmp_path / "lovtidend-avd1-2001-2025.tar.bz2"
+    _write_archive(
+        archive_path,
+        [
+            ("lti/2025/nl-20250101-001.xml", _BASE_XML),
+            ("lti/2025/nl-20250202-005.xml", _amendment_xml(header)),
+        ],
+    )
+    index = build_no_amendment_index(tmp_path)
+    assert len(index.entries) == 1
+    entry = index.entries[0]
+    assert entry.effective_status == "unknown"
+    assert entry.effective_date is None
+    assert entry.raw_date_in_force == header
+
+    result = replay_no_to_pit(
+        "no/lov/2025-01-01-1",
+        as_of="2026-12-31",
+        data_dir=tmp_path,
+        index=index,
+    )
+
+    assert result.error is None
+    assert result.amendments_applied == []
+    assert result.amendments_skipped_unknown_effective == ["no/lovtid/2025-02-02-5"]
+    assert result.unresolved_commencement_events == []
+    assert result.n_ops == 0
+    _chapter, sections = _chapter_sections(result)
+    assert [section.label for section in sections] == ["1", "2"]
+    subsection = sections[1].children[1]
+    assert [(item.label, item.text) for item in subsection.children] == [
+        ("1", "ett krav"),
+        ("2", "to krav"),
+    ]
+
+
+def test_replay_holds_unresolved_contingent_commencement_event(tmp_path) -> None:
+    header = "Kongen bestemmer"
+    source_id = "no/lovtid/2025-02-02-5"
+    base_id = "no/lov/2025-01-01-1"
+    archive_path = tmp_path / "lovtidend-avd1-2001-2025.tar.bz2"
+    _write_archive(
+        archive_path,
+        [
+            ("lti/2025/nl-20250101-001.xml", _BASE_XML),
+            ("lti/2025/nl-20250202-005.xml", _amendment_xml(header)),
+        ],
+    )
+    index = build_no_amendment_index(tmp_path)
+    assert len(index.entries) == 1
+    entry = index.entries[0]
+    assert entry.source_id == source_id
+    assert entry.effective_status == "contingent"
+    assert entry.effective_date is None
+    assert entry.raw_date_in_force == header
+    overridden = apply_no_commencement_overrides(
+        index,
+        {source_id: {"effective_date": "2025-02-10"}},
+    )
+    assert overridden.entries[0].effective_date == "2025-02-10"
+    assert overridden.entries[0].effective_status == "override"
+
+    result = replay_no_to_pit(
+        base_id,
+        as_of="2025-12-31",
+        data_dir=tmp_path,
+        index=index,
+    )
+
+    expected = temporal_event_from_effect_intent(
+        Commencement(is_contingent=True, effective_date=None, raw_text=header),
+        event_id=f"no-contingent-commencement:{source_id}",
+        source_ref=source_id,
+        target_statute=base_id,
+    )
+    assert result.error is None
+    assert result.amendments_applied == []
+    assert result.amendments_skipped_contingent == [source_id]
+    assert result.unresolved_commencement_events == [expected]
+    event = result.unresolved_commencement_events[0]
+    assert event.kind == "commence"
+    assert event.effective == ""
+    assert event.activation_rule is not None
+    assert event.activation_rule.kind == "pending_decree"
+    assert event.activation_rule.effective_date == ""
+    assert event.activation_rule.raw_text == header
+    assert event.scope.target_statute == base_id
+    assert event.scope.exact_addresses == ()
+    assert event.source is not None
+    assert event.source.effective == ""
+    assert event.source.enacted == ""
+    assert result.n_ops == 0
+    assert [(item.kind, item.detail["phase"]) for item in result.adjudications] == [
+        ("no_replay_contingent_commencement_skipped", "temporal")
+    ]
+    _chapter, sections = _chapter_sections(result)
+    assert [section.label for section in sections] == ["1", "2"]
+    subsection = sections[1].children[1]
+    assert [(item.label, item.text) for item in subsection.children] == [
+        ("1", "ett krav"),
+        ("2", "to krav"),
+    ]
+
+
 def test_replay_no_to_pit_surfaces_contingent_commencement_skip(tmp_path) -> None:
     archive_path = tmp_path / "lovtidend-avd1-2001-2025.tar.bz2"
     _write_archive(
@@ -862,6 +974,59 @@ def test_effective_date_from_amendment_marks_contingent_force() -> None:
 
     assert effective.effective_status == "contingent"
     assert effective.effective_date is None
+
+
+def test_effective_date_from_amendment_does_not_collapse_several_dates() -> None:
+    header = "straks, 2026-06-01 og 2025-01-01"
+    xml = f'<html><body><dd class="dateInForce">{header}</dd></body></html>'.encode()
+
+    effective = _effective_date_from_amendment(xml, source_date="2024-12-31")
+
+    assert effective.effective_status == "unknown"
+    assert effective.effective_date is None
+    assert effective.raw_text == header
+    assert effective.effective_date != "2025-01-01"
+    assert effective.effective_date != "2024-12-31"
+
+
+def test_effective_date_from_amendment_maps_one_explicit_date() -> None:
+    xml = b"""<html><body><dd class=\"dateInForce\">2025-02-10</dd></body></html>"""
+
+    effective = _effective_date_from_amendment(xml, source_date="2024-12-31")
+
+    assert effective.effective_status == "dated"
+    assert effective.effective_date == "2025-02-10"
+    assert effective.raw_text == "2025-02-10"
+
+
+def test_contingent_headers_become_pending_decree_without_a_date() -> None:
+    headers = (
+        "Kongen bestemmer",
+        "Kongen fastsetter tidspunktet",
+        "Departementet bestemmer",
+        "Ikrafttredelse fastsettes ved lov",
+        "Fra den tid loven gjelder",
+    )
+    for header in headers:
+        xml = f'<html><body><dd class="dateInForce">{header}</dd></body></html>'.encode()
+        effective = _effective_date_from_amendment(xml, source_date="2025-02-02")
+        assert effective.effective_status == "contingent"
+        assert effective.effective_date is None
+        assert effective.raw_text == header
+        event = no_unresolved_contingent_commencement_event(
+            raw_text=effective.raw_text,
+            source_id="no/lovtid/2025-02-02-5",
+            target_statute="no/lov/2025-01-01-1",
+        )
+        assert event.kind == "commence"
+        assert event.effective == ""
+        assert event.activation_rule is not None
+        assert event.activation_rule.kind == "pending_decree"
+        assert event.activation_rule.effective_date == ""
+        assert event.activation_rule.raw_text == header
+        assert event.source is not None
+        assert event.source.effective == ""
+        assert event.source.enacted == ""
 
 
 def test_effective_date_from_amendment_uses_source_date_for_straks() -> None:

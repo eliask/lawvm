@@ -407,27 +407,30 @@ def parse_header_value(html_bytes: bytes, dd_class: str) -> str:
 def effective_date_from_amendment(html_bytes: bytes, source_date: str = "") -> NOEffectiveDate:
     raw = parse_header_value(html_bytes, "dateInForce")
     dates = ISO_DATE_RE.findall(raw)
-    if not dates:
-        lowered = raw.lower()
-        if not raw:
-            return NOEffectiveDate(effective_status=NOEffectiveStatus.MISSING, raw_text="")
-        if "straks" in lowered and source_date:
-            return NOEffectiveDate(
-                effective_status=NOEffectiveStatus.IMMEDIATE, effective_date=source_date, raw_text=raw
-            )
-        contingent_markers = (
-            "kongen bestemmer",
-            "kongen fastset",
-            "departementet bestemmer",
-            "fastsettes ved lov",
-            "fra den tid",
-        )
-        if any(marker in lowered for marker in contingent_markers):
-            return NOEffectiveDate(effective_status=NOEffectiveStatus.CONTINGENT, raw_text=raw)
+    # Several ISO dates are not one commencement. The earliest date is not chosen.
+    if len(dates) > 1:
         return NOEffectiveDate(effective_status=NOEffectiveStatus.UNKNOWN, raw_text=raw)
-    return NOEffectiveDate(
-        effective_status=NOEffectiveStatus.DATED, effective_date=min(dates), raw_text=raw
+    if len(dates) == 1:
+        return NOEffectiveDate(
+            effective_status=NOEffectiveStatus.DATED, effective_date=dates[0], raw_text=raw
+        )
+    lowered = raw.lower()
+    if not raw:
+        return NOEffectiveDate(effective_status=NOEffectiveStatus.MISSING, raw_text="")
+    if "straks" in lowered and source_date:
+        return NOEffectiveDate(
+            effective_status=NOEffectiveStatus.IMMEDIATE, effective_date=source_date, raw_text=raw
+        )
+    contingent_markers = (
+        "kongen bestemmer",
+        "kongen fastset",
+        "departementet bestemmer",
+        "fastsettes ved lov",
+        "fra den tid",
     )
+    if any(marker in lowered for marker in contingent_markers):
+        return NOEffectiveDate(effective_status=NOEffectiveStatus.CONTINGENT, raw_text=raw)
+    return NOEffectiveDate(effective_status=NOEffectiveStatus.UNKNOWN, raw_text=raw)
 
 
 def archive_year_span(archive_path: Path) -> tuple[int, int] | None:

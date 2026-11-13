@@ -27,6 +27,7 @@ from lawvm.core.target_resolution import (
 )
 from lawvm.core.ir import IRStatute, LegalOperation
 from lawvm.core.ir_helpers import irnode_to_text
+from lawvm.core.temporal import TemporalEvent
 from lawvm.core.temporal_resolution import (
     TEMPORAL_FUTURE_EFFECTIVE_DATE,
     TEMPORAL_UNKNOWN_EFFECTIVE_DATE,
@@ -38,6 +39,7 @@ from lawvm.core.write_receipt import WriteReceipt
 from lawvm.norway.commencement import (
     apply_no_commencement_overrides,
     load_no_commencement_overrides,
+    no_unresolved_contingent_commencement_event,
 )
 from lawvm.norway.grafter import (
     NOHeadingGroup,
@@ -249,6 +251,8 @@ class NOReplayResult:
     amendments_applied: list[str] = field(default_factory=list)
     amendments_skipped_future: list[str] = field(default_factory=list)
     amendments_skipped_contingent: list[str] = field(default_factory=list)
+    # Pending-decree events for contingent withholds. The effective date stays empty.
+    unresolved_commencement_events: list[TemporalEvent] = field(default_factory=list)
     amendments_skipped_unknown_effective: list[str] = field(default_factory=list)
     amendments_skipped_missing_source: list[str] = field(default_factory=list)
     adjudications: list[CompileAdjudication] = field(default_factory=list)
@@ -471,6 +475,13 @@ def replay_no_to_pit(
         effective_date = entry.effective_date
         if entry.effective_status == "contingent":
             result.amendments_skipped_contingent.append(source_id)
+            result.unresolved_commencement_events.append(
+                no_unresolved_contingent_commencement_event(
+                    raw_text=entry.raw_date_in_force,
+                    source_id=source_id,
+                    target_statute=norm_base_id,
+                )
+            )
             result.adjudications.append(
                 _no_replay_temporal_skip_adjudication(
                     kind=NO_REPLAY_CONTINGENT_COMMENCEMENT_SKIPPED,

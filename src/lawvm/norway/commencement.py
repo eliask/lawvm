@@ -7,6 +7,9 @@ from dataclasses import replace as dc_replace
 from pathlib import Path
 from typing import Any
 
+from lawvm.core.effect_intent import Commencement
+from lawvm.core.effect_lowering import temporal_event_from_effect_intent
+from lawvm.core.temporal import TemporalEvent
 from lawvm.norway.index import NOAmendmentIndex
 from lawvm.norway.sources import (
     NO_RESOLVED_EFFECTIVE_STATUSES,
@@ -24,6 +27,27 @@ from lawvm.norway.sources import (
 )
 
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def no_unresolved_contingent_commencement_event(
+    *,
+    raw_text: str,
+    source_id: str,
+    target_statute: str,
+) -> TemporalEvent:
+    """Project one date-free contingent header onto the core event the caller holds.
+
+    The header is already classified contingent and has no date. Overrides and
+    Statsråd candidates are not consulted, and no effective date is supplied.
+    """
+    intent = Commencement(is_contingent=True, effective_date=None, raw_text=raw_text)
+    return temporal_event_from_effect_intent(
+        intent,
+        event_id=f"no-contingent-commencement:{source_id}",
+        source_ref=source_id,
+        target_statute=target_statute,
+    )
+
 
 def normalize_no_commencement_phrase(raw_text: str) -> str:
     normalized = " ".join(raw_text.replace("\xa0", " ").split()).strip().rstrip(".").lower()
