@@ -1454,6 +1454,7 @@ SHARD_PATTERNS: dict[str, tuple[str, ...]] = {
         "test_fi_source_revision_rich_correspondence.py",
         "test_fi_source_owned_programme_readiness.py",
         "test_fi_original_section_construction.py",
+        "test_fi_heading_optional_plain_section.py",
         "test_fi_original_body_programme.py",
         "test_fi_original_source_scope.py",
         "test_fi_original_package_scope.py",

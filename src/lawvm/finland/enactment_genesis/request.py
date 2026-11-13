@@ -54,6 +54,9 @@ FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V1 = (
 # Bounded plain direct-section content profile (unplaced IRNode bank; not a
 # LegalStateValue / cut-3 construction profile; distinct from observation-v1).
 FI_PLAIN_DIRECT_SECTION_CONTENT_V1 = "fi_plain_direct_section_content_v1"
+FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1 = (
+    "fi_plain_direct_section_heading_optional_v1"
+)
 
 # Body-fragment composition profiles (cut-2 / cut-3 / cut-4 / join). Observation
 # genesis remains a distinct floor; these ids do not mint CheckedFinlandBaseOrigin.
@@ -399,4 +402,10 @@ SUPPORTED_INTERPRETATION_OBSERVATION_POLICY_ID = (
 )
 SUPPORTED_PLAIN_DIRECT_SECTION_CONTENT_PROFILE_ID = (
     FI_PLAIN_DIRECT_SECTION_CONTENT_V1
+)
+SUPPORTED_PLAIN_DIRECT_SECTION_CONTENT_PROFILE_IDS = frozenset(
+    {
+        FI_PLAIN_DIRECT_SECTION_CONTENT_V1,
+        FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1,
+    }
 )

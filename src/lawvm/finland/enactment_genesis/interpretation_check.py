@@ -88,10 +88,11 @@ from lawvm.finland.enactment_genesis.plain_section_content_syntax import (
 )
 from lawvm.finland.enactment_genesis.request import (
     FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
+    FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1,
     FinlandEnactmentGenesisRequest,
     SUPPORTED_INTERPRETATION_OBSERVATION_POLICY_ID,
     SUPPORTED_PARSER_FREEZE_POLICY_ID,
-    SUPPORTED_PLAIN_DIRECT_SECTION_CONTENT_PROFILE_ID,
+    SUPPORTED_PLAIN_DIRECT_SECTION_CONTENT_PROFILE_IDS,
     SUPPORTED_TOPOLOGY_PROFILE_ID,
 )
 from lawvm.finland.exact_source_topology.population import (
@@ -1758,7 +1759,7 @@ def _checker_plain_section_profile_compatible(
     """Checker-local content-profile eligibility (no producer decision import)."""
     if (
         request.plain_direct_section_content_profile_id
-        != SUPPORTED_PLAIN_DIRECT_SECTION_CONTENT_PROFILE_ID
+        not in SUPPORTED_PLAIN_DIRECT_SECTION_CONTENT_PROFILE_IDS
     ):
         return False
     if request.profile_id != FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0:
@@ -1841,6 +1842,9 @@ def _independently_expected_plain_section_relation(
 ) -> ExpectedPlainSectionRelation:
     """Derive the complete expected support/disposition/resolution relation."""
     profile_id = request.plain_direct_section_content_profile_id
+    heading_optional = (
+        profile_id == FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1
+    )
     structural_by_key = {
         (row.revision_id, row.occurrence_id): row
         for row in structural_occurrence_rows
@@ -2000,6 +2004,7 @@ def _independently_expected_plain_section_relation(
                         profile_id=profile_id,
                         duplicate_eids=duplicate_eids,
                         structural_by_key=structural_by_key,
+                        heading_optional=heading_optional,
                     )
                     if built is None:
                         continue
@@ -2110,6 +2115,7 @@ def _content_checker_try_plain_section(
     profile_id: str,
     duplicate_eids: set[str],
     structural_by_key: dict[tuple[str, str], StructuralSourceOccurrenceRow],
+    heading_optional: bool = False,
 ) -> ExpectedPlainSectionBuildPackage | None:
     from lawvm.core.semantic_types import IRNodeKind
 
@@ -2145,28 +2151,49 @@ def _content_checker_try_plain_section(
         if not _checker_is_xml_ws_only(child_unit.tail):
             return None
         element_children.append((child, child_unit))
-    if len(element_children) < 3:
-        return None
     num_occ, num_unit = element_children[0]
-    heading_occ, heading_unit = element_children[1]
-    subsection_pairs = element_children[2:]
+    if (
+        heading_optional
+        and len(element_children) >= 2
+        and element_children[1][1].local_name != HEADING_LOCAL_NAME
+    ):
+        heading_occ = None
+        heading_unit = None
+        subsection_pairs = element_children[1:]
+    else:
+        if len(element_children) < 3:
+            return None
+        heading_occ, heading_unit = element_children[1]
+        subsection_pairs = element_children[2:]
     if (
         num_unit.local_name != NUM_LOCAL_NAME
         or num_unit.namespace_uri not in POSITIVE_ELEMENT_NAMESPACES
-        or heading_unit.local_name != HEADING_LOCAL_NAME
-        or heading_unit.namespace_uri not in POSITIVE_ELEMENT_NAMESPACES
     ):
         return None
-    if num_unit.attributes or heading_unit.attributes:
+    if num_unit.attributes:
         return None
-    if num_unit.children or heading_unit.children:
+    if num_unit.children:
         return None
     num_raw = num_unit.text or ""
-    heading_raw = heading_unit.text or ""
     num_text, num_changed = _checker_trim_xml_ws(num_raw)
-    heading_text, heading_changed = _checker_trim_xml_ws(heading_raw)
-    if not num_text or not heading_text:
+    if not num_text:
         return None
+    if heading_unit is None:
+        heading_raw = ""
+        heading_text = ""
+        heading_changed = False
+    else:
+        if (
+            heading_unit.local_name != HEADING_LOCAL_NAME
+            or heading_unit.namespace_uri not in POSITIVE_ELEMENT_NAMESPACES
+        ):
+            return None
+        if heading_unit.attributes or heading_unit.children:
+            return None
+        heading_raw = heading_unit.text or ""
+        heading_text, heading_changed = _checker_trim_xml_ws(heading_raw)
+        if not heading_text:
+            return None
     num_n = _checker_parse_section_num_leaf(num_text)
     if num_n is None or num_n != section_n:
         return None
@@ -2174,13 +2201,16 @@ def _content_checker_try_plain_section(
     owned: set[str] = {
         section_occ.occurrence_id,
         num_occ.occurrence_id,
-        heading_occ.occurrence_id,
     }
     roles: list[tuple[str, PlainSectionComponentRole]] = [
         (section_occ.occurrence_id, PlainSectionComponentRole.SECTION),
         (num_occ.occurrence_id, PlainSectionComponentRole.NUM),
-        (heading_occ.occurrence_id, PlainSectionComponentRole.HEADING),
     ]
+    if heading_occ is not None:
+        owned.add(heading_occ.occurrence_id)
+        roles.append(
+            (heading_occ.occurrence_id, PlainSectionComponentRole.HEADING)
+        )
     norms: list[ExpectedPlainSectionNormalization] = []
     if num_changed:
         norms.append(
@@ -2192,7 +2222,7 @@ def _content_checker_try_plain_section(
                 rule_id=PlainSectionNormalizationRuleId.XML_BOUNDARY_WHITESPACE,
             )
         )
-    if heading_changed:
+    if heading_changed and heading_occ is not None:
         norms.append(
             ExpectedPlainSectionNormalization(
                 occurrence_id=heading_occ.occurrence_id,
@@ -2311,7 +2341,11 @@ def _content_checker_try_plain_section(
         label=str(section_n),
         children=(
             IRNode(kind=IRNodeKind.NUM, text=num_text),
-            IRNode(kind=IRNodeKind.HEADING, text=heading_text),
+            *(
+                (IRNode(kind=IRNodeKind.HEADING, text=heading_text),)
+                if heading_occ is not None
+                else ()
+            ),
             *subsection_nodes,
         ),
     )

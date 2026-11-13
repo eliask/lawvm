@@ -78,10 +78,11 @@ from lawvm.finland.enactment_genesis.request import (
     FI_ENACTMENT_GENESIS_INTERPRETATION_OBSERVATION_V1,
     FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0,
     FI_PLAIN_DIRECT_SECTION_CONTENT_V1,
+    FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1,
     FinlandEnactmentGenesisRequest,
     SUPPORTED_INTERPRETATION_OBSERVATION_POLICY_ID,
     SUPPORTED_PARSER_FREEZE_POLICY_ID,
-    SUPPORTED_PLAIN_DIRECT_SECTION_CONTENT_PROFILE_ID,
+    SUPPORTED_PLAIN_DIRECT_SECTION_CONTENT_PROFILE_IDS,
     SUPPORTED_TOPOLOGY_PROFILE_ID,
 )
 from lawvm.finland.exact_source_topology.account import (
@@ -1067,7 +1068,7 @@ def plain_section_content_profile_compatible(
     """True when the bound content profile matches supported consumers."""
     if (
         request.plain_direct_section_content_profile_id
-        != SUPPORTED_PLAIN_DIRECT_SECTION_CONTENT_PROFILE_ID
+        not in SUPPORTED_PLAIN_DIRECT_SECTION_CONTENT_PROFILE_IDS
     ):
         return False
     if request.profile_id != FI_ENACTMENT_GENESIS_ORIGINAL_ENACTMENT_PROFILE_V0:
@@ -1253,8 +1254,14 @@ def _read_direct_section_frame(
     section_unit: FinlandFrozenSyntaxUnit,
     by_id: dict[str, FinlandSourceStructuralOccurrence],
     units: dict[str, FinlandFrozenSyntaxUnit],
+    heading_optional: bool = False,
 ) -> tuple[DirectSectionFrame, tuple[tuple[FinlandSourceStructuralOccurrence, FinlandFrozenSyntaxUnit], ...]] | None:
-    """Frame plus the element children that follow the heading."""
+    """Frame plus the element children that follow the heading.
+
+    ``heading_optional`` admits a section whose first body child is a
+    subsection rather than a heading. The caller must already be on the
+    heading-optional profile; the default remains heading-required.
+    """
 
     if not _is_akn_element(section_unit, SECTION_LOCAL_NAME):
         return None
@@ -1286,24 +1293,29 @@ def _read_direct_section_frame(
         if not is_xml_boundary_whitespace_only(child_unit.tail):
             return None
         element_children.append((child, child_unit))
-    if len(element_children) < 3:
-        return None
     num_occ, num_unit = element_children[0]
-    heading_occ, heading_unit = element_children[1]
-    subsection_pairs = tuple(element_children[2:])
+    if (
+        heading_optional
+        and len(element_children) >= 2
+        and not _is_akn_element(element_children[1][1], HEADING_LOCAL_NAME)
+    ):
+        heading_occ = None
+        heading_unit = None
+        subsection_pairs = tuple(element_children[1:])
+    else:
+        if len(element_children) < 3:
+            return None
+        heading_occ, heading_unit = element_children[1]
+        subsection_pairs = tuple(element_children[2:])
     if not subsection_pairs:
         return None
     if not _is_akn_element(num_unit, NUM_LOCAL_NAME):
         return None
-    if not _is_akn_element(heading_unit, HEADING_LOCAL_NAME):
+    if not _unit_has_no_attrs(num_unit):
         return None
-    if not _unit_has_no_attrs(num_unit) or not _unit_has_no_attrs(heading_unit):
-        return None
-    if num_unit.children or heading_unit.children:
+    if num_unit.children:
         return None
     if not is_xml_boundary_whitespace_only(num_unit.tail):
-        return None
-    if not is_xml_boundary_whitespace_only(heading_unit.tail):
         return None
     num_raw = num_unit.text or ""
     number_text, _num_changed = trim_xml_boundary_whitespace(num_raw)
@@ -1312,17 +1324,32 @@ def _read_direct_section_frame(
     number = parse_section_num_leaf(number_text)
     if number is None or number != section_n:
         return None
-    heading_raw = heading_unit.text or ""
-    heading_text, _heading_changed = trim_xml_boundary_whitespace(heading_raw)
-    if heading_text == "":
-        return None
+    if heading_unit is None:
+        heading_raw = ""
+        heading_text = ""
+        heading_occurrence_id = ""
+    else:
+        if not _is_akn_element(heading_unit, HEADING_LOCAL_NAME):
+            return None
+        if not _unit_has_no_attrs(heading_unit):
+            return None
+        if heading_unit.children:
+            return None
+        if not is_xml_boundary_whitespace_only(heading_unit.tail):
+            return None
+        heading_raw = heading_unit.text or ""
+        heading_text, _heading_changed = trim_xml_boundary_whitespace(heading_raw)
+        if heading_text == "":
+            return None
+        assert heading_occ is not None
+        heading_occurrence_id = heading_occ.occurrence_id
     frame = DirectSectionFrame(
         source_eid=eid,
         number=number,
         number_text=number_text,
         heading_text=heading_text,
         num_occurrence_id=num_occ.occurrence_id,
-        heading_occurrence_id=heading_occ.occurrence_id,
+        heading_occurrence_id=heading_occurrence_id,
         num_raw=num_raw,
         heading_raw=heading_raw,
     )
@@ -1339,6 +1366,7 @@ def _try_build_plain_section(
     profile_id: str,
     duplicate_blocked: set[str],
     structural_by_key: dict[tuple[str, str], StructuralSourceOccurrenceRow],
+    heading_optional: bool = False,
 ) -> PlainSectionBuildPackage | None:
     """Return contribution package or None when the section is unsupported."""
     if section_occ.occurrence_id in duplicate_blocked:
@@ -1348,6 +1376,7 @@ def _try_build_plain_section(
         section_unit=section_unit,
         by_id=by_id,
         units=units,
+        heading_optional=heading_optional,
     )
     if read is None:
         return None
@@ -1355,7 +1384,11 @@ def _try_build_plain_section(
     eid = frame.source_eid
     section_n = frame.number
     num_occ = by_id[frame.num_occurrence_id]
-    heading_occ = by_id[frame.heading_occurrence_id]
+    heading_occ = (
+        None
+        if not frame.heading_occurrence_id
+        else by_id[frame.heading_occurrence_id]
+    )
     num_text = frame.number_text
     heading_text = frame.heading_text
 
@@ -1387,9 +1420,11 @@ def _try_build_plain_section(
         )
 
     _record_trim(num_occ, frame.num_raw, num_text)
-    _record_trim(heading_occ, frame.heading_raw, heading_text)
+    if heading_occ is not None:
+        _record_trim(heading_occ, frame.heading_raw, heading_text)
     owned_occurrence_ids.add(num_occ.occurrence_id)
-    owned_occurrence_ids.add(heading_occ.occurrence_id)
+    if heading_occ is not None:
+        owned_occurrence_ids.add(heading_occ.occurrence_id)
 
     def _normalize_leaf(
         occ: FinlandSourceStructuralOccurrence, raw: str
@@ -1500,7 +1535,11 @@ def _try_build_plain_section(
         label=str(section_n),
         children=(
             IRNode(kind=IRNodeKind.NUM, text=num_text),
-            IRNode(kind=IRNodeKind.HEADING, text=heading_text),
+            *(
+                (IRNode(kind=IRNodeKind.HEADING, text=heading_text),)
+                if heading_occ is not None
+                else ()
+            ),
             *subsection_nodes,
         ),
     )
@@ -1510,8 +1549,9 @@ def _try_build_plain_section(
     role_by_occ: dict[str, PlainSectionComponentRole] = {
         section_occ.occurrence_id: PlainSectionComponentRole.SECTION,
         num_occ.occurrence_id: PlainSectionComponentRole.NUM,
-        heading_occ.occurrence_id: PlainSectionComponentRole.HEADING,
     }
+    if heading_occ is not None:
+        role_by_occ[heading_occ.occurrence_id] = PlainSectionComponentRole.HEADING
     # Re-walk to assign subsection/content/p roles.
     for sub_occ, sub_unit in subsection_pairs:
         role_by_occ[sub_occ.occurrence_id] = PlainSectionComponentRole.SUBSECTION
@@ -1674,6 +1714,9 @@ def propose_plain_direct_section_content(
 ) -> PlainSectionContentAccount:
     """Propose unplaced plain-section contributions over admitted topology."""
     profile_id = request.plain_direct_section_content_profile_id
+    heading_optional = (
+        profile_id == FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1
+    )
     structural_by_key: dict[tuple[str, str], StructuralSourceOccurrenceRow] = {
         (row.revision_id, row.occurrence_id): row
         for row in structural_occurrence_rows
@@ -1831,6 +1874,7 @@ def propose_plain_direct_section_content(
                         profile_id=profile_id,
                         duplicate_blocked=duplicate_blocked,
                         structural_by_key=structural_by_key,
+                        heading_optional=heading_optional,
                     )
                     if built is None:
                         continue
