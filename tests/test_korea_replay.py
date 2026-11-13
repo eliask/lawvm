@@ -1097,35 +1097,50 @@ def test_quoted_replacement_middle_dot_transport_variant_is_typed() -> None:
     )
 
 
-def test_quoted_replacement_new_dot_payload_uses_post_witness() -> None:
+def test_quoted_replacement_new_dot_payload_keeps_canonical_spelling() -> None:
     amendment = (
         "질서위반행위규제법 시행령 일부를 다음과 같이 개정한다. "
         '제14조제1항제3호 중 "옛말"을 "새·말"로 한다. 부칙'
     )
+    canonical_item = "3. 앞 새·말 뒤"
     pre = parse_korean_law_xml(
         _xml(item_text="3. 앞 옛말 뒤", amendment_text="", date="20190101"),
         source_locator="kr://fixture/dot-payload-pre.xml",
     )
-    post = parse_korean_law_xml(
+    later_snapshot = parse_korean_law_xml(
         _xml(item_text="3. 앞 새ㆍ말 뒤", amendment_text=amendment, date="20190201"),
         source_locator="kr://fixture/dot-payload-post.xml",
     )
+    canonical_post = parse_korean_law_xml(
+        _xml(item_text=canonical_item, amendment_text=amendment, date="20190201"),
+        source_locator="kr://fixture/dot-payload-canonical.xml",
+    )
     claim = parse_korean_quoted_replacement_batch(amendment).claims[0]
+    assert isinstance(claim, KoreanQuotedReplacementClaim)
+    assert claim.replacements == (KoreanQuotedReplacement(old_text="옛말", new_text="새·말"),)
 
-    account = replay_korean_quoted_replacement(pre, post, claim)
-    assert account.replay_status is KoreanReplayStatus.EXACT
-    assert account.target_exact
-    assert any(
+    landed = replay_korean_quoted_replacement(pre, canonical_post, claim)
+    assert landed.replay_status is KoreanReplayStatus.EXACT
+    assert landed.target_exact
+    copied = replay_korean_quoted_replacement(pre, later_snapshot, claim)
+    assert copied.replay_status is KoreanReplayStatus.DIVERGENT
+    assert not copied.target_exact
+    assert copied.replayed_root_sha256 == landed.replayed_root_sha256
+    assert copied.replayed_target_sha256 == landed.replayed_target_sha256
+    assert copied.replayed_root_sha256 != copied.post_root_sha256
+    assert not any(
         finding.code == "kr.replay.quoted_replacement.dot_payload_transport.v1"
-        and not finding.blocking
-        for finding in account.findings
+        for finding in copied.findings
     )
 
-    composed = replay_korean_claim_batch(pre, post, (claim,))
-    assert composed.replay_status is KoreanReplayStatus.EXACT
-    assert any(
+    composed = replay_korean_claim_batch(pre, later_snapshot, (claim,))
+    canonical_batch = replay_korean_claim_batch(pre, canonical_post, (claim,))
+    assert canonical_batch.replay_status is KoreanReplayStatus.EXACT
+    assert composed.replay_status is KoreanReplayStatus.DIVERGENT
+    assert composed.replayed_root_sha256 == canonical_batch.replayed_root_sha256
+    assert composed.replayed_root_sha256 != composed.post_root_sha256
+    assert not any(
         finding.code == "kr.replay.quoted_replacement.dot_payload_transport.v1"
-        and not finding.blocking
         for finding in composed.findings
     )
 

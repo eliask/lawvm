@@ -217,57 +217,6 @@ def _replace_dot_payload_variant_text(
     return text[:start] + transported_new + text[end:], True
 
 
-def _replace_dot_payload_variant_from_post(
-    text: str,
-    observed_post_text: str | None,
-    old_text: str,
-    new_text: str,
-) -> tuple[str, bool] | None:
-    """Transport a typed dotted payload using one observed post-state span.
-
-    A replacement can introduce the first middle dot on a target, so there is
-    no neighbouring separator in the pre-state for
-    ``_replace_dot_payload_variant_text`` to observe.  The post snapshot is
-    used only as a bounded typography witness: the canonicalized new payload
-    must occur exactly once, and its exact post-state span supplies the
-    observed separator spelling.  It never selects a target or invents a
-    replacement payload.
-    """
-
-    if (
-        not observed_post_text
-        or not old_text
-        or not new_text
-        or {"·", "ㆍ"} & set(old_text)
-        or not ({"·", "ㆍ"} & set(new_text))
-        or text.count(old_text) != 1
-    ):
-        return None
-    normalized_new = new_text.translate(_DOT_VARIANT_TRANSLATION)
-    normalized_post = observed_post_text.translate(_DOT_VARIANT_TRANSLATION)
-    starts: list[int] = []
-    cursor = 0
-    while True:
-        start = normalized_post.find(normalized_new, cursor)
-        if start < 0:
-            break
-        starts.append(start)
-        cursor = start + len(normalized_new)
-    if len(starts) != 1:
-        return None
-    start = text.find(old_text)
-    if start < 0:
-        return None
-    observed_new = observed_post_text[starts[0] : starts[0] + len(new_text)]
-    if (
-        len(observed_new) != len(new_text)
-        or observed_new.translate(_DOT_VARIANT_TRANSLATION) != normalized_new
-    ):
-        return None
-    end = start + len(old_text)
-    return text[:start] + observed_new + text[end:], True
-
-
 _LIST_SEPARATOR_CHARS = frozenset({"·", "ㆍ", ","})
 
 

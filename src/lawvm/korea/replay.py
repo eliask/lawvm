@@ -36,7 +36,6 @@ from lawvm.korea.replay_transport import (
     _allows_list_separator_normalization,
     _allows_whitespace_normalization,
     _replace_comma_conjunction_variant_text,
-    _replace_dot_payload_variant_from_post,
     _replace_dot_payload_variant_text,
     _replace_dot_variant_operation_text,
     _replace_dot_variant_text,
@@ -385,15 +384,8 @@ def _korea_replace_last_literal(text: str, needle: str, replacement: str) -> str
 def _apply_korean_batch_operation(
     current: IRNode,
     operation: LegalOperation,
-    *,
-    observed_post_text: str | None = None,
 ) -> tuple[IRNode, KoreanReplayFinding | None]:
-    """Apply one already-lowered operation with an auditable tree write.
-
-    ``observed_post_text`` is an evidence-only transport witness for typed
-    quoted replacements.  It is deliberately not used to resolve targets or
-    choose an operation.
-    """
+    """Apply one already-lowered operation with an auditable tree write."""
 
     path = operation.target.path
     operation_finding: KoreanReplayFinding | None = None
@@ -671,18 +663,11 @@ def _apply_korean_batch_operation(
                     f"mixed continuation replacement anchor occurs {count} times; expected exactly one",
                     snippet=match_text,
                 )
-            payload_variant = _replace_dot_payload_variant_from_post(
+            payload_variant = _replace_dot_payload_variant_text(
                 target.text,
-                observed_post_text,
                 match_text,
                 patch.replacement or "",
             )
-            if payload_variant is None:
-                payload_variant = _replace_dot_payload_variant_text(
-                    target.text,
-                    match_text,
-                    patch.replacement or "",
-                )
             if payload_variant is not None:
                 new_text, _ = payload_variant
                 operation_finding = _finding(
@@ -709,18 +694,11 @@ def _apply_korean_batch_operation(
             and patch.kind is TextPatchKindEnum.REPLACE
             and patch.replacement is not None
         ):
-            payload_variant = _replace_dot_payload_variant_from_post(
+            payload_variant = _replace_dot_payload_variant_text(
                 target.text,
-                observed_post_text,
                 match_text,
                 patch.replacement,
             )
-            if payload_variant is None:
-                payload_variant = _replace_dot_payload_variant_text(
-                    target.text,
-                    match_text,
-                    patch.replacement,
-                )
             if payload_variant is not None:
                 new_text, _ = payload_variant
                 operation_finding = _finding(
@@ -1167,13 +1145,9 @@ def replay_korean_claim_batch(
                 )
                 continue
             for operation in operations:
-                observed_post_target = _resolve_optional(post_ir, operation.target.path)
                 current, failure = _apply_korean_batch_operation(
                     current,
                     operation,
-                    observed_post_text=(
-                        observed_post_target.text if observed_post_target is not None else None
-                    ),
                 )
                 if failure is not None:
                     findings.append(failure)
@@ -2275,15 +2249,6 @@ def replay_korean_quoted_replacement(
                         )
                     )
                     break
-                observed_post_path = (
-                    post_target_paths[0]
-                    if len(post_target_paths) == 1
-                    else target_path
-                )
-                observed_post_target = _resolve_optional(post_ir, observed_post_path)
-                observed_post_text = (
-                    observed_post_target.text if observed_post_target is not None else None
-                )
                 count = (
                     current_target.text.count(replacement.old_text)
                     if claim.replace_all_occurrences
@@ -2414,18 +2379,11 @@ def replay_korean_quoted_replacement(
                         else:
                             replacement_text, dot_variant = variant
                     else:
-                        payload_variant = _replace_dot_payload_variant_from_post(
+                        payload_variant = _replace_dot_payload_variant_text(
                             current_target.text,
-                            observed_post_text,
                             replacement.old_text,
                             replacement.new_text,
                         )
-                        if payload_variant is None:
-                            payload_variant = _replace_dot_payload_variant_text(
-                                current_target.text,
-                                replacement.old_text,
-                                replacement.new_text,
-                            )
                         if payload_variant is not None:
                             replacement_text, _ = payload_variant
                             payload_dot_variant = True
