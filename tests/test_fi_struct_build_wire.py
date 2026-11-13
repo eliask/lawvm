@@ -764,8 +764,10 @@ def test_struct_ingest_stores_image_blobs_and_stitches_the_ir_locator(tmp_path) 
         # rasterized-crop fallback for an XObject with no extractable bytes).
         assert entry["locator"].endswith("/0001.jpg")
         assert entry["media_type"] == "image/jpeg"
-        # The IR IMAGE node carries image_locator mapping I{1} → its blob 1:1.
-        node = cast(dict, _find_ir_image(record.ir))
+        # The image stays on the source document. A single-witness page
+        # reading is not statute IR.
+        assert record.ir == {}
+        node = cast(dict, _find_ir_image(record.manifest["source_document"]))
         assert node is not None
         assert node["attrs"]["image_locator"] == entry["locator"]
         # 0x1F terminator compliance is tracked (this fake emits it → 100%).

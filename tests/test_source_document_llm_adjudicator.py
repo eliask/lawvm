@@ -72,6 +72,13 @@ def test_two_producers_agree_reaches_multi_witness() -> None:
     assert set(result.corroborating_producers) == {"native_pdf", "vision"}
     assert result.node.assurance_tier.admits_clean_text_state
     assert len(adj.calls) == 1
+    # Corroboration is not a legal contribution: the model paragraph stays a
+    # source-document node and is not lowered to statute IR.
+    from lawvm.core.ir import IRNode
+    from lawvm.ingest.lowering import statute_ir_for_legal_contribution
+
+    assert not isinstance(result.node, IRNode)
+    assert statute_ir_for_legal_contribution(result.node, model_composed=True) is None
 
 
 def test_model_cannot_conjure_a_witness() -> None:

@@ -97,6 +97,49 @@ def test_lowering_preserves_structural_and_residual_kinds() -> None:
     ]
 
 
+def test_non_contribution_readings_are_not_statute_ir() -> None:
+    from lawvm.ingest.lowering import statute_ir_for_legal_contribution
+
+    def _root(tier: AssuranceTier) -> SourceDocumentNode:
+        return SourceDocumentNode(
+            kind=SourceDocumentNodeKind.WORK_ROOT,
+            assurance_tier=tier,
+            anchor=SourceAnchor(artifact_digest=_DIGEST, locator="manifestation"),
+            text="page reading",
+            children=(_node(SourceDocumentNodeKind.PARAGRAPH),),
+        )
+
+    single = _root(AssuranceTier.SINGLE_WITNESS)
+    proposal = _root(AssuranceTier.UNADJUDICATED_PROPOSAL)
+    assert statute_ir_for_legal_contribution(single) is None
+    assert statute_ir_for_legal_contribution(proposal) is None
+    composed = SourceDocumentNode(
+        kind=SourceDocumentNodeKind.PARAGRAPH,
+        assurance_tier=AssuranceTier.MULTI_WITNESS_ADJUDICATED,
+        anchor=SourceAnchor(artifact_digest=_DIGEST, locator="page=1", page_num=1),
+        text="model composed paragraph",
+    )
+    assert statute_ir_for_legal_contribution(composed, model_composed=True) is None
+
+    admitted = SourceDocumentNode(
+        kind=SourceDocumentNodeKind.WORK_ROOT,
+        assurance_tier=AssuranceTier.HUMAN_CONFIRMED,
+        anchor=SourceAnchor(artifact_digest=_DIGEST, locator="manifestation"),
+        children=(
+            SourceDocumentNode(
+                kind=SourceDocumentNodeKind.PARAGRAPH,
+                assurance_tier=AssuranceTier.MULTI_WITNESS_ADJUDICATED,
+                anchor=SourceAnchor(artifact_digest=_DIGEST, locator="page=1", page_num=1),
+                text="witnessed contribution",
+            ),
+        ),
+    )
+    lowered = statute_ir_for_legal_contribution(admitted)
+    assert lowered is not None
+    assert lowered["kind"] == "hcontainer"
+    assert lowered["children"][0]["text"] == "witnessed contribution"
+
+
 def test_lowering_rejects_an_unmapped_source_kind() -> None:
     from lawvm.ingest.lowering import (
         SOURCE_DOCUMENT_LOWERING_KIND_RULE_ID,

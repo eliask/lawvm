@@ -27,9 +27,11 @@ HOW stored: the derived store is simply ANOTHER farchive
 ``(source digest, pipeline id, pipeline version)`` — where the version embeds the
 vision + adjudicator model ids — so the same PDF under the same models is a cache
 HIT, and a model/pipeline UPGRADE writes a NEW keyed record without overwriting
-the old (versioned, auditable). Payload is JSON: the canonical LawVM ``IRNode``
-(``to_jsonable_dict``) plus a manifest (pipeline, producers, model ids,
-assurance-tier histogram, source provenance).
+the old (versioned, auditable). Payload is JSON: statute ``IRNode`` only when
+every stored assurance tier already admits a legal contribution; otherwise
+``ir`` is empty and the manifest keeps the ``SourceDocumentNode`` plus the
+residuals. A proposal, single-witness page reading, or model-composed
+paragraph is not that contribution.
 """
 import json
 from collections.abc import Mapping, Sequence
@@ -694,6 +696,30 @@ def resolve_pipeline(
     )
 
 
+def _record_from_source_document(
+    root: SourceDocumentNode, manifest: dict[str, Any]
+) -> ParsedRecord:
+    """Keep the source document and residuals. Statute IR only if the tier admits it.
+
+    These persist paths have no disposition flag besides the assurance tier
+    already stored on the node. They do not lower PDF or model text to fill
+    an original the source document does not contain.
+    """
+    from lawvm.ingest.lowering import (
+        source_document_to_jsonable,
+        statute_ir_for_legal_contribution,
+    )
+
+    retained = dict(manifest)
+    retained["source_document"] = source_document_to_jsonable(root)
+    statute_ir = statute_ir_for_legal_contribution(root)
+    return ParsedRecord(
+        ir={} if statute_ir is None else statute_ir,
+        manifest=retained,
+        cache_hit=False,
+    )
+
+
 def _assurance_summary(root: SourceDocumentNode) -> dict[str, int]:
     """Histogram of assurance tiers over a SourceDocumentNode tree (provenance)."""
     counts: dict[str, int] = {}
@@ -753,12 +779,13 @@ def parse_struct_pdf_to_ir(
     Runs ``struct_document_ingest`` (one build-script grammar; leaf-content source
     per ``spec.transcription_modality``), CONTENT-ADDRESSES every surfaced image
     blob into the derived store under the IR's per-record prefix (keyed by ``{N}``
-    element id), stitches each IMAGE node's ``image_locator`` into the tree, and
-    lowers to canonical IR. The manifest records the image inventory + build
-    findings + 0x1F terminator-compliance stats.
+    element id), and stitches each IMAGE node's ``image_locator`` into the tree.
+    Statute IR is persisted only when the stored assurance tier admits a legal
+    contribution; otherwise the source document and residuals are retained.
+    The manifest records the image inventory + build findings + 0x1F
+    terminator-compliance stats.
     """
     from lawvm.ingest.adjudicated_ingest import struct_document_ingest
-    from lawvm.ingest.lowering import source_document_to_ir_node
     from lawvm.ingest.page_elements import image_blob_name
 
     result = struct_document_ingest(
@@ -800,7 +827,6 @@ def parse_struct_pdf_to_ir(
     stitched = _inject_image_locators(
         result.document.root, manifestation.artifact_digest, spec.pipeline_id, spec.version
     )
-    irnode = source_document_to_ir_node(stitched)
     terminated, total = result.terminator_stats
     manifest = {
         "source_digest": manifestation.artifact_digest,
@@ -824,7 +850,7 @@ def parse_struct_pdf_to_ir(
         },
         **_optional_parsed_at(parsed_at),
     }
-    return ParsedRecord(ir=irnode.to_jsonable_dict(), manifest=manifest, cache_hit=False)
+    return _record_from_source_document(stitched, manifest)
 
 
 def parse_defacsimile_pdf_to_ir(
@@ -856,7 +882,6 @@ def parse_defacsimile_pdf_to_ir(
     from lawvm.core.source_document.anchors import SourceAnchor
     from lawvm.ingest.adjudicated_ingest import reading_order_pages_from_pdf
     from lawvm.ingest.defacsimile import defacsimile
-    from lawvm.ingest.lowering import source_document_to_ir_node
     from lawvm.ingest.page_elements import image_blob_name
     from lawvm.ingest.page_level import build_page_simulacra
 
@@ -944,7 +969,6 @@ def parse_defacsimile_pdf_to_ir(
     ledger_locator = defacsimile_ledger_locator(digest, spec.pipeline_id, spec.version)
     ledger_digest = store.put_ledger(ledger_locator, doc.ledger, source_digest=digest)
 
-    irnode = source_document_to_ir_node(stitched)
     ledger_summary = defacsimile_manifest_summary(doc.ledger)
     ledger_summary["ledger_locator"] = ledger_locator
     ledger_summary["ledger_digest"] = ledger_digest
@@ -964,7 +988,7 @@ def parse_defacsimile_pdf_to_ir(
         "producer_residuals": producer_residuals,
         **_optional_parsed_at(parsed_at),
     }
-    return ParsedRecord(ir=irnode.to_jsonable_dict(), manifest=manifest, cache_hit=False)
+    return _record_from_source_document(stitched, manifest)
 
 
 class ParsedIrStore:

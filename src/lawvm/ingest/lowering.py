@@ -6,8 +6,12 @@ every jurisdiction's ingest can lower a ``SourceDocumentIR`` without importing
 FI-specific idiom classification. The mapping is deliberately simple and
 structural; sophisticated heading/paragraph recognition belongs in elaboration
 or a dedicated classifier.
+
+``source_document_to_ir_node`` stays available to a caller that has already
+established a legal contribution. Persist paths that have no separate
+disposition flag use the assurance tier already stored on the node.
 """
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from lawvm.core.source_document.ir import (
     SourceDocumentNode,
@@ -20,12 +24,66 @@ if TYPE_CHECKING:
 SOURCE_DOCUMENT_LOWERING_KIND_RULE_ID = "ingest.lowering.source_document_kind"
 
 
+def _stored_tiers_admit_statute_ir(root: SourceDocumentNode) -> bool:
+    """Whether every stored assurance tier admits a clean text-state.
+
+    ``UNADJUDICATED_PROPOSAL`` and ``SINGLE_WITNESS`` do not. There is no
+    separate disposition flag and no new profile id.
+    """
+
+    def _walk(node: SourceDocumentNode) -> bool:
+        if not node.assurance_tier.admits_clean_text_state:
+            return False
+        return all(_walk(child) for child in node.children)
+
+    return _walk(root)
+
+
+def statute_ir_for_legal_contribution(
+    root: SourceDocumentNode, *, model_composed: bool = False
+) -> dict[str, Any] | None:
+    """Lower a source document only when it is already a legal contribution.
+
+    A proposal, a single-witness page reading, or a model-composed paragraph
+    is not that contribution. ``model_composed`` is the adjudicator's own
+    knowledge that it wrote the paragraph; it is not a stored profile.
+    Returns ``None`` when the reading must stay a source document.
+    """
+    if model_composed or not _stored_tiers_admit_statute_ir(root):
+        return None
+    return source_document_to_ir_node(root).to_jsonable_dict()
+
+
+def source_document_to_jsonable(node: SourceDocumentNode) -> dict[str, Any]:
+    """JSON shape of a source-document node. This is not statute IR."""
+    anchor = node.anchor
+    bbox = anchor.bbox
+    return {
+        "kind": node.kind.value,
+        "assurance_tier": node.assurance_tier.value,
+        "anchor": {
+            "artifact_digest": anchor.artifact_digest,
+            "locator": anchor.locator,
+            "page_num": anchor.page_num,
+            "bbox": None
+            if bbox is None
+            else {"x0": bbox.x0, "y0": bbox.y0, "x1": bbox.x1, "y1": bbox.y1},
+            "byte_range": None if anchor.byte_range is None else list(anchor.byte_range),
+        },
+        "label": node.label,
+        "text": node.text,
+        "attrs": dict(node.attrs),
+        "children": [source_document_to_jsonable(child) for child in node.children],
+    }
+
+
 def source_document_to_ir_node(root: SourceDocumentNode) -> "IRNode":
-    """Lower a (possibly vision-augmented) SourceDocumentIR into LawVM IRNode.
+    """Lower a source document whose caller has already established a legal contribution.
 
     This is the bridge from the source-document plane to the legal-state IR.
-    Used for PDF-only attachments, corrigenda, and (for draft HE) the bill-text
-    portions. Carries authority tier and source locator in attrs for provenance.
+    Persist paths do not call it for a proposal, a single-witness page reading,
+    or a model-composed paragraph. Carries authority tier and source locator in
+    attrs for provenance.
 
     Mapping is deliberately simple and structural; sophisticated heading/para
     recognition belongs in elaboration or a dedicated HE/attachment classifier.

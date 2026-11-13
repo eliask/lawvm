@@ -5,7 +5,7 @@ with a fake vision producer + fake page-element producer + ``None`` Level-2
 adjudicator (→ the deterministic ``compose_pages`` fallback, Decision 8). NO
 network / NO PDF lib / NO model. Asserts the integration wiring:
 
-* it produces canonical IR (a WORK_ROOT lowered by ``source_document_to_ir_node``);
+* a single-witness page reading is retained as a source document, not statute IR;
 * each per-page ``PageSimulacrum`` is persisted at ``page_simulacrum_locator``;
 * a VERIFIED de-facsimile ledger is persisted at ``defacsimile_ledger_locator``
   and the manifest carries its op/tier histograms + locator/digest;
@@ -118,9 +118,12 @@ def test_defacsimile_lane_produces_ir_simulacra_ledger_and_cache_hits(tmp_path, 
     try:
         rec = parse_defacsimile_and_cache(_manifestation(), store, spec=_spec())
 
-        # 1. Canonical IR: a lowered WORK_ROOT → HCONTAINER with body children.
+        # 1. Page readings stay source documents. Statute IR is not minted.
         assert rec.cache_hit is False
-        assert rec.ir["kind"] == "hcontainer"
+        assert rec.ir == {}
+        source = rec.manifest["source_document"]
+        assert source["kind"] == "work_root"
+        assert source["assurance_tier"] != "human_confirmed"
         assert rec.manifest["transcription_modality"] == DEFACSIMILE_MODALITY
         assert rec.manifest["page_count"] == 2
         assert "defacsimile" in rec.manifest["producers"]

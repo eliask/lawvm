@@ -118,6 +118,25 @@ def _build_user_message(
     return "\n\n".join(parts)
 
 
+def _retained_source_node(
+    node: SourceDocumentNode, *, model_composed: bool
+) -> SourceDocumentNode:
+    """Keep the source-document node. Do not persist it as statute IR.
+
+    A proposal, a single-witness passthrough, or a model-composed paragraph
+    is not a legal contribution. The stored assurance tier is the gate; a
+    model-composed paragraph is excluded even when corroboration admits a
+    clean text-state. This adjudicator does not lower either case.
+    """
+    from lawvm.ingest.lowering import statute_ir_for_legal_contribution
+
+    if statute_ir_for_legal_contribution(node, model_composed=model_composed) is not None:
+        raise RuntimeError(
+            "llm adjudicator must not persist a reading as statute IR"
+        )
+    return node
+
+
 def _parse_reconcile(content: str, known_producers: frozenset[str]) -> tuple[str, tuple[str, ...]]:
     """Parse the sentinel-delimited reply into (composed_text, corroborating_producers).
 
@@ -257,11 +276,14 @@ class LlmWorkflowAdjudicator:
         producers = frozenset(_producer_of(c.run_id) for c in valid)
 
         if not valid:
-            node = SourceDocumentNode(
-                kind=SourceDocumentNodeKind.RESIDUAL_REGION,
-                assurance_tier=AssuranceTier.UNADJUDICATED_PROPOSAL,
-                anchor=region,
-                text="",
+            node = _retained_source_node(
+                SourceDocumentNode(
+                    kind=SourceDocumentNodeKind.RESIDUAL_REGION,
+                    assurance_tier=AssuranceTier.UNADJUDICATED_PROPOSAL,
+                    anchor=region,
+                    text="",
+                ),
+                model_composed=False,
             )
             return Adjudication(
                 node=node,
@@ -277,11 +299,14 @@ class LlmWorkflowAdjudicator:
         # witness, no LLM reconciliation needed (it would not raise the tier).
         if len(producers) == 1 and prior is None:
             best = max(valid, key=lambda c: len(c.text))
-            node = SourceDocumentNode(
-                kind=SourceDocumentNodeKind(best.fragment_kind),
-                assurance_tier=AssuranceTier.SINGLE_WITNESS,
-                anchor=region,
-                text=best.text,
+            node = _retained_source_node(
+                SourceDocumentNode(
+                    kind=SourceDocumentNodeKind(best.fragment_kind),
+                    assurance_tier=AssuranceTier.SINGLE_WITNESS,
+                    anchor=region,
+                    text=best.text,
+                ),
+                model_composed=False,
             )
             return Adjudication(
                 node=node,
@@ -321,11 +346,14 @@ class LlmWorkflowAdjudicator:
         composed_text = text.strip()
         if not composed_text:
             assurance = AssuranceTier.UNADJUDICATED_PROPOSAL
-        node = SourceDocumentNode(
-            kind=SourceDocumentNodeKind.PARAGRAPH,
-            assurance_tier=assurance,
-            anchor=region,
-            text=composed_text,
+        node = _retained_source_node(
+            SourceDocumentNode(
+                kind=SourceDocumentNodeKind.PARAGRAPH,
+                assurance_tier=assurance,
+                anchor=region,
+                text=composed_text,
+            ),
+            model_composed=True,
         )
         return Adjudication(
             node=node,
