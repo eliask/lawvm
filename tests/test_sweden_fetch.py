@@ -6119,6 +6119,203 @@ def test_analyze_se_official_replay_feasibility_falls_back_to_base_register_effe
 
     assert result["effective_date"] == "2018-08-01"
     assert result["pre_date"] == "2018-07-31"
+    assert "commencement_event" not in result
+
+
+def _se_undated_replay_archive(*, clause: str, date_target: bool) -> _FakeArchive:
+    register = [
+        {
+            "beteckning": "2016:13",
+            "rubrik": "Förordning om ändring i förordningen (2015:284) om något",
+            "anteckningar": "ändr. 4 §",
+            "ikraftDateTime": "2016-03-01T00:00:00",
+        },
+        {
+            "beteckning": "2017:4",
+            "rubrik": "Förordning om ändring i förordningen (2015:284) om något",
+            "anteckningar": "ändr. 1 §",
+        },
+        {
+            "beteckning": "2019:1",
+            "rubrik": "Förordning om ändring i förordningen (2015:284) om något",
+            "anteckningar": "ändr. 1 §",
+            "ikraftDateTime": "2019-01-01T00:00:00",
+        },
+    ]
+    if date_target:
+        register[1]["ikraftDateTime"] = "2017-06-01T00:00:00"
+    current = {
+        "beteckning": "2015:284",
+        "rubrik": "Förordning (2015:284) om något",
+        "ikraftDateTime": "2015-01-01T00:00:00",
+        "ikraftOvergangsbestammelse": False,
+        "organisation": {"namn": "Socialdepartementet", "namnOchEnhet": "Socialdepartementet"},
+        "forfattningstypNamn": "Förordning",
+        "register": {"forarbeten": None},
+        "fulltext": {
+            "utfardadDateTime": "2015-01-01T00:00:00",
+            "andringInford": None,
+            "forfattningstext": "1 § Bas 1 §.\n4 § Bas 4 §.\n",
+        },
+        "publiceradDateTime": "2015-01-01T00:00:00",
+        "andringsforfattningar": register,
+    }
+    target = {
+        "sfs_id": "2017:4",
+        "title": "Förordning om ändring i förordningen (2015:284) om något",
+        "act_type": "förordning",
+        "amended_act_sfs_id": "2015:284",
+        "is_amending_act": True,
+        "published_date": "2017-02-10",
+        "issued_date": "2017-02-05",
+        "enacting_clause": (
+            "Regeringen föreskriver att 1 § förordningen (2015:284) om något ska ha följande lydelse."
+        ),
+        "effective_clause": clause,
+        "affected_section_labels": ["1"],
+        "provisions": [{"label": "1", "text": "Ny 1 §."}],
+        "signatories": [],
+        "footnotes": [],
+        "inserted_headings": [],
+        "appendices": [],
+    }
+    return _FakeArchive(
+        stored={
+            se_rk_current_json_locator("2015:284"): json.dumps(current, ensure_ascii=False).encode("utf-8"),
+            se_official_act_locator("2017:4"): json.dumps(target, ensure_ascii=False).encode("utf-8"),
+        }
+    )
+
+
+def _assert_undated_act_does_not_mint_effective_date(archive: _FakeArchive, *, raw_text: str) -> None:
+    from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
+    from lawvm.core.timeline import compile_timelines
+    from lawvm.sweden.grafter import parse_se_statute
+
+    published = "2017-02-10"
+    issued = "2017-02-05"
+    analysis = analyze_se_official_replay_feasibility(archive, "2017:4")
+    assert analysis["effective_date"] == ""
+    assert analysis["pre_date"] == ""
+    assert analysis["effective_date_inference_rule"] == ""
+    assert analysis["replay_feasible"] is False
+    assert analysis["recovery_strategy"] == "unresolved_effective_date"
+    event_record = analysis["commencement_event"]
+    assert event_record["kind"] == "commence"
+    assert event_record["effective"] == ""
+    assert event_record["activation_kind"] == "pending_condition"
+    assert event_record["condition_ref"] == "sfs:1976:651"
+    assert event_record["activation_effective_date"] == ""
+    assert event_record["raw_text"] == raw_text
+    assert published not in event_record["raw_text"]
+    assert issued not in event_record["raw_text"]
+
+    planned = plan_se_older_base_rebuild(archive, "2017:4")
+    accounting = planned["register_accounting"]
+    assert accounting["included"] == []
+    assert "2017:4" in accounting["unresolved"]
+    assert "2017:4" not in accounting["proved_outside_scope"]
+    assert "2016:13" not in accounting["included"]
+    assert "2019:1" not in accounting["included"]
+    assert planned["effective_date"] == ""
+    assert planned["pre_date"] == ""
+    unresolved_row = next(row for row in planned["chain"] if row["sfs_id"] == "2017:4")
+    assert unresolved_row["ops_status"] == "unresolved_effective_date"
+    assert unresolved_row["effective_date"] == ""
+    assert any(
+        row["rule_id"] == "se_official_rebuild_chain_unresolved_effective_date"
+        for row in planned["chain_diagnostics"]
+    )
+
+    ops = [se_legal_operation_from_dict(op) for op in analysis["ops_json"]]
+    op = next(item for item in ops if item.target.special is None and item.target.leaf_kind() == "section")
+    event = TemporalEvent(
+        event_id=event_record["event_id"],
+        kind="commence",
+        effective="",
+        scope=TemporalScope(target_statute=event_record["target_statute"]),
+        activation_rule=ActivationRule(
+            kind="pending_condition",
+            condition_ref=event_record["condition_ref"],
+            effective_date="",
+            raw_text=event_record["raw_text"],
+        ),
+        group_id=event_record["group_id"],
+    )
+    assert event.effective == ""
+    assert event.activation_rule is not None
+    assert event.activation_rule.kind == "pending_condition"
+    base = parse_se_statute(archive.get(se_rk_current_json_locator("2015:284")), statute_id="2015:284")
+    issues: list[object] = []
+    timelines = compile_timelines(base, [op], temporal_events=(event,), issue_sink=issues)
+    baseline = compile_timelines(base, [])
+
+    def _snapshot(compiled: object) -> list[tuple[str, str, str]]:
+        rows: list[tuple[str, str, str]] = []
+        for address, timeline in compiled.items():
+            for version in timeline.versions:
+                content = version.content
+                text = "" if content is None else str(content.text or "")
+                rows.append((str(address), version.effective, text))
+        return sorted(rows)
+
+    assert any(issue.kind == "skipped_contingent_unresolved" for issue in issues)
+    assert not any(
+        issue.kind in {
+            "commencement_op_without_temporal_authorization",
+            "temporal_operation_identity_unaddressable",
+        }
+        for issue in issues
+    )
+    assert _snapshot(timelines) == _snapshot(baseline)
+    assert all(effective not in {published, issued} for _, effective, _ in _snapshot(timelines))
+    assert all("Ny 1" not in text for _, _, text in _snapshot(timelines))
+
+    result = check_se_official_replay(archive, "2017:4")
+    assert result["effective_date"] == ""
+    assert result["pre_date"] == ""
+    assert result["outcome"] == "unresolved_effective_date"
+    assert result["reason_code"] == "se_official_rebuild_chain_unresolved_effective_date"
+    detail = result["outcome_detail"]
+    assert detail["reached_contingent_guard"] is True
+    assert "skipped_contingent_unresolved" in detail["timeline_issue_kinds"]
+    assert published not in detail["target_version_effectives"]
+    assert issued not in detail["target_version_effectives"]
+    assert all("Ny 1" not in text for text in detail["target_version_texts"])
+
+
+def test_publication_relative_clause_without_ikraft_date_is_not_a_publication_date() -> None:
+    clause = (
+        "Denna förordning träder i kraft dagen efter den dag då förordningen "
+        "enligt uppgift på den utkommit från trycket."
+    )
+    _assert_undated_act_does_not_mint_effective_date(
+        _se_undated_replay_archive(clause=clause, date_target=False),
+        raw_text=clause,
+    )
+
+
+def test_absent_ikraft_clause_records_absence_instead_of_issued_date() -> None:
+    _assert_undated_act_does_not_mint_effective_date(
+        _se_undated_replay_archive(clause="", date_target=False),
+        raw_text=(
+            "recorded absence: official text has no ikraft date and the register row has no ikraftDateTime"
+        ),
+    )
+
+
+def test_register_ikraft_date_keeps_the_reverse_chain_cutoff() -> None:
+    archive = _se_undated_replay_archive(clause="", date_target=True)
+    analysis = analyze_se_official_replay_feasibility(archive, "2017:4")
+    assert analysis["effective_date"] == "2017-06-01"
+    assert analysis["pre_date"] == "2017-05-31"
+    assert "commencement_event" not in analysis
+    assert analysis["effective_date"] != "2017-02-10"
+    assert analysis["effective_date"] != "2017-02-05"
+    planned = plan_se_older_base_rebuild(archive, "2017:4")
+    assert planned["register_accounting"]["included"] == ["2016:13"]
+    assert "2017:4" in planned["register_accounting"]["proved_outside_scope"]
+    assert "2017:4" not in planned["register_accounting"]["unresolved"]
 
 
 def test_analyze_se_official_replay_feasibility_extracts_origin_hints() -> None:

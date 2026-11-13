@@ -28,6 +28,7 @@ from lawvm.core.ir_helpers import ir_statute_from_dict
 from lawvm.core.phase_result import Finding
 from lawvm.core.regex_safety import compile_classifier_regex
 from lawvm.core.semantic_types import FacetKind, IRNodeKind, StructuralAction
+from lawvm.core.temporal import ActivationRule, TemporalEvent, TemporalScope
 from lawvm.core.source_lane import (
     SourceLaneSelectionEvidence,
     nest_source_lane_selection_detail,
@@ -136,6 +137,15 @@ class SeOpsStatus(StrEnum):
 
     UNRESOLVED_EFFECTIVE_DATE = "unresolved_effective_date"
     """The amendment affects the base, but its effective date is unknown."""
+
+
+# Publication or issue is not entry into force. SFS 1976:651 is the
+# publication-relative rule the old fallback was approximating; the date is
+# not computed here.
+_SE_PUBLICATION_RELATIVE_CONDITION_REF = "sfs:1976:651"
+_SE_RECORDED_IKRAFT_ABSENCE = (
+    "recorded absence: official text has no ikraft date and the register row has no ikraftDateTime"
+)
 
 
 class _ArchiveLike(Protocol):
@@ -3207,11 +3217,20 @@ def plan_se_older_base_rebuild(
     if probe_sources and not (base_seed["official_act_available"] or base_seed["pdf_available"]):
         base_seed["public_source_probe"] = probe_se_public_source_status(resolved_base_sfs_id)
 
-    register = _older_base_register_accounting(
-        current_json,
-        pre_date=str(analysis["pre_date"]),
-        exclude_sfs_id=amending_sfs_id,
-    )
+    if str(analysis.get("effective_date") or ""):
+        register = _older_base_register_accounting(
+            current_json,
+            pre_date=str(analysis["pre_date"]),
+            exclude_sfs_id=amending_sfs_id,
+        )
+    else:
+        # No reconstruction cutoff. The undated act stays unresolved and is
+        # not placed in ``included`` by a publication or issue date.
+        register = _SERegisterAccounting(
+            included=(),
+            proved_outside_scope=(),
+            unresolved=(_se_unresolved_target_row(current_json, amending_sfs_id),),
+        )
     chain_rows: list[dict[str, Any]] = []
 
     def _append_chain_row(item: dict[str, str], *, unresolved_date: bool) -> None:
@@ -3563,6 +3582,129 @@ def rebuild_se_older_base_from_official_chain(
     )
 
 
+def _se_commencement_raw_text(official_act: JsonObject) -> str:
+    clause = str(official_act.get("effective_clause") or "").strip()
+    if clause:
+        return clause
+    return _SE_RECORDED_IKRAFT_ABSENCE
+
+
+def _se_publication_relative_commencement_event(
+    *,
+    amending_sfs_id: str,
+    base_sfs_id: str,
+    raw_text: str,
+    group_id: str,
+) -> TemporalEvent:
+    """One pending commencement. Publication and issue dates are not effective."""
+    return TemporalEvent(
+        event_id=f"se_commence::{amending_sfs_id}",
+        kind="commence",
+        effective="",
+        scope=TemporalScope(target_statute=base_sfs_id),
+        activation_rule=ActivationRule(
+            kind="pending_condition",
+            condition_ref=_SE_PUBLICATION_RELATIVE_CONDITION_REF,
+            raw_text=raw_text,
+        ),
+        group_id=group_id,
+    )
+
+
+def _se_commencement_event_record(event: TemporalEvent) -> dict[str, str]:
+    rule = event.activation_rule
+    return {
+        "event_id": event.event_id,
+        "kind": event.kind,
+        "effective": event.effective,
+        "group_id": event.group_id or "",
+        "target_statute": event.scope.target_statute,
+        "activation_kind": "" if rule is None else rule.kind,
+        "condition_ref": "" if rule is None else rule.condition_ref,
+        "activation_effective_date": "" if rule is None else rule.effective_date,
+        "raw_text": "" if rule is None else rule.raw_text,
+    }
+
+
+def _se_event_from_commencement_record(record: JsonObject) -> TemporalEvent:
+    group_id = str(record.get("group_id") or "")
+    return TemporalEvent(
+        event_id=str(record.get("event_id") or ""),
+        kind="commence",
+        effective=str(record.get("effective") or ""),
+        scope=TemporalScope(target_statute=str(record.get("target_statute") or "")),
+        activation_rule=ActivationRule(
+            kind="pending_condition",
+            condition_ref=str(record.get("condition_ref") or ""),
+            effective_date=str(record.get("activation_effective_date") or ""),
+            raw_text=str(record.get("raw_text") or ""),
+        ),
+        group_id=group_id or None,
+    )
+
+
+def _se_ops_group_id(ops_json: JsonObjectList, amending_sfs_id: str) -> str:
+    if ops_json and isinstance(ops_json[0], dict):
+        group_id = str(ops_json[0].get("group_id") or "")
+        if group_id:
+            return group_id
+    return f"se_official_act::{amending_sfs_id}"
+
+
+def _se_unresolved_effective_date_analysis(
+    *,
+    amending_sfs_id: str,
+    base_sfs_id: str,
+    ops_json: JsonObjectList,
+    official_act: JsonObject,
+) -> dict[str, Any]:
+    """No ikraft date. Do not run the reverse chain from a publication or issue date."""
+    event = _se_publication_relative_commencement_event(
+        amending_sfs_id=amending_sfs_id,
+        base_sfs_id=base_sfs_id,
+        raw_text=_se_commencement_raw_text(official_act),
+        group_id=_se_ops_group_id(ops_json, amending_sfs_id),
+    )
+    return {
+        "amending_sfs_id": amending_sfs_id,
+        "base_sfs_id": base_sfs_id,
+        "effective_date": "",
+        "effective_date_inference_rule": "",
+        "pre_date": "",
+        "op_count": len(ops_json),
+        "ops_json": ops_json,
+        "contamination": [],
+        "replay_feasible": False,
+        "self_reverse_feasible": False,
+        "self_reverse_residual_contamination": [],
+        "later_chain_reverse_feasible": False,
+        "later_chain_residual_contamination": [],
+        "recovery_mode": "unresolved_effective_date",
+        "replay_ready": False,
+        "replay_precondition_issues": [],
+        "replay_precondition_ancestry_hints": [],
+        "reverse_patchable_count": 0,
+        "recovery_strategy": "unresolved_effective_date",
+        "later_chain_hints": [],
+        "commencement_event": _se_commencement_event_record(event),
+    }
+
+
+def _se_unresolved_target_row(current_json: bytes, amending_sfs_id: str) -> dict[str, str]:
+    source_record = parse_se_source_record(current_json)
+    for entry in source_record.amendment_register:
+        if entry.amending_sfs_id == amending_sfs_id:
+            row = _se_register_row(entry)
+            row["effective_date"] = ""
+            return row
+    return {
+        "sfs_id": amending_sfs_id,
+        "effective_date": "",
+        "title": "",
+        "scope_text": "",
+    }
+
+
 def analyze_se_official_replay_feasibility(
     archive: _ArchiveLike,
     amending_sfs_id: str,
@@ -3720,26 +3862,15 @@ def analyze_se_official_replay_feasibility(
         effective_date = _infer_se_effective_date_from_base_register(current_json, amending_sfs_id)
     effective_date_inference_rule = ""
     if not effective_date:
-        # Manual-compilation frontier rungs: when an act carries no entry-into-force
-        # clause and the base register does not link back to it, prefer the
-        # publisher-stated ``published_date`` (i.e. "Utkom från trycket") over the
-        # issuance date. Neither is the *legal* default (the Swedish SFS default
-        # is publication + 7 days, see SFS 1976:651); the assumption is surfaced
-        # as a typed finding so the manual-compilation frontier remains visible
-        # rather than silently substituted. ``published_date`` is populated by
-        # ``parse_se_official_act_text`` (incl. the legacy ``Utkom från trycket``
-        # header path); ``issued_date`` is the conservative lower bound on the
-        # same legal fact.
-        fallback_date = str(official_act.get("published_date") or "")
-        if fallback_date:
-            effective_date_inference_rule = "se_official_effective_date_inferred_from_published_date"
-        else:
-            fallback_date = str(official_act.get("issued_date") or "")
-            effective_date_inference_rule = "se_official_effective_date_inferred_from_issued_date"
-        if fallback_date:
-            effective_date = fallback_date
-    if not effective_date:
-        raise ValueError(f"could not determine effective date for {amending_sfs_id}")
+        # No ikraft date in the official text and no register ikraftDateTime.
+        # published_date and issued_date are not entry into force, and the
+        # publication-relative rule is not turned into a calendar date.
+        return _se_unresolved_effective_date_analysis(
+            amending_sfs_id=amending_sfs_id,
+            base_sfs_id=resolved_base_sfs_id,
+            ops_json=ops_json,
+            official_act=official_act,
+        )
 
     try:
         pre_date = (date.fromisoformat(effective_date) - timedelta(days=1)).isoformat()
@@ -3847,6 +3978,7 @@ def analyze_se_official_replay_feasibility(
 SE_REPLAY_OUTCOME_REPLAY_FEASIBLE = "replay_feasible"
 SE_REPLAY_OUTCOME_OLDER_BASE_REQUIRED = "older_base_required"
 SE_REPLAY_OUTCOME_PRECONDITION_ISSUES_BLOCKING = "precondition_issues_blocking"
+SE_REPLAY_OUTCOME_UNRESOLVED_EFFECTIVE_DATE = "unresolved_effective_date"
 #: iter3 W3 (silent-failure review HIGH #3) added the apply-raise catch at
 #: ``check_se_official_replay``'s try/except, returning a structured
 #: ``outcome='apply_raise'`` dict via ``_se_replay_unresolved_outcome``. iter4 W1
@@ -3977,6 +4109,116 @@ def _se_write_receipt_to_projection(receipt: WriteReceipt) -> dict[str, Any]:
     }
 
 
+def _se_plain_section_op(ops: list[LegalOperation]) -> LegalOperation | None:
+    for op in ops:
+        if op.target.special is not None:
+            continue
+        if op.target.leaf_kind() != "section":
+            continue
+        return op
+    return None
+
+
+_SE_TIMELINE_GUARD_BLOCKERS = frozenset(
+    {
+        "commencement_op_without_temporal_authorization",
+        "temporal_operation_identity_unaddressable",
+    }
+)
+
+
+def _se_check_unresolved_publication_relative_commencement(
+    archive: _ArchiveLike,
+    analysis: dict[str, Any],
+) -> dict[str, Any]:
+    """Replay is not dated from publication or issue.
+
+    One plain section op is offered to ``compile_timelines``. The reverse
+    chain is not run. The contingent-skip guard is reported only when it is
+    reached ahead of totality or address-binding failure.
+    """
+    from lawvm.core.timeline import compile_timelines
+    from lawvm.core.timeline_results import TimelineIssue
+
+    amending_sfs_id = str(analysis["amending_sfs_id"])
+    base_sfs_id = str(analysis["base_sfs_id"])
+    record = analysis.get("commencement_event")
+    event_record = record if isinstance(record, dict) else {}
+    ops_json = analysis.get("ops_json")
+    ops = [se_legal_operation_from_dict(op) for op in ops_json] if isinstance(ops_json, list) else []
+    op = _se_plain_section_op(ops)
+    current_json = archive.get(se_rk_current_json_locator(base_sfs_id))
+    timeline_issue_kinds: list[str] = []
+    target_version_effectives: list[str] = []
+    target_version_texts: list[str] = []
+    reached_guard = False
+    timeline_error = ""
+    if event_record and op is not None and current_json is not None:
+        try:
+            base = parse_se_statute(current_json, statute_id=base_sfs_id)
+            event = _se_event_from_commencement_record(event_record)
+            issues: list[TimelineIssue] = []
+            timelines = compile_timelines(
+                base,
+                [op],
+                temporal_events=(event,),
+                issue_sink=issues,
+            )
+            timeline_issue_kinds = [issue.kind for issue in issues]
+            guard_index = next(
+                (index for index, kind in enumerate(timeline_issue_kinds) if kind == "skipped_contingent_unresolved"),
+                None,
+            )
+            blocker_index = next(
+                (
+                    index
+                    for index, kind in enumerate(timeline_issue_kinds)
+                    if kind in _SE_TIMELINE_GUARD_BLOCKERS
+                ),
+                None,
+            )
+            reached_guard = guard_index is not None and (blocker_index is None or guard_index < blocker_index)
+            timeline = timelines.get(op.target)
+            if timeline is not None:
+                for version in timeline.versions:
+                    target_version_effectives.append(version.effective)
+                    content = version.content
+                    target_version_texts.append("" if content is None else str(content.text or ""))
+        except (RuntimeError, TypeError, ValueError) as exc:
+            timeline_error = f"{type(exc).__name__}: {exc}"
+            reached_guard = False
+    detail = {
+        "commencement_event": dict(event_record),
+        "timeline_issue_kinds": timeline_issue_kinds,
+        "reached_contingent_guard": reached_guard,
+        "target_version_effectives": target_version_effectives,
+        "target_version_texts": target_version_texts,
+        "timeline_error": timeline_error,
+        "rule_id": "se_official_rebuild_chain_unresolved_effective_date",
+    }
+    if reached_guard:
+        message = (
+            f"Sweden official act {amending_sfs_id} has no ikraft date; "
+            "commencement stays pending and compile_timelines skipped it as unresolved"
+        )
+    else:
+        message = (
+            f"Sweden official act {amending_sfs_id} has no ikraft date; "
+            "effective date is unresolved and was not taken from the publication or issue date"
+        )
+    return _se_replay_unresolved_outcome(
+        amending_sfs_id=amending_sfs_id,
+        base_sfs_id=base_sfs_id,
+        effective_date="",
+        pre_date="",
+        recovery_mode="unresolved_effective_date",
+        outcome=SE_REPLAY_OUTCOME_UNRESOLVED_EFFECTIVE_DATE,
+        reason_code="se_official_rebuild_chain_unresolved_effective_date",
+        message=message,
+        outcome_detail=detail,
+    )
+
+
 def check_se_official_replay(
     archive: _ArchiveLike,
     amending_sfs_id: str,
@@ -3990,6 +4232,8 @@ def check_se_official_replay(
         base_sfs_id=base_sfs_id,
         as_of=as_of,
     )
+    if not str(analysis.get("effective_date") or ""):
+        return _se_check_unresolved_publication_relative_commencement(archive, analysis)
     resolved_base_sfs_id = str(analysis["base_sfs_id"])
     effective_date = str(analysis["effective_date"])
     pre_date = str(analysis["pre_date"])
