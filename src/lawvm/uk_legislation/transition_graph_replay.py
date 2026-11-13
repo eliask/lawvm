@@ -14,9 +14,14 @@ import re
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from lawvm.core.timeline_results import TimelineCompilationResult
 
 from lawvm.core.compile_result import SourcePathology
-from lawvm.core.ir import IRNode, IRStatute, LegalOperation
+from lawvm.core.ir import IRNode, IRStatute, LegalAddress, LegalOperation
+from lawvm.core.semantic_types import StructuralAction, is_text_patch_replace
 from lawvm.core.xml_parse import parse_corpus_xml
 from lawvm.substrate.transition_graph_replay import ReplayBundle
 from lawvm.substrate.transition_graph_export_profile import TransitionGraphExportProfile
@@ -48,6 +53,22 @@ UK_TRANSITION_GRAPH_ENACTMENT_DATE_UNAVAILABLE_RULE_ID = (
 UK_TRANSITION_GRAPH_UNDATED_OPERATION_WITHHELD_RULE_ID = (
     "uk_transition_graph_undated_operation_withheld"
 )
+# These statutes' text history is table geometry or schedule-list recovery.
+# Neither is a core PIT bind, so the whole materialization stays on the UK fold.
+_UK_TRANSITION_GRAPH_CORE_EXCLUDED_STATUTE_IDS = frozenset({
+    "ukpga/1970/9",
+    "ukpga/2008/17",
+})
+_UK_CORE_TEXT_HISTORY_BIND_FAILURE_KINDS = frozenset({
+    "missing_replace_payload",
+    "missing_replace_target",
+    "unsupported_text_action",
+    "missing_operation_date",
+    "temporal_event_not_matched",
+    "commencement_op_without_temporal_authorization",
+    "skipped_contingent_unresolved",
+    "unsupported_facet_target",
+})
 
 
 @dataclass(frozen=True)
@@ -217,6 +238,201 @@ def run_uk_transition_graph_replay(
     )
 
 
+def _uk_executor_only_note(op: LegalOperation) -> bool:
+    """Table geometry and schedule-list recovery stay on the UK fold."""
+    from lawvm.uk_legislation.provenance_notes import (
+        NOTE_HISTORICAL_TABLE_REPLACE_SELECTOR,
+        NOTE_SCHEDULE_LIST_ENTRY_REPEAL_SELECTOR,
+        NOTE_SCHEDULE_LIST_ENTRY_REPLACE_SELECTOR,
+        NOTE_SCHEDULE_LIST_ENTRY_SELECTOR,
+        NOTE_SCHEDULE_LIST_ENTRY_TABLE_ROWS_SELECTOR,
+        NOTE_SCHEDULE_TABLE_END_ROWS_SELECTOR,
+        NOTE_TABLE_CELL_CHILD_LIST_INSERT_SELECTOR,
+        NOTE_TABLE_CELL_SELECTOR,
+        NOTE_TABLE_COLUMN_INSERT_SELECTOR,
+        NOTE_TABLE_ROW_INSERT_SELECTOR,
+        NOTE_TABLE_ROW_REPLACE_SELECTOR,
+    )
+
+    prefixes = (
+        NOTE_HISTORICAL_TABLE_REPLACE_SELECTOR,
+        NOTE_SCHEDULE_LIST_ENTRY_REPEAL_SELECTOR,
+        NOTE_SCHEDULE_LIST_ENTRY_REPLACE_SELECTOR,
+        NOTE_SCHEDULE_LIST_ENTRY_SELECTOR,
+        NOTE_SCHEDULE_LIST_ENTRY_TABLE_ROWS_SELECTOR,
+        NOTE_SCHEDULE_TABLE_END_ROWS_SELECTOR,
+        NOTE_TABLE_CELL_CHILD_LIST_INSERT_SELECTOR,
+        NOTE_TABLE_CELL_SELECTOR,
+        NOTE_TABLE_COLUMN_INSERT_SELECTOR,
+        NOTE_TABLE_ROW_INSERT_SELECTOR,
+        NOTE_TABLE_ROW_REPLACE_SELECTOR,
+    )
+    return any(str(note).startswith(prefixes) for note in op.provenance_tags)
+
+
+def _payload_has_table_selector(op: LegalOperation) -> bool:
+    pending: list[IRNode] = []
+    if op.payload is not None:
+        pending.append(op.payload)
+    while pending:
+        node = pending.pop()
+        if "table_cell_selector" in node.attrs or "table_selector" in node.attrs:
+            return True
+        pending.extend(node.children)
+    return False
+
+
+def _labelled_transition_target(op: LegalOperation) -> bool:
+    if op.target.special is not None or not op.target.path:
+        return False
+    return bool(op.target.path[-1][1])
+
+
+def _core_text_history_candidate(op: LegalOperation) -> bool:
+    if not _labelled_transition_target(op):
+        return False
+    if op.action is StructuralAction.TEXT_PATCH:
+        return True
+    return op.action in {StructuralAction.REPLACE, StructuralAction.REPEAL}
+
+
+def _core_text_history_can_bind(op: LegalOperation) -> bool:
+    """Core writes a payload or a repeal only when the temporal event can match."""
+    if not op.group_id or not _op_effective(op):
+        return False
+    if op.action is StructuralAction.REPEAL:
+        return True
+    if op.action is StructuralAction.REPLACE:
+        return op.payload is not None
+    return is_text_patch_replace(op) and op.payload is not None
+
+
+def _seeded_transition_addresses(
+    statute: IRStatute,
+) -> tuple[set[LegalAddress], set[tuple[object, ...]]]:
+    from lawvm.core.timeline_addresses import _iter_statute_nodes_with_address
+
+    exact: set[LegalAddress] = set()
+    paths: set[tuple[object, ...]] = set()
+    for address, _node in _iter_statute_nodes_with_address(statute):
+        exact.add(address)
+        paths.add((address.path, address.root, address.special))
+    return exact, paths
+
+
+def _transition_graph_statute_ids(bundle: ReplayBundle, base: IRStatute) -> frozenset[str]:
+    return frozenset(
+        statute_id
+        for statute_id in (base.statute_id, bundle.statute_id, bundle.engine_id)
+        if statute_id
+    )
+
+
+def _partition_uk_transition_graph_ops(
+    bundle: ReplayBundle,
+    base: IRStatute,
+    ops: list[LegalOperation],
+) -> tuple[tuple[LegalOperation, ...], tuple[LegalOperation, ...]]:
+    """Split in-force ops into core text history and the UK fold.
+
+    A labelled text patch, repeal, or replace whose target is already seeded
+    binds through ``compile_timelines_ex``. A candidate whose target is absent
+    would land only by eId synthesis or recovery-as-insert, so it is withheld
+    from both lanes. Table selectors, schedule-list recovery, and the excluded
+    statutes stay on the UK fold.
+    """
+    if _transition_graph_statute_ids(bundle, base) & _UK_TRANSITION_GRAPH_CORE_EXCLUDED_STATUTE_IDS:
+        return (), tuple(ops)
+    exact, paths = _seeded_transition_addresses(base)
+    core: list[LegalOperation] = []
+    executor: list[LegalOperation] = []
+    for op in ops:
+        if (
+            not _core_text_history_candidate(op)
+            or _uk_executor_only_note(op)
+            or _payload_has_table_selector(op)
+        ):
+            executor.append(op)
+            continue
+        if op.target in exact and _core_text_history_can_bind(op):
+            core.append(op)
+            continue
+        path_key = (op.target.path, op.target.root, op.target.special)
+        if path_key not in paths:
+            continue
+        executor.append(op)
+    return tuple(core), tuple(executor)
+
+
+def _core_text_history_bound(
+    compiled: "TimelineCompilationResult",
+    ops: tuple[LegalOperation, ...],
+) -> bool:
+    from lawvm.core.timeline_results import TimelineCompilationResult
+
+    if type(compiled) is not TimelineCompilationResult:
+        raise TypeError("UK text-history compile did not return TimelineCompilationResult")
+    if any(issue.kind in _UK_CORE_TEXT_HISTORY_BIND_FAILURE_KINDS for issue in compiled.issues):
+        return False
+    for op in ops:
+        timeline = compiled.timelines.get(op.target)
+        if timeline is None:
+            return False
+        effective = _op_effective(op)
+        matched = tuple(
+            version for version in timeline.versions if version.effective == effective
+        )
+        if len(matched) != 1:
+            return False
+        content = matched[0].content
+        if op.action is StructuralAction.REPEAL:
+            if content is not None:
+                return False
+        elif content != op.payload:
+            return False
+    return True
+
+
+def _materialize_uk_core_text_history(
+    state: _UKTransitionGraphReplayState,
+    ops: tuple[LegalOperation, ...],
+    as_of: str,
+) -> IRStatute:
+    """Materialise bound text history through the core PIT, or refuse the fold."""
+    from lawvm.core.timeline import compile_timelines_ex, materialize_pit_ex
+    from lawvm.uk_legislation.witness_builders import _uk_temporal_events_from_ops
+
+    temporal_events = _uk_temporal_events_from_ops(
+        ops,
+        target_statute=state.base_ir.statute_id,
+    )
+    compiled = compile_timelines_ex(
+        state.base_ir,
+        list(ops),
+        base_date=state.enacted_date,
+        temporal_events=temporal_events,
+    )
+    if not _core_text_history_bound(compiled, ops):
+        kinds = tuple(issue.kind for issue in compiled.issues)
+        raise ValueError(
+            "UK text-history ops did not bind on the core timeline "
+            f"(issues={kinds!r}); refusing to present the UK fold as core history"
+        )
+    pit = materialize_pit_ex(
+        dict(compiled.timelines),
+        as_of,
+        base=state.base_ir,
+        admission_context=compiled.absence_admission_context,
+        required_effect_influence_account=compiled.required_effect_influence_account,
+    )
+    if pit.materialization_status != "materialized":
+        raise ValueError(
+            "UK text-history core PIT did not materialize "
+            f"(status={pit.materialization_status!r}); refusing to present the UK fold as core history"
+        )
+    return pit.statute
+
+
 def materialize_uk_transition_graph_tree(bundle: ReplayBundle, as_of: str) -> IRNode:
     """Materialise the UK statute as of ``as_of`` by pure source replay."""
     from lawvm.uk_legislation import uk_amendment_replay as uk_replay_module
@@ -229,12 +445,21 @@ def materialize_uk_transition_graph_tree(bundle: ReplayBundle, as_of: str) -> IR
     # (e.g. an undated whole-schedule text_repeal would flatten the structured
     # schedule from date 0 onward).
     ops_in_force = [op for op in state.ops if (eff := _op_effective(op)) and eff <= as_of]
-    pipeline = uk_replay_module.UKReplayPipeline(_REPO_ROOT)
-    replayed = pipeline.apply_ops(
+    core_ops, executor_ops = _partition_uk_transition_graph_ops(
+        bundle,
         state.base_ir,
         ops_in_force,
-        eid_map=None,
-        text_map=None,
-        allow_oracle_alignment=False,
     )
-    return _statute_root_node(replayed)
+    statute = state.base_ir
+    if core_ops:
+        statute = _materialize_uk_core_text_history(state, core_ops, as_of)
+    if executor_ops or not core_ops:
+        pipeline = uk_replay_module.UKReplayPipeline(_REPO_ROOT)
+        statute = pipeline.apply_ops(
+            statute,
+            list(executor_ops),
+            eid_map=None,
+            text_map=None,
+            allow_oracle_alignment=False,
+        )
+    return _statute_root_node(statute)
