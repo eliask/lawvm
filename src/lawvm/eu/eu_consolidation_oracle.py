@@ -234,10 +234,10 @@ def fetch_consolidation_bytes(
     which skips the item-less sibling manifestations a consolidated notice
     bundles), fetches it, and unwraps the ZIP to its primary ``CONS.ACT`` member.
 
-    Returns the primary Formex XML bytes (graftable by ``parse_eu_regulation_ir``
-    — its ``CONS.ACT``/``CONS.DOC`` branch grafts the consolidated shape). Raises
-    :class:`ConsolidationAcquisitionFailure` on any transport / no-item / no-XML
-    failure — NEVER an empty-oracle masquerade (the EU honesty regime).
+    Returns the consolidation Formex XML bytes. The grafter reads them only as
+    the oracle comparison operand (``admission="oracle"``); they are not the
+    enacted baseline. Raises :class:`ConsolidationAcquisitionFailure` on any
+    transport / no-item / no-XML failure — NEVER an empty-oracle masquerade.
 
     This is the ``fetch_consolidation`` callable :func:`build_consolidation_oracle`
     expects, curried on ``(base_celex, as_of)`` and returning bytes for its
@@ -337,7 +337,21 @@ def _unwrap_formex_body(item_bytes: bytes, item_url: str, cons_celex: str) -> by
                 f"consolidation {cons_celex} item is a ZIP with no parseable "
                 f"Formex member ({item_url})"
             )
-        return extracted.primary_xml
+        # The oracle reads the consolidation occurrence. It does not take the
+        # baseline graft, and it does not fall back to the first parseable
+        # member when that member is not a consolidation or a proved act.
+        for occurrence in extracted.occurrences:
+            if (
+                occurrence.role is cellar.FormexMemberRole.CONSOLIDATION
+                and occurrence.xml
+            ):
+                return occurrence.xml
+        if extracted.primary_root_tag == "ACT" and extracted.primary_xml:
+            return extracted.primary_xml
+        raise ConsolidationAcquisitionFailure(
+            f"consolidation {cons_celex} item is a ZIP with no consolidation "
+            f"or ACT member ({item_url})"
+        )
     return item_bytes
 
 
@@ -371,4 +385,7 @@ def _default_parse_fmx4_bytes(raw: bytes, celex: str) -> IRStatute:
     with tempfile.NamedTemporaryFile(suffix=".xml", delete=True) as tf:
         tf.write(raw)
         tf.flush()
-        return parse_eu_regulation_ir(Path(tf.name), celex=celex)
+        # Oracle read of the same grafter. Not a baseline admission: the
+        # returned statute is the comparison operand and is marked refused
+        # as enacted state when the bytes are a consolidation.
+        return parse_eu_regulation_ir(Path(tf.name), celex=celex, admission="oracle")

@@ -942,12 +942,32 @@ def _acquire_into(
                 detail=f"zip members had no XML root url={item_url}",
             )
             return
-        # Replace the raw entropic zip bytes with the primary Formex XML member;
-        # store the CONTENTS, not the archive. Additional members (annexes,
-        # toc/doc wrappers, binary attachments) are recorded but not yet stored
-        # as separate witnesses — the split-manifestation/annex-member case is a
-        # known EU acquisition-completeness item, accounted here (not silently
-        # dropped) via a typed EU_ACQ.ITEM_ZIP_EXTRACTED note.
+        if extracted.primary_root_tag != "ACT" or not extracted.primary_xml:
+            # A consolidation, annex, envelope, or unresolved member is not the
+            # enacted act. Do not store it in place of a proved ACT body.
+            census = ", ".join(
+                f"{occurrence.member}={occurrence.role.value}:{occurrence.root_tag}"
+                for occurrence in extracted.occurrences
+            )
+            _record_failure(
+                run,
+                rule_id="EU_ACQ.ITEM_ZIP_NO_ACT",
+                phase="verify",
+                family="source_pathology",
+                celex=celex,
+                language=language,
+                fmt=fmt,
+                locator=item_locator,
+                reason=(
+                    "Cellar manifestation ZIP has no proved ACT body; a "
+                    "consolidation is not stored as the enacted statute"
+                ),
+                detail=f"occurrences: {census} url={item_url}",
+            )
+            return
+        # Replace the raw entropic zip bytes with the proved ACT member;
+        # store the CONTENTS, not the archive. Other members stay occurrences
+        # in the extraction note (not silently dropped, not grafted).
         item_bytes = extracted.primary_xml
         _record_zip_extracted_note(
             run,
@@ -1103,13 +1123,12 @@ def _select_item_from_notice(
 # ---------------------------------------------------------------------------
 
 #: XML roots that ARE a self-contained act / corrigendum body worth storing at
-#: the ``enacted`` locator. ``ACT`` is an amending regulation; ``CORR`` is a
-#: corrigendum body; ``CONS.ACT`` / ``CONS.DOC`` are consolidated acts (kept for
-#: parity, though the enacted lane fetches non-consolidated Works). Deliberately
-#: EXCLUDES ``DOC`` (a publication envelope / table-of-contents) and ``ANNEX`` (a
-#: separate annex member) — the two wrong-manifestation shapes the first
-#: acquisition run stored in lieu of the act body.
-_ACT_BODY_ROOTS = ("ACT", "CORR", "CONS.ACT", "CONS.DOC")
+#: the ``enacted`` locator. ``ACT`` is the proved act; ``CORR`` is a corrigendum
+#: body. ``CONS.ACT`` / ``CONS.DOC`` are consolidations and are never an act
+#: body, even if a caller lists them. ``DOC`` (publication envelope) and
+#: ``ANNEX`` stay occurrences, not the graft.
+_ACT_BODY_ROOTS = ("ACT", "CORR")
+_REFUSED_CONSOLIDATION_ROOTS = frozenset({"CONS.ACT", "CONS.DOC"})
 
 #: How many sibling ``DOC_N`` members to probe for the act body when the
 #: notice-selected item is a publication envelope / annex member (mirrors
@@ -1120,12 +1139,26 @@ _MAX_SIBLING_DOC_PROBES = 12
 _DOC_N_PATTERN = r"(?P<stem>.+/)DOC_(?P<n>\d+)"
 
 
-def _unwrap_item_to_xml(item_bytes: bytes, item_url: str) -> bytes | None:
-    """Unwrap a fetched manifestation item to its primary Formex XML, or None.
+def _accepted_act_roots(accept_roots: tuple[str, ...]) -> frozenset[str]:
+    """Act/corrigendum roots the caller asked for, minus every consolidation."""
+    return frozenset(
+        root for root in accept_roots if root not in _REFUSED_CONSOLIDATION_ROOTS
+    )
 
-    A ZIP is unwrapped to its primary Formex member; a bare XML item is returned
-    as-is. Returns None when the item is a ZIP with no parseable Formex member
-    (the caller records a typed gap — never a silent store).
+
+def _unwrap_item_to_xml(
+    item_bytes: bytes,
+    item_url: str,
+    *,
+    accept_roots: tuple[str, ...] = _ACT_BODY_ROOTS,
+) -> bytes | None:
+    """Unwrap a fetched item to an accepted act/corrigendum body, or None.
+
+    A ZIP yields its proved ``ACT`` when that root is accepted, else another
+    non-consolidation member whose root was requested (a ``CORR`` body). A
+    consolidation member is never returned. A bare XML item is returned as-is
+    so the caller can classify it. Returns None when the ZIP has no accepted
+    body (the caller records a typed gap — never a silent store).
     """
     if cellar.looks_like_zip(item_bytes):
         try:
@@ -1136,7 +1169,15 @@ def _unwrap_item_to_xml(item_bytes: bytes, item_url: str) -> bytes | None:
             return None
         if extracted is None:
             return None
-        return extracted.primary_xml
+        allowed = _accepted_act_roots(accept_roots)
+        if extracted.primary_root_tag in allowed and extracted.primary_xml:
+            return extracted.primary_xml
+        for occurrence in extracted.occurrences:
+            if occurrence.role is cellar.FormexMemberRole.CONSOLIDATION:
+                continue
+            if occurrence.root_tag in allowed and occurrence.xml:
+                return occurrence.xml
+        return None
     return item_bytes
 
 
@@ -1161,17 +1202,19 @@ def resolve_act_body(
     root in ``accept_roots``.
 
     ``accept_roots`` narrows the acceptable body for a specialised lane — a
-    corrigendum acquisition passes ``("CORR",)`` so a co-bundled ``CONS.ACT``
-    sibling in the corrigendum's notice is NOT stored under the corrigendum's
-    locator (a wrong-manifestation store the general set would admit).
+    corrigendum acquisition passes ``("CORR",)`` so a co-bundled act or
+    consolidation sibling is NOT stored under the corrigendum's locator.
+    ``CONS.ACT`` / ``CONS.DOC`` are dropped from ``accept_roots`` even if the
+    caller lists them: a consolidation is not the act body.
 
     Returns ``(body_xml, selected_url)`` — the resolved XML bytes and the URL it
     came from — or ``(None, "")`` if no sibling carries an accepted body.
     Idempotent / network-cheap: probes stop after two consecutive missing DOC
     indices.
     """
-    body = _unwrap_item_to_xml(item_bytes, item_url)
-    if body is not None and cellar._xml_root_local_tag(body) in accept_roots:
+    allowed = _accepted_act_roots(accept_roots)
+    body = _unwrap_item_to_xml(item_bytes, item_url, accept_roots=accept_roots)
+    if body is not None and cellar._xml_root_local_tag(body) in allowed:
         return body, item_url
 
     m = re.match(_DOC_N_PATTERN + r"$", item_url)  # lawvm-regex: witness_only shape-parses an already-acquired Cellar item URL (source-plane locator census) to derive sibling DOC member URLs, not a semantic recognizer over statute text
@@ -1194,10 +1237,12 @@ def resolve_act_body(
                 break
             continue
         misses = 0
-        sibling_body = _unwrap_item_to_xml(sibling_bytes, sibling_url)
+        sibling_body = _unwrap_item_to_xml(
+            sibling_bytes, sibling_url, accept_roots=accept_roots
+        )
         if (
             sibling_body is not None
-            and cellar._xml_root_local_tag(sibling_body) in accept_roots
+            and cellar._xml_root_local_tag(sibling_body) in allowed
         ):
             return sibling_body, sibling_url
     return None, ""

@@ -6,16 +6,17 @@ canonical LawVM IRNode trees.
 Supports Article-level granularity, recitals, and annexes.
 """
 
-import os
 import re
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
-from lawvm.core.archive_safety import safe_zip_read
 from lawvm.core.ir import IRNode, IRStatute
 from lawvm.core.semantic_types import IRNodeKind
+from lawvm.eu import cellar
+
+_FormexAdmission = Literal["baseline", "oracle"]
 
 # ---------------------------------------------------------------------------
 # EU Parsing Helpers
@@ -305,61 +306,41 @@ class EUIRGrafter:
     def __init__(self, celex: str | None = None):
         self.celex = celex
 
-    def parse_fmx4(self, xml_path: Path) -> IRStatute:
-        """Parse an FMX4 XML or ZIP file into an IRStatute."""
+    def parse_fmx4(
+        self, xml_path: Path, *, admission: _FormexAdmission = "baseline"
+    ) -> IRStatute:
+        """Parse an FMX4 XML or ZIP into an IRStatute.
+
+        ``admission="baseline"`` (the default) grafts a proved ``ACT`` body
+        only. ``CONS.ACT`` / ``CONS.DOC`` are refused: a consolidation is not
+        the enacted statute. ``admission="oracle"`` reads that same
+        consolidation with this grafter so the replay-vs-consolidation
+        comparison can see it, and marks the result refused as a baseline.
+        ZIP member choice never promotes a consolidation by file size or by
+        "first parseable XML".
+        """
+        if admission not in ("baseline", "oracle"):
+            raise ValueError(f"unknown Formex admission {admission!r}")
+        member_role = "act"
         if zipfile.is_zipfile(xml_path):
-            with zipfile.ZipFile(xml_path) as zf:
-                # Find the main XML (e.g., 01000101.xml or similar)
-                names = zf.namelist()
-                xml_names = [n for n in names if n.endswith(".xml") and ".doc." not in n and ".toc." not in n]
-
-                # Pattern-based first
-                act_name = next((name for name in xml_names if "01000101" in name or "000101" in name), "")
-                if not act_name and xml_names:
-                    # Fallback: largest XML file
-                    act_name = max(xml_names, key=lambda n: zf.getinfo(n).file_size)
-
-                if not act_name:
-                    raise ValueError(f"No main FMX4 XML found in ZIP {xml_path}")
-                # Wave 3 decompression-bomb cap (Security M1): safe_zip_read
-                # checks the declared uncompressed size against
-                # $LAWVM_MAX_ARCHIVE_MEMBER_BYTES BEFORE materialising. A
-                # malicious FMX4 zip declaring a huge main.xml would OOM the
-                # process. There is no skip accumulator in this one-shot parse
-                # (the grafter returns a single IRStatute), so a too-large
-                # member is fail-loud: ArchiveMemberTooLarge carries the typed
-                # (archive_path, member_name, declared_size, cap_bytes)
-                # receipt (AGENTS.md §1.8/§1.10) and surfaces to the caller's
-                # CompileAdjudication / acquisition-failure path. Mirrors
-                # src/lawvm/eu/cellar.py:611 extract_fmx4_structure.
-                data = safe_zip_read(zf, act_name, archive_path=str(xml_path), env=os.environ)
-                root = ET.fromstring(data)
+            # Member bytes go through extract_primary_formex_from_zip, which
+            # uses safe_zip_read. An oversized member raises
+            # ArchiveMemberTooLarge before it is materialised.
+            raw = xml_path.read_bytes()
+            extracted = cellar.extract_primary_formex_from_zip(
+                raw, archive_hint=str(xml_path)
+            )
+            if extracted is None:
+                raise ValueError(f"No main FMX4 XML found in ZIP {xml_path}")
+            data, member_role = _zip_graft_bytes(extracted, admission=admission, path=xml_path)
+            root = ET.fromstring(data)
         else:
             tree = ET.parse(xml_path)
             root = tree.getroot()
 
-        if root.tag != "ACT":
-            # Some manifestations wrap ACT in a envelope
-            act = root.find(".//ACT")
-            if act is not None:
-                root = act
-            else:
-                # Consolidated (sector-0) manifestations are rooted at
-                # <CONS.ACT> with a <CONS.DOC> body that carries the SAME
-                # ENACTING.TERMS / ARTICLE / TITLE / ANNEX structure as an ACT
-                # (verified live against 02016R0044-20160401: CONS.ACT > CONS.DOC
-                # with 26 ENACTING.TERMS ARTICLEs). The consolidated byte lane was
-                # 5xx during Increment 1 so this shape was never reachable; with
-                # REST recovered, treating CONS.DOC as the ACT-equivalent root
-                # unblocks the live replay-vs-consolidation oracle diff. This is
-                # additive (a NEW root branch; the existing ACT path is unchanged).
-                cons_doc = root.find(".//CONS.DOC")
-                if cons_doc is not None:
-                    root = cons_doc
-                else:
-                    raise ValueError(
-                        f"Expected ACT/CONS.DOC root or descendant, got {root.tag}"
-                    )
+        root, admitted_role = _admit_formex_root(root, admission=admission)
+        if member_role != "consolidation":
+            member_role = admitted_role
 
         title_el = root.find("TITLE")
         title = _element_text(title_el)
@@ -400,7 +381,11 @@ class EUIRGrafter:
             "celex": self.celex,
             "source": "fmx4",
             "path": str(xml_path),
+            "member_role": member_role,
+            "baseline_admission": "act" if member_role == "act" else "refused",
         }
+        if member_role == "consolidation":
+            metadata["source_role"] = "current_consolidation_oracle"
 
         return IRStatute(
             statute_id=self.celex or xml_path.stem,
@@ -723,9 +708,85 @@ class EUIRGrafter:
         )
 
 
-def parse_eu_regulation_ir(path: Path, celex: str | None = None) -> IRStatute:
-    """Convenience wrapper for EUIRGrafter. Supports XML and XHTML."""
+def _zip_graft_bytes(
+    extracted: cellar.ExtractedFormexZip,
+    *,
+    admission: _FormexAdmission,
+    path: Path,
+) -> tuple[bytes, str]:
+    """Bytes to parse, and the occurrence role they came from.
+
+    Baseline: the proved ACT member only. Oracle: a consolidation occurrence
+    when one is present, otherwise the proved act. Never the largest XML and
+    never the first parseable member when that member is a consolidation.
+    """
+    if admission == "oracle":
+        for occurrence in extracted.occurrences:
+            if (
+                occurrence.role is cellar.FormexMemberRole.CONSOLIDATION
+                and occurrence.xml
+            ):
+                return occurrence.xml, "consolidation"
+    if extracted.primary_root_tag == "ACT" and extracted.primary_xml:
+        return extracted.primary_xml, "act"
+    census = ", ".join(
+        f"{occurrence.member}={occurrence.role.value}:{occurrence.root_tag}"
+        for occurrence in extracted.occurrences
+    )
+    raise ValueError(
+        f"No proved ACT body in ZIP {path}; refusing to graft a consolidation "
+        f"as the baseline statute ({census})"
+    )
+
+
+def _is_consolidation_tree(root: ET.Element[str]) -> bool:
+    if root.tag in ("CONS.ACT", "CONS.DOC"):
+        return True
+    return (
+        root.find(".//CONS.ACT") is not None or root.find(".//CONS.DOC") is not None
+    )
+
+
+def _admit_formex_root(
+    root: ET.Element[str], *, admission: _FormexAdmission
+) -> tuple[ET.Element[str], str]:
+    """Return the element to walk, and ``act`` or ``consolidation``.
+
+    A proved ``ACT`` is the only baseline graft. An envelope that contains an
+    ``ACT`` yields that act. A consolidation is refused on the baseline path.
+    """
+    if root.tag == "ACT":
+        return root, "act"
+    if _is_consolidation_tree(root):
+        if admission != "oracle":
+            raise ValueError(
+                f"Refusing to graft consolidation root {root.tag!r} as the "
+                "baseline statute; a proved ACT body is the only graft"
+            )
+        if root.tag == "CONS.DOC":
+            return root, "consolidation"
+        cons_doc = root.find(".//CONS.DOC")
+        if cons_doc is not None:
+            return cons_doc, "consolidation"
+        return root, "consolidation"
+    act = root.find(".//ACT")
+    if act is not None:
+        return act, "act"
+    raise ValueError(f"Expected a proved ACT body, got {root.tag}")
+
+
+def parse_eu_regulation_ir(
+    path: Path,
+    celex: str | None = None,
+    *,
+    admission: _FormexAdmission = "baseline",
+) -> IRStatute:
+    """Convenience wrapper for EUIRGrafter. Supports XML and XHTML.
+
+    ``admission`` applies to FMX4 only. The default refuses to graft a
+    consolidation as the baseline statute.
+    """
     grafter = EUIRGrafter(celex=celex)
     if path.suffix.lower() in (".xhtml", ".html"):
         return grafter.parse_xhtml(path)
-    return grafter.parse_fmx4(path)
+    return grafter.parse_fmx4(path, admission=admission)

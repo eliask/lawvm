@@ -107,11 +107,10 @@ def _fetch_pinned_cons_act(_celex: str) -> bytes:
 
 
 def test_oracle_diffs_real_cons_act_manifestation_increment2() -> None:
-    """Increment 2 (REST recovered): the live consolidation byte lane returns a
-    CONS.ACT/CONS.DOC manifestation (NOT an ACT root). The grafter now parses
-    CONS.DOC as the ACT-equivalent root and its ALINEA/PARAG>ALINEA article text,
-    so the replay-vs-consolidation oracle diff runs end-to-end on the real shape —
-    classified, never repaired. (Increment 1 could not reach this: REST was 5xx.)"""
+    """The live consolidation byte lane returns CONS.ACT/CONS.DOC, not an ACT.
+
+    That shape is the oracle operand, not the baseline statute. The comparison
+    classifies the editorial divergence and does not repair the replay."""
     replayed = _replayed_pit()
     before6 = _section_text(replayed, "6")
 
@@ -138,11 +137,12 @@ def test_oracle_diffs_real_cons_act_manifestation_increment2() -> None:
     assert "CONSOLIDATED EDITORIAL" not in before6
 
 
-def test_cons_act_article_text_recovered_from_alinea() -> None:
-    """The Increment-2 grafter ALINEA fix: consolidated article text lives in
-    <ALINEA> (Article 1, direct) and <PARAG><ALINEA> (Article 6). Both are
-    recovered — the Increment-1 grafter (P/LIST only) dropped them, which would
-    have made every consolidated article look text-empty in the oracle diff."""
+def test_cons_act_is_not_the_baseline_and_oracle_still_reads_alinea() -> None:
+    """CONS.ACT is not grafted as the baseline statute.
+
+    The same grafter still reads ALINEA text for the oracle comparison
+    (``admission="oracle"``), and that result is marked refused as a baseline.
+    """
     import tempfile
     from pathlib import Path as _P
 
@@ -152,7 +152,14 @@ def test_cons_act_article_text_recovered_from_alinea() -> None:
     with tempfile.NamedTemporaryFile(suffix=".xml", delete=True) as tf:
         tf.write(raw)
         tf.flush()
-        st = parse_eu_regulation_ir(_P(tf.name), celex="02016R0044-20160401")
+        path = _P(tf.name)
+        with pytest.raises(ValueError, match="baseline statute"):
+            parse_eu_regulation_ir(path, celex="02016R0044-20160401")
+        st = parse_eu_regulation_ir(
+            path, celex="02016R0044-20160401", admission="oracle"
+        )
+    assert st.metadata["baseline_admission"] == "refused"
+    assert st.metadata["member_role"] == "consolidation"
 
     def _node_text(node: IRNode) -> str:
         parts = [node.text] if node.text else []

@@ -132,15 +132,26 @@ ZIP_MULTI_MEMBER = _build_zip(
 # A zip with NO parseable-XML member (only binary attachments).
 ZIP_NO_XML = _build_zip({"L_202601383EN.001001.fmx.tif": BINARY_TIF})
 
-# A SECTOR-0 CONSOLIDATION manifestation zip mirroring the real
-# ``02022R2309-20240115`` layout: a primary CONS.ACT member plus a ``DOC``
-# wrapper member. The DOC-wrapper is the one the grafter REJECTS
-# (``Expected ACT/CONS.DOC root``), so the extractor MUST pick the CONS.ACT
-# member — the exact consolidated-oracle acquisition path.
+# A SECTOR-0 CONSOLIDATION manifestation zip: CONS.ACT plus a DOC envelope.
+# Neither member is a proved ACT. The extractor records both as occurrences
+# and does not promote the consolidation to the baseline graft.
 ZIP_CONS_ACT_WITH_DOC = _build_zip(
     {
         "CL2022R2309EN0040010.0001.doc.xml": FORMEX_DOC_XML,
         "CL2022R2309EN0040010.0001.xml": FORMEX_XML,
+    }
+)
+# The consolidation member is larger than the act and is not named like an OJ
+# main act. Size and "first parseable" must not beat the proved ACT.
+_LARGE_CONS_XML = (
+    b'<?xml version="1.0"?><CONS.ACT><TITLE><TI>big consolidation</TI></TITLE>'
+    + (b"<P>pad</P>" * 40)
+    + b"</CONS.ACT>"
+)
+ZIP_ACT_BESIDE_LARGER_CONS = _build_zip(
+    {
+        "consolidation.xml": _LARGE_CONS_XML,
+        "body.xml": FORMEX_ACT_XML,
     }
 )
 
@@ -506,17 +517,31 @@ def test_zip_helper_prefers_act_over_annex_in_multi_member() -> None:
     }
 
 
-def test_zip_helper_prefers_cons_act_over_doc_wrapper() -> None:
-    """A sector-0 consolidation zip roots its primary member at CONS.ACT (not
-    ACT); the extractor must pick it over the DOC wrapper, or a consolidated
-    manifestation yields the wrapper the grafter rejects. Regression for the
-    consolidated-oracle acquisition lane (real: 02022R2309-20240115)."""
+def test_zip_helper_does_not_graft_cons_act_as_baseline() -> None:
+    """A sector-0 zip's CONS.ACT member stays a consolidation occurrence.
+
+    The DOC wrapper stays an envelope. Neither is the proved ACT graft, and
+    the extractor does not re-pick the consolidation as the first parseable
+    member (real layout: 02022R2309-20240115)."""
     extracted = cellar.extract_primary_formex_from_zip(ZIP_CONS_ACT_WITH_DOC)
     assert extracted is not None
-    assert extracted.primary_root_tag == "CONS.ACT"
-    assert extracted.primary_xml == FORMEX_XML
-    assert extracted.primary_member == "CL2022R2309EN0040010.0001.xml"
-    assert extracted.other_members == ("CL2022R2309EN0040010.0001.doc.xml",)
+    assert extracted.primary_root_tag == ""
+    assert extracted.primary_xml == b""
+    assert extracted.primary_member == ""
+    roles = {item.member: item.role.value for item in extracted.occurrences}
+    assert roles["CL2022R2309EN0040010.0001.xml"] == "consolidation"
+    assert roles["CL2022R2309EN0040010.0001.doc.xml"] == "envelope"
+
+
+def test_zip_helper_keeps_act_when_consolidation_is_larger() -> None:
+    extracted = cellar.extract_primary_formex_from_zip(ZIP_ACT_BESIDE_LARGER_CONS)
+    assert extracted is not None
+    assert extracted.primary_root_tag == "ACT"
+    assert extracted.primary_xml == FORMEX_ACT_XML
+    assert extracted.primary_member == "body.xml"
+    roles = {item.member: item.role.value for item in extracted.occurrences}
+    assert roles["consolidation.xml"] == "consolidation"
+    assert roles["body.xml"] == "act"
 
 
 def test_zip_helper_returns_none_for_no_xml_zip() -> None:
@@ -575,6 +600,25 @@ def test_acquire_multi_member_zip_stores_act_and_accounts_others(
     detail = run.notes[0].detail
     assert "000501.fmx.xml" in detail  # annex member
     assert "001001.fmx.tif" in detail  # binary attachment
+    archive.close()
+
+
+def test_acquire_consolidation_zip_not_stored_as_act(tmp_path: Path) -> None:
+    archive = _archive(tmp_path)
+    item_loc = celex_locator(GDPR, CONSOLIDATION, LANG, "fmx4")
+    run = acquire_celex(
+        GDPR,
+        fetched_at=FETCHED_AT,
+        language=LANG,
+        consolidation=CONSOLIDATION,
+        farchive=archive,
+        _fetch_notice=_fake_fetch_notice,
+        _fetch_item=_fake_fetch_zip_item(ZIP_CONS_ACT_WITH_DOC),
+    )
+    assert archive.resolve(item_loc) is None
+    assert run.failed == 1
+    assert run.failures[0].rule_id == "EU_ACQ.ITEM_ZIP_NO_ACT"
+    assert "consolidation" in run.failures[0].detail
     archive.close()
 
 

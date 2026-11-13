@@ -7,6 +7,7 @@ import sys
 import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass
+from enum import StrEnum
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -620,20 +621,38 @@ def summarize_payload_bytes(data: bytes, content_type: str = "", path_hint: str 
 # than a bare XML document, so the manifestation-item path must unwrap them.
 ZIP_MAGIC = b"PK\x03\x04"
 
-# Root tag(s) of the primary Formex act document member inside a manifestation
-# zip. The zip typically bundles: a ``*.toc.fmx.xml`` (root PUBLICATION, a table
-# of contents), a ``*.doc.fmx.xml`` (root DOC, a wrapper/manifest), the primary
-# ``*.NNNN01.fmx.xml`` (root ACT — the act we want), plus zero-or-more ANNEX
-# members (root ANNEX) and binary image attachments (``*.tif``).
-#
-# A SECTOR-0 CONSOLIDATION manifestation zip has the SAME shape but roots the
-# primary member at ``CONS.ACT`` (its body carries a ``CONS.DOC`` with the same
-# ENACTING.TERMS/ARTICLE structure — see ``grafter.parse_fmx4`` which grafts
-# both). So the primary-member census must recognise ``CONS.ACT`` too, or a
-# consolidated zip yields the ``DOC`` wrapper (which the grafter rejects,
-# ``Expected ACT/CONS.DOC root``) instead of the act. Verified live against
-# ``02022R2309-20240115`` (member ``CL...0001.xml`` roots at ``CONS.ACT``).
-_FORMEX_PRIMARY_ROOT_TAGS = ("ACT", "CONS.ACT")
+# A manifestation zip bundles a proved act (root ``ACT``), annex members
+# (root ``ANNEX``), a publication envelope (``DOC`` / ``PUBLICATION``), and
+# sometimes a sector-0 consolidation (``CONS.ACT`` / ``CONS.DOC``). Only a
+# proved ``ACT`` is the baseline graft. A consolidation is an occurrence, never
+# a fallback chosen by size or by "first parseable XML".
+
+
+class FormexMemberRole(StrEnum):
+    """Role of one ZIP member. Unproved members stay ``unresolved``."""
+
+    ACT = "act"
+    ANNEX = "annex"
+    ENVELOPE = "envelope"
+    CONSOLIDATION = "consolidation"
+    UNRESOLVED = "unresolved"
+
+
+_CONSOLIDATION_ROOT_TAGS = frozenset({"CONS.ACT", "CONS.DOC"})
+_ENVELOPE_ROOT_TAGS = frozenset({"DOC", "PUBLICATION"})
+
+
+def classify_formex_root(root_tag: str) -> FormexMemberRole:
+    """Classify one Formex root. ``CONS.ACT`` / ``CONS.DOC`` are not an act."""
+    if root_tag == "ACT":
+        return FormexMemberRole.ACT
+    if root_tag == "ANNEX":
+        return FormexMemberRole.ANNEX
+    if root_tag in _ENVELOPE_ROOT_TAGS:
+        return FormexMemberRole.ENVELOPE
+    if root_tag in _CONSOLIDATION_ROOT_TAGS:
+        return FormexMemberRole.CONSOLIDATION
+    return FormexMemberRole.UNRESOLVED
 
 
 def looks_like_zip(data: bytes) -> bool:
@@ -641,63 +660,120 @@ def looks_like_zip(data: bytes) -> bool:
     return data[:4] == ZIP_MAGIC or zipfile.is_zipfile(BytesIO(data))
 
 
-@dataclass(frozen=True)
-class ExtractedFormexZip:
-    """The primary Formex XML extracted from a manifestation zip, plus census.
+@dataclass(frozen=True, slots=True, match_args=False)
+class FormexMemberOccurrence:
+    """One ZIP member, classified and kept. ``xml`` is empty for non-XML."""
 
-    ``primary_member`` is the zip member name the ``primary_xml`` came from.
-    ``other_members`` is every OTHER member in the zip (annexes, toc/doc
-    wrappers, binary attachments) — recorded so a multi-member zip is *accounted*
-    (nothing silently dropped), not just the stored primary.
+    member: str
+    root_tag: str
+    role: FormexMemberRole
+    xml: bytes
+
+
+@dataclass(frozen=True, slots=True, match_args=False)
+class ExtractedFormexZip:
+    """ZIP census. ``primary_*`` is the proved ``ACT`` graft, or empty.
+
+    ``primary_xml`` is set only for a member whose root is ``ACT``. A
+    consolidation, annex, envelope, or unresolved member stays in
+    ``occurrences`` and is never promoted by size or document order.
+    ``other_members`` lists every member that is not that act (or every member
+    when no act was proved).
     """
 
+    occurrences: tuple[FormexMemberOccurrence, ...]
     primary_xml: bytes
     primary_member: str
     primary_root_tag: str
     other_members: tuple[str, ...]
 
 
+def _prefer_proved_act(
+    occurrences: tuple[FormexMemberOccurrence, ...],
+) -> FormexMemberOccurrence | None:
+    """The proved ACT member, preferring the OJ main-act name, never by size."""
+    acts = tuple(
+        occurrence
+        for occurrence in occurrences
+        if occurrence.role is FormexMemberRole.ACT and occurrence.xml
+    )
+    if not acts:
+        return None
+    for marker in ("01000101", "000101"):
+        for act in acts:
+            if marker in act.member:
+                return act
+    return acts[0]
+
+
 def extract_primary_formex_from_zip(
     data: bytes, *, archive_hint: str = ""
 ) -> ExtractedFormexZip | None:
-    """Extract the primary Formex XML document from a manifestation zip.
+    """Census a manifestation zip. Graft bytes are the proved ``ACT`` only.
 
-    Prefers the member whose XML root tag is ``ACT`` (the primary act document);
-    falls back to any member that parses as XML (so a zip carrying only an
-    ANNEX/DOC still yields a stored witness rather than a silent drop). Returns
-    ``None`` when the zip has NO parseable-XML member (the caller then records a
-    typed no-XML rejection — no-silent-store discipline).
+    Every XML and non-XML member is an occurrence (``act``, ``annex``,
+    ``envelope``, ``consolidation``, or ``unresolved``). Returns ``None`` only
+    when the zip has no parseable XML member. A consolidation is not selected
+    when no act is present, and it is not selected by "largest XML" or "first
+    parseable XML".
 
     Uses :func:`safe_zip_read` so a member declaring a huge uncompressed size is
     rejected via ``ArchiveMemberTooLarge`` before it is materialised.
     """
     with zipfile.ZipFile(BytesIO(data)) as zf:
         names = zf.namelist()
-        # Only ``.xml`` members can be Formex documents; ``.tif`` etc. are binary
-        # attachments. Read each candidate and inspect its XML root tag.
-        xml_candidates: list[tuple[str, bytes, str]] = []
+        occurrences: list[FormexMemberOccurrence] = []
         for name in names:
             if not name.lower().endswith(".xml"):
+                occurrences.append(
+                    FormexMemberOccurrence(
+                        member=name,
+                        root_tag="",
+                        role=FormexMemberRole.UNRESOLVED,
+                        xml=b"",
+                    )
+                )
                 continue
-            member_bytes = safe_zip_read(zf, name, archive_path=archive_hint, env=os.environ)
+            member_bytes = safe_zip_read(
+                zf, name, archive_path=archive_hint, env=os.environ
+            )
             root_tag = _xml_root_local_tag(member_bytes)
-            if root_tag is not None:
-                xml_candidates.append((name, member_bytes, root_tag))
-        if not xml_candidates:
+            if root_tag is None:
+                occurrences.append(
+                    FormexMemberOccurrence(
+                        member=name,
+                        root_tag="",
+                        role=FormexMemberRole.UNRESOLVED,
+                        xml=b"",
+                    )
+                )
+                continue
+            occurrences.append(
+                FormexMemberOccurrence(
+                    member=name,
+                    root_tag=root_tag,
+                    role=classify_formex_root(root_tag),
+                    xml=member_bytes,
+                )
+            )
+        census = tuple(occurrences)
+        if not any(occurrence.root_tag for occurrence in census):
             return None
-        # Primary = the ACT/CONS.ACT-rooted member; otherwise the first
-        # parseable XML (so an ANNEX/DOC-only zip still yields a stored witness).
-        primary = next(
-            (c for c in xml_candidates if c[2] in _FORMEX_PRIMARY_ROOT_TAGS),
-            xml_candidates[0],
-        )
-        primary_name, primary_bytes, primary_tag = primary
-        other = tuple(n for n in names if n != primary_name)
+        act = _prefer_proved_act(census)
+        if act is None:
+            return ExtractedFormexZip(
+                occurrences=census,
+                primary_xml=b"",
+                primary_member="",
+                primary_root_tag="",
+                other_members=tuple(names),
+            )
         return ExtractedFormexZip(
-            primary_xml=primary_bytes,
-            primary_member=primary_name,
-            primary_root_tag=primary_tag,
-            other_members=other,
+            occurrences=census,
+            primary_xml=act.xml,
+            primary_member=act.member,
+            primary_root_tag=act.root_tag,
+            other_members=tuple(name for name in names if name != act.member),
         )
 
 

@@ -5,17 +5,14 @@ lists (the ``nodes=`` injection path) and synthetic relation edges, so they run 
 milliseconds and never touch the real Formex / FI corpus. They assert the
 load-bearing invariants:
 
-* the consolidated Formex parse yields addressable nodes whose ids are derived
-  from the ``IDENTIFIER`` (``entity:celex:32016R0679#006`` /
-  ``...#006.001``) — and the ``grafter`` raises on the ``CONS.ACT`` root, so the
-  direct parse is the consolidated path;
+* the consolidated Formex parse yields a structural census whose ids are derived
+  from the ``IDENTIFIER`` — and the baseline grafter refuses a ``CONS.ACT`` root;
 * the Work id is the language-NEUTRAL ``celex:32016R0679`` (NEVER a FI-specific
   work id) — the §25.8 identity discipline;
-* a FI reference whose target carries a resolvable article window → a RESOLVED
-  edge whose ``target_set`` is the ingested node id, ``status=resolved`` /
-  ``registry_resolved`` on the ``surface`` plane (matrix-legal);
-* a FI reference to a NON-ingested CELEX (or with no article window) STAYS opaque
-  (honest typed residue — no fabricated resolution);
+* a FI reference against a consolidation census STAYS unresolved (not
+  ``registry_resolved``). The same edge resolves only when
+  ``baseline_admission`` is ``act``;
+* a FI reference to a NON-ingested CELEX (or with no article window) STAYS opaque;
 * the resolved edge is matrix-legal (``edge_authority_violation`` is None);
 * the emitted EU work pack is ``check-pack`` VALID.
 
@@ -227,8 +224,23 @@ def _opaque_edge(target: str, *, semantics: TargetSetSemantics = TargetSetSemant
     )
 
 
-def test_edge_rewritten_to_resolved_node() -> None:
+def test_consolidation_edge_stays_unresolved() -> None:
     work = _ingested_work()
+    assert work.baseline_admission == "unresolved"
+    edge = _opaque_edge("celex:32016R0679/89/2")
+    er = resolve_fi_eu_edge(edge, work, corpus_version="fi:corpus:test")
+    assert not er.rewritten
+    assert er.edge is edge
+    assert er.edge["target_set"] == ["celex:32016R0679/89/2"]
+
+
+def test_act_baseline_edge_is_registry_resolved() -> None:
+    work = IngestedEuWork.from_nodes(
+        celex=_CELEX,
+        title="GDPR",
+        nodes=_synthetic_nodes(),
+        baseline_admission="act",
+    )
     edge = _opaque_edge("celex:32016R0679/89/2")
     er = resolve_fi_eu_edge(edge, work, corpus_version="fi:corpus:test")
     assert er.rewritten
@@ -236,17 +248,6 @@ def test_edge_rewritten_to_resolved_node() -> None:
     assert er.edge["edge_status"] == EdgeStatus.RESOLVED.value
     assert er.edge["verification_level"] == VerificationLevel.REGISTRY_RESOLVED.value
     assert er.edge["authority_plane"] == AuthorityPlane.SURFACE.value
-    # The opaque CELEX string is GONE from the resolved target_set.
-    assert not any(
-        str(t).startswith("celex:") for t in cast("list[str]", er.edge["target_set"])
-    )
-
-
-def test_resolved_edge_is_matrix_legal() -> None:
-    work = _ingested_work()
-    edge = _opaque_edge("celex:32016R0679/6/1/ka")
-    er = resolve_fi_eu_edge(edge, work, corpus_version="fi:corpus:test")
-    assert er.rewritten
     assert edge_authority_violation(er.edge) is None
 
 
@@ -282,11 +283,8 @@ def test_coordination_edge_all_targets_resolved() -> None:
         corpus_version="fi:corpus:test",
     )
     er = resolve_fi_eu_edge(edge, work, corpus_version="fi:corpus:test")
-    assert er.rewritten
-    assert sorted(cast("list[str]", er.edge["target_set"])) == sorted(
-        [_entity("006"), _entity("089")]
-    )
-    assert er.edge["target_set_semantics"] == TargetSetSemantics.ALL_VALID.value
+    assert not er.rewritten
+    assert er.edge["target_set"] == ["celex:32016R0679/6", "celex:32016R0679/89"]
 
 
 # --------------------------------------------------------------------------- #
@@ -333,28 +331,68 @@ def test_ingest_pack_checks_valid(tmp_path: Path) -> None:
     assert "certification_status" not in certificate
 
 
-def test_ingest_address_nodes_carry_entity_id(tmp_path: Path) -> None:
-    res, _ = export_eu_regulation_pack(
+def test_ingest_pack_is_source_manifestation_not_selected_law(tmp_path: Path) -> None:
+    res, work = export_eu_regulation_pack(
         "",
         celex=_CELEX,
         out_dir=tmp_path / "pack",
         nodes=_synthetic_nodes(),
         created_at="2026-06-22T00:00:00+00:00",
     )
-    import json
+    assert work.baseline_admission == "unresolved"
+    assert res.baseline_admission == "unresolved"
+    assert res.n_selection_rows == 0
+    assert res.oracle_comparison is None
+    assert res.oracle_status == "unresolved"
+    assert "2021-03-04" not in (Path(res.out_dir) / "base" / "base.jsonl").read_text()
 
-    base_rows = [
-        json.loads(line)
-        for line in (Path(res.out_dir) / "base" / "base.jsonl").read_text().splitlines()
-        if line.strip()
-    ]
-    entity_ids = {
-        r["object"]["eu_entity_node_id"]
-        for r in base_rows
-        if r["object"].get("schema") == "lawvm.address_node.v1"
-    }
-    assert _entity("006") in entity_ids
-    assert _entity("006.001") in entity_ids
+    schemas = set()
+    for layer in ("base", "state", "proof"):
+        text = (Path(res.out_dir) / layer / f"{layer}.jsonl").read_text()
+        for line in text.splitlines():
+            if line.strip():
+                schemas.add(json.loads(line)["object"]["schema"])
+    assert "lawvm.source_manifestation.v1" in schemas
+    assert "lawvm.initial_state_event.v1" not in schemas
+    assert "lawvm.applicability_fact.v1" not in schemas
+    assert "lawvm.selection_row.v1" not in schemas
+    assert "lawvm.address_node.v1" not in schemas
+
+
+def test_ingest_dated_consolidation_emits_oracle_not_selected_rows(tmp_path: Path) -> None:
+    formex = tmp_path / "cons.xml"
+    formex.write_text(
+        """<?xml version="1.0"?>
+<CONS.ACT><CONS.DOC><TITLE><TI>Oracle text</TI></TITLE>
+<ENACTING.TERMS><ARTICLE IDENTIFIER="001"><TI.ART>Article 1</TI.ART>
+<ALINEA>Oracle only text.</ALINEA></ARTICLE></ENACTING.TERMS>
+</CONS.DOC></CONS.ACT>
+""",
+        encoding="utf-8",
+    )
+    res, work = export_eu_regulation_pack(
+        formex,
+        celex=_CELEX,
+        out_dir=tmp_path / "pack",
+        as_of="2016-05-04",
+        created_at="2026-06-22T00:00:00+00:00",
+    )
+    assert res.oracle_status == "compared"
+    assert res.oracle_comparison is not None
+    assert res.oracle_comparison.article_count >= 1
+    assert res.n_selection_rows == 0
+    assert res.baseline_admission == "unresolved"
+    assert work.baseline_admission == "unresolved"
+    kinds = res.oracle_comparison.divergences_by_kind()
+    assert kinds.get("present_in_oracle_absent_in_replay", 0) >= 1
+    state = (Path(res.out_dir) / "state" / "state.jsonl").read_text()
+    base = (Path(res.out_dir) / "base" / "base.jsonl").read_text()
+    assert "lawvm.applicability_fact.v1" not in state
+    assert "lawvm.selection_row.v1" not in state
+    assert "lawvm.initial_state_event.v1" not in base
+    assert "lawvm.source_manifestation.v1" in base
+    edge = _opaque_edge("celex:32016R0679/1")
+    assert not resolve_fi_eu_edge(edge, work, corpus_version="fi:corpus:test").rewritten
 
 
 def test_ingest_pack_is_deterministic(tmp_path: Path) -> None:
@@ -388,14 +426,11 @@ def test_real_formex_parses_to_addressable_nodes() -> None:
 
 @pytest.mark.skipif(not _REAL_FORMEX.exists(), reason="acquired GDPR Formex not present")
 @pytest.mark.skipif(not _REAL_FORMEX.exists(), reason="acquired GDPR Formex not present")
-def test_grafter_grafts_consolidated_root() -> None:
-    # The FMX4 grafter now grafts a CONSLEG ``CONS.ACT``/``CONS.DOC`` consolidated
-    # manifestation DIRECTLY (the EU consolidation-oracle path, #221): the
-    # consolidated shape is a first-class graftable root, no longer rejected.
+def test_grafter_refuses_consolidated_root_as_baseline() -> None:
     from lawvm.eu.grafter import parse_eu_regulation_ir
 
-    ir = parse_eu_regulation_ir(_REAL_FORMEX, celex=_CELEX)
-    assert ir is not None
+    with pytest.raises(ValueError, match="baseline statute"):
+        parse_eu_regulation_ir(_REAL_FORMEX, celex=_CELEX)
 
 
 # --------------------------------------------------------------------------- #
@@ -406,7 +441,7 @@ def test_grafter_grafts_consolidated_root() -> None:
 @pytest.mark.slow
 @pytest.mark.skipif(not _REAL_FORMEX.exists(), reason="acquired GDPR Formex not present")
 def test_e2e_tietosuojalaki_eu_refs_resolve(tmp_path: Path) -> None:
-    """Ingest GDPR, resolve tietosuojalaki's GDPR cites into article nodes."""
+    """Ingest GDPR as a consolidation witness. Cites stay unresolved."""
     from lawvm.substrate.exporter import _build_fi_relation_edges
 
     res, work = export_eu_regulation_pack(
@@ -433,19 +468,8 @@ def test_e2e_tietosuojalaki_eu_refs_resolve(tmp_path: Path) -> None:
     ]
     assert eu_edges, "tietosuojalaki should carry FI→GDPR article cites"
 
-    n_resolved = 0
-    example = None
-    for e in eu_edges:
-        er = resolve_fi_eu_edge(e, work, corpus_version=cv)
-        if er.rewritten:
-            n_resolved += 1
-            for pt in er.per_target:
-                if pt.is_resolved and pt.article == "6" and example is None:
-                    example = pt
-
-    # At least one FI→GDPR cite resolves to a real article-6 node that EXISTS.
-    assert n_resolved > 0
-    assert example is not None
-    assert example.resolved is not None
-    assert example.resolved.startswith("entity:celex:32016R0679#006")
-    assert example.resolved in work.entity_ids
+    # The consolidation census is not selected law, so none of the cites become
+    # registry_resolved.
+    assert all(
+        not resolve_fi_eu_edge(e, work, corpus_version=cv).rewritten for e in eu_edges
+    )

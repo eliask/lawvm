@@ -135,6 +135,39 @@ def test_resolve_act_body_respects_accept_roots() -> None:
     assert url == ""
 
 
+def test_resolve_act_body_skips_cons_act_for_real_act() -> None:
+    cons = b'<?xml version="1.0"?><CONS.ACT><TITLE><TI>Consolidated</TI></TITLE></CONS.ACT>'
+    siblings = {_DOC1: cons, _DOC2: _ACT_BODY}
+
+    def _fetch(url, _timeout):
+        if url in siblings:
+            return siblings[url], {}
+        raise _http_404(url)
+
+    body, url = resolve_act_body(_DOC1, cons, fetch_item=_fetch, timeout_s=5)
+    assert body == _ACT_BODY
+    assert url == _DOC2
+
+
+def test_resolve_act_body_refuses_consolidation_even_if_listed() -> None:
+    cons = b'<?xml version="1.0"?><CONS.ACT><TITLE><TI>Consolidated</TI></TITLE></CONS.ACT>'
+
+    def _fetch(url, _timeout):
+        if url == _DOC1:
+            return cons, {}
+        raise _http_404(url)
+
+    body, url = resolve_act_body(
+        _DOC1,
+        cons,
+        fetch_item=_fetch,
+        timeout_s=5,
+        accept_roots=("ACT", "CONS.ACT", "CONS.DOC"),
+    )
+    assert body is None
+    assert url == ""
+
+
 def test_resolve_act_body_none_when_no_doc_pattern() -> None:
     body, url = resolve_act_body(
         "http://example/notdoc", _ENVELOPE, fetch_item=_fetch_item_siblings, timeout_s=5

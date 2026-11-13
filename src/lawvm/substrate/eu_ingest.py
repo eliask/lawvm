@@ -12,16 +12,14 @@ paragraph nodes (the prerequisite for transclusion).
 Two halves:
 
 1. **Ingest (STEP 1).** ``parse_consolidated_formex`` reads a CONSLEG
-   ``CONS.ACT`` Formex (the consolidated EU manifestation, root ``CONS.ACT`` with
-   ``ARTICLE`` / ``PARAG`` carrying numeric ``IDENTIFIER`` like ``006.001``) into
-   a flat list of addressable nodes. ``export_eu_regulation_pack`` emits a
-   snapshot pack mirroring the LOCUS producer (one ``InitialStateEvent`` of
-   genesis ``official_consolidation_checkpoint``, NO replay, struct nodes for
-   DIVISION/ARTICLE/PARAG, content leaves, one selection row per addressable
-   node). The grafter :mod:`lawvm.eu.grafter` is the FMX4 (non-consolidated, root
-   ``ACT``) parser; a CONSLEG manifestation has root ``CONS.ACT`` and is not an
-   ``ACT`` descendant, so the grafter raises on it — this module does the direct
-   consolidated-Formex structural parse instead.
+   ``CONS.ACT`` Formex into a flat structural census. That census is not the
+   enacted statute. ``export_eu_regulation_pack`` emits a source manifestation
+   of those bytes plus an :class:`OracleComparison` from
+   :func:`lawvm.eu.eu_consolidation_oracle.build_consolidation_oracle` when a
+   real snapshot date is supplied. It does not emit an ``InitialStateEvent``,
+   an open-ended applicability fact, or a selected complete selection row, and
+   it does not use a consolidation date as an in-force start. The grafter
+   refuses to graft ``CONS.ACT`` / ``CONS.DOC`` as the baseline.
 
    **Identity discipline (§25.8).** The Work id is the language-NEUTRAL
    ``celex:32016R0679`` (NOT a Finland-specific work id) — the Finnish text is the
@@ -31,16 +29,10 @@ Two halves:
    work-entity id and that ``entity:`` prefix come from
    :mod:`lawvm.eu_lex.celex`, the single source of truth shared with the FI side.
 
-2. **Resolve (STEP 2).** ``resolve_fi_eu_edge`` takes the ingested work's node
-   index + a FI relation edge whose ``target_set`` carries an article window
-   (the FI extractor already serializes ``6 artiklan 1 kohdan a alakohta`` as
-   ``celex:32016R0679/6/1/ka`` — article 6, kohta 1, alakohta a). When the
-   article window resolves against an ingested node, the edge's opaque CELEX
-   target is REWRITTEN to the resolved ``entity:celex:...#<id>`` node id, the
-   status is upgraded to ``resolved`` / ``registry_resolved`` on the ``surface``
-   plane (matrix-legal). When the work is NOT ingested or the window does not
-   resolve, the opaque target + honest status are kept — never a fabricated
-   resolution.
+2. **Resolve (STEP 2).** ``resolve_fi_eu_edge`` rewrites a FI CELEX citation to
+   ``registry_resolved`` only when the work's baseline admission is a proved
+   act (``baseline_admission="act"``). A consolidation census does not supply
+   those selected nodes: the citation stays unresolved.
 
 Resolution depth. The consolidated Formex addresses articles (``ARTICLE``) and
 their numbered paragraphs / kohdat (``PARAG``, ``NNN.MMM``). A point / alakohta
@@ -60,6 +52,9 @@ from pathlib import Path
 from typing import Any, cast
 from collections.abc import Sequence
 
+from lawvm.core.ir import IRNode, IRStatute
+from lawvm.core.semantic_types import IRNodeKind
+from lawvm.eu.eu_oracle_divergence import OracleComparison
 from lawvm.eu_lex.celex import celex_to_canonical_id, celex_to_entity_id, is_well_formed_celex
 from lawvm.substrate.canonical_json import JsonValue, wrap_row
 from lawvm.substrate.exporter import (
@@ -70,12 +65,12 @@ from lawvm.substrate.exporter import (
     _LayerWriterScope,
     _coverage_body,
     _git_commit,
-    _work_body,
+    _residual_body,
 )
+from lawvm.substrate.hashes import raw_witness_hash
 from lawvm.substrate.locus import (
     SCHEMA_CONTENT_LEAF,
     SCHEMA_NODE_VERSION,
-    _content_leaf_body,
 )
 from lawvm.substrate.manifest import PackManifest, PackProvenance
 from lawvm.substrate.relation_edge import (
@@ -94,28 +89,12 @@ from lawvm.substrate.roots import (
     set_root,
 )
 from lawvm.substrate.selection import (
-    ApplicabilityFact,
-    DecisionBasis,
-    PROFILE_GOVERNING_TEXT,
-    SELECTION_CELL_EXACT_FACT_RC0_RULE_ID,
-    ScopePredicate,
-    SelectionCandidate,
-    SelectionCandidateSet,
-    SelectionCellCoordinateRC0,
-    SelectionRow,
-    SelectionUniverse,
-    TemporalBasis,
     build_selection_index_roots,
     build_state_selection_roots,
-    v0_profiles,
 )
 from lawvm.substrate.source import (
     Availability,
-    GenesisKind,
-    InitialStateEvent,
     Locator,
-    LogicalKind,
-    PriorHistoryStatus,
     SourceManifestation,
     SourceRecord,
 )
@@ -127,16 +106,7 @@ from lawvm.substrate.source import (
 PACK_KIND = "lawvm.pack.snapshot.v0"
 JURISDICTION = "eu"
 
-# The EU consolidated manifestation is observed at one codification checkpoint —
-# no per-node effective dates (this producer does not replay the amendment
-# history). A single fixed account/effect date makes every selected node
-# constant over ``[INGEST_DATE, +inf)`` (a corpus-account fact, NOT a legislative
-# commencement claim). Overridable per call for determinism.
-DEFAULT_INGEST_DATE = "2021-03-04"  # GDPR consolidated CONSLEG.DATE for this file
-
-_PROFILE_ID = PROFILE_GOVERNING_TEXT
 _BRANCH_ID = "actual"
-_RAIL_PERMANENT = "permanent"
 
 # Structural kinds the consolidated Formex carries, mapped to substrate kinds.
 _KIND_DIVISION = "division"
@@ -198,8 +168,8 @@ def parse_consolidated_formex(xml_path: str | Path, *, celex: str) -> list[EuStr
     carry no ``IDENTIFIER`` in this manifestation — addressed positionally),
     ``ARTICLE`` (``IDENTIFIER`` like ``006``) and their child ``PARAG``
     (``IDENTIFIER`` like ``006.001``). The grafter (:mod:`lawvm.eu.grafter`) is
-    the non-consolidated FMX4 (root ``ACT``) parser and RAISES on a ``CONS.ACT``
-    root, so this direct parse is the consolidated path.
+    the non-consolidated FMX4 (root ``ACT``) baseline parser and refuses a
+    ``CONS.ACT`` root as the enacted statute. This census is not that graft.
 
     Raises ``ValueError`` if the root is not ``CONS.ACT`` (fail-loud — never a
     silent empty parse of an unexpected manifestation).
@@ -295,95 +265,9 @@ def parse_consolidated_formex(xml_path: str | Path, *, celex: str) -> list[EuStr
     return nodes
 
 
-# --------------------------------------------------------------------------- #
-# EU address node body (carries the addressable entity node id)                #
-# --------------------------------------------------------------------------- #
-
+# Kept so a checker reading an older EU pack still names the schema. This
+# producer no longer emits address nodes from a consolidation.
 SCHEMA_ADDRESS_NODE = "lawvm.address_node.v1"
-ADDRESS_ID_SCHEMA = "lawvm.address_id.v1"
-ADDRESS_PROFILE_ID = "lawvm.address_profile.eu.v0"
-_DOMAIN_ADDRESS_NODE = "address_node"
-
-
-def _eu_address_node_body(
-    work_id: str, address_path: str, structural_kind: str, entity_node_id: str
-) -> dict[str, JsonValue]:
-    """``lawvm.address_node.v1`` carrying the language-neutral ``eu_entity_node_id``.
-
-    Identical schema + content-addressed ``struct_node_id`` to the exporter's
-    address node, plus the stable CELEX+IDENTIFIER target id (``entity:celex:
-    32016R0679#006``) so the resolved-edge target both EXISTS as a node and is a
-    human-addressable handle.
-    """
-    identity = {
-        "identity_schema": ADDRESS_ID_SCHEMA,
-        "work_id": work_id,
-        "structural_kind": structural_kind,
-        "address_path": address_path,
-        "special": "",
-        "creation_event_id": "",
-        "local_discriminator": "",
-        "jurisdiction_profile_id": ADDRESS_PROFILE_ID,
-    }
-    struct_node_id = leaf_hash(_DOMAIN_ADDRESS_NODE, identity)
-    return {
-        "schema": SCHEMA_ADDRESS_NODE,
-        "struct_node_id": struct_node_id,
-        "work_id": work_id,
-        "structural_kind": structural_kind,
-        "address_path": address_path,
-        "identity_schema": ADDRESS_ID_SCHEMA,
-        "jurisdiction_profile_id": ADDRESS_PROFILE_ID,
-        "eu_entity_node_id": entity_node_id,
-    }
-
-
-def _eu_struct_node_id(work_id: str, address_path: str, structural_kind: str) -> str:
-    identity = {
-        "identity_schema": ADDRESS_ID_SCHEMA,
-        "work_id": work_id,
-        "structural_kind": structural_kind,
-        "address_path": address_path,
-        "special": "",
-        "creation_event_id": "",
-        "local_discriminator": "",
-        "jurisdiction_profile_id": ADDRESS_PROFILE_ID,
-    }
-    return leaf_hash(_DOMAIN_ADDRESS_NODE, identity)
-
-
-_DOMAIN_NODE_VERSION = "node_version"
-
-
-def _node_version_body(
-    struct_node_id: str,
-    content_leaf_hash: str,
-    produced_by: str,
-    source_locators: list[JsonValue],
-    ingest_date: str,
-) -> tuple[str, dict[str, JsonValue]]:
-    """``lawvm.node_version.v1`` over a single open-ended consolidation interval.
-
-    Mirrors the locus / exporter node_version, but keyed on THIS ingest's
-    ``ingest_date`` (the locus variant hardcodes its own SNAPSHOT_DATE, so it is
-    re-built here rather than imported). ``source_locators`` ride on the
-    node_version (not the shared content leaf), so the leaf stays pure text and
-    deduplicates across works.
-    """
-    identity: dict[str, JsonValue] = {
-        "schema": SCHEMA_NODE_VERSION,
-        "struct_node_id": struct_node_id,
-        "produced_by_transition_id": produced_by,
-        "content_leaf_hash": content_leaf_hash,
-        "effective_interval": [ingest_date, None],
-        "branch_id": _BRANCH_ID,
-        "rail": _RAIL_PERMANENT,
-    }
-    node_version_id = leaf_hash(_DOMAIN_NODE_VERSION, identity)
-    body = dict(identity)
-    body["node_version_id"] = node_version_id
-    body["source_locators"] = list(source_locators)
-    return node_version_id, body
 
 
 # --------------------------------------------------------------------------- #
@@ -393,13 +277,11 @@ def _node_version_body(
 
 @dataclass(frozen=True, slots=True, match_args=False)
 class IngestedEuWork:
-    """The addressable index of one ingested EU work (the resolution registry).
+    """Structural index of one EU work. Not selected law by itself.
 
-    ``work_id`` is the language-neutral ``celex:<CELEX>``. ``article_node`` maps
-    an article number (``"6"``, ``"35"``) to its ``entity_node_id``;
-    ``parag_node`` maps ``(article, kohta)`` to the PARAG ``entity_node_id``. The
-    resolver consults this index to rewrite an opaque FI→EU CELEX target into a
-    resolved node id, and to confirm the node EXISTS before claiming resolution.
+    ``work_id`` is the language-neutral ``celex:<CELEX>``. ``article_node`` and
+    ``parag_node`` are the census. ``resolve_fi_eu_edge`` rewrites a citation
+    to ``registry_resolved`` only when ``baseline_admission`` is ``act``.
     """
 
     celex: str
@@ -409,9 +291,19 @@ class IngestedEuWork:
     article_node: dict[str, str]
     parag_node: dict[tuple[str, str], str]
     entity_ids: frozenset[str]
+    # ``act`` is a proved act baseline. ``unresolved`` (the consolidation
+    # census) must not be promoted to registry_resolved.
+    baseline_admission: str = "unresolved"
 
     @classmethod
-    def from_nodes(cls, *, celex: str, title: str, nodes: Sequence[EuStructNode]) -> "IngestedEuWork":
+    def from_nodes(
+        cls,
+        *,
+        celex: str,
+        title: str,
+        nodes: Sequence[EuStructNode],
+        baseline_admission: str = "unresolved",
+    ) -> "IngestedEuWork":
         article_node: dict[str, str] = {}
         parag_node: dict[tuple[str, str], str] = {}
         entity_ids: set[str] = set()
@@ -430,6 +322,7 @@ class IngestedEuWork:
             article_node=article_node,
             parag_node=parag_node,
             entity_ids=frozenset(entity_ids),
+            baseline_admission=baseline_admission,
         )
 
 
@@ -550,14 +443,12 @@ def resolve_fi_eu_edge(
 ) -> EdgeResolution:
     """Upgrade a FI ``citation`` edge's CELEX target_set against an ingested work.
 
-    When EVERY ``celex:`` target in the edge's ``target_set`` resolves against
-    the ingested work, the edge is REBUILT with the resolved
-    ``entity:celex:...#<id>`` node ids, ``status=resolved``,
-    ``verification_level=registry_resolved`` on the ``surface`` plane — the
-    matrix-legal posture for a deterministically resolved citation. When some
-    target does not resolve (work not ingested, no article window, or the node is
-    absent), the edge is LEFT UNCHANGED (its opaque target + honest status are
-    preserved — no fabricated resolution; honest typed residue).
+    A rewrite to ``registry_resolved`` happens only when ``work.baseline_admission``
+    is ``act`` and every CELEX target resolves against that proved act. A
+    consolidation census (``baseline_admission="unresolved"``) does not supply
+    selected nodes: the edge is left unchanged rather than marked
+    ``registry_resolved``. A partial miss on an act baseline is also left
+    unchanged.
 
     The rewritten edge is asserted matrix-legal before returning (a guard, not a
     hope), so the producer can never emit an ``INVALID_EDGE_AUTHORITY`` edge.
@@ -575,9 +466,12 @@ def resolve_fi_eu_edge(
         if res.celex is not None or ts.startswith("celex:"):
             has_celex = True
 
+    if work is None or work.baseline_admission != "act":
+        return EdgeResolution(edge, False, tuple(per_target))
+
     # Only rewrite when this edge is a CELEX (EU) citation AND every CELEX target
-    # resolved. A mixed edge with one unresolved CELEX target stays opaque — we
-    # do not partially fabricate.
+    # resolved against the proved act. A mixed edge with one unresolved CELEX
+    # target stays opaque — we do not partially fabricate.
     celex_targets = [r for r in per_target if str(r.opaque).startswith("celex:")]
     if not has_celex or not celex_targets or not all(r.is_resolved for r in celex_targets):
         return EdgeResolution(edge, False, tuple(per_target))
@@ -638,6 +532,9 @@ class EuIngestResult:
     n_content_leaves: int
     n_selection_rows: int
     n_residuals: int
+    baseline_admission: str = "unresolved"
+    oracle_status: str = "unresolved"
+    oracle_comparison: OracleComparison | None = None
 
 
 @dataclass(match_args=False)
@@ -672,15 +569,21 @@ def export_eu_regulation_pack(
     out_dir: str | Path,
     title: str | None = None,
     nodes: Sequence[EuStructNode] | None = None,
-    ingest_date: str = DEFAULT_INGEST_DATE,
+    ingest_date: str | None = None,
+    as_of: str | None = None,
     created_at: str | None = None,
     quiet: bool = False,
 ) -> tuple[EuIngestResult, IngestedEuWork]:
-    """Emit an EU snapshot pack, retiring layer handles on every exit."""
+    """Emit a consolidation source manifestation, not selected enacted law.
+
+    ``ingest_date`` and ``as_of`` name the consolidation snapshot for the
+    oracle comparison only. Neither is an in-force start. The default is no
+    date: the baseline stays unresolved and no open interval is emitted.
+    """
     with _LayerWriterScope() as resources:
         return _export_eu_regulation_pack(
             formex_path, celex=celex, out_dir=out_dir, title=title, nodes=nodes,
-            ingest_date=ingest_date, created_at=created_at, quiet=quiet,
+            ingest_date=ingest_date, as_of=as_of, created_at=created_at, quiet=quiet,
             resources=resources,
         )
 
@@ -692,25 +595,32 @@ def _export_eu_regulation_pack(
     out_dir: str | Path,
     title: str | None = None,
     nodes: Sequence[EuStructNode] | None = None,
-    ingest_date: str = DEFAULT_INGEST_DATE,
+    ingest_date: str | None = None,
+    as_of: str | None = None,
     created_at: str | None = None,
     quiet: bool = False,
     resources: _LayerWriterScope,
 ) -> tuple[EuIngestResult, IngestedEuWork]:
-    """Ingest a consolidated EU regulation Formex → addressable snapshot pack.
+    """Record a consolidation as a source manifestation plus an oracle comparison.
 
-    Returns the emitted-pack summary AND the :class:`IngestedEuWork` node index
-    (the resolution registry the FI side consults). ``nodes`` may be supplied
-    directly (tests / synthetic works); otherwise they are parsed from
-    ``formex_path`` via :func:`parse_consolidated_formex`.
+    The structural census is not admitted as the baseline. No initial-state
+    event, applicability fact, or selected selection row is emitted.
     """
     if nodes is None:
         nodes = parse_consolidated_formex(formex_path, celex=celex)
+    formex = Path(formex_path) if formex_path else None
+    formex_bytes = formex.read_bytes() if formex is not None and formex.is_file() else b""
     work_title = title or f"EU regulation {celex}"
-    work = IngestedEuWork.from_nodes(celex=celex, title=work_title, nodes=nodes)
+    work = IngestedEuWork.from_nodes(
+        celex=celex,
+        title=work_title,
+        nodes=nodes,
+        baseline_admission="unresolved",
+    )
     work_id = work.work_id  # celex:<CELEX> — language-neutral (§25.8).
 
-    corpus_version = f"{JURISDICTION}:corpus:{celex}:{ingest_date}"
+    corpus_version = f"{JURISDICTION}:corpus:{celex}:consolidation-oracle"
+    snapshot_as_of = as_of if as_of is not None else ingest_date
     out = Path(out_dir)
     if out.exists():
         import shutil
@@ -725,208 +635,98 @@ def _export_eu_regulation_pack(
         (out / reserved).mkdir(parents=True, exist_ok=True)
 
     base_w = writers["base"]
-    state_w = writers["state"]
     proof_w = writers["proof"]
 
-    # -- source plane: one record + one manifestation ------------------------ #
+    witness = raw_witness_hash(formex_bytes) if formex_bytes else _witness_hash(nodes)
+    observed_at = created_at or "unresolved"
     source_record = SourceRecord(
         jurisdiction=JURISDICTION,
         keeper="eur-lex",
-        logical_kind=LogicalKind.ACT_XML,
-        logical_key=work_id,
+        logical_kind="current_consolidation_oracle",
+        logical_key=f"consolidation:{work_id}",
         work_id_hint=work_id,
     )
     base_w.write(source_record.to_canonical_dict())
     manifestation = SourceManifestation(
         source_record_id=source_record.source_record_id,
-        raw_witness_hash=_witness_hash(nodes),
+        raw_witness_hash=witness,
         media_type="application/xml",
-        fetched_at=ingest_date,
-        locator=Locator(scheme="farchive", value=f"farchive:eulex:{celex}", byte_count=None),
+        fetched_at=observed_at,
+        locator=Locator(
+            scheme="farchive",
+            value=f"farchive:eulex:{celex}",
+            byte_count=len(formex_bytes) if formex_bytes else None,
+        ),
         availability=Availability.DIGEST_ONLY,
     )
     base_w.write(manifestation.to_canonical_dict())
     source_ref = manifestation.locator.value
 
-    # -- work + selection profiles + total scope ----------------------------- #
-    base_w.write(_work_body(work_id, work_title, JURISDICTION, corpus_version))
-
-    total_scope = ScopePredicate(dimensions={}, scope_status="total")
-    scope_predicate_id = total_scope.scope_predicate_id
-    scope_predicate_hashes = [state_w.write(total_scope.to_canonical_dict())]
-
-    profiles = v0_profiles()
-    governing_profile = next(
-        profile for profile in profiles if profile.profile_id == _PROFILE_ID
+    comparison, oracle_status, oracle_detail = _consolidation_oracle_comparison(
+        celex=celex,
+        title=work_title,
+        formex_bytes=formex_bytes,
+        as_of=snapshot_as_of,
     )
-    selection_profile_hashes: list[str] = []
-    for prof in profiles:
-        selection_profile_hashes.append(state_w.write(prof.to_canonical_dict()))
+    n_articles = sum(1 for node in nodes if node.structural_kind == _KIND_ARTICLE)
+    n_parags = sum(1 for node in nodes if node.structural_kind == _KIND_PARAG)
+    n_divisions = sum(1 for node in nodes if node.structural_kind == _KIND_DIVISION)
 
-    # -- genesis: ONE official_consolidation_checkpoint ---------------------- #
-    genesis = InitialStateEvent(
-        work_id=work_id,
-        genesis_kind=GenesisKind.OFFICIAL_CONSOLIDATION_CHECKPOINT,
-        effective_date=ingest_date,
-        prior_history_status=PriorHistoryStatus.UNMODELED,
-        source_refs=(source_ref,),
-        creation_event_id=manifestation.manifestation_id,
+    proof_w.write(
+        _residual_body(
+            kind="eu_consolidation_oracle",
+            blocking=False,
+            detail=oracle_detail,
+            subject=work_id,
+            detail_fields={
+                "baseline_admission": "unresolved",
+                "celex": celex,
+                "as_of": snapshot_as_of or "",
+                "oracle_status": oracle_status,
+                "article_count": str(comparison.article_count) if comparison is not None else "0",
+                "divergence_count": (
+                    str(comparison.divergence_count) if comparison is not None else "0"
+                ),
+                "agreement_count": (
+                    str(comparison.agreement_count) if comparison is not None else "0"
+                ),
+            },
+        )
     )
-    base_w.write(genesis.to_canonical_dict())
-
-    # -- per-node emission --------------------------------------------------- #
-    content_leaf_hashes: list[str] = []
-    node_version_hashes: list[str] = []
-    applicability_fact_hashes: list[str] = []
-    candidate_set_hashes: list[str] = []
-    selection_row_hashes: list[str] = []
-    emitted_content_leaves: set[str] = set()
-    address_nodes_seen: dict[str, str] = {}  # address_path -> structural_kind
-    expected_selection_keys: dict[str, str] = {}
-    all_addresses: set[str] = set()
-
-    n_articles = n_parags = n_divisions = 0
-
-    def _ensure_address_node(node: EuStructNode) -> str:
-        if node.address_path not in address_nodes_seen:
-            address_nodes_seen[node.address_path] = node.structural_kind
-            base_w.write(
-                _eu_address_node_body(work_id, node.address_path, node.structural_kind, node.entity_node_id)
-            )
-        return _eu_struct_node_id(work_id, node.address_path, node.structural_kind)
-
-    def _ensure_content_leaf(text: str) -> str:
-        clh, body = _content_leaf_body(text)
-        if clh not in emitted_content_leaves:
-            base_w.write(body)
-            emitted_content_leaves.add(clh)
-            content_leaf_hashes.append(clh)
-        return clh
-
-    for node in nodes:
-        if node.structural_kind == _KIND_ARTICLE:
-            n_articles += 1
-        elif node.structural_kind == _KIND_PARAG:
-            n_parags += 1
-        elif node.structural_kind == _KIND_DIVISION:
-            n_divisions += 1
-
-        struct_id = _ensure_address_node(node)
-        all_addresses.add(node.address_path)
-        clh = _ensure_content_leaf(node.text)
-
-        produced_by = f"genesis:{node.address_path}"
-        nv_id, nv_body = _node_version_body(struct_id, clh, produced_by, [source_ref], ingest_date)
-        node_version_hashes.append(state_w.write(nv_body))
-
-        fact = ApplicabilityFact(
-            work_id=work_id,
-            address_id=struct_id,
-            node_version_id=nv_id,
-            content_leaf_hash=clh,
-            branch_id=_BRANCH_ID,
-            effect_interval=(ingest_date, None),
-            enactment_interval=(ingest_date, None),
-            account_interval=(corpus_version, None),
-            rail=_RAIL_PERMANENT,
-            scope_predicate_id=scope_predicate_id,
-            precedence_class="same_rail_latest",
-            temporal_basis=TemporalBasis(kind="source_checkpoint"),
-            produced_by_transition_id=produced_by,
+    n_residuals = 1
+    proof_w.write(
+        _coverage_body(
+            "owned",
+            1,
+            "source manifestation of an EUR-Lex consolidation; not enacted law",
         )
-        applicability_fact_hashes.append(state_w.write(fact.to_canonical_dict()))
-
-        cand = SelectionCandidate(
-            node_version_id=nv_id,
-            rail=_RAIL_PERMANENT,
-            effect_interval=(ingest_date, None),
-            scope_predicate_id=scope_predicate_id,
-            eligible=True,
-        )
-        cset = SelectionCandidateSet(
-            selection_key=SelectionCellCoordinateRC0(
-                work_id=work_id,
-                query_profile_id=_PROFILE_ID,
-                profile_content_id=governing_profile.profile_content_id,
-                branch_id=_BRANCH_ID,
-                address_id=struct_id,
-                scope_query_id=scope_predicate_id,
-                effect_interval=(ingest_date, None),
-                account_interval=(corpus_version, None),
-                source_policy_id="archival_exact",
-            ).cell_id,
-            candidates=(cand,),
-            complete=True,
-            completion_basis=SELECTION_CELL_EXACT_FACT_RC0_RULE_ID,
-        )
-        cs_object_hash = state_w.write(cset.to_canonical_dict())
-        candidate_set_hashes.append(cs_object_hash)
-
-        selrow = SelectionRow(
-            work_id=work_id,
-            query_profile_id=_PROFILE_ID,
-            branch_id=_BRANCH_ID,
-            address_id=struct_id,
-            scope_query_id=scope_predicate_id,
-            effect_interval=(ingest_date, None),
-            account_interval=(corpus_version, None),
-            source_policy_id="archival_exact",
-            selection_status="selected",
-            candidate_set_hash=cs_object_hash,
-            selected_node_version_id=nv_id,
-            decision_basis=DecisionBasis(
-                selection_rule_id=_PROFILE_ID,
-                applicability_fact_refs=(fact.fact_id,),
-            ),
-        )
-        selection_key = selrow.selection_key
-        row_body = selrow.to_canonical_dict()
-        row_body["selection_key"] = selection_key
-        row_object_hash = state_w.write(row_body)
-        selection_row_hashes.append(row_object_hash)
-        expected_selection_keys[selection_key] = row_object_hash
-
-    # -- coverage ------------------------------------------------------------ #
-    n_residuals = proof_w.row_count
-    proof_w.write(_coverage_body("owned", len(selection_row_hashes), "selected EU addressable nodes"))
-    proof_w.write(_coverage_body("residual", n_residuals, "typed ingest residuals"))
-
-    # -- selection universe -------------------------------------------------- #
-    universe = SelectionUniverse(
-        work_id=work_id,
-        query_profile_ids=(_PROFILE_ID,),
-        branch_ids=(_BRANCH_ID,),
-        expected_selection_keys=expected_selection_keys,
-        address_root=set_root("address_universe", [leaf_hash("addr", a) for a in sorted(all_addresses)]),
-        effect_boundary_root=set_root("effect_boundary", [leaf_hash("effect", ingest_date)]),
-        account_boundary_root=set_root("account_boundary", [leaf_hash("account", corpus_version)]),
-        scope_query_root=set_root("scope_query", [scope_predicate_id]),
     )
-    selection_universe_hashes = [state_w.write(universe.to_canonical_dict())]
+    proof_w.write(
+        _coverage_body(
+            "residual",
+            n_residuals,
+            "consolidation not admitted as the baseline statute",
+        )
+    )
 
-    for w in writers.values():
-        w.close()
+    for writer in writers.values():
+        writer.close()
 
-    # -- roots --------------------------------------------------------------- #
     state_roots = build_state_selection_roots(
-        selection_profile_object_hashes=selection_profile_hashes,
-        selection_universe_object_hashes=selection_universe_hashes,
-        scope_predicate_object_hashes=scope_predicate_hashes,
-        applicability_fact_object_hashes=applicability_fact_hashes,
-        candidate_set_object_hashes=candidate_set_hashes,
-        selection_row_object_hashes=selection_row_hashes,
+        selection_profile_object_hashes=[],
+        selection_universe_object_hashes=[],
+        scope_predicate_object_hashes=[],
+        applicability_fact_object_hashes=[],
+        candidate_set_object_hashes=[],
+        selection_row_object_hashes=[],
     )
-    content_leaf_root = set_root("content_leaf", content_leaf_hashes)
-    node_version_root = set_root("node_version", node_version_hashes)
-    projection_root = set_root("projection", [])
     index_roots = build_selection_index_roots(
-        content_leaf_root=content_leaf_root,
-        node_version_root=node_version_root,
+        content_leaf_root=set_root("content_leaf", []),
+        node_version_root=set_root("node_version", []),
         state_selection_root=state_roots.state_selection_root,
-        projection_root=projection_root,
+        projection_root=set_root("projection", []),
     )
     materialization_root = seq_root("materialization", writers["trace"].hashes)
-
     certificate_root, cert_body = _build_certificate(
         work_id=work_id,
         materialization_root=materialization_root,
@@ -948,20 +748,16 @@ def _export_eu_regulation_pack(
         "source_bundle_root": source_bundle_root,
     }
     layers = _build_layer_descriptors(writers)
-
     schemas = {
-        "work": "lawvm.work.v1",
-        "address_node": SCHEMA_ADDRESS_NODE,
-        "content_leaf": SCHEMA_CONTENT_LEAF,
-        "node_version": SCHEMA_NODE_VERSION,
-        "selection_row": "lawvm.selection_row.v1",
-        "applicability_fact": "lawvm.applicability_fact.v1",
-        "initial_state_event": "lawvm.initial_state_event.v1",
+        "source_record": "lawvm.source_record.v1",
+        "source_manifestation": "lawvm.source_manifestation.v1",
+        "residual": "lawvm.residual.v1",
+        "coverage_row": "lawvm.coverage_row.v1",
     }
     provenance = PackProvenance(
         lawvm_git_commit=_git_commit(),
         engine_version="lawvm.snapshot.eu_ingest",
-        source_policy_id="archival_exact",
+        source_policy_id="comparison_oracle_latest",
         checkable_source_bundle_policy="archival_exact",
         created_at=created_at or _dt.datetime.now(_dt.UTC).isoformat(),
         dirty_tree=False,
@@ -974,7 +770,7 @@ def _export_eu_regulation_pack(
         storage_codec=STORAGE_CODEC,
         dict_id="",
         profiles=(CANON_PROFILE,),
-        selection_profiles=(_PROFILE_ID,),
+        selection_profiles=(),
         schemas=schemas,
         layers=layers,
         roots=roots,
@@ -984,7 +780,12 @@ def _export_eu_regulation_pack(
         provenance=provenance,
     )
     (out / "manifest.json").write_text(
-        json.dumps(wrap_row(manifest.to_canonical_dict()), ensure_ascii=True, sort_keys=True, separators=(",", ":")),
+        json.dumps(
+            wrap_row(manifest.to_canonical_dict()),
+            ensure_ascii=True,
+            sort_keys=True,
+            separators=(",", ":"),
+        ),
         encoding="utf-8",
     )
 
@@ -997,9 +798,12 @@ def _export_eu_regulation_pack(
         n_articles=n_articles,
         n_parags=n_parags,
         n_divisions=n_divisions,
-        n_content_leaves=len(content_leaf_hashes),
-        n_selection_rows=len(selection_row_hashes),
+        n_content_leaves=0,
+        n_selection_rows=0,
         n_residuals=n_residuals,
+        baseline_admission="unresolved",
+        oracle_status=oracle_status,
+        oracle_comparison=comparison,
     )
     return result, work
 
@@ -1007,6 +811,74 @@ def _export_eu_regulation_pack(
 # --------------------------------------------------------------------------- #
 # Helpers                                                                       #
 # --------------------------------------------------------------------------- #
+
+
+def _pit_date(value: str | None) -> str | None:
+    """A consolidation snapshot label, or None. Not an in-force start."""
+    if not value:
+        return None
+    digits = value.replace("-", "")
+    if len(digits) == 8 and digits.isdigit():
+        return value
+    return None
+
+
+def _consolidation_oracle_comparison(
+    *,
+    celex: str,
+    title: str,
+    formex_bytes: bytes,
+    as_of: str | None,
+) -> tuple[OracleComparison | None, str, str]:
+    """Compare an unresolved baseline with the consolidation, or record the gap.
+
+    The replayed statute is empty: the consolidation is not admitted as the
+    enacted text. A missing snapshot date is not filled with a default
+    in-force start.
+    """
+    from lawvm.eu.eu_consolidation_oracle import (
+        ConsolidationAcquisitionFailure,
+        build_consolidation_oracle,
+    )
+
+    dated = _pit_date(as_of)
+    if not formex_bytes or dated is None:
+        return (
+            None,
+            "unresolved",
+            "consolidation recorded as a source manifestation; baseline "
+            "unresolved; no in-force start and no dated oracle comparison",
+        )
+    replayed = IRStatute(
+        statute_id=celex,
+        title=title,
+        body=IRNode(kind=IRNodeKind.BODY, children=()),
+        metadata={"baseline_admission": "unresolved"},
+    )
+
+    def _fetch(_consolidated_celex: str) -> bytes:
+        return formex_bytes
+
+    try:
+        comparison = build_consolidation_oracle(
+            replayed,
+            base_celex=celex,
+            as_of=dated,
+            fetch_consolidation=_fetch,
+        )
+    except ConsolidationAcquisitionFailure as exc:
+        return (
+            None,
+            "unresolved",
+            "consolidation oracle comparison failed closed; baseline unresolved: "
+            f"{exc}",
+        )
+    return (
+        comparison,
+        "compared",
+        "oracle comparison only; consolidation is not the enacted statute; "
+        f"articles={comparison.article_count} divergences={comparison.divergence_count}",
+    )
 
 
 def _witness_hash(nodes: Sequence[EuStructNode]) -> str:
@@ -1131,6 +1003,22 @@ def load_eu_pack_for_check(pack_dir: str | Path) -> Any:
             selection_universe = universe_keys
             selection_universe_root = map_root("selection_universe", universe_keys)
 
+    source_refs: list[str] = []
+    base = layers.get("base")
+    if base is not None:
+        for row in base.rows:
+            body = row.get("object")
+            if not isinstance(body, dict):
+                continue
+            if body.get("schema") != "lawvm.source_manifestation.v1":
+                continue
+            locator = body.get("locator")
+            if not isinstance(locator, dict):
+                continue
+            value = locator.get("value")
+            if isinstance(value, str) and value:
+                source_refs.append(value)
+
     return Pack(
         manifest=manifest,
         layers=layers,
@@ -1138,6 +1026,7 @@ def load_eu_pack_for_check(pack_dir: str | Path) -> Any:
         selection_universe_root=selection_universe_root,
         referenced_hashes={},
         known_schemas=_EU_KNOWN_SCHEMAS,
+        source_refs=tuple(source_refs),
     )
 
 
