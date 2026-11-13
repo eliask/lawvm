@@ -80,8 +80,11 @@ class NonPositiveResolveStatus(StrEnum):
     PAREN_HREF_AGREE = "paren_href_agree"
     """Both the parenthetical and the structural href resolved and agree."""
 
+    DISAGREE = "disagree"
+    """Parenthetical, href, or Table III channels disagree. No address is chosen."""
+
     HREF = "href"
-    """Resolved via the USLM structural href (sole channel, or canonical on disagreement)."""
+    """Resolved via the USLM structural href as the sole classification channel."""
 
     PAREN = "paren"
     """Resolved via the inline ``(N U.S.C. M)`` parenthetical only."""
@@ -714,6 +717,21 @@ def _default_table3_load_diagnostic(
     return diagnostic
 
 
+def _placement_label(label: str) -> str:
+    """Fold dash variants so prose and href name one section label."""
+    return label.translate(str.maketrans("–—‐‑‒", "-----"))
+
+
+def _same_placement(left: LegalAddress, right: LegalAddress) -> bool:
+    """True when two USC paths are the same placement, ignoring dash glyphs."""
+    if len(left.path) != len(right.path):
+        return False
+    return all(
+        kind_a == kind_b and _placement_label(label_a) == _placement_label(label_b)
+        for (kind_a, label_a), (kind_b, label_b) in zip(left.path, right.path, strict=True)
+    )
+
+
 def _annotate_with_table3(
     witness: NonPositiveTargetWitness,
     *,
@@ -723,18 +741,31 @@ def _annotate_with_table3(
 ) -> NonPositiveTargetWitness:
     """Adjudicate an existing-channel witness against a Table III resolution (§1.7).
 
-    The existing govinfo witness (``href``/``paren``) is the chosen address — it is
-    NEVER overwritten by Table III. When Table III also resolved, the two are
-    compared and the witness is re-stamped with a table3 rule id recording the
-    verdict (agree/disagree) plus the Table III audit fields; when Table III is
-    absent the original witness is returned byte-for-byte (backward compatible).
+    Agreement keeps the shared USC address on the witness. Disagreement does not
+    select either channel: the converter href does not win, and Table III does
+    not fill a gap a prior disagreement already withheld. Absent Table III
+    leaves the witness unchanged.
     """
-    if t3_addr is None or witness.address is None:
+    if t3_addr is None:
         return witness
-    agree = witness.address.path == t3_addr.path
+    if witness.address is None:
+        return replace(
+            witness,
+            table3_usckey=t3_usckey,
+            table3_status=t3_status,
+        )
+    if _same_placement(witness.address, t3_addr):
+        return replace(
+            witness,
+            rule_id=RULE_TABLE3_HREF_AGREE,
+            table3_usckey=t3_usckey,
+            table3_status=t3_status,
+        )
     return replace(
         witness,
-        rule_id=RULE_TABLE3_HREF_AGREE if agree else RULE_TABLE3_HREF_DISAGREE,
+        resolve_status=NonPositiveResolveStatus.DISAGREE,
+        rule_id=RULE_TABLE3_HREF_DISAGREE,
+        address=None,
         table3_usckey=t3_usckey,
         table3_status=t3_status,
     )
@@ -788,10 +819,11 @@ def resolve_nonpositive_target(
     shape.
 
     **Agreement adjudication (§1.7):** when Table III AND an existing
-    href/parenthetical both resolve, the two are compared. Agreement -> covered
-    (rule id ``RULE_TABLE3_HREF_AGREE``); disagreement -> the existing witness is
-    kept as the chosen address and the divergence is flagged in the witness
-    (``RULE_TABLE3_HREF_DISAGREE``); neither is silently overwritten.
+    href/parenthetical both resolve, the two are compared. Agreement keeps the
+    shared address on the witness (rule id ``RULE_TABLE3_HREF_AGREE``).
+    Disagreement withholds a chosen address (``RULE_TABLE3_HREF_DISAGREE`` or
+    ``RULE_PAREN_HREF_DISAGREE``). The converter href does not win, and Table
+    III does not break the tie.
 
     Returns a :class:`NonPositiveTargetWitness` whose ``address`` is the resolved
     USC address, or ``None`` with a typed finding rule id when no reachable channel
@@ -836,12 +868,10 @@ def resolve_nonpositive_target(
     if paren_addr is not None and href_addr is not None:
         base_status, base_rule, base_addr = (
             (NonPositiveResolveStatus.PAREN_HREF_AGREE, RULE_PAREN_HREF_AGREE, href_addr)
-            if paren_addr.path == href_addr.path
-            # Disagree: the USLM ref is the converter's editorial landing and is
-            # canonical for *where* the amendment lands; the parenthetical is the
-            # drafter's cite (can be coarser, e.g. section-only). Take the href but
-            # flag the disagreement in the witness so review sees it.
-            else (NonPositiveResolveStatus.HREF, RULE_PAREN_HREF_DISAGREE, href_addr)
+            if _same_placement(paren_addr, href_addr)
+            # Disagree: neither the converter href nor the parenthetical is the
+            # legal write address. Record both channels and withhold a choice.
+            else (NonPositiveResolveStatus.DISAGREE, RULE_PAREN_HREF_DISAGREE, None)
         )
         return _annotate_with_table3(
             NonPositiveTargetWitness(

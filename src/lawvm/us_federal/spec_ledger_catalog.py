@@ -1099,6 +1099,15 @@ _US_RULE_SPECS: dict[str, str] = {
         "codified USC target remains unresolved; the later Public-Law classification "
         "table cannot hijack that subject."
     ),
+    "us_amendatory_nonpositive_code_placement_not_write_target": (
+        "A non-positive parenthetical, href, Table III, or classification landing "
+        "is retained as Code-placement evidence and is not the legal write address; "
+        "the Act coordinate stays the subject and the write is withheld."
+    ),
+    "us_amendatory_nonpositive_channel_disagreement_withheld": (
+        "Non-positive parenthetical, href, and Table III channels disagree, so no "
+        "Code address is chosen and the converter href does not become the write target."
+    ),
     "us_amendatory_strike_insert_structural_unit_list_payload_unresolved": (
         "A structural strike-and-insert list whose quoted payload cannot be paired "
         "one-for-one with the named units remains a typed residual rather than "
@@ -2030,7 +2039,7 @@ _US_RULE_SPECS: dict[str, str] = {
     ),
     "us_nonpositive_target_table3_href_disagree": (
         "Table III and the structural href disagreed on the non-positive-law target "
-        "address — the existing href witness is kept and the disagreement is surfaced."
+        "address — neither address is chosen, and the converter href does not win."
     ),
     "us_nonpositive_target_via_act_name_table3": (
         "A named-act citation was mapped to an originating act key and then resolved "

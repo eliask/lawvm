@@ -577,12 +577,17 @@ def test_chain_typer_does_not_fabricate_a_level_not_present_in_the_href():
 
 def test_nonpositive_target_resolves_via_act_section_resolver():
     # A non-positive title (15 Commerce): the enacted target names a free-standing
-    # Act; the codified address comes from the (N U.S.C. M) paren + structural href.
-    # Routing through the non-positive resolver yields the USC address with a
-    # ``nonpositive_*`` resolution status (paren+href agree here).
-    address, status = _resolve_target("Section 5 of the Securities Act of 1933 (15 U.S.C. 77e)", "/us/usc/t15/s77e")
-    assert address == LegalAddress(path=(("title", "15"), ("section", "77e")))
-    assert status == "nonpositive_paren_href_agree"
+    # Act. The codified address stays on the classification witness and is not
+    # the write address.
+    from lawvm.us_federal.nonpositive import resolve_nonpositive_target
+
+    phrase = "Section 5 of the Securities Act of 1933 (15 U.S.C. 77e)"
+    href = "/us/usc/t15/s77e"
+    address, status = _resolve_target(phrase, href)
+    assert address is None
+    assert status == "nonpositive_code_placement_withheld"
+    witness = resolve_nonpositive_target(target_phrase=phrase, target_href=href)
+    assert witness.address == LegalAddress(path=(("title", "15"), ("section", "77e")))
 
 
 def test_nonpositive_note_only_target_is_held_out_never_guessed():
@@ -599,14 +604,17 @@ def test_nonpositive_note_only_target_is_held_out_never_guessed():
 
 
 def test_nonpositive_irc_single_letter_subsection_typed_by_position():
-    # IRC "(l)" is a SUBSECTION, not a roman-numeral clause "l": the non-positive
-    # resolver types it by nesting position. The positive-law href path would
-    # mis-type it as a clause.
-    address, _status = _resolve_target(
-        "Section 461(l)(1) of the Internal Revenue Code of 1986 (26 U.S.C. 461(l)(1))",
-        "/us/usc/t26/s461/l/1",
-    )
-    assert address == LegalAddress(
+    # IRC "(l)" is a SUBSECTION, not a roman-numeral clause "l". The witness
+    # keeps that USC address; it is not the write target.
+    from lawvm.us_federal.nonpositive import resolve_nonpositive_target
+
+    phrase = "Section 461(l)(1) of the Internal Revenue Code of 1986 (26 U.S.C. 461(l)(1))"
+    href = "/us/usc/t26/s461/l/1"
+    address, status = _resolve_target(phrase, href)
+    assert address is None
+    assert status == "nonpositive_code_placement_withheld"
+    witness = resolve_nonpositive_target(target_phrase=phrase, target_href=href)
+    assert witness.address == LegalAddress(
         path=(
             ("title", "26"),
             ("section", "461"),
@@ -1982,18 +1990,12 @@ def test_nonpositive_href_preserves_direct_amending_subsection_scope() -> None:
     )
     report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42")
     instr = report.instructions[0]
-    expected = LegalAddress(
-        path=(
-            ("title", "42"),
-            ("section", "11302"),
-            ("subsection", "b"),
-        )
+    assert instr.target_address is None
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == (
+        us_amendatory.NONPOSITIVE_CODE_PLACEMENT_NOT_WRITE_TARGET_RULE_ID
     )
-    assert instr.target_address == expected
-    assert instr.operation is not None
-    assert instr.operation.target == expected
-    assert instr.operation.action is StructuralAction.REPLACE
-    assert RULE_EXPLICIT_SUBUNIT_SCOPE in instr.operation.provenance_tags
 
 
 def test_nonpositive_href_without_child_operand_stays_section_scoped() -> None:
@@ -2011,11 +2013,12 @@ def test_nonpositive_href_without_child_operand_stays_section_scoped() -> None:
     )
     report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42")
     instr = report.instructions[0]
-    assert instr.target_address == LegalAddress(
-        path=(("title", "42"), ("section", "11302"))
+    assert instr.target_address is None
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == (
+        us_amendatory.NONPOSITIVE_CODE_PLACEMENT_NOT_WRITE_TARGET_RULE_ID
     )
-    assert instr.operation is not None
-    assert instr.operation.target == instr.target_address
 
 
 def test_explicit_scope_accepts_code_article_parenthetical() -> None:
@@ -3477,20 +3480,20 @@ def test_amend_to_read_refines_typed_child_scope_when_href_stops_at_subsection()
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
         "<content>"
-        '<ref href="/us/usc/t42/s285t/h">Paragraph (1) of section 285t(h) '
-        '(42 U.S.C. 285t(h))</ref>, '
+        '<ref href="/us/usc/t11/s285t/h">Paragraph (1) of section 285t(h) '
+        '(11 U.S.C. 285t(h))</ref>, '
         '<amendingAction type="amend">is amended</amendingAction> to read as follows:'
         '<quotedContent><paragraph><num value="1">“(1) </num>'
         '<content>New paragraph text.</content></paragraph></quotedContent>.'
         "</content></section>"
     )
-    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11").instructions[0]
     assert instr.operation is not None
     assert instr.action == "amend_to_read"
     assert instr.operation.action is StructuralAction.REPLACE
     assert instr.operation.target == LegalAddress(
         path=(
-            ("title", "42"),
+            ("title", "11"),
             ("section", "285t"),
             ("subsection", "h"),
             ("paragraph", "1"),
@@ -3508,16 +3511,16 @@ def test_amend_to_read_does_not_refine_surface_child_without_typed_payload():
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
         "<content>"
-        '<ref href="/us/usc/t42/s285t/h">Paragraph (1) of section 285t(h) '
-        '(42 U.S.C. 285t(h))</ref>, '
+        '<ref href="/us/usc/t11/s285t/h">Paragraph (1) of section 285t(h) '
+        '(11 U.S.C. 285t(h))</ref>, '
         '<amendingAction type="amend">is amended</amendingAction> to read as follows:'
         '<quotedContent>“(1) New paragraph text.”</quotedContent>.'
         "</content></section>"
     )
-    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11").instructions[0]
     assert instr.operation is not None
     assert instr.operation.target == LegalAddress(
-        path=(("title", "42"), ("section", "285t"), ("subsection", "h"))
+        path=(("title", "11"), ("section", "285t"), ("subsection", "h"))
     )
     assert RULE_AMEND_TO_READ_TYPED_CHILD_SCOPE not in instr.operation.provenance_tags
 
@@ -3530,14 +3533,14 @@ def test_amend_to_read_recovers_chapeau_after_quoted_act_title():
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
         "<content>"
-        '<ref href="/us/usc/t2/s1802">The first section of the Act entitled '
-        '“An Act to fix the annual rates of pay” (2 U.S.C. 1802)</ref> '
+        '<ref href="/us/usc/t11/s1802">The first section of the Act entitled '
+        '“An Act to fix the annual rates of pay” (11 U.S.C. 1802)</ref> '
         '<amendingAction type="amend">is amended</amendingAction> '
         'to read as follows:<quotedContent>SECTION 1. COMPENSATION. '
         '“The compensation is fixed by this Act.”</quotedContent>.'
         "</content></section>"
     )
-    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="2").instructions[0]
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11").instructions[0]
     assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
     assert instr.action == "amend_to_read"
     assert instr.witness_rule_id == RULE_AMEND_TO_READ
@@ -3610,18 +3613,18 @@ def test_amend_as_follows_single_matching_payload_lowers_to_replace():
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
         "<content>"
-        '<ref href="/us/usc/t42/s1862o–12/a">Section 7033(a) of the America COMPETES Act</ref> '
+        '<ref href="/us/usc/t11/s1862o–12/a">Section 7033(a) of the America COMPETES Act</ref> '
         '<amendingAction type="amend">is amended</amendingAction> as follows:'
         '<quotedContent><subsection><num value="a">“(a) </num>'
         '<heading>In General.—</heading><content>The Director shall award grants.”'
         '</content></subsection></quotedContent>.</content></section>'
     )
-    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11").instructions[0]
     assert instr.action == "amend_as_follows"
     assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
     assert instr.target_address == LegalAddress(
         path=(
-            ("title", "42"),
+            ("title", "11"),
             ("section", "1862o–12"),
             ("subsection", "a"),
         )
@@ -3639,13 +3642,13 @@ def test_amend_as_follows_mismatched_payload_stays_unrecognized():
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
         "<content>"
-        '<ref href="/us/usc/t42/s1862o–12/a">Section 7033(a) of the America COMPETES Act</ref> '
+        '<ref href="/us/usc/t11/s1862o–12/a">Section 7033(a) of the America COMPETES Act</ref> '
         '<amendingAction type="amend">is amended</amendingAction> as follows:'
         '<quotedContent><subsection><num value="b">“(b) </num>'
         '<heading>Wrong target.—</heading><content>The Director shall award grants.”'
         '</content></subsection></quotedContent>.</content></section>'
     )
-    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11").instructions[0]
     assert instr.action == "unknown"
     assert instr.operation is None
     assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
@@ -3722,13 +3725,13 @@ def test_amend_to_read_projects_matching_statutes_at_large_catchline():
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
         "<content>Section 15 of such Act ("
-        '<ref href="/us/usc/t50/s98h-6">50 U.S.C. 98h–6</ref>) '
+        '<ref href="/us/usc/t11/s98h-6">11 U.S.C. 98h–6</ref>) '
         '<amendingAction type="amend">is amended</amendingAction> to read as follows:'
         '<quotedContent>SEC. 15. DEVELOPMENT AND CONSERVATION OF RELIABLE '
         'SOURCES.“(a) Duties.—The Manager shall act.”</quotedContent>.</content>'
         "</section>"
     )
-    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="50").instructions[0]
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11").instructions[0]
     assert instr.instruction_status == "accepted"
     assert instr.operation is not None
     assert instr.operation.action is StructuralAction.REPLACE
@@ -3784,13 +3787,13 @@ def test_amend_to_read_catchline_projection_requires_matching_source_section():
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
         "<content>Section 16 of such Act ("
-        '<ref href="/us/usc/t50/s98h-6">50 U.S.C. 98h–6</ref>) '
+        '<ref href="/us/usc/t11/s98h-6">11 U.S.C. 98h–6</ref>) '
         '<amendingAction type="amend">is amended</amendingAction> to read as follows:'
         '<quotedContent>SEC. 15. DEVELOPMENT AND CONSERVATION OF RELIABLE '
         'SOURCES.“(a) Duties.—The Manager shall act.”</quotedContent>.</content>'
         "</section>"
     )
-    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="50").instructions[0]
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11").instructions[0]
     assert instr.operation is not None
     assert instr.operation.payload is not None
     assert instr.operation.payload.text.startswith("SEC. 15. DEVELOPMENT")
@@ -4392,13 +4395,13 @@ def test_named_act_target_uses_grounded_table3_lane_when_refs_are_flattened(
     )
     report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="15")
     instr = report.instructions[0]
-    assert instr.target_address == LegalAddress(
-        path=(("title", "15"), ("section", "77e"))
+    assert instr.target_address is None
+    assert instr.operation is None
+    assert instr.instruction_status == "unsupported"
+    assert instr.finding is not None
+    assert instr.finding.rule_id == (
+        us_amendatory.NONPOSITIVE_CODE_PLACEMENT_NOT_WRITE_TARGET_RULE_ID
     )
-    assert instr.instruction_status == "accepted"
-    assert instr.finding is None
-    assert instr.operation is not None
-    assert "target_resolution:nonpositive_act_name_table3" in instr.operation.provenance_tags
 
 
 def test_named_act_target_uses_explicit_public_law_table3_key_without_registry(
@@ -4438,13 +4441,13 @@ def test_named_act_target_uses_explicit_public_law_table3_key_without_registry(
     )
     report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="15")
     instr = report.instructions[0]
-    assert instr.target_address == LegalAddress(
-        path=(("title", "15"), ("section", "777"))
+    assert instr.target_address is None
+    assert instr.operation is None
+    assert instr.instruction_status == "unsupported"
+    assert instr.finding is not None
+    assert instr.finding.rule_id == (
+        us_amendatory.NONPOSITIVE_CODE_PLACEMENT_NOT_WRITE_TARGET_RULE_ID
     )
-    assert instr.instruction_status == "accepted"
-    assert instr.finding is None
-    assert instr.operation is not None
-    assert "target_resolution:nonpositive_act_name_table3" in instr.operation.provenance_tags
 
 
 def test_named_act_table3_root_does_not_authorize_child_strike_scope(
@@ -5096,8 +5099,8 @@ def test_structural_strike_insert_range_partial_payload_repeals_omitted_members(
     # Source witness: PL 116-260 §1011(a) / 42 U.S.C. §6872.
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
-        '<content><ref href="/us/usc/t42/s6872">Section 422 of the Energy '
-        'Conservation and Production Act (42 U.S.C. 6872)</ref>, '
+        '<content><ref href="/us/usc/t11/s6872">Section 422 of the Energy '
+        'Conservation and Production Act (11 U.S.C. 6872)</ref>, '
         '<amendingAction type="amend">is amended</amendingAction> by '
         '<amendingAction type="delete">striking</amendingAction> paragraphs '
         '(1) through (3) and <amendingAction type="insert">inserting</amendingAction> '
@@ -5106,7 +5109,7 @@ def test_structural_strike_insert_range_partial_payload_repeals_omitted_members(
         '<paragraph><num value="2">“(2) </num><content>second new.</content></paragraph>'
         '</quotedContent>.</content></section>'
     )
-    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42")
+    report = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11")
     instr = _accepted_instr(report)
     assert instr.witness_rule_id == RULE_STRIKE_INSERT_UNIT_RANGE_PARTIAL_PAYLOAD
     ops = report.operations()
@@ -5116,9 +5119,9 @@ def test_structural_strike_insert_range_partial_payload_repeals_omitted_members(
         StructuralAction.REPEAL,
     ]
     assert [str(op.target) for op in ops] == [
-        "title:42/section:6872/paragraph:1",
-        "title:42/section:6872/paragraph:2",
-        "title:42/section:6872/paragraph:3",
+        "title:11/section:6872/paragraph:1",
+        "title:11/section:6872/paragraph:2",
+        "title:11/section:6872/paragraph:3",
     ]
     assert {op.group_id for op in ops} == {f"us_compound_{instr.instruction_id}"}
     assert all(RULE_COMPOUND_GROUP_ATOMIC in op.provenance_tags for op in ops)
@@ -5133,8 +5136,8 @@ def test_structural_strike_insert_range_partial_payload_rejects_out_of_order_sub
     # pairing; preserve the existing typed payload residual.
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
-        '<content><ref href="/us/usc/t42/s6872">Section 422 of the Energy '
-        'Conservation and Production Act (42 U.S.C. 6872)</ref>, '
+        '<content><ref href="/us/usc/t11/s6872">Section 422 of the Energy '
+        'Conservation and Production Act (11 U.S.C. 6872)</ref>, '
         '<amendingAction type="amend">is amended</amendingAction> by '
         '<amendingAction type="delete">striking</amendingAction> paragraphs '
         '(1) through (3) and <amendingAction type="insert">inserting</amendingAction> '
@@ -5143,7 +5146,7 @@ def test_structural_strike_insert_range_partial_payload_rejects_out_of_order_sub
         '<paragraph><num value="1">“(1) </num><content>first new.</content></paragraph>'
         '</quotedContent>.</content></section>'
     )
-    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11").instructions[0]
     assert instr.operation is None
     assert instr.extra_operations == ()
     assert instr.finding is not None
@@ -8536,14 +8539,14 @@ def test_insert_at_end_new_subunit_requires_matching_typed_payload_child():
     # and the host target is the materialization boundary.
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
-        '<content><ref href="/us/usc/t42/s1395y/b/5">Section 1862(b)(5) of the '
+        '<content><ref href="/us/usc/t11/s1395y/b/5">Section 1862(b)(5) of the '
         'Social Security Act</ref>, <amendingAction type="amend">is amended</amendingAction>'
         ' by <amendingAction type="insert">inserting</amendingAction> at the end the '
         'following new subparagraph:<quotedContent><subparagraph><num value="E">“(E) '
         'End date.—The provisions of this paragraph shall not apply.”</num></subparagraph>'
         '</quotedContent>.</content></section>'
     )
-    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11").instructions[0]
     assert instr.action == "insert_after"
     assert instr.instruction_status is us_amendatory.USInstructionStatus.ACCEPTED
     assert instr.witness_rule_id == RULE_INSERT_AT_END_NEW_SUBUNIT
@@ -8552,7 +8555,7 @@ def test_insert_at_end_new_subunit_requires_matching_typed_payload_child():
     assert op is not None
     expected = LegalAddress(
         path=(
-            ("title", "42"),
+            ("title", "11"),
             ("section", "1395y"),
             ("subsection", "b"),
             ("paragraph", "5"),
@@ -8565,7 +8568,7 @@ def test_insert_at_end_new_subunit_requires_matching_typed_payload_child():
     assert op.payload.children[0].kind is IRNodeKind.SUBPARAGRAPH
     assert op.payload.children[0].label == "E"
     before = synthetic_usc_section(
-        title=42,
+        title=11,
         section="1395y",
         text="(b) (5) Existing paragraph.",
     )
@@ -8579,13 +8582,13 @@ def test_insert_at_end_new_subunit_requires_matching_typed_payload_child():
 def test_insert_at_end_new_subunit_mismatched_payload_stays_residual():
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
-        '<content><ref href="/us/usc/t42/s1395y/b/5">Section 1862(b)(5) of the '
+        '<content><ref href="/us/usc/t11/s1395y/b/5">Section 1862(b)(5) of the '
         'Social Security Act</ref>, <amendingAction type="amend">is amended</amendingAction>'
         ' by <amendingAction type="insert">inserting</amendingAction> at the end the '
         'following new subparagraph:<quotedContent><paragraph><num value="E">“(E) '
         'Not a subparagraph payload.”</num></paragraph></quotedContent>.</content></section>'
     )
-    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11").instructions[0]
     assert instr.action == "insert_after"
     assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
     assert instr.operation is None
@@ -10559,14 +10562,14 @@ def test_redesignate_with_bare_added_by_public_law_lineage_is_typed():
     # a strict-rejectable witness.
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
-        '<content><ref href="/us/usc/t42/s1395w-4/m">Subsection (m) of section '
-        '1395w–4 of title 42, United States Code</ref>, '
+        '<content><ref href="/us/usc/t11/s1395w-4/m">Subsection (m) of section '
+        '1395w–4 of title 11, United States Code</ref>, '
         '<amendingAction type="amend">is amended</amendingAction> by '
         '<amendingAction type="redesignate">redesignating</amendingAction> '
         'paragraph (7) added by section 10327(a) of Public Law 111–148 as paragraph '
         '(8);</content></section>'
     )
-    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11").instructions[0]
     assert instr.instruction_status == "accepted"
     assert instr.operation is not None
     assert instr.operation.action is StructuralAction.RENUMBER
@@ -11550,20 +11553,16 @@ def test_real_pl116_283_excerpt_lowers_redesignation_without_respectively_comma(
     instr = next(
         i for i in report.instructions if i.instruction_id.endswith("/s8502/a/2/A")
     )
-    assert instr.instruction_status == us_amendatory.USInstructionStatus.ACCEPTED
-    assert instr.finding is None
-    assert instr.operation is not None
-    ops = (instr.operation, *instr.extra_operations)
-    assert len(ops) == 5
-    assert {str(op.target) for op in ops} == {
-        f"title:33/section:1902/subsection:{letter}"
-        for letter in "efghi"
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id in {
+        us_amendatory.NONPOSITIVE_CODE_PLACEMENT_NOT_WRITE_TARGET_RULE_ID,
+        us_amendatory.TARGET_UNRESOLVED_FINDING_RULE_ID,
     }
-    assert {str(op.destination) for op in ops} == {
-        f"title:33/section:1902/subsection:{letter}"
-        for letter in "fghij"
-    }
-    assert all(op.witness_rule_id == RULE_REDESIGNATE_RANGE for op in ops)
+    assert not any(
+        op.target.path[:2] == (("title", "33"), ("section", "1902"))
+        for op in report.operations()
+    )
 
 
 def test_real_pl116_283_excerpt_lowers_explicit_parent_redesignation_scope():
@@ -12264,9 +12263,9 @@ def test_real_pl116_260_typed_end_placement_families_lower():
 
 
 def test_real_pl116_283_excerpt_lowers_singular_redesignation_with_lineage_marker():
-    # Exact USLM excerpt from PL 116-283 §1716(a)(1)(D).  The surrounding
-    # paragraph was already redesignated by §1716(a)(1)(A); this later
-    # singular relabel is still an executable paragraph (7)->(8) operation.
+    # Exact USLM excerpt from PL 116-283 §1716(a)(1)(D). The Act paragraph
+    # redesignation is not written onto 6 U.S.C. 659. The action family stays
+    # redesignation; there is no Act-keyed tree to receive a RENUMBER.
     report = lower_plaw_amendatory(
         _read("PLAW-116publ283-s1716a1D.xml"),
         proof_title="6",
@@ -12274,13 +12273,17 @@ def test_real_pl116_283_excerpt_lowers_singular_redesignation_with_lineage_marke
     instr = next(
         i for i in report.instructions if i.instruction_id.endswith("/s1716/a/1/D")
     )
-    assert instr.instruction_status == us_amendatory.USInstructionStatus.ACCEPTED
-    assert instr.finding is None
-    assert instr.operation is not None
-    assert instr.operation.action is StructuralAction.RENUMBER
-    assert str(instr.operation.target) == "title:6/section:659/subsection:a/paragraph:7"
-    assert str(instr.operation.destination) == "title:6/section:659/subsection:a/paragraph:8"
-    assert instr.witness_rule_id == us_amendatory.RULE_REDESIGNATE
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id in {
+        us_amendatory.NONPOSITIVE_CODE_PLACEMENT_NOT_WRITE_TARGET_RULE_ID,
+        us_amendatory.TARGET_UNRESOLVED_FINDING_RULE_ID,
+    }
+    assert not any(
+        op.action is StructuralAction.RENUMBER
+        and op.target.path[:2] == (("title", "6"), ("section", "659"))
+        for op in report.operations()
+    )
 
 
 def test_real_pl116_283_heading_amendment_ignores_historical_redesignated_context():
@@ -12967,10 +12970,42 @@ def test_classification_table_fallback_resolves_bare_section_target() -> None:
                 pl_congress=116,
                 pl_number=900,
                 pl_section="1",
-                usc_title=15,
+                usc_title=18,
                 usc_section="777",
             )
         ]
+    )
+    report = lower_plaw_amendatory(
+        _synthetic_plaw(body),
+        statute_id="PL 116-900",
+        proof_title="18",
+        classification_index=classification,
+    )
+    instr = report.instructions[0]
+    assert instr.instruction_status == "accepted"
+    assert instr.target_address == LegalAddress(
+        path=(("title", "18"), ("section", "777"))
+    )
+    assert instr.finding is None
+    assert instr.operation is not None
+    assert instr.operation.target == instr.target_address
+    assert "target_resolution:classification_table" in instr.operation.provenance_tags
+
+
+def test_classification_table_nonpositive_landing_is_not_a_write() -> None:
+    from lawvm.us_federal.classification_tables import (
+        ClassificationEntry,
+        ClassificationIndex,
+    )
+
+    body = (
+        '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
+        "<content>Section 7 is amended by "
+        '<amendingAction type="delete">striking</amendingAction> '
+        '“<quotedText>old</quotedText>”.</content></section>'
+    )
+    classification = ClassificationIndex(
+        [ClassificationEntry(116, 900, "1", 15, "777")]
     )
     report = lower_plaw_amendatory(
         _synthetic_plaw(body),
@@ -12979,13 +13014,12 @@ def test_classification_table_fallback_resolves_bare_section_target() -> None:
         classification_index=classification,
     )
     instr = report.instructions[0]
-    assert instr.instruction_status == "accepted"
-    assert instr.target_address == LegalAddress(
-        path=(("title", "15"), ("section", "777"))
+    assert instr.target_address is None
+    assert instr.operation is None
+    assert instr.finding is not None
+    assert instr.finding.rule_id == (
+        us_amendatory.NONPOSITIVE_CODE_PLACEMENT_NOT_WRITE_TARGET_RULE_ID
     )
-    assert instr.finding is None
-    assert instr.operation is not None
-    assert "target_resolution:classification_table" in instr.operation.provenance_tags
 
 
 def test_classification_table_ambiguity_stays_unresolved() -> None:
@@ -16479,26 +16513,26 @@ def test_compound_punct_word_children_hold_out_mixed_action_family():
 
 
 def test_insert_node_after_section_with_paren_qualifier_lowers_to_insert_op():
-    # "inserting after section 5 (16 U.S.C. 2103a) the following: <block>" — the
+    # "inserting after section 5 (11 U.S.C. 2103a) the following: <block>" — the
     # parenthetical qualifier between the anchor label and "the following"
     # previously blocked the regex and the instruction silently fell to
     # `us_amendatory_insert_after_missing_operands`. The qualifier is now
     # tolerated as a single parenthesised group. Source witness: PL 108-148
-    # §302 (16 U.S.C. 2103a → new §2103b Watershed Forestry Assistance Program).
+    # §302 (11 U.S.C. 2103a → new §2103b Watershed Forestry Assistance Program).
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
-        '<content><ref href="/us/usc/t16/s2103a">Section 5 of the Cooperative Forestry '
-        'Assistance Act of 1978 (16 U.S.C. 2103a)</ref>, '
+        '<content><ref href="/us/usc/t11/s2103a">Section 5 of the Cooperative Forestry '
+        'Assistance Act of 1978 (11 U.S.C. 2103a)</ref>, '
         '<amendingAction type="amend">is amended</amendingAction> '
         'by <amendingAction type="insert">inserting</amendingAction> after section 5 '
-        '(16 U.S.C. 2103a) the following:'
+        '(11 U.S.C. 2103a) the following:'
         '<quotedContent><section><num value="6">“SEC. 6. WATERSHED FORESTRY ASSISTANCE '
         'PROGRAM.</num><content>(a) Definition of Nonindustrial Private Forest Land.—In '
         "this section, the term 'nonindustrial private forest land' means...</content>"
         '</section></quotedContent>.</content></section>'
     )
     report = lower_plaw_amendatory(
-        _synthetic_plaw_with_title("To amend title 16, United States Code, ...", body)
+        _synthetic_plaw_with_title("To amend title 11, United States Code, ...", body)
     )
     instr = report.instructions[0]
     # Critical: must lower to a typed INSERT op (RULE_INSERT_NODE_AFTER), not
@@ -16510,8 +16544,8 @@ def test_insert_node_after_section_with_paren_qualifier_lowers_to_insert_op():
     # Anchor: target IS section 2103a itself (the parent of section 5 in title:16).
     # When address.path[-1][0] == "section" (here: s2103a), the anchor_addr is
     # the resolved target (the section being inserted after), NOT
-    # ``title:16/section:2103a/section:5`` (which would nest a section inside a section).
-    assert op.anchor == LegalAddress(path=(("title", "16"), ("section", "2103a")))
+    # ``title:11/section:2103a/section:5`` (which would nest a section inside a section).
+    assert op.anchor == LegalAddress(path=(("title", "11"), ("section", "2103a")))
 
 
 def test_insert_node_after_section_of_such_title_lowers_to_anchored_insert():
@@ -17092,13 +17126,13 @@ def test_noncanonical_sentence_anchor_insert_forms_stay_typed_findings():
     for clause in forms:
         body = (
             '<section identifier="/us/pl/116/900/s1"><num>1.</num><content>'
-            '<ref href="/us/usc/t42/s1395aa">Section 1864 of title 42, United States Code</ref>, '
+            '<ref href="/us/usc/t11/s1395aa">Section 1864 of title 11, United States Code</ref>, '
             '<amendingAction type="amend">is amended</amendingAction> by '
             f'<amendingAction type="insert">inserting</amendingAction> {clause}'
             "</content></section>"
         )
         instr = lower_plaw_amendatory(
-            _synthetic_plaw(body), proof_title="42"
+            _synthetic_plaw(body), proof_title="11"
         ).instructions[0]
         assert instr.instruction_status is us_amendatory.USInstructionStatus.UNSUPPORTED
         assert instr.operation is None
@@ -17212,14 +17246,14 @@ def test_flush_sentence_insert_after_stays_typed_finding():
     body = (
         '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
         "<content>"
-        '<ref href="/us/usc/t42/s1395x/iii/3/C">Section 1861(iii)(3)(C) of the '
-        'Social Security Act (42 U.S.C. 1395x(iii)(3)(C))</ref> is amended by '
+        '<ref href="/us/usc/t11/s1395x/iii/3/C">Section 1861(iii)(3)(C) of the '
+        'Social Security Act (11 U.S.C. 1395x(iii)(3)(C))</ref> is amended by '
         '<amendingAction type="insert">inserting</amendingAction> after clause (ii) '
         'the following flush sentence: “<quotedText>Clause (ii) shall not apply '
         'to a self-administered drug or biological.</quotedText>”.'
         "</content></section>"
     )
-    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11").instructions[0]
     assert instr.action == "insert_after"
     assert instr.operation is None
     assert instr.finding is not None
@@ -17235,13 +17269,13 @@ def test_flush_sentence_strike_stays_typed_finding():
     body = (
         '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
         "<content>"
-        '<ref href="/us/usc/t42/s1395x/iii/3">Section 1861(iii)(3) of the '
-        'Social Security Act (42 U.S.C. 1395x(iii)(3))</ref> is amended by '
+        '<ref href="/us/usc/t11/s1395x/iii/3">Section 1861(iii)(3) of the '
+        'Social Security Act (11 U.S.C. 1395x(iii)(3))</ref> is amended by '
         '<amendingAction type="delete">striking</amendingAction> the flush sentence '
         'after subparagraph (B).'
         "</content></section>"
     )
-    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11").instructions[0]
     assert instr.action == "strike"
     assert instr.operation is None
     assert instr.finding is not None
@@ -17925,8 +17959,8 @@ def test_strike_insert_punctuation_word_honors_explicit_occurrence():
     body = (
         '<section identifier="/us/pl/116/900/s1" role="instruction"><num>1.</num>'
         "<content>"
-        '<ref href="/us/usc/t22/s9214">Section 104 of the North Korea Sanctions '
-        'and Policy Enhancement Act (22 U.S.C. 9214)</ref>, '
+        '<ref href="/us/usc/t11/s9214">Section 104 of the North Korea Sanctions '
+        'and Policy Enhancement Act (11 U.S.C. 9214)</ref>, '
         '<amendingAction type="amend">is amended</amendingAction> by '
         '<amendingAction type="delete">striking</amendingAction> '
         '“<quotedText>or</quotedText>” the first place it appears and '
@@ -17936,10 +17970,10 @@ def test_strike_insert_punctuation_word_honors_explicit_occurrence():
     instr = _accepted_instr(
         lower_plaw_amendatory(
             _synthetic_plaw_with_title(
-                "To amend title 22, United States Code, and for other purposes.",
+                "To amend title 11, United States Code, and for other purposes.",
                 body,
             ),
-            proof_title="22",
+            proof_title="11",
         )
     )
     assert instr.action == "strike_insert_punct_word"
@@ -17953,7 +17987,7 @@ def test_strike_insert_punctuation_word_honors_explicit_occurrence():
     assert patch.replacement == ","
 
     section = synthetic_usc_section(
-        title=22,
+        title=11,
         section="9214",
         text="(d) or one; or two.",
     )
@@ -19055,15 +19089,15 @@ def test_real_pl114_22_nested_parenthetical_section_redesignate_lowers():
 
 
 def test_section_level_redesignate_renumber_strips_usc_citation():
-    # 'redesignating section 514 (42 U.S.C. 13264) as section 515' — the
+    # 'redesignating section 514 (11 U.S.C. 13264) as section 515' — the
     # parenthetical U.S.C. cite is a provenance annotation, NOT an operand.
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
-        '<content><ref href="/us/usc/t42/s13264">Section 514 (42 U.S.C. 13264) '
-        'of title 42, United States Code</ref>, <amendingAction type="amend">is '
+        '<content><ref href="/us/usc/t11/s13264">Section 514 (11 U.S.C. 13264) '
+        'of title 11, United States Code</ref>, <amendingAction type="amend">is '
         'amended</amendingAction> by <amendingAction type="redesignate">'
         'redesignating</amendingAction> <amendingAction type="redesignate">'
-        'section 514</amendingAction> (42 U.S.C. 13264) as section '
+        'section 514</amendingAction> (11 U.S.C. 13264) as section '
         '<amendingAction type="redesignate">515</amendingAction>; and'
         "</content></section>"
     )
@@ -19083,10 +19117,10 @@ def test_section_level_redesignate_renumber_multi_pair():
     # 108-159 §241.
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
-        '<content><ref href="/us/usc/t15/s1681">Title 15, United States Code</ref>, '
+        '<content><ref href="/us/usc/t11/s1681">Title 11, United States Code</ref>, '
         '<amendingAction type="amend">is amended</amendingAction> by '
         '<amendingAction type="redesignate">redesignating</amendingAction> '
-        'sections 624 (15 U.S.C. 1681t), 625 (15 U.S.C. 1681u), and 626 (15 U.S.C. 6181v) '
+        'sections 624 (11 U.S.C. 1681t), 625 (11 U.S.C. 1681u), and 626 (11 U.S.C. 6181v) '
         'as sections 625, 626, and 627, respectively; and'
         "</content></section>"
     )
@@ -19106,16 +19140,16 @@ def test_section_level_redesignate_renumber_multi_pair():
 
 def test_section_level_redesignate_shared_usc_citation_lowers_in_source_order():
     # PL 114-201 §401(a)(1) carries one citation for both source sections:
-    # ``sections 432 and 433 (42 U.S.C. 11387, 11388)``.
+    # ``sections 432 and 433 (11 U.S.C. 11387, 11388)``.
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
-        '<content><ref href="/us/usc/t42/s11387">42 U.S.C. 11387</ref>, '
+        '<content><ref href="/us/usc/t11/s11387">11 U.S.C. 11387</ref>, '
         '<amendingAction type="amend">is amended</amendingAction>'
         ' by <amendingAction type="redesignate">redesignating</amendingAction> '
-        'sections 432 and 433 (42 U.S.C. 11387, 11388) as sections 433 and 434, '
+        'sections 432 and 433 (11 U.S.C. 11387, 11388) as sections 433 and 434, '
         'respectively; and</content></section>'
     )
-    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11").instructions[0]
     assert instr.finding is None
     assert instr.operation is not None
     ops = (instr.operation, *instr.extra_operations)
@@ -19130,13 +19164,13 @@ def test_section_level_redesignate_shared_usc_citation_lowers_in_source_order():
 def test_section_level_redesignate_malformed_shared_usc_citation_stays_residual():
     body = (
         '<section identifier="/us/pl/116/900/s1"><num value="1">SEC. 1. </num>'
-        '<content><ref href="/us/usc/t42/s11387">42 U.S.C. 11387</ref>, '
+        '<content><ref href="/us/usc/t11/s11387">11 U.S.C. 11387</ref>, '
         '<amendingAction type="amend">is amended</amendingAction>'
         ' by <amendingAction type="redesignate">redesignating</amendingAction> '
-        'sections 432 and 433 (42 U.S.C. 11387,) as sections 433 and 434, '
+        'sections 432 and 433 (11 U.S.C. 11387,) as sections 433 and 434, '
         'respectively; and</content></section>'
     )
-    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="42").instructions[0]
+    instr = lower_plaw_amendatory(_synthetic_plaw(body), proof_title="11").instructions[0]
     assert instr.operation is None
     assert instr.finding is not None
     assert instr.finding.rule_id == us_amendatory.UNRECOGNIZED_REDESIGNATE_FINDING_RULE_ID

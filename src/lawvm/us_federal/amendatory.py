@@ -792,6 +792,18 @@ NAMED_ACT_TARGET_UNRESOLVED_FINDING_RULE_ID = (
 NAMED_ACT_SUBUNIT_SCOPE_UNPROVEN_FINDING_RULE_ID = (
     "us_amendatory_named_act_subunit_scope_unproven"
 )
+# A parenthetical, converter href, Table III row, or non-positive classification
+# slot is evidence of Code placement. It is not the legal write address. The
+# Act coordinate stays the subject; there is no Act-keyed tree to receive the
+# write, so the instruction is withheld rather than applied to the USC section.
+NONPOSITIVE_CODE_PLACEMENT_NOT_WRITE_TARGET_RULE_ID = (
+    "us_amendatory_nonpositive_code_placement_not_write_target"
+)
+# Parenthetical, href, and Table III disagreed. The converter href is not
+# selected, and no Code slot becomes the write address.
+NONPOSITIVE_CHANNEL_DISAGREEMENT_WITHHELD_RULE_ID = (
+    "us_amendatory_nonpositive_channel_disagreement_withheld"
+)
 NON_TITLE_TARGET_RULE_ID = "us_amendatory_target_non_us_code"
 # A strike-and-insert that also splices a whole new structural node is a positional
 # compound (multiple end-of-paragraph conjunction edits + a block add) that a single
@@ -5812,6 +5824,86 @@ def _extract_pl_section_from_instruction_id(instruction_id: str, statute_id: str
     return m.group(1)
 
 
+def _usc_label_key(label: str) -> str:
+    """Fold dash variants so a prose en-dash and an href hyphen name one section."""
+    return label.translate(str.maketrans("–—‐‑‒", "-----"))
+
+
+def _same_usc_section(left: LegalAddress, right: LegalAddress) -> bool:
+    """True when two addresses name the same title and section."""
+    return (
+        len(left.path) >= 2
+        and len(right.path) >= 2
+        and left.path[0] == right.path[0]
+        and _usc_label_key(left.path[1][1]) == _usc_label_key(right.path[1][1])
+    )
+
+
+def _phrase_names_enacted_title(phrase: str, title: str) -> bool:
+    """True when the unit's own words name ``of title N``."""
+    return (
+        re.search(rf"\bof\s+title\s+{re.escape(title)}\b", phrase, re.IGNORECASE)
+        is not None
+    )
+
+
+def _nonpositive_code_placement_resolution(
+    *,
+    target_phrase: str,
+    target_href: str,
+    raw_prefix: str,
+    witness: Any,
+) -> tuple[LegalAddress | None, str]:
+    """Keep an enacted Code cite; withhold a classification placement.
+
+    An enacted ``of title N`` cite whose section matches the classification
+    witness stays the write subject, including congressional redesignation.
+    A parenthetical, converter href, or Table III address with no such cite is
+    not stored on the operation. Disagreeing channels withhold; the href does
+    not replace a different enacted section.
+    """
+    from lawvm.us_federal import nonpositive
+
+    if witness.resolve_status is nonpositive.NonPositiveResolveStatus.NOTE_ONLY:
+        return None, "unresolved"
+    channels_disagree = (
+        witness.resolve_status is nonpositive.NonPositiveResolveStatus.DISAGREE
+        or witness.rule_id
+        in (
+            nonpositive.RULE_PAREN_HREF_DISAGREE,
+            nonpositive.RULE_TABLE3_HREF_DISAGREE,
+        )
+    )
+    if channels_disagree:
+        return None, "nonpositive_channels_disagree"
+    enacted = parse_usc_target_phrase(target_phrase) if target_phrase else None
+    witness_title = ""
+    if witness.address is not None and witness.address.path:
+        witness_title = witness.address.path[0][1]
+    enacted_title_cite = bool(
+        witness_title
+        and target_phrase
+        and _phrase_names_enacted_title(target_phrase, witness_title)
+    )
+    if witness.address is not None and enacted_title_cite and (
+        enacted is None or _same_usc_section(enacted, witness.address)
+    ):
+        refined, _ = _direct_singular_subunit_anchor(witness.address, raw_prefix)
+        href_addr = parse_usc_target_href(target_href) if target_href else None
+        if href_addr is not None and href_addr.path == refined.path:
+            return refined, "prose_href_agree"
+        return refined, "prose"
+    if (
+        enacted is not None
+        and witness.address is not None
+        and not _same_usc_section(enacted, witness.address)
+    ):
+        return None, "nonpositive_channels_disagree"
+    if witness.address is not None:
+        return None, "nonpositive_code_placement_withheld"
+    return None, "unresolved"
+
+
 def _resolve_target(
     target_phrase: str,
     target_href: str,
@@ -5929,13 +6021,15 @@ def _resolve_target(
             act_key=statute_id,
             act_section=t3_act_section,
         )
-        if witness.address is not None:
-            refined, _ = _direct_singular_subunit_anchor(witness.address, raw_prefix)
-            return refined, f"nonpositive_{witness.resolve_status}"
-        # No codified channel for this non-positive target (note-only / unmapped):
-        # held out as the uncodified residual, never guessed onto a section or
-        # container through the positive-law target parser.
-        return None, "unresolved"
+        # The USC address stays on the witness. An enacted "section X of title N"
+        # remains the write subject; a parenthetical/href/Table III placement does
+        # not, and a channel disagreement does not let the converter href win.
+        return _nonpositive_code_placement_resolution(
+            target_phrase=target_phrase,
+            target_href=target_href,
+            raw_prefix=raw_prefix,
+            witness=witness,
+        )
 
     prose_addr = parse_usc_target_phrase(target_phrase) if target_phrase else None
     href_addr = parse_usc_target_href(target_href) if target_href else None
@@ -6118,12 +6212,12 @@ def _resolve_target(
                     act_key=statute_id,
                     act_section=t3_act_section,
                 )
-                if witness.address is not None:
-                    refined, _ = _direct_singular_subunit_anchor(
-                        witness.address, raw_prefix
-                    )
-                    return refined, f"nonpositive_{witness.resolve_status}"
-                return None, "unresolved"
+                return _nonpositive_code_placement_resolution(
+                    target_phrase=raw_prefix,
+                    target_href="",
+                    raw_prefix=raw_prefix,
+                    witness=witness,
+                )
             return _refine_with_subunit_scope_anchor(direct_from_raw, raw_prefix), "prose"
 
     # (3.75) Named-act target without a converter USC ref/parenthetical. Some
@@ -6132,8 +6226,9 @@ def _resolve_target(
     # ``target_href``. The existing non-positive resolver owns the grounded
     # act-name -> Table III lane; invoke it only on the unquoted target prefix so
     # a named Act inside a struck/inserted payload cannot hijack the target. A
-    # missing/ambiguous registry or Table III row remains unresolved, while a
-    # unique classified row returns its witnessed USC address and provenance.
+    # missing/ambiguous registry or Table III row remains unresolved. A unique
+    # classified row keeps its USC address on the witness and does not become
+    # the write target.
     named_act_prefix = target_phrase or raw_prefix
     named_act_citation = (
         nonpositive.parse_named_act_citation(named_act_prefix)
@@ -6147,22 +6242,39 @@ def _resolve_target(
             raw_text="",
             act_name_source=named_act_prefix,
         )
-        if witness.address is not None:
-            if (
-                witness.resolve_status
-                is nonpositive.NonPositiveResolveStatus.ACT_NAME_TABLE3
-                and _named_act_table3_child_scope_is_unproven(
-                    witness.address,
-                    raw_prefix,
-                    act_section=named_act_citation.act_section,
-                )
-            ):
-                # The Table III row is evidence for the named Act section root,
-                # not authority to mutate a separately named USC child. Keep
-                # the instruction unsupported so the lowerer cannot turn the
-                # child strike into a repeal under the mapped root.
-                return None, "named_act_subunit_unproven"
-            return witness.address, f"nonpositive_{witness.resolve_status}"
+        if (
+            witness.resolve_status is nonpositive.NonPositiveResolveStatus.ACT_NAME_TABLE3
+            and witness.address is not None
+            and _named_act_table3_child_scope_is_unproven(
+                witness.address,
+                raw_prefix,
+                act_section=named_act_citation.act_section,
+            )
+        ):
+            # The Table III row is evidence for the named Act section root,
+            # not authority to mutate a separately named USC child. Keep
+            # the instruction unsupported so the lowerer cannot turn the
+            # child strike into a repeal under the mapped root.
+            return None, "named_act_subunit_unproven"
+        if (
+            witness.resolve_status is nonpositive.NonPositiveResolveStatus.DISAGREE
+            or witness.rule_id
+            in (
+                nonpositive.RULE_PAREN_HREF_DISAGREE,
+                nonpositive.RULE_TABLE3_HREF_DISAGREE,
+            )
+        ):
+            return None, "nonpositive_channels_disagree"
+        if witness.address is not None or witness.resolve_status in (
+            nonpositive.NonPositiveResolveStatus.ACT_NAME_TABLE3,
+            nonpositive.NonPositiveResolveStatus.TABLE3,
+            nonpositive.NonPositiveResolveStatus.PAREN,
+            nonpositive.NonPositiveResolveStatus.HREF,
+            nonpositive.NonPositiveResolveStatus.PAREN_HREF_AGREE,
+        ):
+            # The Act section is the subject. The USC landing stays on the
+            # witness; there is no Act-keyed tree to write.
+            return None, "nonpositive_code_placement_withheld"
         # The source explicitly names an Act section.  If the Act-name/Table III
         # lane cannot prove a codified USC body (including an uncodified ``note``
         # row), stop here: the later amending-PL classification table is a
@@ -6197,6 +6309,11 @@ def _resolve_target(
         if pl_section:
             cls_addr = classification_index.resolve(statute_id, pl_section)
             if cls_addr is not None:
+                cls_title = _address_title(cls_addr)
+                if cls_title and not nonpositive.is_positive_law_title(int(cls_title)):
+                    # Non-positive classification is a Code slot, not the write
+                    # address. Positive-law rows still target the Code section.
+                    return None, "nonpositive_code_placement_withheld"
                 # Refine with any leading sub-unit anchor from the raw_text prose
                 # (e.g. "in subsection (b)" → add subsection:b to the resolved
                 # section address).
@@ -13327,6 +13444,10 @@ def _lower_instruction(
         unresolved_rule = (
             PRIOR_SIBLING_TARGET_AMBIGUOUS_FINDING_RULE_ID
             if prior_sibling_target_ambiguous
+            else NONPOSITIVE_CHANNEL_DISAGREEMENT_WITHHELD_RULE_ID
+            if resolution_status == "nonpositive_channels_disagree"
+            else NONPOSITIVE_CODE_PLACEMENT_NOT_WRITE_TARGET_RULE_ID
+            if resolution_status == "nonpositive_code_placement_withheld"
             else NAMED_ACT_SUBUNIT_SCOPE_UNPROVEN_FINDING_RULE_ID
             if resolution_status == "named_act_subunit_unproven"
             else NAMED_ACT_TARGET_UNRESOLVED_FINDING_RULE_ID
@@ -13337,6 +13458,17 @@ def _lower_instruction(
             "prior amendatory siblings name conflicting USC targets for the source "
             "'Such section' branch; target selection remains unresolved"
             if prior_sibling_target_ambiguous
+            else (
+                "non-positive parenthetical, href, and Table III channels disagree; "
+                "the converter href was not selected and the write is withheld"
+            )
+            if resolution_status == "nonpositive_channels_disagree"
+            else (
+                "non-positive Code placement stays on the classification witness; "
+                "the Act coordinate remains the operation subject and the write is "
+                "withheld because there is no Act-keyed tree"
+            )
+            if resolution_status == "nonpositive_code_placement_withheld"
             else (
                 "named Act Table III mapping proves only the Act section root; the "
                 "separately stated structural child scope lacks an exact "

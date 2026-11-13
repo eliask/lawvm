@@ -181,17 +181,18 @@ def test_resolve_paren_only() -> None:
     assert w.title == 42
 
 
-def test_resolve_disagree_takes_href() -> None:
-    # Drafter cites the section; the USLM ref lands deeper. Href is canonical;
-    # disagreement is flagged.
+def test_resolve_disagree_withholds_instead_of_taking_href() -> None:
+    # Drafter cites the section; the USLM ref lands deeper. Neither channel is
+    # chosen: the converter href does not become the address.
     w = resolve_nonpositive_target(
         target_phrase="Section 636 of the Small Business Act (15 U.S.C. 636)",
         target_href="/us/usc/t15/s636/a/36/D",
     )
-    assert w.resolve_status == "href"
+    assert w.resolve_status == "disagree"
     assert w.rule_id == RULE_PAREN_HREF_DISAGREE
-    assert w.address is not None
-    assert w.address.path[-1] == ("subparagraph", "D")
+    assert w.address is None
+    assert w.href == "/us/usc/t15/s636/a/36/D"
+    assert "636" in w.paren_cite
 
 
 def test_resolve_note_only_unmapped() -> None:

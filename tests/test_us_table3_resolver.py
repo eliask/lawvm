@@ -238,10 +238,10 @@ def test_nonpositive_table3_href_agreement() -> None:
     assert w.table3_usckey == "kSec5"
 
 
-def test_nonpositive_table3_href_disagreement_keeps_existing() -> None:
+def test_nonpositive_table3_href_disagreement_withholds_choice() -> None:
     r = _resolver()
-    # Table III says 15:77e but the href lands on 15:77f -> DISAGREE. The existing
-    # href witness is kept (never overwritten); divergence flagged as evidence.
+    # Table III says 15:77e but the href lands on 15:77f. Neither address is
+    # chosen; the converter href does not win.
     w = resolve_nonpositive_target(
         target_phrase="Section 5 of the Securities Act of 1933",
         target_href="/us/usc/t15/s77f",
@@ -249,8 +249,10 @@ def test_nonpositive_table3_href_disagreement_keeps_existing() -> None:
         act_key="38",
         act_section="5",
     )
-    assert w.address == LegalAddress(path=(("title", "15"), ("section", "77f")))
+    assert w.address is None
+    assert w.resolve_status is NonPositiveResolveStatus.DISAGREE
     assert w.rule_id == RULE_TABLE3_HREF_DISAGREE
+    assert w.href == "/us/usc/t15/s77f"
     assert w.table3_usckey == "kSec5"
 
 

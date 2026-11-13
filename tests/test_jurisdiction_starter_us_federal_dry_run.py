@@ -11309,7 +11309,7 @@ def _classification_title15_bare_section_plaw() -> bytes:
     ).encode()
 
 
-def test_nonpositive_title15_act_section_amendment_materializes_in_agreement() -> None:
+def test_nonpositive_title15_act_section_amendment_does_not_write_code_section() -> None:
     report = build_us_dry_run(
         before_htm=_nonpositive_title15_before(),
         after_htm=_nonpositive_title15_after(),
@@ -11318,32 +11318,25 @@ def test_nonpositive_title15_act_section_amendment_materializes_in_agreement() -
         before_year="2020",
         after_year="2022",
     )
-    # The oracle changed exactly §77e (15-day -> 19-day); §636 is unchanged.
+    # The oracle changed §77e, but the Act-section amendment is not written there.
     assert report.oracle_changed_sections == ("15:77e",)
-    rows = {row.section_key: row for row in report.rows}
-    assert "15:77e" in rows
-    row = rows["15:77e"]
-    # The act-section target resolved through the non-positive route and the
-    # strike-insert materialized exactly the oracle after-text.
-    assert row.row_status == "agree"
-    assert row.rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
-    assert "19-day" in row.materialized_text
-    assert "15-day" not in row.materialized_text
-    # The note-only §636 target is UNCODIFIED: held out, never claimed (no §636 row
-    # and no §636 over-claim in the boundary).
-    assert "15:636" not in rows
+    assert "15:77e" not in report.claimed_sections
     assert "15:636" not in report.claimed_sections
+    assert not any(row.section_key == "15:77e" and row.row_status == "agree" for row in report.rows)
+    assert any(
+        finding.rule_id == "us_amendatory_nonpositive_code_placement_not_write_target"
+        for finding in report.lowering_findings
+    )
     assert report.effect_execution_authorization is False
 
 
-def test_nonpositive_flattened_named_act_materializes_in_agreement(
+def test_nonpositive_flattened_named_act_does_not_write_code_section(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The ref-less named-act lane survives lowering and section materialization.
+    """Table III names the Code section, but that landing is not a write.
 
-    The registry/Table III rows are grounded test witnesses; the dry-run still
-    reports ``effect_execution_authorization=False`` and never promotes this
-    agreement into replay authority.
+    The registry/Table III rows stay classification evidence. The dry-run still
+    reports ``effect_execution_authorization=False``.
     """
     from lawvm.us_federal.act_name_registry import PopularNameRegistry
     from lawvm.us_federal.import_table3 import Table3Record
@@ -11397,18 +11390,18 @@ def test_nonpositive_flattened_named_act_materializes_in_agreement(
         after_year="2022",
     )
 
-    rows = {row.section_key: row for row in report.rows}
     assert report.oracle_changed_sections == ("15:77e",)
-    assert report.claimed_sections == ("15:77e",)
-    assert rows["15:77e"].row_status == "agree"
-    assert rows["15:77e"].rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
-    assert "19-day" in rows["15:77e"].materialized_text
-    assert "15-day" not in rows["15:77e"].materialized_text
+    assert "15:77e" not in report.claimed_sections
+    assert not any(row.section_key == "15:77e" and row.row_status == "agree" for row in report.rows)
+    assert any(
+        finding.rule_id == "us_amendatory_nonpositive_code_placement_not_write_target"
+        for finding in report.lowering_findings
+    )
     assert report.effect_execution_authorization is False
 
 
-def test_classification_table_bare_target_materializes_in_agreement() -> None:
-    """The classification-only target survives the complete dry-run seam."""
+def test_classification_table_bare_target_does_not_write_nonpositive_section() -> None:
+    """A non-positive classification landing is not applied to the Code section."""
     from lawvm.us_federal.classification_tables import (
         ClassificationEntry,
         ClassificationIndex,
@@ -11434,28 +11427,26 @@ def test_classification_table_bare_target_materializes_in_agreement() -> None:
         after_year="2022",
         classification_index=classification,
     )
-    rows = {row.section_key: row for row in report.rows}
     assert report.oracle_changed_sections == ("15:77e",)
-    assert report.claimed_sections == ("15:77e",)
-    assert rows["15:77e"].row_status == "agree"
-    assert rows["15:77e"].rule_id == US_DRY_RUN_SECTION_AGREES_RULE_ID
-    assert "19-day" in rows["15:77e"].materialized_text
-    assert "15-day" not in rows["15:77e"].materialized_text
+    assert "15:77e" not in report.claimed_sections
+    assert not any(row.section_key == "15:77e" and row.row_status == "agree" for row in report.rows)
+    assert any(
+        finding.rule_id == "us_amendatory_nonpositive_code_placement_not_write_target"
+        for finding in report.lowering_findings
+    )
     assert report.effect_execution_authorization is False
 
 
 def test_nonpositive_note_only_target_is_an_uncodified_holdout_not_a_claim() -> None:
-    # Defence on the lowering side: the §636 ``note`` target lowers to NO op (it is
-    # held out as unresolved), so the dry-run never materializes it. The §77e op is
-    # the only one that reaches the kernel.
+    # The §77e paren/href landing is not a Code write, and the §636 note target
+    # is not guessed onto the codified section either.
     report = lower_plaw_amendatory(
         _nonpositive_title15_plaw(), statute_id="PL 117-5", enacted="2022-01-01"
     )
     targets = {
         str(op.target.path[:2]) for op in report.operations() if op.target.path
     }
-    assert "(('title', '15'), ('section', '77e'))" in targets
-    # No op was emitted onto the §636 codified section from the note-only target.
+    assert "(('title', '15'), ('section', '77e'))" not in targets
     assert "(('title', '15'), ('section', '636'))" not in targets
 
 

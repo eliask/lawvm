@@ -63,6 +63,8 @@ from lawvm.us_federal.amendatory import (
 )
 from lawvm.us_federal.nonpositive import (
     ACT_NAME_AMBIGUOUS_FINDING_RULE_ID,
+    RULE_PAREN_HREF_DISAGREE,
+    RULE_TABLE3_HREF_DISAGREE,
     NonPositiveResolveStatus,
     NonPositiveTargetWitness,
     UscNoteCitation,
@@ -1626,6 +1628,17 @@ def _source_tree_underlying_act_target(
         return None
     note_citation = parse_usc_note_cite(raw_text)
     resolution_rule_id = witness.rule_id if witness is not None else ""
+    if (
+        codified_address is None
+        and witness is not None
+        and witness.address is not None
+        and witness.resolve_status is not NonPositiveResolveStatus.DISAGREE
+        and witness.rule_id
+        not in {RULE_PAREN_HREF_DISAGREE, RULE_TABLE3_HREF_DISAGREE}
+    ):
+        # The amendatory write no longer copies this classification onto
+        # LegalOperation.target. The USC address remains on this witness.
+        codified_address = witness.address
     if note_citation is not None:
         # The typed note witness is the stronger source-owned statement: a note
         # citation is not a codified body landing, even when another recovery
