@@ -2062,7 +2062,8 @@ def receive_bounded_plain_section_content_bank(
     if (
         structural_violations
         or content_violations
-        or content_account.profile_id != FI_PLAIN_DIRECT_SECTION_CONTENT_V1
+        or content_account.profile_id
+        not in SUPPORTED_PLAIN_DIRECT_SECTION_CONTENT_PROFILE_IDS
         or profile_id != request.plain_direct_section_content_profile_id
     ):
         claim = BoundedContentBankClaim.REFUSED
