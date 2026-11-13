@@ -283,8 +283,8 @@ def build_replay_evidence_projection(
     observed = observed_state_roots or {}
     occurrence_by_operation = {
         event.write_receipt_op_id: event.occurrence_id
-        for timeline in replay.timelines
-        for event in timeline.events
+        for record in replay.dry_run_records
+        for event in record.events
     }
     occurrence_by_dry_run = {
         witness_ref: row.source_occurrence_id

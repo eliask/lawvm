@@ -1,6 +1,10 @@
 from lawvm.core.ir import IRNode, LegalAddress
 from lawvm.core.semantic_types import IRNodeKind
-from lawvm.switzerland.replay_audit import _target_projection
+from lawvm.switzerland.replay_audit import (
+    CHReplayAuditRow,
+    CHReplayAuditStatus,
+    _target_projection,
+)
 
 def _article_35c(*, observed: bool) -> IRNode:
     repeal_marker = (
@@ -325,3 +329,24 @@ def test_replay_audit_only_normalizes_text_boundary_whitespace() -> None:
     internal_root, internal_rules = _target_projection(internal, address)
     assert internal_root != replayed_root
     assert internal_rules == ()
+
+
+def test_audit_status_says_comparison_not_enacted_continuity() -> None:
+    assert CHReplayAuditStatus.COMPARED_EXACT.value == "compared_exact"
+    assert CHReplayAuditStatus.COMPARED_DIVERGENT.value == "compared_divergent"
+    assert not hasattr(CHReplayAuditStatus, "REPLAYED_EXACT")
+    assert not hasattr(CHReplayAuditStatus, "REPLAYED_DIVERGENT")
+    values = {item.value for item in CHReplayAuditStatus}
+    assert "replayed_exact" not in values
+    assert "replayed_divergent" not in values
+    assert "enacted_continuity" not in values
+    row = CHReplayAuditRow(
+        transition_id="transition",
+        target_label="61",
+        impact_ids=("impact",),
+        status=CHReplayAuditStatus.COMPARED_EXACT,
+    )
+    payload = row.to_jsonable()
+    assert payload["status"] == "compared_exact"
+    assert payload["authorizes_mutation"] is False
+    assert payload["replay_authorized"] is False

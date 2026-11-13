@@ -2,10 +2,13 @@
 
 The audit is deliberately stricter than a parser census: it starts from every
 graph target label in the fixture, carries blocked labels as rows, and only
-counts a group in the replay denominator after source-bound three-language
+counts a group in the comparison denominator after source-bound three-language
 admission and all expression-local dry-runs succeed.  A divergent observed
 after-state is an error; a blocked source/parser/admission row is a typed
 frontier residual, never silently omitted from the denominator account.
+
+An exact or divergent row is a target-subtree comparison.  It is not enacted
+continuity and it is not in-force law.
 """
 
 from dataclasses import dataclass, replace
@@ -62,8 +65,10 @@ class CHReplayAuditArchive(Protocol):
 
 
 class CHReplayAuditStatus(StrEnum):
-    REPLAYED_EXACT = "replayed_exact"
-    REPLAYED_DIVERGENT = "replayed_divergent"
+    """Target-subtree comparison. Not enacted continuity and not in-force law."""
+
+    COMPARED_EXACT = "compared_exact"
+    COMPARED_DIVERGENT = "compared_divergent"
     BLOCKED_SOURCE = "blocked_source"
     BLOCKED_TARGET = "blocked_target"
     BLOCKED_PARSER = "blocked_parser"
@@ -188,13 +193,13 @@ class CHReplayAuditRow:
     @property
     def replayable(self) -> bool:
         return self.status in {
-            CHReplayAuditStatus.REPLAYED_EXACT,
-            CHReplayAuditStatus.REPLAYED_DIVERGENT,
+            CHReplayAuditStatus.COMPARED_EXACT,
+            CHReplayAuditStatus.COMPARED_DIVERGENT,
         }
 
     @property
     def error(self) -> bool:
-        return self.status is CHReplayAuditStatus.REPLAYED_DIVERGENT
+        return self.status is CHReplayAuditStatus.COMPARED_DIVERGENT
 
     def to_jsonable(self) -> dict[str, JsonValue]:
         return {
@@ -863,7 +868,7 @@ def _audit_language_scoped_group(
     # row out of the error denominator: the source explicitly scoped the
     # effect, but the payload family is not yet closed for this target.  It is
     # a typed replay frontier, not permission to force the official tree.
-    status = CHReplayAuditStatus.REPLAYED_EXACT if all_exact else CHReplayAuditStatus.BLOCKED_REPLAY
+    status = CHReplayAuditStatus.COMPARED_EXACT if all_exact else CHReplayAuditStatus.BLOCKED_REPLAY
     residuals = tuple(residual for item in agreement_rows for residual in item.residual_ids)
     return _row(
         bundle,
@@ -1293,9 +1298,9 @@ def _audit_ordered_item_impacts(
         )
     agreement_rows = tuple(agreements)
     status = (
-        CHReplayAuditStatus.REPLAYED_EXACT
+        CHReplayAuditStatus.COMPARED_EXACT
         if all(item.relation is CHAgreementRelation.EXACT for item in agreement_rows)
-        else CHReplayAuditStatus.REPLAYED_DIVERGENT
+        else CHReplayAuditStatus.COMPARED_DIVERGENT
     )
     residuals = tuple(residual for item in agreement_rows for residual in item.residual_ids)
     return _row(
@@ -1730,9 +1735,9 @@ def _audit_target_group(
         )
     agreement_rows = tuple(agreements)
     status = (
-        CHReplayAuditStatus.REPLAYED_EXACT
+        CHReplayAuditStatus.COMPARED_EXACT
         if all(item.relation is CHAgreementRelation.EXACT for item in agreement_rows)
-        else CHReplayAuditStatus.REPLAYED_DIVERGENT
+        else CHReplayAuditStatus.COMPARED_DIVERGENT
     )
     residuals = tuple(residual for item in agreement_rows for residual in item.residual_ids)
     return _row(

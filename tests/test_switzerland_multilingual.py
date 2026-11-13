@@ -1687,8 +1687,8 @@ def test_migration_event_ids_flow_from_lowering_to_dry_run_and_timeline() -> Non
     )
     assert all(
         event.migration_event_ids == (migration_id,)
-        for timeline, migration_id in zip(replay.timelines, migration_ids, strict=True)
-        for event in timeline.events
+        for record, migration_id in zip(replay.dry_run_records, migration_ids, strict=True)
+        for event in record.events
     )
 
 
@@ -1721,7 +1721,38 @@ def test_group_dry_run_keeps_three_expression_roots_and_closes_one_occurrence() 
     assert replay.clean
     assert replay.terminal_account.expected_occurrence_ids == (lowered[0].occurrence_id,)
     assert len(replay.expression_states) == 3
-    assert len(replay.timelines) == 3
+    assert len(replay.dry_run_records) == 3
+
+
+def test_replay_dry_run_records_are_not_a_point_in_time_statute() -> None:
+    accounts = tuple(_account(language) for language in (CHLanguage.DE, CHLanguage.FR, CHLanguage.IT))
+    admission = admit_cross_language(
+        accounts,
+        build_alignment(accounts, work_id="ch:cc:1984/1122", legal_time_scope="2025-04-01"),
+    )
+    lowered = lower_admitted_operation(admission)
+    states = tuple(
+        CHExpressionState.from_root(
+            account.expression,
+            IRNode(IRNodeKind.BODY, children=(IRNode(IRNodeKind.SECTION, "61", "old"),)),
+        )
+        for account in accounts
+    )
+    replay = dry_run_admitted_operations(states, lowered, effect_date=date(2025, 4, 1))
+
+    assert "timelines" not in replay.__dataclass_fields__
+    assert not hasattr(replay, "timelines")
+    assert replay.dry_run_records
+    for record in replay.dry_run_records:
+        assert record.point_in_time_statute is False
+        assert not hasattr(record, "versions")
+        assert not hasattr(record, "statute")
+        assert not hasattr(record, "text_at")
+        assert not hasattr(record, "version_at")
+    evidence = build_replay_evidence_projection(replay).to_jsonable()
+    assert evidence["authorizes_mutation"] is False
+    assert evidence["replay_authorized"] is False
+    assert "timelines" not in evidence
 
 
 def test_replay_evidence_projection_keeps_receipts_proofs_and_independent_roots() -> None:

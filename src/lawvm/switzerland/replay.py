@@ -16,9 +16,14 @@ from lawvm.switzerland.timeline import CHExpressionTimeline, timeline_from_dry_r
 
 @dataclass(frozen=True, slots=True)
 class CHReplayResult:
+    """Dry-run heads, receipts, and per-expression before/after records.
+
+    ``dry_run_records`` are not a point-in-time statute and not in-force law.
+    """
+
     expression_states: tuple[CHExpressionState, ...]
     dry_runs: tuple[CHDryRunResult, ...]
-    timelines: tuple[CHExpressionTimeline, ...]
+    dry_run_records: tuple[CHExpressionTimeline, ...]
     terminal_account: CHEffectTerminalCoverage
     residual_ids: tuple[str, ...] = ()
 
@@ -76,7 +81,7 @@ def dry_run_admitted_operations(
             rows.append(CHEffectTerminalRow(occurrence_id, operation_id, status, ";".join(residuals) or "expression write blocked", dry_run_ids))
     expected = tuple(sorted(operation_results))
     terminal = close_effect_terminal_account(expected, tuple(rows))
-    timelines: list[CHExpressionTimeline] = []
+    dry_run_records: list[CHExpressionTimeline] = []
     by_expression: dict[LegalExpressionRef, list[CHDryRunResult]] = {}
     expression_by_id = {state.expression.derived_id(): state.expression for state in initial_states}
     for result in dry_runs:
@@ -85,7 +90,7 @@ def dry_run_admitted_operations(
             raise ValueError(f"ch.replay.expression_ref_missing:{result.expression_id}")
         by_expression.setdefault(expression_ref, []).append(result)
     for expression, results in sorted(by_expression.items(), key=lambda item: item[0].derived_id()):
-        timelines.append(
+        dry_run_records.append(
             timeline_from_dry_runs(
                 expression,
                 tuple(results),
@@ -94,7 +99,7 @@ def dry_run_admitted_operations(
             )
         )
     residuals = tuple(sorted(residual for result in dry_runs for residual in result.residual_ids))
-    return CHReplayResult(tuple(sorted(state_by_expression.values(), key=lambda item: item.expression.derived_id())), tuple(dry_runs), tuple(timelines), terminal, residuals)
+    return CHReplayResult(tuple(sorted(state_by_expression.values(), key=lambda item: item.expression.derived_id())), tuple(dry_runs), tuple(dry_run_records), terminal, residuals)
 
 
 __all__ = ["CHReplayResult", "dry_run_admitted_operations"]
