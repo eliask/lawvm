@@ -13,6 +13,9 @@ from lawvm.finland.enactment_genesis import (
 from lawvm.finland.enactment_genesis.compute import (
     compute_finland_enactment_genesis,
 )
+from lawvm.finland.enactment_genesis.fragment_programme_claims import (
+    _source_bytes_from_request,
+)
 from lawvm.finland.enactment_genesis.body_fragment_composition import (
     check_finland_body_fragment_composition,
 )
@@ -219,3 +222,16 @@ def test_2022_368_heading_optional_composition_consumes_two_plain_sections() -> 
     assert len(captures) == 1
     request, composition = captures[0]
     assert check_finland_body_fragment_composition(request, composition) == ()
+
+
+def test_source_bytes_from_request_uses_the_bound_revision() -> None:
+    request = _request(
+        "2022/368",
+        FI_PLAIN_DIRECT_SECTION_HEADING_OPTIONAL_V1,
+    )
+    source = _source_bytes_from_request(request)
+    assert source is not None
+    assert (
+        content_digest_witness(source).digest
+        == request.revision_syntax_bindings[0].owned_bytes_digest
+    )

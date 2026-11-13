@@ -2761,9 +2761,21 @@ def _source_bytes_from_request(
         for row in request.exact_source_topology.request.owned_byte_rows
         if row.observed_content_digest == ORIGINAL_ENACTMENT_DIGEST
     ]
-    if len(matches) != 1:
+    if len(matches) == 1:
+        return matches[0]
+    # A supported non-pinned original resolves its source bytes from the
+    # request's own single revision binding. This is request-bound evidence,
+    # not another statute-id exception.
+    bindings = request.revision_syntax_bindings
+    if len(bindings) != 1 or bindings[0].syntax is None:
         return None
-    return matches[0]
+    digest = bindings[0].owned_bytes_digest
+    bound = [
+        row.owned_bytes
+        for row in request.exact_source_topology.request.owned_byte_rows
+        if row.observed_content_digest == digest
+    ]
+    return bound[0] if len(bound) == 1 else None
 
 
 def _completeness_account_for_span_inputs(
