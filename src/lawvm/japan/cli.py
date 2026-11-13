@@ -112,7 +112,6 @@ from lawvm.japan.observed_timeline import (
     select_observed_checkpoint,
 )
 from lawvm.japan.observed_lowering import lower_japanese_law_document
-from lawvm.japan.observed_projection import audit_observed_projection
 from lawvm.japan.dossier import build_quote_dossier
 from lawvm.japan.temporal_scope import (
     admit_japan_temporal_scope,
@@ -2862,6 +2861,8 @@ def pit_japan(
     *,
     precedence_witness_path: Path | None = None,
 ) -> dict[str, object]:
+    """Return eligible e-Gov checkpoints and residuals, not an in-force revision."""
+
     archive = _open_archive_for_cli(db_path)
     try:
         precedence_witness = _load_precedence_witness(precedence_witness_path)
@@ -2871,34 +2872,16 @@ def pit_japan(
             as_of,
             precedence_witness=precedence_witness,
         )
-        projection_audit = (
-            audit_observed_projection(
-                # The checkpoint retains the lowered statute but not the
-                # parsed XML document; PIT is therefore explicit about the
-                # audit being available only when its source XML is reread.
-                parse_japanese_law_xml(
-                    archive.get(selection.value.checkpoint.source_locator) or b"",
-                    law_id=selection.value.checkpoint.statute.statute_id,
-                    revision_id=JPRevisionId.parse(selection.value.checkpoint.revision_id),
-                    source_locator=selection.value.checkpoint.source_locator,
-                ),
-                selection.value.checkpoint.statute,
-            )
-            if selection.value.checkpoint is not None
-            and selection.value.checkpoint.statute is not None
-            else None
-        )
         return {
             "law_id": law_id,
             "as_of": as_of.isoformat(),
             "timeline": timeline.value.as_dict(),
             "selection": {
                 "status": selection.value.status,
-                "revision_id": (
-                    selection.value.checkpoint.revision_id
-                    if selection.value.checkpoint
-                    else ""
-                ),
+                "eligible_checkpoints": [
+                    item.as_dict() for item in selection.value.eligible_checkpoints
+                ],
+                "pit_answer": None,
                 "precedence_witness": (
                     selection.value.precedence_witness.as_dict()
                     if selection.value.precedence_witness is not None
@@ -2909,19 +2892,10 @@ def pit_japan(
                     if selection.value.coverage_interval is not None
                     else None
                 ),
-                "projection_audit": (
-                    projection_audit.value.as_dict()
-                    if projection_audit is not None
-                    else None
-                ),
             },
             "residuals": [
                 item.kind
-                for item in (
-                    *timeline.residuals,
-                    *selection.residuals,
-                    *(projection_audit.residuals if projection_audit is not None else ()),
-                )
+                for item in (*timeline.residuals, *selection.residuals)
             ],
         }
     finally:

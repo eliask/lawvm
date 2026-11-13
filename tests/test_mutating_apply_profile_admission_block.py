@@ -14,6 +14,7 @@ SRC = REPO / "src" / "lawvm"
 
 _BLOCK_REQUIRED = (
     SRC / "us_federal" / "structured_state.py",
+    SRC / "japan" / "replay.py",
 )
 
 _OBSERVE_WITH_NONCLAIM = (
@@ -24,7 +25,6 @@ _OBSERVE_WITH_NONCLAIM = (
     (SRC / "uk_legislation" / "replay_executor.py", "UK_APPLY_RELIANCE_NONCLAIM"),
     (SRC / "us_federal" / "apply_profile.py", "US_CHAR_SPAN_APPLY_RELIANCE_NONCLAIM"),
     (SRC / "poland" / "replay.py", "POLAND_REPLAY_RELIANCE_NONCLAIM"),
-    (SRC / "japan" / "replay.py", "JAPAN_REPLAY_RELIANCE_NONCLAIM"),
 )
 
 

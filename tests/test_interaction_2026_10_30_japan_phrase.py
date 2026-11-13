@@ -19,7 +19,7 @@ from lawvm.core.ir import (
     TextSelector,
 )
 from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKindEnum
-from lawvm.japan.replay import replay_japanese_operation
+from lawvm.japan.replay import _materialize_japanese_operation, replay_japanese_operation
 
 _NEEDLE = "旧文言"
 _REPLACEMENT = "新文言"
@@ -257,9 +257,18 @@ def test_ordinal_selects_one_duplicate_sentence_without_editing_the_other() -> N
         op_id="jp-test:phrase-ordinal",
     )
 
+    candidate = _materialize_japanese_operation(statute, operation)
+    assert candidate.applied
+    assert _sibling_sentence(candidate.new_state).text == f"甲{_NEEDLE}"
+    assert _addressed_sentence(candidate.new_state).text == f"乙{_REPLACEMENT}"
+    assert _content(candidate.new_state).text == _content(statute).text
+
     replay = replay_japanese_operation(statute, operation, authorize=True)
 
-    assert replay.applied
-    assert _sibling_sentence(replay.after).text == f"甲{_NEEDLE}"
-    assert _addressed_sentence(replay.after).text == f"乙{_REPLACEMENT}"
-    assert _content(replay.after).text == _content(statute).text
+    assert not replay.applied
+    assert replay.after is statute
+    assert replay.invariant_account is not None
+    assert replay.invariant_account.mutation_boundary_status == "violated"
+    assert "phase_local_admission_required" in (
+        replay.invariant_account.invariant_rejection_codes
+    )

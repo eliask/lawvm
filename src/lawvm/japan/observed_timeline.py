@@ -1,4 +1,8 @@
-"""Observed e-Gov checkpoint sequence and point-in-time selection."""
+"""Observed e-Gov checkpoint sequence.
+
+A checkpoint is a publisher oracle. Point-in-time lookup returns the eligible
+set and its residuals; it does not choose an in-force revision.
+"""
 
 from dataclasses import dataclass
 from datetime import date
@@ -30,6 +34,10 @@ JPObservedCoverageStatus = Literal[
     "pre_checkpoint_gap",
     "observed_checkpoint_window",
     "same_date_unresolved",
+]
+JPObservedSelectionStatus = Literal[
+    "before_first_checkpoint",
+    "publisher_oracle",
 ]
 
 
@@ -176,18 +184,60 @@ class JPObservedTimeline:
 
 @dataclass(frozen=True, slots=True)
 class JPObservedSelection:
+    """Eligible e-Gov checkpoints at one date. Not an in-force answer.
+
+    ``eligible_checkpoints`` are publisher oracles whose effective dates are
+    on or before ``as_of``. The carrier has no selected revision. A precedence
+    witness, when retained, does not order those checkpoints into law.
+    """
+
     as_of: date
-    checkpoint: JPObservedCheckpoint | None
-    status: str
+    eligible_checkpoints: tuple[JPObservedCheckpoint, ...]
+    status: JPObservedSelectionStatus
     branches: tuple["JPObservedBranch", ...] = ()
     precedence_witness: "JPObservedPrecedenceWitness | None" = None
     coverage_interval: JPObservedCoverageInterval | None = None
+    replay_authorized: ClassVar[bool] = False
+
+    def __post_init__(self) -> None:
+        if type(self.as_of) is not date:
+            raise TypeError("JPObservedSelection.as_of must be date")
+        if self.status not in {"before_first_checkpoint", "publisher_oracle"}:
+            raise ValueError("JPObservedSelection.status is invalid")
+        object.__setattr__(
+            self, "eligible_checkpoints", tuple(self.eligible_checkpoints)
+        )
+        if any(
+            type(item) is not JPObservedCheckpoint for item in self.eligible_checkpoints
+        ):
+            raise TypeError(
+                "JPObservedSelection.eligible_checkpoints must contain checkpoints"
+            )
+        revision_ids = tuple(item.revision_id for item in self.eligible_checkpoints)
+        if any(type(item) is not str or not item.strip() for item in revision_ids):
+            raise ValueError(
+                "JPObservedSelection.eligible_checkpoints require revision ids"
+            )
+        if len(set(revision_ids)) != len(revision_ids):
+            raise ValueError("JPObservedSelection.eligible_checkpoints must be unique")
+        if any(item.effective_date > self.as_of for item in self.eligible_checkpoints):
+            raise ValueError(
+                "eligible checkpoints must be effective on or before as_of"
+            )
+        if self.status == "before_first_checkpoint" and self.eligible_checkpoints:
+            raise ValueError("before_first_checkpoint cannot name a checkpoint")
+        if self.status == "publisher_oracle" and not self.eligible_checkpoints:
+            raise ValueError("publisher_oracle requires the eligible checkpoint set")
+        object.__setattr__(self, "branches", tuple(self.branches))
 
     def as_dict(self) -> dict[str, object]:
         return {
             "as_of": self.as_of.isoformat(),
-            "checkpoint": self.checkpoint.as_dict() if self.checkpoint else None,
             "status": self.status,
+            "eligible_checkpoints": [
+                item.as_dict() for item in self.eligible_checkpoints
+            ],
+            "pit_answer": None,
             "branches": [branch.as_dict() for branch in self.branches],
             "precedence_witness": (
                 self.precedence_witness.as_dict()
@@ -199,6 +249,7 @@ class JPObservedSelection:
                 if self.coverage_interval is not None
                 else None
             ),
+            "replay_authorized": False,
         }
 
 
@@ -225,11 +276,10 @@ class JPObservedBranch:
 class JPObservedPrecedenceWitness:
     """Exact source footing for one same-date observed ordering.
 
-    ``checkpoint_ids`` is ordered from the earlier state to the later state
-    *within the same effective-date group*.  The last identifier is therefore
-    the observed checkpoint selected by :func:`select_observed_checkpoint`.
-    The witness is deliberately an observation/PIT carrier: an exact source
-    ordering does not by itself authorize a legal operation or commencement.
+    ``checkpoint_ids`` records a source order within one effective-date group.
+    That order is evidence only. It does not choose a point-in-time revision,
+    and the last identifier is not in-force law. An exact source ordering does
+    not authorize a legal operation or commencement.
     """
 
     law_id: str
@@ -322,7 +372,7 @@ class JPObservedPrecedenceWitness:
         effective_date: date,
         checkpoint_ids: tuple[str, ...],
     ) -> bool:
-        """Require exact law/date/group identity before selecting a checkpoint."""
+        """Require exact law/date/group identity. A match does not select a revision."""
 
         return (
             self.law_id == timeline.law_id
@@ -517,6 +567,16 @@ def select_observed_checkpoint(
     *,
     precedence_witness: JPObservedPrecedenceWitness | None = None,
 ) -> StageResult[JPObservedSelection]:
+    """Return the eligible publisher checkpoints and their residuals.
+
+    Checkpoints with an effective date on or before ``as_of`` stay in the
+    eligible set. Latest-date order does not crown one of them, and a
+    precedence witness's last identifier is not a point-in-time answer.
+    Leaving no PIT answer is the result.
+    """
+
+    if type(as_of) is not date:
+        raise TypeError("as_of must be a datetime.date")
     coverage_intervals = timeline.coverage_intervals or _coverage_intervals(
         timeline.law_id, timeline.checkpoints
     )
@@ -552,7 +612,7 @@ def select_observed_checkpoint(
             )
         selection = JPObservedSelection(
             as_of=as_of,
-            checkpoint=None,
+            eligible_checkpoints=(),
             status="before_first_checkpoint",
             coverage_interval=interval,
         )
@@ -561,98 +621,59 @@ def select_observed_checkpoint(
             residuals=residuals,
             coverage=_selection_coverage(residuals),
         )
-    latest_date = max(item.effective_date for item in eligible)
-    latest = tuple(item for item in eligible if item.effective_date == latest_date)
-    branch = _observed_branch(
-        timeline.law_id,
-        latest_date,
-        tuple(item.revision_id for item in latest),
-    )
-    if len(latest) != 1:
-        latest_ids = tuple(item.revision_id for item in latest)
-        if precedence_witness is not None and not precedence_witness.matches(
-            timeline, latest_date, latest_ids
+
+    residuals_list: list[Residual] = []
+    if precedence_witness is not None:
+        dated = tuple(
+            item.revision_id
+            for item in eligible
+            if item.effective_date == precedence_witness.effective_date
+        )
+        if len(dated) < 2 or not precedence_witness.matches(
+            timeline, precedence_witness.effective_date, dated
         ):
-            residual = Residual(
-                kind="japan_observed_precedence_witness_mismatch",
-                reason=(
-                    "same-date precedence witness does not bind to the exact "
-                    "law, effective date and checkpoint group being selected"
-                ),
-                scope=timeline.law_id,
-                text=", ".join(latest_ids),
-                blocking=True,
+            residuals_list.append(
+                Residual(
+                    kind="japan_observed_precedence_witness_mismatch",
+                    reason=(
+                        "same-date precedence witness does not bind an eligible "
+                        "checkpoint group and does not select a point-in-time revision"
+                    ),
+                    scope=timeline.law_id,
+                    text=(
+                        ", ".join(dated)
+                        if dated
+                        else precedence_witness.effective_date.isoformat()
+                    ),
+                    blocking=True,
+                )
             )
-            selection = JPObservedSelection(
-                as_of=as_of,
-                checkpoint=None,
-                status="same_date_unresolved",
-                branches=(branch,),
-                precedence_witness=precedence_witness,
-                coverage_interval=interval_for(as_of),
+    for checkpoint in eligible:
+        residuals_list.extend(checkpoint.residuals)
+    residuals = tuple(residuals_list)
+    branches_by_date: list[tuple[date, tuple[str, ...]]] = []
+    for checkpoint in eligible:
+        if (
+            branches_by_date
+            and branches_by_date[-1][0] == checkpoint.effective_date
+        ):
+            branches_by_date[-1] = (
+                branches_by_date[-1][0],
+                branches_by_date[-1][1] + (checkpoint.revision_id,),
             )
-            return StageResult(
-                value=selection,
-                residuals=(residual,),
-                coverage=_selection_coverage((residual,)),
+        else:
+            branches_by_date.append(
+                (checkpoint.effective_date, (checkpoint.revision_id,))
             )
-        if precedence_witness is not None:
-            checkpoints_by_id = {item.revision_id: item for item in latest}
-            selected_id = precedence_witness.checkpoint_ids[-1]
-            checkpoint = checkpoints_by_id[selected_id]
-            status = (
-                "selected_by_source_precedence_with_residuals"
-                if checkpoint.residuals
-                else "selected_by_source_precedence"
-            )
-            selection = JPObservedSelection(
-                as_of=as_of,
-                checkpoint=checkpoint,
-                status=status,
-                branches=(branch,),
-                precedence_witness=precedence_witness,
-                coverage_interval=interval_for(as_of),
-            )
-            return StageResult(
-                value=selection,
-                residuals=checkpoint.residuals,
-                coverage=_selection_coverage(checkpoint.residuals),
-            )
-        residual = Residual(
-            kind="japan_observed_same_date_order_unresolved",
-            reason="multiple checkpoints share the selected effective date; no list order is chosen",
-            scope=timeline.law_id,
-            text=", ".join(item.revision_id for item in latest),
-            blocking=True,
-        )
-        selection = JPObservedSelection(
-            as_of=as_of,
-            checkpoint=None,
-            status="same_date_unresolved",
-            branches=(branch,),
-            coverage_interval=interval_for(as_of),
-        )
-        return StageResult(
-            value=selection,
-            residuals=(residual,),
-            coverage=_selection_coverage((residual,)),
-        )
-    checkpoint = latest[0]
-    if checkpoint.statute is None:
-        status = "checkpoint_missing"
-    elif checkpoint.residuals:
-        # An observed IR can still be useful when the XML lowerer retained a
-        # blocking source residual.  Do not turn the presence of an IR into
-        # permission to hide that residual from the PIT selection account.
-        status = "selected_with_residuals"
-    else:
-        status = "selected"
-    residuals = checkpoint.residuals
     selection = JPObservedSelection(
         as_of=as_of,
-        checkpoint=checkpoint,
-        status=status,
-        branches=(branch,),
+        eligible_checkpoints=eligible,
+        status="publisher_oracle",
+        branches=tuple(
+            _observed_branch(timeline.law_id, effective_date, checkpoint_ids)
+            for effective_date, checkpoint_ids in branches_by_date
+        ),
+        precedence_witness=precedence_witness,
         coverage_interval=interval_for(as_of),
     )
     return StageResult(
@@ -681,9 +702,9 @@ def _coverage_intervals(
 
     Checkpoints on one effective date form one window.  The only explicit
     gap is the unbounded period before the first observed checkpoint; a
-    window remains open after the last checkpoint because the keeper's latest
-    state is the only observed candidate.  The interval IDs are content
-    derived so source-list order cannot become identity.
+    window remains open after the last checkpoint because no later publisher
+    checkpoint was observed.  The interval IDs are content derived so
+    source-list order cannot become identity.
     """
 
     ordered = tuple(
@@ -775,12 +796,11 @@ def _observed_branch(
 
 
 def _selection_coverage(residuals: tuple[Residual, ...]) -> CoverageCertificate:
-    """Account for the selection decision separately from checkpoint content.
+    """Account for one eligibility return, not a chosen in-force revision.
 
-    A selection can be uniquely determined even when its chosen checkpoint
-    carries source residuals.  The one decision unit is nevertheless not a
-    clean claim in that case, so the residual bucket remains occupied rather
-    than falling back to StageResult's empty identity certificate.
+    Checkpoint residuals and an unbound precedence witness keep the return
+    from being a clean account.  Absence of those residuals does not select
+    a point-in-time law.
     """
 
     return CoverageCertificate(

@@ -431,7 +431,11 @@ def test_observed_timeline_keeps_same_date_checkpoint_branch() -> None:
     assert timeline.coverage_intervals[0].end_date_exclusive == date(2024, 1, 1)
     assert timeline.coverage_intervals[1].checkpoint_ids == revision_ids
     selection = select_observed_checkpoint(timeline, date(2024, 1, 1))
-    assert selection.value.status == "same_date_unresolved"
+    assert selection.value.status == "publisher_oracle"
+    assert selection.value.as_dict()["pit_answer"] is None
+    assert [
+        item.revision_id for item in selection.value.eligible_checkpoints
+    ] == list(revision_ids)
     assert selection.value.branches[0].checkpoint_ids == revision_ids
     assert selection.value.coverage_interval is not None
     assert selection.value.coverage_interval.status == "same_date_unresolved"
@@ -525,16 +529,25 @@ def test_observed_timeline_exposes_pre_checkpoint_gap_and_windows() -> None:
     assert before.coverage.residual == 1
     assert before.residuals[0].kind == "japan_observed_pre_checkpoint_gap"
     middle = select_observed_checkpoint(timeline, date(2023, 6, 1))
-    assert middle.value.checkpoint is not None
-    assert middle.value.checkpoint.revision_id == revision_ids[0]
+    assert middle.value.status == "publisher_oracle"
+    assert middle.value.as_dict()["pit_answer"] is None
+    assert [
+        item.revision_id for item in middle.value.eligible_checkpoints
+    ] == [revision_ids[0]]
     assert middle.value.coverage_interval == first_window
+    later = select_observed_checkpoint(timeline, date(2024, 6, 1))
+    assert later.value.status == "publisher_oracle"
+    assert later.value.as_dict()["pit_answer"] is None
+    assert [
+        item.revision_id for item in later.value.eligible_checkpoints
+    ] == list(revision_ids)
     assert all(
         interval.as_dict()["replay_authorized"] is False
         for interval in timeline.coverage_intervals
     )
 
 
-def test_observed_selection_accepts_only_exact_same_date_precedence_witness() -> None:
+def test_observed_precedence_witness_does_not_select_a_revision() -> None:
     law_id = "406AC0000000001"
     revision_ids = (
         f"{law_id}_20240101_000000000000000",
@@ -581,9 +594,11 @@ def test_observed_selection_accepts_only_exact_same_date_precedence_witness() ->
         date(2024, 1, 1),
         precedence_witness=witness,
     )
-    assert selected.value.status == "selected_by_source_precedence_with_residuals"
-    assert selected.value.checkpoint is not None
-    assert selected.value.checkpoint.revision_id == revision_ids[0]
+    assert selected.value.status == "publisher_oracle"
+    assert selected.value.as_dict()["pit_answer"] is None
+    assert [
+        item.revision_id for item in selected.value.eligible_checkpoints
+    ] == list(revision_ids)
     assert selected.value.precedence_witness == witness
     precedence_projection = cast(
         dict[str, object], selected.value.as_dict()["precedence_witness"]
@@ -602,8 +617,11 @@ def test_observed_selection_accepts_only_exact_same_date_precedence_witness() ->
         date(2024, 1, 1),
         precedence_witness=mismatched,
     )
-    assert rejected.value.status == "same_date_unresolved"
-    assert rejected.value.checkpoint is None
+    assert rejected.value.status == "publisher_oracle"
+    assert rejected.value.as_dict()["pit_answer"] is None
+    assert [
+        item.revision_id for item in rejected.value.eligible_checkpoints
+    ] == list(revision_ids)
     assert any(
         item.kind == "japan_observed_precedence_witness_mismatch"
         for item in rejected.residuals
@@ -652,7 +670,11 @@ def test_observed_selection_preserves_residuals_on_partial_ir() -> None:
 
     timeline = build_observed_timeline(Archive(), law_id).value
     selection = select_observed_checkpoint(timeline, date(2024, 1, 1))
-    assert selection.value.status == "selected_with_residuals"
+    assert selection.value.status == "publisher_oracle"
+    assert selection.value.as_dict()["pit_answer"] is None
+    assert [
+        item.revision_id for item in selection.value.eligible_checkpoints
+    ] == [revision_id]
     assert selection.residuals
     assert selection.residuals[0].kind == "japan_xml_unknown_source_tag"
     assert selection.coverage.is_partition()

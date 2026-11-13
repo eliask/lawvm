@@ -54,7 +54,11 @@ from lawvm.japan.dossier import build_quote_dossier
 from lawvm.japan.house_text import parse_house_manifestation
 from lawvm.japan.lowering import lower_exact_quote_clause, lower_japanese_clause
 from lawvm.japan.models import JPRevisionId, JPRevisionRecord
-from lawvm.japan.replay import JPReplayAdmission, replay_japanese_operation
+from lawvm.japan.replay import (
+    JPReplayAdmission,
+    _materialize_japanese_operation,
+    replay_japanese_operation,
+)
 from lawvm.japan.supplementary import parse_house_supplementary_effects
 from lawvm.japan.source_bundle import JPSourceSearchAttempt, JPSourceSearchLedger
 from lawvm.japan.external_sources import (
@@ -455,6 +459,12 @@ def test_same_paragraph_item_continuation_drops_prior_item_from_typed_path() -> 
 
 
 def test_replay_backtracks_duplicate_label_path_without_hijacking_sibling() -> None:
+    """The backtracked candidate edits one duplicate and does not land.
+
+    The stamp is present. The boundary account still sees the chapter as
+    outside the declared target, so phase-local block returns the input.
+    """
+
     statute = _synthetic_duplicate_section_backtracking_statute()
     operation = LegalOperation(
         op_id="jp-test:duplicate-section-backtrack",
@@ -476,12 +486,24 @@ def test_replay_backtracks_duplicate_label_path_without_hijacking_sibling() -> N
         ),
     )
 
-    replay = replay_japanese_operation(statute, operation, authorize=True)
-
-    assert replay.applied
-    first, second = replay.after.body.children[0].children
+    candidate = _materialize_japanese_operation(statute, operation)
+    assert candidate.applied
+    first, second = candidate.new_state.body.children[0].children
     assert first.children[0].text == ""
     assert second.children[0].children[0].children[0].text == "新文言"
+
+    replay = replay_japanese_operation(statute, operation, authorize=True)
+
+    assert not replay.applied
+    assert replay.after is statute
+    assert replay.invariant_account is not None
+    assert replay.invariant_account.authorization_assessment_status == (
+        "positive_assessment"
+    )
+    assert replay.invariant_account.mutation_boundary_status == "violated"
+    assert "phase_local_admission_required" in (
+        replay.invariant_account.invariant_rejection_codes
+    )
 
 
 def test_conjunction_can_join_nested_and_sibling_typed_paths() -> None:
@@ -922,6 +944,17 @@ def test_exact_quote_lowering_and_core_receipt() -> None:
     )
     assert lowered.value.operation is not None
     assert any(item.kind == "japan_lowering_temporal_not_admitted" for item in lowered.residuals)
+    unstamped = replay_japanese_operation(statute, lowered.value.operation)
+    assert not unstamped.applied
+    assert unstamped.after is statute
+    assert unstamped.invariant_account is not None
+    assert unstamped.invariant_account.phase_local_admission_mode == "block"
+    assert "phase_local_admission_required" in (
+        unstamped.invariant_account.invariant_rejection_codes
+    )
+    assert any(
+        item.kind == "japan_replay_write_not_landed" for item in unstamped.residuals
+    )
     replay = replay_japanese_operation(statute, lowered.value.operation, authorize=True)
     assert replay.applied
     assert replay.receipt is not None
@@ -2887,7 +2920,7 @@ def test_parse_amendment_cli_projects_parser_lifecycle_report(
     assert "japan_clause_selection_unresolved" in residuals
 
 
-def test_pit_cli_uses_exact_same_date_precedence_witness(
+def test_pit_cli_returns_eligible_checkpoints_without_a_selected_revision(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -2954,8 +2987,11 @@ def test_pit_cli_uses_exact_same_date_precedence_witness(
         precedence_witness_path=witness_path,
     )
     selection = cast(dict[str, object], result["selection"])
-    assert selection["status"] == "selected_by_source_precedence"
-    assert selection["revision_id"] == revision_ids[0]
+    assert selection["status"] == "publisher_oracle"
+    assert selection["pit_answer"] is None
+    assert "revision_id" not in selection
+    eligible = cast(list[dict[str, object]], selection["eligible_checkpoints"])
+    assert [item["revision_id"] for item in eligible] == list(revision_ids)
     witness_projection = cast(dict[str, object], selection["precedence_witness"])
     assert witness_projection["replay_authorized"] is False
 
@@ -3541,9 +3577,9 @@ def test_archived_duplicate_section_target_backtracks_without_case_error() -> No
     """The corpus witness must not choose the first duplicate section branch.
 
     The source path contains two ``section:2`` nodes; the amended
-    ``section:6_3`` exists only below the later branch.  Replay must therefore
-    backtrack to the unique successful branch and retain a typed dossier
-    result instead of leaking the old path-resolution ``KeyError``.
+    ``section:6_3`` exists only below the later branch.  The dossier must
+    still return a typed result instead of leaking the old path-resolution
+    ``KeyError``.  The replay is unstamped, so it must not land.
     """
 
     payload = japan_cli.dossier_japan(
@@ -3557,8 +3593,8 @@ def test_archived_duplicate_section_target_backtracks_without_case_error() -> No
     replay = payload["replay"]
     assert isinstance(replay, dict)
     replay = cast(dict[str, object], replay)
-    assert replay["applied"] is True
-    assert payload["checkpoint_agreement"] is True
+    assert replay["applied"] is False
+    assert payload["checkpoint_agreement"] is None
     assert "japan_replay_corpus_case_error" not in cast(
         list[str], payload["residual_kinds"]
     )

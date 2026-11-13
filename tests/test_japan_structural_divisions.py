@@ -15,7 +15,11 @@ from lawvm.japan.house_text import parse_house_manifestation
 from lawvm.japan.lowering import lower_japanese_clause
 from lawvm.japan.target_resolution import JPQuoteResolution
 from lawvm.japan.models import JPRevisionRecord
-from lawvm.japan.replay import replay_japanese_operation, replay_japanese_operation_group
+from lawvm.japan.replay import (
+    _materialize_japanese_operation,
+    replay_japanese_operation,
+    replay_japanese_operation_group,
+)
 from lawvm.japan.target_resolution import resolve_japanese_structural_target
 
 def _revision() -> JPRevisionRecord:
@@ -456,7 +460,7 @@ def test_supplementary_root_compound_lowering_stays_blocked_at_one_op_waist() ->
     )
 
 
-def test_supplementary_root_compound_resolves_current_root_and_replays_atomically() -> None:
+def test_supplementary_root_compound_resolves_current_root_without_landing() -> None:
     manifestation = parse_house_manifestation(
         (
             "<html><body>"
@@ -509,13 +513,26 @@ def test_supplementary_root_compound_resolves_current_root_and_replays_atomicall
     assert lowered.value.operation is None
     group = lowered.value.operation_group
     assert group is not None
-    replay = replay_japanese_operation_group(statute, group)
-    assert replay.committed
-    updated = replay.after.supplements[0]
+    candidate = statute
+    for member in sorted(
+        group.members,
+        key=lambda item: item.ordinal if item.ordinal is not None else -1,
+    ):
+        step = _materialize_japanese_operation(candidate, member.operation)
+        assert step.applied
+        candidate = step.new_state
+    updated = candidate.supplements[0]
     assert updated.children[0].children[0].text == "１"
     assert updated.children[0].children[0].kind is IRNodeKind.NUM
     assert updated.children[0].children[1].kind is IRNodeKind.HEADING
     assert updated.children[0].children[1].text == "（施行期日）"
     assert updated.children[1].label == "2"
     assert updated.children[1].text.startswith("２　")
-    assert replay.after.supplements[1] is historical
+    assert candidate.supplements[1] is historical
+    replay = replay_japanese_operation_group(statute, group)
+    assert not replay.committed
+    assert replay.after is statute
+    assert any(
+        item.kind == "japan_replay_operation_group_member_not_landed"
+        for item in replay.residuals
+    )

@@ -1,6 +1,8 @@
 """Thin Japan adapter over the shared core apply seam.
 
-Reliance nonclaim: see JAPAN_REPLAY_RELIANCE_NONCLAIM — this adapter materializes experimental/corpus state only; it does not make a reliance-grade legal-state mutation claim.
+Reliance nonclaim: see JAPAN_REPLAY_RELIANCE_NONCLAIM. This adapter materializes
+experimental/corpus state only; it does not make a reliance-grade legal-state
+mutation claim. An operation without a phase-local stamp cannot land.
 """
 
 from dataclasses import dataclass, replace
@@ -35,10 +37,9 @@ from lawvm.core.semantic_types import IRNodeKind, StructuralAction, TextPatchKin
 from lawvm.core.stage_result import Residual
 from lawvm.core import tree_ops
 
-# Japan replay can materialize statutes for experimental/corpus work, but it is
-# not a reliance-grade legal-state mutation lane. Phase-local admission stays in
-# observe mode so boundary residuals remain visible without pretending the lane
-# closes a production reliance claim (phase-local admission policy).
+# Japan replay can materialize a stamped experimental operation, but it is not
+# a reliance-grade legal-state mutation lane. Phase-local admission is block:
+# an operation without a stamp cannot land. The materializer is unchanged.
 JAPAN_REPLAY_RELIANCE_NONCLAIM = (
     "japan.replay.nonclaim.not_reliance_grade_legal_state_mutation.v1"
 )
@@ -284,7 +285,7 @@ def replay_japanese_operation(
         emit_receipts=True,
         authorization_resolver=read_op_execution_authorization,
         phase_local_admission_validator=default_phase_local_admission,
-        phase_local_admission_mode="observe",
+        phase_local_admission_mode="block",
         renumber_migration_rule_ids=(
             (operation.range_migration.rule_id,)
             if operation.range_migration is not None
@@ -377,7 +378,7 @@ def replay_japanese_operation_group(
         emit_receipts=True,
         authorization_resolver=read_op_execution_authorization,
         phase_local_admission_validator=default_phase_local_admission,
-        phase_local_admission_mode="observe",
+        phase_local_admission_mode="block",
         renumber_migration_rule_ids=("japan.renumber.migration.v1",),
     )
     result = apply_operation_group(
