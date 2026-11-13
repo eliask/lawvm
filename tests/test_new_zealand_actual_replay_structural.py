@@ -246,7 +246,7 @@ def test_actual_replay_materializes_verified_replace_transition() -> None:
     assert summary["ops_replayed"] == 1
     assert summary["target_slice_agreements"] == 1
     assert summary["all_slices_agree"] is True
-    assert summary["replay_claims"] is True
+    assert summary["replay_claims"] is False
     assert summary["dry_run_claims"] is False
 
     transition = report.transitions[0]
@@ -274,7 +274,7 @@ def test_actual_replay_materializes_verified_insert_transition() -> None:
     assert summary["ops_replayed"] == 1
     assert summary["target_slice_agreements"] == 1
     assert summary["all_slices_agree"] is True
-    assert summary["replay_claims"] is True
+    assert summary["replay_claims"] is False
 
     transition = report.transitions[0]
     after_by_path = {node.path: node for node in transition.materialized_after.nodes}
@@ -313,11 +313,14 @@ def test_actual_replay_materializes_composite_replace_and_insert() -> None:
 # --- 4. Agreement-surface labelling -----------------------------------------
 
 
-def test_actual_replay_structural_surface_is_labeled_legal_text_state() -> None:
+def test_actual_replay_structural_surface_is_not_legal_text_state() -> None:
     report = _run(_AFTER_XML_AGREES, (_replace_row(), _insert_row()), ("replace", "insert"))
     surface = report.agreement_surface()
+    assert report.summary()["transitions_replayed"] == 1
+    assert report.summary()["replay_claims"] is False
     assert surface["agreement_surface"] == "nz_actual_replay"
-    assert surface["materialization_kind"] == "legal_text_state"
+    assert surface["materialization_kind"] == "proposed_future_branch"
+    assert surface["materialization_kind"] != "legal_text_state"
     assert surface["comparison_materialization_kind"] == "official_consolidation_view"
     assert all(residual["owner_phase"] == "actual_replay" for residual in surface["residuals"])
 

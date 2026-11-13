@@ -295,7 +295,9 @@ class NZActualReplayAgreementReport:
     as the candidate side, compares it to the archived on-or-after oracle, and
     types every mismatch. The refusal lane (everything the replay declined) is
     carried through as the actual-replay report's own typed residuals, so the
-    source-honest refusals stay distinct from comparator divergences.
+    source-honest refusals stay distinct from comparator divergences. A
+    transition stays candidate evidence. Oracle agreement on it does not set
+    ``replay_claims``.
     """
 
     work_id: str
@@ -326,7 +328,9 @@ class NZActualReplayAgreementReport:
             "truth_claim": (
                 "actual_replay_materialized_after_tree_vs_archived_on_or_after_xml_oracle"
             ),
-            "replay_claims": bool(self.transitions),
+            # A transition is candidate evidence. Oracle agreement on it is not
+            # a legal claim.
+            "replay_claims": False,
             "summary": self.summary(),
             "transitions": [transition.to_jsonable() for transition in self.transitions],
             "refusal_residuals": list(self.refusal_residuals),

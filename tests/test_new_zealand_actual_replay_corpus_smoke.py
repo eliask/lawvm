@@ -8,7 +8,8 @@ and pins the structural e2e invariants:
   under a stricter rule than the proof was verified under);
 * any materialized transition's target slice fully agrees with the archived on-or-after
   oracle (`target_slice_agrees=True`);
-* `replay_claims=True` whenever at least one transition materialized;
+* `replay_claims` stays false, and the agreement surface is not
+  `legal_text_state`, even when a transition materialized and the slice agrees;
 * every emitted refusal rule_id is one of the three known per-op refused classes
   plus the family-level surface_missing path.
 
@@ -128,11 +129,18 @@ def test_replay_actual_smoke_corpus_pins_structural_invariants() -> None:
         if not replayed and not refused:
             n_neither += 1
 
-        # Invariant 4: replay_claims=True iff at least one transition materialized.
-        assert summary["replay_claims"] is (summary["transitions_replayed"] > 0), (
-            f"{work_id}: replay_claims={summary['replay_claims']} inconsistent with "
-            f"transitions_replayed={summary['transitions_replayed']}"
+        # Invariant 4: an emitted, oracle-agreeing transition does not mint
+        # replay authority or legal text. The transition itself stays.
+        assert summary["replay_claims"] is False, (
+            f"{work_id}: replay_claims minted from transitions_replayed="
+            f"{summary['transitions_replayed']}"
         )
+        if summary["transitions_replayed"] > 0:
+            kind = report.agreement_surface()["materialization_kind"]
+            assert kind == "proposed_future_branch", (
+                f"{work_id}: agreement surface materialization_kind={kind!r}"
+            )
+            assert kind != "legal_text_state"
 
     # Invariant 5 (smoke ground state lower bound): at least nine works now
     # materialize cleanly (this cycle's §1.12 fix promoted act_public_1956_47 from

@@ -216,8 +216,8 @@ def test_actual_replay_materializes_verified_transition_and_slice_agrees() -> No
     assert summary["ops_replayed"] == 2
     assert summary["target_slice_agreements"] == 2
     assert summary["all_slices_agree"] is True
-    # This is the one NZ surface where replay_claims is True.
-    assert summary["replay_claims"] is True
+    # Oracle agreement on the emitted transition does not mint replay.
+    assert summary["replay_claims"] is False
     assert summary["dry_run_claims"] is False
 
     transition = report.transitions[0]
@@ -246,16 +246,22 @@ def test_actual_replay_surface_is_labeled_actual_replay_not_dry_run() -> None:
     payload = report.to_jsonable()
 
     assert payload["report_kind"] == "actual_replay"
-    assert payload["replay_claims"] is True
+    assert payload["truth_claim"] == (
+        "candidate_materialized_after_tree_vs_archived_on_or_after_xml_"
+        "not_legal_text_state"
+    )
+    assert payload["replay_claims"] is False
     assert payload["dry_run_claims"] is False
     assert payload["fail_closed"] is True
     assert "oracle_consolidation_view_as_replay_payload_authority" in payload["forbidden_shortcuts"]
+    assert "oracle_agreement_as_legal_text_state" in payload["forbidden_shortcuts"]
     assert "blocked_candidate_row_as_replayed_transition" in payload["forbidden_shortcuts"]
 
     surface = report.agreement_surface()
     assert surface["agreement_surface"] == "nz_actual_replay"
-    # Actually-reconstructed legal state, NOT a proposed_future_branch candidate.
-    assert surface["materialization_kind"] == "legal_text_state"
+    # Candidate after-document. Oracle agreement does not relabel it legal text.
+    assert surface["materialization_kind"] == "proposed_future_branch"
+    assert surface["materialization_kind"] != "legal_text_state"
     assert surface["comparison_materialization_kind"] == "official_consolidation_view"
     assert all(residual["owner_phase"] == "actual_replay" for residual in surface["residuals"])
     # The replayed-slice agreement rows carry the slice-agrees rule id; refusal
@@ -404,7 +410,8 @@ def test_actual_replay_canary_replays_transitions_against_archived_oracle() -> N
     assert summary["ops_replayed"] >= 1
     assert summary["all_slices_agree"] is True
     assert summary["target_slice_agreements"] == summary["target_slice_nodes"]
-    assert summary["replay_claims"] is True
+    assert summary["replay_claims"] is False
+    assert report.agreement_surface()["materialization_kind"] == "proposed_future_branch"
     assert summary["dry_run_claims"] is False
 
     # Oracle agreement consumes the replay OUTPUT (the materialized after-tree),
@@ -479,7 +486,8 @@ def test_actual_replay_confirms_block_insert_composite_transition() -> None:
     }
     assert other_blocking == set(), f"unexpected blocking refusal rules: {other_blocking}"
     assert summary["all_slices_agree"] is True
-    assert summary["replay_claims"] is True
+    assert summary["replay_claims"] is False
+    assert report.agreement_surface()["materialization_kind"] != "legal_text_state"
 
 
 def test_apply_verified_mutation_each_place_replaces_every_occurrence() -> None:

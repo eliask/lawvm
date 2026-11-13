@@ -1,42 +1,49 @@
-"""Strict actual (canonical) replay for New Zealand — Phase 4.
+"""Candidate materialization and oracle comparison for New Zealand.
 
-Every other NZ replay surface is dry-run by design: it materializes a candidate
-after-tree and compares it to the archived oracle, but it never *claims* the
-materialization as real replay (``replay_claims`` stays ``False`` everywhere,
-``materialization_kind`` is ``proposed_future_branch``).
+This surface materializes one candidate after-document at a time from an
+archived before version plus dry-run-verified operations, then compares that
+candidate with the archived on-or-after XML. The comparison stays a comparison.
+Oracle agreement does not mint legal text and does not set ``replay_claims``.
 
-This surface is the narrow, fail-closed gate that converts a dry-run-PROVEN
-transition into an actual materialized replay. It is deliberately small:
+``NZActualReplayReport.agreement_surface`` labels the candidate
+``proposed_future_branch``. It never labels that document
+``legal_text_state`` merely because a transition was emitted and the oracle
+matched. ``replay_claims`` stays ``False`` on the same facts. The transition,
+and the ``LegalOperation`` envelopes from ``effect_candidates``, remain
+candidate evidence. The returned document is not the legal state. The
+on-or-after XML is not copied into the payload.
+
+It is deliberately small:
 
 * It consumes ONLY operations the dry-run surface already verified — a
   per-operation mutation-boundary proof whose ``oracle_match == "agrees"`` AND
   whose ``neighbors_unchanged`` is true. Such a proof is ``dry_run_verified``:
   the boring apply kernel produced an after-node that agrees with the archived
-  on-or-after oracle and disturbed nothing else.
-* It materializes ONE transition at a time: ``(before version) + (authorized
-  ops) -> (candidate after version)``. The before/oracle archived version ids
-  and the amendment date are preserved as temporal witnesses on every replayed
-  transition.
-* It FAILS CLOSED. A transition is replayed only when EVERY op declared in that
-  transition's change window is ``dry_run_verified``. If any declared op is
-  refused, or its proof does not agree, or its mutation perturbed a neighbour,
-  the whole transition is refused with a distinct named diagnostic and NOTHING
-  is materialized for it. There is never a silent skip and never a guessed
-  fallback.
+  on-or-after oracle and disturbed nothing else. That agreement is evidence
+  for the candidate. It is not execution authorization and not legal text.
+* It materializes ONE transition at a time: ``(before version) + (verified
+  candidate ops) -> (candidate after document)``. The before/oracle archived
+  version ids and the amendment date are preserved as temporal witnesses on
+  every emitted transition.
+* It FAILS CLOSED. A candidate transition is emitted only when EVERY op
+  declared in that transition's change window is ``dry_run_verified``. If any
+  declared op is refused, or its proof does not agree, or its mutation
+  perturbed a neighbour, the whole transition is refused with a distinct named
+  diagnostic and NOTHING is materialized for it. There is never a silent skip
+  and never a guessed fallback.
 * Four families are promotable: direct repeal, direct text substitution (each
   place, the first hit, or the last hit), structural whole-provision replace,
   and structural whole-provision or nested insert. Source-diff-only /
   recovered-carrier candidates never reach
   this surface: the dry-run kernel refuses them upstream (target-recovery,
   source-change-only) so their proofs are never ``agrees``.
-* Its output is a SEPARATE artifact from the official NZ XML, with explicit
-  candidate / replay / oracle labels. The archived on-or-after XML is the
-  oracle the materialized replay is *checked against*; it is never treated as
-  the payload authority for the replay itself.
+* Its output is a SEPARATE artifact from the official NZ XML. The archived
+  on-or-after XML is the oracle the candidate is checked against. It is never
+  the payload and never legal-text authority.
 
-The replayed-transition count is reported separately from the
-refused-fail-closed count, so the number of transitions that were ACTUALLY
-replayed is always separable from the candidate-only rows that were blocked.
+The emitted-transition count is reported separately from the
+refused-fail-closed count. An emitted transition whose slice agrees is still
+candidate evidence, not a legal-text admission.
 """
 
 from dataclasses import dataclass, field
@@ -179,6 +186,7 @@ NZ_ACTUAL_REPLAY_CANDIDATE_STATE_DIGEST_MISMATCH = "candidate_state_digest_misma
 _FORBIDDEN_SHORTCUTS = (
     "unverified_op_as_replay_authorization",
     "oracle_consolidation_view_as_replay_payload_authority",
+    "oracle_agreement_as_legal_text_state",
     "blocked_candidate_row_as_replayed_transition",
 )
 
@@ -254,13 +262,14 @@ class NZActualReplayRefusal:
 
 @dataclass(frozen=True)
 class NZActualReplayedTransition:
-    """One transition that was ACTUALLY replayed (not dry-run).
+    """One candidate transition materialized from verified ops and compared.
 
     The before/oracle archived version ids and the amendment date are the
-    temporal witnesses: the materialized after-document came from the archived
-    ``before_version_id`` snapshot, the authorized ops were applied, and the
-    result is checked against the archived ``oracle_version_id`` snapshot dated
-    on or after ``amendment_date_iso``.
+    temporal witnesses: the candidate after-document came from the archived
+    ``before_version_id`` snapshot, the candidate ops were applied, and the
+    result is compared with the archived ``oracle_version_id`` snapshot dated
+    on or after ``amendment_date_iso``. The candidate is not the legal state.
+    Agreement with the oracle does not change that.
     """
 
     amendment_date_iso: str
@@ -273,9 +282,9 @@ class NZActualReplayedTransition:
     oracle_node_count: int
     target_slice_node_count: int
     target_slice_agreements: int
-    # The actual replay OUTPUT: the materialized after-document (a separate
-    # artifact from the official NZ XML). Oracle agreement consumes this, not a
-    # hand-picked candidate XML.
+    # Candidate after-document (a separate artifact from the official NZ XML
+    # and from the on-or-after oracle). Oracle comparison reads this. It is
+    # not legal text, and the oracle XML is not copied into it.
     materialized_after: NZSourceDocument = field(repr=False)
 
     @property
@@ -305,14 +314,14 @@ class NZActualReplayedTransition:
 
 @dataclass(frozen=True)
 class NZActualReplayReport:
-    """Strict actual-replay report for one archived NZ work.
+    """Candidate-materialization report for one archived NZ work.
 
-    Unlike every dry-run surface, ``replay_claims`` is ``True`` for the
-    transitions in :attr:`transitions`: those were materialized from archived
-    inputs and the verified target slice agrees with the archived oracle. The
-    blocked candidate rows live in :attr:`refusals` and are counted separately,
-    so the count of actually-replayed transitions is always separable from the
-    candidate-only rows that were fail-closed-blocked.
+    Transitions in :attr:`transitions` were materialized from archived inputs
+    and their target slices were compared with the archived oracle. That
+    agreement does not set ``replay_claims`` and does not make the returned
+    document legal text. The blocked rows live in :attr:`refusals` and are
+    counted separately, so emitted candidate transitions stay separable from
+    the rows that were fail-closed.
     """
 
     work_id: str
@@ -389,9 +398,9 @@ class NZActualReplayReport:
                 refusal.detail.get("dry_run_refusal_rule_id", "")
                 for refusal in self.family_level_dry_run_refusals
             ),
-            # This surface DOES claim actual replay — for the transitions it
-            # materialized and verified against the archived oracle.
-            "replay_claims": bool(self.transitions),
+            # Oracle agreement on an emitted transition is a comparison. It does
+            # not admit legal text and does not authorize replay.
+            "replay_claims": False,
             "actual_replay_agreements": slice_agreements,
             "dry_run_claims": False,
         }
@@ -444,15 +453,15 @@ class NZActualReplayReport:
     def agreement_surface(self) -> dict[str, Any]:
         """Project every actual-replay row into the shared agreement surface.
 
-        Each actually-replayed target node that agrees with the archived oracle
-        is an ``agrees`` residual owned by the ``actual_replay`` phase, and each
-        fail-closed refusal is a typed residual (source-honest disagreement vs a
-        genuine ``replay_bug``, kept distinct). The materialization is labeled
-        ``legal_text_state`` (an actually-reconstructed legal state, NOT a
-        ``proposed_future_branch`` dry-run candidate); the comparison target is
-        the official consolidation view. The oracle is the thing the replay is
-        checked against, never the replay's payload authority — encoded in the
-        forbidden shortcuts.
+        Each emitted candidate whose target slice agrees with the archived
+        oracle is an ``agrees`` residual owned by the ``actual_replay`` phase,
+        and each fail-closed refusal is a typed residual (source-honest
+        disagreement vs a genuine ``replay_bug``, kept distinct). The candidate
+        document is labeled ``proposed_future_branch``. Oracle agreement does
+        not relabel it ``legal_text_state`` and does not set ``replay_claims``.
+        The comparison target stays the official consolidation view. The oracle
+        is what the candidate is checked against, never payload authority and
+        never legal text — encoded in the forbidden shortcuts.
         """
 
         residuals = self.agreement_residuals()
@@ -465,7 +474,7 @@ class NZActualReplayReport:
             materialization_id=f"nz_actual_replay:{self.work_id}",
             comparison_target_id=f"nz_on_or_after_oracle:{self.work_id}",
             comparison_kind="actual_replay_materialized_after_tree_vs_archived_on_or_after_xml",
-            materialization_kind="legal_text_state",
+            materialization_kind="proposed_future_branch",
             comparison_materialization_kind="official_consolidation_view",
             exact_ratio=(slice_agreements / slice_nodes) if slice_nodes else None,
         )
@@ -476,10 +485,10 @@ class NZActualReplayReport:
             "jurisdiction": "nz",
             "report_kind": "actual_replay",
             "truth_claim": (
-                "actual_replay_of_dry_run_verified_ops_materialized_after_tree_"
-                "vs_archived_on_or_after_xml_oracle"
+                "candidate_materialized_after_tree_vs_archived_on_or_after_xml_"
+                "not_legal_text_state"
             ),
-            "replay_claims": bool(self.transitions),
+            "replay_claims": False,
             "dry_run_claims": False,
             "fail_closed": True,
             "forbidden_shortcuts": list(self.forbidden_shortcuts),
@@ -543,12 +552,14 @@ def build_actual_replay(
     families: tuple[str, ...] = NZ_ACTUAL_REPLAY_DEFAULT_FAMILIES,
     surface: Any | None = None,
 ) -> NZActualReplayReport:
-    """Promote dry-run-verified ops into actual materialized transitions.
+    """Materialize dry-run-verified ops into candidate transitions.
 
-    The dry-run surface is the sole source of authorized ops. We never re-derive
+    The dry-run surface supplies the verified candidate ops. We never re-derive
     candidates here: we run the dry-run for each requested family, treat each
     agreeing, neighbour-preserving proof as ``dry_run_verified``, and refuse
-    everything else with a distinct named diagnostic.
+    everything else with a distinct named diagnostic. An emitted transition
+    whose slice agrees with the oracle stays candidate evidence. It is not
+    legal text and it does not set ``replay_claims``.
 
     Repeal and text_replace are preflight-driven (``preflight``). The structural
     REPLACE/INSERT families are operation-surface driven (``surface``): their

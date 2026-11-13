@@ -610,9 +610,9 @@ class NZBenchmarkReport:
             "jurisdiction": "nz",
             "report_kind": "benchmark_source_coverage",
             "truth_claim": "source_witness_inventory",
-            # The benchmark itself never claims replay; the actual-replay reality
-            # lanes (when included) report the strict replay surface's own claim.
-            "replay_claims": self.include_actual_replay,
+            # include_actual_replay keeps the actual-replay lanes as evidence.
+            # It does not make this benchmark row a legal claim.
+            "replay_claims": False,
             "selection_context": self.selection_context(),
             "summary": self.summary(),
             "declaration": self.declaration(),

@@ -24,6 +24,9 @@ from lawvm.new_zealand.actual_replay import (
     _refusal_residual,
 )
 from lawvm.new_zealand.agreement import (
+    NZActualReplayAgreement,
+    NZActualReplayAgreementReport,
+    NZAgreementReport,
     NZAgreementRow,
     compare_actual_replay_to_oracle,
     compare_source_documents,
@@ -280,13 +283,46 @@ def test_from_actual_replay_refusal_lane_splits_source_honest_from_replay_bug() 
     assert all(row["family"] for row in report.refusal_residuals)
 
 
+def test_actual_replay_agreement_transition_is_evidence_not_a_legal_claim() -> None:
+    inner = NZAgreementReport(
+        candidate_version_id="candidate",
+        oracle_version_id="oracle",
+        candidate_xml_locator="candidate.xml",
+        oracle_xml_locator="oracle.xml",
+        rows=(NZAgreementRow(path=("prov:1",), agreement_status="exact"),),
+    )
+    transition = NZActualReplayAgreement(
+        work_id="act_public_2020_1",
+        amendment_date_iso="2025-01-01",
+        before_version_id="before",
+        oracle_version_id="oracle",
+        report=inner,
+    )
+    report = NZActualReplayAgreementReport(
+        work_id="act_public_2020_1",
+        families=("repeal",),
+        transitions=(transition,),
+        refusal_family_counts={},
+        refusal_residuals=(),
+    )
+
+    jsonable = report.to_jsonable()
+
+    # A present transition used to set replay_claims. It stays candidate evidence.
+    assert jsonable["replay_claims"] is False
+    assert jsonable["summary"]["transitions_compared"] == 1
+    assert jsonable["transitions"][0]["work_id"] == "act_public_2020_1"
+    assert jsonable["transitions"][0]["before_version_id"] == "before"
+    assert jsonable["transitions"][0]["oracle_version_id"] == "oracle"
+
+
 @pytest.mark.skipif(not _NZ_ARCHIVE.exists(), reason="archived NZ farchive not present")
 @pytest.mark.slow
-def test_from_actual_replay_report_is_jsonable_and_claims_replay() -> None:
+def test_from_actual_replay_report_is_jsonable_without_a_legal_claim() -> None:
     report = compare_actual_replay_to_oracle(db_path=_NZ_ARCHIVE, work_id=_WORK_ID)
     jsonable = report.to_jsonable()
     assert jsonable["report_kind"] == "actual_replay_materialized_after_vs_oracle_agreement"
-    assert jsonable["replay_claims"] is True
+    assert jsonable["replay_claims"] is False
     assert jsonable["transitions"]
     # The refusal residuals are queryable (Phase-8 will count by family).
     assert jsonable["refusal_residuals"]

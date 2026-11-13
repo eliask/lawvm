@@ -2,6 +2,8 @@ from pathlib import Path
 from typing import Any
 
 from lawvm.new_zealand.benchmark import (
+    NZBenchmarkReport,
+    NZBenchmarkWorkReport,
     _actual_replay_summary_for_work,
     build_nz_benchmark_report,
 )
@@ -449,6 +451,33 @@ def test_build_nz_benchmark_report_is_archive_first_and_blocks_replay(tmp_path) 
         "nz_replay_canonical_effects_not_implemented",
     ]
     assert work.findings[0]["blocking"] is False
+
+
+def test_include_actual_replay_does_not_make_benchmark_row_a_legal_claim() -> None:
+    work = NZBenchmarkWorkReport(
+        work_id="act_public_2020_1",
+        source_status="parsed",
+        replay_status="replayed",
+        oracle_agreement_status="agreement_by_residual_family",
+        oracle_agreement_residual_family_counts={"agreement": 1},
+    )
+    report = NZBenchmarkReport(
+        db_path="data/nz_legislation.farchive",
+        work_reports=(work,),
+        include_diffs=False,
+        include_actual_replay=True,
+    )
+
+    payload = report.to_jsonable()
+
+    # The flag used to set replay_claims. The row stays evidence, not a legal claim.
+    assert payload["replay_claims"] is False
+    assert payload["summary"]["include_actual_replay"] is True
+    assert payload["declaration"]["include_actual_replay"] is True
+    assert payload["works"][0]["work_id"] == "act_public_2020_1"
+    assert payload["works"][0]["replay_status"] == "replayed"
+    assert payload["works"][0]["oracle_agreement_status"] == "agreement_by_residual_family"
+    assert payload["works"][0]["oracle_agreement_residual_family_counts"] == {"agreement": 1}
 
 
 def test_build_nz_benchmark_report_default_payload_path_has_empty_candidate_maps(tmp_path) -> None:
