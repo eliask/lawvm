@@ -4444,7 +4444,6 @@ _GENERAL_TOOL_SOURCE_PATHS = (
     "src/lawvm/tools/spec_ledger_discovery.py",
     "src/lawvm/tools/spec_ledger_ee_catalog.py",
     "src/lawvm/tools/spec_ledger_eu_catalog.py",
-    "src/lawvm/tools/spec_ledger_eu_catalog_meta.py",
     "src/lawvm/tools/spec_ledger_fi_catalog_meta.py",
     "src/lawvm/tools/spec_ledger_fi_catalog_supplement.py",
     "src/lawvm/tools/spec_ledger_glue.py",
